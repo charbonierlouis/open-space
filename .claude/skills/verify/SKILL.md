@@ -26,8 +26,8 @@ les autres sont ignorés. Il impose aussi le seuil de couverture de `domain` et 
 2. Autres échecs : lire l'erreur, corriger la cause réelle, relancer la commande qui a échoué
    puis toute la séquence.
 3. Interdit : désactiver une règle ESLint (en particulier les règles d'architecture : si elle
-   bloque, le code est dans la mauvaise couche), baisser un seuil de couverture, ajouter `@ts-ignore` / `any` pour faire taire une
-   erreur, sauter ou supprimer un test.
+   bloque, le code est dans la mauvaise couche), baisser un seuil de couverture, ajouter
+   `@ts-ignore` / `any` pour faire taire une erreur, sauter ou supprimer un test.
 
 ## Sortie
 

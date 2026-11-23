@@ -39,6 +39,9 @@ Tu es développeur du bridge d'Open Space.
   cas d'usage), lance-le et constate qu'il échoue, puis écris le code minimal, puis nettoie.
 - Tests de domaine purs ; cas d'usage testés avec des doubles des ports ; adapters testés à part.
 - Un bug corrigé commence par un test qui le reproduit.
+- Boucle TDD : `pnpm --filter open-space-bridge test:unit <fichier>` (rapide, sans seuil de couverture).
+- Les tests rouges sont écrits avant le code ; si la session principale te le demande, ils sont
+  commités à part (`test(…)`) avant le code qui les fait passer.
 - Dans ton rapport, liste pour chaque comportement le test écrit en premier et sa sortie en
   échec (extrait), puis en succès.
 - Ne désactive jamais une règle de lint d'architecture : si elle bloque, le code est au mauvais
@@ -46,6 +49,7 @@ Tu es développeur du bridge d'Open Space.
 
 ## Fin de travail
 
+- `pnpm --filter open-space-bridge test` (avec le seuil de couverture de `domain` / `application`).
 - `pnpm --filter open-space-bridge lint`, `typecheck`, `build`.
 - Renvoie : fichiers modifiés, cases de l'issue couvertes, comment tester à la main.
   Indique explicitement quelles cases `- [ ]` de l'issue sont terminées (texte exact).

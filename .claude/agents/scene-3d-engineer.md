@@ -35,6 +35,9 @@ Tu es développeur 3D temps réel d'Open Space.
   cas d'usage), lance-le et constate qu'il échoue, puis écris le code minimal, puis nettoie.
 - Tests de domaine purs ; cas d'usage testés avec des doubles des ports ; adapters testés à part.
 - Un bug corrigé commence par un test qui le reproduit.
+- Boucle TDD : `pnpm --filter @open-space/web test:unit <fichier>` (rapide, sans seuil de couverture).
+- Les tests rouges sont écrits avant le code ; si la session principale te le demande, ils sont
+  commités à part (`test(…)`) avant le code qui les fait passer.
 - Dans ton rapport, liste pour chaque comportement le test écrit en premier et sa sortie en
   échec (extrait), puis en succès.
 - Ne désactive jamais une règle de lint d'architecture : si elle bloque, le code est au mauvais
@@ -42,6 +45,7 @@ Tu es développeur 3D temps réel d'Open Space.
 
 ## Fin de travail
 
+- `pnpm --filter @open-space/web test` (avec le seuil de couverture de `domain` / `application`).
 - `pnpm --filter @open-space/web lint` et `typecheck`.
 - Si possible, prends une capture Playwright de la page pour vérifier le rendu.
 - Renvoie : fichiers modifiés, cases de l'issue couvertes, limites connues.
