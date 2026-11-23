@@ -9,7 +9,9 @@ import {
   type RejectionReason,
 } from "@open-space/shared";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import { AgentRunner, type QueryFn } from "./agent-runner";
 import type { BridgeConfig } from "./config";
+import { formatEventLog } from "./event-log";
 import { parseAppCommand } from "./validation";
 
 export const BRIDGE_VERSION = "0.0.0";
@@ -46,7 +48,19 @@ function rawToString(data: RawData): string {
   return Buffer.from(data as ArrayBuffer).toString("utf8");
 }
 
-export function createBridgeServer(config: BridgeConfig): Promise<BridgeServer> {
+/** Dépendances injectables (tests). */
+export interface BridgeServerDeps {
+  /** Remplace `query()` du SDK Claude Agent. */
+  queryFn?: QueryFn;
+  /** Destination des logs d'événements (console par défaut). */
+  log?: (line: string) => void;
+}
+
+export function createBridgeServer(
+  config: BridgeConfig,
+  deps: BridgeServerDeps = {},
+): Promise<BridgeServer> {
+  const log = deps.log ?? ((line: string) => console.log(line));
   const token = config.token ?? generateToken();
   const allowedOrigins = new Set(config.allowedOrigins);
   const authenticated = new Set<WebSocket>();
@@ -60,6 +74,20 @@ export function createBridgeServer(config: BridgeConfig): Promise<BridgeServer> 
       if (typeof origin === "string" && allowedOrigins.has(origin)) done(true);
       else done(false, 403, "Origin non autorisée");
     },
+  });
+
+  // Les sessions d'agents appartiennent au bridge, pas à une connexion : elles survivent aux
+  // déconnexions et leurs événements sont diffusés à toutes les sessions authentifiées.
+  const emit = (event: BridgeEvent): void => {
+    const line = formatEventLog(event);
+    if (line) log(line);
+    for (const client of authenticated) send(client, event);
+  };
+  const runner = new AgentRunner({
+    workspaceRoot: config.workspaceRoot,
+    maxConcurrentAgents: config.maxConcurrentAgents,
+    emit,
+    queryFn: deps.queryFn,
   });
 
   const send = (ws: WebSocket, event: BridgeEvent): void => {
@@ -133,7 +161,15 @@ export function createBridgeServer(config: BridgeConfig): Promise<BridgeServer> 
         send(ws, { type: "error", message: "déjà authentifié" });
         return;
       }
-      // Les commandes métier seront implémentées dans les issues #3 et #4.
+      if (parsed.command.type === "task.assign") {
+        runner.assign(parsed.command);
+        return;
+      }
+      if (parsed.command.type === "agent.interrupt") {
+        runner.interrupt(parsed.command.agentId);
+        return;
+      }
+      // permission.response sera implémentée dans l'issue #4.
       send(ws, {
         type: "error",
         message: `commande ${parsed.command.type} pas encore implémentée`,
@@ -160,11 +196,14 @@ export function createBridgeServer(config: BridgeConfig): Promise<BridgeServer> 
         broadcast(event) {
           for (const ws of authenticated) send(ws, event);
         },
-        close: () =>
-          new Promise<void>((done) => {
+        close: async () => {
+          // Interrompt les sessions d'agents (événements finaux diffusés avant la coupure).
+          await runner.shutdown();
+          await new Promise<void>((done) => {
             for (const ws of wss.clients) ws.terminate();
             wss.close(() => done());
-          }),
+          });
+        },
       });
     });
   });

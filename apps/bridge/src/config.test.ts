@@ -1,4 +1,8 @@
-import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared";
+import {
+  DEFAULT_ALLOWED_ORIGINS,
+  DEFAULT_BRIDGE_PORT,
+  DEFAULT_MAX_CONCURRENT_AGENTS,
+} from "@open-space/shared";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config";
 
@@ -61,5 +65,36 @@ describe("loadConfig", () => {
   it("force toujours l'hôte 127.0.0.1", () => {
     const config = loadConfig({ OPEN_SPACE_BRIDGE_HOST: "0.0.0.0", HOST: "0.0.0.0" });
     expect(config.host).toBe("127.0.0.1");
+  });
+});
+
+describe("loadConfig : agents", () => {
+  it("applique les défauts (racine ~/OpenSpace, capacité par défaut)", () => {
+    const config = loadConfig({}, "/home/u");
+    expect(config.workspaceRoot).toBe("/home/u/OpenSpace");
+    expect(config.maxConcurrentAgents).toBe(DEFAULT_MAX_CONCURRENT_AGENTS);
+  });
+
+  it("lit la racine et la capacité depuis l'environnement", () => {
+    const config = loadConfig(
+      { OPEN_SPACE_WORKSPACE_ROOT: "~/ws", OPEN_SPACE_MAX_CONCURRENT_AGENTS: "5" },
+      "/home/u",
+    );
+    expect(config.workspaceRoot).toBe("/home/u/ws");
+    expect(config.maxConcurrentAgents).toBe(5);
+  });
+
+  it("refuse / , le dossier personnel et les chemins relatifs", () => {
+    for (const root of ["/", "/home/u", "~", "relatif"]) {
+      expect(() => loadConfig({ OPEN_SPACE_WORKSPACE_ROOT: root }, "/home/u")).toThrow(
+        /OPEN_SPACE_WORKSPACE_ROOT/,
+      );
+    }
+  });
+
+  it.each(["0", "-1", "1.5", "abc"])("refuse une capacité invalide %j", (value) => {
+    expect(() => loadConfig({ OPEN_SPACE_MAX_CONCURRENT_AGENTS: value })).toThrow(
+      /OPEN_SPACE_MAX_CONCURRENT_AGENTS/,
+    );
   });
 });

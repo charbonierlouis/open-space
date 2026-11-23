@@ -1,14 +1,17 @@
 import { PROTOCOL_VERSION } from "@open-space/shared";
-import { loadConfig } from "./config";
+import { loadConfig, resolveWorkspaceRoot } from "./config";
 import { BRIDGE_VERSION, createBridgeServer } from "./server";
 
 async function main(): Promise<void> {
-  const config = loadConfig();
+  const loaded = loadConfig();
+  const config = { ...loaded, workspaceRoot: resolveWorkspaceRoot(loaded.workspaceRoot) };
   const server = await createBridgeServer(config);
 
   console.log(`Open Space bridge v${BRIDGE_VERSION} (protocole v${PROTOCOL_VERSION})`);
   console.log(`Écoute sur ws://${config.host}:${server.port}`);
   console.log(`Origins autorisées : ${config.allowedOrigins.join(", ")}`);
+  console.log(`Racine des espaces de travail : ${config.workspaceRoot}`);
+  console.log(`Agents simultanés max : ${config.maxConcurrentAgents}`);
   console.log("");
   console.log("Token d'appairage (à coller dans l'app) :");
   console.log(`  ${server.token}`);

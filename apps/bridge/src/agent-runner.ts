@@ -1,0 +1,372 @@
+import {
+  query,
+  type CanUseTool,
+  type Options,
+  type Query,
+  type SDKMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import type {
+  AgentActivity,
+  AgentSessionConfig,
+  AppCommand,
+  BridgeEvent,
+  Id,
+  TaskFailureReason,
+  TaskRejectionReason,
+  TaskUsage,
+} from "@open-space/shared";
+import { summarizeToolInput } from "./event-log";
+import { truncate, truncateDeep } from "./truncate";
+import { resolveWorkingDirectory } from "./workspace";
+
+/** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
+export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
+
+export type TaskAssignCommand = Extract<AppCommand, { type: "task.assign" }>;
+
+export interface AgentRunnerOptions {
+  /** Racine autorisée des dossiers de travail (déjà résolue par `resolveWorkspaceRoot`). */
+  workspaceRoot: string;
+  /** Nombre maximal de sessions simultanées. */
+  maxConcurrentAgents: number;
+  /** Reçoit chaque événement à diffuser (le runner ne connaît pas le WebSocket). */
+  emit: (event: BridgeEvent) => void;
+  /** `query()` du SDK par défaut. */
+  queryFn?: QueryFn;
+}
+
+interface Session {
+  agentId: Id;
+  taskId: Id;
+  abort: AbortController;
+  /** Passe à `true` dès que l'événement final de la tâche a été émis (un seul par tâche). */
+  finished: boolean;
+}
+
+const READ_TOOLS = new Set(["Read", "Grep", "Glob", "LS"]);
+const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+function toolTarget(input: unknown): string {
+  return summarizeToolInput(input);
+}
+
+/** Activité d'animation et détail lisible pour un appel d'outil. */
+export function describeToolUse(
+  tool: string,
+  input: unknown,
+): { activity: AgentActivity; detail: string } {
+  const target = toolTarget(input);
+  const withTarget = (verb: string) => (target ? `${verb} ${target}` : verb);
+  if (READ_TOOLS.has(tool)) {
+    const verb = tool === "Read" ? "Lit" : tool === "LS" ? "Liste" : "Cherche";
+    return { activity: "reading", detail: withTarget(verb) };
+  }
+  if (EDIT_TOOLS.has(tool)) return { activity: "editing", detail: withTarget("Édite") };
+  if (tool === "Bash") return { activity: "running_command", detail: withTarget("Exécute :") };
+  return { activity: "thinking", detail: withTarget(`Utilise ${tool}`) };
+}
+
+/** Aplatit le contenu d'un bloc `tool_result` (chaîne ou blocs) en texte. */
+export function flattenToolResultContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block: unknown) => {
+      if (typeof block !== "object" || block === null) return "";
+      const { type, text } = block as { type?: unknown; text?: unknown };
+      if (type === "text" && typeof text === "string") return text;
+      return typeof type === "string" ? `[${type}]` : "";
+    })
+    .filter((part) => part !== "")
+    .join("\n");
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Pilote les sessions Claude Code des agents via le Claude Agent SDK. Une session = une tâche
+ * d'un agent ; les sessions survivent aux déconnexions WebSocket (les événements sont simplement
+ * émis vers `emit`).
+ */
+export class AgentRunner {
+  private readonly sessions = new Map<Id, Session>();
+  private readonly queryFn: QueryFn;
+  private readonly runs = new Set<Promise<void>>();
+
+  constructor(private readonly options: AgentRunnerOptions) {
+    this.queryFn = options.queryFn ?? ((params) => query(params));
+  }
+
+  /** Nombre de sessions actives. */
+  get activeCount(): number {
+    return this.sessions.size;
+  }
+
+  /**
+   * Traite un `task.assign` : vérifie dans l'ordre task_already_running, agent_busy,
+   * capacity_reached puis le dossier de travail ; sinon démarre la session.
+   */
+  assign(command: TaskAssignCommand): void {
+    const { taskId, agent, workingDirectory, prompt } = command;
+    const reject = (reason: TaskRejectionReason, message: string) =>
+      this.emit({ type: "task.rejected", taskId, agentId: agent.id, reason, message });
+
+    for (const session of this.sessions.values()) {
+      if (session.taskId === taskId) {
+        return reject("task_already_running", `la tâche ${taskId} est déjà en cours`);
+      }
+    }
+    if (this.sessions.has(agent.id)) {
+      return reject("agent_busy", `l'agent ${agent.id} exécute déjà une tâche`);
+    }
+    if (this.sessions.size >= this.options.maxConcurrentAgents) {
+      return reject(
+        "capacity_reached",
+        `limite de ${this.options.maxConcurrentAgents} agent(s) simultané(s) atteinte`,
+      );
+    }
+    const cwd = resolveWorkingDirectory(this.options.workspaceRoot, workingDirectory);
+    if (!cwd.ok) return reject("invalid_working_directory", cwd.message);
+
+    const session: Session = {
+      agentId: agent.id,
+      taskId,
+      abort: new AbortController(),
+      finished: false,
+    };
+    this.sessions.set(agent.id, session);
+    this.emit({ type: "task.started", taskId, agentId: agent.id });
+    this.emit({ type: "agent.status", agentId: agent.id, activity: "thinking", taskId });
+
+    const run = this.run(session, agent, cwd.path, prompt).finally(() => this.runs.delete(run));
+    this.runs.add(run);
+  }
+
+  /** Interrompt la tâche en cours d'un agent ; `error` si l'agent n'a pas de tâche. */
+  interrupt(agentId: Id): void {
+    const session = this.sessions.get(agentId);
+    if (!session || session.finished) {
+      this.emit({
+        type: "error",
+        message: `l'agent ${agentId} n'a aucune tâche en cours`,
+        agentId,
+      });
+      return;
+    }
+    this.finish(session, [
+      {
+        type: "task.failed",
+        taskId: session.taskId,
+        agentId,
+        reason: "interrupted",
+        message: "tâche interrompue",
+      },
+      { type: "agent.status", agentId, activity: "idle" },
+    ]);
+    // Le SDK arrête la requête et nettoie le sous-processus Claude Code.
+    session.abort.abort();
+  }
+
+  /** Interrompt toutes les sessions (arrêt du bridge) et attend la fin des boucles de lecture. */
+  async shutdown(): Promise<void> {
+    for (const agentId of [...this.sessions.keys()]) this.interrupt(agentId);
+    await Promise.allSettled([...this.runs]);
+  }
+
+  private emit(event: BridgeEvent): void {
+    try {
+      this.options.emit(event);
+    } catch (err) {
+      console.error("Erreur lors de l'émission d'un événement :", errorMessage(err));
+    }
+  }
+
+  /**
+   * Termine la session : émet les événements finaux (une seule fois, grâce au drapeau `finished`)
+   * puis libère le slot. Renvoie `false` si la session était déjà terminée.
+   */
+  private finish(session: Session, events: BridgeEvent[]): boolean {
+    if (session.finished) return false;
+    session.finished = true;
+    if (this.sessions.get(session.agentId) === session) this.sessions.delete(session.agentId);
+    for (const event of events) this.emit(event);
+    return true;
+  }
+
+  private fail(
+    session: Session,
+    reason: TaskFailureReason,
+    message: string,
+    usage?: TaskUsage,
+  ): void {
+    this.finish(session, [
+      {
+        type: "task.failed",
+        taskId: session.taskId,
+        agentId: session.agentId,
+        reason,
+        message: truncate(message).value,
+        ...(usage ? { usage } : {}),
+      },
+      { type: "agent.status", agentId: session.agentId, activity: "error", taskId: session.taskId },
+    ]);
+  }
+
+  /**
+   * Point d'extension de l'issue #4 : aujourd'hui, tout outil qui n'est pas dans `allowedTools`
+   * (donc non auto-approuvé par le SDK) est refusé. #4 remplacera ce refus par un
+   * `permission.request` relayé à l'app, puis attendra `permission.response`.
+   * Ne jamais auto-approuver ici.
+   */
+  private buildCanUseTool(agent: AgentSessionConfig): CanUseTool {
+    return async (toolName) => ({
+      behavior: "deny",
+      message: `L'outil « ${toolName} » n'est pas autorisé pour l'agent « ${agent.name} ». Utilise uniquement : ${agent.allowedTools.join(", ") || "(aucun outil)"}.`,
+    });
+  }
+
+  private buildOptions(agent: AgentSessionConfig, cwd: string, abort: AbortController): Options {
+    return {
+      cwd,
+      abortController: abort,
+      ...(agent.model.trim() !== "" ? { model: agent.model.trim() } : {}),
+      // Preset claude_code + ajout du prompt de l'agent : garde le prompt système d'origine de
+      // Claude Code (qui décrit les outils et leur bon usage) tout en donnant son rôle à l'agent.
+      // Un prompt personnalisé remplacerait tout et dégraderait l'usage des outils.
+      systemPrompt: {
+        type: "preset",
+        preset: "claude_code",
+        ...(agent.systemPrompt.trim() !== "" ? { append: agent.systemPrompt } : {}),
+      },
+      allowedTools: agent.allowedTools,
+      // Jamais de mode de contournement des permissions (mode « default » du SDK).
+      canUseTool: this.buildCanUseTool(agent),
+      // [] = aucun réglage de fichier (user/project/local) : un `.claude/settings.json` du dossier
+      // de travail ou de l'utilisateur ne peut ni élargir les outils autorisés ni changer le mode
+      // de permission. Conséquence : pas de CLAUDE.md projet chargé ; l'authentification du compte
+      // Claude local (identifiants) n'en dépend pas.
+      settingSources: [],
+    };
+  }
+
+  private async run(
+    session: Session,
+    agent: AgentSessionConfig,
+    cwd: string,
+    prompt: string,
+  ): Promise<void> {
+    let q: Query | undefined;
+    try {
+      q = this.queryFn({ prompt, options: this.buildOptions(agent, cwd, session.abort) });
+      for await (const message of q) {
+        if (session.finished) break;
+        this.handleMessage(session, message);
+      }
+      this.fail(session, "execution_error", "la session s'est terminée sans résultat");
+    } catch (err) {
+      this.fail(session, "execution_error", errorMessage(err));
+    } finally {
+      try {
+        q?.close();
+      } catch {
+        // Fermeture au mieux : le sous-processus peut déjà être terminé.
+      }
+    }
+  }
+
+  private status(session: Session, activity: AgentActivity, detail?: string): void {
+    this.emit({
+      type: "agent.status",
+      agentId: session.agentId,
+      activity,
+      ...(detail ? { detail } : {}),
+      taskId: session.taskId,
+    });
+  }
+
+  private handleMessage(session: Session, message: SDKMessage): void {
+    const { agentId, taskId } = session;
+    if (message.type === "assistant") {
+      for (const block of message.message.content as unknown as Array<Record<string, unknown>>) {
+        if (block.type === "text" && typeof block.text === "string") {
+          const text = truncate(block.text);
+          this.emit({
+            type: "agent.message",
+            agentId,
+            taskId,
+            text: text.value,
+            truncated: text.truncated,
+          });
+        } else if (block.type === "tool_use" && typeof block.id === "string") {
+          const tool = String(block.name);
+          const input = truncateDeep(block.input);
+          this.emit({
+            type: "agent.tool_use",
+            agentId,
+            taskId,
+            toolUseId: block.id,
+            tool,
+            input: input.value,
+            truncated: input.truncated,
+          });
+          const { activity, detail } = describeToolUse(tool, block.input);
+          this.status(session, activity, detail);
+        }
+        // Les blocs `thinking` ne sont volontairement pas transmis.
+      }
+    } else if (message.type === "user") {
+      const content: unknown = message.message.content;
+      if (!Array.isArray(content)) return;
+      let sawResult = false;
+      for (const block of content as Array<Record<string, unknown>>) {
+        if (block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
+        sawResult = true;
+        const text = truncate(flattenToolResultContent(block.content));
+        this.emit({
+          type: "agent.tool_result",
+          agentId,
+          taskId,
+          toolUseId: block.tool_use_id,
+          isError: block.is_error === true,
+          content: text.value,
+          truncated: text.truncated,
+        });
+      }
+      if (sawResult) this.status(session, "thinking");
+    } else if (message.type === "result") {
+      const usage: TaskUsage = {
+        inputTokens: message.usage?.input_tokens ?? 0,
+        outputTokens: message.usage?.output_tokens ?? 0,
+        cacheReadInputTokens: message.usage?.cache_read_input_tokens ?? 0,
+        cacheCreationInputTokens: message.usage?.cache_creation_input_tokens ?? 0,
+        costUsd: message.total_cost_usd ?? 0,
+        durationMs: message.duration_ms ?? 0,
+        numTurns: message.num_turns ?? 0,
+      };
+      if (message.subtype === "success" && !message.is_error) {
+        const result = truncate(message.result);
+        this.finish(session, [
+          {
+            type: "task.completed",
+            taskId,
+            agentId,
+            result: result.value,
+            truncated: result.truncated,
+            usage,
+          },
+          { type: "agent.status", agentId, activity: "done", taskId },
+        ]);
+      } else if (message.subtype === "error_max_turns") {
+        this.fail(session, "max_turns", "nombre maximal de tours atteint", usage);
+      } else {
+        const detail =
+          message.subtype === "success"
+            ? message.result
+            : message.errors?.join(" ; ") || message.subtype;
+        this.fail(session, "execution_error", detail || "erreur d'exécution", usage);
+      }
+    }
+  }
+}
