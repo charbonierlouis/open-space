@@ -40,6 +40,17 @@ pnpm dev
 - App web : http://localhost:3000
 - Bridge : `ws://127.0.0.1:4317` (port modifiable via `OPEN_SPACE_BRIDGE_PORT`)
 
+Variables d'environnement du bridge :
+
+| Variable                     | Rôle                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------- |
+| `OPEN_SPACE_BRIDGE_PORT`     | Port du serveur WebSocket (défaut `4317`)                                                    |
+| `OPEN_SPACE_ALLOWED_ORIGINS` | Origins supplémentaires autorisées, séparées par des virgules (ex. `https://app.vercel.app`) |
+| `OPEN_SPACE_BRIDGE_TOKEN`    | Fixe le token d'appairage (dev/tests) ; sinon généré et affiché à chaque démarrage           |
+
+Le bridge refuse toute connexion dont l'`Origin` n'est pas autorisée (403), y compris les clients
+sans en-tête `Origin`. Le token affiché au démarrage se colle dans l'app pour l'appairage.
+
 ## Scripts
 
 | Commande         | Description                               |
