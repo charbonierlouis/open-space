@@ -19,7 +19,6 @@ beforeEach(() => {
 });
 
 const options = (over: Partial<ToolGuardOptions> = {}): ToolGuardOptions => ({
-  workspaceRoot: root,
   cwd,
   allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "LS", "Bash"],
   toolApproval: "ask_always",

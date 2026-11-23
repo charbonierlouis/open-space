@@ -36,7 +36,6 @@ export interface SessionCore {
   respondToPermission: RespondToPermission;
   replayPendingPermissions: ReplayPendingPermissions;
   shutdown: Shutdown;
-  pool: SessionPool;
   /** Nombre de sessions actives. */
   readonly activeCount: number;
   /** Nombre de boucles de lecture réellement actives (inclut les sessions interrompues pas encore arrêtées). */
@@ -68,7 +67,6 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     respondToPermission: new RespondToPermission(desk),
     replayPendingPermissions: new ReplayPendingPermissions(desk),
     shutdown: new Shutdown(pool, runs, interruptAgent, scheduler),
-    pool,
     get activeCount() {
       return pool.activeCount;
     },

@@ -192,6 +192,26 @@ export default tseslint.config(
       ],
     },
   },
+  // Doubles en mémoire (`src/testing/**`) : importables par les tests de domain / application, donc
+  // eux-mêmes limités au domaine et à l'application (ni infrastructure, ni interface, ni SDK).
+  // Les assemblages de bout en bout vivent à côté des tests serveur, pas ici.
+  {
+    files: ["apps/bridge/src/testing/**/*.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "testing (doubles en mémoire)",
+          relativeTargets: [
+            layerTarget(BRIDGE_SRC, "domain"),
+            layerTarget(BRIDGE_SRC, "application"),
+            layerTarget(BRIDGE_SRC, "testing"),
+          ],
+          packages: [SHARED, VITEST, "^node:path(?:/posix)?$"],
+        },
+      ],
+    },
+  },
   // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.
   {
     files: ["apps/bridge/src/application/**/*.test.ts"],

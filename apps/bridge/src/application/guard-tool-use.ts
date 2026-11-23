@@ -19,8 +19,6 @@ import { isAutoExecutedSegment, isGitSegment } from "../domain/workspace/protect
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 
 export interface ToolGuardOptions extends ToolPolicy {
-  /** Racine autorisée (déjà résolue par `resolveWorkspaceRoot`). */
-  workspaceRoot: string;
   /**
    * Dossier de travail de la session (réel, dans la racine). Les outils fichiers y sont confinés :
    * un agent d'un bureau n'accède pas au dossier d'un autre bureau de la même racine.

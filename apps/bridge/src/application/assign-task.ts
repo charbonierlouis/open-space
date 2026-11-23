@@ -1,5 +1,6 @@
 import type { Id, TaskRejectionReason } from "@open-space/shared/domain";
-import { AgentSession } from "../domain/sessions/agent-session";
+import { errorMessage } from "../domain/errors";
+import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
 import { activityChanged } from "../domain/sessions/events";
 import type { SessionSpec } from "../domain/sessions/session-spec";
@@ -32,10 +33,6 @@ export interface AssignTaskDeps {
   workspaceRoot: string;
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Affecte une tâche à un agent : vérifie dans l'ordre task_already_running, agent_busy,
  * capacity_reached puis le dossier de travail ; sinon démarre la session et lit ses messages.
@@ -54,8 +51,7 @@ export class AssignTask {
     const cwd = resolveWorkingDirectory(fs, this.deps.workspaceRoot, spec.workingDirectory);
     if (!cwd.ok) return reject("invalid_working_directory", cwd.message);
 
-    const session = new AgentSession(taskId, spec);
-    pool.register(session);
+    const session = pool.start(taskId, spec);
     const signal = runs.open(session);
     publisher.publish({ kind: "TaskStarted", taskId, agentId });
     publisher.publish(activityChanged(session, "thinking"));
@@ -91,9 +87,9 @@ export class AssignTask {
 
   /** Décisions du cœur pendant l'exécution : garde d'outils (confinement) et demandes à l'utilisateur. */
   private callbacks(session: AgentSession, cwd: string): SessionCallbacks {
-    const { fs, requestPermission, workspaceRoot } = this.deps;
+    const { fs, requestPermission } = this.deps;
     const { allowedTools, toolApproval } = session.spec;
-    const guardOptions = { workspaceRoot, cwd, allowedTools, toolApproval };
+    const guardOptions = { cwd, allowedTools, toolApproval };
     return {
       guard: async (call) => guardToolUse(fs, guardOptions, call.tool, call.input),
       askPermission: (ask, signal) => requestPermission.execute(session, ask, signal),

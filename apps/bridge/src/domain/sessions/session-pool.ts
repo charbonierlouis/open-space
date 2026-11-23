@@ -1,5 +1,6 @@
 import type { Id, TaskRejectionReason } from "@open-space/shared/domain";
-import type { AgentSession } from "./agent-session";
+import { AgentSession } from "./agent-session";
+import type { SessionSpec } from "./session-spec";
 
 /** Refus d'une affectation : raison typée et message lisible. */
 export interface AssignmentRejection {
@@ -15,6 +16,8 @@ export interface AssignmentRejection {
 export class SessionPool {
   private readonly active = new Map<Id, AgentSession>();
   private readonly stopping = new Map<Id, AgentSession>();
+  /** Capacité de terminer chaque session : détenue par le pool seul. */
+  private readonly ends = new WeakMap<AgentSession, () => boolean>();
   private isClosing = false;
 
   constructor(private readonly capacity: number) {}
@@ -78,19 +81,30 @@ export class SessionPool {
     return null;
   }
 
-  register(session: AgentSession): void {
+  /**
+   * Crée et enregistre la session d'une tâche. Lève une erreur (message de `admit`) si
+   * l'affectation serait refusée : le pool ne peut jamais dépasser sa capacité ni héberger deux
+   * sessions pour un agent ou une tâche.
+   */
+  start(taskId: Id, spec: SessionSpec): AgentSession {
+    const rejection = this.admit(taskId, spec.agentId);
+    if (rejection) throw new Error(rejection.message);
+    const { session, end } = AgentSession.open(taskId, spec);
+    this.ends.set(session, end);
     this.active.set(session.agentId, session);
+    return session;
   }
 
-  /** Termine la session et libère son slot. `false` si elle était déjà terminée. */
+  /** Termine la session et libère son slot. `false` si elle était déjà terminée ou inconnue. */
   finish(session: AgentSession): boolean {
-    if (!session.finish()) return false;
+    if (!this.ends.get(session)?.()) return false;
     if (this.active.get(session.agentId) === session) this.active.delete(session.agentId);
     return true;
   }
 
   /** La session (déjà terminée) tourne encore : l'agent reste occupé et compte dans la capacité. */
   markStopping(session: AgentSession): void {
+    if (!session.finished) throw new Error("seule une session terminée peut passer en arrêt");
     this.stopping.set(session.agentId, session);
   }
 

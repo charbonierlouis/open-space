@@ -4,11 +4,12 @@ import type {
   LaunchRequest,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
+import { errorMessage } from "../../domain/errors";
 import { autoApprovedTools } from "../../domain/permissions/approval-policy";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
-import { errorMessage, mapSdkMessage } from "./sdk-message-mapper";
+import { mapSdkMessage } from "./sdk-message-mapper";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
@@ -27,11 +28,19 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     if (signal.aborted) forwardAbort();
     else signal.addEventListener("abort", forwardAbort, { once: true });
 
-    const q = this.queryFn({
-      prompt: request.prompt,
-      options: this.buildOptions(request, callbacks, abort),
-    });
-    return stream(q, () => signal.removeEventListener("abort", forwardAbort));
+    const removeListener = () => signal.removeEventListener("abort", forwardAbort);
+    let q: Query;
+    try {
+      q = this.queryFn({
+        prompt: request.prompt,
+        options: this.buildOptions(request, callbacks, abort),
+      });
+    } catch (err) {
+      // Pas de flux à fermer : l'écouteur ne doit pas rester accroché au signal de la session.
+      removeListener();
+      throw err;
+    }
+    return stream(q, removeListener);
   }
 
   private buildOptions(

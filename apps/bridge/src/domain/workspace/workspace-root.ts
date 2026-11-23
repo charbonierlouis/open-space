@@ -6,11 +6,14 @@ const DRIVE_SEGMENT = /^[A-Za-z]:$/;
 /**
  * Invariants de la racine des espaces de travail : jamais la racine du système de fichiers (ou
  * d'un lecteur), le dossier personnel lui-même ni l'un de ses ancêtres. Chemins absolus
- * normalisés ; lève une erreur au premier invariant violé.
+ * normalisés ; lève une erreur au premier invariant violé. Avec le séparateur Windows (`\`), les
+ * segments sont comparés sans tenir compte de la casse.
  */
 export function assertWorkspaceRootAllowed(root: string, home: string, separator = "/"): void {
-  const rootSegments = pathSegments(root, separator);
-  const homeSegments = pathSegments(home, separator);
+  // Les systèmes de fichiers Windows (séparateur `\`) ignorent la casse ; POSIX la respecte.
+  const fold = (segment: string) => (separator === "\\" ? segment.toLowerCase() : segment);
+  const rootSegments = pathSegments(root, separator).map(fold);
+  const homeSegments = pathSegments(home, separator).map(fold);
   const isFilesystemRoot =
     rootSegments.length === 0 ||
     (rootSegments.length === 1 && DRIVE_SEGMENT.test(rootSegments[0] ?? ""));

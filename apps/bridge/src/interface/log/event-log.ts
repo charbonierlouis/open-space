@@ -1,9 +1,7 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
-import { shortenForLog, summarizeToolInput } from "../../domain/sessions/tool-target";
+import { shortenSummary, summarizeToolInput } from "../../domain/sessions/tool-target";
 
-export { summarizeToolInput };
-
-const short = shortenForLog;
+const short = shortenSummary;
 
 /**
  * Formate un événement en une ligne de log lisible (`[agent-1] tool_use Read src/a.ts`), ou

@@ -2,11 +2,6 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { TaskUsage } from "@open-space/shared/domain";
 import type { SessionMessage, ToolResult } from "../../domain/sessions/session-message";
 
-/** Texte d'une erreur inconnue. */
-export function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** Aplatit le contenu d'un bloc `tool_result` (chaîne ou blocs) en texte. */
 export function flattenToolResultContent(content: unknown): string {
   if (typeof content === "string") return content;

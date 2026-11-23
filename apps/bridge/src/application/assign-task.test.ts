@@ -72,7 +72,7 @@ describe("AssignTask — démarrage", () => {
 
   it("refuse toute affectation après l'arrêt demandé", () => {
     const h = createHarness();
-    h.core.pool.beginClosing();
+    void h.core.shutdown.execute();
     h.core.assignTask.execute(assignCommand());
     expect(h.publisher.events).toEqual([
       expect.objectContaining({ kind: "TaskRejected", reason: "capacity_reached" }),

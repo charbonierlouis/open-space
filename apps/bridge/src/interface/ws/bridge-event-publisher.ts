@@ -1,6 +1,7 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
 import type { DomainEventPublisher } from "../../application/ports/domain-event-publisher";
 import type { Logger } from "../../application/ports/logger";
+import { errorMessage } from "../../domain/errors";
 import type { DomainEvent } from "../../domain/events";
 import { toBridgeEvent } from "./event-mapper";
 
@@ -19,8 +20,7 @@ export class BridgeEventPublisher implements DomainEventPublisher {
     try {
       this.emit(toBridgeEvent(event));
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      this.logger.error(`Erreur lors de l'émission d'un événement : ${reason}`);
+      this.logger.error(`Erreur lors de l'émission d'un événement : ${errorMessage(err)}`);
     }
   }
 }
