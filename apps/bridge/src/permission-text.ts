@@ -3,12 +3,15 @@ import { MAX_EVENT_TEXT_LENGTH, MAX_PERMISSION_TITLE_LENGTH } from "@open-space/
 import { truncate, type Truncated } from "./truncate";
 
 /**
- * Caractères de contrôle (C0, DEL, C1) et de direction bidirectionnelle (U+200E/F, U+202A–E,
- * U+2066–9) : ils permettraient de masquer ou d'inverser du texte affiché à l'utilisateur.
+ * Caractères de contrôle (C0, DEL, C1), de direction bidirectionnelle (U+061C, U+200E/F,
+ * U+202A–E, U+2066–9), invisibles (U+200B–D, U+2060, U+FEFF) et séparateurs de ligne
+ * (U+2028/9) : ils permettraient de masquer, d'inverser ou de repousser hors de la vue du texte
+ * affiché à l'utilisateur.
  */
-const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+const CONTROL_OR_BIDI =
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
 const CONTROL_OR_BIDI_EXCEPT_NEWLINE =
-  /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+  /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
 
 const marker = (char: string): string =>
   `[U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`;
@@ -115,9 +118,40 @@ export function permissionDetail(
       truncated: cmd.truncated || desc.truncated,
     };
   }
+  const content = writtenContentOf(tool, input);
+  if (content !== null) {
+    // Outils d'écriture : le chemin puis le CONTENU écrit, coupé au milieu (fin visible), pour ne
+    // pas approuver un fichier dont la fin resterait cachée.
+    const target = neutralizeText(toolTargetOf(input), true);
+    const prefix = target === "" ? "" : `${target}\n\n`;
+    const room = MAX_EVENT_TEXT_LENGTH - prefix.length;
+    if (room <= 0) return truncate(target);
+    const body = truncateMiddle(
+      content === "" ? "(contenu vide)" : neutralizeText(content, true),
+      room,
+    );
+    return { value: `${prefix}${body.value}`, truncated: body.truncated };
+  }
   const text = neutralizeText(
     toolTargetOf(input) || (typeof decisionReason === "string" ? decisionReason : ""),
     true,
   );
   return text === "" ? undefined : truncate(text);
+}
+
+/** Contenu écrit par un outil d'écriture (texte lisible), `null` pour les autres outils. */
+function writtenContentOf(tool: string, input: Record<string, unknown>): string | null {
+  if (tool === "Write") return str(input, "content");
+  if (tool === "NotebookEdit") return str(input, "new_source");
+  const edit = (e: Record<string, unknown>) =>
+    `Remplacer :\n${str(e, "old_string")}\nPar :\n${str(e, "new_string")}`;
+  if (tool === "Edit") return edit(input);
+  if (tool === "MultiEdit") {
+    const edits = Array.isArray(input.edits) ? input.edits : [];
+    return edits
+      .filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
+      .map(edit)
+      .join("\n\n");
+  }
+  return null;
 }

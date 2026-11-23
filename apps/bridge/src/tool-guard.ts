@@ -1,7 +1,7 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { READ_ONLY_TOOLS, type ToolApprovalPolicy } from "@open-space/shared";
 import path from "node:path";
-import { isPathInsideWorkspace } from "./workspace";
+import { isPathInsideWorkspace, resolveTargetRealPath } from "./workspace";
 
 /**
  * Outils de fichiers confinés au dossier de travail de la session, avec les champs d'`input` qui contiennent un
@@ -17,6 +17,16 @@ const FILE_TOOL_PATH_FIELDS: Record<string, { fields: string[]; optional: boolea
   Grep: { fields: ["path"], optional: true },
   LS: { fields: ["path"], optional: true },
 };
+
+/** Outils qui écrivent dans un fichier. */
+const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * Fichiers et dossiers (relatifs au dossier de travail) dont le contenu s'exécute tout seul chez
+ * l'utilisateur, hors de tout confinement : à l'ouverture de l'éditeur, à l'entrée dans le dossier,
+ * à un commit… Une écriture y est toujours soumise à l'utilisateur, même pour un outil autorisé.
+ */
+const AUTO_EXECUTED_PATHS = [".envrc", ".vscode", ".idea", ".husky", ".devcontainer"];
 
 export interface ToolGuardOptions {
   /** Racine autorisée (déjà résolue par `resolveWorkspaceRoot`). */
@@ -63,6 +73,8 @@ export function decideToolUse(
 ): Decision {
   const confinement = checkConfinement(options, toolName, input);
   if (confinement) return confinement;
+  // Écriture dans un fichier exécuté automatiquement : toujours demander (avant l'auto-approbation).
+  if (writesAutoExecutedFile(options, toolName, input)) return { decision: "ask" };
   if (INTERACTIVE_TOOLS.has(toolName)) {
     return {
       decision: "deny",
@@ -101,6 +113,14 @@ function checkConfinement(
     // (sinon `~/.bashrc` serait vu comme `<cwd>/~/.bashrc`).
     if (value.startsWith("~")) return outside;
     if (!isPathInsideWorkspace(options.cwd, options.cwd, value)) return outside;
+    // `.git/` (hooks, config…) : son contenu peut exécuter du code à la prochaine commande git
+    // de l'utilisateur. Écriture refusée définitivement, liens symboliques compris.
+    if (WRITE_TOOLS.has(toolName) && relativeSegments(options.cwd, value).includes(".git")) {
+      return {
+        decision: "deny",
+        reason: `L'outil « ${toolName} » ne peut pas modifier le dossier .git (ses hooks exécuteraient du code hors du dossier de travail).`,
+      };
+    }
   }
   if (!found && !spec.optional) return outside;
 
@@ -120,6 +140,35 @@ function checkConfinement(
     }
   }
   return null;
+}
+
+/** Segments du chemin réel visé, relatifs au dossier de travail (vide si non résoluble). */
+function relativeSegments(cwd: string, target: string): string[] {
+  const real = resolveTargetRealPath(cwd, target);
+  if (real === null) return [];
+  return path
+    .relative(cwd, real)
+    .split(path.sep)
+    .filter((s) => s !== "");
+}
+
+/** Vrai si un outil d'écriture vise un fichier exécuté automatiquement (`AUTO_EXECUTED_PATHS`). */
+function writesAutoExecutedFile(
+  options: ToolGuardOptions,
+  toolName: string,
+  input: unknown,
+): boolean {
+  if (!WRITE_TOOLS.has(toolName)) return false;
+  const spec = FILE_TOOL_PATH_FIELDS[toolName];
+  if (!spec || typeof input !== "object" || input === null) return false;
+  const record = input as Record<string, unknown>;
+  return spec.fields.some((field) => {
+    const value = record[field];
+    if (typeof value !== "string" || value === "") return false;
+    const segments = relativeSegments(options.cwd, value);
+    // N'importe où dans l'arborescence (un sous-projet a aussi son .vscode / .envrc).
+    return segments.some((s) => AUTO_EXECUTED_PATHS.includes(s));
+  });
 }
 
 /**

@@ -184,3 +184,41 @@ describe("hook PreToolUse", () => {
     expect(await call("Bash", { command: "ls" })).toEqual({});
   });
 });
+
+describe("fichiers qui exécutent du code chez l'utilisateur", () => {
+  beforeEach(() => {
+    mkdirSync(path.join(cwd, ".git", "hooks"), { recursive: true });
+    // Lien symbolique interne vers .git/hooks : ne doit pas permettre de contourner le refus.
+    symlinkSync(path.join(cwd, ".git", "hooks"), path.join(cwd, "raccourci"));
+  });
+
+  it.each([
+    ["Write", { file_path: ".git/hooks/pre-commit" }],
+    ["Edit", { file_path: ".git/config" }],
+    ["Write", { file_path: "raccourci/post-checkout" }],
+    ["Write", { file_path: "$ROOT/projet/.git/hooks/x" }],
+    ["MultiEdit", { file_path: "sous/.git/config" }], // sous-dépôt
+  ])("%s %j : écriture dans .git refusée, même autorisée", (tool, input) => {
+    expect(decide(tool, input)).toBe("deny");
+  });
+
+  it("la lecture de .git reste possible", () => {
+    expect(decide("Read", { file_path: ".git/config" })).toBe("none");
+  });
+
+  it.each([
+    ["Write", { file_path: ".envrc" }],
+    ["Write", { file_path: ".vscode/tasks.json" }],
+    ["Edit", { file_path: "app/.husky/pre-commit" }],
+    ["Write", { file_path: ".devcontainer/devcontainer.json" }],
+    ["Write", { file_path: ".idea/workspace.xml" }],
+  ])("%s %j : toujours soumis à l'utilisateur, même auto-approuvé", (tool, input) => {
+    expect(decide(tool, input)).toBe("ask");
+    expect(decide(tool, input, ALL, "auto_read_only")).toBe("ask");
+  });
+
+  it("un fichier ordinaire reste auto-approuvé", () => {
+    expect(decide("Write", { file_path: "src/index.ts" })).toBe("none");
+    expect(decide("Read", { file_path: ".vscode/settings.json" })).toBe("none");
+  });
+});

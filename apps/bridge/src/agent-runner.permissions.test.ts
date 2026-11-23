@@ -435,7 +435,8 @@ describe("texte de la demande : ce que l'utilisateur voit", () => {
     void ctx.canUseTool()("Mystere", {}, { ...opts, decisionReason: "Raison du SDK" });
     void ctx.canUseTool()("Mystere2", {}, opts);
     const [write, fetch, mystery, none] = ctx.requests();
-    expect(write!.detail).toBe("src/a.ts");
+    // Outil d'écriture : le chemin puis le contenu écrit (ici absent).
+    expect(write!.detail).toBe("src/a.ts\n\n(contenu vide)");
     expect(fetch!.detail).toBe("https://exemple.org/x");
     expect(mystery!.detail).toBe("Raison du SDK");
     expect(none).not.toHaveProperty("detail");
