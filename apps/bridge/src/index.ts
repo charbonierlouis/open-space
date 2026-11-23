@@ -1,14 +1,31 @@
 import { PROTOCOL_VERSION } from "@open-space/shared";
 import { loadConfig } from "./config";
+import { BRIDGE_VERSION, createBridgeServer } from "./server";
 
-const BRIDGE_VERSION = "0.0.0";
-
-function main(): void {
+async function main(): Promise<void> {
   const config = loadConfig();
+  const server = await createBridgeServer(config);
 
   console.log(`Open Space bridge v${BRIDGE_VERSION} (protocole v${PROTOCOL_VERSION})`);
-  console.log(`Configuration : ws://${config.host}:${config.port}`);
-  console.log("Le serveur WebSocket et l'intégration Claude arrivent dans les issues #2 et #3.");
+  console.log(`Écoute sur ws://${config.host}:${server.port}`);
+  console.log(`Origins autorisées : ${config.allowedOrigins.join(", ")}`);
+  console.log("");
+  console.log("Token d'appairage (à coller dans l'app) :");
+  console.log(`  ${server.token}`);
+  console.log("");
+
+  let stopping = false;
+  const shutdown = (signal: string): void => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`${signal} reçu, arrêt du bridge…`);
+    void server.close().then(() => process.exit(0));
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-main();
+main().catch((err: unknown) => {
+  console.error("Échec du démarrage du bridge :", err instanceof Error ? err.message : err);
+  process.exit(1);
+});

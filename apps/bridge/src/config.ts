@@ -1,15 +1,29 @@
-import { DEFAULT_BRIDGE_PORT } from "@open-space/shared";
+import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared";
 
 export interface BridgeConfig {
   port: number;
   host: string;
+  /** Origins autorisées (défauts + `OPEN_SPACE_ALLOWED_ORIGINS`), comparaison exacte. */
+  allowedOrigins: readonly string[];
+  /** Token fixé via `OPEN_SPACE_BRIDGE_TOKEN` (dev/tests) ; sinon généré au démarrage. */
+  token?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
   const port = Number(env.OPEN_SPACE_BRIDGE_PORT ?? DEFAULT_BRIDGE_PORT);
-  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+  // Le port 0 (port éphémère) est toléré pour les tests.
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`OPEN_SPACE_BRIDGE_PORT invalide : ${env.OPEN_SPACE_BRIDGE_PORT}`);
   }
+
+  const extraOrigins = (env.OPEN_SPACE_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin !== "");
+  const allowedOrigins = [...new Set([...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins])];
+
+  const token = env.OPEN_SPACE_BRIDGE_TOKEN?.trim() || undefined;
+
   // Le bridge n'écoute que sur la boucle locale : il ne doit jamais être exposé sur le réseau.
-  return { port, host: "127.0.0.1" };
+  return { port, host: "127.0.0.1", allowedOrigins, token };
 }
