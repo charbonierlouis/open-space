@@ -21,12 +21,34 @@ export interface Office {
   seats: number;
 }
 
+/**
+ * Politique d'approbation des outils d'un agent (validation par le manager, #4). À ne pas
+ * confondre avec le `permissionMode` du SDK Claude Agent, que le bridge fixe toujours à `default`.
+ *  - `ask_always` : seuls les `allowedTools` de l'agent sont exécutés sans demande ; tout autre
+ *    outil fait l'objet d'une `permission.request` à l'utilisateur.
+ *  - `auto_read_only` : comme `ask_always`, mais les outils en lecture seule (`READ_ONLY_TOOLS`)
+ *    sont aussi exécutés sans demande, même s'ils ne figurent pas dans `allowedTools`.
+ * Dans les deux cas, le confinement des outils fichiers au dossier de travail reste un refus
+ * définitif : un accès hors du dossier n'est jamais soumis à l'utilisateur.
+ */
+export type ToolApprovalPolicy = "ask_always" | "auto_read_only";
+
+/**
+ * Outils en lecture seule auto-approuvés par la politique `auto_read_only` (lecture locale,
+ * confinée au dossier de travail). `WebFetch` / `WebSearch` n'en font volontairement pas partie :
+ * une requête réseau peut faire fuiter des données.
+ */
+export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", "LS"];
+
 export interface Agent {
   id: Id;
   name: string;
   role: string;
   systemPrompt: string;
+  /** Outils exécutés sans demande (noms d'outils du SDK). */
   allowedTools: string[];
+  /** Que faire des outils hors `allowedTools` (voir `ToolApprovalPolicy`). */
+  toolApproval: ToolApprovalPolicy;
   model: string;
   officeId: Id | null;
   appearance: {
