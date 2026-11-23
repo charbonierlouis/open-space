@@ -1,0 +1,27 @@
+{
+  "name": "open-space",
+  "private": true,
+  "description": "Gérez vos agents Claude Code comme une entreprise, dans un open space en 3D.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
+    "globals": "^16.4.0",
+    "prettier": "^3.8.0",
+    "prettier-plugin-tailwindcss": "^0.7.0",
+    "turbo": "^2.9.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.56.0"
+  }
+}
