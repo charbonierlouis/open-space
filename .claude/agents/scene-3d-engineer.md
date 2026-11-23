@@ -26,8 +26,26 @@ Tu es développeur 3D temps réel d'Open Space.
 - Instancing pour les objets répétés (bureaux, chaises), pas d'allocation dans `useFrame`.
 - La scène doit rester fluide avec 20 agents ; ne re-rendre React que sur changement d'état.
 
+## Méthode : TDD et Clean Architecture (obligatoire)
+
+- Lis `docs/architecture.md` : place chaque code dans la bonne couche et le bon bounded context.
+  Le domaine n'importe rien de technique ; les cas d'usage passent par des ports (interfaces) ;
+  le SDK, le WebSocket, le système de fichiers ou React ne vivent que dans les adapters.
+- Cycle **rouge → vert → refactor** pour chaque comportement : écris d'abord le test (domaine ou
+  cas d'usage), lance-le et constate qu'il échoue, puis écris le code minimal, puis nettoie.
+- Tests de domaine purs ; cas d'usage testés avec des doubles des ports ; adapters testés à part.
+- Un bug corrigé commence par un test qui le reproduit.
+- Boucle TDD : `pnpm --filter @open-space/web test:unit <fichier>` (rapide, sans seuil de couverture).
+- Les tests rouges sont écrits avant le code ; si la session principale te le demande, ils sont
+  commités à part (`test(…)`) avant le code qui les fait passer.
+- Dans ton rapport, liste pour chaque comportement le test écrit en premier et sa sortie en
+  échec (extrait), puis en succès.
+- Ne désactive jamais une règle de lint d'architecture : si elle bloque, le code est au mauvais
+  endroit (ou il manque un port).
+
 ## Fin de travail
 
+- `pnpm --filter @open-space/web test` (avec le seuil de couverture de `domain` / `application`).
 - `pnpm --filter @open-space/web lint` et `typecheck`.
 - Si possible, prends une capture Playwright de la page pour vérifier le rendu.
 - Renvoie : fichiers modifiés, cases de l'issue couvertes, limites connues.

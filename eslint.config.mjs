@@ -2,17 +2,178 @@
 // L'app Next.js (apps/web) a sa propre configuration basée sur eslint-config-next.
 import js from "@eslint/js";
 import globals from "globals";
+import { builtinModules } from "node:module";
+import path from "node:path";
 import tseslint from "typescript-eslint";
+import {
+  EFFECT_GLOBALS,
+  EFFECT_PROPERTIES,
+  EFFECT_SYNTAX,
+  NO_VI_MOCK,
+  layerBoundaries,
+  layerTarget,
+} from "./tooling/eslint/layer-boundaries.mjs";
+
+// ---------------------------------------------------------------------------------------------
+// Règle de dépendance entre couches (ADR : docs/architecture.md).
+//   domain ← application ← infrastructure / interface, jamais l'inverse.
+// Les motifs sont des expressions régulières appliquées au spécificateur d'import tel qu'écrit
+// (`ws`, `node:fs`, `../infrastructure/x`…) : ils valent quel que soit le niveau d'imbrication et
+// donnent un message explicite. La liste blanche stricte (relatifs **résolus** dans les couches
+// permises, paquets autorisés) est la règle locale `layers/allowed-imports`
+// (tooling/eslint/layer-boundaries.mjs). `import type` d'un module interdit est aussi refusé.
+// Ne jamais désactiver ces règles localement : si l'une bloque, le code est dans la mauvaise couche.
+// ---------------------------------------------------------------------------------------------
+
+const escape = (name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const builtins = builtinModules.filter((name) => !name.startsWith("_")).map(escape);
+
+/** Tout module Node : `node:xxx` ou nom nu (`fs`, `fs/promises`, `path`…). */
+const NODE_BUILTIN = `^(?:node:.*|(?:${builtins.join("|")})(?:/.*)?)$`;
+/** Modules Node d'entrée/sortie (fichiers, réseau, processus, système). */
+const NODE_IO = `^(?:node:)?(?:fs|fs/promises|net|http|https|http2|tls|dgram|dns|dns/promises|child_process|cluster|worker_threads|os|readline|repl|inspector|vm)(?:/.*)?$`;
+const CLAUDE_SDK = "^@anthropic-ai/";
+const WS = "^ws(?:/.*)?$";
+
+const pattern = (regex, message) => ({ regex, message });
+
+const P = {
+  sdk: pattern(
+    CLAUDE_SDK,
+    "Le SDK Claude est un détail d'infrastructure : passer par un port (ex. AgentSessionLauncher).",
+  ),
+  ws: pattern(WS, "`ws` relève de la couche interface (serveur WebSocket) : passer par un port."),
+  nodeAll: pattern(
+    NODE_BUILTIN,
+    "Le domaine est pur : aucun module Node (fichiers, chemins, crypto, horloge passent par des ports).",
+  ),
+  nodeIo: pattern(
+    NODE_IO,
+    "Pas d'entrée/sortie dans la couche application : passer par un port implémenté en infrastructure.",
+  ),
+  upperFromDomain: pattern(
+    "(?:^|/)(?:application|infrastructure|interface)(?:/|$)",
+    "Le domaine ne dépend d'aucune autre couche (domain ← application ← infrastructure / interface).",
+  ),
+  upperFromApplication: pattern(
+    "(?:^|/)(?:infrastructure|interface)(?:/|$)",
+    "La couche application ne dépend que du domaine et de ses ports, jamais des adapters.",
+  ),
+  // Anticipe la séparation de `packages/shared` (voir l'ADR) : les DTO de transport restent aux
+  // frontières (interface / infrastructure).
+  contracts: pattern(
+    "^@open-space/shared/contracts(?:/.*)?$",
+    "Les contrats de transport (protocole WebSocket) sont des DTO : les traduire en interface, pas dans le cœur.",
+  ),
+};
+
+/** Racine des sources du bridge, en chemin absolu POSIX échappé pour une expression régulière. */
+const BRIDGE_SRC = escape(
+  path
+    .join(import.meta.dirname, "apps/bridge/src")
+    .split(path.sep)
+    .join("/"),
+);
+const SHARED = "^@open-space/shared(?:/|$)";
+const VITEST = "^vitest(?:/|$)";
+
+/** Globals interdits dans le domaine du bridge : effets de bord, non-déterminisme, `Buffer`. */
+const DOMAIN_RESTRICTED_GLOBALS = [
+  ...EFFECT_GLOBALS,
+  { name: "Buffer", message: "« Buffer » est propre à Node : le domaine est du TypeScript pur." },
+];
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "apps/web/**"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**", "apps/web/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    plugins: { layers: layerBoundaries },
     languageOptions: { globals: globals.node },
     rules: {
       "@typescript-eslint/consistent-type-imports": "error",
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+  // Bridge — domaine : pur, sans I/O, sans SDK, sans couche supérieure.
+  {
+    files: ["apps/bridge/src/domain/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [P.sdk, P.ws, P.nodeAll, P.upperFromDomain, P.contracts],
+        },
+      ],
+      // Liste blanche : relatifs résolus sous src/domain, shared kernel, Vitest (tests).
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "domain",
+          relativeTargets: [layerTarget(BRIDGE_SRC, "domain")],
+          packages: [SHARED, VITEST],
+        },
+      ],
+      "no-restricted-globals": ["error", ...DOMAIN_RESTRICTED_GLOBALS],
+      "no-restricted-properties": ["error", ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
+    },
+  },
+  // Bridge — application : cas d'usage, orchestrent le domaine via des ports.
+  {
+    files: ["apps/bridge/src/application/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [P.sdk, P.ws, P.nodeIo, P.upperFromApplication, P.contracts] },
+      ],
+      // Liste blanche stricte : relatifs résolus sous src/domain ou src/application, shared,
+      // Vitest (tests), `node:path` (calcul de chemins pur, sans I/O).
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "application",
+          relativeTargets: [
+            layerTarget(BRIDGE_SRC, "domain"),
+            layerTarget(BRIDGE_SRC, "application"),
+          ],
+          packages: [SHARED, VITEST, "^node:path(?:/posix)?$"],
+        },
+      ],
+      "no-restricted-globals": ["error", ...EFFECT_GLOBALS],
+      "no-restricted-properties": ["error", ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
+    },
+  },
+  // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.
+  {
+    files: ["apps/bridge/src/application/**/*.test.ts"],
+    rules: { "no-restricted-properties": ["error", ...EFFECT_PROPERTIES, NO_VI_MOCK] },
+  },
+  // Shared kernel : uniquement des types et des constantes, aucune dépendance (même pas Node).
+  {
+    files: ["packages/shared/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            pattern(
+              "^(?!\\.).+",
+              "packages/shared ne contient que des types et des constantes : aucune dépendance, pas même Node.",
+            ),
+          ],
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        ...["process", "Buffer", "window", "document", "localStorage", "WebSocket", "fetch"].map(
+          (name) => ({
+            name,
+            message: `« ${name} » est propre à un environnement : interdit dans shared.`,
+          }),
+        ),
+      ],
     },
   },
 );

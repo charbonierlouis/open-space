@@ -50,10 +50,15 @@ Déléguer selon les labels (voir le tableau dans `CLAUDE.md`) :
 | `setup`            | session principale  |
 
 - Passer à chaque agent : **le texte complet de l'issue et ses commentaires**, la branche, le
-  sous-ensemble de cases qui le concerne, et les types de `shared` décidés à l'étape 3.
+  sous-ensemble de cases qui le concerne, les types de `shared` décidés à l'étape 3, et la
+  consigne : **TDD obligatoire** (test rouge vu avant le code) et respect de
+  `docs/architecture.md` (couche et bounded context de chaque changement).
+- Chaque critère d'acceptation et chaque case deviennent d'abord des tests qui échouent (domaine
+  ou cas d'usage en priorité), puis le code les fait passer.
 - Lancer en parallèle les agents dont le travail est indépendant (ex. bridge et UI une fois le
   protocole figé) ; en série sinon.
-- Après chaque retour d'agent : vérifier le travail, **cocher sur l'issue** les cases
+- Après chaque retour d'agent : vérifier le travail (dont la preuve du test rouge écrit en
+  premier, et l'absence de logique métier hors du domaine), **cocher sur l'issue** les cases
   réellement terminées (mettre à jour le corps de l'issue en remplaçant `- [ ]` par `- [x]`),
   et mettre à jour les tâches locales.
 - Toute décision ou écart de périmètre (tâche reportée, découverte imprévue) est noté en
@@ -63,6 +68,8 @@ Déléguer selon les labels (voir le tableau dans `CLAUDE.md`) :
 ## 5. Vérifier
 
 - Agent `qa-tester` avec le texte de l'issue : chaque critère d'acceptation doit être prouvé.
+- `pnpm lint` (règle de dépendance entre couches) et le seuil de couverture du domaine et des cas
+  d'usage (`pnpm test`) font partie de `/verify` : jamais contournés.
 - `/verify` doit passer entièrement. En cas d'échec, corriger et relancer (jamais en
   désactivant un test ou une règle).
 
