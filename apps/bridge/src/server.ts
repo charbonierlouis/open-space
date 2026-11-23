@@ -142,6 +142,8 @@ export function createBridgeServer(
           bridgeVersion: BRIDGE_VERSION,
         });
         // Un onglet rechargé ou rouvert retrouve les demandes en cours (cette connexion seulement).
+        // Statut `waiting_permission` d'abord (comme en direct), puis les demandes elles-mêmes.
+        for (const status of runner.pendingPermissionStatuses()) send(ws, status);
         for (const pendingRequest of runner.pendingPermissionRequests()) send(ws, pendingRequest);
         heartbeat = setInterval(() => {
           if (!isAlive) {

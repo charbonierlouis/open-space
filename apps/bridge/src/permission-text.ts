@@ -1,0 +1,123 @@
+/* eslint-disable no-control-regex -- les expressions ciblent précisément les caractères de contrôle */
+import { MAX_EVENT_TEXT_LENGTH, MAX_PERMISSION_TITLE_LENGTH } from "@open-space/shared";
+import { truncate, type Truncated } from "./truncate";
+
+/**
+ * Caractères de contrôle (C0, DEL, C1) et de direction bidirectionnelle (U+200E/F, U+202A–E,
+ * U+2066–9) : ils permettraient de masquer ou d'inverser du texte affiché à l'utilisateur.
+ */
+const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+const CONTROL_OR_BIDI_EXCEPT_NEWLINE =
+  /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
+const marker = (char: string): string =>
+  `[U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`;
+
+/**
+ * Remplace les caractères de contrôle et de direction par un marqueur visible `[U+XXXX]`.
+ * `keepNewlines` : conserve `\n` (les `\r\n` sont d'abord ramenés à `\n`).
+ */
+export function neutralizeText(text: string, keepNewlines = false): string {
+  if (keepNewlines) {
+    return text.replace(/\r\n/g, "\n").replace(CONTROL_OR_BIDI_EXCEPT_NEWLINE, marker);
+  }
+  return text.replace(CONTROL_OR_BIDI, marker);
+}
+
+/** Texte d'une seule ligne : espaces réduits, puis caractères dangereux neutralisés. */
+export function singleLine(text: string): string {
+  return neutralizeText(text.replace(/\s+/g, " ").trim());
+}
+
+/**
+ * Coupe au milieu : début + `[…N caractères omis…]` + fin, pour ne jamais cacher la fin d'une
+ * commande (`echo <long>; rm -rf ~`). Résultat d'au plus `max` caractères.
+ */
+export function truncateMiddle(
+  text: string,
+  max: number = MAX_EVENT_TEXT_LENGTH,
+): Truncated<string> {
+  if (text.length <= max) return { value: text, truncated: false };
+  const label = (omitted: number) => `[…${omitted} caractères omis…]`;
+  // Le nombre de caractères omis ne dépasse pas `text.length` : borne haute de la longueur du marqueur.
+  const keep = Math.max(2, max - label(text.length).length);
+  let head = Math.ceil(keep / 2);
+  let tailStart = text.length - Math.floor(keep / 2);
+  // Pas de coupe au milieu d'une paire de substitution UTF-16.
+  const last = text.charCodeAt(head - 1);
+  if (last >= 0xd800 && last <= 0xdbff) head -= 1;
+  const first = text.charCodeAt(tailStart);
+  if (first >= 0xdc00 && first <= 0xdfff) tailStart += 1;
+  const omitted = tailStart - head;
+  return {
+    value: `${text.slice(0, head)}${label(omitted)}${text.slice(tailStart)}`,
+    truncated: true,
+  };
+}
+
+const str = (input: Record<string, unknown>, key: string): string => {
+  const value = input[key];
+  return typeof value === "string" ? value : "";
+};
+
+/** Chemin ou URL visé par l'outil (premier champ renseigné), sinon chaîne vide. */
+export function toolTargetOf(input: Record<string, unknown>): string {
+  return (
+    str(input, "file_path") ||
+    str(input, "notebook_path") ||
+    str(input, "path") ||
+    str(input, "url")
+  );
+}
+
+/** Titre complet (une ligne), avant coupe à `MAX_PERMISSION_TITLE_LENGTH`. */
+export function fullPermissionTitle(tool: string, input: Record<string, unknown>): string {
+  const line = (key: string): string => singleLine(str(input, key));
+  const file = line("file_path") || line("notebook_path") || line("path");
+  if (tool === "Bash" && line("command")) return `Exécuter : ${line("command")}`;
+  if (["Edit", "MultiEdit", "NotebookEdit"].includes(tool) && file) return `Modifier ${file}`;
+  if (tool === "Write" && file) return `Écrire ${file}`;
+  if (tool === "Read" && file) return `Lire ${file}`;
+  return `Utiliser ${singleLine(tool)}`;
+}
+
+/** Titre d'une ligne, coupé à `MAX_PERMISSION_TITLE_LENGTH`. */
+export function permissionTitleOf(tool: string, input: Record<string, unknown>): Truncated<string> {
+  return truncate(fullPermissionTitle(tool, input), MAX_PERMISSION_TITLE_LENGTH);
+}
+
+const DESCRIPTION_LABEL = "Description de l'agent : ";
+
+/**
+ * Détail d'une demande de permission, au plus `MAX_EVENT_TEXT_LENGTH` caractères.
+ *  - Bash : la COMMANDE d'abord (coupée au milieu si trop longue, pour que sa fin reste visible),
+ *    puis la description fournie par le modèle, préfixée comme telle (texte non fiable).
+ *  - autres outils : chemin ou URL ; `decisionReason` du SDK en dernier recours.
+ * `truncated` : quoi que ce soit a été omis.
+ */
+export function permissionDetail(
+  tool: string,
+  input: Record<string, unknown>,
+  decisionReason?: string,
+): Truncated<string> | undefined {
+  if (tool === "Bash") {
+    const command = neutralizeText(str(input, "command"), true);
+    const description = neutralizeText(str(input, "description"), true).trim();
+    const cmd = truncateMiddle(command);
+    if (command === "" && description === "") return undefined;
+    if (description === "") return cmd;
+    const prefix = command === "" ? "" : `${cmd.value}\n\n`;
+    const room = MAX_EVENT_TEXT_LENGTH - prefix.length - DESCRIPTION_LABEL.length;
+    if (room <= 0) return { value: cmd.value, truncated: true };
+    const desc = truncate(description, room);
+    return {
+      value: `${prefix}${DESCRIPTION_LABEL}${desc.value}`,
+      truncated: cmd.truncated || desc.truncated,
+    };
+  }
+  const text = neutralizeText(
+    toolTargetOf(input) || (typeof decisionReason === "string" ? decisionReason : ""),
+    true,
+  );
+  return text === "" ? undefined : truncate(text);
+}

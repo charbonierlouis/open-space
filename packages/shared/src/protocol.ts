@@ -221,13 +221,21 @@ export type BridgeEvent =
    * portant le même `requestId`. Plusieurs demandes d'un même agent peuvent être en attente
    * simultanément (appels d'outils parallèles).
    *  - `requestId` : identifiant aléatoire non devinable, généré par le bridge.
-   *  - `toolUseId` : identifiant de l'appel d'outil du SDK ; correspond à un `agent.tool_use`
-   *    déjà émis, sauf pour un outil appelé par un sous-agent (non relayé).
+   *  - `toolUseId` : identifiant de l'appel d'outil du SDK ; correspond en général à un
+   *    `agent.tool_use` déjà émis (pas garanti : le SDK peut demander avant que le bloc ne soit
+   *    relayé, et un outil appelé par un sous-agent n'est jamais relayé).
    *  - `title` : phrase courte lisible, sur une ligne (ex. « Exécuter : ls -la »), au plus
    *    `MAX_PERMISSION_TITLE_LENGTH` caractères.
-   *  - `detail` : précision facultative (ex. raison fournie par le SDK, chemin concerné).
+   *  - `detail` : précision facultative. Bash : la commande (coupée au milieu, début + fin, si
+   *    elle est trop longue) puis « Description de l'agent : … » ; autres outils : chemin ou URL.
    *  - `input` : entrée de l'outil, chaînes tronquées (`truncated`, voir `MAX_EVENT_TEXT_LENGTH`).
    *    C'est l'entrée intégrale, non tronquée, qui sera exécutée en cas d'accord.
+   *  - `truncated` : `true` si quoi que ce soit a été omis (`title`, `detail` ou `input`). L'UI
+   *    DOIT alors l'afficher de façon bien visible avant de permettre d'accepter : l'utilisateur
+   *    approuverait sinon une action dont il ne voit pas l'intégralité.
+   *  - `title` et `detail` (comme `input`) viennent du modèle : texte non fiable, à afficher en
+   *    texte brut (jamais interprété comme HTML ou Markdown). Le bridge y remplace les caractères
+   *    de contrôle et de direction par un marqueur visible `[U+XXXX]`.
    *  - `expiresAt` : horodatage (ms depuis l'epoch, horloge du bridge, qui est la machine du
    *    navigateur) au-delà duquel la demande expire (`PERMISSION_TIMEOUT_MS`).
    */

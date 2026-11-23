@@ -51,10 +51,15 @@ function askingQuery(decisions: PermissionResult[], finish = true): QueryFn {
   return (params) => {
     const options = params.options!;
     async function* gen() {
-      const decision = options.canUseTool!("Bash", { command: "ls -la" }, {
-        signal: options.abortController!.signal,
-        toolUseID: "u1",
-      } as never);
+      const decision = options.canUseTool!(
+        "Bash",
+        { command: "ls -la" },
+        {
+          signal: options.abortController!.signal,
+          toolUseID: "u1",
+          requestId: "sdk-request",
+        },
+      );
       decisions.push((await decision)!);
       if (finish) yield success as unknown as SDKMessage;
       else await new Promise<void>(() => {});
@@ -199,7 +204,18 @@ describe("permission.response via WebSocket", () => {
 
     const late = await authed(s.port);
     await vi.waitFor(() => expect(requestOf(late.messages)).toBeDefined());
-    expect(types(late.messages).slice(0, 2)).toEqual(["bridge.hello", "permission.request"]);
+    expect(types(late.messages).slice(0, 3)).toEqual([
+      "bridge.hello",
+      "agent.status",
+      "permission.request",
+    ]);
+    expect(late.messages[1]).toEqual({
+      type: "agent.status",
+      agentId: "a1",
+      activity: "waiting_permission",
+      detail: original.title,
+      taskId: "t1",
+    });
     expect(requestOf(late.messages)).toEqual(original);
     expect(a.messages).toHaveLength(before); // l'onglet existant n'a rien reçu de plus
   });

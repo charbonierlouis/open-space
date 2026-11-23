@@ -9,7 +9,6 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   MAX_PERMISSION_MESSAGE_LENGTH,
-  MAX_PERMISSION_TITLE_LENGTH,
   PERMISSION_TIMEOUT_MS,
   type PermissionOutcome,
 } from "@open-space/shared";
@@ -24,6 +23,7 @@ import type {
   TaskUsage,
 } from "@open-space/shared";
 import { summarizeToolInput } from "./event-log";
+import { permissionDetail, permissionTitleOf } from "./permission-text";
 import { truncate, truncateDeep } from "./truncate";
 import { autoApprovedTools, buildToolGuardHook } from "./tool-guard";
 import { resolveWorkingDirectory } from "./workspace";
@@ -69,22 +69,9 @@ const DENY_TIMEOUT_MESSAGE =
 const DENY_CANCELLED_MESSAGE = "Demande annulée : la tâche est terminée ou interrompue.";
 const DENY_DEFAULT_MESSAGE = "L'utilisateur a refusé cette action.";
 
-const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
-
 /** Titre français d'une ligne pour une demande de permission (tronqué à `MAX_PERMISSION_TITLE_LENGTH`). */
 export function permissionTitle(tool: string, input: Record<string, unknown>): string {
-  const str = (key: string): string => {
-    const value = input[key];
-    return typeof value === "string" ? oneLine(value) : "";
-  };
-  const file = str("file_path") || str("notebook_path") || str("path");
-  let title: string;
-  if (tool === "Bash" && str("command")) title = `Exécuter : ${str("command")}`;
-  else if (["Edit", "MultiEdit", "NotebookEdit"].includes(tool) && file) title = `Modifier ${file}`;
-  else if (tool === "Write" && file) title = `Écrire ${file}`;
-  else if (tool === "Read" && file) title = `Lire ${file}`;
-  else title = `Utiliser ${tool}`;
-  return truncate(title, MAX_PERMISSION_TITLE_LENGTH).value;
+  return permissionTitleOf(tool, input).value;
 }
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob", "LS"]);
@@ -271,12 +258,29 @@ export class AgentRunner {
   }
 
   /**
-   * Réponse de l'utilisateur à une demande. `false` si elle est inconnue, déjà résolue ou si la
-   * session est terminée (la première réponse l'emporte).
+   * Un `agent.status` `waiting_permission` par agent ayant des demandes en attente (`detail` = titre
+   * de la dernière demande), à réémettre avec `pendingPermissionRequests()` à une nouvelle connexion.
+   */
+  pendingPermissionStatuses(): BridgeEvent[] {
+    const last = new Map<Id, PendingPermission["event"]>();
+    for (const { event } of this.pending.values()) last.set(event.agentId, event);
+    return [...last.values()].map((event) => ({
+      type: "agent.status",
+      agentId: event.agentId,
+      activity: "waiting_permission",
+      detail: event.title,
+      taskId: event.taskId,
+    }));
+  }
+
+  /**
+   * Réponse de l'utilisateur à une demande. `false` si elle est inconnue ou déjà résolue (y compris
+   * par la fin de la tâche) : la première réponse l'emporte.
    */
   respond(requestId: Id, allow: boolean, message?: string): boolean {
     const pending = this.pending.get(requestId);
-    if (!pending || pending.session.finished) return false;
+    // `finish` vide les demandes de la session : une demande présente appartient à une session active.
+    if (!pending) return false;
     const reason = message ? truncate(message, MAX_PERMISSION_MESSAGE_LENGTH).value : undefined;
     pending.settle(allow ? "allowed" : "denied", reason);
     return true;
@@ -337,17 +341,8 @@ export class AgentRunner {
       }
       const { agentId, taskId } = session;
       const requestId = randomUUID();
-      const title = permissionTitle(toolName, input);
-      const str = (key: string): string => {
-        const value = input[key];
-        return typeof value === "string" ? value : "";
-      };
-      const detailParts =
-        toolName === "Bash"
-          ? [str("description"), str("command")]
-          : [typeof decisionReason === "string" ? decisionReason : ""];
-      const detailText = detailParts.filter((part) => part !== "").join("\n");
-      const detail = detailText !== "" ? truncate(detailText) : undefined;
+      const title = permissionTitleOf(toolName, input);
+      const detail = permissionDetail(toolName, input, decisionReason);
       const safeInput = truncateDeep(input);
       const event = {
         type: "permission.request",
@@ -356,10 +351,10 @@ export class AgentRunner {
         taskId,
         toolUseId: toolUseID,
         tool: toolName,
-        title,
+        title: title.value,
         ...(detail ? { detail: detail.value } : {}),
         input: safeInput.value,
-        truncated: safeInput.truncated || (detail?.truncated ?? false),
+        truncated: safeInput.truncated || title.truncated || (detail?.truncated ?? false),
         expiresAt: Date.now() + PERMISSION_TIMEOUT_MS,
       } satisfies BridgeEvent;
 
@@ -378,16 +373,14 @@ export class AgentRunner {
           this.pending.delete(requestId);
           this.emit({ type: "permission.resolved", requestId, agentId, taskId, outcome });
           // Retour à l'activité d'avant, sauf si une autre demande de l'agent attend encore ou si
-          // la tâche se termine (les événements de fin donnent alors le statut final).
-          if (outcome !== "cancelled") {
-            const stillWaiting = [...this.pending.values()].some((p) => p.session === session);
-            if (!stillWaiting) {
-              if (outcome === "allowed") {
-                const { activity, detail: text } = describeToolUse(toolName, input);
-                this.status(session, activity, text);
-              } else {
-                this.status(session, "thinking");
-              }
+          // la tâche est terminée (les événements de fin donnent alors le statut final). Annulation
+          // par le SDK seul (`signal`) : la tâche continue, l'agent redevient `thinking`.
+          if (!session.finished && !this.isWaiting(session)) {
+            if (outcome === "allowed") {
+              const { activity, detail: text } = describeToolUse(toolName, input);
+              this.status(session, activity, text);
+            } else {
+              this.status(session, "thinking");
             }
           }
           if (outcome === "allowed") {
@@ -404,7 +397,7 @@ export class AgentRunner {
 
         signal.addEventListener("abort", onAbort, { once: true });
         this.pending.set(requestId, { session, event, settle });
-        this.status(session, "waiting_permission", title);
+        this.status(session, "waiting_permission", title.value);
         this.emit(event);
       });
     };
@@ -482,6 +475,11 @@ export class AgentRunner {
     }
   }
 
+  /** `true` si au moins une demande de permission de la session attend une réponse. */
+  private isWaiting(session: Session): boolean {
+    return [...this.pending.values()].some((p) => p.session === session);
+  }
+
   private status(session: Session, activity: AgentActivity, detail?: string): void {
     this.emit({
       type: "agent.status",
@@ -526,8 +524,12 @@ export class AgentRunner {
             input: input.value,
             truncated: input.truncated,
           });
-          const { activity, detail } = describeToolUse(tool, block.input);
-          this.status(session, activity, detail);
+          // Le SDK peut appeler `canUseTool` avant que ce bloc ne soit traité : tant qu'une demande
+          // attend, `waiting_permission` ne doit pas être écrasé.
+          if (!this.isWaiting(session)) {
+            const { activity, detail } = describeToolUse(tool, block.input);
+            this.status(session, activity, detail);
+          }
         }
         // Les blocs `thinking` ne sont volontairement pas transmis.
       }
@@ -549,7 +551,7 @@ export class AgentRunner {
           truncated: text.truncated,
         });
       }
-      if (sawResult) this.status(session, "thinking");
+      if (sawResult && !this.isWaiting(session)) this.status(session, "thinking");
     } else if (message.type === "result") {
       const usage: TaskUsage = {
         inputTokens: message.usage?.input_tokens ?? 0,

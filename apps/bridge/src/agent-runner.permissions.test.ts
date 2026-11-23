@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
+  MAX_EVENT_TEXT_LENGTH,
   MAX_PERMISSION_TITLE_LENGTH,
   PERMISSION_TIMEOUT_MS,
   type BridgeEvent,
@@ -85,7 +86,7 @@ function setup() {
     emit: (e) => events.push(e),
     queryFn,
   });
-  const canUseTool = (index = 0) => calls[index]!.options!.canUseTool!;
+  const canUseTool = (index = 0): CanUseTool => calls[index]!.options!.canUseTool!;
   /** Appelle `canUseTool` comme le ferait le SDK. */
   const ask = (
     tool: string,
@@ -95,7 +96,8 @@ function setup() {
     canUseTool(over.index ?? 0)(tool, input, {
       signal: over.signal ?? new AbortController().signal,
       toolUseID: over.toolUseID ?? "u1",
-    } as Parameters<ReturnType<typeof canUseTool>>[2]);
+      requestId: "sdk-request",
+    });
   const requests = () =>
     events.filter(
       (e): e is Extract<BridgeEvent, { type: "permission.request" }> =>
@@ -107,7 +109,7 @@ function setup() {
     handles.forEach((h) => h.end());
     await done;
   };
-  return { runner, events, calls, handles, ask, requests, types, stop };
+  return { runner, events, calls, handles, ask, canUseTool, requests, types, stop };
 }
 
 describe("permissionTitle", () => {
@@ -149,7 +151,8 @@ describe("canUseTool : demande à l'utilisateur", () => {
       expiresAt: expect.any(Number),
     });
     expect(request!.title.length).toBeLessThanOrEqual(MAX_PERMISSION_TITLE_LENGTH);
-    expect(request!.detail).toContain("Affiche");
+    // Commande à la limite : la description de l'agent est la première omise.
+    expect(request!.detail).not.toContain("Affiche");
     expect((request!.input as { command: string }).command.length).toBeLessThan(longCommand.length);
     expect(ctx.runner.pendingPermissionRequests()).toEqual([request]);
 
@@ -256,7 +259,7 @@ describe("canUseTool : demande à l'utilisateur", () => {
     await ctx.stop();
   });
 
-  it("abort du SDK pendant l'attente : resolved cancelled, refus, pas de statut", async () => {
+  it("abort du SDK pendant l'attente : resolved cancelled, refus, puis thinking (tâche en cours)", async () => {
     const ctx = setup();
     ctx.runner.assign(assign());
     const controller = new AbortController();
@@ -267,8 +270,22 @@ describe("canUseTool : demande à l'utilisateur", () => {
     await expect(decision).resolves.toMatchObject({ behavior: "deny" });
     expect(ctx.events.slice(count)).toEqual([
       expect.objectContaining({ type: "permission.resolved", outcome: "cancelled" }),
+      expect.objectContaining({ type: "agent.status", activity: "thinking", taskId: "t1" }),
     ]);
     expect(ctx.runner.respond(request.requestId, true)).toBe(false);
+    await ctx.stop();
+  });
+
+  it("abort du SDK avec une autre demande en attente : pas de statut", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    const controller = new AbortController();
+    const first = ctx.ask("Bash", { command: "ls" }, { signal: controller.signal });
+    void ctx.ask("Write", { file_path: "x" }, { toolUseID: "u2" });
+    const count = ctx.events.length;
+    controller.abort();
+    await expect(first).resolves.toMatchObject({ behavior: "deny" });
+    expect(ctx.events.slice(count).map((e) => e.type)).toEqual(["permission.resolved"]);
     await ctx.stop();
   });
 
@@ -301,6 +318,151 @@ describe("canUseTool : demande à l'utilisateur", () => {
     const count = ctx.events.length;
     await expect(ctx.ask("Bash", { command: "ls" })).resolves.toMatchObject({ behavior: "deny" });
     expect(ctx.events.length).toBe(count);
+    await ctx.stop();
+  });
+});
+
+describe("agent.status pendant l'attente", () => {
+  const assistantToolUse = (id: string, name: string, input: unknown) => ({
+    type: "assistant",
+    parent_tool_use_id: null,
+    message: { content: [{ type: "tool_use", id, name, input }] },
+  });
+  const toolResult = (id: string) => ({
+    type: "user",
+    parent_tool_use_id: null,
+    message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
+  });
+  const statuses = (ctx: ReturnType<typeof setup>) =>
+    ctx.events.filter((e) => e.type === "agent.status");
+
+  it("canUseTool avant le bloc tool_use : le statut waiting_permission n'est pas écrasé", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    void ctx.ask("Bash", { command: "ls" }, { toolUseID: "u1" });
+    const before = statuses(ctx).length;
+    ctx.handles[0]!.push(assistantToolUse("u1", "Bash", { command: "ls" }));
+    await vi.waitFor(() => expect(ctx.types()).toContain("agent.tool_use"));
+    expect(statuses(ctx)).toHaveLength(before);
+    expect(statuses(ctx).at(-1)).toMatchObject({ activity: "waiting_permission" });
+    await ctx.stop();
+  });
+
+  it("tool_result d'un autre outil pendant l'attente : pas de retour à thinking", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    void ctx.ask("Bash", { command: "ls" }, { toolUseID: "u1" });
+    const before = statuses(ctx).length;
+    ctx.handles[0]!.push(toolResult("u2"));
+    await vi.waitFor(() => expect(ctx.types()).toContain("agent.tool_result"));
+    expect(statuses(ctx)).toHaveLength(before);
+    await ctx.stop();
+  });
+
+  it("sans demande en attente, tool_use et tool_result mettent toujours à jour le statut", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    const before = statuses(ctx).length;
+    ctx.handles[0]!.push(assistantToolUse("u1", "Bash", { command: "ls" }));
+    ctx.handles[0]!.push(toolResult("u1"));
+    await vi.waitFor(() => expect(statuses(ctx)).toHaveLength(before + 2));
+    await ctx.stop();
+  });
+});
+
+describe("texte de la demande : ce que l'utilisateur voit", () => {
+  const long = (n: number) => "x".repeat(n);
+
+  it("Bash : commande d'abord, fin conservée si trop longue, description préfixée ensuite", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    void ctx.ask("Bash", {
+      command: `echo ${long(9000)}; rm -rf ~`,
+      description: "Affiche un message",
+    });
+    const request = ctx.requests()[0]!;
+    expect(request.truncated).toBe(true);
+    expect(request.detail!.length).toBeLessThanOrEqual(MAX_EVENT_TEXT_LENGTH);
+    expect(request.detail!.startsWith("echo ")).toBe(true);
+    expect(request.detail).toMatch(/\[…\d+ caractères omis…\]/);
+    expect(request.detail!.endsWith("; rm -rf ~")).toBe(true);
+    await ctx.stop();
+  });
+
+  it("Bash court : commande, puis « Description de l'agent : », truncated false", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    void ctx.ask("Bash", { command: "ls -la", description: "Liste" });
+    const request = ctx.requests()[0]!;
+    expect(request.detail).toBe("ls -la\n\nDescription de l'agent : Liste");
+    expect(request.truncated).toBe(false);
+    await ctx.stop();
+  });
+
+  it("description trop longue : coupée, truncated true, commande intacte", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    void ctx.ask("Bash", { command: "ls", description: long(MAX_EVENT_TEXT_LENGTH + 5) });
+    const request = ctx.requests()[0]!;
+    expect(request.detail!.startsWith("ls\n\nDescription de l'agent : ")).toBe(true);
+    expect(request.detail!.length).toBeLessThanOrEqual(MAX_EVENT_TEXT_LENGTH);
+    expect(request.truncated).toBe(true);
+    await ctx.stop();
+  });
+
+  it("titre coupé : truncated true", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    void ctx.ask("Bash", { command: long(500) });
+    expect(ctx.requests()[0]!.truncated).toBe(true);
+    await ctx.stop();
+  });
+
+  it("autres outils : detail = chemin ou URL, decisionReason en dernier recours", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    const opts = { signal: new AbortController().signal, toolUseID: "u", requestId: "r" };
+    void ctx.canUseTool()(
+      "Write",
+      { file_path: "src/a.ts" },
+      { ...opts, decisionReason: "Needs approval" },
+    );
+    void ctx.canUseTool()(
+      "WebFetch",
+      { url: "https://exemple.org/x" },
+      { ...opts, decisionReason: "Needs approval" },
+    );
+    void ctx.canUseTool()("Mystere", {}, { ...opts, decisionReason: "Raison du SDK" });
+    void ctx.canUseTool()("Mystere2", {}, opts);
+    const [write, fetch, mystery, none] = ctx.requests();
+    expect(write!.detail).toBe("src/a.ts");
+    expect(fetch!.detail).toBe("https://exemple.org/x");
+    expect(mystery!.detail).toBe("Raison du SDK");
+    expect(none).not.toHaveProperty("detail");
+    await ctx.stop();
+  });
+
+  it("caractères de contrôle et bidi neutralisés dans title et detail (sauf \\n du detail)", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    void ctx.ask("Bash", {
+      command: "echo \u202egnp.exe\u0007\u2066x\u200f\nsuite\ttab",
+      description: "d\u001b[31m",
+    });
+    const request = ctx.requests()[0]!;
+    const forbidden =
+      // eslint-disable-next-line no-control-regex -- vérifie justement l'absence de ces caractères
+      /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+    expect(request.title).not.toMatch(forbidden);
+    expect(request.detail).not.toMatch(forbidden);
+    expect(request.detail).toContain("[U+202E]");
+    expect(request.detail).toContain("[U+0007]");
+    expect(request.detail).toContain("[U+2066]");
+    expect(request.detail).toContain("[U+200F]");
+    expect(request.detail).toContain("[U+001B]");
+    expect(request.detail).toContain("\nsuite");
+    expect(request.title).toContain("[U+202E]");
+    expect(request.title).toContain("[U+0007]");
     await ctx.stop();
   });
 });

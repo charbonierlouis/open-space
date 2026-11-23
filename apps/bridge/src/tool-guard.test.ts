@@ -62,6 +62,9 @@ describe("outil hors allowedTools", () => {
   it("outils interactifs : refus définitif (pas d'interface)", () => {
     for (const tool of ["AskUserQuestion", "EnterPlanMode", "ExitPlanMode"]) {
       expect(decide(tool, {}, [])).toBe("deny");
+      // Refus même si l'outil figure dans allowedTools ou en lecture seule automatique.
+      expect(decide(tool, {}, [tool])).toBe("deny");
+      expect(decide(tool, {}, [tool], "auto_read_only")).toBe("deny");
     }
   });
 

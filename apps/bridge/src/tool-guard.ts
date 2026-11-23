@@ -53,8 +53,8 @@ type Decision =
 
 /**
  * Décision pure (testable) pour un appel d'outil. Ordre : confinement (refus définitif, même pour
- * un outil non listé), outil auto-approuvé (`none` : `allowedTools` tranche), outil interactif
- * (refus), sinon `ask`.
+ * un outil non listé), outil interactif (refus, même s'il figure dans `allowedTools`), outil
+ * auto-approuvé (`none` : `allowedTools` tranche), sinon `ask`.
  */
 export function decideToolUse(
   options: ToolGuardOptions,
@@ -63,14 +63,14 @@ export function decideToolUse(
 ): Decision {
   const confinement = checkConfinement(options, toolName, input);
   if (confinement) return confinement;
-  if (autoApprovedTools(options.allowedTools, options.toolApproval).includes(toolName)) {
-    return { decision: "none" };
-  }
   if (INTERACTIVE_TOOLS.has(toolName)) {
     return {
       decision: "deny",
       reason: `L'outil « ${toolName} » n'est pas disponible : cette session n'a pas d'interface pour interagir. Décide seul, ou termine en expliquant ce qui te manque.`,
     };
+  }
+  if (autoApprovedTools(options.allowedTools, options.toolApproval).includes(toolName)) {
+    return { decision: "none" };
   }
   return { decision: "ask" };
 }
