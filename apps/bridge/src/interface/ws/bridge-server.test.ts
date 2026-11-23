@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { loadConfig } from "../../infrastructure/config/load-config";
 import { CryptoPairingSecrets } from "../../infrastructure/system/crypto-pairing-secrets";
-import { createTestBridgeServer as createBridgeServer } from "../../testing/test-bridge-server";
+import { createTestBridgeServer as createBridgeServer } from "./testing/test-bridge-server";
 import type { BridgeServer } from "./bridge-server";
 
 // `generateToken` et `tokensMatch` (ex-exports de server.ts) vivent désormais dans l'adapter de secrets.

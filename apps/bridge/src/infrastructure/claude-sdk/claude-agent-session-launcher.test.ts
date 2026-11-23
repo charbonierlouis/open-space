@@ -1,4 +1,5 @@
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
 import type {
   PermissionAsk,
@@ -225,5 +226,22 @@ describe("ClaudeAgentSessionLauncher — flux de messages", () => {
       true,
     );
     expect(await collect(launch(q).stream)).toHaveLength(1);
+  });
+});
+
+describe("ClaudeAgentSessionLauncher — échec synchrone de query()", () => {
+  it("retire l'écouteur d'abandon du signal si query() lève tout de suite", () => {
+    const controller = new AbortController();
+    const queryFn: QueryFn = () => {
+      throw new Error("query() a échoué");
+    };
+    expect(() =>
+      new ClaudeAgentSessionLauncher(queryFn).launch(
+        { spec: spec(), prompt: "go", cwd: "/ws/projet" },
+        callbacks(),
+        controller.signal,
+      ),
+    ).toThrow("query() a échoué");
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 });

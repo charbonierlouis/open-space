@@ -8,7 +8,7 @@ import WebSocket from "ws";
 import type { QueryFn } from "../../infrastructure/claude-sdk/claude-agent-session-launcher";
 import { loadConfig } from "../../infrastructure/config/load-config";
 import type { BridgeServer } from "./bridge-server";
-import { createTestBridgeServer as createBridgeServer } from "../../testing/test-bridge-server";
+import { createTestBridgeServer as createBridgeServer } from "./testing/test-bridge-server";
 
 const ORIGIN = "http://localhost:3000";
 const TOKEN = "test-token";

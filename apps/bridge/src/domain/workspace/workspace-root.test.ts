@@ -28,4 +28,18 @@ describe("assertWorkspaceRootAllowed", () => {
   it("préfixe les messages par la variable d'environnement", () => {
     expect(() => assertWorkspaceRootAllowed("/", "/home/u")).toThrow(/OPEN_SPACE_WORKSPACE_ROOT/);
   });
+
+  it("sous Windows (séparateur \\), compare sans tenir compte de la casse", () => {
+    expect(() => assertWorkspaceRootAllowed("c:\\users\\U", "C:\\Users\\u", "\\")).toThrow(
+      /dossier personnel/,
+    );
+    expect(() => assertWorkspaceRootAllowed("C:\\USERS", "C:\\Users\\u", "\\")).toThrow(/ancêtre/);
+    expect(() => assertWorkspaceRootAllowed("c:\\", "C:\\Users\\u", "\\")).toThrow(
+      /racine du système/,
+    );
+  });
+
+  it("sous POSIX, la casse compte", () => {
+    expect(() => assertWorkspaceRootAllowed("/home/U", "/home/u")).not.toThrow();
+  });
 });

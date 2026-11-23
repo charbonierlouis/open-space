@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortenForLog, summarizeToolInput } from "./tool-target";
+import { shortenSummary, summarizeToolInput } from "./tool-target";
 
 describe("summarizeToolInput", () => {
   it("renvoie vide pour une entrée non objet", () => {
@@ -20,8 +20,8 @@ describe("summarizeToolInput", () => {
   });
 });
 
-describe("shortenForLog", () => {
+describe("shortenSummary", () => {
   it("ne tronque pas un texte court", () => {
-    expect(shortenForLog("  ok ")).toBe("ok");
+    expect(shortenSummary("  ok ")).toBe("ok");
   });
 });

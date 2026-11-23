@@ -29,6 +29,22 @@ describe("NodeScheduler", () => {
     expect(task).toHaveBeenCalledOnce();
   });
 
+  it("la minuterie est unref : elle ne retient pas le process", () => {
+    const timers: Array<{ hasRef(): boolean }> = [];
+    const realSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      ...args: Parameters<typeof setTimeout>
+    ) => {
+      const timer = realSetTimeout(...args);
+      timers.push(timer);
+      return timer;
+    }) as typeof setTimeout);
+    const cancel = new NodeScheduler().schedule(60_000, () => {});
+    expect(timers).toHaveLength(1);
+    expect(timers[0]?.hasRef()).toBe(false);
+    cancel();
+  });
+
   it("l'annulation empêche l'exécution", () => {
     vi.useFakeTimers();
     const task = vi.fn();

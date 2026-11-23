@@ -1,6 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
-import { errorMessage, flattenToolResultContent, mapSdkMessage } from "./sdk-message-mapper";
+import { flattenToolResultContent, mapSdkMessage } from "./sdk-message-mapper";
 
 const sdk = (message: unknown) => mapSdkMessage(message as SDKMessage);
 
@@ -188,13 +188,5 @@ describe("flattenToolResultContent", () => {
     ).toBe("a\n[image]\n[text]");
     expect(flattenToolResultContent(undefined)).toBe("");
     expect(flattenToolResultContent(42)).toBe("");
-  });
-});
-
-describe("errorMessage", () => {
-  it("message d'une Error, sinon conversion en texte", () => {
-    expect(errorMessage(new Error("boum"))).toBe("boum");
-    expect(errorMessage("texte")).toBe("texte");
-    expect(errorMessage(12)).toBe("12");
   });
 });
