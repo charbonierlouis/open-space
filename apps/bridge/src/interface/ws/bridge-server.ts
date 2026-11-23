@@ -1,0 +1,174 @@
+import type { AddressInfo } from "node:net";
+import { BRIDGE_CLOSE_CODES, type BridgeEvent } from "@open-space/shared/contracts";
+import {
+  HANDSHAKE_TIMEOUT_MS,
+  HEARTBEAT_INTERVAL_MS,
+  PROTOCOL_VERSION,
+  type RejectionReason,
+} from "@open-space/shared/domain";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import type { AuthenticateConnection } from "../../application/authenticate-connection";
+import type { Logger } from "../../application/ports/logger";
+import type { PairingSecrets } from "../../application/ports/pairing-secrets";
+import type { BridgeConfig } from "../../infrastructure/config/load-config";
+import { toBridgeEvent } from "./event-mapper";
+import type { CommandDispatcher } from "./command-dispatcher";
+import { parseAppCommand } from "./command-parser";
+
+export const BRIDGE_VERSION = "0.0.0";
+
+/** Taille maximale d'un message entrant (sécurité : le protocole ne transporte que de petits JSON). */
+const MAX_PAYLOAD_BYTES = 1024 * 1024;
+
+export interface BridgeServer {
+  /** Adresse d'écoute effective (toujours la boucle locale). */
+  host: string;
+  /** Port réellement utilisé (utile avec le port 0). */
+  port: number;
+  /** Token d'appairage à saisir dans l'app. */
+  token: string;
+  /** Diffuse un événement à toutes les sessions authentifiées. */
+  broadcast(event: BridgeEvent): void;
+  close(): Promise<void>;
+}
+
+/** Cas d'usage et services dont le serveur a besoin (assemblés par la racine de composition). */
+export interface BridgeServerDeps {
+  authenticate: AuthenticateConnection;
+  dispatcher: CommandDispatcher;
+  /** Génère le token d'appairage quand `config.token` est absent. */
+  pairingSecrets: PairingSecrets;
+  logger: Logger;
+  /** Arrête les sessions d'agents ; appelé à la fermeture, avant la coupure des connexions. */
+  shutdown: () => Promise<void>;
+}
+
+function rawToString(data: RawData): string {
+  if (typeof data === "string") return data;
+  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
+  return Buffer.from(data as ArrayBuffer).toString("utf8");
+}
+
+export function createBridgeServer(
+  config: BridgeConfig,
+  deps: BridgeServerDeps,
+): Promise<BridgeServer> {
+  const { authenticate, dispatcher, logger } = deps;
+  const token = config.token ?? deps.pairingSecrets.generateToken();
+  const allowedOrigins = new Set(config.allowedOrigins);
+  const authenticated = new Set<WebSocket>();
+
+  const wss = new WebSocketServer({
+    host: config.host,
+    port: config.port,
+    maxPayload: MAX_PAYLOAD_BYTES,
+    // Refus à l'upgrade HTTP (403). Sans en-tête Origin (client non navigateur), on refuse aussi.
+    verifyClient: ({ origin }, done) => {
+      if (typeof origin === "string" && allowedOrigins.has(origin)) done(true);
+      else done(false, 403, "Origin non autorisée");
+    },
+  });
+
+  const send = (ws: WebSocket, event: BridgeEvent): void => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
+  };
+
+  const reject = (ws: WebSocket, reason: RejectionReason): void => {
+    send(ws, { type: "bridge.rejected", reason, protocolVersion: PROTOCOL_VERSION });
+    ws.close(BRIDGE_CLOSE_CODES[reason], reason);
+  };
+
+  wss.on("connection", (ws) => {
+    let isAlive = true;
+    let heartbeat: NodeJS.Timeout | undefined;
+
+    const handshakeTimer = setTimeout(() => reject(ws, "handshake_timeout"), HANDSHAKE_TIMEOUT_MS);
+
+    ws.on("pong", () => {
+      isAlive = true;
+    });
+
+    ws.on("message", (data, isBinary) => {
+      if (isBinary) {
+        if (authenticated.has(ws)) send(ws, { type: "error", message: "message binaire refusé" });
+        else {
+          clearTimeout(handshakeTimer);
+          reject(ws, "invalid_message");
+        }
+        return;
+      }
+      const parsed = parseAppCommand(rawToString(data));
+
+      if (!authenticated.has(ws)) {
+        // Avant authentification, seul app.hello valide est accepté.
+        clearTimeout(handshakeTimer);
+        const hello = parsed.ok && parsed.command.kind === "hello" ? parsed.command : null;
+        const refusal = authenticate.execute(
+          hello
+            ? { kind: "hello", protocolVersion: hello.protocolVersion, token: hello.token }
+            : { kind: "other" },
+          token,
+          {
+            accept: () => {
+              authenticated.add(ws);
+              send(ws, {
+                type: "bridge.hello",
+                protocolVersion: PROTOCOL_VERSION,
+                bridgeVersion: BRIDGE_VERSION,
+              });
+            },
+            // Un onglet rechargé ou rouvert retrouve les demandes en cours (cette connexion seulement).
+            publish: (event) => send(ws, toBridgeEvent(event)),
+          },
+        );
+        if (refusal) {
+          reject(ws, refusal);
+          return;
+        }
+        heartbeat = setInterval(() => {
+          if (!isAlive) {
+            ws.terminate();
+            return;
+          }
+          isAlive = false;
+          ws.ping();
+          send(ws, { type: "bridge.heartbeat", timestamp: Date.now() });
+        }, HEARTBEAT_INTERVAL_MS);
+        return;
+      }
+
+      dispatcher.dispatch(parsed, (event) => send(ws, event));
+    });
+
+    ws.on("close", () => {
+      clearTimeout(handshakeTimer);
+      if (heartbeat) clearInterval(heartbeat);
+      authenticated.delete(ws);
+    });
+    ws.on("error", () => ws.terminate());
+  });
+
+  return new Promise((resolve, reject) => {
+    wss.once("error", reject);
+    wss.once("listening", () => {
+      wss.off("error", reject);
+      wss.on("error", (err) => logger.error("Erreur serveur WebSocket :", err));
+      resolve({
+        host: (wss.address() as AddressInfo).address,
+        port: (wss.address() as AddressInfo).port,
+        token,
+        broadcast(event) {
+          for (const ws of authenticated) send(ws, event);
+        },
+        close: async () => {
+          // Interrompt les sessions d'agents (événements finaux diffusés avant la coupure).
+          await deps.shutdown();
+          await new Promise<void>((done) => {
+            for (const ws of wss.clients) ws.terminate();
+            wss.close(() => done());
+          });
+        },
+      });
+    });
+  });
+}

@@ -1,0 +1,60 @@
+import { createSessionCore, type SessionCore } from "../application/session-core";
+import type { AssignTaskCommand } from "../application/assign-task";
+import { FakeAgentSessionLauncher } from "./fake-agent-session-launcher";
+import { FakeClock } from "./fake-clock";
+import { FakeIdGenerator } from "./fake-id-generator";
+import { InMemoryWorkspaceFileSystem } from "./in-memory-workspace-file-system";
+import { ManualScheduler } from "./manual-scheduler";
+import { RecordingEventPublisher } from "./recording-event-publisher";
+
+/** Cœur des sessions câblé sur des doubles en mémoire de tous les ports. */
+export interface SessionHarness {
+  core: SessionCore;
+  launcher: FakeAgentSessionLauncher;
+  publisher: RecordingEventPublisher;
+  clock: FakeClock;
+  scheduler: ManualScheduler;
+  fs: InMemoryWorkspaceFileSystem;
+}
+
+export function createHarness(options: { maxConcurrentAgents?: number } = {}): SessionHarness {
+  const launcher = new FakeAgentSessionLauncher();
+  const publisher = new RecordingEventPublisher();
+  const clock = new FakeClock(1_000);
+  const scheduler = new ManualScheduler();
+  const fs = new InMemoryWorkspaceFileSystem().addDir("/ws/projet").addDir("/ws/autre");
+  const core = createSessionCore({
+    launcher,
+    fs,
+    clock,
+    scheduler,
+    ids: new FakeIdGenerator(),
+    publisher,
+    workspaceRoot: "/ws",
+    maxConcurrentAgents: options.maxConcurrentAgents ?? 3,
+  });
+  return { core, launcher, publisher, clock, scheduler, fs };
+}
+
+/** Commande d'affectation par défaut (agent `a1`, tâche `t1`, dossier `projet`). */
+export function assignCommand(
+  over: Partial<Omit<AssignTaskCommand, "spec">> & {
+    spec?: Partial<AssignTaskCommand["spec"]>;
+  } = {},
+): AssignTaskCommand {
+  const { spec, ...rest } = over;
+  return {
+    taskId: "t1",
+    prompt: "go",
+    ...rest,
+    spec: {
+      agentId: "a1",
+      systemPrompt: "Sois bref",
+      model: "",
+      allowedTools: ["Read"],
+      toolApproval: "ask_always",
+      workingDirectory: "projet",
+      ...spec,
+    },
+  };
+}

@@ -1,0 +1,56 @@
+/**
+ * Shared kernel — contexte « Sessions d'agents » : ce que les deux apps nomment à l'identique à
+ * propos de l'exécution d'une tâche par un agent (voir docs/architecture.md).
+ */
+
+/** Ce que l'agent est en train de faire, utilisé pour choisir son animation dans la scène 3D. */
+export type AgentActivity =
+  | "idle"
+  | "thinking"
+  | "reading"
+  | "editing"
+  | "running_command"
+  | "waiting_permission"
+  | "done"
+  | "error";
+
+/**
+ * Consommation d'une tâche, issue du message `result` du SDK Claude Agent (cumul sur la session).
+ * Les compteurs de cache sont distincts des tokens d'entrée facturés plein tarif.
+ */
+export interface TaskUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadInputTokens: number;
+  cacheCreationInputTokens: number;
+  /** Coût estimé en dollars US, tel que calculé par le SDK. */
+  costUsd: number;
+  durationMs: number;
+  numTurns: number;
+}
+
+/**
+ * Nombre maximal de sessions d'agents exécutées en parallèle par défaut. Le bridge le rend
+ * configurable via la variable d'environnement `OPEN_SPACE_MAX_CONCURRENT_AGENTS`.
+ */
+export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
+
+/** Raison typée du refus d'un `task.assign` (aucune session n'a été démarrée). */
+export type TaskRejectionReason =
+  /** L'agent exécute déjà une tâche : une seule tâche à la fois par agent, pas de file d'attente. */
+  | "agent_busy"
+  /** Une tâche portant ce `taskId` est déjà en cours (sur cet agent ou un autre). */
+  | "task_already_running"
+  /** `DEFAULT_MAX_CONCURRENT_AGENTS` (ou la limite configurée) sessions sont déjà actives. */
+  | "capacity_reached"
+  /** `workingDirectory` hors de la racine autorisée, inexistant ou n'étant pas un dossier. */
+  | "invalid_working_directory";
+
+/** Raison de l'échec d'une tâche démarrée (après `task.started`). */
+export type TaskFailureReason =
+  /** Interrompue par `agent.interrupt`. */
+  | "interrupted"
+  /** Nombre maximal de tours atteint par la session. */
+  | "max_turns"
+  /** Toute autre erreur pendant l'exécution (SDK, réseau, authentification Claude…). */
+  | "execution_error";

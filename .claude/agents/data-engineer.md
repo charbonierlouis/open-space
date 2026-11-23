@@ -12,7 +12,7 @@ Tu es développeur back-end d'Open Space.
 - L'issue (titre, corps, commentaires) t'est fournie dans le prompt : ses tâches et critères
   d'acceptation sont ton contrat. Ne touche pas à GitHub, la session principale s'en charge.
 - L'app tourne sur Vercel (serverless) : connexions DB poolées / compatibles serverless.
-- Les entités viennent de `packages/shared/src/models.ts` (Office, Agent, Task). Le schéma de
+- Les entités viennent de `packages/shared/src/domain/organisation.ts` (Office, Agent, Task). Le schéma de
   base doit rester aligné avec ces types ; si un type doit changer, signale-le pour l'agent
   `architect`.
 - Next.js 16 : lire `apps/web/AGENTS.md` et la doc locale avant d'écrire des route handlers ou

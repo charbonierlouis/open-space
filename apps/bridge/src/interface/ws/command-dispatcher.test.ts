@@ -1,0 +1,97 @@
+import { MAX_PERMISSION_MESSAGE_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
+import { describe, expect, it } from "vitest";
+import type { AssignTaskCommand } from "../../application/assign-task";
+import { CommandDispatcher } from "./command-dispatcher";
+import type { ParsedCommand } from "./command-parser";
+
+const ASSIGN: AssignTaskCommand = {
+  taskId: "t1",
+  prompt: "go",
+  spec: {
+    agentId: "a1",
+    systemPrompt: "",
+    model: "",
+    allowedTools: [],
+    toolApproval: "ask_always",
+    workingDirectory: "projet",
+  },
+};
+
+function setup(respondResult = true) {
+  const calls: unknown[][] = [];
+  const replies: BridgeEvent[] = [];
+  const dispatcher = new CommandDispatcher({
+    assignTask: { execute: (command) => calls.push(["assign", command]) },
+    interruptAgent: { execute: (agentId) => calls.push(["interrupt", agentId]) },
+    respondToPermission: {
+      execute: (requestId, allow, message) => {
+        calls.push(["respond", requestId, allow, message]);
+        return respondResult;
+      },
+    },
+  });
+  const dispatch = (command: ParsedCommand) =>
+    dispatcher.dispatch({ ok: true, command }, (event) => replies.push(event));
+  return { calls, replies, dispatcher, dispatch };
+}
+
+describe("CommandDispatcher", () => {
+  it("aiguille task.assign vers AssignTask", () => {
+    const { calls, replies, dispatch } = setup();
+    dispatch({ kind: "assign", command: ASSIGN });
+    expect(calls).toEqual([["assign", ASSIGN]]);
+    expect(replies).toEqual([]);
+  });
+
+  it("aiguille agent.interrupt vers InterruptAgent", () => {
+    const { calls, dispatch } = setup();
+    dispatch({ kind: "interrupt", agentId: "a1" });
+    expect(calls).toEqual([["interrupt", "a1"]]);
+  });
+
+  it("aiguille permission.response vers RespondToPermission sans répondre à l'émetteur", () => {
+    const { calls, replies, dispatch } = setup();
+    dispatch({ kind: "respond", requestId: "r1", allow: false, message: "pas en prod" });
+    expect(calls).toEqual([["respond", "r1", false, "pas en prod"]]);
+    expect(replies).toEqual([]);
+  });
+
+  it("coupe une raison de refus trop longue à MAX_PERMISSION_MESSAGE_LENGTH", () => {
+    const { calls, dispatch } = setup();
+    dispatch({
+      kind: "respond",
+      requestId: "r1",
+      allow: false,
+      message: "x".repeat(MAX_PERMISSION_MESSAGE_LENGTH + 10),
+    });
+    expect(calls).toEqual([["respond", "r1", false, "x".repeat(MAX_PERMISSION_MESSAGE_LENGTH)]]);
+  });
+
+  it("transmet une réponse sans message avec un message absent", () => {
+    const { calls, dispatch } = setup();
+    dispatch({ kind: "respond", requestId: "r1", allow: true });
+    expect(calls).toEqual([["respond", "r1", true, undefined]]);
+  });
+
+  it("demande inconnue ou déjà résolue : erreur à l'émetteur avec le requestId", () => {
+    const { replies, dispatch } = setup(false);
+    dispatch({ kind: "respond", requestId: "r9", allow: true });
+    expect(replies).toEqual([
+      { type: "error", message: "demande de permission inconnue ou déjà résolue", requestId: "r9" },
+    ]);
+  });
+
+  it("app.hello après l'authentification : erreur « déjà authentifié »", () => {
+    const { calls, replies, dispatch } = setup();
+    dispatch({ kind: "hello", protocolVersion: 3, token: "t" });
+    expect(calls).toEqual([]);
+    expect(replies).toEqual([{ type: "error", message: "déjà authentifié" }]);
+  });
+
+  it("commande invalide : erreur à l'émetteur, rien n'est exécuté", () => {
+    const { calls, replies, dispatcher } = setup();
+    dispatcher.dispatch({ ok: false, error: "JSON invalide" }, (event) => replies.push(event));
+    expect(calls).toEqual([]);
+    expect(replies).toEqual([{ type: "error", message: "commande invalide : JSON invalide" }]);
+  });
+});

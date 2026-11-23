@@ -50,13 +50,13 @@ seuil de couverture), pas seulement documentées.
 
 Les flèches vont toujours vers le domaine. **Jamais l'inverse.**
 
-| Couche                | Peut importer (liste blanche stricte)                                                                                                                                                                  | Interdit (lint)                                                                                                                                                                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `domain`              | relatifs **résolus** dans `domain` (bridge : `src/domain/**` ; web : `src/features/*/domain/**`), web : `@/features/<ctx>/domain/…`, `@open-space/shared…`, `vitest` (tests)                           | tout le reste : toute bibliothèque tierce (y compris `react-hook-form`, `zod`…), SDK, `ws`, **tout** module Node (y compris `node:path`) ; autres couches ; `import()` dynamique ; globals et appels à effet (voir ci-dessous) ; bridge : `Buffer` aussi     |
-| `application`         | relatifs **résolus** dans `domain` ou `application`, web : `@/features/<ctx>/(domain\|application)/…`, `@open-space/shared…`, `vitest` (tests), bridge : `node:path` et `node:path/posix` (calcul pur) | tout le reste : SDK, `ws`, tout autre module Node (`node:crypto`, `node:fs`…), React, Next, toute bibliothèque tierce ; `infrastructure` / `interface` / `ui` / code non migré ; `import()` dynamique ; globals et appels à effet ; `vi.mock` dans les tests |
-| `infrastructure`      | tout ce qui précède + bibliothèques techniques                                                                                                                                                         | (convention) `interface` / `ui`                                                                                                                                                                                                                              |
-| `interface` / `ui`    | tout ce qui précède                                                                                                                                                                                    | —                                                                                                                                                                                                                                                            |
-| racine de composition | tout (`apps/bridge/src/index.ts`, hooks React de composition)                                                                                                                                          | —                                                                                                                                                                                                                                                            |
+| Couche                | Peut importer (liste blanche stricte)                                                                                                                                                                                                 | Interdit (lint)                                                                                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `domain`              | relatifs **résolus** dans `domain` (bridge : `src/domain/**` ; web : `src/features/*/domain/**`), web : `@/features/<ctx>/domain/…`, `@open-space/shared…`, `vitest` et `src/testing/**` (tests uniquement)                           | tout le reste : toute bibliothèque tierce (y compris `react-hook-form`, `zod`…), SDK, `ws`, **tout** module Node (y compris `node:path`) ; autres couches ; `import()` dynamique ; globals et appels à effet (voir ci-dessous) ; bridge : `Buffer` aussi     |
+| `application`         | relatifs **résolus** dans `domain` ou `application`, web : `@/features/<ctx>/(domain\|application)/…`, `@open-space/shared…`, `vitest` et `src/testing/**` (tests uniquement), bridge : `node:path` et `node:path/posix` (calcul pur) | tout le reste : SDK, `ws`, tout autre module Node (`node:crypto`, `node:fs`…), React, Next, toute bibliothèque tierce ; `infrastructure` / `interface` / `ui` / code non migré ; `import()` dynamique ; globals et appels à effet ; `vi.mock` dans les tests |
+| `infrastructure`      | tout ce qui précède + bibliothèques techniques                                                                                                                                                                                        | (convention) `interface` / `ui`                                                                                                                                                                                                                              |
+| `interface` / `ui`    | tout ce qui précède                                                                                                                                                                                                                   | —                                                                                                                                                                                                                                                            |
+| racine de composition | tout (`apps/bridge/src/composition.ts` et `index.ts`, hooks React de composition)                                                                                                                                                     | —                                                                                                                                                                                                                                                            |
 
 **Globals et appels à effet**, interdits dans `domain` et `application` (bridge et web) : `process`,
 `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `setImmediate`, `clearImmediate`,
@@ -67,7 +67,8 @@ navigateur (`window`, `document`, `navigator`, `location`, `localStorage`, `sess
 `Scheduler`, `Logger`, `IdGenerator`, `Random`…).
 
 Dans les deux couches internes, `@open-space/shared/contracts` est aussi interdit (DTO de transport,
-voir plus bas).
+voir plus bas), de même que l'import racine `@open-space/shared` côté bridge (il réexporte les
+contrats) : le cœur importe `@open-space/shared/domain`.
 
 ### Garde-fous automatiques
 
@@ -83,10 +84,18 @@ voir plus bas).
   - `no-restricted-globals`, `no-restricted-properties`, `no-restricted-syntax` (`new Date()` sans
     argument, `ImportExpression` : tout `import()` dynamique est refusé) ;
   - `vi.mock` interdit dans `**/application/**/*.test.{ts,tsx}` (doubles de ports à la place).
+  - **Doubles de tests** (bridge) : les fichiers `**/*.test.ts` de `domain/` et `application/`
+    peuvent importer `src/testing/**` (faux en mémoire des ports : `FakeAgentSessionLauncher`,
+    `InMemoryWorkspaceFileSystem`, `RecordingEventPublisher`…). Le code de **production** de ces
+    couches ne le peut pas (la règle `layers/allowed-imports` a un bloc dédié aux tests dans
+    `eslint.config.mjs`). `src/testing/**` est hors du seuil de couverture et ne contient que des doubles
+    en mémoire : un bloc de règle dédié lui interdit d'importer infrastructure, interface ou SDK
+    (les assemblages de bout en bout vivent à côté des tests serveur, `interface/ws/testing/`).
   - `import type` d'un module interdit est **aussi refusé** (volontaire : un type d'adapter ou de
     bibliothèque dans le cœur est déjà un couplage).
   - Fichiers : bridge et shared dans `eslint.config.mjs` (racine) — `apps/bridge/src/domain/**`,
-    `apps/bridge/src/application/**`, `packages/shared/**` (aucun import non relatif) ; web dans
+    `apps/bridge/src/application/**`, `packages/shared/**` (aucun import non relatif),
+    `packages/shared/src/domain/**` (relatifs résolus dans `shared/src/domain` uniquement) ; web dans
     `apps/web/eslint.config.mjs` — `src/**/domain/**`, `src/**/application/**`. Le code hors de ces
     dossiers (code actuel non migré) n'est pas concerné.
 - **Couverture** (`pnpm test` = `vitest run --coverage`) : seuil 90 % (lignes, branches, fonctions,
@@ -119,7 +128,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Agent                            | `Agent`                                               | Organisation      | Employé virtuel : rôle, prompt système, outils, politique d'approbation, modèle                                           |
 | Tâche                            | `Task`, `taskId`                                      | Sessions          | Travail confié à un agent par un prompt                                                                                   |
 | Spécification de session         | `SessionSpec` (DTO : `AgentSessionConfig`)            | Sessions          | Ce que le bridge sait d'un agent (il est sans état) : reçu avec chaque affectation, traduit du DTO par le parseur         |
-| Session d'agent                  | `AgentSession` (aujourd'hui `Session`)                | Sessions          | Exécution d'une tâche par un agent via le SDK ; au plus une par agent                                                     |
+| Session d'agent                  | `AgentSession`                                        | Sessions          | Exécution d'une tâche par un agent via le SDK ; au plus une par agent                                                     |
 | Affecter / refus d'affectation   | `assign`, `TaskRejectionReason`                       | Sessions          | Démarrer une session ; refus typé (`agent_busy`, `task_already_running`, `capacity_reached`, `invalid_working_directory`) |
 | Capacité                         | `maxConcurrentAgents`                                 | Sessions          | Nombre maximal de sessions simultanées (sessions interrompues pas encore arrêtées comprises)                              |
 | Interrompre                      | `interrupt`                                           | Sessions          | Arrêter la tâche en cours (`task.failed` / `interrupted`)                                                                 |
@@ -131,7 +140,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Politique d'approbation          | `ToolApprovalPolicy` (`ask_always`, `auto_read_only`) | Permissions       | Sort des outils hors `allowedTools`                                                                                       |
 | Outils en lecture seule          | `READ_ONLY_TOOLS`                                     | Permissions       | Read, Glob, Grep, LS                                                                                                      |
 | Outils auto-approuvés            | `autoApprovedTools`                                   | Permissions       | `allowedTools` + lecture seule si `auto_read_only`                                                                        |
-| Décision d'outil                 | `ToolDecision` (`deny` / `ask` / `none`)              | Permissions       | Résultat de la garde (aujourd'hui `decideToolUse`)                                                                        |
+| Décision d'outil                 | `ToolDecision` (`deny` / `ask` / `none`)              | Permissions       | Résultat de la garde (`decideToolUse`)                                                                                    |
 | Demande de permission            | `PermissionRequest`, `requestId`                      | Permissions       | Question posée à l'utilisateur ; expire après `PERMISSION_TIMEOUT_MS`                                                     |
 | Issue d'une demande              | `PermissionOutcome`                                   | Permissions       | `allowed`, `denied`, `timeout`, `cancelled` ; la première l'emporte                                                       |
 | Racine des espaces de travail    | `workspaceRoot`                                       | Espace de travail | Dossier sous lequel tout dossier de travail doit se trouver ; jamais `/`, le dossier personnel ou un ancêtre              |
@@ -149,14 +158,14 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Événement / commande (transport) | `BridgeEvent`, `AppCommand`                           | contrats          | DTO JSON du protocole, discriminés par `type`                                                                             |
 | Événement de domaine             | `DomainEvent` (`TaskStarted`…)                        | tous              | Fait métier interne, sans contrainte de transport (pas de troncature)                                                     |
 
-### Éléments DDD identifiés dans le code actuel
+### Éléments DDD du code
 
-| Contexte          | Agrégats / entités                                                                                                                                                                | Objets-valeur                                                                                    | Politiques (services de domaine)                                                                                                          | Événements de domaine                                                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Sessions          | `SessionPool` (racine : sessions actives + agents en arrêt, `AgentRunner.sessions` / `stoppingAgents`) ; `AgentSession` (`Session` : `finished` garantit un seul événement final) | `SessionSpec`, `TaskUsage`, `AgentActivity`, `TaskRejectionReason`, `TaskFailureReason`          | ordre des refus d'`assign` ; activité d'un appel d'outil (`describeToolUse`) ; activité après résolution d'une demande                    | `TaskStarted`, `TaskRejected`, `TaskCompleted`, `TaskFailed`, `AgentActivityChanged`, `AgentSpoke`, `ToolUsed`, `ToolResultReceived` |
-| Permissions       | `PermissionRequest` (règle « la première issue l'emporte », `settle`), rattachée à une `AgentSession`                                                                             | `ToolApprovalPolicy`, `ToolCall`, `ToolDecision`, `PermissionOutcome`                            | garde d'outil (`decideToolUse` : confinement → fichier auto-exécuté → outil interactif → auto-approuvé → demande) ; `autoApprovedTools`   | `PermissionRequested`, `PermissionResolved`                                                                                          |
-| Espace de travail | —                                                                                                                                                                                 | `WorkspaceRoot` (invariants de `assertWorkspaceRootAllowed`), `WorkingDirectory`, `PathSegments` | appartenance d'un chemin (`isInside`), interdits `.git` et `AUTO_EXECUTED_PATHS`, catalogue des outils fichiers (`FILE_TOOL_PATH_FIELDS`) | —                                                                                                                                    |
-| Connexion         | bridge : `Handshake` (ordre `invalid_message` → `protocol_mismatch` → `invalid_token`) ; web : `BridgeConnection` (`BridgeState`)                                                 | `PairingToken`, `ProtocolVersion`, `Pairing` (token + port), `RejectionReason`                   | refus fatal ou non (`invalid_token`, `protocol_mismatch`) ; backoff                                                                       | web : `ConnectionEstablished`, `PairingRejected`, `ConnectionLost`                                                                   |
+| Contexte          | Agrégats / entités                                                                                                                                                                                                                                              | Objets-valeur                                                                                    | Politiques (services de domaine)                                                                                                          | Événements de domaine                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Sessions          | `SessionPool` (racine : sessions actives + agents en arrêt ; `start` refuse ce qu'`admit` refuserait, seule voie de création et de fin d'une session, `markStopping` exige une session terminée) ; `AgentSession` (`finished` garantit un seul événement final) | `SessionSpec`, `TaskUsage`, `AgentActivity`, `TaskRejectionReason`, `TaskFailureReason`          | ordre des refus d'`assign` ; activité d'un appel d'outil (`describeToolUse`) ; activité après résolution d'une demande                    | `TaskStarted`, `TaskRejected`, `TaskCompleted`, `TaskFailed`, `AgentActivityChanged`, `AgentSpoke`, `ToolUsed`, `ToolResultReceived` |
+| Permissions       | `PermissionRequest` (règle « la première issue l'emporte », `settle`), rattachée à une `AgentSession`                                                                                                                                                           | `ToolApprovalPolicy`, `ToolDecision`, `PermissionOutcome`                                        | garde d'outil (`decideToolUse` : confinement → fichier auto-exécuté → outil interactif → auto-approuvé → demande) ; `autoApprovedTools`   | `PermissionRequested`, `PermissionResolved`                                                                                          |
+| Espace de travail | —                                                                                                                                                                                                                                                               | `WorkspaceRoot` (invariants de `assertWorkspaceRootAllowed`), `WorkingDirectory`, `PathSegments` | appartenance d'un chemin (`isInside`), interdits `.git` et `AUTO_EXECUTED_PATHS`, catalogue des outils fichiers (`FILE_TOOL_PATH_FIELDS`) | —                                                                                                                                    |
+| Connexion         | bridge : `Handshake` (ordre `invalid_message` → `protocol_mismatch` → `invalid_token`) ; web : `BridgeConnection` (`BridgeState`)                                                                                                                               | `PairingToken`, `ProtocolVersion`, `Pairing` (token + port), `RejectionReason`                   | refus fatal ou non (`invalid_token`, `protocol_mismatch`) ; backoff                                                                       | web : `ConnectionEstablished`, `PairingRejected`, `ConnectionLost`                                                                   |
 
 ## Shared kernel et contrats de transport
 
@@ -171,14 +180,15 @@ packages/shared/src/
                      DEFAULT_MAX_CONCURRENT_AGENTS
     permissions.ts   ToolApprovalPolicy, READ_ONLY_TOOLS, PermissionOutcome, PERMISSION_TIMEOUT_MS
     organisation.ts  Office, Agent, Task, TaskStatus
-    connection.ts    RejectionReason, PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS, HEARTBEAT_TIMEOUT_MS
+    connection.ts    RejectionReason, PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
+                     HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS
     index.ts
   contracts/       → @open-space/shared/contracts  (DTO du protocole WebSocket)
-    protocol.ts      BridgeEvent, AppCommand, AgentSessionConfig, BRIDGE_CLOSE_CODES,
-                     APP_COMMAND_TYPES, BRIDGE_EVENT_TYPES, DEFAULT_BRIDGE_PORT,
-                     DEFAULT_ALLOWED_ORIGINS, HEARTBEAT_INTERVAL_MS, MAX_EVENT_TEXT_LENGTH,
-                     MAX_PERMISSION_*_LENGTH ; réexporte PROTOCOL_VERSION (et les constantes
-                     de connexion) depuis domain/connection.ts
+    protocol.ts      BridgeEvent, AppCommand, BridgeEventType, AppCommandType, AgentSessionConfig,
+                     BRIDGE_CLOSE_CODES, APP_COMMAND_TYPES, BRIDGE_EVENT_TYPES,
+                     DEFAULT_BRIDGE_PORT, DEFAULT_ALLOWED_ORIGINS, MAX_EVENT_TEXT_LENGTH,
+                     MAX_PERMISSION_*_LENGTH ; réexporte PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
+                     HEARTBEAT_INTERVAL_MS et HEARTBEAT_TIMEOUT_MS depuis domain/connection.ts
     index.ts
   index.ts         réexporte les deux (compatibilité pendant la migration, supprimé à la fin)
 ```
@@ -191,7 +201,9 @@ packages/shared/src/
   c'est l'adapter qui tronque pour le transport.
 - **Constantes dont le cœur a besoin** : `PROTOCOL_VERSION` (règle `protocol_mismatch` de la poignée
   de main), `HANDSHAKE_TIMEOUT_MS`, `HEARTBEAT_TIMEOUT_MS` (chien de garde web, refus
-  `handshake_timeout`) et `DEFAULT_MAX_CONCURRENT_AGENTS` (capacité par défaut) vont dans
+  `handshake_timeout`), `HEARTBEAT_INTERVAL_MS` (dont `HEARTBEAT_TIMEOUT_MS` dérive : le domaine
+  ne pouvant pas importer `contracts/`, la période vit avec le délai) et
+  `DEFAULT_MAX_CONCURRENT_AGENTS` (capacité par défaut) vont dans
   `shared/domain` (`connection.ts`, `sessions.ts`), **pas** injectées par la racine de composition.
   Raison : ce sont des règles du langage ubiquitaire que les deux apps doivent partager à l'identique
   (une version ou un délai qui diverge entre web et bridge est un bug), pas des réglages
@@ -205,11 +217,16 @@ packages/shared/src/
   manipule l'objet-valeur `SessionSpec` (`domain/sessions/session-spec.ts` : agent, prompt système,
   outils autorisés, politique d'approbation, modèle, dossier de travail, `maxTurns`), produit par
   `interface/ws/command-parser.ts` à partir de la commande `task.assign` validée.
+- **Sens de dépendance** : `contracts/` importe `domain/`, jamais l'inverse (règle
+  `layers/allowed-imports` sur `packages/shared/src/domain/**`, en plus de l'interdiction de toute
+  dépendance non relative sur `packages/shared/**`).
 - Le déplacement de `protocol.ts` ne change pas le protocole (`PROTOCOL_VERSION` inchangé) mais touche
-  le fichier : il passe par `/protocol-change` et l'agent `architect` (règle d'or n° 4). À faire en
-  tête de #25.
-- Fin de migration : supprimer l'export `.` et interdire `^@open-space/shared$` dans `domain` et
-  `application` (le motif `contracts` est déjà actif).
+  le fichier : il passe par `/protocol-change` et l'agent `architect` (règle d'or n° 4). Fait en
+  tête de #25 (étape 1) : `models.ts` et `protocol.ts` supprimés, l'export `.` réexporte
+  `domain` et `contracts` avec une surface identique.
+- Fin de migration : `^@open-space/shared$` est interdit dans `domain` et `application` du bridge
+  (fait avec #25, en plus du motif `contracts`). Restera à supprimer l'export `.` quand le web n'en
+  dépendra plus (#26).
 
 ## Ports et adapters
 
@@ -218,24 +235,30 @@ Les ports sont des interfaces TypeScript dans `application/ports/` ; les adapter
 
 ### Bridge — ports sortants
 
-| Port                   | Signature indicative                                                                                                                                                                                                                                                                                                                      | Adapter                                                                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `AgentSessionLauncher` | `launch(spec: SessionSpec, callbacks: { guard(call: ToolCall): Promise<ToolDecision>; askPermission(call: ToolCall, signal: AbortSignal): Promise<PermissionVerdict> }, signal: AbortSignal): AsyncIterable<SessionMessage>` — `SessionMessage` = `AgentText` \| `ToolUse` \| `ToolResult` \| `SessionResult` (domaine, pas `SDKMessage`) | `infrastructure/claude-sdk/` (`query`, options, hooks `PreToolUse`, `canUseTool`, `settingSources: []`, `permissionMode: "default"`) |
-| `WorkspaceFileSystem`  | `realPath(path: string): string \| null` ; `resolveTarget(cwd: string, target: string): string \| null` (ancêtre existant, liens pendants refusés) ; `isDirectory(path: string): boolean` ; `ensureDirectory(path: string): void` — **synchrone** (vérification et réservation du slot atomiques)                                         | `infrastructure/fs/node-workspace-file-system.ts`                                                                                    |
-| `Clock`                | `now(): number`                                                                                                                                                                                                                                                                                                                           | `infrastructure/system/system-clock.ts`                                                                                              |
-| `Scheduler`            | `schedule(delayMs: number, task: () => void): () => void` (renvoie l'annulation ; `unref` dans l'adapter)                                                                                                                                                                                                                                 | `infrastructure/system/node-scheduler.ts`                                                                                            |
-| `IdGenerator`          | `newRequestId(): string` (non devinable)                                                                                                                                                                                                                                                                                                  | `infrastructure/system/crypto-id-generator.ts`                                                                                       |
-| `PairingSecrets`       | `generateToken(): string` ; `matches(expected: string, received: string): boolean` (temps constant)                                                                                                                                                                                                                                       | `infrastructure/system/crypto-pairing-secrets.ts`                                                                                    |
-| `DomainEventPublisher` | `publish(event: DomainEvent): void`                                                                                                                                                                                                                                                                                                       | `interface/ws/` (traduction en `BridgeEvent`, diffusion, journal)                                                                    |
-| `Logger`               | `info(line: string): void` ; `error(message: string): void`                                                                                                                                                                                                                                                                               | `infrastructure/system/console-logger.ts`                                                                                            |
+| Port                   | Signature indicative                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Adapter                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `AgentSessionLauncher` | `launch(request: { spec: SessionSpec; prompt: string; cwd: string }, callbacks: { guard(call: ToolCall): Promise<ToolDecision>; askPermission(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionVerdict> }, signal: AbortSignal): AsyncIterable<SessionMessage>` — `SessionMessage` = `AgentText` \| `ToolUse` \| `ToolResults` \| `SessionCompleted` \| `SessionFailed` (domaine, pas `SDKMessage` ; une erreur du SDK devient un `SessionFailed` sans consommation) | `ToolUse` \| `ToolResult` \| `SessionCompleted` \| `SessionFailed` (domaine, pas `SDKMessage`) | `infrastructure/claude-sdk/` (`query`, options, hooks `PreToolUse`, `canUseTool`, `settingSources: []`, `permissionMode: "default"`) |
+| `WorkspaceFileSystem`  | `realPath(path: string): string \| null` ; `resolveTarget(cwd: string, target: string): string \| null` (ancêtre existant, liens pendants refusés) ; `isDirectory(path: string): boolean` ; `ensureDirectory(path: string): void` — **synchrone** (vérification et réservation du slot atomiques)                                                                                                                                                                               | `infrastructure/fs/node-workspace-file-system.ts`                                              |
+| `Clock`                | `now(): number`                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `infrastructure/system/system-clock.ts`                                                        |
+| `Scheduler`            | `schedule(delayMs: number, task: () => void): () => void` (renvoie l'annulation ; minuterie `unref` dans l'adapter, vérifié par test)                                                                                                                                                                                                                                                                                                                                           | `infrastructure/system/node-scheduler.ts`                                                      |
+| `IdGenerator`          | `newRequestId(): string` (non devinable)                                                                                                                                                                                                                                                                                                                                                                                                                                        | `infrastructure/system/crypto-id-generator.ts`                                                 |
+| `PairingSecrets`       | `generateToken(): string` ; `matches(expected: string, received: string): boolean` (temps constant)                                                                                                                                                                                                                                                                                                                                                                             | `infrastructure/system/crypto-pairing-secrets.ts`                                              |
+| `DomainEventPublisher` | `publish(event: DomainEvent): void`                                                                                                                                                                                                                                                                                                                                                                                                                                             | `interface/ws/` (traduction en `BridgeEvent`, diffusion, journal)                              |
+| `Logger`               | `info(line: string): void` ; `error(message: string, cause?: unknown): void`                                                                                                                                                                                                                                                                                                                                                                                                    | `infrastructure/system/console-logger.ts`                                                      |
+
+La minuterie d'arrêt de `Shutdown` (délai maximal d'attente des boucles de lecture) passe par
+`Scheduler` et est donc `unref` : elle ne retient pas le process. Sans effet en pratique, le serveur
+WebSocket écoutant encore à ce moment-là.
 
 ### Bridge — adapters entrants (`interface/`)
 
 - `interface/ws/bridge-server.ts` : `ws`, vérification `Origin` (403), `maxPayload`, minuterie de
-  poignée de main, battement ; écoute **uniquement** sur `127.0.0.1`.
-- `interface/ws/command-parser.ts` : `AppCommand` non fiable → commande du domaine validée
-  (aujourd'hui `validation.ts`) ; `task.assign` → `SessionSpec` + prompt + `taskId`.
-- `interface/ws/command-dispatcher.ts` : commande → cas d'usage.
+  poignée de main, battement ; écoute **uniquement** sur `127.0.0.1` ; la poignée de main passe par
+  le cas d'usage `AuthenticateConnection` (qui rejoue les demandes en attente pour la connexion).
+- `interface/ws/command-parser.ts` : message non fiable → commande applicative validée
+  (`ParsedCommand`) ; `task.assign` → `SessionSpec` + prompt + `taskId`.
+- `interface/ws/command-dispatcher.ts` : commande → cas d'usage (tronque la raison d'un refus de
+  permission, répond à l'émetteur seul en cas d'erreur).
 - `interface/ws/event-mapper.ts` : `DomainEvent` → `BridgeEvent` (troncature, neutralisation des
   caractères de contrôle, titre/détail des demandes).
 
@@ -268,13 +291,18 @@ protocolVersion }` \| `Heartbeat`.
 
 ```
 src/
-  index.ts                      racine de composition (lit la config, instancie adapters et cas
-                                d'usage) : nom conservé, `bin`, `tsup` et `dev` inchangés
+  index.ts                      point d'entrée du CLI : config, bannière, signaux (nom conservé,
+                                `bin`, `tsup` et `dev` inchangés)
+  composition.ts                racine de composition : `composeBridge(config, { queryFn?, log?,
+                                logger?, pairingSecrets? })` instancie adapters, cas d'usage et
+                                serveur ; appelée par `index.ts` et par les tests de bout en bout
+  domain/errors.ts              `errorMessage` (texte d'une erreur inconnue, toutes couches)
   domain/
     sessions/                   agent-session.ts, session-pool.ts, session-spec.ts, activity.ts,
-                                tool-target.ts, events.ts
+                                tool-target.ts, session-message.ts, events.ts
     permissions/                tool-catalog.ts, tool-guard.ts (décision pure), approval-policy.ts,
                                 permission-request.ts, events.ts
+    events.ts                   DomainEvent (union des événements de domaine)
     workspace/                  path-segments.ts, workspace-root.ts, protected-paths.ts
     connection/                 handshake.ts
   application/
@@ -283,17 +311,23 @@ src/
                                 domain-event-publisher.ts, logger.ts
     assign-task.ts  interrupt-agent.ts  respond-to-permission.ts  request-permission.ts
     guard-tool-use.ts  shutdown.ts  authenticate-connection.ts  replay-pending-permissions.ts
+    session-core.ts             câblage des cas d'usage autour de l'état partagé (pool, demandes
+                                en attente, boucles) ; finish-session.ts, handle-session-message.ts,
+                                pending-permission-desk.ts, session-runs.ts : briques internes
   infrastructure/
-    claude-sdk/                 claude-agent-session-launcher.ts, sdk-message-mapper.ts
+    claude-sdk/                 claude-agent-session-launcher.ts, sdk-message-mapper.ts,
+                                pre-tool-use-hook.ts
     fs/                         node-workspace-file-system.ts
     system/                     system-clock.ts, node-scheduler.ts, crypto-id-generator.ts,
                                 crypto-pairing-secrets.ts, console-logger.ts
     config/                     load-config.ts
   interface/
     ws/                         bridge-server.ts, command-parser.ts, command-dispatcher.ts,
-                                event-mapper.ts, permission-text.ts, truncate.ts
+                                event-mapper.ts, bridge-event-publisher.ts, permission-text.ts,
+                                truncate.ts
     log/                        event-log.ts
-  testing/                      doubles de ports partagés par les tests (hors seuil de couverture)
+  testing/                      doubles en mémoire des ports (hors seuil ; n'importe que domain et
+                                application)
 ```
 
 ### Web (`apps/web/src`, Next.js 16 App Router, contextes d'abord)
@@ -332,12 +366,12 @@ navigateur ; un hook React est un adapter `ui` qui instancie les adapters et app
 2. **Vert** : le minimum de code pour le faire passer.
 3. **Refactor** : nettoyer code et test, tests toujours verts.
 
-| Niveau       | Quoi                                | Comment                                                                                                                                                          | Part         |
-| ------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Domaine      | entités, objets-valeur, politiques  | fonctions pures, entrées → sorties ; aucun double, aucune fausse minuterie (l'horloge est un paramètre)                                                          | la majorité  |
-| Application  | cas d'usage                         | doubles de ports écrits à la main (`src/testing/`) : `FakeClock`, `ManualScheduler`, `FakeSessionLauncher`, `InMemoryPairingStore`… ; pas de `vi.mock` de module | beaucoup     |
-| Adapters     | `infrastructure`, `interface`, `ui` | contre la vraie technologie isolée : dossier temporaire (`fs`), `ws` sur le port 0, `query` simulée (SDK), `localStorage` factice                                | quelques-uns |
-| Bout en bout | bridge complet via WebSocket        | les `server.*.test.ts` actuels : filet de sécurité de la migration                                                                                               | très peu     |
+| Niveau       | Quoi                                | Comment                                                                                                                                                                      | Part         |
+| ------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Domaine      | entités, objets-valeur, politiques  | fonctions pures, entrées → sorties ; aucun double, aucune fausse minuterie (l'horloge est un paramètre)                                                                      | la majorité  |
+| Application  | cas d'usage                         | doubles de ports écrits à la main (`src/testing/`) : `FakeClock`, `ManualScheduler`, `FakeAgentSessionLauncher`, `InMemoryWorkspaceFileSystem`… ; pas de `vi.mock` de module | beaucoup     |
+| Adapters     | `infrastructure`, `interface`, `ui` | contre la vraie technologie isolée : dossier temporaire (`fs`), `ws` sur le port 0, `query` simulée (SDK), `localStorage` factice                                            | quelques-uns |
+| Bout en bout | bridge complet via WebSocket        | `interface/ws/bridge-server*.test.ts` (assemblage : `interface/ws/testing/test-bridge-server.ts`, un appel à `composeBridge`) : filet de sécurité de la migration            | très peu     |
 
 - Tests colocalisés (`x.ts` → `x.test.ts`), noms en français (`it("refuse une deuxième tâche pour le
 même agent")`).
@@ -357,7 +391,7 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
 | `agent-runner.ts` — `Session`, règles d'`assign` (ordre des refus, capacité, agents en arrêt), `finish` idempotent                                 | état et invariants des sessions                               | `domain/sessions/agent-session.ts`, `session-pool.ts`                                                                                                                                                                                                                                              |
 | `agent-runner.ts` — `describeToolUse`, `READ_TOOLS`, `EDIT_TOOLS`, `toolTarget`                                                                    | activité d'un appel d'outil                                   | `domain/sessions/activity.ts` (`toolTarget` → `domain/sessions/tool-target.ts`)                                                                                                                                                                                                                    |
 | `agent-runner.ts` — `permissionTitle`                                                                                                              | titre d'une demande (tronqué)                                 | `interface/ws/permission-text.ts` (présentation de transport)                                                                                                                                                                                                                                      |
-| `agent-runner.ts` — `errorMessage`                                                                                                                 | texte d'une erreur inconnue                                   | `infrastructure/claude-sdk/` (erreurs du SDK → `SessionResult` en échec)                                                                                                                                                                                                                           |
+| `agent-runner.ts` — `errorMessage`                                                                                                                 | texte d'une erreur inconnue                                   | `domain/errors.ts` (partagée par toutes les couches ; une erreur du SDK devient un `SessionFailed`)                                                                                                                                                                                                |
 | `agent-runner.ts` — `PendingPermission.settle`, messages `DENY_*`                                                                                  | cycle de vie d'une demande                                    | `domain/permissions/permission-request.ts`                                                                                                                                                                                                                                                         |
 | `agent-runner.ts` — `assign`, `interrupt`, `respond`, `shutdown`, `buildCanUseTool`, `pendingPermission*`                                          | orchestration                                                 | `application/assign-task.ts`, `interrupt-agent.ts`, `respond-to-permission.ts`, `shutdown.ts`, `request-permission.ts`, `replay-pending-permissions.ts` (`randomUUID` → `IdGenerator`, `Date.now`/`setTimeout` → `Clock`/`Scheduler`, `console.error` → `Logger`, `emit` → `DomainEventPublisher`) |
 | `agent-runner.ts` — `query`, `buildOptions`, `handleMessage`, `flattenToolResultContent`, `QueryFn`                                                | SDK Claude                                                    | `infrastructure/claude-sdk/claude-agent-session-launcher.ts`, `sdk-message-mapper.ts`                                                                                                                                                                                                              |
@@ -367,9 +401,9 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
 | `tool-guard.ts` — `buildToolGuardHook`                                                                                                             | format du hook SDK                                            | `infrastructure/claude-sdk/`                                                                                                                                                                                                                                                                       |
 | `workspace.ts` — `isInside`                                                                                                                        | appartenance d'un chemin                                      | `domain/workspace/path-segments.ts` (sur segments, sans `node:path`)                                                                                                                                                                                                                               |
 | `workspace.ts` — `resolveTargetRealPath`, `isPathInsideWorkspace`, `realpathSync`/`lstatSync`/`statSync`                                           | accès disque                                                  | `infrastructure/fs/node-workspace-file-system.ts`                                                                                                                                                                                                                                                  |
-| `workspace.ts` — `resolveWorkingDirectory`                                                                                                         | règle (dans la racine, dossier existant, message sans chemin) | `application/assign-task.ts` + `domain/workspace` ; accès disque via le port                                                                                                                                                                                                                       |
+| `workspace.ts` — `resolveWorkingDirectory`                                                                                                         | règle (dans la racine, dossier existant, message sans chemin) | `application/resolve-working-directory.ts` (via le port `WorkspaceFileSystem`) ; `ToolCall` est défini avec le port `AgentSessionLauncher`                                                                                                                                                         |
 | `config.ts` — `assertWorkspaceRootAllowed`                                                                                                         | invariants de la racine                                       | `domain/workspace/workspace-root.ts`                                                                                                                                                                                                                                                               |
-| `config.ts` — `loadConfig`, `normalizeOrigin`, `BridgeConfig`, `DEFAULT_WORKSPACE_DIRNAME` ; `resolveWorkspaceRoot`                                | environnement ; `mkdir` + `realpath`                          | `infrastructure/config/load-config.ts` ; `infrastructure/fs/`                                                                                                                                                                                                                                      |
+| `config.ts` — `loadConfig`, `normalizeOrigin`, `BridgeConfig`, `DEFAULT_WORKSPACE_DIRNAME` ; `resolveWorkspaceRoot`                                | environnement ; `mkdir` + `realpath`                          | `infrastructure/config/load-config.ts` ; `application/resolve-workspace-root.ts` (création + `realpath` via le port `WorkspaceFileSystem`)                                                                                                                                                         |
 | `server.ts` — `WebSocketServer`, `verifyClient`, heartbeat, `rawToString`, `broadcast`                                                             | transport entrant                                             | `interface/ws/bridge-server.ts`                                                                                                                                                                                                                                                                    |
 | `server.ts` — ordre des refus d'appairage                                                                                                          | règle de poignée de main                                      | `domain/connection/handshake.ts` + `application/authenticate-connection.ts`                                                                                                                                                                                                                        |
 | `server.ts` — `generateToken`, `tokensMatch`                                                                                                       | crypto                                                        | `infrastructure/system/crypto-pairing-secrets.ts`                                                                                                                                                                                                                                                  |
@@ -379,8 +413,8 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
 | `permission-text.ts`                                                                                                                               | présentation des demandes (titre, détail, neutralisation)     | `interface/ws/permission-text.ts`                                                                                                                                                                                                                                                                  |
 | `truncate.ts`                                                                                                                                      | limites de transport                                          | `interface/ws/truncate.ts`                                                                                                                                                                                                                                                                         |
 | `event-log.ts` — `formatEventLog` ; `summarizeToolInput`                                                                                           | journal ; cible d'un outil                                    | `interface/log/event-log.ts` ; `domain/sessions/tool-target.ts`                                                                                                                                                                                                                                    |
-| `index.ts`                                                                                                                                         | démarrage, signaux                                            | reste `index.ts`, devient la racine de composition                                                                                                                                                                                                                                                 |
-| `*.test.ts`                                                                                                                                        | tests                                                         | suivent leur sujet ; `agent-runner.*.test.ts` éclatés en tests de domaine, de cas d'usage (doubles) et d'adapter SDK ; `server.*.test.ts` conservés tels quels jusqu'à la fin                                                                                                                      |
+| `index.ts`                                                                                                                                         | démarrage, signaux                                            | `index.ts` (entrée) et `composition.ts` (racine de composition, `composeBridge`)                                                                                                                                                                                                                   |
+| `*.test.ts`                                                                                                                                        | tests                                                         | suivent leur sujet ; `agent-runner.*.test.ts` éclatés en tests de domaine, de cas d'usage (doubles) et d'adapter SDK ; `server.*.test.ts` déplacés en `interface/ws/bridge-server*.test.ts` (assertions inchangées)                                                                                |
 
 **Ordre conseillé (#25)**, chaque étape livrable, tests existants verts **sans modification** :
 
@@ -395,8 +429,17 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
 5. Éclater `AgentRunner` en cas d'usage émettant des événements de domaine ; `event-mapper` produit
    les `BridgeEvent`.
 6. Déplacer `server`, `validation`, `event-log`, `permission-text`, `truncate` vers `interface/` ;
-   `index.ts` reste le point d'entrée et devient la racine de composition.
+   `composition.ts` devient la racine de composition (`composeBridge`), `index.ts` reste le point d'entrée.
 7. Supprimer les façades, puis interdire `^@open-space/shared$` dans `domain` / `application`.
+
+Avancement (#25) : **terminé** (étapes 1 à 7). Les façades `agent-runner.ts`, `tool-guard.ts` et
+`workspace.ts` sont supprimées ; à la racine de `apps/bridge/src` il ne reste que `index.ts`, `composition.ts` (racine de
+composition) et `testing/`. Arborescence réelle conforme à la cible ci-dessus, avec en plus
+`interface/ws/bridge-server.{,tasks.,permissions.}test.ts` (bout en bout) et `interface/ws/testing/test-bridge-server.ts`
+(assemblage de test : un appel à `composeBridge` avec un SDK simulable). Les tests de `agent-runner.*`,
+`tool-guard` et `workspace` ont été répartis entre domaine, cas d'usage, adapter SDK, `event-mapper`,
+`permission-text`, `truncate` et serveur ; `^@open-space/shared$` est interdit dans `domain` et
+`application`.
 
 **Consignes à mettre à jour** quand `protocol.ts` devient `contracts/protocol.ts` (étape 1) :
 
@@ -406,7 +449,9 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
 - `.claude/agents/bridge-engineer.md` (chemins du protocole et des types partagés) ;
 - `.claude/agents/qa-tester.md` (script `test` d'un nouveau package, ex. `packages/shared` s'il
   reçoit des fonctions de domaine) ;
-- le prompt de l'agent `architect` (périmètre `models.ts` / `protocol.ts`).
+- le prompt de l'agent `architect` (périmètre `models.ts` / `protocol.ts`) ;
+- `.claude/agents/data-engineer.md` et `.claude/agents/product-planner.md` (anciens chemins
+  `models.ts` / `protocol.ts`), ainsi que la ligne « `packages/shared` = … » de `CLAUDE.md`.
 
 ### Web (#26)
 

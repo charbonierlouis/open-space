@@ -59,6 +59,12 @@ const P = {
     "(?:^|/)(?:infrastructure|interface)(?:/|$)",
     "La couche application ne dépend que du domaine et de ses ports, jamais des adapters.",
   ),
+  // Import racine de `@open-space/shared` : il réexporte aussi les contrats de transport. Le cœur
+  // importe `@open-space/shared/domain`, l'interface et l'infrastructure `.../contracts`.
+  sharedRoot: pattern(
+    "^@open-space/shared$",
+    "Importer `@open-space/shared/domain` (shared kernel) : l'import racine réexporte aussi les contrats de transport.",
+  ),
   // Anticipe la séparation de `packages/shared` (voir l'ADR) : les DTO de transport restent aux
   // frontières (interface / infrastructure).
   contracts: pattern(
@@ -71,6 +77,13 @@ const P = {
 const BRIDGE_SRC = escape(
   path
     .join(import.meta.dirname, "apps/bridge/src")
+    .split(path.sep)
+    .join("/"),
+);
+/** Racine des sources de `packages/shared`, même format que `BRIDGE_SRC`. */
+const SHARED_SRC = escape(
+  path
+    .join(import.meta.dirname, "packages/shared/src")
     .split(path.sep)
     .join("/"),
 );
@@ -102,7 +115,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: [P.sdk, P.ws, P.nodeAll, P.upperFromDomain, P.contracts],
+          patterns: [P.sdk, P.ws, P.nodeAll, P.upperFromDomain, P.contracts, P.sharedRoot],
         },
       ],
       // Liste blanche : relatifs résolus sous src/domain, shared kernel, Vitest (tests).
@@ -125,7 +138,9 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [P.sdk, P.ws, P.nodeIo, P.upperFromApplication, P.contracts] },
+        {
+          patterns: [P.sdk, P.ws, P.nodeIo, P.upperFromApplication, P.contracts, P.sharedRoot],
+        },
       ],
       // Liste blanche stricte : relatifs résolus sous src/domain ou src/application, shared,
       // Vitest (tests), `node:path` (calcul de chemins pur, sans I/O).
@@ -143,6 +158,58 @@ export default tseslint.config(
       "no-restricted-globals": ["error", ...EFFECT_GLOBALS],
       "no-restricted-properties": ["error", ...EFFECT_PROPERTIES],
       "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
+    },
+  },
+  // Tests de domain et d'application : ils peuvent importer les doubles de `src/testing/**` (faux
+  // en mémoire des ports). Le code de production de ces couches, lui, ne le peut pas.
+  {
+    files: ["apps/bridge/src/domain/**/*.test.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "domain (tests)",
+          relativeTargets: [layerTarget(BRIDGE_SRC, "domain"), layerTarget(BRIDGE_SRC, "testing")],
+          packages: [SHARED, VITEST],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/bridge/src/application/**/*.test.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "application (tests)",
+          relativeTargets: [
+            layerTarget(BRIDGE_SRC, "domain"),
+            layerTarget(BRIDGE_SRC, "application"),
+            layerTarget(BRIDGE_SRC, "testing"),
+          ],
+          packages: [SHARED, VITEST, "^node:path(?:/posix)?$"],
+        },
+      ],
+    },
+  },
+  // Doubles en mémoire (`src/testing/**`) : importables par les tests de domain / application, donc
+  // eux-mêmes limités au domaine et à l'application (ni infrastructure, ni interface, ni SDK).
+  // Les assemblages de bout en bout vivent à côté des tests serveur, pas ici.
+  {
+    files: ["apps/bridge/src/testing/**/*.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "testing (doubles en mémoire)",
+          relativeTargets: [
+            layerTarget(BRIDGE_SRC, "domain"),
+            layerTarget(BRIDGE_SRC, "application"),
+            layerTarget(BRIDGE_SRC, "testing"),
+          ],
+          packages: [SHARED, VITEST, "^node:path(?:/posix)?$"],
+        },
+      ],
     },
   },
   // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.
@@ -173,6 +240,22 @@ export default tseslint.config(
             message: `« ${name} » est propre à un environnement : interdit dans shared.`,
           }),
         ),
+      ],
+    },
+  },
+  // Shared kernel (`packages/shared/src/domain`) : ne dépend pas des contrats de transport (les DTO
+  // de `contracts/` se réfèrent au domaine, jamais l'inverse). Règle distincte de
+  // `no-restricted-imports` ci-dessus, qui reste donc active (aucune dépendance).
+  {
+    files: ["packages/shared/src/domain/**/*.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "shared/domain",
+          relativeTargets: [layerTarget(SHARED_SRC, "domain")],
+          packages: [],
+        },
       ],
     },
   },

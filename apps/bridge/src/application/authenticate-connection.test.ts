@@ -1,0 +1,97 @@
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { describe, expect, it } from "vitest";
+import type { DomainEvent } from "../domain/events";
+import { RecordingEventPublisher } from "../testing/recording-event-publisher";
+import { assignCommand, createHarness } from "../testing/session-harness";
+import { AuthenticateConnection, type ConnectionToAuthenticate } from "./authenticate-connection";
+import type { PairingSecrets } from "./ports/pairing-secrets";
+
+/** Secrets de test : les tokens sont égaux ou non, et on compte les comparaisons. */
+class FakeSecrets implements PairingSecrets {
+  comparisons = 0;
+  generateToken(): string {
+    return "generated";
+  }
+  matches(expected: string, received: string): boolean {
+    this.comparisons++;
+    return expected === received;
+  }
+}
+
+/** Connexion enregistrant l'ordre entre acceptation et événements rejoués. */
+class RecordingConnection extends RecordingEventPublisher implements ConnectionToAuthenticate {
+  readonly log: string[] = [];
+  accept(): void {
+    this.log.push("accept");
+  }
+  override publish(event: DomainEvent): void {
+    this.log.push(event.kind);
+    super.publish(event);
+  }
+}
+
+function setup() {
+  const h = createHarness();
+  const secrets = new FakeSecrets();
+  const authenticate = new AuthenticateConnection(secrets, h.core.replayPendingPermissions);
+  return { h, secrets, authenticate };
+}
+
+const hello = (token = "tok", protocolVersion: number = PROTOCOL_VERSION) =>
+  ({ kind: "hello", protocolVersion, token }) as const;
+
+describe("AuthenticateConnection", () => {
+  it("accepte un app.hello valide : renvoie null et accepte la connexion", () => {
+    const { authenticate } = setup();
+    const connection = new RecordingConnection();
+    expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
+    expect(connection.log).toEqual(["accept"]);
+  });
+
+  it("refuse tout autre message : invalid_message, sans comparer le token", () => {
+    const { authenticate, secrets } = setup();
+    const connection = new RecordingConnection();
+    expect(authenticate.execute({ kind: "other" }, "tok", connection)).toBe("invalid_message");
+    expect(secrets.comparisons).toBe(0);
+    expect(connection.log).toEqual([]);
+  });
+
+  it("refuse une autre version du protocole avant de comparer le token", () => {
+    const { authenticate, secrets } = setup();
+    const connection = new RecordingConnection();
+    expect(authenticate.execute(hello("tok", PROTOCOL_VERSION + 1), "tok", connection)).toBe(
+      "protocol_mismatch",
+    );
+    expect(secrets.comparisons).toBe(0);
+    expect(connection.log).toEqual([]);
+  });
+
+  it("refuse un mauvais token : invalid_token, rien n'est rejoué", () => {
+    const { h, authenticate } = setup();
+    h.core.assignTask.execute(assignCommand());
+    void h.launcher.launches[0]!.callbacks.askPermission(
+      { tool: "Bash", input: {}, toolUseId: "u1" },
+      h.launcher.launches[0]!.signal,
+    );
+    const connection = new RecordingConnection();
+    expect(authenticate.execute(hello("faux"), "tok", connection)).toBe("invalid_token");
+    expect(connection.log).toEqual([]);
+  });
+
+  it("à la réussite, accepte puis rejoue les demandes en attente pour cette connexion seulement", () => {
+    const { h, authenticate } = setup();
+    h.core.assignTask.execute(assignCommand());
+    const launch = h.launcher.launches[0]!;
+    void launch.callbacks.askPermission(
+      { tool: "Bash", input: {}, toolUseId: "u1" },
+      launch.signal,
+    );
+    const published = h.publisher.events.length;
+    const connection = new RecordingConnection();
+
+    expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
+
+    expect(connection.log).toEqual(["accept", "AgentActivityChanged", "PermissionRequested"]);
+    expect(h.publisher.events).toHaveLength(published);
+  });
+});

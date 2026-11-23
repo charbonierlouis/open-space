@@ -1,11 +1,25 @@
-import { PROTOCOL_VERSION } from "@open-space/shared";
-import { loadConfig, resolveWorkspaceRoot } from "./config";
-import { BRIDGE_VERSION, createBridgeServer } from "./server";
+// Point d'entrée du CLI : charge la configuration, assemble le bridge (`composition.ts`), affiche la
+// bannière et gère les signaux d'arrêt.
+import { homedir } from "node:os";
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { resolveWorkspaceRoot } from "./application/resolve-workspace-root";
+import { composeBridge } from "./composition";
+import { errorMessage } from "./domain/errors";
+import { loadConfig } from "./infrastructure/config/load-config";
+import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
+import { BRIDGE_VERSION } from "./interface/ws/bridge-server";
 
 async function main(): Promise<void> {
   const loaded = loadConfig();
-  const config = { ...loaded, workspaceRoot: resolveWorkspaceRoot(loaded.workspaceRoot) };
-  const server = await createBridgeServer(config);
+  const config = {
+    ...loaded,
+    workspaceRoot: resolveWorkspaceRoot(
+      new NodeWorkspaceFileSystem(),
+      loaded.workspaceRoot,
+      homedir(),
+    ),
+  };
+  const server = await composeBridge(config);
 
   console.log(`Open Space bridge v${BRIDGE_VERSION} (protocole v${PROTOCOL_VERSION})`);
   console.log(`Écoute sur ws://${config.host}:${server.port}`);
@@ -32,6 +46,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error("Échec du démarrage du bridge :", err instanceof Error ? err.message : err);
+  console.error("Échec du démarrage du bridge :", errorMessage(err));
   process.exit(1);
 });

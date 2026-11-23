@@ -1,0 +1,101 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { TaskUsage } from "@open-space/shared/domain";
+import type { SessionMessage, ToolResult } from "../../domain/sessions/session-message";
+
+/** Aplatit le contenu d'un bloc `tool_result` (chaîne ou blocs) en texte. */
+export function flattenToolResultContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block: unknown) => {
+      if (typeof block !== "object" || block === null) return "";
+      const { type, text } = block as { type?: unknown; text?: unknown };
+      if (type === "text" && typeof text === "string") return text;
+      return typeof type === "string" ? `[${type}]` : "";
+    })
+    .filter((part) => part !== "")
+    .join("\n");
+}
+
+/**
+ * Traduit un message du SDK en messages de session du domaine (aucun, un ou plusieurs). Les
+ * messages produits à l'intérieur d'un sous-agent (`parent_tool_use_id`) ne sont pas les actions de
+ * l'agent lui-même : ignorés (l'appel de l'outil Task/Agent est déjà relayé).
+ */
+export function mapSdkMessage(message: SDKMessage): SessionMessage[] {
+  if (
+    (message.type === "assistant" || message.type === "user") &&
+    message.parent_tool_use_id !== null &&
+    message.parent_tool_use_id !== undefined
+  ) {
+    return [];
+  }
+  if (message.type === "assistant") return mapAssistant(message);
+  if (message.type === "user") return mapUser(message);
+  if (message.type === "result") return [mapResult(message)];
+  return [];
+}
+
+function mapAssistant(message: Extract<SDKMessage, { type: "assistant" }>): SessionMessage[] {
+  const out: SessionMessage[] = [];
+  for (const block of message.message.content as unknown as Array<Record<string, unknown>>) {
+    if (block.type === "text" && typeof block.text === "string") {
+      out.push({ kind: "text", text: block.text });
+    } else if (block.type === "tool_use" && typeof block.id === "string") {
+      out.push({
+        kind: "tool_use",
+        toolUseId: block.id,
+        tool: String(block.name),
+        input: block.input,
+      });
+    }
+    // Les blocs `thinking` ne sont volontairement pas transmis.
+  }
+  return out;
+}
+
+function mapUser(message: Extract<SDKMessage, { type: "user" }>): SessionMessage[] {
+  const content: unknown = message.message.content;
+  if (!Array.isArray(content)) return [];
+  const results: ToolResult[] = [];
+  for (const block of content as Array<Record<string, unknown>>) {
+    if (block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
+    results.push({
+      toolUseId: block.tool_use_id,
+      isError: block.is_error === true,
+      content: flattenToolResultContent(block.content),
+    });
+  }
+  return results.length > 0 ? [{ kind: "tool_results", results }] : [];
+}
+
+function mapResult(message: Extract<SDKMessage, { type: "result" }>): SessionMessage {
+  const usage: TaskUsage = {
+    inputTokens: message.usage?.input_tokens ?? 0,
+    outputTokens: message.usage?.output_tokens ?? 0,
+    cacheReadInputTokens: message.usage?.cache_read_input_tokens ?? 0,
+    cacheCreationInputTokens: message.usage?.cache_creation_input_tokens ?? 0,
+    costUsd: message.total_cost_usd ?? 0,
+    durationMs: message.duration_ms ?? 0,
+    numTurns: message.num_turns ?? 0,
+  };
+  if (message.subtype === "success" && !message.is_error) {
+    return { kind: "completed", result: message.result, usage };
+  }
+  if (message.subtype === "error_max_turns") {
+    return {
+      kind: "failed",
+      reason: "max_turns",
+      message: "nombre maximal de tours atteint",
+      usage,
+    };
+  }
+  const detail =
+    message.subtype === "success" ? message.result : message.errors?.join(" ; ") || message.subtype;
+  return {
+    kind: "failed",
+    reason: "execution_error",
+    message: detail || "erreur d'exécution",
+    usage,
+  };
+}
