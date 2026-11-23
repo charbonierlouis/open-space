@@ -13,9 +13,11 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm build
+pnpm test
 ```
 
-Puis, si un script `test` existe dans `package.json` (racine ou packages) : `pnpm -r --if-present test`.
+`pnpm test` lance `turbo run test` : chaque package qui définit un script `test` est testé,
+les autres sont ignorés.
 
 ## En cas d'échec
 

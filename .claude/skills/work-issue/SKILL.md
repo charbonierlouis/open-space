@@ -23,8 +23,11 @@ Opérations GitHub : outils MCP GitHub (`mcp__github__*`) ; à défaut, CLI `gh`
 
 ## 2. Démarrer
 
-- Branche : si l'environnement impose une branche de travail, l'utiliser ; sinon partir de
-  `main` à jour et créer `issue-<n>-<slug-court>`.
+- Branche : par défaut, partir de `main` à jour et créer `issue-<n>-<slug-court>`. Si
+  l'environnement impose une branche de travail, l'utiliser, **mais** vérifier d'abord qu'aucune
+  PR ouverte sur cette branche ne ferme une autre issue. Si c'est le cas, s'arrêter et demander
+  à l'utilisateur (fusionner d'abord cette PR, ou autoriser une autre branche) : une issue = une
+  PR, jamais deux issues dans la même PR.
 - Poster un commentaire de démarrage sur l'issue : plan en 3 à 6 points, agents mobilisés,
   branche utilisée.
 

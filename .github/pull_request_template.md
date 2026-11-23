@@ -14,4 +14,5 @@ Closes #
 - [ ] `pnpm lint`
 - [ ] `pnpm typecheck`
 - [ ] `pnpm build`
+- [ ] `pnpm test`
 - [ ] Tests / vérification manuelle :

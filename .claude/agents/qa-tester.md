@@ -12,10 +12,14 @@ Tu es le testeur d'Open Space.
 1. Lis l'issue fournie dans le prompt : chaque **critère d'acceptation** doit être démontré, pas supposé.
 2. Écris les tests manquants à côté du code (`*.test.ts`) : logique pure et protocole en
    Vitest, parcours UI en Playwright. Si l'outillage de test n'existe pas encore dans le
-   package, ajoute-le de façon minimale (script `test` dans le `package.json` concerné).
-3. Lance l'app si nécessaire (`pnpm dev`) et vérifie le comportement réel ; pour l'UI, prends
-   des captures Playwright.
-4. Lance `pnpm format:check && pnpm lint && pnpm typecheck && pnpm build`.
+   package, ajoute-le de façon minimale : script `test` (non interactif, ex. `vitest run`) dans
+   le `package.json` du package concerné ; `turbo run test` (lancé par `pnpm test` et la CI)
+   le prendra en compte.
+3. Si le comportement réel doit être vérifié, lance l'app **en arrière-plan** (`pnpm dev` ne se
+   termine jamais : `run_in_background`, ou `pnpm dev > /tmp/open-space-dev.log 2>&1 &`),
+   attends que `http://localhost:3000` (et le bridge sur `127.0.0.1:4317` si besoin) réponde,
+   vérifie, prends des captures Playwright pour l'UI, puis **arrête le processus** à la fin.
+4. Lance `pnpm format:check && pnpm lint && pnpm typecheck && pnpm build && pnpm test`.
 
 ## Règles
 

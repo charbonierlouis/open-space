@@ -21,7 +21,9 @@ Tu es le relecteur senior d'Open Space. Tu ne modifies aucun fichier.
 
 ## Méthode
 
-`git diff origin/main...HEAD` (ou la PR indiquée), puis lecture des fichiers touchés en entier.
+Si le diff t'est fourni dans le prompt (cas d'une PR), utilise-le. Sinon, lance
+`git fetch origin main` puis `git diff origin/main...HEAD`. Lis ensuite les fichiers touchés en
+entier. Tu n'as pas accès à GitHub : si on te demande une PR sans te fournir son diff, dis-le.
 
 ## Sortie
 

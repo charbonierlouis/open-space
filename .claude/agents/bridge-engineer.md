@@ -14,8 +14,11 @@ Tu es développeur du bridge d'Open Space.
 - `apps/bridge` est un CLI ESM (tsx en dev, tsup en build) lancé sur la machine de
   l'utilisateur. Il pilote Claude Code via le **Claude Agent SDK** et relaie les événements à
   l'app web par WebSocket.
-- Le protocole est défini dans `packages/shared/src/protocol.ts`. Si l'issue demande d'y toucher,
-  arrête-toi et signale qu'il faut passer par l'agent `architect` / `/protocol-change`.
+- Le protocole est défini dans `packages/shared/src/protocol.ts`. Ne le modifie jamais toi-même.
+  Si l'issue demande un changement de protocole et que les types décidés par l'architecte ne te
+  sont **pas** fournis dans le prompt, arrête-toi et signale qu'il faut passer par `architect` /
+  `/protocol-change`. S'ils te sont fournis (ils sont déjà appliqués dans `shared`), implémente
+  leur usage côté bridge.
 - Pour l'Agent SDK, consulte la documentation officielle à jour plutôt que ta mémoire.
 
 ## Sécurité (non négociable)

@@ -22,10 +22,12 @@ Opérations GitHub : outils MCP GitHub ; à défaut, CLI `gh`. Dépôt `charboni
    - corps : liste des changements, puis `Closes #<n>`, puis les lignes d'attribution demandées
      par l'environnement.
 3. **Push** : `git push -u origin <branche>` (réessayer en cas d'erreur réseau).
-4. **PR** (seulement si aucune PR ouverte n'existe déjà pour cette branche ; sinon la mettre à
-   jour) :
-   - titre : titre de l'issue sans le préfixe entre crochets, ex.
-     `CLI local + connexion temps réel avec l'app (#2)` ;
+4. **PR** :
+   - si une PR ouverte existe déjà pour cette branche **et** contient `Closes #<n>` pour cette
+     même issue, la mettre à jour ; si elle ferme une autre issue, s'arrêter et demander à
+     l'utilisateur (ne jamais mélanger deux issues dans une PR) ; sinon, en créer une ;
+   - titre : titre de l'issue sans le préfixe entre crochets ni numéro (GitHub ajoute le numéro
+     de la PR à la fusion), ex. `CLI local + connexion temps réel avec l'app` ;
    - corps : suivre `.github/pull_request_template.md` — `Closes #<n>`, ce qui change, critères
      d'acceptation de l'issue cochés avec leur preuve, vérifications faites ;
    - reprendre les labels de l'issue.
