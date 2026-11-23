@@ -9,6 +9,23 @@ export interface BridgeConfig {
   token?: string;
 }
 
+/**
+ * Normalise une Origin (minuscules, sans slash final ni chemin) pour qu'elle corresponde à
+ * l'en-tête `Origin` envoyé par le navigateur ; lève une erreur si la valeur est invalide.
+ */
+function normalizeOrigin(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`OPEN_SPACE_ALLOWED_ORIGINS : origine invalide « ${value} »`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`OPEN_SPACE_ALLOWED_ORIGINS : protocole non supporté « ${value} »`);
+  }
+  return url.origin;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
   // Une variable vide équivaut à une variable absente (sinon Number("") vaudrait 0, port éphémère).
   const rawPort = env.OPEN_SPACE_BRIDGE_PORT?.trim();
@@ -21,7 +38,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
   const extraOrigins = (env.OPEN_SPACE_ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((origin) => origin.trim())
-    .filter((origin) => origin !== "");
+    .filter((origin) => origin !== "")
+    .map(normalizeOrigin);
   const allowedOrigins = [...new Set([...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins])];
 
   const token = env.OPEN_SPACE_BRIDGE_TOKEN?.trim() || undefined;

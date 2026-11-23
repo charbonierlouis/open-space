@@ -46,6 +46,18 @@ describe("loadConfig", () => {
     expect(loadConfig({ OPEN_SPACE_BRIDGE_TOKEN: "   " }).token).toBeUndefined();
   });
 
+  it("normalise les origins (slash final, majuscules)", () => {
+    const config = loadConfig({ OPEN_SPACE_ALLOWED_ORIGINS: "https://Open-Space.Vercel.app/" });
+    expect(config.allowedOrigins).toContain("https://open-space.vercel.app");
+  });
+
+  it("rejette une origin invalide ou non http(s)", () => {
+    expect(() => loadConfig({ OPEN_SPACE_ALLOWED_ORIGINS: "pas une url" })).toThrow(/invalide/);
+    expect(() => loadConfig({ OPEN_SPACE_ALLOWED_ORIGINS: "ftp://x.example" })).toThrow(
+      /protocole/,
+    );
+  });
+
   it("force toujours l'hôte 127.0.0.1", () => {
     const config = loadConfig({ OPEN_SPACE_BRIDGE_HOST: "0.0.0.0", HOST: "0.0.0.0" });
     expect(config.host).toBe("127.0.0.1");

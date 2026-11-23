@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import {
   BRIDGE_CLOSE_CODES,
@@ -18,6 +18,8 @@ export const BRIDGE_VERSION = "0.0.0";
 const MAX_PAYLOAD_BYTES = 1024 * 1024;
 
 export interface BridgeServer {
+  /** Adresse d'écoute effective (toujours la boucle locale). */
+  host: string;
   /** Port réellement utilisé (utile avec le port 0). */
   port: number;
   /** Token d'appairage à saisir dans l'app. */
@@ -34,12 +36,8 @@ export function generateToken(): string {
 
 /** Comparaison en temps constant, sans fuite sur la longueur (comparaison de condensés de taille fixe). */
 export function tokensMatch(expected: string, received: string): boolean {
-  const a = Buffer.from(expected);
-  const b = Buffer.from(received);
-  // timingSafeEqual exige des longueurs identiques : on compare d'abord la longueur (non secrète
-  // ici : tous les tokens générés ont la même taille) puis le contenu en temps constant.
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(expected), digest(received));
 }
 
 function rawToString(data: RawData): string {
@@ -156,6 +154,7 @@ export function createBridgeServer(config: BridgeConfig): Promise<BridgeServer> 
       wss.off("error", reject);
       wss.on("error", (err) => console.error("Erreur serveur WebSocket :", err));
       resolve({
+        host: (wss.address() as AddressInfo).address,
         port: (wss.address() as AddressInfo).port,
         token,
         broadcast(event) {

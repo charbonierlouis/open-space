@@ -122,16 +122,19 @@ export function BridgeStatusPanel() {
         </div>
 
         <p className="mt-1 text-xs text-zinc-500" aria-live="off">
-          {state.lastHeartbeat
-            ? `Dernier battement reçu à ${formatTime(state.lastHeartbeat)}`
-            : state.status === "connected"
-              ? "En attente du premier battement…"
-              : "Aucun battement reçu"}
+          {state.status !== "connected"
+            ? "Aucun battement reçu"
+            : state.lastHeartbeat
+              ? `Dernier battement reçu à ${formatTime(state.lastHeartbeat)}`
+              : "En attente du premier battement…"}
         </p>
 
         {state.status === "disconnected" && (
           <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400" role="status">
-            Bridge injoignable (lancé ? origine autorisée ?). Nouvelle tentative automatique…
+            Bridge injoignable. Vérifiez qu&apos;il est lancé et que cette origine
+            {typeof window !== "undefined" && <code> {window.location.origin}</code>} est autorisée
+            (variable <code>OPEN_SPACE_ALLOWED_ORIGINS</code> du bridge). Nouvelle tentative
+            automatique…
           </p>
         )}
         {state.status === "rejected" && (
@@ -141,7 +144,7 @@ export function BridgeStatusPanel() {
         )}
         {showSafariHint && (
           <p role="note" className="mt-2 text-xs text-amber-800 dark:text-amber-300">
-            Safari bloque les connexions <code>ws://</code> vers votre machine depuis une page
+            Safari peut bloquer les connexions <code>ws://</code> vers votre machine depuis une page
             HTTPS. Utilisez Chrome ou Firefox, ou ouvrez l&apos;app en local sur
             http://localhost:3000.
           </p>

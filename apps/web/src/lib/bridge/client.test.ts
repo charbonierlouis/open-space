@@ -151,6 +151,42 @@ describe("client de bridge", () => {
     expect(FakeWebSocket.instances).toHaveLength(3);
   });
 
+  it("une déconnexion efface la version et le dernier battement", () => {
+    client.connect();
+    last().open();
+    last().receive(HELLO);
+    last().receive({ type: "bridge.heartbeat", timestamp: 1 });
+    expect(current().lastHeartbeat).toBe(123456);
+    last().serverClose(1006);
+    expect(current().status).toBe("disconnected");
+    expect(current().lastHeartbeat).toBeNull();
+    expect(current().bridgeVersion).toBeNull();
+  });
+
+  it("bridge.rejected invalid_token suivi d'un close 1006 -> rejected, sans reconnexion", () => {
+    client.connect();
+    last().open();
+    last().receive({ type: "bridge.rejected", reason: "invalid_token", protocolVersion: 1 });
+    last().serverClose(1006);
+    expect(current().status).toBe("rejected");
+    expect(current().rejection).toBe("invalid_token");
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  it("un refus handshake_timeout ne rend pas la reconnexion suivante fatale", () => {
+    client.connect();
+    last().open();
+    last().receive({ type: "bridge.rejected", reason: "handshake_timeout", protocolVersion: 1 });
+    last().serverClose(4003);
+    expect(current().status).toBe("disconnected");
+    vi.advanceTimersByTime(1_000);
+    expect(current().status).toBe("connecting");
+    expect(current().rejection).toBeNull();
+    last().serverClose(1006);
+    expect(current().status).toBe("disconnected");
+  });
+
   it("une reconnexion réussie remet le compteur de tentatives à zéro", () => {
     client.connect();
     last().serverClose(1006);

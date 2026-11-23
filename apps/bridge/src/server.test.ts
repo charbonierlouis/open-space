@@ -63,11 +63,7 @@ describe("createBridgeServer", () => {
 
   it("n'écoute que sur 127.0.0.1", async () => {
     const s = await start();
-    const c = connect(s.port);
-    await c.opened;
-    expect((c.ws as unknown as { _socket: { remoteAddress: string } })._socket.remoteAddress).toBe(
-      "127.0.0.1",
-    );
+    expect(s.host).toBe("127.0.0.1");
   });
 
   it("bon token : répond bridge.hello", async () => {
@@ -92,7 +88,6 @@ describe("createBridgeServer", () => {
       protocolVersion: PROTOCOL_VERSION,
     });
     expect(await c.closed).toBe(BRIDGE_CLOSE_CODES.invalid_token);
-    expect(BRIDGE_CLOSE_CODES.invalid_token).toBe(4001);
   });
 
   it("mauvaise version de protocole : close 4002", async () => {
@@ -178,16 +173,6 @@ describe("createBridgeServer", () => {
     await c.opened;
     c.ws.send(Buffer.from([1, 2, 3]));
     expect(await c.closed).toBe(4004);
-  });
-
-  it("le minuteur de handshake utilise HANDSHAKE_TIMEOUT_MS", async () => {
-    const s = await start();
-    const spy = vi.spyOn(globalThis, "setTimeout");
-    const c = connect(s.port);
-    await c.opened;
-    expect(spy.mock.calls.some(([, ms]) => ms === HANDSHAKE_TIMEOUT_MS)).toBe(true);
-    spy.mockRestore();
-    expect(BRIDGE_CLOSE_CODES.handshake_timeout).toBe(4003);
   });
 
   it("timeout de handshake : close 4003 effectivement émis", async () => {

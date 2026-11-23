@@ -147,7 +147,13 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
 
   const scheduleReconnect = () => {
     const delay = computeBackoff(state.attempt, baseDelayMs, maxDelayMs, random);
-    update({ status: "disconnected", attempt: state.attempt + 1 });
+    // Les informations de session (version, dernier battement) ne valent plus rien hors connexion.
+    update({
+      status: "disconnected",
+      attempt: state.attempt + 1,
+      bridgeVersion: null,
+      lastHeartbeat: null,
+    });
     reconnectTimer = setTimeout(open, delay);
   };
 
@@ -172,7 +178,7 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
   function open() {
     if (stopped) return;
     reconnectTimer = null;
-    update({ status: "connecting" });
+    update({ status: "connecting", rejection: null });
     let ws: WebSocketLike;
     try {
       ws = new Impl(url);
@@ -218,17 +224,23 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
       if (watchdog) clearTimeout(watchdog);
       watchdog = null;
       update({ lastCloseCode: ev.code });
-      const fatal =
-        ev.code === BRIDGE_CLOSE_CODES.invalid_token ||
-        ev.code === BRIDGE_CLOSE_CODES.protocol_mismatch;
-      if (fatal) {
+      // Le refus est fatal s'il est annoncé par le code de fermeture OU par `bridge.rejected`
+      // (la fermeture peut arriver avec un autre code, ex. 1006) : on ne retente pas en boucle.
+      const fatalReason: RejectionReason | null =
+        ev.code === BRIDGE_CLOSE_CODES.invalid_token
+          ? "invalid_token"
+          : ev.code === BRIDGE_CLOSE_CODES.protocol_mismatch
+            ? "protocol_mismatch"
+            : state.rejection === "invalid_token" || state.rejection === "protocol_mismatch"
+              ? state.rejection
+              : null;
+      if (fatalReason) {
         stopped = true;
         update({
           status: "rejected",
-          rejection:
-            state.rejection ??
-            (ev.code === BRIDGE_CLOSE_CODES.invalid_token ? "invalid_token" : "protocol_mismatch"),
+          rejection: fatalReason,
           bridgeVersion: null,
+          lastHeartbeat: null,
         });
         return;
       }
