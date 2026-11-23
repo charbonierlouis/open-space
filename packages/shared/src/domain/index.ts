@@ -1,0 +1,10 @@
+/**
+ * Shared kernel d'Open Space (`@open-space/shared/domain`) : concepts du langage ubiquitaire que
+ * le web et le bridge nomment à l'identique. Uniquement des types et des constantes, sans
+ * dépendance ; n'importe jamais `contracts/` (voir docs/architecture.md).
+ */
+export * from "./ids";
+export * from "./sessions";
+export * from "./permissions";
+export * from "./organisation";
+export * from "./connection";

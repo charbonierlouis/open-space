@@ -31,8 +31,8 @@ prompt.
 5. Indique le bounded context et les couches touchées (domaine, cas d'usage, adapters,
    présentation) selon `docs/architecture.md`, et formule les critères d'acceptation comme des
    comportements testables (ils deviendront les premiers tests rouges).
-6. Signale si l'issue touche au protocole web ↔ bridge (`packages/shared/src/protocol.ts`) : il
-   faudra l'agent `architect`.
+6. Signale si l'issue touche au protocole web ↔ bridge
+   (`packages/shared/src/contracts/protocol.ts`) : il faudra l'agent `architect`.
 
 ## Sortie
 

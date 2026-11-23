@@ -74,6 +74,13 @@ const BRIDGE_SRC = escape(
     .split(path.sep)
     .join("/"),
 );
+/** Racine des sources de `packages/shared`, même format que `BRIDGE_SRC`. */
+const SHARED_SRC = escape(
+  path
+    .join(import.meta.dirname, "packages/shared/src")
+    .split(path.sep)
+    .join("/"),
+);
 const SHARED = "^@open-space/shared(?:/|$)";
 const VITEST = "^vitest(?:/|$)";
 
@@ -173,6 +180,22 @@ export default tseslint.config(
             message: `« ${name} » est propre à un environnement : interdit dans shared.`,
           }),
         ),
+      ],
+    },
+  },
+  // Shared kernel (`packages/shared/src/domain`) : ne dépend pas des contrats de transport (les DTO
+  // de `contracts/` se réfèrent au domaine, jamais l'inverse). Règle distincte de
+  // `no-restricted-imports` ci-dessus, qui reste donc active (aucune dépendance).
+  {
+    files: ["packages/shared/src/domain/**/*.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "shared/domain",
+          relativeTargets: [layerTarget(SHARED_SRC, "domain")],
+          packages: [],
+        },
       ],
     },
   },

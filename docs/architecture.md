@@ -86,7 +86,8 @@ voir plus bas).
   - `import type` d'un module interdit est **aussi refusé** (volontaire : un type d'adapter ou de
     bibliothèque dans le cœur est déjà un couplage).
   - Fichiers : bridge et shared dans `eslint.config.mjs` (racine) — `apps/bridge/src/domain/**`,
-    `apps/bridge/src/application/**`, `packages/shared/**` (aucun import non relatif) ; web dans
+    `apps/bridge/src/application/**`, `packages/shared/**` (aucun import non relatif),
+    `packages/shared/src/domain/**` (relatifs résolus dans `shared/src/domain` uniquement) ; web dans
     `apps/web/eslint.config.mjs` — `src/**/domain/**`, `src/**/application/**`. Le code hors de ces
     dossiers (code actuel non migré) n'est pas concerné.
 - **Couverture** (`pnpm test` = `vitest run --coverage`) : seuil 90 % (lignes, branches, fonctions,
@@ -171,14 +172,15 @@ packages/shared/src/
                      DEFAULT_MAX_CONCURRENT_AGENTS
     permissions.ts   ToolApprovalPolicy, READ_ONLY_TOOLS, PermissionOutcome, PERMISSION_TIMEOUT_MS
     organisation.ts  Office, Agent, Task, TaskStatus
-    connection.ts    RejectionReason, PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS, HEARTBEAT_TIMEOUT_MS
+    connection.ts    RejectionReason, PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
+                     HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS
     index.ts
   contracts/       → @open-space/shared/contracts  (DTO du protocole WebSocket)
-    protocol.ts      BridgeEvent, AppCommand, AgentSessionConfig, BRIDGE_CLOSE_CODES,
-                     APP_COMMAND_TYPES, BRIDGE_EVENT_TYPES, DEFAULT_BRIDGE_PORT,
-                     DEFAULT_ALLOWED_ORIGINS, HEARTBEAT_INTERVAL_MS, MAX_EVENT_TEXT_LENGTH,
-                     MAX_PERMISSION_*_LENGTH ; réexporte PROTOCOL_VERSION (et les constantes
-                     de connexion) depuis domain/connection.ts
+    protocol.ts      BridgeEvent, AppCommand, BridgeEventType, AppCommandType, AgentSessionConfig,
+                     BRIDGE_CLOSE_CODES, APP_COMMAND_TYPES, BRIDGE_EVENT_TYPES,
+                     DEFAULT_BRIDGE_PORT, DEFAULT_ALLOWED_ORIGINS, MAX_EVENT_TEXT_LENGTH,
+                     MAX_PERMISSION_*_LENGTH ; réexporte PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
+                     HEARTBEAT_INTERVAL_MS et HEARTBEAT_TIMEOUT_MS depuis domain/connection.ts
     index.ts
   index.ts         réexporte les deux (compatibilité pendant la migration, supprimé à la fin)
 ```
@@ -191,7 +193,9 @@ packages/shared/src/
   c'est l'adapter qui tronque pour le transport.
 - **Constantes dont le cœur a besoin** : `PROTOCOL_VERSION` (règle `protocol_mismatch` de la poignée
   de main), `HANDSHAKE_TIMEOUT_MS`, `HEARTBEAT_TIMEOUT_MS` (chien de garde web, refus
-  `handshake_timeout`) et `DEFAULT_MAX_CONCURRENT_AGENTS` (capacité par défaut) vont dans
+  `handshake_timeout`), `HEARTBEAT_INTERVAL_MS` (dont `HEARTBEAT_TIMEOUT_MS` dérive : le domaine
+  ne pouvant pas importer `contracts/`, la période vit avec le délai) et
+  `DEFAULT_MAX_CONCURRENT_AGENTS` (capacité par défaut) vont dans
   `shared/domain` (`connection.ts`, `sessions.ts`), **pas** injectées par la racine de composition.
   Raison : ce sont des règles du langage ubiquitaire que les deux apps doivent partager à l'identique
   (une version ou un délai qui diverge entre web et bridge est un bug), pas des réglages
@@ -205,9 +209,13 @@ packages/shared/src/
   manipule l'objet-valeur `SessionSpec` (`domain/sessions/session-spec.ts` : agent, prompt système,
   outils autorisés, politique d'approbation, modèle, dossier de travail, `maxTurns`), produit par
   `interface/ws/command-parser.ts` à partir de la commande `task.assign` validée.
+- **Sens de dépendance** : `contracts/` importe `domain/`, jamais l'inverse (règle
+  `layers/allowed-imports` sur `packages/shared/src/domain/**`, en plus de l'interdiction de toute
+  dépendance non relative sur `packages/shared/**`).
 - Le déplacement de `protocol.ts` ne change pas le protocole (`PROTOCOL_VERSION` inchangé) mais touche
-  le fichier : il passe par `/protocol-change` et l'agent `architect` (règle d'or n° 4). À faire en
-  tête de #25.
+  le fichier : il passe par `/protocol-change` et l'agent `architect` (règle d'or n° 4). Fait en
+  tête de #25 (étape 1) : `models.ts` et `protocol.ts` supprimés, l'export `.` réexporte
+  `domain` et `contracts` avec une surface identique.
 - Fin de migration : supprimer l'export `.` et interdire `^@open-space/shared$` dans `domain` et
   `application` (le motif `contracts` est déjà actif).
 
@@ -406,7 +414,9 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
 - `.claude/agents/bridge-engineer.md` (chemins du protocole et des types partagés) ;
 - `.claude/agents/qa-tester.md` (script `test` d'un nouveau package, ex. `packages/shared` s'il
   reçoit des fonctions de domaine) ;
-- le prompt de l'agent `architect` (périmètre `models.ts` / `protocol.ts`).
+- le prompt de l'agent `architect` (périmètre `models.ts` / `protocol.ts`) ;
+- `.claude/agents/data-engineer.md` et `.claude/agents/product-planner.md` (anciens chemins
+  `models.ts` / `protocol.ts`), ainsi que la ligne « `packages/shared` = … » de `CLAUDE.md`.
 
 ### Web (#26)
 

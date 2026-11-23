@@ -22,19 +22,28 @@
  * Avant `bridge.hello`, le bridge n'émet rien d'autre que `bridge.rejected` : aucune information
  * (version, agents…) ne fuit vers un client non authentifié.
  */
-import type { Agent, AgentActivity, Id, TaskUsage } from "./models";
+import type {
+  Agent,
+  AgentActivity,
+  Id,
+  PermissionOutcome,
+  RejectionReason,
+  TaskFailureReason,
+  TaskRejectionReason,
+  TaskUsage,
+} from "../domain";
 
 /**
- * Historique :
- *  - v1 (#2) : appairage, heartbeat.
- *  - v2 (#3) : `task.assign` embarque la config de l'agent et le dossier de travail ; cycle de vie
- *    des tâches (`task.started`, `task.rejected`, `task.failed`), `agent.tool_result`, usage.
- *  - v3 (#4) : validation des outils par l'utilisateur. `task.assign.agent.toolApproval` requis ;
- *    `permission.request` enrichie (`taskId`, `toolUseId`, `title`, `expiresAt`…),
- *    `permission.response.message`, nouvel événement `permission.resolved`, `error.requestId`.
- *    Les outils hors `allowedTools` ne sont plus refusés d'office mais soumis à l'utilisateur.
+ * Constantes de connexion (shared kernel, `domain/connection.ts`), réexportées pour que le contrat
+ * se lise d'un bloc. Un changement non rétrocompatible de ce fichier incrémente `PROTOCOL_VERSION`
+ * dans `domain/connection.ts`, dans le même `/protocol-change`.
  */
-export const PROTOCOL_VERSION = 3;
+export {
+  HANDSHAKE_TIMEOUT_MS,
+  HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_TIMEOUT_MS,
+  PROTOCOL_VERSION,
+} from "../domain/connection";
 
 /** Port par défaut du serveur WebSocket du bridge (localhost uniquement). */
 export const DEFAULT_BRIDGE_PORT = 4317;
@@ -50,21 +59,6 @@ export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [
   "http://127.0.0.1:3000",
 ];
 
-/** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
-export const HANDSHAKE_TIMEOUT_MS = 5_000;
-
-/** Période d'émission de `bridge.heartbeat` une fois la session authentifiée. */
-export const HEARTBEAT_INTERVAL_MS = 15_000;
-
-/** Au-delà de ce délai sans aucun message du bridge, l'app considère la connexion morte. */
-export const HEARTBEAT_TIMEOUT_MS = 3 * HEARTBEAT_INTERVAL_MS;
-
-/**
- * Nombre maximal de sessions d'agents exécutées en parallèle par défaut. Le bridge le rend
- * configurable via la variable d'environnement `OPEN_SPACE_MAX_CONCURRENT_AGENTS`.
- */
-export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
-
 /**
  * Longueur maximale (en `String.length`) de tout texte libre transporté dans un événement :
  * `agent.message.text`, `agent.tool_result.content`, `task.completed.result`, `task.failed.message`,
@@ -75,13 +69,6 @@ export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
  * intégral (les fichiers complets restent dans le dossier de travail).
  */
 export const MAX_EVENT_TEXT_LENGTH = 8_000;
-
-/**
- * Délai laissé à l'utilisateur pour répondre à une `permission.request`. Au-delà, le bridge refuse
- * l'outil à l'agent (qui poursuit sa tâche avec ce refus) et diffuse `permission.resolved` avec
- * `outcome: "timeout"`.
- */
-export const PERMISSION_TIMEOUT_MS = 5 * 60_000;
 
 /** Longueur maximale de `permission.request.title` (une seule ligne, coupée par le bridge). */
 export const MAX_PERMISSION_TITLE_LENGTH = 200;
@@ -113,46 +100,6 @@ export type AgentSessionConfig = Pick<
   Agent,
   "id" | "name" | "systemPrompt" | "allowedTools" | "toolApproval" | "model"
 >;
-
-/** Raison typée du refus d'un `task.assign` (aucune session n'a été démarrée). */
-export type TaskRejectionReason =
-  /** L'agent exécute déjà une tâche : une seule tâche à la fois par agent, pas de file d'attente. */
-  | "agent_busy"
-  /** Une tâche portant ce `taskId` est déjà en cours (sur cet agent ou un autre). */
-  | "task_already_running"
-  /** `DEFAULT_MAX_CONCURRENT_AGENTS` (ou la limite configurée) sessions sont déjà actives. */
-  | "capacity_reached"
-  /** `workingDirectory` hors de la racine autorisée, inexistant ou n'étant pas un dossier. */
-  | "invalid_working_directory";
-
-/** Raison de l'échec d'une tâche démarrée (après `task.started`). */
-export type TaskFailureReason =
-  /** Interrompue par `agent.interrupt`. */
-  | "interrupted"
-  /** Nombre maximal de tours atteint par la session. */
-  | "max_turns"
-  /** Toute autre erreur pendant l'exécution (SDK, réseau, authentification Claude…). */
-  | "execution_error";
-
-/**
- * Issue d'une `permission.request` :
- *  - `allowed` / `denied` : réponse de l'utilisateur (`permission.response`) ;
- *  - `timeout` : pas de réponse dans les `PERMISSION_TIMEOUT_MS` (l'agent reçoit un refus) ;
- *  - `cancelled` : la demande n'a plus d'objet (tâche interrompue ou terminée, arrêt du bridge,
- *    annulation par le SDK) ; l'agent reçoit un refus s'il attend encore.
- */
-export type PermissionOutcome = "allowed" | "denied" | "timeout" | "cancelled";
-
-/** Raison d'un refus d'appairage, transmise dans `bridge.rejected`. */
-export type RejectionReason =
-  /** Token absent ou différent de celui généré par le bridge. */
-  | "invalid_token"
-  /** `app.hello.protocolVersion` différent de la version du bridge. */
-  | "protocol_mismatch"
-  /** `app.hello` non reçu dans les `HANDSHAKE_TIMEOUT_MS`. */
-  | "handshake_timeout"
-  /** Message illisible (JSON invalide, forme inattendue) ou autre commande reçue avant `app.hello`. */
-  | "invalid_message";
 
 /**
  * Codes de fermeture WebSocket (plage applicative 4000–4999) utilisés après `bridge.rejected`.

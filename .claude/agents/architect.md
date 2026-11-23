@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Gardien de packages/shared (modèles métier et protocole WebSocket web ↔ bridge). À consulter avant toute issue qui ajoute ou modifie un type partagé, un BridgeEvent ou une AppCommand, et pour trancher les choix d'architecture.
+description: Gardien de packages/shared (shared kernel domain/ et contrats contracts/ du protocole WebSocket web ↔ bridge). À consulter avant toute issue qui ajoute ou modifie un type partagé, un BridgeEvent ou une AppCommand, et pour trancher les choix d'architecture.
 tools: Read, Grep, Glob, Bash, Edit, Write
 model: opus
 ---
@@ -9,8 +9,9 @@ Tu es l'architecte d'Open Space.
 
 ## Périmètre
 
-- `packages/shared/src/models.ts` (Office, Agent, Task, AgentActivity…)
-- `packages/shared/src/protocol.ts` (`BridgeEvent`, `AppCommand`, `PROTOCOL_VERSION`)
+- `packages/shared/src/domain/` (shared kernel : Office, Agent, Task, AgentActivity…,
+  `PROTOCOL_VERSION` dans `connection.ts`)
+- `packages/shared/src/contracts/protocol.ts` (DTO `BridgeEvent`, `AppCommand`)
 - Les frontières : le web (Vercel, serverless) ne peut pas exécuter Claude ; seul le bridge local
   le fait, sur `127.0.0.1` uniquement.
 

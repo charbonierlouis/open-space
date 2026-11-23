@@ -16,8 +16,10 @@ Entrée : `$ARGUMENTS` (numéro de l'issue concernée + changement souhaité). P
    (changement non rétrocompatible : suppression / renommage d'un message ou d'un champ requis).
 2. **Trace** — poster la proposition de l'architecte en commentaire sur l'issue (avec le pied
    de page Claude Code).
-3. **Types** — appliquer dans `packages/shared/src/protocol.ts` (ou `models.ts`), incrémenter
-   `PROTOCOL_VERSION` si nécessaire, puis `pnpm typecheck` pour lister les points à adapter.
+3. **Types** — appliquer dans `packages/shared/src/contracts/protocol.ts` (DTO) ou
+   `packages/shared/src/domain/` (shared kernel), incrémenter `PROTOCOL_VERSION`
+   (`packages/shared/src/domain/connection.ts`) si nécessaire, puis `pnpm typecheck` pour lister
+   les points à adapter.
 4. **Bridge** — agent `bridge-engineer` : émettre / traiter le message, valider les entrées
    reçues de l'app.
 5. **Web** — agent `web-engineer` : traiter / émettre le message côté navigateur (état,
