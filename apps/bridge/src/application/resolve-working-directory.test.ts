@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { InMemoryWorkspaceFileSystem } from "./testing/in-memory-workspace-file-system";
+import { InMemoryWorkspaceFileSystem } from "../testing/in-memory-workspace-file-system";
 import { resolveWorkingDirectory } from "./resolve-working-directory";
 
 let fs: InMemoryWorkspaceFileSystem;

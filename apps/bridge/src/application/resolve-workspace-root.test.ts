@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { InMemoryWorkspaceFileSystem } from "./testing/in-memory-workspace-file-system";
+import { InMemoryWorkspaceFileSystem } from "../testing/in-memory-workspace-file-system";
 import { resolveWorkspaceRoot } from "./resolve-workspace-root";
 
 describe("resolveWorkspaceRoot", () => {

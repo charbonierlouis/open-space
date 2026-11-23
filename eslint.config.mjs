@@ -152,6 +152,38 @@ export default tseslint.config(
       "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
     },
   },
+  // Tests de domain et d'application : ils peuvent importer les doubles de `src/testing/**` (faux
+  // en mémoire des ports). Le code de production de ces couches, lui, ne le peut pas.
+  {
+    files: ["apps/bridge/src/domain/**/*.test.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "domain (tests)",
+          relativeTargets: [layerTarget(BRIDGE_SRC, "domain"), layerTarget(BRIDGE_SRC, "testing")],
+          packages: [SHARED, VITEST],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/bridge/src/application/**/*.test.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "application (tests)",
+          relativeTargets: [
+            layerTarget(BRIDGE_SRC, "domain"),
+            layerTarget(BRIDGE_SRC, "application"),
+            layerTarget(BRIDGE_SRC, "testing"),
+          ],
+          packages: [SHARED, VITEST, "^node:path(?:/posix)?$"],
+        },
+      ],
+    },
+  },
   // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.
   {
     files: ["apps/bridge/src/application/**/*.test.ts"],

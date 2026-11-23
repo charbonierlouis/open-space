@@ -1,0 +1,27 @@
+import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+
+/**
+ * Ce que le bridge (sans état) sait d'un agent pour exécuter une tâche : reçu avec chaque
+ * affectation (traduit du DTO `AgentSessionConfig` par l'interface).
+ */
+export interface SessionSpec {
+  agentId: Id;
+  systemPrompt: string;
+  /** Identifiant de modèle ; vide ou blanc = modèle par défaut du compte. */
+  model: string;
+  allowedTools: readonly string[];
+  toolApproval: ToolApprovalPolicy;
+  /** Dossier de travail demandé (relatif ou absolu), à résoudre dans la racine autorisée. */
+  workingDirectory: string;
+}
+
+/** Modèle à utiliser (rogné), `undefined` pour le modèle par défaut. */
+export function modelOf(spec: SessionSpec): string | undefined {
+  const model = spec.model.trim();
+  return model === "" ? undefined : model;
+}
+
+/** Prompt système propre à l'agent, à ajouter au prompt d'origine ; `undefined` s'il est blanc. */
+export function systemPromptAddition(spec: SessionSpec): string | undefined {
+  return spec.systemPrompt.trim() === "" ? undefined : spec.systemPrompt;
+}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { InMemoryWorkspaceFileSystem } from "./testing/in-memory-workspace-file-system";
+import { InMemoryWorkspaceFileSystem } from "../testing/in-memory-workspace-file-system";
 import { guardToolUse, type ToolGuardOptions } from "./guard-tool-use";
 
 let fs: InMemoryWorkspaceFileSystem;

@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { WorkspaceFileSystem } from "../ports/workspace-file-system";
+import type { WorkspaceFileSystem } from "../application/ports/workspace-file-system";
 
 /**
  * Faux système de fichiers en mémoire (chemins POSIX absolus) : dossiers, fichiers et liens

@@ -5,7 +5,7 @@ import { AgentRunner, type QueryFn, type TaskAssignCommand } from "./agent-runne
 import { FakeClock } from "./testing/fake-clock";
 import { FakeIdGenerator } from "./testing/fake-id-generator";
 import { FakeLogger } from "./testing/fake-logger";
-import { InMemoryWorkspaceFileSystem } from "./application/testing/in-memory-workspace-file-system";
+import { InMemoryWorkspaceFileSystem } from "./testing/in-memory-workspace-file-system";
 import { ManualScheduler } from "./testing/manual-scheduler";
 
 const assign: TaskAssignCommand = {
