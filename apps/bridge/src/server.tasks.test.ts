@@ -221,4 +221,44 @@ describe("task.assign via WebSocket", () => {
     ]);
     expect(logs).toContainEqual(expect.stringContaining("task.failed t1 interrupted"));
   });
+
+  it("close() refuse les task.assign reçus pendant l'arrêt (aucun sous-processus orphelin)", async () => {
+    // Faux SDK qui ignore l'abort jusqu'à `release()` : l'arrêt reste en cours pendant le test.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let starts = 0;
+    const slow: QueryFn = () => {
+      starts++;
+      async function* gen() {
+        await gate;
+        yield* [] as SDKMessage[];
+      }
+      return Object.assign(gen(), { close: () => {} }) as unknown as Query;
+    };
+    const s = await start(slow);
+    const c = await authed(s.port);
+    c.ws.send(assign());
+    await vi.waitFor(() => expect(types(c.messages)).toContain("agent.status"));
+    const closing = s.close();
+    c.ws.send(
+      assign({
+        taskId: "t2",
+        agent: { id: "a2", name: "B", systemPrompt: "", allowedTools: [], model: "" },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(c.messages).toContainEqual(
+        expect.objectContaining({
+          type: "task.rejected",
+          taskId: "t2",
+          reason: "capacity_reached",
+          message: expect.stringContaining("arrêt"),
+        }),
+      ),
+    );
+    expect(starts).toBe(1);
+    release();
+    await closing;
+    server = undefined;
+  });
 });

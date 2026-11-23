@@ -85,7 +85,7 @@ describe("loadConfig : agents", () => {
   });
 
   it("refuse / , le dossier personnel et les chemins relatifs", () => {
-    for (const root of ["/", "/home/u", "~", "relatif"]) {
+    for (const root of ["/", "/home/u", "~", "relatif", "/home", "/home/"]) {
       expect(() => loadConfig({ OPEN_SPACE_WORKSPACE_ROOT: root }, "/home/u")).toThrow(
         /OPEN_SPACE_WORKSPACE_ROOT/,
       );

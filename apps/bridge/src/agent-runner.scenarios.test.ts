@@ -322,7 +322,8 @@ describe("refus typés", () => {
 
       // Fin de la première tâche : le slot est libéré, ax est accepté.
       ctx.handles[0]!.push(result());
-      await vi.waitFor(() => expect(ctx.runner.activeCount).toBe(max - 1));
+      ctx.handles[0]!.end(); // le SDK ferme son flux après le résultat
+      await vi.waitFor(() => expect(ctx.runner.runningCount).toBe(max - 1));
       ctx.runner.assign(assign({ taskId: "ty", agent: agentOf("ax") }));
       expect(ctx.events.some((e) => e.type === "task.started" && e.taskId === "ty")).toBe(true);
       expect(rejections(ctx.events)).toHaveLength(1);
@@ -330,13 +331,36 @@ describe("refus typés", () => {
     });
   }
 
-  it("slot libéré aussi après interruption (capacité 1)", async () => {
+  it("après interruption, le slot reste occupé jusqu'à l'arrêt réel de la boucle (capacité 1)", async () => {
     const ctx = setup(1);
     ctx.runner.assign(assign());
     ctx.runner.interrupt("a1");
+    // Le faux SDK ne réagit pas à l'abort : le sous-processus « tourne » encore.
     ctx.runner.assign(assign({ taskId: "t2", agent: agentOf("a2") }));
-    expect(rejections(ctx.events)).toHaveLength(0);
+    expect(rejections(ctx.events)).toEqual([
+      expect.objectContaining({ taskId: "t2", reason: "capacity_reached" }),
+    ]);
+    // Fin réelle de la boucle : le slot est libre.
+    ctx.handles[0]!.end();
+    await vi.waitFor(() => expect(ctx.runner.runningCount).toBe(0));
+    ctx.runner.assign(assign({ taskId: "t3", agent: agentOf("a3") }));
+    expect(ctx.events.some((e) => e.type === "task.started" && e.taskId === "t3")).toBe(true);
     await ctx.stop();
+  });
+
+  it("shutdown : refuse les nouveaux assign et ne bloque pas au-delà du délai", async () => {
+    const ctx = setup(2);
+    ctx.runner.assign(assign());
+    const done = ctx.runner.shutdown(20); // la boucle ne se termine pas : le délai tranche
+    ctx.runner.assign(assign({ taskId: "t2", agent: agentOf("a2") }));
+    expect(rejections(ctx.events)).toEqual([
+      expect.objectContaining({
+        reason: "capacity_reached",
+        message: expect.stringContaining("arrêt"),
+      }),
+    ]);
+    await done;
+    ctx.handles[0]!.end();
   });
 
   it("un refus de cwd ne consomme pas de slot", () => {
@@ -364,7 +388,8 @@ describe("options passées au SDK", () => {
     expect(ctx.calls[0]!.prompt).toBe("go");
     expect(options.cwd).toBe(path.join(root, "projet"));
     expect(options.settingSources).toEqual([]);
-    expect(options.permissionMode).toBeUndefined();
+    expect(options.permissionMode).toBe("default");
+    expect(options.hooks?.PreToolUse).toHaveLength(1);
     expect(options).not.toHaveProperty("allowDangerouslySkipPermissions");
     expect(options.permissionMode).not.toBe("bypassPermissions");
     expect(options.allowedTools).toEqual(["Read"]);

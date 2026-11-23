@@ -122,7 +122,7 @@ describe("AgentRunner", () => {
       settingSources: [],
       allowedTools: ["Read"],
     });
-    expect(calls[0]?.options?.permissionMode).toBeUndefined();
+    expect(calls[0]?.options?.permissionMode).toBe("default");
     expect(runner.activeCount).toBe(0);
   });
 

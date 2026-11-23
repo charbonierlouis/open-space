@@ -19,7 +19,10 @@ async function main(): Promise<void> {
 
   let stopping = false;
   const shutdown = (signal: string): void => {
-    if (stopping) return;
+    if (stopping) {
+      console.log(`${signal} reçu une seconde fois, sortie immédiate.`);
+      process.exit(1);
+    }
     stopping = true;
     console.log(`${signal} reçu, arrêt du bridge…`);
     void server.close().then(() => process.exit(0));

@@ -81,6 +81,12 @@ describe("parseAppCommand", () => {
     { ...ASSIGN, agent: { ...AGENT, model: undefined } },
     { ...ASSIGN, agent: { ...AGENT, allowedTools: "Read" } },
     { ...ASSIGN, agent: { ...AGENT, allowedTools: ["Read", ""] } },
+    { ...ASSIGN, agent: { ...AGENT, model: "--dangerous" } },
+    { ...ASSIGN, agent: { ...AGENT, model: "a b" } },
+    { ...ASSIGN, agent: { ...AGENT, allowedTools: ["Bash(*)"] } },
+    { ...ASSIGN, agent: { ...AGENT, allowedTools: ["Write(/**)"] } },
+    { ...ASSIGN, agent: { ...AGENT, allowedTools: ["Read,Write"] } },
+    { ...ASSIGN, agent: { ...AGENT, allowedTools: ["-Read"] } },
     { type: "agent.interrupt" },
     { type: "agent.interrupt", agentId: "" },
     { type: "permission.response", requestId: "r" },
@@ -88,5 +94,23 @@ describe("parseAppCommand", () => {
     { type: "permission.response", allow: true },
   ])("refuse des champs manquants ou mal typés : %j", (command) => {
     expect(parseAppCommand(JSON.stringify(command)).ok).toBe(false);
+  });
+});
+
+describe("parseAppCommand : modèle et outils valides", () => {
+  it.each([
+    "",
+    "claude-sonnet-4-5",
+    "claude-opus-4-1-20250805",
+    "sonnet",
+    "anthropic.claude:v1[1m]",
+  ])("accepte le modèle %j", (model) => {
+    expect(parseAppCommand(JSON.stringify({ ...ASSIGN, agent: { ...AGENT, model } })).ok).toBe(
+      true,
+    );
+  });
+  it("accepte des noms d'outils simples", () => {
+    const agent = { ...AGENT, allowedTools: ["Read", "Bash", "mcp__srv__tool"] };
+    expect(parseAppCommand(JSON.stringify({ ...ASSIGN, agent })).ok).toBe(true);
   });
 });

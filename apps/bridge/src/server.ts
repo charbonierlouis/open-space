@@ -76,6 +76,10 @@ export function createBridgeServer(
     },
   });
 
+  const send = (ws: WebSocket, event: BridgeEvent): void => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
+  };
+
   // Les sessions d'agents appartiennent au bridge, pas à une connexion : elles survivent aux
   // déconnexions et leurs événements sont diffusés à toutes les sessions authentifiées.
   const emit = (event: BridgeEvent): void => {
@@ -89,10 +93,6 @@ export function createBridgeServer(
     emit,
     queryFn: deps.queryFn,
   });
-
-  const send = (ws: WebSocket, event: BridgeEvent): void => {
-    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
-  };
 
   const reject = (ws: WebSocket, reason: RejectionReason): void => {
     send(ws, { type: "bridge.rejected", reason, protocolVersion: PROTOCOL_VERSION });

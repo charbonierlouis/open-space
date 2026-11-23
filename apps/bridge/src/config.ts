@@ -37,6 +37,12 @@ function assertWorkspaceRootAllowed(root: string, home: string): void {
       `OPEN_SPACE_WORKSPACE_ROOT : le dossier personnel lui-même est refusé (utilisez un sous-dossier)`,
     );
   }
+  const rel = path.relative(root, path.resolve(home));
+  if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    throw new Error(
+      `OPEN_SPACE_WORKSPACE_ROOT : un ancêtre du dossier personnel est refusé (utilisez un sous-dossier)`,
+    );
+  }
 }
 
 /**

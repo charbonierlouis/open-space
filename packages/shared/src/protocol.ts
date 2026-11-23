@@ -73,7 +73,11 @@ export const MAX_EVENT_TEXT_LENGTH = 8_000;
  *  - `allowedTools` : outils autorisés sans demande (noms d'outils du SDK, ex. `"Read"`, `"Edit"`,
  *    `"Bash"`). Tout autre outil est refusé tant que #4 (permissions) n'est pas livré, puis passera
  *    par `permission.request`. Le bridge n'utilise jamais un mode de contournement des permissions.
- *  - `model` : identifiant de modèle du SDK ; chaîne vide = modèle par défaut du compte.
+ *    Ce sont des noms d'outils seulement (`[A-Za-z0-9_]+`, pas de règles du type `Bash(*)`).
+ *    Confinement : il porte sur le dossier de départ et les outils fichiers (Read, Write, Edit,
+ *    MultiEdit, NotebookEdit, Glob, Grep, LS sont refusés hors de la racine autorisée) ; un outil
+ *    Bash autorisé dispose des droits complets de l'utilisateur (sandbox Bash : issue #21).
+ *  - `model` : identifiant de modèle du SDK (`[A-Za-z0-9._:[\]-]`, commence par un alphanumérique) ; chaîne vide = modèle par défaut du compte.
  */
 export type AgentSessionConfig = Pick<
   Agent,

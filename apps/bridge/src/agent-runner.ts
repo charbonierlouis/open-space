@@ -17,6 +17,7 @@ import type {
 } from "@open-space/shared";
 import { summarizeToolInput } from "./event-log";
 import { truncate, truncateDeep } from "./truncate";
+import { buildToolGuardHook } from "./tool-guard";
 import { resolveWorkingDirectory } from "./workspace";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
@@ -93,7 +94,9 @@ function errorMessage(err: unknown): string {
 export class AgentRunner {
   private readonly sessions = new Map<Id, Session>();
   private readonly queryFn: QueryFn;
+  /** Boucles de lecture réellement actives (retirées à leur fin réelle, pas à l'interruption). */
   private readonly runs = new Set<Promise<void>>();
+  private closing = false;
 
   constructor(private readonly options: AgentRunnerOptions) {
     this.queryFn = options.queryFn ?? ((params) => query(params));
@@ -102,6 +105,11 @@ export class AgentRunner {
   /** Nombre de sessions actives. */
   get activeCount(): number {
     return this.sessions.size;
+  }
+
+  /** Nombre de boucles de lecture réellement actives (inclut celles interrompues pas encore arrêtées). */
+  get runningCount(): number {
+    return this.runs.size;
   }
 
   /**
@@ -113,6 +121,8 @@ export class AgentRunner {
     const reject = (reason: TaskRejectionReason, message: string) =>
       this.emit({ type: "task.rejected", taskId, agentId: agent.id, reason, message });
 
+    if (this.closing) return reject("capacity_reached", "bridge en cours d'arrêt");
+
     for (const session of this.sessions.values()) {
       if (session.taskId === taskId) {
         return reject("task_already_running", `la tâche ${taskId} est déjà en cours`);
@@ -121,7 +131,9 @@ export class AgentRunner {
     if (this.sessions.has(agent.id)) {
       return reject("agent_busy", `l'agent ${agent.id} exécute déjà une tâche`);
     }
-    if (this.sessions.size >= this.options.maxConcurrentAgents) {
+    // Compte les boucles réellement actives : après interrupt(), le sous-processus peut encore
+    // tourner jusqu'à la fin de sa boucle, il occupe donc toujours un slot.
+    if (this.runs.size >= this.options.maxConcurrentAgents) {
       return reject(
         "capacity_reached",
         `limite de ${this.options.maxConcurrentAgents} agent(s) simultané(s) atteinte`,
@@ -169,10 +181,23 @@ export class AgentRunner {
     session.abort.abort();
   }
 
-  /** Interrompt toutes les sessions (arrêt du bridge) et attend la fin des boucles de lecture. */
-  async shutdown(): Promise<void> {
+  /**
+   * Interrompt toutes les sessions (arrêt du bridge) et attend la fin des boucles de lecture, au
+   * plus `timeoutMs` (un sous-processus récalcitrant ne doit pas bloquer l'arrêt). Les nouveaux
+   * `task.assign` sont refusés dès l'appel.
+   */
+  async shutdown(timeoutMs = 5000): Promise<void> {
+    this.closing = true;
     for (const agentId of [...this.sessions.keys()]) this.interrupt(agentId);
-    await Promise.allSettled([...this.runs]);
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    try {
+      await Promise.race([Promise.allSettled([...this.runs]), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private emit(event: BridgeEvent): void {
@@ -215,10 +240,10 @@ export class AgentRunner {
   }
 
   /**
-   * Point d'extension de l'issue #4 : aujourd'hui, tout outil qui n'est pas dans `allowedTools`
-   * (donc non auto-approuvé par le SDK) est refusé. #4 remplacera ce refus par un
-   * `permission.request` relayé à l'app, puis attendra `permission.response`.
-   * Ne jamais auto-approuver ici.
+   * Filet de sécurité : le hook `PreToolUse` (voir `tool-guard.ts`) tranche déjà tous les cas
+   * aujourd'hui ; ce refus ne s'applique que si un appel lui échappe. Point d'extension de #4 :
+   * quand le hook répondra `ask`, c'est ici que sera relayé `permission.request` puis attendu
+   * `permission.response`. Ne jamais auto-approuver ici.
    */
   private buildCanUseTool(agent: AgentSessionConfig): CanUseTool {
     return async (toolName) => ({
@@ -241,7 +266,23 @@ export class AgentRunner {
         ...(agent.systemPrompt.trim() !== "" ? { append: agent.systemPrompt } : {}),
       },
       allowedTools: agent.allowedTools,
-      // Jamais de mode de contournement des permissions (mode « default » du SDK).
+      // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
+      // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
+      permissionMode: "default",
+      // Voit tous les appels d'outils : refuse hors `allowedTools` et hors racine de l'espace.
+      hooks: {
+        PreToolUse: [
+          {
+            hooks: [
+              buildToolGuardHook({
+                workspaceRoot: this.options.workspaceRoot,
+                cwd,
+                allowedTools: agent.allowedTools,
+              }),
+            ],
+          },
+        ],
+      },
       canUseTool: this.buildCanUseTool(agent),
       // [] = aucun réglage de fichier (user/project/local) : un `.claude/settings.json` du dossier
       // de travail ou de l'utilisateur ne peut ni élargir les outils autorisés ni changer le mode
