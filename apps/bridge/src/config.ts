@@ -10,7 +10,9 @@ export interface BridgeConfig {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
-  const port = Number(env.OPEN_SPACE_BRIDGE_PORT ?? DEFAULT_BRIDGE_PORT);
+  // Une variable vide équivaut à une variable absente (sinon Number("") vaudrait 0, port éphémère).
+  const rawPort = env.OPEN_SPACE_BRIDGE_PORT?.trim();
+  const port = rawPort ? Number(rawPort) : DEFAULT_BRIDGE_PORT;
   // Le port 0 (port éphémère) est toléré pour les tests.
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`OPEN_SPACE_BRIDGE_PORT invalide : ${env.OPEN_SPACE_BRIDGE_PORT}`);
