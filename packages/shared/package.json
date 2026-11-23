@@ -1,0 +1,17 @@
+{
+  "name": "@open-space/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Types et protocole partagés entre l'app web et le bridge.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "open-space-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bridge local d'Open Space : pilote Claude Code sur votre machine et le relie à l'app web.",
+  "type": "module",
+  "bin": {
+    "open-space-bridge": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@open-space/shared": "workspace:*",
+    "@types/node": "^22",
+    "tsup": "^8.5.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3"
+  }
+}
