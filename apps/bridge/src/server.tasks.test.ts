@@ -111,7 +111,14 @@ const assign = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
     type: "task.assign",
     taskId: "t1",
-    agent: { id: "a1", name: "Ada", systemPrompt: "x", allowedTools: ["Read"], model: "" },
+    agent: {
+      id: "a1",
+      name: "Ada",
+      systemPrompt: "x",
+      allowedTools: ["Read"],
+      toolApproval: "ask_always",
+      model: "",
+    },
     workingDirectory: "projet",
     prompt: "go",
     ...over,
@@ -243,7 +250,14 @@ describe("task.assign via WebSocket", () => {
     c.ws.send(
       assign({
         taskId: "t2",
-        agent: { id: "a2", name: "B", systemPrompt: "", allowedTools: [], model: "" },
+        agent: {
+          id: "a2",
+          name: "B",
+          systemPrompt: "",
+          allowedTools: [],
+          toolApproval: "ask_always",
+          model: "",
+        },
       }),
     );
     await vi.waitFor(() =>

@@ -13,6 +13,11 @@
  *  4. Une fois authentifié, le bridge émet `bridge.heartbeat` toutes les
  *     `HEARTBEAT_INTERVAL_MS` ; l'app considère la connexion morte au-delà de
  *     `HEARTBEAT_TIMEOUT_MS` sans message et se reconnecte.
+ *  5. Juste après `bridge.hello`, le bridge renvoie à cette seule connexion chaque
+ *     `permission.request` encore en attente (même `requestId`, même `expiresAt`) : un onglet
+ *     rechargé ou rouvert retrouve les demandes en cours.
+ *
+ * Les événements sont diffusés à toutes les connexions authentifiées (plusieurs onglets).
  *
  * Avant `bridge.hello`, le bridge n'émet rien d'autre que `bridge.rejected` : aucune information
  * (version, agents…) ne fuit vers un client non authentifié.
@@ -24,8 +29,12 @@ import type { Agent, AgentActivity, Id, TaskUsage } from "./models";
  *  - v1 (#2) : appairage, heartbeat.
  *  - v2 (#3) : `task.assign` embarque la config de l'agent et le dossier de travail ; cycle de vie
  *    des tâches (`task.started`, `task.rejected`, `task.failed`), `agent.tool_result`, usage.
+ *  - v3 (#4) : validation des outils par l'utilisateur. `task.assign.agent.toolApproval` requis ;
+ *    `permission.request` enrichie (`taskId`, `toolUseId`, `title`, `expiresAt`…),
+ *    `permission.response.message`, nouvel événement `permission.resolved`, `error.requestId`.
+ *    Les outils hors `allowedTools` ne sont plus refusés d'office mais soumis à l'utilisateur.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Port par défaut du serveur WebSocket du bridge (localhost uniquement). */
 export const DEFAULT_BRIDGE_PORT = 4317;
@@ -58,8 +67,9 @@ export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
 
 /**
  * Longueur maximale (en `String.length`) de tout texte libre transporté dans un événement :
- * `agent.message.text`, `agent.tool_result.content`, `task.completed.result`, `task.failed.message`
- * et chaque chaîne contenue (récursivement) dans `agent.tool_use.input`. Au-delà, le bridge coupe
+ * `agent.message.text`, `agent.tool_result.content`, `task.completed.result`, `task.failed.message`,
+ * `permission.request.detail` et chaque chaîne contenue (récursivement) dans `agent.tool_use.input`
+ * et `permission.request.input`. Au-delà, le bridge coupe
  * le texte à cette longueur et positionne `truncated: true` sur l'événement. L'app n'a donc jamais
  * besoin de se protéger contre un événement démesuré, et ne doit pas supposer recevoir le texte
  * intégral (les fichiers complets restent dans le dossier de travail).
@@ -67,21 +77,41 @@ export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
 export const MAX_EVENT_TEXT_LENGTH = 8_000;
 
 /**
+ * Délai laissé à l'utilisateur pour répondre à une `permission.request`. Au-delà, le bridge refuse
+ * l'outil à l'agent (qui poursuit sa tâche avec ce refus) et diffuse `permission.resolved` avec
+ * `outcome: "timeout"`.
+ */
+export const PERMISSION_TIMEOUT_MS = 5 * 60_000;
+
+/** Longueur maximale de `permission.request.title` (une seule ligne, coupée par le bridge). */
+export const MAX_PERMISSION_TITLE_LENGTH = 200;
+
+/**
+ * Longueur maximale de `permission.response.message` (raison du refus transmise à l'agent). Le
+ * bridge coupe au-delà.
+ */
+export const MAX_PERMISSION_MESSAGE_LENGTH = 2_000;
+
+/**
  * Configuration d'agent transmise avec chaque `task.assign`. Le bridge est sans état (pas de base
  * de données de son côté) : il ne connaît un agent que par ce que l'app lui envoie.
  *  - `systemPrompt` : ajouté au prompt système de la session Claude.
- *  - `allowedTools` : outils autorisés sans demande (noms d'outils du SDK, ex. `"Read"`, `"Edit"`,
- *    `"Bash"`). Tout autre outil est refusé tant que #4 (permissions) n'est pas livré, puis passera
- *    par `permission.request`. Le bridge n'utilise jamais un mode de contournement des permissions.
- *    Ce sont des noms d'outils seulement (`[A-Za-z0-9_]+`, pas de règles du type `Bash(*)`).
- *    Confinement : il porte sur le dossier de départ et les outils fichiers (Read, Write, Edit,
- *    MultiEdit, NotebookEdit, Glob, Grep, LS sont refusés hors de la racine autorisée) ; un outil
- *    Bash autorisé dispose des droits complets de l'utilisateur (sandbox Bash : issue #21).
+ *  - `allowedTools` : outils exécutés sans demande (noms d'outils du SDK, ex. `"Read"`, `"Edit"`,
+ *    `"Bash"`). Ce sont des noms d'outils seulement (`[A-Za-z0-9_]+`, pas de règles du type
+ *    `Bash(*)`). Le bridge n'utilise jamais un mode de contournement des permissions.
+ *  - `toolApproval` : sort des autres outils (voir `ToolApprovalPolicy`). Ordre de décision du
+ *    bridge pour chaque appel d'outil (y compris ceux des sous-agents) :
+ *      1. outil fichier (Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS) visant un
+ *         chemin hors du dossier de travail de la tâche : refus définitif, jamais soumis ;
+ *      2. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
+ *      3. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
+ *         `allow: true`.
+ *    Un outil Bash approuvé dispose des droits complets de l'utilisateur (sandbox : issue #21).
  *  - `model` : identifiant de modèle du SDK (`[A-Za-z0-9._:[\]-]`, commence par un alphanumérique) ; chaîne vide = modèle par défaut du compte.
  */
 export type AgentSessionConfig = Pick<
   Agent,
-  "id" | "name" | "systemPrompt" | "allowedTools" | "model"
+  "id" | "name" | "systemPrompt" | "allowedTools" | "toolApproval" | "model"
 >;
 
 /** Raison typée du refus d'un `task.assign` (aucune session n'a été démarrée). */
@@ -103,6 +133,15 @@ export type TaskFailureReason =
   | "max_turns"
   /** Toute autre erreur pendant l'exécution (SDK, réseau, authentification Claude…). */
   | "execution_error";
+
+/**
+ * Issue d'une `permission.request` :
+ *  - `allowed` / `denied` : réponse de l'utilisateur (`permission.response`) ;
+ *  - `timeout` : pas de réponse dans les `PERMISSION_TIMEOUT_MS` (l'agent reçoit un refus) ;
+ *  - `cancelled` : la demande n'a plus d'objet (tâche interrompue ou terminée, arrêt du bridge,
+ *    annulation par le SDK) ; l'agent reçoit un refus s'il attend encore.
+ */
+export type PermissionOutcome = "allowed" | "denied" | "timeout" | "cancelled";
 
 /** Raison d'un refus d'appairage, transmise dans `bridge.rejected`. */
 export type RejectionReason =
@@ -144,6 +183,10 @@ export type BridgeEvent =
    * Changement d'activité d'un agent (animation 3D). `taskId` est présent tant qu'une tâche est
    * en cours. En fin de tâche, le bridge émet `done` (succès), `error` (échec) ou `idle`
    * (interruption) ; dans tous les cas l'agent est de nouveau disponible.
+   * `waiting_permission` (avec `detail` = `permission.request.title`) tant qu'au moins une demande
+   * de l'agent est en attente ; à la dernière résolution, retour à l'activité de l'outil approuvé
+   * (`allowed`) ou à `thinking` (`denied`, `timeout`) ; pour `cancelled`, ce sont les événements de
+   * fin de tâche qui donnent le statut final.
    */
   | { type: "agent.status"; agentId: Id; activity: AgentActivity; detail?: string; taskId?: Id }
   /**
@@ -171,12 +214,55 @@ export type BridgeEvent =
     }
   /** Texte produit par l'agent (blocs `text` des messages assistant ; la réflexion n'est pas transmise). */
   | { type: "agent.message"; agentId: Id; taskId: Id; text: string; truncated: boolean }
+  /**
+   * L'agent veut exécuter un outil soumis à validation (voir `AgentSessionConfig.toolApproval`) ;
+   * sa session est suspendue jusqu'à la résolution. Précédée de `agent.status` avec
+   * `activity: "waiting_permission"`. Se termine toujours par exactement un `permission.resolved`
+   * portant le même `requestId`. Plusieurs demandes d'un même agent peuvent être en attente
+   * simultanément (appels d'outils parallèles).
+   *  - `requestId` : identifiant aléatoire non devinable, généré par le bridge.
+   *  - `toolUseId` : identifiant de l'appel d'outil du SDK ; correspond en général à un
+   *    `agent.tool_use` déjà émis (pas garanti : le SDK peut demander avant que le bloc ne soit
+   *    relayé, et un outil appelé par un sous-agent n'est jamais relayé).
+   *  - `title` : phrase courte lisible, sur une ligne (ex. « Exécuter : ls -la »), au plus
+   *    `MAX_PERMISSION_TITLE_LENGTH` caractères.
+   *  - `detail` : précision facultative. Bash : la commande (coupée au milieu, début + fin, si
+   *    elle est trop longue) puis « Description de l'agent : … » ; autres outils : chemin ou URL.
+   *  - `input` : entrée de l'outil, chaînes tronquées (`truncated`, voir `MAX_EVENT_TEXT_LENGTH`).
+   *    C'est l'entrée intégrale, non tronquée, qui sera exécutée en cas d'accord.
+   *  - `truncated` : `true` si quoi que ce soit a été omis (`title`, `detail` ou `input`). L'UI
+   *    DOIT alors l'afficher de façon bien visible avant de permettre d'accepter : l'utilisateur
+   *    approuverait sinon une action dont il ne voit pas l'intégralité.
+   *  - `title` et `detail` (comme `input`) viennent du modèle : texte non fiable, à afficher en
+   *    texte brut (jamais interprété comme HTML ou Markdown). Le bridge y remplace les caractères
+   *    de contrôle et de direction par un marqueur visible `[U+XXXX]`.
+   *  - `expiresAt` : horodatage (ms depuis l'epoch, horloge du bridge, qui est la machine du
+   *    navigateur) au-delà duquel la demande expire (`PERMISSION_TIMEOUT_MS`).
+   */
   | {
       type: "permission.request";
       requestId: Id;
       agentId: Id;
+      taskId: Id;
+      toolUseId: string;
       tool: string;
+      title: string;
+      detail?: string;
       input: unknown;
+      truncated: boolean;
+      expiresAt: number;
+    }
+  /**
+   * Fin d'une `permission.request`, diffusée à toutes les connexions (chaque onglet ferme sa
+   * modale). En cas d'interruption ou de fin de tâche, les `permission.resolved` (`cancelled`)
+   * sont émis avant `task.failed` / `task.completed`.
+   */
+  | {
+      type: "permission.resolved";
+      requestId: Id;
+      agentId: Id;
+      taskId: Id;
+      outcome: PermissionOutcome;
     }
   /**
    * Le `task.assign` est accepté et la session démarre. Émis avant tout autre événement de la
@@ -206,9 +292,11 @@ export type BridgeEvent =
   /**
    * Erreur non rattachée au cycle de vie d'une tâche : commande invalide, commande non
    * applicable (ex. `agent.interrupt` sur un agent sans tâche, avec `agentId`)… `agentId` /
-   * `taskId` sont renseignés lorsque la commande fautive permet de les identifier.
+   * `taskId` sont renseignés lorsque la commande fautive permet de les identifier. `requestId` :
+   * `permission.response` portant un identifiant inconnu ou déjà résolu (la première réponse
+   * l'emporte ; les suivantes reçoivent cette erreur).
    */
-  | { type: "error"; message: string; agentId?: Id; taskId?: Id };
+  | { type: "error"; message: string; agentId?: Id; taskId?: Id; requestId?: Id };
 
 /** Commandes envoyées par l'app vers le bridge (non fiables côté bridge : toujours valider). */
 export type AppCommand =
@@ -241,7 +329,13 @@ export type AppCommand =
    * `reason: "interrupted"`. Sans tâche en cours : `error` avec `agentId`.
    */
   | { type: "agent.interrupt"; agentId: Id }
-  | { type: "permission.response"; requestId: Id; allow: boolean };
+  /**
+   * Réponse de l'utilisateur à une `permission.request`. `message` (facultatif, coupé à
+   * `MAX_PERMISSION_MESSAGE_LENGTH`) : raison du refus transmise à l'agent, ignorée si
+   * `allow: true`. L'accord ne vaut que pour cet appel d'outil (pas de « toujours autoriser »).
+   * Identifiant inconnu ou déjà résolu : `error` avec `requestId`.
+   */
+  | { type: "permission.response"; requestId: Id; allow: boolean; message?: string };
 
 export type BridgeEventType = BridgeEvent["type"];
 export type AppCommandType = AppCommand["type"];
@@ -269,6 +363,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "agent.tool_result": true,
   "agent.message": true,
   "permission.request": true,
+  "permission.resolved": true,
   "task.started": true,
   "task.rejected": true,
   "task.completed": true,

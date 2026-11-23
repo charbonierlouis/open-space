@@ -15,29 +15,39 @@ export function isInside(root: string, candidate: string): boolean {
  * créerait le fichier à sa cible, potentiellement hors racine.
  */
 export function isPathInsideWorkspace(workspaceRoot: string, cwd: string, target: string): boolean {
-  if (target.includes("\0")) return false;
   let root: string;
   try {
     root = realpathSync(workspaceRoot);
   } catch {
     return false;
   }
+  const real = resolveTargetRealPath(cwd, target);
+  return real !== null && isInside(root, real);
+}
+
+/**
+ * Chemin réel visé par `target` (relatif au `cwd`, éventuellement inexistant) : `realpath` de
+ * l'ancêtre existant le plus proche, puis reste du chemin rajouté. `null` si le chemin contient un
+ * octet nul ou traverse un lien symbolique pendant (l'écriture créerait le fichier à sa cible).
+ */
+export function resolveTargetRealPath(cwd: string, target: string): string | null {
+  if (target.includes("\0")) return null;
   let current = path.resolve(cwd, target);
   const rest: string[] = [];
   for (;;) {
     try {
       const real = realpathSync(current);
-      return isInside(root, path.join(real, ...rest.reverse()));
+      return path.join(real, ...rest.reverse());
     } catch {
       try {
         lstatSync(current);
-        return false; // existe mais non résoluble : lien pendant
+        return null; // existe mais non résoluble : lien pendant
       } catch {
         // N'existe pas : on remonte au parent.
       }
     }
     const parent = path.dirname(current);
-    if (parent === current) return false;
+    if (parent === current) return null;
     rest.push(path.basename(current));
     current = parent;
   }

@@ -1,6 +1,7 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { READ_ONLY_TOOLS, type ToolApprovalPolicy } from "@open-space/shared";
 import path from "node:path";
-import { isPathInsideWorkspace } from "./workspace";
+import { isPathInsideWorkspace, resolveTargetRealPath } from "./workspace";
 
 /**
  * Outils de fichiers confinés au dossier de travail de la session, avec les champs d'`input` qui contiennent un
@@ -17,6 +18,16 @@ const FILE_TOOL_PATH_FIELDS: Record<string, { fields: string[]; optional: boolea
   LS: { fields: ["path"], optional: true },
 };
 
+/** Outils qui écrivent dans un fichier. */
+const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * Fichiers et dossiers (relatifs au dossier de travail) dont le contenu s'exécute tout seul chez
+ * l'utilisateur, hors de tout confinement : à l'ouverture de l'éditeur, à l'entrée dans le dossier,
+ * à un commit… Une écriture y est toujours soumise à l'utilisateur, même pour un outil autorisé.
+ */
+const AUTO_EXECUTED_PATHS = [".envrc", ".vscode", ".idea", ".husky", ".devcontainer"];
+
 export interface ToolGuardOptions {
   /** Racine autorisée (déjà résolue par `resolveWorkspaceRoot`). */
   workspaceRoot: string;
@@ -25,28 +36,65 @@ export interface ToolGuardOptions {
    * un agent d'un bureau n'accède pas au dossier d'un autre bureau de la même racine.
    */
   cwd: string;
-  /** Outils autorisés de l'agent. */
+  /** Outils exécutés sans demande de l'agent. */
   allowedTools: readonly string[];
+  /** Sort des autres outils : demande à l'utilisateur, sauf lecture seule en `auto_read_only`. */
+  toolApproval: ToolApprovalPolicy;
 }
 
-type Decision = { decision: "deny"; reason: string } | { decision: "none" };
+/** Outils interactifs inutilisables : la session n'a pas d'interface pour y répondre. */
+const INTERACTIVE_TOOLS = new Set(["AskUserQuestion", "EnterPlanMode", "ExitPlanMode"]);
 
-/** Décision pure (testable) pour un appel d'outil ; `none` = laisser `allowedTools` trancher. */
+/** Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`. */
+export function autoApprovedTools(
+  allowedTools: readonly string[],
+  toolApproval: ToolApprovalPolicy,
+): string[] {
+  return [
+    ...new Set([...allowedTools, ...(toolApproval === "auto_read_only" ? READ_ONLY_TOOLS : [])]),
+  ];
+}
+
+type Decision =
+  | { decision: "deny"; reason: string }
+  /** À soumettre à l'utilisateur (via `canUseTool`). */
+  | { decision: "ask" }
+  | { decision: "none" };
+
+/**
+ * Décision pure (testable) pour un appel d'outil. Ordre : confinement (refus définitif, même pour
+ * un outil non listé), outil interactif (refus, même s'il figure dans `allowedTools`), outil
+ * auto-approuvé (`none` : `allowedTools` tranche), sinon `ask`.
+ */
 export function decideToolUse(
   options: ToolGuardOptions,
   toolName: string,
   input: unknown,
 ): Decision {
-  if (!options.allowedTools.includes(toolName)) {
-    // Point d'extension de l'issue #4 : remplacer ce refus par `ask` (relayé à `canUseTool`, donc
-    // à `permission.request`) pour demander à l'utilisateur. Ne jamais répondre `allow` ici.
+  const confinement = checkConfinement(options, toolName, input);
+  if (confinement) return confinement;
+  // Écriture dans un fichier exécuté automatiquement : toujours demander (avant l'auto-approbation).
+  if (writesAutoExecutedFile(options, toolName, input)) return { decision: "ask" };
+  if (INTERACTIVE_TOOLS.has(toolName)) {
     return {
       decision: "deny",
-      reason: `L'outil « ${toolName} » n'est pas autorisé pour cet agent. Utilise uniquement : ${options.allowedTools.join(", ") || "(aucun outil)"}.`,
+      reason: `L'outil « ${toolName} » n'est pas disponible : cette session n'a pas d'interface pour interagir. Décide seul, ou termine en expliquant ce qui te manque.`,
     };
   }
+  if (autoApprovedTools(options.allowedTools, options.toolApproval).includes(toolName)) {
+    return { decision: "none" };
+  }
+  return { decision: "ask" };
+}
+
+/** Refus définitif si un outil fichier vise un chemin hors du dossier de travail, sinon `null`. */
+function checkConfinement(
+  options: ToolGuardOptions,
+  toolName: string,
+  input: unknown,
+): { decision: "deny"; reason: string } | null {
   const spec = FILE_TOOL_PATH_FIELDS[toolName];
-  if (!spec) return { decision: "none" };
+  if (!spec) return null;
 
   const record =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
@@ -65,6 +113,14 @@ export function decideToolUse(
     // (sinon `~/.bashrc` serait vu comme `<cwd>/~/.bashrc`).
     if (value.startsWith("~")) return outside;
     if (!isPathInsideWorkspace(options.cwd, options.cwd, value)) return outside;
+    // `.git/` (hooks, config…) : son contenu peut exécuter du code à la prochaine commande git
+    // de l'utilisateur. Écriture refusée définitivement, liens symboliques compris.
+    if (WRITE_TOOLS.has(toolName) && relativeSegments(options.cwd, value).includes(".git")) {
+      return {
+        decision: "deny",
+        reason: `L'outil « ${toolName} » ne peut pas modifier le dossier .git (ses hooks exécuteraient du code hors du dossier de travail).`,
+      };
+    }
   }
   if (!found && !spec.optional) return outside;
 
@@ -83,13 +139,42 @@ export function decideToolUse(
       return outside;
     }
   }
-  return { decision: "none" };
+  return null;
+}
+
+/** Segments du chemin réel visé, relatifs au dossier de travail (vide si non résoluble). */
+function relativeSegments(cwd: string, target: string): string[] {
+  const real = resolveTargetRealPath(cwd, target);
+  if (real === null) return [];
+  return path
+    .relative(cwd, real)
+    .split(path.sep)
+    .filter((s) => s !== "");
+}
+
+/** Vrai si un outil d'écriture vise un fichier exécuté automatiquement (`AUTO_EXECUTED_PATHS`). */
+function writesAutoExecutedFile(
+  options: ToolGuardOptions,
+  toolName: string,
+  input: unknown,
+): boolean {
+  if (!WRITE_TOOLS.has(toolName)) return false;
+  const spec = FILE_TOOL_PATH_FIELDS[toolName];
+  if (!spec || typeof input !== "object" || input === null) return false;
+  const record = input as Record<string, unknown>;
+  return spec.fields.some((field) => {
+    const value = record[field];
+    if (typeof value !== "string" || value === "") return false;
+    const segments = relativeSegments(options.cwd, value);
+    // N'importe où dans l'arborescence (un sous-projet a aussi son .vscode / .envrc).
+    return segments.some((s) => AUTO_EXECUTED_PATHS.includes(s));
+  });
 }
 
 /**
  * Hook `PreToolUse` : voit TOUS les appels d'outils de la session, avant le mode de permission et
- * `allowedTools`. Ne renvoie jamais `allow` : sans décision, `allowedTools` auto-approuve et le
- * reste passe par `canUseTool`.
+ * `allowedTools`. Ne renvoie jamais `allow` : sans décision, `allowedTools` auto-approuve ;
+ * `ask` renvoie à `canUseTool`.
  *
  * Limite assumée : le confinement porte sur le dossier de départ et les outils fichiers ; un outil
  * Bash autorisé dispose des droits complets de l'utilisateur (sandbox Bash : issue #21).
@@ -99,6 +184,10 @@ export function buildToolGuardHook(options: ToolGuardOptions): HookCallback {
     if (hookInput.hook_event_name !== "PreToolUse") return {};
     const result = decideToolUse(options, hookInput.tool_name, hookInput.tool_input);
     if (result.decision === "none") return {};
+    if (result.decision === "ask") {
+      // `ask` (jamais `allow`) force le passage par `canUseTool`, donc par `permission.request`.
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" } };
+    }
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",

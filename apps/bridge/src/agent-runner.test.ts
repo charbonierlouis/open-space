@@ -16,7 +16,14 @@ beforeEach(() => {
 const assign = (over: Partial<TaskAssignCommand> = {}): TaskAssignCommand => ({
   type: "task.assign",
   taskId: "t1",
-  agent: { id: "a1", name: "Ada", systemPrompt: "Sois bref", allowedTools: ["Read"], model: "" },
+  agent: {
+    id: "a1",
+    name: "Ada",
+    systemPrompt: "Sois bref",
+    allowedTools: ["Read"],
+    toolApproval: "ask_always",
+    model: "",
+  },
   workingDirectory: "projet",
   prompt: "go",
   ...over,

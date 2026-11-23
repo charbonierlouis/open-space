@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_PERMISSION_MESSAGE_LENGTH } from "@open-space/shared";
 import { parseAppCommand } from "./validation";
 
 const AGENT = {
@@ -6,6 +7,7 @@ const AGENT = {
   name: "Ada",
   systemPrompt: "Tu es développeuse.",
   allowedTools: ["Read", "Edit"],
+  toolApproval: "auto_read_only",
   model: "",
 };
 const ASSIGN = {
@@ -30,6 +32,14 @@ describe("parseAppCommand", () => {
       },
       { type: "agent.interrupt", agentId: "a1" },
       { type: "permission.response", requestId: "r1", allow: false },
+      { type: "permission.response", requestId: "r1", allow: false, message: "pas en prod" },
+      {
+        type: "task.assign",
+        taskId: "t2",
+        agent: { ...AGENT, toolApproval: "ask_always" },
+        workingDirectory: "p",
+        prompt: "x",
+      },
     ];
     for (const command of commands) {
       expect(parseAppCommand(JSON.stringify(command))).toEqual({ ok: true, command });
@@ -87,13 +97,41 @@ describe("parseAppCommand", () => {
     { ...ASSIGN, agent: { ...AGENT, allowedTools: ["Write(/**)"] } },
     { ...ASSIGN, agent: { ...AGENT, allowedTools: ["Read,Write"] } },
     { ...ASSIGN, agent: { ...AGENT, allowedTools: ["-Read"] } },
+    { ...ASSIGN, agent: { ...AGENT, toolApproval: undefined } },
+    { ...ASSIGN, agent: { ...AGENT, toolApproval: "allow_all" } },
+    { ...ASSIGN, agent: { ...AGENT, toolApproval: "toString" } },
     { type: "agent.interrupt" },
     { type: "agent.interrupt", agentId: "" },
     { type: "permission.response", requestId: "r" },
     { type: "permission.response", requestId: "r", allow: "true" },
     { type: "permission.response", allow: true },
+    { type: "permission.response", requestId: "r", allow: false, message: 42 },
   ])("refuse des champs manquants ou mal typés : %j", (command) => {
     expect(parseAppCommand(JSON.stringify(command)).ok).toBe(false);
+  });
+});
+
+describe("parseAppCommand : permission.response", () => {
+  it("coupe un message trop long et retire un message vide", () => {
+    const long = parseAppCommand(
+      JSON.stringify({
+        type: "permission.response",
+        requestId: "r",
+        allow: false,
+        message: "x".repeat(MAX_PERMISSION_MESSAGE_LENGTH + 10),
+      }),
+    );
+    expect(long).toMatchObject({
+      ok: true,
+      command: { message: "x".repeat(MAX_PERMISSION_MESSAGE_LENGTH) },
+    });
+    const empty = parseAppCommand(
+      JSON.stringify({ type: "permission.response", requestId: "r", allow: true, message: "" }),
+    );
+    expect(empty).toEqual({
+      ok: true,
+      command: { type: "permission.response", requestId: "r", allow: true },
+    });
   });
 });
 

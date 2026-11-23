@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildToolGuardHook, decideToolUse } from "./tool-guard";
+import type { ToolApprovalPolicy } from "@open-space/shared";
+import { autoApprovedTools, buildToolGuardHook, decideToolUse } from "./tool-guard";
 
 let base: string;
 let root: string;
@@ -28,13 +29,54 @@ const expand = (input: unknown): unknown =>
   typeof input === "object" && input !== null
     ? JSON.parse(JSON.stringify(input).replaceAll("$ROOT", root).replaceAll("$EVIL", outside))
     : input;
-const decide = (tool: string, input: unknown, allowedTools: string[] = ALL) =>
-  decideToolUse({ workspaceRoot: root, cwd, allowedTools }, tool, expand(input)).decision;
+const decide = (
+  tool: string,
+  input: unknown,
+  allowedTools: string[] = ALL,
+  toolApproval: ToolApprovalPolicy = "ask_always",
+) =>
+  decideToolUse({ workspaceRoot: root, cwd, allowedTools, toolApproval }, tool, expand(input))
+    .decision;
 
 describe("outil hors allowedTools", () => {
-  it("est refusé, même sans chemin", () => {
-    expect(decide("WebFetch", { url: "https://x" })).toBe("deny");
-    expect(decide("Read", { file_path: "a.txt" }, [])).toBe("deny");
+  it("est soumis à l'utilisateur (ask), jamais auto-approuvé", () => {
+    expect(decide("WebFetch", { url: "https://x" })).toBe("ask");
+    expect(decide("Bash", { command: "ls" }, [])).toBe("ask");
+    expect(decide("Read", { file_path: "a.txt" }, [])).toBe("ask");
+  });
+
+  it("le confinement s'applique même à un outil non listé (refus définitif, pas ask)", () => {
+    expect(decide("Read", { file_path: "/etc/passwd" }, [])).toBe("deny");
+    expect(decide("Write", { file_path: "~/.bashrc" }, [], "auto_read_only")).toBe("deny");
+    expect(decide("Glob", { pattern: "../../*" }, [])).toBe("deny");
+  });
+
+  it("auto_read_only auto-approuve la lecture seule dans le dossier, ask_always non", () => {
+    expect(decide("Read", { file_path: "a.txt" }, [], "auto_read_only")).toBe("none");
+    expect(decide("Grep", { pattern: "x" }, [], "auto_read_only")).toBe("none");
+    expect(decide("Read", { file_path: "a.txt" }, [], "ask_always")).toBe("ask");
+    expect(decide("Write", { file_path: "a.txt" }, [], "auto_read_only")).toBe("ask");
+    expect(decide("WebFetch", { url: "https://x" }, [], "auto_read_only")).toBe("ask");
+  });
+
+  it("outils interactifs : refus définitif (pas d'interface)", () => {
+    for (const tool of ["AskUserQuestion", "EnterPlanMode", "ExitPlanMode"]) {
+      expect(decide(tool, {}, [])).toBe("deny");
+      // Refus même si l'outil figure dans allowedTools ou en lecture seule automatique.
+      expect(decide(tool, {}, [tool])).toBe("deny");
+      expect(decide(tool, {}, [tool], "auto_read_only")).toBe("deny");
+    }
+  });
+
+  it("autoApprovedTools : union sans doublon", () => {
+    expect(autoApprovedTools(["Bash", "Read"], "ask_always")).toEqual(["Bash", "Read"]);
+    expect(autoApprovedTools(["Bash", "Read"], "auto_read_only")).toEqual([
+      "Bash",
+      "Read",
+      "Glob",
+      "Grep",
+      "LS",
+    ]);
   });
 });
 
@@ -102,7 +144,12 @@ describe("outil autorisé non lié aux fichiers", () => {
 
 describe("hook PreToolUse", () => {
   const call = (tool: string, input: unknown) =>
-    buildToolGuardHook({ workspaceRoot: root, cwd, allowedTools: ["Read", "Bash"] })(
+    buildToolGuardHook({
+      workspaceRoot: root,
+      cwd,
+      allowedTools: ["Read", "Bash"],
+      toolApproval: "ask_always",
+    })(
       {
         hook_event_name: "PreToolUse",
         tool_name: tool,
@@ -121,13 +168,57 @@ describe("hook PreToolUse", () => {
         permissionDecisionReason: expect.any(String),
       },
     });
-    expect(await call("Write", { file_path: "a" })).toMatchObject({
+    expect(await call("Write", { file_path: "../a" })).toMatchObject({
       hookSpecificOutput: { permissionDecision: "deny" },
+    });
+  });
+
+  it("renvoie ask (jamais allow) pour un outil à soumettre à l'utilisateur", async () => {
+    expect(await call("Write", { file_path: "a" })).toEqual({
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" },
     });
   });
 
   it("ne décide rien (objet vide) quand l'appel est permis, ne renvoie jamais allow", async () => {
     expect(await call("Read", { file_path: "a.txt" })).toEqual({});
     expect(await call("Bash", { command: "ls" })).toEqual({});
+  });
+});
+
+describe("fichiers qui exécutent du code chez l'utilisateur", () => {
+  beforeEach(() => {
+    mkdirSync(path.join(cwd, ".git", "hooks"), { recursive: true });
+    // Lien symbolique interne vers .git/hooks : ne doit pas permettre de contourner le refus.
+    symlinkSync(path.join(cwd, ".git", "hooks"), path.join(cwd, "raccourci"));
+  });
+
+  it.each([
+    ["Write", { file_path: ".git/hooks/pre-commit" }],
+    ["Edit", { file_path: ".git/config" }],
+    ["Write", { file_path: "raccourci/post-checkout" }],
+    ["Write", { file_path: "$ROOT/projet/.git/hooks/x" }],
+    ["MultiEdit", { file_path: "sous/.git/config" }], // sous-dépôt
+  ])("%s %j : écriture dans .git refusée, même autorisée", (tool, input) => {
+    expect(decide(tool, input)).toBe("deny");
+  });
+
+  it("la lecture de .git reste possible", () => {
+    expect(decide("Read", { file_path: ".git/config" })).toBe("none");
+  });
+
+  it.each([
+    ["Write", { file_path: ".envrc" }],
+    ["Write", { file_path: ".vscode/tasks.json" }],
+    ["Edit", { file_path: "app/.husky/pre-commit" }],
+    ["Write", { file_path: ".devcontainer/devcontainer.json" }],
+    ["Write", { file_path: ".idea/workspace.xml" }],
+  ])("%s %j : toujours soumis à l'utilisateur, même auto-approuvé", (tool, input) => {
+    expect(decide(tool, input)).toBe("ask");
+    expect(decide(tool, input, ALL, "auto_read_only")).toBe("ask");
+  });
+
+  it("un fichier ordinaire reste auto-approuvé", () => {
+    expect(decide("Write", { file_path: "src/index.ts" })).toBe("none");
+    expect(decide("Read", { file_path: ".vscode/settings.json" })).toBe("none");
   });
 });

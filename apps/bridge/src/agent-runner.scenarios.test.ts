@@ -16,7 +16,14 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const assign = (over: Partial<TaskAssignCommand> = {}): TaskAssignCommand => ({
   type: "task.assign",
   taskId: "t1",
-  agent: { id: "a1", name: "Ada", systemPrompt: "Sois bref", allowedTools: ["Read"], model: "" },
+  agent: {
+    id: "a1",
+    name: "Ada",
+    systemPrompt: "Sois bref",
+    allowedTools: ["Read"],
+    toolApproval: "ask_always",
+    model: "",
+  },
   workingDirectory: "projet",
   prompt: "go",
   ...over,
@@ -331,6 +338,30 @@ describe("refus typés", () => {
     });
   }
 
+  it("après un résultat normal, l'agent est réassignable immédiatement (même capacité 1)", async () => {
+    const ctx = setup(1);
+    ctx.runner.assign(assign());
+    ctx.handles[0]!.push(result());
+    await ctx.idle();
+    // Sans attendre l'arrêt de la boucle : le même agent puis la capacité sont disponibles.
+    ctx.runner.assign(assign({ taskId: "t2" }));
+    expect(rejections(ctx.events)).toEqual([]);
+    expect(ctx.events.some((e) => e.type === "task.started" && e.taskId === "t2")).toBe(true);
+    await ctx.stop();
+  });
+
+  it("après le résultat final, la boucle s'arrête sans attendre la fin du flux du SDK", async () => {
+    const ctx = setup(1);
+    ctx.runner.assign(assign());
+    ctx.handles[0]!.push(result());
+    // Le faux SDK ne termine pas son flux : la boucle doit sortir d'elle-même et fermer la requête.
+    await vi.waitFor(() => expect(ctx.runner.runningCount).toBe(0));
+    expect(ctx.handles[0]!.closed()).toBe(1);
+    ctx.runner.assign(assign({ taskId: "t2" }));
+    expect(ctx.events.some((e) => e.type === "task.started" && e.taskId === "t2")).toBe(true);
+    await ctx.stop();
+  });
+
   it("après interruption, le même agent reste occupé tant que sa boucle tourne", async () => {
     const ctx = setup(3);
     ctx.runner.assign(assign());
@@ -465,38 +496,21 @@ describe("options passées au SDK", () => {
     await ctx.stop();
   });
 
-  it("canUseTool : tout outil qui lui parvient est refusé avec un message explicite", async () => {
-    // Le SDK auto-approuve les `allowedTools` sans appeler canUseTool : il n'est donc consulté
-    // que pour les outils hors liste, qui doivent tous être refusés (jamais d'allow).
+  it("allowedTools = union de allowedTools et de la lecture seule en auto_read_only", async () => {
     const ctx = setup();
-    ctx.runner.assign(assign({ agent: { ...agentOf("a1"), allowedTools: ["Read", "Grep"] } }));
-    const canUseTool = ctx.calls[0]!.options!.canUseTool!;
-    const opts = { signal: new AbortController().signal, toolUseID: "u1" } as Parameters<
-      typeof canUseTool
-    >[2];
-    for (const tool of ["Bash", "Write", "WebFetch", "mcp__x__y"]) {
-      const decision = await canUseTool(tool, {}, opts);
-      expect(decision).toMatchObject({
-        behavior: "deny",
-        message: expect.stringContaining(tool),
-      });
-      expect(decision).toMatchObject({ message: expect.stringContaining("Read, Grep") });
-    }
-    await ctx.stop();
-  });
-
-  it("canUseTool : message lisible quand aucun outil n'est autorisé", async () => {
-    const ctx = setup();
-    ctx.runner.assign(assign({ agent: { ...agentOf("a1"), allowedTools: [] } }));
-    const canUseTool = ctx.calls[0]!.options!.canUseTool!;
-    const decision = await canUseTool("Bash", {}, {
-      signal: new AbortController().signal,
-      toolUseID: "u1",
-    } as Parameters<typeof canUseTool>[2]);
-    expect(decision).toMatchObject({
-      behavior: "deny",
-      message: expect.stringContaining("aucun outil"),
-    });
+    ctx.runner.assign(
+      assign({
+        agent: { ...agentOf("a1"), allowedTools: ["Bash", "Read"], toolApproval: "auto_read_only" },
+      }),
+    );
+    ctx.runner.assign(
+      assign({
+        taskId: "t2",
+        agent: { ...agentOf("a2"), allowedTools: ["Bash"], toolApproval: "ask_always" },
+      }),
+    );
+    expect(ctx.calls[0]!.options!.allowedTools).toEqual(["Bash", "Read", "Glob", "Grep", "LS"]);
+    expect(ctx.calls[1]!.options!.allowedTools).toEqual(["Bash"]);
     await ctx.stop();
   });
 });
