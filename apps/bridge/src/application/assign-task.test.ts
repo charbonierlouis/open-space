@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TaskUsage } from "@open-space/shared/domain";
+import type { FakeLaunch } from "../testing/fake-agent-session-launcher";
 import { assignCommand, createHarness } from "../testing/session-harness";
 
 const usage: TaskUsage = {
@@ -270,4 +271,41 @@ describe("AssignTask — garde d'outils transmise au moteur", () => {
     const { guard } = h.launcher.launches[0]!.callbacks;
     expect(await guard({ tool: "Grep", input: {} })).toEqual({ decision: "none" });
   });
+});
+
+describe("AssignTask — l'agent est de nouveau disponible après chaque fin", () => {
+  const endings: Array<[string, (launch: FakeLaunch) => void, string]> = [
+    ["succès", (l) => l.push({ kind: "completed", result: "ok", usage }), "TaskCompleted"],
+    [
+      "échec max_turns",
+      (l) => l.push({ kind: "failed", reason: "max_turns", message: "x", usage }),
+      "TaskFailed",
+    ],
+    [
+      "échec d'exécution",
+      (l) => l.push({ kind: "failed", reason: "execution_error", message: "x" }),
+      "TaskFailed",
+    ],
+    ["exception du moteur", (l) => l.fail(new Error("réseau coupé")), "TaskFailed"],
+    ["flux terminé sans résultat", (l) => l.end(), "TaskFailed"],
+  ];
+
+  it.each(endings)(
+    "%s : exactement un événement final, puis nouvelle affectation acceptée",
+    async (_n, finish, kind) => {
+      const h = createHarness({ maxConcurrentAgents: 1 });
+      h.core.assignTask.execute(assignCommand());
+      finish(h.launcher.launches[0]!);
+      await vi.waitFor(() => expect(h.core.activeCount).toBe(0));
+      expect(h.publisher.events.filter((e) => e.kind === kind)).toHaveLength(1);
+      expect(
+        h.publisher.events.filter((e) => e.kind === "TaskCompleted" || e.kind === "TaskFailed"),
+      ).toHaveLength(1);
+
+      h.core.assignTask.execute(assignCommand({ taskId: "t2" }));
+      expect(h.publisher.ofKind("TaskRejected")).toEqual([]);
+      expect(h.publisher.ofKind("TaskStarted").map((e) => e.taskId)).toEqual(["t1", "t2"]);
+      expect(h.core.activeCount).toBe(1);
+    },
+  );
 });

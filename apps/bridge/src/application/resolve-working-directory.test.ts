@@ -45,3 +45,22 @@ describe("resolveWorkingDirectory", () => {
     expect(resolveWorkingDirectory(fs, "/nulle-part", ".")).toMatchObject(denied);
   });
 });
+
+describe("resolveWorkingDirectory : cas limites", () => {
+  it("accepte un chemin absolu sous la racine et un `..` qui y reste", () => {
+    expect(resolveWorkingDirectory(fs, "/ws", "/ws/projet")).toEqual({
+      ok: true,
+      path: "/ws/projet",
+    });
+    expect(resolveWorkingDirectory(fs, "/ws", "projet/sous/../..")).toEqual({
+      ok: true,
+      path: "/ws",
+    });
+  });
+
+  it("refuse un lien sortant suivi de `.`, un chemin profond inexistant et un octet nul caché", () => {
+    for (const wd of ["lien-sortant/.", "projet/absent/profond", "projet\0/../../dehors"]) {
+      expect(resolveWorkingDirectory(fs, "/ws", wd)).toMatchObject(denied);
+    }
+  });
+});

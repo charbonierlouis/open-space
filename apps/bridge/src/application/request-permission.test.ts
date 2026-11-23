@@ -160,4 +160,35 @@ describe("RequestPermission", () => {
     h.core.respondToPermission.execute("req-2", false);
     await vi.waitFor(() => expect(h.publisher.labels().at(-1)).toBe("activity:thinking"));
   });
+
+  it("résultat d'un outil pendant l'attente : pas de retour à thinking", async () => {
+    const { h, launch, verdict } = pending();
+    h.publisher.events.length = 0;
+    launch.push({
+      kind: "tool_results",
+      results: [{ toolUseId: "autre", isError: false, content: "ok" }],
+    });
+    await vi.waitFor(() => expect(h.publisher.ofKind("ToolResultReceived")).toHaveLength(1));
+    expect(h.publisher.labels()).toEqual(["ToolResultReceived"]);
+
+    h.core.respondToPermission.execute("req-1", true);
+    await verdict;
+  });
+
+  it("annulation par le moteur avec une autre demande en attente : pas de changement de statut", async () => {
+    const h = createHarness();
+    h.core.assignTask.execute(assignCommand());
+    const launch = h.launcher.launches[0]!;
+    const controller = new AbortController();
+    const first = launch.callbacks.askPermission(
+      ask({ toolUseId: "u1" }) as never,
+      controller.signal,
+    );
+    void launch.callbacks.askPermission(ask({ toolUseId: "u2" }) as never, launch.signal);
+    h.publisher.events.length = 0;
+
+    controller.abort();
+    expect(await first).toEqual({ behavior: "deny", message: DENY_CANCELLED_MESSAGE });
+    expect(h.publisher.labels()).toEqual(["PermissionResolved:cancelled"]);
+  });
 });

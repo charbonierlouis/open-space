@@ -1,0 +1,54 @@
+import { MAX_PERMISSION_MESSAGE_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
+import type { AssignTask } from "../../application/assign-task";
+import type { InterruptAgent } from "../../application/interrupt-agent";
+import type { RespondToPermission } from "../../application/respond-to-permission";
+import type { ParseResult } from "./command-parser";
+import { truncate } from "./truncate";
+
+export interface CommandDispatcherDeps {
+  assignTask: Pick<AssignTask, "execute">;
+  interruptAgent: Pick<InterruptAgent, "execute">;
+  respondToPermission: Pick<RespondToPermission, "execute">;
+}
+
+/**
+ * Aiguille les commandes d'une connexion authentifiée vers les cas d'usage. Les erreurs
+ * adressées à l'émetteur seul (commande invalide, demande inconnue) passent par `reply`.
+ */
+export class CommandDispatcher {
+  constructor(private readonly deps: CommandDispatcherDeps) {}
+
+  dispatch(parsed: ParseResult, reply: (event: BridgeEvent) => void): void {
+    if (!parsed.ok) {
+      reply({ type: "error", message: `commande invalide : ${parsed.error}` });
+      return;
+    }
+    const command = parsed.command;
+    switch (command.kind) {
+      case "hello":
+        reply({ type: "error", message: "déjà authentifié" });
+        return;
+      case "assign":
+        this.deps.assignTask.execute(command.command);
+        return;
+      case "interrupt":
+        this.deps.interruptAgent.execute(command.agentId);
+        return;
+      case "respond": {
+        // Raison de refus : texte libre non fiable transmis à l'agent, coupé (limite de transport).
+        const message = command.message
+          ? truncate(command.message, MAX_PERMISSION_MESSAGE_LENGTH).value
+          : undefined;
+        // Inconnue ou déjà résolue : erreur à l'émetteur.
+        if (!this.deps.respondToPermission.execute(command.requestId, command.allow, message)) {
+          reply({
+            type: "error",
+            message: "demande de permission inconnue ou déjà résolue",
+            requestId: command.requestId,
+          });
+        }
+        return;
+      }
+    }
+  }
+}

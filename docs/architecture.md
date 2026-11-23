@@ -67,7 +67,8 @@ navigateur (`window`, `document`, `navigator`, `location`, `localStorage`, `sess
 `Scheduler`, `Logger`, `IdGenerator`, `Random`…).
 
 Dans les deux couches internes, `@open-space/shared/contracts` est aussi interdit (DTO de transport,
-voir plus bas).
+voir plus bas), de même que l'import racine `@open-space/shared` côté bridge (il réexporte les
+contrats) : le cœur importe `@open-space/shared/domain`.
 
 ### Garde-fous automatiques
 
@@ -221,8 +222,9 @@ packages/shared/src/
   le fichier : il passe par `/protocol-change` et l'agent `architect` (règle d'or n° 4). Fait en
   tête de #25 (étape 1) : `models.ts` et `protocol.ts` supprimés, l'export `.` réexporte
   `domain` et `contracts` avec une surface identique.
-- Fin de migration : supprimer l'export `.` et interdire `^@open-space/shared$` dans `domain` et
-  `application` (le motif `contracts` est déjà actif).
+- Fin de migration : `^@open-space/shared$` est interdit dans `domain` et `application` du bridge
+  (fait avec #25, en plus du motif `contracts`). Restera à supprimer l'export `.` quand le web n'en
+  dépendra plus (#26).
 
 ## Ports et adapters
 
@@ -240,15 +242,17 @@ Les ports sont des interfaces TypeScript dans `application/ports/` ; les adapter
 | `IdGenerator`          | `newRequestId(): string` (non devinable)                                                                                                                                                                                                                                                                                                                                                                                                                                        | `infrastructure/system/crypto-id-generator.ts`                           |
 | `PairingSecrets`       | `generateToken(): string` ; `matches(expected: string, received: string): boolean` (temps constant)                                                                                                                                                                                                                                                                                                                                                                             | `infrastructure/system/crypto-pairing-secrets.ts`                        |
 | `DomainEventPublisher` | `publish(event: DomainEvent): void`                                                                                                                                                                                                                                                                                                                                                                                                                                             | `interface/ws/` (traduction en `BridgeEvent`, diffusion, journal)        |
-| `Logger`               | `info(line: string): void` ; `error(message: string): void`                                                                                                                                                                                                                                                                                                                                                                                                                     | `infrastructure/system/console-logger.ts`                                |
+| `Logger`               | `info(line: string): void` ; `error(message: string, cause?: unknown): void`                                                                                                                                                                                                                                                                                                                                                                                                    | `infrastructure/system/console-logger.ts`                                |
 
 ### Bridge — adapters entrants (`interface/`)
 
 - `interface/ws/bridge-server.ts` : `ws`, vérification `Origin` (403), `maxPayload`, minuterie de
-  poignée de main, battement ; écoute **uniquement** sur `127.0.0.1`.
-- `interface/ws/command-parser.ts` : `AppCommand` non fiable → commande du domaine validée
-  (aujourd'hui `validation.ts`) ; `task.assign` → `SessionSpec` + prompt + `taskId`.
-- `interface/ws/command-dispatcher.ts` : commande → cas d'usage.
+  poignée de main, battement ; écoute **uniquement** sur `127.0.0.1` ; la poignée de main passe par
+  le cas d'usage `AuthenticateConnection` (qui rejoue les demandes en attente pour la connexion).
+- `interface/ws/command-parser.ts` : message non fiable → commande applicative validée
+  (`ParsedCommand`) ; `task.assign` → `SessionSpec` + prompt + `taskId`.
+- `interface/ws/command-dispatcher.ts` : commande → cas d'usage (tronque la raison d'un refus de
+  permission, répond à l'émetteur seul en cas d'erreur).
 - `interface/ws/event-mapper.ts` : `DomainEvent` → `BridgeEvent` (troncature, neutralisation des
   caractères de contrôle, titre/détail des demandes).
 
@@ -356,7 +360,7 @@ navigateur ; un hook React est un adapter `ui` qui instancie les adapters et app
 | Domaine      | entités, objets-valeur, politiques  | fonctions pures, entrées → sorties ; aucun double, aucune fausse minuterie (l'horloge est un paramètre)                                                          | la majorité  |
 | Application  | cas d'usage                         | doubles de ports écrits à la main (`src/testing/`) : `FakeClock`, `ManualScheduler`, `FakeSessionLauncher`, `InMemoryPairingStore`… ; pas de `vi.mock` de module | beaucoup     |
 | Adapters     | `infrastructure`, `interface`, `ui` | contre la vraie technologie isolée : dossier temporaire (`fs`), `ws` sur le port 0, `query` simulée (SDK), `localStorage` factice                                | quelques-uns |
-| Bout en bout | bridge complet via WebSocket        | les `server.*.test.ts` actuels : filet de sécurité de la migration                                                                                               | très peu     |
+| Bout en bout | bridge complet via WebSocket        | `interface/ws/bridge-server*.test.ts` (assemblage : `src/testing/test-bridge-server.ts`) : filet de sécurité de la migration                                     | très peu     |
 
 - Tests colocalisés (`x.ts` → `x.test.ts`), noms en français (`it("refuse une deuxième tâche pour le
 même agent")`).
@@ -399,7 +403,7 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
 | `truncate.ts`                                                                                                                                      | limites de transport                                          | `interface/ws/truncate.ts`                                                                                                                                                                                                                                                                         |
 | `event-log.ts` — `formatEventLog` ; `summarizeToolInput`                                                                                           | journal ; cible d'un outil                                    | `interface/log/event-log.ts` ; `domain/sessions/tool-target.ts`                                                                                                                                                                                                                                    |
 | `index.ts`                                                                                                                                         | démarrage, signaux                                            | reste `index.ts`, devient la racine de composition                                                                                                                                                                                                                                                 |
-| `*.test.ts`                                                                                                                                        | tests                                                         | suivent leur sujet ; `agent-runner.*.test.ts` éclatés en tests de domaine, de cas d'usage (doubles) et d'adapter SDK ; `server.*.test.ts` conservés tels quels jusqu'à la fin                                                                                                                      |
+| `*.test.ts`                                                                                                                                        | tests                                                         | suivent leur sujet ; `agent-runner.*.test.ts` éclatés en tests de domaine, de cas d'usage (doubles) et d'adapter SDK ; `server.*.test.ts` déplacés en `interface/ws/bridge-server*.test.ts` (assertions inchangées)                                                                                |
 
 **Ordre conseillé (#25)**, chaque étape livrable, tests existants verts **sans modification** :
 
@@ -417,8 +421,14 @@ test:unit` (`vitest run`, sans couverture ni seuil, éventuellement suivi d'un c
    `index.ts` reste le point d'entrée et devient la racine de composition.
 7. Supprimer les façades, puis interdire `^@open-space/shared$` dans `domain` / `application`.
 
-Avancement (#25) : étapes 1 à 5 faites. `AgentRunner` et `tool-guard.ts` subsistent comme façades
-minces (même API publique) ; `server.ts` et `validation.ts` n'ont pas encore bougé.
+Avancement (#25) : **terminé** (étapes 1 à 7). Les façades `agent-runner.ts`, `tool-guard.ts` et
+`workspace.ts` sont supprimées ; à la racine de `apps/bridge/src` il ne reste que `index.ts` (racine de
+composition) et `testing/`. Arborescence réelle conforme à la cible ci-dessus, avec en plus
+`interface/ws/bridge-server.{,tasks.,permissions.}test.ts` (bout en bout) et `src/testing/test-bridge-server.ts`
+(assemblage de test, équivalent d'`index.ts` avec un SDK simulable). Les tests de `agent-runner.*`,
+`tool-guard` et `workspace` ont été répartis entre domaine, cas d'usage, adapter SDK, `event-mapper`,
+`permission-text`, `truncate` et serveur ; `^@open-space/shared$` est interdit dans `domain` et
+`application`.
 
 **Consignes à mettre à jour** quand `protocol.ts` devient `contracts/protocol.ts` (étape 1) :
 

@@ -1,13 +1,8 @@
 import { homedir } from "node:os";
 import path from "node:path";
-import {
-  DEFAULT_ALLOWED_ORIGINS,
-  DEFAULT_BRIDGE_PORT,
-  DEFAULT_MAX_CONCURRENT_AGENTS,
-} from "@open-space/shared";
-import { resolveWorkspaceRoot as resolveWorkspaceRootWith } from "./application/resolve-workspace-root";
-import { assertWorkspaceRootAllowed } from "./domain/workspace/workspace-root";
-import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
+import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
+import { DEFAULT_MAX_CONCURRENT_AGENTS } from "@open-space/shared/domain";
+import { assertWorkspaceRootAllowed } from "../../domain/workspace/workspace-root";
 
 export interface BridgeConfig {
   port: number;
@@ -19,7 +14,7 @@ export interface BridgeConfig {
   /**
    * Racine autorisée des dossiers de travail des agents (`OPEN_SPACE_WORKSPACE_ROOT`, défaut
    * `~/OpenSpace`). Chemin absolu normalisé, résolu sans toucher au disque : voir
-   * `resolveWorkspaceRoot` pour la création et le `realpath` au démarrage.
+   * `resolveWorkspaceRoot` (cas d'usage) pour la création et le `realpath` au démarrage.
    */
   workspaceRoot: string;
   /** Nombre maximal de sessions d'agents simultanées (`OPEN_SPACE_MAX_CONCURRENT_AGENTS`, ≥ 1). */
@@ -89,12 +84,4 @@ export function loadConfig(
 
   // Le bridge n'écoute que sur la boucle locale : il ne doit jamais être exposé sur le réseau.
   return { port, host: "127.0.0.1", allowedOrigins, token, workspaceRoot, maxConcurrentAgents };
-}
-
-/**
- * Crée la racine des espaces de travail si besoin et renvoie son chemin réel (liens symboliques
- * suivis). À appeler une fois au démarrage ; revérifie les interdits sur le chemin réel.
- */
-export function resolveWorkspaceRoot(root: string, home: string = homedir()): string {
-  return resolveWorkspaceRootWith(new NodeWorkspaceFileSystem(), root, home);
 }

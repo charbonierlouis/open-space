@@ -1,7 +1,7 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
 import type { DomainEvent } from "../../domain/events";
-import { permissionDetail, permissionTitleOf } from "../../permission-text";
-import { truncate, truncateDeep } from "../../truncate";
+import { permissionDetail, permissionTitleOf } from "./permission-text";
+import { truncate, truncateDeep } from "./truncate";
 
 /**
  * Traduit un événement de domaine en `BridgeEvent` (DTO du protocole). C'est ici, et seulement ici,

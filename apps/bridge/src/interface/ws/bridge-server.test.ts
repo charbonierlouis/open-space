@@ -3,11 +3,18 @@ import {
   HANDSHAKE_TIMEOUT_MS,
   PROTOCOL_VERSION,
   type BridgeEvent,
-} from "@open-space/shared";
+} from "@open-space/shared/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { loadConfig } from "./config";
-import { createBridgeServer, generateToken, tokensMatch, type BridgeServer } from "./server";
+import { loadConfig } from "../../infrastructure/config/load-config";
+import { CryptoPairingSecrets } from "../../infrastructure/system/crypto-pairing-secrets";
+import { createTestBridgeServer as createBridgeServer } from "../../testing/test-bridge-server";
+import type { BridgeServer } from "./bridge-server";
+
+// `generateToken` et `tokensMatch` (ex-exports de server.ts) vivent désormais dans l'adapter de secrets.
+const secrets = new CryptoPairingSecrets();
+const generateToken = () => secrets.generateToken();
+const tokensMatch = (expected: string, received: string) => secrets.matches(expected, received);
 
 const ORIGIN = "http://localhost:3000";
 const TOKEN = "test-token";

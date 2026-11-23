@@ -32,4 +32,17 @@ describe("RespondToPermission", () => {
     h.core.interruptAgent.execute("a1");
     expect(h.core.respondToPermission.execute("req-1", true)).toBe(false);
   });
+
+  it("une demande expirée n'est plus connue : la réponse tardive renvoie false", () => {
+    const h = createHarness();
+    h.core.assignTask.execute(assignCommand());
+    const launch = h.launcher.launches[0]!;
+    void launch.callbacks.askPermission(
+      { tool: "Bash", input: {}, toolUseId: "u1" },
+      launch.signal,
+    );
+    h.scheduler.fireAll();
+    expect(h.core.respondToPermission.execute("req-1", true)).toBe(false);
+    expect(h.publisher.ofKind("PermissionResolved").map((e) => e.outcome)).toEqual(["timeout"]);
+  });
 });

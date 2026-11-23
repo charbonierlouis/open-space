@@ -1,10 +1,7 @@
-import {
-  DEFAULT_ALLOWED_ORIGINS,
-  DEFAULT_BRIDGE_PORT,
-  DEFAULT_MAX_CONCURRENT_AGENTS,
-} from "@open-space/shared";
+import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
+import { DEFAULT_MAX_CONCURRENT_AGENTS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config";
+import { loadConfig } from "./load-config";
 
 describe("loadConfig", () => {
   it("applique les valeurs par défaut", () => {

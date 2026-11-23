@@ -6,7 +6,8 @@ export class ConsoleLogger implements Logger {
     console.log(line);
   }
 
-  error(message: string): void {
-    console.error(message);
+  error(message: string, cause?: unknown): void {
+    if (cause === undefined) console.error(message);
+    else console.error(message, cause);
   }
 }

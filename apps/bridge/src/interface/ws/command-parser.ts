@@ -1,13 +1,16 @@
-import {
-  APP_COMMAND_TYPES,
-  MAX_PERMISSION_MESSAGE_LENGTH,
-  type AgentSessionConfig,
-  type AppCommand,
-  type AppCommandType,
-  type ToolApprovalPolicy,
-} from "@open-space/shared";
+import { APP_COMMAND_TYPES, type AppCommandType } from "@open-space/shared/contracts";
+import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { AssignTaskCommand } from "../../application/assign-task";
+import type { SessionSpec } from "../../domain/sessions/session-spec";
 
-export type ParseResult = { ok: true; command: AppCommand } | { ok: false; error: string };
+/** Commande de l'app, validée et traduite du DTO en langage du domaine. */
+export type ParsedCommand =
+  | { kind: "hello"; protocolVersion: number; token: string }
+  | { kind: "assign"; command: AssignTaskCommand }
+  | { kind: "interrupt"; agentId: Id }
+  | { kind: "respond"; requestId: Id; allow: boolean; message?: string };
+
+export type ParseResult = { ok: true; command: ParsedCommand } | { ok: false; error: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -34,8 +37,11 @@ function isToolApprovalPolicy(value: unknown): value is ToolApprovalPolicy {
   return typeof value === "string" && Object.hasOwn(TOOL_APPROVAL_RECORD, value);
 }
 
-/** Valide la config d'agent embarquée dans `task.assign` (champs superflus retirés). */
-function parseAgentSessionConfig(value: unknown): AgentSessionConfig | null {
+/**
+ * Valide la config d'agent embarquée dans `task.assign` (champs superflus retirés) et la traduit en
+ * spécification de session ; le dossier de travail vient de la commande.
+ */
+function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec | null {
   if (!isRecord(value)) return null;
   const { id, name, systemPrompt, allowedTools, toolApproval, model } = value;
   if (!isNonEmptyString(id) || !isNonEmptyString(name)) return null;
@@ -50,10 +56,17 @@ function parseAgentSessionConfig(value: unknown): AgentSessionConfig | null {
   ) {
     return null;
   }
-  return { id, name, systemPrompt, allowedTools: [...allowedTools], toolApproval, model };
+  return {
+    agentId: id,
+    systemPrompt,
+    model,
+    allowedTools: [...allowedTools],
+    toolApproval,
+    workingDirectory,
+  };
 }
 
-/** Valide strictement un message brut reçu de l'app (non fiable) et renvoie une AppCommand typée. */
+/** Valide strictement un message brut reçu de l'app (non fiable) et le traduit en commande applicative. */
 export function parseAppCommand(raw: string): ParseResult {
   let data: unknown;
   try {
@@ -72,18 +85,15 @@ export function parseAppCommand(raw: string): ParseResult {
       if (typeof data.token !== "string") return { ok: false, error: "app.hello : token invalide" };
       return {
         ok: true,
-        command: { type: "app.hello", protocolVersion: data.protocolVersion, token: data.token },
+        command: { kind: "hello", protocolVersion: data.protocolVersion, token: data.token },
       };
     case "task.assign": {
       // Validation de forme uniquement : le confinement de workingDirectory à la racine
       // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).
-      const agent = parseAgentSessionConfig(data.agent);
-      if (
-        !isNonEmptyString(data.taskId) ||
-        !agent ||
-        !isNonEmptyString(data.workingDirectory) ||
-        !isNonEmptyString(data.prompt)
-      ) {
+      const spec = isNonEmptyString(data.workingDirectory)
+        ? parseSessionSpec(data.agent, data.workingDirectory)
+        : null;
+      if (!isNonEmptyString(data.taskId) || !spec || !isNonEmptyString(data.prompt)) {
         return {
           ok: false,
           error: "task.assign : taskId, agent, workingDirectory et prompt requis",
@@ -92,11 +102,8 @@ export function parseAppCommand(raw: string): ParseResult {
       return {
         ok: true,
         command: {
-          type: "task.assign",
-          taskId: data.taskId,
-          agent,
-          workingDirectory: data.workingDirectory,
-          prompt: data.prompt,
+          kind: "assign",
+          command: { taskId: data.taskId, prompt: data.prompt, spec },
         },
       };
     }
@@ -104,7 +111,7 @@ export function parseAppCommand(raw: string): ParseResult {
       if (!isNonEmptyString(data.agentId)) {
         return { ok: false, error: "agent.interrupt : agentId requis" };
       }
-      return { ok: true, command: { type: "agent.interrupt", agentId: data.agentId } };
+      return { ok: true, command: { kind: "interrupt", agentId: data.agentId } };
     case "permission.response":
       if (!isNonEmptyString(data.requestId) || typeof data.allow !== "boolean") {
         return { ok: false, error: "permission.response : requestId et allow requis" };
@@ -115,13 +122,11 @@ export function parseAppCommand(raw: string): ParseResult {
       return {
         ok: true,
         command: {
-          type: "permission.response",
+          kind: "respond",
           requestId: data.requestId,
           allow: data.allow,
-          // Raison de refus coupée (texte libre non fiable transmis à l'agent) ; vide = absente.
-          ...(data.message
-            ? { message: data.message.slice(0, MAX_PERMISSION_MESSAGE_LENGTH) }
-            : {}),
+          // Raison de refus : texte libre non fiable (coupé par le dispatcher) ; vide = absente.
+          ...(data.message ? { message: data.message } : {}),
         },
       };
   }

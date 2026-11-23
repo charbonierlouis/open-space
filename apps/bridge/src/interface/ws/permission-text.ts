@@ -1,5 +1,5 @@
 /* eslint-disable no-control-regex -- les expressions ciblent précisément les caractères de contrôle */
-import { MAX_EVENT_TEXT_LENGTH, MAX_PERMISSION_TITLE_LENGTH } from "@open-space/shared";
+import { MAX_EVENT_TEXT_LENGTH, MAX_PERMISSION_TITLE_LENGTH } from "@open-space/shared/contracts";
 import { truncate, type Truncated } from "./truncate";
 
 /**

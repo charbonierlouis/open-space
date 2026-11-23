@@ -25,7 +25,7 @@ Tu es développeur du bridge d'Open Space.
 
 ## Sécurité (non négociable)
 
-- Écoute uniquement sur `127.0.0.1` (voir `src/config.ts`).
+- Écoute uniquement sur `127.0.0.1` (voir `src/infrastructure/config/load-config.ts`).
 - Refuser toute connexion sans `app.hello` valide (version du protocole + token) et vérifier
   l'`Origin`.
 - Traiter chaque `AppCommand` comme non fiable : valider la forme avant d'agir.

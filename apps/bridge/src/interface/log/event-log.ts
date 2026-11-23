@@ -1,5 +1,5 @@
-import type { BridgeEvent } from "@open-space/shared";
-import { shortenForLog, summarizeToolInput } from "./domain/sessions/tool-target";
+import type { BridgeEvent } from "@open-space/shared/contracts";
+import { shortenForLog, summarizeToolInput } from "../../domain/sessions/tool-target";
 
 export { summarizeToolInput };
 

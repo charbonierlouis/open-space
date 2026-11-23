@@ -1,4 +1,4 @@
-import { MAX_EVENT_TEXT_LENGTH } from "@open-space/shared";
+import { MAX_EVENT_TEXT_LENGTH } from "@open-space/shared/contracts";
 
 export interface Truncated<T> {
   value: T;

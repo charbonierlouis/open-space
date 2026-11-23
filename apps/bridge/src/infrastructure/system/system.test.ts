@@ -70,4 +70,11 @@ describe("ConsoleLogger", () => {
     expect(log).toHaveBeenCalledWith("ligne");
     expect(error).toHaveBeenCalledWith("oups");
   });
+
+  it("transmet la cause d'une erreur à la console (la trace n'est pas perdue)", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cause = new Error("boom");
+    new ConsoleLogger().error("Erreur serveur WebSocket :", cause);
+    expect(error).toHaveBeenCalledWith("Erreur serveur WebSocket :", cause);
+  });
 });

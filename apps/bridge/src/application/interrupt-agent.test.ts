@@ -76,4 +76,26 @@ describe("InterruptAgent", () => {
       ["TaskFailed:interrupted"],
     );
   });
+
+  it("n'émet plus rien après l'interruption : message, échec rapporté, résultat et exception tardifs", async () => {
+    const h = createHarness({ maxConcurrentAgents: 3 });
+    for (const [i, agentId] of ["a1", "a2", "a3"].entries()) {
+      h.core.assignTask.execute(assignCommand({ taskId: `t${i}`, spec: { agentId } }));
+      h.core.interruptAgent.execute(agentId);
+    }
+    const published = h.publisher.events.length;
+    const [late1, late2, late3] = h.launcher.launches;
+    late1!.push({ kind: "text", text: "tardif" });
+    late1!.push({ kind: "failed", reason: "max_turns", message: "trop tard" });
+    late2!.push({ kind: "failed", reason: "execution_error", message: "echec tardif" });
+    late3!.fail(new Error("abort tardif"));
+    for (const launch of h.launcher.launches) launch.end();
+    await vi.waitFor(() => expect(h.core.runningCount).toBe(0));
+    expect(h.publisher.events).toHaveLength(published);
+    expect(h.publisher.ofKind("TaskFailed").map((e) => e.reason)).toEqual([
+      "interrupted",
+      "interrupted",
+      "interrupted",
+    ]);
+  });
 });

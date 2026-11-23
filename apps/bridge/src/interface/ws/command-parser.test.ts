@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_PERMISSION_MESSAGE_LENGTH } from "@open-space/shared";
-import { parseAppCommand } from "./validation";
+import { parseAppCommand } from "./command-parser";
 
 const AGENT = {
   id: "a1",
@@ -18,44 +17,85 @@ const ASSIGN = {
   prompt: "p",
 };
 
+/** Spécification de session attendue pour l'agent `AGENT` (le nom d'affichage n'en fait pas partie). */
+const SPEC = {
+  agentId: "a1",
+  systemPrompt: "Tu es développeuse.",
+  model: "",
+  allowedTools: ["Read", "Edit"],
+  toolApproval: "auto_read_only",
+  workingDirectory: "projet",
+};
+
 describe("parseAppCommand", () => {
-  it("accepte les commandes valides", () => {
-    const commands = [
-      { type: "app.hello", protocolVersion: 1, token: "t" },
-      { type: "app.hello", protocolVersion: 1, token: "" },
-      {
-        type: "task.assign",
-        taskId: "t1",
-        agent: AGENT,
-        workingDirectory: "projet",
-        prompt: "fais ceci",
-      },
-      { type: "agent.interrupt", agentId: "a1" },
-      { type: "permission.response", requestId: "r1", allow: false },
-      { type: "permission.response", requestId: "r1", allow: false, message: "pas en prod" },
-      {
-        type: "task.assign",
-        taskId: "t2",
-        agent: { ...AGENT, toolApproval: "ask_always" },
-        workingDirectory: "p",
-        prompt: "x",
-      },
+  it("traduit les commandes valides en commandes applicatives", () => {
+    const cases: Array<[unknown, unknown]> = [
+      [
+        { type: "app.hello", protocolVersion: 1, token: "t" },
+        { kind: "hello", protocolVersion: 1, token: "t" },
+      ],
+      [
+        { type: "app.hello", protocolVersion: 1, token: "" },
+        { kind: "hello", protocolVersion: 1, token: "" },
+      ],
+      [
+        {
+          type: "task.assign",
+          taskId: "t1",
+          agent: AGENT,
+          workingDirectory: "projet",
+          prompt: "fais ceci",
+        },
+        { kind: "assign", command: { taskId: "t1", prompt: "fais ceci", spec: SPEC } },
+      ],
+      [
+        { type: "agent.interrupt", agentId: "a1" },
+        { kind: "interrupt", agentId: "a1" },
+      ],
+      [
+        { type: "permission.response", requestId: "r1", allow: false },
+        { kind: "respond", requestId: "r1", allow: false },
+      ],
+      [
+        { type: "permission.response", requestId: "r1", allow: false, message: "pas en prod" },
+        { kind: "respond", requestId: "r1", allow: false, message: "pas en prod" },
+      ],
+      [
+        {
+          type: "task.assign",
+          taskId: "t2",
+          agent: { ...AGENT, toolApproval: "ask_always" },
+          workingDirectory: "p",
+          prompt: "x",
+        },
+        {
+          kind: "assign",
+          command: {
+            taskId: "t2",
+            prompt: "x",
+            spec: { ...SPEC, toolApproval: "ask_always", workingDirectory: "p" },
+          },
+        },
+      ],
     ];
-    for (const command of commands) {
-      expect(parseAppCommand(JSON.stringify(command))).toEqual({ ok: true, command });
+    for (const [wire, command] of cases) {
+      expect(parseAppCommand(JSON.stringify(wire))).toEqual({ ok: true, command });
     }
   });
 
   it("retire les champs superflus", () => {
     const result = parseAppCommand(JSON.stringify({ type: "agent.interrupt", agentId: "a", x: 1 }));
-    expect(result).toEqual({ ok: true, command: { type: "agent.interrupt", agentId: "a" } });
+    expect(result).toEqual({ ok: true, command: { kind: "interrupt", agentId: "a" } });
   });
 
   it("retire les champs superflus de la config d'agent", () => {
     const result = parseAppCommand(
       JSON.stringify({ ...ASSIGN, agent: { ...AGENT, role: "dev", officeId: "o1" } }),
     );
-    expect(result).toEqual({ ok: true, command: ASSIGN });
+    expect(result).toEqual({
+      ok: true,
+      command: { kind: "assign", command: { taskId: "t", prompt: "p", spec: SPEC } },
+    });
   });
 
   it("refuse un JSON cassé", () => {
@@ -112,25 +152,13 @@ describe("parseAppCommand", () => {
 });
 
 describe("parseAppCommand : permission.response", () => {
-  it("coupe un message trop long et retire un message vide", () => {
-    const long = parseAppCommand(
-      JSON.stringify({
-        type: "permission.response",
-        requestId: "r",
-        allow: false,
-        message: "x".repeat(MAX_PERMISSION_MESSAGE_LENGTH + 10),
-      }),
-    );
-    expect(long).toMatchObject({
-      ok: true,
-      command: { message: "x".repeat(MAX_PERMISSION_MESSAGE_LENGTH) },
-    });
+  it("retire un message vide (la raison de refus est alors absente)", () => {
     const empty = parseAppCommand(
       JSON.stringify({ type: "permission.response", requestId: "r", allow: true, message: "" }),
     );
     expect(empty).toEqual({
       ok: true,
-      command: { type: "permission.response", requestId: "r", allow: true },
+      command: { kind: "respond", requestId: "r", allow: true },
     });
   });
 });

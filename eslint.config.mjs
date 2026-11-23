@@ -59,6 +59,12 @@ const P = {
     "(?:^|/)(?:infrastructure|interface)(?:/|$)",
     "La couche application ne dépend que du domaine et de ses ports, jamais des adapters.",
   ),
+  // Import racine de `@open-space/shared` : il réexporte aussi les contrats de transport. Le cœur
+  // importe `@open-space/shared/domain`, l'interface et l'infrastructure `.../contracts`.
+  sharedRoot: pattern(
+    "^@open-space/shared$",
+    "Importer `@open-space/shared/domain` (shared kernel) : l'import racine réexporte aussi les contrats de transport.",
+  ),
   // Anticipe la séparation de `packages/shared` (voir l'ADR) : les DTO de transport restent aux
   // frontières (interface / infrastructure).
   contracts: pattern(
@@ -109,7 +115,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: [P.sdk, P.ws, P.nodeAll, P.upperFromDomain, P.contracts],
+          patterns: [P.sdk, P.ws, P.nodeAll, P.upperFromDomain, P.contracts, P.sharedRoot],
         },
       ],
       // Liste blanche : relatifs résolus sous src/domain, shared kernel, Vitest (tests).
@@ -132,7 +138,9 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [P.sdk, P.ws, P.nodeIo, P.upperFromApplication, P.contracts] },
+        {
+          patterns: [P.sdk, P.ws, P.nodeIo, P.upperFromApplication, P.contracts, P.sharedRoot],
+        },
       ],
       // Liste blanche stricte : relatifs résolus sous src/domain ou src/application, shared,
       // Vitest (tests), `node:path` (calcul de chemins pur, sans I/O).

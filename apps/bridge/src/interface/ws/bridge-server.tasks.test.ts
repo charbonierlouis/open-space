@@ -2,12 +2,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared";
+import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import type { QueryFn } from "./agent-runner";
-import { loadConfig } from "./config";
-import { createBridgeServer, type BridgeServer } from "./server";
+import type { QueryFn } from "../../infrastructure/claude-sdk/claude-agent-session-launcher";
+import { loadConfig } from "../../infrastructure/config/load-config";
+import type { BridgeServer } from "./bridge-server";
+import { createTestBridgeServer as createBridgeServer } from "../../testing/test-bridge-server";
 
 const ORIGIN = "http://localhost:3000";
 const TOKEN = "test-token";
