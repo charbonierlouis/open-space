@@ -96,6 +96,8 @@ export class AgentRunner {
   private readonly queryFn: QueryFn;
   /** Boucles de lecture réellement actives (retirées à leur fin réelle, pas à l'interruption). */
   private readonly runs = new Set<Promise<void>>();
+  /** Agents dont une boucle tourne encore (même après interruption, jusqu'à son arrêt réel). */
+  private readonly runningAgents = new Map<Id, Promise<void>>();
   private closing = false;
 
   constructor(private readonly options: AgentRunnerOptions) {
@@ -131,6 +133,10 @@ export class AgentRunner {
     if (this.sessions.has(agent.id)) {
       return reject("agent_busy", `l'agent ${agent.id} exécute déjà une tâche`);
     }
+    if (this.runningAgents.has(agent.id)) {
+      // Tâche interrompue mais sous-processus pas encore arrêté : pas deux sessions du même agent.
+      return reject("agent_busy", `l'agent ${agent.id} termine encore sa tâche précédente`);
+    }
     // Compte les boucles réellement actives : après interrupt(), le sous-processus peut encore
     // tourner jusqu'à la fin de sa boucle, il occupe donc toujours un slot.
     if (this.runs.size >= this.options.maxConcurrentAgents) {
@@ -152,8 +158,12 @@ export class AgentRunner {
     this.emit({ type: "task.started", taskId, agentId: agent.id });
     this.emit({ type: "agent.status", agentId: agent.id, activity: "thinking", taskId });
 
-    const run = this.run(session, agent, cwd.path, prompt).finally(() => this.runs.delete(run));
+    const run = this.run(session, agent, cwd.path, prompt).finally(() => {
+      this.runs.delete(run);
+      if (this.runningAgents.get(agent.id) === run) this.runningAgents.delete(agent.id);
+    });
     this.runs.add(run);
+    this.runningAgents.set(agent.id, run);
   }
 
   /** Interrompt la tâche en cours d'un agent ; `error` si l'agent n'a pas de tâche. */
@@ -329,6 +339,15 @@ export class AgentRunner {
 
   private handleMessage(session: Session, message: SDKMessage): void {
     const { agentId, taskId } = session;
+    // Messages produits à l'intérieur d'un sous-agent (outil Task/Agent) : ce ne sont pas les
+    // actions de l'agent lui-même, on ne les relaie pas (l'appel de l'outil Task l'est déjà).
+    if (
+      (message.type === "assistant" || message.type === "user") &&
+      message.parent_tool_use_id !== null &&
+      message.parent_tool_use_id !== undefined
+    ) {
+      return;
+    }
     if (message.type === "assistant") {
       for (const block of message.message.content as unknown as Array<Record<string, unknown>>) {
         if (block.type === "text" && typeof block.text === "string") {

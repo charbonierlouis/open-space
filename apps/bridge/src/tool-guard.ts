@@ -3,7 +3,7 @@ import path from "node:path";
 import { isPathInsideWorkspace } from "./workspace";
 
 /**
- * Outils de fichiers confinés à la racine autorisée, avec les champs d'`input` qui contiennent un
+ * Outils de fichiers confinés au dossier de travail de la session, avec les champs d'`input` qui contiennent un
  * chemin. `optional` : champ absent = dossier de travail (Glob/Grep/LS).
  */
 const FILE_TOOL_PATH_FIELDS: Record<string, { fields: string[]; optional: boolean }> = {
@@ -20,7 +20,10 @@ const FILE_TOOL_PATH_FIELDS: Record<string, { fields: string[]; optional: boolea
 export interface ToolGuardOptions {
   /** Racine autorisée (déjà résolue par `resolveWorkspaceRoot`). */
   workspaceRoot: string;
-  /** Dossier de travail de la session (réel, dans la racine). */
+  /**
+   * Dossier de travail de la session (réel, dans la racine). Les outils fichiers y sont confinés :
+   * un agent d'un bureau n'accède pas au dossier d'un autre bureau de la même racine.
+   */
   cwd: string;
   /** Outils autorisés de l'agent. */
   allowedTools: readonly string[];
@@ -49,7 +52,7 @@ export function decideToolUse(
     typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   const outside = {
     decision: "deny",
-    reason: `L'outil « ${toolName} » ne peut accéder qu'au dossier de travail de l'espace autorisé.`,
+    reason: `L'outil « ${toolName} » ne peut accéder qu'au dossier de travail de cette tâche.`,
   } as const;
 
   let found = false;
@@ -58,7 +61,10 @@ export function decideToolUse(
     if (value === undefined || value === null || value === "") continue;
     found = true;
     if (typeof value !== "string") return outside;
-    if (!isPathInsideWorkspace(options.workspaceRoot, options.cwd, value)) return outside;
+    // `~` est développé en dossier personnel par les outils de Claude Code : refusé d'office
+    // (sinon `~/.bashrc` serait vu comme `<cwd>/~/.bashrc`).
+    if (value.startsWith("~")) return outside;
+    if (!isPathInsideWorkspace(options.cwd, options.cwd, value)) return outside;
   }
   if (!found && !spec.optional) return outside;
 
@@ -66,12 +72,13 @@ export function decideToolUse(
   if (toolName === "Glob" && typeof record.pattern === "string") {
     const pattern = record.pattern;
     const base = path.isAbsolute(pattern) ? pattern : path.resolve(options.cwd, pattern);
-    const hasParentSegment = pattern.split(/[\\/]/).includes("..");
+    // Toute occurrence de `..` est refusée, y compris dans une alternative entre accolades
+    // (`{../..,x}/*`) que le moteur de glob développerait en remontée de dossier.
+    const hasParentSegment = pattern.includes("..") || pattern.startsWith("~");
     const staticPart = base.split(/[*?[{]/)[0] ?? base;
     if (
       hasParentSegment ||
-      (path.isAbsolute(pattern) &&
-        !isPathInsideWorkspace(options.workspaceRoot, options.cwd, staticPart))
+      (path.isAbsolute(pattern) && !isPathInsideWorkspace(options.cwd, options.cwd, staticPart))
     ) {
       return outside;
     }

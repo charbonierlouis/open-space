@@ -43,18 +43,30 @@ describe("chemins des outils fichiers", () => {
     ["Read", { file_path: "a.txt" }],
     ["Read", { file_path: "sous/dossier/../a.txt" }],
     ["Write", { file_path: "nouveau/fichier.txt" }], // inexistant, dans la racine
-    ["Edit", { file_path: "../autre-projet/x.txt" }], // dans la racine, hors cwd
-    ["Write", { file_path: "$ROOT/x.txt" }],
+    ["Write", { file_path: "$ROOT/projet/x.txt" }], // absolu, dans le cwd
     ["NotebookEdit", { notebook_path: "n.ipynb" }],
     ["Glob", { pattern: "**/*.ts" }], // path absent = cwd
     ["Grep", { pattern: "x", path: "." }],
-    ["LS", { path: "$ROOT" }],
+    ["LS", { path: "$ROOT/projet" }],
+    ["Glob", { pattern: "**/*.{ts,tsx}" }], // accolades sans remontée
   ])("%s %j : pas de décision", (tool, input) => {
     expect(decide(tool, input)).toBe("none");
   });
 
   it.each([
     ["Read", { file_path: "../../x" }],
+    // Confinement au dossier de la tâche : un autre bureau de la même racine est refusé.
+    ["Edit", { file_path: "../autre-projet/x.txt" }],
+    ["Write", { file_path: "$ROOT/x.txt" }],
+    ["LS", { path: "$ROOT" }],
+    // `~` est développé en dossier personnel par Claude Code.
+    ["Write", { file_path: "~/.bashrc" }],
+    ["Read", { file_path: "~" }],
+    ["Grep", { pattern: "x", path: "~/.ssh" }],
+    ["Glob", { pattern: "~/.ssh/*" }],
+    // Remontée cachée dans une alternative entre accolades.
+    ["Glob", { pattern: "{../../..,x}/etc/*" }],
+    ["Glob", { pattern: "src/{..,lib}/*" }],
     ["Read", { file_path: "/etc/passwd" }],
     ["Write", { file_path: "../../.bashrc" }],
     ["Write", { file_path: "$EVIL/x.txt" }], // préfixe commun racine-evil

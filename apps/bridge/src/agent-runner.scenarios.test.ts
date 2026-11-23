@@ -331,6 +331,45 @@ describe("refus typés", () => {
     });
   }
 
+  it("après interruption, le même agent reste occupé tant que sa boucle tourne", async () => {
+    const ctx = setup(3);
+    ctx.runner.assign(assign());
+    ctx.runner.interrupt("a1");
+    ctx.runner.assign(assign({ taskId: "t2" }));
+    expect(rejections(ctx.events)).toEqual([
+      expect.objectContaining({ taskId: "t2", reason: "agent_busy" }),
+    ]);
+    ctx.handles[0]!.end();
+    await vi.waitFor(() => expect(ctx.runner.runningCount).toBe(0));
+    ctx.runner.assign(assign({ taskId: "t3" }));
+    expect(ctx.events.some((e) => e.type === "task.started" && e.taskId === "t3")).toBe(true);
+    await ctx.stop();
+  });
+
+  it("ignore les messages produits à l'intérieur d'un sous-agent", async () => {
+    const ctx = setup();
+    ctx.runner.assign(assign());
+    ctx.handles[0]!.push({
+      ...toolUse("Write", { file_path: "x.txt" }, "sub1"),
+      parent_tool_use_id: "task1",
+    });
+    ctx.handles[0]!.push({
+      type: "assistant",
+      parent_tool_use_id: "task1",
+      message: { content: [{ type: "text", text: "message du sous-agent" }] },
+    });
+    ctx.handles[0]!.push({
+      ...toolUse("Read", { file_path: "a.txt" }, "main1"),
+      parent_tool_use_id: null,
+    });
+    ctx.handles[0]!.push(result());
+    await ctx.idle();
+    const toolUses = ctx.events.filter((e) => e.type === "agent.tool_use");
+    expect(toolUses.map((e) => (e as { toolUseId: string }).toolUseId)).toEqual(["main1"]);
+    expect(ctx.events.some((e) => e.type === "agent.message")).toBe(false);
+    await ctx.stop();
+  });
+
   it("après interruption, le slot reste occupé jusqu'à l'arrêt réel de la boucle (capacité 1)", async () => {
     const ctx = setup(1);
     ctx.runner.assign(assign());
