@@ -45,3 +45,18 @@ export interface Task {
   agentId: Id | null;
   result: string | null;
 }
+
+/**
+ * Consommation d'une tâche, issue du message `result` du SDK Claude Agent (cumul sur la session).
+ * Les compteurs de cache sont distincts des tokens d'entrée facturés plein tarif.
+ */
+export interface TaskUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadInputTokens: number;
+  cacheCreationInputTokens: number;
+  /** Coût estimé en dollars US, tel que calculé par le SDK. */
+  costUsd: number;
+  durationMs: number;
+  numTurns: number;
+}

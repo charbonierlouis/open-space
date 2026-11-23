@@ -210,12 +210,15 @@ describe("createBridgeServer", () => {
     authed.ws.send(hello());
     await authed.nextMessage();
 
-    s.broadcast({ type: "agent.message", agentId: "a1", text: "salut" });
-    expect(await authed.nextMessage()).toEqual({
+    const event = {
       type: "agent.message",
       agentId: "a1",
+      taskId: "t1",
       text: "salut",
-    });
+      truncated: false,
+    } as const;
+    s.broadcast(event);
+    expect(await authed.nextMessage()).toEqual(event);
     // Laisse le temps à un envoi erroné d'arriver.
     await new Promise((r) => setTimeout(r, 50));
     expect(anonymous.messages).toEqual([]);

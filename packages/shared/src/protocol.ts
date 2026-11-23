@@ -17,9 +17,15 @@
  * Avant `bridge.hello`, le bridge n'émet rien d'autre que `bridge.rejected` : aucune information
  * (version, agents…) ne fuit vers un client non authentifié.
  */
-import type { AgentActivity, Id } from "./models";
+import type { Agent, AgentActivity, Id, TaskUsage } from "./models";
 
-export const PROTOCOL_VERSION = 1;
+/**
+ * Historique :
+ *  - v1 (#2) : appairage, heartbeat.
+ *  - v2 (#3) : `task.assign` embarque la config de l'agent et le dossier de travail ; cycle de vie
+ *    des tâches (`task.started`, `task.rejected`, `task.failed`), `agent.tool_result`, usage.
+ */
+export const PROTOCOL_VERSION = 2;
 
 /** Port par défaut du serveur WebSocket du bridge (localhost uniquement). */
 export const DEFAULT_BRIDGE_PORT = 4317;
@@ -43,6 +49,60 @@ export const HEARTBEAT_INTERVAL_MS = 15_000;
 
 /** Au-delà de ce délai sans aucun message du bridge, l'app considère la connexion morte. */
 export const HEARTBEAT_TIMEOUT_MS = 3 * HEARTBEAT_INTERVAL_MS;
+
+/**
+ * Nombre maximal de sessions d'agents exécutées en parallèle par défaut. Le bridge le rend
+ * configurable via la variable d'environnement `OPEN_SPACE_MAX_CONCURRENT_AGENTS`.
+ */
+export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
+
+/**
+ * Longueur maximale (en `String.length`) de tout texte libre transporté dans un événement :
+ * `agent.message.text`, `agent.tool_result.content`, `task.completed.result`, `task.failed.message`
+ * et chaque chaîne contenue (récursivement) dans `agent.tool_use.input`. Au-delà, le bridge coupe
+ * le texte à cette longueur et positionne `truncated: true` sur l'événement. L'app n'a donc jamais
+ * besoin de se protéger contre un événement démesuré, et ne doit pas supposer recevoir le texte
+ * intégral (les fichiers complets restent dans le dossier de travail).
+ */
+export const MAX_EVENT_TEXT_LENGTH = 8_000;
+
+/**
+ * Configuration d'agent transmise avec chaque `task.assign`. Le bridge est sans état (pas de base
+ * de données de son côté) : il ne connaît un agent que par ce que l'app lui envoie.
+ *  - `systemPrompt` : ajouté au prompt système de la session Claude.
+ *  - `allowedTools` : outils autorisés sans demande (noms d'outils du SDK, ex. `"Read"`, `"Edit"`,
+ *    `"Bash"`). Tout autre outil est refusé tant que #4 (permissions) n'est pas livré, puis passera
+ *    par `permission.request`. Le bridge n'utilise jamais un mode de contournement des permissions.
+ *    Ce sont des noms d'outils seulement (`[A-Za-z0-9_]+`, pas de règles du type `Bash(*)`).
+ *    Confinement : il porte sur le dossier de départ et les outils fichiers (Read, Write, Edit,
+ *    MultiEdit, NotebookEdit, Glob, Grep, LS sont refusés hors de la racine autorisée) ; un outil
+ *    Bash autorisé dispose des droits complets de l'utilisateur (sandbox Bash : issue #21).
+ *  - `model` : identifiant de modèle du SDK (`[A-Za-z0-9._:[\]-]`, commence par un alphanumérique) ; chaîne vide = modèle par défaut du compte.
+ */
+export type AgentSessionConfig = Pick<
+  Agent,
+  "id" | "name" | "systemPrompt" | "allowedTools" | "model"
+>;
+
+/** Raison typée du refus d'un `task.assign` (aucune session n'a été démarrée). */
+export type TaskRejectionReason =
+  /** L'agent exécute déjà une tâche : une seule tâche à la fois par agent, pas de file d'attente. */
+  | "agent_busy"
+  /** Une tâche portant ce `taskId` est déjà en cours (sur cet agent ou un autre). */
+  | "task_already_running"
+  /** `DEFAULT_MAX_CONCURRENT_AGENTS` (ou la limite configurée) sessions sont déjà actives. */
+  | "capacity_reached"
+  /** `workingDirectory` hors de la racine autorisée, inexistant ou n'étant pas un dossier. */
+  | "invalid_working_directory";
+
+/** Raison de l'échec d'une tâche démarrée (après `task.started`). */
+export type TaskFailureReason =
+  /** Interrompue par `agent.interrupt`. */
+  | "interrupted"
+  /** Nombre maximal de tours atteint par la session. */
+  | "max_turns"
+  /** Toute autre erreur pendant l'exécution (SDK, réseau, authentification Claude…). */
+  | "execution_error";
 
 /** Raison d'un refus d'appairage, transmise dans `bridge.rejected`. */
 export type RejectionReason =
@@ -80,9 +140,37 @@ export type BridgeEvent =
     }
   /** Battement périodique : prouve la réception temps réel et permet de détecter une connexion morte. */
   | { type: "bridge.heartbeat"; timestamp: number }
-  | { type: "agent.status"; agentId: Id; activity: AgentActivity; detail?: string }
-  | { type: "agent.tool_use"; agentId: Id; tool: string; input: unknown }
-  | { type: "agent.message"; agentId: Id; text: string }
+  /**
+   * Changement d'activité d'un agent (animation 3D). `taskId` est présent tant qu'une tâche est
+   * en cours. En fin de tâche, le bridge émet `done` (succès), `error` (échec) ou `idle`
+   * (interruption) ; dans tous les cas l'agent est de nouveau disponible.
+   */
+  | { type: "agent.status"; agentId: Id; activity: AgentActivity; detail?: string; taskId?: Id }
+  /**
+   * L'agent appelle un outil. `toolUseId` (identifiant du bloc `tool_use` du SDK) permet de
+   * corréler avec `agent.tool_result`. Chaînes de `input` tronquées (voir `MAX_EVENT_TEXT_LENGTH`).
+   */
+  | {
+      type: "agent.tool_use";
+      agentId: Id;
+      taskId: Id;
+      toolUseId: string;
+      tool: string;
+      input: unknown;
+      truncated: boolean;
+    }
+  /** Résultat d'un appel d'outil, contenu aplati en texte puis tronqué. */
+  | {
+      type: "agent.tool_result";
+      agentId: Id;
+      taskId: Id;
+      toolUseId: string;
+      isError: boolean;
+      content: string;
+      truncated: boolean;
+    }
+  /** Texte produit par l'agent (blocs `text` des messages assistant ; la réflexion n'est pas transmise). */
+  | { type: "agent.message"; agentId: Id; taskId: Id; text: string; truncated: boolean }
   | {
       type: "permission.request";
       requestId: Id;
@@ -90,13 +178,68 @@ export type BridgeEvent =
       tool: string;
       input: unknown;
     }
-  | { type: "task.completed"; taskId: Id; agentId: Id; result: string }
-  | { type: "error"; message: string };
+  /**
+   * Le `task.assign` est accepté et la session démarre. Émis avant tout autre événement de la
+   * tâche. Toute tâche démarrée se termine par exactement un `task.completed` ou `task.failed`.
+   */
+  | { type: "task.started"; taskId: Id; agentId: Id }
+  /** Le `task.assign` est refusé : aucune session démarrée, l'état de l'agent est inchangé. */
+  | { type: "task.rejected"; taskId: Id; agentId: Id; reason: TaskRejectionReason; message: string }
+  /** Fin réussie : `result` est la réponse finale de l'agent (tronquée). */
+  | {
+      type: "task.completed";
+      taskId: Id;
+      agentId: Id;
+      result: string;
+      truncated: boolean;
+      usage: TaskUsage;
+    }
+  /** Fin en échec. `usage` est absent si le SDK n'a pas pu le fournir (ex. interruption précoce). */
+  | {
+      type: "task.failed";
+      taskId: Id;
+      agentId: Id;
+      reason: TaskFailureReason;
+      message: string;
+      usage?: TaskUsage;
+    }
+  /**
+   * Erreur non rattachée au cycle de vie d'une tâche : commande invalide, commande non
+   * applicable (ex. `agent.interrupt` sur un agent sans tâche, avec `agentId`)… `agentId` /
+   * `taskId` sont renseignés lorsque la commande fautive permet de les identifier.
+   */
+  | { type: "error"; message: string; agentId?: Id; taskId?: Id };
 
 /** Commandes envoyées par l'app vers le bridge (non fiables côté bridge : toujours valider). */
 export type AppCommand =
   | { type: "app.hello"; protocolVersion: number; token: string }
-  | { type: "task.assign"; taskId: Id; agentId: Id; prompt: string }
+  /**
+   * Confie une tâche à un agent. Réponse : `task.started` puis un flux d'événements terminé par
+   * `task.completed` / `task.failed`, ou bien `task.rejected`. Une seule tâche par agent, pas de
+   * file d'attente : l'app réessaie elle-même plus tard si elle le souhaite.
+   *
+   * Contrat de sécurité sur `workingDirectory` (valeur NON fiable, venant de l'app) :
+   *  - le bridge a une racine autorisée, `OPEN_SPACE_WORKSPACE_ROOT` (défaut documenté par le
+   *    bridge, jamais `/` ni le dossier personnel entier) ;
+   *  - il résout `workingDirectory` par rapport à cette racine (chemin relatif ou absolu), suit
+   *    les liens symboliques (`realpath`) et exige que le résultat soit la racine ou un
+   *    descendant, existant et de type dossier ;
+   *  - sinon : `task.rejected` avec `reason: "invalid_working_directory"`, sans démarrer de session.
+   * Le chemin effectif n'est pas renvoyé dans `message` s'il est hors racine (pas de fuite
+   * d'information sur le système de fichiers).
+   */
+  | {
+      type: "task.assign";
+      taskId: Id;
+      agent: AgentSessionConfig;
+      /** Dossier de travail de la session (`cwd`), typiquement `Office.workingDirectory`. */
+      workingDirectory: string;
+      prompt: string;
+    }
+  /**
+   * Interrompt la tâche en cours de l'agent ; elle se termine par `task.failed` avec
+   * `reason: "interrupted"`. Sans tâche en cours : `error` avec `agentId`.
+   */
   | { type: "agent.interrupt"; agentId: Id }
   | { type: "permission.response"; requestId: Id; allow: boolean };
 
@@ -123,9 +266,13 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "bridge.heartbeat": true,
   "agent.status": true,
   "agent.tool_use": true,
+  "agent.tool_result": true,
   "agent.message": true,
   "permission.request": true,
+  "task.started": true,
+  "task.rejected": true,
   "task.completed": true,
+  "task.failed": true,
   error: true,
 };
 export const BRIDGE_EVENT_TYPES = Object.keys(
