@@ -1,12 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { parseAppCommand } from "./validation";
 
+const AGENT = {
+  id: "a1",
+  name: "Ada",
+  systemPrompt: "Tu es développeuse.",
+  allowedTools: ["Read", "Edit"],
+  model: "",
+};
+const ASSIGN = {
+  type: "task.assign",
+  taskId: "t",
+  agent: AGENT,
+  workingDirectory: "projet",
+  prompt: "p",
+};
+
 describe("parseAppCommand", () => {
   it("accepte les commandes valides", () => {
     const commands = [
       { type: "app.hello", protocolVersion: 1, token: "t" },
       { type: "app.hello", protocolVersion: 1, token: "" },
-      { type: "task.assign", taskId: "t1", agentId: "a1", prompt: "fais ceci" },
+      {
+        type: "task.assign",
+        taskId: "t1",
+        agent: AGENT,
+        workingDirectory: "projet",
+        prompt: "fais ceci",
+      },
       { type: "agent.interrupt", agentId: "a1" },
       { type: "permission.response", requestId: "r1", allow: false },
     ];
@@ -18,6 +39,13 @@ describe("parseAppCommand", () => {
   it("retire les champs superflus", () => {
     const result = parseAppCommand(JSON.stringify({ type: "agent.interrupt", agentId: "a", x: 1 }));
     expect(result).toEqual({ ok: true, command: { type: "agent.interrupt", agentId: "a" } });
+  });
+
+  it("retire les champs superflus de la config d'agent", () => {
+    const result = parseAppCommand(
+      JSON.stringify({ ...ASSIGN, agent: { ...AGENT, role: "dev", officeId: "o1" } }),
+    );
+    expect(result).toEqual({ ok: true, command: ASSIGN });
   });
 
   it("refuse un JSON cassé", () => {
@@ -41,9 +69,18 @@ describe("parseAppCommand", () => {
     { type: "app.hello", protocolVersion: "1", token: "t" },
     { type: "app.hello", protocolVersion: 1 },
     { type: "app.hello", protocolVersion: 1, token: 5 },
-    { type: "task.assign", taskId: "t", agentId: "a" },
-    { type: "task.assign", taskId: "t", agentId: "a", prompt: "" },
-    { type: "task.assign", taskId: 1, agentId: "a", prompt: "p" },
+    // Ancienne forme (protocole v1).
+    { type: "task.assign", taskId: "t", agentId: "a", prompt: "p" },
+    { ...ASSIGN, prompt: "" },
+    { ...ASSIGN, taskId: 1 },
+    { ...ASSIGN, workingDirectory: "" },
+    { ...ASSIGN, workingDirectory: undefined },
+    { ...ASSIGN, agent: undefined },
+    { ...ASSIGN, agent: { ...AGENT, id: "" } },
+    { ...ASSIGN, agent: { ...AGENT, systemPrompt: 1 } },
+    { ...ASSIGN, agent: { ...AGENT, model: undefined } },
+    { ...ASSIGN, agent: { ...AGENT, allowedTools: "Read" } },
+    { ...ASSIGN, agent: { ...AGENT, allowedTools: ["Read", ""] } },
     { type: "agent.interrupt" },
     { type: "agent.interrupt", agentId: "" },
     { type: "permission.response", requestId: "r" },

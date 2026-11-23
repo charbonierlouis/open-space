@@ -1,4 +1,9 @@
-import { APP_COMMAND_TYPES, type AppCommand, type AppCommandType } from "@open-space/shared";
+import {
+  APP_COMMAND_TYPES,
+  type AgentSessionConfig,
+  type AppCommand,
+  type AppCommandType,
+} from "@open-space/shared";
 
 export type ParseResult = { ok: true; command: AppCommand } | { ok: false; error: string };
 
@@ -12,6 +17,16 @@ function isNonEmptyString(value: unknown): value is string {
 
 function isCommandType(value: unknown): value is AppCommandType {
   return typeof value === "string" && (APP_COMMAND_TYPES as readonly string[]).includes(value);
+}
+
+/** Valide la config d'agent embarquée dans `task.assign` (champs superflus retirés). */
+function parseAgentSessionConfig(value: unknown): AgentSessionConfig | null {
+  if (!isRecord(value)) return null;
+  const { id, name, systemPrompt, allowedTools, model } = value;
+  if (!isNonEmptyString(id) || !isNonEmptyString(name)) return null;
+  if (typeof systemPrompt !== "string" || typeof model !== "string") return null;
+  if (!Array.isArray(allowedTools) || !allowedTools.every(isNonEmptyString)) return null;
+  return { id, name, systemPrompt, allowedTools: [...allowedTools], model };
 }
 
 /** Valide strictement un message brut reçu de l'app (non fiable) et renvoie une AppCommand typée. */
@@ -35,23 +50,32 @@ export function parseAppCommand(raw: string): ParseResult {
         ok: true,
         command: { type: "app.hello", protocolVersion: data.protocolVersion, token: data.token },
       };
-    case "task.assign":
+    case "task.assign": {
+      // Validation de forme uniquement : le confinement de workingDirectory à la racine
+      // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).
+      const agent = parseAgentSessionConfig(data.agent);
       if (
         !isNonEmptyString(data.taskId) ||
-        !isNonEmptyString(data.agentId) ||
+        !agent ||
+        !isNonEmptyString(data.workingDirectory) ||
         !isNonEmptyString(data.prompt)
       ) {
-        return { ok: false, error: "task.assign : taskId, agentId et prompt requis" };
+        return {
+          ok: false,
+          error: "task.assign : taskId, agent, workingDirectory et prompt requis",
+        };
       }
       return {
         ok: true,
         command: {
           type: "task.assign",
           taskId: data.taskId,
-          agentId: data.agentId,
+          agent,
+          workingDirectory: data.workingDirectory,
           prompt: data.prompt,
         },
       };
+    }
     case "agent.interrupt":
       if (!isNonEmptyString(data.agentId)) {
         return { ok: false, error: "agent.interrupt : agentId requis" };
