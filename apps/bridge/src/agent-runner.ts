@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   query,
   type CanUseTool,
@@ -22,11 +21,21 @@ import type {
   TaskRejectionReason,
   TaskUsage,
 } from "@open-space/shared";
-import { summarizeToolInput } from "./event-log";
+import type { Clock } from "./application/ports/clock";
+import type { IdGenerator } from "./application/ports/id-generator";
+import type { Logger } from "./application/ports/logger";
+import type { Scheduler } from "./application/ports/scheduler";
+import type { WorkspaceFileSystem } from "./application/ports/workspace-file-system";
+import { resolveWorkingDirectory } from "./application/resolve-working-directory";
+import { describeToolUse } from "./domain/sessions/activity";
+import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
+import { ConsoleLogger } from "./infrastructure/system/console-logger";
+import { CryptoIdGenerator } from "./infrastructure/system/crypto-id-generator";
+import { NodeScheduler } from "./infrastructure/system/node-scheduler";
+import { SystemClock } from "./infrastructure/system/system-clock";
 import { permissionDetail, permissionTitleOf } from "./permission-text";
 import { truncate, truncateDeep } from "./truncate";
 import { autoApprovedTools, buildToolGuardHook } from "./tool-guard";
-import { resolveWorkingDirectory } from "./workspace";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
@@ -42,6 +51,12 @@ export interface AgentRunnerOptions {
   emit: (event: BridgeEvent) => void;
   /** `query()` du SDK par défaut. */
   queryFn?: QueryFn;
+  /** Ports techniques (adapters Node par défaut) : injectables pour tester sans disque ni minuteries. */
+  fs?: WorkspaceFileSystem;
+  clock?: Clock;
+  scheduler?: Scheduler;
+  ids?: IdGenerator;
+  logger?: Logger;
 }
 
 interface Session {
@@ -74,28 +89,8 @@ export function permissionTitle(tool: string, input: Record<string, unknown>): s
   return permissionTitleOf(tool, input).value;
 }
 
-const READ_TOOLS = new Set(["Read", "Grep", "Glob", "LS"]);
-const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-
-function toolTarget(input: unknown): string {
-  return summarizeToolInput(input);
-}
-
-/** Activité d'animation et détail lisible pour un appel d'outil. */
-export function describeToolUse(
-  tool: string,
-  input: unknown,
-): { activity: AgentActivity; detail: string } {
-  const target = toolTarget(input);
-  const withTarget = (verb: string) => (target ? `${verb} ${target}` : verb);
-  if (READ_TOOLS.has(tool)) {
-    const verb = tool === "Read" ? "Lit" : tool === "LS" ? "Liste" : "Cherche";
-    return { activity: "reading", detail: withTarget(verb) };
-  }
-  if (EDIT_TOOLS.has(tool)) return { activity: "editing", detail: withTarget("Édite") };
-  if (tool === "Bash") return { activity: "running_command", detail: withTarget("Exécute :") };
-  return { activity: "thinking", detail: withTarget(`Utilise ${tool}`) };
-}
+// Activité d'un appel d'outil : règle du domaine, réexportée pour les appelants existants.
+export { describeToolUse };
 
 /** Aplatit le contenu d'un bloc `tool_result` (chaîne ou blocs) en texte. */
 export function flattenToolResultContent(content: unknown): string {
@@ -137,9 +132,19 @@ export class AgentRunner {
   /** Demandes de permission en attente, par `requestId`. */
   private readonly pending = new Map<Id, PendingPermission>();
   private closing = false;
+  private readonly fs: WorkspaceFileSystem;
+  private readonly clock: Clock;
+  private readonly scheduler: Scheduler;
+  private readonly ids: IdGenerator;
+  private readonly logger: Logger;
 
   constructor(private readonly options: AgentRunnerOptions) {
     this.queryFn = options.queryFn ?? ((params) => query(params));
+    this.fs = options.fs ?? new NodeWorkspaceFileSystem();
+    this.clock = options.clock ?? new SystemClock();
+    this.scheduler = options.scheduler ?? new NodeScheduler();
+    this.ids = options.ids ?? new CryptoIdGenerator();
+    this.logger = options.logger ?? new ConsoleLogger();
   }
 
   /** Nombre de sessions actives. */
@@ -183,7 +188,7 @@ export class AgentRunner {
         `limite de ${this.options.maxConcurrentAgents} agent(s) simultané(s) atteinte`,
       );
     }
-    const cwd = resolveWorkingDirectory(this.options.workspaceRoot, workingDirectory);
+    const cwd = resolveWorkingDirectory(this.fs, this.options.workspaceRoot, workingDirectory);
     if (!cwd.ok) return reject("invalid_working_directory", cwd.message);
 
     const session: Session = {
@@ -241,14 +246,14 @@ export class AgentRunner {
   async shutdown(timeoutMs = 5000): Promise<void> {
     this.closing = true;
     for (const agentId of [...this.sessions.keys()]) this.interrupt(agentId);
-    let timer: NodeJS.Timeout | undefined;
+    let cancelTimeout: (() => void) | undefined;
     const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, timeoutMs);
+      cancelTimeout = this.scheduler.schedule(timeoutMs, resolve);
     });
     try {
       await Promise.race([Promise.allSettled([...this.runs]), timeout]);
     } finally {
-      clearTimeout(timer);
+      cancelTimeout?.();
     }
   }
 
@@ -290,7 +295,7 @@ export class AgentRunner {
     try {
       this.options.emit(event);
     } catch (err) {
-      console.error("Erreur lors de l'émission d'un événement :", errorMessage(err));
+      this.logger.error(`Erreur lors de l'émission d'un événement : ${errorMessage(err)}`);
     }
   }
 
@@ -340,7 +345,7 @@ export class AgentRunner {
         return Promise.resolve({ behavior: "deny", message: DENY_CANCELLED_MESSAGE });
       }
       const { agentId, taskId } = session;
-      const requestId = randomUUID();
+      const requestId = this.ids.newRequestId();
       const title = permissionTitleOf(toolName, input);
       const detail = permissionDetail(toolName, input, decisionReason);
       const safeInput = truncateDeep(input);
@@ -355,20 +360,19 @@ export class AgentRunner {
         ...(detail ? { detail: detail.value } : {}),
         input: safeInput.value,
         truncated: safeInput.truncated || title.truncated || (detail?.truncated ?? false),
-        expiresAt: Date.now() + PERMISSION_TIMEOUT_MS,
+        expiresAt: this.clock.now() + PERMISSION_TIMEOUT_MS,
       } satisfies BridgeEvent;
 
       return new Promise<PermissionResult>((resolve) => {
         let settled = false;
         const onAbort = () => settle("cancelled");
-        // `unref` : une demande en attente ne doit pas empêcher le process de se terminer.
-        const timer = setTimeout(() => settle("timeout"), PERMISSION_TIMEOUT_MS);
-        timer.unref();
+        // Minuterie `unref` (adapter) : une demande en attente n'empêche pas le process de se terminer.
+        const cancelTimer = this.scheduler.schedule(PERMISSION_TIMEOUT_MS, () => settle("timeout"));
 
         const settle = (outcome: PermissionOutcome, message?: string): void => {
           if (settled) return;
           settled = true;
-          clearTimeout(timer);
+          cancelTimer();
           signal.removeEventListener("abort", onAbort);
           this.pending.delete(requestId);
           this.emit({ type: "permission.resolved", requestId, agentId, taskId, outcome });
@@ -428,12 +432,15 @@ export class AgentRunner {
         PreToolUse: [
           {
             hooks: [
-              buildToolGuardHook({
-                workspaceRoot: this.options.workspaceRoot,
-                cwd,
-                allowedTools: agent.allowedTools,
-                toolApproval: agent.toolApproval,
-              }),
+              buildToolGuardHook(
+                {
+                  workspaceRoot: this.options.workspaceRoot,
+                  cwd,
+                  allowedTools: agent.allowedTools,
+                  toolApproval: agent.toolApproval,
+                },
+                this.fs,
+              ),
             ],
           },
         ],

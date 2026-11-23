@@ -1,22 +1,9 @@
 import type { BridgeEvent } from "@open-space/shared";
+import { shortenForLog, summarizeToolInput } from "./domain/sessions/tool-target";
 
-const MAX_LOG_DETAIL = 120;
+export { summarizeToolInput };
 
-function short(text: string): string {
-  const oneLine = text.replace(/\s+/g, " ").trim();
-  return oneLine.length > MAX_LOG_DETAIL ? `${oneLine.slice(0, MAX_LOG_DETAIL)}…` : oneLine;
-}
-
-/** Résumé court (un champ saillant) de l'entrée d'un outil, pour les logs. */
-export function summarizeToolInput(input: unknown): string {
-  if (typeof input !== "object" || input === null) return "";
-  const record = input as Record<string, unknown>;
-  for (const key of ["file_path", "path", "notebook_path", "command", "pattern", "url"]) {
-    const value = record[key];
-    if (typeof value === "string" && value !== "") return short(value);
-  }
-  return "";
-}
+const short = shortenForLog;
 
 /**
  * Formate un événement en une ligne de log lisible (`[agent-1] tool_use Read src/a.ts`), ou

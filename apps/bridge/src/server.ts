@@ -1,4 +1,3 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import {
   BRIDGE_CLOSE_CODES,
@@ -11,7 +10,12 @@ import {
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { AgentRunner, type QueryFn } from "./agent-runner";
 import type { BridgeConfig } from "./config";
+import type { Logger } from "./application/ports/logger";
+import type { PairingSecrets } from "./application/ports/pairing-secrets";
+import { decideHandshake } from "./domain/connection/handshake";
 import { formatEventLog } from "./event-log";
+import { ConsoleLogger } from "./infrastructure/system/console-logger";
+import { CryptoPairingSecrets } from "./infrastructure/system/crypto-pairing-secrets";
 import { parseAppCommand } from "./validation";
 
 export const BRIDGE_VERSION = "0.0.0";
@@ -33,13 +37,12 @@ export interface BridgeServer {
 
 /** Génère un token d'appairage aléatoire (256 bits, base64url). */
 export function generateToken(): string {
-  return randomBytes(32).toString("base64url");
+  return new CryptoPairingSecrets().generateToken();
 }
 
 /** Comparaison en temps constant, sans fuite sur la longueur (comparaison de condensés de taille fixe). */
 export function tokensMatch(expected: string, received: string): boolean {
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(expected), digest(received));
+  return new CryptoPairingSecrets().matches(expected, received);
 }
 
 function rawToString(data: RawData): string {
@@ -54,14 +57,20 @@ export interface BridgeServerDeps {
   queryFn?: QueryFn;
   /** Destination des logs d'événements (console par défaut). */
   log?: (line: string) => void;
+  /** Génération et comparaison du token d'appairage (crypto Node par défaut). */
+  pairingSecrets?: PairingSecrets;
+  /** Journal (console par défaut) ; `log` prime pour les lignes d'événements. */
+  logger?: Logger;
 }
 
 export function createBridgeServer(
   config: BridgeConfig,
   deps: BridgeServerDeps = {},
 ): Promise<BridgeServer> {
-  const log = deps.log ?? ((line: string) => console.log(line));
-  const token = config.token ?? generateToken();
+  const logger = deps.logger ?? new ConsoleLogger();
+  const log = deps.log ?? ((line: string) => logger.info(line));
+  const pairingSecrets = deps.pairingSecrets ?? new CryptoPairingSecrets();
+  const token = config.token ?? pairingSecrets.generateToken();
   const allowedOrigins = new Set(config.allowedOrigins);
   const authenticated = new Set<WebSocket>();
 
@@ -123,16 +132,18 @@ export function createBridgeServer(
       if (!authenticated.has(ws)) {
         // Avant authentification, seul app.hello valide est accepté.
         clearTimeout(handshakeTimer);
-        if (!parsed.ok || parsed.command.type !== "app.hello") {
-          reject(ws, "invalid_message");
-          return;
-        }
-        if (parsed.command.protocolVersion !== PROTOCOL_VERSION) {
-          reject(ws, "protocol_mismatch");
-          return;
-        }
-        if (!tokensMatch(token, parsed.command.token)) {
-          reject(ws, "invalid_token");
+        const hello = parsed.ok && parsed.command.type === "app.hello" ? parsed.command : null;
+        const refusal = decideHandshake(
+          hello
+            ? {
+                kind: "hello",
+                protocolVersion: hello.protocolVersion,
+                tokenMatches: () => pairingSecrets.matches(token, hello.token),
+              }
+            : { kind: "other" },
+        );
+        if (refusal) {
+          reject(ws, refusal);
           return;
         }
         authenticated.add(ws);

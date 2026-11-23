@@ -1,4 +1,3 @@
-import { mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -6,6 +5,9 @@ import {
   DEFAULT_BRIDGE_PORT,
   DEFAULT_MAX_CONCURRENT_AGENTS,
 } from "@open-space/shared";
+import { resolveWorkspaceRoot as resolveWorkspaceRootWith } from "./application/resolve-workspace-root";
+import { assertWorkspaceRootAllowed } from "./domain/workspace/workspace-root";
+import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
 
 export interface BridgeConfig {
   port: number;
@@ -26,24 +28,6 @@ export interface BridgeConfig {
 
 /** Dossier racine par défaut des espaces de travail, relatif au dossier personnel. */
 export const DEFAULT_WORKSPACE_DIRNAME = "OpenSpace";
-
-/** Lève une erreur si la racine est `/` (ou une racine de lecteur) ou le dossier personnel lui-même. */
-function assertWorkspaceRootAllowed(root: string, home: string): void {
-  if (root === path.parse(root).root) {
-    throw new Error(`OPEN_SPACE_WORKSPACE_ROOT : la racine du système de fichiers est refusée`);
-  }
-  if (root === path.resolve(home)) {
-    throw new Error(
-      `OPEN_SPACE_WORKSPACE_ROOT : le dossier personnel lui-même est refusé (utilisez un sous-dossier)`,
-    );
-  }
-  const rel = path.relative(root, path.resolve(home));
-  if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-    throw new Error(
-      `OPEN_SPACE_WORKSPACE_ROOT : un ancêtre du dossier personnel est refusé (utilisez un sous-dossier)`,
-    );
-  }
-}
 
 /**
  * Normalise une Origin (minuscules, sans slash final ni chemin) pour qu'elle corresponde à
@@ -93,7 +77,7 @@ export function loadConfig(
     throw new Error(`OPEN_SPACE_WORKSPACE_ROOT doit être un chemin absolu : ${rawRoot}`);
   }
   workspaceRoot = path.resolve(workspaceRoot);
-  assertWorkspaceRootAllowed(workspaceRoot, home);
+  assertWorkspaceRootAllowed(workspaceRoot, home, path.sep);
 
   const rawMax = env.OPEN_SPACE_MAX_CONCURRENT_AGENTS?.trim();
   const maxConcurrentAgents = rawMax ? Number(rawMax) : DEFAULT_MAX_CONCURRENT_AGENTS;
@@ -109,12 +93,8 @@ export function loadConfig(
 
 /**
  * Crée la racine des espaces de travail si besoin et renvoie son chemin réel (liens symboliques
- * suivis). À appeler une fois au démarrage ; revérifie les interdits sur le chemin réel (un lien
- * symbolique ne doit pas permettre de viser `/` ou le dossier personnel).
+ * suivis). À appeler une fois au démarrage ; revérifie les interdits sur le chemin réel.
  */
 export function resolveWorkspaceRoot(root: string, home: string = homedir()): string {
-  mkdirSync(root, { recursive: true });
-  const real = realpathSync(root);
-  assertWorkspaceRootAllowed(real, realpathSync(home));
-  return real;
+  return resolveWorkspaceRootWith(new NodeWorkspaceFileSystem(), root, home);
 }
