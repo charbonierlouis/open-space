@@ -17,14 +17,16 @@ pnpm test
 ```
 
 `pnpm test` lance `turbo run test` : chaque package qui définit un script `test` est testé,
-les autres sont ignorés.
+les autres sont ignorés. Il impose aussi le seuil de couverture de `domain` et `application`
+(voir `docs/architecture.md`). `pnpm lint` vérifie la règle de dépendance entre couches.
 
 ## En cas d'échec
 
 1. `format:check` : lancer `pnpm format`, puis relancer.
 2. Autres échecs : lire l'erreur, corriger la cause réelle, relancer la commande qui a échoué
    puis toute la séquence.
-3. Interdit : désactiver une règle ESLint, ajouter `@ts-ignore` / `any` pour faire taire une
+3. Interdit : désactiver une règle ESLint (en particulier les règles d'architecture : si elle
+   bloque, le code est dans la mauvaise couche), baisser un seuil de couverture, ajouter `@ts-ignore` / `any` pour faire taire une
    erreur, sauter ou supprimer un test.
 
 ## Sortie

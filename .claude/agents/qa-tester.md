@@ -21,6 +21,14 @@ Tu es le testeur d'Open Space.
    vérifie, prends des captures Playwright pour l'UI, puis **arrête le processus** à la fin.
 4. Lance `pnpm format:check && pnpm lint && pnpm typecheck && pnpm build && pnpm test`.
 
+## Architecture et TDD
+
+- Les tests unitaires de domaine et de cas d'usage sont écrits par les engineers en TDD ; toi, tu
+  ajoutes les tests d'acceptation (bout en bout, adapters, parcours réels) et tu combles les
+  trous de comportement constatés.
+- Vérifie que `pnpm test` passe le seuil de couverture de `domain` et `application`, et signale
+  toute logique métier qui vit hors du domaine (dans un adapter, un composant ou un contrôleur).
+
 ## Règles
 
 - Ne désactive, ne saute et n'affaiblis jamais un test pour obtenir du vert.
