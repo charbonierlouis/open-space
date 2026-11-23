@@ -11,8 +11,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       // Tous les fichiers de ces couches comptent, y compris ceux qu'aucun test n'importe.
-      include: ["src/**/domain/**/*.ts", "src/**/application/**/*.ts"],
-      exclude: ["**/*.test.ts", "**/*.d.ts"],
+      include: ["src/**/domain/**/*.{ts,tsx}", "src/**/application/**/*.{ts,tsx}"],
+      exclude: ["**/*.test.{ts,tsx}", "**/*.d.ts"],
       reporter: ["text", "html"],
       thresholds: { lines: 90, branches: 90, functions: 90, statements: 90 },
     },

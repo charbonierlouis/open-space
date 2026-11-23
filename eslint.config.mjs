@@ -3,13 +3,25 @@
 import js from "@eslint/js";
 import globals from "globals";
 import { builtinModules } from "node:module";
+import path from "node:path";
 import tseslint from "typescript-eslint";
+import {
+  EFFECT_GLOBALS,
+  EFFECT_PROPERTIES,
+  EFFECT_SYNTAX,
+  NO_VI_MOCK,
+  layerBoundaries,
+  layerTarget,
+} from "./tooling/eslint/layer-boundaries.mjs";
 
 // ---------------------------------------------------------------------------------------------
 // Règle de dépendance entre couches (ADR : docs/architecture.md).
 //   domain ← application ← infrastructure / interface, jamais l'inverse.
 // Les motifs sont des expressions régulières appliquées au spécificateur d'import tel qu'écrit
-// (`ws`, `node:fs`, `../infrastructure/x`…) : ils valent quel que soit le niveau d'imbrication.
+// (`ws`, `node:fs`, `../infrastructure/x`…) : ils valent quel que soit le niveau d'imbrication et
+// donnent un message explicite. La liste blanche stricte (relatifs **résolus** dans les couches
+// permises, paquets autorisés) est la règle locale `layers/allowed-imports`
+// (tooling/eslint/layer-boundaries.mjs). `import type` d'un module interdit est aussi refusé.
 // Ne jamais désactiver ces règles localement : si l'une bloque, le code est dans la mauvaise couche.
 // ---------------------------------------------------------------------------------------------
 
@@ -53,38 +65,30 @@ const P = {
     "^@open-space/shared/contracts(?:/.*)?$",
     "Les contrats de transport (protocole WebSocket) sont des DTO : les traduire en interface, pas dans le cœur.",
   ),
-  // Liste blanche du domaine : en dehors de ses propres fichiers (relatifs), du shared kernel et de
-  // Vitest (tests), aucune dépendance externe.
-  externalFromDomain: pattern(
-    "^(?!\\.|@open-space/shared(?:/|$)|vitest(?:/|$)|node:|@anthropic-ai/|ws(?:/|$))(?!(?:" +
-      builtins.join("|") +
-      ")(?:/|$)).+",
-    "Le domaine n'importe que ses propres fichiers et @open-space/shared (aucune bibliothèque externe).",
-  ),
 };
 
-/** Globals interdits dans le domaine du bridge : effets de bord et non-déterminisme. */
+/** Racine des sources du bridge, en chemin absolu POSIX échappé pour une expression régulière. */
+const BRIDGE_SRC = escape(
+  path
+    .join(import.meta.dirname, "apps/bridge/src")
+    .split(path.sep)
+    .join("/"),
+);
+const SHARED = "^@open-space/shared(?:/|$)";
+const VITEST = "^vitest(?:/|$)";
+
+/** Globals interdits dans le domaine du bridge : effets de bord, non-déterminisme, `Buffer`. */
 const DOMAIN_RESTRICTED_GLOBALS = [
-  "process",
-  "Buffer",
-  "setTimeout",
-  "setInterval",
-  "setImmediate",
-  "clearTimeout",
-  "clearInterval",
-  "clearImmediate",
-  "fetch",
-  "console",
-].map((name) => ({
-  name,
-  message: `« ${name} » est un effet de bord : le domaine le reçoit via un port (Clock, Logger…).`,
-}));
+  ...EFFECT_GLOBALS,
+  { name: "Buffer", message: "« Buffer » est propre à Node : le domaine est du TypeScript pur." },
+];
 
 export default tseslint.config(
   { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**", "apps/web/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    plugins: { layers: layerBoundaries },
     languageOptions: { globals: globals.node },
     rules: {
       "@typescript-eslint/consistent-type-imports": "error",
@@ -98,15 +102,21 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: [P.sdk, P.ws, P.nodeAll, P.upperFromDomain, P.contracts, P.externalFromDomain],
+          patterns: [P.sdk, P.ws, P.nodeAll, P.upperFromDomain, P.contracts],
+        },
+      ],
+      // Liste blanche : relatifs résolus sous src/domain, shared kernel, Vitest (tests).
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "domain",
+          relativeTargets: [layerTarget(BRIDGE_SRC, "domain")],
+          packages: [SHARED, VITEST],
         },
       ],
       "no-restricted-globals": ["error", ...DOMAIN_RESTRICTED_GLOBALS],
-      "no-restricted-properties": [
-        "error",
-        { object: "Date", property: "now", message: "Horloge : injecter un port Clock." },
-        { object: "Math", property: "random", message: "Aléa : injecter un port (IdGenerator…)." },
-      ],
+      "no-restricted-properties": ["error", ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
     },
   },
   // Bridge — application : cas d'usage, orchestrent le domaine via des ports.
@@ -117,15 +127,28 @@ export default tseslint.config(
         "error",
         { patterns: [P.sdk, P.ws, P.nodeIo, P.upperFromApplication, P.contracts] },
       ],
-      "no-restricted-globals": [
+      // Liste blanche stricte : relatifs résolus sous src/domain ou src/application, shared,
+      // Vitest (tests), `node:path` (calcul de chemins pur, sans I/O).
+      "layers/allowed-imports": [
         "error",
         {
-          name: "process",
-          message: "Configuration et environnement : injectés par la racine de composition.",
+          layer: "application",
+          relativeTargets: [
+            layerTarget(BRIDGE_SRC, "domain"),
+            layerTarget(BRIDGE_SRC, "application"),
+          ],
+          packages: [SHARED, VITEST, "^node:path(?:/posix)?$"],
         },
-        { name: "fetch", message: "Réseau : passer par un port implémenté en infrastructure." },
       ],
+      "no-restricted-globals": ["error", ...EFFECT_GLOBALS],
+      "no-restricted-properties": ["error", ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
     },
+  },
+  // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.
+  {
+    files: ["apps/bridge/src/application/**/*.test.ts"],
+    rules: { "no-restricted-properties": ["error", ...EFFECT_PROPERTIES, NO_VI_MOCK] },
   },
   // Shared kernel : uniquement des types et des constantes, aucune dépendance (même pas Node).
   {

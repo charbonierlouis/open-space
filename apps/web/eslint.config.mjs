@@ -1,6 +1,15 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import path from "node:path";
+import {
+  EFFECT_GLOBALS,
+  EFFECT_PROPERTIES,
+  EFFECT_SYNTAX,
+  NO_VI_MOCK,
+  layerBoundaries,
+  layerTarget,
+} from "../../tooling/eslint/layer-boundaries.mjs";
 
 // ---------------------------------------------------------------------------------------------
 // Règle de dépendance entre couches (ADR : docs/architecture.md).
@@ -8,15 +17,18 @@ import nextTs from "eslint-config-next/typescript";
 //   domain ← application ← infrastructure / ui (et `src/app`, qui ne fait que composer).
 // `domain` et `application` sont du TypeScript pur : ni React, ni Next, ni API du navigateur.
 // Les motifs sont des expressions régulières sur le spécificateur d'import (`react`, `next/link`,
-// `@/features/x/infrastructure/y`, `../ui/z`…). Ne jamais les désactiver localement : si l'une
-// bloque, le code est dans la mauvaise couche.
+// `@/features/x/infrastructure/y`, `../ui/z`…) et donnent un message explicite. La liste blanche
+// stricte (relatifs **résolus** dans `features/<contexte>/<couche>`, alias `@/` limités, paquets
+// autorisés) est la règle locale `layers/allowed-imports` (tooling/eslint/layer-boundaries.mjs).
+// `import type` d'un module interdit est aussi refusé. Ne jamais les désactiver localement : si
+// l'une bloque, le code est dans la mauvaise couche.
 // ---------------------------------------------------------------------------------------------
 
 const pattern = (regex, message) => ({ regex, message });
 
 const P = {
   react: pattern(
-    "^react(?:-dom)?(?:/.*)?$",
+    "^react(?:-dom)?(?:/|$)",
     "React relève de la couche ui : domain et application sont du TypeScript pur.",
   ),
   next: pattern(
@@ -35,12 +47,6 @@ const P = {
   contracts: pattern(
     "^@open-space/shared/contracts(?:/.*)?$",
     "Les contrats de transport (protocole WebSocket) sont des DTO : les traduire en infrastructure.",
-  ),
-  // Liste blanche du domaine : ses propres fichiers, le shared kernel, l'alias `@/` (filtré par
-  // les motifs de couche ci-dessus) et Vitest (tests).
-  externalFromDomain: pattern(
-    "^(?!\\.|@/|@open-space/shared(?:/|$)|vitest(?:/|$)|react|next(?:/|$)|node:).+",
-    "Le domaine n'importe que ses propres fichiers et @open-space/shared (aucune bibliothèque externe).",
   ),
 };
 
@@ -72,6 +78,21 @@ const restrictedProperties = ["globalThis", "self"].flatMap((object) =>
 const DOMAIN = ["src/**/domain/**/*.{ts,tsx}"];
 const APPLICATION = ["src/**/application/**/*.{ts,tsx}"];
 
+const escape = (value) => value.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+/** `src/features` en chemin absolu POSIX, échappé ; une couche = `features/<contexte>/<couche>`. */
+const FEATURES = `${escape(
+  path
+    .join(import.meta.dirname, "src/features")
+    .split(path.sep)
+    .join("/"),
+)}/[^/]+`;
+const SHARED = "^@open-space/shared(?:/|$)";
+const VITEST = "^vitest(?:/|$)";
+const effectGlobals = [
+  ...restrictedGlobals,
+  ...EFFECT_GLOBALS.filter(({ name }) => name !== "fetch"),
+];
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -85,22 +106,29 @@ const eslintConfig = defineConfig([
     // Rapports de couverture générés par `pnpm test`.
     "coverage/**",
   ]),
+  { plugins: { layers: layerBoundaries } },
   {
     files: DOMAIN,
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          patterns: [P.react, P.next, P.node, P.upperFromDomain, P.contracts, P.externalFromDomain],
+          patterns: [P.react, P.next, P.node, P.upperFromDomain, P.contracts],
         },
       ],
-      "no-restricted-globals": ["error", ...restrictedGlobals],
-      "no-restricted-properties": [
+      // Liste blanche : relatifs résolus dans un features/<contexte>/domain, alias vers un domaine,
+      // shared kernel, Vitest (tests). Toute bibliothèque tierce est refusée.
+      "layers/allowed-imports": [
         "error",
-        ...restrictedProperties,
-        { object: "Date", property: "now", message: "Horloge : injecter un port Clock." },
-        { object: "Math", property: "random", message: "Aléa : injecter un port." },
+        {
+          layer: "domain",
+          relativeTargets: [layerTarget(FEATURES, "domain")],
+          packages: ["^@/features/[^/]+/domain/", SHARED, VITEST],
+        },
       ],
+      "no-restricted-globals": ["error", ...effectGlobals],
+      "no-restricted-properties": ["error", ...restrictedProperties, ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
     },
   },
   {
@@ -110,8 +138,31 @@ const eslintConfig = defineConfig([
         "error",
         { patterns: [P.react, P.next, P.node, P.upperFromApplication, P.contracts] },
       ],
-      "no-restricted-globals": ["error", ...restrictedGlobals],
-      "no-restricted-properties": ["error", ...restrictedProperties],
+      // Liste blanche : relatifs résolus dans un features/<contexte>/{domain,application}, alias
+      // équivalents, shared, Vitest (tests).
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "application",
+          relativeTargets: [layerTarget(FEATURES, "domain"), layerTarget(FEATURES, "application")],
+          packages: ["^@/features/[^/]+/(?:domain|application)/", SHARED, VITEST],
+        },
+      ],
+      "no-restricted-globals": ["error", ...effectGlobals],
+      "no-restricted-properties": ["error", ...restrictedProperties, ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
+    },
+  },
+  // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.
+  {
+    files: ["src/**/application/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        ...restrictedProperties,
+        ...EFFECT_PROPERTIES,
+        NO_VI_MOCK,
+      ],
     },
   },
 ]);
