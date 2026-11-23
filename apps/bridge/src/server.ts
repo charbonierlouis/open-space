@@ -141,6 +141,8 @@ export function createBridgeServer(
           protocolVersion: PROTOCOL_VERSION,
           bridgeVersion: BRIDGE_VERSION,
         });
+        // Un onglet rechargé ou rouvert retrouve les demandes en cours (cette connexion seulement).
+        for (const pendingRequest of runner.pendingPermissionRequests()) send(ws, pendingRequest);
         heartbeat = setInterval(() => {
           if (!isAlive) {
             ws.terminate();
@@ -169,11 +171,15 @@ export function createBridgeServer(
         runner.interrupt(parsed.command.agentId);
         return;
       }
-      // permission.response sera implémentée dans l'issue #4.
-      send(ws, {
-        type: "error",
-        message: `commande ${parsed.command.type} pas encore implémentée`,
-      });
+      // permission.response : seule commande restante. Inconnue ou déjà résolue : erreur à l'émetteur.
+      const { requestId, allow, message } = parsed.command;
+      if (!runner.respond(requestId, allow, message)) {
+        send(ws, {
+          type: "error",
+          message: "demande de permission inconnue ou déjà résolue",
+          requestId,
+        });
+      }
     });
 
     ws.on("close", () => {

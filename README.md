@@ -54,9 +54,26 @@ Le bridge refuse toute connexion dont l'`Origin` n'est pas autorisée (403), y c
 sans en-tête `Origin`. Le token affiché au démarrage se colle dans l'app pour l'appairage.
 
 **Confinement des agents** : le confinement porte sur le dossier de départ et les outils fichiers
-(Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS : refus hors de la racine des espaces
-de travail) ; un outil Bash autorisé dispose des droits complets de l'utilisateur (le sandbox Bash
-relève de l'issue #21). N'autorisez `Bash` que pour des agents de confiance.
+(Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS : refus définitif hors du dossier de
+travail de la tâche, y compris pour un outil non listé) ; un outil Bash approuvé dispose des droits
+complets de l'utilisateur (le sandbox Bash relève de l'issue #21). N'approuvez `Bash` que pour des
+agents de confiance.
+
+**Permissions (validation du manager)** : chaque agent a une politique `toolApproval`.
+
+- `allowedTools` : outils exécutés sans demande.
+- `ask_always` : tout autre outil fait l'objet d'une `permission.request` à l'interface ; l'outil
+  n'est exécuté que sur `permission.response` avec `allow: true` (l'accord ne vaut que pour cet
+  appel).
+- `auto_read_only` : comme `ask_always`, mais Read, Glob, Grep et LS sont exécutés sans demande.
+
+Le bridge n'approuve jamais de lui-même. Pour chaque appel d'outil, il applique dans l'ordre :
+confinement (refus), outil auto-approuvé (exécuté), outils interactifs `AskUserQuestion` /
+`EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), sinon demande à l'utilisateur. Pendant
+l'attente, l'agent passe en `waiting_permission`. Sans réponse sous 5 minutes, l'outil est refusé
+(`permission.resolved` avec `timeout`) et l'agent poursuit sa tâche. Une demande est annulée
+(`cancelled`) si la tâche est interrompue ou terminée. Un onglet qui se (re)connecte reçoit à
+nouveau les demandes en attente.
 
 ## Scripts
 

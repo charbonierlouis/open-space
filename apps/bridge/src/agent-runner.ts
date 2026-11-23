@@ -1,10 +1,18 @@
+import { randomUUID } from "node:crypto";
 import {
   query,
   type CanUseTool,
+  type PermissionResult,
   type Options,
   type Query,
   type SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import {
+  MAX_PERMISSION_MESSAGE_LENGTH,
+  MAX_PERMISSION_TITLE_LENGTH,
+  PERMISSION_TIMEOUT_MS,
+  type PermissionOutcome,
+} from "@open-space/shared";
 import type {
   AgentActivity,
   AgentSessionConfig,
@@ -17,7 +25,7 @@ import type {
 } from "@open-space/shared";
 import { summarizeToolInput } from "./event-log";
 import { truncate, truncateDeep } from "./truncate";
-import { buildToolGuardHook } from "./tool-guard";
+import { autoApprovedTools, buildToolGuardHook } from "./tool-guard";
 import { resolveWorkingDirectory } from "./workspace";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
@@ -42,6 +50,41 @@ interface Session {
   abort: AbortController;
   /** Passe à `true` dès que l'événement final de la tâche a été émis (un seul par tâche). */
   finished: boolean;
+}
+
+/** Demande de permission en attente de réponse de l'utilisateur. */
+interface PendingPermission {
+  session: Session;
+  /** Événement émis, conservé pour être réémis à une nouvelle connexion. */
+  event: Extract<BridgeEvent, { type: "permission.request" }>;
+  /**
+   * Résolution idempotente (la première source l'emporte : réponse, délai, annulation).
+   * `message` : raison du refus transmise à l'agent (sinon message par défaut de l'issue).
+   */
+  settle: (outcome: PermissionOutcome, message?: string) => void;
+}
+
+const DENY_TIMEOUT_MESSAGE =
+  "Pas de réponse de l'utilisateur dans le délai : action refusée. Ne réessaie pas la même action ; continue autrement ou termine en expliquant ce qui bloque.";
+const DENY_CANCELLED_MESSAGE = "Demande annulée : la tâche est terminée ou interrompue.";
+const DENY_DEFAULT_MESSAGE = "L'utilisateur a refusé cette action.";
+
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** Titre français d'une ligne pour une demande de permission (tronqué à `MAX_PERMISSION_TITLE_LENGTH`). */
+export function permissionTitle(tool: string, input: Record<string, unknown>): string {
+  const str = (key: string): string => {
+    const value = input[key];
+    return typeof value === "string" ? oneLine(value) : "";
+  };
+  const file = str("file_path") || str("notebook_path") || str("path");
+  let title: string;
+  if (tool === "Bash" && str("command")) title = `Exécuter : ${str("command")}`;
+  else if (["Edit", "MultiEdit", "NotebookEdit"].includes(tool) && file) title = `Modifier ${file}`;
+  else if (tool === "Write" && file) title = `Écrire ${file}`;
+  else if (tool === "Read" && file) title = `Lire ${file}`;
+  else title = `Utiliser ${tool}`;
+  return truncate(title, MAX_PERMISSION_TITLE_LENGTH).value;
 }
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob", "LS"]);
@@ -98,6 +141,8 @@ export class AgentRunner {
   private readonly runs = new Set<Promise<void>>();
   /** Agents dont une boucle tourne encore (même après interruption, jusqu'à son arrêt réel). */
   private readonly runningAgents = new Map<Id, Promise<void>>();
+  /** Demandes de permission en attente, par `requestId`. */
+  private readonly pending = new Map<Id, PendingPermission>();
   private closing = false;
 
   constructor(private readonly options: AgentRunnerOptions) {
@@ -210,6 +255,23 @@ export class AgentRunner {
     }
   }
 
+  /** Demandes de permission en attente (à réémettre à une connexion qui vient de s'authentifier). */
+  pendingPermissionRequests(): BridgeEvent[] {
+    return [...this.pending.values()].map((p) => p.event);
+  }
+
+  /**
+   * Réponse de l'utilisateur à une demande. `false` si elle est inconnue, déjà résolue ou si la
+   * session est terminée (la première réponse l'emporte).
+   */
+  respond(requestId: Id, allow: boolean, message?: string): boolean {
+    const pending = this.pending.get(requestId);
+    if (!pending || pending.session.finished) return false;
+    const reason = message ? truncate(message, MAX_PERMISSION_MESSAGE_LENGTH).value : undefined;
+    pending.settle(allow ? "allowed" : "denied", reason);
+    return true;
+  }
+
   private emit(event: BridgeEvent): void {
     try {
       this.options.emit(event);
@@ -226,6 +288,10 @@ export class AgentRunner {
     if (session.finished) return false;
     session.finished = true;
     if (this.sessions.get(session.agentId) === session) this.sessions.delete(session.agentId);
+    // Les demandes en attente sont closes AVANT les événements de fin de tâche.
+    for (const pending of [...this.pending.values()]) {
+      if (pending.session === session) pending.settle("cancelled");
+    }
     for (const event of events) this.emit(event);
     return true;
   }
@@ -250,19 +316,92 @@ export class AgentRunner {
   }
 
   /**
-   * Filet de sécurité : le hook `PreToolUse` (voir `tool-guard.ts`) tranche déjà tous les cas
-   * aujourd'hui ; ce refus ne s'applique que si un appel lui échappe. Point d'extension de #4 :
-   * quand le hook répondra `ask`, c'est ici que sera relayé `permission.request` puis attendu
-   * `permission.response`. Ne jamais auto-approuver ici.
+   * `canUseTool` d'une session : atteint pour tout outil que le hook `PreToolUse` a renvoyé en
+   * `ask` (jamais `allow`). Relaie `permission.request` à l'UI et attend `permission.response`,
+   * le délai `PERMISSION_TIMEOUT_MS` ou l'annulation. Ne jamais auto-approuver ici.
    */
-  private buildCanUseTool(agent: AgentSessionConfig): CanUseTool {
-    return async (toolName) => ({
-      behavior: "deny",
-      message: `L'outil « ${toolName} » n'est pas autorisé pour l'agent « ${agent.name} ». Utilise uniquement : ${agent.allowedTools.join(", ") || "(aucun outil)"}.`,
-    });
+  private buildCanUseTool(session: Session): CanUseTool {
+    return (toolName, input, { signal, toolUseID, decisionReason }) => {
+      if (session.finished || signal.aborted) {
+        return Promise.resolve({ behavior: "deny", message: DENY_CANCELLED_MESSAGE });
+      }
+      const { agentId, taskId } = session;
+      const requestId = randomUUID();
+      const title = permissionTitle(toolName, input);
+      const str = (key: string): string => {
+        const value = input[key];
+        return typeof value === "string" ? value : "";
+      };
+      const detailParts =
+        toolName === "Bash"
+          ? [str("description"), str("command")]
+          : [typeof decisionReason === "string" ? decisionReason : ""];
+      const detailText = detailParts.filter((part) => part !== "").join("\n");
+      const detail = detailText !== "" ? truncate(detailText) : undefined;
+      const safeInput = truncateDeep(input);
+      const event = {
+        type: "permission.request",
+        requestId,
+        agentId,
+        taskId,
+        toolUseId: toolUseID,
+        tool: toolName,
+        title,
+        ...(detail ? { detail: detail.value } : {}),
+        input: safeInput.value,
+        truncated: safeInput.truncated || (detail?.truncated ?? false),
+        expiresAt: Date.now() + PERMISSION_TIMEOUT_MS,
+      } satisfies BridgeEvent;
+
+      return new Promise<PermissionResult>((resolve) => {
+        let settled = false;
+        const onAbort = () => settle("cancelled");
+        // `unref` : une demande en attente ne doit pas empêcher le process de se terminer.
+        const timer = setTimeout(() => settle("timeout"), PERMISSION_TIMEOUT_MS);
+        timer.unref();
+
+        const settle = (outcome: PermissionOutcome, message?: string): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          signal.removeEventListener("abort", onAbort);
+          this.pending.delete(requestId);
+          this.emit({ type: "permission.resolved", requestId, agentId, taskId, outcome });
+          // Retour à l'activité d'avant, sauf si une autre demande de l'agent attend encore ou si
+          // la tâche se termine (les événements de fin donnent alors le statut final).
+          if (outcome !== "cancelled") {
+            const stillWaiting = [...this.pending.values()].some((p) => p.session === session);
+            if (!stillWaiting) {
+              if (outcome === "allowed") {
+                const { activity, detail: text } = describeToolUse(toolName, input);
+                this.status(session, activity, text);
+              } else {
+                this.status(session, "thinking");
+              }
+            }
+          }
+          if (outcome === "allowed") {
+            // L'entrée ORIGINALE (non tronquée) est celle qui est exécutée.
+            resolve({ behavior: "allow", updatedInput: input });
+          } else if (outcome === "timeout") {
+            resolve({ behavior: "deny", message: DENY_TIMEOUT_MESSAGE });
+          } else if (outcome === "cancelled") {
+            resolve({ behavior: "deny", message: DENY_CANCELLED_MESSAGE });
+          } else {
+            resolve({ behavior: "deny", message: message || DENY_DEFAULT_MESSAGE });
+          }
+        };
+
+        signal.addEventListener("abort", onAbort, { once: true });
+        this.pending.set(requestId, { session, event, settle });
+        this.status(session, "waiting_permission", title);
+        this.emit(event);
+      });
+    };
   }
 
-  private buildOptions(agent: AgentSessionConfig, cwd: string, abort: AbortController): Options {
+  private buildOptions(session: Session, agent: AgentSessionConfig, cwd: string): Options {
+    const abort = session.abort;
     return {
       cwd,
       abortController: abort,
@@ -275,11 +414,13 @@ export class AgentRunner {
         preset: "claude_code",
         ...(agent.systemPrompt.trim() !== "" ? { append: agent.systemPrompt } : {}),
       },
-      allowedTools: agent.allowedTools,
+      // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
+      allowedTools: autoApprovedTools(agent.allowedTools, agent.toolApproval),
       // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
       // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
       permissionMode: "default",
-      // Voit tous les appels d'outils : refuse hors `allowedTools` et hors racine de l'espace.
+      // Voit tous les appels d'outils : confinement au dossier de la tâche (refus), puis `ask`
+      // (donc `canUseTool` / `permission.request`) pour tout outil non auto-approuvé.
       hooks: {
         PreToolUse: [
           {
@@ -288,12 +429,13 @@ export class AgentRunner {
                 workspaceRoot: this.options.workspaceRoot,
                 cwd,
                 allowedTools: agent.allowedTools,
+                toolApproval: agent.toolApproval,
               }),
             ],
           },
         ],
       },
-      canUseTool: this.buildCanUseTool(agent),
+      canUseTool: this.buildCanUseTool(session),
       // [] = aucun réglage de fichier (user/project/local) : un `.claude/settings.json` du dossier
       // de travail ou de l'utilisateur ne peut ni élargir les outils autorisés ni changer le mode
       // de permission. Conséquence : pas de CLAUDE.md projet chargé ; l'authentification du compte
@@ -310,7 +452,7 @@ export class AgentRunner {
   ): Promise<void> {
     let q: Query | undefined;
     try {
-      q = this.queryFn({ prompt, options: this.buildOptions(agent, cwd, session.abort) });
+      q = this.queryFn({ prompt, options: this.buildOptions(session, agent, cwd) });
       for await (const message of q) {
         if (session.finished) break;
         this.handleMessage(session, message);

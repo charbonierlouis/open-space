@@ -33,7 +33,9 @@ export function formatEventLog(event: BridgeEvent): string | null {
     case "agent.message":
       return `[${event.agentId}] message ${short(event.text)}`;
     case "permission.request":
-      return `[${event.agentId}] permission.request ${event.tool}`;
+      return `[${event.agentId}] permission.request ${event.taskId} ${event.tool} : ${short(event.title)}`;
+    case "permission.resolved":
+      return `[${event.agentId}] permission.resolved ${event.taskId} ${event.outcome}`;
     case "task.started":
       return `[${event.agentId}] task.started ${event.taskId}`;
     case "task.rejected":
