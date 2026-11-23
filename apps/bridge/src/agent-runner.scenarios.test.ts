@@ -338,6 +338,30 @@ describe("refus typés", () => {
     });
   }
 
+  it("après un résultat normal, l'agent est réassignable immédiatement (même capacité 1)", async () => {
+    const ctx = setup(1);
+    ctx.runner.assign(assign());
+    ctx.handles[0]!.push(result());
+    await ctx.idle();
+    // Sans attendre l'arrêt de la boucle : le même agent puis la capacité sont disponibles.
+    ctx.runner.assign(assign({ taskId: "t2" }));
+    expect(rejections(ctx.events)).toEqual([]);
+    expect(ctx.events.some((e) => e.type === "task.started" && e.taskId === "t2")).toBe(true);
+    await ctx.stop();
+  });
+
+  it("après le résultat final, la boucle s'arrête sans attendre la fin du flux du SDK", async () => {
+    const ctx = setup(1);
+    ctx.runner.assign(assign());
+    ctx.handles[0]!.push(result());
+    // Le faux SDK ne termine pas son flux : la boucle doit sortir d'elle-même et fermer la requête.
+    await vi.waitFor(() => expect(ctx.runner.runningCount).toBe(0));
+    expect(ctx.handles[0]!.closed()).toBe(1);
+    ctx.runner.assign(assign({ taskId: "t2" }));
+    expect(ctx.events.some((e) => e.type === "task.started" && e.taskId === "t2")).toBe(true);
+    await ctx.stop();
+  });
+
   it("après interruption, le même agent reste occupé tant que sa boucle tourne", async () => {
     const ctx = setup(3);
     ctx.runner.assign(assign());

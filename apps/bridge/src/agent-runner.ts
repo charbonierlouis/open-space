@@ -139,8 +139,14 @@ export class AgentRunner {
   private readonly queryFn: QueryFn;
   /** Boucles de lecture réellement actives (retirées à leur fin réelle, pas à l'interruption). */
   private readonly runs = new Set<Promise<void>>();
-  /** Agents dont une boucle tourne encore (même après interruption, jusqu'à son arrêt réel). */
-  private readonly runningAgents = new Map<Id, Promise<void>>();
+  /**
+   * Agents interrompus dont la boucle tourne encore (sous-processus pas encore arrêté, qui peut
+   * encore agir). Après un résultat normal, l'agent ne fait plus rien : pas de blocage pendant la
+   * simple fermeture du sous-processus.
+   */
+  private readonly stoppingAgents = new Map<Id, Promise<void>>();
+  /** Boucle de lecture de chaque session active. */
+  private readonly sessionRuns = new Map<Session, Promise<void>>();
   /** Demandes de permission en attente, par `requestId`. */
   private readonly pending = new Map<Id, PendingPermission>();
   private closing = false;
@@ -178,13 +184,13 @@ export class AgentRunner {
     if (this.sessions.has(agent.id)) {
       return reject("agent_busy", `l'agent ${agent.id} exécute déjà une tâche`);
     }
-    if (this.runningAgents.has(agent.id)) {
+    if (this.stoppingAgents.has(agent.id)) {
       // Tâche interrompue mais sous-processus pas encore arrêté : pas deux sessions du même agent.
       return reject("agent_busy", `l'agent ${agent.id} termine encore sa tâche précédente`);
     }
-    // Compte les boucles réellement actives : après interrupt(), le sous-processus peut encore
-    // tourner jusqu'à la fin de sa boucle, il occupe donc toujours un slot.
-    if (this.runs.size >= this.options.maxConcurrentAgents) {
+    // Compte les sessions actives et les sessions interrompues pas encore arrêtées (leur
+    // sous-processus peut encore tourner) ; pas celles qui se ferment après un résultat normal.
+    if (this.sessions.size + this.stoppingAgents.size >= this.options.maxConcurrentAgents) {
       return reject(
         "capacity_reached",
         `limite de ${this.options.maxConcurrentAgents} agent(s) simultané(s) atteinte`,
@@ -205,10 +211,11 @@ export class AgentRunner {
 
     const run = this.run(session, agent, cwd.path, prompt).finally(() => {
       this.runs.delete(run);
-      if (this.runningAgents.get(agent.id) === run) this.runningAgents.delete(agent.id);
+      this.sessionRuns.delete(session);
+      if (this.stoppingAgents.get(agent.id) === run) this.stoppingAgents.delete(agent.id);
     });
     this.runs.add(run);
-    this.runningAgents.set(agent.id, run);
+    this.sessionRuns.set(session, run);
   }
 
   /** Interrompt la tâche en cours d'un agent ; `error` si l'agent n'a pas de tâche. */
@@ -232,6 +239,9 @@ export class AgentRunner {
       },
       { type: "agent.status", agentId, activity: "idle" },
     ]);
+    // Tant que la boucle n'est pas réellement arrêtée, l'agent reste occupé et compte dans la limite.
+    const run = this.sessionRuns.get(session);
+    if (run) this.stoppingAgents.set(agentId, run);
     // Le SDK arrête la requête et nettoie le sous-processus Claude Code.
     session.abort.abort();
   }
@@ -456,6 +466,9 @@ export class AgentRunner {
       for await (const message of q) {
         if (session.finished) break;
         this.handleMessage(session, message);
+        // Résultat final reçu : on sort tout de suite (et on ferme la requête dans `finally`) au
+        // lieu d'attendre un éventuel message suivant du SDK, qui laisserait l'agent « occupé ».
+        if (session.finished) break;
       }
       this.fail(session, "execution_error", "la session s'est terminée sans résultat");
     } catch (err) {
