@@ -7,6 +7,11 @@ import {
   type RejectionReason,
 } from "@open-space/shared/domain";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import {
+  admitConnection,
+  isMessageTooLarge,
+  MAX_MESSAGE_BYTES,
+} from "../../domain/connection/admission";
 import type { AuthenticateConnection } from "../../application/authenticate-connection";
 import type { Logger } from "../../application/ports/logger";
 import type { PairingSecrets } from "../../application/ports/pairing-secrets";
@@ -16,9 +21,6 @@ import type { CommandDispatcher } from "./command-dispatcher";
 import { parseAppCommand } from "./command-parser";
 
 export const BRIDGE_VERSION = "0.0.0";
-
-/** Taille maximale d'un message entrant (sécurité : le protocole ne transporte que de petits JSON). */
-const MAX_PAYLOAD_BYTES = 1024 * 1024;
 
 export interface BridgeServer {
   /** Adresse d'écoute effective (toujours la boucle locale). */
@@ -43,6 +45,11 @@ export interface BridgeServerDeps {
   shutdown: () => Promise<void>;
 }
 
+function rawLength(data: RawData): number {
+  if (Array.isArray(data)) return data.reduce((total, chunk) => total + chunk.length, 0);
+  return data instanceof ArrayBuffer ? data.byteLength : data.length;
+}
+
 function rawToString(data: RawData): string {
   if (typeof data === "string") return data;
   if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
@@ -57,11 +64,13 @@ export function createBridgeServer(
   const token = config.token ?? deps.pairingSecrets.generateToken();
   const allowedOrigins = new Set(config.allowedOrigins);
   const authenticated = new Set<WebSocket>();
+  // Connexions admises mais pas encore authentifiées (limitées par `admitConnection`).
+  const pending = new Set<WebSocket>();
 
   const wss = new WebSocketServer({
     host: config.host,
     port: config.port,
-    maxPayload: MAX_PAYLOAD_BYTES,
+    maxPayload: MAX_MESSAGE_BYTES,
     // Refus à l'upgrade HTTP (403). Sans en-tête Origin (client non navigateur), on refuse aussi.
     verifyClient: ({ origin }, done) => {
       if (typeof origin === "string" && allowedOrigins.has(origin)) done(true);
@@ -79,6 +88,12 @@ export function createBridgeServer(
   };
 
   wss.on("connection", (ws) => {
+    // Refus après l'upgrade (et non en HTTP) : le navigateur lit le code de fermeture 1013 et réessaie.
+    if (admitConnection(pending.size) === "try_again_later") {
+      ws.close(1013, "Try Again Later");
+      return;
+    }
+    pending.add(ws);
     let isAlive = true;
     let heartbeat: NodeJS.Timeout | undefined;
 
@@ -89,6 +104,11 @@ export function createBridgeServer(
     });
 
     ws.on("message", (data, isBinary) => {
+      if (isMessageTooLarge(rawLength(data), authenticated.has(ws))) {
+        clearTimeout(handshakeTimer);
+        ws.close(1009, "Message too big");
+        return;
+      }
       if (isBinary) {
         if (authenticated.has(ws)) send(ws, { type: "error", message: "message binaire refusé" });
         else {
@@ -110,6 +130,7 @@ export function createBridgeServer(
           token,
           {
             accept: () => {
+              pending.delete(ws);
               authenticated.add(ws);
               send(ws, {
                 type: "bridge.hello",
@@ -144,6 +165,7 @@ export function createBridgeServer(
       clearTimeout(handshakeTimer);
       if (heartbeat) clearInterval(heartbeat);
       authenticated.delete(ws);
+      pending.delete(ws);
     });
     ws.on("error", () => ws.terminate());
   });

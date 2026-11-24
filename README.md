@@ -51,7 +51,7 @@ Variables d'environnement du bridge :
 | `OPEN_SPACE_MAX_CONCURRENT_AGENTS` | Nombre maximal d'agents exécutés en parallèle (entier ≥ 1, défaut `3`)                                                                                  |
 
 Le bridge refuse toute connexion dont l'`Origin` n'est pas autorisée (403), y compris les clients
-sans en-tête `Origin`. Le token affiché au démarrage se colle dans l'app pour l'appairage.
+sans en-tête `Origin`. Le token affiché au démarrage se colle dans l'app pour l'appairage. Avant appairage, le bridge admet au plus 8 connexions simultanées (fermeture 1013 au-delà) et refuse tout message de plus de 4 Ko (fermeture 1009) ; la limite reste 1 Mo après appairage.
 
 **Confinement des agents** : le confinement porte sur le dossier de départ et les outils fichiers
 (Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS : refus définitif hors du dossier de
