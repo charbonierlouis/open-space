@@ -350,7 +350,8 @@ src/
                                 commands.ts (BridgeCommand), signals.ts (ConnectionSignal)
       application/              ports.ts, bridge-connection.ts (ouverture, chien de garde,
                                 reconnexion, hello, envoi), cas d'usage : connect-to-bridge.ts,
-                                disconnect-from-bridge.ts, load-pairing.ts, forget-token.ts
+                                disconnect-from-bridge.ts, load-pairing.ts, forget-token.ts,
+                                observe-bridge-connection.ts (requête : état courant, abonnement)
       infrastructure/           browser-websocket-transport.ts, protocol-mapper.ts (DTO ⇄ domaine),
                                 parse-bridge-event.ts, local-storage-pairing-store.ts,
                                 bridge-endpoint.ts, browser-scheduler.ts, system-clock.ts,
@@ -368,8 +369,8 @@ src/
 Règles propres au web : `"use client"` uniquement dans `ui/` (et `app/` si nécessaire) ; `domain` et
 `application` sont importables côté serveur comme côté client puisqu'ils n'utilisent ni React ni le
 navigateur ; un hook React est un adapter `ui` qui appelle les cas d'usage, la composition (instanciation
-des adapters) étant dans `compose-*.ts`. Les doubles de `src/testing/` s'importent par chemin relatif
-ou par `@/features/...` (pas d'alias `@/testing`).
+des adapters) étant dans `compose-*.ts`. Les tests importent les doubles de `src/testing/` par chemin relatif
+(pas d'alias `@/testing`) ; les doubles importent les ports via `@/features/...`.
 
 ## TDD
 
