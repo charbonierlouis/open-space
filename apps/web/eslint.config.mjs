@@ -86,6 +86,13 @@ const FEATURES = `${escape(
     .split(path.sep)
     .join("/"),
 )}/[^/]+`;
+/** `src` en chemin absolu POSIX, échappé ; `layerTarget(SRC, "testing")` désigne `src/testing` (doubles de ports en mémoire, importables par les tests de domain / application). */
+const SRC = `${escape(
+  path
+    .join(import.meta.dirname, "src")
+    .split(path.sep)
+    .join("/"),
+)}`;
 const SHARED = "^@open-space/shared(?:/|$)";
 const VITEST = "^vitest(?:/|$)";
 const effectGlobals = [
@@ -148,6 +155,61 @@ const eslintConfig = defineConfig([
           packages: ["^@/features/[^/]+/(?:domain|application)/", SHARED, VITEST],
         },
       ],
+      "no-restricted-globals": ["error", ...effectGlobals],
+      "no-restricted-properties": ["error", ...restrictedProperties, ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
+    },
+  },
+  // Tests de domain et d'application : ils peuvent importer les doubles de `src/testing/**` (faux
+  // en mémoire des ports). Le code de production de ces couches, lui, ne le peut pas.
+  {
+    files: ["src/**/domain/**/*.test.{ts,tsx}"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "domain (tests)",
+          relativeTargets: [layerTarget(FEATURES, "domain"), layerTarget(SRC, "testing")],
+          packages: ["^@/features/[^/]+/domain/", SHARED, VITEST],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/**/application/**/*.test.{ts,tsx}"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "application (tests)",
+          relativeTargets: [
+            layerTarget(FEATURES, "domain"),
+            layerTarget(FEATURES, "application"),
+            layerTarget(SRC, "testing"),
+          ],
+          packages: ["^@/features/[^/]+/(?:domain|application)/", SHARED, VITEST],
+        },
+      ],
+    },
+  },
+  // Doubles en mémoire (`src/testing/**`) : importés par les tests de domain / application, donc
+  // eux-mêmes limités au domaine et à l'application (ni infrastructure, ni ui, ni navigateur).
+  {
+    files: ["src/testing/**/*.{ts,tsx}"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "testing (doubles en mémoire)",
+          relativeTargets: [
+            layerTarget(FEATURES, "domain"),
+            layerTarget(FEATURES, "application"),
+            layerTarget(SRC, "testing"),
+          ],
+          packages: ["^@/features/[^/]+/(?:domain|application)/", SHARED, VITEST],
+        },
+      ],
+      "no-restricted-imports": ["error", { patterns: [P.react, P.next, P.node, P.contracts] }],
       "no-restricted-globals": ["error", ...effectGlobals],
       "no-restricted-properties": ["error", ...restrictedProperties, ...EFFECT_PROPERTIES],
       "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],

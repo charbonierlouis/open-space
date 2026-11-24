@@ -1,0 +1,60 @@
+import type { BridgeCommand } from "../domain/commands";
+import type { Pairing, SavedPairing } from "../domain/pairing";
+import type { ConnectionSignal } from "../domain/signals";
+
+/** Ce que le transport signale au cœur, en termes du domaine (jamais de DTO du protocole). */
+export interface TransportHandlers {
+  /** La connexion est ouverte : l'authentification peut être envoyée. */
+  onOpen(): void;
+  /** Un message valide du bridge a été reçu, quel qu'il soit (preuve de vie). */
+  onActivity(): void;
+  /** Le message reçu est un signal de la connexion (poignée de main, battement). */
+  onSignal(signal: ConnectionSignal): void;
+  /** La connexion est fermée (code WebSocket). */
+  onClose(code: number): void;
+}
+
+export interface TransportHandle {
+  send(command: BridgeCommand): void;
+  /** Ferme la connexion ; après cet appel, plus aucun callback n'est délivré. */
+  close(code?: number): void;
+}
+
+/**
+ * Ouvre une connexion au bridge. L'adapter traduit `BridgeCommand` / `ConnectionSignal` ⇄ DTO.
+ * Minutage : il est recommandé de ne délivrer aucun callback pendant `open()` (ils arrivent après
+ * son retour). Le cœur tolère néanmoins un callback synchrone : une fermeture programme la
+ * reconnexion, une ouverture déclenche l'authentification dès que le handle est disponible.
+ */
+export interface BridgeTransport {
+  open(url: string, handlers: TransportHandlers): TransportHandle;
+}
+
+/** Persistance de l'appairage (le token peut être oublié sans perdre le port). */
+export interface PairingStore {
+  load(): SavedPairing;
+  save(pairing: Pairing): void;
+  forgetToken(): void;
+}
+
+export interface Clock {
+  now(): number;
+}
+
+export interface Scheduler {
+  /**
+   * Programme `task` dans `delayMs` ; renvoie l'annulation. Une tâche annulée ne s'exécute jamais
+   * (même si l'annulation survient pendant l'exécution d'une autre tâche de la même échéance).
+   */
+  schedule(delayMs: number, task: () => void): () => void;
+}
+
+export interface Random {
+  /** Nombre dans [0, 1[ (jitter du backoff). */
+  next(): number;
+}
+
+export interface BridgeEndpoint {
+  defaultPort(): number;
+  urlFor(port: number): string;
+}

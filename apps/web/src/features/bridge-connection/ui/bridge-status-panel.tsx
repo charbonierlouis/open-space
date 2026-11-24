@@ -1,51 +1,16 @@
 "use client";
 
-import { PROTOCOL_VERSION } from "@open-space/shared";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import type { BridgeState, BridgeStatus } from "@/lib/bridge/client";
-import { useBridgeConnection } from "@/lib/bridge/use-bridge-connection";
-
-const LABELS: Record<BridgeStatus, string> = {
-  idle: "Bridge déconnecté",
-  connecting: "Bridge : connexion…",
-  connected: "Bridge connecté",
-  disconnected: "Bridge déconnecté",
-  rejected: "Bridge : appairage refusé",
-};
-
-const DOT: Record<BridgeStatus, string> = {
-  idle: "bg-zinc-400",
-  connecting: "bg-amber-500 animate-pulse",
-  connected: "bg-emerald-500",
-  disconnected: "bg-red-500",
-  rejected: "bg-red-500",
-};
-
-function rejectionMessage(state: BridgeState): string {
-  switch (state.rejection) {
-    case "protocol_mismatch":
-      return `Versions incompatibles : l'app parle le protocole v${PROTOCOL_VERSION}, le bridge v${
-        state.bridgeProtocolVersion ?? "?"
-      }. Mettez à jour le bridge (ou l'app) puis reconnectez-vous.`;
-    case "invalid_token":
-      return "Token invalide. Recopiez le token affiché par le bridge dans son terminal, puis cliquez sur Connecter.";
-    case "handshake_timeout":
-      return "Le bridge n'a pas reçu l'identification à temps.";
-    case "invalid_message":
-      return "Le bridge a refusé un message illisible.";
-    default:
-      return "Appairage refusé par le bridge.";
-  }
-}
-
-function isSafari(): boolean {
-  const ua = navigator.userAgent;
-  return /Safari\//.test(ua) && !/Chrome\/|Chromium\/|CriOS\/|FxiOS\/|Android/.test(ua);
-}
-
-function formatTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString("fr-FR");
-}
+import { isValidPort } from "../domain/pairing";
+import { currentOrigin, currentProtocol, isSafari } from "../infrastructure/browser-environment";
+import {
+  DOT,
+  LABELS,
+  heartbeatText,
+  rejectionMessage,
+  shouldShowSafariHint,
+} from "./bridge-status-view";
+import { useBridgeConnection } from "./use-bridge-connection";
 
 export function BridgeStatusPanel() {
   const { state, pairing, ready, connect, disconnect, forget } = useBridgeConnection();
@@ -78,12 +43,10 @@ export function BridgeStatusPanel() {
   };
 
   const portNumber = Number(port);
-  const portInvalid =
-    port !== "" && !(Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535);
+  const portInvalid = port !== "" && !isValidPort(portNumber);
   const canSubmit = token.trim() !== "" && !portInvalid && port !== "";
-  const failing = state.status === "disconnected" || state.status === "connecting";
-  const showSafariHint =
-    safari && window.location.protocol === "https:" && state.attempt > 0 && failing;
+  const showSafariHint = shouldShowSafariHint(state, safari, currentProtocol());
+  const origin = currentOrigin();
 
   const input =
     "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
@@ -122,19 +85,14 @@ export function BridgeStatusPanel() {
         </div>
 
         <p className="mt-1 text-xs text-zinc-500" aria-live="off">
-          {state.status !== "connected"
-            ? "Aucun battement reçu"
-            : state.lastHeartbeat
-              ? `Dernier battement reçu à ${formatTime(state.lastHeartbeat)}`
-              : "En attente du premier battement…"}
+          {heartbeatText(state)}
         </p>
 
         {state.status === "disconnected" && (
           <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400" role="status">
             Bridge injoignable. Vérifiez qu&apos;il est lancé et que cette origine
-            {typeof window !== "undefined" && <code> {window.location.origin}</code>} est autorisée
-            (variable <code>OPEN_SPACE_ALLOWED_ORIGINS</code> du bridge). Nouvelle tentative
-            automatique…
+            {origin && <code> {origin}</code>} est autorisée (variable{" "}
+            <code>OPEN_SPACE_ALLOWED_ORIGINS</code> du bridge). Nouvelle tentative automatique…
           </p>
         )}
         {state.status === "rejected" && (

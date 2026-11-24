@@ -1,5 +1,5 @@
 import { DEFAULT_BRIDGE_PORT, PROTOCOL_VERSION } from "@open-space/shared";
-import { BridgeStatusPanel } from "@/components/bridge-status";
+import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status-panel";
 
 export default function Home() {
   return (

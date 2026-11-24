@@ -1,0 +1,196 @@
+import { HEARTBEAT_TIMEOUT_MS } from "@open-space/shared/domain";
+import { computeBackoff } from "../domain/backoff";
+import type { BridgeCommand } from "../domain/commands";
+import {
+  INITIAL_BRIDGE_STATE,
+  applyClose,
+  applySignal,
+  markDisconnected,
+  startConnecting,
+  type BridgeState,
+} from "../domain/connection-state";
+import type { BridgeTransport, Clock, Random, Scheduler, TransportHandle } from "./ports";
+
+export interface BridgeConnectionDeps {
+  transport: BridgeTransport;
+  scheduler: Scheduler;
+  clock: Clock;
+  random: Random;
+}
+
+/** Connexion en cours d'ouverture ou ouverte ; `handle` n'existe qu'après le retour de `open()`. */
+interface Session {
+  handle: TransportHandle | null;
+  opened: boolean;
+}
+
+type Listener = (state: BridgeState) => void;
+
+/**
+ * Session de connexion au bridge : ouverture, authentification, chien de garde, reconnexion avec
+ * backoff. Les règles (transitions, refus fatal, délais) sont dans le domaine ; ici l'orchestration.
+ */
+export class BridgeConnection {
+  private current: BridgeState = INITIAL_BRIDGE_STATE;
+  private session: Session | null = null;
+  private cancelReconnect: (() => void) | null = null;
+  private cancelWatchdog: (() => void) | null = null;
+  private url = "";
+  private token = "";
+  private active = false;
+  private readonly listeners = new Set<Listener>();
+
+  constructor(private readonly deps: BridgeConnectionDeps) {}
+
+  get state(): BridgeState {
+    return this.current;
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** Ouvre la connexion (en remplaçant la précédente) ; repart d'un état neuf. */
+  start(url: string, token: string): void {
+    this.url = url;
+    this.token = token;
+    this.active = true;
+    this.clearTimers();
+    this.release(undefined);
+    this.current = INITIAL_BRIDGE_STATE;
+    this.open();
+  }
+
+  /** Ferme définitivement la connexion (pas de reconnexion) et revient à l'état inactif. */
+  stop(): void {
+    if (!this.active) return;
+    this.active = false;
+    this.clearTimers();
+    this.release(1000);
+    this.emit(INITIAL_BRIDGE_STATE);
+  }
+
+  /** Envoie une commande ; `false` si la session n'est pas authentifiée. */
+  send(command: BridgeCommand): boolean {
+    const handle = this.session?.handle;
+    if (!handle || this.current.status !== "connected") return false;
+    handle.send(command);
+    return true;
+  }
+
+  private emit(next: BridgeState): void {
+    this.current = next;
+    for (const listener of [...this.listeners]) listener(next);
+  }
+
+  private open(): void {
+    this.cancelReconnect = null;
+    this.emit(startConnecting(this.current));
+    // La session est enregistrée avant l'ouverture : les callbacks délivrés pendant `open()` sont
+    // pris en compte (ceux d'une ancienne connexion, remplacée ou fermée, sont ignorés).
+    const session: Session = { handle: null, opened: false };
+    this.session = session;
+    const isCurrent = () => this.session === session;
+    let handle: TransportHandle;
+    try {
+      handle = this.deps.transport.open(this.url, {
+        onOpen: () => {
+          if (!isCurrent()) return;
+          session.opened = true;
+          // Ouverture signalée avant le retour de `open()` : l'envoi attend le handle.
+          if (session.handle) this.authenticate(session.handle);
+        },
+        onActivity: () => {
+          if (isCurrent()) this.armWatchdog();
+        },
+        onSignal: (signal) => {
+          if (isCurrent()) this.emit(applySignal(this.current, signal, this.deps.clock.now()));
+        },
+        onClose: (code) => {
+          if (isCurrent()) this.onClosed(code);
+        },
+      });
+    } catch {
+      if (isCurrent()) {
+        this.session = null;
+        this.scheduleReconnect();
+      }
+      return;
+    }
+    if (!isCurrent()) {
+      // Fermée (ou remplacée) pendant `open()` : on referme le handle tardif.
+      try {
+        handle.close(undefined);
+      } catch {
+        // déjà fermée
+      }
+      return;
+    }
+    session.handle = handle;
+    if (session.opened) this.authenticate(handle);
+  }
+
+  private authenticate(handle: TransportHandle): void {
+    this.armWatchdog();
+    handle.send({ type: "Authenticate", token: this.token });
+  }
+
+  private onClosed(code: number): void {
+    this.session = null;
+    this.clearWatchdog();
+    const next = applyClose(this.current, code);
+    // Refus fatal : aucune reconnexion, donc ni délai ni tirage d'aléa.
+    if (next.status === "rejected") {
+      this.emit(next);
+      return;
+    }
+    const delay = this.backoff();
+    this.emit(next);
+    this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
+  }
+
+  private scheduleReconnect(): void {
+    const delay = this.backoff();
+    this.emit(markDisconnected(this.current));
+    this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
+  }
+
+  private backoff(): number {
+    return computeBackoff(this.current.attempt, () => this.deps.random.next());
+  }
+
+  private armWatchdog(): void {
+    this.clearWatchdog();
+    this.cancelWatchdog = this.deps.scheduler.schedule(HEARTBEAT_TIMEOUT_MS, () => {
+      // Aucun message depuis trop longtemps : connexion morte.
+      this.release(undefined);
+      this.scheduleReconnect();
+    });
+  }
+
+  private clearWatchdog(): void {
+    this.cancelWatchdog?.();
+    this.cancelWatchdog = null;
+  }
+
+  private clearTimers(): void {
+    this.cancelReconnect?.();
+    this.cancelReconnect = null;
+    this.clearWatchdog();
+  }
+
+  /** Abandonne la connexion courante en la fermant ; l'échec de fermeture est sans importance. */
+  private release(code: number | undefined): void {
+    const handle = this.session?.handle;
+    this.session = null;
+    if (!handle) return;
+    try {
+      handle.close(code);
+    } catch {
+      // déjà fermée
+    }
+  }
+}

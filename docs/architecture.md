@@ -56,7 +56,7 @@ Les flèches vont toujours vers le domaine. **Jamais l'inverse.**
 | `application`         | relatifs **résolus** dans `domain` ou `application`, web : `@/features/<ctx>/(domain\|application)/…`, `@open-space/shared…`, `vitest` et `src/testing/**` (tests uniquement), bridge : `node:path` et `node:path/posix` (calcul pur) | tout le reste : SDK, `ws`, tout autre module Node (`node:crypto`, `node:fs`…), React, Next, toute bibliothèque tierce ; `infrastructure` / `interface` / `ui` / code non migré ; `import()` dynamique ; globals et appels à effet ; `vi.mock` dans les tests |
 | `infrastructure`      | tout ce qui précède + bibliothèques techniques                                                                                                                                                                                        | (convention) `interface` / `ui`                                                                                                                                                                                                                              |
 | `interface` / `ui`    | tout ce qui précède                                                                                                                                                                                                                   | —                                                                                                                                                                                                                                                            |
-| racine de composition | tout (`apps/bridge/src/composition.ts` et `index.ts`, hooks React de composition)                                                                                                                                                     | —                                                                                                                                                                                                                                                            |
+| racine de composition | tout (`apps/bridge/src/composition.ts` et `index.ts`, `compose-bridge-connection.ts` côté web)                                                                                                                                        | —                                                                                                                                                                                                                                                            |
 
 **Globals et appels à effet**, interdits dans `domain` et `application` (bridge et web) : `process`,
 `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `setImmediate`, `clearImmediate`,
@@ -84,7 +84,7 @@ contrats) : le cœur importe `@open-space/shared/domain`.
   - `no-restricted-globals`, `no-restricted-properties`, `no-restricted-syntax` (`new Date()` sans
     argument, `ImportExpression` : tout `import()` dynamique est refusé) ;
   - `vi.mock` interdit dans `**/application/**/*.test.{ts,tsx}` (doubles de ports à la place).
-  - **Doubles de tests** (bridge) : les fichiers `**/*.test.ts` de `domain/` et `application/`
+  - **Doubles de tests** (bridge et web) : les fichiers `**/*.test.ts` de `domain/` et `application/`
     peuvent importer `src/testing/**` (faux en mémoire des ports : `FakeAgentSessionLauncher`,
     `InMemoryWorkspaceFileSystem`, `RecordingEventPublisher`…). Le code de **production** de ces
     couches ne le peut pas (la règle `layers/allowed-imports` a un bloc dédié aux tests dans
@@ -264,14 +264,14 @@ WebSocket écoutant encore à ce moment-là.
 
 ### Web — ports sortants
 
-| Port              | Signature indicative                                                                                                                                                                                                          | Adapter                                                                                                                                                       |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BridgeTransport` | `open(url: string, handlers: { onOpen(): void; onSignal(s: ConnectionSignal): void; onClose(code: number): void }): TransportHandle` ; `TransportHandle = { send(command: BridgeCommand): void; close(code?: number): void }` | `infrastructure/browser-websocket-transport.ts` (`WebSocket`, `JSON`, `parseBridgeEvent`, `BridgeCommand` → `AppCommand`, `BridgeEvent` → `ConnectionSignal`) |
-| `PairingStore`    | `load(): Pairing \| null` ; `save(pairing: Pairing): void` ; `forgetToken(): void`                                                                                                                                            | `infrastructure/local-storage-pairing-store.ts`                                                                                                               |
-| `Clock`           | `now(): number`                                                                                                                                                                                                               | `infrastructure/system-clock.ts`                                                                                                                              |
-| `Scheduler`       | `schedule(delayMs: number, task: () => void): () => void`                                                                                                                                                                     | `infrastructure/browser-scheduler.ts`                                                                                                                         |
-| `Random`          | `next(): number` (dans `[0, 1[`, jitter)                                                                                                                                                                                      | `infrastructure/math-random.ts`                                                                                                                               |
-| `BridgeEndpoint`  | `defaultPort(): number` ; `urlFor(port: number): string` (`ws://127.0.0.1:<port>`)                                                                                                                                            | `infrastructure/bridge-endpoint.ts` (`NEXT_PUBLIC_BRIDGE_PORT`)                                                                                               |
+| Port              | Signature indicative                                                                                                                                                                                                                              | Adapter                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BridgeTransport` | `open(url: string, handlers: { onOpen(): void; onActivity(): void; onSignal(s: ConnectionSignal): void; onClose(code: number): void }): TransportHandle` ; `TransportHandle = { send(command: BridgeCommand): void; close(code?: number): void }` | `infrastructure/browser-websocket-transport.ts` (`WebSocket`, `JSON`, `parseBridgeEvent`, `BridgeCommand` → `AppCommand`, `BridgeEvent` → `ConnectionSignal`) |
+| `PairingStore`    | `load(): SavedPairing` (`{ token, port \| null }`) ; `save(pairing: Pairing): void` ; `forgetToken(): void`                                                                                                                                       | `infrastructure/local-storage-pairing-store.ts`                                                                                                               |
+| `Clock`           | `now(): number`                                                                                                                                                                                                                                   | `infrastructure/system-clock.ts`                                                                                                                              |
+| `Scheduler`       | `schedule(delayMs: number, task: () => void): () => void`                                                                                                                                                                                         | `infrastructure/browser-scheduler.ts`                                                                                                                         |
+| `Random`          | `next(): number` (dans `[0, 1[`, jitter)                                                                                                                                                                                                          | `infrastructure/math-random.ts`                                                                                                                               |
+| `BridgeEndpoint`  | `defaultPort(): number` ; `urlFor(port: number): string` (`ws://127.0.0.1:<port>`)                                                                                                                                                                | `infrastructure/bridge-endpoint.ts` (`NEXT_PUBLIC_BRIDGE_PORT`)                                                                                               |
 
 Le port parle **uniquement en termes du domaine** ; l'adapter traduit dans les deux sens vers les DTO
 de `contracts/` (interdits en `application`) :
@@ -281,6 +281,10 @@ de `contracts/` (interdits en `application`) :
   construit l'`AppCommand` (`app.hello` avec `PROTOCOL_VERSION`, etc.).
 - `ConnectionSignal` (domaine) : `Hello { protocolVersion, bridgeVersion }` \| `Rejected { reason,
 protocolVersion }` \| `Heartbeat`.
+- `onActivity` signale tout message valide (preuve de vie qui réarme le chien de garde), même s'il
+  n'est pas un `ConnectionSignal` ; les codes de fermeture fatals (4001, 4002) sont dupliqués dans le
+  domaine (`FATAL_CLOSE_CODES`, les contrats lui sont interdits) et un test d'infrastructure vérifie
+  qu'ils restent égaux à `BRIDGE_CLOSE_CODES`.
 - Les autres `BridgeEvent` ne traversent pas ce port : l'adapter les traduit et les route vers les
   ports des contextes qui les consomment (définis dans leurs issues), chacun avec ses propres types
   de domaine.
@@ -345,19 +349,28 @@ src/
                                 connection-state.ts (BridgeState, transitions, refus fatal),
                                 commands.ts (BridgeCommand), signals.ts (ConnectionSignal)
       application/              ports.ts, bridge-connection.ts (ouverture, chien de garde,
-                                reconnexion, hello, envoi)
-      infrastructure/           browser-websocket-transport.ts, local-storage-pairing-store.ts,
+                                reconnexion, hello, envoi), cas d'usage : connect-to-bridge.ts,
+                                disconnect-from-bridge.ts, load-pairing.ts, forget-token.ts,
+                                observe-bridge-connection.ts (requête : état courant, abonnement)
+      infrastructure/           browser-websocket-transport.ts, protocol-mapper.ts (DTO ⇄ domaine),
+                                parse-bridge-event.ts, local-storage-pairing-store.ts,
                                 bridge-endpoint.ts, browser-scheduler.ts, system-clock.ts,
-                                browser-environment.ts (détection Safari)
-      ui/                       bridge-status-panel.tsx, use-bridge-connection.ts (hook = composition)
+                                math-random.ts, browser-environment.ts (détection Safari)
+      ui/                       bridge-status-panel.tsx, bridge-status-view.ts (libellés et règles
+                                d'affichage pures), use-bridge-connection.ts (hook React, n'appelle
+                                que les cas d'usage), compose-bridge-connection.ts (racine de
+                                composition : instancie adapters, session et cas d'usage)
     agent-sessions/ permissions/ organisation/   (à venir, même découpage)
   shared/ui/                    composants d'interface génériques (à venir)
-  testing/                      doubles de ports (hors seuil)
+  testing/                      doubles de ports (hors seuil) : FakeBridgeTransport, ManualScheduler (temps
+                                virtuel), FakeClock, FixedRandom, InMemoryPairingStore, FakeBridgeEndpoint
 ```
 
 Règles propres au web : `"use client"` uniquement dans `ui/` (et `app/` si nécessaire) ; `domain` et
 `application` sont importables côté serveur comme côté client puisqu'ils n'utilisent ni React ni le
-navigateur ; un hook React est un adapter `ui` qui instancie les adapters et appelle l'application.
+navigateur ; un hook React est un adapter `ui` qui appelle les cas d'usage, la composition (instanciation
+des adapters) étant dans `compose-*.ts`. Les tests importent les doubles de `src/testing/` par chemin relatif
+(pas d'alias `@/testing`) ; les doubles importent les ports via `@/features/...`.
 
 ## TDD
 
@@ -476,6 +489,13 @@ composition) et `testing/`. Arborescence réelle conforme à la cible ci-dessus,
 devient l'adapter `browser-websocket-transport` ; (3) adapters `localStorage` et endpoint ; (4)
 déplacer composant et hook dans `ui/`, mettre à jour `page.tsx`, supprimer `lib/` et `components/`.
 Le comportement visible (statuts, messages, reconnexion) reste identique à chaque étape.
+
+Avancement (#26) : **terminé** (étapes 1 à 4). `lib/` et `components/` sont supprimés ; `src/app` ne
+garde que le routage. Écarts avec la cible ci-dessus : `application/` contient en plus les cas d'usage
+`connect-to-bridge.ts`, `disconnect-from-bridge.ts`, `forget-token.ts`, `load-pairing.ts` (la session
+est la classe `BridgeConnection`) ; `infrastructure/` découpe `parse-bridge-event.ts` et
+`protocol-mapper.ts` (traduction DTO ⇄ domaine) ; `ui/` ajoute `bridge-status-view.ts` (libellés et
+messages purs, testés) et `compose-bridge-connection.ts` (racine de composition de la fonctionnalité).
 
 ## Conséquences
 
