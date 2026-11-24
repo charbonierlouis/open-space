@@ -74,8 +74,22 @@ export function fitZoom(
   const diagonal = (room.width + room.depth) * Math.SQRT1_2;
   const projectedWidth = diagonal;
   const projectedHeight =
-    diagonal * Math.sin(Math.PI / 2 - ISOMETRIC_POLAR) + room.wallHeight * Math.sin(ISOMETRIC_POLAR);
+    diagonal * Math.sin(Math.PI / 2 - ISOMETRIC_POLAR) +
+    room.wallHeight * Math.sin(ISOMETRIC_POLAR);
   const fit =
     FIT_MARGIN * Math.min(viewport.width / projectedWidth, viewport.height / projectedHeight);
   return clampToRange(fit, range.min, range.max);
+}
+
+/** Position `[x, y, z]` d'une caméra à `distance` de l'origine pour un azimut et un angle polaire. */
+export function orbitPosition(
+  azimuth: number,
+  polar: number,
+  distance: number,
+): [number, number, number] {
+  return [
+    distance * Math.sin(polar) * Math.sin(azimuth),
+    distance * Math.cos(polar),
+    distance * Math.sin(polar) * Math.cos(azimuth),
+  ];
 }
