@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
-import { DOT, LABELS, heartbeatText, rejectionMessage } from "./bridge-status-view";
+import { DOT, LABELS, heartbeatText, rejectionMessage, shouldShowSafariHint } from "./bridge-status-view";
 
 const state = (patch: Partial<BridgeState>): BridgeState => ({ ...INITIAL_BRIDGE_STATE, ...patch });
 
@@ -71,6 +71,29 @@ describe("heartbeatText", () => {
   it("connecté avec battement : heure du dernier", () => {
     expect(heartbeatText(state({ status: "connected", lastHeartbeat: 1_700_000_000_000 }))).toMatch(
       /^Dernier battement reçu à \d{2}:\d{2}:\d{2}$/,
+    );
+  });
+});
+
+describe("shouldShowSafariHint", () => {
+  const failing = state({ status: "disconnected", attempt: 1 });
+
+  it("vrai sous Safari, en https, après une tentative échouée", () => {
+    expect(shouldShowSafariHint(failing, true, "https:")).toBe(true);
+    expect(shouldShowSafariHint(state({ status: "connecting", attempt: 2 }), true, "https:")).toBe(
+      true,
+    );
+  });
+
+  it("faux hors Safari, hors https, sans tentative ou si le statut n'est pas en échec", () => {
+    expect(shouldShowSafariHint(failing, false, "https:")).toBe(false);
+    expect(shouldShowSafariHint(failing, true, "http:")).toBe(false);
+    expect(shouldShowSafariHint({ ...failing, attempt: 0 }, true, "https:")).toBe(false);
+    expect(shouldShowSafariHint(state({ status: "connected", attempt: 1 }), true, "https:")).toBe(
+      false,
+    );
+    expect(shouldShowSafariHint(state({ status: "rejected", attempt: 1 }), true, "https:")).toBe(
+      false,
     );
   });
 });

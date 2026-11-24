@@ -96,6 +96,36 @@ describe("BridgeConnection", () => {
     expect(transport.connections).toHaveLength(1);
   });
 
+  it("bridge.rejected invalid_token suivi d'une fermeture 1006 -> rejected, sans reconnexion", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(rejected("invalid_token"));
+    transport.last.serverClose(1006);
+    expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+    scheduler.advance(10 * 60_000);
+    expect(transport.connections).toHaveLength(1);
+  });
+
+  it("un refus fatal ne consomme pas l'aléa du backoff", () => {
+    let draws = 0;
+    connection = new BridgeConnection({
+      transport,
+      scheduler,
+      clock,
+      random: {
+        next: () => {
+          draws += 1;
+          return 1;
+        },
+      },
+    });
+    connection.subscribe((s) => states.push(s));
+    connection.start(URL, "tok");
+    transport.last.serverClose(4001);
+    expect(current().status).toBe("rejected");
+    expect(draws).toBe(0);
+  });
+
   it("fermeture 4004 -> reconnexion automatique après 1 s", () => {
     connection.start(URL, "tok");
     transport.last.open();
