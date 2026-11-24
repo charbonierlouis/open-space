@@ -13,30 +13,42 @@ cp "$file" "$backup"
 restore() { cp "$backup" "$file"; rm -f "$backup"; }
 trap restore EXIT
 
+# Applique une mutation et s'arrête si le motif n'existe plus (script à mettre à jour), pour ne
+# jamais accuser le cache turbo à tort.
+mutate() { # fichier motif remplacement
+  grep -qF "$2" "$1" || { echo "ÉCHEC : mutation introuvable dans $1 (« $2 ») : mettre à jour le script"; exit 1; }
+  sed -i.orig "s/$2/$3/" "$1" && rm -f "$1.orig"
+}
+
 pnpm typecheck >/dev/null 2>&1 || { echo "ÉCHEC : le typecheck initial doit passer"; exit 1; }
 
 # Modification cassante : les identifiants deviennent des nombres.
-sed -i.orig 's/export type Id = string;/export type Id = number;/' "$file" && rm -f "$file.orig"
+mutate "$file" "export type Id = string;" "export type Id = number;"
 if pnpm typecheck >/dev/null 2>&1; then
   echo "ÉCHEC : pnpm typecheck passe malgré une erreur introduite dans packages/shared (cache turbo)"
   exit 1
 fi
 
-# Les tâches build et test des apps doivent aussi voir le changement (pas de cache hit).
-for task in build test; do
-  if pnpm exec turbo run "$task" --dry=json 2>/dev/null \
-    | node -e '
-        const plan = JSON.parse(require("fs").readFileSync(0, "utf8"));
-        const apps = plan.tasks.filter((t) => t.package !== "@open-space/shared" && t.task === process.argv[1]);
-        const deps = apps.every((t) => (t.dependencies ?? []).some((d) => d.startsWith("@open-space/shared#")));
-        process.exit(deps ? 0 : 1);
-      ' "$task"; then
-    :
-  else
-    echo "ÉCHEC : la tâche $task des apps ne dépend pas de packages/shared (cache turbo)"
-    exit 1
-  fi
-done
+# Le hash des tâches typecheck, build et test de CHAQUE app doit changer quand shared change :
+# sinon turbo rejouerait un résultat périmé depuis son cache.
+hashes() {
+  pnpm exec turbo run typecheck build test --dry=json 2>/dev/null | node -e '
+    const plan = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const apps = plan.tasks.filter((t) => t.package !== "@open-space/shared");
+    if (apps.length < 6) { console.error("plan turbo inattendu"); process.exit(1); }
+    for (const t of apps) console.log(t.taskId + " " + t.hash);
+  '
+}
+mutated=$(hashes)
+cp "$backup" "$file"
+original=$(hashes)
+mutate "$file" "export type Id = string;" "export type Id = number;"
+stale=$(comm -12 <(echo "$original" | sort) <(echo "$mutated" | sort) || true)
+if [ -n "$stale" ]; then
+  echo "ÉCHEC : ces tâches ne sont pas invalidées par une modification de packages/shared (cache turbo) :"
+  echo "$stale"
+  exit 1
+fi
 
 # Une erreur de type dans un composant .tsx du web (cas de la PR #29) doit aussi être vue
 # par `pnpm typecheck`, sans `build`.
@@ -45,7 +57,7 @@ backup=$(mktemp)
 web=apps/web/src/features/bridge-connection/ui/bridge-status-view.ts
 cp "$web" "$backup"
 file=$web
-sed -i.orig 's/protocol: string | null/protocol: string/' "$web" && rm -f "$web.orig"
+mutate "$web" "protocol: string | null" "protocol: string"
 if pnpm typecheck >/dev/null 2>&1; then
   echo "ÉCHEC : pnpm typecheck ne détecte pas une erreur de type côté web"
   exit 1
