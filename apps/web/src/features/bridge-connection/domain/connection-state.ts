@@ -1,0 +1,116 @@
+import type { RejectionReason } from "@open-space/shared/domain";
+import type { ConnectionSignal } from "./signals";
+
+/** Statut de la connexion au bridge local. */
+export type BridgeStatus =
+  /** Aucune connexion demandée (ou déconnexion volontaire). */
+  | "idle"
+  /** Ouverture ou handshake en cours. */
+  | "connecting"
+  /** `bridge.hello` reçu : session authentifiée. */
+  | "connected"
+  /** Connexion perdue, une reconnexion automatique est programmée. */
+  | "disconnected"
+  /** Refus d'appairage : pas de reconnexion automatique, l'utilisateur doit agir. */
+  | "rejected";
+
+export interface BridgeState {
+  status: BridgeStatus;
+  /** Version du bridge, connue une fois connecté. */
+  bridgeVersion: string | null;
+  /** Instant (ms) du dernier battement reçu. */
+  lastHeartbeat: number | null;
+  /** Raison du refus quand `status === "rejected"`. */
+  rejection: RejectionReason | null;
+  /** Version du protocole annoncée par le bridge lors d'un refus. */
+  bridgeProtocolVersion: number | null;
+  /** Nombre de tentatives de reconnexion consécutives. */
+  attempt: number;
+  /** Code de la dernière fermeture, pour le diagnostic. */
+  lastCloseCode: number | null;
+}
+
+export const INITIAL_BRIDGE_STATE: BridgeState = {
+  status: "idle",
+  bridgeVersion: null,
+  lastHeartbeat: null,
+  rejection: null,
+  bridgeProtocolVersion: null,
+  attempt: 0,
+  lastCloseCode: null,
+};
+
+/**
+ * Codes de fermeture annonçant un refus fatal. Dupliqués de `BRIDGE_CLOSE_CODES` (contrats, interdits
+ * dans le domaine) ; un test d'infrastructure vérifie qu'ils restent identiques.
+ */
+export const FATAL_CLOSE_CODES: Readonly<Record<number, RejectionReason>> = {
+  4001: "invalid_token",
+  4002: "protocol_mismatch",
+};
+
+const isFatal = (reason: RejectionReason | null): reason is RejectionReason =>
+  reason === "invalid_token" || reason === "protocol_mismatch";
+
+/** Ouverture (ou réouverture) de la connexion : un refus précédent est oublié. */
+export function startConnecting(state: BridgeState): BridgeState {
+  return { ...state, status: "connecting", rejection: null };
+}
+
+/** Effet d'un signal du bridge ; `now` est l'instant de réception (horloge fournie par l'appelant). */
+export function applySignal(
+  state: BridgeState,
+  signal: ConnectionSignal,
+  now: number,
+): BridgeState {
+  switch (signal.type) {
+    case "hello":
+      return {
+        ...state,
+        status: "connected",
+        bridgeVersion: signal.bridgeVersion,
+        rejection: null,
+        bridgeProtocolVersion: signal.protocolVersion,
+        attempt: 0,
+      };
+    case "rejected":
+      return { ...state, rejection: signal.reason, bridgeProtocolVersion: signal.protocolVersion };
+    case "heartbeat":
+      return { ...state, lastHeartbeat: now };
+  }
+}
+
+/**
+ * Connexion perdue sans refus (fermeture, chien de garde, échec d'ouverture) : une reconnexion est
+ * due. Les informations de session (version, dernier battement) ne valent plus rien hors connexion.
+ */
+export function markDisconnected(state: BridgeState): BridgeState {
+  return {
+    ...state,
+    status: "disconnected",
+    attempt: state.attempt + 1,
+    bridgeVersion: null,
+    lastHeartbeat: null,
+  };
+}
+
+/**
+ * Fermeture par le bridge. Le refus est fatal s'il est annoncé par le code de fermeture OU par
+ * `bridge.rejected` déjà reçu (la fermeture peut arriver avec un autre code, ex. 1006) : on ne
+ * retente pas en boucle. Sinon la reconnexion est due.
+ */
+export function applyClose(state: BridgeState, code: number): BridgeState {
+  const closed = { ...state, lastCloseCode: code };
+  const fatalReason =
+    FATAL_CLOSE_CODES[code] ?? (isFatal(state.rejection) ? state.rejection : null);
+  if (fatalReason) {
+    return {
+      ...closed,
+      status: "rejected",
+      rejection: fatalReason,
+      bridgeVersion: null,
+      lastHeartbeat: null,
+    };
+  }
+  return markDisconnected(closed);
+}

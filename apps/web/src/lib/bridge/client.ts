@@ -1,51 +1,24 @@
 import {
-  BRIDGE_CLOSE_CODES,
   BRIDGE_EVENT_TYPES,
   HEARTBEAT_TIMEOUT_MS,
   PROTOCOL_VERSION,
   type AppCommand,
   type BridgeEvent,
-  type RejectionReason,
 } from "@open-space/shared";
+import { computeBackoff as domainBackoff } from "@/features/bridge-connection/domain/backoff";
+import {
+  INITIAL_BRIDGE_STATE,
+  applyClose,
+  applySignal,
+  markDisconnected,
+  startConnecting,
+  type BridgeState,
+  type BridgeStatus,
+} from "@/features/bridge-connection/domain/connection-state";
 
-/** Statut de la connexion au bridge local. */
-export type BridgeStatus =
-  /** Aucune connexion demandée (ou déconnexion volontaire). */
-  | "idle"
-  /** Ouverture ou handshake en cours. */
-  | "connecting"
-  /** `bridge.hello` reçu : session authentifiée. */
-  | "connected"
-  /** Connexion perdue, une reconnexion automatique est programmée. */
-  | "disconnected"
-  /** Refus d'appairage : pas de reconnexion automatique, l'utilisateur doit agir. */
-  | "rejected";
-
-export interface BridgeState {
-  status: BridgeStatus;
-  /** Version du bridge, connue une fois connecté. */
-  bridgeVersion: string | null;
-  /** Horodatage (ms) du dernier `bridge.heartbeat` reçu. */
-  lastHeartbeat: number | null;
-  /** Raison du refus quand `status === "rejected"`. */
-  rejection: RejectionReason | null;
-  /** Version du protocole annoncée par le bridge lors d'un refus. */
-  bridgeProtocolVersion: number | null;
-  /** Nombre de tentatives de reconnexion consécutives. */
-  attempt: number;
-  /** Code de la dernière fermeture, pour le diagnostic. */
-  lastCloseCode: number | null;
-}
-
-export const INITIAL_BRIDGE_STATE: BridgeState = {
-  status: "idle",
-  bridgeVersion: null,
-  lastHeartbeat: null,
-  rejection: null,
-  bridgeProtocolVersion: null,
-  attempt: 0,
-  lastCloseCode: null,
-};
+// Façade temporaire (migration #26) : l'état vit désormais dans le domaine.
+export { INITIAL_BRIDGE_STATE };
+export type { BridgeState, BridgeStatus };
 
 /** Sous-ensemble de l'API WebSocket du navigateur utilisé par le client (permet de le simuler). */
 export interface WebSocketLike {
@@ -98,15 +71,14 @@ export function parseBridgeEvent(data: unknown): BridgeEvent | null {
   return value as BridgeEvent;
 }
 
-/** Délai de reconnexion : backoff exponentiel plafonné, avec jitter (50 % à 100 % du délai). */
+/** Délai de reconnexion (façade : la politique vit dans le domaine). */
 export function computeBackoff(
   attempt: number,
   baseMs = 1_000,
   maxMs = 30_000,
   random: () => number = Math.random,
 ): number {
-  const raw = Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt));
-  return Math.round(raw * (0.5 + random() * 0.5));
+  return domainBackoff(attempt, random, baseMs, maxMs);
 }
 
 export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
@@ -129,8 +101,8 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
   let watchdog: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
 
-  const update = (patch: Partial<BridgeState>) => {
-    state = { ...state, ...patch };
+  const emit = (next: BridgeState) => {
+    state = next;
     onState(state);
   };
 
@@ -146,14 +118,8 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
   };
 
   const scheduleReconnect = () => {
-    const delay = computeBackoff(state.attempt, baseDelayMs, maxDelayMs, random);
-    // Les informations de session (version, dernier battement) ne valent plus rien hors connexion.
-    update({
-      status: "disconnected",
-      attempt: state.attempt + 1,
-      bridgeVersion: null,
-      lastHeartbeat: null,
-    });
+    const delay = domainBackoff(state.attempt, random, baseDelayMs, maxDelayMs);
+    emit(markDisconnected(state));
     reconnectTimer = setTimeout(open, delay);
   };
 
@@ -178,7 +144,7 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
   function open() {
     if (stopped) return;
     reconnectTimer = null;
-    update({ status: "connecting", rejection: null });
+    emit(startConnecting(state));
     let ws: WebSocketLike;
     try {
       ws = new Impl(url);
@@ -199,17 +165,27 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
       if (!event) return;
       armWatchdog();
       if (event.type === "bridge.hello") {
-        update({
-          status: "connected",
-          bridgeVersion: event.bridgeVersion,
-          rejection: null,
-          bridgeProtocolVersion: event.protocolVersion,
-          attempt: 0,
-        });
+        emit(
+          applySignal(
+            state,
+            {
+              type: "hello",
+              protocolVersion: event.protocolVersion,
+              bridgeVersion: event.bridgeVersion,
+            },
+            now(),
+          ),
+        );
       } else if (event.type === "bridge.rejected") {
-        update({ rejection: event.reason, bridgeProtocolVersion: event.protocolVersion });
+        emit(
+          applySignal(
+            state,
+            { type: "rejected", reason: event.reason, protocolVersion: event.protocolVersion },
+            now(),
+          ),
+        );
       } else if (event.type === "bridge.heartbeat") {
-        update({ lastHeartbeat: now() });
+        emit(applySignal(state, { type: "heartbeat" }, now()));
       }
       onEvent?.(event);
     };
@@ -223,28 +199,14 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
       socket = null;
       if (watchdog) clearTimeout(watchdog);
       watchdog = null;
-      update({ lastCloseCode: ev.code });
-      // Le refus est fatal s'il est annoncé par le code de fermeture OU par `bridge.rejected`
-      // (la fermeture peut arriver avec un autre code, ex. 1006) : on ne retente pas en boucle.
-      const fatalReason: RejectionReason | null =
-        ev.code === BRIDGE_CLOSE_CODES.invalid_token
-          ? "invalid_token"
-          : ev.code === BRIDGE_CLOSE_CODES.protocol_mismatch
-            ? "protocol_mismatch"
-            : state.rejection === "invalid_token" || state.rejection === "protocol_mismatch"
-              ? state.rejection
-              : null;
-      if (fatalReason) {
+      const delay = domainBackoff(state.attempt, random, baseDelayMs, maxDelayMs);
+      const next = applyClose(state, ev.code);
+      emit(next);
+      if (next.status === "rejected") {
         stopped = true;
-        update({
-          status: "rejected",
-          rejection: fatalReason,
-          bridgeVersion: null,
-          lastHeartbeat: null,
-        });
         return;
       }
-      if (!stopped) scheduleReconnect();
+      if (!stopped) reconnectTimer = setTimeout(open, delay);
     };
   }
 
