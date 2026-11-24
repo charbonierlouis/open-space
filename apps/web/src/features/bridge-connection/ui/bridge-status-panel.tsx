@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { isValidPort } from "../domain/pairing";
+import { isTokenTooLong, isValidPort } from "../domain/pairing";
 import { currentOrigin, currentProtocol, isSafari } from "../infrastructure/browser-environment";
 import {
   DOT,
   LABELS,
+  TOKEN_HELP,
   heartbeatText,
   rejectionMessage,
   shouldShowSafariHint,
+  tokenTooLongMessage,
 } from "./bridge-status-view";
 import { useBridgeConnection } from "./use-bridge-connection";
 
@@ -44,7 +46,8 @@ export function BridgeStatusPanel() {
 
   const portNumber = Number(port);
   const portInvalid = port !== "" && !isValidPort(portNumber);
-  const canSubmit = token.trim() !== "" && !portInvalid && port !== "";
+  const tokenTooLong = isTokenTooLong(token);
+  const canSubmit = token.trim() !== "" && !tokenTooLong && !portInvalid && port !== "";
   const showSafariHint = shouldShowSafariHint(state, safari, currentProtocol());
   const origin = currentOrigin();
 
@@ -122,14 +125,24 @@ export function BridgeStatusPanel() {
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="Collez le token affiché par le bridge"
-                aria-describedby={`${uid}-token-help`}
+                aria-invalid={tokenTooLong}
+                aria-describedby={
+                  tokenTooLong ? `${uid}-token-help ${uid}-token-err` : `${uid}-token-help`
+                }
                 className={input}
               />
               <p id={`${uid}-token-help`} className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                Le token n&apos;est gardé que pour la session du navigateur : il est à recoller à
-                chaque réouverture, pour qu&apos;un script malveillant ne puisse pas le récupérer
-                durablement.
+                {TOKEN_HELP}
               </p>
+              {tokenTooLong && (
+                <p
+                  id={`${uid}-token-err`}
+                  role="alert"
+                  className="mt-1 text-xs text-red-700 dark:text-red-400"
+                >
+                  {tokenTooLongMessage()}
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor={`${uid}-port`} className="mb-1 block text-xs font-medium">

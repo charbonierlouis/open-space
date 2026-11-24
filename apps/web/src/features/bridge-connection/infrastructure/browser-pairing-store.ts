@@ -16,8 +16,10 @@ type StorageSource = StorageLike | (() => StorageLike);
 const resolver = (source: StorageSource) => (typeof source === "function" ? source : () => source);
 
 /**
- * Appairage dans le stockage du navigateur : le token (secret) va en `sessionStorage`, effacé à la
- * fermeture du navigateur, pour qu'un script malveillant ne puisse pas le récupérer durablement ;
+ * Appairage dans le stockage du navigateur : le token (secret) va en `sessionStorage`, propre à
+ * chaque onglet : un nouvel onglet doit le recoller (seule la duplication d'onglet le recopie) et il
+ * disparaît à la fermeture de l'onglet, sauf restauration de session du navigateur. Un script
+ * malveillant ne peut ainsi pas le récupérer durablement ;
  * le port (non secret) reste en `localStorage`. L'ancien token persistant de `localStorage`
  * (avant #21) est supprimé, jamais recopié. Toute erreur du stockage (navigation privée, politique
  * du navigateur) est ignorée : l'appairage reste valable pour la session. Les stockages sont
