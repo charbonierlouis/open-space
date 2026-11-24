@@ -20,7 +20,11 @@ export interface TransportHandle {
   close(code?: number): void;
 }
 
-/** Ouvre une connexion au bridge. L'adapter traduit `BridgeCommand` / `ConnectionSignal` ⇄ DTO. */
+/**
+ * Ouvre une connexion au bridge. L'adapter traduit `BridgeCommand` / `ConnectionSignal` ⇄ DTO.
+ * Contrat de minutage : aucun callback n'est délivré pendant `open()` (ils arrivent après son
+ * retour), afin que l'appelant dispose du `TransportHandle` avant le premier événement.
+ */
 export interface BridgeTransport {
   open(url: string, handlers: TransportHandlers): TransportHandle;
 }
@@ -37,7 +41,10 @@ export interface Clock {
 }
 
 export interface Scheduler {
-  /** Programme `task` dans `delayMs` ; renvoie l'annulation. */
+  /**
+   * Programme `task` dans `delayMs` ; renvoie l'annulation. Une tâche annulée ne s'exécute jamais
+   * (même si l'annulation survient pendant l'exécution d'une autre tâche de la même échéance).
+   */
   schedule(delayMs: number, task: () => void): () => void;
 }
 

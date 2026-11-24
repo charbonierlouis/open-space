@@ -3,7 +3,13 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { isValidPort } from "../domain/pairing";
 import { currentOrigin, currentProtocol, isSafari } from "../infrastructure/browser-environment";
-import { DOT, LABELS, heartbeatText, rejectionMessage } from "./bridge-status-view";
+import {
+  DOT,
+  LABELS,
+  heartbeatText,
+  rejectionMessage,
+  shouldShowSafariHint,
+} from "./bridge-status-view";
 import { useBridgeConnection } from "./use-bridge-connection";
 
 export function BridgeStatusPanel() {
@@ -39,8 +45,7 @@ export function BridgeStatusPanel() {
   const portNumber = Number(port);
   const portInvalid = port !== "" && !isValidPort(portNumber);
   const canSubmit = token.trim() !== "" && !portInvalid && port !== "";
-  const failing = state.status === "disconnected" || state.status === "connecting";
-  const showSafariHint = safari && currentProtocol() === "https:" && state.attempt > 0 && failing;
+  const showSafariHint = shouldShowSafariHint(state, safari, currentProtocol());
   const origin = currentOrigin();
 
   const input =

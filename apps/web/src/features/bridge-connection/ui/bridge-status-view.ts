@@ -45,3 +45,13 @@ export function heartbeatText(state: BridgeState): string {
     ? `Dernier battement reçu à ${formatTime(state.lastHeartbeat)}`
     : "En attente du premier battement…";
 }
+
+/** Indice Safari : ws:// depuis une page https est souvent bloqué ; utile après un échec. */
+export function shouldShowSafariHint(
+  state: BridgeState,
+  isSafari: boolean,
+  protocol: string,
+): boolean {
+  const failing = state.status === "disconnected" || state.status === "connecting";
+  return isSafari && protocol === "https:" && state.attempt > 0 && failing;
+}

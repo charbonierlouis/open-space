@@ -112,12 +112,14 @@ export class BridgeConnection {
   private onClosed(code: number): void {
     this.handle = null;
     this.clearWatchdog();
-    const delay = this.backoff();
     const next = applyClose(this.current, code);
-    this.emit(next);
+    // Refus fatal : aucune reconnexion, donc ni délai ni tirage d'aléa.
     if (next.status === "rejected") {
+      this.emit(next);
       return;
     }
+    const delay = this.backoff();
+    this.emit(next);
     this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
   }
 

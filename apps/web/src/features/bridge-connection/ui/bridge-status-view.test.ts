@@ -1,7 +1,13 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
-import { DOT, LABELS, heartbeatText, rejectionMessage, shouldShowSafariHint } from "./bridge-status-view";
+import {
+  DOT,
+  LABELS,
+  heartbeatText,
+  rejectionMessage,
+  shouldShowSafariHint,
+} from "./bridge-status-view";
 
 const state = (patch: Partial<BridgeState>): BridgeState => ({ ...INITIAL_BRIDGE_STATE, ...patch });
 

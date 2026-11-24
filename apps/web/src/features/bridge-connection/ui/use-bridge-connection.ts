@@ -26,7 +26,12 @@ export function useBridgeConnection(): UseBridgeConnection {
   }));
   const [ready, setReady] = useState(false);
 
-  useEffect(() => services.connection.subscribe(setState), [services]);
+  useEffect(() => {
+    // Pousse l'état courant (il a pu changer avant l'abonnement), puis suit les changements.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronisation avec la session externe
+    setState(services.connection.state);
+    return services.connection.subscribe(setState);
+  }, [services]);
 
   const connect = useCallback(
     (token: string, port: number) => {
