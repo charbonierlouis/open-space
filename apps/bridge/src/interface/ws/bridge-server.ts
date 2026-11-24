@@ -12,6 +12,8 @@ import {
   isMessageTooLarge,
   MAX_MESSAGE_BYTES,
 } from "../../domain/connection/admission";
+import type { Clock } from "../../application/ports/clock";
+import type { Scheduler } from "../../application/ports/scheduler";
 import type { AuthenticateConnection } from "../../application/authenticate-connection";
 import type { Logger } from "../../application/ports/logger";
 import type { PairingSecrets } from "../../application/ports/pairing-secrets";
@@ -21,6 +23,11 @@ import type { CommandDispatcher } from "./command-dispatcher";
 import { parseAppCommand } from "./command-parser";
 
 export const BRIDGE_VERSION = "0.0.0";
+
+/** Délai laissé au client pour accuser une fermeture initiée par le bridge, avant coupure sèche. */
+export const REFUSAL_GRACE_MS = 1_000;
+/** Intervalle minimal entre deux messages de journal « saturé ». */
+const SATURATION_LOG_INTERVAL_MS = 60_000;
 
 export interface BridgeServer {
   /** Adresse d'écoute effective (toujours la boucle locale). */
@@ -41,6 +48,10 @@ export interface BridgeServerDeps {
   /** Génère le token d'appairage quand `config.token` est absent. */
   pairingSecrets: PairingSecrets;
   logger: Logger;
+  /** Minuteries : coupure des connexions refusées dont le client ne répond pas. */
+  scheduler: Scheduler;
+  /** Horloge : limite la fréquence du journal de saturation. */
+  clock: Clock;
   /** Arrête les sessions d'agents ; appelé à la fermeture, avant la coupure des connexions. */
   shutdown: () => Promise<void>;
 }
@@ -60,7 +71,7 @@ export function createBridgeServer(
   config: BridgeConfig,
   deps: BridgeServerDeps,
 ): Promise<BridgeServer> {
-  const { authenticate, dispatcher, logger } = deps;
+  const { authenticate, dispatcher, logger, scheduler, clock } = deps;
   const token = config.token ?? deps.pairingSecrets.generateToken();
   const allowedOrigins = new Set(config.allowedOrigins);
   const authenticated = new Set<WebSocket>();
@@ -82,15 +93,36 @@ export function createBridgeServer(
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
   };
 
-  const reject = (ws: WebSocket, reason: RejectionReason): void => {
-    send(ws, { type: "bridge.rejected", reason, protocolVersion: PROTOCOL_VERSION });
-    ws.close(BRIDGE_CLOSE_CODES[reason], reason);
+  /**
+   * Ferme une connexion refusée avant appairage : elle libère sa place immédiatement et, si le client
+   * n'accuse pas la fermeture (`close()` attend 30 s par défaut), elle est coupée après un court délai.
+   */
+  const refuse = (ws: WebSocket, code: number, reason: string): void => {
+    pending.delete(ws);
+    ws.close(code, reason);
+    const cancel = scheduler.schedule(REFUSAL_GRACE_MS, () => ws.terminate());
+    ws.once("close", cancel);
   };
 
+  const reject = (ws: WebSocket, reason: RejectionReason): void => {
+    send(ws, { type: "bridge.rejected", reason, protocolVersion: PROTOCOL_VERSION });
+    refuse(ws, BRIDGE_CLOSE_CODES[reason], reason);
+  };
+
+  let lastSaturationLog = Number.NEGATIVE_INFINITY;
+
   wss.on("connection", (ws) => {
+    // En tête, avant toute décision : une trame invalide (opcode réservé, > 1 Mo) émet 'error' même sur
+    // une connexion refusée ; sans écouteur, l'événement ferait planter le processus.
+    ws.on("error", () => ws.terminate());
     // Refus après l'upgrade (et non en HTTP) : le navigateur lit le code de fermeture 1013 et réessaie.
     if (admitConnection(pending.size) === "try_again_later") {
-      ws.close(1013, "Try Again Later");
+      const now = clock.now();
+      if (now - lastSaturationLog >= SATURATION_LOG_INTERVAL_MS) {
+        lastSaturationLog = now;
+        logger.info("Connexions en attente saturées : nouvelles connexions refusées (1013).");
+      }
+      refuse(ws, 1013, "Try Again Later");
       return;
     }
     pending.add(ws);
@@ -104,9 +136,11 @@ export function createBridgeServer(
     });
 
     ws.on("message", (data, isBinary) => {
+      // Avant appairage : plafond de 4 Ko. Après : `maxPayload` (1 Mo) coupe déjà dans ws ; ce test est une
+      // défense en profondeur si cette option venait à changer.
       if (isMessageTooLarge(rawLength(data), authenticated.has(ws))) {
         clearTimeout(handshakeTimer);
-        ws.close(1009, "Message too big");
+        refuse(ws, 1009, "Message too big");
         return;
       }
       if (isBinary) {
@@ -167,7 +201,6 @@ export function createBridgeServer(
       authenticated.delete(ws);
       pending.delete(ws);
     });
-    ws.on("error", () => ws.terminate());
   });
 
   return new Promise((resolve, reject) => {
