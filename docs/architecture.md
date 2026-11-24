@@ -56,7 +56,7 @@ Les flèches vont toujours vers le domaine. **Jamais l'inverse.**
 | `application`         | relatifs **résolus** dans `domain` ou `application`, web : `@/features/<ctx>/(domain\|application)/…`, `@open-space/shared…`, `vitest` et `src/testing/**` (tests uniquement), bridge : `node:path` et `node:path/posix` (calcul pur) | tout le reste : SDK, `ws`, tout autre module Node (`node:crypto`, `node:fs`…), React, Next, toute bibliothèque tierce ; `infrastructure` / `interface` / `ui` / code non migré ; `import()` dynamique ; globals et appels à effet ; `vi.mock` dans les tests |
 | `infrastructure`      | tout ce qui précède + bibliothèques techniques                                                                                                                                                                                        | (convention) `interface` / `ui`                                                                                                                                                                                                                              |
 | `interface` / `ui`    | tout ce qui précède                                                                                                                                                                                                                   | —                                                                                                                                                                                                                                                            |
-| racine de composition | tout (`apps/bridge/src/composition.ts` et `index.ts`, hooks React de composition)                                                                                                                                                     | —                                                                                                                                                                                                                                                            |
+| racine de composition | tout (`apps/bridge/src/composition.ts` et `index.ts`, `compose-bridge-connection.ts` côté web)                                                                                                                                        | —                                                                                                                                                                                                                                                            |
 
 **Globals et appels à effet**, interdits dans `domain` et `application` (bridge et web) : `process`,
 `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `setImmediate`, `clearImmediate`,
@@ -349,11 +349,16 @@ src/
                                 connection-state.ts (BridgeState, transitions, refus fatal),
                                 commands.ts (BridgeCommand), signals.ts (ConnectionSignal)
       application/              ports.ts, bridge-connection.ts (ouverture, chien de garde,
-                                reconnexion, hello, envoi)
-      infrastructure/           browser-websocket-transport.ts, local-storage-pairing-store.ts,
+                                reconnexion, hello, envoi), cas d'usage : connect-to-bridge.ts,
+                                disconnect-from-bridge.ts, load-pairing.ts, forget-token.ts
+      infrastructure/           browser-websocket-transport.ts, protocol-mapper.ts (DTO ⇄ domaine),
+                                parse-bridge-event.ts, local-storage-pairing-store.ts,
                                 bridge-endpoint.ts, browser-scheduler.ts, system-clock.ts,
-                                browser-environment.ts (détection Safari)
-      ui/                       bridge-status-panel.tsx, use-bridge-connection.ts (hook = composition)
+                                math-random.ts, browser-environment.ts (détection Safari)
+      ui/                       bridge-status-panel.tsx, bridge-status-view.ts (libellés et règles
+                                d'affichage pures), use-bridge-connection.ts (hook React, n'appelle
+                                que les cas d'usage), compose-bridge-connection.ts (racine de
+                                composition : instancie adapters, session et cas d'usage)
     agent-sessions/ permissions/ organisation/   (à venir, même découpage)
   shared/ui/                    composants d'interface génériques (à venir)
   testing/                      doubles de ports (hors seuil) : FakeBridgeTransport, ManualScheduler (temps
@@ -362,7 +367,9 @@ src/
 
 Règles propres au web : `"use client"` uniquement dans `ui/` (et `app/` si nécessaire) ; `domain` et
 `application` sont importables côté serveur comme côté client puisqu'ils n'utilisent ni React ni le
-navigateur ; un hook React est un adapter `ui` qui instancie les adapters et appelle l'application.
+navigateur ; un hook React est un adapter `ui` qui appelle les cas d'usage, la composition (instanciation
+des adapters) étant dans `compose-*.ts`. Les doubles de `src/testing/` s'importent par chemin relatif
+ou par `@/features/...` (pas d'alias `@/testing`).
 
 ## TDD
 

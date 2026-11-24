@@ -86,8 +86,8 @@ const FEATURES = `${escape(
     .split(path.sep)
     .join("/"),
 )}/[^/]+`;
-/** `src/testing` : doubles de ports en mémoire, importables par les tests de domain / application. */
-const TESTING = `${escape(
+/** `src` en chemin absolu POSIX, échappé ; `layerTarget(SRC, "testing")` désigne `src/testing` (doubles de ports en mémoire, importables par les tests de domain / application). */
+const SRC = `${escape(
   path
     .join(import.meta.dirname, "src")
     .split(path.sep)
@@ -169,7 +169,7 @@ const eslintConfig = defineConfig([
         "error",
         {
           layer: "domain (tests)",
-          relativeTargets: [layerTarget(FEATURES, "domain"), layerTarget(TESTING, "testing")],
+          relativeTargets: [layerTarget(FEATURES, "domain"), layerTarget(SRC, "testing")],
           packages: ["^@/features/[^/]+/domain/", SHARED, VITEST],
         },
       ],
@@ -185,7 +185,7 @@ const eslintConfig = defineConfig([
           relativeTargets: [
             layerTarget(FEATURES, "domain"),
             layerTarget(FEATURES, "application"),
-            layerTarget(TESTING, "testing"),
+            layerTarget(SRC, "testing"),
           ],
           packages: ["^@/features/[^/]+/(?:domain|application)/", SHARED, VITEST],
         },
@@ -204,13 +204,15 @@ const eslintConfig = defineConfig([
           relativeTargets: [
             layerTarget(FEATURES, "domain"),
             layerTarget(FEATURES, "application"),
-            layerTarget(TESTING, "testing"),
+            layerTarget(SRC, "testing"),
           ],
           packages: ["^@/features/[^/]+/(?:domain|application)/", SHARED, VITEST],
         },
       ],
+      "no-restricted-imports": ["error", { patterns: [P.react, P.next, P.node, P.contracts] }],
       "no-restricted-globals": ["error", ...effectGlobals],
       "no-restricted-properties": ["error", ...restrictedProperties, ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
     },
   },
   // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.

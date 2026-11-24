@@ -50,7 +50,7 @@ export function heartbeatText(state: BridgeState): string {
 export function shouldShowSafariHint(
   state: BridgeState,
   isSafari: boolean,
-  protocol: string,
+  protocol: string | null,
 ): boolean {
   const failing = state.status === "disconnected" || state.status === "connecting";
   return isSafari && protocol === "https:" && state.attempt > 0 && failing;
