@@ -52,6 +52,23 @@ describe("BridgeConnection", () => {
     expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "tok" }]);
   });
 
+  it("programme une reconnexion si le transport ferme de façon synchrone pendant open()", () => {
+    transport.duringOpen = (c) => c.serverClose(1006);
+    connection.start(URL, "tok");
+    expect(current().status).toBe("disconnected");
+    expect(scheduler.pendingDelays).toHaveLength(1);
+    transport.duringOpen = null;
+    scheduler.advance(60_000);
+    expect(transport.connections).toHaveLength(2);
+    expect(current().status).toBe("connecting");
+  });
+
+  it("envoie l'authentification si le transport s'ouvre de façon synchrone pendant open()", () => {
+    transport.duringOpen = (c) => c.open();
+    connection.start(URL, "tok");
+    expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "tok" }]);
+  });
+
   it("hello -> connected avec la version du bridge", () => {
     connection.start(URL, "tok");
     transport.last.open();

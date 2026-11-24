@@ -53,11 +53,14 @@ export class FakeBridgeTransport implements BridgeTransport {
   readonly connections: FakeConnection[] = [];
   /** Fait échouer les ouvertures (constructeur du WebSocket qui lève). */
   failOpen = false;
+  /** Appelé pendant `open()`, avant son retour : simule un transport qui délivre des callbacks synchrones. */
+  duringOpen: ((connection: FakeConnection) => void) | null = null;
 
   open(url: string, handlers: TransportHandlers): TransportHandle {
     if (this.failOpen) throw new Error("ouverture impossible");
     const connection = new FakeConnection(url, handlers);
     this.connections.push(connection);
+    this.duringOpen?.(connection);
     return connection;
   }
 
