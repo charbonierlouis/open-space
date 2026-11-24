@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { clampToRange, computeCameraBounds, fitZoom } from "./camera-bounds";
+import {
+  ISOMETRIC_AZIMUTH,
+  ISOMETRIC_POLAR,
+  clampToRange,
+  computeCameraBounds,
+  fitZoom,
+  orbitPosition,
+} from "./camera-bounds";
 
 const room = { width: 12, depth: 10, wallHeight: 3 };
 
@@ -56,5 +63,20 @@ describe("fitZoom", () => {
   it("reste dans les bornes de zoom, même pour une fenêtre dégénérée", () => {
     expect(fitZoom(room, { width: 0, height: 0 }, zoom)).toBe(zoom.min);
     expect(fitZoom(room, { width: 100000, height: 100000 }, zoom)).toBe(zoom.max);
+  });
+});
+
+describe("orbitPosition", () => {
+  it("place la caméra sur la sphère de visée : azimut 45° et élévation isométrique donnent x = z", () => {
+    const [x, y, z] = orbitPosition(ISOMETRIC_AZIMUTH, ISOMETRIC_POLAR, 30);
+    expect(x).toBeCloseTo(z);
+    expect(y).toBeGreaterThan(0);
+    expect(Math.hypot(x, y, z)).toBeCloseTo(30);
+  });
+
+  it("azimut 0 : la caméra est sur l'axe +Z", () => {
+    const [x, , z] = orbitPosition(0, Math.PI / 2, 10);
+    expect(x).toBeCloseTo(0);
+    expect(z).toBeCloseTo(10);
   });
 });
