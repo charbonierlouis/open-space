@@ -1,0 +1,303 @@
+import { HEARTBEAT_TIMEOUT_MS, PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FakeBridgeTransport } from "../../../testing/fake-bridge-transport";
+import { FakeClock } from "../../../testing/fake-clock";
+import { FixedRandom } from "../../../testing/fixed-random";
+import { ManualScheduler } from "../../../testing/manual-scheduler";
+import type { BridgeState } from "../domain/connection-state";
+import type { ConnectionSignal } from "../domain/signals";
+import { BridgeConnection } from "./bridge-connection";
+
+const URL = "ws://bridge.test:4317";
+const HELLO: ConnectionSignal = {
+  type: "hello",
+  protocolVersion: PROTOCOL_VERSION,
+  bridgeVersion: "9.9.9",
+};
+const HEARTBEAT: ConnectionSignal = { type: "heartbeat" };
+const rejected = (reason: "invalid_token" | "handshake_timeout"): ConnectionSignal => ({
+  type: "rejected",
+  reason,
+  protocolVersion: 1,
+});
+
+describe("BridgeConnection", () => {
+  let transport: FakeBridgeTransport;
+  let scheduler: ManualScheduler;
+  let clock: FakeClock;
+  let states: BridgeState[];
+  let connection: BridgeConnection;
+
+  const current = () => states[states.length - 1]!;
+
+  beforeEach(() => {
+    transport = new FakeBridgeTransport();
+    scheduler = new ManualScheduler();
+    clock = new FakeClock(123_456);
+    states = [];
+    connection = new BridgeConnection({
+      transport,
+      scheduler,
+      clock,
+      random: new FixedRandom(1),
+    });
+    connection.subscribe((s) => states.push(s));
+  });
+
+  it("passe en connecting puis envoie l'authentification à l'ouverture", () => {
+    connection.start(URL, "tok");
+    expect(current().status).toBe("connecting");
+    expect(transport.last.url).toBe(URL);
+    transport.last.open();
+    expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "tok" }]);
+  });
+
+  it("hello -> connected avec la version du bridge", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    expect(current()).toMatchObject({ status: "connected", bridgeVersion: "9.9.9", attempt: 0 });
+  });
+
+  it("le battement enregistre l'instant donné par l'horloge", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    transport.last.receive(HEARTBEAT);
+    expect(current().lastHeartbeat).toBe(123_456);
+  });
+
+  it("un message qui n'est pas un signal de connexion réarme quand même le chien de garde", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    scheduler.advance(HEARTBEAT_TIMEOUT_MS - 1);
+    transport.last.receiveOtherEvent();
+    scheduler.advance(HEARTBEAT_TIMEOUT_MS - 1);
+    expect(current().status).toBe("connected");
+  });
+
+  it("fermeture 4001 -> rejected, sans reconnexion", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(rejected("invalid_token"));
+    transport.last.serverClose(4001);
+    expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+    scheduler.advance(10 * 60_000);
+    expect(transport.connections).toHaveLength(1);
+  });
+
+  it("fermeture 4002 -> rejected protocol_mismatch, sans reconnexion", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.serverClose(4002);
+    expect(current()).toMatchObject({ status: "rejected", rejection: "protocol_mismatch" });
+    scheduler.advance(10 * 60_000);
+    expect(transport.connections).toHaveLength(1);
+  });
+
+  it("fermeture 4004 -> reconnexion automatique après 1 s", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.serverClose(4004);
+    expect(current().status).toBe("disconnected");
+    scheduler.advance(1_000);
+    expect(transport.connections).toHaveLength(2);
+  });
+
+  it("fermeture 1006 -> disconnected puis reconnexion après le backoff qui double", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    transport.last.serverClose(1006);
+    expect(current()).toMatchObject({ status: "disconnected", lastCloseCode: 1006, attempt: 1 });
+    scheduler.advance(999);
+    expect(transport.connections).toHaveLength(1);
+    scheduler.advance(1);
+    expect(transport.connections).toHaveLength(2);
+    expect(current().status).toBe("connecting");
+    transport.last.serverClose(1006);
+    scheduler.advance(1_999);
+    expect(transport.connections).toHaveLength(2);
+    scheduler.advance(1);
+    expect(transport.connections).toHaveLength(3);
+  });
+
+  it("applique le jitter fourni par l'aléa injecté", () => {
+    connection = new BridgeConnection({
+      transport,
+      scheduler,
+      clock,
+      random: new FixedRandom(0),
+    });
+    connection.start(URL, "tok");
+    transport.last.serverClose(1006);
+    expect(scheduler.pendingDelays).toEqual([500]);
+  });
+
+  it("une déconnexion efface la version et le dernier battement", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    transport.last.receive(HEARTBEAT);
+    transport.last.serverClose(1006);
+    expect(current()).toMatchObject({
+      status: "disconnected",
+      lastHeartbeat: null,
+      bridgeVersion: null,
+    });
+  });
+
+  it("un refus handshake_timeout ne rend pas la reconnexion suivante fatale", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(rejected("handshake_timeout"));
+    transport.last.serverClose(4003);
+    expect(current().status).toBe("disconnected");
+    scheduler.advance(1_000);
+    expect(current()).toMatchObject({ status: "connecting", rejection: null });
+    transport.last.serverClose(1006);
+    expect(current().status).toBe("disconnected");
+  });
+
+  it("une reconnexion réussie remet le compteur de tentatives à zéro", () => {
+    connection.start(URL, "tok");
+    transport.last.serverClose(1006);
+    scheduler.advance(1_000);
+    transport.last.open();
+    transport.last.receive(HELLO);
+    expect(current()).toMatchObject({ status: "connected", attempt: 0 });
+  });
+
+  it("chien de garde : sans message pendant HEARTBEAT_TIMEOUT_MS, ferme et se reconnecte", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    const first = transport.last;
+    scheduler.advance(HEARTBEAT_TIMEOUT_MS - 1);
+    expect(current().status).toBe("connected");
+    scheduler.advance(1);
+    expect(first.closed).toBe(true);
+    expect(first.closeCode).toBeUndefined();
+    expect(current().status).toBe("disconnected");
+    scheduler.advance(1_000);
+    expect(transport.connections).toHaveLength(2);
+  });
+
+  it("un message reçu réarme le chien de garde", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    scheduler.advance(HEARTBEAT_TIMEOUT_MS - 1);
+    transport.last.receive(HEARTBEAT);
+    scheduler.advance(HEARTBEAT_TIMEOUT_MS - 1);
+    expect(current().status).toBe("connected");
+  });
+
+  it("une ouverture qui échoue programme une reconnexion", () => {
+    transport.failOpen = true;
+    connection.start(URL, "tok");
+    expect(current()).toMatchObject({ status: "disconnected", attempt: 1 });
+    transport.failOpen = false;
+    scheduler.advance(1_000);
+    expect(transport.connections).toHaveLength(1);
+    expect(current().status).toBe("connecting");
+  });
+
+  it("ne fait pas de bruit si la fermeture du transport lève", () => {
+    connection.start(URL, "tok");
+    transport.last.open();
+    transport.last.receive(HELLO);
+    transport.last.close = () => {
+      throw new Error("déjà fermée");
+    };
+    scheduler.advance(HEARTBEAT_TIMEOUT_MS);
+    expect(current().status).toBe("disconnected");
+    connection.stop();
+    expect(current().status).toBe("idle");
+  });
+
+  describe("send", () => {
+    it("n'envoie que lorsque la session est connectée", () => {
+      const command = { type: "Authenticate", token: "autre" } as const;
+      connection.start(URL, "tok");
+      transport.last.open();
+      expect(connection.send(command)).toBe(false);
+      transport.last.receive(HELLO);
+      expect(connection.send(command)).toBe(true);
+      expect(transport.last.sent[transport.last.sent.length - 1]).toEqual(command);
+    });
+
+    it("refuse d'envoyer sans connexion démarrée", () => {
+      expect(connection.send({ type: "Authenticate", token: "x" })).toBe(false);
+    });
+  });
+
+  describe("stop", () => {
+    it("arrête tout : fermeture normale (1000), plus de reconnexion, état initial", () => {
+      connection.start(URL, "tok");
+      transport.last.open();
+      transport.last.receive(HELLO);
+      const first = transport.last;
+      connection.stop();
+      expect(first.closed).toBe(true);
+      expect(first.closeCode).toBe(1000);
+      expect(current()).toMatchObject({ status: "idle", bridgeVersion: null });
+      scheduler.advance(10 * 60_000);
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("pendant un backoff, annule la reconnexion", () => {
+      connection.start(URL, "tok");
+      transport.last.serverClose(1006);
+      connection.stop();
+      scheduler.advance(10 * 60_000);
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("ne notifie rien si aucune connexion n'a été démarrée", () => {
+      connection.stop();
+      expect(states).toEqual([]);
+    });
+  });
+
+  describe("start", () => {
+    it("après un refus, repart de zéro", () => {
+      connection.start(URL, "tok");
+      transport.last.serverClose(4001);
+      connection.start(URL, "tok");
+      expect(transport.connections).toHaveLength(2);
+      expect(current()).toMatchObject({ status: "connecting", rejection: null, attempt: 0 });
+    });
+
+    it("ferme la connexion précédente", () => {
+      connection.start(URL, "tok");
+      const old = transport.last;
+      connection.start(URL, "tok");
+      expect(old.closed).toBe(true);
+    });
+
+    it("ignore les événements d'une ancienne connexion", () => {
+      connection.start(URL, "tok");
+      const old = transport.last;
+      connection.start(URL, "tok");
+      old.serverClose(4001);
+      old.open();
+      old.receive(HELLO);
+      expect(current().status).toBe("connecting");
+      expect(old.sent).toEqual([]);
+    });
+  });
+
+  describe("subscribe", () => {
+    it("expose l'état courant et permet de se désabonner", () => {
+      const seen: BridgeState[] = [];
+      const unsubscribe = connection.subscribe((s) => seen.push(s));
+      connection.start(URL, "tok");
+      expect(connection.state.status).toBe("connecting");
+      unsubscribe();
+      transport.last.serverClose(4001);
+      expect(seen.map((s) => s.status)).toEqual(["connecting"]);
+    });
+  });
+});
