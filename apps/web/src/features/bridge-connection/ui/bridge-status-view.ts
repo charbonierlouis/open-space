@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import type { BridgeState, BridgeStatus } from "../domain/connection-state";
 
 export const LABELS: Record<BridgeStatus, string> = {
@@ -54,4 +55,12 @@ export function shouldShowSafariHint(
 ): boolean {
   const failing = state.status === "disconnected" || state.status === "connecting";
   return isSafari && protocol === "https:" && state.attempt > 0 && failing;
+}
+
+/** Aide du champ token : `sessionStorage` est propre à chaque onglet. */
+export const TOKEN_HELP =
+  "Le token n'est gardé que dans cet onglet : à recoller dans chaque nouvel onglet et à chaque réouverture du navigateur (sauf restauration de session). Un script malveillant ne peut ainsi pas le récupérer durablement.";
+
+export function tokenTooLongMessage(): string {
+  return `Token trop long (${MAX_TOKEN_BYTES} octets au maximum) : vérifiez que vous avez collé uniquement le token affiché par le bridge.`;
 }

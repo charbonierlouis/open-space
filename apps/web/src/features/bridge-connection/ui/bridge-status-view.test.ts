@@ -1,12 +1,15 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
+import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
 import {
   DOT,
   LABELS,
+  TOKEN_HELP,
   heartbeatText,
   rejectionMessage,
   shouldShowSafariHint,
+  tokenTooLongMessage,
 } from "./bridge-status-view";
 
 const state = (patch: Partial<BridgeState>): BridgeState => ({ ...INITIAL_BRIDGE_STATE, ...patch });
@@ -101,5 +104,17 @@ describe("shouldShowSafariHint", () => {
     expect(shouldShowSafariHint(state({ status: "rejected", attempt: 1 }), true, "https:")).toBe(
       false,
     );
+  });
+});
+
+describe("textes du champ token", () => {
+  it("l'aide décrit un stockage limité à l'onglet", () => {
+    expect(TOKEN_HELP).toContain("cet onglet");
+    expect(TOKEN_HELP).toContain("chaque nouvel onglet");
+    expect(TOKEN_HELP).not.toContain("session du navigateur");
+  });
+
+  it("le message de token trop long donne la limite", () => {
+    expect(tokenTooLongMessage()).toContain(`${MAX_TOKEN_BYTES} octets`);
   });
 });

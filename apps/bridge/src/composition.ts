@@ -3,8 +3,10 @@
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
 import { AuthenticateConnection } from "./application/authenticate-connection";
+import type { Clock } from "./application/ports/clock";
 import type { Logger } from "./application/ports/logger";
 import type { PairingSecrets } from "./application/ports/pairing-secrets";
+import type { Scheduler } from "./application/ports/scheduler";
 import { createSessionCore } from "./application/session-core";
 import {
   ClaudeAgentSessionLauncher,
@@ -30,6 +32,8 @@ export interface ComposeBridgeOptions {
   log?: (line: string) => void;
   logger?: Logger;
   pairingSecrets?: PairingSecrets;
+  clock?: Clock;
+  scheduler?: Scheduler;
 }
 
 /**
@@ -45,13 +49,15 @@ export async function composeBridge(
   const logger = options.logger ?? new ConsoleLogger();
   const log = options.log ?? ((line: string) => logger.info(line));
   const pairingSecrets = options.pairingSecrets ?? new CryptoPairingSecrets();
+  const clock = options.clock ?? new SystemClock();
+  const scheduler = options.scheduler ?? new NodeScheduler();
   const live: { server?: BridgeServer } = {};
 
   const core = createSessionCore({
     launcher: new ClaudeAgentSessionLauncher(options.queryFn),
     fs: new NodeWorkspaceFileSystem(),
-    clock: new SystemClock(),
-    scheduler: new NodeScheduler(),
+    clock,
+    scheduler,
     ids: new CryptoIdGenerator(),
     publisher: new BridgeEventPublisher((event) => {
       const line = formatEventLog(event);
@@ -66,6 +72,8 @@ export async function composeBridge(
     dispatcher: new CommandDispatcher(core),
     pairingSecrets,
     logger,
+    scheduler,
+    clock,
     shutdown: () => core.shutdown.execute(),
   });
   return live.server;
