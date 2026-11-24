@@ -1,0 +1,143 @@
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { describe, expect, it } from "vitest";
+import {
+  INITIAL_BRIDGE_STATE,
+  applyClose,
+  applySignal,
+  markDisconnected,
+  startConnecting,
+  type BridgeState,
+} from "./connection-state";
+import type { ConnectionSignal } from "./signals";
+
+const HELLO: ConnectionSignal = {
+  type: "hello",
+  protocolVersion: PROTOCOL_VERSION,
+  bridgeVersion: "9.9.9",
+};
+const NOW = 123_456;
+
+const connected = (): BridgeState => applySignal(startConnecting(INITIAL_BRIDGE_STATE), HELLO, NOW);
+
+describe("état initial", () => {
+  it("est inactif, sans information de session", () => {
+    expect(INITIAL_BRIDGE_STATE).toEqual({
+      status: "idle",
+      bridgeVersion: null,
+      lastHeartbeat: null,
+      rejection: null,
+      bridgeProtocolVersion: null,
+      attempt: 0,
+      lastCloseCode: null,
+    });
+  });
+});
+
+describe("startConnecting", () => {
+  it("passe en connecting et efface un refus précédent", () => {
+    const rejected = applyClose(INITIAL_BRIDGE_STATE, 4001);
+    const state = startConnecting(rejected);
+    expect(state.status).toBe("connecting");
+    expect(state.rejection).toBeNull();
+  });
+});
+
+describe("applySignal", () => {
+  it("bridge.hello -> connected avec la version, tentatives remises à zéro", () => {
+    const attempts = markDisconnected(startConnecting(INITIAL_BRIDGE_STATE));
+    const state = applySignal(startConnecting(attempts), HELLO, NOW);
+    expect(state).toMatchObject({
+      status: "connected",
+      bridgeVersion: "9.9.9",
+      bridgeProtocolVersion: PROTOCOL_VERSION,
+      rejection: null,
+      attempt: 0,
+    });
+  });
+
+  it("heartbeat enregistre l'instant fourni", () => {
+    expect(applySignal(connected(), { type: "heartbeat" }, 777).lastHeartbeat).toBe(777);
+  });
+
+  it("rejected note la raison et la version du bridge sans changer de statut", () => {
+    const state = applySignal(
+      startConnecting(INITIAL_BRIDGE_STATE),
+      { type: "rejected", reason: "invalid_token", protocolVersion: 1 },
+      NOW,
+    );
+    expect(state).toMatchObject({
+      status: "connecting",
+      rejection: "invalid_token",
+      bridgeProtocolVersion: 1,
+    });
+  });
+
+  it("ne modifie pas l'état d'origine", () => {
+    const before = startConnecting(INITIAL_BRIDGE_STATE);
+    applySignal(before, HELLO, NOW);
+    expect(before.status).toBe("connecting");
+  });
+});
+
+describe("applyClose", () => {
+  it("4001 -> rejected invalid_token (fatal)", () => {
+    expect(applyClose(connected(), 4001)).toMatchObject({
+      status: "rejected",
+      rejection: "invalid_token",
+      lastCloseCode: 4001,
+      bridgeVersion: null,
+      lastHeartbeat: null,
+    });
+  });
+
+  it("4002 -> rejected protocol_mismatch (fatal)", () => {
+    expect(applyClose(connected(), 4002)).toMatchObject({
+      status: "rejected",
+      rejection: "protocol_mismatch",
+    });
+  });
+
+  it.each([4003, 4004, 1006, 1000])("%i -> disconnected, la reconnexion est permise", (code) => {
+    expect(applyClose(connected(), code)).toMatchObject({
+      status: "disconnected",
+      lastCloseCode: code,
+      attempt: 1,
+    });
+  });
+
+  it("bridge.rejected fatal suivi d'une fermeture 1006 -> rejected", () => {
+    const state = applySignal(
+      startConnecting(INITIAL_BRIDGE_STATE),
+      { type: "rejected", reason: "protocol_mismatch", protocolVersion: 9 },
+      NOW,
+    );
+    expect(applyClose(state, 1006)).toMatchObject({
+      status: "rejected",
+      rejection: "protocol_mismatch",
+      bridgeProtocolVersion: 9,
+    });
+  });
+
+  it("un refus non fatal (handshake_timeout) laisse la reconnexion possible", () => {
+    const state = applySignal(
+      startConnecting(INITIAL_BRIDGE_STATE),
+      { type: "rejected", reason: "handshake_timeout", protocolVersion: 1 },
+      NOW,
+    );
+    expect(applyClose(state, 4003).status).toBe("disconnected");
+  });
+});
+
+describe("markDisconnected", () => {
+  it("efface version et dernier battement, compte une tentative de plus", () => {
+    const beating = applySignal(connected(), { type: "heartbeat" }, NOW);
+    const state = markDisconnected(beating);
+    expect(state).toMatchObject({
+      status: "disconnected",
+      attempt: 1,
+      bridgeVersion: null,
+      lastHeartbeat: null,
+    });
+    expect(markDisconnected(state).attempt).toBe(2);
+  });
+});
