@@ -299,6 +299,21 @@ describe("robustesse des connexions refusées", () => {
     await mute.closed;
   });
 
+  it("des messages reçus après un refus ne programment qu'une seule coupure", async () => {
+    const scheduler = new FakeScheduler();
+    const s = await start({ scheduler });
+    const mute = await rawConnect(s.port);
+    // Le client n'accuse pas la fermeture et continue d'envoyer des messages invalides.
+    mute.socket.write(maskedFrame(1, "pas un hello"));
+    mute.socket.write(maskedFrame(1, "encore"));
+    mute.socket.write(maskedFrame(1, "et encore"));
+    await vi.waitFor(() => expect(scheduler.tasks.length).toBeGreaterThan(0), { interval: 5 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(scheduler.tasks).toHaveLength(1);
+    scheduler.runAll();
+    await mute.closed;
+  });
+
   it("les connexions refusées en 1013 ne consomment pas de place", async () => {
     const s = await start();
     const pending = await openPending(s.port, MAX_PENDING);

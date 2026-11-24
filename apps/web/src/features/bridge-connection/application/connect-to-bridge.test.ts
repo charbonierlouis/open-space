@@ -6,7 +6,7 @@ import { FixedRandom } from "../../../testing/fixed-random";
 import { InMemoryPairingStore } from "../../../testing/in-memory-pairing-store";
 import { ManualScheduler } from "../../../testing/manual-scheduler";
 import { BridgeConnection } from "./bridge-connection";
-import { MAX_TOKEN_LENGTH } from "../domain/pairing";
+import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import { ConnectToBridge } from "./connect-to-bridge";
 
 describe("ConnectToBridge", () => {
@@ -46,7 +46,7 @@ describe("ConnectToBridge", () => {
   });
 
   it("refuse un token trop long sans tenter la connexion ni l'enregistrer", () => {
-    expect(connectToBridge.execute("a".repeat(MAX_TOKEN_LENGTH + 1), 4317)).toBeNull();
+    expect(connectToBridge.execute("a".repeat(MAX_TOKEN_BYTES + 1), 4317)).toBeNull();
     expect(transport.connections).toHaveLength(0);
     expect(store.saved).toEqual({ token: "", port: null });
   });

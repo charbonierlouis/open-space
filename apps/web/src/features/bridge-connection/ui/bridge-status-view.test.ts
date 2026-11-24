@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { MAX_TOKEN_LENGTH } from "../domain/pairing";
+import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
 import {
   DOT,
@@ -115,6 +115,6 @@ describe("textes du champ token", () => {
   });
 
   it("le message de token trop long donne la limite", () => {
-    expect(tokenTooLongMessage()).toContain(String(MAX_TOKEN_LENGTH));
+    expect(tokenTooLongMessage()).toContain(`${MAX_TOKEN_BYTES} octets`);
   });
 });
