@@ -2,6 +2,7 @@ import { BridgeConnection } from "../application/bridge-connection";
 import { ConnectToBridge } from "../application/connect-to-bridge";
 import { DisconnectFromBridge } from "../application/disconnect-from-bridge";
 import { ForgetToken } from "../application/forget-token";
+import { ObserveBridgeConnection } from "../application/observe-bridge-connection";
 import { LoadPairing } from "../application/load-pairing";
 import { EnvBridgeEndpoint } from "../infrastructure/bridge-endpoint";
 import { BrowserScheduler } from "../infrastructure/browser-scheduler";
@@ -24,8 +25,8 @@ export function composeBridgeConnection() {
     random: new MathRandom(),
   });
   return {
-    connection,
     defaultPort: () => endpoint.defaultPort(),
+    observeBridgeConnection: new ObserveBridgeConnection(connection),
     loadPairing: new LoadPairing(store, endpoint),
     connectToBridge: new ConnectToBridge(connection, store, endpoint),
     disconnectFromBridge: new DisconnectFromBridge(connection),

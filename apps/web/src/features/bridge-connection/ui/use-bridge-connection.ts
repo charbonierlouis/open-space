@@ -16,7 +16,7 @@ export interface UseBridgeConnection {
   forget: () => void;
 }
 
-/** Adapter React : compose la fonctionnalité et n'appelle que les cas d'usage. */
+/** Adapter React : compose la fonctionnalité et n'appelle que les cas d'usage et requêtes (jamais la session). */
 export function useBridgeConnection(): UseBridgeConnection {
   const [services] = useState(composeBridgeConnection);
   const [state, setState] = useState<BridgeState>(INITIAL_BRIDGE_STATE);
@@ -29,8 +29,8 @@ export function useBridgeConnection(): UseBridgeConnection {
   useEffect(() => {
     // Pousse l'état courant (il a pu changer avant l'abonnement), puis suit les changements.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronisation avec la session externe
-    setState(services.connection.state);
-    return services.connection.subscribe(setState);
+    setState(services.observeBridgeConnection.current());
+    return services.observeBridgeConnection.subscribe(setState);
   }, [services]);
 
   const connect = useCallback(

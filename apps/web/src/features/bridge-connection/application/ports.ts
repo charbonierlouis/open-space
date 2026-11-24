@@ -22,8 +22,9 @@ export interface TransportHandle {
 
 /**
  * Ouvre une connexion au bridge. L'adapter traduit `BridgeCommand` / `ConnectionSignal` ⇄ DTO.
- * Contrat de minutage : aucun callback n'est délivré pendant `open()` (ils arrivent après son
- * retour), afin que l'appelant dispose du `TransportHandle` avant le premier événement.
+ * Minutage : il est recommandé de ne délivrer aucun callback pendant `open()` (ils arrivent après
+ * son retour). Le cœur tolère néanmoins un callback synchrone : une fermeture programme la
+ * reconnexion, une ouverture déclenche l'authentification dès que le handle est disponible.
  */
 export interface BridgeTransport {
   open(url: string, handlers: TransportHandlers): TransportHandle;

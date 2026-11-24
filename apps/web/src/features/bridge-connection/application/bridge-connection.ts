@@ -18,6 +18,12 @@ export interface BridgeConnectionDeps {
   random: Random;
 }
 
+/** Connexion en cours d'ouverture ou ouverte ; `handle` n'existe qu'après le retour de `open()`. */
+interface Session {
+  handle: TransportHandle | null;
+  opened: boolean;
+}
+
 type Listener = (state: BridgeState) => void;
 
 /**
@@ -26,7 +32,7 @@ type Listener = (state: BridgeState) => void;
  */
 export class BridgeConnection {
   private current: BridgeState = INITIAL_BRIDGE_STATE;
-  private handle: TransportHandle | null = null;
+  private session: Session | null = null;
   private cancelReconnect: (() => void) | null = null;
   private cancelWatchdog: (() => void) | null = null;
   private url = "";
@@ -69,8 +75,9 @@ export class BridgeConnection {
 
   /** Envoie une commande ; `false` si la session n'est pas authentifiée. */
   send(command: BridgeCommand): boolean {
-    if (!this.handle || this.current.status !== "connected") return false;
-    this.handle.send(command);
+    const handle = this.session?.handle;
+    if (!handle || this.current.status !== "connected") return false;
+    handle.send(command);
     return true;
   }
 
@@ -82,15 +89,19 @@ export class BridgeConnection {
   private open(): void {
     this.cancelReconnect = null;
     this.emit(startConnecting(this.current));
-    let handle: TransportHandle | null = null;
-    // Les callbacks d'une ancienne connexion (remplacée, fermée) sont ignorés.
-    const isCurrent = () => handle !== null && this.handle === handle;
+    // La session est enregistrée avant l'ouverture : les callbacks délivrés pendant `open()` sont
+    // pris en compte (ceux d'une ancienne connexion, remplacée ou fermée, sont ignorés).
+    const session: Session = { handle: null, opened: false };
+    this.session = session;
+    const isCurrent = () => this.session === session;
+    let handle: TransportHandle;
     try {
       handle = this.deps.transport.open(this.url, {
         onOpen: () => {
           if (!isCurrent()) return;
-          this.armWatchdog();
-          handle!.send({ type: "Authenticate", token: this.token });
+          session.opened = true;
+          // Ouverture signalée avant le retour de `open()` : l'envoi attend le handle.
+          if (session.handle) this.authenticate(session.handle);
         },
         onActivity: () => {
           if (isCurrent()) this.armWatchdog();
@@ -103,14 +114,32 @@ export class BridgeConnection {
         },
       });
     } catch {
-      this.scheduleReconnect();
+      if (isCurrent()) {
+        this.session = null;
+        this.scheduleReconnect();
+      }
       return;
     }
-    this.handle = handle;
+    if (!isCurrent()) {
+      // Fermée (ou remplacée) pendant `open()` : on referme le handle tardif.
+      try {
+        handle.close(undefined);
+      } catch {
+        // déjà fermée
+      }
+      return;
+    }
+    session.handle = handle;
+    if (session.opened) this.authenticate(handle);
+  }
+
+  private authenticate(handle: TransportHandle): void {
+    this.armWatchdog();
+    handle.send({ type: "Authenticate", token: this.token });
   }
 
   private onClosed(code: number): void {
-    this.handle = null;
+    this.session = null;
     this.clearWatchdog();
     const next = applyClose(this.current, code);
     // Refus fatal : aucune reconnexion, donc ni délai ni tirage d'aléa.
@@ -155,8 +184,8 @@ export class BridgeConnection {
 
   /** Abandonne la connexion courante en la fermant ; l'échec de fermeture est sans importance. */
   private release(code: number | undefined): void {
-    const handle = this.handle;
-    this.handle = null;
+    const handle = this.session?.handle;
+    this.session = null;
     if (!handle) return;
     try {
       handle.close(code);

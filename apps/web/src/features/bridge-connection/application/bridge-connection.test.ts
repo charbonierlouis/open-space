@@ -63,6 +63,15 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("connecting");
   });
 
+  it("ne programme qu'une reconnexion si open() ferme puis lève", () => {
+    transport.duringOpen = (c) => {
+      c.serverClose(1006);
+      throw new Error("échec tardif");
+    };
+    connection.start(URL, "tok");
+    expect(scheduler.pendingDelays).toHaveLength(1);
+  });
+
   it("envoie l'authentification si le transport s'ouvre de façon synchrone pendant open()", () => {
     transport.duringOpen = (c) => c.open();
     connection.start(URL, "tok");
