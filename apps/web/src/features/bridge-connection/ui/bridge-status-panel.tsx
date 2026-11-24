@@ -122,8 +122,14 @@ export function BridgeStatusPanel() {
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="Collez le token affiché par le bridge"
+                aria-describedby={`${uid}-token-help`}
                 className={input}
               />
+              <p id={`${uid}-token-help`} className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                Le token n&apos;est gardé que pour la session du navigateur : il est à recoller à
+                chaque réouverture, pour qu&apos;un script malveillant ne puisse pas le récupérer
+                durablement.
+              </p>
             </div>
             <div>
               <label htmlFor={`${uid}-port`} className="mb-1 block text-xs font-medium">

@@ -7,7 +7,7 @@ import { LoadPairing } from "../application/load-pairing";
 import { EnvBridgeEndpoint } from "../infrastructure/bridge-endpoint";
 import { BrowserScheduler } from "../infrastructure/browser-scheduler";
 import { BrowserWebSocketTransport } from "../infrastructure/browser-websocket-transport";
-import { LocalStoragePairingStore } from "../infrastructure/local-storage-pairing-store";
+import { BrowserPairingStore } from "../infrastructure/browser-pairing-store";
 import { MathRandom } from "../infrastructure/math-random";
 import { SystemClock } from "../infrastructure/system-clock";
 
@@ -17,7 +17,7 @@ import { SystemClock } from "../infrastructure/system-clock";
  */
 export function composeBridgeConnection() {
   const endpoint = new EnvBridgeEndpoint();
-  const store = new LocalStoragePairingStore();
+  const store = new BrowserPairingStore();
   const connection = new BridgeConnection({
     transport: new BrowserWebSocketTransport(),
     scheduler: new BrowserScheduler(),
