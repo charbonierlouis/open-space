@@ -1,0 +1,34 @@
+import { BridgeConnection } from "../application/bridge-connection";
+import { ConnectToBridge } from "../application/connect-to-bridge";
+import { DisconnectFromBridge } from "../application/disconnect-from-bridge";
+import { ForgetToken } from "../application/forget-token";
+import { LoadPairing } from "../application/load-pairing";
+import { EnvBridgeEndpoint } from "../infrastructure/bridge-endpoint";
+import { BrowserScheduler } from "../infrastructure/browser-scheduler";
+import { BrowserWebSocketTransport } from "../infrastructure/browser-websocket-transport";
+import { LocalStoragePairingStore } from "../infrastructure/local-storage-pairing-store";
+import { MathRandom } from "../infrastructure/math-random";
+import { SystemClock } from "../infrastructure/system-clock";
+
+/**
+ * Racine de composition de la fonctionnalité : instancie les adapters et les cas d'usage. Aucun
+ * adapter n'accède au navigateur à la construction (le rendu serveur reste possible).
+ */
+export function composeBridgeConnection() {
+  const endpoint = new EnvBridgeEndpoint();
+  const store = new LocalStoragePairingStore();
+  const connection = new BridgeConnection({
+    transport: new BrowserWebSocketTransport(),
+    scheduler: new BrowserScheduler(),
+    clock: new SystemClock(),
+    random: new MathRandom(),
+  });
+  return {
+    connection,
+    defaultPort: () => endpoint.defaultPort(),
+    loadPairing: new LoadPairing(store, endpoint),
+    connectToBridge: new ConnectToBridge(connection, store, endpoint),
+    disconnectFromBridge: new DisconnectFromBridge(connection),
+    forgetToken: new ForgetToken(connection, store),
+  };
+}

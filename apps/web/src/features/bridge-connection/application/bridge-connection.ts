@@ -32,7 +32,6 @@ export class BridgeConnection {
   private url = "";
   private token = "";
   private active = false;
-  private stopped = false;
   private readonly listeners = new Set<Listener>();
 
   constructor(private readonly deps: BridgeConnectionDeps) {}
@@ -53,7 +52,6 @@ export class BridgeConnection {
     this.url = url;
     this.token = token;
     this.active = true;
-    this.stopped = false;
     this.clearTimers();
     this.release(undefined);
     this.current = INITIAL_BRIDGE_STATE;
@@ -64,7 +62,6 @@ export class BridgeConnection {
   stop(): void {
     if (!this.active) return;
     this.active = false;
-    this.stopped = true;
     this.clearTimers();
     this.release(1000);
     this.emit(INITIAL_BRIDGE_STATE);
@@ -83,7 +80,6 @@ export class BridgeConnection {
   }
 
   private open(): void {
-    if (this.stopped) return;
     this.cancelReconnect = null;
     this.emit(startConnecting(this.current));
     let handle: TransportHandle | null = null;
@@ -120,11 +116,9 @@ export class BridgeConnection {
     const next = applyClose(this.current, code);
     this.emit(next);
     if (next.status === "rejected") {
-      this.stopped = true;
       return;
     }
-    if (!this.stopped)
-      this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
+    this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
   }
 
   private scheduleReconnect(): void {
@@ -142,7 +136,7 @@ export class BridgeConnection {
     this.cancelWatchdog = this.deps.scheduler.schedule(HEARTBEAT_TIMEOUT_MS, () => {
       // Aucun message depuis trop longtemps : connexion morte.
       this.release(undefined);
-      if (!this.stopped) this.scheduleReconnect();
+      this.scheduleReconnect();
     });
   }
 
