@@ -8,7 +8,7 @@ import type { ToolDecision } from "../../domain/permissions/tool-guard";
  * auto-approuve ; `ask` renvoie à `canUseTool`.
  *
  * Limite assumée : le confinement porte sur le dossier de départ et les outils fichiers ; un outil
- * Bash autorisé dispose des droits complets de l'utilisateur (sandbox Bash : issue #21).
+ * Bash autorisé dispose des droits complets de l'utilisateur (sandbox Bash : issue #33).
  */
 export function buildPreToolUseHook(
   guard: (call: ToolCall) => Promise<ToolDecision>,

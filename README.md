@@ -56,7 +56,7 @@ sans en-tête `Origin`. Le token affiché au démarrage se colle dans l'app pour
 **Confinement des agents** : le confinement porte sur le dossier de départ et les outils fichiers
 (Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS : refus définitif hors du dossier de
 travail de la tâche, y compris pour un outil non listé) ; un outil Bash approuvé dispose des droits
-complets de l'utilisateur (le sandbox Bash relève de l'issue #21). N'approuvez `Bash` que pour des
+complets de l'utilisateur (le sandbox Bash relève de l'issue #33). N'approuvez `Bash` que pour des
 agents de confiance.
 
 **Permissions (validation du manager)** : chaque agent a une politique `toolApproval`.

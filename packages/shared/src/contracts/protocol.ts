@@ -93,7 +93,7 @@ export const MAX_PERMISSION_MESSAGE_LENGTH = 2_000;
  *      2. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
  *      3. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
  *         `allow: true`.
- *    Un outil Bash approuvé dispose des droits complets de l'utilisateur (sandbox : issue #21).
+ *    Un outil Bash approuvé dispose des droits complets de l'utilisateur (sandbox : issue #33).
  *  - `model` : identifiant de modèle du SDK (`[A-Za-z0-9._:[\]-]`, commence par un alphanumérique) ; chaîne vide = modèle par défaut du compte.
  */
 export type AgentSessionConfig = Pick<
