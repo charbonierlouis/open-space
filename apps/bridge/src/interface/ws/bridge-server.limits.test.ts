@@ -34,7 +34,11 @@ function connect(port: number) {
   return { ws, messages, opened, closed, nextMessage };
 }
 
-const hello = JSON.stringify({ type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: TOKEN });
+const hello = JSON.stringify({
+  type: "app.hello",
+  protocolVersion: PROTOCOL_VERSION,
+  token: TOKEN,
+});
 
 async function start(): Promise<BridgeServer> {
   server = await createBridgeServer({ ...loadConfig({}), port: 0, token: TOKEN });
