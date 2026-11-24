@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Vérifie que le cache turbo n'efface pas une erreur introduite dans packages/shared :
+# Vérifie que `pnpm typecheck` est fiable seul (issue #31). Le cache turbo ne doit pas effacer
+# une erreur introduite dans packages/shared :
 # après un premier passage (cache chaud), une modification cassante de shared doit faire
 # échouer `pnpm typecheck` et invalider le cache des tâches build/test des apps.
 # Usage : bash scripts/check-turbo-cache.sh (laisse l'arbre de travail inchangé).
@@ -37,4 +38,17 @@ for task in build test; do
   fi
 done
 
-echo "OK : une modification de packages/shared invalide typecheck, build et test des apps"
+# Une erreur de type dans un composant .tsx du web (cas de la PR #29) doit aussi être vue
+# par `pnpm typecheck`, sans `build`.
+restore
+backup=$(mktemp)
+web=apps/web/src/features/bridge-connection/ui/bridge-status-view.ts
+cp "$web" "$backup"
+file=$web
+sed -i.orig 's/protocol: string | null/protocol: string/' "$web" && rm -f "$web.orig"
+if pnpm typecheck >/dev/null 2>&1; then
+  echo "ÉCHEC : pnpm typecheck ne détecte pas une erreur de type côté web"
+  exit 1
+fi
+
+echo "OK : une modification de packages/shared invalide typecheck, build et test des apps, et le typecheck web détecte les erreurs des composants"

@@ -20,6 +20,11 @@ pnpm test
 les autres sont ignorés. Il impose aussi le seuil de couverture de `domain` et `application`
 (voir `docs/architecture.md`). `pnpm lint` vérifie la règle de dépendance entre couches.
 
+Si la modification touche `turbo.json`, les scripts `typecheck` / `build` / `test` ou la
+configuration TypeScript, lancer aussi `pnpm check:typecheck` : il vérifie qu'une erreur introduite
+dans `packages/shared` ou dans un composant web fait bien échouer `pnpm typecheck` malgré le cache
+turbo (l'arbre de travail est restauré à la fin).
+
 ## En cas d'échec
 
 1. `format:check` : lancer `pnpm format`, puis relancer.
