@@ -19,11 +19,27 @@ export function isValidPort(port: number): boolean {
  * l'appairage : 1024 caractères laissent une large marge à `app.hello` (enveloppe + token) sous
  * cette limite, et un token généré par le bridge n'en fait que 43.
  */
-export const MAX_TOKEN_LENGTH = 1024;
+/**
+ * Taille maximale du token, en octets UTF-8 de son encodage JSON (guillemets et échappements
+ * compris), c'est-à-dire sa place réelle dans `app.hello`. Le bridge refuse tout message de plus
+ * de 4 Ko avant appairage : 1024 octets laissent une large marge pour le reste du message. Un token
+ * généré par le bridge fait 43 caractères base64url.
+ */
+export const MAX_TOKEN_BYTES = 1024;
 
-/** Le token (rogné) dépasse la longueur acceptée par le bridge. */
+/** Nombre d'octets UTF-8 d'une chaîne (calcul pur, sans API du navigateur). */
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** Le token (rogné), une fois encodé dans `app.hello`, dépasse la taille acceptée par le bridge. */
 export function isTokenTooLong(token: string): boolean {
-  return token.trim().length > MAX_TOKEN_LENGTH;
+  return utf8ByteLength(JSON.stringify(token.trim())) > MAX_TOKEN_BYTES;
 }
 
 /** Construit un appairage valide (token rogné non vide et borné, port valide), sinon `null`. */

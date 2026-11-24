@@ -136,6 +136,9 @@ export function createBridgeServer(
     });
 
     ws.on("message", (data, isBinary) => {
+      // Une connexion déjà refusée (fermeture en cours) ignore les messages suivants : un seul refus,
+      // une seule coupure programmée.
+      if (ws.readyState !== ws.OPEN) return;
       // Avant appairage : plafond de 4 Ko. Après : `maxPayload` (1 Mo) coupe déjà dans ws ; ce test est une
       // défense en profondeur si cette option venait à changer.
       if (isMessageTooLarge(rawLength(data), authenticated.has(ws))) {
