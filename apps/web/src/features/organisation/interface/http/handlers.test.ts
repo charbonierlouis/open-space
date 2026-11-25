@@ -1,0 +1,752 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Id } from "@open-space/shared/domain";
+import type { IdGenerator, OrganisationUnitOfWork } from "../../application/ports";
+import { FakeClock } from "../../../../testing/fake-clock";
+import { InMemoryOrganisationUnitOfWork } from "../../../../testing/in-memory-organisation";
+import {
+  agentFixture,
+  officeFixture,
+  taskFixture,
+} from "../../../../testing/organisation-fixtures";
+import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "./deps";
+import * as handlers from "./handlers";
+
+/** UUID séquentiels : les identifiants de chemin doivent être de vrais UUID. */
+class UuidSequence implements IdGenerator {
+  private counter = 0;
+  newId(): Id {
+    this.counter += 1;
+    return `00000000-0000-4000-8000-${String(this.counter).padStart(12, "0")}`;
+  }
+}
+
+const uuid = (n: number): Id => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const UNKNOWN = "20000000-0000-4000-8000-000000000000";
+
+function setup(options: { vercel?: boolean; uow?: OrganisationUnitOfWork } = {}) {
+  const uow = new InMemoryOrganisationUnitOfWork();
+  const deps: OrganisationHttpDeps = createOrganisationHttpDeps(
+    { uow: options.uow ?? uow, ids: new UuidSequence(), clock: new FakeClock(1_000) },
+    { vercel: options.vercel ?? false },
+  );
+  return { uow, deps };
+}
+
+function call(
+  path: string,
+  init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+) {
+  const method = init.method ?? "GET";
+  const hasBody = init.body !== undefined;
+  return new Request(`http://localhost:3000${path}`, {
+    method,
+    headers: {
+      host: "localhost:3000",
+      ...(hasBody ? { "content-type": "application/json" } : {}),
+      ...init.headers,
+    },
+    body: hasBody
+      ? typeof init.body === "string"
+        ? init.body
+        : JSON.stringify(init.body)
+      : undefined,
+  });
+}
+
+const officeBody = { name: "Open Space", workingDirectory: "open-space", seats: 3 };
+const agentBody = {
+  name: "Ada",
+  role: "Développeuse",
+  systemPrompt: "",
+  allowedTools: ["Read"],
+  toolApproval: "ask_always",
+  model: "",
+  appearance: { color: "#112233" },
+  officeId: null as Id | null,
+};
+
+/** Corps JSON de réponse, lu librement par les assertions (pas de type par route). */
+async function json(response: Response) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (await response.json()) as Record<string, any>;
+}
+
+async function createOffice(deps: OrganisationHttpDeps, body: object = officeBody): Promise<Id> {
+  const response = await handlers.createOffice(
+    call("/api/offices", { method: "POST", body }),
+    deps,
+  );
+  return (await json(response)).office.id;
+}
+
+async function createAgent(deps: OrganisationHttpDeps, officeId: Id | null): Promise<Id> {
+  const response = await handlers.createAgent(
+    call("/api/agents", { method: "POST", body: { ...agentBody, officeId } }),
+    deps,
+  );
+  return (await json(response)).agent.id;
+}
+
+describe("garde appliquée à chaque handler", () => {
+  it("répond 503 sur un déploiement Vercel", async () => {
+    const { deps } = setup({ vercel: true });
+    const response = await handlers.listOffices(call("/api/offices"), deps);
+    expect(response.status).toBe(503);
+  });
+
+  it("refuse un hôte non local avant tout accès aux données", async () => {
+    const { deps, uow } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", { method: "POST", body: officeBody, headers: { host: "evil.example" } }),
+      deps,
+    );
+    expect(response.status).toBe(403);
+    expect(uow.snapshot().offices).toEqual([]);
+  });
+
+  it("refuse une écriture d'origine étrangère", async () => {
+    const { deps, uow } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", {
+        method: "POST",
+        body: officeBody,
+        headers: { origin: "http://evil.example" },
+      }),
+      deps,
+    );
+    expect(response.status).toBe(403);
+    expect((await json(response)).error.code).toBe("forbidden_origin");
+    expect(uow.snapshot().offices).toEqual([]);
+  });
+
+  it("refuse une écriture sans JSON (415)", async () => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", {
+        method: "POST",
+        body: "x",
+        headers: { "content-type": "text/plain" },
+      }),
+      deps,
+    );
+    expect(response.status).toBe(415);
+  });
+
+  it("répond sans mise en cache, succès comme erreurs", async () => {
+    const { deps } = setup();
+    expect(
+      (await handlers.listOffices(call("/api/offices"), deps)).headers.get("cache-control"),
+    ).toBe("no-store");
+    const missing = await handlers.getOffice(call(`/api/offices/${UNKNOWN}`), deps, {
+      officeId: UNKNOWN,
+    });
+    expect(missing.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("répond 500 générique et journalise sans divulguer l'erreur interne", async () => {
+    const failing: OrganisationUnitOfWork = {
+      run: () => Promise.reject(new Error("connexion refusée postgres://secret@hote")),
+    };
+    const { deps } = setup({ uow: failing });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = await handlers.listOffices(call("/api/offices"), deps);
+    expect(response.status).toBe(500);
+    const text = JSON.stringify(await json(response));
+    expect(text).toContain("internal_error");
+    expect(text).not.toContain("secret");
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
+describe("bureaux", () => {
+  it("liste vide puis le bureau ouvert", async () => {
+    const { deps } = setup();
+    expect(await json(await handlers.listOffices(call("/api/offices"), deps))).toEqual({
+      offices: [],
+    });
+    await createOffice(deps);
+    const body = await json(await handlers.listOffices(call("/api/offices"), deps));
+    expect(body.offices).toHaveLength(1);
+    expect(body.offices[0]).toMatchObject({ name: "Open Space", seats: 3, createdAt: 1_000 });
+  });
+
+  it("crée un bureau : 201, Location et corps", async () => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", { method: "POST", body: officeBody }),
+      deps,
+    );
+    expect(response.status).toBe(201);
+    const { office } = await json(response);
+    expect(response.headers.get("location")).toBe(`/api/offices/${office.id}`);
+    expect(office).toMatchObject({ workingDirectory: "open-space", updatedAt: 1_000 });
+  });
+
+  it("refuse une règle métier en 422 avec le champ (le domaine seul décide)", async () => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", { method: "POST", body: { ...officeBody, seats: 9 } }),
+      deps,
+    );
+    expect(response.status).toBe(422);
+    expect((await json(response)).error).toMatchObject({ code: "invalid", field: "seats" });
+  });
+
+  it.each([
+    ["clé inconnue", { ...officeBody, extra: 1 }],
+    ["champ manquant", { name: "A", seats: 3 }],
+    ["mauvais type", { ...officeBody, seats: "3" }],
+    ["corps non objet", [1]],
+  ])("refuse la forme invalide en 400 : %s", async (_label, body) => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", { method: "POST", body }),
+      deps,
+    );
+    expect(response.status).toBe(400);
+    expect((await json(response)).error.code).toBe("bad_request");
+  });
+
+  it("n'écho pas la valeur reçue dans l'erreur", async () => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", { method: "POST", body: { ...officeBody, seats: "SECRET-VALEUR" } }),
+      deps,
+    );
+    expect(JSON.stringify(await json(response))).not.toContain("SECRET-VALEUR");
+  });
+
+  it("refuse un JSON invalide en 400", async () => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", { method: "POST", body: "{" }),
+      deps,
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it("lit un bureau ; un identifiant non UUID ou inconnu donne 404", async () => {
+    const { deps } = setup();
+    const id = await createOffice(deps);
+    const found = await handlers.getOffice(call(`/api/offices/${id}`), deps, { officeId: id });
+    expect((await json(found)).office.id).toBe(id);
+    for (const bad of [UNKNOWN, "pas-un-uuid", "1; DROP TABLE offices"]) {
+      const response = await handlers.getOffice(call(`/api/offices/${bad}`), deps, {
+        officeId: bad,
+      });
+      expect(response.status).toBe(404);
+      expect((await json(response)).error.code).toBe("not_found");
+    }
+  });
+
+  it("met à jour un sous-ensemble de champs", async () => {
+    const { deps } = setup();
+    const id = await createOffice(deps);
+    const response = await handlers.updateOffice(
+      call(`/api/offices/${id}`, { method: "PATCH", body: { name: "Annexe", seats: 5 } }),
+      deps,
+      { officeId: id },
+    );
+    expect(response.status).toBe(200);
+    expect((await json(response)).office).toMatchObject({
+      name: "Annexe",
+      seats: 5,
+      workingDirectory: "open-space",
+    });
+  });
+
+  it("refuse un PATCH vide ou avec clé inconnue (400), un bureau inconnu (404)", async () => {
+    const { deps } = setup();
+    const id = await createOffice(deps);
+    for (const body of [{}, { id: "x" }]) {
+      const response = await handlers.updateOffice(
+        call(`/api/offices/${id}`, { method: "PATCH", body }),
+        deps,
+        { officeId: id },
+      );
+      expect(response.status).toBe(400);
+    }
+    const missing = await handlers.updateOffice(
+      call(`/api/offices/${UNKNOWN}`, { method: "PATCH", body: { name: "A" } }),
+      deps,
+      { officeId: UNKNOWN },
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it("ferme un bureau vide (204, sans corps) et refuse un bureau occupé (409)", async () => {
+    const { deps } = setup();
+    const busy = await createOffice(deps);
+    await createAgent(deps, busy);
+    const refused = await handlers.deleteOffice(
+      call(`/api/offices/${busy}`, { method: "DELETE" }),
+      deps,
+      { officeId: busy },
+    );
+    expect(refused.status).toBe(409);
+    expect((await json(refused)).error.code).toBe("office_not_empty");
+
+    const empty = await createOffice(deps);
+    const closed = await handlers.deleteOffice(
+      call(`/api/offices/${empty}`, { method: "DELETE" }),
+      deps,
+      { officeId: empty },
+    );
+    expect(closed.status).toBe(204);
+    expect(await closed.text()).toBe("");
+  });
+});
+
+describe("agents", () => {
+  it("recrute un agent (201) puis le lit et le liste par bureau", async () => {
+    const { deps } = setup();
+    const officeId = await createOffice(deps);
+    const response = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, officeId } }),
+      deps,
+    );
+    expect(response.status).toBe(201);
+    const { agent } = await json(response);
+    expect(response.headers.get("location")).toBe(`/api/agents/${agent.id}`);
+    expect(agent).toMatchObject({
+      officeId,
+      allowedTools: ["Read"],
+      appearance: { color: "#112233" },
+    });
+
+    const one = await handlers.getAgent(call(`/api/agents/${agent.id}`), deps, {
+      agentId: agent.id,
+    });
+    expect((await json(one)).agent.id).toBe(agent.id);
+    const list = await handlers.listAgents(call(`/api/agents?officeId=${officeId}`), deps);
+    expect((await json(list)).agents).toHaveLength(1);
+  });
+
+  it("filtre les agents sans bureau avec officeId=none ; officeId invalide : 400", async () => {
+    const { deps } = setup();
+    const officeId = await createOffice(deps);
+    await createAgent(deps, officeId);
+    const free = await createAgent(deps, null);
+    const none = await json(await handlers.listAgents(call("/api/agents?officeId=none"), deps));
+    expect(none.agents.map((a: { id: string }) => a.id)).toEqual([free]);
+    const all = await json(await handlers.listAgents(call("/api/agents"), deps));
+    expect(all.agents).toHaveLength(2);
+    expect((await handlers.listAgents(call("/api/agents?officeId=abc"), deps)).status).toBe(400);
+  });
+
+  it("traduit les erreurs du domaine : bureau inconnu 422, bureau plein 409, champ invalide 422", async () => {
+    const { deps } = setup();
+    const unknown = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, officeId: UNKNOWN } }),
+      deps,
+    );
+    expect(unknown.status).toBe(422);
+    expect((await json(unknown)).error).toMatchObject({
+      code: "unknown_reference",
+      field: "officeId",
+    });
+
+    const officeId = await createOffice(deps);
+    for (let i = 0; i < 3; i += 1) await createAgent(deps, officeId);
+    const full = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, officeId } }),
+      deps,
+    );
+    expect(full.status).toBe(409);
+    expect((await json(full)).error.code).toBe("office_full");
+
+    const invalid = await handlers.createAgent(
+      call("/api/agents", {
+        method: "POST",
+        body: { ...agentBody, toolApproval: "toujours", officeId: null },
+      }),
+      deps,
+    );
+    expect(invalid.status).toBe(422);
+    expect((await json(invalid)).error.field).toBe("toolApproval");
+  });
+
+  it("refuse des outils non conformes (Bash(*)) en 422", async () => {
+    const { deps } = setup();
+    const response = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, allowedTools: ["Bash(*)"] } }),
+      deps,
+    );
+    expect(response.status).toBe(422);
+    expect((await json(response)).error.field).toBe("allowedTools");
+  });
+
+  it("refuse une forme invalide : clé inconnue, appearance incomplète (400)", async () => {
+    const { deps } = setup();
+    for (const body of [
+      { ...agentBody, admin: true },
+      { ...agentBody, appearance: {} },
+    ]) {
+      const response = await handlers.createAgent(
+        call("/api/agents", { method: "POST", body }),
+        deps,
+      );
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it("modifie la configuration (PATCH) ; officeId présent déplace l'agent", async () => {
+    const { deps } = setup();
+    const first = await createOffice(deps);
+    const second = await createOffice(deps, { ...officeBody, name: "Annexe" });
+    const id = await createAgent(deps, first);
+    const renamed = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { name: "Grace" } }),
+      deps,
+      { agentId: id },
+    );
+    expect((await json(renamed)).agent).toMatchObject({ name: "Grace", officeId: first });
+    const moved = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { officeId: second } }),
+      deps,
+      { agentId: id },
+    );
+    expect((await json(moved)).agent.officeId).toBe(second);
+    const both = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { role: "Chef", officeId: null } }),
+      deps,
+      { agentId: id },
+    );
+    expect((await json(both)).agent).toMatchObject({ role: "Chef", officeId: null });
+  });
+
+  it("PATCH agent atomique : un déplacement refusé (bureau plein) n'applique pas la configuration", async () => {
+    const { deps } = setup();
+    const full = await createOffice(deps, { ...officeBody, name: "Plein", seats: 3 });
+    for (let i = 0; i < 3; i += 1) await createAgent(deps, full);
+    const first = await createOffice(deps);
+    const id = await createAgent(deps, first);
+    const response = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { name: "Grace", officeId: full } }),
+      deps,
+      { agentId: id },
+    );
+    expect(response.status).toBe(409);
+    expect((await json(response)).error.code).toBe("office_full");
+    const after = await json(
+      await handlers.getAgent(call(`/api/agents/${id}`), deps, { agentId: id }),
+    );
+    expect(after.agent).toMatchObject({ name: "Ada", officeId: first });
+  });
+
+  it("refuse un PATCH vide (400) et un agent inconnu (404)", async () => {
+    const { deps } = setup();
+    const id = await createAgent(deps, null);
+    expect(
+      (
+        await handlers.updateAgent(call(`/api/agents/${id}`, { method: "PATCH", body: {} }), deps, {
+          agentId: id,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await handlers.updateAgent(
+          call(`/api/agents/${UNKNOWN}`, { method: "PATCH", body: { name: "A" } }),
+          deps,
+          { agentId: UNKNOWN },
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  it("congédie un agent (204), refuse s'il a des tâches ouvertes (409)", async () => {
+    const { deps } = setup();
+    const officeId = await createOffice(deps);
+    const busy = await createAgent(deps, officeId);
+    await handlers.createTask(
+      call("/api/tasks", {
+        method: "POST",
+        body: { officeId, title: "Écrire", description: "", agentId: busy },
+      }),
+      deps,
+    );
+    const refused = await handlers.deleteAgent(
+      call(`/api/agents/${busy}`, { method: "DELETE" }),
+      deps,
+      { agentId: busy },
+    );
+    expect(refused.status).toBe(409);
+    expect((await json(refused)).error.code).toBe("agent_has_open_tasks");
+    const free = await createAgent(deps, officeId);
+    const done = await handlers.deleteAgent(
+      call(`/api/agents/${free}`, { method: "DELETE" }),
+      deps,
+      { agentId: free },
+    );
+    expect(done.status).toBe(204);
+  });
+});
+
+describe("tâches", () => {
+  async function office(deps: OrganisationHttpDeps) {
+    const officeId = await createOffice(deps);
+    const agentId = await createAgent(deps, officeId);
+    return { officeId, agentId };
+  }
+  const newTask = (deps: OrganisationHttpDeps, body: object) =>
+    handlers.createTask(call("/api/tasks", { method: "POST", body }), deps);
+
+  it("crée une tâche (201), éventuellement affectée, et la relit", async () => {
+    const { deps } = setup();
+    const { officeId, agentId } = await office(deps);
+    const response = await newTask(deps, {
+      officeId,
+      title: "Écrire",
+      description: "Détails",
+      agentId,
+    });
+    expect(response.status).toBe(201);
+    const { task } = await json(response);
+    expect(response.headers.get("location")).toBe(`/api/tasks/${task.id}`);
+    expect(task).toMatchObject({
+      status: "todo",
+      agentId,
+      result: null,
+      failure: null,
+      usage: null,
+    });
+    const read = await handlers.getTask(call(`/api/tasks/${task.id}`), deps, { taskId: task.id });
+    expect((await json(read)).task.title).toBe("Écrire");
+  });
+
+  it("traduit les refus du domaine : titre vide 422, bureau inconnu 422, agent d'un autre bureau 422", async () => {
+    const { deps } = setup();
+    const { officeId } = await office(deps);
+    const other = await createOffice(deps, { ...officeBody, name: "Autre" });
+    const foreign = await createAgent(deps, other);
+    const empty = await newTask(deps, { officeId, title: "  ", description: "" });
+    expect(empty.status).toBe(422);
+    expect((await json(empty)).error.field).toBe("title");
+    expect((await newTask(deps, { officeId: UNKNOWN, title: "T", description: "" })).status).toBe(
+      422,
+    );
+    const misplaced = await newTask(deps, {
+      officeId,
+      title: "T",
+      description: "",
+      agentId: foreign,
+    });
+    expect(misplaced.status).toBe(422);
+    expect((await json(misplaced)).error.code).toBe("agent_not_in_office");
+  });
+
+  it("refuse une forme invalide (400) : officeId non UUID, description absente", async () => {
+    const { deps } = setup();
+    expect((await newTask(deps, { officeId: "abc", title: "T", description: "" })).status).toBe(
+      400,
+    );
+    const { officeId } = await office(deps);
+    expect((await newTask(deps, { officeId, title: "T" })).status).toBe(400);
+  });
+
+  it("liste avec filtres officeId, agentId et status ; filtre invalide : 400", async () => {
+    const { deps } = setup();
+    const { officeId, agentId } = await office(deps);
+    await newTask(deps, { officeId, title: "A", description: "", agentId });
+    await newTask(deps, { officeId, title: "B", description: "" });
+    const count = async (query: string) =>
+      (await json(await handlers.listTasks(call(`/api/tasks${query}`), deps))).tasks.length;
+    expect(await count("")).toBe(2);
+    expect(await count(`?agentId=${agentId}`)).toBe(1);
+    expect(await count(`?officeId=${officeId}&status=todo`)).toBe(2);
+    expect(await count("?status=review")).toBe(0);
+    for (const bad of ["?status=bizarre", "?officeId=x", "?agentId=x", "?inconnu=1"]) {
+      expect((await handlers.listTasks(call(`/api/tasks${bad}`), deps)).status).toBe(400);
+    }
+  });
+
+  it("pagine GET /api/tasks avec limit et offset ; limit hors bornes : 422, mal formé : 400", async () => {
+    const { deps } = setup();
+    const { officeId } = await office(deps);
+    for (const title of ["A", "B", "C"]) await newTask(deps, { officeId, title, description: "" });
+    const page = async (query: string) =>
+      json(await handlers.listTasks(call(`/api/tasks${query}`), deps));
+    const first = await page("?limit=2");
+    expect(first.tasks.map((t: { title: string }) => t.title)).toEqual(["A", "B"]);
+    expect(first.nextOffset).toBe(2);
+    const second = await page("?limit=2&offset=2");
+    expect(second.tasks.map((t: { title: string }) => t.title)).toEqual(["C"]);
+    expect(second.nextOffset).toBeNull();
+    for (const bad of ["?limit=0", "?limit=201"]) {
+      expect((await handlers.listTasks(call(`/api/tasks${bad}`), deps)).status).toBe(422);
+    }
+    for (const bad of ["?limit=abc", "?offset=-1", "?offset=x"]) {
+      expect((await handlers.listTasks(call(`/api/tasks${bad}`), deps)).status).toBe(400);
+    }
+  });
+
+  it("modifie titre et description, affecte puis désaffecte (agentId: null)", async () => {
+    const { deps } = setup();
+    const { officeId, agentId } = await office(deps);
+    const id = (await json(await newTask(deps, { officeId, title: "A", description: "" }))).task.id;
+    const patch = (body: object) =>
+      handlers.updateTask(call(`/api/tasks/${id}`, { method: "PATCH", body }), deps, {
+        taskId: id,
+      });
+    expect((await json(await patch({ title: "Nouveau" }))).task.title).toBe("Nouveau");
+    expect((await json(await patch({ agentId }))).task.agentId).toBe(agentId);
+    expect((await json(await patch({ agentId: null }))).task.agentId).toBeNull();
+    const both = await json(await patch({ description: "D", agentId }));
+    expect(both.task).toMatchObject({ description: "D", agentId });
+    expect((await patch({})).status).toBe(400);
+  });
+
+  it("PATCH tâche atomique : une affectation refusée (autre bureau) n'applique pas le titre", async () => {
+    const { deps } = setup();
+    const { officeId } = await office(deps);
+    const otherOffice = await createOffice(deps, { ...officeBody, name: "Annexe" });
+    const foreign = await createAgent(deps, otherOffice);
+    const id = (await json(await newTask(deps, { officeId, title: "A", description: "" }))).task.id;
+    const response = await handlers.updateTask(
+      call(`/api/tasks/${id}`, { method: "PATCH", body: { title: "Nouveau", agentId: foreign } }),
+      deps,
+      { taskId: id },
+    );
+    expect(response.status).toBe(422);
+    expect((await json(response)).error.code).toBe("agent_not_in_office");
+    const after = await json(
+      await handlers.getTask(call(`/api/tasks/${id}`), deps, { taskId: id }),
+    );
+    expect(after.task).toMatchObject({ title: "A", agentId: null });
+  });
+
+  it("refuse de modifier une tâche qui n'est plus à faire (409)", async () => {
+    const { deps, uow } = setup();
+    await uow.run(async (tx) => {
+      await tx.offices.save(officeFixture({ id: uuid(1) }));
+      await tx.tasks.save(
+        taskFixture({ id: uuid(2), officeId: uuid(1), agentId: null, status: "review" }),
+      );
+    });
+    const response = await handlers.updateTask(
+      call(`/api/tasks/${uuid(2)}`, { method: "PATCH", body: { title: "X" } }),
+      deps,
+      { taskId: uuid(2) },
+    );
+    expect(response.status).toBe(409);
+    expect((await json(response)).error.code).toBe("task_not_editable");
+  });
+
+  it("supprime une tâche (204) ; inconnue : 404", async () => {
+    const { deps } = setup();
+    const { officeId } = await office(deps);
+    const id = (await json(await newTask(deps, { officeId, title: "A", description: "" }))).task.id;
+    expect(
+      (
+        await handlers.deleteTask(call(`/api/tasks/${id}`, { method: "DELETE" }), deps, {
+          taskId: id,
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await handlers.deleteTask(call(`/api/tasks/${id}`, { method: "DELETE" }), deps, {
+          taskId: id,
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  describe("transitions", () => {
+    async function reviewTask() {
+      const { deps, uow } = setup();
+      await uow.run(async (tx) => {
+        await tx.offices.save(officeFixture({ id: uuid(1) }));
+        await tx.agents.save(agentFixture({ id: uuid(3), officeId: uuid(1) }));
+        await tx.tasks.save(
+          taskFixture({
+            id: uuid(2),
+            officeId: uuid(1),
+            agentId: uuid(3),
+            status: "review",
+            result: "fait",
+          }),
+        );
+      });
+      return { deps, uow };
+    }
+    const transition = (deps: OrganisationHttpDeps, body: unknown, id = uuid(2)) =>
+      handlers.transitionTask(
+        call(`/api/tasks/${id}/transitions`, { method: "POST", body }),
+        deps,
+        { taskId: id },
+      );
+
+    it("approuve une tâche en revue", async () => {
+      const { deps } = await reviewTask();
+      const response = await transition(deps, { action: "approve" });
+      expect(response.status).toBe(200);
+      expect((await json(response)).task.status).toBe("done");
+    });
+
+    it("renvoie une tâche en revue à faire (rework)", async () => {
+      const { deps } = await reviewTask();
+      expect((await json(await transition(deps, { action: "rework" }))).task.status).toBe("todo");
+    });
+
+    it("refuse une transition hors de sa ligne (409 invalid_transition)", async () => {
+      const { deps } = await reviewTask();
+      await transition(deps, { action: "approve" });
+      const again = await transition(deps, { action: "approve" });
+      expect(again.status).toBe(409);
+      expect((await json(again)).error.code).toBe("invalid_transition");
+    });
+
+    it("refuse une action inconnue ou une clé en trop (400), une tâche inconnue (404)", async () => {
+      const { deps } = await reviewTask();
+      expect((await transition(deps, { action: "start" })).status).toBe(400);
+      expect((await transition(deps, { action: "approve", status: "done" })).status).toBe(400);
+      expect((await transition(deps, { action: "approve" }, UNKNOWN)).status).toBe(404);
+    });
+  });
+});
+
+describe("journal d'activité", () => {
+  it("liste les entrées, la plus récente d'abord, avec un curseur", async () => {
+    const { deps } = setup();
+    const officeId = await createOffice(deps);
+    await createAgent(deps, officeId);
+    await createAgent(deps, officeId);
+    const first = await json(await handlers.listActivity(call("/api/activity?limit=2"), deps));
+    expect(first.entries.map((e: { kind: string }) => e.kind)).toEqual([
+      "agent.hired",
+      "agent.hired",
+    ]);
+    expect(first.nextCursor).toBe(first.entries[1].id);
+    const second = await json(
+      await handlers.listActivity(call(`/api/activity?limit=2&before=${first.nextCursor}`), deps),
+    );
+    expect(second.entries.map((e: { kind: string }) => e.kind)).toEqual(["office.opened"]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("filtre par bureau et applique une limite par défaut", async () => {
+    const { deps } = setup();
+    const officeId = await createOffice(deps);
+    await createOffice(deps, { ...officeBody, name: "Autre" });
+    const filtered = await json(
+      await handlers.listActivity(call(`/api/activity?officeId=${officeId}`), deps),
+    );
+    expect(filtered.entries).toHaveLength(1);
+    expect(filtered.entries[0]).toMatchObject({ kind: "office.opened", officeId, at: 1_000 });
+  });
+
+  it("refuse une limite hors bornes (422), un filtre mal formé (400)", async () => {
+    const { deps } = setup();
+    for (const limit of ["0", "101"]) {
+      const response = await handlers.listActivity(call(`/api/activity?limit=${limit}`), deps);
+      expect(response.status).toBe(422);
+      expect((await json(response)).error.field).toBe("limit");
+    }
+    for (const query of ["?limit=abc", "?limit=1.5", "?officeId=x", "?before=x", "?extra=1"]) {
+      expect((await handlers.listActivity(call(`/api/activity${query}`), deps)).status).toBe(400);
+    }
+  });
+});

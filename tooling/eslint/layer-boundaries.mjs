@@ -11,6 +11,21 @@ import path from "node:path";
 
 const toPosix = (p) => p.split(path.sep).join("/");
 
+/** Visiteurs de tous les spécificateurs d'import (statique, dynamique, `export … from`, types). */
+const importVisitors = (check) => ({
+  ImportDeclaration: (node) => check(node.source),
+  ExportAllDeclaration: (node) => check(node.source),
+  ExportNamedDeclaration: (node) => check(node.source),
+  ImportExpression: (node) => check(node.source),
+  TSImportEqualsDeclaration: (node) => {
+    if (node.moduleReference?.type === "TSExternalModuleReference") {
+      check(node.moduleReference.expression);
+    }
+  },
+  // `import("x").Type` dans une annotation de type.
+  TSImportType: (node) => check(node.argument?.literal ?? node.argument),
+});
+
 /** @type {import("eslint").Rule.RuleModule} */
 const allowedImports = {
   meta: {
@@ -60,23 +75,65 @@ const allowedImports = {
       }
     };
 
-    return {
-      ImportDeclaration: (node) => check(node.source),
-      ExportAllDeclaration: (node) => check(node.source),
-      ExportNamedDeclaration: (node) => check(node.source),
-      ImportExpression: (node) => check(node.source),
-      TSImportEqualsDeclaration: (node) => {
-        if (node.moduleReference?.type === "TSExternalModuleReference") {
-          check(node.moduleReference.expression);
-        }
-      },
-      // `import("x").Type` dans une annotation de type.
-      TSImportType: (node) => check(node.argument?.literal ?? node.argument),
-    };
+    return importVisitors(check);
   },
 };
 
-export const layerBoundaries = { rules: { "allowed-imports": allowedImports } };
+/**
+ * Bounded contexts étanches : un fichier de `features/<contexte>/` n'importe rien d'un autre
+ * `features/<autre>/` (ni relatif résolu, ni alias `@/features/<autre>/…`). Les contextes ne
+ * partagent que le shared kernel (`@open-space/shared/domain`).
+ *
+ * @type {import("eslint").Rule.RuleModule}
+ */
+const noCrossContext = {
+  meta: {
+    type: "problem",
+    docs: { description: "Interdit d'importer un autre bounded context (features/<autre>/…)." },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          // Chemin absolu POSIX de `src/features`.
+          featuresRoot: { type: "string" },
+          // Préfixe de l'alias vers `src/features` (ex. `@/features/`).
+          alias: { type: "string" },
+        },
+        required: ["featuresRoot", "alias"],
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      crossContext:
+        "Le contexte « {{own}} » ne peut pas importer le contexte « {{other}} » (« {{source}} ») : les contextes ne partagent que le shared kernel (@open-space/shared/domain). Voir docs/architecture.md.",
+    },
+  },
+  create(context) {
+    const { featuresRoot, alias } = context.options[0];
+    const root = `${featuresRoot.replace(/\/$/, "")}/`;
+    const contextOf = (absolutePath) =>
+      absolutePath.startsWith(root) ? absolutePath.slice(root.length).split("/")[0] : null;
+    const own = contextOf(toPosix(context.filename));
+    if (own === null) return {};
+    const dir = path.dirname(context.filename);
+
+    const check = (node) => {
+      if (!node || node.type !== "Literal" || typeof node.value !== "string") return;
+      const source = node.value;
+      let other = null;
+      if (source.startsWith(".")) other = contextOf(toPosix(path.resolve(dir, source)));
+      else if (source.startsWith(alias)) other = source.slice(alias.length).split("/")[0];
+      if (other !== null && other !== own) {
+        context.report({ node, messageId: "crossContext", data: { own, other, source } });
+      }
+    };
+    return importVisitors(check);
+  },
+};
+
+export const layerBoundaries = {
+  rules: { "allowed-imports": allowedImports, "no-cross-context": noCrossContext },
+};
 
 /**
  * Racine d'une couche dans un chemin absolu POSIX : `<base>/<couche>` suivi de `/` ou de la fin

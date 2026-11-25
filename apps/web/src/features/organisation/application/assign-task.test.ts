@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { recordLocks } from "../../../testing/lock-recorder";
+import { createOrganisationWorld } from "../../../testing/organisation-world";
+import { AssignTask } from "./assign-task";
+
+const setup = async (taskOverride = {}) => {
+  const world = createOrganisationWorld();
+  await world.put({
+    offices: [officeFixture(), officeFixture({ id: "office-2" })],
+    agents: [agentFixture(), agentFixture({ id: "other", officeId: "office-2" })],
+    tasks: [taskFixture({ agentId: null, ...taskOverride })],
+  });
+  return world;
+};
+
+describe("AssignTask", () => {
+  it("verrouille le bureau, l'agent puis la tâche (ordre documenté) pour affecter", async () => {
+    const world = await setup();
+    const locks: string[] = [];
+    await new AssignTask(recordLocks(world.uow, locks), world.ids, world.clock).execute(
+      "task-1",
+      "agent-1",
+    );
+    expect(locks).toEqual(["office:office-1", "agent:agent-1", "task:task-1"]);
+  });
+
+  it("affecte un agent et journalise task.assigned", async () => {
+    const world = await setup();
+    const result = await new AssignTask(...world.deps).execute("task-1", "agent-1");
+    expect(result).toMatchObject({ ok: true, value: { agentId: "agent-1" } });
+    expect(world.uow.snapshot().activity).toMatchObject([
+      { kind: "task.assigned", taskId: "task-1", agentId: "agent-1" },
+    ]);
+  });
+
+  it("désaffecte avec null et journalise task.unassigned (agent d'origine conservé dans l'entrée)", async () => {
+    const world = await setup({ agentId: "agent-1" });
+    const result = await new AssignTask(...world.deps).execute("task-1", null);
+    expect(result).toMatchObject({ ok: true, value: { agentId: null } });
+    expect(world.uow.snapshot().activity).toMatchObject([
+      { kind: "task.unassigned", taskId: "task-1", agentId: "agent-1" },
+    ]);
+  });
+
+  it("renvoie not_found, unknown_reference, agent_not_in_office, task_not_editable", async () => {
+    const world = await setup();
+    const assign = new AssignTask(...world.deps);
+    expect(await assign.execute("absent", "agent-1")).toMatchObject({
+      error: { code: "not_found" },
+    });
+    expect(await assign.execute("task-1", "absent")).toMatchObject({
+      error: { code: "unknown_reference", field: "agentId" },
+    });
+    expect(await assign.execute("task-1", "other")).toMatchObject({
+      error: { code: "agent_not_in_office" },
+    });
+    const review = await setup({ status: "review" });
+    expect(await new AssignTask(...review.deps).execute("task-1", "agent-1")).toMatchObject({
+      error: { code: "task_not_editable" },
+    });
+    expect(review.uow.snapshot().activity).toEqual([]);
+  });
+});

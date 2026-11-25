@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { createOrganisationWorld } from "../../../testing/organisation-world";
+import type { AgentDraft } from "../domain/agent";
+import { HireAgent } from "./hire-agent";
+
+const draft: AgentDraft = {
+  name: "Ada",
+  role: "Développeuse",
+  systemPrompt: "",
+  allowedTools: ["Read"],
+  toolApproval: "ask_always",
+  model: "",
+  appearance: { color: "#112233" },
+};
+
+describe("HireAgent", () => {
+  it("recrute dans un bureau et journalise agent.hired", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()] });
+    const result = await new HireAgent(...world.deps).execute({ ...draft, officeId: "office-1" });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { id: "id-1", officeId: "office-1", name: "Ada" },
+    });
+    expect(world.uow.snapshot().activity).toMatchObject([
+      { kind: "agent.hired", agentId: "id-1", officeId: "office-1" },
+    ]);
+  });
+
+  it("recrute un agent sans bureau", async () => {
+    const world = createOrganisationWorld();
+    const result = await new HireAgent(...world.deps).execute({ ...draft, officeId: null });
+    expect(result).toMatchObject({ ok: true, value: { officeId: null } });
+  });
+
+  it("refuse une entrée invalide", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()] });
+    expect(
+      await new HireAgent(...world.deps).execute({ ...draft, name: "", officeId: "office-1" }),
+    ).toMatchObject({ error: { code: "invalid", field: "name" } });
+    expect(world.uow.snapshot().agents).toEqual([]);
+  });
+
+  it("refuse un bureau inexistant (unknown_reference)", async () => {
+    const world = createOrganisationWorld();
+    expect(
+      await new HireAgent(...world.deps).execute({ ...draft, officeId: "absent" }),
+    ).toMatchObject({ error: { code: "unknown_reference", field: "officeId" } });
+  });
+
+  it("refuse un bureau plein", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ seats: 3 })],
+      agents: [agentFixture({ id: "a1" }), agentFixture({ id: "a2" }), agentFixture({ id: "a3" })],
+    });
+    expect(
+      await new HireAgent(...world.deps).execute({ ...draft, officeId: "office-1" }),
+    ).toMatchObject({ error: { code: "office_full" } });
+  });
+
+  it("deux recrutements concurrents sur la dernière place : un seul réussit", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ seats: 3 })],
+      agents: [agentFixture({ id: "a1" }), agentFixture({ id: "a2" })],
+    });
+    const hire = new HireAgent(...world.deps);
+    const results = await Promise.all([
+      hire.execute({ ...draft, name: "Bob", officeId: "office-1" }),
+      hire.execute({ ...draft, name: "Cléo", officeId: "office-1" }),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({ error: { code: "office_full" } });
+    const snapshot = world.uow.snapshot();
+    expect(snapshot.agents).toHaveLength(3);
+    expect(snapshot.activity.filter((e) => e.kind === "agent.hired")).toHaveLength(1);
+  });
+});

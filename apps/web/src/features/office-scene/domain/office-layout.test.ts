@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_OFFICE_SEATS, MIN_OFFICE_SEATS } from "@open-space/shared/domain";
 import {
   MAX_WORKSTATIONS,
   MIN_WORKSTATIONS,
@@ -102,5 +103,12 @@ describe("computeOfficeLayout", () => {
 
   it("n'embarque pas de bornes de caméra (dérivées de la pièce par l'UI)", () => {
     expect(computeOfficeLayout({ seats: 6 })).not.toHaveProperty("camera");
+  });
+});
+
+describe("bornes alignées sur le domaine Organisation", () => {
+  it("les postes affichables sont exactement les places d'un bureau", () => {
+    expect(MIN_WORKSTATIONS).toBe(MIN_OFFICE_SEATS);
+    expect(MAX_WORKSTATIONS).toBe(MAX_OFFICE_SEATS);
   });
 });

@@ -98,6 +98,32 @@ describe("parseAppCommand", () => {
     });
   });
 
+  it("accepte un outil MCP dont le serveur contient un tiret", () => {
+    const result = parseAppCommand(
+      JSON.stringify({
+        ...ASSIGN,
+        agent: { ...AGENT, allowedTools: ["mcp__my-server__search", "Read"] },
+      }),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      command: {
+        kind: "assign",
+        command: { spec: { allowedTools: ["mcp__my-server__search", "Read"] } },
+      },
+    });
+  });
+
+  it.each(["-Read", "--help", "-", "mcp__s__t t"])(
+    "refuse le nom d'outil %j (jamais d'option de CLI)",
+    (tool) => {
+      expect(
+        parseAppCommand(JSON.stringify({ ...ASSIGN, agent: { ...AGENT, allowedTools: [tool] } }))
+          .ok,
+      ).toBe(false);
+    },
+  );
+
   it("refuse un JSON cassé", () => {
     expect(parseAppCommand("{pas du json")).toEqual({ ok: false, error: "JSON invalide" });
   });

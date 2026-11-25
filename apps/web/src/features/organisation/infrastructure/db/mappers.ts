@@ -1,0 +1,84 @@
+import type { ActivityEntry, ActivityKind } from "../../domain/activity";
+import type { Agent } from "../../domain/agent";
+import type { Office } from "../../domain/office";
+import type { Task } from "../../domain/task";
+import type { activityEntries, agents, offices, tasks } from "./schema";
+
+// Ligne ⇄ entité : les horodatages passent de `Date` (timestamptz) aux ms epoch du domaine.
+
+type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
+
+const ms = (date: Date): number => date.getTime();
+const date = (instant: number): Date => new Date(instant);
+
+export const toOffice = (row: Row<typeof offices>): Office => ({
+  id: row.id,
+  name: row.name,
+  workingDirectory: row.workingDirectory,
+  seats: row.seats,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromOffice = (office: Office): Row<typeof offices> => ({
+  ...office,
+  createdAt: date(office.createdAt),
+  updatedAt: date(office.updatedAt),
+});
+
+export const toAgent = (row: Row<typeof agents>): Agent => ({
+  id: row.id,
+  name: row.name,
+  role: row.role,
+  systemPrompt: row.systemPrompt,
+  allowedTools: row.allowedTools,
+  toolApproval: row.toolApproval as Agent["toolApproval"],
+  model: row.model,
+  officeId: row.officeId,
+  appearance: row.appearance,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromAgent = (agent: Agent): Row<typeof agents> => ({
+  ...agent,
+  allowedTools: [...agent.allowedTools],
+  createdAt: date(agent.createdAt),
+  updatedAt: date(agent.updatedAt),
+});
+
+export const toTask = (row: Row<typeof tasks>): Task => ({
+  id: row.id,
+  title: row.title,
+  description: row.description,
+  status: row.status as Task["status"],
+  officeId: row.officeId,
+  agentId: row.agentId,
+  result: row.result,
+  resultTruncated: row.resultTruncated,
+  failure: row.failure,
+  usage: row.usage,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromTask = (task: Task): Row<typeof tasks> => ({
+  ...task,
+  createdAt: date(task.createdAt),
+  updatedAt: date(task.updatedAt),
+});
+
+export const toActivityEntry = (row: Row<typeof activityEntries>): ActivityEntry => ({
+  id: row.id,
+  at: ms(row.at),
+  kind: row.kind as ActivityKind,
+  officeId: row.officeId,
+  agentId: row.agentId,
+  taskId: row.taskId,
+  message: row.message,
+});
+
+export const fromActivityEntry = (entry: ActivityEntry): Row<typeof activityEntries> => ({
+  ...entry,
+  at: date(entry.at),
+});

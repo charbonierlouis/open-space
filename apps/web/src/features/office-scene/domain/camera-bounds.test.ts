@@ -5,6 +5,7 @@ import {
   clampToRange,
   computeCameraBounds,
   fitZoom,
+  minZoomFor,
   orbitPosition,
   panCorrection,
 } from "./camera-bounds";
@@ -102,5 +103,49 @@ describe("panCorrection", () => {
 
   it("ramène sur les deux axes quand la cible déborde en X et en Z", () => {
     expect(panCorrection({ x: 10, z: -8 }, limits)).toEqual({ dx: -4, dz: 3 });
+  });
+});
+
+describe("cadrage vertical et zoom minimal dérivé de la fenêtre", () => {
+  const sixSeats = { width: 14, depth: 11.6, wallHeight: 3 };
+  const range = computeCameraBounds(sixSeats).zoom;
+  const cosP = Math.cos(ISOMETRIC_POLAR);
+  const sinP = Math.sin(ISOMETRIC_POLAR);
+  const diagonal = (sixSeats.width + sixSeats.depth) * Math.SQRT1_2;
+  // Ordonnée écran (vers le haut) depuis la cible au centre du sol : haut des murs du fond, bas du sol.
+  const top = (diagonal / 2) * cosP + sixSeats.wallHeight * sinP;
+  const bottom = (diagonal / 2) * cosP;
+  const viewports = [
+    { width: 1200, height: 800 },
+    { width: 1920, height: 900 },
+    { width: 1000, height: 1000 },
+    { width: 800, height: 1200 },
+    { width: 390, height: 844 },
+    { width: 320, height: 640 },
+  ];
+
+  it.each(viewports)("garde murs et sol entièrement dans la fenêtre %o", (viewport) => {
+    const z = fitZoom(sixSeats, viewport, range);
+    expect(top * z).toBeLessThanOrEqual(viewport.height / 2);
+    expect(bottom * z).toBeLessThanOrEqual(viewport.height / 2);
+    expect((diagonal / 2) * z).toBeLessThanOrEqual(viewport.width / 2);
+  });
+
+  it("abaisse le zoom minimal sous ZOOM.min quand la pièce ne tient pas à ce zoom (320 px)", () => {
+    const viewport = { width: 320, height: 640 };
+    const min = minZoomFor(sixSeats, viewport, range);
+    expect(min).toBeLessThan(range.min);
+    expect(min).toBeGreaterThan(0);
+    expect(fitZoom(sixSeats, viewport, range)).toBeLessThan(range.min);
+    // Le dézoom permet de voir toute la pièce : sol (largeur) dans la fenêtre au zoom minimal.
+    expect((diagonal / 2) * min).toBeLessThanOrEqual(viewport.width / 2);
+  });
+
+  it("conserve ZOOM.min quand la fenêtre est assez grande", () => {
+    expect(minZoomFor(sixSeats, { width: 1200, height: 800 }, range)).toBe(range.min);
+  });
+
+  it("garde le zoom minimal de la plage pour une fenêtre dégénérée", () => {
+    expect(minZoomFor(sixSeats, { width: 0, height: 0 }, range)).toBe(range.min);
   });
 });

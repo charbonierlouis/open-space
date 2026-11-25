@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { API_ERROR_STATUS, apiError, organisationErrorResponse, type ApiErrorCode } from "./errors";
+
+describe("table code d'erreur → statut HTTP", () => {
+  it("couvre exactement les codes de l'ADR avec le bon statut", () => {
+    const expected: Record<ApiErrorCode, number> = {
+      bad_request: 400,
+      forbidden_host: 403,
+      forbidden_origin: 403,
+      not_found: 404,
+      office_full: 409,
+      seats_below_headcount: 409,
+      office_not_empty: 409,
+      agent_has_open_tasks: 409,
+      invalid_transition: 409,
+      task_not_editable: 409,
+      task_in_progress: 409,
+      payload_too_large: 413,
+      unsupported_media_type: 415,
+      invalid: 422,
+      unknown_reference: 422,
+      agent_not_in_office: 422,
+      internal_error: 500,
+      api_disabled: 503,
+    };
+    expect(API_ERROR_STATUS).toEqual(expected);
+  });
+});
+
+describe("apiError", () => {
+  it("produit { error: { code, message, field? } } sans mise en cache", async () => {
+    const response = apiError("invalid", "Message.", "seats");
+    expect(response.status).toBe(422);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(await response.json()).toEqual({
+      error: { code: "invalid", message: "Message.", field: "seats" },
+    });
+  });
+
+  it("omet field quand il n'y en a pas", async () => {
+    expect(await apiError("not_found", "Absent.").json()).toEqual({
+      error: { code: "not_found", message: "Absent." },
+    });
+  });
+});
+
+describe("organisationErrorResponse", () => {
+  it("traduit une erreur du domaine (statut, code, champ, message)", async () => {
+    const response = organisationErrorResponse({
+      code: "unknown_reference",
+      field: "officeId",
+      message: "Bureau introuvable.",
+    });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      error: { code: "unknown_reference", message: "Bureau introuvable.", field: "officeId" },
+    });
+  });
+
+  it("traduit un conflit en 409", () => {
+    expect(organisationErrorResponse({ code: "office_full", message: "Plein." }).status).toBe(409);
+  });
+});

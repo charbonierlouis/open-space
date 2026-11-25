@@ -1,0 +1,84 @@
+import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import { z } from "zod";
+
+// Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
+// métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.
+
+const id = z.uuid();
+const nonEmpty = (value: object) => Object.keys(value).length > 0;
+const NON_EMPTY = "Au moins un champ à modifier est requis.";
+
+/** Identifiant d'un segment de chemin : un non-UUID ne peut pas exister (404, pas d'erreur SQL). */
+export function parseId(value: string): Id | null {
+  const parsed = id.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+// --- Bureaux -------------------------------------------------------------------------------------
+
+const officeFields = {
+  name: z.string(),
+  workingDirectory: z.string(),
+  seats: z.number(),
+};
+export const officeCreateSchema = z.strictObject(officeFields);
+export const officeUpdateSchema = z
+  .strictObject(officeFields)
+  .partial()
+  .refine(nonEmpty, NON_EMPTY);
+
+// --- Agents --------------------------------------------------------------------------------------
+
+const agentConfig = {
+  name: z.string(),
+  role: z.string(),
+  systemPrompt: z.string(),
+  allowedTools: z.array(z.string()),
+  // La valeur autorisée est une règle du domaine : ici on vérifie seulement qu'il s'agit d'un texte.
+  toolApproval: z.custom<ToolApprovalPolicy>((value) => typeof value === "string"),
+  model: z.string(),
+  appearance: z.strictObject({ color: z.string() }),
+};
+export const agentCreateSchema = z.strictObject({ ...agentConfig, officeId: id.nullable() });
+export const agentUpdateSchema = z
+  .strictObject({ ...agentConfig, officeId: id.nullable() })
+  .partial()
+  .refine(nonEmpty, NON_EMPTY);
+export const agentsQuerySchema = z.strictObject({
+  officeId: z.union([id, z.literal("none")]).optional(),
+});
+
+// --- Tâches --------------------------------------------------------------------------------------
+
+export const taskCreateSchema = z.strictObject({
+  officeId: id,
+  title: z.string(),
+  description: z.string(),
+  agentId: id.nullable().optional(),
+});
+export const taskUpdateSchema = z
+  .strictObject({ title: z.string(), description: z.string(), agentId: id.nullable() })
+  .partial()
+  .refine(nonEmpty, NON_EMPTY);
+export const taskTransitionSchema = z.strictObject({
+  action: z.enum(["approve", "rework", "reset"]),
+});
+export const tasksQuerySchema = z.strictObject({
+  officeId: id.optional(),
+  agentId: id.optional(),
+  status: z.enum(["todo", "in_progress", "review", "done"]).optional(),
+  // Bornes métier (limit 1..200, offset ≥ 0) validées par le cas d'usage `ListTasks`.
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+  offset: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+// --- Journal -------------------------------------------------------------------------------------
+
+export const DEFAULT_ACTIVITY_LIMIT = 50;
+export const activityQuerySchema = z.strictObject({
+  officeId: id.optional(),
+  agentId: id.optional(),
+  taskId: id.optional(),
+  before: id.optional(),
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+});

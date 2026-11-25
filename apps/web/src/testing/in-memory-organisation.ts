@@ -1,0 +1,249 @@
+import type { Id } from "@open-space/shared/domain";
+import type { ActivityEntry } from "@/features/organisation/domain/activity";
+import type { Agent } from "@/features/organisation/domain/agent";
+import type { Office } from "@/features/organisation/domain/office";
+import type { Task } from "@/features/organisation/domain/task";
+import type {
+  ActivityLogRepository,
+  AgentRepository,
+  OfficeRepository,
+  OrganisationTransaction,
+  OrganisationUnitOfWork,
+  TaskRepository,
+} from "@/features/organisation/application/ports";
+
+interface State {
+  offices: Map<Id, Office>;
+  agents: Map<Id, Agent>;
+  tasks: Map<Id, Task>;
+  activity: ActivityEntry[];
+}
+
+/** Écriture en attente, rejouée sur l'état validé à la fin de la transaction. */
+type Write = (state: State) => void;
+
+const byCreation = <T extends { createdAt: number }>(items: Iterable<T>): T[] =>
+  [...items].sort((a, b) => a.createdAt - b.createdAt);
+
+/**
+ * Faux en mémoire de l'unité de travail Organisation. Il imite Postgres en `READ COMMITTED` :
+ * lectures sur l'état validé + écritures de la transaction, verrous par ligne (`getForUpdate`)
+ * tenus jusqu'à la fin, clés étrangères (RESTRICT, SET NULL) ; une erreur annule tout.
+ */
+export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
+  private committed: State = {
+    offices: new Map(),
+    agents: new Map(),
+    tasks: new Map(),
+    activity: [],
+  };
+  private readonly lockTails = new Map<string, Promise<void>>();
+
+  async run<T>(work: (tx: OrganisationTransaction) => Promise<T>): Promise<T> {
+    const session = new Session(
+      () => this.committed,
+      (next) => {
+        this.committed = next;
+      },
+      (key) => this.acquire(key),
+    );
+    try {
+      const value = await work(session.transaction);
+      session.commit();
+      return value;
+    } finally {
+      session.release();
+    }
+  }
+
+  /** État validé (assertions de tests). */
+  snapshot(): { offices: Office[]; agents: Agent[]; tasks: Task[]; activity: ActivityEntry[] } {
+    return {
+      offices: [...this.committed.offices.values()],
+      agents: [...this.committed.agents.values()],
+      tasks: [...this.committed.tasks.values()],
+      activity: [...this.committed.activity],
+    };
+  }
+
+  /** Verrou exclusif sur une clé ; renvoie sa libération. */
+  private async acquire(key: string): Promise<() => void> {
+    const previous = this.lockTails.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const mine = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.lockTails.set(
+      key,
+      previous.then(() => mine),
+    );
+    await previous;
+    return release;
+  }
+}
+
+class Session {
+  readonly transaction: OrganisationTransaction;
+  private readonly writes: Write[] = [];
+  private readonly held = new Map<string, () => void>();
+
+  constructor(
+    private readonly committed: () => State,
+    private readonly replace: (next: State) => void,
+    private readonly acquire: (key: string) => Promise<() => void>,
+  ) {
+    this.transaction = {
+      offices: this.officeRepository(),
+      agents: this.agentRepository(),
+      tasks: this.taskRepository(),
+      activity: this.activityRepository(),
+    };
+  }
+
+  /** Ce que voit la transaction : l'état validé du moment, plus ses propres écritures. */
+  private view(): State {
+    const state = structuredClone(this.committed());
+    for (const write of this.writes) write(state);
+    return state;
+  }
+
+  /** Valide l'écriture (clés étrangères…) sur la vue courante avant de la mémoriser. */
+  private write(write: Write): void {
+    write(this.view());
+    this.writes.push(write);
+  }
+
+  commit(): void {
+    const next = structuredClone(this.committed());
+    for (const write of this.writes) write(next);
+    this.replace(next);
+  }
+
+  release(): void {
+    for (const release of this.held.values()) release();
+    this.held.clear();
+  }
+
+  private async lock(table: string, id: Id): Promise<void> {
+    const key = `${table}:${id}`;
+    if (!this.held.has(key)) this.held.set(key, await this.acquire(key));
+  }
+
+  private officeRepository(): OfficeRepository {
+    return {
+      get: async (id) => this.view().offices.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("office", id);
+        return this.view().offices.get(id) ?? null;
+      },
+      lockCreation: () => this.lock("office-creation", "*"),
+      list: async () => byCreation(this.view().offices.values()),
+      count: async () => this.view().offices.size,
+      save: async (office) => this.write((s) => void s.offices.set(office.id, office)),
+      delete: async (id) =>
+        this.write((s) => {
+          const used =
+            [...s.agents.values()].some((a) => a.officeId === id) ||
+            [...s.tasks.values()].some((t) => t.officeId === id);
+          if (used) throw new Error("Clé étrangère : le bureau est encore référencé (RESTRICT).");
+          s.offices.delete(id);
+        }),
+    };
+  }
+
+  private agentRepository(): AgentRepository {
+    return {
+      get: async (id) => this.view().agents.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("agent", id);
+        return this.view().agents.get(id) ?? null;
+      },
+      list: async (filter) =>
+        byCreation(this.view().agents.values()).filter(
+          (a) => filter?.officeId === undefined || a.officeId === filter.officeId,
+        ),
+      countByOffice: async (officeId) =>
+        [...this.view().agents.values()].filter((a) => a.officeId === officeId).length,
+      save: async (agent) =>
+        this.write((s) => {
+          if (agent.officeId !== null && !s.offices.has(agent.officeId)) {
+            throw new Error("Clé étrangère : bureau inexistant.");
+          }
+          s.agents.set(agent.id, agent);
+        }),
+      delete: async (id) =>
+        this.write((s) => {
+          s.agents.delete(id);
+          for (const task of s.tasks.values()) {
+            if (task.agentId === id) s.tasks.set(task.id, { ...task, agentId: null });
+          }
+        }),
+    };
+  }
+
+  private taskRepository(): TaskRepository {
+    return {
+      get: async (id) => this.view().tasks.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("task", id);
+        return this.view().tasks.get(id) ?? null;
+      },
+      list: async (filter) => {
+        const matching = byCreation(this.view().tasks.values()).filter(
+          (t) =>
+            (filter?.officeId === undefined || t.officeId === filter.officeId) &&
+            (filter?.agentId === undefined || t.agentId === filter.agentId) &&
+            (filter?.status === undefined || t.status === filter.status),
+        );
+        const offset = filter?.offset ?? 0;
+        return filter?.limit === undefined
+          ? matching.slice(offset)
+          : matching.slice(offset, offset + filter.limit);
+      },
+      countOpenByAgent: async (agentId) =>
+        [...this.view().tasks.values()].filter(
+          (t) => t.agentId === agentId && (t.status === "todo" || t.status === "in_progress"),
+        ).length,
+      countByOffice: async (officeId) =>
+        [...this.view().tasks.values()].filter((t) => t.officeId === officeId).length,
+      countEngagedByOffice: async (officeId) =>
+        [...this.view().tasks.values()].filter(
+          (t) =>
+            t.officeId === officeId &&
+            (t.status === "in_progress" || (t.status === "todo" && t.agentId !== null)),
+        ).length,
+      save: async (task) =>
+        this.write((s) => {
+          if (!s.offices.has(task.officeId)) throw new Error("Clé étrangère : bureau inexistant.");
+          if (task.agentId !== null && !s.agents.has(task.agentId)) {
+            throw new Error("Clé étrangère : agent inexistant.");
+          }
+          s.tasks.set(task.id, task);
+        }),
+      delete: async (id) => this.write((s) => void s.tasks.delete(id)),
+    };
+  }
+
+  private activityRepository(): ActivityLogRepository {
+    return {
+      append: async (entry) => this.write((s) => void s.activity.push(entry)),
+      list: async ({ officeId, agentId, taskId, before, limit }) => {
+        const all = this.view().activity;
+        const newestFirst = (a: ActivityEntry, b: ActivityEntry) =>
+          b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+        const cursor = before === undefined ? null : (all.find((e) => e.id === before) ?? null);
+        if (before !== undefined && !cursor) return [];
+        return all
+          .filter(
+            (e) =>
+              (officeId === undefined || e.officeId === officeId) &&
+              (agentId === undefined || e.agentId === agentId) &&
+              (taskId === undefined || e.taskId === taskId) &&
+              (!cursor || newestFirst(cursor, e) < 0),
+          )
+          .sort(newestFirst)
+          .slice(0, limit);
+      },
+    };
+  }
+}

@@ -1,0 +1,41 @@
+import { invalid, type OrganisationError } from "./errors";
+import { ok, type Result } from "./result";
+
+const MAX_LENGTH = 255;
+
+/** Caractères de contrôle : U+0000–U+001F et U+007F. */
+const hasControlCharacter = (value: string): boolean =>
+  [...value].some((char) => {
+    const code = char.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
+const WINDOWS_DRIVE = /^[A-Za-z]:/;
+
+const refuse = (message: string) => invalid("workingDirectory", message);
+
+/**
+ * Normalise le dossier de travail d'un bureau (contrat de confinement du bridge, côté app) :
+ * chemin relatif, sans `..` ni `.git`, découpé sur `/` (segments vides et `.` retirés). La valeur
+ * stockée est la forme normalisée (`./a//b/` → `a/b`).
+ */
+export function normalizeWorkingDirectory(raw: string): Result<string, OrganisationError> {
+  if (hasControlCharacter(raw))
+    return refuse("Le dossier de travail contient un caractère de contrôle.");
+  if (raw.includes("\\")) return refuse("Le dossier de travail ne doit pas contenir d'antislash.");
+  if (raw.startsWith("/") || raw.startsWith("~") || WINDOWS_DRIVE.test(raw)) {
+    return refuse("Le dossier de travail doit être un chemin relatif.");
+  }
+  const segments = raw.split("/").filter((segment) => segment !== "" && segment !== ".");
+  if (segments.some((segment) => segment === "..")) {
+    return refuse("Le dossier de travail ne doit pas remonter l'arborescence (..).");
+  }
+  if (segments.some((segment) => segment.toLowerCase() === ".git")) {
+    return refuse("Le dossier de travail ne doit pas contenir de dossier .git.");
+  }
+  if (segments.length === 0) return refuse("Le dossier de travail est requis.");
+  const normalized = segments.join("/");
+  if (normalized.length > MAX_LENGTH) {
+    return refuse(`Le dossier de travail ne doit pas dépasser ${MAX_LENGTH} caractères.`);
+  }
+  return ok(normalized);
+}
