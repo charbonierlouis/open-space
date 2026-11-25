@@ -112,6 +112,8 @@ describe("HttpOrganisationApi — lectures", () => {
     const bad = [
       { offices: "non" },
       { offices: [{ ...officeDto, seats: "4" }] },
+      { offices: [{ ...officeDto, seats: 4.5 }] },
+      { offices: [officeDto, { ...officeDto, name: "Autre" }] },
       { offices: [{ ...officeDto, name: undefined }] },
       { offices: [null] },
       null,
@@ -125,6 +127,9 @@ describe("HttpOrganisationApi — lectures", () => {
       { agents: [{ ...agentDto, allowedTools: [1] }] },
       { agents: [{ ...agentDto, officeId: 3 }] },
       { agents: [{ ...agentDto, appearance: null }] },
+      { agents: [{ ...agentDto, appearance: { color: "rouge" } }] },
+      { agents: [{ ...agentDto, appearance: { color: "#abc" } }] },
+      { agents: [agentDto, { ...agentDto, name: "Doublon" }] },
       { agents: [{ ...agentDto, createdAt: "1" }] },
     ];
     for (const body of badAgents) {
@@ -193,5 +198,12 @@ describe("HttpOrganisationApi — création d'un bureau", () => {
   it("est « indisponible » si le succès n'a pas la forme attendue", async () => {
     const { fetchFn } = fakeFetch(() => json(201, { office: { id: 1 } }));
     expect(await new HttpOrganisationApi(fetchFn).createOffice(draft)).toEqual(unavailable);
+  });
+
+  it("est « indisponible » (pas « refusé ») quand le délai est dépassé : le bureau a pu être créé", async () => {
+    const timeout: FetchLike = async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    };
+    expect(await new HttpOrganisationApi(timeout).createOffice(draft)).toEqual(unavailable);
   });
 });

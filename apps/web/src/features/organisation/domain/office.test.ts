@@ -113,6 +113,9 @@ describe("checkOfficeDraft", () => {
     expect(Object.keys(checked.error).sort()).toEqual(["name", "seats", "workingDirectory"]);
     expect(checked.error.workingDirectory).toMatch(/relatif/);
     expect(checked.error.seats).toContain(`de ${MIN_OFFICE_SEATS} à ${MAX_OFFICE_SEATS}`);
+    // Le champ du formulaire s'appelle « Nombre de postes » : le message parle de postes.
+    expect(checked.error.seats).toMatch(/postes/);
+    expect(checked.error.seats).not.toMatch(/places/);
   });
 
   it("refuse un nombre de places non entier ou NaN, et les bornes dépassées", () => {

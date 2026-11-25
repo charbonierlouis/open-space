@@ -28,6 +28,8 @@ describe("ensureSeatsCoverHeadcount", () => {
       ok: false,
       error: { code: "seats_below_headcount" },
     });
+    const refused = ensureSeatsCoverHeadcount(3, 4);
+    expect(!refused.ok && refused.error.message).toMatch(/postes/);
   });
 });
 

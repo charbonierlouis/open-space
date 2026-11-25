@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAX_LABEL_LENGTH, roomLabelText } from "./room-label";
+import {
+  LABEL_SCREEN_HEIGHT_PX,
+  MAX_LABEL_LENGTH,
+  roomLabelElevation,
+  roomLabelHeight,
+  roomLabelText,
+} from "./room-label";
 
 describe("roomLabelText", () => {
   it("garde un nom court tel quel, sans espaces superflus", () => {
@@ -15,5 +21,30 @@ describe("roomLabelText", () => {
   it("ne coupe pas un caractère composé de deux unités UTF-16 (emoji)", () => {
     const text = roomLabelText("🚀".repeat(100));
     expect([...text].slice(0, -1).every((c) => c === "🚀")).toBe(true);
+  });
+});
+
+describe("roomLabelHeight (taille à l'écran constante)", () => {
+  it("garde la même hauteur en pixels quel que soit le zoom", () => {
+    for (const zoom of [8, 50, 160]) {
+      expect(roomLabelHeight(zoom) * zoom).toBeCloseTo(LABEL_SCREEN_HEIGHT_PX, 6);
+    }
+  });
+
+  it("reste lisible mais modeste en pixels", () => {
+    expect(LABEL_SCREEN_HEIGHT_PX).toBeGreaterThanOrEqual(20);
+    expect(LABEL_SCREEN_HEIGHT_PX).toBeLessThanOrEqual(40);
+  });
+
+  it("ne divise pas par zéro avec un zoom nul ou négatif", () => {
+    expect(Number.isFinite(roomLabelHeight(0))).toBe(true);
+    expect(Number.isFinite(roomLabelHeight(-3))).toBe(true);
+  });
+});
+
+describe("roomLabelElevation (au-dessus des murs)", () => {
+  it("place l'étiquette strictement au-dessus du haut du mur", () => {
+    expect(roomLabelElevation(2.8)).toBeGreaterThan(2.8);
+    expect(roomLabelElevation(0)).toBeGreaterThan(0);
   });
 });

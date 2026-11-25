@@ -69,10 +69,11 @@ describe("describeOpenFailure", () => {
     });
   });
 
-  it("explique l'indisponibilité", () => {
+  it("explique l'indisponibilité, en précisant que le bureau a peut-être été créé", () => {
     const view = describeOpenFailure({ kind: "unavailable" });
     expect(view.fields).toEqual({});
     expect(view.form).toContain(UNAVAILABLE_TITLE);
+    expect(view.form).toMatch(/peut-être été créé/);
   });
 
   it("nomme le message de repli « Données indisponibles »", () => {

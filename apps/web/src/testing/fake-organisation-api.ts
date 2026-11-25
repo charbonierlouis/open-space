@@ -14,12 +14,14 @@ export class FakeOrganisationApi implements OrganisationApi {
   readFailure: OrganisationApiFailure | null = null;
   /** Panne de `createOffice`. */
   createFailure: OrganisationApiFailure | null = null;
+  /** Avec `createFailure` : le bureau est quand même créé côté serveur (délai dépassé, 201 perdu). */
+  createdDespiteFailure = false;
   readonly created: OfficeDraft[] = [];
   listOfficesCalls = 0;
 
   constructor(initial: { offices?: Office[]; agents?: Agent[] } = {}) {
-    this.offices = initial.offices ?? [];
-    this.agents = initial.agents ?? [];
+    this.offices = [...(initial.offices ?? [])];
+    this.agents = [...(initial.agents ?? [])];
   }
 
   async listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>> {
@@ -33,7 +35,7 @@ export class FakeOrganisationApi implements OrganisationApi {
 
   async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {
     this.created.push(draft);
-    if (this.createFailure) return err(this.createFailure);
+    if (this.createFailure && !this.createdDespiteFailure) return err(this.createFailure);
     const office: Office = {
       id: `office-${this.offices.length + 1}`,
       ...draft,
@@ -41,6 +43,6 @@ export class FakeOrganisationApi implements OrganisationApi {
       updatedAt: 1,
     };
     this.offices.push(office);
-    return ok(office);
+    return this.createFailure ? err(this.createFailure) : ok(office);
   }
 }

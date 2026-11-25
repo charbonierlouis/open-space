@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ControllableOrganisationApi } from "../../../testing/controllable-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { LoadOrganisation } from "./load-organisation";
@@ -153,5 +154,152 @@ describe("OrganisationSession", () => {
     const result = await session.openOffice({ name: "X", workingDirectory: "x", seats: 4 });
     expect(result).toEqual({ ok: false, error: { kind: "unavailable" } });
     expect(api.created).toEqual([]);
+  });
+});
+
+describe("OrganisationSession — courses", () => {
+  const A = officeFixture({ id: "a", name: "A" });
+  const B = officeFixture({ id: "b", name: "B" });
+  const C = officeFixture({ id: "c", name: "C" });
+  const draft = { name: "C", workingDirectory: "c", seats: 4 };
+
+  const controllable = () => {
+    const api = new ControllableOrganisationApi();
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+    );
+    return { api, session };
+  };
+  const ids = (session: OrganisationSession) => session.getState().offices.map((o) => o.id);
+
+  /** Session prête avec le bureau A (chargement n° 0 terminé). */
+  const readyWithA = async () => {
+    const setupResult = controllable();
+    const first = setupResult.session.load();
+    setupResult.api.settleLoad(0, [A]);
+    await first;
+    return setupResult;
+  };
+
+  it("ignore la réponse d'un load obsolète (arrivée après la plus récente)", async () => {
+    const { api, session } = controllable();
+    const old = session.load();
+    const recent = session.load();
+    api.settleLoad(1, [B]);
+    await recent;
+    api.settleLoad(0, [A]);
+    await old;
+    expect(session.getState().status).toBe("ready");
+    expect(ids(session)).toEqual(["b"]);
+  });
+
+  it("ignore la réponse d'un load obsolète (arrivée avant la plus récente) : toujours en chargement", async () => {
+    const { api, session } = controllable();
+    const old = session.load();
+    const recent = session.load();
+    api.settleLoad(0, [A]);
+    await old;
+    expect(session.getState().status).toBe("loading");
+    expect(ids(session)).toEqual([]);
+    api.settleLoad(1, [B]);
+    await recent;
+    expect(ids(session)).toEqual(["b"]);
+  });
+
+  it("ignore l'échec d'un load obsolète", async () => {
+    const { api, session } = controllable();
+    const old = session.load();
+    const recent = session.load();
+    api.settleLoad(1, [B]);
+    await recent;
+    api.failLoad(0);
+    await old;
+    expect(session.getState().status).toBe("ready");
+    expect(ids(session)).toEqual(["b"]);
+  });
+
+  it("création pendant un load : le bureau n'est pas ajouté à l'état « chargement », un rechargement le récupère", async () => {
+    const { api, session } = await readyWithA();
+    const creation = session.openOffice(draft);
+    const reload = session.load();
+    expect(session.getState().status).toBe("loading");
+    api.settleCreation(0, C);
+    const created = await creation;
+    expect(created.ok).toBe(true);
+    // Le chargement en cours a pu partir avant la création : on en relance un, qui le supplante.
+    expect(api.loadCount).toBe(3);
+    expect(ids(session)).toEqual(["a"]);
+    api.settleLoad(1, [A]);
+    await reload;
+    expect(session.getState().status).toBe("loading");
+    api.settleLoad(2, [A, C]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(session.getState().status).toBe("ready");
+    expect(ids(session)).toEqual(["a", "c"]);
+  });
+
+  it("n'ajoute pas deux fois un bureau déjà présent dans l'état", async () => {
+    const { api, session } = await readyWithA();
+    const creation = session.openOffice(draft);
+    const reload = session.load();
+    api.settleLoad(1, [A, C]);
+    await reload;
+    expect(ids(session)).toEqual(["a", "c"]);
+    api.settleCreation(0, C);
+    expect((await creation).ok).toBe(true);
+    expect(ids(session)).toEqual(["a", "c"]);
+    expect(api.loadCount).toBe(2);
+  });
+
+  it("échec de load pendant une création : indisponible sans bureau, jamais un mélange", async () => {
+    const { api, session } = await readyWithA();
+    const creation = session.openOffice(draft);
+    const reload = session.load();
+    api.failLoad(1);
+    await reload;
+    expect(session.getState().status).toBe("unavailable");
+    api.settleCreation(0, C);
+    expect((await creation).ok).toBe(true);
+    const state = session.getState();
+    expect(state.status).toBe("unavailable");
+    expect(state.offices).toEqual([]);
+    expect(state.agentsByOffice).toEqual({});
+  });
+
+  it("création terminée après la panne d'un load : pas de rechargement automatique", async () => {
+    const { api, session } = await readyWithA();
+    const creation = session.openOffice(draft);
+    const reload = session.load();
+    api.failLoad(1);
+    await reload;
+    api.settleCreation(0, C);
+    await creation;
+    expect(api.loadCount).toBe(2);
+  });
+
+  it("recharge la liste en silence après une création « indisponible » (le bureau a pu être créé)", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    api.createFailure = { kind: "unavailable" };
+    api.createdDespiteFailure = true;
+    const statuses: string[] = [];
+    session.subscribe(() => statuses.push(session.getState().status));
+    const result = await session.openOffice({ name: "Studio", workingDirectory: "s", seats: 4 });
+    expect(result).toEqual({ ok: false, error: { kind: "unavailable" } });
+    expect(session.getState().offices.map((office) => office.name)).toEqual(["A", "B", "Studio"]);
+    expect(statuses).not.toContain("loading");
+    expect(session.getState().status).toBe("ready");
+  });
+
+  it("garde l'état si le rechargement après une création « indisponible » échoue aussi", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    const before = session.getState();
+    api.createFailure = { kind: "unavailable" };
+    api.readFailure = { kind: "unavailable" };
+    await session.openOffice({ name: "Studio", workingDirectory: "s", seats: 4 });
+    expect(session.getState()).toBe(before);
   });
 });
