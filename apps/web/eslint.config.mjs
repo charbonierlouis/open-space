@@ -44,6 +44,12 @@ const P = {
     "(?:^|/)(?:infrastructure|ui|components|app)(?:/|$)",
     "La couche application ne dépend que du domaine et de ses ports, jamais des adapters ni de l'UI.",
   ),
+  // Import racine de `@open-space/shared` : il réexporte aussi les contrats de transport. Le cœur
+  // importe `@open-space/shared/domain` (shared kernel).
+  sharedRoot: pattern(
+    "^@open-space/shared$",
+    "Importer `@open-space/shared/domain` (shared kernel) : l'import racine réexporte aussi les contrats de transport.",
+  ),
   contracts: pattern(
     "^@open-space/shared/contracts(?:/.*)?$",
     "Les contrats de transport (protocole WebSocket) sont des DTO : les traduire en infrastructure.",
@@ -120,7 +126,7 @@ const eslintConfig = defineConfig([
       "no-restricted-imports": [
         "error",
         {
-          patterns: [P.react, P.next, P.node, P.upperFromDomain, P.contracts],
+          patterns: [P.react, P.next, P.node, P.upperFromDomain, P.contracts, P.sharedRoot],
         },
       ],
       // Liste blanche : relatifs résolus dans un features/<contexte>/domain, alias vers un domaine,
@@ -143,7 +149,9 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [P.react, P.next, P.node, P.upperFromApplication, P.contracts] },
+        {
+          patterns: [P.react, P.next, P.node, P.upperFromApplication, P.contracts, P.sharedRoot],
+        },
       ],
       // Liste blanche : relatifs résolus dans un features/<contexte>/{domain,application}, alias
       // équivalents, shared, Vitest (tests).

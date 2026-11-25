@@ -1,4 +1,4 @@
-import type { Office } from "@open-space/shared";
+import type { Office } from "@open-space/shared/domain";
 import type { RoomDimensions } from "./room";
 
 /** Postes affichés : au moins 3 pour une pièce habitée, au plus 6 pour garder la scène lisible. */
