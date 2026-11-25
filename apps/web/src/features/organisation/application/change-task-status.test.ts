@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { ChangeTaskStatus } from "./change-task-status";
 import { MoveAgent } from "./move-agent";
@@ -15,6 +16,16 @@ const setup = async (status: "todo" | "in_progress" | "review" | "done") => {
 };
 
 describe("ChangeTaskStatus", () => {
+  it("rework verrouille le bureau, l'agent puis la tâche (ordre documenté)", async () => {
+    const world = await setup("review");
+    const locks: string[] = [];
+    await new ChangeTaskStatus(recordLocks(world.uow, locks), world.ids, world.clock).execute(
+      "task-1",
+      "rework",
+    );
+    expect(locks).toEqual(["office:office-1", "agent:agent-1", "task:task-1"]);
+  });
+
   it.each([
     ["approve", "review", "done", "task.approved"],
     ["rework", "review", "todo", "task.reworked"],
@@ -64,7 +75,7 @@ describe("ChangeTaskStatus", () => {
       expect(world.uow.snapshot().activity.at(-1)).toMatchObject({
         kind: "task.reworked",
         taskId: "task-1",
-        agentId: null,
+        agentId: "agent-1",
         message: expect.stringContaining("désaffectée"),
       });
     });

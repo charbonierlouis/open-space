@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ensureAgentIdle,
+  ensureNoTaskEngaged,
   ensureOfficeCanClose,
   ensureSeatAvailable,
   ensureSeatsCoverHeadcount,
@@ -53,6 +54,18 @@ describe("ensureAgentIdle", () => {
     expect(ensureAgentIdle(2)).toMatchObject({
       ok: false,
       error: { code: "agent_has_open_tasks" },
+    });
+  });
+});
+
+describe("ensureNoTaskEngaged", () => {
+  it("accepte quand aucune tâche n'est engagée", () => {
+    expect(ensureNoTaskEngaged(0).ok).toBe(true);
+  });
+  it("refuse (task_in_progress) dès qu'une tâche est engagée", () => {
+    expect(ensureNoTaskEngaged(1)).toMatchObject({
+      ok: false,
+      error: { code: "task_in_progress" },
     });
   });
 });

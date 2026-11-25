@@ -64,6 +64,25 @@ describe("hireAgent", () => {
     });
   });
 
+  it("accepte un outil MCP dont le serveur contient un tiret", () => {
+    expect(
+      refused({ allowedTools: ["mcp__my-server__search", "mcp__a-b-c__do-it", "Read"] }),
+    ).toMatchObject({
+      ok: true,
+      value: { allowedTools: ["mcp__my-server__search", "mcp__a-b-c__do-it", "Read"] },
+    });
+  });
+
+  it.each(["-Read", "--help", "-", "a b", "Read,Write", "Bash(*)", "mcp__s__t;rm"])(
+    "refuse le nom d'outil %j (tiret en tête, espace, règle)",
+    (tool) => {
+      expect(refused({ allowedTools: [tool] })).toMatchObject({
+        ok: false,
+        error: { field: "allowedTools" },
+      });
+    },
+  );
+
   it("accepte un prompt vide et un prompt de 20 000 caractères", () => {
     expect(refused({ systemPrompt: "" }).ok).toBe(true);
     expect(refused({ systemPrompt: "x".repeat(20_000) }).ok).toBe(true);

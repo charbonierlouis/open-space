@@ -49,19 +49,24 @@ describe("UpdateOffice", () => {
     expect(await update.execute("office-1", { seats: 4 })).toMatchObject({ ok: true });
   });
 
-  describe("dossier de travail et tâche en cours", () => {
-    const setup = async (status: "todo" | "in_progress") => {
+  describe("dossier de travail figé tant qu'une tâche est engagée", () => {
+    // Engagée = `in_progress`, ou `todo` avec un agent affecté (elle a pu être envoyée au bridge
+    // avec l'ancien dossier avant que `task.started` ne soit relayé).
+    const setup = async (task: Parameters<typeof taskFixture>[0]) => {
       const world = createOrganisationWorld();
       await world.put({
         offices: [officeFixture()],
         agents: [agentFixture()],
-        tasks: [taskFixture({ status })],
+        tasks: [taskFixture(task)],
       });
       return world;
     };
 
-    it("refuse de changer le dossier avec une tâche in_progress (task_in_progress)", async () => {
-      const world = await setup("in_progress");
+    it.each([
+      ["in_progress", { status: "in_progress" as const }],
+      ["todo affectée à un agent", { status: "todo" as const, agentId: "agent-1" }],
+    ])("refuse de changer le dossier avec une tâche %s (task_in_progress)", async (_, task) => {
+      const world = await setup(task);
       const result = await new UpdateOffice(...world.deps).execute("office-1", {
         workingDirectory: "autre",
       });
@@ -69,17 +74,36 @@ describe("UpdateOffice", () => {
       expect(world.uow.snapshot().offices[0]?.workingDirectory).toBe("open-space");
     });
 
-    it("accepte le même dossier, un autre champ, ou une tâche seulement à faire", async () => {
-      const busy = await setup("in_progress");
+    it.each([
+      ["todo non affectée", { status: "todo" as const, agentId: null }],
+      ["review", { status: "review" as const }],
+      ["done", { status: "done" as const }],
+    ])("accepte de changer le dossier avec une tâche %s", async (_, task) => {
+      const world = await setup(task);
+      expect(
+        await new UpdateOffice(...world.deps).execute("office-1", { workingDirectory: "autre" }),
+      ).toMatchObject({ ok: true, value: { workingDirectory: "autre" } });
+    });
+
+    it("accepte le même dossier ou un autre champ malgré une tâche engagée", async () => {
+      const busy = await setup({ status: "in_progress" });
       const update = new UpdateOffice(...busy.deps);
       expect(await update.execute("office-1", { workingDirectory: "open-space" })).toMatchObject({
         ok: true,
       });
       expect(await update.execute("office-1", { name: "Neuf" })).toMatchObject({ ok: true });
-      const idle = await setup("todo");
+    });
+
+    it("ne tient compte que des tâches de ce bureau", async () => {
+      const world = createOrganisationWorld();
+      await world.put({
+        offices: [officeFixture(), officeFixture({ id: "office-2" })],
+        agents: [agentFixture({ officeId: "office-2" })],
+        tasks: [taskFixture({ officeId: "office-2", status: "in_progress" })],
+      });
       expect(
-        await new UpdateOffice(...idle.deps).execute("office-1", { workingDirectory: "autre" }),
-      ).toMatchObject({ ok: true, value: { workingDirectory: "autre" } });
+        await new UpdateOffice(...world.deps).execute("office-1", { workingDirectory: "autre" }),
+      ).toMatchObject({ ok: true });
     });
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 import { ApplyTaskLifecycleEvent } from "./apply-task-lifecycle-event";
@@ -34,6 +35,29 @@ const setup = async (status: "todo" | "in_progress" = "todo") => {
 };
 
 describe("ApplyTaskLifecycleEvent", () => {
+  it("started verrouille le bureau, puis l'agent, puis la tâche (ordre documenté)", async () => {
+    const world = await setup();
+    const locks: string[] = [];
+    const useCase = new ApplyTaskLifecycleEvent(
+      recordLocks(world.uow, locks),
+      world.ids,
+      world.clock,
+    );
+    await useCase.execute(started);
+    expect(locks).toEqual(["office:office-1", "agent:agent-1", "task:task-1"]);
+  });
+
+  it("un autre événement ne verrouille que la tâche", async () => {
+    const world = await setup("in_progress");
+    const locks: string[] = [];
+    await new ApplyTaskLifecycleEvent(
+      recordLocks(world.uow, locks),
+      world.ids,
+      world.clock,
+    ).execute(completed);
+    expect(locks).toEqual(["task:task-1"]);
+  });
+
   it("applique l'événement, enregistre la tâche et journalise dans la même unité de travail", async () => {
     const world = await setup();
     expect(await new ApplyTaskLifecycleEvent(...world.deps).execute(started)).toEqual({

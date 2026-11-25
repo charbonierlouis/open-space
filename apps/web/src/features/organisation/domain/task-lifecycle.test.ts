@@ -143,7 +143,7 @@ describe("applyTaskLifecycleEvent", () => {
     });
   });
 
-  it("ignore un rejet identique déjà posé", () => {
+  it("applique un second rejet de même contenu (limite connue : le doublon multi-onglets passe)", () => {
     const event: TaskLifecycleEvent = {
       type: "rejected",
       taskId: "t1",
@@ -153,9 +153,9 @@ describe("applyTaskLifecycleEvent", () => {
     };
     const first = applyTaskLifecycleEvent(task(), event, 1, ada);
     if (!first.ok || first.value.outcome !== "applied") throw new Error("attendu : appliqué");
-    expect(applyTaskLifecycleEvent(first.value.task, event, 2, ada)).toEqual({
+    expect(applyTaskLifecycleEvent(first.value.task, event, 2, ada)).toMatchObject({
       ok: true,
-      value: { outcome: "ignored" },
+      value: { outcome: "applied", entry: { kind: "task.rejected" } },
     });
   });
 

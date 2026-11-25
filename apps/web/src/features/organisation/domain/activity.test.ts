@@ -19,6 +19,18 @@ describe("truncateActivityMessage", () => {
     expect(out).toHaveLength(500);
     expect(out.endsWith("…")).toBe(true);
   });
+  it("ne coupe pas une paire de substitution UTF-16 (emoji à la limite)", () => {
+    // 498 caractères + un emoji (2 unités) : la coupe à 499 unités tombe entre les deux moitiés.
+    const out = truncateActivityMessage(`${"x".repeat(498)}😀${"y".repeat(10)}`);
+    expect(out).toBe(`${"x".repeat(498)}…`);
+    expect(out.length).toBeLessThanOrEqual(MAX_ACTIVITY_MESSAGE_LENGTH);
+    expect(out).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+  it("garde un emoji entier quand il tient avant l'ellipse", () => {
+    const out = truncateActivityMessage(`${"x".repeat(497)}😀${"y".repeat(10)}`);
+    expect(out).toBe(`${"x".repeat(497)}😀…`);
+    expect(out).toHaveLength(500);
+  });
 });
 
 describe("entrées de journal", () => {

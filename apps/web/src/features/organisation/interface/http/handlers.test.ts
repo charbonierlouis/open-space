@@ -416,6 +416,25 @@ describe("agents", () => {
     expect((await json(both)).agent).toMatchObject({ role: "Chef", officeId: null });
   });
 
+  it("PATCH agent atomique : un déplacement refusé (bureau plein) n'applique pas la configuration", async () => {
+    const { deps } = setup();
+    const full = await createOffice(deps, { ...officeBody, name: "Plein", seats: 3 });
+    for (let i = 0; i < 3; i += 1) await createAgent(deps, full);
+    const first = await createOffice(deps);
+    const id = await createAgent(deps, first);
+    const response = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { name: "Grace", officeId: full } }),
+      deps,
+      { agentId: id },
+    );
+    expect(response.status).toBe(409);
+    expect((await json(response)).error.code).toBe("office_full");
+    const after = await json(
+      await handlers.getAgent(call(`/api/agents/${id}`), deps, { agentId: id }),
+    );
+    expect(after.agent).toMatchObject({ name: "Ada", officeId: first });
+  });
+
   it("refuse un PATCH vide (400) et un agent inconnu (404)", async () => {
     const { deps } = setup();
     const id = await createAgent(deps, null);
@@ -577,6 +596,25 @@ describe("tâches", () => {
     const both = await json(await patch({ description: "D", agentId }));
     expect(both.task).toMatchObject({ description: "D", agentId });
     expect((await patch({})).status).toBe(400);
+  });
+
+  it("PATCH tâche atomique : une affectation refusée (autre bureau) n'applique pas le titre", async () => {
+    const { deps } = setup();
+    const { officeId } = await office(deps);
+    const otherOffice = await createOffice(deps, { ...officeBody, name: "Annexe" });
+    const foreign = await createAgent(deps, otherOffice);
+    const id = (await json(await newTask(deps, { officeId, title: "A", description: "" }))).task.id;
+    const response = await handlers.updateTask(
+      call(`/api/tasks/${id}`, { method: "PATCH", body: { title: "Nouveau", agentId: foreign } }),
+      deps,
+      { taskId: id },
+    );
+    expect(response.status).toBe(422);
+    expect((await json(response)).error.code).toBe("agent_not_in_office");
+    const after = await json(
+      await handlers.getTask(call(`/api/tasks/${id}`), deps, { taskId: id }),
+    );
+    expect(after.task).toMatchObject({ title: "A", agentId: null });
   });
 
   it("refuse de modifier une tâche qui n'est plus à faire (409)", async () => {

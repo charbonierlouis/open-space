@@ -84,6 +84,11 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("lockCreation se résout (verrou de création tenu jusqu'à la fin de la transaction)", async () => {
+        const uow = await create();
+        await expect(uow.run(({ offices }) => offices.lockCreation())).resolves.toBeUndefined();
+      });
+
       it("getForUpdate renvoie le bureau, ou null s'il n'existe pas", async () => {
         const uow = await create();
         await uow.run(async ({ offices }) => {
@@ -216,6 +221,31 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           expect(await tasks.countByOffice(uid("office-1"))).toBe(4);
           await tasks.delete(uid("t1"));
           expect(await tasks.countByOffice(uid("office-1"))).toBe(3);
+        });
+      });
+
+      it("compte les tâches engagées d'un bureau : in_progress, ou todo avec un agent", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await offices.save(officeFixture({ id: uid("office-2") }));
+          await agents.save(agentFixture({ id: uid("a1") }));
+          await agents.save(agentFixture({ id: uid("a2"), officeId: uid("office-2") }));
+          const put = (id: string, status: Task["status"], agentId: string | null) =>
+            tasks.save(taskFixture({ id: uid(id), status, agentId: agentId && uid(agentId) }));
+          expect(await tasks.countEngagedByOffice(uid("office-1"))).toBe(0);
+          await put("t1", "todo", null);
+          await put("t2", "review", "a1");
+          await put("t3", "done", "a1");
+          expect(await tasks.countEngagedByOffice(uid("office-1"))).toBe(0);
+          await put("t4", "todo", "a1");
+          await put("t5", "in_progress", "a1");
+          await put("t6", "in_progress", null);
+          await tasks.save(
+            taskFixture({ id: uid("t7"), officeId: uid("office-2"), agentId: uid("a2") }),
+          );
+          expect(await tasks.countEngagedByOffice(uid("office-1"))).toBe(3);
+          expect(await tasks.countEngagedByOffice(uid("office-2"))).toBe(1);
         });
       });
 

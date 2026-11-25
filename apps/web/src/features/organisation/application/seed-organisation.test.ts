@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { HireAgent } from "./hire-agent";
+import type { OrganisationUnitOfWork } from "./ports";
 import { OpenOffice } from "./open-office";
 import { SeedOrganisation } from "./seed-organisation";
 
@@ -74,5 +75,54 @@ describe("SeedOrganisation", () => {
     const before = world.uow.snapshot();
     expect(await seed.execute()).toEqual({ ok: true, value: { seeded: false } });
     expect(world.uow.snapshot()).toEqual(before);
+  });
+
+  it("vérification, bureau et recrutements dans UNE SEULE unité de travail", async () => {
+    const { world, seed } = seeder();
+    const run = vi.spyOn(world.uow, "run");
+    await seed.execute();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("tout ou rien : une panne au deuxième recrutement n'écrit ni bureau, ni agent, ni journal", async () => {
+    const world = createOrganisationWorld();
+    let saves = 0;
+    const failing: OrganisationUnitOfWork = {
+      run: (work) =>
+        world.uow.run((tx) =>
+          work({
+            ...tx,
+            agents: {
+              ...tx.agents,
+              save: async (agent) => {
+                saves += 1;
+                if (saves === 2) throw new Error("panne");
+                await tx.agents.save(agent);
+              },
+            },
+          }),
+        ),
+    };
+    const seed = new SeedOrganisation(
+      failing,
+      new OpenOffice(...world.deps),
+      new HireAgent(...world.deps),
+    );
+    await expect(seed.execute()).rejects.toThrow("panne");
+    expect(world.uow.snapshot()).toEqual({ offices: [], agents: [], tasks: [], activity: [] });
+    // Rejouable ensuite.
+    saves = -10;
+    expect(await seed.execute()).toEqual({ ok: true, value: { seeded: true } });
+  });
+
+  it("deux seeds concurrents ne créent qu'un bureau et trois agents", async () => {
+    const world = createOrganisationWorld();
+    const make = () =>
+      new SeedOrganisation(world.uow, new OpenOffice(...world.deps), new HireAgent(...world.deps));
+    const results = await Promise.all([make().execute(), make().execute()]);
+    expect(results.map((r) => (r.ok ? r.value.seeded : null)).sort()).toEqual([false, true]);
+    const { offices, agents } = world.uow.snapshot();
+    expect(offices).toHaveLength(1);
+    expect(agents).toHaveLength(3);
   });
 });

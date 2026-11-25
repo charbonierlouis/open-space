@@ -6,14 +6,41 @@ import { MoveAgent } from "./move-agent";
 const twoOffices = () => [officeFixture(), officeFixture({ id: "office-2", seats: 3 })];
 
 describe("MoveAgent", () => {
-  it("déplace vers un autre bureau et journalise agent.moved", async () => {
+  it("déplace vers un autre bureau : journal du bureau de départ ET de celui d'arrivée", async () => {
     const world = createOrganisationWorld();
-    await world.put({ offices: twoOffices(), agents: [agentFixture()] });
+    await world.put({
+      offices: [
+        officeFixture({ name: "Siège" }),
+        officeFixture({ id: "office-2", name: "Annexe" }),
+      ],
+      agents: [agentFixture()],
+    });
     const result = await new MoveAgent(...world.deps).execute("agent-1", "office-2");
     expect(result).toMatchObject({ ok: true, value: { officeId: "office-2" } });
-    expect(world.uow.snapshot().activity).toMatchObject([
-      { kind: "agent.moved", agentId: "agent-1", officeId: "office-2" },
+    const entries = world.uow.snapshot().activity;
+    expect(entries).toMatchObject([
+      { kind: "agent.moved", agentId: "agent-1", officeId: "office-1", at: 1000 },
+      { kind: "agent.moved", agentId: "agent-1", officeId: "office-2", at: 1001 },
     ]);
+    expect(entries[0]?.message).toContain("Annexe");
+    expect(entries[1]?.message).toContain("Siège");
+    // Le journal du bureau de départ montre bien le départ.
+    expect(
+      await world.uow.run((tx) => tx.activity.list({ officeId: "office-1", limit: 10 })),
+    ).toHaveLength(1);
+  });
+
+  it("retirer l'agent de son bureau ne journalise que le départ, l'affecter à un bureau que l'arrivée", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: twoOffices(), agents: [agentFixture()] });
+    const move = new MoveAgent(...world.deps);
+    await move.execute("agent-1", null);
+    expect(world.uow.snapshot().activity).toMatchObject([
+      { kind: "agent.moved", officeId: "office-1" },
+    ]);
+    await move.execute("agent-1", "office-2");
+    expect(world.uow.snapshot().activity).toHaveLength(2);
+    expect(world.uow.snapshot().activity[1]).toMatchObject({ officeId: "office-2" });
   });
 
   it("peut retirer l'agent de son bureau (null)", async () => {

@@ -302,12 +302,18 @@ describe("machine à états", () => {
     });
   });
 
-  it("reject refuse un rejet identique, un autre agent, un autre statut", () => {
+  it("reject accepte un second refus de même contenu (nouvelle tentative légitime)", () => {
     const input = { agentId: "a1", reason: "agent_busy" as const, message: "occupé" };
     const rejected = value(rejectTask(base(), input, 50));
     expect(rejectTask(rejected, input, 51)).toMatchObject({
-      error: { code: "invalid_transition" },
+      ok: true,
+      value: { failure: { kind: "rejected", reason: "agent_busy" }, updatedAt: 51 },
     });
+  });
+
+  it("reject refuse un autre agent, un autre statut", () => {
+    const input = { agentId: "a1", reason: "agent_busy" as const, message: "occupé" };
+    const rejected = value(rejectTask(base(), input, 50));
     expect(rejectTask(rejected, { ...input, message: "autre" }, 51).ok).toBe(true);
     expect(rejectTask(rejected, { ...input, reason: "capacity_reached" }, 51).ok).toBe(true);
     expect(rejectTask(base(), { ...input, agentId: "a2" }, 1).ok).toBe(false);

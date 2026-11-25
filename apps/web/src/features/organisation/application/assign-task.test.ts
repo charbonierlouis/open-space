@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { AssignTask } from "./assign-task";
 
@@ -14,6 +15,16 @@ const setup = async (taskOverride = {}) => {
 };
 
 describe("AssignTask", () => {
+  it("verrouille le bureau, l'agent puis la tâche (ordre documenté) pour affecter", async () => {
+    const world = await setup();
+    const locks: string[] = [];
+    await new AssignTask(recordLocks(world.uow, locks), world.ids, world.clock).execute(
+      "task-1",
+      "agent-1",
+    );
+    expect(locks).toEqual(["office:office-1", "agent:agent-1", "task:task-1"]);
+  });
+
   it("affecte un agent et journalise task.assigned", async () => {
     const world = await setup();
     const result = await new AssignTask(...world.deps).execute("task-1", "agent-1");

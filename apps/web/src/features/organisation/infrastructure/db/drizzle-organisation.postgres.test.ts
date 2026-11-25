@@ -3,9 +3,12 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describeOrganisationRepositoryContract } from "../../../../testing/organisation-repository-contract";
+import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
+import { CreateTask } from "../../application/create-task";
 import { HireAgent } from "../../application/hire-agent";
 import { OpenOffice } from "../../application/open-office";
 import { MoveAgent } from "../../application/move-agent";
+import { SeedOrganisation } from "../../application/seed-organisation";
 import { UpdateOffice } from "../../application/update-office";
 import type { AgentDraft } from "../../domain/agent";
 import type { Result } from "../../domain/result";
@@ -84,8 +87,14 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         Number(
           (await pool.query("SELECT seats FROM offices WHERE id = $1", [officeId])).rows[0].seats,
         );
+      const workingDirectory = async (officeId: string) =>
+        String(
+          (await pool.query("SELECT working_directory FROM offices WHERE id = $1", [officeId]))
+            .rows[0].working_directory,
+        );
       return {
         deps,
+        workingDirectory,
         hire,
         move: new MoveAgent(...deps),
         update: new UpdateOffice(...deps),
@@ -142,6 +151,72 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         expect(await headcount(officeId)).toBeLessThanOrEqual(await seats(officeId));
         expect(results.filter((r) => r.ok)).toHaveLength(1);
       }
+    });
+    it("UpdateOffice (dossier) contre ApplyTaskLifecycleEvent started : le dossier ne change jamais sous une tâche qui démarre", async () => {
+      const { deps, hire, update, open, workingDirectory } = await setup();
+      const apply = new ApplyTaskLifecycleEvent(...deps);
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const officeId = await open(3, 0);
+        const agent = await hire.execute({ ...draft, officeId });
+        if (!agent.ok) throw new Error(agent.error.message);
+        const task = await new CreateTask(...deps).execute({
+          officeId,
+          title: "Écrire",
+          description: "",
+          agentId: agent.value.id,
+        });
+        if (!task.ok) throw new Error(task.error.message);
+        const [updated, started] = await Promise.all([
+          update.execute(officeId, { workingDirectory: "autre" }),
+          apply.execute({ type: "started", taskId: task.value.id, agentId: agent.value.id }),
+        ]);
+        expect(started).toEqual({ ok: true, value: { outcome: "applied" } });
+        expect(updated).toMatchObject({ ok: false, error: { code: "task_in_progress" } });
+        expect(await workingDirectory(officeId)).toBe("dossier");
+        const status = await pool.query("SELECT status FROM tasks WHERE id = $1", [task.value.id]);
+        expect(status.rows[0].status).toBe("in_progress");
+      }
+    });
+
+    it("deux SeedOrganisation concurrents : un seul bureau, trois agents (verrou consultatif)", async () => {
+      const { deps } = await setup();
+      const seed = () =>
+        new SeedOrganisation(
+          new DrizzleOrganisationUnitOfWork(drizzle(pool)),
+          new OpenOffice(...deps),
+          new HireAgent(...deps),
+        );
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
+        const results = await Promise.all([seed().execute(), seed().execute()]);
+        expect(codes(results)).toEqual(["ok", "ok"]);
+        expect(results.map((r) => r.ok && r.value.seeded).sort()).toEqual([false, true]);
+        const offices = await pool.query("SELECT count(*) FROM offices");
+        const agents = await pool.query("SELECT count(*) FROM agents");
+        expect([Number(offices.rows[0].count), Number(agents.rows[0].count)]).toEqual([1, 3]);
+      }
+    });
+
+    it("un seed interrompu en cours de route n'écrit rien (une seule transaction)", async () => {
+      const { deps } = await setup();
+      const failingHire = new HireAgent(...deps);
+      let hires = 0;
+      const original = failingHire.executeIn.bind(failingHire);
+      failingHire.executeIn = async (tx, input) => {
+        hires += 1;
+        if (hires === 3) throw new Error("panne");
+        return original(tx, input);
+      };
+      const seed = new SeedOrganisation(
+        new DrizzleOrganisationUnitOfWork(drizzle(pool)),
+        new OpenOffice(...deps),
+        failingHire,
+      );
+      await expect(seed.execute()).rejects.toThrow("panne");
+      const rows = await pool.query(
+        "SELECT (SELECT count(*) FROM offices) AS o, (SELECT count(*) FROM agents) AS a, (SELECT count(*) FROM activity_entries) AS l",
+      );
+      expect(rows.rows[0]).toEqual({ o: "0", a: "0", l: "0" });
     });
   });
 });
