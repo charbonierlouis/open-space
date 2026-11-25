@@ -1,9 +1,10 @@
 import type { Office } from "@open-space/shared/domain";
+import { MAX_SEATS, MIN_SEATS } from "../../organisation/domain/office";
 import type { RoomDimensions } from "./room";
 
-/** Postes affichés : au moins 3 pour une pièce habitée, au plus 6 pour garder la scène lisible. */
-export const MIN_WORKSTATIONS = 3;
-export const MAX_WORKSTATIONS = 6;
+/** Postes affichés : exactement les places d'un bureau (bornes du domaine Organisation). */
+export const MIN_WORKSTATIONS = MIN_SEATS;
+export const MAX_WORKSTATIONS = MAX_SEATS;
 
 /** Écart entre deux postes d'une même rangée (axe X) et entre deux rangées (axe Z). */
 const SPACING_X = 3.2;

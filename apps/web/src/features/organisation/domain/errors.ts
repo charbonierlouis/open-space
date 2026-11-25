@@ -1,0 +1,33 @@
+import { err, type Result } from "./result";
+
+/** Codes d'erreur métier sans champ associé. */
+export type ConflictCode =
+  | "office_full"
+  | "seats_below_headcount"
+  | "office_not_empty"
+  | "agent_has_open_tasks"
+  | "invalid_transition"
+  | "task_not_editable"
+  | "task_in_progress"
+  | "agent_not_in_office";
+
+/** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
+export type OrganisationError =
+  | { readonly code: "invalid"; readonly field: string; readonly message: string }
+  | { readonly code: "unknown_reference"; readonly field: string; readonly message: string }
+  | { readonly code: "not_found"; readonly message: string }
+  | { readonly code: ConflictCode; readonly message: string };
+
+export const invalid = (field: string, message: string): Result<never, OrganisationError> =>
+  err({ code: "invalid", field, message });
+
+export const unknownReference = (
+  field: string,
+  message: string,
+): Result<never, OrganisationError> => err({ code: "unknown_reference", field, message });
+
+export const notFound = (message: string): Result<never, OrganisationError> =>
+  err({ code: "not_found", message });
+
+export const conflict = (code: ConflictCode, message: string): Result<never, OrganisationError> =>
+  err({ code, message });
