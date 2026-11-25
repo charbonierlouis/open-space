@@ -2,12 +2,12 @@ import { DEFAULT_BRIDGE_PORT, PROTOCOL_VERSION } from "@open-space/shared";
 import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status-panel";
 import { OrganisationPanel } from "@/features/organisation/ui/organisation-panel";
 import { OrganisationProvider } from "@/features/organisation/ui/organisation-provider";
-import { OfficeSceneBackdrop } from "@/features/office-scene/ui/office-scene-backdrop";
+import { OfficeFloor } from "./office-floor";
 
 export default function Home() {
   return (
     <OrganisationProvider>
-      <OfficeSceneBackdrop />
+      <OfficeFloor />
       {/* Le contenu passe au-dessus de la scène sans la bloquer : seuls ses blocs captent la souris. */}
       <main className="pointer-events-none relative z-10 flex flex-1 flex-col gap-6 p-4 text-left sm:p-6">
         <div className="pointer-events-auto contents">

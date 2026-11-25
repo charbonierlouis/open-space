@@ -1,44 +1,33 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ElementRef } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei";
-import {
-  computeCameraBounds,
-  fitZoom,
-  minZoomFor,
-  orbitPosition,
-  panCorrection,
-  type CameraBounds,
-} from "../domain/camera-bounds";
-import type { RoomDimensions } from "../domain/room";
-import { DEFAULT_SEATS } from "../domain/default-office";
-import { computeOfficeLayout, type OfficeLayout } from "../domain/office-layout";
+import { orbitPosition, panCorrection } from "../domain/camera-bounds";
+import { approach } from "../domain/camera-transition";
+import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
+import { computeFraming } from "../domain/floor-framing";
 import { BoxInstances } from "./box-instances";
-import { Room } from "./room";
+import { PlacedRoomView } from "./room";
 import { buildWorkstationBoxes } from "./workstation-boxes";
 
 const CAMERA_DISTANCE = 60;
+const NO_ROOMS: readonly OfficeRoomInput[] = [];
 
-/** Cadre la pièce dans la fenêtre au premier affichage seulement (le zoom ensuite est à l'utilisateur). */
-function InitialFraming({ layout, bounds }: { layout: OfficeLayout; bounds: CameraBounds }) {
-  const size = useThree((state) => state.size);
-  const getState = useThree((state) => state.get);
-  const framed = useRef(false);
-
-  useLayoutEffect(() => {
-    if (framed.current || size.width === 0 || size.height === 0) return;
-    framed.current = true;
-    const { camera, invalidate } = getState();
-    camera.zoom = fitZoom(layout.room, size, bounds.zoom);
-    camera.updateProjectionMatrix();
-    invalidate();
-  }, [layout, bounds, size, getState]);
-  return null;
+export interface OfficeSceneProps {
+  /** Bureaux à afficher, une pièce chacun ; vide : le bureau par défaut. Mémoïsé par l'appelant. */
+  rooms?: readonly OfficeRoomInput[];
+  /** Bureau cadré par la caméra ; `null` : vue d'ensemble de l'étage. */
+  focusedOfficeId?: string | null;
+  /** Clic sur une pièce de la scène. */
+  onSelectOffice?: (officeId: string) => void;
 }
 
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** Ombres statiques : la carte d'ombres n'est recalculée qu'au changement de disposition. */
-function StaticShadows({ layout }: { layout: OfficeLayout }) {
+function StaticShadows({ plan }: { plan: FloorPlan }) {
   const getState = useThree((state) => state.get);
   useEffect(() => {
     const { gl, invalidate } = getState();
@@ -54,19 +43,90 @@ function StaticShadows({ layout }: { layout: OfficeLayout }) {
       gl.domElement.removeEventListener("webglcontextrestored", refreshShadows);
       gl.shadowMap.autoUpdate = true;
     };
-  }, [getState, layout]);
+  }, [getState, plan]);
   return null;
 }
 
-function CameraRig({ bounds, room }: { bounds: CameraBounds; room: RoomDimensions }) {
-  const { zoom, pan, azimuth, polar } = bounds;
+interface Goal {
+  x: number;
+  z: number;
+  zoom: number;
+}
+
+/**
+ * Caméra : cadre l'étage (ou le bureau ciblé) et limite pan / zoom à ce cadrage. Le cadrage
+ * initial est direct ; les changements de cible ou de disposition sont animés (lissage
+ * exponentiel dans `useFrame`, sans allocation), ou directs si l'utilisateur préfère moins de
+ * mouvement. Un redimensionnement ne recadre pas (le zoom reste à l'utilisateur).
+ */
+function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId: string | null }) {
   const size = useThree((state) => state.size);
-  // Zoom minimal dérivé de la fenêtre : la pièce entière doit rester visible en dézoomant.
-  const minZoom = minZoomFor(room, size, zoom);
-  // Le pan est borné à la pièce : on applique à la cible et à la caméra le même décalage.
-  const keepInsideRoom = (event?: OrbitControlsChangeEvent) => {
-    const controls = event?.target;
+  const getState = useThree((state) => state.get);
+  const controlsRef = useRef<ElementRef<typeof OrbitControls>>(null);
+  const framing = useMemo(
+    () => computeFraming(plan, focusedOfficeId, size),
+    [plan, focusedOfficeId, size],
+  );
+  const framingRef = useRef(framing);
+  // Synchronisé avant l'effet de cadrage ci-dessous (effets exécutés dans l'ordre).
+  useLayoutEffect(() => {
+    framingRef.current = framing;
+  }, [framing]);
+  const ready = size.width > 0 && size.height > 0;
+  const placed = useRef(false);
+  const animating = useRef(false);
+  const goal = useRef<Goal>({ x: 0, z: 0, zoom: 1 });
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const controls = controlsRef.current;
     if (!controls) return;
+    const { target, zoom } = framingRef.current;
+    const { camera, invalidate } = getState();
+    if (placed.current && !prefersReducedMotion()) {
+      goal.current = { x: target.x, z: target.z, zoom };
+      animating.current = true;
+    } else {
+      placed.current = true;
+      animating.current = false;
+      camera.position.x += target.x - controls.target.x;
+      camera.position.z += target.z - controls.target.z;
+      controls.target.x = target.x;
+      controls.target.z = target.z;
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+      controls.update();
+    }
+    invalidate();
+  }, [plan, focusedOfficeId, ready, getState]);
+
+  useFrame((state, delta) => {
+    const controls = controlsRef.current;
+    if (!animating.current || !controls) return;
+    const { camera } = state;
+    const dt = Math.min(delta, 0.1);
+    const { x, z, zoom } = goal.current;
+    const nextX = approach(controls.target.x, x, dt);
+    const nextZ = approach(controls.target.z, z, dt);
+    camera.position.x += nextX - controls.target.x;
+    camera.position.z += nextZ - controls.target.z;
+    controls.target.x = nextX;
+    controls.target.z = nextZ;
+    camera.zoom = approach(camera.zoom, zoom, dt);
+    camera.updateProjectionMatrix();
+    animating.current = nextX !== x || nextZ !== z || camera.zoom !== zoom;
+    controls.update();
+    // `frameloop="demand"` : tant que la transition dure, on réclame l'image suivante.
+    if (animating.current) state.invalidate();
+  });
+
+  const { bounds, minZoom } = framing;
+  const { zoom, pan, azimuth, polar } = bounds;
+  // Le pan est borné au cadrage courant : même décalage sur la cible et la caméra. Pas de
+  // correction pendant la transition (la cible traverse alors des zones hors du nouveau cadrage).
+  const keepInsideFraming = (event?: OrbitControlsChangeEvent) => {
+    const controls = event?.target;
+    if (!controls || animating.current) return;
     const { target, object } = controls;
     const { dx, dz } = panCorrection(target, pan);
     if (dx === 0 && dz === 0) return;
@@ -78,6 +138,7 @@ function CameraRig({ bounds, room }: { bounds: CameraBounds; room: RoomDimension
 
   return (
     <OrbitControls
+      ref={controlsRef}
       makeDefault
       enablePan
       screenSpacePanning={false}
@@ -88,38 +149,24 @@ function CameraRig({ bounds, room }: { bounds: CameraBounds; room: RoomDimension
       maxAzimuthAngle={azimuth.max}
       minPolarAngle={polar.min}
       maxPolarAngle={polar.max}
-      onChange={keepInsideRoom}
+      onChange={keepInsideFraming}
     />
   );
 }
 
-/**
- * Scène 3D du bureau : caméra orthographique isométrique, lumières douces, ombres.
- *
- * `frameloop="demand"` : la scène est statique (aucune animation pour l'instant), on ne rend une
- * image que sur interaction (pan, zoom, rotation) ou redimensionnement, ce qui ménage la batterie
- * et libère le GPU. À passer en `always` quand les agents s'animeront.
- */
-export function OfficeScene() {
-  const layout = useMemo(() => computeOfficeLayout({ seats: DEFAULT_SEATS }), []);
-  const boxes = useMemo(() => buildWorkstationBoxes(layout.workstations), [layout]);
-  const bounds = useMemo(() => computeCameraBounds(layout.room), [layout]);
-  const { azimuth, polar, zoom } = bounds;
-  const cameraPosition = useMemo(
-    () => orbitPosition(azimuth.default, polar.default, CAMERA_DISTANCE),
-    [azimuth.default, polar.default],
+function Floor({ rooms, focusedOfficeId, onSelectOffice }: Required<OfficeSceneProps>) {
+  const plan = useMemo(() => computeFloorPlan(rooms), [rooms]);
+  const boxes = useMemo(
+    () => plan.rooms.flatMap((placed) => buildWorkstationBoxes(placed.workstations)),
+    [plan],
   );
-  const shadowExtent = Math.max(layout.room.width, layout.room.depth);
+  const shadowExtent = Math.max(
+    plan.footprint.maxX - plan.footprint.minX,
+    plan.footprint.maxZ - plan.footprint.minZ,
+  );
 
   return (
-    <Canvas
-      orthographic
-      frameloop="demand"
-      shadows="percentage"
-      dpr={[1, 2]}
-      camera={{ position: cameraPosition, zoom: zoom.default, near: 0.1, far: 200 }}
-    >
-      <color attach="background" args={["#e9e4d9"]} />
+    <>
       <hemisphereLight args={["#ffffff", "#b8ad98", 1.1]} />
       <directionalLight
         position={[10, 16, 8]}
@@ -131,15 +178,60 @@ export function OfficeScene() {
         shadow-camera-top={shadowExtent}
         shadow-camera-bottom={-shadowExtent}
         shadow-camera-near={1}
-        shadow-camera-far={50}
+        shadow-camera-far={40 + shadowExtent}
         shadow-bias={-0.0005}
         shadow-normalBias={0.03}
       />
-      <Room room={layout.room} />
+      {plan.rooms.map((placed) => {
+        const officeId = placed.officeId;
+        return (
+          <PlacedRoomView
+            key={officeId ?? "default"}
+            room={placed.room}
+            center={placed.center}
+            name={placed.name}
+            focused={officeId !== null && officeId === focusedOfficeId}
+            onSelect={officeId === null ? undefined : () => onSelectOffice(officeId)}
+          />
+        );
+      })}
       <BoxInstances boxes={boxes} />
-      <StaticShadows layout={layout} />
-      <InitialFraming layout={layout} bounds={bounds} />
-      <CameraRig bounds={bounds} room={layout.room} />
+      <StaticShadows plan={plan} />
+      <CameraRig plan={plan} focusedOfficeId={focusedOfficeId} />
+    </>
+  );
+}
+
+const noop = () => {};
+const INITIAL_CAMERA_POSITION = orbitPosition(
+  Math.PI / 4,
+  Math.acos(1 / Math.sqrt(3)),
+  CAMERA_DISTANCE,
+);
+
+/**
+ * Scène 3D de l'étage : une pièce par bureau, caméra orthographique isométrique, lumières douces,
+ * ombres.
+ *
+ * `frameloop="demand"` : la scène est statique (les avatars animés arrivent avec #8), on ne rend
+ * une image que sur interaction, changement de données ou de cadrage (et pendant la transition de
+ * caméra), ce qui ménage la batterie. À passer en `always` quand les agents s'animeront.
+ */
+export function OfficeScene({
+  rooms = NO_ROOMS,
+  focusedOfficeId = null,
+  onSelectOffice = noop,
+}: OfficeSceneProps) {
+  return (
+    <Canvas
+      orthographic
+      frameloop="demand"
+      shadows="percentage"
+      dpr={[1, 2]}
+      camera={{ position: INITIAL_CAMERA_POSITION, zoom: 50, near: 0.1, far: 200 }}
+    >
+      <color attach="background" args={["#e9e4d9"]} />
+      <Floor rooms={rooms} focusedOfficeId={focusedOfficeId} onSelectOffice={onSelectOffice} />
     </Canvas>
   );
 }

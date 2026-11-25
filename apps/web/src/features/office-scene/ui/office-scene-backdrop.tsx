@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import type { OfficeSceneProps } from "./office-scene";
 import { OfficeSceneErrorBoundary } from "./office-scene-error-boundary";
 
 // three / R3F ne s'exécutent que dans le navigateur (WebGL) : pas de rendu serveur, et le bundle de
@@ -13,11 +14,11 @@ const OfficeScene = dynamic(() => import("./office-scene").then((m) => m.OfficeS
  * Scène du bureau en plein écran, derrière le contenu de la page. Décorative pour l'instant :
  * masquée aux technologies d'assistance, le texte de la page porte l'information.
  */
-export function OfficeSceneBackdrop() {
+export function OfficeSceneBackdrop(props: OfficeSceneProps) {
   return (
     <div aria-hidden="true" className="fixed inset-0 z-0 bg-[#e9e4d9]">
       <OfficeSceneErrorBoundary>
-        <OfficeScene />
+        <OfficeScene {...props} />
       </OfficeSceneErrorBoundary>
     </div>
   );

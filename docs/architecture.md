@@ -405,14 +405,15 @@ src/
       domain/                   office-layout.ts (Workstation, OfficeLayout, computeOfficeLayout,
                                 clampWorkstationCount), room.ts (RoomDimensions), camera-bounds.ts
                                 (CameraBounds, computeCameraBounds, panCorrection, fitZoom),
-                                default-office.ts (DEFAULT_SEATS)
+                                default-office.ts (DEFAULT_SEATS), floor-plan.ts (OfficeRoomInput,
+                                computeFloorPlan : étage), floor-framing.ts (computeFraming),
+                                camera-transition.ts (approach), room-label.ts (roomLabelText)
       ui/                       office-scene.tsx (Canvas R3F), office-scene-backdrop.tsx (chargement
                                 dynamique sans SSR), office-scene-error-boundary.tsx (la page survit
                                 à un échec WebGL), workstation-boxes.ts (pièces du mobilier),
                                 box-instances.tsx (instancing), room.tsx
-                      (pas de couche application : YAGNI, la jonction est `computeOfficeLayout(office)`
-                      appelée par l'UI ; la lecture du bureau stocké arrive avec l'issue UI qui
-                      branche la scène sur `GET /api/offices`, pas dans #5)
+                      (pas de couche application : YAGNI ; la scène reçoit ses bureaux en props, voir
+                      « Scène de l'étage (#14) »)
     organisation/               voir « Organisation (#5) » : domain, application, infrastructure
                                 (db/, system/), interface/http (route handlers de src/app/api)
     agent-sessions/ permissions/   (à venir, même découpage)
@@ -939,6 +940,41 @@ côté client dans un `useEffect`).
   indisponibles »), `CreateOfficeForm`, `organisation-view.ts` (libellés et conversions pures).
 - Le dossier de travail saisi est **relatif** à la racine des espaces de travail du bridge (règle du
   domaine depuis #5), pas un chemin absolu.
+
+### Scène de l'étage (#14)
+
+La scène affiche **une pièce par bureau stocké** ; les contextes `organisation` et `office-scene`
+restent étanches (`layers/no-cross-context`, jamais désactivée).
+
+- **Modèle d'entrée propre à la scène** (`office-scene/domain/floor-plan.ts`) : `OfficeRoomInput
+{ id, name, seats, occupants: { id, color }[] }`, un focus `id | null` et un callback
+  `onSelectOffice(id)`, reçus en props de `OfficeScene` / `OfficeSceneBackdrop`.
+- **Composition dans `src/app`** : `office-floor.tsx` (`"use client"`) lit `useOrganisation()`,
+  traduit par `to-office-rooms.ts` (fonction pure testée : bureaux + agents → `OfficeRoomInput[]`,
+  agents dans l'ordre de recrutement) et rend `OfficeSceneBackdrop` ; le clic sur une pièce appelle
+  `focusOffice`. `src/app` est le seul endroit qui connaît les deux contextes (la règle des contextes
+  ne s'y applique pas, la composition est son rôle) ; la page `/` reste statique.
+- **Disposition** (`computeFloorPlan`) : pièces en grille ≈ carrée remplie ligne par ligne dans
+  l'ordre de création, chacune dimensionnée par `computeOfficeLayout({ seats })`, centrée dans sa
+  cellule (largeur de colonne et profondeur de rangée = max de leurs pièces), séparées de
+  `ROOM_GAP` = 3, le tout recentré sur l'origine. Les postes sont en coordonnées de l'étage ; les
+  agents prennent les postes dans l'ordre reçu (au-delà des places : ignorés). Sans bureau (chargement,
+  API indisponible, base vide) : le bureau par défaut (`DEFAULT_SEATS`), non sélectionnable, sans nom.
+- **Cadrage** (`computeFraming`) : vue d'ensemble = emprise de l'étage, bureau ciblé = emprise de sa
+  pièce ; zone traitée comme une grande pièce (`computeCameraBounds`, `fitZoom`, `minZoomFor`), pan
+  borné à la zone. Un identifiant inconnu retombe sur la vue d'ensemble. Les bornes suivent donc le
+  cadrage courant (ciblé : pas de pan hors de la pièce ; « Vue d'ensemble » ou la liste pour en
+  changer).
+- **Rendu** : `frameloop="demand"` conservé ; les meubles de toutes les pièces et les marqueurs d'agent
+  (corps + tête à la couleur de l'agent, sur la chaise) partagent un seul `InstancedMesh`, recalculé au
+  changement de données seulement. Le nom du bureau est une pastille `Sprite` dessinée sur un canvas 2D
+  (`roomLabelText` coupe le nom) : le `Html` de drei a été écarté (démontage de racine React en
+  rendu, avertissement en dev, et DOM en plus). Clic (sans glissement) sur une pièce : `onSelectOffice`,
+  curseur « main ».
+- **Transition de caméra** : cadrage initial direct ; ensuite lissage exponentiel (`approach`) de la
+  cible et du zoom dans `useFrame` (sans allocation, `invalidate` tant que ça dure), direct si
+  `prefers-reduced-motion`. Pas de correction de pan pendant la transition. Un redimensionnement ne
+  recadre pas.
 
 ### Découpage
 
