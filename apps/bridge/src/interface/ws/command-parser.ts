@@ -1,5 +1,10 @@
 import { APP_COMMAND_TYPES, type AppCommandType } from "@open-space/shared/contracts";
-import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import {
+  MODEL_ID_PATTERN,
+  TOOL_NAME_PATTERN,
+  type Id,
+  type ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
 
@@ -24,9 +29,6 @@ function isCommandType(value: unknown): value is AppCommandType {
   return typeof value === "string" && (APP_COMMAND_TYPES as readonly string[]).includes(value);
 }
 
-const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]*$/;
-const TOOL_NAME_PATTERN = /^[A-Za-z0-9_]+$/;
-
 /** Liste exhaustive des politiques d'approbation, vérifiée à la compilation. */
 const TOOL_APPROVAL_RECORD: Record<ToolApprovalPolicy, true> = {
   ask_always: true,
@@ -48,7 +50,7 @@ function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec
   if (!isToolApprovalPolicy(toolApproval)) return null;
   if (typeof systemPrompt !== "string" || typeof model !== "string") return null;
   // Modèle : identifiant simple (jamais une option de CLI) ; vide = modèle par défaut.
-  if (model !== "" && !MODEL_PATTERN.test(model)) return null;
+  if (model !== "" && !MODEL_ID_PATTERN.test(model)) return null;
   // Noms d'outils seulement : pas de règles (`Bash(*)`), virgules ni valeurs commençant par `-`.
   if (
     !Array.isArray(allowedTools) ||
