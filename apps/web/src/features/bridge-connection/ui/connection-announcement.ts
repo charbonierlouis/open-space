@@ -30,3 +30,29 @@ export function connectionAnnouncement(previous: BridgeStatus, state: BridgeStat
       return null;
   }
 }
+
+/** Texte annoncé et dernier statut vu (état de la région `aria-live`). */
+export interface TrackedAnnouncement {
+  readonly status: BridgeStatus;
+  readonly text: string;
+}
+
+/**
+ * Nouvel état de la région d'annonce après un changement d'état de connexion. Quand une nouvelle
+ * tentative suit un refus, le texte est vidé : un second refus identique (« Token invalide »)
+ * change alors le contenu de la région et est réannoncé. Les reconnexions automatiques gardent le
+ * texte (« Ordinateur non relié » n'est pas répété en boucle).
+ */
+export function trackAnnouncement(
+  tracked: TrackedAnnouncement,
+  state: BridgeState,
+): TrackedAnnouncement {
+  if (tracked.status === state.status) return tracked;
+  if (state.status === "connecting" && tracked.status === "rejected") {
+    return { status: state.status, text: "" };
+  }
+  return {
+    status: state.status,
+    text: connectionAnnouncement(tracked.status, state) ?? tracked.text,
+  };
+}

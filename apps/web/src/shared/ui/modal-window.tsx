@@ -11,10 +11,13 @@ import {
 } from "react";
 import { shouldCloseOnBackdrop } from "./backdrop-click";
 import { CloseIcon } from "./icons";
-import { wrapFocusIndex, type FocusPosition } from "./focus-wrap";
+import { isTabStop, wrapFocusIndex, type FocusPosition } from "./focus-wrap";
+import { canRequestClose, closeButtonLabel } from "./modal-close";
 
+// Candidats ; `isTabStop` écarte ensuite les contrôles désactivés (aussi par un fieldset), les
+// `tabindex="-1"` natifs et les éléments invisibles.
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /** Position du focus par rapport aux éléments focalisables de la fenêtre (lecture du DOM). */
 function focusPosition(
@@ -43,6 +46,16 @@ export interface ModalWindowProps {
   iconClassName: string;
   /** Demande de fermeture : Échap, bouton Fermer, clic sur le fond. */
   onClose: () => void;
+  /**
+   * Raison qui empêche de fermer (opération en cours) : Fermer est désactivé et porte ce libellé,
+   * Échap et le clic sur le fond sont ignorés.
+   */
+  closeBlockedReason?: string;
+  /**
+   * Région d'annonce vocale (`role="status"`) rendue dans la fenêtre : le reste de la page, donc
+   * celle de l'en-tête, est inerte tant que la fenêtre est ouverte.
+   */
+  liveRegion?: ReactNode;
   children: ReactNode;
 }
 
@@ -62,6 +75,8 @@ export function ModalWindow({
   icon,
   iconClassName,
   onClose,
+  closeBlockedReason,
+  liveRegion,
   children,
 }: ModalWindowProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -85,7 +100,9 @@ export function ModalWindow({
   }, []);
 
   const requestClose = () => {
-    if (closing.current) return;
+    if (!canRequestClose({ alreadyClosing: closing.current, blockedReason: closeBlockedReason })) {
+      return;
+    }
     closing.current = true;
     onClose();
   };
@@ -113,8 +130,13 @@ export function ModalWindow({
   const trapFocus = (event: KeyboardEvent<HTMLDialogElement>) => {
     if (event.key !== "Tab") return;
     const dialog = event.currentTarget;
-    const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (el) => el.offsetParent !== null || el === document.activeElement,
+    const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) =>
+      isTabStop({
+        disabled: el.matches(":disabled"),
+        tabindex: el.getAttribute("tabindex"),
+        visible: el.offsetParent !== null,
+        active: el === document.activeElement,
+      }),
     );
     const target = wrapFocusIndex({
       count: items.length,
@@ -138,7 +160,11 @@ export function ModalWindow({
       onClose={() => {
         // Fermeture native (hors Échap, intercepté) ; ignorée si le <dialog> a été rouvert entre-temps
         // (double montage des effets en développement : `close` est émis en différé).
-        if (!ref.current?.open) requestClose();
+        const dialog = ref.current;
+        if (dialog?.open) return;
+        // Fermeture bloquée : la fenêtre se rouvre (l'état de React ne l'a pas fermée).
+        if (closeBlockedReason !== undefined && !closing.current) dialog?.showModal();
+        else requestClose();
       }}
       onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
@@ -165,9 +191,10 @@ export function ModalWindow({
           </div>
           <button
             type="button"
-            aria-label="Fermer"
+            aria-label={closeButtonLabel(closeBlockedReason)}
+            disabled={closeBlockedReason !== undefined}
             onClick={requestClose}
-            className="flex size-11 shrink-0 items-center justify-center rounded-2xl text-[#5B5A66] hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"
+            className="flex size-11 shrink-0 items-center justify-center rounded-2xl text-[#5B5A66] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CloseIcon />
           </button>
@@ -175,6 +202,7 @@ export function ModalWindow({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 max-sm:px-5">
           {children}
         </div>
+        {liveRegion}
       </div>
     </dialog>
   );

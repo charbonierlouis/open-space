@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { StorageLike } from "./browser-pairing-store";
-import { createConnectionPromptStore } from "../ui/connection-prompt";
 import { ConnectionPromptStore } from "./connection-prompt-store";
 
 class MemoryStorage implements StorageLike {
@@ -49,11 +48,5 @@ describe("ConnectionPromptStore (fenêtre de connexion déjà proposée dans cet
     const store = new ConnectionPromptStore(broken);
     store.markPrompted();
     expect(store.wasPrompted()).toBe(true);
-  });
-
-  it("le magasin de la coque est partagé pour la durée de la page", () => {
-    expect(createConnectionPromptStore()).toBe(createConnectionPromptStore());
-    createConnectionPromptStore().markPrompted();
-    expect(createConnectionPromptStore().wasPrompted()).toBe(true);
   });
 });

@@ -34,3 +34,18 @@ export function wrapFocusIndex(input: {
       return null;
   }
 }
+
+/**
+ * Un élément candidat est-il un arrêt de tabulation compté par le piège à focus ? Exclut les
+ * contrôles désactivés (y compris par un `<fieldset disabled>`), ceux en `tabindex="-1"` (natifs
+ * compris) et les éléments invisibles, sauf celui qui porte déjà le focus.
+ */
+export function isTabStop(el: {
+  disabled: boolean;
+  tabindex: string | null;
+  visible: boolean;
+  active: boolean;
+}): boolean {
+  if (el.disabled || el.tabindex === "-1") return false;
+  return el.visible || el.active;
+}

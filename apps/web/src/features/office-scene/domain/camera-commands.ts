@@ -13,14 +13,19 @@ export interface CameraCommandChannel extends CameraCommands {
   subscribe(handler: (command: CameraCommand) => void): () => void;
   /** Vrai quand la scène est abonnée : les commandes ont alors un effet. */
   isReady(): boolean;
-  /** Observe les changements de `isReady()` ; renvoie la fonction de désabonnement. */
+  /** Observe les changements de `isReady()` et `hasFailed()` ; renvoie la fonction de désabonnement. */
   onReadyChange(listener: () => void): () => void;
+  /** Vrai quand la scène a échoué (WebGL, chargement) : les commandes n'auront jamais d'effet. */
+  hasFailed(): boolean;
+  /** Appelé par la scène (ou son filet d'erreur) quand elle échoue ; sans effet les fois suivantes. */
+  reportFailure(): void;
 }
 
 /** Les commandes émises sans abonné (scène pas encore chargée) sont ignorées. */
 export function createCameraCommands(): CameraCommandChannel {
   const handlers = new Set<(command: CameraCommand) => void>();
   const readyListeners = new Set<() => void>();
+  let failed = false;
   const notifyReady = () => {
     for (const listener of [...readyListeners]) listener();
   };
@@ -42,6 +47,12 @@ export function createCameraCommands(): CameraCommandChannel {
       };
     },
     isReady: () => handlers.size > 0,
+    hasFailed: () => failed,
+    reportFailure() {
+      if (failed) return;
+      failed = true;
+      notifyReady();
+    },
     onReadyChange(listener) {
       const entry = () => listener();
       readyListeners.add(entry);

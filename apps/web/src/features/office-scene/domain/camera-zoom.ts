@@ -12,3 +12,12 @@ export function stepZoom(
   const next = direction === "in" ? current * ZOOM_STEP_FACTOR : current / ZOOM_STEP_FACTOR;
   return clampToRange(next, range.min, range.max);
 }
+
+/**
+ * Zoom d'où part une commande de zoom. Pendant une transition de cadrage, la commande la termine
+ * d'abord (sinon la transition écraserait le zoom à l'image suivante) : on part donc du zoom
+ * d'arrivée.
+ */
+export function zoomBase(input: { animating: boolean; current: number; goal: number }): number {
+  return input.animating ? input.goal : input.current;
+}

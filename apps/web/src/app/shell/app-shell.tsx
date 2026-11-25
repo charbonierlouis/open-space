@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createConnectionPromptStore } from "@/features/bridge-connection/ui/connection-prompt";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
+import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-pill";
 import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status-panel";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
@@ -15,7 +16,15 @@ import { ModalWindow } from "@/shared/ui/modal-window";
 import { OfficeFloor } from "../office-floor";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
-import { panelReducer, PANEL_VIEWS, type OpenPanel, type PanelId } from "./open-panel";
+import {
+  announcementHost,
+  closeBlockedReason,
+  panelReducer,
+  PANEL_VIEWS,
+  SETTINGS_HELP,
+  type OpenPanel,
+  type PanelId,
+} from "./open-panel";
 import { ShellHeader } from "./shell-header";
 
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
@@ -34,13 +43,7 @@ function PanelContent({ panel }: { panel: PanelId }) {
     case "connection":
       return <BridgeStatusPanel />;
     case "settings":
-      return (
-        <p className="text-sm text-[#5B5A66]">
-          Les réglages arrivent bientôt. En attendant, le token d&apos;appairage et le port du
-          bridge se règlent dans la fenêtre de connexion (la pastille « Ordinateur relié » de
-          l&apos;en-tête).
-        </p>
-      );
+      return <p className="text-sm text-[#5B5A66]">{SETTINGS_HELP}</p>;
   }
 }
 
@@ -50,7 +53,7 @@ function PanelContent({ panel }: { panel: PanelId }) {
  * (`panelReducer`) ; à la fermeture, le focus revient au bouton qui l'a ouverte.
  */
 export function AppShell() {
-  const { showFloor, focusedOfficeId } = useOrganisation();
+  const { showFloor, focusedOfficeId, hiring } = useOrganisation();
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -91,12 +94,14 @@ export function AppShell() {
 
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
   const icon = openPanel ? PANEL_ICONS[openPanel] : null;
+  const blockedReason = closeBlockedReason(openPanel, { hiring });
 
   return (
     <>
       <OfficeFloor cameraCommands={commands} />
       <ShellHeader
         pillRef={pillRef}
+        announceConnection={announcementHost(openPanel) === "header"}
         onOpenConnection={open("connection")}
         onOpenSettings={open("settings")}
       />
@@ -129,6 +134,8 @@ export function AppShell() {
           icon={icon.icon}
           iconClassName={icon.className}
           onClose={() => dispatch({ type: "close" })}
+          closeBlockedReason={blockedReason}
+          liveRegion={<ConnectionAnnouncer />}
         >
           <PanelContent panel={openPanel} />
         </ModalWindow>

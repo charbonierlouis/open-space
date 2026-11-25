@@ -17,7 +17,7 @@ const OfficeScene = dynamic(() => import("./office-scene").then((m) => m.OfficeS
 export function OfficeSceneBackdrop(props: OfficeSceneProps) {
   return (
     <div aria-hidden="true" className="fixed inset-0 z-0 bg-[#2E2A45]">
-      <OfficeSceneErrorBoundary>
+      <OfficeSceneErrorBoundary onError={props.cameraCommands?.reportFailure}>
         <OfficeScene {...props} />
       </OfficeSceneErrorBoundary>
     </div>

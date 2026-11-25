@@ -17,8 +17,11 @@ export function ShellHeader({
   onOpenConnection,
   onOpenSettings,
   pillRef,
+  announceConnection = true,
 }: {
   pillRef?: Ref<HTMLButtonElement>;
+  /** Faux quand une fenêtre ouverte héberge la région d'annonce de la connexion. */
+  announceConnection?: boolean;
   onOpenConnection: MouseEventHandler<HTMLButtonElement>;
   onOpenSettings: MouseEventHandler<HTMLButtonElement>;
 }) {
@@ -54,7 +57,11 @@ export function ShellHeader({
       )}
 
       <div className="pointer-events-auto flex shrink-0 items-center gap-2">
-        <ConnectionPill buttonRef={pillRef} onClick={onOpenConnection} />
+        <ConnectionPill
+          buttonRef={pillRef}
+          onClick={onOpenConnection}
+          announce={announceConnection}
+        />
         <button
           type="button"
           aria-label="Réglages"

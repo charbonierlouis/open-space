@@ -59,7 +59,7 @@ export function shouldShowSafariHint(
 
 /** Aide du champ token : `sessionStorage` est propre à chaque onglet. */
 export const TOKEN_HELP =
-  "Le token n'est gardé que dans cet onglet : à recoller dans chaque nouvel onglet et à chaque réouverture du navigateur (sauf restauration de session). Un script malveillant ne peut ainsi pas le récupérer durablement.";
+  "Le token n'est gardé que dans cet onglet : à recoller dans chaque nouvel onglet et à chaque réouverture du navigateur (sauf restauration de session). Un script malveillant ne peut ainsi pas le récupérer durablement. Si le stockage de l'onglet est indisponible (navigation privée stricte, politique du navigateur), il n'est gardé que jusqu'au rechargement de la page.";
 
 export function tokenTooLongMessage(): string {
   return `Token trop long (${MAX_TOKEN_BYTES} octets au maximum) : vérifiez que vous avez collé uniquement le token affiché par le bridge.`;

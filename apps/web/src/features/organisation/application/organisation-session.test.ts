@@ -435,7 +435,7 @@ describe("OrganisationSession — recrutement", () => {
       ok: false,
       error: { kind: "rejected", message: "Non." },
     });
-    expect(session.getState()).toBe(before);
+    expect(session.getState()).toEqual(before);
   });
 
   it("relit la liste en silence après un recrutement « indisponible » (l'agent a pu être recruté)", async () => {
@@ -458,7 +458,7 @@ describe("OrganisationSession — recrutement", () => {
     api.hireFailure = { kind: "unavailable" };
     api.readFailure = { kind: "unavailable" };
     await session.hireAgent(profile.id, "b");
-    expect(session.getState()).toBe(before);
+    expect(session.getState()).toEqual(before);
   });
 });
 

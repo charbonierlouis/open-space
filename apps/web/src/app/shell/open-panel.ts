@@ -24,3 +24,25 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string }> =
   connection: { title: "Connexion", subtitle: "Reliez Open Space à votre ordinateur" },
   settings: { title: "Réglages", subtitle: "Personnalisez Open Space" },
 };
+
+/** Raison pour laquelle la fenêtre ne peut pas être fermée maintenant, `undefined` si elle le peut. */
+export function closeBlockedReason(
+  panel: OpenPanel,
+  activity: { hiring: boolean },
+): string | undefined {
+  // Fermer la Boutique démonterait l'agence de recrutement : le résultat du recrutement serait perdu.
+  return panel === "shop" && activity.hiring ? "Recrutement en cours…" : undefined;
+}
+
+/**
+ * Où vit la région `aria-live` des annonces de connexion : l'en-tête, ou la fenêtre ouverte (le
+ * reste de la page, en-tête compris, est inerte derrière `showModal()`). Un seul hôte à la fois :
+ * pas de double annonce.
+ */
+export function announcementHost(panel: OpenPanel): "header" | "window" {
+  return panel === null ? "header" : "window";
+}
+
+/** Texte de la fenêtre Réglages (pas encore de réglages propres). */
+export const SETTINGS_HELP =
+  "Les réglages arrivent bientôt. En attendant, le token d'appairage et le port du bridge se règlent dans la fenêtre de connexion (la pastille de connexion de l'en-tête).";

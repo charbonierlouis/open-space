@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type MouseEventHandler, type Ref } from "react";
-import type { BridgeStatus } from "../domain/connection-state";
-import { connectionAnnouncement } from "./connection-announcement";
+import type { BridgeState } from "../domain/connection-state";
+import { trackAnnouncement, type TrackedAnnouncement } from "./connection-announcement";
 import { connectionPill, type PillTone } from "./connection-pill-view";
 import { useSharedBridgeConnection } from "./bridge-connection-provider";
 
@@ -22,40 +22,50 @@ const TEXT: Record<PillTone, string> = {
  * rendu : le texte n'apparaît qu'au premier changement de statut. L'état précédent est suivi
  * pendant le rendu (aucun effet nécessaire).
  */
-function useConnectionAnnouncement(state: Parameters<typeof connectionAnnouncement>[1]): string {
-  const [tracked, setTracked] = useState<{ status: BridgeStatus; text: string }>({
+function useConnectionAnnouncement(state: BridgeState): string {
+  const [tracked, setTracked] = useState<TrackedAnnouncement>({
     status: state.status,
     text: "",
   });
-  if (tracked.status !== state.status) {
-    setTracked({
-      status: state.status,
-      text: connectionAnnouncement(tracked.status, state) ?? tracked.text,
-    });
-  }
-  return tracked.text;
+  const next = trackAnnouncement(tracked, state);
+  if (next !== tracked) setTracked(next);
+  return next.text;
 }
 
 /**
- * Pastille de l'en-tête : état du bridge ; un clic ouvre la fenêtre de connexion. Une région
- * `role="status"` (toujours montée, masquée à l'écran) annonce les changements d'état, même quand
- * la fenêtre de connexion est fermée.
+ * Région d'annonce vocale (`role="status"`, masquée à l'écran) des changements d'état de la
+ * connexion. Montée à un seul endroit à la fois : dans l'en-tête, ou dans la fenêtre ouverte
+ * (l'en-tête est alors inerte, voir `announcementHost`).
+ */
+export function ConnectionAnnouncer() {
+  const { state } = useSharedBridgeConnection();
+  const announcement = useConnectionAnnouncement(state);
+  return (
+    <span role="status" aria-live="polite" className="sr-only">
+      {announcement}
+    </span>
+  );
+}
+
+/**
+ * Pastille de l'en-tête : état du bridge ; un clic ouvre la fenêtre de connexion. Tant qu'aucune
+ * fenêtre n'est ouverte (`announce`), elle porte la région d'annonce des changements d'état ; une
+ * fenêtre ouverte rend l'en-tête inerte et héberge alors sa propre région (`ConnectionAnnouncer`).
  */
 export function ConnectionPill({
   onClick,
   buttonRef,
+  announce = true,
 }: {
   onClick: MouseEventHandler<HTMLButtonElement>;
   buttonRef?: Ref<HTMLButtonElement>;
+  announce?: boolean;
 }) {
   const { state } = useSharedBridgeConnection();
   const pill = connectionPill(state.status);
-  const announcement = useConnectionAnnouncement(state);
   return (
     <>
-      <span role="status" aria-live="polite" className="sr-only">
-        {announcement}
-      </span>
+      {announce && <ConnectionAnnouncer />}
       <button
         ref={buttonRef}
         type="button"

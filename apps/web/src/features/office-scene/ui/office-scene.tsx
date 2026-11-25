@@ -6,7 +6,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei";
 import { orbitPosition } from "../domain/camera-bounds";
 import type { CameraCommandChannel } from "../domain/camera-commands";
-import { stepZoom } from "../domain/camera-zoom";
+import { stepZoom, zoomBase } from "../domain/camera-zoom";
 import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "../domain/camera-clipping";
 import { createPanKeeper } from "../domain/pan-keeper";
 import {
@@ -188,10 +188,27 @@ function CameraRig({
       const controls = controlsRef.current;
       if (!controls) return;
       const { camera, invalidate } = getState();
-      camera.zoom = stepZoom(camera.zoom, command === "zoom-in" ? "in" : "out", {
+      const framed = framingRef.current;
+      // Transition de cadrage en cours : on la termine sur place (pose d'arrivée), sinon `useFrame`
+      // écraserait le zoom à l'image suivante.
+      const base = zoomBase({
+        animating: animating.current,
+        current: camera.zoom,
+        goal: framed.zoom,
+      });
+      if (animating.current) {
+        camera.position.x += framed.target.x - controls.target.x;
+        camera.position.z += framed.target.z - controls.target.z;
+        controls.target.x = framed.target.x;
+        controls.target.z = framed.target.z;
+        controls.minZoom = framed.minZoom;
+        controls.maxZoom = framed.bounds.zoom.max;
+      }
+      camera.zoom = stepZoom(base, command === "zoom-in" ? "in" : "out", {
         min: controls.minZoom,
         max: controls.maxZoom,
       });
+      animating.current = false;
       camera.updateProjectionMatrix();
       controls.update();
       invalidate();

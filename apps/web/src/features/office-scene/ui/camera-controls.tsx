@@ -31,7 +31,8 @@ function CameraButton({
 
 /**
  * Boutons flottants de la caméra : zoom +, zoom −, voir tout l'étage. Désactivés tant que la scène
- * (chargée à la demande) n'est pas abonnée au canal : une commande n'aurait aucun effet.
+ * (chargée à la demande) n'est pas abonnée au canal : une commande n'aurait aucun effet. Masqués
+ * si la scène a échoué.
  */
 export function CameraControls({
   commands,
@@ -42,6 +43,9 @@ export function CameraControls({
   onFit?: () => void;
 }) {
   const ready = useSyncExternalStore(commands.onReadyChange, commands.isReady, () => false);
+  const failed = useSyncExternalStore(commands.onReadyChange, commands.hasFailed, () => false);
+  // Scène en échec : les boutons n'auront jamais d'effet, on ne les laisse pas désactivés à vie.
+  if (failed) return null;
   return (
     <div role="group" aria-label="Caméra" className="flex flex-col gap-2">
       <CameraButton label="Zoomer" disabled={!ready} onClick={commands.zoomIn}>
