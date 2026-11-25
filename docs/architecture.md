@@ -949,6 +949,51 @@ côté client dans un `useEffect`).
 - Le dossier de travail saisi est **relatif** à la racine des espaces de travail du bridge (règle du
   domaine depuis #5), pas un chemin absolu.
 
+### Recrutement : catalogue d'agents pré-faits (#12)
+
+L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existante (`POST /api/agents`,
+`HireAgent`) : aucun changement de protocole ni de schéma.
+
+- **Catalogue = donnée du domaine** (`domain/recruitment-catalogue.ts`) : `RecruitmentProfile
+{ id, description, approvalTools, draft: AgentDraft }`, 5 profils (Développeur front, Développeur
+  back, Reviewer, Testeur QA, Rédacteur doc), identifiants stables (`frontend-developer`…). Un test
+  passe chacun par `hireAgent` (mêmes règles que l'API).
+- **Description** : donnée du CV seulement, **pas** stockée sur l'agent (le rôle et le prompt système
+  suffisent à l'identifier ; pas de colonne ni de champ de plus).
+- **Modèle** : chaîne vide partout (modèle par défaut du compte, règle du domaine) ; aucun identifiant
+  de modèle n'est figé, il vieillirait.
+- **Outils et approbation** : côté bridge, `allowedTools` est la liste des outils exécutés **sans
+  demande**, quelle que soit la politique. Les outils d'écriture ou de commande (`WRITING_TOOLS` :
+  `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash`) ne sont donc **jamais** dans `allowedTools`
+  d'un profil : ils sont dans `approvalTools` (affichés sur la carte, « sur approbation »), l'agent
+  les utilise avec une `permission.request` à chaque fois, et tout profil qui en dispose a la
+  politique `ask_always` (tests du catalogue). `allowedTools` = lecture seule (`READ_ONLY_TOOLS`).
+  Couleurs distinctes entre elles et de celles du seed ; `STARTER_AGENTS` (équipe de départ du seed)
+  reste séparé : autres noms, autre politique, sans description.
+- **Noms** : `uniqueAgentName(base, takenNames)` (`domain/agent-naming.ts`) : « Camille »,
+  « Camille (2) », « Camille (3) »… (premier numéro libre, sans casse, ≤ 80 caractères en coupant la
+  base). L'unicité est celle du bureau ; l'API ne la contrôle pas (deux onglets simultanés peuvent
+  produire un doublon de nom, sans conséquence : l'identité est l'`id`).
+- **Postes libres** : `freeSeats(office, headcount)` (`domain/staffing.ts`). Le poste exact n'est pas
+  choisi : l'agent prend le premier poste libre de la scène (ordre de recrutement, #14).
+- **Cas d'usage `HireFromCatalogue`** (`application/hire-from-catalogue.ts`) derrière le port
+  `OrganisationApi.hireAgent` : profil inconnu, bureau plein (`office_full` du domaine, sans appel),
+  nom unique, puis appel ; refus 4xx de l'API (`rejected` avec `code`, `message`, `field?`),
+  réseau, délai, 5xx : `unavailable`. L'adapter `fetch` factorise le POST de `createOffice` et valide
+  la réponse (même validation d'agent que les lectures).
+- **Session** : `OrganisationSession.hireAgent(profileId, officeId)` : hors état « prêt » `not_ready`
+  sans appel ; l'agent rejoint `agentsByOffice` sans rechargement (pas de doublon ; recruté pendant
+  un chargement : nouveau chargement ; bureau disparu : ignoré) ; `unavailable` ou `office_full`
+  venant de l'API (état périmé) : relecture silencieuse. Les recrutements d'une session passent **un
+  par un** (noms et postes libres relus à chaque fois).
+- **UI** : `ui/recruitment-agency.tsx` (monté dans `OrganisationPanel`) ; logique d'affichage dans le
+  module pur `ui/recruitment-view.ts` (`profileCard`, `officeChoices`, `defaultOfficeChoice`,
+  `describeHireFailure`, `agencyAvailability`). Cartes de CV (nom, rôle, description, outils, modèle,
+  couleur), « Recruter » → liste des bureaux avec leurs postes libres (pleins désactivés ; bureau
+  ciblé présélectionné s'il a de la place) → confirmation → message de succès (`role="status"`,
+  focus) ; erreurs en `role="alert"` avec focus ; désactivée avec un message si `status !== "ready"`.
+  La scène n'a rien à changer : l'agent y apparaît par les données (`useOrganisation()`).
+
 ### Scène de l'étage (#14)
 
 La scène affiche **une pièce par bureau stocké** ; les contextes `organisation` et `office-scene`

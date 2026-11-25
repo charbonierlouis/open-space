@@ -17,8 +17,10 @@ import {
   type OrganisationSession,
   type OrganisationState,
 } from "../application/organisation-session";
+import type { Agent } from "../domain/agent";
 import type { Office, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
 import { composeOrganisationSession } from "./compose-organisation-session";
 
@@ -31,12 +33,15 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  * - `focusedOfficeId` / `focusedOffice` : bureau ciblé, `null` = vue d'ensemble de l'étage.
  * - `focusOffice(id)` (clic sur un bureau de la scène ou de la liste), `showFloor()`,
  *   `openOffice(draft)` (le bureau créé rejoint `offices` sans rechargement), `reload()`.
+ * - `hireAgent(profileId, officeId)` : recrute un profil du catalogue ; l'agent rejoint
+ *   `agentsByOffice[officeId]` sans rechargement.
  */
 export interface UseOrganisation extends OrganisationState {
   readonly focusedOffice: Office | null;
   focusOffice: (id: Id) => void;
   showFloor: () => void;
   openOffice: (draft: OfficeDraft) => Promise<Result<Office, OpenOfficeFailure>>;
+  hireAgent: (profileId: string, officeId: Id) => Promise<Result<Agent, HireFromCatalogueFailure>>;
   reload: () => void;
 }
 
@@ -67,6 +72,10 @@ export function useOrganisation(): UseOrganisation {
   const focusOffice = useCallback((id: Id) => session.focusOffice(id), [session]);
   const showFloor = useCallback(() => session.showFloor(), [session]);
   const openOffice = useCallback((draft: OfficeDraft) => session.openOffice(draft), [session]);
+  const hireAgent = useCallback(
+    (profileId: string, officeId: Id) => session.hireAgent(profileId, officeId),
+    [session],
+  );
   const reload = useCallback(() => void session.load(), [session]);
 
   return useMemo(
@@ -76,8 +85,9 @@ export function useOrganisation(): UseOrganisation {
       focusOffice,
       showFloor,
       openOffice,
+      hireAgent,
       reload,
     }),
-    [state, focusOffice, showFloor, openOffice, reload],
+    [state, focusOffice, showFloor, openOffice, hireAgent, reload],
   );
 }

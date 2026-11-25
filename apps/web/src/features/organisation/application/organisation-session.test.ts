@@ -320,7 +320,6 @@ describe("OrganisationSession — courses", () => {
 
 describe("OrganisationSession — recrutement", () => {
   const profile = RECRUITMENT_CATALOGUE[0]!;
-  const other = RECRUITMENT_CATALOGUE[1]!;
   const roomy = {
     offices: [
       officeFixture({ id: "a", name: "A", seats: 3 }),

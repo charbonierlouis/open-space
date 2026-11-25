@@ -1,5 +1,9 @@
 import type { ToolApprovalPolicy } from "@open-space/shared/domain";
-import type { OrganisationApi, OrganisationApiFailure } from "../application/organisation-api";
+import type {
+  HireAgentRequest,
+  OrganisationApi,
+  OrganisationApiFailure,
+} from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
 import type { Office, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
@@ -99,31 +103,49 @@ export class HttpOrganisationApi implements OrganisationApi {
   }
 
   async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {
+    const body = await this.post("/api/offices", draft, "la création a été refusée");
+    if (!body.ok) return body;
+    const office = isObject(body.value) ? toOffice(body.value.office) : null;
+    return office ? ok(office) : err(UNAVAILABLE);
+  }
+
+  async hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>> {
+    const body = await this.post("/api/agents", request, "le recrutement a été refusé");
+    if (!body.ok) return body;
+    const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
+    return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
+  /**
+   * POST JSON : le corps d'un succès, sinon l'échec. 503 (API désactivée), erreurs serveur, réseau
+   * et délai : indisponible (la requête a pu aboutir : l'appelant relit la liste) ; un refus 4xx
+   * porte le message de l'API.
+   */
+  private async post(
+    path: string,
+    payload: unknown,
+    refusal: string,
+  ): Promise<Result<unknown, OrganisationApiFailure>> {
     let response: Response;
     try {
-      response = await this.fetchFn(`${this.baseUrl}/api/offices`, {
+      response = await this.fetchFn(`${this.baseUrl}${path}`, {
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
-      // Délai ou coupure : la requête a pu aboutir côté serveur (l'appelant relit la liste).
       return err(UNAVAILABLE);
     }
     const body = await response.json().catch(() => null);
-    if (response.ok) {
-      const office = isObject(body) ? toOffice(body.office) : null;
-      return office ? ok(office) : err(UNAVAILABLE);
-    }
-    // 503 (API désactivée) et erreurs serveur : indisponible ; un refus 4xx porte le message de l'API.
+    if (response.ok) return ok(body);
     if (response.status >= 500) return err(UNAVAILABLE);
     return err(
       toRejection(body) ?? {
         kind: "rejected",
         code: "unexpected_response",
-        message: "Réponse inattendue : la création a été refusée.",
+        message: `Réponse inattendue : ${refusal}.`,
       },
     );
   }

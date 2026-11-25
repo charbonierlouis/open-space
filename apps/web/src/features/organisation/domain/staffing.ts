@@ -13,6 +13,11 @@ export function ensureSeatAvailable(
     : OK;
 }
 
+/** Postes sans agent d'un bureau (jamais négatif). */
+export function freeSeats(office: { readonly seats: number }, headcount: number): number {
+  return Math.max(0, office.seats - headcount);
+}
+
 /** Réduire les places : jamais sous l'effectif actuel. */
 export function ensureSeatsCoverHeadcount(
   seats: number,

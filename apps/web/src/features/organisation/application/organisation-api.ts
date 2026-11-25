@@ -1,6 +1,10 @@
-import type { Agent } from "../domain/agent";
+import type { Id } from "@open-space/shared/domain";
+import type { Agent, AgentDraft } from "../domain/agent";
 import type { Office, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+
+/** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
+export type HireAgentRequest = AgentDraft & { readonly officeId: Id };
 
 /** Pourquoi un appel à l'API de l'Organisation a échoué, vu du navigateur. */
 export type OrganisationApiFailure =
@@ -23,4 +27,6 @@ export interface OrganisationApi {
   listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>>;
   listAgents(): Promise<Result<readonly Agent[], OrganisationApiFailure>>;
   createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>>;
+  /** Recrute un agent ; l'API reste l'autorité (bureau plein : refus `office_full`). */
+  hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>>;
 }

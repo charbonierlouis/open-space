@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { CreateOfficeForm } from "./create-office-form";
 import { useOrganisation } from "./organisation-provider";
+import { RecruitmentAgency } from "./recruitment-agency";
 import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE, headcountLabel } from "./organisation-view";
 
 const btn =
@@ -123,6 +124,8 @@ export function OrganisationPanel() {
             </div>
           </div>
         )}
+
+        <RecruitmentAgency />
       </div>
     </section>
   );

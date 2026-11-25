@@ -1,0 +1,107 @@
+import type { Id } from "@open-space/shared/domain";
+import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
+import type { OrganisationStatus } from "../application/organisation-session";
+import type { Office } from "../domain/office";
+import { profileTools, type RecruitmentProfile } from "../domain/recruitment-catalogue";
+import type { Roster } from "../domain/roster";
+import { freeSeats } from "../domain/staffing";
+import { UNAVAILABLE_TITLE } from "./organisation-view";
+
+/** Carte de CV : ce que l'Agence affiche d'un profil. */
+export interface ProfileCard {
+  readonly id: string;
+  readonly name: string;
+  readonly role: string;
+  readonly description: string;
+  /** Outils, ceux exécutés sans demande d'abord ; `needsApproval` : validation à chaque usage. */
+  readonly tools: readonly { readonly name: string; readonly needsApproval: boolean }[];
+  readonly model: string;
+  readonly color: string;
+}
+
+export const DEFAULT_MODEL_LABEL = "Modèle par défaut";
+
+export function profileCard(profile: RecruitmentProfile): ProfileCard {
+  const { draft } = profile;
+  return {
+    id: profile.id,
+    name: draft.name,
+    role: draft.role,
+    description: profile.description,
+    tools: profileTools(profile).map((name) => ({
+      name,
+      needsApproval: !draft.allowedTools.includes(name),
+    })),
+    model: draft.model === "" ? DEFAULT_MODEL_LABEL : draft.model,
+    color: draft.appearance.color,
+  };
+}
+
+/** Un bureau proposé pour le recrutement. */
+export interface OfficeChoice {
+  readonly id: Id;
+  readonly name: string;
+  readonly freeSeats: number;
+  /** Plus de poste libre : choix désactivé. */
+  readonly full: boolean;
+  readonly label: string;
+}
+
+/** Bureaux et postes libres (places − agents du bureau), dans l'ordre des bureaux. */
+export function officeChoices(offices: readonly Office[], roster: Roster): OfficeChoice[] {
+  return offices.map((office) => {
+    const free = freeSeats(office, roster[office.id]?.length ?? 0);
+    return {
+      id: office.id,
+      name: office.name,
+      freeSeats: free,
+      full: free === 0,
+      label: `${office.name} · ${free === 0 ? "complet" : `${free} poste${free > 1 ? "s" : ""} libre${free > 1 ? "s" : ""}`}`,
+    };
+  });
+}
+
+/** Bureau présélectionné : le bureau ciblé s'il a de la place, sinon le premier qui en a. */
+export function defaultOfficeChoice(
+  choices: readonly OfficeChoice[],
+  focusedOfficeId: Id | null,
+): Id | null {
+  const open = choices.filter((choice) => !choice.full);
+  return (open.find((choice) => choice.id === focusedOfficeId) ?? open[0])?.id ?? null;
+}
+
+/** Message affiché après un recrutement refusé ou impossible. */
+export function describeHireFailure(failure: HireFromCatalogueFailure): string {
+  switch (failure.kind) {
+    case "rejected":
+      return failure.message;
+    case "not_ready":
+      return `${UNAVAILABLE_TITLE} : réessayez quand la liste est chargée.`;
+    case "unknown_profile":
+      return "Ce profil n'existe plus dans le catalogue.";
+    case "unavailable":
+      return `${UNAVAILABLE_TITLE} : l'agent n'a pas pu être recruté, ou le serveur n'a pas répondu à temps (il a peut-être été recruté : la liste a été relue).`;
+  }
+}
+
+export function hireSuccessMessage(agentName: string, officeName: string): string {
+  return `${agentName} a rejoint le bureau « ${officeName} ».`;
+}
+
+/** L'Agence est utilisable seulement quand les bureaux sont chargés. */
+export function agencyAvailability(status: OrganisationStatus): {
+  enabled: boolean;
+  message: string | null;
+} {
+  switch (status) {
+    case "ready":
+      return { enabled: true, message: null };
+    case "loading":
+      return { enabled: false, message: "Chargement des bureaux…" };
+    case "unavailable":
+      return {
+        enabled: false,
+        message: `Agence de recrutement indisponible : base de données arrêtée ou API désactivée. Utilisez « Réessayer » ci-dessus.`,
+      };
+  }
+}
