@@ -5,6 +5,7 @@ import {
   UNAVAILABLE_TITLE,
   describeOpenFailure,
   draftFromForm,
+  focusedOfficeSummary,
   headcountLabel,
 } from "./organisation-view";
 
@@ -85,5 +86,15 @@ describe("describeOpenFailure", () => {
 
   it("nomme le message de repli « Données indisponibles »", () => {
     expect(UNAVAILABLE_TITLE).toBe("Données indisponibles");
+  });
+});
+
+describe("focusedOfficeSummary (pilule du bureau ciblé)", () => {
+  it("indique le nom et les postes occupés", () => {
+    expect(focusedOfficeSummary("Studio Web", 3, 6)).toBe("Studio Web · 3/6 postes");
+  });
+
+  it("accorde « poste » au singulier", () => {
+    expect(focusedOfficeSummary("Solo", 0, 1)).toBe("Solo · 0/1 poste");
   });
 });
