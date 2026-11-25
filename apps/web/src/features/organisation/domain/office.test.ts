@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_OFFICE_SEATS, MIN_OFFICE_SEATS } from "@open-space/shared/domain";
 import { MAX_SEATS, MIN_SEATS, openOffice, updateOffice, type Office } from "./office";
 
 const draft = { name: "Open Space", workingDirectory: "open-space", seats: 4 };
@@ -11,6 +12,7 @@ const opened = (): Office => {
 
 describe("openOffice", () => {
   it("expose les bornes de places (alignées sur la scène)", () => {
+    expect([MIN_SEATS, MAX_SEATS]).toEqual([MIN_OFFICE_SEATS, MAX_OFFICE_SEATS]);
     expect(MIN_SEATS).toBe(3);
     expect(MAX_SEATS).toBe(6);
   });

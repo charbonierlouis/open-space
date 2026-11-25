@@ -1,12 +1,16 @@
-import type { Office as SharedOffice } from "@open-space/shared/domain";
+import {
+  MAX_OFFICE_SEATS,
+  MIN_OFFICE_SEATS,
+  type Office as SharedOffice,
+} from "@open-space/shared/domain";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { err, ok, type Result } from "./result";
 import { normalizeWorkingDirectory } from "./working-directory";
 
-/** Places d'un bureau : bornes partagées avec la scène (`office-scene` importe ces constantes). */
-export const MIN_SEATS = 3;
-export const MAX_SEATS = 6;
+/** Places d'un bureau : alias des bornes du shared kernel (aussi importées par `office-scene`). */
+export const MIN_SEATS = MIN_OFFICE_SEATS;
+export const MAX_SEATS = MAX_OFFICE_SEATS;
 
 export type Office = Readonly<SharedOffice> & Timestamps;
 

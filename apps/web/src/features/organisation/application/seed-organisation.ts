@@ -1,3 +1,4 @@
+import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "../domain/agent";
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
@@ -5,15 +6,13 @@ import type { HireAgent } from "./hire-agent";
 import type { OpenOffice } from "./open-office";
 import type { OrganisationUnitOfWork } from "./ports";
 
-const READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "LS"];
-
 /** Équipe de départ : outils en lecture seule (jamais `Bash`, `Write` ni `Edit` par défaut). */
 const STARTER_AGENTS: readonly AgentDraft[] = [
   {
     name: "Ada",
     role: "Développeuse",
     systemPrompt: "Tu es Ada, développeuse. Tu lis le code avant de proposer une modification.",
-    allowedTools: READ_ONLY_TOOLS,
+    allowedTools: [...READ_ONLY_TOOLS],
     toolApproval: "auto_read_only",
     model: "",
     appearance: { color: "#e76f51" },
@@ -22,7 +21,7 @@ const STARTER_AGENTS: readonly AgentDraft[] = [
     name: "Grace",
     role: "Relectrice",
     systemPrompt: "Tu es Grace, relectrice. Tu signales les risques et les incohérences.",
-    allowedTools: READ_ONLY_TOOLS,
+    allowedTools: [...READ_ONLY_TOOLS],
     toolApproval: "ask_always",
     model: "",
     appearance: { color: "#2a9d8f" },
@@ -31,7 +30,7 @@ const STARTER_AGENTS: readonly AgentDraft[] = [
     name: "Linus",
     role: "Architecte",
     systemPrompt: "Tu es Linus, architecte. Tu expliques la structure du projet et ses choix.",
-    allowedTools: READ_ONLY_TOOLS,
+    allowedTools: [...READ_ONLY_TOOLS],
     toolApproval: "auto_read_only",
     model: "",
     appearance: { color: "#264653" },

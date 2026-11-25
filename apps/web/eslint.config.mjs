@@ -105,6 +105,10 @@ const APPLICATION = ["src/**/application/**/*.{ts,tsx}"];
 const INFRASTRUCTURE = ["src/**/infrastructure/**/*.{ts,tsx}"];
 const UI = ["src/**/ui/**/*.{ts,tsx}"];
 
+const FEATURES_ROOT = path
+  .join(import.meta.dirname, "src/features")
+  .split(path.sep)
+  .join("/");
 const escape = (value) => value.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 /** `src/features` en chemin absolu POSIX, échappé ; une couche = `features/<contexte>/<couche>`. */
 const FEATURES = `${escape(
@@ -141,6 +145,14 @@ const eslintConfig = defineConfig([
     "coverage/**",
   ]),
   { plugins: { layers: layerBoundaries } },
+  // Bounded contexts étanches : `features/<contexte>/` n'importe jamais un autre contexte (ils ne
+  // partagent que le shared kernel). Règle indépendante des blocs de couches ci-dessous.
+  {
+    files: ["src/features/**/*.{ts,tsx}"],
+    rules: {
+      "layers/no-cross-context": ["error", { featuresRoot: FEATURES_ROOT, alias: "@/features/" }],
+    },
+  },
   // Accès aux données confiné à l'infrastructure (Organisation, #5) : interface, src/app, security…
   // Placé avant les blocs de couches : pour un même fichier, le dernier bloc qui configure
   // `no-restricted-imports` l'emporte. domain, application et testing refusent déjà ces paquets

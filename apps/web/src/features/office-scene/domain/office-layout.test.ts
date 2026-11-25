@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SEATS, MIN_SEATS } from "../../organisation/domain/office";
+import { MAX_OFFICE_SEATS, MIN_OFFICE_SEATS } from "@open-space/shared/domain";
 import {
   MAX_WORKSTATIONS,
   MIN_WORKSTATIONS,
@@ -108,7 +108,7 @@ describe("computeOfficeLayout", () => {
 
 describe("bornes alignées sur le domaine Organisation", () => {
   it("les postes affichables sont exactement les places d'un bureau", () => {
-    expect(MIN_WORKSTATIONS).toBe(MIN_SEATS);
-    expect(MAX_WORKSTATIONS).toBe(MAX_SEATS);
+    expect(MIN_WORKSTATIONS).toBe(MIN_OFFICE_SEATS);
+    expect(MAX_WORKSTATIONS).toBe(MAX_OFFICE_SEATS);
   });
 });

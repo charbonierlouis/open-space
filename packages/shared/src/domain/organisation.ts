@@ -7,6 +7,13 @@
 import type { Id } from "./ids";
 import type { ToolApprovalPolicy } from "./permissions";
 
+/**
+ * Bornes du nombre de places d'un bureau : partagées par Organisation (invariant) et la scène
+ * (postes de travail), qui ne s'importent pas l'une l'autre.
+ */
+export const MIN_OFFICE_SEATS = 3;
+export const MAX_OFFICE_SEATS = 6;
+
 export interface Office {
   id: Id;
   name: string;
