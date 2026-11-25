@@ -284,7 +284,7 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
             const office = await offices.getForUpdate("office-1");
             const headcount = await agents.countByOffice("office-1");
             // Laisse l'autre transaction s'intercaler si le verrou ne la retient pas.
-            await new Promise((resolve) => setTimeout(resolve, 5));
+            for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
             if (!office || headcount >= office.seats) return false;
             await agents.save(agentFixture({ id }));
             return true;

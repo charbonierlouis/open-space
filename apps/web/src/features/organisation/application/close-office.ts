@@ -1,0 +1,31 @@
+import type { Id } from "@open-space/shared/domain";
+import { officeActivity } from "../domain/activity";
+import { notFound, type OrganisationError } from "../domain/errors";
+import { ok, type Result } from "../domain/result";
+import { ensureOfficeCanClose } from "../domain/staffing";
+import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
+import { recordActivity } from "./record-activity";
+
+/** Cas d'usage : fermer un bureau vide (sans agent ni tâche). */
+export class CloseOffice {
+  constructor(
+    private readonly uow: OrganisationUnitOfWork,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+  ) {}
+
+  execute(officeId: Id): Promise<Result<void, OrganisationError>> {
+    return this.uow.run(async (tx) => {
+      const office = await tx.offices.getForUpdate(officeId);
+      if (!office) return notFound("Bureau introuvable.");
+      const closable = ensureOfficeCanClose({
+        agents: await tx.agents.countByOffice(officeId),
+        tasks: await tx.tasks.countByOffice(officeId),
+      });
+      if (!closable.ok) return closable;
+      await tx.offices.delete(officeId);
+      await recordActivity(tx, this.ids, officeActivity("office.closed", office, this.clock.now()));
+      return ok(undefined);
+    });
+  }
+}

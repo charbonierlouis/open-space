@@ -1,0 +1,79 @@
+import type { Id } from "@open-space/shared/domain";
+import type { ActivityEntry } from "../domain/activity";
+import type { Agent } from "../domain/agent";
+import type { Office } from "../domain/office";
+import type { Task } from "../domain/task";
+import type { TaskStatus } from "@open-space/shared/domain";
+
+/** Unité de travail : tout est validé, ou rien. Les adapters (Drizzle, mémoire) l'implémentent. */
+export interface OrganisationUnitOfWork {
+  /** Exécute `work` dans une transaction : tout est validé, ou rien (erreur levée = annulation). */
+  run<T>(work: (tx: OrganisationTransaction) => Promise<T>): Promise<T>;
+}
+
+export interface OrganisationTransaction {
+  offices: OfficeRepository;
+  agents: AgentRepository;
+  tasks: TaskRepository;
+  activity: ActivityLogRepository;
+}
+
+export interface OfficeRepository {
+  get(id: Id): Promise<Office | null>;
+  /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
+  getForUpdate(id: Id): Promise<Office | null>;
+  /** Ordre de création. */
+  list(): Promise<Office[]>;
+  count(): Promise<number>;
+  /** Insertion ou mise à jour. */
+  save(office: Office): Promise<void>;
+  delete(id: Id): Promise<void>;
+}
+
+export interface AgentRepository {
+  get(id: Id): Promise<Agent | null>;
+  getForUpdate(id: Id): Promise<Agent | null>;
+  /** `officeId: null` = agents sans bureau ; absent = tous. */
+  list(filter?: { officeId?: Id | null }): Promise<Agent[]>;
+  countByOffice(officeId: Id): Promise<number>;
+  save(agent: Agent): Promise<void>;
+  /** Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null`. */
+  delete(id: Id): Promise<void>;
+}
+
+export interface TaskRepository {
+  get(id: Id): Promise<Task | null>;
+  getForUpdate(id: Id): Promise<Task | null>;
+  list(filter?: { officeId?: Id; agentId?: Id; status?: TaskStatus }): Promise<Task[]>;
+  /** Tâches `todo` + `in_progress`. */
+  countOpenByAgent(agentId: Id): Promise<number>;
+  countByOffice(officeId: Id): Promise<number>;
+  save(task: Task): Promise<void>;
+  delete(id: Id): Promise<void>;
+}
+
+export interface ActivityLogRepository {
+  /** Ni mise à jour ni suppression. */
+  append(entry: ActivityEntry): Promise<void>;
+  /**
+   * Antichronologique (at, id) ; `before` : id d'une entrée, renvoie les strictement plus
+   * anciennes (liste vide si l'identifiant est inconnu).
+   */
+  list(query: {
+    officeId?: Id;
+    agentId?: Id;
+    taskId?: Id;
+    before?: Id;
+    limit: number;
+  }): Promise<ActivityEntry[]>;
+}
+
+/** Identifiants des entités (UUID v4 en production). */
+export interface IdGenerator {
+  newId(): Id;
+}
+
+/** Instant courant en ms epoch. */
+export interface Clock {
+  now(): number;
+}
