@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { hireAgent, moveAgent, updateAgent, type Agent, type AgentDraft } from "./agent";
+
+const draft: AgentDraft = {
+  name: "Ada",
+  role: "Développeuse",
+  systemPrompt: "Tu es Ada.",
+  allowedTools: ["Read", "Grep"],
+  toolApproval: "auto_read_only",
+  model: "",
+  appearance: { color: "#AABBCC" },
+};
+
+const hired = (): Agent => {
+  const result = hireAgent({ id: "agent-1", now: 10 }, { ...draft, officeId: "office-1" });
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+};
+
+const refused = (override: Partial<AgentDraft>) =>
+  hireAgent({ id: "a", now: 1 }, { ...draft, ...override, officeId: null });
+
+describe("hireAgent", () => {
+  it("crée un agent normalisé", () => {
+    expect(hired()).toEqual({
+      id: "agent-1",
+      name: "Ada",
+      role: "Développeuse",
+      systemPrompt: "Tu es Ada.",
+      allowedTools: ["Read", "Grep"],
+      toolApproval: "auto_read_only",
+      model: "",
+      officeId: "office-1",
+      appearance: { color: "#aabbcc" },
+      createdAt: 10,
+      updatedAt: 10,
+    });
+  });
+
+  it("accepte un agent sans bureau", () => {
+    expect(hireAgent({ id: "a", now: 1 }, { ...draft, officeId: null })).toMatchObject({
+      ok: true,
+      value: { officeId: null },
+    });
+  });
+
+  it("rogne nom, rôle et modèle ; ne rogne pas le prompt système", () => {
+    const result = refused({
+      name: "  Ada ",
+      role: " Dev ",
+      model: " opus ",
+      systemPrompt: "  garde les espaces  ",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { name: "Ada", role: "Dev", model: "opus", systemPrompt: "  garde les espaces  " },
+    });
+  });
+
+  it("retire les doublons d'outils en conservant l'ordre", () => {
+    expect(refused({ allowedTools: ["Read", "Grep", "Read"] })).toMatchObject({
+      ok: true,
+      value: { allowedTools: ["Read", "Grep"] },
+    });
+  });
+
+  it("accepte un prompt vide et un prompt de 20 000 caractères", () => {
+    expect(refused({ systemPrompt: "" }).ok).toBe(true);
+    expect(refused({ systemPrompt: "x".repeat(20_000) }).ok).toBe(true);
+  });
+
+  it.each([
+    ["nom vide", { name: " " }, "name"],
+    ["nom trop long", { name: "x".repeat(81) }, "name"],
+    ["rôle vide", { role: "" }, "role"],
+    ["rôle trop long", { role: "x".repeat(81) }, "role"],
+    ["prompt trop long", { systemPrompt: "x".repeat(20_001) }, "systemPrompt"],
+    ["outil avec règle", { allowedTools: ["Bash(*)"] }, "allowedTools"],
+    ["outil vide", { allowedTools: [""] }, "allowedTools"],
+    ["65 outils", { allowedTools: Array.from({ length: 65 }, (_, i) => `T${i}`) }, "allowedTools"],
+    ["politique inconnue", { toolApproval: "yolo" as never }, "toolApproval"],
+    ["politique absente", { toolApproval: undefined as never }, "toolApproval"],
+    ["modèle commençant par un tiret", { model: "--help" }, "model"],
+    ["modèle de 101 caractères", { model: "a".repeat(101) }, "model"],
+    ["couleur sans dièse", { appearance: { color: "aabbcc" } }, "appearance.color"],
+    ["couleur courte", { appearance: { color: "#abc" } }, "appearance.color"],
+  ])("refuse : %s", (_name, override, field) => {
+    expect(refused(override)).toMatchObject({ ok: false, error: { code: "invalid", field } });
+  });
+
+  it("accepte 64 outils distincts et un modèle de 100 caractères", () => {
+    expect(refused({ allowedTools: Array.from({ length: 64 }, (_, i) => `T${i}`) }).ok).toBe(true);
+    expect(refused({ model: "a".repeat(100) }).ok).toBe(true);
+  });
+});
+
+describe("updateAgent", () => {
+  it("modifie les champs fournis seulement", () => {
+    const result = updateAgent(hired(), { role: "Lead", appearance: { color: "#FFFFFF" } }, 99);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        name: "Ada",
+        role: "Lead",
+        appearance: { color: "#ffffff" },
+        createdAt: 10,
+        updatedAt: 99,
+      },
+    });
+  });
+
+  it("applique les mêmes invariants", () => {
+    expect(updateAgent(hired(), { name: "" }, 99)).toMatchObject({
+      ok: false,
+      error: { field: "name" },
+    });
+    expect(updateAgent(hired(), { allowedTools: ["a b"] }, 99).ok).toBe(false);
+  });
+
+  it("modifie tous les champs d'un coup", () => {
+    const result = updateAgent(hired(), { ...draft, name: "Bob", model: "opus" }, 5);
+    expect(result).toMatchObject({ ok: true, value: { name: "Bob", model: "opus" } });
+  });
+});
+
+describe("moveAgent", () => {
+  it("change de bureau et met à jour updatedAt", () => {
+    expect(moveAgent(hired(), "office-2", 50)).toMatchObject({
+      officeId: "office-2",
+      updatedAt: 50,
+    });
+    expect(moveAgent(hired(), null, 50).officeId).toBeNull();
+  });
+});

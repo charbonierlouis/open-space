@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import {
+  ensureAgentIdle,
+  ensureOfficeCanClose,
+  ensureSeatAvailable,
+  ensureSeatsCoverHeadcount,
+} from "./staffing";
+
+describe("ensureSeatAvailable", () => {
+  it("accepte tant que l'effectif est sous les places", () => {
+    expect(ensureSeatAvailable({ seats: 3 }, 2).ok).toBe(true);
+  });
+  it("refuse un bureau plein", () => {
+    expect(ensureSeatAvailable({ seats: 3 }, 3)).toMatchObject({
+      ok: false,
+      error: { code: "office_full" },
+    });
+  });
+});
+
+describe("ensureSeatsCoverHeadcount", () => {
+  it("accepte des places égales à l'effectif", () => {
+    expect(ensureSeatsCoverHeadcount(4, 4).ok).toBe(true);
+  });
+  it("refuse de réduire les places sous l'effectif", () => {
+    expect(ensureSeatsCoverHeadcount(3, 4)).toMatchObject({
+      ok: false,
+      error: { code: "seats_below_headcount" },
+    });
+  });
+});
+
+describe("ensureOfficeCanClose", () => {
+  it("accepte un bureau vide", () => {
+    expect(ensureOfficeCanClose({ agents: 0, tasks: 0 }).ok).toBe(true);
+  });
+  it.each([
+    [1, 0],
+    [0, 1],
+  ])("refuse avec %i agent(s) et %i tâche(s)", (agents, tasks) => {
+    expect(ensureOfficeCanClose({ agents, tasks })).toMatchObject({
+      ok: false,
+      error: { code: "office_not_empty" },
+    });
+  });
+});
+
+describe("ensureAgentIdle", () => {
+  it("accepte un agent sans tâche ouverte", () => {
+    expect(ensureAgentIdle(0).ok).toBe(true);
+  });
+  it("refuse un agent ayant des tâches ouvertes", () => {
+    expect(ensureAgentIdle(2)).toMatchObject({
+      ok: false,
+      error: { code: "agent_has_open_tasks" },
+    });
+  });
+});
