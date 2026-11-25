@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
-import { MAX_SEATS, MIN_SEATS, type OfficeDraftErrors } from "../domain/office";
+import { flushSync } from "react-dom";
+import { MAX_NAME_LENGTH } from "../domain/entity";
+import { MAX_SEATS, MIN_SEATS, type OfficeDraftErrors, type OfficeField } from "../domain/office";
 import {
   DEFAULT_FORM,
   describeOpenFailure,
@@ -12,6 +14,8 @@ import { useOrganisation } from "./organisation-provider";
 
 const input =
   "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 aria-[invalid=true]:border-red-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+/** Ordre des champs dans le formulaire (le focus va au premier en erreur). */
+const FIELD_ORDER: readonly OfficeField[] = ["name", "workingDirectory", "seats"];
 const errorText = "mt-1 text-xs text-red-700 dark:text-red-400";
 
 /** Formulaire de création d'un bureau : nom, dossier de travail, nombre de postes. */
@@ -32,17 +36,23 @@ export function CreateOfficeForm() {
     setPending(true);
     setCreated(null);
     const result = await openOffice(draftFromForm(form));
-    setPending(false);
     if (result.ok) {
+      setPending(false);
       setFieldErrors({});
       setFormError(null);
       setCreated(result.value.name);
-      setForm({ ...DEFAULT_FORM, seats: form.seats });
+      setForm((current) => ({ ...DEFAULT_FORM, seats: current.seats }));
       return;
     }
     const view = describeOpenFailure(result.error);
-    setFieldErrors(view.fields);
-    setFormError(view.form);
+    // Rendu tout de suite : les champs sont réactivés (fieldset) avant de recevoir le focus.
+    flushSync(() => {
+      setPending(false);
+      setFieldErrors(view.fields);
+      setFormError(view.form);
+    });
+    const firstInvalid = FIELD_ORDER.find((name) => view.fields[name] !== undefined);
+    if (firstInvalid) document.getElementById(`${uid}-${firstInvalid}`)?.focus();
   };
 
   const field = (
@@ -83,27 +93,31 @@ export function CreateOfficeForm() {
   };
 
   return (
-    <form onSubmit={submit} noValidate aria-label="Créer un bureau" className="flex flex-col gap-3">
-      {field("name", "Nom du bureau", { type: "text", autoComplete: "off", maxLength: 80 })}
-      {field(
-        "workingDirectory",
-        "Dossier de travail",
-        {
+    <form onSubmit={submit} noValidate aria-label="Créer un bureau">
+      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-3 border-0 p-0">
+        {field("name", "Nom du bureau", {
           type: "text",
           autoComplete: "off",
-          spellCheck: false,
-          placeholder: "mon-projet",
-          className: "font-mono",
-        },
-        "Dossier du dépôt local, relatif à la racine des espaces de travail du bridge (ex. mon-projet ou equipe/api).",
-      )}
-      {field(
-        "seats",
-        "Nombre de postes",
-        { type: "number", inputMode: "numeric", min: MIN_SEATS, max: MAX_SEATS, step: 1 },
-        `Entre ${MIN_SEATS} et ${MAX_SEATS}.`,
-      )}
-      <div aria-live="polite">
+          maxLength: MAX_NAME_LENGTH,
+        })}
+        {field(
+          "workingDirectory",
+          "Dossier de travail",
+          {
+            type: "text",
+            autoComplete: "off",
+            spellCheck: false,
+            placeholder: "mon-projet",
+            className: "font-mono",
+          },
+          "Dossier du dépôt local, relatif à la racine des espaces de travail du bridge (ex. mon-projet ou equipe/api).",
+        )}
+        {field(
+          "seats",
+          "Nombre de postes",
+          { type: "number", inputMode: "numeric", min: MIN_SEATS, max: MAX_SEATS, step: 1 },
+          `Entre ${MIN_SEATS} et ${MAX_SEATS}.`,
+        )}
         {formError && (
           <p role="alert" className="text-sm text-red-700 dark:text-red-400">
             {formError}
@@ -114,14 +128,14 @@ export function CreateOfficeForm() {
             Bureau « {created} » créé.
           </p>
         )}
-      </div>
-      <button
-        type="submit"
-        disabled={pending || status !== "ready"}
-        className="self-start rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {pending ? "Création…" : "Créer le bureau"}
-      </button>
+        <button
+          type="submit"
+          disabled={pending || status !== "ready"}
+          className="self-start rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {pending ? "Création…" : "Créer le bureau"}
+        </button>
+      </fieldset>
     </form>
   );
 }

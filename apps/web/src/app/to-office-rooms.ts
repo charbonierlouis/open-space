@@ -1,15 +1,6 @@
 import type { OfficeRoomInput } from "@/features/office-scene/domain/floor-plan";
-
-interface OfficeLike {
-  id: string;
-  name: string;
-  seats: number;
-}
-
-interface AgentLike {
-  id: string;
-  appearance: { color: string };
-}
+import type { Agent } from "@/features/organisation/domain/agent";
+import type { Office } from "@/features/organisation/domain/office";
 
 /**
  * Traduit l'Organisation (bureaux et agents recrutés) en modèle d'entrée de la scène : une pièce
@@ -17,8 +8,8 @@ interface AgentLike {
  * composition est le seul endroit qui connaît les deux bounded contexts (qui, eux, s'ignorent).
  */
 export function toOfficeRooms(
-  offices: readonly OfficeLike[],
-  agentsByOffice: Readonly<Record<string, readonly AgentLike[] | undefined>>,
+  offices: readonly Pick<Office, "id" | "name" | "seats">[],
+  agentsByOffice: Readonly<Record<string, readonly Pick<Agent, "id" | "appearance">[] | undefined>>,
 ): OfficeRoomInput[] {
   return offices.map((office) => ({
     id: office.id,

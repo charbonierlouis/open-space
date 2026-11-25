@@ -1,6 +1,9 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
+import { isClickWithoutDrag } from "../domain/click";
+import { roomLabelElevation } from "../domain/room-label";
 import type { RoomDimensions } from "../domain/room";
 import { RoomLabel } from "./room-label";
 
@@ -56,11 +59,21 @@ interface PlacedRoomViewProps {
 
 /**
  * Une pièce posée sur l'étage : sol et murs, étiquette du nom, et, si elle est sélectionnable,
- * un clic (sans glissement : R3F ignore un clic après un déplacement) et le curseur « main ».
+ * un clic (R3F appelle `onClick` même après un glissement : on ignore un déplacement du pointeur
+ * de plus de `CLICK_MAX_DELTA_PX`) et le curseur « main », remis à zéro si la pièce disparaît
+ * pendant le survol.
  */
 export function PlacedRoomView({ room, center, name, focused, onSelect }: PlacedRoomViewProps) {
+  const canvas = useRef<HTMLElement | null>(null);
+  useEffect(
+    () => () => {
+      canvas.current?.style.removeProperty("cursor");
+    },
+    [],
+  );
   const setCursor = (event: ThreeEvent<PointerEvent>, cursor: string) => {
-    (event.nativeEvent.target as HTMLElement | null)?.style.setProperty("cursor", cursor);
+    canvas.current = event.nativeEvent.target as HTMLElement | null;
+    canvas.current?.style.setProperty("cursor", cursor);
   };
   return (
     <group
@@ -69,7 +82,7 @@ export function PlacedRoomView({ room, center, name, focused, onSelect }: Placed
         onSelect &&
         ((event) => {
           event.stopPropagation();
-          onSelect();
+          if (isClickWithoutDrag(event.delta)) onSelect();
         })
       }
       onPointerOver={
@@ -86,7 +99,7 @@ export function PlacedRoomView({ room, center, name, focused, onSelect }: Placed
         <RoomLabel
           name={name}
           focused={focused}
-          position={[0, room.wallHeight + 0.9, -room.depth / 2]}
+          position={[0, roomLabelElevation(room.wallHeight), -room.depth / 2]}
         />
       )}
     </group>

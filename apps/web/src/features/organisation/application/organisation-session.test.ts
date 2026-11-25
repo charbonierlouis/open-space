@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ControllableOrganisationApi } from "../../../testing/controllable-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
@@ -234,9 +234,8 @@ describe("OrganisationSession — courses", () => {
     await reload;
     expect(session.getState().status).toBe("loading");
     api.settleLoad(2, [A, C]);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(session.getState().status).toBe("ready");
+    // Le rechargement lancé par `openOffice` n'est pas attendable : on attend son effet.
+    await vi.waitFor(() => expect(session.getState().status).toBe("ready"));
     expect(ids(session)).toEqual(["a", "c"]);
   });
 

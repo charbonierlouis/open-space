@@ -2,7 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { Office, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
-import type { LoadOrganisation } from "./load-organisation";
+import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
 
 export type OrganisationStatus = "loading" | "ready" | "unavailable";
@@ -37,6 +37,8 @@ export function selectFocusedOffice(state: OrganisationState): Office | null {
 export class OrganisationSession {
   private state = INITIAL_ORGANISATION_STATE;
   private readonly listeners = new Set<() => void>();
+  /** Numéro du dernier chargement démarré : la réponse d'un chargement plus ancien est ignorée. */
+  private generation = 0;
 
   constructor(
     private readonly loadOrganisation: LoadOrganisation,
@@ -54,15 +56,35 @@ export class OrganisationSession {
     };
   }
 
-  /** (Re)charge les bureaux et les agents ; un échec donne le statut « indisponible ». */
+  /**
+   * (Re)charge les bureaux et les agents. Passe par « chargement » (depuis « prêt », les données
+   * précédentes restent visibles) ; un échec donne « indisponible », sans bureau. Un chargement
+   * plus récent supplante celui-ci : sa réponse, arrivée trop tard, est ignorée.
+   */
   async load(): Promise<void> {
+    const generation = ++this.generation;
     this.set({ ...this.state, status: "loading" });
     const loaded = await this.loadOrganisation.execute();
+    if (generation !== this.generation) return;
     if (!loaded.ok) {
       this.set({ ...INITIAL_ORGANISATION_STATE, status: "unavailable" });
       return;
     }
-    const { offices, agentsByOffice } = loaded.value;
+    this.apply(loaded.value);
+  }
+
+  /**
+   * Relit les données sans repasser par « chargement » (l'interface ne bouge pas) ; en cas d'échec
+   * ou si un autre chargement a pris le relais, l'état est laissé tel quel.
+   */
+  private async reconcile(): Promise<void> {
+    const generation = ++this.generation;
+    const loaded = await this.loadOrganisation.execute();
+    if (generation !== this.generation || !loaded.ok) return;
+    this.apply(loaded.value);
+  }
+
+  private apply({ offices, agentsByOffice }: OrganisationSnapshot): void {
     const kept = offices.some((office) => office.id === this.state.focusedOfficeId);
     this.set({
       status: "ready",
@@ -85,17 +107,37 @@ export class OrganisationSession {
     this.set({ ...this.state, focusedOfficeId: null });
   }
 
-  /** Ouvre un bureau ; en cas de succès il rejoint l'état sans rechargement (sans agent, vue inchangée). */
+  /**
+   * Ouvre un bureau ; en cas de succès il rejoint l'état sans rechargement (sans agent, vue
+   * inchangée) — seulement si les données sont « prêtes » et qu'il n'y est pas déjà. Créé pendant un
+   * chargement, il est récupéré par un nouveau chargement (celui en cours a pu partir avant) ; si
+   * les données sont devenues indisponibles, « Réessayer » le fera apparaître. Une création
+   * « indisponible » (délai, réponse perdue) a pu aboutir côté serveur : la liste est relue.
+   */
   async openOffice(draft: OfficeDraft): Promise<Result<Office, OpenOfficeFailure>> {
     if (this.state.status !== "ready") return err({ kind: "unavailable" });
     const opened = await this.openOfficeFromBrowser.execute(draft);
-    if (!opened.ok) return opened;
+    if (!opened.ok) {
+      if (opened.error.kind === "unavailable" && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return opened;
+    }
     const office = opened.value;
-    this.set({
-      ...this.state,
-      offices: [...this.state.offices, office],
-      agentsByOffice: { ...this.state.agentsByOffice, [office.id]: [] },
-    });
+    // Relu : l'état a pu changer pendant l'attente de l'API.
+    const current = this.getState();
+    if (current.status === "loading") {
+      void this.load();
+    } else if (
+      current.status === "ready" &&
+      !current.offices.some((known) => known.id === office.id)
+    ) {
+      this.set({
+        ...current,
+        offices: [...current.offices, office],
+        agentsByOffice: { ...current.agentsByOffice, [office.id]: [] },
+      });
+    }
     return ok(office);
   }
 

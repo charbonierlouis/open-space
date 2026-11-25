@@ -40,7 +40,11 @@ export function OrganisationPanel() {
         )}
 
         {focusedOffice && (
-          <section aria-label="Bureau ciblé" className="flex flex-col gap-1">
+          // Collé en haut du panneau qui défile : le bureau ciblé et « Vue d'ensemble » restent visibles.
+          <section
+            aria-label="Bureau ciblé"
+            className="sticky -top-3 z-10 -mx-3 -mt-3 flex flex-col gap-1 border-b border-zinc-200 bg-white px-3 pt-3 pb-2 dark:border-zinc-800 dark:bg-zinc-950"
+          >
             <h2 className="text-lg font-semibold">{focusedOffice.name}</h2>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               Dossier de travail :{" "}
@@ -49,19 +53,23 @@ export function OrganisationPanel() {
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               {headcountLabel(focusedAgents.length, focusedOffice.seats)}
             </p>
-            {focusedAgents.length > 0 && (
-              <ul className="text-xs text-zinc-700 dark:text-zinc-300">
-                {focusedAgents.map((agent) => (
-                  <li key={agent.id}>
-                    {agent.name} · {agent.role}
-                  </li>
-                ))}
-              </ul>
-            )}
             <button type="button" onClick={showFloor} className={`${outline} mt-1 self-start`}>
               Vue d&apos;ensemble
             </button>
           </section>
+        )}
+
+        {focusedOffice && focusedAgents.length > 0 && (
+          <ul
+            aria-label="Agents du bureau ciblé"
+            className="text-xs text-zinc-700 dark:text-zinc-300"
+          >
+            {focusedAgents.map((agent) => (
+              <li key={agent.id}>
+                {agent.name} · {agent.role}
+              </li>
+            ))}
+          </ul>
         )}
 
         {status === "ready" && (
@@ -78,7 +86,7 @@ export function OrganisationPanel() {
                     <li key={office.id}>
                       <button
                         type="button"
-                        aria-pressed={current}
+                        aria-current={current ? "true" : undefined}
                         onClick={() => focusOffice(office.id)}
                         className={`${btn} flex w-full items-baseline justify-between gap-2 text-left ${
                           current

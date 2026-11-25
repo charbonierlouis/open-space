@@ -932,9 +932,16 @@ côté client dans un `useEffect`).
   cas d'usage `LoadOrganisation` et `OpenOfficeFromBrowser` (validation du domaine avant l'envoi) ;
   `OrganisationSession` : état observable (`status` `loading | ready | unavailable`, `offices`,
   `agentsByOffice`, `focusedOfficeId`), `focusOffice`, `showFloor`, `openOffice`, `load`.
+  Invariant : `unavailable` ⇒ aucun bureau. **Courses** : un compteur de génération ignore la
+  réponse d'un `load` supplanté par un plus récent ; `openOffice` n'ajoute le bureau créé que si le
+  statut est `ready` et s'il n'est pas déjà présent (créé pendant un `load`, un nouveau `load` le
+  récupère ; devenu `unavailable`, « Réessayer » le fera) ; une création `unavailable` (délai, 201
+  perdu) a pu aboutir côté serveur : la liste est relue en silence (sans repasser par `loading`) et
+  le message du formulaire dit que le bureau a peut-être été créé.
 - `infrastructure/http-organisation-api.ts` : adapter `fetch` (même origine). Réseau, délai de 10 s,
   503, statut 5xx, JSON invalide ou réponse de mauvaise forme : `unavailable` ; un refus 4xx d'une
-  création garde le message de l'API. Le `fetch` est injecté par `ui/compose-organisation-session.ts`.
+  création garde le message de l'API. Les réponses sont validées comme le domaine (`seats` entier,
+  couleur `#rrggbb`, identifiants uniques) : sinon `unavailable`. Le `fetch` est injecté par `ui/compose-organisation-session.ts`.
 - `ui/` : `OrganisationProvider` (compose la session, la charge au montage), `useOrganisation()`
   (`useSyncExternalStore`), `OrganisationPanel` (liste, bureau ciblé, repli « Données
   indisponibles »), `CreateOfficeForm`, `organisation-view.ts` (libellés et conversions pures).
@@ -969,12 +976,27 @@ restent étanches (`layers/no-cross-context`, jamais désactivée).
   (corps + tête à la couleur de l'agent, sur la chaise) partagent un seul `InstancedMesh`, recalculé au
   changement de données seulement. Le nom du bureau est une pastille `Sprite` dessinée sur un canvas 2D
   (`roomLabelText` coupe le nom) : le `Html` de drei a été écarté (démontage de racine React en
-  rendu, avertissement en dev, et DOM en plus). Clic (sans glissement) sur une pièce : `onSelectOffice`,
-  curseur « main ».
+  rendu, avertissement en dev, et DOM en plus). Clic sur une pièce : `onSelectOffice`, curseur « main »
+  (remis à zéro si la pièce disparaît). R3F appelle `onClick` même après un glissement : un
+  déplacement du pointeur de plus de `CLICK_MAX_DELTA_PX` (2 px, `event.delta`) n'est pas un clic.
+  L'étiquette est posée au-dessus des murs, sans test de profondeur, et garde une **taille constante à
+  l'écran** (`roomLabelHeight(zoom)` : la caméra est orthographique, la taille d'un sprite suit le
+  zoom, mise à jour dans `useFrame`) ; sa texture est créée et libérée dans un même effet.
+  **Ombres** : le frustum d'ombre et la position du soleil viennent de `computeShadowFrustum` (suivent
+  l'emprise de l'étage ; `updateProjectionMatrix()` appelé à chaque changement) ; la taille de la
+  carte d'ombres reste fixe (2048), donc plus fine sur un grand étage.
 - **Transition de caméra** : cadrage initial direct ; ensuite lissage exponentiel (`approach`) de la
   cible et du zoom dans `useFrame` (sans allocation, `invalidate` tant que ça dure), direct si
-  `prefers-reduced-motion`. Pas de correction de pan pendant la transition. Un redimensionnement ne
-  recadre pas.
+  `prefers-reduced-motion`. La logique décidable est dans le domaine (`stepTransition`) : le zoom
+  visé est borné à chaque image à la plage du cadrage courant (OrbitControls borne le zoom ; le but
+  suit un redimensionnement), la transition s'arrête quand la pose a rejoint l'objectif, quand elle
+  ne bouge plus ou après `MAX_TRANSITION_SECONDS` (1,5 s). Pendant la transition, la plage de zoom
+  des contrôles est la plus large des deux cadrages (`zoomRangeDuringTransition`) : le `minZoom` du
+  nouveau cadrage ne s'applique qu'à l'arrivée, sans saut de zoom. Pas de correction de pan pendant la
+  transition. Un redimensionnement ne recadre pas, mais **chaque nouveau plan** (bureau créé, agent
+  recruté) recadre : le zoom et le pan de l'utilisateur sont alors écrasés.
+- **Panneau** : l'en-tête du bureau ciblé (nom, dossier, « Vue d'ensemble ») est collé en haut du
+  panneau qui défile (`sticky`), la liste des bureaux défile dessous.
 
 ### Découpage
 

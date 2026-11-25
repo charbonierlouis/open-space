@@ -57,8 +57,10 @@ export function useOrganisation(): UseOrganisation {
   const session = useContext(SessionContext);
   if (!session) throw new Error("useOrganisation doit être utilisé sous <OrganisationProvider>.");
 
+  // Stable tant que la session l'est : sinon `useSyncExternalStore` se réabonnerait à chaque rendu.
+  const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const state = useSyncExternalStore(
-    session.subscribe.bind(session),
+    subscribe,
     () => session.getState(),
     () => INITIAL_ORGANISATION_STATE,
   );

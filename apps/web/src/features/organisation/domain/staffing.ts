@@ -19,7 +19,7 @@ export function ensureSeatsCoverHeadcount(
   headcount: number,
 ): Result<void, OrganisationError> {
   return seats < headcount
-    ? conflict("seats_below_headcount", "Le bureau compte plus d'agents que de places demandées.")
+    ? conflict("seats_below_headcount", "Le bureau compte plus d'agents que de postes demandés.")
     : OK;
 }
 

@@ -15,7 +15,7 @@ export interface OfficeForm {
 
 export const DEFAULT_FORM: OfficeForm = { name: "", workingDirectory: "", seats: "4" };
 
-/** Brouillon du domaine depuis la saisie ; des places vides ou illisibles donnent NaN (refusé par le domaine). */
+/** Brouillon du domaine depuis la saisie ; un nombre de postes vide ou illisible donnent NaN (refusé par le domaine). */
 export function draftFromForm(form: OfficeForm): OfficeDraft {
   const seats = form.seats.trim() === "" ? Number.NaN : Number(form.seats);
   return { name: form.name, workingDirectory: form.workingDirectory, seats };
@@ -45,6 +45,9 @@ export function describeOpenFailure(failure: OpenOfficeFailure): FailureView {
         ? { fields: { [failure.field]: failure.message }, form: null }
         : { fields: {}, form: failure.message };
     case "unavailable":
-      return { fields: {}, form: `${UNAVAILABLE_TITLE} : le bureau n'a pas pu être créé.` };
+      return {
+        fields: {},
+        form: `${UNAVAILABLE_TITLE} : le bureau n'a pas pu être créé, ou le serveur n'a pas répondu à temps (il a peut-être été créé : la liste a été relue).`,
+      };
   }
 }

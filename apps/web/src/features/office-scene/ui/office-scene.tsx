@@ -1,10 +1,18 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, type ElementRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "react";
+import type { DirectionalLight } from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei";
 import { orbitPosition, panCorrection } from "../domain/camera-bounds";
-import { approach } from "../domain/camera-transition";
+import {
+  createTransitionStep,
+  stepTransition,
+  zoomRangeDuringTransition,
+  type CameraPose,
+  type ZoomRange,
+} from "../domain/camera-transition";
+import { computeShadowFrustum } from "../domain/shadow-frustum";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming } from "../domain/floor-framing";
 import { BoxInstances } from "./box-instances";
@@ -47,22 +55,18 @@ function StaticShadows({ plan }: { plan: FloorPlan }) {
   return null;
 }
 
-interface Goal {
-  x: number;
-  z: number;
-  zoom: number;
-}
-
 /**
  * Caméra : cadre l'étage (ou le bureau ciblé) et limite pan / zoom à ce cadrage. Le cadrage
  * initial est direct ; les changements de cible ou de disposition sont animés (lissage
  * exponentiel dans `useFrame`, sans allocation), ou directs si l'utilisateur préfère moins de
- * mouvement. Un redimensionnement ne recadre pas (le zoom reste à l'utilisateur).
+ * mouvement. Un redimensionnement ne recadre pas (le zoom reste à l'utilisateur), mais en revanche
+ * chaque nouveau plan (bureau créé ou agent recruté) recadre : le zoom et le pan de l'utilisateur
+ * sont alors écrasés. La transition est bornée (plage de zoom, immobilité, durée maximale).
  */
 function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId: string | null }) {
   const size = useThree((state) => state.size);
   const getState = useThree((state) => state.get);
-  const controlsRef = useRef<ElementRef<typeof OrbitControls>>(null);
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const framing = useMemo(
     () => computeFraming(plan, focusedOfficeId, size),
     [plan, focusedOfficeId, size],
@@ -75,7 +79,14 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
   const ready = size.width > 0 && size.height > 0;
   const placed = useRef(false);
   const animating = useRef(false);
-  const goal = useRef<Goal>({ x: 0, z: 0, zoom: 1 });
+  const elapsed = useRef(0);
+  // Objets réutilisés à chaque image de la transition (pas d'allocation dans `useFrame`).
+  const scratch = useRef({
+    current: { x: 0, z: 0, zoom: 1 } satisfies CameraPose,
+    goal: { x: 0, z: 0, zoom: 1 } satisfies CameraPose,
+    range: { min: 0, max: 0 } satisfies ZoomRange,
+    step: createTransitionStep(),
+  });
 
   useLayoutEffect(() => {
     if (!ready) return;
@@ -84,8 +95,8 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     const { target, zoom } = framingRef.current;
     const { camera, invalidate } = getState();
     if (placed.current && !prefersReducedMotion()) {
-      goal.current = { x: target.x, z: target.z, zoom };
       animating.current = true;
+      elapsed.current = 0;
     } else {
       placed.current = true;
       animating.current = false;
@@ -100,28 +111,58 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     invalidate();
   }, [plan, focusedOfficeId, ready, getState]);
 
+  // Plage de zoom des contrôles (après l'effet de cadrage, qui fixe `animating`). Pendant une
+  // transition on garde la plus large des deux plages : le `minZoom` du nouveau cadrage ne
+  // s'applique qu'à l'arrivée, sinon le zoom sauterait.
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const next = { min: framing.minZoom, max: framing.bounds.zoom.max };
+    const range = animating.current
+      ? zoomRangeDuringTransition({ min: controls.minZoom, max: controls.maxZoom }, next)
+      : next;
+    controls.minZoom = range.min;
+    controls.maxZoom = range.max;
+  }, [framing]);
+
   useFrame((state, delta) => {
     const controls = controlsRef.current;
     if (!animating.current || !controls) return;
     const { camera } = state;
     const dt = Math.min(delta, 0.1);
-    const { x, z, zoom } = goal.current;
-    const nextX = approach(controls.target.x, x, dt);
-    const nextZ = approach(controls.target.z, z, dt);
-    camera.position.x += nextX - controls.target.x;
-    camera.position.z += nextZ - controls.target.z;
-    controls.target.x = nextX;
-    controls.target.z = nextZ;
-    camera.zoom = approach(camera.zoom, zoom, dt);
+    elapsed.current += dt;
+    // Le but suit le cadrage courant (la fenêtre a pu changer pendant la transition).
+    const { target, zoom, minZoom, bounds } = framingRef.current;
+    const { current, goal, range, step } = scratch.current;
+    current.x = controls.target.x;
+    current.z = controls.target.z;
+    current.zoom = camera.zoom;
+    goal.x = target.x;
+    goal.z = target.z;
+    goal.zoom = zoom;
+    range.min = minZoom;
+    range.max = bounds.zoom.max;
+    stepTransition(current, goal, range, dt, elapsed.current, step);
+    const { pose } = step;
+    camera.position.x += pose.x - controls.target.x;
+    camera.position.z += pose.z - controls.target.z;
+    controls.target.x = pose.x;
+    controls.target.z = pose.z;
+    camera.zoom = pose.zoom;
     camera.updateProjectionMatrix();
-    animating.current = nextX !== x || nextZ !== z || camera.zoom !== zoom;
     controls.update();
-    // `frameloop="demand"` : tant que la transition dure, on réclame l'image suivante.
-    if (animating.current) state.invalidate();
+    if (step.done) {
+      animating.current = false;
+      controls.minZoom = minZoom;
+      controls.maxZoom = bounds.zoom.max;
+    } else {
+      // `frameloop="demand"` : tant que la transition dure, on réclame l'image suivante.
+      state.invalidate();
+    }
   });
 
-  const { bounds, minZoom } = framing;
-  const { zoom, pan, azimuth, polar } = bounds;
+  const { bounds } = framing;
+  const { pan, azimuth, polar } = bounds;
   // Le pan est borné au cadrage courant : même décalage sur la cible et la caméra. Pas de
   // correction pendant la transition (la cible traverse alors des zones hors du nouveau cadrage).
   const keepInsideFraming = (event?: OrbitControlsChangeEvent) => {
@@ -143,13 +184,42 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
       enablePan
       screenSpacePanning={false}
       enableRotate
-      minZoom={minZoom}
-      maxZoom={zoom.max}
       minAzimuthAngle={azimuth.min}
       maxAzimuthAngle={azimuth.max}
       minPolarAngle={polar.min}
       maxPolarAngle={polar.max}
       onChange={keepInsideFraming}
+    />
+  );
+}
+
+/**
+ * Soleil et carte d'ombres. Le frustum d'ombre suit l'emprise de l'étage (une lumière trop proche
+ * ou un frustum trop petit couperait les ombres des pièces éloignées) ; la matrice de projection
+ * doit être recalculée à la main quand il change. La taille de la carte reste fixe (2048).
+ */
+function Sun({ plan }: { plan: FloorPlan }) {
+  const lightRef = useRef<DirectionalLight>(null);
+  const frustum = useMemo(() => computeShadowFrustum(plan.footprint), [plan]);
+  useLayoutEffect(() => {
+    lightRef.current?.shadow.camera.updateProjectionMatrix();
+  }, [frustum]);
+  const { halfSize, near, far, position } = frustum;
+  return (
+    <directionalLight
+      ref={lightRef}
+      position={position}
+      intensity={1.9}
+      castShadow
+      shadow-mapSize={[2048, 2048]}
+      shadow-camera-left={-halfSize}
+      shadow-camera-right={halfSize}
+      shadow-camera-top={halfSize}
+      shadow-camera-bottom={-halfSize}
+      shadow-camera-near={near}
+      shadow-camera-far={far}
+      shadow-bias={-0.0005}
+      shadow-normalBias={0.03}
     />
   );
 }
@@ -160,28 +230,11 @@ function Floor({ rooms, focusedOfficeId, onSelectOffice }: Required<OfficeSceneP
     () => plan.rooms.flatMap((placed) => buildWorkstationBoxes(placed.workstations)),
     [plan],
   );
-  const shadowExtent = Math.max(
-    plan.footprint.maxX - plan.footprint.minX,
-    plan.footprint.maxZ - plan.footprint.minZ,
-  );
 
   return (
     <>
       <hemisphereLight args={["#ffffff", "#b8ad98", 1.1]} />
-      <directionalLight
-        position={[10, 16, 8]}
-        intensity={1.9}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-shadowExtent}
-        shadow-camera-right={shadowExtent}
-        shadow-camera-top={shadowExtent}
-        shadow-camera-bottom={-shadowExtent}
-        shadow-camera-near={1}
-        shadow-camera-far={40 + shadowExtent}
-        shadow-bias={-0.0005}
-        shadow-normalBias={0.03}
-      />
+      <Sun plan={plan} />
       {plan.rooms.map((placed) => {
         const officeId = placed.officeId;
         return (

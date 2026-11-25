@@ -17,12 +17,17 @@ const isObject = (value: unknown): value is Json => typeof value === "object" &&
 const isString = (value: unknown): value is string => typeof value === "string";
 const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
+const isInteger = (value: unknown): value is number => Number.isInteger(value);
+/** Couleur d'agent attendue par le domaine (`#rrggbb`). */
+const isToolApproval = (value: unknown): value is ToolApprovalPolicy =>
+  TOOL_APPROVALS.includes(value as ToolApprovalPolicy);
+const COLOR = /^#[0-9a-fA-F]{6}$/;
 
 function toOffice(raw: unknown): Office | null {
   if (!isObject(raw)) return null;
   const { id, name, workingDirectory, seats, createdAt, updatedAt } = raw;
   if (!isString(id) || !isString(name) || !isString(workingDirectory)) return null;
-  if (!isNumber(seats) || !isNumber(createdAt) || !isNumber(updatedAt)) return null;
+  if (!isInteger(seats) || !isNumber(createdAt) || !isNumber(updatedAt)) return null;
   return { id, name, workingDirectory, seats, createdAt, updatedAt };
 }
 
@@ -31,21 +36,24 @@ function toAgent(raw: unknown): Agent | null {
   const { id, name, role, systemPrompt, allowedTools, toolApproval, model, officeId, appearance } =
     raw;
   const { createdAt, updatedAt } = raw;
-  if (![id, name, role, systemPrompt, model].every(isString)) return null;
+  if (!isString(id) || !isString(name) || !isString(role)) return null;
+  if (!isString(systemPrompt) || !isString(model)) return null;
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
-  if (!TOOL_APPROVALS.includes(toolApproval as ToolApprovalPolicy)) return null;
+  if (!isToolApproval(toolApproval)) return null;
   if (officeId !== null && !isString(officeId)) return null;
-  if (!isObject(appearance) || !isString(appearance.color)) return null;
+  if (!isObject(appearance) || !isString(appearance.color) || !COLOR.test(appearance.color)) {
+    return null;
+  }
   if (!isNumber(createdAt) || !isNumber(updatedAt)) return null;
   return {
-    id: id as string,
-    name: name as string,
-    role: role as string,
-    systemPrompt: systemPrompt as string,
-    allowedTools: allowedTools as string[],
-    toolApproval: toolApproval as ToolApprovalPolicy,
-    model: model as string,
-    officeId: officeId as string | null,
+    id,
+    name,
+    role,
+    systemPrompt,
+    allowedTools,
+    toolApproval,
+    model,
+    officeId,
     appearance: { color: appearance.color },
     createdAt,
     updatedAt,
@@ -60,10 +68,15 @@ function toRejection(body: unknown): OrganisationApiFailure | null {
   return { kind: "rejected", code, message, ...(isString(field) ? { field } : {}) };
 }
 
-function mapAll<T>(raw: unknown, convert: (item: unknown) => T | null): T[] | null {
+/** Convertit chaque élément ; `null` si l'un est mal formé ou si deux éléments ont le même `id`. */
+function mapAll<T extends { id: string }>(
+  raw: unknown,
+  convert: (item: unknown) => T | null,
+): T[] | null {
   if (!Array.isArray(raw)) return null;
   const items = raw.map(convert);
-  return items.every((item): item is T => item !== null) ? items : null;
+  if (!items.every((item): item is T => item !== null)) return null;
+  return new Set(items.map((item) => item.id)).size === items.length ? items : null;
 }
 
 /** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
@@ -96,6 +109,7 @@ export class HttpOrganisationApi implements OrganisationApi {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
+      // Délai ou coupure : la requête a pu aboutir côté serveur (l'appelant relit la liste).
       return err(UNAVAILABLE);
     }
     const body = await response.json().catch(() => null);

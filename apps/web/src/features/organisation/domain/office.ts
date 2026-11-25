@@ -34,7 +34,7 @@ function validateSeats(seats: number): Result<number, OrganisationError> {
   if (!Number.isInteger(seats) || seats < MIN_SEATS || seats > MAX_SEATS) {
     return invalid(
       "seats",
-      `Le nombre de places doit être un entier de ${MIN_SEATS} à ${MAX_SEATS}.`,
+      `Le nombre de postes doit être un entier de ${MIN_SEATS} à ${MAX_SEATS}.`,
     );
   }
   return ok(seats);

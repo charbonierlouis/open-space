@@ -3,7 +3,7 @@ import type {
   OrganisationApiFailure,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
-import type { Office, OfficeDraft } from "@/features/organisation/domain/office";
+import type { Office } from "@/features/organisation/domain/office";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 
 interface Deferred<T> {
@@ -52,7 +52,7 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise;
   }
 
-  createOffice(_draft: OfficeDraft): Promise<Reply<Office>> {
+  createOffice(): Promise<Reply<Office>> {
     const call = deferred<Reply<Office>>();
     this.creations.push(call);
     return call.promise;
