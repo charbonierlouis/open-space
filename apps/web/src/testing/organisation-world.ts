@@ -1,0 +1,30 @@
+import type { Agent } from "@/features/organisation/domain/agent";
+import type { Office } from "@/features/organisation/domain/office";
+import type { Task } from "@/features/organisation/domain/task";
+import { FakeClock } from "./fake-clock";
+import { InMemoryOrganisationUnitOfWork } from "./in-memory-organisation";
+import { SequentialIdGenerator } from "./sequential-id-generator";
+
+/** Monde de test des cas d'usage Organisation : faux ports en mémoire et semis d'entités. */
+export function createOrganisationWorld() {
+  const uow = new InMemoryOrganisationUnitOfWork();
+  const ids = new SequentialIdGenerator("id");
+  const clock = new FakeClock(1_000);
+  return {
+    uow,
+    ids,
+    clock,
+    /** Arguments communs des cas d'usage qui écrivent : `new HireAgent(...world.deps)`. */
+    deps: [uow, ids, clock] as const,
+    /** Enregistre directement des entités (hors cas d'usage), dans l'ordre des dépendances. */
+    async put(entities: { offices?: Office[]; agents?: Agent[]; tasks?: Task[] }): Promise<void> {
+      await uow.run(async (tx) => {
+        for (const office of entities.offices ?? []) await tx.offices.save(office);
+        for (const agent of entities.agents ?? []) await tx.agents.save(agent);
+        for (const task of entities.tasks ?? []) await tx.tasks.save(task);
+      });
+    },
+  };
+}
+
+export type OrganisationWorld = ReturnType<typeof createOrganisationWorld>;

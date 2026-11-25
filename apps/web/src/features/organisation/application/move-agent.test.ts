@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { createOrganisationWorld } from "../../../testing/organisation-world";
+import { MoveAgent } from "./move-agent";
+
+const twoOffices = () => [officeFixture(), officeFixture({ id: "office-2", seats: 3 })];
+
+describe("MoveAgent", () => {
+  it("déplace vers un autre bureau et journalise agent.moved", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: twoOffices(), agents: [agentFixture()] });
+    const result = await new MoveAgent(...world.deps).execute("agent-1", "office-2");
+    expect(result).toMatchObject({ ok: true, value: { officeId: "office-2" } });
+    expect(world.uow.snapshot().activity).toMatchObject([
+      { kind: "agent.moved", agentId: "agent-1", officeId: "office-2" },
+    ]);
+  });
+
+  it("peut retirer l'agent de son bureau (null)", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: twoOffices(), agents: [agentFixture()] });
+    expect(await new MoveAgent(...world.deps).execute("agent-1", null)).toMatchObject({
+      ok: true,
+      value: { officeId: null },
+    });
+  });
+
+  it("ne fait rien (ni écriture ni journal) si l'agent est déjà dans ce bureau", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: twoOffices(),
+      agents: [agentFixture({ id: "a1" }), agentFixture({ id: "a2" }), agentFixture({ id: "a3" })],
+    });
+    expect(await new MoveAgent(...world.deps).execute("a1", "office-1")).toMatchObject({
+      ok: true,
+      value: { officeId: "office-1", updatedAt: 1 },
+    });
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("renvoie not_found pour un agent inconnu et unknown_reference pour un bureau inconnu", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: twoOffices(), agents: [agentFixture()] });
+    const move = new MoveAgent(...world.deps);
+    expect(await move.execute("absent", "office-2")).toMatchObject({
+      error: { code: "not_found" },
+    });
+    expect(await move.execute("agent-1", "absent")).toMatchObject({
+      error: { code: "unknown_reference", field: "officeId" },
+    });
+  });
+
+  it("refuse un bureau cible plein", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: twoOffices(),
+      agents: [
+        agentFixture(),
+        agentFixture({ id: "b1", officeId: "office-2" }),
+        agentFixture({ id: "b2", officeId: "office-2" }),
+        agentFixture({ id: "b3", officeId: "office-2" }),
+      ],
+    });
+    expect(await new MoveAgent(...world.deps).execute("agent-1", "office-2")).toMatchObject({
+      error: { code: "office_full" },
+    });
+  });
+
+  it("refuse si l'agent a des tâches ouvertes, mais pas si elles sont en review ou done", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: twoOffices(),
+      agents: [agentFixture()],
+      tasks: [taskFixture({ id: "t1", status: "todo" })],
+    });
+    expect(await new MoveAgent(...world.deps).execute("agent-1", "office-2")).toMatchObject({
+      error: { code: "agent_has_open_tasks" },
+    });
+
+    const calm = createOrganisationWorld();
+    await calm.put({
+      offices: twoOffices(),
+      agents: [agentFixture()],
+      tasks: [
+        taskFixture({ id: "t1", status: "review" }),
+        taskFixture({ id: "t2", status: "done" }),
+      ],
+    });
+    expect(await new MoveAgent(...calm.deps).execute("agent-1", "office-2")).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("deux déplacements concurrents vers la dernière place : un seul réussit", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [
+        officeFixture({ id: "office-1", seats: 3 }),
+        officeFixture({ id: "office-2", seats: 3 }),
+      ],
+      agents: [
+        agentFixture({ id: "b1", officeId: "office-2" }),
+        agentFixture({ id: "b2", officeId: "office-2" }),
+        agentFixture({ id: "a1", officeId: "office-1" }),
+        agentFixture({ id: "a2", officeId: "office-1" }),
+      ],
+    });
+    const move = new MoveAgent(...world.deps);
+    const results = await Promise.all([
+      move.execute("a1", "office-2"),
+      move.execute("a2", "office-2"),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+  });
+});
