@@ -1,0 +1,143 @@
+import type { ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { OrganisationApi, OrganisationApiFailure } from "../application/organisation-api";
+import type { Agent } from "../domain/agent";
+import type { Office, OfficeDraft } from "../domain/office";
+import { err, ok, type Result } from "../domain/result";
+
+/** Sous-ensemble de `fetch` utilisé ici (injectable dans les tests). */
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Au-delà, l'API est considérée indisponible (la page ne doit pas rester en chargement). */
+const TIMEOUT_MS = 10_000;
+const UNAVAILABLE: OrganisationApiFailure = { kind: "unavailable" };
+const TOOL_APPROVALS: readonly ToolApprovalPolicy[] = ["ask_always", "auto_read_only"];
+
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
+const isString = (value: unknown): value is string => typeof value === "string";
+const isNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+const isInteger = (value: unknown): value is number => Number.isInteger(value);
+/** Couleur d'agent attendue par le domaine (`#rrggbb`). */
+const isToolApproval = (value: unknown): value is ToolApprovalPolicy =>
+  TOOL_APPROVALS.includes(value as ToolApprovalPolicy);
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function toOffice(raw: unknown): Office | null {
+  if (!isObject(raw)) return null;
+  const { id, name, workingDirectory, seats, createdAt, updatedAt } = raw;
+  if (!isString(id) || !isString(name) || !isString(workingDirectory)) return null;
+  if (!isInteger(seats) || !isNumber(createdAt) || !isNumber(updatedAt)) return null;
+  return { id, name, workingDirectory, seats, createdAt, updatedAt };
+}
+
+function toAgent(raw: unknown): Agent | null {
+  if (!isObject(raw)) return null;
+  const { id, name, role, systemPrompt, allowedTools, toolApproval, model, officeId, appearance } =
+    raw;
+  const { createdAt, updatedAt } = raw;
+  if (!isString(id) || !isString(name) || !isString(role)) return null;
+  if (!isString(systemPrompt) || !isString(model)) return null;
+  if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
+  if (!isToolApproval(toolApproval)) return null;
+  if (officeId !== null && !isString(officeId)) return null;
+  if (!isObject(appearance) || !isString(appearance.color) || !COLOR.test(appearance.color)) {
+    return null;
+  }
+  if (!isNumber(createdAt) || !isNumber(updatedAt)) return null;
+  return {
+    id,
+    name,
+    role,
+    systemPrompt,
+    allowedTools,
+    toolApproval,
+    model,
+    officeId,
+    appearance: { color: appearance.color },
+    createdAt,
+    updatedAt,
+  };
+}
+
+/** Corps d'erreur `{ error: { code, message, field? } }` de l'API, ou `null` s'il est illisible. */
+function toRejection(body: unknown): OrganisationApiFailure | null {
+  if (!isObject(body) || !isObject(body.error)) return null;
+  const { code, message, field } = body.error;
+  if (!isString(code) || !isString(message)) return null;
+  return { kind: "rejected", code, message, ...(isString(field) ? { field } : {}) };
+}
+
+/** Convertit chaque élément ; `null` si l'un est mal formé ou si deux éléments ont le même `id`. */
+function mapAll<T extends { id: string }>(
+  raw: unknown,
+  convert: (item: unknown) => T | null,
+): T[] | null {
+  if (!Array.isArray(raw)) return null;
+  const items = raw.map(convert);
+  if (!items.every((item): item is T => item !== null)) return null;
+  return new Set(items.map((item) => item.id)).size === items.length ? items : null;
+}
+
+/** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
+export class HttpOrganisationApi implements OrganisationApi {
+  constructor(
+    private readonly fetchFn: FetchLike,
+    private readonly baseUrl = "",
+  ) {}
+
+  async listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>> {
+    const body = await this.read("/api/offices");
+    const offices = isObject(body) ? mapAll(body.offices, toOffice) : null;
+    return offices ? ok(offices) : err(UNAVAILABLE);
+  }
+
+  async listAgents(): Promise<Result<readonly Agent[], OrganisationApiFailure>> {
+    const body = await this.read("/api/agents");
+    const agents = isObject(body) ? mapAll(body.agents, toAgent) : null;
+    return agents ? ok(agents) : err(UNAVAILABLE);
+  }
+
+  async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${this.baseUrl}/api/offices`, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      // Délai ou coupure : la requête a pu aboutir côté serveur (l'appelant relit la liste).
+      return err(UNAVAILABLE);
+    }
+    const body = await response.json().catch(() => null);
+    if (response.ok) {
+      const office = isObject(body) ? toOffice(body.office) : null;
+      return office ? ok(office) : err(UNAVAILABLE);
+    }
+    // 503 (API désactivée) et erreurs serveur : indisponible ; un refus 4xx porte le message de l'API.
+    if (response.status >= 500) return err(UNAVAILABLE);
+    return err(
+      toRejection(body) ?? {
+        kind: "rejected",
+        code: "unexpected_response",
+        message: "Réponse inattendue : la création a été refusée.",
+      },
+    );
+  }
+
+  /** JSON d'une lecture réussie ; `null` pour tout échec (réseau, statut d'erreur, JSON invalide). */
+  private async read(path: string): Promise<unknown> {
+    try {
+      const response = await this.fetchFn(`${this.baseUrl}${path}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  }
+}

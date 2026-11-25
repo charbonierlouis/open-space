@@ -34,3 +34,25 @@ describe("buildWorkstationBoxes", () => {
     expect(new Set(chairs.map((c) => c.color)).size).toBeGreaterThan(1);
   });
 });
+
+describe("buildWorkstationBoxes : marqueur d'agent", () => {
+  const station = { id: "w", position: { x: 2, z: 3 }, rotationY: 0 };
+
+  it("n'ajoute aucun marqueur à un poste libre", () => {
+    const free = buildWorkstationBoxes([{ ...station, occupant: null }]);
+    expect(free).toEqual(buildWorkstationBoxes([station]));
+    expect(free.some((b) => b.part === "agent-body" || b.part === "agent-head")).toBe(false);
+  });
+
+  it("ajoute un corps et une tête, de la couleur de l'agent, sur la chaise du poste occupé", () => {
+    const boxes = buildWorkstationBoxes([{ ...station, occupant: { color: "#123456" } }]);
+    const marker = boxes.filter((b) => b.part === "agent-body" || b.part === "agent-head");
+    expect(marker.map((b) => b.part).sort()).toEqual(["agent-body", "agent-head"]);
+    expect(marker.every((b) => b.color === "#123456")).toBe(true);
+    // Sur la chaise : devant le bureau (+Z), au-dessus de l'assise.
+    for (const box of marker) {
+      expect(box.position[2]).toBeGreaterThan(3);
+      expect(box.position[1]).toBeGreaterThan(0.5);
+    }
+  });
+});

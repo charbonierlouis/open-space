@@ -405,14 +405,15 @@ src/
       domain/                   office-layout.ts (Workstation, OfficeLayout, computeOfficeLayout,
                                 clampWorkstationCount), room.ts (RoomDimensions), camera-bounds.ts
                                 (CameraBounds, computeCameraBounds, panCorrection, fitZoom),
-                                default-office.ts (DEFAULT_SEATS)
+                                default-office.ts (DEFAULT_SEATS), floor-plan.ts (OfficeRoomInput,
+                                computeFloorPlan : étage), floor-framing.ts (computeFraming),
+                                camera-transition.ts (approach), room-label.ts (roomLabelText)
       ui/                       office-scene.tsx (Canvas R3F), office-scene-backdrop.tsx (chargement
                                 dynamique sans SSR), office-scene-error-boundary.tsx (la page survit
                                 à un échec WebGL), workstation-boxes.ts (pièces du mobilier),
                                 box-instances.tsx (instancing), room.tsx
-                      (pas de couche application : YAGNI, la jonction est `computeOfficeLayout(office)`
-                      appelée par l'UI ; la lecture du bureau stocké arrive avec l'issue UI qui
-                      branche la scène sur `GET /api/offices`, pas dans #5)
+                      (pas de couche application : YAGNI ; la scène reçoit ses bureaux en props, voir
+                      « Scène de l'étage (#14) »)
     organisation/               voir « Organisation (#5) » : domain, application, infrastructure
                                 (db/, system/), interface/http (route handlers de src/app/api)
     agent-sessions/ permissions/   (à venir, même découpage)
@@ -918,6 +919,95 @@ bridge ──task.completed──▶ onglet A ──POST /api/bridge-events─�
 - **CSP inchangée** : `connect-src 'self'` couvre les `fetch` même origine vers `/api`.
 - Textes venant du bridge (`result`, `failure.message`) : stockés tels quels (coupés), affichés en
   texte brut, jamais interprétés (HTML, Markdown).
+
+### Bureaux côté navigateur (#14)
+
+L'UI lit et crée les bureaux par l'API locale ci-dessus ; la page `/` reste statique (chargement
+côté client dans un `useEffect`).
+
+- `domain/office.ts` : `checkOfficeDraft` (mêmes règles que l'API, **toutes** les erreurs par champ,
+  forme normalisée) ; `domain/roster.ts` : `groupAgentsByOffice`.
+- `application/organisation-api.ts` : port `OrganisationApi` (`listOffices`, `listAgents`,
+  `createOffice`) et `OrganisationApiFailure` (`unavailable` | `rejected { message, field? }`) ;
+  cas d'usage `LoadOrganisation` et `OpenOfficeFromBrowser` (validation du domaine avant l'envoi) ;
+  `OrganisationSession` (`openOffice` hors état `ready` : échec `not_ready`, sans appel ni relecture,
+  message « Données indisponibles : réessayez quand la liste est chargée. » ; distinct d'`unavailable`, qui dit que le bureau a peut-être été créé) : état observable (`status` `loading | ready | unavailable`, `offices`,
+  `agentsByOffice`, `focusedOfficeId`), `focusOffice`, `showFloor`, `openOffice`, `load`.
+  Invariant : `unavailable` ⇒ aucun bureau. **Courses** : un compteur de génération ignore la
+  réponse d'un `load` supplanté par un plus récent ; `openOffice` n'ajoute le bureau créé que si le
+  statut est `ready` et s'il n'est pas déjà présent (créé pendant un `load`, un nouveau `load` le
+  récupère ; devenu `unavailable`, « Réessayer » le fera) ; une création `unavailable` (délai, 201
+  perdu) a pu aboutir côté serveur : la liste est relue en silence (sans repasser par `loading`) et
+  le message du formulaire dit que le bureau a peut-être été créé.
+- `infrastructure/http-organisation-api.ts` : adapter `fetch` (même origine). Réseau, délai de 10 s,
+  503, statut 5xx, JSON invalide ou réponse de mauvaise forme : `unavailable` ; un refus 4xx d'une
+  création garde le message de l'API. Les réponses sont validées comme le domaine (`seats` entier,
+  couleur `#rrggbb`, identifiants uniques) : sinon `unavailable`. Le `fetch` est injecté par `ui/compose-organisation-session.ts`.
+- `ui/` : `OrganisationProvider` (compose la session, la charge au montage), `useOrganisation()`
+  (`useSyncExternalStore`), `OrganisationPanel` (liste, bureau ciblé, repli « Données
+  indisponibles »), `CreateOfficeForm`, `organisation-view.ts` (libellés et conversions pures).
+- Le dossier de travail saisi est **relatif** à la racine des espaces de travail du bridge (règle du
+  domaine depuis #5), pas un chemin absolu.
+
+### Scène de l'étage (#14)
+
+La scène affiche **une pièce par bureau stocké** ; les contextes `organisation` et `office-scene`
+restent étanches (`layers/no-cross-context`, jamais désactivée).
+
+- **Modèle d'entrée propre à la scène** (`office-scene/domain/floor-plan.ts`) : `OfficeRoomInput
+{ id, name, seats, occupants: { id, color }[] }`, un focus `id | null` et un callback
+  `onSelectOffice(id)`, reçus en props de `OfficeScene` / `OfficeSceneBackdrop`.
+- **Composition dans `src/app`** : `office-floor.tsx` (`"use client"`) lit `useOrganisation()`,
+  traduit par `to-office-rooms.ts` (fonction pure testée : bureaux + agents → `OfficeRoomInput[]`,
+  agents dans l'ordre de recrutement) et rend `OfficeSceneBackdrop` ; le clic sur une pièce appelle
+  `focusOffice`. `src/app` est le seul endroit qui connaît les deux contextes (la règle des contextes
+  ne s'y applique pas, la composition est son rôle) ; la page `/` reste statique.
+- **Disposition** (`computeFloorPlan`) : pièces en grille ≈ carrée remplie ligne par ligne dans
+  l'ordre de création, chacune dimensionnée par `computeOfficeLayout({ seats })`, centrée dans sa
+  cellule (largeur de colonne et profondeur de rangée = max de leurs pièces), séparées de
+  `ROOM_GAP` = 3, le tout recentré sur l'origine. Les postes sont en coordonnées de l'étage ; les
+  agents prennent les postes dans l'ordre reçu (au-delà des places : ignorés). Sans bureau (chargement,
+  API indisponible, base vide) : le bureau par défaut (`DEFAULT_SEATS`), non sélectionnable, sans nom.
+- **Cadrage** (`computeFraming`) : vue d'ensemble = emprise de l'étage, bureau ciblé = emprise de sa
+  pièce ; zone traitée comme une grande pièce (`computeCameraBounds`, `fitZoom`, `minZoomFor`), pan
+  borné à la zone. Un identifiant inconnu retombe sur la vue d'ensemble. Les bornes suivent donc le
+  cadrage courant (ciblé : pas de pan hors de la pièce ; « Vue d'ensemble » ou la liste pour en
+  changer).
+- **Rendu** : `frameloop="demand"` conservé ; les meubles de toutes les pièces et les marqueurs d'agent
+  (corps + tête à la couleur de l'agent, sur la chaise) partagent un seul `InstancedMesh`, recalculé au
+  changement de données seulement. Le nom du bureau est une pastille `Sprite` dessinée sur un canvas 2D
+  (`roomLabelText` coupe le nom) : le `Html` de drei a été écarté (démontage de racine React en
+  rendu, avertissement en dev, et DOM en plus). Clic sur une pièce : `onSelectOffice`, curseur « main »
+  (remis à zéro si la pièce disparaît). R3F appelle `onClick` même après un glissement : un
+  déplacement du pointeur de plus de `CLICK_MAX_DELTA_PX` (2 px, `event.delta`) n'est pas un clic.
+  L'étiquette est posée au-dessus des murs, sans test de profondeur, et garde une **taille constante à
+  l'écran** (`roomLabelHeight(zoom)` : la caméra est orthographique, la taille d'un sprite suit le
+  zoom, mise à jour dans `useFrame`) ; sa texture est créée et libérée dans un même effet.
+  **Ombres** : le frustum d'ombre et la position du soleil viennent de `computeShadowFrustum` (suivent
+  l'emprise de l'étage ; `updateProjectionMatrix()` appelé à chaque changement) ; la taille de la
+  carte d'ombres reste fixe (2048), donc plus fine sur un grand étage.
+  **Clipping de la caméra** : `computeCameraClipping(footprint)` donne la distance caméra-cible et les
+  plans proche / lointain à partir de l'emprise (la cible peut être n'importe où dans l'emprise et
+  la caméra tourner : tout point est à moins de la diagonale de la cible) ; `CameraRig` rescale la
+  caméra à cette distance (même direction) quand elle change. Minimum 60 (une pièce seule).
+- **Transition de caméra** : cadrage initial direct ; ensuite lissage exponentiel (`approach`) de la
+  cible et du zoom dans `useFrame` (sans allocation, `invalidate` tant que ça dure), direct si
+  `prefers-reduced-motion`. La logique décidable est dans le domaine (`stepTransition`) : le zoom
+  visé est borné à chaque image à la plage du cadrage courant (OrbitControls borne le zoom ; le but
+  suit un redimensionnement), la transition s'arrête quand la pose a rejoint l'objectif, quand elle
+  ne bouge plus ou après `MAX_TRANSITION_SECONDS` (1,5 s de **temps réel** : `elapsed` cumule le
+  delta brut, seul le pas de lissage est borné à `MAX_FRAME_SECONDS`). Pendant la transition, la plage de zoom
+  des contrôles est la plus large des deux cadrages (`zoomRangeDuringTransition`) : le `minZoom` du
+  nouveau cadrage ne s'applique qu'à l'arrivée, sans saut de zoom. Pas de correction de pan pendant la
+  transition ni pendant la mise en place directe (mouvement réduit) : `createPanKeeper` lit les
+  limites dans une ref à chaque évènement (drei ne rebranche `onChange` qu'après l'effet de
+  cadrage : des limites capturées bloquaient la caméra au bord du bureau quitté). Un
+  redimensionnement ne recadre pas ; un **changement de disposition** (clé de contenu
+  `framingAreaKey` : emprise de la zone cadrée) recadre et écrase zoom et pan de l'utilisateur, mais
+  un plan reconstruit à l'identique ou qui ne change que d'occupants (reconcile, agent recruté) ne
+  recadre pas.
+- **Panneau** : l'en-tête du bureau ciblé (nom, dossier, « Vue d'ensemble ») est collé en haut du
+  panneau qui défile (`sticky`), la liste des bureaux défile dessous.
 
 ### Découpage
 

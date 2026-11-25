@@ -12,7 +12,9 @@ export type WorkstationPart =
   | "chair-seat"
   | "chair-back"
   | "chair-pole"
-  | "chair-base";
+  | "chair-base"
+  | "agent-body"
+  | "agent-head";
 
 export interface BoxSpec {
   part: WorkstationPart;
@@ -57,15 +59,27 @@ const PARTS: readonly PartTemplate[] = [
   { part: "chair-base", offset: [0, 0.03, 0.95], size: [0.08, 0.05, 0.6], color: METAL },
 ];
 
+/** Marqueur d'agent assis sur la chaise : un corps et une tête, à la couleur de l'agent. */
+const AGENT_MARKER: readonly Omit<PartTemplate, "color">[] = [
+  { part: "agent-body", offset: [0, 0.82, 0.95], size: [0.4, 0.5, 0.28] },
+  { part: "agent-head", offset: [0, 1.22, 0.95], size: [0.28, 0.28, 0.28] },
+];
+
+/** Poste, éventuellement occupé : l'occupant ajoute le marqueur de sa couleur. */
+export type OccupiedWorkstation = Workstation & { occupant?: { color: string } | null };
+
 const CHAIR_COLORS = ["#ef6f6c", "#5b8def", "#4fb286", "#f2b84b", "#9b72cf", "#e98a4b"];
 
 /** Pièces de tous les postes, dans le repère de la scène (rotation du poste appliquée). */
-export function buildWorkstationBoxes(workstations: readonly Workstation[]): BoxSpec[] {
+export function buildWorkstationBoxes(workstations: readonly OccupiedWorkstation[]): BoxSpec[] {
   return workstations.flatMap((workstation, index) => {
     const cos = Math.cos(workstation.rotationY);
     const sin = Math.sin(workstation.rotationY);
     const chairColor = CHAIR_COLORS[index % CHAIR_COLORS.length]!;
-    return PARTS.map(({ part, offset: [ox, oy, oz], size, color }): BoxSpec => ({
+    const templates: readonly PartTemplate[] = workstation.occupant
+      ? [...PARTS, ...AGENT_MARKER.map((t) => ({ ...t, color: workstation.occupant!.color }))]
+      : PARTS;
+    return templates.map(({ part, offset: [ox, oy, oz], size, color }): BoxSpec => ({
       part,
       // Rotation autour de Y (sens de Three : x' = x·cos + z·sin, z' = −x·sin + z·cos).
       position: [

@@ -1,0 +1,83 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import type { Id } from "@open-space/shared/domain";
+import {
+  INITIAL_ORGANISATION_STATE,
+  selectFocusedOffice,
+  type OrganisationSession,
+  type OrganisationState,
+} from "../application/organisation-session";
+import type { Office, OfficeDraft } from "../domain/office";
+import type { Result } from "../domain/result";
+import type { OpenOfficeFailure } from "../application/open-office-from-browser";
+import { composeOrganisationSession } from "./compose-organisation-session";
+
+/**
+ * Interface de l'état de l'Organisation pour l'UI et la scène 3D.
+ *
+ * - `status` : `loading` | `ready` | `unavailable` (API ou base indisponible : afficher le bureau
+ *   par défaut ; `offices` est alors vide).
+ * - `offices` : bureaux dans l'ordre de création ; `agentsByOffice[office.id]` : ses agents.
+ * - `focusedOfficeId` / `focusedOffice` : bureau ciblé, `null` = vue d'ensemble de l'étage.
+ * - `focusOffice(id)` (clic sur un bureau de la scène ou de la liste), `showFloor()`,
+ *   `openOffice(draft)` (le bureau créé rejoint `offices` sans rechargement), `reload()`.
+ */
+export interface UseOrganisation extends OrganisationState {
+  readonly focusedOffice: Office | null;
+  focusOffice: (id: Id) => void;
+  showFloor: () => void;
+  openOffice: (draft: OfficeDraft) => Promise<Result<Office, OpenOfficeFailure>>;
+  reload: () => void;
+}
+
+const SessionContext = createContext<OrganisationSession | null>(null);
+
+/** Adapter React : compose la session, charge les données au montage et la partage à ses enfants. */
+export function OrganisationProvider({ children }: { children: ReactNode }) {
+  const [session] = useState(composeOrganisationSession);
+
+  useEffect(() => {
+    void session.load();
+  }, [session]);
+
+  return <SessionContext value={session}>{children}</SessionContext>;
+}
+
+export function useOrganisation(): UseOrganisation {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error("useOrganisation doit être utilisé sous <OrganisationProvider>.");
+
+  // Stable tant que la session l'est : sinon `useSyncExternalStore` se réabonnerait à chaque rendu.
+  const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
+  const state = useSyncExternalStore(
+    subscribe,
+    () => session.getState(),
+    () => INITIAL_ORGANISATION_STATE,
+  );
+  const focusOffice = useCallback((id: Id) => session.focusOffice(id), [session]);
+  const showFloor = useCallback(() => session.showFloor(), [session]);
+  const openOffice = useCallback((draft: OfficeDraft) => session.openOffice(draft), [session]);
+  const reload = useCallback(() => void session.load(), [session]);
+
+  return useMemo(
+    () => ({
+      ...state,
+      focusedOffice: selectFocusedOffice(state),
+      focusOffice,
+      showFloor,
+      openOffice,
+      reload,
+    }),
+    [state, focusOffice, showFloor, openOffice, reload],
+  );
+}

@@ -1,0 +1,26 @@
+import type { Agent } from "../domain/agent";
+import type { Office, OfficeDraft } from "../domain/office";
+import type { Result } from "../domain/result";
+
+/** Pourquoi un appel à l'API de l'Organisation a échoué, vu du navigateur. */
+export type OrganisationApiFailure =
+  /** Réseau, API désactivée (503), erreur serveur ou réponse illisible : rien d'exploitable. */
+  | { readonly kind: "unavailable" }
+  /** L'API a refusé la requête (validation, conflit…) avec un message affichable. */
+  | {
+      readonly kind: "rejected";
+      readonly code: string;
+      readonly message: string;
+      readonly field?: string;
+    };
+
+/**
+ * Port sortant : l'API locale de l'Organisation (`/api/offices`, `/api/agents`) lue depuis le
+ * navigateur. Parle en entités du domaine ; l'adapter traduit le JSON et gère le transport.
+ */
+export interface OrganisationApi {
+  /** Bureaux, dans l'ordre de création. */
+  listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>>;
+  listAgents(): Promise<Result<readonly Agent[], OrganisationApiFailure>>;
+  createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>>;
+}

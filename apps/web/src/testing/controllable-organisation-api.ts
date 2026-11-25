@@ -1,0 +1,80 @@
+import type {
+  OrganisationApi,
+  OrganisationApiFailure,
+} from "@/features/organisation/application/organisation-api";
+import type { Agent } from "@/features/organisation/domain/agent";
+import type { Office } from "@/features/organisation/domain/office";
+import { err, ok, type Result } from "@/features/organisation/domain/result";
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+type Reply<T> = Result<T, OrganisationApiFailure>;
+
+/**
+ * Faux du port `OrganisationApi` dont **chaque appel reste en attente** jusqu'à ce que le test le
+ * résolve : permet de rejouer les courses entre chargements et créations (réponses dans le
+ * désordre). Les appels sont numérotés dans l'ordre où ils sont faits.
+ */
+export class ControllableOrganisationApi implements OrganisationApi {
+  private readonly officeReads: Deferred<Reply<readonly Office[]>>[] = [];
+  private readonly agentReads: Deferred<Reply<readonly Agent[]>>[] = [];
+  private readonly creations: Deferred<Reply<Office>>[] = [];
+
+  /** Nombre de chargements démarrés (un chargement = une lecture des bureaux + une des agents). */
+  get loadCount(): number {
+    return this.officeReads.length;
+  }
+
+  get creationCount(): number {
+    return this.creations.length;
+  }
+
+  listOffices(): Promise<Reply<readonly Office[]>> {
+    const call = deferred<Reply<readonly Office[]>>();
+    this.officeReads.push(call);
+    return call.promise;
+  }
+
+  listAgents(): Promise<Reply<readonly Agent[]>> {
+    const call = deferred<Reply<readonly Agent[]>>();
+    this.agentReads.push(call);
+    return call.promise;
+  }
+
+  createOffice(): Promise<Reply<Office>> {
+    const call = deferred<Reply<Office>>();
+    this.creations.push(call);
+    return call.promise;
+  }
+
+  /** Termine le chargement n° `index` avec ces données. */
+  settleLoad(index: number, offices: readonly Office[], agents: readonly Agent[] = []): void {
+    this.officeReads[index]!.resolve(ok(offices));
+    this.agentReads[index]!.resolve(ok(agents));
+  }
+
+  /** Fait échouer le chargement n° `index` (API indisponible). */
+  failLoad(index: number): void {
+    this.officeReads[index]!.resolve(err({ kind: "unavailable" }));
+    this.agentReads[index]!.resolve(err({ kind: "unavailable" }));
+  }
+
+  settleCreation(index: number, office: Office): void {
+    this.creations[index]!.resolve(ok(office));
+  }
+
+  failCreation(index: number, failure: OrganisationApiFailure): void {
+    this.creations[index]!.resolve(err(failure));
+  }
+}
