@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { MAX_OFFICE_SEATS, MIN_OFFICE_SEATS } from "@open-space/shared/domain";
-import { MAX_SEATS, MIN_SEATS, openOffice, updateOffice, type Office } from "./office";
+import {
+  MAX_SEATS,
+  MIN_SEATS,
+  checkOfficeDraft,
+  openOffice,
+  updateOffice,
+  type Office,
+} from "./office";
 
 const draft = { name: "Open Space", workingDirectory: "open-space", seats: 4 };
 
@@ -83,5 +90,43 @@ describe("updateOffice", () => {
       ok: true,
       value: { name: "Neuf", workingDirectory: "x" },
     });
+  });
+});
+
+describe("checkOfficeDraft", () => {
+  it("accepte un brouillon valide et renvoie la forme normalisée", () => {
+    const checked = checkOfficeDraft({
+      name: "  Studio  ",
+      workingDirectory: "./apps//web/",
+      seats: 5,
+    });
+    expect(checked).toEqual({
+      ok: true,
+      value: { name: "Studio", workingDirectory: "apps/web", seats: 5 },
+    });
+  });
+
+  it("signale chaque champ invalide à la fois (pas seulement le premier)", () => {
+    const checked = checkOfficeDraft({ name: " ", workingDirectory: "/etc", seats: 9 });
+    expect(checked.ok).toBe(false);
+    if (checked.ok) return;
+    expect(Object.keys(checked.error).sort()).toEqual(["name", "seats", "workingDirectory"]);
+    expect(checked.error.workingDirectory).toMatch(/relatif/);
+    expect(checked.error.seats).toContain(`de ${MIN_OFFICE_SEATS} à ${MAX_OFFICE_SEATS}`);
+  });
+
+  it("refuse un nombre de places non entier ou NaN, et les bornes dépassées", () => {
+    for (const seats of [Number.NaN, 4.5, MIN_OFFICE_SEATS - 1, MAX_OFFICE_SEATS + 1]) {
+      const checked = checkOfficeDraft({ ...draft, seats });
+      expect(checked.ok).toBe(false);
+    }
+    expect(checkOfficeDraft({ ...draft, seats: MIN_OFFICE_SEATS }).ok).toBe(true);
+    expect(checkOfficeDraft({ ...draft, seats: MAX_OFFICE_SEATS }).ok).toBe(true);
+  });
+
+  it("ne signale que les champs en erreur", () => {
+    const checked = checkOfficeDraft({ ...draft, name: "" });
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) expect(Object.keys(checked.error)).toEqual(["name"]);
   });
 });

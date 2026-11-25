@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+import { HttpOrganisationApi, type FetchLike } from "./http-organisation-api";
+
+const officeDto = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Studio",
+  workingDirectory: "apps/web",
+  seats: 4,
+  createdAt: 10,
+  updatedAt: 20,
+  extra: "ignoré",
+};
+const agentDto = {
+  id: "22222222-2222-4222-8222-222222222222",
+  name: "Ada",
+  role: "Développeuse",
+  systemPrompt: "Tu es Ada.",
+  allowedTools: ["Read"],
+  toolApproval: "auto_read_only",
+  model: "",
+  officeId: officeDto.id,
+  appearance: { color: "#aabbcc" },
+  createdAt: 1,
+  updatedAt: 2,
+};
+
+interface Call {
+  url: string;
+  init: RequestInit;
+}
+
+/** Faux `fetch` : enregistre les appels et répond avec ce qu'on lui donne. */
+function fakeFetch(respond: () => Response | Promise<Response>) {
+  const calls: Call[] = [];
+  const fetchFn: FetchLike = async (url, init) => {
+    calls.push({ url, init: init ?? {} });
+    return respond();
+  };
+  return { fetchFn, calls };
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+const unavailable = { ok: false, error: { kind: "unavailable" } };
+
+describe("HttpOrganisationApi — lectures", () => {
+  it("lit les bureaux sans cache et les traduit en entités du domaine", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { offices: [officeDto] }));
+    const result = await new HttpOrganisationApi(fetchFn).listOffices();
+    expect(calls[0]?.url).toBe("/api/offices");
+    expect(calls[0]?.init.method ?? "GET").toBe("GET");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        {
+          id: officeDto.id,
+          name: "Studio",
+          workingDirectory: "apps/web",
+          seats: 4,
+          createdAt: 10,
+          updatedAt: 20,
+        },
+      ],
+    });
+  });
+
+  it("lit les agents (officeId nul permis)", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, { agents: [agentDto, { ...agentDto, id: "autre", officeId: null }] }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listAgents();
+    expect(calls[0]?.url).toBe("/api/agents");
+    expect(result.ok && result.value.map((agent) => agent.officeId)).toEqual([officeDto.id, null]);
+    expect(result.ok && result.value[0]).toEqual(agentDto);
+  });
+
+  it("préfixe l'URL de base fournie", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { offices: [] }));
+    await new HttpOrganisationApi(fetchFn, "http://127.0.0.1:3000").listOffices();
+    expect(calls[0]?.url).toBe("http://127.0.0.1:3000/api/offices");
+  });
+
+  it("est « indisponible » sur 503 (API désactivée)", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(503, { error: { code: "api_disabled", message: "Désactivée." } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).listOffices()).toEqual(unavailable);
+  });
+
+  it("est « indisponible » pour tout statut d'erreur d'une lecture (403, 500)", async () => {
+    for (const status of [403, 500]) {
+      const { fetchFn } = fakeFetch(() => json(status, { error: { code: "x", message: "m" } }));
+      expect(await new HttpOrganisationApi(fetchFn).listAgents()).toEqual(unavailable);
+    }
+  });
+
+  it("est « indisponible » quand le réseau échoue", async () => {
+    const fetchFn: FetchLike = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    expect(await new HttpOrganisationApi(fetchFn).listOffices()).toEqual(unavailable);
+  });
+
+  it("est « indisponible » sur un JSON invalide", async () => {
+    const { fetchFn } = fakeFetch(() => new Response("<html>", { status: 200 }));
+    expect(await new HttpOrganisationApi(fetchFn).listOffices()).toEqual(unavailable);
+  });
+
+  it("est « indisponible » sur une réponse de mauvaise forme", async () => {
+    const bad = [
+      { offices: "non" },
+      { offices: [{ ...officeDto, seats: "4" }] },
+      { offices: [{ ...officeDto, name: undefined }] },
+      { offices: [null] },
+      null,
+    ];
+    for (const body of bad) {
+      const { fetchFn } = fakeFetch(() => json(200, body));
+      expect(await new HttpOrganisationApi(fetchFn).listOffices()).toEqual(unavailable);
+    }
+    const badAgents = [
+      { agents: [{ ...agentDto, toolApproval: "tout" }] },
+      { agents: [{ ...agentDto, allowedTools: [1] }] },
+      { agents: [{ ...agentDto, officeId: 3 }] },
+      { agents: [{ ...agentDto, appearance: null }] },
+      { agents: [{ ...agentDto, createdAt: "1" }] },
+    ];
+    for (const body of badAgents) {
+      const { fetchFn } = fakeFetch(() => json(200, body));
+      expect(await new HttpOrganisationApi(fetchFn).listAgents()).toEqual(unavailable);
+    }
+  });
+});
+
+describe("HttpOrganisationApi — création d'un bureau", () => {
+  const draft = { name: "Studio", workingDirectory: "apps/web", seats: 4 };
+
+  it("envoie le brouillon en JSON et renvoie le bureau créé", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(201, { office: officeDto }));
+    const result = await new HttpOrganisationApi(fetchFn).createOffice(draft);
+    expect(calls[0]?.url).toBe("/api/offices");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(draft);
+    expect(result.ok && result.value).toMatchObject({ id: officeDto.id, name: "Studio" });
+  });
+
+  it("renvoie l'erreur de validation de l'API, message et champ compris", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(422, { error: { code: "invalid", message: "Nom invalide.", field: "name" } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).createOffice(draft)).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "invalid", message: "Nom invalide.", field: "name" },
+    });
+  });
+
+  it("renvoie une erreur sans champ telle quelle", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(409, { error: { code: "office_full", message: "Bureau plein." } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).createOffice(draft)).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "office_full", message: "Bureau plein." },
+    });
+  });
+
+  it("est « indisponible » sur 503, erreur réseau ou erreur serveur sans corps lisible", async () => {
+    const cases: Array<() => Response> = [
+      () => json(503, { error: { code: "api_disabled", message: "Désactivée." } }),
+      () => new Response("boom", { status: 500 }),
+    ];
+    for (const respond of cases) {
+      const { fetchFn } = fakeFetch(respond);
+      expect(await new HttpOrganisationApi(fetchFn).createOffice(draft)).toEqual(unavailable);
+    }
+    const failing: FetchLike = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    expect(await new HttpOrganisationApi(failing).createOffice(draft)).toEqual(unavailable);
+  });
+
+  it("donne un message générique à un refus 4xx sans corps lisible", async () => {
+    const { fetchFn } = fakeFetch(() => new Response("nope", { status: 400 }));
+    const result = await new HttpOrganisationApi(fetchFn).createOffice(draft);
+    expect(result.ok).toBe(false);
+    if (result.ok || result.error.kind !== "rejected") throw new Error("rejected attendu");
+    expect(result.error.message).toMatch(/refus|inattendue/i);
+  });
+
+  it("est « indisponible » si le succès n'a pas la forme attendue", async () => {
+    const { fetchFn } = fakeFetch(() => json(201, { office: { id: 1 } }));
+    expect(await new HttpOrganisationApi(fetchFn).createOffice(draft)).toEqual(unavailable);
+  });
+});
