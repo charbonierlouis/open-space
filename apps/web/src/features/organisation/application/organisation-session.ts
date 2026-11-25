@@ -2,7 +2,6 @@ import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import type { Office, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
-import { freeSeats } from "../domain/staffing";
 import type { Roster } from "../domain/roster";
 import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
 import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
@@ -196,13 +195,12 @@ export class OrganisationSession {
     if (!hired.ok) {
       const { error } = hired;
       // Relu quand l'API en sait plus que nous : « indisponible » (l'agent a pu être recruté),
-      // `office_full` alors que notre état voyait encore un poste libre, ou `unknown_reference`
+      // `office_full` (décidé ici sur un état périmé, ou par l'API), ou `unknown_reference`
       // (bureau supprimé côté serveur) : état périmé.
       const stale =
         error.kind === "unavailable" ||
         (error.kind === "rejected" &&
-          (error.code === "unknown_reference" ||
-            (error.code === "office_full" && freeSeats(office, colleagues.length) > 0)));
+          (error.code === "unknown_reference" || error.code === "office_full"));
       if (stale && this.getState().status === "ready") await this.reconcile();
       return hired;
     }

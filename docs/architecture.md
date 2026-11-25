@@ -981,8 +981,10 @@ L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existan
   applique `uniqueAgentName` aux noms des agents du bureau cible **sous le verrou du bureau** (déjà
   pris, `FOR UPDATE`), donc deux recrutements concurrents du même profil (deux onglets) donnent
   « Rose » et « Rose (2) » (test de concurrence sur Postgres réel). La réponse 201 renvoie le nom
-  final, que le client affiche. Le client calcule aussi un nom (cas d'usage `HireFromCatalogue`)
-  pour que la requête soit déjà correcte dans le cas courant. **Limite** : l'unicité vaut au
+  final, que le client affiche. Le client (`HireFromCatalogue`) envoie le **nom de base** du profil,
+  jamais un nom déjà suffixé : avec un état périmé il produirait « Rose (2) (2) » au lieu de « Rose (3) ».
+  La coupe à 80 caractères se fait sur des points de code (jamais au milieu d'une paire de
+  substitution). **Limite** : l'unicité vaut au
   **recrutement**, par bureau ; un déplacement d'agent ou un renommage ne la vérifie pas (deux
   agents peuvent alors porter le même nom, sans conséquence : l'identité est l'`id`). Les agents sans
   bureau et le seed (noms déjà distincts) ne sont pas modifiés.
@@ -996,13 +998,18 @@ L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existan
   la réponse (même validation d'agent que les lectures).
 - **Session** : `OrganisationSession.hireAgent(profileId, officeId)` : hors état « prêt » `not_ready`
   sans appel ; l'agent rejoint `agentsByOffice` sans rechargement (pas de doublon ; recruté pendant
-  un chargement : nouveau chargement ; bureau disparu : ignoré) ; `unavailable`, `office_full` ou
-  `unknown_reference` (bureau supprimé) venant de l'API (état périmé) : relecture silencieuse. Les
+  un chargement : nouveau chargement ; bureau disparu : ignoré) ; `unavailable`, `office_full` (décidé localement ou par l'API) ou
+  `unknown_reference` (bureau supprimé) : relecture silencieuse (un `office_full` local sur un état
+  périmé ne laisse donc pas l'utilisateur bloqué). Les
   recrutements d'une session passent **un par un** (noms et postes libres relus à chaque fois) ; un
   échec, un refus ou une promesse rejetée ne bloque pas les suivants (tests).
 - **UI** : `ui/recruitment-agency.tsx` (monté dans `OrganisationPanel`) ; logique d'affichage dans le
   module pur `ui/recruitment-view.ts` (`profileCard`, `attemptHire` (un rejet devient « indisponible »), `officeChoices`, `defaultOfficeChoice`,
-  `describeHireFailure`, `agencyAvailability`). Cartes de CV (nom, rôle, description, outils, modèle,
+  `describeHireFailure`, `agencyAvailability`, `isRecruitDisabled`, `hireErrorPlacement`, `panelHireError`).
+  **Un seul recrutement à la fois dans l'Agence** : pendant l'attente, les « Recruter » des autres
+  profils sont désactivés ; l'échec est rattaché au profil soumis (`HireError`) et annoncé dans son
+  formulaire s'il est visible, sinon (Agence fermée, autre carte) dans une zone `role="alert"` du
+  panneau, toujours présente, qui nomme le profil. Cartes de CV (nom, rôle, description, outils, modèle,
   couleur), « Recruter » → liste des bureaux avec leurs postes libres (pleins désactivés ; bureau
   ciblé présélectionné s'il a de la place) → confirmation → message de succès (`role="status"`,
   focus) ; erreurs en `role="alert"` avec focus ; Échap ferme le formulaire (focus rendu à « Recruter ») ; « Confirmer » désactivé sans bureau sélectionnable ; désactivée avec un message si `status !== "ready"`.

@@ -10,9 +10,13 @@ import {
   attemptHire,
   defaultOfficeChoice,
   describeHireFailure,
+  hireErrorPlacement,
   hireSuccessMessage,
+  isRecruitDisabled,
+  panelHireError,
   officeChoices,
   profileCard,
+  type HireError,
 } from "./recruitment-view";
 
 const btn =
@@ -32,14 +36,20 @@ export function RecruitmentAgency() {
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Profil dont le recrutement est en cours, et échec rattaché au profil soumis (jamais à la carte ouverte).
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [error, setError] = useState<HireError | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const successRef = useRef<HTMLParagraphElement>(null);
 
   const availability = agencyAvailability(status);
   const shown = open && availability.enabled;
+  const placement = hireErrorPlacement(error, { shown, choosing });
+  const panelError =
+    placement === "panel" && error
+      ? panelHireError(CARDS.find((card) => card.id === error.profileId)?.name ?? "", error.message)
+      : null;
   const choices = officeChoices(offices, agentsByOffice);
   // Le choix de l'utilisateur, tant qu'il a de la place ; sinon la présélection (bureau ciblé…).
   const selected =
@@ -62,7 +72,7 @@ export function RecruitmentAgency() {
   const confirm = async (event: FormEvent, profileId: string) => {
     event.preventDefault();
     if (selected === null) return;
-    setPending(true);
+    setPendingId(profileId);
     setError(null);
     setSuccess(null);
     // Jamais bloqué : un rejet devient « indisponible » ; `pending` revient toujours à false.
@@ -71,7 +81,7 @@ export function RecruitmentAgency() {
       const officeName = offices.find((office) => office.id === selected)?.name ?? "";
       // Le formulaire disparaît : le focus passe au message de succès.
       flushSync(() => {
-        setPending(false);
+        setPendingId(null);
         setChoosing(null);
         setSuccess(hireSuccessMessage(result.value.name, officeName));
       });
@@ -79,9 +89,10 @@ export function RecruitmentAgency() {
       return;
     }
     flushSync(() => {
-      setPending(false);
-      setError(describeHireFailure(result.error));
+      setPendingId(null);
+      setError({ profileId, message: describeHireFailure(result.error) });
     });
+    // Formulaire encore visible : focus sur l'erreur ; sinon la zone d'alerte du panneau l'annonce.
     errorRef.current?.focus();
   };
 
@@ -116,6 +127,10 @@ export function RecruitmentAgency() {
         {success}
       </p>
 
+      <p role="alert" className={panelError ? "text-sm text-red-700 dark:text-red-400" : "sr-only"}>
+        {panelError}
+      </p>
+
       <div id={`${uid}-list`} hidden={!shown}>
         {shown && (
           <>
@@ -123,6 +138,7 @@ export function RecruitmentAgency() {
             <ul className="flex flex-col gap-2">
               {CARDS.map((card) => {
                 const isChoosing = choosing === card.id;
+                const pending = pendingId === card.id;
                 return (
                   <li
                     key={card.id}
@@ -175,6 +191,7 @@ export function RecruitmentAgency() {
                         aria-expanded={isChoosing}
                         aria-controls={`${uid}-${card.id}-form`}
                         aria-label={`Recruter ${card.name}, ${card.role}`}
+                        disabled={isRecruitDisabled(pendingId, card.id)}
                         onClick={() => startChoosing(card.id)}
                         className={`${outline} self-start`}
                       >
@@ -230,10 +247,12 @@ export function RecruitmentAgency() {
                                 tabIndex={-1}
                                 role="alert"
                                 className={
-                                  error ? "text-sm text-red-700 dark:text-red-400" : "sr-only"
+                                  placement === "form" && error
+                                    ? "text-sm text-red-700 dark:text-red-400"
+                                    : "sr-only"
                                 }
                               >
-                                {error}
+                                {placement === "form" ? error?.message : null}
                               </p>
                               <div className="flex gap-2">
                                 <button

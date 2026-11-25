@@ -138,3 +138,34 @@ export function agencyAvailability(status: OrganisationStatus): {
       };
   }
 }
+
+/**
+ * Un seul recrutement à la fois : pendant l'attente, les « Recruter » des autres profils sont
+ * désactivés (le résultat ne peut pas atterrir dans la carte d'un autre profil).
+ */
+export function isRecruitDisabled(pendingProfileId: string | null, profileId: string): boolean {
+  return pendingProfileId !== null && pendingProfileId !== profileId;
+}
+
+/** Échec d'un recrutement, rattaché au profil soumis. */
+export interface HireError {
+  readonly profileId: string;
+  readonly message: string;
+}
+
+/**
+ * Où annoncer l'échec : dans le formulaire du profil soumis s'il est visible ; sinon (Agence
+ * fermée, autre carte ouverte) dans la zone du panneau, toujours présente.
+ */
+export function hireErrorPlacement(
+  error: HireError | null,
+  view: { readonly shown: boolean; readonly choosing: string | null },
+): "none" | "form" | "panel" {
+  if (error === null) return "none";
+  return view.shown && view.choosing === error.profileId ? "form" : "panel";
+}
+
+/** Message de la zone du panneau : il nomme le profil, la carte n'étant pas forcément visible. */
+export function panelHireError(profileName: string, message: string): string {
+  return `Recrutement de ${profileName} : ${message}`;
+}

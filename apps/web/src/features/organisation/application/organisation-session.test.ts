@@ -601,6 +601,9 @@ describe("OrganisationSession — recrutement et courses", () => {
     await vi.waitFor(() => expect(api.hireCount).toBe(1));
     api.settleHire(0, hiredAgent("n1"));
     await first;
+    // Refus local : la liste est relue (état peut-être périmé).
+    await vi.waitFor(() => expect(api.loadCount).toBe(2));
+    api.settleLoad(1, [A]);
     expect(await second).toMatchObject({ ok: false, error: { code: "office_full" } });
     expect(api.hireCount).toBe(1);
   });
@@ -676,8 +679,9 @@ describe("OrganisationSession — recrutement et courses", () => {
       for (const [index, name] of expected.entries()) {
         await vi.waitFor(() => expect(api.hireCount).toBe(index + 1));
         // Les suivants attendent : un seul appel en cours à la fois.
+        // Chaque requête porte le nom de base : le serveur choisit le suffixe.
         expect(api.hireRequests.map((request) => request.name)).toEqual(
-          expected.slice(0, index + 1),
+          Array.from({ length: index + 1 }, () => base),
         );
         api.settleHire(index, hiredAgent(`n${index + 1}`, name));
         expect(await results[index]).toMatchObject({ ok: true, value: { name } });
