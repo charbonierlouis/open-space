@@ -1,7 +1,9 @@
 import type { Id } from "@open-space/shared/domain";
+import type { Agent } from "../domain/agent";
 import type { Office, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
+import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
 import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
 
@@ -39,10 +41,14 @@ export class OrganisationSession {
   private readonly listeners = new Set<() => void>();
   /** Numéro du dernier chargement démarré : la réponse d'un chargement plus ancien est ignorée. */
   private generation = 0;
+  /** File des recrutements : un seul à la fois, pour que noms et postes libres soient à jour. */
+  private hiring: Promise<unknown> = Promise.resolve();
+  private hiringInFlight = 0;
 
   constructor(
     private readonly loadOrganisation: LoadOrganisation,
     private readonly openOfficeFromBrowser: OpenOfficeFromBrowser,
+    private readonly hireFromCatalogue: HireFromCatalogue,
   ) {}
 
   getState(): OrganisationState {
@@ -141,6 +147,87 @@ export class OrganisationSession {
       });
     }
     return ok(office);
+  }
+
+  /**
+   * Recrute un profil du catalogue dans un bureau ; l'agent rejoint son bureau (après les autres)
+   * sans rechargement. Mêmes protections qu'`openOffice` : hors état « prêt », `not_ready` sans
+   * appel ; agent déjà présent (récupéré par un chargement) non dupliqué ; agent recruté pendant un
+   * chargement récupéré par un nouveau chargement ; bureau disparu entre-temps ignoré. Les
+   * recrutements s'exécutent l'un après l'autre (noms et postes libres relus à chaque fois). Un
+   * refus `office_full` ou `unknown_reference` de l'API (état périmé) ou un échec « indisponible » (l'agent a pu être
+   * recruté) relit la liste en silence.
+   */
+  hireAgent(profileId: string, officeId: Id): Promise<Result<Agent, HireFromCatalogueFailure>> {
+    const start = () => this.performHire(profileId, officeId);
+    // Démarre tout de suite quand rien n'est en cours ; sinon attend la fin du précédent.
+    const run = this.hiringInFlight === 0 ? start() : this.hiring.then(start);
+    this.hiringInFlight += 1;
+    this.hiring = run
+      .catch(() => undefined)
+      .then(() => {
+        this.hiringInFlight -= 1;
+      });
+    return run;
+  }
+
+  private async performHire(
+    profileId: string,
+    officeId: Id,
+  ): Promise<Result<Agent, HireFromCatalogueFailure>> {
+    const before = this.getState();
+    if (before.status !== "ready") return err({ kind: "not_ready" });
+    const office = before.offices.find((known) => known.id === officeId);
+    if (!office) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Bureau introuvable.",
+        field: "officeId",
+      });
+    }
+    const colleagues = before.agentsByOffice[office.id] ?? [];
+    const hired = await this.hireFromCatalogue.execute({
+      profileId,
+      office,
+      agents: colleagues,
+    });
+    if (!hired.ok) {
+      const { error } = hired;
+      // Relu quand l'API en sait plus que nous : « indisponible » (l'agent a pu être recruté),
+      // `office_full` (décidé ici sur un état périmé, ou par l'API), ou `unknown_reference`
+      // (bureau supprimé côté serveur) : état périmé.
+      const stale =
+        error.kind === "unavailable" ||
+        (error.kind === "rejected" &&
+          (error.code === "unknown_reference" || error.code === "office_full"));
+      if (stale && this.getState().status === "ready") await this.reconcile();
+      return hired;
+    }
+    const agent = hired.value;
+    const current = this.getState();
+    if (current.status === "loading") {
+      void this.load();
+    } else if (current.status === "ready") {
+      this.addAgent(current, agent);
+    }
+    return hired;
+  }
+
+  private addAgent(current: OrganisationState, agent: Agent): void {
+    const officeId = agent.officeId;
+    if (officeId === null || !(officeId in current.agentsByOffice)) return;
+    const known = Object.values(current.agentsByOffice).some((agents) =>
+      agents.some((other) => other.id === agent.id),
+    );
+    if (known) return;
+    this.set({
+      ...current,
+      agentsByOffice: {
+        ...current.agentsByOffice,
+        [officeId]: [...(current.agentsByOffice[officeId] ?? []), agent],
+      },
+    });
   }
 
   private set(next: OrganisationState): void {

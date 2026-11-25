@@ -120,6 +120,23 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       }
     });
 
+    it("deux HireAgent du même nom dans le même bureau : noms distincts (verrou du bureau)", async () => {
+      const { hire, open, deps } = await setup();
+      const namesIn = async (officeId: string) =>
+        (await deps[0].run((tx) => tx.agents.list({ officeId }))).map((agent) => agent.name);
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const officeId = await open(5, 0);
+        const results = await Promise.all([
+          hire.execute({ ...draft, name: "Rose", officeId }),
+          hire.execute({ ...draft, name: "Rose", officeId }),
+        ]);
+        expect(codes(results)).toEqual(["ok", "ok"]);
+        const returned = results.map((r) => (r.ok ? r.value.name : "")).sort();
+        expect(returned).toEqual(["Rose", "Rose (2)"]);
+        expect((await namesIn(officeId)).sort()).toEqual(["Rose", "Rose (2)"]);
+      }
+    });
+
     it("MoveAgent contre HireAgent vers le même bureau presque plein : jamais plus de places que d'agents", async () => {
       const { hire, move, open, headcount } = await setup();
       for (let round = 0; round < ROUNDS; round += 1) {

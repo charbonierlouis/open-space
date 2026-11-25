@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
+import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { HireFromCatalogue } from "./hire-from-catalogue";
+
+const profile = RECRUITMENT_CATALOGUE[0]!;
+const office = officeFixture({ id: "o1", seats: 3 });
+
+const setup = (agents = [agentFixture({ id: "x", officeId: "o1", name: "Ada" })]) => {
+  const api = new FakeOrganisationApi({ offices: [office], agents });
+  return { api, hire: new HireFromCatalogue(api) };
+};
+
+describe("HireFromCatalogue", () => {
+  it("envoie le brouillon du profil, rattaché au bureau, et renvoie l'agent recruté", async () => {
+    const { api, hire } = setup();
+    const result = await hire.execute({
+      profileId: profile.id,
+      office,
+      agents: api.agents,
+    });
+    expect(api.hired).toEqual([{ ...profile.draft, officeId: "o1" }]);
+    expect(result.ok && result.value).toMatchObject({
+      name: profile.draft.name,
+      role: profile.draft.role,
+      officeId: "o1",
+    });
+  });
+
+  it("envoie le nom de base : le serveur (autorité) choisit le suffixe", async () => {
+    const { api, hire } = setup([
+      agentFixture({ id: "1", officeId: "o1", name: profile.draft.name }),
+    ]);
+    const result = await hire.execute({ profileId: profile.id, office, agents: api.agents });
+    expect(api.hired[0]?.name).toBe(profile.draft.name);
+    expect(result.ok && result.value.name).toBe(`${profile.draft.name} (2)`);
+  });
+
+  it("état périmé : pas de double suffixe, le serveur numérote d'après ses propres agents", async () => {
+    const { api, hire } = setup([
+      agentFixture({ id: "1", officeId: "o1", name: profile.draft.name }),
+      agentFixture({ id: "2", officeId: "o1", name: `${profile.draft.name} (2)` }),
+    ]);
+    const stale = api.agents.slice(0, 1);
+    const result = await hire.execute({ profileId: profile.id, office, agents: stale });
+    expect(api.hired[0]?.name).toBe(profile.draft.name);
+    expect(result.ok && result.value.name).toBe(`${profile.draft.name} (3)`);
+  });
+
+  it("refuse un profil inconnu sans appeler l'API", async () => {
+    const { api, hire } = setup();
+    const result = await hire.execute({ profileId: "inconnu", office, agents: [] });
+    expect(result).toEqual({ ok: false, error: { kind: "unknown_profile" } });
+    expect(api.hired).toEqual([]);
+  });
+
+  it("refuse un bureau plein (office_full du domaine) sans appeler l'API", async () => {
+    const { api, hire } = setup();
+    const full = [1, 2, 3].map((n) => agentFixture({ id: `a${n}`, officeId: "o1", name: `N${n}` }));
+    const result = await hire.execute({ profileId: profile.id, office, agents: full });
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "office_full" } });
+    expect(api.hired).toEqual([]);
+  });
+
+  it("ne compte que les agents du bureau fourni pour les postes libres", async () => {
+    const { api, hire } = setup();
+    const elsewhere = [1, 2, 3].map((n) => agentFixture({ id: `e${n}`, officeId: "autre" }));
+    const result = await hire.execute({ profileId: profile.id, office, agents: elsewhere });
+    expect(result.ok).toBe(true);
+    expect(api.hired).toHaveLength(1);
+  });
+
+  it("renvoie le refus de l'API (message, champ, code dont office_full)", async () => {
+    const { api, hire } = setup();
+    api.hireFailure = {
+      kind: "rejected",
+      code: "office_full",
+      message: "Le bureau n'a plus de place libre.",
+    };
+    expect(await hire.execute({ profileId: profile.id, office, agents: [] })).toEqual({
+      ok: false,
+      error: {
+        kind: "rejected",
+        code: "office_full",
+        message: "Le bureau n'a plus de place libre.",
+      },
+    });
+    api.hireFailure = { kind: "rejected", code: "invalid", message: "Non.", field: "name" };
+    expect(await hire.execute({ profileId: profile.id, office, agents: [] })).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "invalid", message: "Non.", field: "name" },
+    });
+  });
+
+  it("renvoie « indisponible » quand l'API l'est", async () => {
+    const { api, hire } = setup();
+    api.hireFailure = { kind: "unavailable" };
+    expect(await hire.execute({ profileId: profile.id, office, agents: [] })).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+});

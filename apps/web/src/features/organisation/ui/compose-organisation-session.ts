@@ -1,3 +1,4 @@
+import { HireFromCatalogue } from "../application/hire-from-catalogue";
 import { LoadOrganisation } from "../application/load-organisation";
 import { OpenOfficeFromBrowser } from "../application/open-office-from-browser";
 import { OrganisationSession } from "../application/organisation-session";
@@ -9,5 +10,9 @@ import { HttpOrganisationApi } from "../infrastructure/http-organisation-api";
  */
 export function composeOrganisationSession(): OrganisationSession {
   const api = new HttpOrganisationApi((url, init) => fetch(url, init));
-  return new OrganisationSession(new LoadOrganisation(api), new OpenOfficeFromBrowser(api));
+  return new OrganisationSession(
+    new LoadOrganisation(api),
+    new OpenOfficeFromBrowser(api),
+    new HireFromCatalogue(api),
+  );
 }

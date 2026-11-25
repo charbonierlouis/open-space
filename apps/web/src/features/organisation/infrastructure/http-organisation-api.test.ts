@@ -207,3 +207,71 @@ describe("HttpOrganisationApi — création d'un bureau", () => {
     expect(await new HttpOrganisationApi(timeout).createOffice(draft)).toEqual(unavailable);
   });
 });
+
+describe("HttpOrganisationApi — recrutement", () => {
+  const request = {
+    name: "Camille",
+    role: "Développeur front",
+    systemPrompt: "Tu es Camille.",
+    allowedTools: ["Read", "Grep"],
+    toolApproval: "ask_always" as const,
+    model: "",
+    appearance: { color: "#3b82f6" },
+    officeId: officeDto.id,
+  };
+
+  it("envoie la demande en JSON (POST /api/agents) et renvoie l'agent recruté", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(201, { agent: agentDto }));
+    const result = await new HttpOrganisationApi(fetchFn).hireAgent(request);
+    expect(calls[0]?.url).toBe("/api/agents");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(request);
+    expect(result).toEqual({ ok: true, value: agentDto });
+  });
+
+  it("renvoie le refus 4xx de l'API : message, champ et code (dont office_full)", async () => {
+    const full = fakeFetch(() =>
+      json(409, { error: { code: "office_full", message: "Le bureau n'a plus de place libre." } }),
+    );
+    expect(await new HttpOrganisationApi(full.fetchFn).hireAgent(request)).toEqual({
+      ok: false,
+      error: {
+        kind: "rejected",
+        code: "office_full",
+        message: "Le bureau n'a plus de place libre.",
+      },
+    });
+    const invalid = fakeFetch(() =>
+      json(422, { error: { code: "invalid", message: "Nom invalide.", field: "name" } }),
+    );
+    expect(await new HttpOrganisationApi(invalid.fetchFn).hireAgent(request)).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "invalid", message: "Nom invalide.", field: "name" },
+    });
+  });
+
+  it("donne un message générique à un refus 4xx illisible", async () => {
+    const { fetchFn } = fakeFetch(() => new Response("nope", { status: 400 }));
+    const result = await new HttpOrganisationApi(fetchFn).hireAgent(request);
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected" } });
+  });
+
+  it("est « indisponible » sur 503, 5xx, réseau, délai ou réponse de mauvaise forme", async () => {
+    const cases: Array<() => Response> = [
+      () => json(503, { error: { code: "api_disabled", message: "Désactivée." } }),
+      () => new Response("boom", { status: 500 }),
+      () => json(201, { agent: { ...agentDto, appearance: { color: "rouge" } } }),
+      () => json(201, { agent: null }),
+      () => json(201, {}),
+    ];
+    for (const respond of cases) {
+      const { fetchFn } = fakeFetch(respond);
+      expect(await new HttpOrganisationApi(fetchFn).hireAgent(request)).toEqual(unavailable);
+    }
+    const failing: FetchLike = async () => {
+      throw new DOMException("timeout", "TimeoutError");
+    };
+    expect(await new HttpOrganisationApi(failing).hireAgent(request)).toEqual(unavailable);
+  });
+});

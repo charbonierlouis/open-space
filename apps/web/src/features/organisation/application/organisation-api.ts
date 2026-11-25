@@ -1,6 +1,10 @@
-import type { Agent } from "../domain/agent";
+import type { Id } from "@open-space/shared/domain";
+import type { Agent, AgentDraft } from "../domain/agent";
 import type { Office, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+
+/** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
+export type HireAgentRequest = AgentDraft & { readonly officeId: Id };
 
 /** Pourquoi un appel à l'API de l'Organisation a échoué, vu du navigateur. */
 export type OrganisationApiFailure =
@@ -17,10 +21,20 @@ export type OrganisationApiFailure =
 /**
  * Port sortant : l'API locale de l'Organisation (`/api/offices`, `/api/agents`) lue depuis le
  * navigateur. Parle en entités du domaine ; l'adapter traduit le JSON et gère le transport.
+ *
+ * Contrat de durée : chaque appel (en particulier `hireAgent` et les lectures) doit se terminer en
+ * **temps borné**, par un résultat ou par `unavailable` (l'adapter `fetch` pose un
+ * `AbortSignal.timeout`). La file de recrutements de la session attend la fin de chaque appel : un
+ * appel qui ne se terminerait jamais bloquerait tous les recrutements suivants.
  */
 export interface OrganisationApi {
   /** Bureaux, dans l'ordre de création. */
   listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>>;
   listAgents(): Promise<Result<readonly Agent[], OrganisationApiFailure>>;
   createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>>;
+  /**
+   * Recrute un agent ; l'API reste l'autorité (bureau plein : refus `office_full`). Le serveur rend
+   * le nom unique dans le bureau : l'agent renvoyé porte le nom final, à afficher tel quel.
+   */
+  hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>>;
 }

@@ -1,10 +1,13 @@
 import type {
+  HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office, OfficeDraft } from "@/features/organisation/domain/office";
+import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
+import { ensureSeatAvailable } from "@/features/organisation/domain/staffing";
 
 /** Faux en mémoire du port `OrganisationApi` : état modifiable, pannes à la demande, appels enregistrés. */
 export class FakeOrganisationApi implements OrganisationApi {
@@ -17,6 +20,11 @@ export class FakeOrganisationApi implements OrganisationApi {
   /** Avec `createFailure` : le bureau est quand même créé côté serveur (délai dépassé, 201 perdu). */
   createdDespiteFailure = false;
   readonly created: OfficeDraft[] = [];
+  /** Panne de `hireAgent`. */
+  hireFailure: OrganisationApiFailure | null = null;
+  /** Avec `hireFailure` : l'agent est quand même recruté côté serveur (délai dépassé, 201 perdu). */
+  hiredDespiteFailure = false;
+  readonly hired: HireAgentRequest[] = [];
   listOfficesCalls = 0;
 
   constructor(initial: { offices?: Office[]; agents?: Agent[] } = {}) {
@@ -44,5 +52,40 @@ export class FakeOrganisationApi implements OrganisationApi {
     };
     this.offices.push(office);
     return this.createFailure ? err(this.createFailure) : ok(office);
+  }
+
+  /** Comme l'API réelle : refuse un bureau inconnu ou plein (`office_full`), sinon crée l'agent. */
+  async hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>> {
+    this.hired.push(request);
+    if (this.hireFailure && !this.hiredDespiteFailure) return err(this.hireFailure);
+    const office = this.offices.find((known) => known.id === request.officeId);
+    if (!office) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Bureau introuvable.",
+        field: "officeId",
+      });
+    }
+    const headcount = this.agents.filter((agent) => agent.officeId === office.id).length;
+    const seat = ensureSeatAvailable(office, headcount);
+    if (!seat.ok) {
+      return err({ kind: "rejected", code: seat.error.code, message: seat.error.message });
+    }
+    // Comme le serveur : le nom est rendu unique dans le bureau, d'après ses agents réels.
+    const name = uniqueAgentName(
+      request.name,
+      this.agents.filter((other) => other.officeId === office.id).map((other) => other.name),
+    );
+    const agent: Agent = {
+      ...request,
+      name,
+      allowedTools: [...request.allowedTools],
+      id: `agent-${this.agents.length + 1}`,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    this.agents.push(agent);
+    return this.hireFailure ? err(this.hireFailure) : ok(agent);
   }
 }
