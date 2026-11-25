@@ -37,11 +37,11 @@ const P = {
   ),
   node: pattern("^node:", "Le code web s'exécute dans le navigateur : aucun module Node."),
   upperFromDomain: pattern(
-    "(?:^|/)(?:application|infrastructure|ui|components|app)(?:/|$)",
+    "(?:^|/)(?:application|infrastructure|interface|ui|components|app)(?:/|$)",
     "Le domaine ne dépend d'aucune autre couche (domain ← application ← infrastructure / ui).",
   ),
   upperFromApplication: pattern(
-    "(?:^|/)(?:infrastructure|ui|components|app)(?:/|$)",
+    "(?:^|/)(?:infrastructure|interface|ui|components|app)(?:/|$)",
     "La couche application ne dépend que du domaine et de ses ports, jamais des adapters ni de l'UI.",
   ),
   // Import racine de `@open-space/shared` : il réexporte aussi les contrats de transport. Le cœur
@@ -53,6 +53,25 @@ const P = {
   contracts: pattern(
     "^@open-space/shared/contracts(?:/.*)?$",
     "Les contrats de transport (protocole WebSocket) sont des DTO : les traduire en infrastructure.",
+  ),
+  // Organisation (#5) : l'accès aux données ne vit que dans les adapters d'infrastructure.
+  dataAccess: pattern(
+    "^(?:drizzle-orm|drizzle-kit|pg|postgres|@electric-sql/pglite|@neondatabase/serverless|@vercel/postgres)(?:/|$)",
+    "Accès aux données (Drizzle, pg, PGlite, Neon) : uniquement dans features/<contexte>/infrastructure, derrière un port de la couche application.",
+  ),
+  // Code serveur (adapters base de données, entrées HTTP et racine de composition serveur) : jamais
+  // importé par l'UI, qui peut s'exécuter dans le navigateur.
+  serverOnlyFromUi: pattern(
+    "(?:^|/)(?:infrastructure/db|interface)(?:/|$)",
+    "L'UI peut s'exécuter dans le navigateur : ni adapter base de données (infrastructure/db) ni couche interface (HTTP, composition serveur). Passer par l'API.",
+  ),
+  infrastructureFromApp: pattern(
+    "(?:^|/)infrastructure(?:/|$)",
+    "src/app ne fait que router : un route handler appelle features/<contexte>/interface, une page compose features/<contexte>/ui.",
+  ),
+  upperFromInfrastructure: pattern(
+    "(?:^|/)(?:interface|ui|components|app)(?:/|$)",
+    "Un adapter d'infrastructure ne dépend ni de l'interface, ni de l'UI, ni du routage (src/app).",
   ),
 };
 
@@ -83,6 +102,8 @@ const restrictedProperties = ["globalThis", "self"].flatMap((object) =>
 
 const DOMAIN = ["src/**/domain/**/*.{ts,tsx}"];
 const APPLICATION = ["src/**/application/**/*.{ts,tsx}"];
+const INFRASTRUCTURE = ["src/**/infrastructure/**/*.{ts,tsx}"];
+const UI = ["src/**/ui/**/*.{ts,tsx}"];
 
 const escape = (value) => value.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 /** `src/features` en chemin absolu POSIX, échappé ; une couche = `features/<contexte>/<couche>`. */
@@ -120,6 +141,35 @@ const eslintConfig = defineConfig([
     "coverage/**",
   ]),
   { plugins: { layers: layerBoundaries } },
+  // Accès aux données confiné à l'infrastructure (Organisation, #5) : interface, src/app, security…
+  // Placé avant les blocs de couches : pour un même fichier, le dernier bloc qui configure
+  // `no-restricted-imports` l'emporte. domain, application et testing refusent déjà ces paquets
+  // par leur liste blanche ; ui et infrastructure ont leur bloc dédié ci-dessous.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [...DOMAIN, ...APPLICATION, ...INFRASTRUCTURE, ...UI, "src/testing/**"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [P.dataAccess] }],
+    },
+  },
+  {
+    files: ["src/app/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [P.dataAccess, P.infrastructureFromApp] }],
+    },
+  },
+  {
+    files: UI,
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [P.dataAccess, P.serverOnlyFromUi] }],
+    },
+  },
+  {
+    files: INFRASTRUCTURE,
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [P.upperFromInfrastructure] }],
+    },
+  },
   {
     files: DOMAIN,
     rules: {

@@ -84,6 +84,12 @@ contrats) : le cœur importe `@open-space/shared/domain`.
   - `no-restricted-globals`, `no-restricted-properties`, `no-restricted-syntax` (`new Date()` sans
     argument, `ImportExpression` : tout `import()` dynamique est refusé) ;
   - `vi.mock` interdit dans `**/application/**/*.test.{ts,tsx}` (doubles de ports à la place).
+  - Web, accès aux données (#5, motifs `no-restricted-imports`) : `drizzle-orm`, `drizzle-kit`, `pg`,
+    `postgres`, `@electric-sql/pglite`, `@neondatabase/serverless`, `@vercel/postgres` ne sont
+    importables que dans `src/**/infrastructure/**` ; `src/**/ui/**` n'importe ni
+    `infrastructure/db` ni `interface` (code serveur) ; `src/app/**` n'importe aucune
+    `infrastructure` (un route handler appelle `features/<ctx>/interface`) ; `src/**/infrastructure/**`
+    n'importe ni `interface`, ni `ui`, ni `app` (la convention du tableau devient une règle côté web).
   - **Doubles de tests** (bridge et web) : les fichiers `**/*.test.ts` de `domain/` et `application/`
     peuvent importer `src/testing/**` (faux en mémoire des ports : `FakeAgentSessionLauncher`,
     `InMemoryWorkspaceFileSystem`, `RecordingEventPublisher`…). Le code de **production** de ces
@@ -109,14 +115,14 @@ contrats) : le cœur importe `@open-space/shared/domain`.
 
 ## Bounded contexts
 
-| Contexte                   | Responsabilité                                                                                                                        | Où                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| **Sessions d'agents**      | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation | bridge (cœur), web (affichage)      |
-| **Permissions**            | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande           | bridge (cœur), web (modale à venir) |
-| **Espace de travail**      | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                             | bridge                              |
-| **Connexion app ↔ bridge** | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                            | bridge et web                       |
-| _Organisation_ (à venir)   | Bureaux, agents, tâches côté app (recrutement, affectation, stockage)                                                                 | web (issues `[Data]`)               |
-| **Scène du bureau**        | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                        | web (`features/office-scene`)       |
+| Contexte                   | Responsabilité                                                                                                                          | Où                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| **Sessions d'agents**      | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation   | bridge (cœur), web (affichage)      |
+| **Permissions**            | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande             | bridge (cœur), web (modale à venir) |
+| **Espace de travail**      | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                               | bridge                              |
+| **Connexion app ↔ bridge** | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                              | bridge et web                       |
+| **Organisation**           | Bureaux, agents, tâches côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — section « Organisation (#5) » | web (`features/organisation`)       |
+| **Scène du bureau**        | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                          | web (`features/office-scene`)       |
 
 Les contextes communiquent par des **événements de domaine** à l'intérieur d'une app, et par le
 **protocole** (contrats) entre apps.
@@ -127,6 +133,17 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | -------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bureau                           | `Office`                                                                                       | Organisation      | Groupe d'agents partageant un dossier de travail et un nombre de places                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Agent                            | `Agent`                                                                                        | Organisation      | Employé virtuel : rôle, prompt système, outils, politique d'approbation, modèle                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Place / effectif                 | `seats`, `MIN_SEATS`, `MAX_SEATS`, `headcount`                                                 | Organisation      | Nombre de places d'un bureau (entier de 3 à 6, comme les postes de la scène) ; effectif = agents rattachés. Invariant : effectif ≤ places                                                                                                                                                                                                                                                                                                                                                                                             |
+| Recruter / congédier             | `HireAgent`, `DismissAgent`                                                                    | Organisation      | Créer un agent (avec ou sans bureau) / le supprimer (refusé s'il a des tâches ouvertes)                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Affecter un agent à un bureau    | `MoveAgent`, `officeId`                                                                        | Organisation      | Rattacher un agent à un bureau (`null` : sans bureau) ; refusé si le bureau est plein ou si l'agent a des tâches ouvertes                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Carte de tâche                   | `Task` (Organisation), `TaskStatus`                                                            | Organisation      | Tâche stockée : titre, description (le prompt), statut `todo` → `in_progress` → `review` → `done`, agent affecté, résultat. Son `id` est le `taskId` du protocole                                                                                                                                                                                                                                                                                                                                                                     |
+| Affecter une tâche               | `AssignTask` (Organisation), `agentId`                                                         | Organisation      | Choisir l'agent d'une tâche `todo` (même bureau). À ne pas confondre avec « affecter » des Sessions (`task.assign`, démarrage d'une session), appelé « lancer » côté Organisation                                                                                                                                                                                                                                                                                                                                                     |
+| Relecture / valider / reprendre  | `review`, `approve`, `rework`                                                                  | Organisation      | Une tâche terminée par l'agent attend la relecture du manager, qui la valide (`done`) ou la renvoie (`todo`)                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Remettre à faire                 | `reset`                                                                                        | Organisation      | Sortie de secours manuelle `in_progress` → `todo` quand la fin de session n'a pas été relayée (aucun onglet ouvert)                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Échec d'une tâche                | `TaskFailure` (`failed` \| `rejected`)                                                         | Organisation      | Dernière raison pour laquelle une tâche est (re)venue ou restée en `todo` : `task.failed` ou `task.rejected` relayé ; effacé au démarrage suivant                                                                                                                                                                                                                                                                                                                                                                                     |
+| Événement de cycle de vie        | `TaskLifecycleEvent`, `ApplyTaskLifecycleEvent`                                                | Organisation      | Traduction domaine de `task.started` / `task.completed` / `task.failed` / `task.rejected`, relayée par le navigateur ; appliquée de façon idempotente (`applied` / `ignored`)                                                                                                                                                                                                                                                                                                                                                         |
+| Journal d'activité / entrée      | `ActivityLog`, `ActivityEntry`, `ActivityKind`                                                 | Organisation      | Historique append-only des faits métier de l'Organisation (recrutement, création, démarrage, fin…). Distinct de l'activité temps réel d'un agent (`AgentActivity`, Sessions), qui n'est pas stockée                                                                                                                                                                                                                                                                                                                                   |
+| Unité de travail                 | `OrganisationUnitOfWork`                                                                       | Organisation      | Transaction applicative : toutes les lectures verrouillées et écritures d'un cas d'usage sont validées ensemble ou pas du tout                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Poste                            | `Workstation`                                                                                  | Scène du bureau   | Bureau, chaise et écran d'un agent dans la scène ; un poste par place (`Office.seats`), borné à 3–6                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Disposition du bureau            | `OfficeLayout`, `computeOfficeLayout`                                                          | Scène du bureau   | Postes placés en grille et pièce qui les contient, calculés depuis `Office.seats` (fonction pure)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Pièce                            | `RoomDimensions`                                                                               | Scène du bureau   | Largeur, profondeur et hauteur de mur de la pièce, dérivées de la grille de postes                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -167,13 +184,14 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 
 ### Éléments DDD du code
 
-| Contexte          | Agrégats / entités                                                                                                                                                                                                                                              | Objets-valeur                                                                                    | Politiques (services de domaine)                                                                                                          | Événements de domaine                                                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Sessions          | `SessionPool` (racine : sessions actives + agents en arrêt ; `start` refuse ce qu'`admit` refuserait, seule voie de création et de fin d'une session, `markStopping` exige une session terminée) ; `AgentSession` (`finished` garantit un seul événement final) | `SessionSpec`, `TaskUsage`, `AgentActivity`, `TaskRejectionReason`, `TaskFailureReason`          | ordre des refus d'`assign` ; activité d'un appel d'outil (`describeToolUse`) ; activité après résolution d'une demande                    | `TaskStarted`, `TaskRejected`, `TaskCompleted`, `TaskFailed`, `AgentActivityChanged`, `AgentSpoke`, `ToolUsed`, `ToolResultReceived` |
-| Permissions       | `PermissionRequest` (règle « la première issue l'emporte », `settle`), rattachée à une `AgentSession`                                                                                                                                                           | `ToolApprovalPolicy`, `ToolDecision`, `PermissionOutcome`                                        | garde d'outil (`decideToolUse` : confinement → fichier auto-exécuté → outil interactif → auto-approuvé → demande) ; `autoApprovedTools`   | `PermissionRequested`, `PermissionResolved`                                                                                          |
-| Espace de travail | —                                                                                                                                                                                                                                                               | `WorkspaceRoot` (invariants de `assertWorkspaceRootAllowed`), `WorkingDirectory`, `PathSegments` | appartenance d'un chemin (`isInside`), interdits `.git` et `AUTO_EXECUTED_PATHS`, catalogue des outils fichiers (`FILE_TOOL_PATH_FIELDS`) | —                                                                                                                                    |
-| Connexion         | bridge : `Handshake` (ordre `invalid_message` → `protocol_mismatch` → `invalid_token`) ; web : `BridgeConnection` (`BridgeState`)                                                                                                                               | `PairingToken`, `ProtocolVersion`, `Pairing` (token + port), `RejectionReason`                   | refus fatal ou non (`invalid_token`, `protocol_mismatch`) ; backoff                                                                       | web : `ConnectionEstablished`, `PairingRejected`, `ConnectionLost`                                                                   |
-| Scène du bureau   | — (`Workstation` est une donnée de disposition, sans identité métier propre)                                                                                                                                                                                    | `OfficeLayout`, `Workstation`, `RoomDimensions`, `CameraBounds`, `PanLimits`                     | `clampWorkstationCount` (3 à 6 postes), `computeOfficeLayout`, `computeCameraBounds`, `panCorrection`, `fitZoom`                          | —                                                                                                                                    |
+| Contexte          | Agrégats / entités                                                                                                                                                                                                                                              | Objets-valeur                                                                                                                             | Politiques (services de domaine)                                                                                                                                                                                             | Événements de domaine                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Sessions          | `SessionPool` (racine : sessions actives + agents en arrêt ; `start` refuse ce qu'`admit` refuserait, seule voie de création et de fin d'une session, `markStopping` exige une session terminée) ; `AgentSession` (`finished` garantit un seul événement final) | `SessionSpec`, `TaskUsage`, `AgentActivity`, `TaskRejectionReason`, `TaskFailureReason`                                                   | ordre des refus d'`assign` ; activité d'un appel d'outil (`describeToolUse`) ; activité après résolution d'une demande                                                                                                       | `TaskStarted`, `TaskRejected`, `TaskCompleted`, `TaskFailed`, `AgentActivityChanged`, `AgentSpoke`, `ToolUsed`, `ToolResultReceived` |
+| Permissions       | `PermissionRequest` (règle « la première issue l'emporte », `settle`), rattachée à une `AgentSession`                                                                                                                                                           | `ToolApprovalPolicy`, `ToolDecision`, `PermissionOutcome`                                                                                 | garde d'outil (`decideToolUse` : confinement → fichier auto-exécuté → outil interactif → auto-approuvé → demande) ; `autoApprovedTools`                                                                                      | `PermissionRequested`, `PermissionResolved`                                                                                          |
+| Espace de travail | —                                                                                                                                                                                                                                                               | `WorkspaceRoot` (invariants de `assertWorkspaceRootAllowed`), `WorkingDirectory`, `PathSegments`                                          | appartenance d'un chemin (`isInside`), interdits `.git` et `AUTO_EXECUTED_PATHS`, catalogue des outils fichiers (`FILE_TOOL_PATH_FIELDS`)                                                                                    | —                                                                                                                                    |
+| Connexion         | bridge : `Handshake` (ordre `invalid_message` → `protocol_mismatch` → `invalid_token`) ; web : `BridgeConnection` (`BridgeState`)                                                                                                                               | `PairingToken`, `ProtocolVersion`, `Pairing` (token + port), `RejectionReason`                                                            | refus fatal ou non (`invalid_token`, `protocol_mismatch`) ; backoff                                                                                                                                                          | web : `ConnectionEstablished`, `PairingRejected`, `ConnectionLost`                                                                   |
+| Organisation      | `Office` (racine : nom, dossier de travail, places) ; `Agent` (racine : configuration de session, rôle, apparence, `officeId`) ; `Task` (racine : machine à états) ; `ActivityEntry` (entité append-only)                                                       | `WorkingDirectory` (relatif normalisé), `Seats`, `ToolName`, `ModelId`, `Color`, `TaskFailure`, `TaskLifecycleEvent`, `OrganisationError` | règle d'effectif (`assertSeatAvailable`, places ≥ effectif) ; tâches ouvertes bloquent déplacement et congé ; transitions de tâche (`applyTaskLifecycleEvent`, `approve`, `rework`, `reset`) ; agent et tâche du même bureau | — (les entrées du journal sont écrites par les cas d'usage, dans la même unité de travail que le changement d'état)                  |
+| Scène du bureau   | — (`Workstation` est une donnée de disposition, sans identité métier propre)                                                                                                                                                                                    | `OfficeLayout`, `Workstation`, `RoomDimensions`, `CameraBounds`, `PanLimits`                                                              | `clampWorkstationCount` (3 à 6 postes), `computeOfficeLayout`, `computeCameraBounds`, `panCorrection`, `fitZoom`                                                                                                             | —                                                                                                                                    |
 
 ## Shared kernel et contrats de transport
 
@@ -185,8 +203,9 @@ packages/shared/src/
   domain/          → @open-space/shared/domain     (shared kernel)
     ids.ts           Id
     sessions.ts      AgentActivity, TaskUsage, TaskRejectionReason, TaskFailureReason,
-                     DEFAULT_MAX_CONCURRENT_AGENTS
-    permissions.ts   ToolApprovalPolicy, READ_ONLY_TOOLS, PermissionOutcome, PERMISSION_TIMEOUT_MS
+                     DEFAULT_MAX_CONCURRENT_AGENTS, MODEL_ID_PATTERN (#5)
+    permissions.ts   ToolApprovalPolicy, READ_ONLY_TOOLS, TOOL_NAME_PATTERN (#5), PermissionOutcome,
+                     PERMISSION_TIMEOUT_MS
     organisation.ts  Office, Agent, Task, TaskStatus
     connection.ts    RejectionReason, PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
                      HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS
@@ -221,6 +240,12 @@ packages/shared/src/
   de défaut. `contracts/protocol.ts` réexporte `PROTOCOL_VERSION` : un changement non rétrocompatible
   du protocole se fait toujours dans `contracts/`, et l'incrément de la constante dans
   `domain/connection.ts` fait partie du même `/protocol-change`.
+- **Motifs de validation partagés** (#5) : `TOOL_NAME_PATTERN` et `MODEL_ID_PATTERN` vont dans
+  `shared/domain` pour la même raison que les constantes ci-dessus : un nom d'outil ou de modèle
+  accepté par le web (création d'un agent) mais refusé par le bridge (`task.assign`) ferait échouer
+  chaque lancement. Ce sont des constantes (`RegExp` sans drapeau `g` / `y`), pas une dépendance.
+  Le bridge remplace ses copies locales de `interface/ws/command-parser.ts` par ces constantes
+  (refactor sans changement de comportement, tests existants inchangés).
 - **Spécification de session** : `AgentSessionConfig` reste un DTO de `contracts/` ; le cœur du bridge
   manipule l'objet-valeur `SessionSpec` (`domain/sessions/session-spec.ts` : agent, prompt système,
   outils autorisés, politique d'approbation, modèle, dossier de travail, `maxTurns`), produit par
@@ -357,7 +382,8 @@ src/
 
 ```
 src/
-  app/                          routes uniquement ; importe des composants de features/*/ui
+  app/                          routes uniquement ; importe des composants de features/*/ui et,
+                                pour `app/api/**/route.ts`, les handlers de features/*/interface/http
   features/
     bridge-connection/
       domain/                   pairing.ts (Pairing, isValidPort), backoff.ts (computeBackoff),
@@ -385,8 +411,11 @@ src/
                                 à un échec WebGL), workstation-boxes.ts (pièces du mobilier),
                                 box-instances.tsx (instancing), room.tsx
                       (pas de couche application : YAGNI, la jonction est `computeOfficeLayout(office)`
-                      appelée par l'UI ; un port de lecture du bureau viendra avec #5)
-    agent-sessions/ permissions/ organisation/   (à venir, même découpage)
+                      appelée par l'UI ; la lecture du bureau stocké arrive avec l'issue UI qui
+                      branche la scène sur `GET /api/offices`, pas dans #5)
+    organisation/               voir « Organisation (#5) » : domain, application, infrastructure
+                                (db/, system/), interface/http (route handlers de src/app/api)
+    agent-sessions/ permissions/   (à venir, même découpage)
   security/                     en-têtes HTTP (CSP…) consommés par next.config.ts, fonctions pures
   shared/ui/                    composants d'interface génériques (à venir)
   testing/                      doubles de ports (hors seuil) : FakeBridgeTransport, ManualScheduler (temps
@@ -398,6 +427,456 @@ Règles propres au web : `"use client"` uniquement dans `ui/` (et `app/` si néc
 navigateur ; un hook React est un adapter `ui` qui appelle les cas d'usage, la composition (instanciation
 des adapters) étant dans `compose-*.ts`. Les tests importent les doubles de `src/testing/` par chemin relatif
 (pas d'alias `@/testing`) ; les doubles importent les ports via `@/features/...`.
+
+## Organisation (#5)
+
+- **Statut** : accepté (issue #5, conception) ; Neon réel, déploiement et authentification : #6.
+- **Décision en une phrase** : le contexte Organisation vit dans `apps/web/src/features/organisation`
+  (quatre couches), stocke l'état de l'entreprise dans Postgres via Drizzle (driver `pg`, PGlite pour
+  les tests), l'expose par des route handlers REST locaux validés par zod, et reçoit les fins de
+  session du bridge **relayées par le navigateur**, appliquées de façon idempotente.
+
+### Où vit le contexte
+
+```
+apps/web/
+  drizzle.config.ts             drizzle-kit (schéma, dossier des migrations, DATABASE_URL_UNPOOLED)
+  drizzle/                      migrations SQL générées par `drizzle-kit generate`, versionnées
+                                (+ meta/_journal.json) ; jamais de `drizzle-kit push`
+  scripts/db-seed.ts            point d'entrée du seed (tsx) : racine de composition du CLI
+  src/
+    app/api/                    route handlers (routage seulement) : chaque `route.ts` fait
+                                `await connection()` (GET) puis délègue à interface/http
+      offices/route.ts  offices/[officeId]/route.ts
+      agents/route.ts   agents/[agentId]/route.ts
+      tasks/route.ts    tasks/[taskId]/route.ts  tasks/[taskId]/transitions/route.ts
+      bridge-events/route.ts  activity/route.ts
+    features/organisation/
+      domain/                   office.ts, agent.ts, task.ts (machine à états), task-lifecycle.ts,
+                                activity.ts, staffing.ts (règle d'effectif), working-directory.ts,
+                                errors.ts (OrganisationError), result.ts (Result<T, E>)
+      application/              ports.ts ; un fichier par cas d'usage (voir plus bas)
+      infrastructure/
+        db/                     schema.ts (pgTable), client.ts (Pool pg paresseux),
+                                drizzle-unit-of-work.ts, drizzle-*-repository.ts, mappers.ts
+                                (ligne ⇄ entité) ; tests d'intégration *.test.ts sur PGlite
+        system/                 crypto-id-generator.ts (`crypto.randomUUID()`), system-clock.ts
+      interface/http/           handlers.ts (une fonction par route : `(request, deps) => Response`),
+                                schemas.ts (zod), read-json-body.ts (plafond), guards.ts (hôte,
+                                origine, Content-Type), errors.ts (OrganisationError → HTTP),
+                                dto.ts (entité → JSON), compose-organisation.ts (racine de
+                                composition serveur, `server-only`, paresseuse)
+  src/testing/                  in-memory-organisation.ts (unité de travail et dépôts en mémoire),
+                                sequential-id-generator.ts, organisation-repository-contract.ts
+                                (suite de contrat jouée contre le faux ET contre Drizzle/PGlite) ;
+                                `FakeClock` existant réutilisé (même forme de port)
+```
+
+Règles de lint applicables (blocs de `apps/web/eslint.config.mjs`, prouvés par sondes) :
+
+| Couche                        | Peut                                                                     | Ne peut pas                                                         |
+| ----------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `organisation/domain`         | shared kernel (`@open-space/shared/domain`), son propre domaine          | toute bibliothèque (zod, drizzle…), horloge, aléa, `crypto`         |
+| `organisation/application`    | domaine, ses ports                                                       | drizzle, `pg`, `next/*`, `interface`, `infrastructure`              |
+| `organisation/infrastructure` | drizzle, `pg`, PGlite, `node:*`, domaine, application                    | `interface`, `ui`, `app`                                            |
+| `organisation/interface/http` | zod, `next/server`, infrastructure (composition), application, contracts | drizzle, `pg`, PGlite directement (ils restent derrière les ports)  |
+| `src/app/api/**/route.ts`     | `next/server`, `features/<ctx>/interface`                                | toute `infrastructure`, bibliothèques d'accès aux données           |
+| `ui` (toutes fonctionnalités) | ce qu'elle pouvait déjà                                                  | `infrastructure/db`, `interface`, bibliothèques d'accès aux données |
+
+`compose-organisation.ts` commence par `import "server-only"` (l'import par un composant client
+casse le build) ; aucun test ne l'importe (les tests de handlers injectent leurs dépendances). Il
+n'est **pas** mis dans `infrastructure/db` : hors de la condition `react-server` de Next, le paquet
+lève une erreur à l'import, ce qui casserait les tests PGlite et le script de seed (sous `tsx`).
+`scripts/db-seed.ts` est donc sa propre racine de composition (adapters `db` + `SeedOrganisation`),
+sans passer par `compose-organisation.ts`. Le seuil de couverture de 90 % s'applique tel quel à
+`organisation/domain` et `organisation/application` (glob existant).
+
+### Domaine
+
+Style : objets immuables (`Readonly`) et fonctions pures, comme `office-scene` ; les erreurs
+métier sont des valeurs (`Result<T, OrganisationError>`, `{ ok: true; value } | { ok: false; error }`),
+jamais des exceptions. Les entités **étendent** les types du shared kernel (`Office`, `Agent`,
+`Task` de `@open-space/shared/domain`), qui restent la forme commune :
+
+```ts
+type Timestamps = { readonly createdAt: number; readonly updatedAt: number }; // ms epoch (Clock)
+type Office = Readonly<SharedOffice> & Timestamps;
+type Agent = Readonly<Omit<SharedAgent, "allowedTools">> & {
+  readonly allowedTools: readonly string[];
+} & Timestamps;
+type TaskFailure =
+  | { kind: "failed"; reason: TaskFailureReason; message: string } // task.failed
+  | { kind: "rejected"; reason: TaskRejectionReason; message: string }; // task.rejected
+type Task = Readonly<SharedTask> &
+  Timestamps & {
+    readonly resultTruncated: boolean;
+    readonly failure: TaskFailure | null;
+    readonly usage: TaskUsage | null; // consommation de la dernière session terminée
+  };
+type ActivityEntry = {
+  readonly id: Id;
+  readonly at: number;
+  readonly kind: ActivityKind;
+  readonly officeId: Id | null;
+  readonly agentId: Id | null;
+  readonly taskId: Id | null;
+  readonly message: string; // texte brut, ≤ MAX_ACTIVITY_MESSAGE_LENGTH (500), coupé avec « … »
+};
+```
+
+Identifiants : UUID v4 fournis par le port `IdGenerator` ; instants : port `Clock` (`now(): number`).
+Les fabriques reçoivent `{ id, now }` en paramètre (le domaine ne lit ni l'horloge ni l'aléa).
+
+**Invariants** (chacun = au moins un test de domaine ; les longueurs sont comptées en `String.length`
+après normalisation) :
+
+| Entité / règle        | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Erreur                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `Office.name`         | rogné, 1 à 80 caractères                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `invalid` (`name`)                                             |
+| `WorkingDirectory`    | contrat de confinement du bridge, côté app : refus des caractères de contrôle (U+0000–U+001F, U+007F) et de `\`, refus d'un chemin absolu (`/…`, `~…`, `C:…`) ; découpe sur `/`, segments vides et `.` retirés ; refus de tout segment `..` et `.git` (insensible à la casse) ; résultat non vide (la racine elle-même est refusée : un bureau a son sous-dossier), ≤ 255 caractères ; **valeur stockée normalisée** (`./a//b/` → `a/b`). Pas d'unicité entre bureaux (choix de l'utilisateur) | `invalid` (`workingDirectory`)                                 |
+| `Office.seats`        | entier de `MIN_SEATS` = 3 à `MAX_SEATS` = 6 (alignés sur la scène : `office-scene` importe ces constantes au lieu de dupliquer 3 et 6, son `clampWorkstationCount` reste défensif)                                                                                                                                                                                                                                                                                                             | `invalid` (`seats`)                                            |
+| Effectif              | effectif (agents dont `officeId` = le bureau) ≤ places : recruter ou déplacer vers un bureau plein est refusé ; réduire les places sous l'effectif aussi                                                                                                                                                                                                                                                                                                                                       | `office_full`, `seats_below_headcount`                         |
+| Fermer un bureau      | refusé s'il a encore des agents ou des tâches                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `office_not_empty`                                             |
+| `Agent.name` / `role` | rognés, 1 à 80 caractères                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `invalid` (`name` / `role`)                                    |
+| `systemPrompt`        | ≤ 20 000 caractères, non rogné (vide permis : rien n'est ajouté au prompt système)                                                                                                                                                                                                                                                                                                                                                                                                             | `invalid` (`systemPrompt`)                                     |
+| `allowedTools`        | ≤ 64 noms, chacun conforme à `TOOL_NAME_PATTERN` (shared kernel, même règle que le bridge : pas de `Bash(*)`) ; doublons retirés, ordre conservé                                                                                                                                                                                                                                                                                                                                               | `invalid` (`allowedTools`)                                     |
+| `toolApproval`        | requis, `ask_always` ou `auto_read_only`                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `invalid` (`toolApproval`)                                     |
+| `model`               | rogné ; vide (modèle par défaut) ou conforme à `MODEL_ID_PATTERN` (shared kernel), ≤ 100 caractères                                                                                                                                                                                                                                                                                                                                                                                            | `invalid` (`model`)                                            |
+| `appearance.color`    | `#rrggbb`, stockée en minuscules                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `invalid` (`appearance.color`)                                 |
+| Agent occupé          | déplacer ou congédier un agent ayant des tâches `todo` ou `in_progress` est refusé (les tâches `review` / `done` gardent leur `agentId` comme historique ; au congé, il passe à `null`)                                                                                                                                                                                                                                                                                                        | `agent_has_open_tasks`                                         |
+| `Task.title`          | rogné, 1 à 200 caractères (le prompt envoyé au bridge ne peut donc jamais être vide)                                                                                                                                                                                                                                                                                                                                                                                                           | `invalid` (`title`)                                            |
+| `Task.description`    | ≤ 20 000 caractères                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `invalid` (`description`)                                      |
+| Tâche ↔ agent         | l'agent affecté appartient au bureau de la tâche ; affecter / désaffecter / modifier titre et description : seulement en `todo` ; supprimer : tout statut sauf `in_progress`                                                                                                                                                                                                                                                                                                                   | `agent_not_in_office`, `task_not_editable`, `task_in_progress` |
+| `Task.result`         | coupé à `MAX_TASK_RESULT_LENGTH` = 8 000 (`resultTruncated` mis à `true`), un test d'infrastructure vérifie l'égalité avec `MAX_EVENT_TEXT_LENGTH` ; même plafond pour `failure.message`                                                                                                                                                                                                                                                                                                       | — (troncature, jamais d'erreur)                                |
+| `TaskUsage`           | nombres finis ≥ 0 (sinon l'événement est refusé)                                                                                                                                                                                                                                                                                                                                                                                                                                               | `invalid` (`usage`)                                            |
+
+**Machine à états d'une tâche** (`in_progress` n'est jamais posé à la main : seul le bridge sait
+qu'une session a démarré) :
+
+| Action                               | De            | Vers          | Garde                                                 | Effet                                                      | Source                  |
+| ------------------------------------ | ------------- | ------------- | ----------------------------------------------------- | ---------------------------------------------------------- | ----------------------- |
+| `start(agentId)`                     | `todo`        | `in_progress` | `task.agentId` non nul et égal à `agentId`            | efface `failure`, `result`, `resultTruncated`, `usage`     | `task.started` relayé   |
+| `complete(result, truncated, usage)` | `in_progress` | `review`      | même agent                                            | `result`, `usage`                                          | `task.completed` relayé |
+| `fail(reason, message, usage?)`      | `in_progress` | `todo`        | même agent                                            | `failure = { kind: "failed" … }`, `usage`                  | `task.failed` relayé    |
+| `reject(reason, message)`            | `todo`        | `todo`        | même agent ; `failure` différente de celle déjà posée | `failure = { kind: "rejected" … }`                         | `task.rejected` relayé  |
+| `approve`                            | `review`      | `done`        | —                                                     | —                                                          | utilisateur             |
+| `rework`                             | `review`      | `todo`        | —                                                     | `result` conservé (retour du manager), effacé au démarrage | utilisateur             |
+| `reset`                              | `in_progress` | `todo`        | —                                                     | sortie de secours si la fin de session n'a pas été relayée | utilisateur             |
+
+`done` est terminal. **Idempotence** : `applyTaskLifecycleEvent(task, event, now)` renvoie
+`{ outcome: "applied", task, entry }` ou `{ outcome: "ignored" }` ; un événement dont la garde ne
+tient pas (doublon d'un autre onglet, tâche remise à faire entre-temps, agent différent, rejet
+identique déjà posé) est **ignoré sans erreur ni écriture**. Les actions de l'utilisateur, elles,
+renvoient `invalid_transition` (409) hors de leur ligne.
+
+**Journal d'activité** : append-only, écrit **par les cas d'usage**, dans la même unité de travail
+que le changement d'état qu'il décrit (jamais par un client) : un doublon ignoré n'écrit donc
+rien. `ActivityKind` = `office.opened` | `office.closed` | `agent.hired` | `agent.moved` |
+`agent.dismissed` | `task.created` | `task.assigned` | `task.unassigned` | `task.started` |
+`task.completed` | `task.failed` | `task.rejected` | `task.reset` | `task.approved` |
+`task.reworked` | `task.deleted`. Les renommages et modifications de prompt ne sont pas
+journalisés ; les messages et appels d'outils (`agent.message`, `agent.tool_use`…) ne sont **pas**
+stockés dans #5 (flux temps réel, volumineux, tronqué ; sans identifiant d'événement, plusieurs
+onglets les dupliqueraient). Pas de clé étrangère sur les identifiants d'une entrée : le journal
+survit aux suppressions. Pas de rétention dans #5.
+
+### Application
+
+Ports (`application/ports.ts`), en termes du domaine uniquement :
+
+```ts
+interface OrganisationUnitOfWork {
+  /** Exécute `work` dans une transaction : tout est validé, ou rien (erreur levée = annulation). */
+  run<T>(work: (tx: OrganisationTransaction) => Promise<T>): Promise<T>;
+}
+interface OrganisationTransaction {
+  offices: OfficeRepository;
+  agents: AgentRepository;
+  tasks: TaskRepository;
+  activity: ActivityLogRepository;
+}
+interface OfficeRepository {
+  get(id: Id): Promise<Office | null>;
+  /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
+  getForUpdate(id: Id): Promise<Office | null>;
+  list(): Promise<Office[]>; // ordre de création
+  count(): Promise<number>;
+  save(office: Office): Promise<void>; // insertion ou mise à jour
+  delete(id: Id): Promise<void>;
+}
+interface AgentRepository {
+  get(id: Id): Promise<Agent | null>;
+  getForUpdate(id: Id): Promise<Agent | null>;
+  list(filter?: { officeId?: Id | null }): Promise<Agent[]>;
+  countByOffice(officeId: Id): Promise<number>;
+  save(agent: Agent): Promise<void>;
+  delete(id: Id): Promise<void>;
+}
+interface TaskRepository {
+  get(id: Id): Promise<Task | null>;
+  getForUpdate(id: Id): Promise<Task | null>;
+  list(filter?: { officeId?: Id; agentId?: Id; status?: TaskStatus }): Promise<Task[]>;
+  countOpenByAgent(agentId: Id): Promise<number>; // todo + in_progress
+  countByOffice(officeId: Id): Promise<number>;
+  save(task: Task): Promise<void>;
+  delete(id: Id): Promise<void>;
+}
+interface ActivityLogRepository {
+  append(entry: ActivityEntry): Promise<void>; // ni mise à jour ni suppression
+  /** Antichronologique (at, id) ; `before` : id d'une entrée, renvoie les strictement plus anciennes. */
+  list(query: {
+    officeId?: Id;
+    agentId?: Id;
+    taskId?: Id;
+    before?: Id;
+    limit: number;
+  }): Promise<ActivityEntry[]>;
+}
+interface IdGenerator {
+  newId(): Id;
+} // UUID v4
+interface Clock {
+  now(): number;
+}
+```
+
+**Unité de travail plutôt que des dépôts isolés** : la règle d'effectif lit un bureau et compte des
+agents d'un autre agrégat, puis écrit un agent et une entrée de journal ; l'application d'un
+événement lit une tâche et écrit tâche + journal. Sans transaction, deux recrutements simultanés sur
+la dernière place passent tous les deux, et deux onglets qui relaient le même `task.started`
+journalisent deux fois. Chaque cas d'usage qui écrit ouvre **une** transaction et verrouille
+(`getForUpdate`) la racine qui porte la règle : le bureau (recruter, déplacer, changer les places,
+fermer), l'agent (congédier, déplacer), la tâche (tout changement de statut). Ordre de verrouillage
+fixe pour éviter les interblocages : bureau, puis agent, puis tâche. Les lectures passent aussi par
+`run` (transaction courte, sans verrou).
+
+Cas d'usage (classes à méthode `execute`, comme `bridge-connection`), tous renvoient
+`Promise<Result<…, OrganisationError>>` :
+
+| Cas d'usage                | Entrée                                                   | Règles appliquées                                                                       | Journal                                                          |
+| -------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `OpenOffice`               | `{ name, workingDirectory, seats }`                      | invariants du bureau                                                                    | `office.opened`                                                  |
+| `ListOffices`, `GetOffice` | — / `officeId`                                           | —                                                                                       | —                                                                |
+| `UpdateOffice`             | `officeId`, champs partiels                              | invariants ; places ≥ effectif (bureau verrouillé)                                      | —                                                                |
+| `CloseOffice`              | `officeId`                                               | `office_not_empty`                                                                      | `office.closed`                                                  |
+| `HireAgent`                | config d'agent + `officeId \| null`                      | invariants ; bureau existant (`unknown_reference`), non plein                           | `agent.hired`                                                    |
+| `ListAgents`, `GetAgent`   | filtre `officeId` (`null` = sans bureau) / `agentId`     | —                                                                                       | —                                                                |
+| `UpdateAgent`              | `agentId`, champs partiels hors `officeId`               | invariants                                                                              | —                                                                |
+| `MoveAgent`                | `agentId`, `officeId \| null`                            | effectif du bureau cible ; `agent_has_open_tasks`                                       | `agent.moved`                                                    |
+| `DismissAgent`             | `agentId`                                                | `agent_has_open_tasks` ; `agentId` des tâches restantes → `null`                        | `agent.dismissed`                                                |
+| `CreateTask`               | `{ officeId, title, description, agentId? }`             | invariants ; bureau existant ; agent du même bureau                                     | `task.created` (+ `task.assigned`)                               |
+| `ListTasks`, `GetTask`     | filtre / `taskId`                                        | —                                                                                       | —                                                                |
+| `UpdateTask`               | `taskId`, `{ title?, description? }`                     | `task_not_editable` hors `todo`                                                         | —                                                                |
+| `AssignTask`               | `taskId`, `agentId \| null`                              | `todo` seulement ; agent du même bureau                                                 | `task.assigned` / `task.unassigned`                              |
+| `ChangeTaskStatus`         | `taskId`, `"approve" \| "rework" \| "reset"`             | machine à états                                                                         | `task.approved` / `task.reworked` / `task.reset`                 |
+| `DeleteTask`               | `taskId`                                                 | `task_in_progress`                                                                      | `task.deleted`                                                   |
+| `ApplyTaskLifecycleEvent`  | `TaskLifecycleEvent`                                     | machine à états, idempotente ; tâche inconnue → `not_found`                             | `task.started` / `completed` / `failed` / `rejected` si appliqué |
+| `ListActivity`             | `{ officeId?, agentId?, taskId?, before?, limit ≤ 100 }` | —                                                                                       | —                                                                |
+| `SeedOrganisation`         | —                                                        | sans effet si un bureau existe déjà (idempotent) ; passe par `OpenOffice` / `HireAgent` | via ces cas d'usage                                              |
+
+« Enregistrer un événement d'activité » n'est **pas** un cas d'usage exposé : c'est une brique
+interne (`recordActivity(tx, entry)`) appelée par les cas d'usage ci-dessus.
+
+```ts
+type TaskLifecycleEvent =
+  // domaine (task-lifecycle.ts), traduit du DTO par interface/http
+  | { type: "started"; taskId: Id; agentId: Id }
+  | {
+      type: "completed";
+      taskId: Id;
+      agentId: Id;
+      result: string;
+      resultTruncated: boolean;
+      usage: TaskUsage;
+    }
+  | {
+      type: "failed";
+      taskId: Id;
+      agentId: Id;
+      reason: TaskFailureReason;
+      message: string;
+      usage: TaskUsage | null;
+    }
+  | { type: "rejected"; taskId: Id; agentId: Id; reason: TaskRejectionReason; message: string };
+```
+
+### Infrastructure
+
+- **Driver de production : `pg` (node-postgres) + `drizzle-orm/node-postgres`**, sur la chaîne
+  **poolée** de Neon (`DATABASE_URL`, hôte `-pooler`, PgBouncer en mode transaction). Raisons :
+  transactions interactives et `SELECT … FOR UPDATE` nécessaires à l'unité de travail (impossibles
+  avec `neon-http`, qui n'offre que des lots non interactifs) ; même driver contre le Postgres 16
+  local (vérification) et contre Neon ; recommandé par Vercel avec Fluid compute (pool réutilisé
+  entre invocations ; `attachDatabasePool` de `@vercel/functions` relève du déploiement, #6).
+  `pg` figure dans les `serverExternalPackages` par défaut de Next 16 (non empaqueté). Requêtes
+  sans nom (pas d'instructions préparées nommées) : compatibles PgBouncer.
+- **Pool paresseux** (`infrastructure/db/client.ts`) : créé au premier appel, jamais à l'import,
+  mémorisé sur `globalThis` en développement (rechargement à chaud). `next build` ne lit donc pas
+  `DATABASE_URL` (la page `/` reste statique) ; une variable absente à l'exécution donne une erreur
+  explicite côté serveur et un 500 générique côté client.
+- **Schéma** (`schema.ts`, `drizzle-orm/pg-core`) : `offices`, `agents`, `tasks`, `activity_entries`
+  ; clés `uuid` (générées par l'app, pas par la base) ; horodatages `timestamptz` (convertis en ms
+  par `mappers.ts`) ; `tasks.status` en `text` + contrainte `CHECK` (ou `pgEnum`) sur les quatre
+  statuts ; `agents.allowed_tools` en `text[]` ; `agents.appearance`, `tasks.failure`, `tasks.usage`
+  en `jsonb` ; clés étrangères `agents.office_id → offices` (`ON DELETE RESTRICT`),
+  `tasks.office_id → offices` (`RESTRICT`), `tasks.agent_id → agents` (`ON DELETE SET NULL`) ;
+  aucune clé étrangère sur `activity_entries` ; index `agents(office_id)`, `tasks(office_id,
+status)`, `tasks(agent_id)`, `activity_entries(at DESC, id DESC)` et par `office_id` / `task_id`.
+  Les contraintes SQL sont un filet ; les invariants vivent dans le domaine.
+- **Migrations** : `drizzle-kit generate` produit le SQL dans `apps/web/drizzle/`, commité ;
+  appliqué par `drizzle-kit migrate` (`db:migrate`, sur `DATABASE_URL_UNPOOLED` : connexion
+  directe) ; jamais `push`, jamais de modification manuelle. Quand migrer en production : #6.
+- **Tests d'intégration des dépôts : PGlite** (`@electric-sql/pglite`, Postgres en WASM dans le
+  process) + `drizzle-orm/pglite`, **mêmes migrations** (`migrate` de
+  `drizzle-orm/pglite/migrator` sur `apps/web/drizzle`) : un écart entre schéma et migrations casse
+  les tests. Les dépôts sont écrits contre le type commun `PgDatabase` (les deux drivers en
+  héritent) ; une instance PGlite par fichier de test, tables vidées entre les tests. La suite de
+  contrat `src/testing/organisation-repository-contract.ts` est jouée contre les faux en mémoire et
+  contre Drizzle/PGlite (le faux reste fidèle). Vérification manuelle (PR) avec le Postgres 16 local
+  (`/usr/lib/postgresql/16/bin`) : `db:migrate` puis `db:seed` deux fois.
+- **Seed** : `SeedOrganisation` (application, testé avec les faux) crée 1 bureau (« Open Space »,
+  `open-space`, 6 places) et 3 agents aux couleurs distinctes, modèle par défaut (`""`),
+  `toolApproval` `auto_read_only` ou `ask_always`, `allowedTools` limités à des outils de lecture
+  (jamais `Bash`, `Write` ni `Edit` par défaut). Idempotent : sans effet si un bureau existe.
+  Point d'entrée `scripts/db-seed.ts` (`db:seed`, exécuté par `tsx`).
+- **Variables d'environnement** (noms seulement, documentées dans le README) : `DATABASE_URL`
+  (exécution, poolée), `DATABASE_URL_UNPOOLED` (migrations), noms fournis par l'intégration Neon de
+  Vercel ; aucune pour les tests (PGlite en mémoire).
+
+### Interface (HTTP)
+
+**Route handlers REST, pas de Server Actions dans #5** : une seule entrée HTTP explicite, appelée
+par l'UI (`fetch` même origine) et par le relais des événements ; contrats et codes HTTP testables
+en appelant la fonction de `handlers.ts` avec un `Request`, sans Next ; une seule surface à sécuriser
+en #6. Une issue UI pourra ajouter des Server Actions comme adapters minces des **mêmes** cas
+d'usage si un formulaire en profite.
+
+| Méthode et chemin                                             | Corps / requête                                                                                              | Succès                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| `GET /api/offices`                                            | —                                                                                                            | 200 `{ offices }`                         |
+| `POST /api/offices`                                           | `{ name, workingDirectory, seats }`                                                                          | 201 `{ office }` + `Location`             |
+| `GET /api/offices/{officeId}`                                 | —                                                                                                            | 200 `{ office }`                          |
+| `PATCH /api/offices/{officeId}`                               | sous-ensemble de `{ name, workingDirectory, seats }`                                                         | 200 `{ office }`                          |
+| `DELETE /api/offices/{officeId}`                              | —                                                                                                            | 204                                       |
+| `GET /api/agents?officeId=<uuid>\|none`                       | —                                                                                                            | 200 `{ agents }`                          |
+| `POST /api/agents`                                            | `{ name, role, systemPrompt, allowedTools, toolApproval, model, appearance: { color }, officeId }`           | 201 `{ agent }`                           |
+| `GET /api/agents/{agentId}`                                   | —                                                                                                            | 200 `{ agent }`                           |
+| `PATCH /api/agents/{agentId}`                                 | sous-ensemble des champs ; `officeId` présent ⇒ `MoveAgent`                                                  | 200 `{ agent }`                           |
+| `DELETE /api/agents/{agentId}`                                | —                                                                                                            | 204                                       |
+| `GET /api/tasks?officeId=&agentId=&status=`                   | —                                                                                                            | 200 `{ tasks }`                           |
+| `POST /api/tasks`                                             | `{ officeId, title, description, agentId? }`                                                                 | 201 `{ task }`                            |
+| `GET /api/tasks/{taskId}`                                     | —                                                                                                            | 200 `{ task }`                            |
+| `PATCH /api/tasks/{taskId}`                                   | `{ title?, description?, agentId? }` (`agentId: null` = désaffecter)                                         | 200 `{ task }`                            |
+| `DELETE /api/tasks/{taskId}`                                  | —                                                                                                            | 204                                       |
+| `POST /api/tasks/{taskId}/transitions`                        | `{ action: "approve" \| "rework" \| "reset" }`                                                               | 200 `{ task }`                            |
+| `POST /api/bridge-events`                                     | un `BridgeEvent` `task.started` \| `task.completed` \| `task.failed` \| `task.rejected` (forme du protocole) | 200 `{ outcome: "applied" \| "ignored" }` |
+| `GET /api/activity?officeId=&agentId=&taskId=&before=&limit=` | —                                                                                                            | 200 `{ entries, nextCursor }`             |
+
+- **Validation : zod 4** (déjà présent dans le lockfile, version 4.6.7), **uniquement** dans
+  `interface/http` : objets stricts (`z.strictObject`, clé inconnue = 400), types et champs requis,
+  UUID des segments et filtres. zod ne porte **aucune** règle métier (longueurs, motifs, bornes :
+  domaine), pour ne pas les dupliquer. Le bridge garde sa validation à la main (CLI sans
+  dépendance, quatre commandes) ; ici une quinzaine de corps et requêtes justifient la bibliothèque.
+- **DTO** : JSON camelCase, horodatages en ms epoch (comme le protocole) ; la réponse est construite
+  par `dto.ts` (jamais l'objet de ligne Drizzle).
+- **Erreurs** : corps `{ "error": { "code": string, "message": string, "field"?: string } }`, message
+  en français, sans écho des valeurs reçues ni détail interne. 400 `bad_request` (JSON invalide,
+  forme), 403 `forbidden_host` / `forbidden_origin`, 404 `not_found` (y compris un identifiant de
+  chemin qui n'est pas un UUID : la ressource ne peut pas exister, et Postgres n'a pas à lever
+  d'erreur de cast), 409 `office_full` | `seats_below_headcount` | `office_not_empty` |
+  `agent_has_open_tasks` | `invalid_transition` | `task_not_editable` | `task_in_progress`,
+  413 `payload_too_large`, 415 `unsupported_media_type`, 422 `invalid` (+ `field`) |
+  `unknown_reference` (+ `field`) | `agent_not_in_office`, 500 `internal_error` (journalisé côté
+  serveur), 503 `api_disabled`. La correspondance `OrganisationError` → statut est une table
+  exhaustive (`Record<OrganisationError["code"], number>`) testée.
+- **`cacheComponents`** : la page `/` reste statique (aucune lecture de la base dans #5). Chaque
+  `GET` appelle `await connection()` en première ligne de `route.ts` (sans quoi Next tenterait de
+  le prérendre au build) et répond `Cache-Control: no-store` ; jamais de `"use cache"` sur des
+  données mutables ; `POST` / `PATCH` / `DELETE` ne sont jamais mis en cache.
+
+### Relais des statuts du bridge
+
+**Décision : via l'UI.** Le navigateur reçoit déjà tous les `BridgeEvent` (WebSocket local) ; il
+relaie `task.started`, `task.completed`, `task.failed` et `task.rejected` vers
+`POST /api/bridge-events`. Un endpoint appelé par le bridge est écarté : le bridge est sans état,
+ne connaît ni l'URL de l'app ni un secret partagé, et devrait sortir vers Internet (nouvelle surface,
+nouveau secret à appairer) ; il pourra être reconsidéré après #6 si un relais sans onglet ouvert
+devient nécessaire.
+
+```
+bridge ──task.completed──▶ onglet A ──POST /api/bridge-events──▶ ApplyTaskLifecycleEvent
+       └─────────────────▶ onglet B ──POST /api/bridge-events──▶   (tâche verrouillée)
+                                         A : applied (review + entrée de journal)
+                                         B : ignored (déjà en review, rien n'est écrit)
+```
+
+- **Idempotence (plusieurs onglets)** : l'état de la tâche est la clé de déduplication. La tâche est
+  verrouillée (`getForUpdate`) pendant l'application ; le second relais trouve la transition déjà
+  faite et est ignoré (200 `ignored`). Le journal étant écrit dans la même transaction, il n'a pas
+  de doublon. Aucune élection d'onglet, aucun identifiant d'événement : pas de changement de
+  protocole.
+- **Limites assumées** (à afficher dans l'UI plus tard) : (1) aucun onglet ouvert pendant une fin
+  de session ⇒ événement perdu (le bridge ne rejoue pas les événements de tâche) ⇒ tâche bloquée en
+  `in_progress` ⇒ action `reset` ; (2) un doublon retardé d'une session précédente peut terminer la
+  session suivante de la même tâche si l'utilisateur la relance dans l'intervalle (fenêtre de
+  quelques millisecondes, deux onglets requis) ; le corriger demanderait un identifiant de session
+  dans le protocole (`PROTOCOL_VERSION` + 1), non justifié aujourd'hui.
+- **Routage côté web** : #5 n'introduit **pas** le port de routage des événements dans
+  `bridge-connection` (aujourd'hui `toConnectionSignal` écarte tout ce qui n'est pas un signal de
+  connexion) ni le client HTTP du navigateur : le web n'envoie pas encore `task.assign`, aucun
+  `task.started` ne peut donc concerner une tâche stockée, et ce code ne serait pas testable de
+  bout en bout. #5 livre le côté serveur complet (cas d'usage, endpoint, idempotence testée par
+  deux relais concurrents). L'issue qui envoie `task.assign` depuis l'UI (#8 / #11) ajoute : un
+  port sortant `TaskLifecycleRelay` (application d'un contexte consommateur), un adapter
+  `fetch` (`organisation/infrastructure/http-client/`, autorisé côté UI par le lint), et le
+  routage `BridgeEvent` → contextes dans le transport.
+
+### Sécurité
+
+- **Pas de déploiement public avant #6.** L'API n'a pas d'authentification ; or `allowedTools` et
+  `systemPrompt` stockés sont envoyés au bridge : quiconque peut écrire dans la base peut faire
+  exécuter `Bash` sans demande sur la machine de l'utilisateur au prochain lancement. La base est
+  donc dans la chaîne de confiance du poste local.
+- **Garde minimale, fail-closed** (`interface/http/guards.ts`, appliquée par un enveloppeur de
+  chaque handler, retirée ou remplacée par #6) :
+  1. sur un déploiement Vercel (variable `VERCEL` définie), toute route `/api` répond 503
+     `api_disabled` ;
+  2. l'en-tête `Host` doit désigner `localhost`, `127.0.0.1` ou `[::1]` (403 `forbidden_host`) :
+     protège du DNS rebinding contre le serveur local ;
+  3. méthodes d'écriture : `Origin`, si présent, égal à l'origine de la requête, et
+     `Sec-Fetch-Site`, si présent, égal à `same-origin` (403 `forbidden_origin`) ;
+     `Content-Type: application/json` obligatoire (415), ce qui impose un preflight CORS à toute
+     origine tierce (aucun en-tête CORS n'est émis) ;
+  4. corps plafonné à `MAX_REQUEST_BODY_BYTES` = 128 Kio, lu en flux avec compteur (413 dès le
+     dépassement, `Content-Length` vérifié d'abord) : les route handlers n'ont pas la limite d'1 Mo
+     des Server Actions.
+- **Écoute locale** : `next dev` et `next start` écoutent par défaut sur `0.0.0.0` (doc Next 16,
+  CLI) ; les scripts passent à `-H 127.0.0.1` dans #5 (l'API serait sinon joignable depuis le
+  réseau local).
+- **CSP inchangée** : `connect-src 'self'` couvre les `fetch` même origine vers `/api`.
+- Textes venant du bridge (`result`, `failure.message`) : stockés tels quels (coupés), affichés en
+  texte brut, jamais interprétés (HTML, Markdown).
+
+### Découpage
+
+#5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant
+`feat(…)` :
+
+1. **Domaine** : `working-directory`, `office`, `agent`, `staffing`, `task` (machine à états,
+   `applyTaskLifecycleEvent`), `activity`, `errors` ; `office-scene` importe `MIN_SEATS` /
+   `MAX_SEATS`.
+2. **Application** : ports, faux en mémoire (`src/testing/`) et suite de contrat, cas d'usage.
+3. **Infrastructure** : dépendances, schéma, première migration, dépôts et unité de travail
+   Drizzle, tests PGlite (suite de contrat + verrous), `IdGenerator`, `Clock`.
+4. **Interface** : gardes, lecture plafonnée du corps, schémas zod, handlers testés avec les faux,
+   `route.ts`, composition serveur, scripts `-H 127.0.0.1`.
+5. **Seed** et scripts `db:generate`, `db:migrate`, `db:seed` ; README (variables) ; vérification
+   sur le Postgres 16 local.
+6. **Relais (côté serveur)** : `POST /api/bridge-events`, test des deux relais concurrents.
+
+La case « Le bridge remonte statuts et résultats » est couverte côté serveur ; le branchement du
+navigateur est un écart de périmètre noté sur l'issue et rattaché à #8 / #11. Neon réel
+(intégration Marketplace), migrations en production et authentification : #6.
 
 ## TDD
 

@@ -23,6 +23,15 @@ export type ToolApprovalPolicy = "ask_always" | "auto_read_only";
 export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", "LS"];
 
 /**
+ * Forme d'un nom d'outil accepté dans `allowedTools` : un nom d'outil du SDK seulement (`Read`,
+ * `Bash`, `mcp__serveur__outil`), jamais une règle (`Bash(*)`), une liste séparée par des virgules
+ * ni une valeur commençant par `-`. Règle commune : le web la vérifie à la création d'un agent
+ * (contexte Organisation), le bridge à la réception de `task.assign`. Sans drapeau `g` / `y` :
+ * `test` est sans état.
+ */
+export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_]+$/;
+
+/**
  * Délai laissé à l'utilisateur pour répondre à une `permission.request`. Au-delà, le bridge refuse
  * l'outil à l'agent (qui poursuit sa tâche avec ce refus) et diffuse `permission.resolved` avec
  * `outcome: "timeout"`.

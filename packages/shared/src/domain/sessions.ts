@@ -35,6 +35,14 @@ export interface TaskUsage {
  */
 export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
 
+/**
+ * Forme d'un identifiant de modèle du SDK (`claude-sonnet-4-5`, `opus`, `us.anthropic…:0`) : commence
+ * par un alphanumérique, jamais une option de CLI. La chaîne vide (modèle par défaut du compte) est
+ * acceptée à part, pas par ce motif. Règle commune : le web la vérifie à la création d'un agent
+ * (contexte Organisation), le bridge à la réception de `task.assign`. Sans drapeau `g` / `y`.
+ */
+export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]*$/;
+
 /** Raison typée du refus d'un `task.assign` (aucune session n'a été démarrée). */
 export type TaskRejectionReason =
   /** L'agent exécute déjà une tâche : une seule tâche à la fois par agent, pas de file d'attente. */
