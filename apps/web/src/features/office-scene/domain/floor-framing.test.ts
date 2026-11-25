@@ -99,7 +99,7 @@ describe("framingAreaKey (clé de disposition pour décider du recadrage)", () =
 
   it("change avec un bureau ajouté, un bureau redimensionné ou un autre bureau ciblé", () => {
     const more = computeFloorPlan([input("a", 6), input("b", 4), input("c", 3), input("d", 6)]);
-    const resized = computeFloorPlan([input("a", 3), input("b", 4), input("c", 3)]);
+    const resized = computeFloorPlan([input("a", 6), input("b", 4), input("c", 6)]);
     expect(framingAreaKey(more, null)).not.toBe(framingAreaKey(plan, null));
     expect(framingAreaKey(resized, null)).not.toBe(framingAreaKey(plan, null));
     expect(framingAreaKey(plan, "a")).not.toBe(framingAreaKey(plan, "b"));

@@ -11,7 +11,9 @@ import type { OrganisationApi } from "./organisation-api";
 export type OpenOfficeFailure =
   | { readonly kind: "invalid"; readonly errors: OfficeDraftErrors }
   | { readonly kind: "rejected"; readonly message: string; readonly field?: string }
-  | { readonly kind: "unavailable" };
+  | { readonly kind: "unavailable" }
+  /** Les données ne sont pas prêtes (chargement, indisponibles) : aucun appel n'a été fait. */
+  | { readonly kind: "not_ready" };
 
 /**
  * Cas d'usage (navigateur) : ouvrir un bureau. Les règles du domaine filtrent d'abord la saisie (pas

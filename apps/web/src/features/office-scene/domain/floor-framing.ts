@@ -12,6 +12,31 @@ export interface Framing {
   bounds: CameraBounds;
 }
 
+/** Zone cadrée : emprise de la pièce ciblée, ou de l'étage (sans cible ou cible inconnue). */
+function framingArea(plan: FloorPlan, focusedOfficeId: string | null): Footprint {
+  const focused =
+    focusedOfficeId === null ? undefined : plan.rooms.find((r) => r.officeId === focusedOfficeId);
+  return focused
+    ? {
+        minX: focused.center.x - focused.room.width / 2,
+        maxX: focused.center.x + focused.room.width / 2,
+        minZ: focused.center.z - focused.room.depth / 2,
+        maxZ: focused.center.z + focused.room.depth / 2,
+      }
+    : plan.footprint;
+}
+
+/**
+ * Clé de contenu de la zone cadrée (emprise et hauteur des murs, sans la fenêtre) : un plan
+ * reconstruit à l'identique, ou qui ne change que d'occupants, donne la même clé et ne doit pas
+ * recadrer (la vue de l'utilisateur est conservée).
+ */
+export function framingAreaKey(plan: FloorPlan, focusedOfficeId: string | null): string {
+  const { minX, maxX, minZ, maxZ } = framingArea(plan, focusedOfficeId);
+  const wallHeight = plan.rooms[0]?.room.wallHeight ?? 0;
+  return [minX, maxX, minZ, maxZ, wallHeight].join("|");
+}
+
 /**
  * Cadrage de la caméra : le bureau ciblé (emprise de sa pièce) ou, sans cible ou avec une cible
  * inconnue, l'étage entier. La zone cadrée est traitée comme une grande pièce centrée sur sa propre
@@ -23,16 +48,7 @@ export function computeFraming(
   focusedOfficeId: string | null,
   viewport: { width: number; height: number },
 ): Framing {
-  const focused =
-    focusedOfficeId === null ? undefined : plan.rooms.find((r) => r.officeId === focusedOfficeId);
-  const area: Footprint = focused
-    ? {
-        minX: focused.center.x - focused.room.width / 2,
-        maxX: focused.center.x + focused.room.width / 2,
-        minZ: focused.center.z - focused.room.depth / 2,
-        maxZ: focused.center.z + focused.room.depth / 2,
-      }
-    : plan.footprint;
+  const area = framingArea(plan, focusedOfficeId);
 
   const region: RoomDimensions = {
     width: area.maxX - area.minX,

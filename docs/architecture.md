@@ -930,7 +930,8 @@ côté client dans un `useEffect`).
 - `application/organisation-api.ts` : port `OrganisationApi` (`listOffices`, `listAgents`,
   `createOffice`) et `OrganisationApiFailure` (`unavailable` | `rejected { message, field? }`) ;
   cas d'usage `LoadOrganisation` et `OpenOfficeFromBrowser` (validation du domaine avant l'envoi) ;
-  `OrganisationSession` : état observable (`status` `loading | ready | unavailable`, `offices`,
+  `OrganisationSession` (`openOffice` hors état `ready` : échec `not_ready`, sans appel ni relecture,
+  message « Données indisponibles : réessayez quand la liste est chargée. » ; distinct d'`unavailable`, qui dit que le bureau a peut-être été créé) : état observable (`status` `loading | ready | unavailable`, `offices`,
   `agentsByOffice`, `focusedOfficeId`), `focusOffice`, `showFloor`, `openOffice`, `load`.
   Invariant : `unavailable` ⇒ aucun bureau. **Courses** : un compteur de génération ignore la
   réponse d'un `load` supplanté par un plus récent ; `openOffice` n'ajoute le bureau créé que si le
@@ -985,16 +986,26 @@ restent étanches (`layers/no-cross-context`, jamais désactivée).
   **Ombres** : le frustum d'ombre et la position du soleil viennent de `computeShadowFrustum` (suivent
   l'emprise de l'étage ; `updateProjectionMatrix()` appelé à chaque changement) ; la taille de la
   carte d'ombres reste fixe (2048), donc plus fine sur un grand étage.
+  **Clipping de la caméra** : `computeCameraClipping(footprint)` donne la distance caméra-cible et les
+  plans proche / lointain à partir de l'emprise (la cible peut être n'importe où dans l'emprise et
+  la caméra tourner : tout point est à moins de la diagonale de la cible) ; `CameraRig` rescale la
+  caméra à cette distance (même direction) quand elle change. Minimum 60 (une pièce seule).
 - **Transition de caméra** : cadrage initial direct ; ensuite lissage exponentiel (`approach`) de la
   cible et du zoom dans `useFrame` (sans allocation, `invalidate` tant que ça dure), direct si
   `prefers-reduced-motion`. La logique décidable est dans le domaine (`stepTransition`) : le zoom
   visé est borné à chaque image à la plage du cadrage courant (OrbitControls borne le zoom ; le but
   suit un redimensionnement), la transition s'arrête quand la pose a rejoint l'objectif, quand elle
-  ne bouge plus ou après `MAX_TRANSITION_SECONDS` (1,5 s). Pendant la transition, la plage de zoom
+  ne bouge plus ou après `MAX_TRANSITION_SECONDS` (1,5 s de **temps réel** : `elapsed` cumule le
+  delta brut, seul le pas de lissage est borné à `MAX_FRAME_SECONDS`). Pendant la transition, la plage de zoom
   des contrôles est la plus large des deux cadrages (`zoomRangeDuringTransition`) : le `minZoom` du
   nouveau cadrage ne s'applique qu'à l'arrivée, sans saut de zoom. Pas de correction de pan pendant la
-  transition. Un redimensionnement ne recadre pas, mais **chaque nouveau plan** (bureau créé, agent
-  recruté) recadre : le zoom et le pan de l'utilisateur sont alors écrasés.
+  transition ni pendant la mise en place directe (mouvement réduit) : `createPanKeeper` lit les
+  limites dans une ref à chaque évènement (drei ne rebranche `onChange` qu'après l'effet de
+  cadrage : des limites capturées bloquaient la caméra au bord du bureau quitté). Un
+  redimensionnement ne recadre pas ; un **changement de disposition** (clé de contenu
+  `framingAreaKey` : emprise de la zone cadrée) recadre et écrase zoom et pan de l'utilisateur, mais
+  un plan reconstruit à l'identique ou qui ne change que d'occupants (reconcile, agent recruté) ne
+  recadre pas.
 - **Panneau** : l'en-tête du bureau ciblé (nom, dossier, « Vue d'ensemble ») est collé en haut du
   panneau qui défile (`sticky`), la liste des bureaux défile dessous.
 

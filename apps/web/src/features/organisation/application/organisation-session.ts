@@ -111,11 +111,13 @@ export class OrganisationSession {
    * Ouvre un bureau ; en cas de succès il rejoint l'état sans rechargement (sans agent, vue
    * inchangée) — seulement si les données sont « prêtes » et qu'il n'y est pas déjà. Créé pendant un
    * chargement, il est récupéré par un nouveau chargement (celui en cours a pu partir avant) ; si
-   * les données sont devenues indisponibles, « Réessayer » le fera apparaître. Une création
+   * les données sont devenues indisponibles, « Réessayer » le fera apparaître. Hors état « prêt »,
+   * l'ouverture est refusée sans appel (`not_ready`, distinct d'« indisponible » : rien n'a pu être
+   * créé, la liste n'est pas relue). Une création
    * « indisponible » (délai, réponse perdue) a pu aboutir côté serveur : la liste est relue.
    */
   async openOffice(draft: OfficeDraft): Promise<Result<Office, OpenOfficeFailure>> {
-    if (this.state.status !== "ready") return err({ kind: "unavailable" });
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
     const opened = await this.openOfficeFromBrowser.execute(draft);
     if (!opened.ok) {
       if (opened.error.kind === "unavailable" && this.getState().status === "ready") {

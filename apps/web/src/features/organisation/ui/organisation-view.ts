@@ -44,6 +44,11 @@ export function describeOpenFailure(failure: OpenOfficeFailure): FailureView {
       return isOfficeField(failure.field)
         ? { fields: { [failure.field]: failure.message }, form: null }
         : { fields: {}, form: failure.message };
+    case "not_ready":
+      return {
+        fields: {},
+        form: `${UNAVAILABLE_TITLE} : réessayez quand la liste est chargée.`,
+      };
     case "unavailable":
       return {
         fields: {},

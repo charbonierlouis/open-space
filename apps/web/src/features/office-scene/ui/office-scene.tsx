@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "
 import type { DirectionalLight } from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei";
-import { orbitPosition, panCorrection } from "../domain/camera-bounds";
+import { orbitPosition } from "../domain/camera-bounds";
+import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "../domain/camera-clipping";
+import { createPanKeeper } from "../domain/pan-keeper";
 import {
   createTransitionStep,
   stepTransition,
@@ -14,12 +16,11 @@ import {
 } from "../domain/camera-transition";
 import { computeShadowFrustum } from "../domain/shadow-frustum";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
-import { computeFraming } from "../domain/floor-framing";
+import { computeFraming, framingAreaKey } from "../domain/floor-framing";
 import { BoxInstances } from "./box-instances";
 import { PlacedRoomView } from "./room";
 import { buildWorkstationBoxes } from "./workstation-boxes";
 
-const CAMERA_DISTANCE = 60;
 const NO_ROOMS: readonly OfficeRoomInput[] = [];
 
 export interface OfficeSceneProps {
@@ -60,8 +61,10 @@ function StaticShadows({ plan }: { plan: FloorPlan }) {
  * initial est direct ; les changements de cible ou de disposition sont animés (lissage
  * exponentiel dans `useFrame`, sans allocation), ou directs si l'utilisateur préfère moins de
  * mouvement. Un redimensionnement ne recadre pas (le zoom reste à l'utilisateur), mais en revanche
- * chaque nouveau plan (bureau créé ou agent recruté) recadre : le zoom et le pan de l'utilisateur
- * sont alors écrasés. La transition est bornée (plage de zoom, immobilité, durée maximale).
+ * chaque changement de disposition (bureau créé ou redimensionné, autre cible : clé de contenu
+ * `framingAreaKey`) recadre et écrase le zoom et le pan de l'utilisateur ; un plan reconstruit à
+ * l'identique, ou qui ne change que d'occupants, ne recadre pas. La distance de la caméra et ses plans
+ * proche / lointain suivent l'emprise de l'étage (`computeCameraClipping`). La transition est bornée (plage de zoom, immobilité, durée maximale).
  */
 function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId: string | null }) {
   const size = useThree((state) => state.size);
@@ -76,9 +79,13 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
   useLayoutEffect(() => {
     framingRef.current = framing;
   }, [framing]);
+  const areaKey = framingAreaKey(plan, focusedOfficeId);
+  const clipping = useMemo(() => computeCameraClipping(plan.footprint), [plan]);
+  const { distance, near, far } = clipping;
   const ready = size.width > 0 && size.height > 0;
   const placed = useRef(false);
   const animating = useRef(false);
+  const placing = useRef(false);
   const elapsed = useRef(0);
   // Objets réutilisés à chaque image de la transition (pas d'allocation dans `useFrame`).
   const scratch = useRef({
@@ -87,6 +94,41 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     range: { min: 0, max: 0 } satisfies ZoomRange,
     step: createTransitionStep(),
   });
+
+  // Limites et suspension lues dans des refs à chaque évènement : le gestionnaire reste valable
+  // quand le cadrage change (voir `createPanKeeper`). Créé avant les effets de cadrage.
+  const keepPanRef = useRef<ReturnType<typeof createPanKeeper>>(null);
+  useLayoutEffect(() => {
+    keepPanRef.current = createPanKeeper({
+      pan: () => framingRef.current.bounds.pan,
+      suspended: () => animating.current || placing.current,
+    });
+  }, []);
+
+  // Distance et plans de clipping suivant l'étage : la caméra est éloignée (ou rapprochée) de sa
+  // cible en gardant sa direction, avant le cadrage ci-dessous.
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    const { camera, invalidate } = getState();
+    if (controls) {
+      const { x, y, z } = camera.position;
+      const current = Math.hypot(
+        x - controls.target.x,
+        y - controls.target.y,
+        z - controls.target.z,
+      );
+      if (current > 0) {
+        const scale = distance / current;
+        camera.position.x = controls.target.x + (x - controls.target.x) * scale;
+        camera.position.y = controls.target.y + (y - controls.target.y) * scale;
+        camera.position.z = controls.target.z + (z - controls.target.z) * scale;
+      }
+    }
+    camera.near = near;
+    camera.far = far;
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [distance, near, far, getState]);
 
   useLayoutEffect(() => {
     if (!ready) return;
@@ -100,16 +142,24 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     } else {
       placed.current = true;
       animating.current = false;
+      // `controls.update()` émet `change` alors que drei détient peut-être encore l'ancien
+      // `onChange` : pas de correction de pan pendant la mise en place directe.
+      placing.current = true;
       camera.position.x += target.x - controls.target.x;
       camera.position.z += target.z - controls.target.z;
       controls.target.x = target.x;
       controls.target.z = target.z;
       camera.zoom = zoom;
       camera.updateProjectionMatrix();
-      controls.update();
+      try {
+        controls.update();
+      } finally {
+        placing.current = false;
+      }
     }
     invalidate();
-  }, [plan, focusedOfficeId, ready, getState]);
+    // `areaKey` (contenu) remplace `plan` : le cadrage lui-même est lu dans `framingRef`.
+  }, [areaKey, ready, getState]);
 
   // Plage de zoom des contrôles (après l'effet de cadrage, qui fixe `animating`). Pendant une
   // transition on garde la plus large des deux plages : le `minZoom` du nouveau cadrage ne
@@ -129,8 +179,6 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     const controls = controlsRef.current;
     if (!animating.current || !controls) return;
     const { camera } = state;
-    const dt = Math.min(delta, 0.1);
-    elapsed.current += dt;
     // Le but suit le cadrage courant (la fenêtre a pu changer pendant la transition).
     const { target, zoom, minZoom, bounds } = framingRef.current;
     const { current, goal, range, step } = scratch.current;
@@ -142,7 +190,8 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     goal.zoom = zoom;
     range.min = minZoom;
     range.max = bounds.zoom.max;
-    stepTransition(current, goal, range, dt, elapsed.current, step);
+    stepTransition(current, goal, range, delta, elapsed.current, step);
+    elapsed.current = step.elapsed;
     const { pose } = step;
     camera.position.x += pose.x - controls.target.x;
     camera.position.z += pose.z - controls.target.z;
@@ -161,20 +210,9 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     }
   });
 
-  const { bounds } = framing;
-  const { pan, azimuth, polar } = bounds;
-  // Le pan est borné au cadrage courant : même décalage sur la cible et la caméra. Pas de
-  // correction pendant la transition (la cible traverse alors des zones hors du nouveau cadrage).
+  const { azimuth, polar } = framing.bounds;
   const keepInsideFraming = (event?: OrbitControlsChangeEvent) => {
-    const controls = event?.target;
-    if (!controls || animating.current) return;
-    const { target, object } = controls;
-    const { dx, dz } = panCorrection(target, pan);
-    if (dx === 0 && dz === 0) return;
-    target.x += dx;
-    target.z += dz;
-    object.position.x += dx;
-    object.position.z += dz;
+    if (event?.target) keepPanRef.current?.(event.target);
   };
 
   return (
@@ -259,7 +297,7 @@ const noop = () => {};
 const INITIAL_CAMERA_POSITION = orbitPosition(
   Math.PI / 4,
   Math.acos(1 / Math.sqrt(3)),
-  CAMERA_DISTANCE,
+  MIN_CAMERA_DISTANCE,
 );
 
 /**
