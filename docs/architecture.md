@@ -697,7 +697,7 @@ Cas d'usage (classes à méthode `execute`, comme `bridge-connection`), tous ren
 | `ListOffices`, `GetOffice` | — / `officeId`                                           | —                                                                                                                                                                               | —                                                                                                                     |
 | `UpdateOffice`             | `officeId`, champs partiels                              | invariants ; places ≥ effectif (bureau verrouillé) ; dossier de travail figé tant qu'une tâche du bureau est engagée (`in_progress`, ou `todo` avec agent ; `task_in_progress`) | —                                                                                                                     |
 | `CloseOffice`              | `officeId`                                               | `office_not_empty`                                                                                                                                                              | `office.closed`                                                                                                       |
-| `HireAgent`                | config d'agent + `officeId \| null`                      | invariants ; bureau existant (`unknown_reference`), non plein                                                                                                                   | `agent.hired`                                                                                                         |
+| `HireAgent`                | config d'agent + `officeId \| null`                      | invariants ; bureau existant (`unknown_reference`), non plein ; nom rendu unique dans le bureau (sous verrou)                                                                   | `agent.hired`                                                                                                         |
 | `ListAgents`, `GetAgent`   | filtre `officeId` (`null` = sans bureau) / `agentId`     | —                                                                                                                                                                               | —                                                                                                                     |
 | `UpdateAgent`              | `agentId`, champs partiels hors `officeId`               | invariants                                                                                                                                                                      | —                                                                                                                     |
 | `MoveAgent`                | `agentId`, `officeId \| null`                            | effectif du bureau cible ; `agent_has_open_tasks`                                                                                                                               | `agent.moved` ×2 (départ au bureau source, arrivée au bureau cible ; une seule si l'un des deux est « aucun bureau ») |
@@ -955,7 +955,7 @@ L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existan
 `HireAgent`) : aucun changement de protocole ni de schéma.
 
 - **Catalogue = donnée du domaine** (`domain/recruitment-catalogue.ts`) : `RecruitmentProfile
-{ id, description, approvalTools, draft: AgentDraft }`, 5 profils (Développeur front, Développeur
+{ id, description, expectedApprovalTools, draft: AgentDraft }`, 5 profils (Développeur front, Développeur
   back, Reviewer, Testeur QA, Rédacteur doc), identifiants stables (`frontend-developer`…). Un test
   passe chacun par `hireAgent` (mêmes règles que l'API).
 - **Description** : donnée du CV seulement, **pas** stockée sur l'agent (le rôle et le prompt système
@@ -963,35 +963,49 @@ L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existan
 - **Modèle** : chaîne vide partout (modèle par défaut du compte, règle du domaine) ; aucun identifiant
   de modèle n'est figé, il vieillirait.
 - **Outils et approbation** : côté bridge, `allowedTools` est la liste des outils exécutés **sans
-  demande**, quelle que soit la politique. Les outils d'écriture ou de commande (`WRITING_TOOLS` :
-  `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash`) ne sont donc **jamais** dans `allowedTools`
-  d'un profil : ils sont dans `approvalTools` (affichés sur la carte, « sur approbation »), l'agent
-  les utilise avec une `permission.request` à chaque fois, et tout profil qui en dispose a la
-  politique `ask_always` (tests du catalogue). `allowedTools` = lecture seule (`READ_ONLY_TOOLS`).
+  demande**, quelle que soit la politique, mais il n'y a **aucune liste blanche** : tout autre outil
+  peut être demandé par l'agent et s'exécute si l'utilisateur approuve. Les outils d'écriture ou de
+  commande (`Edit`, `Write`, `Bash`…) ne sont donc **jamais** dans `allowedTools` d'un profil :
+  ils sont dans `expectedApprovalTools` (« outils dont l'usage est prévu, sur approbation »). Ce
+  n'est **pas un plafond** et la carte ne le laisse pas croire : légende « trait plein : exécutés
+  sans demande ; tout autre outil (dont ceux en pointillés) ne s'exécute qu'avec votre approbation,
+  à chaque usage », descriptions formulées en consignes (« Consigne : ne modifie pas les
+  fichiers »), note sur les cartes qui prévoient `Bash` (une commande approuvée a les droits de
+  l'utilisateur ; bac à sable : #33). Tout profil qui prévoit un outil hors lecture seule a la
+  politique `ask_always`, et `allowedTools` ⊆ `READ_ONLY_TOOLS` (tests du catalogue).
   Couleurs distinctes entre elles et de celles du seed ; `STARTER_AGENTS` (équipe de départ du seed)
   reste séparé : autres noms, autre politique, sans description.
 - **Noms** : `uniqueAgentName(base, takenNames)` (`domain/agent-naming.ts`) : « Camille »,
-  « Camille (2) », « Camille (3) »… (premier numéro libre, sans casse, ≤ 80 caractères en coupant la
-  base). L'unicité est celle du bureau ; l'API ne la contrôle pas (deux onglets simultanés peuvent
-  produire un doublon de nom, sans conséquence : l'identité est l'`id`).
+  « Camille (2) », « Camille (3) »… (premier numéro libre, sans casse, après normalisation NFC,
+  ≤ 80 caractères en coupant la base). **Le serveur est l'autorité** : le cas d'usage `HireAgent`
+  applique `uniqueAgentName` aux noms des agents du bureau cible **sous le verrou du bureau** (déjà
+  pris, `FOR UPDATE`), donc deux recrutements concurrents du même profil (deux onglets) donnent
+  « Rose » et « Rose (2) » (test de concurrence sur Postgres réel). La réponse 201 renvoie le nom
+  final, que le client affiche. Le client calcule aussi un nom (cas d'usage `HireFromCatalogue`)
+  pour que la requête soit déjà correcte dans le cas courant. **Limite** : l'unicité vaut au
+  **recrutement**, par bureau ; un déplacement d'agent ou un renommage ne la vérifie pas (deux
+  agents peuvent alors porter le même nom, sans conséquence : l'identité est l'`id`). Les agents sans
+  bureau et le seed (noms déjà distincts) ne sont pas modifiés.
 - **Postes libres** : `freeSeats(office, headcount)` (`domain/staffing.ts`). Le poste exact n'est pas
   choisi : l'agent prend le premier poste libre de la scène (ordre de recrutement, #14).
 - **Cas d'usage `HireFromCatalogue`** (`application/hire-from-catalogue.ts`) derrière le port
   `OrganisationApi.hireAgent` : profil inconnu, bureau plein (`office_full` du domaine, sans appel),
   nom unique, puis appel ; refus 4xx de l'API (`rejected` avec `code`, `message`, `field?`),
-  réseau, délai, 5xx : `unavailable`. L'adapter `fetch` factorise le POST de `createOffice` et valide
+  réseau, délai, 5xx : `unavailable`. Le port `OrganisationApi` exige que chaque appel se termine en
+  **temps borné** (l'adapter pose un `AbortSignal.timeout`) : la file de recrutements attend chaque appel. L'adapter `fetch` factorise le POST de `createOffice` et valide
   la réponse (même validation d'agent que les lectures).
 - **Session** : `OrganisationSession.hireAgent(profileId, officeId)` : hors état « prêt » `not_ready`
   sans appel ; l'agent rejoint `agentsByOffice` sans rechargement (pas de doublon ; recruté pendant
-  un chargement : nouveau chargement ; bureau disparu : ignoré) ; `unavailable` ou `office_full`
-  venant de l'API (état périmé) : relecture silencieuse. Les recrutements d'une session passent **un
-  par un** (noms et postes libres relus à chaque fois).
+  un chargement : nouveau chargement ; bureau disparu : ignoré) ; `unavailable`, `office_full` ou
+  `unknown_reference` (bureau supprimé) venant de l'API (état périmé) : relecture silencieuse. Les
+  recrutements d'une session passent **un par un** (noms et postes libres relus à chaque fois) ; un
+  échec, un refus ou une promesse rejetée ne bloque pas les suivants (tests).
 - **UI** : `ui/recruitment-agency.tsx` (monté dans `OrganisationPanel`) ; logique d'affichage dans le
-  module pur `ui/recruitment-view.ts` (`profileCard`, `officeChoices`, `defaultOfficeChoice`,
+  module pur `ui/recruitment-view.ts` (`profileCard`, `attemptHire` (un rejet devient « indisponible »), `officeChoices`, `defaultOfficeChoice`,
   `describeHireFailure`, `agencyAvailability`). Cartes de CV (nom, rôle, description, outils, modèle,
   couleur), « Recruter » → liste des bureaux avec leurs postes libres (pleins désactivés ; bureau
   ciblé présélectionné s'il a de la place) → confirmation → message de succès (`role="status"`,
-  focus) ; erreurs en `role="alert"` avec focus ; désactivée avec un message si `status !== "ready"`.
+  focus) ; erreurs en `role="alert"` avec focus ; Échap ferme le formulaire (focus rendu à « Recruter ») ; « Confirmer » désactivé sans bureau sélectionnable ; désactivée avec un message si `status !== "ready"`.
   La scène n'a rien à changer : l'agent y apparaît par les données (`useOrganisation()`).
 
 ### Scène de l'étage (#14)

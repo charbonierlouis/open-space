@@ -5,7 +5,9 @@ import { flushSync } from "react-dom";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { useOrganisation } from "./organisation-provider";
 import {
+  APPROVAL_LEGEND,
   agencyAvailability,
+  attemptHire,
   defaultOfficeChoice,
   describeHireFailure,
   hireSuccessMessage,
@@ -51,13 +53,20 @@ export function RecruitmentAgency() {
     setSuccess(null);
   };
 
+  // Échap ferme le formulaire et rend le focus au bouton « Recruter » de la carte.
+  const closeForm = (profileId: string) => {
+    flushSync(() => setChoosing(null));
+    document.getElementById(`${uid}-${profileId}-recruit`)?.focus();
+  };
+
   const confirm = async (event: FormEvent, profileId: string) => {
     event.preventDefault();
     if (selected === null) return;
     setPending(true);
     setError(null);
     setSuccess(null);
-    const result = await hireAgent(profileId, selected);
+    // Jamais bloqué : un rejet devient « indisponible » ; `pending` revient toujours à false.
+    const result = await attemptHire(() => hireAgent(profileId, selected));
     if (result.ok) {
       const officeName = offices.find((office) => office.id === selected)?.name ?? "";
       // Le formulaire disparaît : le focus passe au message de succès.
@@ -110,9 +119,7 @@ export function RecruitmentAgency() {
       <div id={`${uid}-list`} hidden={!shown}>
         {shown && (
           <>
-            <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">
-              Outils en pointillés : l&apos;agent vous demande l&apos;approbation à chaque usage.
-            </p>
+            <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{APPROVAL_LEGEND}</p>
             <ul className="flex flex-col gap-2">
               {CARDS.map((card) => {
                 const isChoosing = choosing === card.id;
@@ -144,23 +151,27 @@ export function RecruitmentAgency() {
                           <li
                             key={tool.name}
                             className={`rounded border px-1.5 py-0.5 font-mono text-xs ${
-                              tool.needsApproval
+                              tool.onApproval
                                 ? "border-dashed border-amber-600 text-amber-900 dark:border-amber-500 dark:text-amber-300"
                                 : "border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
                             }`}
                           >
                             {tool.name}
-                            {tool.needsApproval && (
-                              <span className="sr-only"> (sur approbation)</span>
-                            )}
+                            {tool.onApproval && <span className="sr-only"> (sur approbation)</span>}
                           </li>
                         ))}
                       </ul>
+                      {card.bashNote && (
+                        <p className="text-xs text-amber-900 dark:text-amber-300">
+                          {card.bashNote}
+                        </p>
+                      )}
                       <p className="text-xs text-zinc-600 dark:text-zinc-400">
                         Modèle : {card.model}
                       </p>
                       <button
                         type="button"
+                        id={`${uid}-${card.id}-recruit`}
                         aria-expanded={isChoosing}
                         aria-controls={`${uid}-${card.id}-form`}
                         aria-label={`Recruter ${card.name}, ${card.role}`}
@@ -173,6 +184,12 @@ export function RecruitmentAgency() {
                         {isChoosing && (
                           <form
                             onSubmit={(event) => void confirm(event, card.id)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape" && !pending) {
+                                event.stopPropagation();
+                                closeForm(card.id);
+                              }
+                            }}
                             aria-label={`Recruter ${card.name}`}
                           >
                             <fieldset
@@ -219,12 +236,16 @@ export function RecruitmentAgency() {
                                 {error}
                               </p>
                               <div className="flex gap-2">
-                                <button type="submit" className={primary}>
+                                <button
+                                  type="submit"
+                                  disabled={selected === null}
+                                  className={primary}
+                                >
                                   {pending ? "Recrutement…" : "Confirmer le recrutement"}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setChoosing(null)}
+                                  onClick={() => closeForm(card.id)}
                                   className={outline}
                                 >
                                   Annuler

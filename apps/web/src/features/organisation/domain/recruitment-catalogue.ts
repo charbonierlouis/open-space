@@ -12,22 +12,14 @@ export interface RecruitmentProfile {
   /** Présentation affichée sur la carte de CV. */
   readonly description: string;
   /**
-   * Outils d'écriture ou de commande que l'agent peut utiliser **sur approbation** de l'utilisateur.
-   * Ils ne figurent volontairement pas dans `draft.allowedTools` : côté bridge, `allowedTools` est
-   * la liste des outils exécutés SANS demande, quelle que soit la politique.
+   * Outils d'écriture ou de commande dont l'usage est **prévu, sur approbation** de l'utilisateur.
+   * Ce n'est pas un plafond : le bridge n'a pas de liste blanche, tout outil hors `allowedTools`
+   * peut être demandé et s'exécute si l'utilisateur approuve. Ils ne figurent volontairement pas
+   * dans `draft.allowedTools` : côté bridge, c'est la liste des outils exécutés SANS demande.
    */
-  readonly approvalTools: readonly string[];
+  readonly expectedApprovalTools: readonly string[];
   readonly draft: AgentDraft;
 }
-
-/** Outils qui modifient des fichiers ou lancent des commandes : jamais en exécution automatique. */
-export const WRITING_TOOLS: readonly string[] = [
-  "Edit",
-  "MultiEdit",
-  "NotebookEdit",
-  "Write",
-  "Bash",
-];
 
 const reading = [...READ_ONLY_TOOLS];
 
@@ -41,7 +33,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     id: "frontend-developer",
     description:
       "Construit les interfaces : composants, accessibilité, responsive. Lit le code existant avant de le modifier et vérifie son travail en lançant les tests.",
-    approvalTools: ["Edit", "Write", "Bash"],
+    expectedApprovalTools: ["Edit", "Write", "Bash"],
     draft: {
       name: "Camille",
       role: "Développeur front",
@@ -57,7 +49,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     id: "backend-developer",
     description:
       "Conçoit les API, les données et la logique métier. Écrit d'abord le test, puis le code, et garde les migrations et les contrats compatibles.",
-    approvalTools: ["Edit", "Write", "Bash"],
+    expectedApprovalTools: ["Edit", "Write", "Bash"],
     draft: {
       name: "Basile",
       role: "Développeur back",
@@ -72,8 +64,8 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   {
     id: "reviewer",
     description:
-      "Relit le code en lecture seule : bugs, risques de sécurité, incohérences, tests manquants. Ne modifie jamais un fichier.",
-    approvalTools: [],
+      "Relit le code : bugs, risques de sécurité, incohérences, tests manquants. Consigne : ne modifie pas les fichiers.",
+    expectedApprovalTools: [],
     draft: {
       name: "Rose",
       role: "Reviewer",
@@ -88,8 +80,8 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   {
     id: "qa-tester",
     description:
-      "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Ne modifie pas le code.",
-    approvalTools: ["Bash"],
+      "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Consigne : ne modifie pas le code.",
+    expectedApprovalTools: ["Bash"],
     draft: {
       name: "Quentin",
       role: "Testeur QA",
@@ -104,8 +96,8 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   {
     id: "documentation-writer",
     description:
-      "Rédige et met à jour la documentation : README, guides, commentaires. Reste fidèle au code lu et n'invente rien.",
-    approvalTools: ["Edit", "Write"],
+      "Rédige et met à jour la documentation : README, guides, commentaires. Consigne : ne touche qu'à la documentation, reste fidèle au code lu et n'invente rien.",
+    expectedApprovalTools: ["Edit", "Write"],
     draft: {
       name: "Dorothée",
       role: "Rédacteur doc",
@@ -121,7 +113,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
 
 /** Tous les outils du profil (sans demande d'abord, puis sur approbation), sans doublon. */
 export function profileTools(profile: RecruitmentProfile): readonly string[] {
-  return [...new Set([...profile.draft.allowedTools, ...profile.approvalTools])];
+  return [...new Set([...profile.draft.allowedTools, ...profile.expectedApprovalTools])];
 }
 
 export function findRecruitmentProfile(id: string): RecruitmentProfile | undefined {

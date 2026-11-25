@@ -156,7 +156,7 @@ export class OrganisationSession {
    * appel ; agent déjà présent (récupéré par un chargement) non dupliqué ; agent recruté pendant un
    * chargement récupéré par un nouveau chargement ; bureau disparu entre-temps ignoré. Les
    * recrutements s'exécutent l'un après l'autre (noms et postes libres relus à chaque fois). Un
-   * refus `office_full` de l'API (état périmé) ou un échec « indisponible » (l'agent a pu être
+   * refus `office_full` ou `unknown_reference` de l'API (état périmé) ou un échec « indisponible » (l'agent a pu être
    * recruté) relit la liste en silence.
    */
   hireAgent(profileId: string, officeId: Id): Promise<Result<Agent, HireFromCatalogueFailure>> {
@@ -195,13 +195,14 @@ export class OrganisationSession {
     });
     if (!hired.ok) {
       const { error } = hired;
-      // Relu quand l'API en sait plus que nous : « indisponible » (l'agent a pu être recruté) ou
-      // `office_full` alors que notre état voyait encore un poste libre (état périmé).
+      // Relu quand l'API en sait plus que nous : « indisponible » (l'agent a pu être recruté),
+      // `office_full` alors que notre état voyait encore un poste libre, ou `unknown_reference`
+      // (bureau supprimé côté serveur) : état périmé.
       const stale =
         error.kind === "unavailable" ||
         (error.kind === "rejected" &&
-          error.code === "office_full" &&
-          freeSeats(office, colleagues.length) > 0);
+          (error.code === "unknown_reference" ||
+            (error.code === "office_full" && freeSeats(office, colleagues.length) > 0)));
       if (stale && this.getState().status === "ready") await this.reconcile();
       return hired;
     }

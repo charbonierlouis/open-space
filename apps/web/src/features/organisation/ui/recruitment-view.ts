@@ -1,8 +1,10 @@
 import type { Id } from "@open-space/shared/domain";
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type { OrganisationStatus } from "../application/organisation-session";
+import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import { profileTools, type RecruitmentProfile } from "../domain/recruitment-catalogue";
+import { err, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
 import { freeSeats } from "../domain/staffing";
 import { UNAVAILABLE_TITLE } from "./organisation-view";
@@ -13,13 +15,29 @@ export interface ProfileCard {
   readonly name: string;
   readonly role: string;
   readonly description: string;
-  /** Outils, ceux exécutés sans demande d'abord ; `needsApproval` : validation à chaque usage. */
-  readonly tools: readonly { readonly name: string; readonly needsApproval: boolean }[];
+  /**
+   * Outils, ceux exécutés sans demande d'abord ; `onApproval` : usage prévu sur approbation (ce
+   * n'est pas un plafond : tout autre outil demande aussi l'approbation).
+   */
+  readonly tools: readonly { readonly name: string; readonly onApproval: boolean }[];
+  /** Mise en garde sur `Bash` pour les profils qui le prévoient, sinon `null`. */
+  readonly bashNote: string | null;
   readonly model: string;
   readonly color: string;
 }
 
 export const DEFAULT_MODEL_LABEL = "Modèle par défaut";
+
+/**
+ * Légende des outils. Le bridge n'a pas de liste blanche : les pointillés disent ce que l'agent
+ * est censé utiliser, pas ce qu'il lui est interdit de demander.
+ */
+export const APPROVAL_LEGEND =
+  "Trait plein : outils exécutés sans demande. Tout autre outil (dont ceux en pointillés) ne s'exécute qu'avec votre approbation, à chaque usage.";
+
+/** Une commande approuvée n'est pas confinée : elle a les droits de l'utilisateur (bac à sable : #33). */
+export const BASH_NOTE =
+  "Bash : une commande que vous approuvez s'exécute avec vos droits d'utilisateur (bac à sable prévu : #33).";
 
 export function profileCard(profile: RecruitmentProfile): ProfileCard {
   const { draft } = profile;
@@ -30,8 +48,9 @@ export function profileCard(profile: RecruitmentProfile): ProfileCard {
     description: profile.description,
     tools: profileTools(profile).map((name) => ({
       name,
-      needsApproval: !draft.allowedTools.includes(name),
+      onApproval: !draft.allowedTools.includes(name),
     })),
+    bashNote: profile.expectedApprovalTools.includes("Bash") ? BASH_NOTE : null,
     model: draft.model === "" ? DEFAULT_MODEL_LABEL : draft.model,
     color: draft.appearance.color,
   };
@@ -68,6 +87,20 @@ export function defaultOfficeChoice(
 ): Id | null {
   const open = choices.filter((choice) => !choice.full);
   return (open.find((choice) => choice.id === focusedOfficeId) ?? open[0])?.id ?? null;
+}
+
+/**
+ * Lance un recrutement sans jamais laisser l'appelant bloqué : une promesse rejetée (adapter hors
+ * contrat) devient un échec « indisponible ».
+ */
+export async function attemptHire(
+  hire: () => Promise<Result<Agent, HireFromCatalogueFailure>>,
+): Promise<Result<Agent, HireFromCatalogueFailure>> {
+  try {
+    return await hire();
+  } catch {
+    return err({ kind: "unavailable" });
+  }
 }
 
 /** Message affiché après un recrutement refusé ou impossible. */

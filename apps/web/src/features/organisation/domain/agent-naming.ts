@@ -1,11 +1,11 @@
 import { MAX_NAME_LENGTH } from "./entity";
 
-const key = (name: string) => name.trim().toLowerCase();
+const key = (name: string) => name.normalize("NFC").trim().toLowerCase();
 
 /**
  * Nom d'un agent recruté dans un bureau où `takenNames` sont déjà pris : le nom de base s'il est
- * libre, sinon « Camille (2) », « Camille (3) »… (premier numéro libre). Comparaison sans casse ni
- * espaces autour ; la longueur maximale d'un nom est respectée en coupant le nom de base.
+ * libre, sinon « Camille (2) », « Camille (3) »… (premier numéro libre). Comparaison sans casse, sans espaces autour
+ * et après normalisation Unicode NFC ; la longueur maximale d'un nom est respectée en coupant le nom de base.
  */
 export function uniqueAgentName(baseName: string, takenNames: readonly string[]): string {
   const base = baseName.trim();
