@@ -20,20 +20,21 @@ import {
 } from "./recruitment-view";
 
 const btn =
-  "rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50";
+  "rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] disabled:cursor-not-allowed disabled:opacity-50";
 const outline = `${btn} border border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800`;
-const primary = `${btn} bg-blue-600 text-white hover:bg-blue-700`;
+const primary = `${btn} bg-[#4F46E5] text-white hover:bg-[#4338CA]`;
 const CARDS = RECRUITMENT_CATALOGUE.map(profileCard);
 
 /**
  * Agence de recrutement : cartes de CV des profils du catalogue ; « Recruter » propose les bureaux
  * avec leurs postes libres (bureaux pleins désactivés), puis confirme. Désactivée tant que les
- * bureaux ne sont pas chargés (indisponible : message, sans erreur bloquante).
+ * bureaux ne sont pas chargés (indisponible : message, sans erreur bloquante). `alwaysOpen` : les
+ * cartes sont affichées d'emblée, sans bouton de dépli (fenêtre « Boutique »).
  */
-export function RecruitmentAgency() {
+export function RecruitmentAgency({ alwaysOpen = false }: { alwaysOpen?: boolean }) {
   const { status, offices, agentsByOffice, focusedOffice, hireAgent } = useOrganisation();
   const uid = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(alwaysOpen);
   const [choosing, setChoosing] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   // Profil dont le recrutement est en cours, et échec rattaché au profil soumis (jamais à la carte ouverte).
@@ -98,17 +99,19 @@ export function RecruitmentAgency() {
 
   return (
     <section aria-label="Agence de recrutement" className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={shown}
-        aria-controls={`${uid}-list`}
-        aria-describedby={availability.message ? `${uid}-unavailable` : undefined}
-        disabled={!availability.enabled}
-        onClick={() => setOpen((current) => !current)}
-        className={`${outline} self-start`}
-      >
-        {shown ? "Fermer l'agence de recrutement" : "Agence de recrutement"}
-      </button>
+      {!alwaysOpen && (
+        <button
+          type="button"
+          aria-expanded={shown}
+          aria-controls={`${uid}-list`}
+          aria-describedby={availability.message ? `${uid}-unavailable` : undefined}
+          disabled={!availability.enabled}
+          onClick={() => setOpen((current) => !current)}
+          className={`${outline} self-start`}
+        >
+          {shown ? "Fermer l'agence de recrutement" : "Agence de recrutement"}
+        </button>
+      )}
       {availability.message && (
         <p
           id={`${uid}-unavailable`}
@@ -203,6 +206,8 @@ export function RecruitmentAgency() {
                             onSubmit={(event) => void confirm(event, card.id)}
                             onKeyDown={(event) => {
                               if (event.key === "Escape" && !pending) {
+                                // Sans preventDefault, le <dialog> parent se fermerait aussi (événement `cancel`).
+                                event.preventDefault();
                                 event.stopPropagation();
                                 closeForm(card.id);
                               }
@@ -222,7 +227,7 @@ export function RecruitmentAgency() {
                                     id={`${uid}-office`}
                                     value={selected ?? ""}
                                     onChange={(event) => setPicked(event.target.value)}
-                                    className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                                    className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                                   >
                                     {choices.map((choice) => (
                                       <option

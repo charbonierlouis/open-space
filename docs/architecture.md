@@ -407,8 +407,10 @@ src/
                                 (CameraBounds, computeCameraBounds, panCorrection, fitZoom),
                                 default-office.ts (DEFAULT_SEATS), floor-plan.ts (OfficeRoomInput,
                                 computeFloorPlan : étage), floor-framing.ts (computeFraming),
-                                camera-transition.ts (approach), room-label.ts (roomLabelText)
-      ui/                       office-scene.tsx (Canvas R3F), office-scene-backdrop.tsx (chargement
+                                camera-transition.ts (approach), room-label.ts (roomLabelText),
+                                camera-zoom.ts (stepZoom), camera-commands.ts (CameraCommands)
+      ui/                       office-scene.tsx (Canvas R3F), camera-controls.tsx (boutons flottants),
+                                office-scene-backdrop.tsx (chargement
                                 dynamique sans SSR), office-scene-error-boundary.tsx (la page survit
                                 à un échec WebGL), workstation-boxes.ts (pièces du mobilier),
                                 box-instances.tsx (instancing), room.tsx
@@ -418,7 +420,8 @@ src/
                                 (db/, system/), interface/http (route handlers de src/app/api)
     agent-sessions/ permissions/   (à venir, même découpage)
   security/                     en-têtes HTTP (CSP…) consommés par next.config.ts, fonctions pures
-  shared/ui/                    composants d'interface génériques (à venir)
+  shared/ui/                    composants génériques : icons.tsx, modal-window.tsx (<dialog>),
+                                focus-wrap.ts (piège à focus pur) — voir « Coque de la page (#41) »
   testing/                      doubles de ports (hors seuil) : FakeBridgeTransport, ManualScheduler (temps
                                 virtuel), FakeClock, FixedRandom, InMemoryPairingStore, FakeBridgeEndpoint
 ```
@@ -1072,8 +1075,64 @@ restent étanches (`layers/no-cross-context`, jamais désactivée).
   `framingAreaKey` : emprise de la zone cadrée) recadre et écrase zoom et pan de l'utilisateur, mais
   un plan reconstruit à l'identique ou qui ne change que d'occupants (reconcile, agent recruté) ne
   recadre pas.
-- **Panneau** : l'en-tête du bureau ciblé (nom, dossier, « Vue d'ensemble ») est collé en haut du
-  panneau qui défile (`sticky`), la liste des bureaux défile dessous.
+- **Panneau** : l'en-tête du bureau ciblé (nom, dossier, « Vue d'ensemble ») est en haut de la
+  fenêtre « Bureaux » ; la pilule flottante du bureau ciblé le remplace hors fenêtre (voir « Coque de
+  la page (#41) »).
+
+### Coque de la page (#41)
+
+La page `/` (toujours statique, `○`) est une scène plein écran avec une coque flottante : aucun
+panneau fixe ne la recouvre, seuls l'en-tête, la barre d'actions, les boutons de caméra et la pilule
+du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844).
+
+- **Composition dans `src/app/shell/`** (le seul endroit qui connaît tous les contextes) :
+  `app-shell.tsx` (`"use client"`), `shell-header.tsx`, `action-bar.tsx`. `page.tsx` reste un Server
+  Component qui monte `OrganisationProvider`, `BridgeConnectionProvider` et `AppShell`. Les composants
+  de présentation restent dans leur contexte : `bridge-connection/ui/connection-pill.tsx`,
+  `organisation/ui/focused-office-pill.tsx` (+ `recruitment-agency` / `organisation-panel`
+  réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
+  (icônes SVG, fenêtre modale, piège à focus) vivent dans `src/shared/ui/`.
+- **Une seule connexion au bridge** : `BridgeConnectionProvider` appelle `useBridgeConnection` une
+  fois ; la pastille et la fenêtre de connexion (`BridgeStatusPanel`, désormais sans position fixe ni
+  dépliant) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
+  l'ouverture de la fenêtre.
+- **État des fenêtres = état d'UI pur** (`app/shell/open-panel.ts`, testé) : `OpenPanel = "shop" |
+"offices" | "connection" | "settings" | null` et `panelReducer` (`open` remplace la fenêtre
+  ouverte : jamais deux à la fois ; `close` ; `toggle`), plus `PANEL_VIEWS` (titres et sous-titres).
+  Le focus à rendre vit dans `AppShell` (élément déclencheur gardé en état : Safari ne focalise pas un
+  bouton au clic, `document.activeElement` ne serait pas fiable) et un effet le refocalise quand
+  `openPanel` redevient `null`.
+- **Fenêtre** (`shared/ui/modal-window.tsx`) : élément natif `<dialog>` + `showModal()` (reste de la
+  page inerte, focus initial dans la fenêtre sur « Fermer », `::backdrop` assombri, `aria-labelledby`).
+  Échap passe par l'événement `cancel` (`preventDefault` + `onClose`, l'état restant dans React), le
+  clic sur le fond par `event.target === dialog` (le contenu remplit le `<dialog>`). Le focus est en
+  plus piégé à la main (`wrapFocusIndex`, fonction pure testée : Tab / Maj+Tab bouclent) pour ne pas
+  laisser Tab partir dans l'interface du navigateur. Sous 640 px : feuille du bas (poignée, 85vh,
+  défilement interne, animation `sheet-up` désactivée par `prefers-reduced-motion`). La fenêtre n'est
+  montée que lorsqu'elle est ouverte. Un champ qui gère Échap lui-même (formulaire de recrutement)
+  appelle `preventDefault` sur la touche, sinon le `<dialog>` se fermerait aussi.
+- **Commandes de caméra** (`office-scene/domain/camera-commands.ts`, `camera-zoom.ts`) : l'API
+  publique de la scène est une prop `cameraCommands: CameraCommandChannel` de `OfficeScene` /
+  `OfficeSceneBackdrop` ; `createCameraCommands()` renvoie un canal pur (`zoomIn()`, `zoomOut()`,
+  `fit()` côté appelant, `subscribe` côté scène ; commandes sans abonné ignorées). `CameraRig`
+  s'y abonne : le zoom applique `stepZoom` (pas ×1,25, **borné par la plage `minZoom` / `maxZoom` du
+  cadrage courant** lue sur les contrôles) ; « tout l'étage » incrémente une demande de recadrage
+  rejouée par l'effet de cadrage existant (donc animée, ou directe sous `prefers-reduced-motion`).
+  `AppShell` compose « Voir tout l'étage » = `showFloor()` + `commands.fit()` : les deux sont groupés
+  dans le même rendu, le recadrage vise donc l'étage même quand un bureau était ciblé.
+- **En-tête** : nom (`h1`, « Open Space » en texte masqué pour le titre de la page), résumé
+  (`header-summary.ts`, pur, testé) et pastille (`connection-pill-view.ts`, pur, testé : « Ordinateur
+  relié » seulement quand `connected`). **Aucune donnée inventée** : l'app ne connaît pas encore
+  l'activité des agents, le résumé affiche « N agents » et omet « N au travail » (`working: null`) ;
+  « tâches finies aujourd'hui » est omis de même. Le nom « Mon entreprise » est fixe (pas de modèle
+  d'entreprise) et n'est pas un bouton (il n'aurait aucune action).
+- **Interface claire uniquement** : la variante Tailwind `dark:` est désactivée
+  (`@custom-variant dark` sur `.dark`, jamais posée), la maquette n'ayant pas de thème sombre et les
+  fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
+  la CSP n'a pas besoin de `font-src` externe). Fond de scène `#2E2A45` (la scène et son conteneur).
+- **Contenu provisoire des fenêtres** : Boutique = `RecruitmentAgency alwaysOpen` ; Bureaux =
+  `OrganisationPanel` (sans l'agence) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
+  « bientôt ». Tâches est désactivé (« Bientôt ») jusqu'à #10.
 
 ### Découpage
 

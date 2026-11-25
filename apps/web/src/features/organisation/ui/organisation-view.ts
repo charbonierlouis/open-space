@@ -26,6 +26,11 @@ export function headcountLabel(agents: number, seats: number): string {
   return `${agents} agent${agents > 1 ? "s" : ""} · ${seats} poste${seats > 1 ? "s" : ""}`;
 }
 
+/** « Studio Web · 3/6 postes » : pilule du bureau ciblé. */
+export function focusedOfficeSummary(name: string, agents: number, seats: number): string {
+  return `${name} · ${agents}/${seats} poste${seats > 1 ? "s" : ""}`;
+}
+
 const FIELDS: readonly OfficeField[] = ["name", "workingDirectory", "seats"];
 const isOfficeField = (field: string | undefined): field is OfficeField =>
   FIELDS.includes(field as OfficeField);
