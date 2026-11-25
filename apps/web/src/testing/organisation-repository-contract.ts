@@ -342,8 +342,9 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           uow.run(async ({ offices, agents }) => {
             const office = await offices.getForUpdate(uid("office-1"));
             const headcount = await agents.countByOffice(uid("office-1"));
-            // Laisse l'autre transaction s'intercaler si le verrou ne la retient pas.
-            for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+            // Laisse l'autre transaction s'intercaler si le verrou ne la retient pas : des lectures
+            // répétées (allers-retours réels vers la base, sans minuterie) retardent l'écriture.
+            for (let turn = 0; turn < 60; turn += 1) await agents.countByOffice(uid("office-1"));
             if (!office || headcount >= office.seats) return false;
             await agents.save(agentFixture({ id }));
             return true;

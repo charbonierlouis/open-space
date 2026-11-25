@@ -6,7 +6,7 @@ const URL = "postgres://utilisateur:motdepasse@localhost:5432/base";
 describe("client de base de données paresseux", () => {
   it("ne lit pas DATABASE_URL tant qu'on ne demande pas la base", () => {
     const reads: string[] = [];
-    const env = new Proxy({} as NodeJS.ProcessEnv, {
+    const env = new Proxy({} as Record<string, string | undefined>, {
       get: (_target, key) => {
         reads.push(String(key));
         return undefined;

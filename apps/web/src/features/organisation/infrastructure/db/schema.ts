@@ -1,0 +1,105 @@
+import type { TaskUsage } from "@open-space/shared/domain";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { TaskFailure } from "../../domain/task";
+
+// Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
+// contraintes SQL ne sont qu'un filet : les invariants vivent dans le domaine. Clés `uuid` fournies
+// par l'application ; horodatages `timestamptz` (convertis en ms par `mappers.ts`).
+
+const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" }).notNull();
+
+export const offices = pgTable(
+  "offices",
+  {
+    id: uuid("id").primaryKey(),
+    name: text("name").notNull(),
+    workingDirectory: text("working_directory").notNull(),
+    seats: integer("seats").notNull(),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [check("offices_seats_check", sql`${table.seats} BETWEEN 3 AND 6`)],
+);
+
+export const agents = pgTable(
+  "agents",
+  {
+    id: uuid("id").primaryKey(),
+    name: text("name").notNull(),
+    role: text("role").notNull(),
+    systemPrompt: text("system_prompt").notNull(),
+    allowedTools: text("allowed_tools").array().notNull(),
+    toolApproval: text("tool_approval").notNull(),
+    model: text("model").notNull(),
+    appearance: jsonb("appearance").$type<{ color: string }>().notNull(),
+    officeId: uuid("office_id").references(() => offices.id, { onDelete: "restrict" }),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    index("agents_office_id_idx").on(table.officeId),
+    check(
+      "agents_tool_approval_check",
+      sql`${table.toolApproval} IN ('ask_always', 'auto_read_only')`,
+    ),
+  ],
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").primaryKey(),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    status: text("status").notNull(),
+    officeId: uuid("office_id")
+      .notNull()
+      .references(() => offices.id, { onDelete: "restrict" }),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    result: text("result"),
+    resultTruncated: boolean("result_truncated").notNull(),
+    failure: jsonb("failure").$type<TaskFailure>(),
+    usage: jsonb("usage").$type<TaskUsage>(),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    index("tasks_office_id_status_idx").on(table.officeId, table.status),
+    index("tasks_agent_id_idx").on(table.agentId),
+    check("tasks_status_check", sql`${table.status} IN ('todo', 'in_progress', 'review', 'done')`),
+  ],
+);
+
+/** Journal append-only : aucune clé étrangère, il survit aux suppressions. */
+export const activityEntries = pgTable(
+  "activity_entries",
+  {
+    id: uuid("id").primaryKey(),
+    at: instant("at"),
+    kind: text("kind").notNull(),
+    officeId: uuid("office_id"),
+    agentId: uuid("agent_id"),
+    taskId: uuid("task_id"),
+    message: text("message").notNull(),
+  },
+  (table) => [
+    index("activity_entries_at_id_idx").on(
+      table.at.desc().nullsFirst(),
+      table.id.desc().nullsFirst(),
+    ),
+    index("activity_entries_office_id_idx").on(table.officeId),
+    index("activity_entries_agent_id_idx").on(table.agentId),
+    index("activity_entries_task_id_idx").on(table.taskId),
+  ],
+);
