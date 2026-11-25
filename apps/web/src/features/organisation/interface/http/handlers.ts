@@ -1,0 +1,305 @@
+import type { Id } from "@open-space/shared/domain";
+import type { z } from "zod";
+import type { OrganisationError } from "../../domain/errors";
+import type { Result } from "../../domain/result";
+import { activityDto, agentDto, officeDto, taskDto } from "./dto";
+import type { OrganisationHttpDeps } from "./deps";
+import { apiError, jsonResponse, organisationErrorResponse } from "./errors";
+import { guardRequest } from "./guards";
+import { readJsonBody } from "./read-json-body";
+import {
+  DEFAULT_ACTIVITY_LIMIT,
+  activityQuerySchema,
+  agentCreateSchema,
+  agentUpdateSchema,
+  agentsQuerySchema,
+  officeCreateSchema,
+  officeUpdateSchema,
+  parseId,
+  taskCreateSchema,
+  taskTransitionSchema,
+  taskUpdateSchema,
+  tasksQuerySchema,
+} from "./schemas";
+
+// Un handler = `(request, deps, params?) => Promise<Response>`, testable sans Next : les route
+// handlers de `src/app/api` ne font que les appeler. Chacun applique la garde d'accès, valide la
+// forme (zod), appelle un cas d'usage puis traduit le résultat (DTO ou erreur HTTP).
+
+type Outcome<T> = { ok: true; value: T } | { ok: false; response: Response };
+
+/** Enveloppe commune : garde d'accès, puis erreurs imprévues en 500 générique (journalisées). */
+export async function handle(
+  request: Request,
+  deps: OrganisationHttpDeps,
+  run: () => Promise<Response>,
+): Promise<Response> {
+  const refused = guardRequest(request, deps.guard);
+  if (refused) return refused;
+  try {
+    return await run();
+  } catch (error) {
+    console.error(
+      "[organisation] erreur interne :",
+      error instanceof Error ? error.message : error,
+    );
+    return apiError("internal_error", "Erreur interne du serveur.");
+  }
+}
+
+const notFound = () => apiError("not_found", "Ressource introuvable.");
+
+function validate<S extends z.ZodType>(schema: S, input: unknown): Outcome<z.output<S>> {
+  const parsed = schema.safeParse(input);
+  if (parsed.success) return { ok: true, value: parsed.data };
+  const path = parsed.error.issues[0]?.path.join(".");
+  // Ni la valeur reçue ni le nom d'une clé inconnue ne sont renvoyés.
+  return { ok: false, response: apiError("bad_request", "Requête invalide.", path || undefined) };
+}
+
+async function validateBody<S extends z.ZodType>(
+  request: Request,
+  schema: S,
+): Promise<Outcome<z.output<S>>> {
+  const body = await readJsonBody(request);
+  return body.ok ? validate(schema, body.value) : body;
+}
+
+const validateQuery = <S extends z.ZodType>(request: Request, schema: S) =>
+  validate(schema, Object.fromEntries(new URL(request.url).searchParams));
+
+/** Un identifiant de chemin qui n'est pas un UUID ne peut pas exister : 404. */
+const pathId = (value: string): Outcome<Id> => {
+  const id = parseId(value);
+  return id ? { ok: true, value: id } : { ok: false, response: notFound() };
+};
+
+function respond<T>(
+  result: Result<T, OrganisationError>,
+  success: (value: T) => Response,
+): Response {
+  return result.ok ? success(result.value) : organisationErrorResponse(result.error);
+}
+
+const created = (location: string, body: unknown) =>
+  jsonResponse(201, body, { Location: location });
+const noContent = () =>
+  new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+
+// --- Bureaux -------------------------------------------------------------------------------------
+
+export const listOffices = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () =>
+    respond(await deps.listOffices.execute(), (offices) =>
+      jsonResponse(200, { offices: offices.map(officeDto) }),
+    ),
+  );
+
+export const createOffice = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const body = await validateBody(request, officeCreateSchema);
+    if (!body.ok) return body.response;
+    return respond(await deps.openOffice.execute(body.value), (office) =>
+      created(`/api/offices/${office.id}`, { office: officeDto(office) }),
+    );
+  });
+
+export const getOffice = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.officeId);
+    if (!id.ok) return id.response;
+    return respond(await deps.getOffice.execute(id.value), (office) =>
+      jsonResponse(200, { office: officeDto(office) }),
+    );
+  });
+
+export const updateOffice = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.officeId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, officeUpdateSchema);
+    if (!body.ok) return body.response;
+    return respond(await deps.updateOffice.execute(id.value, body.value), (office) =>
+      jsonResponse(200, { office: officeDto(office) }),
+    );
+  });
+
+export const deleteOffice = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.officeId);
+    if (!id.ok) return id.response;
+    return respond(await deps.closeOffice.execute(id.value), noContent);
+  });
+
+// --- Agents --------------------------------------------------------------------------------------
+
+export const listAgents = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const query = validateQuery(request, agentsQuerySchema);
+    if (!query.ok) return query.response;
+    const { officeId } = query.value;
+    const filter =
+      officeId === undefined ? undefined : { officeId: officeId === "none" ? null : officeId };
+    return respond(await deps.listAgents.execute(filter), (agents) =>
+      jsonResponse(200, { agents: agents.map(agentDto) }),
+    );
+  });
+
+export const createAgent = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const body = await validateBody(request, agentCreateSchema);
+    if (!body.ok) return body.response;
+    return respond(await deps.hireAgent.execute(body.value), (agent) =>
+      created(`/api/agents/${agent.id}`, { agent: agentDto(agent) }),
+    );
+  });
+
+export const getAgent = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    return respond(await deps.getAgent.execute(id.value), (agent) =>
+      jsonResponse(200, { agent: agentDto(agent) }),
+    );
+  });
+
+/**
+ * `officeId` présent ⇒ `MoveAgent`. La configuration est appliquée d'abord (ses erreurs sont des
+ * erreurs de saisie), puis le déplacement : ce sont deux transactions, un PATCH qui combine les
+ * deux n'est donc pas atomique.
+ */
+export const updateAgent = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, agentUpdateSchema);
+    if (!body.ok) return body.response;
+    const { officeId, ...config } = body.value;
+    let result = await deps.getAgent.execute(id.value);
+    if (Object.keys(config).length > 0) result = await deps.updateAgent.execute(id.value, config);
+    if (result.ok && officeId !== undefined)
+      result = await deps.moveAgent.execute(id.value, officeId);
+    return respond(result, (agent) => jsonResponse(200, { agent: agentDto(agent) }));
+  });
+
+export const deleteAgent = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    return respond(await deps.dismissAgent.execute(id.value), noContent);
+  });
+
+// --- Tâches --------------------------------------------------------------------------------------
+
+export const listTasks = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const query = validateQuery(request, tasksQuerySchema);
+    if (!query.ok) return query.response;
+    return respond(await deps.listTasks.execute(query.value), (tasks) =>
+      jsonResponse(200, { tasks: tasks.map(taskDto) }),
+    );
+  });
+
+export const createTask = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const body = await validateBody(request, taskCreateSchema);
+    if (!body.ok) return body.response;
+    return respond(await deps.createTask.execute(body.value), (task) =>
+      created(`/api/tasks/${task.id}`, { task: taskDto(task) }),
+    );
+  });
+
+export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { taskId: string }) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    return respond(await deps.getTask.execute(id.value), (task) =>
+      jsonResponse(200, { task: taskDto(task) }),
+    );
+  });
+
+/**
+ * Titre et description (`UpdateTask`), puis `agentId` (`AssignTask`, `null` = désaffecter) : deux
+ * transactions, comme pour `updateAgent`.
+ */
+export const updateTask = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, taskUpdateSchema);
+    if (!body.ok) return body.response;
+    const { agentId, ...changes } = body.value;
+    let result = await deps.getTask.execute(id.value);
+    if (Object.keys(changes).length > 0) result = await deps.updateTask.execute(id.value, changes);
+    if (result.ok && agentId !== undefined)
+      result = await deps.assignTask.execute(id.value, agentId);
+    return respond(result, (task) => jsonResponse(200, { task: taskDto(task) }));
+  });
+
+export const deleteTask = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    return respond(await deps.deleteTask.execute(id.value), noContent);
+  });
+
+export const transitionTask = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async () => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, taskTransitionSchema);
+    if (!body.ok) return body.response;
+    return respond(await deps.changeTaskStatus.execute(id.value, body.value.action), (task) =>
+      jsonResponse(200, { task: taskDto(task) }),
+    );
+  });
+
+// --- Journal d'activité ---------------------------------------------------------------------------
+
+export const listActivity = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const query = validateQuery(request, activityQuerySchema);
+    if (!query.ok) return query.response;
+    const { limit, ...filters } = query.value;
+    return respond(
+      await deps.listActivity.execute({ ...filters, limit: limit ?? DEFAULT_ACTIVITY_LIMIT }),
+      ({ entries, nextCursor }) =>
+        jsonResponse(200, { entries: entries.map(activityDto), nextCursor }),
+    );
+  });

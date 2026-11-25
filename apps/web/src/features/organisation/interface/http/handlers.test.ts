@@ -65,7 +65,9 @@ const agentBody = {
   officeId: null as Id | null,
 };
 
+/** Corps JSON de réponse, lu librement par les assertions (pas de type par route). */
 async function json(response: Response) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (await response.json()) as Record<string, any>;
 }
 

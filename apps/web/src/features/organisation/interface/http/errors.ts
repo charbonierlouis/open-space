@@ -1,0 +1,53 @@
+import type { OrganisationError } from "../../domain/errors";
+
+/** Codes propres au transport HTTP (le reste vient du domaine). */
+type TransportErrorCode =
+  | "bad_request"
+  | "forbidden_host"
+  | "forbidden_origin"
+  | "payload_too_large"
+  | "unsupported_media_type"
+  | "internal_error"
+  | "api_disabled";
+
+export type ApiErrorCode = OrganisationError["code"] | TransportErrorCode;
+
+/** Table exhaustive code → statut HTTP (une erreur de type signale tout code oublié). */
+export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
+  bad_request: 400,
+  forbidden_host: 403,
+  forbidden_origin: 403,
+  not_found: 404,
+  office_full: 409,
+  seats_below_headcount: 409,
+  office_not_empty: 409,
+  agent_has_open_tasks: 409,
+  invalid_transition: 409,
+  task_not_editable: 409,
+  task_in_progress: 409,
+  payload_too_large: 413,
+  unsupported_media_type: 415,
+  invalid: 422,
+  unknown_reference: 422,
+  agent_not_in_office: 422,
+  internal_error: 500,
+  api_disabled: 503,
+};
+
+/** Réponse JSON sans mise en cache (lectures comme erreurs : les données changent). */
+export function jsonResponse(status: number, body: unknown, headers: HeadersInit = {}): Response {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
+}
+
+/** Corps d'erreur `{ error: { code, message, field? } }` : message en français, sans écho de valeur. */
+export function apiError(code: ApiErrorCode, message: string, field?: string): Response {
+  return jsonResponse(API_ERROR_STATUS[code], {
+    error: { code, message, ...(field === undefined ? {} : { field }) },
+  });
+}
+
+export function organisationErrorResponse(error: OrganisationError): Response {
+  return "field" in error
+    ? apiError(error.code, error.message, error.field)
+    : apiError(error.code, error.message);
+}
