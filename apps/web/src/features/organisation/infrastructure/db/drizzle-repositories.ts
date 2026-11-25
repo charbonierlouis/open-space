@@ -1,9 +1,10 @@
-import type { Id, TaskStatus } from "@open-space/shared/domain";
+import type { Id } from "@open-space/shared/domain";
 import { and, asc, count, desc, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
 import type {
   ActivityLogRepository,
   AgentRepository,
   OfficeRepository,
+  TaskFilter,
   TaskRepository,
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
@@ -133,16 +134,18 @@ export class DrizzleTaskRepository implements TaskRepository {
     return row ? toTask(row) : null;
   }
 
-  async list(filter?: { officeId?: Id; agentId?: Id; status?: TaskStatus }): Promise<Task[]> {
+  async list(filter?: TaskFilter): Promise<Task[]> {
     const conditions: SQL[] = [];
     if (filter?.officeId !== undefined) conditions.push(eq(tasks.officeId, filter.officeId));
     if (filter?.agentId !== undefined) conditions.push(eq(tasks.agentId, filter.agentId));
     if (filter?.status !== undefined) conditions.push(eq(tasks.status, filter.status));
-    const rows = await this.db
+    const ordered = this.db
       .select()
       .from(tasks)
       .where(and(...conditions))
       .orderBy(asc(tasks.createdAt), asc(tasks.id));
+    const limited = filter?.limit === undefined ? ordered : ordered.limit(filter.limit).$dynamic();
+    const rows = await (filter?.offset === undefined ? limited : limited.offset(filter.offset));
     return rows.map(toTask);
   }
 

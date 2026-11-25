@@ -27,8 +27,9 @@ export class CreateTask {
       if (!created.ok) return created;
       await tx.tasks.save(created.value);
       await recordActivity(tx, this.ids, taskActivity("task.created", created.value, now));
+      // `now + 1` : l'ordre du journal (at, id) reste déterministe, la création précède l'affectation.
       if (agent)
-        await recordActivity(tx, this.ids, taskActivity("task.assigned", created.value, now));
+        await recordActivity(tx, this.ids, taskActivity("task.assigned", created.value, now + 1));
       return created;
     });
   }

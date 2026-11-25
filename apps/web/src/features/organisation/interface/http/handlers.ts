@@ -225,8 +225,8 @@ export const listTasks = (request: Request, deps: OrganisationHttpDeps) =>
   handle(request, deps, async () => {
     const query = validateQuery(request, tasksQuerySchema);
     if (!query.ok) return query.response;
-    return respond(await deps.listTasks.execute(query.value), (tasks) =>
-      jsonResponse(200, { tasks: tasks.map(taskDto) }),
+    return respond(await deps.listTasks.execute(query.value), (page) =>
+      jsonResponse(200, { tasks: page.tasks.map(taskDto), nextOffset: page.nextOffset }),
     );
   });
 

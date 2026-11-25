@@ -67,6 +67,9 @@ export const tasksQuerySchema = z.strictObject({
   officeId: id.optional(),
   agentId: id.optional(),
   status: z.enum(["todo", "in_progress", "review", "done"]).optional(),
+  // Bornes métier (limit 1..200, offset ≥ 0) validées par le cas d'usage `ListTasks`.
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+  offset: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
 
 // --- Journal -------------------------------------------------------------------------------------

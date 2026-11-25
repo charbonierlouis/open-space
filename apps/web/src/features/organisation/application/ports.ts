@@ -41,10 +41,19 @@ export interface AgentRepository {
   delete(id: Id): Promise<void>;
 }
 
+export interface TaskFilter {
+  officeId?: Id;
+  agentId?: Id;
+  status?: TaskStatus;
+  limit?: number;
+  offset?: number;
+}
+
 export interface TaskRepository {
   get(id: Id): Promise<Task | null>;
   getForUpdate(id: Id): Promise<Task | null>;
-  list(filter?: { officeId?: Id; agentId?: Id; status?: TaskStatus }): Promise<Task[]>;
+  /** Ordre de création ; `limit` / `offset` paginent (tout si `limit` est absent). */
+  list(filter?: TaskFilter): Promise<Task[]>;
   /** Tâches `todo` + `in_progress`. */
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;

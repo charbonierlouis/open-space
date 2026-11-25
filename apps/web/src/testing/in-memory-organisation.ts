@@ -187,13 +187,18 @@ class Session {
         await this.lock("task", id);
         return this.view().tasks.get(id) ?? null;
       },
-      list: async (filter) =>
-        byCreation(this.view().tasks.values()).filter(
+      list: async (filter) => {
+        const matching = byCreation(this.view().tasks.values()).filter(
           (t) =>
             (filter?.officeId === undefined || t.officeId === filter.officeId) &&
             (filter?.agentId === undefined || t.agentId === filter.agentId) &&
             (filter?.status === undefined || t.status === filter.status),
-        ),
+        );
+        const offset = filter?.offset ?? 0;
+        return filter?.limit === undefined
+          ? matching.slice(offset)
+          : matching.slice(offset, offset + filter.limit);
+      },
       countOpenByAgent: async (agentId) =>
         [...this.view().tasks.values()].filter(
           (t) => t.agentId === agentId && (t.status === "todo" || t.status === "in_progress"),

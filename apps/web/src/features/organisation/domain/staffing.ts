@@ -39,3 +39,13 @@ export function ensureAgentIdle(openTasks: number): Result<void, OrganisationErr
     ? conflict("agent_has_open_tasks", "L'agent a encore des tâches à faire ou en cours.")
     : OK;
 }
+
+/** Changer le dossier de travail d'un bureau : refusé tant qu'une de ses tâches est en cours. */
+export function ensureNoTaskInProgress(inProgress: number): Result<void, OrganisationError> {
+  return inProgress > 0
+    ? conflict(
+        "task_in_progress",
+        "Le dossier de travail ne peut pas changer pendant qu'une tâche du bureau est en cours.",
+      )
+    : OK;
+}

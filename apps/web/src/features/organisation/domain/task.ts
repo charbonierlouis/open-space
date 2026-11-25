@@ -158,9 +158,23 @@ function validateUsage(usage: TaskUsage | null): Result<TaskUsage | null, Organi
 const isRunningFor = (task: Task, agentId: Id): boolean =>
   task.status === "in_progress" && task.agentId === agentId;
 
-/** `task.started` : todo → in_progress (efface les traces de l'exécution précédente). */
-export function startTask(task: Task, agentId: Id, now: number): Result<Task, OrganisationError> {
-  if (task.status !== "todo" || task.agentId === null || task.agentId !== agentId) {
+/**
+ * `task.started` : todo → in_progress (efface les traces de l'exécution précédente). L'agent doit
+ * être celui de la tâche ET toujours dans son bureau : sinon la session s'ouvrirait dans le
+ * dossier d'un autre bureau.
+ */
+export function startTask(
+  task: Task,
+  agent: AgentRef | null,
+  now: number,
+): Result<Task, OrganisationError> {
+  if (
+    task.status !== "todo" ||
+    task.agentId === null ||
+    agent === null ||
+    task.agentId !== agent.id ||
+    agent.officeId !== task.officeId
+  ) {
     return forbidden("démarrer");
   }
   return ok({
@@ -241,9 +255,21 @@ function leaveReview(task: Task, status: "done" | "todo", now: number, action: s
 export const approveTask = (task: Task, now: number): Result<Task, OrganisationError> =>
   leaveReview(task, "done", now, "approuver");
 
-/** Utilisateur : review → todo, le résultat est conservé (effacé au démarrage). */
-export const reworkTask = (task: Task, now: number): Result<Task, OrganisationError> =>
-  leaveReview(task, "todo", now, "reprendre");
+/**
+ * Utilisateur : review → todo, le résultat est conservé (effacé au démarrage). Si l'agent de la
+ * tâche n'est plus dans le bureau de la tâche (déplacé pendant la relecture), elle est désaffectée.
+ */
+export function reworkTask(
+  task: Task,
+  agent: AgentRef | null,
+  now: number,
+): Result<Task, OrganisationError> {
+  const reworked = leaveReview(task, "todo", now, "reprendre");
+  if (!reworked.ok) return reworked;
+  const stillInOffice =
+    agent !== null && agent.id === task.agentId && agent.officeId === task.officeId;
+  return ok(stillInOffice ? reworked.value : { ...reworked.value, agentId: null });
+}
 
 /** Utilisateur : in_progress → todo (sortie de secours si la fin de session n'a pas été relayée). */
 export function resetTask(task: Task, now: number): Result<Task, OrganisationError> {
