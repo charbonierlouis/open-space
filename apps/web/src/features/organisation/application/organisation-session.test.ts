@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ControllableOrganisationApi } from "../../../testing/controllable-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { HireFromCatalogue } from "./hire-from-catalogue";
 import { LoadOrganisation } from "./load-organisation";
 import { OpenOfficeFromBrowser } from "./open-office-from-browser";
 import {
@@ -15,6 +17,7 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
   const session = new OrganisationSession(
     new LoadOrganisation(api),
     new OpenOfficeFromBrowser(api),
+    new HireFromCatalogue(api),
   );
   return { api, session };
 };
@@ -179,6 +182,7 @@ describe("OrganisationSession — courses", () => {
     const session = new OrganisationSession(
       new LoadOrganisation(api),
       new OpenOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
     );
     return { api, session };
   };
@@ -311,5 +315,250 @@ describe("OrganisationSession — courses", () => {
     api.readFailure = { kind: "unavailable" };
     await session.openOffice({ name: "Studio", workingDirectory: "s", seats: 4 });
     expect(session.getState()).toBe(before);
+  });
+});
+
+describe("OrganisationSession — recrutement", () => {
+  const profile = RECRUITMENT_CATALOGUE[0]!;
+  const other = RECRUITMENT_CATALOGUE[1]!;
+  const roomy = {
+    offices: [
+      officeFixture({ id: "a", name: "A", seats: 3 }),
+      officeFixture({ id: "b", name: "B", seats: 3 }),
+    ],
+    agents: [agentFixture({ id: "1", officeId: "a", name: "Ada" })],
+  };
+  const hired = (session: OrganisationSession, officeId: string) =>
+    session.getState().agentsByOffice[officeId]?.map((agent) => agent.name);
+
+  it("recrute : l'agent rejoint son bureau (après les autres) sans rechargement, vue inchangée", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    session.focusOffice("b");
+    const loads = api.listOfficesCalls;
+    const result = await session.hireAgent(profile.id, "a");
+    expect(result.ok && result.value.officeId).toBe("a");
+    expect(hired(session, "a")).toEqual(["Ada", profile.draft.name]);
+    expect(hired(session, "b")).toEqual([]);
+    expect(session.getState().focusedOfficeId).toBe("b");
+    expect(api.listOfficesCalls).toBe(loads);
+  });
+
+  it("recruter deux fois le même profil donne deux noms distincts", async () => {
+    const { session } = setup(roomy);
+    await session.load();
+    await session.hireAgent(profile.id, "b");
+    await session.hireAgent(profile.id, "b");
+    expect(hired(session, "b")).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);
+  });
+
+  it("refuse hors état « prêt », sans appel ni relecture", async () => {
+    const { api, session } = setup(roomy);
+    const loading = session.load();
+    const loads = api.listOfficesCalls;
+    expect(await session.hireAgent(profile.id, "a")).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    await loading;
+    api.readFailure = { kind: "unavailable" };
+    await session.load();
+    expect(await session.hireAgent(profile.id, "a")).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    expect(api.hired).toEqual([]);
+    expect(api.listOfficesCalls).toBe(loads + 1);
+  });
+
+  it("refuse un bureau inconnu ou un profil inconnu sans appel", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    expect(await session.hireAgent(profile.id, "zzz")).toMatchObject({
+      ok: false,
+      error: { kind: "rejected" },
+    });
+    expect(await session.hireAgent("inconnu", "a")).toEqual({
+      ok: false,
+      error: { kind: "unknown_profile" },
+    });
+    expect(api.hired).toEqual([]);
+  });
+
+  it("refuse un bureau plein sans appel, état inchangé", async () => {
+    const { api, session } = setup({
+      offices: [officeFixture({ id: "a", seats: 3 })],
+      agents: [1, 2, 3].map((n) => agentFixture({ id: `${n}`, officeId: "a", name: `N${n}` })),
+    });
+    await session.load();
+    const before = session.getState();
+    const result = await session.hireAgent(profile.id, "a");
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "office_full" } });
+    expect(api.hired).toEqual([]);
+    expect(session.getState()).toBe(before);
+  });
+
+  it("office_full renvoyé par l'API (autre onglet) : refus affiché et liste relue", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    // Deux agents arrivés par ailleurs : le bureau « a » est plein côté serveur.
+    api.agents.push(
+      agentFixture({ id: "2", officeId: "a", name: "B" }),
+      agentFixture({ id: "3", officeId: "a", name: "C" }),
+    );
+    const result = await session.hireAgent(profile.id, "a");
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "office_full" } });
+    expect(hired(session, "a")).toEqual(["Ada", "B", "C"]);
+  });
+
+  it("renvoie un refus 4xx sans toucher à l'état", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    const before = session.getState();
+    api.hireFailure = { kind: "rejected", code: "invalid", message: "Non.", field: "name" };
+    expect(await session.hireAgent(profile.id, "a")).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", message: "Non." },
+    });
+    expect(session.getState()).toBe(before);
+  });
+
+  it("relit la liste en silence après un recrutement « indisponible » (l'agent a pu être recruté)", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    api.hireFailure = { kind: "unavailable" };
+    api.hiredDespiteFailure = true;
+    const statuses: string[] = [];
+    session.subscribe(() => statuses.push(session.getState().status));
+    const result = await session.hireAgent(profile.id, "b");
+    expect(result).toEqual({ ok: false, error: { kind: "unavailable" } });
+    expect(hired(session, "b")).toEqual([profile.draft.name]);
+    expect(statuses).not.toContain("loading");
+  });
+
+  it("garde l'état si la relecture après « indisponible » échoue aussi", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    const before = session.getState();
+    api.hireFailure = { kind: "unavailable" };
+    api.readFailure = { kind: "unavailable" };
+    await session.hireAgent(profile.id, "b");
+    expect(session.getState()).toBe(before);
+  });
+});
+
+describe("OrganisationSession — recrutement et courses", () => {
+  const profile = RECRUITMENT_CATALOGUE[0]!;
+  const A = officeFixture({ id: "a", name: "A", seats: 3 });
+  const hiredAgent = (id: string, name = profile.draft.name) =>
+    agentFixture({ id, name, officeId: "a" });
+
+  const controllable = async () => {
+    const api = new ControllableOrganisationApi();
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
+    );
+    const first = session.load();
+    api.settleLoad(0, [A]);
+    await first;
+    return { api, session };
+  };
+  const names = (session: OrganisationSession) =>
+    session.getState().agentsByOffice["a"]?.map((agent) => agent.name);
+
+  it("recrutement pendant un load : pas ajouté à l'état « chargement », un rechargement le récupère", async () => {
+    const { api, session } = await controllable();
+    const hiring = session.hireAgent(profile.id, "a");
+    const reload = session.load();
+    api.settleHire(0, hiredAgent("n1"));
+    expect((await hiring).ok).toBe(true);
+    expect(session.getState().status).toBe("loading");
+    expect(api.loadCount).toBe(3);
+    api.settleLoad(1, [A]);
+    await reload;
+    api.settleLoad(2, [A], [hiredAgent("n1")]);
+    await vi.waitFor(() => expect(session.getState().status).toBe("ready"));
+    expect(names(session)).toEqual([profile.draft.name]);
+  });
+
+  it("n'ajoute pas deux fois un agent déjà présent (récupéré par un load pendant le recrutement)", async () => {
+    const { api, session } = await controllable();
+    const hiring = session.hireAgent(profile.id, "a");
+    const reload = session.load();
+    api.settleLoad(1, [A], [hiredAgent("n1")]);
+    await reload;
+    api.settleHire(0, hiredAgent("n1"));
+    expect((await hiring).ok).toBe(true);
+    expect(names(session)).toEqual([profile.draft.name]);
+    expect(api.loadCount).toBe(2);
+  });
+
+  it("recrutement terminé après la panne d'un load : état indisponible conservé, aucun rechargement", async () => {
+    const { api, session } = await controllable();
+    const hiring = session.hireAgent(profile.id, "a");
+    const reload = session.load();
+    api.failLoad(1);
+    await reload;
+    api.settleHire(0, hiredAgent("n1"));
+    expect((await hiring).ok).toBe(true);
+    const state = session.getState();
+    expect(state.status).toBe("unavailable");
+    expect(state.offices).toEqual([]);
+    expect(state.agentsByOffice).toEqual({});
+    expect(api.loadCount).toBe(2);
+  });
+
+  it("n'ajoute pas l'agent si son bureau a disparu entre-temps", async () => {
+    const { api, session } = await controllable();
+    const hiring = session.hireAgent(profile.id, "a");
+    const reload = session.load();
+    api.settleLoad(1, []);
+    await reload;
+    api.settleHire(0, hiredAgent("n1"));
+    await hiring;
+    expect(session.getState().agentsByOffice).toEqual({});
+  });
+
+  it("deux recrutements simultanés du même profil : le second attend le premier, noms distincts", async () => {
+    const { api, session } = await controllable();
+    const first = session.hireAgent(profile.id, "a");
+    const second = session.hireAgent(profile.id, "a");
+    await vi.waitFor(() => expect(api.hireCount).toBe(1));
+    expect(api.hireRequests[0]?.name).toBe(profile.draft.name);
+    api.settleHire(0, hiredAgent("n1"));
+    await first;
+    await vi.waitFor(() => expect(api.hireCount).toBe(2));
+    expect(api.hireRequests[1]?.name).toBe(`${profile.draft.name} (2)`);
+    api.settleHire(1, hiredAgent("n2", `${profile.draft.name} (2)`));
+    await second;
+    expect(names(session)).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);
+  });
+
+  it("le dernier poste n'est pas visé deux fois : le second recrutement est refusé sans appel", async () => {
+    const api = new ControllableOrganisationApi();
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
+    );
+    const loading = session.load();
+    api.settleLoad(
+      0,
+      [A],
+      [
+        agentFixture({ id: "1", officeId: "a", name: "N1" }),
+        agentFixture({ id: "2", officeId: "a", name: "N2" }),
+      ],
+    );
+    await loading;
+    const first = session.hireAgent(profile.id, "a");
+    const second = session.hireAgent(profile.id, "a");
+    await vi.waitFor(() => expect(api.hireCount).toBe(1));
+    api.settleHire(0, hiredAgent("n1"));
+    await first;
+    expect(await second).toMatchObject({ ok: false, error: { code: "office_full" } });
+    expect(api.hireCount).toBe(1);
   });
 });

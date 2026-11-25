@@ -5,6 +5,7 @@ import {
   ensureOfficeCanClose,
   ensureSeatAvailable,
   ensureSeatsCoverHeadcount,
+  freeSeats,
 } from "./staffing";
 
 describe("ensureSeatAvailable", () => {
@@ -69,5 +70,15 @@ describe("ensureNoTaskEngaged", () => {
       ok: false,
       error: { code: "task_in_progress" },
     });
+  });
+});
+
+describe("freeSeats", () => {
+  it("compte les postes sans agent (places − effectif)", () => {
+    expect(freeSeats({ seats: 6 }, 2)).toBe(4);
+    expect(freeSeats({ seats: 3 }, 3)).toBe(0);
+  });
+  it("ne descend jamais sous zéro (effectif excédentaire lu en base)", () => {
+    expect(freeSeats({ seats: 3 }, 5)).toBe(0);
   });
 });
