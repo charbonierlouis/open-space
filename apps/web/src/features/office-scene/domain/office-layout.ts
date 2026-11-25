@@ -1,5 +1,4 @@
 import type { Office } from "@open-space/shared";
-import { computeCameraBounds, type CameraBounds } from "./camera-bounds";
 import type { RoomDimensions } from "./room";
 
 /** Postes affichés : au moins 3 pour une pièce habitée, au plus 6 pour garder la scène lisible. */
@@ -24,7 +23,6 @@ export interface Workstation {
 export interface OfficeLayout {
   workstations: Workstation[];
   room: RoomDimensions;
-  camera: CameraBounds;
 }
 
 /**
@@ -68,5 +66,5 @@ export function computeOfficeLayout(office: Pick<Office, "seats">): OfficeLayout
     depth: rows * SPACING_Z + 2 * MARGIN,
     wallHeight: WALL_HEIGHT,
   };
-  return { workstations, room, camera: computeCameraBounds(room) };
+  return { workstations, room };
 }

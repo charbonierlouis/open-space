@@ -2,10 +2,15 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
-import type { OrbitControls as OrbitControlsImpl } from "three/examples/jsm/controls/OrbitControls.js";
-import { clampToRange, fitZoom, orbitPosition } from "../domain/camera-bounds";
-import { DEFAULT_OFFICE } from "../domain/default-office";
+import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei";
+import {
+  computeCameraBounds,
+  fitZoom,
+  orbitPosition,
+  panCorrection,
+  type CameraBounds,
+} from "../domain/camera-bounds";
+import { DEFAULT_SEATS } from "../domain/default-office";
 import { computeOfficeLayout, type OfficeLayout } from "../domain/office-layout";
 import { BoxInstances } from "./box-instances";
 import { Room } from "./room";
@@ -14,7 +19,7 @@ import { buildWorkstationBoxes } from "./workstation-boxes";
 const CAMERA_DISTANCE = 60;
 
 /** Cadre la pièce dans la fenêtre au premier affichage seulement (le zoom ensuite est à l'utilisateur). */
-function InitialFraming({ layout }: { layout: OfficeLayout }) {
+function InitialFraming({ layout, bounds }: { layout: OfficeLayout; bounds: CameraBounds }) {
   const size = useThree((state) => state.size);
   const getState = useThree((state) => state.get);
   const framed = useRef(false);
@@ -23,10 +28,10 @@ function InitialFraming({ layout }: { layout: OfficeLayout }) {
     if (framed.current || size.width === 0 || size.height === 0) return;
     framed.current = true;
     const { camera, invalidate } = getState();
-    camera.zoom = fitZoom(layout.room, size, layout.camera.zoom);
+    camera.zoom = fitZoom(layout.room, size, bounds.zoom);
     camera.updateProjectionMatrix();
     invalidate();
-  }, [layout, size, getState]);
+  }, [layout, bounds, size, getState]);
   return null;
 }
 
@@ -36,24 +41,29 @@ function StaticShadows({ layout }: { layout: OfficeLayout }) {
   useEffect(() => {
     const { gl, invalidate } = getState();
     gl.shadowMap.autoUpdate = false;
-    gl.shadowMap.needsUpdate = true;
-    invalidate();
+    const refreshShadows = () => {
+      gl.shadowMap.needsUpdate = true;
+      invalidate();
+    };
+    refreshShadows();
+    // Après une perte de contexte WebGL, la carte d'ombres est vide : on la recalcule.
+    gl.domElement.addEventListener("webglcontextrestored", refreshShadows);
     return () => {
+      gl.domElement.removeEventListener("webglcontextrestored", refreshShadows);
       gl.shadowMap.autoUpdate = true;
     };
   }, [getState, layout]);
   return null;
 }
 
-function CameraRig({ layout }: { layout: OfficeLayout }) {
-  const { zoom, pan, azimuth, polar } = layout.camera;
-  // Le pan est borné à la pièce : on ramène cible et caméra du même décalage (la vue ne tourne pas).
-  const keepInsideRoom = (event?: { target: unknown }) => {
-    const controls = event?.target as OrbitControlsImpl | undefined;
+function CameraRig({ bounds }: { bounds: CameraBounds }) {
+  const { zoom, pan, azimuth, polar } = bounds;
+  // Le pan est borné à la pièce : on applique à la cible et à la caméra le même décalage.
+  const keepInsideRoom = (event?: OrbitControlsChangeEvent) => {
+    const controls = event?.target;
     if (!controls) return;
     const { target, object } = controls;
-    const dx = clampToRange(target.x, pan.minX, pan.maxX) - target.x;
-    const dz = clampToRange(target.z, pan.minZ, pan.maxZ) - target.z;
+    const { dx, dz } = panCorrection(target, pan);
     if (dx === 0 && dz === 0) return;
     target.x += dx;
     target.z += dz;
@@ -86,9 +96,10 @@ function CameraRig({ layout }: { layout: OfficeLayout }) {
  * et libère le GPU. À passer en `always` quand les agents s'animeront.
  */
 export function OfficeScene() {
-  const layout = useMemo(() => computeOfficeLayout(DEFAULT_OFFICE), []);
+  const layout = useMemo(() => computeOfficeLayout({ seats: DEFAULT_SEATS }), []);
   const boxes = useMemo(() => buildWorkstationBoxes(layout.workstations), [layout]);
-  const { azimuth, polar, zoom } = layout.camera;
+  const bounds = useMemo(() => computeCameraBounds(layout.room), [layout]);
+  const { azimuth, polar, zoom } = bounds;
   const cameraPosition = useMemo(
     () => orbitPosition(azimuth.default, polar.default, CAMERA_DISTANCE),
     [azimuth.default, polar.default],
@@ -122,8 +133,8 @@ export function OfficeScene() {
       <Room room={layout.room} />
       <BoxInstances boxes={boxes} />
       <StaticShadows layout={layout} />
-      <InitialFraming layout={layout} />
-      <CameraRig layout={layout} />
+      <InitialFraming layout={layout} bounds={bounds} />
+      <CameraRig bounds={bounds} />
     </Canvas>
   );
 }

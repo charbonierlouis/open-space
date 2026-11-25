@@ -1,8 +1,21 @@
 import type { Workstation } from "../domain/office-layout";
 
 /** Pièce de mobilier : un pavé coloré, rendu par instanciation (un seul draw call pour la scène). */
+export type WorkstationPart =
+  | "desk-top"
+  | "desk-leg"
+  | "monitor-foot"
+  | "monitor-neck"
+  | "monitor-frame"
+  | "monitor-screen"
+  | "keyboard"
+  | "chair-seat"
+  | "chair-back"
+  | "chair-pole"
+  | "chair-base";
+
 export interface BoxSpec {
-  part: string;
+  part: WorkstationPart;
   /** Centre du pavé dans le repère de la scène. */
   position: [number, number, number];
   rotationY: number;
@@ -12,7 +25,7 @@ export interface BoxSpec {
 }
 
 interface PartTemplate {
-  part: string;
+  part: WorkstationPart;
   /** Décalage du centre dans le repère du poste (y vers le haut, la chaise du côté +Z). */
   offset: [number, number, number];
   size: [number, number, number];

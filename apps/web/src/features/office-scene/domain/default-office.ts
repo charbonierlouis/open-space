@@ -1,13 +1,8 @@
-import type { Office } from "@open-space/shared";
+import { MAX_WORKSTATIONS } from "./office-layout";
 
 /**
- * Bureau affiché tant qu'aucune configuration n'est stockée (le stockage arrive avec les issues
+ * Capacité affichée tant qu'aucun bureau n'est stocké (le stockage arrive avec les issues
  * `[Data]`) : la scène calcule sa disposition à partir de `Office.seats`, comme elle le fera avec
  * le vrai bureau.
  */
-export const DEFAULT_OFFICE: Office = {
-  id: "default-office",
-  name: "Open space",
-  workingDirectory: "",
-  seats: 6,
-};
+export const DEFAULT_SEATS = MAX_WORKSTATIONS;

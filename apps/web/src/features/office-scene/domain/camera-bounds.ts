@@ -16,8 +16,8 @@ export interface PanLimits {
 }
 
 /**
- * Bornes de la caméra isométrique orthographique. Angles en radians, repère Three : l'azimut est
- * l'angle autour de Y depuis l'axe +Z, le polaire l'angle depuis l'axe +Y.
+ * Bornes de la caméra isométrique orthographique. Angles en radians, repère à Y vers le haut :
+ * l'azimut est mesuré autour de Y depuis l'axe +Z, le polaire depuis l'axe +Y.
  */
 export interface CameraBounds {
   /** Facteur de zoom orthographique (pixels par unité de scène). */
@@ -60,6 +60,20 @@ export function computeCameraBounds(room: RoomDimensions): CameraBounds {
 
 export function clampToRange(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Décalage `{dx, dz}` à appliquer à la cible de la caméra pour la ramener dans l'emprise (nul si
+ * elle y est déjà). Le même décalage s'applique à la caméra : la vue se translate sans tourner.
+ */
+export function panCorrection(
+  target: { x: number; z: number },
+  limits: PanLimits,
+): { dx: number; dz: number } {
+  return {
+    dx: clampToRange(target.x, limits.minX, limits.maxX) - target.x,
+    dz: clampToRange(target.z, limits.minZ, limits.maxZ) - target.z,
+  };
 }
 
 /**
