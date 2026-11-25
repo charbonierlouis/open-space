@@ -30,6 +30,7 @@ const task = (override: Partial<Task> = {}): Task => ({
 });
 
 const running = task({ status: "in_progress" });
+const ada = { id: "a1", officeId: "o1" };
 
 describe("applyTaskLifecycleEvent", () => {
   it("applique task.started et produit l'entrée de journal", () => {
@@ -37,6 +38,7 @@ describe("applyTaskLifecycleEvent", () => {
       task(),
       { type: "started", taskId: "t1", agentId: "a1" },
       9,
+      ada,
     );
     expect(result).toMatchObject({
       ok: true,
@@ -57,7 +59,7 @@ describe("applyTaskLifecycleEvent", () => {
       resultTruncated: false,
       usage,
     };
-    expect(applyTaskLifecycleEvent(running, event, 9)).toMatchObject({
+    expect(applyTaskLifecycleEvent(running, event, 9, ada)).toMatchObject({
       ok: true,
       value: {
         outcome: "applied",
@@ -76,7 +78,7 @@ describe("applyTaskLifecycleEvent", () => {
       message: "trop de tours",
       usage: null,
     };
-    expect(applyTaskLifecycleEvent(running, event, 9)).toMatchObject({
+    expect(applyTaskLifecycleEvent(running, event, 9, ada)).toMatchObject({
       ok: true,
       value: {
         outcome: "applied",
@@ -94,7 +96,7 @@ describe("applyTaskLifecycleEvent", () => {
       reason: "capacity_reached",
       message: "plein",
     };
-    expect(applyTaskLifecycleEvent(task(), event, 9)).toMatchObject({
+    expect(applyTaskLifecycleEvent(task(), event, 9, ada)).toMatchObject({
       ok: true,
       value: {
         outcome: "applied",
@@ -109,6 +111,7 @@ describe("applyTaskLifecycleEvent", () => {
       task(),
       { type: "started", taskId: "t1", agentId: "a1" },
       9,
+      ada,
     );
     if (!started.ok || started.value.outcome !== "applied") throw new Error("attendu : appliqué");
     expect(
@@ -116,6 +119,7 @@ describe("applyTaskLifecycleEvent", () => {
         started.value.task,
         { type: "started", taskId: "t1", agentId: "a1" },
         10,
+        ada,
       ),
     ).toEqual({ ok: true, value: { outcome: "ignored" } });
   });
@@ -129,11 +133,11 @@ describe("applyTaskLifecycleEvent", () => {
       resultTruncated: false,
       usage,
     };
-    expect(applyTaskLifecycleEvent(running, completed, 1)).toEqual({
+    expect(applyTaskLifecycleEvent(running, completed, 1, ada)).toEqual({
       ok: true,
       value: { outcome: "ignored" },
     });
-    expect(applyTaskLifecycleEvent(task(), { ...completed, agentId: "a1" }, 1)).toEqual({
+    expect(applyTaskLifecycleEvent(task(), { ...completed, agentId: "a1" }, 1, ada)).toEqual({
       ok: true,
       value: { outcome: "ignored" },
     });
@@ -147,9 +151,9 @@ describe("applyTaskLifecycleEvent", () => {
       reason: "agent_busy",
       message: "occupé",
     };
-    const first = applyTaskLifecycleEvent(task(), event, 1);
+    const first = applyTaskLifecycleEvent(task(), event, 1, ada);
     if (!first.ok || first.value.outcome !== "applied") throw new Error("attendu : appliqué");
-    expect(applyTaskLifecycleEvent(first.value.task, event, 2)).toEqual({
+    expect(applyTaskLifecycleEvent(first.value.task, event, 2, ada)).toEqual({
       ok: true,
       value: { outcome: "ignored" },
     });
@@ -164,9 +168,21 @@ describe("applyTaskLifecycleEvent", () => {
       resultTruncated: false,
       usage: { ...usage, costUsd: -1 },
     };
-    expect(applyTaskLifecycleEvent(running, event, 1)).toMatchObject({
+    expect(applyTaskLifecycleEvent(running, event, 1, ada)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "usage" },
+    });
+  });
+
+  it("ignore task.started quand l'agent n'est plus dans le bureau de la tâche", () => {
+    const event: TaskLifecycleEvent = { type: "started", taskId: "t1", agentId: "a1" };
+    expect(applyTaskLifecycleEvent(task(), event, 9, { id: "a1", officeId: "o2" })).toEqual({
+      ok: true,
+      value: { outcome: "ignored" },
+    });
+    expect(applyTaskLifecycleEvent(task(), event, 9, null)).toEqual({
+      ok: true,
+      value: { outcome: "ignored" },
     });
   });
 });

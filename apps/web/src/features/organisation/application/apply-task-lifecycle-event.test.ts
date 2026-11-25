@@ -82,4 +82,49 @@ describe("ApplyTaskLifecycleEvent", () => {
     expect(result).toMatchObject({ error: { code: "invalid", field: "usage" } });
     expect(world.uow.snapshot().activity).toEqual([]);
   });
+
+  it("ignore task.started d'un agent qui n'est plus dans le bureau de la tâche", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture(), officeFixture({ id: "office-2" })],
+      agents: [agentFixture({ officeId: "office-2" })],
+      tasks: [taskFixture({ status: "todo" })],
+    });
+    const result = await new ApplyTaskLifecycleEvent(...world.deps).execute(started);
+    expect(result).toEqual({ ok: true, value: { outcome: "ignored" } });
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "todo" });
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("ignore task.started d'un agent inconnu", async () => {
+    const world = await setup();
+    const result = await new ApplyTaskLifecycleEvent(...world.deps).execute({
+      ...started,
+      agentId: "inconnu",
+    });
+    expect(result).toEqual({ ok: true, value: { outcome: "ignored" } });
+  });
+
+  // Limite connue : l'idempotence repose sur l'état de la tâche, pas sur l'identité de l'événement.
+  it("limite connue : une session courte (started puis failed) relayée en retard par un second onglet est réappliquée", async () => {
+    const world = await setup("todo");
+    const apply = new ApplyTaskLifecycleEvent(...world.deps);
+    const failed: TaskLifecycleEvent = {
+      type: "failed",
+      taskId: "task-1",
+      agentId: "agent-1",
+      reason: "max_turns",
+      message: "trop long",
+      usage: null,
+    };
+    // Premier onglet : la session complète est relayée.
+    await apply.execute(started);
+    await apply.execute(failed);
+    // Second onglet : mêmes événements, relayés en retard, quand la tâche est de nouveau à faire.
+    expect(await apply.execute(started)).toEqual({ ok: true, value: { outcome: "applied" } });
+    expect(await apply.execute(failed)).toEqual({ ok: true, value: { outcome: "applied" } });
+    const kinds = world.uow.snapshot().activity.map((e) => e.kind);
+    expect(kinds.filter((k) => k === "task.started")).toHaveLength(2);
+    expect(kinds.filter((k) => k === "task.failed")).toHaveLength(2);
+  });
 });

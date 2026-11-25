@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { UpdateOffice } from "./update-office";
 
@@ -47,5 +47,39 @@ describe("UpdateOffice", () => {
       error: { code: "seats_below_headcount" },
     });
     expect(await update.execute("office-1", { seats: 4 })).toMatchObject({ ok: true });
+  });
+
+  describe("dossier de travail et tâche en cours", () => {
+    const setup = async (status: "todo" | "in_progress") => {
+      const world = createOrganisationWorld();
+      await world.put({
+        offices: [officeFixture()],
+        agents: [agentFixture()],
+        tasks: [taskFixture({ status })],
+      });
+      return world;
+    };
+
+    it("refuse de changer le dossier avec une tâche in_progress (task_in_progress)", async () => {
+      const world = await setup("in_progress");
+      const result = await new UpdateOffice(...world.deps).execute("office-1", {
+        workingDirectory: "autre",
+      });
+      expect(result).toMatchObject({ error: { code: "task_in_progress" } });
+      expect(world.uow.snapshot().offices[0]?.workingDirectory).toBe("open-space");
+    });
+
+    it("accepte le même dossier, un autre champ, ou une tâche seulement à faire", async () => {
+      const busy = await setup("in_progress");
+      const update = new UpdateOffice(...busy.deps);
+      expect(await update.execute("office-1", { workingDirectory: "open-space" })).toMatchObject({
+        ok: true,
+      });
+      expect(await update.execute("office-1", { name: "Neuf" })).toMatchObject({ ok: true });
+      const idle = await setup("todo");
+      expect(
+        await new UpdateOffice(...idle.deps).execute("office-1", { workingDirectory: "autre" }),
+      ).toMatchObject({ ok: true, value: { workingDirectory: "autre" } });
+    });
   });
 });

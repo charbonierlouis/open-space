@@ -35,6 +35,14 @@ describe("CreateTask", () => {
     ]);
   });
 
+  it("ordonne de façon déterministe task.created puis task.assigned (instants distincts)", async () => {
+    const world = await setup();
+    await new CreateTask(...world.deps).execute({ ...base, agentId: "agent-1" });
+    const [created, assigned] = world.uow.snapshot().activity;
+    expect(created).toMatchObject({ kind: "task.created", at: 1000 });
+    expect(assigned).toMatchObject({ kind: "task.assigned", at: 1001 });
+  });
+
   it("traite agentId null comme l'absence d'agent", async () => {
     const world = await setup();
     const result = await new CreateTask(...world.deps).execute({ ...base, agentId: null });

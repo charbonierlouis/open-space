@@ -543,6 +543,23 @@ describe("tâches", () => {
     }
   });
 
+  it("pagine GET /api/tasks avec limit et offset ; limit hors bornes : 400", async () => {
+    const { deps } = setup();
+    const { officeId } = await office(deps);
+    for (const title of ["A", "B", "C"]) await newTask(deps, { officeId, title, description: "" });
+    const page = async (query: string) =>
+      json(await handlers.listTasks(call(`/api/tasks${query}`), deps));
+    const first = await page("?limit=2");
+    expect(first.tasks.map((t: { title: string }) => t.title)).toEqual(["A", "B"]);
+    expect(first.nextOffset).toBe(2);
+    const second = await page("?limit=2&offset=2");
+    expect(second.tasks.map((t: { title: string }) => t.title)).toEqual(["C"]);
+    expect(second.nextOffset).toBeNull();
+    for (const bad of ["?limit=0", "?limit=201", "?limit=abc", "?offset=-1", "?offset=x"]) {
+      expect((await handlers.listTasks(call(`/api/tasks${bad}`), deps)).status).toBe(400);
+    }
+  });
+
   it("modifie titre et description, affecte puis désaffecte (agentId: null)", async () => {
     const { deps } = setup();
     const { officeId, agentId } = await office(deps);

@@ -206,6 +206,12 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           ]);
           expect(await ids({ status: "review" })).toEqual([uid("t3")]);
           expect(await ids({ officeId: uid("office-1"), status: "todo" })).toEqual([uid("t1")]);
+          expect(await ids({ limit: 2 })).toEqual([uid("t1"), uid("t2")]);
+          expect(await ids({ limit: 2, offset: 2 })).toEqual([uid("t3"), uid("t4")]);
+          expect(await ids({ offset: 4 })).toEqual([uid("t5")]);
+          expect(await ids({ officeId: uid("office-1"), limit: 1, offset: 1 })).toEqual([
+            uid("t2"),
+          ]);
           expect(await tasks.countOpenByAgent(uid("a1"))).toBe(2);
           expect(await tasks.countByOffice(uid("office-1"))).toBe(4);
           await tasks.delete(uid("t1"));

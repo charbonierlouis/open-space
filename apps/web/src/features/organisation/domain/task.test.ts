@@ -182,7 +182,7 @@ describe("machine à états", () => {
       usage,
       failure: { kind: "failed", reason: "max_turns", message: "m" },
     });
-    expect(value(startTask(previous, "a1", 20))).toMatchObject({
+    expect(value(startTask(previous, ada, 20))).toMatchObject({
       status: "in_progress",
       result: null,
       resultTruncated: false,
@@ -193,11 +193,19 @@ describe("machine à états", () => {
   });
 
   it("start exige un agent affecté et identique, et le statut todo", () => {
-    expect(startTask(base({ agentId: null }), "a1", 2)).toMatchObject({
+    expect(startTask(base({ agentId: null }), ada, 2)).toMatchObject({
       error: { code: "invalid_transition" },
     });
-    expect(startTask(base(), "a2", 2).ok).toBe(false);
-    expect(startTask(base({ status: "in_progress" }), "a1", 2).ok).toBe(false);
+    expect(startTask(base(), { id: "a2", officeId: "o1" }, 2).ok).toBe(false);
+    expect(startTask(base({ status: "in_progress" }), ada, 2).ok).toBe(false);
+  });
+
+  it("start refuse un agent absent ou qui n'est plus dans le bureau de la tâche", () => {
+    expect(startTask(base(), null, 2)).toMatchObject({ error: { code: "invalid_transition" } });
+    expect(startTask(base(), { id: "a1", officeId: "o2" }, 2)).toMatchObject({
+      error: { code: "invalid_transition" },
+    });
+    expect(startTask(base(), { id: "a1", officeId: null }, 2).ok).toBe(false);
   });
 
   it("complete : in_progress → review avec résultat et consommation", () => {
@@ -317,7 +325,7 @@ describe("machine à états", () => {
     const done = value(approveTask(base({ status: "review", result: "r" }), 60));
     expect(done).toMatchObject({ status: "done", result: "r", updatedAt: 60 });
     expect(approveTask(done, 61)).toMatchObject({ error: { code: "invalid_transition" } });
-    expect(reworkTask(done, 61).ok).toBe(false);
+    expect(reworkTask(done, ada, 61).ok).toBe(false);
     expect(resetTask(done, 61).ok).toBe(false);
   });
 
@@ -326,12 +334,29 @@ describe("machine à états", () => {
   });
 
   it("rework : review → todo en conservant le résultat", () => {
-    expect(value(reworkTask(base({ status: "review", result: "r" }), 70))).toMatchObject({
+    expect(value(reworkTask(base({ status: "review", result: "r" }), ada, 70))).toMatchObject({
       status: "todo",
       result: "r",
+      agentId: "a1",
       updatedAt: 70,
     });
-    expect(reworkTask(base(), 1)).toMatchObject({ error: { code: "invalid_transition" } });
+    expect(reworkTask(base(), ada, 1)).toMatchObject({ error: { code: "invalid_transition" } });
+  });
+
+  it("rework désaffecte la tâche quand l'agent a quitté le bureau de la tâche", () => {
+    const review = base({ status: "review", result: "r" });
+    expect(value(reworkTask(review, { id: "a1", officeId: "o2" }, 70))).toMatchObject({
+      status: "todo",
+      result: "r",
+      agentId: null,
+    });
+    expect(value(reworkTask(review, { id: "a1", officeId: null }, 70)).agentId).toBeNull();
+    expect(value(reworkTask(review, null, 70)).agentId).toBeNull();
+  });
+
+  it("rework d'une tâche sans agent la laisse sans agent", () => {
+    const review = base({ status: "review", agentId: null });
+    expect(value(reworkTask(review, null, 70))).toMatchObject({ status: "todo", agentId: null });
   });
 
   it("reset : in_progress → todo seulement", () => {
