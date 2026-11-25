@@ -76,23 +76,48 @@ export function panCorrection(
   };
 }
 
+type Viewport = { width: number; height: number };
+
+const isUsable = (viewport: Viewport) => viewport.width > 0 && viewport.height > 0;
+
 /**
- * Zoom qui cadre toute la pièce (sol + murs) dans la fenêtre, vue isométrique par défaut, borné
- * par la plage de zoom autorisée.
+ * Zoom (non borné) qui cadre toute la pièce (sol + murs du fond) dans la fenêtre, vue isométrique
+ * par défaut, cible au centre du sol. L'enveloppe projetée est asymétrique : au-dessus du centre
+ * elle monte jusqu'au haut des murs (coin du fond), en dessous elle ne descend que jusqu'au coin
+ * avant du sol. Comme la cible est au centre, la demi-hauteur à cadrer est le max des deux.
+ */
+function roomFitZoom(room: RoomDimensions, viewport: Viewport): number {
+  const halfWidth = ((room.width + room.depth) * Math.SQRT1_2) / 2;
+  const halfFloorDepth = halfWidth * Math.cos(ISOMETRIC_POLAR);
+  const above = halfFloorDepth + room.wallHeight * Math.sin(ISOMETRIC_POLAR);
+  const halfHeight = Math.max(above, halfFloorDepth);
+  return FIT_MARGIN * Math.min(viewport.width / 2 / halfWidth, viewport.height / 2 / halfHeight);
+}
+
+/**
+ * Zoom minimal des contrôles : `range.min`, abaissé si besoin pour que la pièce entière tienne
+ * dans la fenêtre (téléphone étroit), de sorte que le dézoom permette toujours de la voir en entier.
+ */
+export function minZoomFor(
+  room: RoomDimensions,
+  viewport: Viewport,
+  range: Pick<BoundedRange, "min" | "max">,
+): number {
+  if (!isUsable(viewport)) return range.min;
+  return Math.min(range.min, roomFitZoom(room, viewport));
+}
+
+/**
+ * Zoom qui cadre toute la pièce dans la fenêtre, borné par `minZoomFor` (dérivé de la fenêtre) et
+ * le zoom maximal.
  */
 export function fitZoom(
   room: RoomDimensions,
-  viewport: { width: number; height: number },
+  viewport: Viewport,
   range: Pick<BoundedRange, "min" | "max">,
 ): number {
-  const diagonal = (room.width + room.depth) * Math.SQRT1_2;
-  const projectedWidth = diagonal;
-  const projectedHeight =
-    diagonal * Math.sin(Math.PI / 2 - ISOMETRIC_POLAR) +
-    room.wallHeight * Math.sin(ISOMETRIC_POLAR);
-  const fit =
-    FIT_MARGIN * Math.min(viewport.width / projectedWidth, viewport.height / projectedHeight);
-  return clampToRange(fit, range.min, range.max);
+  if (!isUsable(viewport)) return range.min;
+  return clampToRange(roomFitZoom(room, viewport), minZoomFor(room, viewport, range), range.max);
 }
 
 /** Position `[x, y, z]` d'une caméra à `distance` de l'origine pour un azimut et un angle polaire. */

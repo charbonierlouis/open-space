@@ -6,10 +6,12 @@ import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei"
 import {
   computeCameraBounds,
   fitZoom,
+  minZoomFor,
   orbitPosition,
   panCorrection,
   type CameraBounds,
 } from "../domain/camera-bounds";
+import type { RoomDimensions } from "../domain/room";
 import { DEFAULT_SEATS } from "../domain/default-office";
 import { computeOfficeLayout, type OfficeLayout } from "../domain/office-layout";
 import { BoxInstances } from "./box-instances";
@@ -56,8 +58,11 @@ function StaticShadows({ layout }: { layout: OfficeLayout }) {
   return null;
 }
 
-function CameraRig({ bounds }: { bounds: CameraBounds }) {
+function CameraRig({ bounds, room }: { bounds: CameraBounds; room: RoomDimensions }) {
   const { zoom, pan, azimuth, polar } = bounds;
+  const size = useThree((state) => state.size);
+  // Zoom minimal dérivé de la fenêtre : la pièce entière doit rester visible en dézoomant.
+  const minZoom = minZoomFor(room, size, zoom);
   // Le pan est borné à la pièce : on applique à la cible et à la caméra le même décalage.
   const keepInsideRoom = (event?: OrbitControlsChangeEvent) => {
     const controls = event?.target;
@@ -77,7 +82,7 @@ function CameraRig({ bounds }: { bounds: CameraBounds }) {
       enablePan
       screenSpacePanning={false}
       enableRotate
-      minZoom={zoom.min}
+      minZoom={minZoom}
       maxZoom={zoom.max}
       minAzimuthAngle={azimuth.min}
       maxAzimuthAngle={azimuth.max}
@@ -134,7 +139,7 @@ export function OfficeScene() {
       <BoxInstances boxes={boxes} />
       <StaticShadows layout={layout} />
       <InitialFraming layout={layout} bounds={bounds} />
-      <CameraRig bounds={bounds} />
+      <CameraRig bounds={bounds} room={layout.room} />
     </Canvas>
   );
 }
