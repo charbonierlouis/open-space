@@ -76,6 +76,13 @@ describe("describeOpenFailure", () => {
     expect(view.form).toMatch(/peut-être été créé/);
   });
 
+  it("explique que les données ne sont pas prêtes, sans prétendre que le bureau a été créé", () => {
+    const view = describeOpenFailure({ kind: "not_ready" });
+    expect(view.fields).toEqual({});
+    expect(view.form).toBe("Données indisponibles : réessayez quand la liste est chargée.");
+    expect(view.form).not.toMatch(/peut-être/);
+  });
+
   it("nomme le message de repli « Données indisponibles »", () => {
     expect(UNAVAILABLE_TITLE).toBe("Données indisponibles");
   });

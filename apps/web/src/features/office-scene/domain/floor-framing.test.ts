@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeCameraBounds, fitZoom, minZoomFor } from "./camera-bounds";
 import { computeFloorPlan, type OfficeRoomInput } from "./floor-plan";
-import { computeFraming } from "./floor-framing";
+import { computeFraming, framingAreaKey } from "./floor-framing";
 
 const viewport = { width: 1280, height: 800 };
 const input = (id: string, seats: number): OfficeRoomInput => ({
@@ -76,5 +76,37 @@ describe("computeFraming : bureau ciblé", () => {
       expect(target.z).toBeGreaterThanOrEqual(bounds.pan.minZ);
       expect(target.z).toBeLessThanOrEqual(bounds.pan.maxZ);
     }
+  });
+});
+
+describe("framingAreaKey (clé de disposition pour décider du recadrage)", () => {
+  const rebuilt = (occupantColor?: string) =>
+    computeFloorPlan([
+      { ...input("a", 6), occupants: occupantColor ? [{ id: "x", color: occupantColor }] : [] },
+      input("b", 4),
+      input("c", 3),
+    ]);
+
+  it("est identique pour un plan reconstruit à contenu égal (nouvelles références)", () => {
+    expect(framingAreaKey(rebuilt(), null)).toBe(framingAreaKey(plan, null));
+    expect(framingAreaKey(rebuilt(), "b")).toBe(framingAreaKey(plan, "b"));
+  });
+
+  it("ne change pas quand seul un agent arrive (la vue de l'utilisateur est conservée)", () => {
+    expect(framingAreaKey(rebuilt("#ff0000"), null)).toBe(framingAreaKey(plan, null));
+    expect(framingAreaKey(rebuilt("#ff0000"), "a")).toBe(framingAreaKey(plan, "a"));
+  });
+
+  it("change avec un bureau ajouté, un bureau redimensionné ou un autre bureau ciblé", () => {
+    const more = computeFloorPlan([input("a", 6), input("b", 4), input("c", 3), input("d", 6)]);
+    const resized = computeFloorPlan([input("a", 3), input("b", 4), input("c", 3)]);
+    expect(framingAreaKey(more, null)).not.toBe(framingAreaKey(plan, null));
+    expect(framingAreaKey(resized, null)).not.toBe(framingAreaKey(plan, null));
+    expect(framingAreaKey(plan, "a")).not.toBe(framingAreaKey(plan, "b"));
+    expect(framingAreaKey(plan, "a")).not.toBe(framingAreaKey(plan, null));
+  });
+
+  it("un identifiant inconnu vaut la vue d'ensemble", () => {
+    expect(framingAreaKey(plan, "inconnu")).toBe(framingAreaKey(plan, null));
   });
 });

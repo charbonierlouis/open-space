@@ -152,8 +152,19 @@ describe("OrganisationSession", () => {
     api.readFailure = { kind: "unavailable" };
     await session.load();
     const result = await session.openOffice({ name: "X", workingDirectory: "x", seats: 4 });
-    expect(result).toEqual({ ok: false, error: { kind: "unavailable" } });
+    expect(result).toEqual({ ok: false, error: { kind: "not_ready" } });
     expect(api.created).toEqual([]);
+  });
+
+  it("refuse aussi pendant le chargement, sans appel ni relecture (échec distinct de « indisponible »)", async () => {
+    const { api, session } = setup(two);
+    const loading = session.load();
+    const loadsBefore = api.loadCount;
+    const result = await session.openOffice({ name: "X", workingDirectory: "x", seats: 4 });
+    expect(result).toEqual({ ok: false, error: { kind: "not_ready" } });
+    expect(api.created).toEqual([]);
+    expect(api.loadCount).toBe(loadsBefore);
+    await loading;
   });
 });
 

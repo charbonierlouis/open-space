@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approach,
+  MAX_FRAME_SECONDS,
   MAX_TRANSITION_SECONDS,
   stepTransition,
   zoomRangeDuringTransition,
@@ -56,8 +57,7 @@ describe("stepTransition (une image de la transition)", () => {
     let elapsed = 0;
     let done = false;
     for (let i = 0; i < 600 && !done; i += 1) {
-      elapsed += 1 / 60;
-      ({ pose, done } = stepTransition(pose, GOAL, RANGE, 1 / 60, elapsed));
+      ({ pose, done, elapsed } = stepTransition(pose, GOAL, RANGE, 1 / 60, elapsed));
     }
     expect(done).toBe(true);
     expect(pose).toEqual(GOAL);
@@ -69,8 +69,7 @@ describe("stepTransition (une image de la transition)", () => {
     let elapsed = 0;
     let done = false;
     for (let i = 0; i < 600 && !done; i += 1) {
-      elapsed += 1 / 60;
-      ({ pose, done } = stepTransition(pose, goal, RANGE, 1 / 60, elapsed));
+      ({ pose, done, elapsed } = stepTransition(pose, goal, RANGE, 1 / 60, elapsed));
       expect(pose.zoom).toBeLessThanOrEqual(RANGE.max);
     }
     expect(done).toBe(true);
@@ -83,11 +82,10 @@ describe("stepTransition (une image de la transition)", () => {
     const first = stepTransition(START, GOAL, RANGE, 1 / 60, 1 / 60);
     const narrowed = { min: 20, max: 60 };
     let pose = first.pose;
-    let elapsed = 1 / 60;
+    let elapsed = first.elapsed;
     let done = false;
     for (let i = 0; i < 600 && !done; i += 1) {
-      elapsed += 1 / 60;
-      ({ pose, done } = stepTransition(pose, GOAL, narrowed, 1 / 60, elapsed));
+      ({ pose, done, elapsed } = stepTransition(pose, GOAL, narrowed, 1 / 60, elapsed));
     }
     expect(done).toBe(true);
     expect(pose.zoom).toBe(60);
@@ -110,6 +108,30 @@ describe("stepTransition (une image de la transition)", () => {
       MAX_TRANSITION_SECONDS,
     );
     expect(clamped.pose.zoom).toBe(RANGE.max);
+  });
+
+  it("compte le temps réel écoulé : la durée maximale tient même sur des images lentes (4 ips)", () => {
+    const far = { x: 1000, z: 1000, zoom: 90 };
+    const frame = 0.25;
+    let pose = START;
+    let elapsed = 0;
+    let done = false;
+    let real = 0;
+    for (let i = 0; i < 100 && !done; i += 1) {
+      ({ pose, done, elapsed } = stepTransition(pose, far, RANGE, frame, elapsed));
+      real += frame;
+    }
+    expect(done).toBe(true);
+    expect(real).toBeGreaterThanOrEqual(MAX_TRANSITION_SECONDS);
+    expect(real).toBeLessThanOrEqual(MAX_TRANSITION_SECONDS + frame);
+    expect(pose.x).toBe(far.x);
+  });
+
+  it("cumule le delta brut dans `elapsed`, mais borne le pas de lissage d'une image trop longue", () => {
+    const slow = stepTransition(START, GOAL, RANGE, 1.4, 0);
+    expect(slow.elapsed).toBe(1.4);
+    const bounded = stepTransition(START, GOAL, RANGE, MAX_FRAME_SECONDS, 0);
+    expect(slow.pose.x).toBeCloseTo(bounded.pose.x, 9);
   });
 
   it("ne se déclare pas terminée sur une image de durée nulle", () => {
