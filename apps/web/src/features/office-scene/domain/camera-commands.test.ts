@@ -75,4 +75,15 @@ describe("createCameraCommands (canal de commandes de la caméra)", () => {
     commands.subscribe(() => {});
     expect(notifications).toBe(2);
   });
+
+  it("signale l'échec de la scène une fois, aux observateurs", () => {
+    const commands = createCameraCommands();
+    let notifications = 0;
+    commands.onReadyChange(() => notifications++);
+    expect(commands.hasFailed()).toBe(false);
+    commands.reportFailure();
+    commands.reportFailure();
+    expect(commands.hasFailed()).toBe(true);
+    expect(notifications).toBe(1);
+  });
 });

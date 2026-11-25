@@ -28,4 +28,13 @@ describe("OfficeSceneErrorBoundary", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0]).toContain(error);
   });
+
+  it("prévient l'appelant de l'échec (les boutons de caméra se masquent)", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onError = vi.fn();
+    const boundary = new OfficeSceneErrorBoundary({ children: null, onError });
+    const error = new Error("WebGL indisponible");
+    boundary.componentDidCatch(error);
+    expect(onError).toHaveBeenCalledWith(error);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stepZoom, ZOOM_STEP_FACTOR } from "./camera-zoom";
+import { stepZoom, zoomBase, ZOOM_STEP_FACTOR } from "./camera-zoom";
 
 const range = { min: 20, max: 160 };
 
@@ -33,5 +33,15 @@ describe("stepZoom (boutons zoom + / −)", () => {
 
   it("respecte un minimum abaissé pour une fenêtre étroite", () => {
     expect(stepZoom(12, "out", { min: 10, max: 160 })).toBe(10);
+  });
+});
+
+describe("zoomBase (zoom de départ d'une commande de zoom)", () => {
+  it("part du zoom courant hors transition", () => {
+    expect(zoomBase({ animating: false, current: 50, goal: 120 })).toBe(50);
+  });
+
+  it("part du zoom d'arrivée pendant une transition de cadrage (elle est terminée d'abord)", () => {
+    expect(zoomBase({ animating: true, current: 50, goal: 120 })).toBe(120);
   });
 });
