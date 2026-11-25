@@ -136,6 +136,7 @@ class Session {
         await this.lock("office", id);
         return this.view().offices.get(id) ?? null;
       },
+      lockCreation: () => this.lock("office-creation", "*"),
       list: async () => byCreation(this.view().offices.values()),
       count: async () => this.view().offices.size,
       save: async (office) => this.write((s) => void s.offices.set(office.id, office)),
@@ -205,6 +206,12 @@ class Session {
         ).length,
       countByOffice: async (officeId) =>
         [...this.view().tasks.values()].filter((t) => t.officeId === officeId).length,
+      countEngagedByOffice: async (officeId) =>
+        [...this.view().tasks.values()].filter(
+          (t) =>
+            t.officeId === officeId &&
+            (t.status === "in_progress" || (t.status === "todo" && t.agentId !== null)),
+        ).length,
       save: async (task) =>
         this.write((s) => {
           if (!s.offices.has(task.officeId)) throw new Error("Clé étrangère : bureau inexistant.");

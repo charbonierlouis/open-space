@@ -19,8 +19,11 @@ export class ApplyTaskLifecycleEvent {
     event: TaskLifecycleEvent,
   ): Promise<Result<{ outcome: "applied" | "ignored" }, OrganisationError>> {
     return this.uow.run(async (tx) => {
-      if (!(await tx.tasks.get(event.taskId))) return notFound("Tâche introuvable.");
-      // Verrous dans l'ordre agent puis tâche (comme `AssignTask`), l'agent seulement pour `started`.
+      const known = await tx.tasks.get(event.taskId);
+      if (!known) return notFound("Tâche introuvable.");
+      // `started` verrouille dans l'ordre bureau, agent puis tâche (comme `AssignTask`) : le bureau
+      // sérialise le démarrage avec `UpdateOffice` (changement de dossier de travail).
+      if (event.type === "started") await tx.offices.getForUpdate(known.officeId);
       const agent = event.type === "started" ? await tx.agents.getForUpdate(event.agentId) : null;
       const task = await tx.tasks.getForUpdate(event.taskId);
       if (!task) return notFound("Tâche introuvable.");

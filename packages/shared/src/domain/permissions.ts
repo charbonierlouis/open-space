@@ -25,11 +25,12 @@ export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", "LS"]
 /**
  * Forme d'un nom d'outil accepté dans `allowedTools` : un nom d'outil du SDK seulement (`Read`,
  * `Bash`, `mcp__serveur__outil`), jamais une règle (`Bash(*)`), une liste séparée par des virgules
- * ni une valeur commençant par `-`. Règle commune : le web la vérifie à la création d'un agent
+ * ni une valeur commençant par `-` (jamais d'option de CLI). Les tirets sont permis ensuite : le nom
+ * d'un serveur MCP en contient souvent (`mcp__my-server__search`). Règle commune : le web la vérifie à la création d'un agent
  * (contexte Organisation), le bridge à la réception de `task.assign`. Sans drapeau `g` / `y` :
  * `test` est sans état.
  */
-export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_]+$/;
+export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 
 /**
  * Délai laissé à l'utilisateur pour répondre à une `permission.request`. Au-delà, le bridge refuse

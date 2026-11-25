@@ -30,12 +30,12 @@ export class ChangeTaskStatus {
     return this.uow.run(async (tx) => {
       const known = await tx.tasks.get(taskId);
       if (!known) return notFound("Tâche introuvable.");
-      // `rework` relit l'agent : verrous dans l'ordre agent puis tâche (comme `AssignTask`), pour
-      // qu'un déplacement concurrent de l'agent soit vu avant de réaffecter la tâche.
-      const agent =
-        action === "rework" && known.agentId !== null
-          ? await tx.agents.getForUpdate(known.agentId)
-          : null;
+      // `rework` relit l'agent : verrous dans l'ordre bureau, agent puis tâche (comme `AssignTask`),
+      // pour qu'un déplacement concurrent de l'agent soit vu avant de réaffecter la tâche, et que
+      // la tâche qui redevient « à faire avec agent » se sérialise avec le changement de dossier.
+      const reworkAgentId = action === "rework" ? known.agentId : null;
+      if (reworkAgentId !== null) await tx.offices.getForUpdate(known.officeId);
+      const agent = reworkAgentId !== null ? await tx.agents.getForUpdate(reworkAgentId) : null;
       const task = await tx.tasks.getForUpdate(taskId);
       if (!task) return notFound("Tâche introuvable.");
       const now = this.clock.now();
@@ -45,7 +45,10 @@ export class ChangeTaskStatus {
       await tx.tasks.save(changed.value);
       const unassigned = task.agentId !== null && changed.value.agentId === null;
       const detail = unassigned ? "désaffectée : l'agent a changé de bureau" : undefined;
-      await recordActivity(tx, this.ids, taskActivity(kind, changed.value, now, detail));
+      // L'entrée décrit la tâche d'avant : en cas de désaffectation, elle garde l'agent qui l'avait
+      // (comme `AssignTask` pour `task.unassigned`).
+      const subject = unassigned ? task : changed.value;
+      await recordActivity(tx, this.ids, taskActivity(kind, subject, now, detail));
       return ok(changed.value);
     });
   }

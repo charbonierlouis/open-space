@@ -40,12 +40,16 @@ export function ensureAgentIdle(openTasks: number): Result<void, OrganisationErr
     : OK;
 }
 
-/** Changer le dossier de travail d'un bureau : refusé tant qu'une de ses tâches est en cours. */
-export function ensureNoTaskInProgress(inProgress: number): Result<void, OrganisationError> {
-  return inProgress > 0
+/**
+ * Changer le dossier de travail d'un bureau : refusé tant qu'une de ses tâches est **engagée**,
+ * c'est-à-dire `in_progress`, ou `todo` avec un agent affecté (elle a pu être envoyée au bridge,
+ * avec l'ancien dossier, avant que `task.started` ne soit relayé).
+ */
+export function ensureNoTaskEngaged(engaged: number): Result<void, OrganisationError> {
+  return engaged > 0
     ? conflict(
         "task_in_progress",
-        "Le dossier de travail ne peut pas changer pendant qu'une tâche du bureau est en cours.",
+        "Le dossier de travail ne peut pas changer tant qu'une tâche du bureau est en cours ou affectée à un agent.",
       )
     : OK;
 }

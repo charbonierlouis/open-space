@@ -186,9 +186,8 @@ export const getAgent = (
   });
 
 /**
- * `officeId` présent ⇒ `MoveAgent`. La configuration est appliquée d'abord (ses erreurs sont des
- * erreurs de saisie), puis le déplacement : ce sont deux transactions, un PATCH qui combine les
- * deux n'est donc pas atomique.
+ * Configuration et `officeId` (déplacement) passent par `ReviseAgent` : une seule transaction, donc
+ * atomique (un déplacement refusé n'applique pas la configuration).
  */
 export const updateAgent = (
   request: Request,
@@ -201,10 +200,7 @@ export const updateAgent = (
     const body = await validateBody(request, agentUpdateSchema);
     if (!body.ok) return body.response;
     const { officeId, ...config } = body.value;
-    let result = await deps.getAgent.execute(id.value);
-    if (Object.keys(config).length > 0) result = await deps.updateAgent.execute(id.value, config);
-    if (result.ok && officeId !== undefined)
-      result = await deps.moveAgent.execute(id.value, officeId);
+    const result = await deps.reviseAgent.execute(id.value, { changes: config, officeId });
     return respond(result, (agent) => jsonResponse(200, { agent: agentDto(agent) }));
   });
 
@@ -249,8 +245,8 @@ export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { 
   });
 
 /**
- * Titre et description (`UpdateTask`), puis `agentId` (`AssignTask`, `null` = désaffecter) : deux
- * transactions, comme pour `updateAgent`.
+ * Titre et description, plus `agentId` (`null` = désaffecter) : `ReviseTask`, une seule transaction,
+ * donc atomique (comme `updateAgent`).
  */
 export const updateTask = (
   request: Request,
@@ -263,10 +259,7 @@ export const updateTask = (
     const body = await validateBody(request, taskUpdateSchema);
     if (!body.ok) return body.response;
     const { agentId, ...changes } = body.value;
-    let result = await deps.getTask.execute(id.value);
-    if (Object.keys(changes).length > 0) result = await deps.updateTask.execute(id.value, changes);
-    if (result.ok && agentId !== undefined)
-      result = await deps.assignTask.execute(id.value, agentId);
+    const result = await deps.reviseTask.execute(id.value, { changes, agentId });
     return respond(result, (task) => jsonResponse(200, { task: taskDto(task) }));
   });
 

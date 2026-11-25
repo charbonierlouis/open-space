@@ -1,5 +1,18 @@
 import type { Id } from "@open-space/shared/domain";
-import { and, asc, count, desc, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type {
   ActivityLogRepository,
   AgentRepository,
@@ -43,6 +56,16 @@ export class DrizzleOfficeRepository implements OfficeRepository {
   async getForUpdate(id: Id): Promise<Office | null> {
     const [row] = await this.db.select().from(offices).where(eq(offices.id, id)).for("update");
     return row ? toOffice(row) : null;
+  }
+
+  /**
+   * Verrou consultatif de transaction (`pg_advisory_xact_lock`) : libéré au commit ou rollback, sans
+   * table ni migration. La clé est un hachage stable du nom de la ressource.
+   */
+  async lockCreation(): Promise<void> {
+    await this.db.execute(
+      sql`select pg_advisory_xact_lock(hashtext('open-space:office-creation'))`,
+    );
   }
 
   async list(): Promise<Office[]> {
@@ -162,6 +185,22 @@ export class DrizzleTaskRepository implements TaskRepository {
       .select({ value: count() })
       .from(tasks)
       .where(eq(tasks.officeId, officeId));
+    return row?.value ?? 0;
+  }
+
+  async countEngagedByOffice(officeId: Id): Promise<number> {
+    const [row] = await this.db
+      .select({ value: count() })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.officeId, officeId),
+          or(
+            eq(tasks.status, "in_progress"),
+            and(eq(tasks.status, "todo"), isNotNull(tasks.agentId)),
+          ),
+        ),
+      );
     return row?.value ?? 0;
   }
 

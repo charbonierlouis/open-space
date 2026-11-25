@@ -225,7 +225,12 @@ export function failTask(
   });
 }
 
-/** `task.rejected` : todo → todo ; un rejet identique à celui déjà posé est refusé (doublon). */
+/**
+ * `task.rejected` : todo → todo. Un second refus de même contenu est **accepté** : sans identifiant
+ * de tentative dans le protocole, il ne se distingue pas d'une nouvelle tentative légitime (relance
+ * refusée pour la même raison). Limite connue : le doublon de relais multi-onglets d'un même refus
+ * est donc journalisé deux fois (voir docs/architecture.md).
+ */
 export function rejectTask(
   task: Task,
   input: { agentId: Id; reason: TaskRejectionReason; message: string },
@@ -236,14 +241,7 @@ export function rejectTask(
     reason: input.reason,
     message: truncate(input.message),
   };
-  const current = task.failure;
-  const duplicate =
-    current !== null &&
-    current.kind === failure.kind &&
-    current.reason === failure.reason &&
-    current.message === failure.message;
-  if (task.status !== "todo" || task.agentId !== input.agentId || duplicate)
-    return forbidden("refuser");
+  if (task.status !== "todo" || task.agentId !== input.agentId) return forbidden("refuser");
   return ok({ ...task, failure, updatedAt: now });
 }
 

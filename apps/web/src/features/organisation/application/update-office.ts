@@ -2,10 +2,16 @@ import type { Id } from "@open-space/shared/domain";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { updateOffice, type Office, type OfficeDraft } from "../domain/office";
 import { ok, type Result } from "../domain/result";
-import { ensureNoTaskInProgress, ensureSeatsCoverHeadcount } from "../domain/staffing";
+import { ensureNoTaskEngaged, ensureSeatsCoverHeadcount } from "../domain/staffing";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 
-/** Cas d'usage : modifier un bureau (les places ne descendent jamais sous l'effectif). */
+/**
+ * Cas d'usage : modifier un bureau (les places ne descendent jamais sous l'effectif). Le dossier de
+ * travail est figé tant qu'une tâche du bureau est engagée (`in_progress`, ou `todo` avec un agent
+ * affecté : le web a pu l'envoyer au bridge avec l'ancien dossier). Le bureau est verrouillé en
+ * premier, comme sur tous les chemins qui affectent ou démarrent une tâche (ordre bureau, agent,
+ * tâche) : les transactions se sérialisent.
+ */
 export class UpdateOffice {
   // `ids` n'est pas utilisé (pas de journal) : la signature reste celle des cas d'usage d'écriture.
   constructor(
@@ -26,8 +32,7 @@ export class UpdateOffice {
         if (!covered.ok) return covered;
       }
       if (updated.value.workingDirectory !== office.workingDirectory) {
-        const running = await tx.tasks.list({ officeId, status: "in_progress", limit: 1 });
-        const idle = ensureNoTaskInProgress(running.length);
+        const idle = ensureNoTaskEngaged(await tx.tasks.countEngagedByOffice(officeId));
         if (!idle.ok) return idle;
       }
       await tx.offices.save(updated.value);

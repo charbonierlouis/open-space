@@ -22,6 +22,13 @@ export interface OfficeRepository {
   get(id: Id): Promise<Office | null>;
   /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
   getForUpdate(id: Id): Promise<Office | null>;
+  /**
+   * Sérialise les créations de bureau concurrentes : verrou exclusif (global) tenu jusqu'à la fin de
+   * la transaction. Une contrainte ne peut pas exprimer « au plus un bureau » (il y en a plusieurs
+   * légitimement) : le seed s'en sert pour que « aucun bureau n'existe » reste vrai jusqu'à son
+   * commit.
+   */
+  lockCreation(): Promise<void>;
   /** Ordre de création. */
   list(): Promise<Office[]>;
   count(): Promise<number>;
@@ -57,6 +64,11 @@ export interface TaskRepository {
   /** Tâches `todo` + `in_progress`. */
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;
+  /**
+   * Tâches « engagées » d'un bureau : `in_progress`, ou `todo` avec un agent affecté (a pu être
+   * envoyée au bridge). Elles figent le dossier de travail du bureau.
+   */
+  countEngagedByOffice(officeId: Id): Promise<number>;
   save(task: Task): Promise<void>;
   delete(id: Id): Promise<void>;
 }

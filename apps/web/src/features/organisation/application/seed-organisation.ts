@@ -2,6 +2,7 @@ import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "../domain/agent";
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
+import { runAtomically } from "./atomic";
 import type { HireAgent } from "./hire-agent";
 import type { OpenOffice } from "./open-office";
 import type { OrganisationUnitOfWork } from "./ports";
@@ -41,6 +42,10 @@ const STARTER_AGENTS: readonly AgentDraft[] = [
  * Cas d'usage : données de départ (un bureau, trois agents). Sans effet si un bureau existe déjà,
  * donc rejouable. Passe par `OpenOffice` et `HireAgent` : mêmes invariants et même journal que
  * l'API.
+ *
+ * Tout tient dans UNE unité de travail : vérification d'existence, bureau et recrutements sont
+ * validés ensemble ou pas du tout (jamais de seed partiel). Le verrou de création de bureau est
+ * pris d'abord : deux seeds concurrents se sérialisent, le second voit le bureau du premier.
  */
 export class SeedOrganisation {
   constructor(
@@ -49,19 +54,21 @@ export class SeedOrganisation {
     private readonly hireAgent: HireAgent,
   ) {}
 
-  async execute(): Promise<Result<{ seeded: boolean }, OrganisationError>> {
-    const existing = await this.uow.run((tx) => tx.offices.count());
-    if (existing > 0) return ok({ seeded: false });
-    const office = await this.openOffice.execute({
-      name: "Open Space",
-      workingDirectory: "open-space",
-      seats: 6,
+  execute(): Promise<Result<{ seeded: boolean }, OrganisationError>> {
+    return runAtomically<{ seeded: boolean }, OrganisationError>(this.uow, async (tx) => {
+      await tx.offices.lockCreation();
+      if ((await tx.offices.count()) > 0) return ok({ seeded: false });
+      const office = await this.openOffice.executeIn(tx, {
+        name: "Open Space",
+        workingDirectory: "open-space",
+        seats: 6,
+      });
+      if (!office.ok) return office;
+      for (const agent of STARTER_AGENTS) {
+        const hired = await this.hireAgent.executeIn(tx, { ...agent, officeId: office.value.id });
+        if (!hired.ok) return hired;
+      }
+      return ok({ seeded: true });
     });
-    if (!office.ok) return office;
-    for (const agent of STARTER_AGENTS) {
-      const hired = await this.hireAgent.execute({ ...agent, officeId: office.value.id });
-      if (!hired.ok) return hired;
-    }
-    return ok({ seeded: true });
   }
 }

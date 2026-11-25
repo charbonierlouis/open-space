@@ -53,11 +53,17 @@ const LABELS: Record<ActivityKind, string> = {
   "task.deleted": "Tâche supprimée",
 };
 
-/** Coupe à `MAX_ACTIVITY_MESSAGE_LENGTH` caractères, l'ellipse « … » comprise. */
+/**
+ * Coupe à `MAX_ACTIVITY_MESSAGE_LENGTH` unités UTF-16, l'ellipse « … » comprise, sans jamais
+ * couper une paire de substitution (un emoji) en deux : la coupe recule d'une unité si elle
+ * tombe après une moitié haute.
+ */
 export function truncateActivityMessage(text: string): string {
-  return text.length <= MAX_ACTIVITY_MESSAGE_LENGTH
-    ? text
-    : `${text.slice(0, MAX_ACTIVITY_MESSAGE_LENGTH - 1)}…`;
+  if (text.length <= MAX_ACTIVITY_MESSAGE_LENGTH) return text;
+  let end = MAX_ACTIVITY_MESSAGE_LENGTH - 1;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return `${text.slice(0, end)}…`;
 }
 
 function draft(
@@ -87,8 +93,15 @@ export const agentActivity = (
   kind: ActivityKind,
   agent: { readonly id: Id; readonly name: string; readonly officeId: Id | null },
   at: number,
+  detail?: string,
 ): ActivityDraft =>
-  draft(kind, at, { officeId: agent.officeId, agentId: agent.id, taskId: null }, agent.name);
+  draft(
+    kind,
+    at,
+    { officeId: agent.officeId, agentId: agent.id, taskId: null },
+    agent.name,
+    detail,
+  );
 
 export const taskActivity = (
   kind: ActivityKind,

@@ -16,6 +16,8 @@ import { ListTasks } from "../../application/list-tasks";
 import { MoveAgent } from "../../application/move-agent";
 import { OpenOffice } from "../../application/open-office";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "../../application/ports";
+import { ReviseAgent } from "../../application/revise-agent";
+import { ReviseTask } from "../../application/revise-task";
 import { UpdateAgent } from "../../application/update-agent";
 import { UpdateOffice } from "../../application/update-office";
 import { UpdateTask } from "../../application/update-task";
@@ -40,6 +42,8 @@ export interface OrganisationHttpDeps {
   readonly listAgents: ListAgents;
   readonly getAgent: GetAgent;
   readonly updateAgent: UpdateAgent;
+  /** Configuration + déplacement d'un agent dans une seule transaction (`PATCH /api/agents/:id`). */
+  readonly reviseAgent: ReviseAgent;
   readonly moveAgent: MoveAgent;
   readonly dismissAgent: DismissAgent;
   readonly createTask: CreateTask;
@@ -47,6 +51,8 @@ export interface OrganisationHttpDeps {
   readonly getTask: GetTask;
   readonly updateTask: UpdateTask;
   readonly assignTask: AssignTask;
+  /** Modification + affectation d'une tâche dans une seule transaction (`PATCH /api/tasks/:id`). */
+  readonly reviseTask: ReviseTask;
   readonly changeTaskStatus: ChangeTaskStatus;
   readonly deleteTask: DeleteTask;
   readonly applyTaskLifecycleEvent: ApplyTaskLifecycleEvent;
@@ -68,6 +74,7 @@ export function createOrganisationHttpDeps(
     listAgents: new ListAgents(uow),
     getAgent: new GetAgent(uow),
     updateAgent: new UpdateAgent(uow, ids, clock),
+    reviseAgent: new ReviseAgent(uow, ids, clock),
     moveAgent: new MoveAgent(uow, ids, clock),
     dismissAgent: new DismissAgent(uow, ids, clock),
     createTask: new CreateTask(uow, ids, clock),
@@ -75,6 +82,7 @@ export function createOrganisationHttpDeps(
     getTask: new GetTask(uow),
     updateTask: new UpdateTask(uow, ids, clock),
     assignTask: new AssignTask(uow, ids, clock),
+    reviseTask: new ReviseTask(uow, ids, clock),
     changeTaskStatus: new ChangeTaskStatus(uow, ids, clock),
     deleteTask: new DeleteTask(uow, ids, clock),
     applyTaskLifecycleEvent: new ApplyTaskLifecycleEvent(uow, ids, clock),
