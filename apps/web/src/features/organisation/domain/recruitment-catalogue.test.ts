@@ -4,7 +4,6 @@ import { hireAgent } from "./agent";
 import { MAX_NAME_LENGTH } from "./entity";
 import {
   RECRUITMENT_CATALOGUE,
-  WRITING_TOOLS,
   findRecruitmentProfile,
   profileTools,
 } from "./recruitment-catalogue";
@@ -61,20 +60,33 @@ describe("catalogue de recrutement", () => {
     expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(5);
   });
 
-  it("ne laisse aucun outil d'écriture ou de commande en exécution automatique", () => {
+  it("ne laisse aucun outil hors lecture seule en exécution automatique", () => {
     // `allowedTools` = outils exécutés SANS demande par le bridge : y mettre Edit, Write ou Bash
     // reviendrait à auto-approuver l'écriture, quelle que soit la politique.
     for (const profile of RECRUITMENT_CATALOGUE) {
-      for (const tool of profile.draft.allowedTools) expect(WRITING_TOOLS).not.toContain(tool);
+      for (const tool of profile.draft.allowedTools) expect(READ_ONLY_TOOLS).toContain(tool);
     }
   });
 
-  it("impose ask_always dès qu'un profil dispose d'Edit, Write ou Bash", () => {
+  it("impose ask_always dès qu'un profil prévoit un outil hors lecture seule (Edit, Write, Bash…)", () => {
     for (const profile of RECRUITMENT_CATALOGUE) {
-      const writes = profileTools(profile).some((tool) => WRITING_TOOLS.includes(tool));
-      if (writes) expect(profile.draft.toolApproval).toBe("ask_always");
+      const beyondReading = profileTools(profile).some((tool) => !READ_ONLY_TOOLS.includes(tool));
+      if (beyondReading) expect(profile.draft.toolApproval).toBe("ask_always");
     }
-    expect(WRITING_TOOLS).toEqual(expect.arrayContaining(["Edit", "Write", "Bash"]));
+    const front = RECRUITMENT_CATALOGUE[0]!;
+    expect(front.expectedApprovalTools).toEqual(expect.arrayContaining(["Edit", "Write", "Bash"]));
+  });
+
+  it("ne présente aucune restriction d'outils comme un plafond dans les descriptions", () => {
+    // Le bridge n'a pas de liste blanche : un outil hors `allowedTools` s'exécute si l'utilisateur
+    // approuve. La description d'une carte est une consigne donnée à l'agent, pas une garantie.
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      expect(profile.description).not.toMatch(/jamais|impossible|ne peut pas|lecture seule/i);
+    }
+    for (const role of ["Reviewer", "Testeur QA", "Rédacteur doc"]) {
+      const profile = RECRUITMENT_CATALOGUE.find((candidate) => candidate.draft.role === role)!;
+      expect(profile.description).toContain("Consigne :");
+    }
   });
 
   it("attribue les outils prévus à chaque profil", () => {

@@ -446,6 +446,35 @@ describe("OrganisationSession — recrutement", () => {
   });
 });
 
+describe("OrganisationSession — recrutement refusé : bureau supprimé côté serveur", () => {
+  const profile = RECRUITMENT_CATALOGUE[0]!;
+
+  it("unknown_reference de l'API : refus affiché et liste relue (le bureau disparaît)", async () => {
+    const api = new FakeOrganisationApi({
+      offices: [
+        officeFixture({ id: "a", name: "A", seats: 3 }),
+        officeFixture({ id: "b", seats: 3 }),
+      ],
+    });
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
+    );
+    await session.load();
+    // Un autre onglet supprime le bureau « a » : le nôtre le croit encore ouvert.
+    api.offices = api.offices.filter((office) => office.id !== "a");
+    const reads = api.listOfficesCalls;
+    const result = await session.hireAgent(profile.id, "a");
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "unknown_reference" },
+    });
+    expect(api.listOfficesCalls).toBe(reads + 1);
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["b"]);
+  });
+});
+
 describe("OrganisationSession — recrutement et courses", () => {
   const profile = RECRUITMENT_CATALOGUE[0]!;
   const A = officeFixture({ id: "a", name: "A", seats: 3 });
@@ -559,5 +588,86 @@ describe("OrganisationSession — recrutement et courses", () => {
     await first;
     expect(await second).toMatchObject({ ok: false, error: { code: "office_full" } });
     expect(api.hireCount).toBe(1);
+  });
+
+  describe("file de recrutements : les échecs ne bloquent pas la suite", () => {
+    const reject = { kind: "rejected", code: "invalid", message: "Non.", field: "name" } as const;
+
+    it("premier recrutement refusé (rejected) : le second s'exécute", async () => {
+      const { api, session } = await controllable();
+      const first = session.hireAgent(profile.id, "a");
+      const second = session.hireAgent(profile.id, "a");
+      await vi.waitFor(() => expect(api.hireCount).toBe(1));
+      api.failHire(0, reject);
+      expect(await first).toMatchObject({
+        ok: false,
+        error: { kind: "rejected", message: "Non." },
+      });
+      await vi.waitFor(() => expect(api.hireCount).toBe(2));
+      // Rien n'a été recruté : le second reprend le nom de base.
+      expect(api.hireRequests[1]?.name).toBe(profile.draft.name);
+      api.settleHire(1, hiredAgent("n2"));
+      expect(await second).toMatchObject({ ok: true });
+      expect(names(session)).toEqual([profile.draft.name]);
+    });
+
+    it("premier recrutement « indisponible » : la liste est relue avant que le second ne parte", async () => {
+      const { api, session } = await controllable();
+      const first = session.hireAgent(profile.id, "a");
+      const second = session.hireAgent(profile.id, "a");
+      await vi.waitFor(() => expect(api.hireCount).toBe(1));
+      api.failHire(0, { kind: "unavailable" });
+      // Relecture silencieuse : le second attend toujours (aucun appel de plus).
+      await vi.waitFor(() => expect(api.loadCount).toBe(2));
+      expect(api.hireCount).toBe(1);
+      // La réponse perdue avait pourtant abouti côté serveur.
+      api.settleLoad(1, [A], [hiredAgent("n1")]);
+      expect(await first).toEqual({ ok: false, error: { kind: "unavailable" } });
+      await vi.waitFor(() => expect(api.hireCount).toBe(2));
+      expect(api.hireRequests[1]?.name).toBe(`${profile.draft.name} (2)`);
+      api.settleHire(1, hiredAgent("n2", `${profile.draft.name} (2)`));
+      expect(await second).toMatchObject({ ok: true });
+      expect(names(session)).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);
+    });
+
+    it("promesse rejetée par l'adapter : l'appelant la reçoit, le recrutement suivant s'exécute et la file se vide", async () => {
+      const { api, session } = await controllable();
+      const first = session.hireAgent(profile.id, "a");
+      const second = session.hireAgent(profile.id, "a");
+      const failure = new Error("adapter défaillant");
+      // Attaché tout de suite : pas de rejet non géré pendant l'attente.
+      const firstOutcome = first.then(
+        () => "résolu",
+        (error: unknown) => error,
+      );
+      await vi.waitFor(() => expect(api.hireCount).toBe(1));
+      api.rejectHire(0, failure);
+      expect(await firstOutcome).toBe(failure);
+      await vi.waitFor(() => expect(api.hireCount).toBe(2));
+      api.settleHire(1, hiredAgent("n2"));
+      expect(await second).toMatchObject({ ok: true });
+      // File vide : un nouveau recrutement part tout de suite, sans attendre.
+      const third = session.hireAgent(profile.id, "a");
+      await vi.waitFor(() => expect(api.hireCount).toBe(3));
+      api.settleHire(2, hiredAgent("n3", `${profile.draft.name} (2)`));
+      expect(await third).toMatchObject({ ok: true });
+    });
+
+    it("trois recrutements en file partent un par un, dans l'ordre", async () => {
+      const { api, session } = await controllable();
+      const results = [1, 2, 3].map(() => session.hireAgent(profile.id, "a"));
+      const base = profile.draft.name;
+      const expected = [base, `${base} (2)`, `${base} (3)`];
+      for (const [index, name] of expected.entries()) {
+        await vi.waitFor(() => expect(api.hireCount).toBe(index + 1));
+        // Les suivants attendent : un seul appel en cours à la fois.
+        expect(api.hireRequests.map((request) => request.name)).toEqual(
+          expected.slice(0, index + 1),
+        );
+        api.settleHire(index, hiredAgent(`n${index + 1}`, name));
+        expect(await results[index]).toMatchObject({ ok: true, value: { name } });
+      }
+      expect(names(session)).toEqual(expected);
+    });
   });
 });

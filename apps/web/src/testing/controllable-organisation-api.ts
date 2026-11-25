@@ -10,14 +10,17 @@ import { err, ok, type Result } from "@/features/organisation/domain/result";
 interface Deferred<T> {
   readonly promise: Promise<T>;
   resolve(value: T): void;
+  reject(error: unknown): void;
 }
 
 function deferred<T>(): Deferred<T> {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 type Reply<T> = Result<T, OrganisationApiFailure>;
@@ -79,6 +82,11 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   failHire(index: number, failure: OrganisationApiFailure): void {
     this.hirings[index]!.resolve(err(failure));
+  }
+
+  /** Fait rejeter la promesse du recrutement n° `index` (adapter défaillant, hors contrat). */
+  rejectHire(index: number, error: unknown): void {
+    this.hirings[index]!.reject(error);
   }
 
   /** Termine le chargement n° `index` avec ces données. */

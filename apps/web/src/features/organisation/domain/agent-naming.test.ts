@@ -19,6 +19,13 @@ describe("uniqueAgentName", () => {
     expect(uniqueAgentName("Camille", ["CAMILLE", "camille (2)"])).toBe("Camille (3)");
   });
 
+  it("compare les noms Unicode après normalisation NFC (é composé ou décomposé)", () => {
+    expect(uniqueAgentName("\u00c9lodie", ["E\u0301lodie"])).toBe("\u00c9lodie (2)");
+    expect(uniqueAgentName("E\u0301lodie", ["\u00c9lodie", "\u00e9lodie (2)"])).toBe(
+      "E\u0301lodie (3)",
+    );
+  });
+
   it("rogne le nom de base", () => {
     expect(uniqueAgentName("  Camille ", ["Camille"])).toBe("Camille (2)");
   });

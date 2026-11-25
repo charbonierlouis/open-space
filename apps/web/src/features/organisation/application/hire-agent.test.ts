@@ -78,4 +78,41 @@ describe("HireAgent", () => {
     expect(snapshot.agents).toHaveLength(3);
     expect(snapshot.activity.filter((e) => e.kind === "agent.hired")).toHaveLength(1);
   });
+
+  it("rend le nom unique dans le bureau cible : « Ada », « Ada (2) », « Ada (3) »", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture({ seats: 5 })] });
+    const hire = new HireAgent(...world.deps);
+    const names: string[] = [];
+    for (let n = 0; n < 3; n += 1) {
+      const result = await hire.execute({ ...draft, officeId: "office-1" });
+      expect(result.ok).toBe(true);
+      if (result.ok) names.push(result.value.name);
+    }
+    expect(names).toEqual(["Ada", "Ada (2)", "Ada (3)"]);
+    expect((await world.uow.run((tx) => tx.agents.list())).map((agent) => agent.name)).toEqual(
+      names,
+    );
+  });
+
+  it("n'applique l'unicité qu'au bureau cible et laisse les agents sans bureau inchangés", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-1" }), officeFixture({ id: "office-2" })],
+      agents: [agentFixture({ id: "a1", officeId: "office-1", name: "ada" })],
+    });
+    const hire = new HireAgent(...world.deps);
+    expect(await hire.execute({ ...draft, officeId: "office-2" })).toMatchObject({
+      value: { name: "Ada" },
+    });
+    expect(await hire.execute({ ...draft, officeId: "office-1" })).toMatchObject({
+      value: { name: "Ada (2)" },
+    });
+    expect(await hire.execute({ ...draft, officeId: null })).toMatchObject({
+      value: { name: "Ada" },
+    });
+    expect(await hire.execute({ ...draft, officeId: null })).toMatchObject({
+      value: { name: "Ada" },
+    });
+  });
 });

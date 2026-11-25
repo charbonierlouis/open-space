@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { err, ok } from "../domain/result";
 import {
+  APPROVAL_LEGEND,
   agencyAvailability,
+  attemptHire,
   defaultOfficeChoice,
   describeHireFailure,
   hireSuccessMessage,
@@ -33,23 +36,63 @@ describe("profileCard", () => {
     });
   });
 
-  it("distingue les outils exécutés sans demande de ceux soumis à approbation", () => {
+  it("distingue les outils exécutés sans demande de ceux dont l'usage est prévu sur approbation", () => {
     const front = profileCard(RECRUITMENT_CATALOGUE[0]!);
     expect(front.tools.find((tool) => tool.name === "Read")).toEqual({
       name: "Read",
-      needsApproval: false,
+      onApproval: false,
     });
     for (const name of ["Edit", "Write", "Bash"]) {
-      expect(front.tools.find((tool) => tool.name === name)).toEqual({ name, needsApproval: true });
+      expect(front.tools.find((tool) => tool.name === name)).toEqual({ name, onApproval: true });
     }
     const reviewer = profileCard(RECRUITMENT_CATALOGUE[2]!);
-    expect(reviewer.tools.every((tool) => !tool.needsApproval)).toBe(true);
+    expect(reviewer.tools.every((tool) => !tool.onApproval)).toBe(true);
   });
 
   it("affiche un identifiant de modèle tel quel", () => {
     const profile = RECRUITMENT_CATALOGUE[0]!;
     const card = profileCard({ ...profile, draft: { ...profile.draft, model: "claude-x" } });
     expect(card.model).toBe("claude-x");
+  });
+});
+
+describe("légende et note Bash", () => {
+  it("ne présente pas les pointillés comme un plafond : tout autre outil demande aussi l'approbation", () => {
+    expect(APPROVAL_LEGEND).toContain("sans demande");
+    expect(APPROVAL_LEGEND).toContain("Tout autre outil");
+    expect(APPROVAL_LEGEND).toContain("pointillés");
+    expect(APPROVAL_LEGEND).toContain("avec votre approbation, à chaque usage");
+  });
+
+  it("signale sur les cartes qui prévoient Bash qu'une commande approuvée a les droits de l'utilisateur", () => {
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      const card = profileCard(profile);
+      const plansBash = profile.expectedApprovalTools.includes("Bash");
+      if (plansBash) {
+        expect(card.bashNote).toContain("Bash");
+        expect(card.bashNote).toContain("vos droits");
+        expect(card.bashNote).toContain("#33");
+      } else {
+        expect(card.bashNote).toBeNull();
+      }
+    }
+    expect(RECRUITMENT_CATALOGUE.some((p) => p.expectedApprovalTools.includes("Bash"))).toBe(true);
+  });
+});
+
+describe("attemptHire", () => {
+  it("renvoie le résultat de la session tel quel", async () => {
+    const failure = err({ kind: "unavailable" } as const);
+    expect(await attemptHire(() => Promise.resolve(failure))).toBe(failure);
+  });
+
+  it("transforme une promesse rejetée en échec « indisponible » (le formulaire ne reste pas bloqué)", async () => {
+    expect(await attemptHire(() => Promise.reject(new Error("boum")))).toEqual(
+      err({ kind: "unavailable" }),
+    );
+    expect(await attemptHire(() => Promise.resolve(ok(agentFixture())))).toMatchObject({
+      ok: true,
+    });
   });
 });
 
