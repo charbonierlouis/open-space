@@ -6,6 +6,12 @@ import { activityDto, agentDto, officeDto, taskDto } from "./dto";
 import type { OrganisationHttpDeps } from "./deps";
 import { apiError, jsonResponse, organisationErrorResponse } from "./errors";
 import { guardRequest } from "./guards";
+import {
+  RELAYED_EVENT_TYPES,
+  bridgeEventSchema,
+  eventType,
+  toLifecycleEvent,
+} from "./lifecycle-event";
 import { readJsonBody } from "./read-json-body";
 import {
   DEFAULT_ACTIVITY_LIMIT,
@@ -301,5 +307,32 @@ export const listActivity = (request: Request, deps: OrganisationHttpDeps) =>
       await deps.listActivity.execute({ ...filters, limit: limit ?? DEFAULT_ACTIVITY_LIMIT }),
       ({ entries, nextCursor }) =>
         jsonResponse(200, { entries: entries.map(activityDto), nextCursor }),
+    );
+  });
+
+// --- Relais des événements du bridge ------------------------------------------------------------
+
+/**
+ * `POST /api/bridge-events` : un onglet relaie un `task.*` reçu du bridge. L'événement est appliqué
+ * de façon idempotente (`applied` ou `ignored`) : deux onglets qui relaient le même événement ne
+ * produisent qu'un changement et qu'une entrée de journal.
+ */
+export const relayBridgeEvent = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const raw = await readJsonBody(request);
+    if (!raw.ok) return raw.response;
+    const type = eventType(raw.value);
+    if (type !== null && !RELAYED_EVENT_TYPES.has(type)) {
+      return apiError(
+        "invalid",
+        "Seuls les événements task.started, task.completed, task.failed et task.rejected sont relayés.",
+        "type",
+      );
+    }
+    const event = validate(bridgeEventSchema, raw.value);
+    if (!event.ok) return event.response;
+    return respond(
+      await deps.applyTaskLifecycleEvent.execute(toLifecycleEvent(event.value)),
+      ({ outcome }) => jsonResponse(200, { outcome }),
     );
   });

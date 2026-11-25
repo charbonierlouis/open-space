@@ -1,0 +1,105 @@
+import type { TaskFailureReason, TaskRejectionReason } from "@open-space/shared/domain";
+import { z } from "zod";
+import type { TaskLifecycleEvent } from "../../domain/task-lifecycle";
+
+// Relais des fins de session : le navigateur reçoit les `BridgeEvent` du bridge et renvoie ceux du
+// cycle de vie d'une tâche. Ici : validation de leur **forme** (celle du protocole) puis traduction
+// en événement du domaine ; les règles (consommation positive, machine à états) restent au domaine.
+
+const id = z.uuid();
+const taskRef = { taskId: id, agentId: id };
+
+// Énumérations du protocole (contracts/protocol.ts) : si elles changent, ce typage l'impose ici.
+const failureReasons = [
+  "interrupted",
+  "max_turns",
+  "execution_error",
+] as const satisfies readonly TaskFailureReason[];
+const rejectionReasons = [
+  "agent_busy",
+  "task_already_running",
+  "capacity_reached",
+  "invalid_working_directory",
+] as const satisfies readonly TaskRejectionReason[];
+
+const usage = z.strictObject({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cacheReadInputTokens: z.number(),
+  cacheCreationInputTokens: z.number(),
+  costUsd: z.number(),
+  durationMs: z.number(),
+  numTurns: z.number(),
+});
+
+export const bridgeEventSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("task.started"), ...taskRef }),
+  z.strictObject({
+    type: z.literal("task.completed"),
+    ...taskRef,
+    result: z.string(),
+    truncated: z.boolean(),
+    usage,
+  }),
+  z.strictObject({
+    type: z.literal("task.failed"),
+    ...taskRef,
+    reason: z.enum(failureReasons),
+    message: z.string(),
+    usage: usage.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("task.rejected"),
+    ...taskRef,
+    reason: z.enum(rejectionReasons),
+    message: z.string(),
+  }),
+]);
+
+export type RelayedBridgeEvent = z.output<typeof bridgeEventSchema>;
+
+/** Types d'événements relayés ; tout autre type est refusé (422), pas ignoré en silence. */
+export const RELAYED_EVENT_TYPES: ReadonlySet<string> = new Set(
+  bridgeEventSchema.options.map((option) => option.shape.type.value),
+);
+
+/** Valeur du champ `type` d'un corps JSON, ou `null` s'il n'est pas un objet avec un type textuel. */
+export function eventType(body: unknown): string | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const type = (body as { type?: unknown }).type;
+  return typeof type === "string" ? type : null;
+}
+
+/** DTO du protocole → événement du domaine (`truncated` devient `resultTruncated`). */
+export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent {
+  switch (event.type) {
+    case "task.started":
+      return { type: "started", taskId: event.taskId, agentId: event.agentId };
+    case "task.completed":
+      return {
+        type: "completed",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        result: event.result,
+        resultTruncated: event.truncated,
+        usage: event.usage,
+      };
+    case "task.failed":
+      return {
+        type: "failed",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        reason: event.reason,
+        message: event.message,
+        usage: event.usage ?? null,
+      };
+    case "task.rejected":
+      return {
+        type: "rejected",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        reason: event.reason,
+        message: event.message,
+      };
+  }
+}
