@@ -1,0 +1,50 @@
+import type { OpenOfficeFailure } from "../application/open-office-from-browser";
+import type { OfficeDraft, OfficeDraftErrors, OfficeField } from "../domain/office";
+
+/** Titre du message de repli quand l'API est indisponible. */
+export const UNAVAILABLE_TITLE = "Données indisponibles";
+export const UNAVAILABLE_DETAIL =
+  "Les bureaux ne peuvent pas être chargés (base de données arrêtée ou API désactivée). Le bureau par défaut est affiché.";
+
+/** Saisie du formulaire de création (tout en texte, comme les champs). */
+export interface OfficeForm {
+  readonly name: string;
+  readonly workingDirectory: string;
+  readonly seats: string;
+}
+
+export const DEFAULT_FORM: OfficeForm = { name: "", workingDirectory: "", seats: "4" };
+
+/** Brouillon du domaine depuis la saisie ; des places vides ou illisibles donnent NaN (refusé par le domaine). */
+export function draftFromForm(form: OfficeForm): OfficeDraft {
+  const seats = form.seats.trim() === "" ? Number.NaN : Number(form.seats);
+  return { name: form.name, workingDirectory: form.workingDirectory, seats };
+}
+
+/** « 2 agents · 6 postes ». */
+export function headcountLabel(agents: number, seats: number): string {
+  return `${agents} agent${agents > 1 ? "s" : ""} · ${seats} poste${seats > 1 ? "s" : ""}`;
+}
+
+const FIELDS: readonly OfficeField[] = ["name", "workingDirectory", "seats"];
+const isOfficeField = (field: string | undefined): field is OfficeField =>
+  FIELDS.includes(field as OfficeField);
+
+/** Ce que le formulaire affiche après un échec : erreurs par champ et message général. */
+export interface FailureView {
+  readonly fields: OfficeDraftErrors;
+  readonly form: string | null;
+}
+
+export function describeOpenFailure(failure: OpenOfficeFailure): FailureView {
+  switch (failure.kind) {
+    case "invalid":
+      return { fields: failure.errors, form: null };
+    case "rejected":
+      return isOfficeField(failure.field)
+        ? { fields: { [failure.field]: failure.message }, form: null }
+        : { fields: {}, form: failure.message };
+    case "unavailable":
+      return { fields: {}, form: `${UNAVAILABLE_TITLE} : le bureau n'a pas pu être créé.` };
+  }
+}

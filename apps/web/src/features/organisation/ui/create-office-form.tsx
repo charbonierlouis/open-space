@@ -1,0 +1,127 @@
+"use client";
+
+import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import { MAX_SEATS, MIN_SEATS, type OfficeDraftErrors } from "../domain/office";
+import {
+  DEFAULT_FORM,
+  describeOpenFailure,
+  draftFromForm,
+  type OfficeForm,
+} from "./organisation-view";
+import { useOrganisation } from "./organisation-provider";
+
+const input =
+  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 aria-[invalid=true]:border-red-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+const errorText = "mt-1 text-xs text-red-700 dark:text-red-400";
+
+/** Formulaire de création d'un bureau : nom, dossier de travail, nombre de postes. */
+export function CreateOfficeForm() {
+  const { status, openOffice } = useOrganisation();
+  const uid = useId();
+  const [form, setForm] = useState<OfficeForm>(DEFAULT_FORM);
+  const [fieldErrors, setFieldErrors] = useState<OfficeDraftErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [created, setCreated] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const set = (field: keyof OfficeForm) => (value: string) =>
+    setForm((current) => ({ ...current, [field]: value }));
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setPending(true);
+    setCreated(null);
+    const result = await openOffice(draftFromForm(form));
+    setPending(false);
+    if (result.ok) {
+      setFieldErrors({});
+      setFormError(null);
+      setCreated(result.value.name);
+      setForm({ ...DEFAULT_FORM, seats: form.seats });
+      return;
+    }
+    const view = describeOpenFailure(result.error);
+    setFieldErrors(view.fields);
+    setFormError(view.form);
+  };
+
+  const field = (
+    name: keyof OfficeForm,
+    label: string,
+    attributes: InputHTMLAttributes<HTMLInputElement>,
+    help?: string,
+  ) => {
+    const error = fieldErrors[name];
+    const describedBy = [help ? `${uid}-${name}-help` : null, error ? `${uid}-${name}-err` : null]
+      .filter(Boolean)
+      .join(" ");
+    return (
+      <div>
+        <label htmlFor={`${uid}-${name}`} className="mb-1 block text-xs font-medium">
+          {label}
+        </label>
+        <input
+          {...attributes}
+          id={`${uid}-${name}`}
+          required
+          value={form[name]}
+          onChange={(e) => set(name)(e.target.value)}
+          aria-invalid={error !== undefined}
+          aria-describedby={describedBy || undefined}
+          className={`${input} ${attributes.className ?? ""}`}
+        />
+        {help && (
+          <p id={`${uid}-${name}-help`} className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+            {help}
+          </p>
+        )}
+        <p id={`${uid}-${name}-err`} role="alert" className={error ? errorText : "sr-only"}>
+          {error}
+        </p>
+      </div>
+    );
+  };
+
+  return (
+    <form onSubmit={submit} noValidate aria-label="Créer un bureau" className="flex flex-col gap-3">
+      {field("name", "Nom du bureau", { type: "text", autoComplete: "off", maxLength: 80 })}
+      {field(
+        "workingDirectory",
+        "Dossier de travail",
+        {
+          type: "text",
+          autoComplete: "off",
+          spellCheck: false,
+          placeholder: "mon-projet",
+          className: "font-mono",
+        },
+        "Dossier du dépôt local, relatif à la racine des espaces de travail du bridge (ex. mon-projet ou equipe/api).",
+      )}
+      {field(
+        "seats",
+        "Nombre de postes",
+        { type: "number", inputMode: "numeric", min: MIN_SEATS, max: MAX_SEATS, step: 1 },
+        `Entre ${MIN_SEATS} et ${MAX_SEATS}.`,
+      )}
+      <div aria-live="polite">
+        {formError && (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            {formError}
+          </p>
+        )}
+        {created && (
+          <p role="status" className="text-sm text-green-800 dark:text-green-400">
+            Bureau « {created} » créé.
+          </p>
+        )}
+      </div>
+      <button
+        type="submit"
+        disabled={pending || status !== "ready"}
+        className="self-start rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {pending ? "Création…" : "Créer le bureau"}
+      </button>
+    </form>
+  );
+}

@@ -919,6 +919,27 @@ bridge ──task.completed──▶ onglet A ──POST /api/bridge-events─�
 - Textes venant du bridge (`result`, `failure.message`) : stockés tels quels (coupés), affichés en
   texte brut, jamais interprétés (HTML, Markdown).
 
+### Bureaux côté navigateur (#14)
+
+L'UI lit et crée les bureaux par l'API locale ci-dessus ; la page `/` reste statique (chargement
+côté client dans un `useEffect`).
+
+- `domain/office.ts` : `checkOfficeDraft` (mêmes règles que l'API, **toutes** les erreurs par champ,
+  forme normalisée) ; `domain/roster.ts` : `groupAgentsByOffice`.
+- `application/organisation-api.ts` : port `OrganisationApi` (`listOffices`, `listAgents`,
+  `createOffice`) et `OrganisationApiFailure` (`unavailable` | `rejected { message, field? }`) ;
+  cas d'usage `LoadOrganisation` et `OpenOfficeFromBrowser` (validation du domaine avant l'envoi) ;
+  `OrganisationSession` : état observable (`status` `loading | ready | unavailable`, `offices`,
+  `agentsByOffice`, `focusedOfficeId`), `focusOffice`, `showFloor`, `openOffice`, `load`.
+- `infrastructure/http-organisation-api.ts` : adapter `fetch` (même origine). Réseau, délai de 10 s,
+  503, statut 5xx, JSON invalide ou réponse de mauvaise forme : `unavailable` ; un refus 4xx d'une
+  création garde le message de l'API. Le `fetch` est injecté par `ui/compose-organisation-session.ts`.
+- `ui/` : `OrganisationProvider` (compose la session, la charge au montage), `useOrganisation()`
+  (`useSyncExternalStore`), `OrganisationPanel` (liste, bureau ciblé, repli « Données
+  indisponibles »), `CreateOfficeForm`, `organisation-view.ts` (libellés et conversions pures).
+- Le dossier de travail saisi est **relatif** à la racine des espaces de travail du bridge (règle du
+  domaine depuis #5), pas un chemin absolu.
+
 ### Découpage
 
 #5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant

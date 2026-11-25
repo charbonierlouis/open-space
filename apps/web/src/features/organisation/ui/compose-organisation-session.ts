@@ -1,0 +1,13 @@
+import { LoadOrganisation } from "../application/load-organisation";
+import { OpenOfficeFromBrowser } from "../application/open-office-from-browser";
+import { OrganisationSession } from "../application/organisation-session";
+import { HttpOrganisationApi } from "../infrastructure/http-organisation-api";
+
+/**
+ * Racine de composition côté navigateur : l'API locale par `fetch` (même origine), les cas d'usage
+ * et la session. Rien n'est appelé à la construction (le rendu serveur reste possible).
+ */
+export function composeOrganisationSession(): OrganisationSession {
+  const api = new HttpOrganisationApi((url, init) => fetch(url, init));
+  return new OrganisationSession(new LoadOrganisation(api), new OpenOfficeFromBrowser(api));
+}

@@ -60,6 +60,29 @@ function validateFields(draft: Partial<OfficeDraft>): Result<Partial<Fields>, Or
   return ok(fields);
 }
 
+/** Champs d'un brouillon de bureau, tels qu'un formulaire les présente. */
+export type OfficeField = keyof OfficeDraft;
+/** Message d'erreur par champ invalide (les champs valides sont absents). */
+export type OfficeDraftErrors = Partial<Record<OfficeField, string>>;
+
+/**
+ * Vérifie un brouillon avec les règles de l'API (nom, dossier relatif normalisé, places) et signale
+ * **tous** les champs invalides, pour un formulaire. Valide, renvoie la forme normalisée.
+ */
+export function checkOfficeDraft(draft: OfficeDraft): Result<OfficeDraft, OfficeDraftErrors> {
+  const name = validateName(draft.name);
+  const workingDirectory = normalizeWorkingDirectory(draft.workingDirectory);
+  const seats = validateSeats(draft.seats);
+  if (name.ok && workingDirectory.ok && seats.ok) {
+    return ok({ name: name.value, workingDirectory: workingDirectory.value, seats: seats.value });
+  }
+  const errors: { -readonly [K in OfficeField]?: string } = {};
+  if (!name.ok) errors.name = name.error.message;
+  if (!workingDirectory.ok) errors.workingDirectory = workingDirectory.error.message;
+  if (!seats.ok) errors.seats = seats.error.message;
+  return err(errors);
+}
+
 /** Ouvre un bureau : tous les champs sont requis et validés. */
 export function openOffice(
   { id, now }: Creation,
