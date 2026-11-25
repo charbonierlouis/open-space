@@ -6,25 +6,18 @@ export function countAgents(
 }
 
 export interface HeaderSummary {
-  /** « N au travail » ; `null` quand l'information n'existe pas (rien n'est inventé). */
-  working: string | null;
+  /** « 5 agents ». */
   agents: string;
 }
 
-export function headerSummary(input: {
-  ready: boolean;
-  agents: number;
-  /** Agents en activité ; `null` si l'information n'est pas disponible. */
-  working: number | null;
-}): HeaderSummary | null {
+export function headerSummary(input: { ready: boolean; agents: number }): HeaderSummary | null {
   if (!input.ready) return null;
   return {
-    working: input.working === null ? null : `${input.working} au travail`,
     agents: `${input.agents} agent${input.agents > 1 ? "s" : ""}`,
   };
 }
 
-/** « 2 au travail · 5 agents » (ou « 5 agents »). */
+/** Texte lu par les lecteurs d'écran (« 5 agents »). */
 export function summaryText(summary: HeaderSummary): string {
-  return summary.working === null ? summary.agents : `${summary.working} · ${summary.agents}`;
+  return summary.agents;
 }

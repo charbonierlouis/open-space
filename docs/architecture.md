@@ -1098,39 +1098,60 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   l'ouverture de la fenêtre.
 - **État des fenêtres = état d'UI pur** (`app/shell/open-panel.ts`, testé) : `OpenPanel = "shop" |
 "offices" | "connection" | "settings" | null` et `panelReducer` (`open` remplace la fenêtre
-  ouverte : jamais deux à la fois ; `close` ; `toggle`), plus `PANEL_VIEWS` (titres et sous-titres).
+  ouverte : jamais deux à la fois ; `close`), plus `PANEL_VIEWS` (titres et sous-titres).
   Le focus à rendre vit dans `AppShell` (élément déclencheur gardé en état : Safari ne focalise pas un
   bouton au clic, `document.activeElement` ne serait pas fiable) et un effet le refocalise quand
-  `openPanel` redevient `null`.
+  `openPanel` redevient `null` ; si le déclencheur a quitté le document (`!isConnected`), le focus va
+  au bouton Bureaux.
+- **Premier lancement** (`app/shell/first-launch.ts`, pur, testé : `shouldPromptConnection`) : stockage
+  lu (`ready`), aucun token enregistré et fenêtre pas déjà proposée → `AppShell` ouvre la fenêtre
+  « Connexion » (focus rendu à la pastille, déclencheur de repli). « Déjà proposée » vit dans
+  `sessionStorage` (`ConnectionPromptStore`, infrastructure de `bridge-connection`, atteinte via
+  `ui/connection-prompt.ts`) : pas de réouverture après fermeture ni rechargement de l'onglet.
 - **Fenêtre** (`shared/ui/modal-window.tsx`) : élément natif `<dialog>` + `showModal()` (reste de la
   page inerte, focus initial dans la fenêtre sur « Fermer », `::backdrop` assombri, `aria-labelledby`).
-  Échap passe par l'événement `cancel` (`preventDefault` + `onClose`, l'état restant dans React), le
-  clic sur le fond par `event.target === dialog` (le contenu remplit le `<dialog>`). Le focus est en
-  plus piégé à la main (`wrapFocusIndex`, fonction pure testée : Tab / Maj+Tab bouclent) pour ne pas
-  laisser Tab partir dans l'interface du navigateur. Sous 640 px : feuille du bas (poignée, 85vh,
-  défilement interne, animation `sheet-up` désactivée par `prefers-reduced-motion`). La fenêtre n'est
-  montée que lorsqu'elle est ouverte. Un champ qui gère Échap lui-même (formulaire de recrutement)
-  appelle `preventDefault` sur la touche, sinon le `<dialog>` se fermerait aussi.
+  Échap passe par l'événement `cancel` (`preventDefault` + `onClose`, l'état restant dans React) et
+  l'événement natif `close` resynchronise l'état (ignoré si le `<dialog>` a été rouvert, double montage
+  des effets en développement) ; une garde évite la double demande de fermeture. Le clic sur le fond
+  (le contenu remplit le `<dialog>` : cible = `<dialog>`) ne ferme que si **l'appui et le clic** sont sur
+  le fond et que l'appui suit l'ouverture de 300 ms au moins (`shouldCloseOnBackdrop`, pur, testé) :
+  un glissement parti d'un champ ne ferme rien, et le 2e clic d'un double clic sur un bouton d'action
+  (tombé sur le fond qui vient d'apparaître) est ignoré. Le focus est en plus piégé à la main
+  (`wrapFocusIndex`, pur, testé) : on ne force le focus que hors de la fenêtre, ou quand rien ne suit
+  (Tab) / ne précède (Maj+Tab) l'élément actif ; depuis un élément de la fenêtre hors liste (message
+  `tabIndex=-1`, texte cliqué) le navigateur avance seul. Sous 640 px : feuille du bas (poignée,
+  `85dvh`, défilement interne `overscroll-contain`, animation `sheet-up` désactivée par
+  `prefers-reduced-motion`). La fenêtre n'est montée que lorsqu'elle est ouverte. Un champ qui gère
+  Échap lui-même (formulaire de recrutement, y compris pendant un recrutement en cours : rien ne se
+  ferme) appelle `preventDefault` sur la touche, sinon le `<dialog>` se fermerait aussi. Toutes les
+  cibles interactives des fenêtres font 44 px au moins (`min-h-11`). Le contour de focus est un double
+  anneau (halo blanc `ring-2` + contour indigo décalé), lisible sur fond clair comme sombre.
 - **Commandes de caméra** (`office-scene/domain/camera-commands.ts`, `camera-zoom.ts`) : l'API
   publique de la scène est une prop `cameraCommands: CameraCommandChannel` de `OfficeScene` /
   `OfficeSceneBackdrop` ; `createCameraCommands()` renvoie un canal pur (`zoomIn()`, `zoomOut()`,
-  `fit()` côté appelant, `subscribe` côté scène ; commandes sans abonné ignorées). `CameraRig`
-  s'y abonne : le zoom applique `stepZoom` (pas ×1,25, **borné par la plage `minZoom` / `maxZoom` du
+  `fit()` côté appelant, `subscribe` côté scène ; commandes sans abonné ignorées). `isReady()` / `onReadyChange()` exposent « la
+  scène est abonnée » : `CameraControls` (`useSyncExternalStore`) désactive les trois boutons tant que
+  la scène, chargée à la demande, n'est pas prête. `CameraRig` s'y abonne : le zoom applique `stepZoom` (pas ×1,25, **borné par la plage `minZoom` / `maxZoom` du
   cadrage courant** lue sur les contrôles) ; « tout l'étage » incrémente une demande de recadrage
   rejouée par l'effet de cadrage existant (donc animée, ou directe sous `prefers-reduced-motion`).
-  `AppShell` compose « Voir tout l'étage » = `showFloor()` + `commands.fit()` : les deux sont groupés
-  dans le même rendu, le recadrage vise donc l'étage même quand un bureau était ciblé.
+  `AppShell` compose « Voir tout l'étage » = `showFloor()` + `commands.fit()` : les deux sont appelés dans
+  le même gestionnaire d'événement (deux réconciliateurs distincts, react-dom et R3F : ils ne sont pas
+  groupés dans un même rendu) ; la demande de recadrage est rejouée par l'effet de cadrage de la scène,
+  qui lit le cadrage à jour (étage) au rendu suivant.
 - **En-tête** : nom (`h1`, « Open Space » en texte masqué pour le titre de la page), résumé
-  (`header-summary.ts`, pur, testé) et pastille (`connection-pill-view.ts`, pur, testé : « Ordinateur
-  relié » seulement quand `connected`). **Aucune donnée inventée** : l'app ne connaît pas encore
-  l'activité des agents, le résumé affiche « N agents » et omet « N au travail » (`working: null`) ;
-  « tâches finies aujourd'hui » est omis de même. Le nom « Mon entreprise » est fixe (pas de modèle
-  d'entreprise) et n'est pas un bouton (il n'aurait aucune action).
+  (`header-summary.ts`, pur, testé : « N agents », masqué sous 640 px : mesuré à 390 px, le garder (même en version courte icône + « N ») réduit le nom à « Mon … »)
+  et pastille (`connection-pill-view.ts`, pur, testé : « Ordinateur relié »
+  seulement quand `connected`). La pastille porte une région `role="status" aria-live="polite"`
+  toujours montée (`connection-announcement.ts`, pur, testé) qui annonce « Ordinateur relié »,
+  « Ordinateur non relié », « Token invalide »… même fenêtre fermée, sans rien annoncer au premier
+  rendu ni les tentatives de reconnexion. **Aucune donnée inventée** : l'app ne connaît pas encore
+  l'activité des agents, « N au travail » et « tâches finies aujourd'hui » sont omis. Le nom « Mon
+  entreprise » est fixe (pas de modèle d'entreprise) et n'est pas un bouton.
 - **Interface claire uniquement** : la variante Tailwind `dark:` est désactivée
   (`@custom-variant dark` sur `.dark`, jamais posée), la maquette n'ayant pas de thème sombre et les
   fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
-  la CSP n'a pas besoin de `font-src` externe). Fond de scène `#2E2A45` (la scène et son conteneur).
-- **Contenu provisoire des fenêtres** : Boutique = `RecruitmentAgency alwaysOpen` ; Bureaux =
+  la CSP n'a pas de `font-src` : couvert par `default-src 'self'`). Fond de scène `#2E2A45` (la scène et son conteneur).
+- **Contenu provisoire des fenêtres** : Boutique = `RecruitmentAgency` (cartes affichées d'emblée) ; Bureaux =
   `OrganisationPanel` (sans l'agence) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
   « bientôt ». Tâches est désactivé (« Bientôt ») jusqu'à #10.
 

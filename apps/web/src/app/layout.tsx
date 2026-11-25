@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
-// Police auto-hébergée par next/font (aucun lien externe : la CSP reste `font-src 'self'`).
+// Police auto-hébergée par next/font (aucun lien externe : la CSP n'a pas de `font-src` : les polices sont couvertes par `default-src 'self'`).
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
   subsets: ["latin"],

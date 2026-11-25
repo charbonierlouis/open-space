@@ -49,9 +49,9 @@ export function BridgeStatusPanel() {
   const origin = currentOrigin();
 
   const input =
-    "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+    "min-h-11 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] focus-visible:ring-2 focus-visible:ring-white dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
   const btn =
-    "rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] disabled:cursor-not-allowed disabled:opacity-50";
+    "min-h-11 rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
     <section aria-label="Connexion au bridge" className="text-left">

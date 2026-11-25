@@ -6,17 +6,14 @@ export const PANEL_IDS = ["shop", "offices", "connection", "settings"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 export type OpenPanel = PanelId | null;
 
-export type PanelAction =
-  { type: "open"; panel: PanelId } | { type: "close" } | { type: "toggle"; panel: PanelId };
+export type PanelAction = { type: "open"; panel: PanelId } | { type: "close" };
 
-export function panelReducer(current: OpenPanel, action: PanelAction): OpenPanel {
+export function panelReducer(_current: OpenPanel, action: PanelAction): OpenPanel {
   switch (action.type) {
     case "open":
       return action.panel;
     case "close":
       return null;
-    case "toggle":
-      return current === action.panel ? null : action.panel;
   }
 }
 

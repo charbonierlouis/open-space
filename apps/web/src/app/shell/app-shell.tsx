@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useReducer, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createConnectionPromptStore } from "@/features/bridge-connection/ui/connection-prompt";
+import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status-panel";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
@@ -12,6 +14,7 @@ import { DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import { OfficeFloor } from "../office-floor";
 import { ActionBar } from "./action-bar";
+import { shouldPromptConnection } from "./first-launch";
 import { panelReducer, PANEL_VIEWS, type OpenPanel, type PanelId } from "./open-panel";
 import { ShellHeader } from "./shell-header";
 
@@ -25,7 +28,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
 function PanelContent({ panel }: { panel: PanelId }) {
   switch (panel) {
     case "shop":
-      return <RecruitmentAgency alwaysOpen />;
+      return <RecruitmentAgency />;
     case "offices":
       return <OrganisationPanel />;
     case "connection":
@@ -51,15 +54,39 @@ export function AppShell() {
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  const { ready, pairing } = useSharedBridgeConnection();
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const officesRef = useRef<HTMLButtonElement>(null);
 
   const open = (panel: PanelId) => (event: MouseEvent<HTMLElement>) => {
     setTrigger(event.currentTarget);
     dispatch({ type: "open", panel });
   };
 
-  // Après la fermeture (fenêtre démontée), le focus retourne au déclencheur.
+  // Premier lancement sans token : la fenêtre de connexion s'ouvre une fois par session d'onglet ;
+  // le focus lui est rendu à la fermeture sur la pastille (son déclencheur de repli).
   useEffect(() => {
-    if (openPanel === null) trigger?.focus();
+    const store = createConnectionPromptStore();
+    if (
+      !shouldPromptConnection({
+        ready,
+        hasToken: pairing.token !== "",
+        alreadyPrompted: store.wasPrompted(),
+      })
+    ) {
+      return;
+    }
+    store.markPrompted();
+    setTrigger(pillRef.current);
+    dispatch({ type: "open", panel: "connection" });
+  }, [ready, pairing.token]);
+
+  // Après la fermeture (fenêtre démontée), le focus retourne au déclencheur ; s'il a disparu du
+  // document, à un repli (bouton Bureaux, sinon la page).
+  useEffect(() => {
+    if (openPanel !== null || trigger === null) return;
+    const target = trigger.isConnected ? trigger : officesRef.current;
+    target?.focus();
   }, [openPanel, trigger]);
 
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
@@ -68,7 +95,11 @@ export function AppShell() {
   return (
     <>
       <OfficeFloor cameraCommands={commands} />
-      <ShellHeader onOpenConnection={open("connection")} onOpenSettings={open("settings")} />
+      <ShellHeader
+        pillRef={pillRef}
+        onOpenConnection={open("connection")}
+        onOpenSettings={open("settings")}
+      />
       {focusedOfficeId !== null && (
         <div className="pointer-events-none fixed top-[5.25rem] left-6 z-20 flex max-w-[calc(100vw-3rem)] max-sm:left-3 max-sm:max-w-[calc(100vw-1.5rem)]">
           <div className="pointer-events-auto min-w-0">
@@ -85,7 +116,11 @@ export function AppShell() {
           }}
         />
       </div>
-      <ActionBar onOpenShop={open("shop")} onOpenOffices={open("offices")} />
+      <ActionBar
+        officesRef={officesRef}
+        onOpenShop={open("shop")}
+        onOpenOffices={open("offices")}
+      />
       {openPanel && view && icon && (
         <ModalWindow
           key={openPanel}

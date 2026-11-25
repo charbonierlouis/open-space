@@ -24,7 +24,7 @@ export function FocusedOfficePill() {
       <button
         type="button"
         onClick={showFloor}
-        className="flex h-11 shrink-0 items-center rounded-xl px-3 font-semibold whitespace-nowrap text-[#4338CA] hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"
+        className="flex h-11 shrink-0 items-center rounded-xl px-3 font-semibold whitespace-nowrap text-[#4338CA] hover:bg-indigo-50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"
       >
         <span aria-hidden="true">←&nbsp;</span>Vue d&apos;ensemble
       </button>

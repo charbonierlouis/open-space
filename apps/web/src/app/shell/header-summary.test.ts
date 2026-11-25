@@ -12,15 +12,12 @@ describe("countAgents", () => {
 });
 
 describe("headerSummary", () => {
-  it("donne le nombre d'agents, en version longue et courte (mobile)", () => {
-    expect(headerSummary({ ready: true, agents: 5 })).toEqual({
-      agents: "5 agents",
-      count: "5",
-    });
+  it("donne le nombre d'agents", () => {
+    expect(headerSummary({ ready: true, agents: 5 })).toEqual({ agents: "5 agents" });
   });
 
   it("accorde le singulier", () => {
-    expect(headerSummary({ ready: true, agents: 1 })).toEqual({ agents: "1 agent", count: "1" });
+    expect(headerSummary({ ready: true, agents: 1 })).toEqual({ agents: "1 agent" });
   });
 
   it("omet le résumé tant que les données ne sont pas prêtes", () => {
@@ -30,6 +27,6 @@ describe("headerSummary", () => {
 
 describe("summaryText", () => {
   it("donne le texte lu par les lecteurs d'écran", () => {
-    expect(summaryText({ agents: "5 agents", count: "5" })).toBe("5 agents");
+    expect(summaryText({ agents: "5 agents" })).toBe("5 agents");
   });
 });

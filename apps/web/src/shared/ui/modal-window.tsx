@@ -6,13 +6,33 @@ import {
   useRef,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
 } from "react";
+import { shouldCloseOnBackdrop } from "./backdrop-click";
 import { CloseIcon } from "./icons";
-import { wrapFocusIndex } from "./focus-wrap";
+import { wrapFocusIndex, type FocusPosition } from "./focus-wrap";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Position du focus par rapport aux éléments focalisables de la fenêtre (lecture du DOM). */
+function focusPosition(
+  dialog: HTMLElement,
+  items: readonly HTMLElement[],
+  active: Element | null,
+): FocusPosition {
+  if (!(active instanceof HTMLElement) || !dialog.contains(active) || active === dialog) {
+    return { kind: "outside" };
+  }
+  const index = items.indexOf(active);
+  if (index >= 0) return { kind: "item", index };
+  // Élément hors liste : combien d'éléments focalisables le précèdent dans le document ?
+  const before = items.filter((el) =>
+    Boolean(el.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING),
+  ).length;
+  return { kind: "between", before };
+}
 
 export interface ModalWindowProps {
   title: string;
@@ -29,7 +49,9 @@ export interface ModalWindowProps {
 /**
  * Fenêtre modale accessible, basée sur l'élément natif `<dialog>` (`showModal`) : le reste de la
  * page est inerte, le focus initial entre dans la fenêtre, `aria-labelledby` nomme la fenêtre.
- * Échap (événement `cancel`), le bouton Fermer et le clic sur le fond appellent `onClose` ; la
+ * Échap (événement `cancel`), le bouton Fermer et le clic sur le fond (appui ET clic sur le fond,
+ * pas dans la première fraction de seconde : `shouldCloseOnBackdrop`) appellent `onClose` ; la
+ * fermeture native (événement `close`) resynchronise l'état de l'appelant ; la
  * fenêtre est montée seulement quand elle est ouverte, et c'est l'appelant qui rend le focus au
  * déclencheur. Le focus est en plus piégé (Tab / Maj+Tab bouclent) pour ne pas dépendre du
  * navigateur. Sous 640 px : feuille qui monte du bas.
@@ -44,30 +66,60 @@ export function ModalWindow({
 }: ModalWindowProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const openedAt = useRef(0);
+  const pressed = useRef<{ onBackdrop: boolean; at: number } | null>(null);
+  // Évite la double demande de fermeture (clic sur le fond, puis événement natif `close`) et celle
+  // que provoquerait notre propre `dialog.close()` au démontage.
+  const closing = useRef(false);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
+    closing.current = false;
+    openedAt.current = performance.now();
     if (!dialog.open) dialog.showModal();
     return () => {
+      closing.current = true;
       if (dialog.open) dialog.close();
     };
   }, []);
 
-  const onBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
+  const requestClose = () => {
+    if (closing.current) return;
+    closing.current = true;
+    onClose();
+  };
+
+  const onBackdropPointerDown = (event: PointerEvent<HTMLDialogElement>) => {
     // Le contenu remplit le <dialog> : une cible égale au <dialog> est le fond (::backdrop).
-    if (event.target === event.currentTarget) onClose();
+    pressed.current = {
+      onBackdrop: event.target === event.currentTarget,
+      at: event.timeStamp,
+    };
+  };
+
+  const onBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
+    const press = pressed.current;
+    pressed.current = null;
+    const close = shouldCloseOnBackdrop({
+      pressedOnBackdrop: press?.onBackdrop ?? false,
+      pressedAt: press?.at ?? null,
+      clickedOnBackdrop: event.target === event.currentTarget,
+      openedAt: openedAt.current,
+    });
+    if (close) requestClose();
   };
 
   const trapFocus = (event: KeyboardEvent<HTMLDialogElement>) => {
     if (event.key !== "Tab") return;
-    const items = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    const dialog = event.currentTarget;
+    const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
       (el) => el.offsetParent !== null || el === document.activeElement,
     );
     const target = wrapFocusIndex({
       count: items.length,
-      current: items.indexOf(document.activeElement as HTMLElement),
       backwards: event.shiftKey,
+      position: focusPosition(dialog, items, document.activeElement),
     });
     if (target === null) return;
     event.preventDefault();
@@ -81,13 +133,19 @@ export function ModalWindow({
       onCancel={(event) => {
         // L'état vit dans l'appelant : on empêche la fermeture native et on la lui demande.
         event.preventDefault();
-        onClose();
+        requestClose();
       }}
+      onClose={() => {
+        // Fermeture native (hors Échap, intercepté) ; ignorée si le <dialog> a été rouvert entre-temps
+        // (double montage des effets en développement : `close` est émis en différé).
+        if (!ref.current?.open) requestClose();
+      }}
+      onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
       onKeyDown={trapFocus}
-      className="m-auto max-h-[85vh] w-[min(40rem,calc(100vw-2rem))] overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up"
+      className="m-auto max-h-[85dvh] w-[min(40rem,calc(100vw-2rem))] overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up"
     >
-      <div className="flex max-h-[85vh] flex-col">
+      <div className="flex max-h-[85dvh] flex-col">
         <span
           aria-hidden="true"
           className="mx-auto mt-2 hidden h-1.5 w-10 shrink-0 rounded-full bg-zinc-300 max-sm:block"
@@ -108,13 +166,15 @@ export function ModalWindow({
           <button
             type="button"
             aria-label="Fermer"
-            onClick={onClose}
-            className="flex size-11 shrink-0 items-center justify-center rounded-2xl text-[#5B5A66] hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"
+            onClick={requestClose}
+            className="flex size-11 shrink-0 items-center justify-center rounded-2xl text-[#5B5A66] hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"
           >
             <CloseIcon />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 max-sm:px-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 max-sm:px-5">
+          {children}
+        </div>
       </div>
     </dialog>
   );

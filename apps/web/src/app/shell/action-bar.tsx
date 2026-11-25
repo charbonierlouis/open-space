@@ -1,26 +1,29 @@
 "use client";
 
-import type { MouseEventHandler, ReactNode } from "react";
+import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { ClipboardIcon, DeskIcon, ShopIcon } from "@/shared/ui/icons";
 
 const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] focus-visible:ring-2 focus-visible:ring-white";
 
 function ActionButton({
   label,
   iconClassName,
   icon,
   onClick,
+  buttonRef,
   soon = false,
 }: {
   label: string;
   iconClassName: string;
   icon: ReactNode;
   onClick?: MouseEventHandler<HTMLButtonElement>;
+  buttonRef?: Ref<HTMLButtonElement>;
   soon?: boolean;
 }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       disabled={soon}
       aria-haspopup={soon ? undefined : "dialog"}
@@ -47,7 +50,10 @@ function ActionButton({
 export function ActionBar({
   onOpenShop,
   onOpenOffices,
+  officesRef,
 }: {
+  /** Bouton Bureaux : repli du focus quand le déclencheur d'une fenêtre a disparu. */
+  officesRef?: Ref<HTMLButtonElement>;
   onOpenShop: MouseEventHandler<HTMLButtonElement>;
   onOpenOffices: MouseEventHandler<HTMLButtonElement>;
 }) {
@@ -67,6 +73,7 @@ export function ActionBar({
         iconClassName="bg-[#E0E7FF] text-[#4338CA]"
         icon={<DeskIcon className="size-7" />}
         onClick={onOpenOffices}
+        buttonRef={officesRef}
       />
       <ActionButton
         label="Tâches"

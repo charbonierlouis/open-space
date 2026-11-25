@@ -4,19 +4,21 @@ import { ConnectionPill } from "@/features/bridge-connection/ui/connection-pill"
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { BuildingIcon, GearIcon } from "@/shared/ui/icons";
 import { countAgents, headerSummary, summaryText } from "./header-summary";
-import type { MouseEventHandler } from "react";
+import type { MouseEventHandler, Ref } from "react";
 
 const surface = "bg-white shadow-[0_2px_12px_rgba(28,27,34,0.2)]";
 
 /**
  * En-tête compact : nom de l'entreprise (porte le titre de la page), résumé des agents, pastille
- * de connexion et Réglages. Le résumé n'affiche que ce qui est connu : l'activité des agents
- * (« N au travail ») n'existe pas encore côté app, elle est donc omise.
+ * de connexion et Réglages. Le résumé n'affiche que ce qui est connu : le nombre d'agents (masqué
+ * sous 640 px : à 390 px il ne tient pas sans réduire le nom de l'entreprise à « Mon … »).
  */
 export function ShellHeader({
   onOpenConnection,
   onOpenSettings,
+  pillRef,
 }: {
+  pillRef?: Ref<HTMLButtonElement>;
   onOpenConnection: MouseEventHandler<HTMLButtonElement>;
   onOpenSettings: MouseEventHandler<HTMLButtonElement>;
 }) {
@@ -24,7 +26,6 @@ export function ShellHeader({
   const summary = headerSummary({
     ready: status === "ready",
     agents: countAgents(agentsByOffice),
-    working: null,
   });
 
   return (
@@ -48,28 +49,18 @@ export function ShellHeader({
         <p
           className={`pointer-events-auto flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold text-[#1C1B22] max-sm:hidden ${surface}`}
         >
-          <span className="sr-only">{summaryText(summary)}</span>
-          <span aria-hidden="true" className="flex items-center gap-2">
-            {summary.working && (
-              <>
-                <span className="size-2.5 rounded-full bg-emerald-500" />
-                {summary.working}
-                <span className="h-4 w-px bg-zinc-300" />
-              </>
-            )}
-            {summary.agents}
-          </span>
+          {summaryText(summary)}
         </p>
       )}
 
       <div className="pointer-events-auto flex shrink-0 items-center gap-2">
-        <ConnectionPill onClick={onOpenConnection} />
+        <ConnectionPill buttonRef={pillRef} onClick={onOpenConnection} />
         <button
           type="button"
           aria-label="Réglages"
           aria-haspopup="dialog"
           onClick={onOpenSettings}
-          className={`flex size-12 items-center justify-center rounded-2xl text-[#1C1B22] hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${surface}`}
+          className={`flex size-12 items-center justify-center rounded-2xl text-[#1C1B22] hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] ${surface}`}
         >
           <GearIcon />
         </button>
