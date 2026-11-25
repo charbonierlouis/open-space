@@ -5,6 +5,7 @@ import type {
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office, OfficeDraft } from "@/features/organisation/domain/office";
+import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 import { ensureSeatAvailable } from "@/features/organisation/domain/staffing";
 
@@ -71,8 +72,14 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!seat.ok) {
       return err({ kind: "rejected", code: seat.error.code, message: seat.error.message });
     }
+    // Comme le serveur : le nom est rendu unique dans le bureau, d'après ses agents réels.
+    const name = uniqueAgentName(
+      request.name,
+      this.agents.filter((other) => other.officeId === office.id).map((other) => other.name),
+    );
     const agent: Agent = {
       ...request,
+      name,
       allowedTools: [...request.allowedTools],
       id: `agent-${this.agents.length + 1}`,
       createdAt: 1,

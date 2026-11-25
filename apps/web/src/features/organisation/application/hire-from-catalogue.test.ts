@@ -28,13 +28,24 @@ describe("HireFromCatalogue", () => {
     });
   });
 
-  it("ajoute un numéro au nom quand le profil est déjà dans le bureau (règle du domaine)", async () => {
+  it("envoie le nom de base : le serveur (autorité) choisit le suffixe", async () => {
     const { api, hire } = setup([
       agentFixture({ id: "1", officeId: "o1", name: profile.draft.name }),
     ]);
     const result = await hire.execute({ profileId: profile.id, office, agents: api.agents });
+    expect(api.hired[0]?.name).toBe(profile.draft.name);
     expect(result.ok && result.value.name).toBe(`${profile.draft.name} (2)`);
-    expect(api.hired[0]?.name).toBe(`${profile.draft.name} (2)`);
+  });
+
+  it("état périmé : pas de double suffixe, le serveur numérote d'après ses propres agents", async () => {
+    const { api, hire } = setup([
+      agentFixture({ id: "1", officeId: "o1", name: profile.draft.name }),
+      agentFixture({ id: "2", officeId: "o1", name: `${profile.draft.name} (2)` }),
+    ]);
+    const stale = api.agents.slice(0, 1);
+    const result = await hire.execute({ profileId: profile.id, office, agents: stale });
+    expect(api.hired[0]?.name).toBe(profile.draft.name);
+    expect(result.ok && result.value.name).toBe(`${profile.draft.name} (3)`);
   });
 
   it("refuse un profil inconnu sans appeler l'API", async () => {

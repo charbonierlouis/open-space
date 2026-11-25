@@ -394,7 +394,22 @@ describe("OrganisationSession — recrutement", () => {
     const result = await session.hireAgent(profile.id, "a");
     expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "office_full" } });
     expect(api.hired).toEqual([]);
-    expect(session.getState()).toBe(before);
+    expect(session.getState()).toEqual(before);
+  });
+
+  it("office_full décidé localement (état périmé) : la liste est relue, l'utilisateur n'est pas bloqué", async () => {
+    const { api, session } = setup({
+      offices: [officeFixture({ id: "a", seats: 3 })],
+      agents: [1, 2, 3].map((n) => agentFixture({ id: `${n}`, officeId: "a", name: `N${n}` })),
+    });
+    await session.load();
+    // Un agent a été renvoyé ailleurs : le serveur a un poste libre, pas notre état.
+    api.agents.pop();
+    const first = await session.hireAgent(profile.id, "a");
+    expect(first).toMatchObject({ ok: false, error: { code: "office_full" } });
+    expect(hired(session, "a")).toEqual(["N1", "N2"]);
+    expect(api.hired).toEqual([]);
+    expect(await session.hireAgent(profile.id, "a")).toMatchObject({ ok: true });
   });
 
   it("office_full renvoyé par l'API (autre onglet) : refus affiché et liste relue", async () => {
@@ -558,7 +573,7 @@ describe("OrganisationSession — recrutement et courses", () => {
     api.settleHire(0, hiredAgent("n1"));
     await first;
     await vi.waitFor(() => expect(api.hireCount).toBe(2));
-    expect(api.hireRequests[1]?.name).toBe(`${profile.draft.name} (2)`);
+    expect(api.hireRequests[1]?.name).toBe(profile.draft.name);
     api.settleHire(1, hiredAgent("n2", `${profile.draft.name} (2)`));
     await second;
     expect(names(session)).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);
@@ -624,7 +639,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       api.settleLoad(1, [A], [hiredAgent("n1")]);
       expect(await first).toEqual({ ok: false, error: { kind: "unavailable" } });
       await vi.waitFor(() => expect(api.hireCount).toBe(2));
-      expect(api.hireRequests[1]?.name).toBe(`${profile.draft.name} (2)`);
+      expect(api.hireRequests[1]?.name).toBe(profile.draft.name);
       api.settleHire(1, hiredAgent("n2", `${profile.draft.name} (2)`));
       expect(await second).toMatchObject({ ok: true });
       expect(names(session)).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);

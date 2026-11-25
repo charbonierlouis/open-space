@@ -6,6 +6,9 @@ import {
   APPROVAL_LEGEND,
   agencyAvailability,
   attemptHire,
+  hireErrorPlacement,
+  isRecruitDisabled,
+  panelHireError,
   defaultOfficeChoice,
   describeHireFailure,
   hireSuccessMessage,
@@ -167,5 +170,43 @@ describe("agencyAvailability", () => {
     const view = agencyAvailability("unavailable");
     expect(view.enabled).toBe(false);
     expect(view.message).toMatch(/indisponible/i);
+  });
+});
+
+describe("isRecruitDisabled : un seul recrutement à la fois dans l'Agence", () => {
+  it("rien en cours : tous les « Recruter » sont actifs", () => {
+    expect(isRecruitDisabled(null, "reviewer")).toBe(false);
+  });
+
+  it("recrutement en cours : les autres profils sont désactivés, pas celui en cours", () => {
+    expect(isRecruitDisabled("reviewer", "qa-tester")).toBe(true);
+    expect(isRecruitDisabled("reviewer", "reviewer")).toBe(false);
+  });
+});
+
+describe("hireErrorPlacement : où annoncer l'échec d'un recrutement", () => {
+  const error = { profileId: "reviewer", message: "Non." };
+
+  it("aucune erreur : nulle part", () => {
+    expect(hireErrorPlacement(null, { shown: true, choosing: "reviewer" })).toBe("none");
+  });
+
+  it("dans le formulaire du profil soumis quand il est ouvert", () => {
+    expect(hireErrorPlacement(error, { shown: true, choosing: "reviewer" })).toBe("form");
+  });
+
+  it("jamais dans la carte d'un autre profil : zone du panneau", () => {
+    expect(hireErrorPlacement(error, { shown: true, choosing: "qa-tester" })).toBe("panel");
+    expect(hireErrorPlacement(error, { shown: true, choosing: null })).toBe("panel");
+  });
+
+  it("Agence fermée : zone du panneau, toujours présente (jamais perdue)", () => {
+    expect(hireErrorPlacement(error, { shown: false, choosing: "reviewer" })).toBe("panel");
+  });
+});
+
+describe("panelHireError", () => {
+  it("nomme le profil concerné devant le message", () => {
+    expect(panelHireError("Reviewer", "Non.")).toBe("Recrutement de Reviewer : Non.");
   });
 });

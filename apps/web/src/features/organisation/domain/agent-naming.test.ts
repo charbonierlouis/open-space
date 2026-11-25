@@ -41,4 +41,15 @@ describe("uniqueAgentName", () => {
     expect(third.endsWith(" (3)")).toBe(true);
     expect(third).not.toBe(second);
   });
+
+  it("ne coupe pas une paire de substitution (emoji) à la limite et respecte MAX_NAME_LENGTH", () => {
+    // « (2) » + espace = 4 unités : la coupe tombe au milieu de l'emoji placé à l'unité 75-76.
+    const long = `${"x".repeat(MAX_NAME_LENGTH - 5)}😀yyyy`;
+    const second = uniqueAgentName(long, [long]);
+    expect(second.length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+    expect(second.endsWith(" (2)")).toBe(true);
+    expect(second).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+    expect(second).not.toMatch(/(?<![\ud800-\udbff])[\udc00-\udfff]/);
+    expect(second.slice(0, -4)).toBe("x".repeat(MAX_NAME_LENGTH - 5));
+  });
 });
