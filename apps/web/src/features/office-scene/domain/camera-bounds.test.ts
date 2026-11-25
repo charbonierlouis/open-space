@@ -6,6 +6,7 @@ import {
   computeCameraBounds,
   fitZoom,
   orbitPosition,
+  panCorrection,
 } from "./camera-bounds";
 
 const room = { width: 12, depth: 10, wallHeight: 3 };
@@ -78,5 +79,28 @@ describe("orbitPosition", () => {
     const [x, , z] = orbitPosition(0, Math.PI / 2, 10);
     expect(x).toBeCloseTo(0);
     expect(z).toBeCloseTo(10);
+  });
+});
+
+describe("panCorrection", () => {
+  const limits = computeCameraBounds(room).pan;
+
+  it("ne corrige rien à l'intérieur de l'emprise (bords compris)", () => {
+    expect(panCorrection({ x: 1, z: -2 }, limits)).toEqual({ dx: 0, dz: 0 });
+    expect(panCorrection({ x: 6, z: -5 }, limits)).toEqual({ dx: 0, dz: 0 });
+  });
+
+  it("ramène sur X seul quand seule la cible déborde en X", () => {
+    expect(panCorrection({ x: 8, z: 1 }, limits)).toEqual({ dx: -2, dz: 0 });
+    expect(panCorrection({ x: -9, z: 1 }, limits)).toEqual({ dx: 3, dz: 0 });
+  });
+
+  it("ramène sur Z seul quand seule la cible déborde en Z", () => {
+    expect(panCorrection({ x: 0, z: 7 }, limits)).toEqual({ dx: 0, dz: -2 });
+    expect(panCorrection({ x: 0, z: -6 }, limits)).toEqual({ dx: 0, dz: 1 });
+  });
+
+  it("ramène sur les deux axes quand la cible déborde en X et en Z", () => {
+    expect(panCorrection({ x: 10, z: -8 }, limits)).toEqual({ dx: -4, dz: 3 });
   });
 });

@@ -100,9 +100,7 @@ describe("computeOfficeLayout", () => {
     );
   });
 
-  it("expose des bornes de caméra cohérentes avec la pièce", () => {
-    const { room, camera } = computeOfficeLayout({ seats: 6 });
-    expect(camera.pan.maxX).toBe(room.width / 2);
-    expect(camera.pan.minZ).toBe(-room.depth / 2);
+  it("n'embarque pas de bornes de caméra (dérivées de la pièce par l'UI)", () => {
+    expect(computeOfficeLayout({ seats: 6 })).not.toHaveProperty("camera");
   });
 });
