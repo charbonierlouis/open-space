@@ -75,6 +75,43 @@ l'attente, l'agent passe en `waiting_permission`. Sans réponse sous 5 minutes, 
 (`cancelled`) si la tâche est interrompue ou terminée. Un onglet qui se (re)connecte reçoit à
 nouveau les demandes en attente.
 
+## Base de données (Organisation)
+
+Les bureaux, agents, tâches et le journal d'activité sont stockés dans Postgres (Drizzle, driver
+`pg`) et exposés par l'API REST locale `/api` (voir `docs/architecture.md`, « Organisation (#5) »).
+
+Variables d'environnement (noms seulement ; jamais de valeur dans le dépôt, `.env*` est ignoré) :
+
+| Variable                | Rôle                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | Chaîne de connexion de l'app à l'exécution (poolée sur un hébergeur serverless)              |
+| `DATABASE_URL_UNPOOLED` | Connexion directe, utilisée par `db:migrate` (et par `db:seed` si elle est définie)          |
+| `TEST_DATABASE_URL`     | Optionnelle : base **jetable** (nom contenant `test`) pour le test d'intégration des verrous |
+
+Procédure locale (Postgres 16 ou plus récent) :
+
+```bash
+createdb open_space
+export DATABASE_URL=postgres://<utilisateur>@127.0.0.1:5432/open_space
+export DATABASE_URL_UNPOOLED=$DATABASE_URL
+pnpm --filter @open-space/web db:migrate   # applique apps/web/drizzle (versionné)
+pnpm --filter @open-space/web db:seed      # 1 bureau, 3 agents ; sans effet s'il existe déjà
+pnpm dev
+```
+
+`pnpm dev` et `pnpm start` n'écoutent que sur `127.0.0.1`. Sans authentification (issue #6),
+l'API refuse tout hôte non local, toute écriture d'origine étrangère et répond 503 sur Vercel :
+ne l'exposez pas sur le réseau.
+
+Après un changement de `schema.ts` : `pnpm --filter @open-space/web db:generate` produit la migration
+SQL à commiter (jamais `drizzle-kit push`, jamais de modification manuelle d'une migration).
+
+Les tests (`pnpm test`) n'ont besoin d'aucune base : PGlite (Postgres en WASM) rejoue les migrations.
+PGlite sérialisant les transactions, les verrous `SELECT … FOR UPDATE` ne se prouvent que sur un
+vrai Postgres : `TEST_DATABASE_URL=postgres://<utilisateur>@127.0.0.1:5432/open_space_test pnpm --filter
+@open-space/web test:unit drizzle-organisation.postgres` (ignoré sans la variable, donc en CI ;
+**vide toutes les tables** de la base indiquée).
+
 ## Scripts
 
 | Commande         | Description                               |
