@@ -13,7 +13,7 @@ import {
 import { useOrganisation } from "./organisation-provider";
 
 const input =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 aria-[invalid=true]:border-red-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+  "min-h-11 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] focus-visible:ring-2 focus-visible:ring-white aria-[invalid=true]:border-red-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
 /** Ordre des champs dans le formulaire (le focus va au premier en erreur). */
 const FIELD_ORDER: readonly OfficeField[] = ["name", "workingDirectory", "seats"];
 const errorText = "mt-1 text-xs text-red-700 dark:text-red-400";
@@ -131,7 +131,7 @@ export function CreateOfficeForm() {
         <button
           type="submit"
           disabled={pending || status !== "ready"}
-          className="self-start rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-11 self-start rounded-md bg-[#4F46E5] px-3 py-2 text-sm font-medium text-white hover:bg-[#4338CA] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {pending ? "Création…" : "Créer le bureau"}
         </button>

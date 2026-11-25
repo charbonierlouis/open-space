@@ -407,8 +407,10 @@ src/
                                 (CameraBounds, computeCameraBounds, panCorrection, fitZoom),
                                 default-office.ts (DEFAULT_SEATS), floor-plan.ts (OfficeRoomInput,
                                 computeFloorPlan : étage), floor-framing.ts (computeFraming),
-                                camera-transition.ts (approach), room-label.ts (roomLabelText)
-      ui/                       office-scene.tsx (Canvas R3F), office-scene-backdrop.tsx (chargement
+                                camera-transition.ts (approach), room-label.ts (roomLabelText),
+                                camera-zoom.ts (stepZoom), camera-commands.ts (CameraCommands)
+      ui/                       office-scene.tsx (Canvas R3F), camera-controls.tsx (boutons flottants),
+                                office-scene-backdrop.tsx (chargement
                                 dynamique sans SSR), office-scene-error-boundary.tsx (la page survit
                                 à un échec WebGL), workstation-boxes.ts (pièces du mobilier),
                                 box-instances.tsx (instancing), room.tsx
@@ -418,7 +420,8 @@ src/
                                 (db/, system/), interface/http (route handlers de src/app/api)
     agent-sessions/ permissions/   (à venir, même découpage)
   security/                     en-têtes HTTP (CSP…) consommés par next.config.ts, fonctions pures
-  shared/ui/                    composants d'interface génériques (à venir)
+  shared/ui/                    composants génériques : icons.tsx, modal-window.tsx (<dialog>),
+                                focus-wrap.ts (piège à focus pur) — voir « Coque de la page (#41) »
   testing/                      doubles de ports (hors seuil) : FakeBridgeTransport, ManualScheduler (temps
                                 virtuel), FakeClock, FixedRandom, InMemoryPairingStore, FakeBridgeEndpoint
 ```
@@ -1072,8 +1075,108 @@ restent étanches (`layers/no-cross-context`, jamais désactivée).
   `framingAreaKey` : emprise de la zone cadrée) recadre et écrase zoom et pan de l'utilisateur, mais
   un plan reconstruit à l'identique ou qui ne change que d'occupants (reconcile, agent recruté) ne
   recadre pas.
-- **Panneau** : l'en-tête du bureau ciblé (nom, dossier, « Vue d'ensemble ») est collé en haut du
-  panneau qui défile (`sticky`), la liste des bureaux défile dessous.
+- **Panneau** : l'en-tête du bureau ciblé (nom, dossier, « Vue d'ensemble ») est en haut de la
+  fenêtre « Bureaux » ; la pilule flottante du bureau ciblé le remplace hors fenêtre (voir « Coque de
+  la page (#41) »).
+
+### Coque de la page (#41)
+
+La page `/` (toujours statique, `○`) est une scène plein écran avec une coque flottante : aucun
+panneau fixe ne la recouvre, seuls l'en-tête, la barre d'actions, les boutons de caméra et la pilule
+du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844).
+
+- **Composition dans `src/app/shell/`** (le seul endroit qui connaît tous les contextes) :
+  `app-shell.tsx` (`"use client"`), `shell-header.tsx`, `action-bar.tsx`. `page.tsx` reste un Server
+  Component qui monte `OrganisationProvider`, `BridgeConnectionProvider` et `AppShell`. Les composants
+  de présentation restent dans leur contexte : `bridge-connection/ui/connection-pill.tsx`,
+  `organisation/ui/focused-office-pill.tsx` (+ `recruitment-agency` / `organisation-panel`
+  réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
+  (icônes SVG, fenêtre modale, piège à focus) vivent dans `src/shared/ui/`.
+- **Une seule connexion au bridge** : `BridgeConnectionProvider` appelle `useBridgeConnection` une
+  fois ; la pastille et la fenêtre de connexion (`BridgeStatusPanel`, désormais sans position fixe ni
+  dépliant) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
+  l'ouverture de la fenêtre.
+- **État des fenêtres = état d'UI pur** (`app/shell/open-panel.ts`, testé) : `OpenPanel = "shop" |
+"offices" | "connection" | "settings" | null` et `panelReducer` (`open` remplace la fenêtre
+  ouverte : jamais deux à la fois ; `close`), plus `PANEL_VIEWS` (titres et sous-titres).
+  Le focus à rendre vit dans `AppShell` (élément déclencheur gardé en état : Safari ne focalise pas un
+  bouton au clic, `document.activeElement` ne serait pas fiable) et un effet le refocalise quand
+  `openPanel` redevient `null` ; si le déclencheur a quitté le document (`!isConnected`), le focus va
+  au bouton Bureaux.
+- **Premier lancement** (`app/shell/first-launch.ts`, pur, testé : `shouldPromptConnection`) : stockage
+  lu (`ready`), aucun token enregistré et fenêtre pas déjà proposée → `AppShell` ouvre la fenêtre
+  « Connexion » (focus rendu à la pastille, déclencheur de repli). « Déjà proposée » vit dans
+  `sessionStorage` (`ConnectionPromptStore`, infrastructure de `bridge-connection`, atteinte via
+  `ui/connection-prompt.ts`, instance unique pour la durée de la page) : pas de réouverture après
+  fermeture ni rechargement de l'onglet. Si `sessionStorage` lève (navigation privée stricte), le
+  magasin retient la proposition **en mémoire** (testé) : la fenêtre ne se rouvre pas à chaque rendu,
+  seul un rechargement la reproposera.
+- **Fermeture bloquée pendant un recrutement** (choix : bloquer, plutôt que garder le résultat dans la
+  session). Fermer la Boutique démonte `RecruitmentAgency` et son résultat (succès ou échec) serait
+  perdu ; le garder dans la session obligerait à y remonter l'état du formulaire et des messages
+  (focus compris), alors qu'attendre quelques secondes est l'attente naturelle. `OrganisationSession`
+  expose `hiring` dans son état (vrai de l'entrée à la sortie de la file de recrutements, retombé
+  avant que l'appelant ne reçoive le résultat ; conservé par les rechargements). `closeBlockedReason`
+  (`app/shell/open-panel.ts`, pur, testé) renvoie « Recrutement en cours… » pour la Boutique pendant
+  un recrutement ; `AppShell` le passe à `ModalWindow` (`closeBlockedReason`) : Fermer est désactivé
+  avec ce libellé, Échap (événement `cancel`) et le clic sur le fond sont ignorés (`canRequestClose`,
+  pur, testé), et une fermeture native imprévue rouvre la fenêtre.
+- **Fenêtre** (`shared/ui/modal-window.tsx`) : élément natif `<dialog>` + `showModal()` (reste de la
+  page inerte, focus initial dans la fenêtre sur « Fermer », `::backdrop` assombri, `aria-labelledby`).
+  Échap passe par l'événement `cancel` (`preventDefault` + `onClose`, l'état restant dans React) et
+  l'événement natif `close` resynchronise l'état (ignoré si le `<dialog>` a été rouvert, double montage
+  des effets en développement) ; une garde évite la double demande de fermeture. Le clic sur le fond
+  (le contenu remplit le `<dialog>` : cible = `<dialog>`) ne ferme que si **l'appui et le clic** sont sur
+  le fond et que l'appui suit l'ouverture de 300 ms au moins (`shouldCloseOnBackdrop`, pur, testé) :
+  un glissement parti d'un champ ne ferme rien, et le 2e clic d'un double clic sur un bouton d'action
+  (tombé sur le fond qui vient d'apparaître) est ignoré. Le focus est en plus piégé à la main
+  (`wrapFocusIndex`, pur, testé ; `isTabStop` écarte les contrôles désactivés, y compris par un
+  `<fieldset disabled>`, les `tabindex="-1"` natifs et les éléments invisibles) : on ne force le focus que hors de la fenêtre, ou quand rien ne suit
+  (Tab) / ne précède (Maj+Tab) l'élément actif ; depuis un élément de la fenêtre hors liste (message
+  `tabIndex=-1`, texte cliqué) le navigateur avance seul. Sous 640 px : feuille du bas (poignée,
+  `85dvh`, défilement interne `overscroll-contain`, animation `sheet-up` désactivée par
+  `prefers-reduced-motion`). La fenêtre n'est montée que lorsqu'elle est ouverte. Un champ qui gère
+  Échap lui-même (formulaire de recrutement, y compris pendant un recrutement en cours : rien ne se
+  ferme) appelle `preventDefault` sur la touche, sinon le `<dialog>` se fermerait aussi. Toutes les
+  cibles interactives des fenêtres font 44 px au moins (`min-h-11`). Le contour de focus est un double
+  anneau (halo blanc `ring-2` + contour indigo décalé), lisible sur fond clair comme sombre.
+- **Commandes de caméra** (`office-scene/domain/camera-commands.ts`, `camera-zoom.ts`) : l'API
+  publique de la scène est une prop `cameraCommands: CameraCommandChannel` de `OfficeScene` /
+  `OfficeSceneBackdrop` ; `createCameraCommands()` renvoie un canal pur (`zoomIn()`, `zoomOut()`,
+  `fit()` côté appelant, `subscribe` côté scène ; commandes sans abonné ignorées). `isReady()` / `onReadyChange()` exposent « la
+  scène est abonnée » : `CameraControls` (`useSyncExternalStore`) désactive les trois boutons tant que
+  la scène, chargée à la demande, n'est pas prête, et les **masque** si elle a échoué
+  (`hasFailed()` / `reportFailure()`, appelé par `OfficeSceneErrorBoundary` via `onError` depuis le
+  backdrop ; les observateurs de `onReadyChange` sont aussi prévenus de l'échec). Un zoom demandé
+  pendant une transition de cadrage la termine sur place (pose d'arrivée) puis part du zoom d'arrivée
+  (`zoomBase`, pur, testé), sinon `useFrame` écraserait le zoom. `CameraRig` s'y abonne : le zoom applique `stepZoom` (pas ×1,25, **borné par la plage `minZoom` / `maxZoom` du
+  cadrage courant** lue sur les contrôles) ; « tout l'étage » incrémente une demande de recadrage
+  rejouée par l'effet de cadrage existant (donc animée, ou directe sous `prefers-reduced-motion`).
+  `AppShell` compose « Voir tout l'étage » = `showFloor()` + `commands.fit()` : les deux sont appelés dans
+  le même gestionnaire d'événement (deux réconciliateurs distincts, react-dom et R3F : ils ne sont pas
+  groupés dans un même rendu) ; la demande de recadrage est rejouée par l'effet de cadrage de la scène,
+  qui lit le cadrage à jour (étage) au rendu suivant.
+- **En-tête** : nom (`h1`, « Open Space » en texte masqué pour le titre de la page), résumé
+  (`header-summary.ts`, pur, testé : « N agents », masqué sous 640 px : mesuré à 390 px, le garder (même en version courte icône + « N ») réduit le nom à « Mon … »)
+  et pastille (`connection-pill-view.ts`, pur, testé : « Ordinateur relié »
+  seulement quand `connected`). Une région `role="status" aria-live="polite"` (`ConnectionAnnouncer`,
+  `connection-announcement.ts` pur et testé : `connectionAnnouncement`, `trackAnnouncement`) annonce
+  « Ordinateur relié », « Ordinateur non relié », « Token invalide »… sans rien annoncer au premier
+  rendu ni pour les tentatives de reconnexion. `showModal()` rend l'en-tête inerte : la région n'est
+  donc montée que dans **un seul hôte à la fois** (`announcementHost`, pur, testé) : l'en-tête
+  (via la pastille) quand aucune fenêtre n'est ouverte, sinon la fenêtre ouverte (slot `liveRegion`
+  de `ModalWindow`, alimenté par le même état de connexion). Un refus suivi d'une nouvelle tentative
+  vide le texte (`connecting`), pour qu'un second refus identique soit réannoncé ; les reconnexions
+  automatiques gardent le texte. **Aucune donnée inventée** : l'app ne connaît pas encore
+  l'activité des agents, « N au travail » et « tâches finies aujourd'hui » sont omis. Le nom « Mon
+  entreprise » est fixe (pas de modèle d'entreprise) et n'est pas un bouton.
+- **Interface claire uniquement** : la variante Tailwind `dark:` est désactivée
+  (`@custom-variant dark` sur `.dark`, jamais posée), la maquette n'ayant pas de thème sombre et les
+  fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
+  la CSP n'a pas de `font-src` : couvert par `default-src 'self'`). Fond de scène `#2E2A45` (la scène et son conteneur).
+- **Contenu provisoire des fenêtres** : Boutique = `RecruitmentAgency` (cartes affichées d'emblée) ; Bureaux =
+  `OrganisationPanel` (sans l'agence) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
+  « bientôt ». Tâches est désactivé (« Bientôt ») jusqu'à #10.
 
 ### Découpage
 

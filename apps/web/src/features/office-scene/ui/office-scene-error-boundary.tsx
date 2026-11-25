@@ -4,6 +4,8 @@ import { Component, type ReactNode } from "react";
 
 interface Props {
   children: ReactNode;
+  /** Prévenue de l'échec (ex. pour masquer les boutons de caméra devenus inutiles). */
+  onError?: (error: unknown) => void;
 }
 
 interface State {
@@ -24,6 +26,7 @@ export class OfficeSceneErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: unknown): void {
     console.error("Scène 3D indisponible :", error);
+    this.props.onError?.(error);
   }
 
   render(): ReactNode {

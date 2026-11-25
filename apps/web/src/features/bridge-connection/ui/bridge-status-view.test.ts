@@ -114,6 +114,11 @@ describe("textes du champ token", () => {
     expect(TOKEN_HELP).not.toContain("session du navigateur");
   });
 
+  it("l'aide prévient que sans stockage d'onglet le token est perdu au rechargement", () => {
+    expect(TOKEN_HELP).toContain("stockage de l'onglet est indisponible");
+    expect(TOKEN_HELP).toContain("rechargement");
+  });
+
   it("le message de token trop long donne la limite", () => {
     expect(tokenTooLongMessage()).toContain(`${MAX_TOKEN_BYTES} octets`);
   });

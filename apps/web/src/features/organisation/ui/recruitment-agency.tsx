@@ -20,20 +20,20 @@ import {
 } from "./recruitment-view";
 
 const btn =
-  "rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50";
-const outline = `${btn} border border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800`;
-const primary = `${btn} bg-blue-600 text-white hover:bg-blue-700`;
+  "min-h-11 rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-50";
+const outline = `${btn} border border-zinc-300 text-zinc-700 hover:bg-zinc-100`;
+const primary = `${btn} bg-[#4F46E5] text-white hover:bg-[#4338CA]`;
 const CARDS = RECRUITMENT_CATALOGUE.map(profileCard);
 
 /**
  * Agence de recrutement : cartes de CV des profils du catalogue ; « Recruter » propose les bureaux
  * avec leurs postes libres (bureaux pleins désactivés), puis confirme. Désactivée tant que les
- * bureaux ne sont pas chargés (indisponible : message, sans erreur bloquante).
+ * bureaux ne sont pas chargés (indisponible : message, sans erreur bloquante). Les cartes sont
+ * affichées d'emblée (fenêtre « Boutique »).
  */
 export function RecruitmentAgency() {
   const { status, offices, agentsByOffice, focusedOffice, hireAgent } = useOrganisation();
   const uid = useId();
-  const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   // Profil dont le recrutement est en cours, et échec rattaché au profil soumis (jamais à la carte ouverte).
@@ -44,7 +44,7 @@ export function RecruitmentAgency() {
   const successRef = useRef<HTMLParagraphElement>(null);
 
   const availability = agencyAvailability(status);
-  const shown = open && availability.enabled;
+  const shown = availability.enabled;
   const placement = hireErrorPlacement(error, { shown, choosing });
   const panelError =
     placement === "panel" && error
@@ -75,6 +75,9 @@ export function RecruitmentAgency() {
     setPendingId(profileId);
     setError(null);
     setSuccess(null);
+    // Le bouton va être désactivé (fieldset) : le focus passe à la zone d'alerte du formulaire, qui
+    // reste dans le formulaire pour que Échap y soit encore intercepté pendant le recrutement.
+    errorRef.current?.focus();
     // Jamais bloqué : un rejet devient « indisponible » ; `pending` revient toujours à false.
     const result = await attemptHire(() => hireAgent(profileId, selected));
     if (result.ok) {
@@ -98,17 +101,6 @@ export function RecruitmentAgency() {
 
   return (
     <section aria-label="Agence de recrutement" className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={shown}
-        aria-controls={`${uid}-list`}
-        aria-describedby={availability.message ? `${uid}-unavailable` : undefined}
-        disabled={!availability.enabled}
-        onClick={() => setOpen((current) => !current)}
-        className={`${outline} self-start`}
-      >
-        {shown ? "Fermer l'agence de recrutement" : "Agence de recrutement"}
-      </button>
       {availability.message && (
         <p
           id={`${uid}-unavailable`}
@@ -202,9 +194,12 @@ export function RecruitmentAgency() {
                           <form
                             onSubmit={(event) => void confirm(event, card.id)}
                             onKeyDown={(event) => {
-                              if (event.key === "Escape" && !pending) {
+                              if (event.key === "Escape") {
+                                // Sans preventDefault, le <dialog> parent se fermerait aussi (événement `cancel`).
+                                event.preventDefault();
                                 event.stopPropagation();
-                                closeForm(card.id);
+                                // Recrutement en cours : rien ne se ferme (ni formulaire, ni fenêtre).
+                                if (!pending) closeForm(card.id);
                               }
                             }}
                             aria-label={`Recruter ${card.name}`}
@@ -222,7 +217,7 @@ export function RecruitmentAgency() {
                                     id={`${uid}-office`}
                                     value={selected ?? ""}
                                     onChange={(event) => setPicked(event.target.value)}
-                                    className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                                    className="min-h-11 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                                   >
                                     {choices.map((choice) => (
                                       <option

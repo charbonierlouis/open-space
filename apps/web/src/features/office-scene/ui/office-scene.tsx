@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import type { DirectionalLight } from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei";
 import { orbitPosition } from "../domain/camera-bounds";
+import type { CameraCommandChannel } from "../domain/camera-commands";
+import { stepZoom, zoomBase } from "../domain/camera-zoom";
 import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "../domain/camera-clipping";
 import { createPanKeeper } from "../domain/pan-keeper";
 import {
@@ -30,6 +32,8 @@ export interface OfficeSceneProps {
   focusedOfficeId?: string | null;
   /** Clic sur une pièce de la scène. */
   onSelectOffice?: (officeId: string) => void;
+  /** Canal des commandes de caméra (zoom +/−, tout l'étage), émises par les boutons de la page. */
+  cameraCommands?: CameraCommandChannel;
 }
 
 const prefersReducedMotion = () =>
@@ -66,7 +70,15 @@ function StaticShadows({ plan }: { plan: FloorPlan }) {
  * l'identique, ou qui ne change que d'occupants, ne recadre pas. La distance de la caméra et ses plans
  * proche / lointain suivent l'emprise de l'étage (`computeCameraClipping`). La transition est bornée (plage de zoom, immobilité, durée maximale).
  */
-function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId: string | null }) {
+function CameraRig({
+  plan,
+  focusedOfficeId,
+  cameraCommands,
+}: {
+  plan: FloorPlan;
+  focusedOfficeId: string | null;
+  cameraCommands?: CameraCommandChannel;
+}) {
   const size = useThree((state) => state.size);
   const getState = useThree((state) => state.get);
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
@@ -83,6 +95,9 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
   const clipping = useMemo(() => computeCameraClipping(plan.footprint), [plan]);
   const { distance, near, far } = clipping;
   const ready = size.width > 0 && size.height > 0;
+  // Incrémenté par la commande « tout l'étage » : le recadrage a lieu après le rendu qui l'accompagne
+  // (ex. retour à la vue d'ensemble), donc avec le cadrage à jour.
+  const [fitRequest, setFitRequest] = useState(0);
   const placed = useRef(false);
   const animating = useRef(false);
   const placing = useRef(false);
@@ -159,7 +174,46 @@ function CameraRig({ plan, focusedOfficeId }: { plan: FloorPlan; focusedOfficeId
     }
     invalidate();
     // `areaKey` (contenu) remplace `plan` : le cadrage lui-même est lu dans `framingRef`.
-  }, [areaKey, ready, getState]);
+    // `fitRequest` : recadrage demandé par le bouton « Voir tout l'étage ».
+  }, [areaKey, ready, fitRequest, getState]);
+
+  // Commandes de la page : zoom borné par la plage du cadrage courant, recadrage.
+  useEffect(() => {
+    if (!cameraCommands) return;
+    return cameraCommands.subscribe((command) => {
+      if (command === "fit") {
+        setFitRequest((n) => n + 1);
+        return;
+      }
+      const controls = controlsRef.current;
+      if (!controls) return;
+      const { camera, invalidate } = getState();
+      const framed = framingRef.current;
+      // Transition de cadrage en cours : on la termine sur place (pose d'arrivée), sinon `useFrame`
+      // écraserait le zoom à l'image suivante.
+      const base = zoomBase({
+        animating: animating.current,
+        current: camera.zoom,
+        goal: framed.zoom,
+      });
+      if (animating.current) {
+        camera.position.x += framed.target.x - controls.target.x;
+        camera.position.z += framed.target.z - controls.target.z;
+        controls.target.x = framed.target.x;
+        controls.target.z = framed.target.z;
+        controls.minZoom = framed.minZoom;
+        controls.maxZoom = framed.bounds.zoom.max;
+      }
+      camera.zoom = stepZoom(base, command === "zoom-in" ? "in" : "out", {
+        min: controls.minZoom,
+        max: controls.maxZoom,
+      });
+      animating.current = false;
+      camera.updateProjectionMatrix();
+      controls.update();
+      invalidate();
+    });
+  }, [cameraCommands, getState]);
 
   // Plage de zoom des contrôles (après l'effet de cadrage, qui fixe `animating`). Pendant une
   // transition on garde la plus large des deux plages : le `minZoom` du nouveau cadrage ne
@@ -262,7 +316,12 @@ function Sun({ plan }: { plan: FloorPlan }) {
   );
 }
 
-function Floor({ rooms, focusedOfficeId, onSelectOffice }: Required<OfficeSceneProps>) {
+function Floor({
+  rooms,
+  focusedOfficeId,
+  onSelectOffice,
+  cameraCommands,
+}: Omit<Required<OfficeSceneProps>, "cameraCommands"> & { cameraCommands?: CameraCommandChannel }) {
   const plan = useMemo(() => computeFloorPlan(rooms), [rooms]);
   const boxes = useMemo(
     () => plan.rooms.flatMap((placed) => buildWorkstationBoxes(placed.workstations)),
@@ -288,12 +347,14 @@ function Floor({ rooms, focusedOfficeId, onSelectOffice }: Required<OfficeSceneP
       })}
       <BoxInstances boxes={boxes} />
       <StaticShadows plan={plan} />
-      <CameraRig plan={plan} focusedOfficeId={focusedOfficeId} />
+      <CameraRig plan={plan} focusedOfficeId={focusedOfficeId} cameraCommands={cameraCommands} />
     </>
   );
 }
 
 const noop = () => {};
+/** Fond sombre autour de l'étage (le sol et les pièces gardent leurs couleurs). */
+const SCENE_BACKGROUND = "#2E2A45";
 const INITIAL_CAMERA_POSITION = orbitPosition(
   Math.PI / 4,
   Math.acos(1 / Math.sqrt(3)),
@@ -312,6 +373,7 @@ export function OfficeScene({
   rooms = NO_ROOMS,
   focusedOfficeId = null,
   onSelectOffice = noop,
+  cameraCommands,
 }: OfficeSceneProps) {
   return (
     <Canvas
@@ -321,8 +383,13 @@ export function OfficeScene({
       dpr={[1, 2]}
       camera={{ position: INITIAL_CAMERA_POSITION, zoom: 50, near: 0.1, far: 200 }}
     >
-      <color attach="background" args={["#e9e4d9"]} />
-      <Floor rooms={rooms} focusedOfficeId={focusedOfficeId} onSelectOffice={onSelectOffice} />
+      <color attach="background" args={[SCENE_BACKGROUND]} />
+      <Floor
+        rooms={rooms}
+        focusedOfficeId={focusedOfficeId}
+        onSelectOffice={onSelectOffice}
+        cameraCommands={cameraCommands}
+      />
     </Canvas>
   );
 }

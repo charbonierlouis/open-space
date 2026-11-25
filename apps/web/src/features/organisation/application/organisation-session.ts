@@ -17,6 +17,8 @@ export interface OrganisationState {
   readonly agentsByOffice: Roster;
   /** Bureau ciblé ; `null` = vue d'ensemble de l'étage. */
   readonly focusedOfficeId: Id | null;
+  /** Un recrutement est en cours (ou en file) : la Boutique ne doit pas être fermée avant son résultat. */
+  readonly hiring: boolean;
 }
 
 export const INITIAL_ORGANISATION_STATE: OrganisationState = {
@@ -24,6 +26,7 @@ export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   offices: [],
   agentsByOffice: {},
   focusedOfficeId: null,
+  hiring: false,
 };
 
 /** Bureau ciblé, ou `null` en vue d'ensemble. */
@@ -73,7 +76,7 @@ export class OrganisationSession {
     const loaded = await this.loadOrganisation.execute();
     if (generation !== this.generation) return;
     if (!loaded.ok) {
-      this.set({ ...INITIAL_ORGANISATION_STATE, status: "unavailable" });
+      this.set({ ...INITIAL_ORGANISATION_STATE, status: "unavailable", hiring: this.state.hiring });
       return;
     }
     this.apply(loaded.value);
@@ -94,6 +97,7 @@ export class OrganisationSession {
     const kept = offices.some((office) => office.id === this.state.focusedOfficeId);
     this.set({
       status: "ready",
+      hiring: this.state.hiring,
       offices,
       agentsByOffice,
       focusedOfficeId: kept ? this.state.focusedOfficeId : null,
@@ -163,12 +167,18 @@ export class OrganisationSession {
     // Démarre tout de suite quand rien n'est en cours ; sinon attend la fin du précédent.
     const run = this.hiringInFlight === 0 ? start() : this.hiring.then(start);
     this.hiringInFlight += 1;
-    this.hiring = run
-      .catch(() => undefined)
-      .then(() => {
-        this.hiringInFlight -= 1;
-      });
-    return run;
+    this.setHiring(true);
+    // Le drapeau retombe avant que l'appelant ne reçoive le résultat.
+    const tracked = run.finally(() => {
+      this.hiringInFlight -= 1;
+      if (this.hiringInFlight === 0) this.setHiring(false);
+    });
+    this.hiring = tracked.catch(() => undefined);
+    return tracked;
+  }
+
+  private setHiring(hiring: boolean): void {
+    if (this.state.hiring !== hiring) this.set({ ...this.state, hiring });
   }
 
   private async performHire(
