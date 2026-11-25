@@ -39,4 +39,40 @@ describe("createCameraCommands (canal de commandes de la caméra)", () => {
     expect(first).toEqual([]);
     expect(second).toEqual(["fit"]);
   });
+
+  it("n'est pas prêt sans abonné, prêt dès que la scène s'abonne, et plus après son départ", () => {
+    const commands = createCameraCommands();
+    expect(commands.isReady()).toBe(false);
+    const stop = commands.subscribe(() => {});
+    expect(commands.isReady()).toBe(true);
+    stop();
+    expect(commands.isReady()).toBe(false);
+  });
+
+  it("reste prêt tant qu'un abonné au moins est présent", () => {
+    const commands = createCameraCommands();
+    const stopFirst = commands.subscribe(() => {});
+    const stopSecond = commands.subscribe(() => {});
+    stopFirst();
+    expect(commands.isReady()).toBe(true);
+    stopSecond();
+    expect(commands.isReady()).toBe(false);
+  });
+
+  it("prévient les observateurs seulement quand l'état prêt change", () => {
+    const commands = createCameraCommands();
+    let notifications = 0;
+    const stopWatching = commands.onReadyChange(() => notifications++);
+    const stopFirst = commands.subscribe(() => {});
+    const stopSecond = commands.subscribe(() => {});
+    expect(notifications).toBe(1);
+    stopFirst();
+    expect(notifications).toBe(1);
+    stopSecond();
+    expect(notifications).toBe(2);
+    stopWatching();
+    stopWatching();
+    commands.subscribe(() => {});
+    expect(notifications).toBe(2);
+  });
 });

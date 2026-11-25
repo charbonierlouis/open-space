@@ -12,40 +12,24 @@ describe("countAgents", () => {
 });
 
 describe("headerSummary", () => {
-  it("n'invente rien : sans information d'activité, seul le nombre d'agents est affiché", () => {
-    expect(headerSummary({ ready: true, agents: 5, working: null })).toEqual({
-      working: null,
+  it("donne le nombre d'agents, en version longue et courte (mobile)", () => {
+    expect(headerSummary({ ready: true, agents: 5 })).toEqual({
       agents: "5 agents",
-    });
-  });
-
-  it("ajoute « N au travail » quand l'information existe", () => {
-    expect(headerSummary({ ready: true, agents: 5, working: 2 })).toEqual({
-      working: "2 au travail",
-      agents: "5 agents",
+      count: "5",
     });
   });
 
   it("accorde le singulier", () => {
-    expect(headerSummary({ ready: true, agents: 1, working: 1 })).toEqual({
-      working: "1 au travail",
-      agents: "1 agent",
-    });
+    expect(headerSummary({ ready: true, agents: 1 })).toEqual({ agents: "1 agent", count: "1" });
   });
 
   it("omet le résumé tant que les données ne sont pas prêtes", () => {
-    expect(headerSummary({ ready: false, agents: 0, working: null })).toBeNull();
+    expect(headerSummary({ ready: false, agents: 0 })).toBeNull();
   });
 });
 
 describe("summaryText", () => {
-  it("assemble les deux parties", () => {
-    expect(summaryText({ working: "2 au travail", agents: "5 agents" })).toBe(
-      "2 au travail · 5 agents",
-    );
-  });
-
-  it("n'affiche que les agents sans activité connue", () => {
-    expect(summaryText({ working: null, agents: "5 agents" })).toBe("5 agents");
+  it("donne le texte lu par les lecteurs d'écran", () => {
+    expect(summaryText({ agents: "5 agents", count: "5" })).toBe("5 agents");
   });
 });

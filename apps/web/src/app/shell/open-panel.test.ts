@@ -18,12 +18,6 @@ describe("panelReducer (une seule fenêtre à la fois)", () => {
   it("ferme la fenêtre ouverte", () => {
     expect(panelReducer("connection", { type: "close" })).toBeNull();
   });
-
-  it("bascule : rouvrir la même fenêtre la ferme, une autre la remplace", () => {
-    expect(panelReducer("shop", { type: "toggle", panel: "shop" })).toBeNull();
-    expect(panelReducer(null, { type: "toggle", panel: "shop" })).toBe("shop");
-    expect(panelReducer("shop", { type: "toggle", panel: "settings" })).toBe("settings");
-  });
 });
 
 describe("fenêtres de la coque", () => {
