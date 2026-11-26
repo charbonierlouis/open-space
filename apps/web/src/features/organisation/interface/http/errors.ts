@@ -27,6 +27,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   task_in_progress: 409,
   slot_taken: 409,
   slot_not_adjacent: 422,
+  floor_full: 409,
   payload_too_large: 413,
   unsupported_media_type: 415,
   invalid: 422,

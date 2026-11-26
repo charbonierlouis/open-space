@@ -1,7 +1,8 @@
 -- Emplacement (cellule de l'étage) et ambiance des bureaux (#42).
 -- Généré par drizzle-kit, puis complété à la main pour les bureaux EXISTANTS : les colonnes sont
 -- ajoutées sans NOT NULL, remplies, puis passées NOT NULL (sinon l'ajout échouerait sur une base
--- qui contient déjà des bureaux). Le schéma final est celui de `schema.ts` (snapshot inchangé).
+-- qui contient déjà des bureaux). Le snapshot drizzle (meta/0001_snapshot.json) décrit le schéma FINAL,
+-- identique à `schema.ts` : il ignore ces étapes intermédiaires, ajoutées à la main ici.
 ALTER TABLE "offices" ADD COLUMN "slot_x" integer;--> statement-breakpoint
 ALTER TABLE "offices" ADD COLUMN "slot_y" integer;--> statement-breakpoint
 ALTER TABLE "offices" ADD COLUMN "ambiance" text;--> statement-breakpoint

@@ -101,7 +101,7 @@ export const listOffices = (request: Request, deps: OrganisationHttpDeps) =>
     ),
   );
 
-/** Emplacements où ouvrir un bureau (ordre : y puis x). Route statique, avant `[officeId]`. */
+/** Emplacements où ouvrir un bureau (étage compact : distance à l'origine, puis y, puis x). Route statique, avant `[officeId]`. */
 export const listFreeSlots = (request: Request, deps: OrganisationHttpDeps) =>
   handle(request, deps, async () =>
     respond(await deps.listFreeSlots.execute(), (slots) =>

@@ -135,9 +135,7 @@ export function openOffice(
   const { slot: requested, ...rest } = draft;
   const fields = validateFields(rest);
   if (!fields.ok) return fields;
-  const requestedSlot = requested && floorSlot(requested.x, requested.y);
-  if (requestedSlot && !requestedSlot.ok) return requestedSlot;
-  const slot = chooseSlot(occupied, requestedSlot?.value);
+  const slot = chooseSlot(occupied, requested);
   if (!slot.ok) return slot;
   const { ambiance = DEFAULT_AMBIANCE, ...required } = fields.value;
   return ok({

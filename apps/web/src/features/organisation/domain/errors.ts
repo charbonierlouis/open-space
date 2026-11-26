@@ -11,7 +11,8 @@ export type ConflictCode =
   | "task_in_progress"
   | "agent_not_in_office"
   | "slot_taken"
-  | "slot_not_adjacent";
+  | "slot_not_adjacent"
+  | "floor_full";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
 export type OrganisationError =

@@ -30,12 +30,16 @@ export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   hiring: false,
 };
 
-/** Bureau ciblé, ou `null` en vue d'ensemble. */
-/** Emplacements où ouvrir un bureau, déduits des bureaux de l'état (fonction pure du domaine). */
+/**
+ * Emplacements où ouvrir un bureau, déduits des bureaux de l'état (fonction pure du domaine, sans
+ * appel réseau, même ordre que l'API). Après un refus `slot_taken`, la source de vérité reste
+ * `OrganisationApi.listFreeSlots`.
+ */
 export function selectFreeSlots(state: OrganisationState): FloorSlot[] {
   return freeSlots(state.offices.map((office) => office.slot));
 }
 
+/** Bureau ciblé, ou `null` en vue d'ensemble. */
 export function selectFocusedOffice(state: OrganisationState): Office | null {
   return state.offices.find((office) => office.id === state.focusedOfficeId) ?? null;
 }

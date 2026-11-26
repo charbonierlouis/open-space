@@ -12,6 +12,8 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+import { AMBIANCES } from "../../domain/ambiance";
+import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
 import type { TaskFailure } from "../../domain/task";
 
 // Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
@@ -36,14 +38,14 @@ export const offices = pgTable(
   },
   (table) => [
     check("offices_seats_check", sql`${table.seats} BETWEEN 3 AND 6`),
-    // Filets SQL : les bornes (MAX_SLOT_COORDINATE) et la liste (AMBIANCES) vivent dans le domaine.
+    // Filets SQL, dérivés du domaine (bornes et liste y vivent). La migration 0001 reste figée.
     check(
       "offices_slot_bounds_check",
-      sql`${table.slotX} BETWEEN -50 AND 50 AND ${table.slotY} BETWEEN -50 AND 50`,
+      sql`${table.slotX} BETWEEN -${sql.raw(String(MAX_SLOT_COORDINATE))} AND ${sql.raw(String(MAX_SLOT_COORDINATE))} AND ${table.slotY} BETWEEN -${sql.raw(String(MAX_SLOT_COORDINATE))} AND ${sql.raw(String(MAX_SLOT_COORDINATE))}`,
     ),
     check(
       "offices_ambiance_check",
-      sql`${table.ambiance} IN ('light_wood', 'gaming', 'garden', 'carpet')`,
+      sql`${table.ambiance} IN (${sql.raw(AMBIANCES.map((ambiance) => `'${ambiance}'`).join(", "))})`,
     ),
     // Deux bureaux n'occupent jamais la même cellule, même en concurrence.
     unique("offices_slot_unique").on(table.slotX, table.slotY),

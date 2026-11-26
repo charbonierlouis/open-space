@@ -84,15 +84,21 @@ function toRejection(body: unknown): OrganisationApiFailure | null {
   return { kind: "rejected", code, message, ...(isString(field) ? { field } : {}) };
 }
 
-/** Convertit chaque élément ; `null` si l'un est mal formé ou si deux éléments ont le même `id`. */
+/**
+ * Convertit chaque élément ; `null` si l'un est mal formé, si deux éléments ont le même `id` ou la
+ * même clé d'unicité supplémentaire (`uniqueKey`, ex. l'emplacement d'un bureau).
+ */
 function mapAll<T extends { id: string }>(
   raw: unknown,
   convert: (item: unknown) => T | null,
+  uniqueKey?: (item: T) => string,
 ): T[] | null {
   if (!Array.isArray(raw)) return null;
   const items = raw.map(convert);
   if (!items.every((item): item is T => item !== null)) return null;
-  return new Set(items.map((item) => item.id)).size === items.length ? items : null;
+  const distinct = (key: (item: T) => string) => new Set(items.map(key)).size === items.length;
+  if (!distinct((item) => item.id)) return null;
+  return uniqueKey === undefined || distinct(uniqueKey) ? items : null;
 }
 
 /** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
@@ -104,7 +110,9 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   async listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>> {
     const body = await this.read("/api/offices");
-    const offices = isObject(body) ? mapAll(body.offices, toOffice) : null;
+    const offices = isObject(body)
+      ? mapAll(body.offices, toOffice, ({ slot }) => `${slot.x},${slot.y}`)
+      : null;
     return offices ? ok(offices) : err(UNAVAILABLE);
   }
 

@@ -53,6 +53,14 @@ export class FakeOrganisationApi implements OrganisationApi {
   async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {
     this.created.push(draft);
     if (this.createFailure && !this.createdDespiteFailure) return err(this.createFailure);
+    if (draft.ambiance !== undefined && !isAmbiance(draft.ambiance)) {
+      return err({
+        kind: "rejected",
+        code: "invalid",
+        message: "Ambiance inconnue.",
+        field: "ambiance",
+      });
+    }
     const slot = chooseSlot(
       this.offices.map((office) => office.slot),
       draft.slot,

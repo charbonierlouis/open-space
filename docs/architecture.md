@@ -134,7 +134,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Bureau                           | `Office`                                                                                       | Organisation      | Groupe d'agents partageant un dossier de travail et un nombre de places                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Agent                            | `Agent`                                                                                        | Organisation      | Employé virtuel : rôle, prompt système, outils, politique d'approbation, modèle                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Emplacement                      | `FloorSlot { x, y }`, `slot`, `MAX_SLOT_COORDINATE`, `ORIGIN_SLOT`                             | Organisation      | Cellule de l'étage occupée par un bureau (objet-valeur, coordonnées entières, \|x\|, \|y\| ≤ 50). Une pièce occupe exactement une cellule, quelle que soit sa taille (3 à 6 postes). Invariant : deux bureaux n'ont jamais le même emplacement                                                                                                                                                                                                                                                                                        |
-| Voisinage / emplacements libres  | `adjacentSlots`, `areAdjacent`, `freeSlots`, `chooseSlot`                                      | Organisation      | Voisinage à 4 (côté commun, pas de diagonale : une porte relie deux pièces voisines). `freeSlots(occupied)` = cellules voisines d'au moins un bureau, non occupées, dans les bornes ; étage vide : l'origine. Ordre : `y` croissant puis `x` croissant. Un nouveau bureau prend l'emplacement demandé (libre et voisin) ou le premier libre ; refus `slot_taken` (409) ou `slot_not_adjacent` (422)                                                                                                                                   |
+| Voisinage / emplacements libres  | `adjacentSlots`, `areAdjacent`, `freeSlots`, `chooseSlot`                                      | Organisation      | Voisinage à 4 (côté commun, pas de diagonale : une porte relie deux pièces voisines). `freeSlots(occupied)` = cellules voisines d'au moins un bureau, non occupées, dans les bornes ; étage vide : l'origine. Ordre : distance de Manhattan à l'origine croissante, puis `y`, puis `x` (étage compact). Un nouveau bureau prend l'emplacement demandé (libre et voisin) ou le premier libre ; refus `slot_taken` (409), `slot_not_adjacent` (422) ou, sans demande et étage plein, `floor_full` (409)                                 |
 | Ambiance                         | `Ambiance`, `AMBIANCES`, `DEFAULT_AMBIANCE`                                                    | Organisation      | Habillage d'un bureau, liste fermée : `light_wood` (Parquet clair, défaut), `gaming` (Salle gaming), `garden` (Jardin), `carpet` (Moquette). Modifiable après création                                                                                                                                                                                                                                                                                                                                                                |
 | Place / effectif                 | `seats`, `MIN_OFFICE_SEATS`, `MAX_OFFICE_SEATS`, `headcount`                                   | Organisation      | Nombre de places d'un bureau (entier de 3 à 6, comme les postes de la scène) ; effectif = agents rattachés. Invariant : effectif ≤ places                                                                                                                                                                                                                                                                                                                                                                                             |
 | Recruter / congédier             | `HireAgent`, `DismissAgent`                                                                    | Organisation      | Créer un agent (avec ou sans bureau) / le supprimer (refusé s'il a des tâches ouvertes)                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -1201,9 +1201,12 @@ n'a pas besoin de ces champs, les nouveaux types vivent donc dans le domaine Org
   `freeSlots`, `chooseSlot`) et `domain/ambiance.ts` (`AMBIANCES`, `DEFAULT_AMBIANCE`,
   `parseAmbiance`), purs. `openOffice(creation, draft, occupied)` reçoit les emplacements occupés et
   décide ; `OfficeChanges` (modifiable : nom, dossier, places, ambiance) n'a **pas** de `slot`.
-- **Ordre des emplacements libres** : `y` croissant puis `x` croissant (déterministe, indépendant de
-  l'ordre des bureaux ; le premier est le plus haut puis le plus à gauche). Sans `slot` dans la
-  requête : premier de cet ordre. Premier bureau : l'origine.
+- **Ordre des emplacements libres** : distance de Manhattan à l'origine croissante, puis `y` croissant,
+  puis `x` croissant (déterministe, indépendant de l'ordre des bureaux) : l'étage grossit de façon
+  **compacte** autour de l'origine au lieu de monter en colonne (une création sans `slot` donne
+  successivement (0,0), (0,-1), (-1,0), (1,0), (0,1), puis (0,-2)…). Sans `slot` dans la requête :
+  premier de cet ordre. Premier bureau : l'origine. Étage plein (plus aucune cellule libre dans les
+  bornes) sans `slot` demandé : `floor_full`, 409, message « L'étage est plein ».
 - **Concurrence** : `OpenOffice` prend `offices.lockCreation()` (`pg_advisory_xact_lock`, déjà utilisé
   par le seed, réentrant dans une même transaction), lit les emplacements puis insère, dans la même
   unité de travail : deux créations simultanées se sérialisent et la seconde voit l'emplacement de la
@@ -1213,24 +1216,29 @@ n'a pas besoin de ces champs, les nouveaux types vivent donc dans le domaine Org
   réussit ; deux créations sans emplacement : deux emplacements distincts).
 - **API** : `POST /api/offices` accepte `slot` et `ambiance` (facultatifs) ; `GET /api/offices` et
   `GET /api/offices/{id}` les renvoient ; `GET /api/offices/free-slots` renvoie `{ slots }` (route
-  statique, prioritaire sur `[officeId]`). `slot_taken` : 409 ; `slot_not_adjacent` : 422 ; hors
+  statique, prioritaire sur `[officeId]`). `slot_taken` : 409 ; `floor_full` : 409 ; `slot_not_adjacent` : 422 ; hors
   bornes ou non entier : 422 `invalid` (`slot`) ; ambiance inconnue : 422 `invalid` (`ambiance`).
   `PATCH` : `ambiance` modifiable ; `slot` **refusé** (400, clé inconnue) : déplacer une pièce est hors
   périmètre.
 - **Migration** `0001_office_slot_and_ambiance` : générée par drizzle-kit puis complétée à la main
   pour les bureaux existants (colonnes ajoutées nullables, remplies, puis `NOT NULL`) ; les bureaux
   existants reçoivent (0,0), (1,0), (2,0)… par `created_at, id` (au-delà de 51 bureaux, rangée
-  suivante, pour rester dans les bornes) et l'ambiance par défaut ; `CHECK` sur les bornes
+  suivante, pour rester dans les bornes ; **limite** : au-delà de 2 601 bureaux (51 × 51), la migration
+  ne saurait plus les placer dans les bornes et la contrainte `CHECK` la ferait échouer, acceptable car
+  aucune instance de production n'existe encore) et l'ambiance par défaut ; `CHECK` sur les bornes
   (`offices_slot_bounds_check`) et la liste (`offices_ambiance_check`). Testée sur PGlite (base
   « avant » avec 3 bureaux puis migration) et vérifiée sur le Postgres 16 local. Le seed place son
   bureau en (0,0) et reste rejouable.
 - **Client navigateur** : `OrganisationApi.listFreeSlots`, `createOffice` (brouillon avec `slot` et
   `ambiance` facultatifs), l'adapter `fetch` valide `slot` (entiers dans les bornes) et `ambiance`
-  (liste fermée) sinon `unavailable` ; `OrganisationSession` expose `selectFreeSlots(state)`
-  (déduit des bureaux de l'état, sans appel) ; un refus `slot_taken` / `slot_not_adjacent` garde le
+  (liste fermée) et refuse (`unavailable`) une liste dont deux bureaux ont le même `id` ou le même emplacement ; `OrganisationSession` expose `selectFreeSlots(state)`
+  (déduit des bureaux de l'état, sans appel ; #43 s'en servira pour afficher les cellules proposées, et
+  `listFreeSlots` reste la source de vérité après un conflit `slot_taken`, l'état local pouvant être
+  périmé) ; un refus `slot_taken` / `slot_not_adjacent` garde le
   message de l'API.
-- **Limites assumées** : fermer une pièce au milieu peut **fragmenter** l'étage (deux îlots non
-  reliés) ; les nouveaux bureaux restent voisins d'une pièce existante, jamais reliés de force.
+- **Limites assumées** : la connexité de l'étage n'est **pas** un invariant : fermer une pièce au milieu
+  peut **fragmenter** l'étage (îlots non reliés), et `free-slots` propose alors les voisins de
+  **toutes** les pièces, y compris de chaque îlot ; les nouveaux bureaux restent voisins d'une pièce existante, jamais reliés de force.
   Déplacer une pièce (changer de slot) : hors périmètre. La scène (`office-scene`) ignore ces
   champs tant que #43 n'est pas livrée (`to-office-rooms.ts` ne les lit pas). Le journal
   d'activité ne mentionne pas l'emplacement.

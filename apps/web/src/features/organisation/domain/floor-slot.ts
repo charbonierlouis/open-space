@@ -45,30 +45,37 @@ export const adjacentSlots = ({ x, y }: FloorSlot): FloorSlot[] => [
 export const areAdjacent = (a: FloorSlot, b: FloorSlot): boolean =>
   adjacentSlots(a).some((neighbour) => isSameSlot(neighbour, b));
 
+const keyOf = ({ x, y }: FloorSlot): string => `${x},${y}`;
+const distanceToOrigin = ({ x, y }: FloorSlot): number => Math.abs(x) + Math.abs(y);
+
 /**
  * Emplacements libres : cellules voisines (côté commun) d'au moins un bureau existant, non
  * occupées et dans les bornes de l'étage. Étage vide : seulement l'origine (le tout premier bureau).
  *
- * **Ordre déterministe** : tri par `y` croissant, puis `x` croissant, indépendant de l'ordre des
- * bureaux. Le « premier emplacement libre » est donc le plus haut, puis le plus à gauche.
+ * **Ordre déterministe** (étage compact) : distance de Manhattan à l'origine croissante, puis `y`
+ * croissant, puis `x` croissant ; indépendant de l'ordre des bureaux. Les créations sans demande
+ * remplissent ainsi l'étage autour de l'origine au lieu de monter en colonne.
  */
 export function freeSlots(occupied: readonly FloorSlot[]): FloorSlot[] {
   if (occupied.length === 0) return [ORIGIN_SLOT];
+  const taken = new Set(occupied.map(keyOf));
   const free = new Map<string, FloorSlot>();
   for (const office of occupied) {
     for (const candidate of adjacentSlots(office)) {
       if (!inBounds(candidate.x) || !inBounds(candidate.y)) continue;
-      if (occupied.some((other) => isSameSlot(other, candidate))) continue;
-      free.set(`${candidate.x},${candidate.y}`, candidate);
+      if (taken.has(keyOf(candidate))) continue;
+      free.set(keyOf(candidate), candidate);
     }
   }
-  return [...free.values()].sort((a, b) => a.y - b.y || a.x - b.x);
+  return [...free.values()].sort(
+    (a, b) => distanceToOrigin(a) - distanceToOrigin(b) || a.y - b.y || a.x - b.x,
+  );
 }
 
 /**
- * Emplacement d'un nouveau bureau. Sans demande : le premier emplacement libre. Avec demande :
- * hors de l'étage `invalid`, déjà pris `slot_taken`, libre mais ni à l'origine (étage vide) ni voisin
- * d'une pièce existante `slot_not_adjacent`.
+ * Emplacement d'un nouveau bureau. Sans demande : le premier emplacement libre, ou `floor_full` si
+ * l'étage n'en a plus. Avec demande : hors de l'étage `invalid`, déjà pris `slot_taken`, libre mais
+ * ni à l'origine (étage vide) ni voisin d'une pièce existante `slot_not_adjacent`.
  */
 export function chooseSlot(
   occupied: readonly FloorSlot[],
@@ -79,7 +86,7 @@ export function chooseSlot(
     const first = free[0];
     return first
       ? ok(first)
-      : conflict("slot_not_adjacent", "Plus aucun emplacement libre sur l'étage.");
+      : conflict("floor_full", "L'étage est plein : plus aucun emplacement libre pour un bureau.");
   }
   const slot = floorSlot(requested.x, requested.y);
   if (!slot.ok) return slot;

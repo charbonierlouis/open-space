@@ -32,7 +32,7 @@ export interface OrganisationApi {
   /** Bureaux, dans l'ordre de création. */
   listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>>;
   listAgents(): Promise<Result<readonly Agent[], OrganisationApiFailure>>;
-  /** Emplacements où ouvrir un bureau (ordre : y puis x), calculés par le serveur. */
+  /** Emplacements où ouvrir un bureau (étage compact : distance à l'origine, puis y, puis x), calculés par le serveur. */
   listFreeSlots(): Promise<Result<readonly FloorSlot[], OrganisationApiFailure>>;
   /**
    * Ouvre un bureau. Sans `slot`, le serveur choisit le premier emplacement libre ; un emplacement

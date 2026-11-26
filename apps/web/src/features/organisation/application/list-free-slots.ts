@@ -3,7 +3,7 @@ import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import { ok, type Result } from "../domain/result";
 import type { OrganisationUnitOfWork } from "./ports";
 
-/** Requête : les emplacements où un nouveau bureau peut être ouvert (ordre : y puis x). */
+/** Requête : les emplacements où un nouveau bureau peut être ouvert (étage compact : distance à l'origine, puis y, puis x). */
 export class ListFreeSlots {
   constructor(private readonly uow: OrganisationUnitOfWork) {}
 
