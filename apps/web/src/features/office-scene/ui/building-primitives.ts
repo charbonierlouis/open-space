@@ -79,10 +79,9 @@ export function buildFloorPrimitives(room: PlacedRoom, focused: boolean): Primit
 export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
   const walls = computeBuildingWalls(plan.rooms.map((room) => room.slot));
   const roomAt = new Map(plan.rooms.map((room) => [`${room.slot.x},${room.slot.y}`, room]));
+  const wallKeys = new Set(walls.backWalls.map(({ slot, side }) => `${side}:${slot.x},${slot.y}`));
   const hasWall = (room: PlacedRoom, side: "north" | "west") =>
-    walls.backWalls.some(
-      (wall) => wall.side === side && wall.slot.x === room.slot.x && wall.slot.y === room.slot.y,
-    );
+    wallKeys.has(`${side}:${room.slot.x},${room.slot.y}`);
   const out: Primitive[] = [];
   const H = WALL_HEIGHT;
   const T = WALL_THICKNESS;

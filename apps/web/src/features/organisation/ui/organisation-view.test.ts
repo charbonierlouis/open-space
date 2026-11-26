@@ -56,6 +56,7 @@ describe("describeOpenFailure", () => {
     expect(
       describeOpenFailure({
         kind: "rejected",
+        code: "invalid",
         message: "Dossier refusé.",
         field: "workingDirectory",
       }),
@@ -63,11 +64,15 @@ describe("describeOpenFailure", () => {
   });
 
   it("affiche en tête de formulaire l'erreur de l'API sans champ connu", () => {
-    expect(describeOpenFailure({ kind: "rejected", message: "Bureau plein." })).toEqual({
+    expect(
+      describeOpenFailure({ kind: "rejected", code: "office_full", message: "Bureau plein." }),
+    ).toEqual({
       fields: {},
       form: "Bureau plein.",
     });
-    expect(describeOpenFailure({ kind: "rejected", message: "X.", field: "autre" })).toEqual({
+    expect(
+      describeOpenFailure({ kind: "rejected", code: "invalid", message: "X.", field: "autre" }),
+    ).toEqual({
       fields: {},
       form: "X.",
     });
@@ -124,7 +129,9 @@ describe("emplacement présélectionné (« Nouvelle pièce ici », #43)", () =>
       "Cet emplacement est déjà occupé par un autre bureau.",
       "Le nouveau bureau doit partager un côté avec un bureau existant.",
     ]) {
-      expect(describeOpenFailure({ kind: "rejected", message, field: "slot" })).toEqual({
+      expect(
+        describeOpenFailure({ kind: "rejected", code: "invalid", message, field: "slot" }),
+      ).toEqual({
         fields: {},
         form: message,
       });

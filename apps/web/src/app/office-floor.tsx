@@ -2,10 +2,9 @@
 
 import { useMemo } from "react";
 import {
-  INITIAL_ORGANISATION_STATE,
-  selectFreeSlots,
-} from "@/features/organisation/application/organisation-session";
-import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
+  freeSlots as findFreeSlots,
+  type FloorSlot,
+} from "@/features/organisation/domain/floor-slot";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import type { CameraCommandChannel } from "@/features/office-scene/domain/camera-commands";
 import { OfficeSceneBackdrop } from "@/features/office-scene/ui/office-scene-backdrop";
@@ -30,7 +29,7 @@ export function OfficeFloor({
   // Cellules proposées autour du bâtiment : déduites des bureaux de l'état (aucun appel réseau).
   // Pas de bureau stocké (chargement, API indisponible) : aucune, la scène montre le bureau par défaut.
   const freeSlots = useMemo(
-    () => (offices.length > 0 ? selectFreeSlots({ ...INITIAL_ORGANISATION_STATE, offices }) : []),
+    () => (offices.length > 0 ? findFreeSlots(offices.map((office) => office.slot)) : []),
     [offices],
   );
   return (

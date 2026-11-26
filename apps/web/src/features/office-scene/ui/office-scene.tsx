@@ -8,6 +8,7 @@ import { orbitPosition } from "../domain/camera-bounds";
 import type { CameraCommandChannel } from "../domain/camera-commands";
 import { stepZoom, zoomBase } from "../domain/camera-zoom";
 import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "../domain/camera-clipping";
+import { flushInertia } from "../domain/controls-inertia";
 import { createPanKeeper } from "../domain/pan-keeper";
 import {
   createTransitionStep,
@@ -20,6 +21,7 @@ import { computeShadowFrustum } from "../domain/shadow-frustum";
 import type { CellSlot } from "../domain/building-grid";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
+import { zoomBucket, zoomOfBucket } from "../domain/room-label";
 import { PrimitiveInstances } from "./primitive-instances";
 import { FreeCellView, PlacedRoomView } from "./room";
 import { buildScenePrimitives } from "./scene-primitives";
@@ -157,6 +159,14 @@ function CameraRig({
     if (!controls) return;
     const { target, zoom } = framingRef.current;
     const { camera, invalidate } = getState();
+    // Le reste d'inertie d'un pan en cours est vidé avant de poser la cible : sinon il la pousserait
+    // encore après le recadrage. `update()` émet `change` : pas de correction de pan pendant ce temps.
+    placing.current = true;
+    try {
+      flushInertia(controls);
+    } finally {
+      placing.current = false;
+    }
     if (placed.current && !prefersReducedMotion()) {
       animating.current = true;
       elapsed.current = 0;
@@ -322,6 +332,24 @@ function Sun({ plan }: { plan: FloorPlan }) {
   );
 }
 
+/**
+ * Zoom de la caméra, mis à jour en état React seulement quand il franchit un seuil (`zoomBucket`) :
+ * les étiquettes et boutons se recomposent à ces seuils, pas à chaque image (rien alloué par image).
+ */
+function useZoomThreshold(): number {
+  const getState = useThree((state) => state.get);
+  const [bucket, setBucket] = useState(() => zoomBucket(getState().camera.zoom));
+  const current = useRef(bucket);
+  useFrame(({ camera, invalidate }) => {
+    const next = zoomBucket(camera.zoom);
+    if (next === current.current) return;
+    current.current = next;
+    setBucket(next);
+    invalidate();
+  });
+  return zoomOfBucket(bucket);
+}
+
 function Floor({
   rooms,
   freeSlots,
@@ -331,6 +359,7 @@ function Floor({
   cameraCommands,
 }: Required<Omit<OfficeSceneProps, "cameraCommands">> & { cameraCommands?: CameraCommandChannel }) {
   const plan = useMemo(() => computeFloorPlan(rooms, freeSlots), [rooms, freeSlots]);
+  const zoom = useZoomThreshold();
   // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
   const primitives = useMemo(
     () => buildScenePrimitives(plan, focusedOfficeId),
@@ -348,6 +377,7 @@ function Floor({
             key={officeId ?? "default"}
             room={placed}
             focused={officeId !== null && officeId === focusedOfficeId}
+            zoom={zoom}
             onSelect={officeId === null ? undefined : () => onSelectOffice(officeId)}
           />
         );
@@ -357,6 +387,7 @@ function Floor({
           key={`${cell.slot.x},${cell.slot.y}`}
           cell={cell}
           room={plan.rooms[0]!.room}
+          zoom={zoom}
           onCreate={() => onCreateAt(cell.slot)}
         />
       ))}

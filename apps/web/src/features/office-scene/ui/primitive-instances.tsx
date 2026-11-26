@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import {
   BoxGeometry,
@@ -35,7 +35,7 @@ const GEOMETRIES: Record<Shape, () => BufferGeometry> = {
 
 /** Une géométrie par forme, un matériau éclairé et un matériau émissif : partagés par tous les groupes. */
 function useSharedResources() {
-  return useMemo(() => {
+  const resources = useMemo(() => {
     const geometries = Object.fromEntries(
       (Object.keys(GEOMETRIES) as Shape[]).map((shape) => [shape, GEOMETRIES[shape]()]),
     ) as Record<Shape, BufferGeometry>;
@@ -45,6 +45,16 @@ function useSharedResources() {
       emissive: new MeshBasicMaterial({ toneMapped: false }),
     };
   }, []);
+  // Libérés au démontage (R3F ne libère pas les ressources passées en `args`).
+  useEffect(
+    () => () => {
+      for (const geometry of Object.values(resources.geometries)) geometry.dispose();
+      resources.lit.dispose();
+      resources.emissive.dispose();
+    },
+    [resources],
+  );
+  return resources;
 }
 
 interface GroupProps {

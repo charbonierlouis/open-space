@@ -1254,8 +1254,8 @@ collée à ses voisines, avec murs, portes, mobilier par ambiance et personnages
 pièces séparées de #14 (`ROOM_GAP` supprimé) ; le reste de #14 (cadrage, transitions, clipping,
 ombres, clic sans glissement, étiquettes à taille constante) est conservé. `office-scene` reste
 indépendant d'Organisation : la composition (`src/app/to-office-rooms.ts`, `office-floor.tsx`) lui
-passe `rooms` (avec `slot` et `ambiance`), `freeSlots` (`selectFreeSlots` d'Organisation, déduits
-des bureaux de l'état) et le callback `onCreateAt(slot)`.
+passe `rooms` (avec `slot` et `ambiance`), `freeSlots` (`freeSlots` du domaine d'Organisation, déduits
+des emplacements des bureaux de l'état) et le callback `onCreateAt(slot)`.
 
 - **Correspondance slot → monde** (`domain/building-grid.ts`) : la cellule a la taille de la plus
   grande pièce (6 postes : 14 × 11,6) et **toute pièce la remplit** (bâtiment net, voisines collées
@@ -1292,25 +1292,47 @@ des bureaux de l'état) et le callback `onCreateAt(slot)`.
   changement de données ou de pièce ciblée (sol plus clair), jamais par image ; `frameloop="demand"`
   conservé. Zone cliquable d'une pièce : un volume invisible (`visible={false}`, sans draw call) qui porte
   le clic sans glissement, le curseur « main » et la sélection.
-- **Étiquettes** : `roomTitle(nom, occupés, postes)` → « Nom · n/m » (nom coupé, jamais le décompte),
-  posée au-dessus des murs au fond de la cellule (`RoomLabel`, taille constante).
-- **Emplacements libres** : cellule en pointillés (sol fantôme et tirets émissifs, pas de mur) et bouton
-  « + Nouvelle pièce ici ». **Choix du bouton : une étiquette de la scène** (même `RoomLabel`, style
-  `action`, plus petite et dessinée sous les noms) et non un `Html` de drei (erreur « synchronously
-  unmount a root » dans #14) ni un bouton HTML projeté (il faudrait suivre caméra, zoom et transitions
-  dans la coque, et le DOM de la scène est `aria-hidden`). Cellule et bouton sont cliquables (curseur
-  « main »). Le bouton est masqué sous `ACTION_LABEL_MIN_ZOOM` (étage entier sur téléphone : il couvrirait
-  le bâtiment) ; la cellule reste cliquable. Sans bureau stocké (repli) : aucune cellule libre.
-  Accessibilité : la scène est décorative, le formulaire « Nouveau bureau » de la fenêtre Bureaux reste le
-  chemin au clavier.
+- **Étiquettes lisibles** (`domain/room-label.ts`) : `roomLabelDisplay` choisit le texte selon la
+  **largeur projetée de la cellule** (`projectedCellWidthPx(zoom)` = écart horizontal entre les étiquettes de
+  deux cellules voisines, `min(largeur, profondeur) / √2 × zoom`) et une estimation de la largeur du texte
+  (`estimateLabelWidthPx` : le domaine ne mesure pas de police) : « Nom · n/m » si elle tient (marge
+  `LABEL_MARGIN_PX`), sinon le nom seul tronqué avec « … » à la place disponible, sinon **rien** (même 4
+  caractères ne tiennent pas) ; la pièce ciblée garde toujours son étiquette complète. Les noms restent dans
+  la fenêtre Bureaux. Choix : une règle sur la largeur (prudente : elle masque parfois un peu tôt, jamais de
+  recouvrement) plutôt qu'un test de collision 2D entre étiquettes. La scène ne se recompose qu'au
+  franchissement d'un seuil de zoom (`zoomBucket`, pas de ≈ 4 %, état React unique dans `Floor`, aucune
+  allocation par image) et une étiquette sans texte **n'est pas montée**.
+- **Un sprite masqué ne doit pas être cliquable** : `visible = false` ne coupe pas le lancer de rayon (three 0.187,
+  R3F 9), un bouton masqué volait les clics destinés à la pièce derrière. Règle « interactif ⇔ affiché » dans
+  `ui/sprite-interaction.ts` (`setSpriteShown` coupe aussi `raycast`, testé avec un vrai `Raycaster`) ; le bouton
+  n'est de toute façon jamais masqué (voir ci-dessous). Seules les zones cliquables des pièces et des cellules
+  sont volontairement des volumes invisibles mais interrogeables.
+- **Emplacements libres** : cellule en pointillés (sol fantôme et tirets émissifs, pas de mur) et bouton.
+  **Choix du bouton : une étiquette de la scène** (même `RoomLabel`) et non un `Html` de drei (erreur
+  « synchronously unmount a root » dans #14) ni un bouton HTML projeté (il faudrait suivre caméra, zoom et
+  transitions dans la coque, et le DOM de la scène est `aria-hidden`). **Par défaut** une pastille ronde
+  « + » (style `action-compact`, `ACTION_COMPACT_DIAMETER_PX` = 28 px à l'écran) au ras du sol au centre-nord
+  de la cellule, sous les étiquettes des pièces voisines ; **le texte complet** « + Nouvelle pièce ici » au survol
+  de la cellule (état local) ou quand il tient dans la cellule projetée (`actionLabelFits(zoom, largeur)` ⇔
+  `projectedCellWidthPx(zoom) ≥ largeur + marge`, `actionLabelMode`). Dessiné sous les noms (`renderOrder`). La zone
+  cliquable de la cellule est basse (0,3) pour ne pas déborder sur la pièce derrière. Sans bureau stocké (repli) :
+  aucune cellule libre. Accessibilité : la scène est décorative, le formulaire « Nouveau bureau » de la fenêtre
+  Bureaux reste le chemin au clavier ; le choix de l'emplacement au clavier (liste équivalente au plan) est
+  reporté à #44.
 - **« Nouvelle pièce ici » en attendant #44** : `AppShell` mémorise l'emplacement et ouvre la fenêtre
   Bureaux ; `OrganisationPanel` ouvre le formulaire d'emblée, **avant la liste**, avec « Emplacement : x, y »
-  en lecture seule (`slotLabel`) ; `draftFromForm(form, slot)` le passe dans `OfficeDraft`. L'emplacement ne sert
-  qu'une fois (pris après la création). Un refus `slot_taken` / `slot_not_adjacent` s'affiche en
-  message général avec le message français de l'API (déjà couvert par `describeOpenFailure`).
+  en lecture seule (`slotLabel`) ; `draftFromForm(form, slot)` le passe dans `OfficeDraft`. **L'emplacement ne sert
+  qu'une fois** : `slotAfterOpen` (module pur) le retire après une création réussie ou un refus d'emplacement, et
+  le formulaire remonte `onSlotConsumed` → `AppShell` remet `createAt` à `null` (aussi à la fermeture de la fenêtre
+  et au masquage du formulaire) : « Masquer le formulaire » puis « Nouveau bureau » ne le réutilise pas. Un refus
+  `slot_taken` / `slot_not_adjacent` (le `code` est désormais transmis par `OpenOfficeFailure`) retire l'emplacement
+  présélectionné et affiche `SLOT_UNAVAILABLE_MESSAGE` (« Cet emplacement n'est plus disponible : la pièce sera
+  placée au plus près. ») : le visiteur peut renvoyer, le serveur choisit. Les autres erreurs gardent l'emplacement.
 - **Cadrage** : l'emprise est celle des cellules occupées et des cellules libres affichées (`computeFloorPlan`) ;
   une pièce ciblée est cadrée sur sa cellule. Une cellule libre qui apparaît ou disparaît change la clé de
-  cadrage (`framingAreaKey`) et recadre.
+  cadrage (`framingAreaKey`) et recadre. « Voir tout l'étage » retombe exactement sur
+  le cadrage initial (même `computeFraming`) : `flushInertia` vide d'abord l'inertie de pan des contrôles amortis (sans
+  cela le reste du glissement poussait la cible après le recadrage) ; l'orientation de la caméra n'est pas réinitialisée.
 - **Mesure** (10 pièces + 3 à 5 cellules libres, Chromium + SwiftShader, 1280 × 800, `drawElements*`
   comptés par un script injecté) : une image = environ 30 draw calls, dont 7 pièces instanciées et le reste
   des étiquettes (un sprite chacune) ; avec 5 pièces, 21. Panoramique continu : 60 images, 1 800 draw calls

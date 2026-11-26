@@ -35,12 +35,20 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
 };
 
-function PanelContent({ panel, createAt }: { panel: PanelId; createAt: FloorSlot | null }) {
+function PanelContent({
+  panel,
+  createAt,
+  onSlotConsumed,
+}: {
+  panel: PanelId;
+  createAt: FloorSlot | null;
+  onSlotConsumed: () => void;
+}) {
   switch (panel) {
     case "shop":
       return <RecruitmentAgency />;
     case "offices":
-      return <OrganisationPanel createAt={createAt} />;
+      return <OrganisationPanel createAt={createAt} onSlotConsumed={onSlotConsumed} />;
     case "connection":
       return <BridgeStatusPanel />;
     case "settings":
@@ -145,11 +153,18 @@ export function AppShell() {
           subtitle={view.subtitle}
           icon={icon.icon}
           iconClassName={icon.className}
-          onClose={() => dispatch({ type: "close" })}
+          onClose={() => {
+            setCreateAt(null);
+            dispatch({ type: "close" });
+          }}
           closeBlockedReason={blockedReason}
           liveRegion={<ConnectionAnnouncer />}
         >
-          <PanelContent panel={openPanel} createAt={createAt} />
+          <PanelContent
+            panel={openPanel}
+            createAt={createAt}
+            onSlotConsumed={() => setCreateAt(null)}
+          />
         </ModalWindow>
       )}
     </>

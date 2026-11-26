@@ -1,20 +1,28 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import type { ThreeEvent } from "@react-three/fiber";
+import { useEffect, useRef, useState } from "react";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
-import { roomLabelElevation, roomTitle } from "../domain/room-label";
+import {
+  ACTION_LABEL_SCALE,
+  actionLabelMode,
+  estimateLabelWidthPx,
+  roomLabelDisplay,
+  roomLabelElevation,
+} from "../domain/room-label";
 import { RoomLabel } from "./room-label";
 
 /** Texte du bouton posé sur un emplacement libre. */
 export const NEW_ROOM_LABEL = "+ Nouvelle pièce ici";
-/**
- * Position du bouton dans la cellule libre : décalé vers +X, hors de la zone où tombent les
- * étiquettes des pièces voisines (elles sont posées en hauteur, au bord du fond de leur cellule, et
- * recouvriraient un bouton centré).
- */
-const NEW_ROOM_BUTTON_POSITION: [number, number, number] = [3, 0.3, 0.5];
+/** Largeur à l'écran du bouton « texte complet » (celle qui doit tenir dans la cellule projetée). */
+const NEW_ROOM_LABEL_WIDTH_PX = estimateLabelWidthPx(NEW_ROOM_LABEL) * ACTION_LABEL_SCALE;
+/** Hauteur du bouton : au ras du sol. */
+const BUTTON_ELEVATION = 0.15;
+/** Retrait du bouton depuis le bord nord de la cellule (au centre-nord, sous les étiquettes voisines). */
+const BUTTON_NORTH_INSET = 1.4;
+/** Hauteur de la zone cliquable d'une cellule libre : basse, pour ne pas déborder sur la pièce derrière. */
+const FREE_CELL_HIT_HEIGHT = 0.3;
 
 /**
  * Curseur « main » au survol d'une zone cliquable de la scène, remis à zéro quand le survol finit ou
@@ -38,7 +46,10 @@ function useCanvasCursor() {
  * Handlers d'une zone cliquable : R3F appelle `onClick` même après un glissement, on ignore donc un
  * déplacement du pointeur de plus de `CLICK_MAX_DELTA_PX`.
  */
-function useClickable(onActivate: (() => void) | undefined) {
+function useClickable(
+  onActivate: (() => void) | undefined,
+  onHoverChange?: (hovered: boolean) => void,
+) {
   const setCursor = useCanvasCursor();
   if (!onActivate) return {};
   return {
@@ -49,14 +60,20 @@ function useClickable(onActivate: (() => void) | undefined) {
     onPointerOver: (event: ThreeEvent<PointerEvent>) => {
       event.stopPropagation();
       setCursor(event, "pointer");
+      onHoverChange?.(true);
     },
-    onPointerOut: (event: ThreeEvent<PointerEvent>) => setCursor(event, ""),
+    onPointerOut: (event: ThreeEvent<PointerEvent>) => {
+      setCursor(event, "");
+      onHoverChange?.(false);
+    },
   };
 }
 
 interface PlacedRoomViewProps {
   room: PlacedRoom;
   focused: boolean;
+  /** Zoom (seuil) courant : choisit l'étiquette complète, courte ou masquée. */
+  zoom: number;
   /** Absent : pièce non sélectionnable (bureau par défaut). */
   onSelect?: () => void;
 }
@@ -64,12 +81,24 @@ interface PlacedRoomViewProps {
 /**
  * Une pièce posée sur l'étage. Le sol, les murs et le mobilier sont instanciés ailleurs
  * (`PrimitiveInstances`) ; la pièce ne porte que sa zone cliquable (un volume invisible, jamais
- * dessiné) et son étiquette « Nom · n/m » au-dessus des murs, à l'arrière de la cellule. Sans nom
- * (bureau par défaut) : pas d'étiquette.
+ * dessiné) et son étiquette au-dessus des murs, à l'arrière de la cellule : « Nom · n/m », le nom
+ * seul si la cellule est trop étroite à l'écran, rien si même un nom court ne tient (le sprite n'est
+ * alors pas monté : un sprite masqué volerait les clics). Sans nom (bureau par défaut) : pas
+ * d'étiquette.
  */
-export function PlacedRoomView({ room, focused, onSelect }: PlacedRoomViewProps) {
+export function PlacedRoomView({ room, focused, zoom, onSelect }: PlacedRoomViewProps) {
   const clickable = useClickable(onSelect);
   const { width, depth, wallHeight } = room.room;
+  const title =
+    room.name.trim() === ""
+      ? null
+      : roomLabelDisplay({
+          name: room.name,
+          occupied: room.occupied,
+          seats: room.seats,
+          focused,
+          zoom,
+        });
   return (
     <group position={[room.center.x, 0, room.center.z]} {...clickable}>
       {onSelect && (
@@ -77,9 +106,9 @@ export function PlacedRoomView({ room, focused, onSelect }: PlacedRoomViewProps)
           <boxGeometry args={[width, wallHeight, depth]} />
         </mesh>
       )}
-      {room.name.trim() !== "" && (
+      {title !== null && (
         <RoomLabel
-          text={roomTitle(room.name, room.occupied, room.seats)}
+          text={title}
           style={focused ? "focused" : "normal"}
           position={[0, roomLabelElevation(wallHeight), -depth / 2]}
         />
@@ -90,25 +119,40 @@ export function PlacedRoomView({ room, focused, onSelect }: PlacedRoomViewProps)
 
 /**
  * Emplacement libre : la cellule en pointillés est dessinée par les pièces instanciées ; ici, sa zone
- * cliquable et le bouton « Nouvelle pièce ici ». Le bouton est une étiquette de la scène (comme celle
- * des pièces) et non un `Html` de drei, écarté depuis #14 (démontage de racine React en rendu).
+ * cliquable et son bouton. Par défaut une pastille ronde « + » compacte, au ras du sol au
+ * centre-nord de la cellule ; le texte « + Nouvelle pièce ici » au survol ou quand il tient dans la
+ * cellule projetée. Le bouton est une étiquette de la scène (comme celle des pièces) et non un
+ * `Html` de drei, écarté depuis #14 (démontage de racine React en rendu).
  */
 export function FreeCellView({
   cell,
   room,
+  zoom,
   onCreate,
 }: {
   cell: FreeCell;
   room: PlacedRoom["room"];
+  /** Zoom (seuil) courant. */
+  zoom: number;
   onCreate: () => void;
 }) {
-  const clickable = useClickable(onCreate);
+  const invalidate = useThree((state) => state.invalidate);
+  const [hovered, setHovered] = useState(false);
+  const clickable = useClickable(onCreate, (next) => {
+    setHovered(next);
+    invalidate();
+  });
+  const mode = actionLabelMode({ zoom, hovered, labelWidthPx: NEW_ROOM_LABEL_WIDTH_PX });
   return (
     <group position={[cell.center.x, 0, cell.center.z]} {...clickable}>
-      <mesh visible={false} position={[0, 0.5, 0]}>
-        <boxGeometry args={[room.width, 1, room.depth]} />
+      <mesh visible={false} position={[0, FREE_CELL_HIT_HEIGHT / 2, 0]}>
+        <boxGeometry args={[room.width, FREE_CELL_HIT_HEIGHT, room.depth]} />
       </mesh>
-      <RoomLabel text={NEW_ROOM_LABEL} style="action" position={NEW_ROOM_BUTTON_POSITION} />
+      <RoomLabel
+        text={mode === "full" ? NEW_ROOM_LABEL : "+"}
+        style={mode === "full" ? "action" : "action-compact"}
+        position={[0, BUTTON_ELEVATION, -room.depth / 2 + BUTTON_NORTH_INSET]}
+      />
     </group>
   );
 }

@@ -1,6 +1,7 @@
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
 import type { FloorSlot } from "../domain/floor-slot";
 import type { OfficeDraft, OfficeDraftErrors, OfficeField } from "../domain/office";
+import type { Result } from "../domain/result";
 
 /** Titre du message de repli quand l'API est indisponible. */
 export const UNAVAILABLE_TITLE = "Données indisponibles";
@@ -46,6 +47,27 @@ export function focusedOfficeSummary(name: string, agents: number, seats: number
   return `${name} · ${agents}/${seats} poste${seats > 1 ? "s" : ""}`;
 }
 
+/** Dit pourquoi l'emplacement présélectionné est abandonné : le serveur choisit le plus proche. */
+export const SLOT_UNAVAILABLE_MESSAGE =
+  "Cet emplacement n'est plus disponible : la pièce sera placée au plus près.";
+
+const SLOT_REFUSALS: readonly string[] = ["slot_taken", "slot_not_adjacent"];
+const isSlotRefusal = (failure: OpenOfficeFailure): boolean =>
+  failure.kind === "rejected" && SLOT_REFUSALS.includes(failure.code);
+
+/**
+ * Emplacement présélectionné après une tentative de création : consommé (retiré) par une création
+ * réussie, et abandonné après un refus d'emplacement (pris, non voisin : le serveur choisira) ;
+ * gardé après toute autre erreur (le visiteur corrige et renvoie).
+ */
+export function slotAfterOpen(
+  slot: FloorSlot | null,
+  result: Result<unknown, OpenOfficeFailure>,
+): FloorSlot | null {
+  if (result.ok) return null;
+  return isSlotRefusal(result.error) ? null : slot;
+}
+
 const FIELDS: readonly OfficeField[] = ["name", "workingDirectory", "seats"];
 const isOfficeField = (field: string | undefined): field is OfficeField =>
   FIELDS.includes(field as OfficeField);
@@ -61,6 +83,7 @@ export function describeOpenFailure(failure: OpenOfficeFailure): FailureView {
     case "invalid":
       return { fields: failure.errors, form: null };
     case "rejected":
+      if (isSlotRefusal(failure)) return { fields: {}, form: SLOT_UNAVAILABLE_MESSAGE };
       return isOfficeField(failure.field)
         ? { fields: { [failure.field]: failure.message }, form: null }
         : { fields: {}, form: failure.message };

@@ -197,7 +197,7 @@ describe("OrganisationSession", () => {
     const result = await session.openOffice({ name: "X", workingDirectory: "x", seats: 4 });
     expect(result).toEqual({
       ok: false,
-      error: { kind: "rejected", message: "Non.", field: "name" },
+      error: { kind: "rejected", code: "invalid", message: "Non.", field: "name" },
     });
     expect(session.getState()).toBe(before);
   });

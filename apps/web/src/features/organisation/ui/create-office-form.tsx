@@ -9,6 +9,7 @@ import {
   DEFAULT_FORM,
   describeOpenFailure,
   draftFromForm,
+  slotAfterOpen,
   slotLabel,
   type OfficeForm,
 } from "./organisation-view";
@@ -23,8 +24,16 @@ const errorText = "mt-1 text-xs text-red-700 dark:text-red-400";
 /**
  * Formulaire de création d'un bureau : nom, dossier de travail, nombre de postes. `slot` : emplacement
  * présélectionné (« Nouvelle pièce ici », affiché en lecture seule) ; sans lui, premier emplacement libre.
+ * Il sert une seule fois : consommé par la création, ou abandonné après un refus d'emplacement (le
+ * serveur choisit alors) ; `onSlotConsumed` le signale à l'appelant, qui ne doit plus le redonner.
  */
-export function CreateOfficeForm({ slot: requested = null }: { slot?: FloorSlot | null }) {
+export function CreateOfficeForm({
+  slot: requested = null,
+  onSlotConsumed,
+}: {
+  slot?: FloorSlot | null;
+  onSlotConsumed?: () => void;
+}) {
   const { status, openOffice } = useOrganisation();
   const uid = useId();
   const [form, setForm] = useState<OfficeForm>(DEFAULT_FORM);
@@ -43,12 +52,14 @@ export function CreateOfficeForm({ slot: requested = null }: { slot?: FloorSlot 
     setPending(true);
     setCreated(null);
     const result = await openOffice(draftFromForm(form, slot));
+    const remaining = slotAfterOpen(slot, result);
+    if (slot && !remaining) onSlotConsumed?.();
+    setSlot(remaining);
     if (result.ok) {
       setPending(false);
       setFieldErrors({});
       setFormError(null);
       setCreated(result.value.name);
-      setSlot(null);
       setForm((current) => ({ ...DEFAULT_FORM, seats: current.seats }));
       return;
     }

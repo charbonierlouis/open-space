@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CanvasTexture, SRGBColorSpace, type Sprite, type SpriteMaterial } from "three";
-import { actionLabelVisible, roomLabelHeight } from "../domain/room-label";
+import {
+  ACTION_COMPACT_DIAMETER_PX,
+  ACTION_LABEL_SCALE,
+  LABEL_SCREEN_HEIGHT_PX,
+  roomLabelHeight,
+} from "../domain/room-label";
+import { setSpriteShown } from "./sprite-interaction";
 
 /** Hauteur de la pastille dans la texture (pixels) ; la largeur suit le texte. */
 const TEXTURE_HEIGHT_PX = 88;
@@ -17,17 +23,31 @@ interface LabelTexture {
   aspect: number;
 }
 
-/** Apparence de la pastille : normale, de la pièce ciblée, ou bouton d'action (emplacement libre). */
-export type LabelStyle = "normal" | "focused" | "action";
+/**
+ * Apparence de la pastille : normale, de la pièce ciblée, ou bouton d'action d'un emplacement libre
+ * (texte complet, ou pastille ronde « + » compacte).
+ */
+export type LabelStyle = "normal" | "focused" | "action" | "action-compact";
 
-/** Taille relative et ordre de dessin : le bouton d'un emplacement libre est plus petit et passe sous les noms. */
-const SCALES: Record<LabelStyle, number> = { normal: 1, focused: 1, action: 0.8 };
-const RENDER_ORDER: Record<LabelStyle, number> = { normal: 10, focused: 11, action: 9 };
+/** Taille relative et ordre de dessin : les boutons des emplacements libres passent sous les noms. */
+const SCALES: Record<LabelStyle, number> = {
+  normal: 1,
+  focused: 1,
+  action: ACTION_LABEL_SCALE,
+  "action-compact": ACTION_COMPACT_DIAMETER_PX / LABEL_SCREEN_HEIGHT_PX,
+};
+const RENDER_ORDER: Record<LabelStyle, number> = {
+  normal: 10,
+  focused: 11,
+  action: 9,
+  "action-compact": 9,
+};
 
 const STYLES: Record<LabelStyle, { fill: string; text: string }> = {
   normal: { fill: "rgba(255,255,255,0.94)", text: "#27272a" },
   focused: { fill: "#18181b", text: "#ffffff" },
   action: { fill: "#4F46E5", text: "#ffffff" },
+  "action-compact": { fill: "#4F46E5", text: "#ffffff" },
 };
 
 /** Dessine la pastille dans un canvas 2D (aucune police ni image à charger) ; `null` sans contexte 2D. */
@@ -35,12 +55,15 @@ function drawLabel(text: string, style: LabelStyle): LabelTexture | null {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) return null;
-  context.font = FONT;
+  const compact = style === "action-compact";
+  // Pastille ronde « + » : un cercle, le glyphe plus grand que celui d'un texte.
+  const font = compact ? `700 ${1.2 * FONT_PX}px system-ui, sans-serif` : FONT;
+  context.font = font;
   const height = TEXTURE_HEIGHT_PX;
-  canvas.width = Math.ceil(context.measureText(text).width + 2 * PADDING_PX);
+  canvas.width = compact ? height : Math.ceil(context.measureText(text).width + 2 * PADDING_PX);
   canvas.height = height;
   // Le redimensionnement du canvas réinitialise le contexte.
-  context.font = FONT;
+  context.font = font;
   context.fillStyle = STYLES[style].fill;
   context.beginPath();
   context.roundRect(0, 0, canvas.width, height, height / 2);
@@ -76,7 +99,12 @@ export function RoomLabel({
   const sprite = useRef<Sprite>(null);
   const material = useRef<SpriteMaterial>(null);
   const aspect = useRef(1);
-  const drawn = useRef(false);
+
+  // Masqué (et non cliquable) tant que la texture n'est pas dessinée : `visible` seul ne coupe pas le
+  // lancer de rayon (voir `setSpriteShown`).
+  useLayoutEffect(() => {
+    if (sprite.current) setSpriteShown(sprite.current, false);
+  }, []);
 
   useEffect(() => {
     const target = sprite.current;
@@ -87,12 +115,10 @@ export function RoomLabel({
     aspect.current = label.aspect;
     spriteMaterial.map = label.texture;
     spriteMaterial.needsUpdate = true;
-    drawn.current = true;
-    target.visible = true;
+    setSpriteShown(target, true);
     invalidate();
     return () => {
-      drawn.current = false;
-      target.visible = false;
+      setSpriteShown(target, false);
       spriteMaterial.map = null;
       label.texture.dispose();
     };
@@ -104,18 +130,10 @@ export function RoomLabel({
     const target = sprite.current;
     if (!target) return;
     target.scale.set(aspect.current * height, height, 1);
-    // Un bouton d'action trop petit à l'écran est masqué (voir `actionLabelVisible`).
-    if (drawn.current) target.visible = style !== "action" || actionLabelVisible(camera.zoom);
   });
 
   return (
-    <sprite
-      ref={sprite}
-      position={position}
-      center={[0.5, 0]}
-      renderOrder={RENDER_ORDER[style]}
-      visible={false}
-    >
+    <sprite ref={sprite} position={position} center={[0.5, 0]} renderOrder={RENDER_ORDER[style]}>
       <spriteMaterial ref={material} transparent depthTest={false} toneMapped={false} />
     </sprite>
   );
