@@ -12,6 +12,8 @@ import {
   defaultOfficeChoice,
   describeHireFailure,
   hireSuccessMessage,
+  JOINED_TOAST_MS,
+  joinedTeamMessage,
   officeChoices,
   profileCard,
 } from "./recruitment-view";
@@ -208,5 +210,16 @@ describe("hireErrorPlacement : où annoncer l'échec d'un recrutement", () => {
 describe("panelHireError", () => {
   it("nomme le profil concerné devant le message", () => {
     expect(panelHireError("Reviewer", "Non.")).toBe("Recrutement de Reviewer : Non.");
+  });
+});
+
+describe("bulle « a rejoint l'équipe » (#45)", () => {
+  it("annonce le nom final donné par le serveur", () => {
+    expect(joinedTeamMessage("Rose (2)")).toBe("Rose (2) a rejoint l'équipe");
+  });
+
+  it("disparaît seule après quelques secondes", () => {
+    expect(JOINED_TOAST_MS).toBeGreaterThanOrEqual(3000);
+    expect(JOINED_TOAST_MS).toBeLessThanOrEqual(10000);
   });
 });

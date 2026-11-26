@@ -5,7 +5,9 @@ import { MAX_NAME_LENGTH } from "./entity";
 import {
   RECRUITMENT_CATALOGUE,
   findRecruitmentProfile,
+  profileCapabilities,
   profileTools,
+  type RecruitmentProfile,
 } from "./recruitment-catalogue";
 
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
@@ -118,5 +120,82 @@ describe("catalogue de recrutement", () => {
     const profile = RECRUITMENT_CATALOGUE[2]!;
     expect(findRecruitmentProfile(profile.id)).toBe(profile);
     expect(findRecruitmentProfile("inconnu")).toBeUndefined();
+  });
+});
+
+describe("métier grand public et catégorie (#45)", () => {
+  const byId = (id: string) => findRecruitmentProfile(id)!;
+
+  it("range chaque profil dans une catégorie du catalogue", () => {
+    expect(RECRUITMENT_CATALOGUE.map((profile) => profile.category)).toEqual([
+      "development",
+      "development",
+      "quality",
+      "quality",
+      "writing",
+    ]);
+  });
+
+  it("donne à chaque profil un métier en mots simples, sans jargon", () => {
+    expect(byId("frontend-developer").jobTitle).toBe("Développeuse de sites et d'applis");
+    expect(byId("backend-developer").jobTitle).toBe("Développeur des coulisses");
+    expect(byId("reviewer").jobTitle).toBe("Relectrice de code");
+    expect(byId("qa-tester").jobTitle).toBe("Testeur d'applis");
+    expect(byId("documentation-writer").jobTitle).toBe("Rédactrice de documentation");
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      expect(profile.jobTitle).not.toMatch(/\b(front|back|QA|reviewer|doc)\b/i);
+    }
+  });
+
+  it("accorde au féminin ou au masculin selon le profil", () => {
+    expect(RECRUITMENT_CATALOGUE.map((profile) => profile.pronoun)).toEqual([
+      "elle",
+      "il",
+      "elle",
+      "il",
+      "elle",
+    ]);
+  });
+
+  it("ne change ni le rôle enregistré ni les règles de sécurité des profils", () => {
+    expect(byId("frontend-developer").draft.role).toBe("Développeur front");
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      for (const tool of profile.draft.allowedTools) expect(READ_ONLY_TOOLS).toContain(tool);
+    }
+  });
+});
+
+describe("profileCapabilities : « ce qu'il sait faire » dérivé des outils (#45)", () => {
+  const read = { kind: "read", label: "Lit votre projet", asksFirst: false };
+  const edit = { kind: "edit", label: "Modifie vos fichiers", asksFirst: true };
+  const commands = { kind: "commands", label: "Lance des commandes", asksFirst: true };
+  const byId = (id: string) => profileCapabilities(findRecruitmentProfile(id)!);
+
+  it("lecture seule : seulement « Lit votre projet », sans demande", () => {
+    expect(byId("reviewer")).toEqual([read]);
+  });
+
+  it("Edit ou Write prévus : « Modifie vos fichiers », sur demande", () => {
+    expect(byId("documentation-writer")).toEqual([read, edit]);
+  });
+
+  it("Bash prévu avec modification : « Lance des commandes »", () => {
+    expect(byId("frontend-developer")).toEqual([read, edit, commands]);
+    expect(byId("backend-developer")).toEqual([read, edit, commands]);
+  });
+
+  it("Bash prévu sans modification : « Lance les tests »", () => {
+    expect(byId("qa-tester")).toEqual([
+      read,
+      { kind: "commands", label: "Lance les tests", asksFirst: true },
+    ]);
+  });
+
+  it("n'inscrit « Modifie vos fichiers » que pour Edit ou Write (un seul des deux suffit)", () => {
+    const base = findRecruitmentProfile("reviewer")!;
+    const only = (tool: string): RecruitmentProfile => ({ ...base, expectedApprovalTools: [tool] });
+    expect(profileCapabilities(only("Write")).map((c) => c.kind)).toEqual(["read", "edit"]);
+    expect(profileCapabilities(only("Edit")).map((c) => c.kind)).toEqual(["read", "edit"]);
+    expect(profileCapabilities(only("WebFetch")).map((c) => c.kind)).toEqual(["read"]);
   });
 });
