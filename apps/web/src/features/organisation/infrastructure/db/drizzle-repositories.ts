@@ -99,10 +99,14 @@ export class DrizzleOfficeRepository implements OfficeRepository {
   async save(office: Office): Promise<void> {
     const row = fromOffice(office);
     try {
-      await this.db
-        .insert(offices)
-        .values(row)
-        .onConflictDoUpdate({ target: offices.id, set: withoutIdentity(row) });
+      // SAVEPOINT : une violation d'unicité n'avorte que l'insertion, la transaction de l'appelant
+      // reste utilisable (le cas d'usage traduit SlotTakenError en erreur métier et continue).
+      await this.db.transaction((nested) =>
+        nested
+          .insert(offices)
+          .values(row)
+          .onConflictDoUpdate({ target: offices.id, set: withoutIdentity(row) }),
+      );
     } catch (error) {
       if (isSlotViolation(error)) throw new SlotTakenError();
       throw error;

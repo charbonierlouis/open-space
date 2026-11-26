@@ -1207,11 +1207,16 @@ n'a pas besoin de ces champs, les nouveaux types vivent donc dans le domaine Org
   successivement (0,0), (0,-1), (-1,0), (1,0), (0,1), puis (0,-2)…). Sans `slot` dans la requête :
   premier de cet ordre. Premier bureau : l'origine. Étage plein (plus aucune cellule libre dans les
   bornes) sans `slot` demandé : `floor_full`, 409, message « L'étage est plein ».
-- **Concurrence** : `OpenOffice` prend `offices.lockCreation()` (`pg_advisory_xact_lock`, déjà utilisé
+- **Concurrence** : `OpenOffice` valide d'abord le brouillon (nom, postes, ambiance, forme du slot : un
+  brouillon invalide ne prend **pas** le verrou), puis prend `offices.lockCreation()` (`pg_advisory_xact_lock`, déjà utilisé
   par le seed, réentrant dans une même transaction), lit les emplacements puis insère, dans la même
   unité de travail : deux créations simultanées se sérialisent et la seconde voit l'emplacement de la
-  première. Filet : `UNIQUE (slot_x, slot_y)` ; le dépôt traduit la violation (SQLSTATE 23505,
-  contrainte `offices_slot_unique`) en `SlotTakenError` (port), le cas d'usage la traduit en
+  première. `CloseOffice` prend **le même verrou** : sans lui, une fermeture concurrente supprimerait le voisin entre la
+  lecture des emplacements et l'insertion. **Ordre des verrous** : verrou de création d'abord, puis la ligne
+  du bureau (`getForUpdate`), puis agents et tâches ; jamais l'inverse. Filet : `UNIQUE (slot_x, slot_y)` ; le dépôt traduit la violation (SQLSTATE 23505,
+  contrainte `offices_slot_unique`) en `SlotTakenError` (port) ; l'insertion s'exécute sous un
+  **SAVEPOINT** (transaction imbriquée drizzle), donc la transaction de l'appelant reste utilisable après
+  cette erreur, le cas d'usage la traduit en
   `slot_taken`. Prouvé sur Postgres réel (deux créations sur le même emplacement : une seule
   réussit ; deux créations sans emplacement : deux emplacements distincts).
 - **API** : `POST /api/offices` accepte `slot` et `ambiance` (facultatifs) ; `GET /api/offices` et
@@ -1224,14 +1229,14 @@ n'a pas besoin de ces champs, les nouveaux types vivent donc dans le domaine Org
   pour les bureaux existants (colonnes ajoutées nullables, remplies, puis `NOT NULL`) ; les bureaux
   existants reçoivent (0,0), (1,0), (2,0)… par `created_at, id` (au-delà de 51 bureaux, rangée
   suivante, pour rester dans les bornes ; **limite** : au-delà de 2 601 bureaux (51 × 51), la migration
-  ne saurait plus les placer dans les bornes et la contrainte `CHECK` la ferait échouer, acceptable car
-  aucune instance de production n'existe encore) et l'ambiance par défaut ; `CHECK` sur les bornes
+  ne saurait plus les placer dans les bornes : un bloc `DO` placé avant les contraintes lève alors une
+  erreur claire (`RAISE EXCEPTION`), acceptable car aucune instance de production n'existe encore) et l'ambiance par défaut ; `CHECK` sur les bornes
   (`offices_slot_bounds_check`) et la liste (`offices_ambiance_check`). Testée sur PGlite (base
   « avant » avec 3 bureaux puis migration) et vérifiée sur le Postgres 16 local. Le seed place son
   bureau en (0,0) et reste rejouable.
 - **Client navigateur** : `OrganisationApi.listFreeSlots`, `createOffice` (brouillon avec `slot` et
   `ambiance` facultatifs), l'adapter `fetch` valide `slot` (entiers dans les bornes) et `ambiance`
-  (liste fermée) et refuse (`unavailable`) une liste dont deux bureaux ont le même `id` ou le même emplacement ; `OrganisationSession` expose `selectFreeSlots(state)`
+  (liste fermée) et refuse (`unavailable`) une liste de bureaux dont deux ont le même `id` ou le même emplacement, et une liste d'emplacements libres vide ou avec doublons ; `OrganisationSession` expose `selectFreeSlots(state)`
   (déduit des bureaux de l'état, sans appel ; #43 s'en servira pour afficher les cellules proposées, et
   `listFreeSlots` reste la source de vérité après un conflit `slot_taken`, l'état local pouvant être
   périmé) ; un refus `slot_taken` / `slot_not_adjacent` garde le

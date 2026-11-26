@@ -126,7 +126,10 @@ export class HttpOrganisationApi implements OrganisationApi {
     const body = await this.read("/api/offices/free-slots");
     const slots =
       isObject(body) && Array.isArray(body.slots) ? body.slots.map((raw) => toSlot(raw)) : null;
-    return slots && slots.every((slot) => slot !== null) ? ok(slots) : err(UNAVAILABLE);
+    if (!slots || !slots.every((slot) => slot !== null)) return err(UNAVAILABLE);
+    // Jamais vide (l'étage a toujours une cellule libre) ni de doublon : sinon, réponse suspecte.
+    const distinct = new Set(slots.map((slot) => `${slot.x},${slot.y}`)).size === slots.length;
+    return slots.length > 0 && distinct ? ok(slots) : err(UNAVAILABLE);
   }
 
   async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {

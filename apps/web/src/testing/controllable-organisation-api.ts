@@ -64,9 +64,9 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise;
   }
 
-  /** Pas utilisé par les courses de la session (emplacements libres déduits de l'état). */
-  async listFreeSlots(): Promise<Reply<readonly FloorSlot[]>> {
-    return ok([]);
+  /** Non utilisé par les courses de la session (emplacements libres déduits de l'état). */
+  listFreeSlots(): Promise<Reply<readonly FloorSlot[]>> {
+    throw new Error("listFreeSlots n'est pas utilisé par ce faux (non utilisé).");
   }
 
   createOffice(): Promise<Reply<Office>> {

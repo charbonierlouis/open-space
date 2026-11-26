@@ -1,7 +1,7 @@
 import { officeActivity } from "../domain/activity";
 import type { OrganisationError } from "../domain/errors";
-import { openOffice, type Office, type OfficeDraft } from "../domain/office";
-import { conflict } from "../domain/errors";
+import { checkOfficeDraft, openOffice, type Office, type OfficeDraft } from "../domain/office";
+import { conflict, invalid } from "../domain/errors";
 import type { Result } from "../domain/result";
 import {
   SlotTakenError,
@@ -16,7 +16,8 @@ import { recordActivity } from "./record-activity";
  * Cas d'usage : ouvrir un bureau. L'emplacement est choisi (ou vérifié) **sous le verrou de création
  * de bureau**, dans la même unité de travail que l'insertion : deux créations simultanées voient
  * chacune les emplacements de l'autre une fois son tour venu. La contrainte d'unicité en base reste
- * le filet (`SlotTakenError` traduite en `slot_taken`).
+ * le filet (`SlotTakenError` traduite en `slot_taken`). Le brouillon est validé avant de prendre le
+ * verrou. Ordre des verrous commun avec `CloseOffice` : verrou de création d'abord, puis la ligne.
  */
 export class OpenOffice {
   constructor(
@@ -35,10 +36,17 @@ export class OpenOffice {
     input: OfficeDraft,
   ): Promise<Result<Office, OrganisationError>> {
     const now = this.clock.now();
+    // Brouillon invalide : refusé AVANT le verrou (un refus ne sérialise pas les créations).
+    const checked = checkOfficeDraft(input);
+    if (!checked.ok) {
+      const [field, message] = Object.entries(checked.error)[0] ?? ["name", "Brouillon invalide."];
+      return invalid(field, message);
+    }
+    // Le verrou ne couvre que la lecture des emplacements, le choix et l'insertion.
     // Idempotent dans une même transaction : le seed a déjà pris le verrou.
     await tx.offices.lockCreation();
     const occupied = (await tx.offices.list()).map((office) => office.slot);
-    const opened = openOffice({ id: this.ids.newId(), now }, input, occupied);
+    const opened = openOffice({ id: this.ids.newId(), now }, checked.value, occupied);
     if (!opened.ok) return opened;
     try {
       await tx.offices.save(opened.value);

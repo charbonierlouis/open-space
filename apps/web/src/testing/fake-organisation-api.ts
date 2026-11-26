@@ -70,7 +70,7 @@ export class FakeOrganisationApi implements OrganisationApi {
         kind: "rejected",
         code: slot.error.code,
         message: slot.error.message,
-        field: "slot",
+        ...(slot.error.code === "invalid" ? { field: "slot" } : {}),
       });
     }
     const { slot: _requested, ambiance, ...fields } = draft;

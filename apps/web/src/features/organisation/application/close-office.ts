@@ -6,7 +6,12 @@ import { ensureOfficeCanClose } from "../domain/staffing";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
-/** Cas d'usage : fermer un bureau vide (sans agent ni tâche). */
+/**
+ * Cas d'usage : fermer un bureau vide (sans agent ni tâche). Prend le verrou de création (comme
+ * `OpenOffice`, même ordre : création, puis ligne du bureau) : sans lui, une fermeture concurrente
+ * pourrait supprimer le voisin d'un bureau en cours d'ouverture entre la lecture des emplacements et
+ * l'insertion.
+ */
 export class CloseOffice {
   constructor(
     private readonly uow: OrganisationUnitOfWork,
@@ -16,6 +21,7 @@ export class CloseOffice {
 
   execute(officeId: Id): Promise<Result<void, OrganisationError>> {
     return this.uow.run(async (tx) => {
+      await tx.offices.lockCreation();
       const office = await tx.offices.getForUpdate(officeId);
       if (!office) return notFound("Bureau introuvable.");
       const closable = ensureOfficeCanClose({

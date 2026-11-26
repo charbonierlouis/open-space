@@ -44,7 +44,10 @@ export interface OfficeRepository {
   /** Ordre de création. */
   list(): Promise<Office[]>;
   count(): Promise<number>;
-  /** Insertion ou mise à jour ; lève `SlotTakenError` si l'emplacement est pris par un autre bureau. */
+  /**
+   * Insertion ou mise à jour ; lève `SlotTakenError` si l'emplacement est pris par un autre bureau.
+   * La transaction de l'appelant reste utilisable après cette erreur (l'écriture est isolée).
+   */
   save(office: Office): Promise<void>;
   delete(id: Id): Promise<void>;
 }

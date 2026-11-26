@@ -6,6 +6,14 @@
 ALTER TABLE "offices" ADD COLUMN "slot_x" integer;--> statement-breakpoint
 ALTER TABLE "offices" ADD COLUMN "slot_y" integer;--> statement-breakpoint
 ALTER TABLE "offices" ADD COLUMN "ambiance" text;--> statement-breakpoint
+-- Garde-fou : le remplissage ci-dessous ne tient que dans une grille de 51 x 51 = 2 601 cellules.
+-- Au-delà, on échoue ici avec un message clair plutôt que sur une contrainte CHECK obscure.
+DO $$
+BEGIN
+	IF (SELECT count(*) FROM "offices") > 2601 THEN
+		RAISE EXCEPTION 'Migration 0001 impossible : % bureaux existants, la grille de l''étage (51 x 51) n''en place que 2601 au maximum.', (SELECT count(*) FROM "offices");
+	END IF;
+END $$;--> statement-breakpoint
 -- Remplissage : emplacements contigus par date de création (0,0), (1,0), (2,0)… ; au-delà de 51
 -- bureaux, on passe à la rangée suivante (x revient à 0, y + 1) pour rester dans les bornes
 -- (|x|, |y| <= 50) et contigu. Ambiance par défaut : parquet clair.
