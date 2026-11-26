@@ -56,21 +56,19 @@ describe("toOfficeCards : un résumé par bureau", () => {
     expect(cards[1]).toMatchObject({ ambiance: "gaming", seatsLabel: "0 / 3 postes" });
   });
 
-  it("donne à chaque agent une initiale en majuscule et sa couleur", () => {
+  it("donne à chaque agent une initiale en majuscule et un fond pastel de sa couleur", () => {
     const [card] = toOfficeCards([studio], { a: [ada, bob] });
     expect(card?.avatars).toEqual([
       {
         id: "1",
         name: "ada",
         initial: "A",
-        color: "#aabbcc",
         background: avatarBackground("#aabbcc"),
       },
       {
         id: "2",
         name: "Bob",
         initial: "B",
-        color: "#112233",
         background: avatarBackground("#112233"),
       },
     ]);

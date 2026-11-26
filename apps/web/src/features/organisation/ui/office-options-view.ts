@@ -7,12 +7,17 @@ export interface OfficeSize {
   readonly label: string;
 }
 
-export const OFFICE_SIZES: readonly OfficeSize[] = [
-  { seats: MIN_SEATS, label: "Petit" },
-  { seats: MIN_SEATS + 1, label: "Moyen" },
-  { seats: MIN_SEATS + 2, label: "Grand" },
-  { seats: MAX_SEATS, label: "Open space" },
-];
+/** Noms des tailles, du plus petit au plus grand (un par nombre de postes de MIN à MAX). */
+const SIZE_LABELS = ["Petit", "Moyen", "Grand", "Open space"] as const;
+
+/** Une taille par nombre de postes, de `MIN_SEATS` à `MAX_SEATS` : la plage vient du domaine. */
+export const OFFICE_SIZES: readonly OfficeSize[] = Array.from(
+  { length: MAX_SEATS - MIN_SEATS + 1 },
+  (_, index) => ({
+    seats: MIN_SEATS + index,
+    label: SIZE_LABELS[index] ?? `${MIN_SEATS + index} postes`,
+  }),
+);
 
 /** Vignette d'une ambiance : libellé et couleurs du sol et du mur (celles de la scène 3D). */
 export interface AmbianceOption {

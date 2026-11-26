@@ -12,9 +12,10 @@ export interface SlotChoice {
 }
 
 /**
- * Côtés d'un emplacement, dans l'ordre de la phrase. La caméra est du côté +X +Z : `x` croît vers la
- * droite de l'écran, `y` vers l'avant (le bas). Une voisine à `y + 1` est donc devant l'emplacement,
- * qui est derrière elle.
+ * Côtés d'un emplacement, dans l'ordre de la phrase. Vue isométrique (caméra du côté +X +Z) : `x` croît
+ * vers la droite et le bas de l'écran, `y` vers la gauche et le bas. Une voisine à `y + 1` est donc
+ * plus près de l'écran que l'emplacement, qui est derrière elle ; `y - 1` est « derrière », comme le
+ * côté nord de la grille de la scène (`src/app/slot-convention.test.ts` relie les deux).
  */
 const SIDES: readonly { dx: number; dy: number; phrase: string }[] = [
   { dx: 0, dy: 1, phrase: "derrière" },

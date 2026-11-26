@@ -20,6 +20,7 @@ import { OfficeFloor } from "../office-floor";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
 import {
+  acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
   panelReducer,
@@ -43,12 +44,14 @@ function PanelContent({
   createAt,
   onBuild,
   onBuilt,
+  onBuildingChange,
   onGoTo,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
   onBuild: () => void;
   onBuilt: (office: Office) => void;
+  onBuildingChange: (building: boolean) => void;
   onGoTo: () => void;
 }) {
   switch (panel) {
@@ -57,7 +60,9 @@ function PanelContent({
     case "offices":
       return <OfficesWindow onBuild={onBuild} onGoTo={onGoTo} />;
     case "build":
-      return <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} />;
+      return (
+        <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} onBusyChange={onBuildingChange} />
+      );
     case "connection":
       return <BridgeStatusPanel />;
     case "settings":
@@ -77,6 +82,11 @@ export function AppShell() {
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   // Emplacement choisi par « Nouvelle pièce ici » : présélectionné dans la fenêtre Bureaux.
   const [createAt, setCreateAt] = useState<FloorSlot | null>(null);
+  // Une pièce se construit : la fenêtre « Construire une pièce » ne se ferme pas avant le résultat.
+  const [building, setBuilding] = useState(false);
+  // Fenêtre ouverte « maintenant » : le résultat d'une construction arrive après un `await`, dans une
+  // fermeture qui a pu être créée avant un changement de fenêtre.
+  const openPanelRef = useRef<OpenPanel>(null);
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
@@ -103,6 +113,7 @@ export function AppShell() {
 
   // Pièce construite : la fenêtre se ferme et la caméra se pose sur la nouvelle pièce.
   const roomBuilt = (office: Office) => {
+    if (!acceptsBuiltRoom(openPanelRef.current)) return;
     setCreateAt(null);
     dispatch({ type: "close" });
     focusOffice(office.id);
@@ -139,9 +150,13 @@ export function AppShell() {
     target?.focus();
   }, [openPanel, trigger]);
 
+  useEffect(() => {
+    openPanelRef.current = openPanel;
+  }, [openPanel]);
+
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
   const icon = openPanel ? PANEL_ICONS[openPanel] : null;
-  const blockedReason = closeBlockedReason(openPanel, { hiring });
+  const blockedReason = closeBlockedReason(openPanel, { hiring, building });
 
   return (
     <>
@@ -193,6 +208,7 @@ export function AppShell() {
             createAt={createAt}
             onBuild={buildRoom}
             onBuilt={roomBuilt}
+            onBuildingChange={setBuilding}
             onGoTo={goToOffice}
           />
         </ModalWindow>

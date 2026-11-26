@@ -37,10 +37,22 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
 /** Raison pour laquelle la fenêtre ne peut pas être fermée maintenant, `undefined` si elle le peut. */
 export function closeBlockedReason(
   panel: OpenPanel,
-  activity: { hiring: boolean },
+  activity: { hiring: boolean; building: boolean },
 ): string | undefined {
   // Fermer la Boutique démonterait l'agence de recrutement : le résultat du recrutement serait perdu.
-  return panel === "shop" && activity.hiring ? "Recrutement en cours…" : undefined;
+  if (panel === "shop" && activity.hiring) return "Recrutement en cours…";
+  // Idem pour « Construire une pièce » : la pièce construite fermerait une autre fenêtre ou ciblerait
+  // la caméra sans que l'utilisateur l'ait demandé.
+  if (panel === "build" && activity.building) return "Construction en cours…";
+  return undefined;
+}
+
+/**
+ * Le résultat d'une construction n'est pris en compte que si « Construire une pièce » est toujours la
+ * fenêtre ouverte (défense : la fermeture est bloquée pendant la construction).
+ */
+export function acceptsBuiltRoom(openPanel: OpenPanel): boolean {
+  return openPanel === "build";
 }
 
 /**

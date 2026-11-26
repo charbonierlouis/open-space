@@ -1,6 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { flushSync } from "react-dom";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { FolderIcon, MoreIcon } from "@/shared/ui/icons";
 import { MAX_NAME_LENGTH } from "../domain/entity";
@@ -12,6 +21,7 @@ import { AmbiancePicker } from "./ambiance-picker";
 import type { OfficeCardView } from "./office-cards-view";
 import { describeActionFailure } from "./office-errors-view";
 import { ambianceLabel } from "./office-options-view";
+import { menuPlacement } from "./menu-placement";
 import { OfficePreview } from "./office-preview";
 
 type Mode = "rename" | "ambiance" | "close";
@@ -38,6 +48,7 @@ export function OfficeCard({
   onUpdate,
   onClose,
   onClosed,
+  onVanished,
 }: {
   card: OfficeCardView;
   occupantColors: readonly string[];
@@ -46,9 +57,12 @@ export function OfficeCard({
   onClose: () => Promise<Result<void, ChangeOfficeFailure>>;
   /** Le bureau est fermé : la carte disparaît, l'appelant rend le focus. */
   onClosed: () => void;
+  /** La carte a disparu pendant une action (bureau supprimé par relecture) : l'appelant rend le focus. */
+  onVanished: () => void;
 }) {
   const uid = useId();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [placement, setPlacement] = useState<"above" | "below">("below");
   const [mode, setMode] = useState<Mode | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +72,25 @@ export function OfficeCard({
   const menuButton = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+
+  // Menu ouvert : vers le bas sauf si la zone qui défile n'a pas la place (mesuré avant la peinture).
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const button = menuButton.current;
+    const list = menu.current?.parentElement;
+    if (!button || !list) return;
+    const bounds = (
+      button.closest("[data-modal-scroll]") ?? document.documentElement
+    ).getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    setPlacement(
+      menuPlacement({
+        spaceAbove: rect.top - bounds.top,
+        spaceBelow: bounds.bottom - rect.bottom,
+        menuHeight: list.offsetHeight + 8,
+      }),
+    );
+  }, [menuOpen]);
 
   // Menu ouvert : le focus entre sur le premier choix ; un appui hors du menu le ferme.
   useEffect(() => {
@@ -129,14 +162,21 @@ export function OfficeCard({
     setPending(true);
     setError(null);
     const result = await onUpdate(changes);
-    setPending(false);
-    if (result.ok) {
-      setNotice(done);
-      setMode(null);
-      menuButton.current?.focus();
-    } else {
-      setError(describeActionFailure(result.error));
-    }
+    // Rendu tout de suite : le bouton « … » est réactivé (il est désactivé pendant l'envoi) avant de
+    // recevoir le focus, que le navigateur a perdu avec les contrôles désactivés.
+    flushSync(() => {
+      setPending(false);
+      if (result.ok) {
+        setNotice(done);
+        setMode(null);
+      } else {
+        setError(describeActionFailure(result.error));
+      }
+    });
+    if (!result.ok) return;
+    // Carte disparue entre-temps (bureau supprimé par la relecture) : le focus va à « Nouveau bureau ».
+    if (menuButton.current) menuButton.current.focus();
+    else onVanished();
   };
 
   const rename = (event: FormEvent) => {
@@ -232,7 +272,9 @@ export function OfficeCard({
               <MoreIcon />
             </button>
             {menuOpen && (
-              <div className="absolute right-0 bottom-full z-10 mb-2 w-60 rounded-2xl bg-white p-1.5 shadow-[0_0_0_1px_#E4E4EB,0_8px_24px_rgba(28,27,34,0.2)]">
+              <div
+                className={`absolute right-0 z-10 w-60 rounded-2xl bg-white p-1.5 shadow-[0_0_0_1px_#E4E4EB,0_8px_24px_rgba(28,27,34,0.2)] ${placement === "below" ? "top-full mt-2" : "bottom-full mb-2"}`}
+              >
                 <div
                   ref={menu}
                   id={`${uid}-menu`}

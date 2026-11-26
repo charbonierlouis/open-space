@@ -74,9 +74,9 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise;
   }
 
-  /** Non utilisé par les courses de la session (emplacements libres déduits de l'état). */
+  /** Les emplacements libres sont déduits de l'état : la session n'appelle pas ce port. */
   listFreeSlots(): Promise<Reply<readonly FloorSlot[]>> {
-    throw new Error("listFreeSlots n'est pas utilisé par ce faux (non utilisé).");
+    throw new Error("listFreeSlots n'est pas utilisé par ce faux.");
   }
 
   createOffice(): Promise<Reply<Office>> {

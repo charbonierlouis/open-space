@@ -1,7 +1,7 @@
 import { DEFAULT_AMBIANCE, type Ambiance } from "../domain/ambiance";
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
 import type { FloorSlot } from "../domain/floor-slot";
-import type { OfficeDraft, OfficeDraftErrors, OfficeField } from "../domain/office";
+import type { OfficeDraft, OfficeDraftErrors } from "../domain/office";
 import type { Result } from "../domain/result";
 import { NOT_READY_MESSAGE, officeErrorMessage } from "./office-errors-view";
 
@@ -57,9 +57,30 @@ export function refusedSlot(
   return !result.ok && isSlotRefusal(result.error) ? slot : null;
 }
 
-const FIELDS: readonly OfficeField[] = ["name", "workingDirectory", "seats", "ambiance", "slot"];
-const isOfficeField = (field: string | undefined): field is OfficeField =>
-  FIELDS.includes(field as OfficeField);
+/** Champs que le formulaire affiche, dans l'ordre : le focus va au premier en erreur. */
+export const FIELD_ORDER = ["name", "workingDirectory", "seats", "ambiance"] as const;
+export type ShownField = (typeof FIELD_ORDER)[number];
+const isShownField = (field: string | undefined): field is ShownField =>
+  FIELD_ORDER.includes(field as ShownField);
+
+/** Premier champ affiché en erreur (focus après un refus), `null` s'il n'y en a pas. */
+export function firstInvalidField(errors: OfficeDraftErrors): ShownField | null {
+  return FIELD_ORDER.find((field) => errors[field] !== undefined) ?? null;
+}
+
+/**
+ * Erreurs de validation réparties entre les champs affichés et le message général : une erreur sans
+ * zone dédiée (emplacement, modification vide) ne doit jamais rester muette.
+ */
+function splitErrors(errors: OfficeDraftErrors): FailureView {
+  const fields: { -readonly [K in ShownField]?: string } = {};
+  const general: string[] = [];
+  for (const [field, message] of Object.entries(errors)) {
+    if (isShownField(field)) fields[field] = message;
+    else general.push(message);
+  }
+  return { fields, form: general.length > 0 ? general.join(" ") : null };
+}
 
 /** Ce que le formulaire affiche après un échec : erreurs par champ et message général. */
 export interface FailureView {
@@ -70,12 +91,12 @@ export interface FailureView {
 export function describeOpenFailure(failure: OpenOfficeFailure): FailureView {
   switch (failure.kind) {
     case "invalid":
-      return { fields: failure.errors, form: null };
+      return splitErrors(failure.errors);
     case "rejected":
       if (isSlotRefusal(failure)) {
         return { fields: {}, form: officeErrorMessage(failure.code, failure.message) };
       }
-      return isOfficeField(failure.field) && failure.field !== "slot"
+      return isShownField(failure.field)
         ? { fields: { [failure.field]: failure.message }, form: null }
         : { fields: {}, form: officeErrorMessage(failure.code, failure.message) };
     case "not_ready":

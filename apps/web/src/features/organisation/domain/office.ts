@@ -90,8 +90,11 @@ function validateFields(draft: OfficeChanges): Result<Partial<Fields>, Organisat
 
 /** Champs d'un brouillon de bureau, tels qu'un formulaire les présente. */
 export type OfficeField = keyof OfficeDraft;
-/** Message d'erreur par champ invalide (les champs valides sont absents). */
-export type OfficeDraftErrors = Partial<Record<OfficeField, string>>;
+/**
+ * Message d'erreur par champ invalide (les champs valides sont absents). `changes` : erreur qui ne
+ * porte sur aucun champ (une modification vide).
+ */
+export type OfficeDraftErrors = Partial<Record<OfficeField | "changes", string>>;
 
 /**
  * Vérifie un brouillon avec les règles de l'API (nom, dossier relatif normalisé, places) et signale
@@ -138,7 +141,7 @@ export function checkOfficeChanges(
   const ambiance = changes.ambiance === undefined ? undefined : parseAmbiance(changes.ambiance);
   const checks = [name, workingDirectory, seats, ambiance];
   if (checks.every((check) => check === undefined)) {
-    return err({ name: "Aucune modification à enregistrer." });
+    return err({ changes: "Aucune modification à enregistrer." });
   }
   if (checks.every((check) => check?.ok !== false)) {
     return ok({

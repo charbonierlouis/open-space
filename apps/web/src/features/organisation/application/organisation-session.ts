@@ -74,6 +74,8 @@ export class OrganisationSession {
   private readonly listeners = new Set<() => void>();
   /** Numéro du dernier chargement démarré : la réponse d'un chargement plus ancien est ignorée. */
   private generation = 0;
+  /** Lectures (chargements et relectures) en vol : une écriture réussie pendant l'une d'elles la supplante. */
+  private readsInFlight = 0;
   /** File des recrutements : un seul à la fois, pour que noms et postes libres soient à jour. */
   private hiring: Promise<unknown> = Promise.resolve();
   private hiringInFlight = 0;
@@ -105,7 +107,7 @@ export class OrganisationSession {
   async load(): Promise<void> {
     const generation = ++this.generation;
     this.set({ ...this.state, status: "loading" });
-    const loaded = await this.loadOrganisation.execute();
+    const loaded = await this.read();
     if (generation !== this.generation) return;
     if (!loaded.ok) {
       this.set({ ...INITIAL_ORGANISATION_STATE, status: "unavailable", hiring: this.state.hiring });
@@ -120,9 +122,35 @@ export class OrganisationSession {
    */
   private async reconcile(): Promise<void> {
     const generation = ++this.generation;
-    const loaded = await this.loadOrganisation.execute();
+    const loaded = await this.read();
     if (generation !== this.generation || !loaded.ok) return;
     this.apply(loaded.value);
+  }
+
+  private async read() {
+    this.readsInFlight += 1;
+    try {
+      return await this.loadOrganisation.execute();
+    } finally {
+      this.readsInFlight -= 1;
+    }
+  }
+
+  /**
+   * Écriture réussie appliquée à l'état « prêt » (ou chargement relancé si l'état est « chargement »).
+   * Une lecture en vol a pu partir avant l'écriture : son instantané, périmé, réécrirait l'ancien
+   * état (ancien nom, bureau fermé qui réapparaît, bureau créé qui disparaît). Une relecture lancée
+   * après l'écriture la supplante (`generation`) ; sans lecture en vol, l'état suffit.
+   */
+  private commitWrite(change: (current: OrganisationState) => OrganisationState): void {
+    const current = this.getState();
+    if (current.status === "loading") {
+      void this.load();
+    } else if (current.status === "ready") {
+      const staleReadInFlight = this.readsInFlight > 0;
+      this.set(change(current));
+      if (staleReadInFlight) void this.reconcile();
+    }
   }
 
   private apply({ offices, agentsByOffice }: OrganisationSnapshot): void {
@@ -168,20 +196,16 @@ export class OrganisationSession {
       return opened;
     }
     const office = opened.value;
-    // Relu : l'état a pu changer pendant l'attente de l'API.
-    const current = this.getState();
-    if (current.status === "loading") {
-      void this.load();
-    } else if (
-      current.status === "ready" &&
-      !current.offices.some((known) => known.id === office.id)
-    ) {
-      this.set({
-        ...current,
-        offices: [...current.offices, office],
-        agentsByOffice: { ...current.agentsByOffice, [office.id]: [] },
-      });
-    }
+    // Relu : l'état a pu changer pendant l'attente de l'API (le bureau est peut-être déjà là).
+    this.commitWrite((current) =>
+      current.offices.some((known) => known.id === office.id)
+        ? current
+        : {
+            ...current,
+            offices: [...current.offices, office],
+            agentsByOffice: { ...current.agentsByOffice, [office.id]: [] },
+          },
+    );
     return ok(office);
   }
 
@@ -202,15 +226,10 @@ export class OrganisationSession {
       }
       return updated;
     }
-    const current = this.getState();
-    if (current.status === "loading") {
-      void this.load();
-    } else if (current.status === "ready") {
-      this.set({
-        ...current,
-        offices: current.offices.map((office) => (office.id === officeId ? updated.value : office)),
-      });
-    }
+    this.commitWrite((current) => ({
+      ...current,
+      offices: current.offices.map((office) => (office.id === officeId ? updated.value : office)),
+    }));
     return updated;
   }
 
@@ -230,19 +249,14 @@ export class OrganisationSession {
       }
       return closed;
     }
-    const current = this.getState();
-    if (current.status === "loading") {
-      void this.load();
-    } else if (current.status === "ready") {
-      const { [officeId]: _closed, ...agentsByOffice } = current.agentsByOffice;
-      void _closed;
-      this.set({
-        ...current,
-        offices: current.offices.filter((office) => office.id !== officeId),
-        agentsByOffice,
-        focusedOfficeId: current.focusedOfficeId === officeId ? null : current.focusedOfficeId,
-      });
-    }
+    this.commitWrite((current) => ({
+      ...current,
+      offices: current.offices.filter((office) => office.id !== officeId),
+      agentsByOffice: Object.fromEntries(
+        Object.entries(current.agentsByOffice).filter(([id]) => id !== officeId),
+      ),
+      focusedOfficeId: current.focusedOfficeId === officeId ? null : current.focusedOfficeId,
+    }));
     return closed;
   }
 

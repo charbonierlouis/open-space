@@ -1393,6 +1393,44 @@ changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existai
   (la scène change), fermer un bureau vide, refus d'un bureau occupé ; « Nouvelle pièce ici » présélectionne ;
   axe-core : 0 violation (WCAG 2.2 AA + bonnes pratiques) ; cibles ≥ 44 px ; 1280 × 800 et 390 × 844.
 
+#### Relecture et QA de #44
+
+- **Focus rendu** : après « Enregistrer » / « Appliquer », la carte se met à jour dans un `flushSync` (le bouton
+  « … » est réactivé avant de recevoir le focus : désactivé, `focus()` échouait et le focus tombait sur `<body>`).
+  Si la carte a disparu (bureau supprimé par la relecture), `onVanished` rend le focus à « Nouveau bureau ».
+- **Fermeture pendant la construction** : `BuildRoomForm` signale `onBusyChange` ; `closeBlockedReason("build",
+{ building: true })` renvoie « Construction en cours… » (comme la Boutique pendant un recrutement : Échap, fond et
+  bouton Fermer sont bloqués). Défense : `AppShell.roomBuilt` ignore le résultat si `acceptsBuiltRoom(openPanel)` est
+  faux (lecture de la fenêtre ouverte « maintenant » par une référence, la fermeture ayant été créée avant).
+- **Projet fait d'espaces** : `normalizeWorkingDirectory` retire les segments vides _après rognage_ ; `"   "` donne
+  « Le projet est requis. » dans le navigateur comme à l'API (même domaine, test HTTP à l'appui).
+- **Plus de refus muet** : les erreurs de `seats` et `ambiance` s'affichent sous leurs groupes de radios
+  (`aria-describedby` sur le `fieldset`, qui reçoit le focus via sa radio cochée) ; `FIELD_ORDER` /
+  `firstInvalidField` (pur, `organisation-view.ts`) fixent l'ordre du focus ; une erreur sans zone dédiée
+  (`slot`, et `changes`, la modification vide, désormais sous sa propre clé et non sous `name`) est repliée dans le
+  message général. Les erreurs de la tentative précédente sont effacées à l'envoi suivant.
+- **Fermeture** : `toOfficeCards.canClose` utilise `ensureOfficeCanClose` du domaine (plus de règle réécrite dans l'UI).
+- **Courses d'écriture** : `updateOffice`, `closeOffice` et `openOffice` passent par `commitWrite`. Une lecture en
+  vol (chargement ou relecture silencieuse) a pu partir avant l'écriture : son instantané, périmé, aurait réécrit
+  l'ancien nom, rouvert le bureau fermé ou fait disparaître le bureau créé. Si une lecture est en vol quand l'écriture
+  réussit, une relecture lancée après elle la supplante (compteur `generation`) ; sinon l'état suffit et rien n'est
+  relu. Tests avec `ControllableOrganisationApi` (différés `updateOffice` / `closeOffice`). **Limite connue** : le
+  recrutement (`hireAgent`) garde sa protection d'origine (relance si l'état est « chargement ») ; un agent recruté
+  pendant une relecture silencieuse peut disparaître jusqu'à la prochaine relecture.
+- **Présélection** : `preselectedSlot` (pur) : si la cellule de « Nouvelle pièce ici » est prise à l'ouverture,
+  `nearestFreeSlot` choisit la libre la plus proche avec un message ; `selectedSlot` porte la composition
+  `nearest ?? chosen` puis `resolveSlot`.
+- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 × 2 dans une carte, 4 colonnes quand
+  la place y est) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
+  plan : toujours visible dans la zone qui défile) ; menu « … » ouvert vers le bas, ou vers le haut si `menuPlacement`
+  (pur) mesure que le bas manque de place dans la zone qui défile (`data-modal-scroll`).
+- **Vocabulaire** : le message de `task_in_progress` du domaine dit « projet » (code d'erreur inchangé).
+- **Convention des axes** : `src/app/slot-convention.test.ts` (composition) relie les libellés (« derrière » = `y - 1`)
+  à `neighbourSlot` de la grille de la scène.
+- **Vérifié** (Postgres 16 local, Chromium, 1280 × 800 et 390 × 844) : focus rendu à « Actions du bureau » après
+  Enregistrer et Appliquer ; Échap pendant « Construire » : fenêtre ouverte, « Construction en cours… » ; « Moquette »
+  ne dépasse plus ; bouton visible sans défiler ; projet `"   "` refusé ; axe-core : 0 violation.
+
 ### Découpage
 
 #5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant

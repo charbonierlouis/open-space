@@ -202,7 +202,10 @@ export function ModalWindow({
             <CloseIcon />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 max-sm:px-5">
+        <div
+          data-modal-scroll=""
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 max-sm:px-5"
+        >
           {children}
         </div>
         {liveRegion}

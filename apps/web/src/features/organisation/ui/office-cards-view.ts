@@ -3,13 +3,13 @@ import type { Agent } from "../domain/agent";
 import type { Ambiance } from "../domain/ambiance";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
+import { ensureOfficeCanClose } from "../domain/staffing";
 
 /** Avatar d'un agent dans la pile de la carte : initiale sur fond pastel de sa couleur. */
 export interface AvatarView {
   readonly id: Id;
   readonly name: string;
   readonly initial: string;
-  readonly color: string;
   readonly background: string;
 }
 
@@ -50,7 +50,6 @@ function toAvatar(agent: Agent): AvatarView {
     id: agent.id,
     name: agent.name,
     initial: agent.name.trim().charAt(0).toLocaleUpperCase("fr") || "?",
-    color,
     background: avatarBackground(color),
   };
 }
@@ -70,7 +69,8 @@ export function toOfficeCards(
       seats: office.seats,
       seatsLabel: seatsLabel(agents.length, office.seats),
       avatars: agents.map(toAvatar),
-      canClose: agents.length === 0,
+      // Règle du domaine ; les tâches ne sont connues que du serveur, qui reste l'autorité.
+      canClose: ensureOfficeCanClose({ agents: agents.length, tasks: 0 }).ok,
     };
   });
 }

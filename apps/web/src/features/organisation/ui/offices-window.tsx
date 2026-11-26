@@ -77,6 +77,7 @@ export function OfficesWindow({
                 onUpdate={(changes) => updateOffice(card.id, changes)}
                 onClose={() => closeOffice(card.id)}
                 onClosed={() => newButton.current?.focus()}
+                onVanished={() => newButton.current?.focus()}
               />
             </li>
           ))}
