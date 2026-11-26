@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   LABEL_SCREEN_HEIGHT_PX,
+  ACTION_LABEL_MIN_ZOOM,
   MAX_LABEL_LENGTH,
+  actionLabelVisible,
   roomLabelElevation,
   roomLabelHeight,
   roomLabelText,
@@ -60,5 +62,18 @@ describe("roomTitle (« Nom · n/m »)", () => {
     const title = roomTitle("x".repeat(100), 3, 6);
     expect(title.endsWith("… · 3/6")).toBe(true);
     expect([...title.split(" · ")[0]!]).toHaveLength(MAX_LABEL_LENGTH);
+  });
+});
+
+describe("actionLabelVisible (bouton « Nouvelle pièce ici »)", () => {
+  it("masqué quand le bâtiment est trop petit à l'écran (téléphone, étage entier) : il couvrirait tout", () => {
+    expect(actionLabelVisible(ACTION_LABEL_MIN_ZOOM - 0.1)).toBe(false);
+    expect(actionLabelVisible(2)).toBe(false);
+  });
+
+  it("affiché dès que le zoom le permet, jusqu'au zoom maximal des contrôles", () => {
+    expect(actionLabelVisible(ACTION_LABEL_MIN_ZOOM)).toBe(true);
+    expect(actionLabelVisible(50)).toBe(true);
+    expect(actionLabelVisible(160)).toBe(true);
   });
 });

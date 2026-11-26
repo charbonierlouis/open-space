@@ -26,7 +26,9 @@ const room = (
   occupants: [{ id: `${id}-1`, color: "#e11d48" }],
 });
 
-const ofPart = (parts: { part: string }[], name: string) => parts.filter((p) => p.part === name);
+const FURNITURE_PART = /^(plant|lamp|arcade|neon-post|sofa|rug|bench|whiteboard|bookshelf)/;
+const ofPart = <T extends { part: string }>(parts: T[], name: string) =>
+  parts.filter((p) => p.part === name);
 
 describe("sols par ambiance", () => {
   it("couvrent exactement la cellule, dessus du sol à y = 0", () => {
@@ -192,13 +194,7 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
       return {
         floor: colors("floor"),
         walls: colors("wall-back"),
-        furniture: [
-          ...new Set(
-            parts
-              .filter((p) => p.part.includes("-") && p.part.startsWith("furniture"))
-              .map((p) => p.part),
-          ),
-        ]
+        furniture: [...new Set(parts.filter((p) => FURNITURE_PART.test(p.part)).map((p) => p.part))]
           .sort()
           .join(),
       };
@@ -215,7 +211,7 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
     }
   });
 
-  it("dix pièces tiennent en au plus 5 groupes instanciés (un draw call chacun)", () => {
+  it("dix pièces tiennent en au plus 8 groupes instanciés (4 formes × 2 matériaux, un draw call chacun)", () => {
     const slots = [
       ...Array.from({ length: 6 }, (_, i) => ({ x: i, y: 0 })),
       ...Array.from({ length: 4 }, (_, i) => ({ x: 0, y: i + 1 })),
@@ -228,7 +224,7 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
     ];
     const parts = buildScenePrimitives(computeFloorPlan(inputs, free), "o3");
     const groups = groupPrimitives(parts);
-    expect(groups.length).toBeLessThanOrEqual(5);
+    expect(groups.length).toBeLessThanOrEqual(8);
     expect(parts.length).toBeLessThan(6000);
   });
 

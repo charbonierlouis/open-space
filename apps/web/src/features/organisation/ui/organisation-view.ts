@@ -1,4 +1,5 @@
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
+import type { FloorSlot } from "../domain/floor-slot";
 import type { OfficeDraft, OfficeDraftErrors, OfficeField } from "../domain/office";
 
 /** Titre du message de repli quand l'API est indisponible. */
@@ -15,10 +16,24 @@ export interface OfficeForm {
 
 export const DEFAULT_FORM: OfficeForm = { name: "", workingDirectory: "", seats: "4" };
 
-/** Brouillon du domaine depuis la saisie ; un nombre de postes vide ou illisible donnent NaN (refusé par le domaine). */
-export function draftFromForm(form: OfficeForm): OfficeDraft {
+/**
+ * Brouillon du domaine depuis la saisie ; un nombre de postes vide ou illisible donnent NaN (refusé
+ * par le domaine). `slot` : emplacement présélectionné (« Nouvelle pièce ici ») ; sans lui, le
+ * bureau prend le premier emplacement libre.
+ */
+export function draftFromForm(form: OfficeForm, slot?: FloorSlot | null): OfficeDraft {
   const seats = form.seats.trim() === "" ? Number.NaN : Number(form.seats);
-  return { name: form.name, workingDirectory: form.workingDirectory, seats };
+  return {
+    name: form.name,
+    workingDirectory: form.workingDirectory,
+    seats,
+    ...(slot ? { slot: { x: slot.x, y: slot.y } } : {}),
+  };
+}
+
+/** « Emplacement : 2, -1 » : l'emplacement présélectionné, en lecture seule dans le formulaire. */
+export function slotLabel(slot: FloorSlot): string {
+  return `Emplacement : ${slot.x}, ${slot.y}`;
 }
 
 /** « 2 agents · 6 postes ». */

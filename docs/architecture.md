@@ -1039,7 +1039,7 @@ restent étanches (`layers/no-cross-context`, jamais désactivée).
   agents dans l'ordre de recrutement) et rend `OfficeSceneBackdrop` ; le clic sur une pièce appelle
   `focusOffice`. `src/app` est le seul endroit qui connaît les deux contextes (la règle des contextes
   ne s'y applique pas, la composition est son rôle) ; la page `/` reste statique.
-- **Disposition** (`computeFloorPlan`) : pièces en grille ≈ carrée remplie ligne par ligne dans
+- **Disposition** (remplacée par celle de #43 : une pièce par emplacement, voir « Étage en pièces reliées (#43) ») : pièces en grille ≈ carrée remplie ligne par ligne dans
   l'ordre de création, chacune dimensionnée par `computeOfficeLayout({ seats })`, centrée dans sa
   cellule (largeur de colonne et profondeur de rangée = max de leurs pièces), séparées de
   `ROOM_GAP` = 3, le tout recentré sur l'origine. Les postes sont en coordonnées de l'étage ; les
@@ -1050,7 +1050,7 @@ restent étanches (`layers/no-cross-context`, jamais désactivée).
   borné à la zone. Un identifiant inconnu retombe sur la vue d'ensemble. Les bornes suivent donc le
   cadrage courant (ciblé : pas de pan hors de la pièce ; « Vue d'ensemble » ou la liste pour en
   changer).
-- **Rendu** : `frameloop="demand"` conservé ; les meubles de toutes les pièces et les marqueurs d'agent
+- **Rendu** (instanciation étendue par #43) : `frameloop="demand"` conservé ; les meubles de toutes les pièces et les marqueurs d'agent
   (corps + tête à la couleur de l'agent, sur la chaise) partagent un seul `InstancedMesh`, recalculé au
   changement de données seulement. Le nom du bureau est une pastille `Sprite` dessinée sur un canvas 2D
   (`roomLabelText` coupe le nom) : le `Html` de drei a été écarté (démontage de racine React en
@@ -1244,9 +1244,78 @@ n'a pas besoin de ces champs, les nouveaux types vivent donc dans le domaine Org
 - **Limites assumées** : la connexité de l'étage n'est **pas** un invariant : fermer une pièce au milieu
   peut **fragmenter** l'étage (îlots non reliés), et `free-slots` propose alors les voisins de
   **toutes** les pièces, y compris de chaque îlot ; les nouveaux bureaux restent voisins d'une pièce existante, jamais reliés de force.
-  Déplacer une pièce (changer de slot) : hors périmètre. La scène (`office-scene`) ignore ces
-  champs tant que #43 n'est pas livrée (`to-office-rooms.ts` ne les lit pas). Le journal
-  d'activité ne mentionne pas l'emplacement.
+  Déplacer une pièce (changer de slot) : hors périmètre. La scène les affiche depuis #43 (voir
+  « Étage en pièces reliées (#43) »). Le journal d'activité ne mentionne pas l'emplacement.
+
+### Étage en pièces reliées (#43)
+
+L'étage de la scène est un **bâtiment** : chaque bureau est une pièce posée à son emplacement (#42),
+collée à ses voisines, avec murs, portes, mobilier par ambiance et personnages. Remplace la grille de
+pièces séparées de #14 (`ROOM_GAP` supprimé) ; le reste de #14 (cadrage, transitions, clipping,
+ombres, clic sans glissement, étiquettes à taille constante) est conservé. `office-scene` reste
+indépendant d'Organisation : la composition (`src/app/to-office-rooms.ts`, `office-floor.tsx`) lui
+passe `rooms` (avec `slot` et `ambiance`), `freeSlots` (`selectFreeSlots` d'Organisation, déduits
+des bureaux de l'état) et le callback `onCreateAt(slot)`.
+
+- **Correspondance slot → monde** (`domain/building-grid.ts`) : la cellule a la taille de la plus
+  grande pièce (6 postes : 14 × 11,6) et **toute pièce la remplit** (bâtiment net, voisines collées
+  sans écart). La caméra isométrique est du côté +X +Z : `x` croît vers +X (droite de l'écran, en
+  descendant), `y` croît vers +Z (gauche de l'écran, en descendant). `y - 1` est donc « derrière »
+  (fond de l'écran, -Z, côté **nord**) et `x - 1` à gauche (côté **ouest**). Le bâtiment (pièces +
+  cellules libres affichées) est ensuite translaté pour être centré sur l'origine (`computeFloorPlan`) :
+  le soleil, la caméra et le clipping le supposent.
+- **Murs** (`domain/building-walls.ts`, `computeBuildingWalls(slots)`, pure, testée : pièce seule,
+  deux voisines en X, en Z, en L, diagonales et îlots, doublons) : un mur n'existe que sur les deux
+  côtés du fond d'une pièce (nord et ouest, dont la caméra voit la face intérieure) **et** sans pièce
+  voisine de ce côté ; un côté commun à deux pièces devient une **cloison basse** (0,9) avec une
+  **porte centrée** (2,4 de large, cadre, linteau, paillasson de chaque côté), une seule par côté
+  (`from` = pièce de gauche ou de derrière) ; les côtés avant (sud, est) sans voisine n'ont rien. Limite :
+  un mur de fond tout en hauteur peut masquer un petit coin d'une pièce en diagonale derrière lui (L).
+- **Ambiances** (`domain/ambiance-furniture.ts`, données pures) : `AMBIANCE_STYLES` (motif et
+  couleurs du sol : lames, moquette, damier ; couleur des murs ; plinthes ; fenêtres ; néons de mur du
+  gaming) et `FURNITURE_CATALOG` (type, position relative au centre de la pièce, emprise, rotation, couleur).
+  Les tests vérifient que chaque meuble reste dans la cellule, **ne chevauche ni un poste (3 à 6 places)
+  ni la zone d'une porte (quatre côtés) ni un autre meuble**, et que chaque ambiance a son mobilier
+  (plantes et lampes ; néons, bornes d'arcade, canapé et tapis ; nombreuses plantes et bancs ;
+  tableau blanc, bibliothèques, tapis).
+- **Personnages** (`domain/characters.ts` : `placeCharacters`, `hairColorFor`) : un par poste occupé,
+  pivot (hanches) sur l'assise, cap du poste (avant = -Z, face à l'écran). Pièces (`ui/character-primitives.ts`) :
+  torse, bras (couleur de l'agent), tête (sphère), cheveux (demi-sphère sombre), jambes. **Prêt pour
+  #8** : chaque pièce a un nom stable et `owner` (agent) ; les instances d'un personnage sont contiguës
+  et définies dans le repère du pivot, un animateur réécrit leurs matrices sans changer la structure
+  (pas de `<group>` par personnage : 60 groupes = autant de draw calls).
+- **Rendu instancié** (`ui/primitives.ts`, `primitive-instances.tsx`) : tout (sols, murs, plinthes,
+  fenêtres, mobilier, postes, personnages, tirets) est une liste de `Primitive` (forme unité, taille,
+  couleur, `emissive`) regroupée par **forme × matériau** : au plus 4 formes (pavé, sphère, demi-sphère,
+  cylindre) × 2 matériaux (éclairé, émissif : écrans, néons, verre, tirets, sans ombre) = 8 `InstancedMesh`
+  dont les géométries et matériaux sont partagés et créés une fois. Les matrices ne sont réécrites qu'au
+  changement de données ou de pièce ciblée (sol plus clair), jamais par image ; `frameloop="demand"`
+  conservé. Zone cliquable d'une pièce : un volume invisible (`visible={false}`, sans draw call) qui porte
+  le clic sans glissement, le curseur « main » et la sélection.
+- **Étiquettes** : `roomTitle(nom, occupés, postes)` → « Nom · n/m » (nom coupé, jamais le décompte),
+  posée au-dessus des murs au fond de la cellule (`RoomLabel`, taille constante).
+- **Emplacements libres** : cellule en pointillés (sol fantôme et tirets émissifs, pas de mur) et bouton
+  « + Nouvelle pièce ici ». **Choix du bouton : une étiquette de la scène** (même `RoomLabel`, style
+  `action`, plus petite et dessinée sous les noms) et non un `Html` de drei (erreur « synchronously
+  unmount a root » dans #14) ni un bouton HTML projeté (il faudrait suivre caméra, zoom et transitions
+  dans la coque, et le DOM de la scène est `aria-hidden`). Cellule et bouton sont cliquables (curseur
+  « main »). Le bouton est masqué sous `ACTION_LABEL_MIN_ZOOM` (étage entier sur téléphone : il couvrirait
+  le bâtiment) ; la cellule reste cliquable. Sans bureau stocké (repli) : aucune cellule libre.
+  Accessibilité : la scène est décorative, le formulaire « Nouveau bureau » de la fenêtre Bureaux reste le
+  chemin au clavier.
+- **« Nouvelle pièce ici » en attendant #44** : `AppShell` mémorise l'emplacement et ouvre la fenêtre
+  Bureaux ; `OrganisationPanel` ouvre le formulaire d'emblée, **avant la liste**, avec « Emplacement : x, y »
+  en lecture seule (`slotLabel`) ; `draftFromForm(form, slot)` le passe dans `OfficeDraft`. L'emplacement ne sert
+  qu'une fois (pris après la création). Un refus `slot_taken` / `slot_not_adjacent` s'affiche en
+  message général avec le message français de l'API (déjà couvert par `describeOpenFailure`).
+- **Cadrage** : l'emprise est celle des cellules occupées et des cellules libres affichées (`computeFloorPlan`) ;
+  une pièce ciblée est cadrée sur sa cellule. Une cellule libre qui apparaît ou disparaît change la clé de
+  cadrage (`framingAreaKey`) et recadre.
+- **Mesure** (10 pièces + 3 à 5 cellules libres, Chromium + SwiftShader, 1280 × 800, `drawElements*`
+  comptés par un script injecté) : une image = environ 30 draw calls, dont 7 pièces instanciées et le reste
+  des étiquettes (un sprite chacune) ; avec 5 pièces, 21. Panoramique continu : 60 images, 1 800 draw calls
+  (soit 30 par image) ; ~8 images/s en rendu logiciel (CPU), non représentatif d'un GPU. Le nombre de draw calls
+  de géométrie ne dépend plus du nombre de pièces ; seules les étiquettes croissent.
 
 ### Découpage
 

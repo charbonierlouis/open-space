@@ -3,11 +3,13 @@
 import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { flushSync } from "react-dom";
 import { MAX_NAME_LENGTH } from "../domain/entity";
+import type { FloorSlot } from "../domain/floor-slot";
 import { MAX_SEATS, MIN_SEATS, type OfficeDraftErrors, type OfficeField } from "../domain/office";
 import {
   DEFAULT_FORM,
   describeOpenFailure,
   draftFromForm,
+  slotLabel,
   type OfficeForm,
 } from "./organisation-view";
 import { useOrganisation } from "./organisation-provider";
@@ -18,8 +20,11 @@ const input =
 const FIELD_ORDER: readonly OfficeField[] = ["name", "workingDirectory", "seats"];
 const errorText = "mt-1 text-xs text-red-700 dark:text-red-400";
 
-/** Formulaire de création d'un bureau : nom, dossier de travail, nombre de postes. */
-export function CreateOfficeForm() {
+/**
+ * Formulaire de création d'un bureau : nom, dossier de travail, nombre de postes. `slot` : emplacement
+ * présélectionné (« Nouvelle pièce ici », affiché en lecture seule) ; sans lui, premier emplacement libre.
+ */
+export function CreateOfficeForm({ slot: requested = null }: { slot?: FloorSlot | null }) {
   const { status, openOffice } = useOrganisation();
   const uid = useId();
   const [form, setForm] = useState<OfficeForm>(DEFAULT_FORM);
@@ -27,6 +32,8 @@ export function CreateOfficeForm() {
   const [formError, setFormError] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // L'emplacement présélectionné sert une seule fois : une fois la pièce créée, il est pris.
+  const [slot, setSlot] = useState(requested);
 
   const set = (field: keyof OfficeForm) => (value: string) =>
     setForm((current) => ({ ...current, [field]: value }));
@@ -35,12 +42,13 @@ export function CreateOfficeForm() {
     event.preventDefault();
     setPending(true);
     setCreated(null);
-    const result = await openOffice(draftFromForm(form));
+    const result = await openOffice(draftFromForm(form, slot));
     if (result.ok) {
       setPending(false);
       setFieldErrors({});
       setFormError(null);
       setCreated(result.value.name);
+      setSlot(null);
       setForm((current) => ({ ...DEFAULT_FORM, seats: current.seats }));
       return;
     }
@@ -95,6 +103,14 @@ export function CreateOfficeForm() {
   return (
     <form onSubmit={submit} noValidate aria-label="Créer un bureau">
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-3 border-0 p-0">
+        {slot && (
+          <p
+            data-testid="create-office-slot"
+            className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+          >
+            {slotLabel(slot)}
+          </p>
+        )}
         {field("name", "Nom du bureau", {
           type: "text",
           autoComplete: "off",

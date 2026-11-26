@@ -8,13 +8,18 @@ import {
 import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "./camera-clipping";
 import { computeFloorPlan, type OfficeRoomInput } from "./floor-plan";
 
-const offices = (count: number, seats: number): OfficeRoomInput[] =>
-  Array.from({ length: count }, (_, i) => ({
+/** Bureaux sur une grille carrée de cellules (étage compact). */
+const offices = (count: number, seats: number): OfficeRoomInput[] => {
+  const columns = Math.ceil(Math.sqrt(count));
+  return Array.from({ length: count }, (_, i) => ({
     id: `o${i}`,
     name: `Bureau ${i}`,
     seats,
+    slot: { x: i % columns, y: Math.floor(i / columns) },
+    ambiance: "light_wood",
     occupants: [],
   }));
+};
 
 /** Profondeur de vue d'un point : distance le long de l'axe de visée, depuis la caméra. */
 function viewDepth(

@@ -17,13 +17,15 @@ import {
   type ZoomRange,
 } from "../domain/camera-transition";
 import { computeShadowFrustum } from "../domain/shadow-frustum";
+import type { CellSlot } from "../domain/building-grid";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
-import { BoxInstances } from "./box-instances";
-import { PlacedRoomView } from "./room";
-import { buildWorkstationBoxes } from "./workstation-boxes";
+import { PrimitiveInstances } from "./primitive-instances";
+import { FreeCellView, PlacedRoomView } from "./room";
+import { buildScenePrimitives } from "./scene-primitives";
 
 const NO_ROOMS: readonly OfficeRoomInput[] = [];
+const NO_SLOTS: readonly CellSlot[] = [];
 
 export interface OfficeSceneProps {
   /** Bureaux à afficher, une pièce chacun ; vide : le bureau par défaut. Mémoïsé par l'appelant. */
@@ -32,6 +34,10 @@ export interface OfficeSceneProps {
   focusedOfficeId?: string | null;
   /** Clic sur une pièce de la scène. */
   onSelectOffice?: (officeId: string) => void;
+  /** Emplacements libres autour du bâtiment, affichés en pointillés ; mémoïsé par l'appelant. */
+  freeSlots?: readonly CellSlot[];
+  /** Clic sur « Nouvelle pièce ici » d'un emplacement libre. */
+  onCreateAt?: (slot: CellSlot) => void;
   /** Canal des commandes de caméra (zoom +/−, tout l'étage), émises par les boutons de la page. */
   cameraCommands?: CameraCommandChannel;
 }
@@ -318,14 +324,17 @@ function Sun({ plan }: { plan: FloorPlan }) {
 
 function Floor({
   rooms,
+  freeSlots,
   focusedOfficeId,
   onSelectOffice,
+  onCreateAt,
   cameraCommands,
-}: Omit<Required<OfficeSceneProps>, "cameraCommands"> & { cameraCommands?: CameraCommandChannel }) {
-  const plan = useMemo(() => computeFloorPlan(rooms), [rooms]);
-  const boxes = useMemo(
-    () => plan.rooms.flatMap((placed) => buildWorkstationBoxes(placed.workstations)),
-    [plan],
+}: Required<Omit<OfficeSceneProps, "cameraCommands">> & { cameraCommands?: CameraCommandChannel }) {
+  const plan = useMemo(() => computeFloorPlan(rooms, freeSlots), [rooms, freeSlots]);
+  // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
+  const primitives = useMemo(
+    () => buildScenePrimitives(plan, focusedOfficeId),
+    [plan, focusedOfficeId],
   );
 
   return (
@@ -337,15 +346,21 @@ function Floor({
         return (
           <PlacedRoomView
             key={officeId ?? "default"}
-            room={placed.room}
-            center={placed.center}
-            name={placed.name}
+            room={placed}
             focused={officeId !== null && officeId === focusedOfficeId}
             onSelect={officeId === null ? undefined : () => onSelectOffice(officeId)}
           />
         );
       })}
-      <BoxInstances boxes={boxes} />
+      {plan.freeCells.map((cell) => (
+        <FreeCellView
+          key={`${cell.slot.x},${cell.slot.y}`}
+          cell={cell}
+          room={plan.rooms[0]!.room}
+          onCreate={() => onCreateAt(cell.slot)}
+        />
+      ))}
+      <PrimitiveInstances primitives={primitives} />
       <StaticShadows plan={plan} />
       <CameraRig plan={plan} focusedOfficeId={focusedOfficeId} cameraCommands={cameraCommands} />
     </>
@@ -371,8 +386,10 @@ const INITIAL_CAMERA_POSITION = orbitPosition(
  */
 export function OfficeScene({
   rooms = NO_ROOMS,
+  freeSlots = NO_SLOTS,
   focusedOfficeId = null,
   onSelectOffice = noop,
+  onCreateAt = noop,
   cameraCommands,
 }: OfficeSceneProps) {
   return (
@@ -386,8 +403,10 @@ export function OfficeScene({
       <color attach="background" args={[SCENE_BACKGROUND]} />
       <Floor
         rooms={rooms}
+        freeSlots={freeSlots}
         focusedOfficeId={focusedOfficeId}
         onSelectOffice={onSelectOffice}
+        onCreateAt={onCreateAt}
         cameraCommands={cameraCommands}
       />
     </Canvas>
