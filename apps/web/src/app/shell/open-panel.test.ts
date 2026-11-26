@@ -29,8 +29,8 @@ describe("panelReducer (une seule fenêtre à la fois)", () => {
 });
 
 describe("fenêtres de la coque", () => {
-  it("connaît boutique, bureaux, connexion et réglages", () => {
-    expect([...PANEL_IDS].sort()).toEqual(["connection", "offices", "settings", "shop"]);
+  it("connaît boutique, bureaux, construction d'une pièce, connexion et réglages", () => {
+    expect([...PANEL_IDS].sort()).toEqual(["build", "connection", "offices", "settings", "shop"]);
   });
 
   it("donne un titre et un sous-titre à chaque fenêtre", () => {
@@ -39,8 +39,17 @@ describe("fenêtres de la coque", () => {
       expect(PANEL_VIEWS[id].subtitle).not.toBe("");
     }
     expect(PANEL_VIEWS.shop.title).toBe("Boutique");
-    expect(PANEL_VIEWS.offices.title).toBe("Bureaux");
+    expect(PANEL_VIEWS.offices.title).toBe("Mes bureaux");
+    expect(PANEL_VIEWS.build.title).toBe("Construire une pièce");
     expect(PANEL_VIEWS.settings.title).toBe("Réglages");
+  });
+});
+
+describe("sous-titre des fenêtres de bureaux (#44)", () => {
+  it("dit qu'un bureau est une équipe qui travaille sur un projet", () => {
+    expect(PANEL_VIEWS.offices.subtitle).toBe(
+      "Un bureau = une équipe qui travaille sur un projet de votre ordinateur.",
+    );
   });
 });
 

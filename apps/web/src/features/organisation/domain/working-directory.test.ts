@@ -59,3 +59,14 @@ describe("normalizeWorkingDirectory", () => {
     expect(normalizeWorkingDirectory("a".repeat(256)).ok).toBe(false);
   });
 });
+
+describe("vocabulaire : « projet » et non « dossier de travail » (#44)", () => {
+  it("nomme le projet dans les messages de refus", () => {
+    for (const raw of ["/tmp", "../x", "a\\b", ".git/hooks", "   ", "a\u0001b"]) {
+      const result = normalizeWorkingDirectory(raw);
+      if (result.ok) throw new Error(`refus attendu pour ${raw}`);
+      expect(result.error.message).toMatch(/^Le projet /);
+      expect(result.error.message).not.toMatch(/dossier de travail/);
+    }
+  });
+});

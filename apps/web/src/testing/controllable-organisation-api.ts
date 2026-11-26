@@ -75,6 +75,15 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise;
   }
 
+  /** Non utilisés par les courses de la session (modification et fermeture : non utilisé). */
+  updateOffice(): Promise<Reply<Office>> {
+    throw new Error("updateOffice n'est pas utilisé par ce faux (non utilisé).");
+  }
+
+  closeOffice(): Promise<Reply<void>> {
+    throw new Error("closeOffice n'est pas utilisé par ce faux (non utilisé).");
+  }
+
   hireAgent(request: HireAgentRequest): Promise<Reply<Agent>> {
     this.hireRequests.push(request);
     const call = deferred<Reply<Agent>>();

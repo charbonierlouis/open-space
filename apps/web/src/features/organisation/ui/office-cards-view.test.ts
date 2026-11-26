@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { avatarBackground, seatsLabel, toOfficeCards } from "./office-cards-view";
+
+describe("seatsLabel", () => {
+  it("écrit « N / M postes »", () => {
+    expect(seatsLabel(2, 4)).toBe("2 / 4 postes");
+    expect(seatsLabel(0, 3)).toBe("0 / 3 postes");
+  });
+});
+
+describe("avatarBackground : fond pastel de la couleur de l'agent", () => {
+  it("mélange la couleur avec du blanc", () => {
+    expect(avatarBackground("#000000")).toBe("#d9d9d9");
+    expect(avatarBackground("#ffffff")).toBe("#ffffff");
+  });
+
+  it("garde le format #rrggbb", () => {
+    expect(avatarBackground("#4f46e5")).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe("toOfficeCards : un résumé par bureau", () => {
+  const studio = officeFixture({ id: "a", name: "Studio", workingDirectory: "apps/web", seats: 4 });
+  const data = officeFixture({
+    id: "b",
+    name: "Data",
+    workingDirectory: "data",
+    seats: 3,
+    ambiance: "gaming",
+    slot: { x: 1, y: 0 },
+  });
+  const ada = agentFixture({
+    id: "1",
+    name: "ada",
+    officeId: "a",
+    appearance: { color: "#aabbcc" },
+  });
+  const bob = agentFixture({
+    id: "2",
+    name: "Bob",
+    officeId: "a",
+    appearance: { color: "#112233" },
+  });
+
+  it("reprend nom, projet, ambiance et postes, dans l'ordre des bureaux", () => {
+    const cards = toOfficeCards([studio, data], { a: [ada, bob], b: [] });
+    expect(cards.map((card) => card.name)).toEqual(["Studio", "Data"]);
+    expect(cards[0]).toMatchObject({
+      id: "a",
+      project: "apps/web",
+      ambiance: "light_wood",
+      seats: 4,
+      seatsLabel: "2 / 4 postes",
+    });
+    expect(cards[1]).toMatchObject({ ambiance: "gaming", seatsLabel: "0 / 3 postes" });
+  });
+
+  it("donne à chaque agent une initiale en majuscule et sa couleur", () => {
+    const [card] = toOfficeCards([studio], { a: [ada, bob] });
+    expect(card?.avatars).toEqual([
+      {
+        id: "1",
+        name: "ada",
+        initial: "A",
+        color: "#aabbcc",
+        background: avatarBackground("#aabbcc"),
+      },
+      {
+        id: "2",
+        name: "Bob",
+        initial: "B",
+        color: "#112233",
+        background: avatarBackground("#112233"),
+      },
+    ]);
+  });
+
+  it("n'invente ni activité ni « au travail » : aucun champ de ce genre", () => {
+    const [card] = toOfficeCards([studio], { a: [ada] });
+    expect(Object.keys(card ?? {}).join(" ")).not.toMatch(/work|travail|activity/i);
+  });
+
+  it("autorise la fermeture d'un bureau sans agent seulement", () => {
+    const cards = toOfficeCards([studio, data], { a: [ada], b: [] });
+    expect(cards.map((card) => card.canClose)).toEqual([false, true]);
+  });
+
+  it("traite l'absence d'entrée dans l'effectif comme un bureau vide", () => {
+    const [card] = toOfficeCards([studio], {});
+    expect(card).toMatchObject({ avatars: [], seatsLabel: "0 / 4 postes", canClose: true });
+  });
+});

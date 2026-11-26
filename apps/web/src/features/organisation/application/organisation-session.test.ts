@@ -3,6 +3,8 @@ import { ControllableOrganisationApi } from "../../../testing/controllable-organ
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { ChangeOfficeFromBrowser } from "./change-office-from-browser";
+import { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import { HireFromCatalogue } from "./hire-from-catalogue";
 import { LoadOrganisation } from "./load-organisation";
 import { OpenOfficeFromBrowser } from "./open-office-from-browser";
@@ -18,6 +20,8 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
   const session = new OrganisationSession(
     new LoadOrganisation(api),
     new OpenOfficeFromBrowser(api),
+    new ChangeOfficeFromBrowser(api),
+    new CloseOfficeFromBrowser(api),
     new HireFromCatalogue(api),
   );
   return { api, session };
@@ -234,6 +238,8 @@ describe("OrganisationSession — courses", () => {
     const session = new OrganisationSession(
       new LoadOrganisation(api),
       new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
     );
     return { api, session };
@@ -559,6 +565,8 @@ describe("OrganisationSession — recrutement refusé : bureau supprimé côté 
     const session = new OrganisationSession(
       new LoadOrganisation(api),
       new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
     );
     await session.load();
@@ -586,6 +594,8 @@ describe("OrganisationSession — recrutement et courses", () => {
     const session = new OrganisationSession(
       new LoadOrganisation(api),
       new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
     );
     const first = session.load();
@@ -669,6 +679,8 @@ describe("OrganisationSession — recrutement et courses", () => {
     const session = new OrganisationSession(
       new LoadOrganisation(api),
       new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
     );
     const loading = session.load();
@@ -785,6 +797,8 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
     const session = new OrganisationSession(
       new LoadOrganisation(api),
       new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
     );
     const first = session.load();
@@ -845,5 +859,113 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
     api.settleHire(0, hiredAgent("n1"));
     await hiring;
     expect(session.getState().hiring).toBe(false);
+  });
+});
+
+describe("OrganisationSession — modifier et fermer un bureau (#44)", () => {
+  it("renomme un bureau sans recharger la liste", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    const result = await session.updateOffice("a", { name: "Studio" });
+    expect(result).toMatchObject({ ok: true, value: { id: "a", name: "Studio" } });
+    expect(session.getState().offices.map((office) => office.name)).toEqual(["Studio", "B"]);
+    expect(api.listOfficesCalls).toBe(1);
+  });
+
+  it("change l'ambiance d'un bureau dans l'état", async () => {
+    const { session } = setup(two);
+    await session.load();
+    await session.updateOffice("b", { ambiance: "garden" });
+    expect(session.getState().offices.map((office) => office.ambiance)).toEqual([
+      "light_wood",
+      "garden",
+    ]);
+  });
+
+  it("refuse hors état prêt, sans appel", async () => {
+    const { api, session } = setup(two);
+    expect(await session.updateOffice("a", { name: "X" })).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    expect(await session.closeOffice("a")).toEqual({ ok: false, error: { kind: "not_ready" } });
+    expect(api.updated).toEqual([]);
+    expect(api.closed).toEqual([]);
+  });
+
+  it("refuse une saisie invalide sans appel ni relecture", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    const result = await session.updateOffice("a", { name: "  " });
+    expect(result).toMatchObject({ ok: false, error: { kind: "invalid" } });
+    expect(api.updated).toEqual([]);
+    expect(api.listOfficesCalls).toBe(1);
+  });
+
+  it("relit la liste quand le bureau n'existe plus côté serveur", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    api.offices = api.offices.filter((office) => office.id !== "b");
+    const result = await session.updateOffice("b", { name: "X" });
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "not_found" } });
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a"]);
+  });
+
+  it("relit la liste quand le serveur n'a pas répondu (la modification a pu passer)", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    api.updateFailure = { kind: "unavailable" };
+    const result = await session.updateOffice("a", { name: "X" });
+    expect(result).toEqual({ ok: false, error: { kind: "unavailable" } });
+    expect(api.listOfficesCalls).toBe(2);
+  });
+
+  it("ferme un bureau vide : il disparaît de l'état avec son effectif, sans recharger", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    expect(await session.closeOffice("b")).toEqual({ ok: true, value: undefined });
+    const state = session.getState();
+    expect(state.offices.map((office) => office.id)).toEqual(["a"]);
+    expect(Object.keys(state.agentsByOffice)).toEqual(["a"]);
+    expect(api.listOfficesCalls).toBe(1);
+    expect(selectFreeSlots(state).some((slot) => slot.x === 1 && slot.y === 0)).toBe(false);
+  });
+
+  it("revient à la vue d'ensemble quand le bureau fermé était ciblé, et garde un autre ciblage", async () => {
+    const { session } = setup(two);
+    await session.load();
+    session.focusOffice("b");
+    await session.closeOffice("b");
+    expect(session.getState().focusedOfficeId).toBeNull();
+
+    const other = setup({
+      offices: [officeFixture({ id: "a" }), officeFixture({ id: "b", slot: { x: 1, y: 0 } })],
+    });
+    await other.session.load();
+    other.session.focusOffice("a");
+    await other.session.closeOffice("b");
+    expect(other.session.getState().focusedOfficeId).toBe("a");
+  });
+
+  it("refuse la fermeture d'un bureau qui a des agents, sans appel", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    const result = await session.closeOffice("a");
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "office_not_empty" },
+    });
+    expect(api.closed).toEqual([]);
+    expect(session.getState().offices).toHaveLength(2);
+  });
+
+  it("relit la liste quand le serveur refuse : un agent est arrivé depuis un autre onglet", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    api.agents.push(agentFixture({ id: "2", officeId: "b" }));
+    const result = await session.closeOffice("b");
+    expect(result).toMatchObject({ ok: false, error: { code: "office_not_empty" } });
+    expect(session.getState().agentsByOffice["b"]?.map((agent) => agent.id)).toEqual(["2"]);
+    expect(session.getState().offices).toHaveLength(2);
   });
 });
