@@ -71,6 +71,37 @@ describe("ChangeBridgePort", () => {
     expect(store.saved.port).toBeNull();
   });
 
+  it("le port réellement utilisé fait foi, pas le port enregistré (stockage indisponible)", () => {
+    // localStorage indisponible : rien n'est jamais enregistré, `load()` renvoie le port par défaut.
+    const silent = new InMemoryPairingStore();
+    silent.save = () => {};
+    silent.savePort = () => {};
+    const endpoint = new FakeBridgeEndpoint();
+    const port = new ChangeBridgePort(connection, silent, endpoint);
+    new ConnectToBridge(connection, silent, endpoint).execute("tok", 4317);
+    port.execute(4500);
+    expect(transport.last.url).toBe("ws://bridge.test:4500");
+    const opened = transport.connections.length;
+    expect(port.execute(4317)).toBe(4317);
+    expect(transport.connections).toHaveLength(opened + 1);
+    expect(transport.last.url).toBe("ws://bridge.test:4317");
+    // Port déjà utilisé : toujours sans effet.
+    expect(port.execute(4317)).toBe(4317);
+    expect(transport.connections).toHaveLength(opened + 1);
+  });
+
+  it("connexion refusée : le port est retenu mais le code refusé n'est pas renvoyé", () => {
+    connect.execute("mauvais", 4317);
+    transport.last.open();
+    transport.last.serverClose(4001);
+    expect(connection.state.status).toBe("rejected");
+    const opened = transport.connections.length;
+    expect(changePort.execute(4500)).toBe(4500);
+    expect(store.saved.port).toBe(4500);
+    expect(transport.connections).toHaveLength(opened);
+    expect(connection.state.status).toBe("rejected");
+  });
+
   it.each([0, 70000, 12.5, Number.NaN])("port invalide %s : refusé, rien ne change", (port) => {
     connect.execute("tok", 4317);
     const opened = transport.connections.length;

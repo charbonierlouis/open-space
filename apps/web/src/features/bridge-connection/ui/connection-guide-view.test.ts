@@ -12,7 +12,9 @@ import {
   connectionStatus,
   copyToClipboard,
   guideFooterAction,
+  guideFooterLabel,
   guideSteps,
+  suggestsAdvancedSettings,
   shouldShowSafariHint,
   tokenTooLongMessage,
   type ConnectionStatusMessage,
@@ -197,11 +199,21 @@ describe("guideSteps", () => {
 });
 
 describe("pied du guide", () => {
-  it("« Relier » tant que non relié, « Déconnecter » une fois relié", () => {
+  it("« Relier » à l'arrêt ou après un refus ; l'arrêt est proposé dans tout état avec une connexion", () => {
     expect(guideFooterAction(state({ status: "idle" }))).toBe("connect");
     expect(guideFooterAction(state({ status: "rejected" }))).toBe("connect");
+    expect(guideFooterAction(state({ status: "connecting" }))).toBe("disconnect");
+    expect(guideFooterAction(state({ status: "disconnected", attempt: 2 }))).toBe("disconnect");
     expect(guideFooterAction(state({ status: "connected" }))).toBe("disconnect");
     expect(GUIDE_FOOTER_ACTIONS).toEqual({ connect: "Relier", disconnect: "Déconnecter" });
+  });
+
+  it("libellé de l'arrêt : « Arrêter d'essayer » pendant les tentatives, « Déconnecter » une fois relié", () => {
+    expect(guideFooterLabel(state({ status: "idle" }))).toBe("Relier");
+    expect(guideFooterLabel(state({ status: "rejected" }))).toBe("Relier");
+    expect(guideFooterLabel(state({ status: "connecting" }))).toBe("Arrêter d'essayer");
+    expect(guideFooterLabel(state({ status: "disconnected" }))).toBe("Arrêter d'essayer");
+    expect(guideFooterLabel(state({ status: "connected" }))).toBe("Déconnecter");
   });
 
   it("« Relier » demande un code non vide et de taille raisonnable", () => {
@@ -306,5 +318,30 @@ describe("shouldShowSafariHint", () => {
     expect(shouldShowSafariHint(state({ status: "connected", attempt: 1 }), true, "https:")).toBe(
       false,
     );
+  });
+});
+
+describe("renvoi vers les réglages avancés", () => {
+  it.each(REASONS)("raison %s : renvoi dès la 3e tentative, pas avant", (rejection) => {
+    const early = connectionStatus(state({ status: "disconnected", attempt: 2, rejection }), {
+      hasToken: true,
+    });
+    const repeated = connectionStatus(state({ status: "disconnected", attempt: 3, rejection }), {
+      hasToken: true,
+    });
+    expect(early.text).not.toContain("Réglages avancés");
+    expect(repeated.text).toContain("Toujours introuvable ? Voir Réglages avancés.");
+    expect(suggestsAdvancedSettings(state({ status: "disconnected", attempt: 2, rejection }))).toBe(
+      false,
+    );
+    expect(suggestsAdvancedSettings(state({ status: "disconnected", attempt: 3, rejection }))).toBe(
+      true,
+    );
+  });
+
+  it("jamais hors reconnexion (connecté, refusé, inactif, en cours)", () => {
+    for (const status of ["idle", "connecting", "connected", "rejected"] as const) {
+      expect(suggestsAdvancedSettings(state({ status, attempt: 5 }))).toBe(false);
+    }
   });
 });
