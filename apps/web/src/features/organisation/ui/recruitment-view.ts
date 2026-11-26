@@ -50,6 +50,18 @@ export function agencyAvailability(status: OrganisationStatus): {
   }
 }
 
+/**
+ * Ce que montre la boutique : le message d'indisponibilité, ou son contenu. L'étape d'embauche reste
+ * montée pendant l'embauche et tant qu'elle porte une erreur (une base qui tombe pendant l'embauche
+ * ne doit pas faire perdre le message d'échec).
+ */
+export function shopScreen(
+  availability: { enabled: boolean },
+  state: { hiring: boolean; hireError: boolean },
+): "content" | "unavailable" {
+  return availability.enabled || state.hiring || state.hireError ? "content" : "unavailable";
+}
+
 /** Durée d'affichage de la bulle « a rejoint l'équipe ». */
 export const JOINED_TOAST_MS = 5000;
 

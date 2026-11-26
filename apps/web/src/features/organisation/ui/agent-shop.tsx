@@ -7,7 +7,7 @@ import type { Agent } from "../domain/agent";
 import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
 import { HireStep } from "./hire-step";
 import { useOrganisation } from "./organisation-provider";
-import { agencyAvailability } from "./recruitment-view";
+import { agencyAvailability, shopScreen } from "./recruitment-view";
 import { ShopCatalogue } from "./shop-catalogue";
 import type { ShopFilter } from "./shop-view";
 
@@ -27,14 +27,16 @@ export function AgentShop({
   const uid = useId();
   const [step, setStep] = useState<string | null>(null);
   const [filter, setFilter] = useState<ShopFilter>("all");
+  // L'étape porte un message d'échec : elle reste montée même si la base devient indisponible.
+  const [hireError, setHireError] = useState(false);
   const availability = agencyAvailability(status);
   const profile = step === null ? undefined : findRecruitmentProfile(step);
   const buttonId = (profileId: string) => `${uid}-hire-${profileId}`;
   const titleId = `${uid}-hire-title`;
 
-  // Une embauche est en cours : l'étape reste montée (elle porte le résultat) même si la base devient
-  // indisponible entre-temps.
-  if (!availability.enabled && !hiring) {
+  // Une embauche est en cours (ou a échoué) : l'étape reste montée (elle porte le résultat) même si la
+  // base devient indisponible entre-temps.
+  if (shopScreen(availability, { hiring, hireError }) === "unavailable") {
     return (
       <div className="flex flex-col items-start gap-2 text-sm text-amber-800">
         <p role="status">{availability.message}</p>
@@ -59,11 +61,15 @@ export function AgentShop({
           profile={profile}
           titleId={titleId}
           onBack={() => {
-            flushSync(() => setStep(null));
+            flushSync(() => {
+              setStep(null);
+              setHireError(false);
+            });
             document.getElementById(buttonId(profile.id))?.focus();
           }}
           onBuild={onBuild}
           onHired={onHired}
+          onErrorChange={setHireError}
         />
       ) : (
         <ShopCatalogue

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
@@ -10,10 +10,13 @@ import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { CapabilityList } from "./capability-list";
 import {
   hireButtonLabel,
+  explicitChoice,
   hireButtonShortLabel,
+  hireStepEscape,
   hireStepTitle,
   installsLine,
   permissionReminder,
+  preselectedOffice,
   seatChoices,
   seatNotice,
   selectedOffice,
@@ -33,6 +36,7 @@ export function HireStep({
   onBack,
   onBuild,
   onHired,
+  onErrorChange,
 }: {
   profile: RecruitmentProfile;
   /** Id du titre de l'étape : la boutique y pose le focus à l'aller. */
@@ -43,6 +47,8 @@ export function HireStep({
   onBuild: () => void;
   /** L'agent est embauché : la coque ferme la fenêtre, cible le bureau et annonce l'arrivée. */
   onHired: (agent: Agent, officeId: Id) => void;
+  /** L'étape porte (ou non) un message d'échec : la boutique la garde montée tant qu'elle en porte un. */
+  onErrorChange?: (failed: boolean) => void;
 }) {
   const { offices, agentsByOffice, focusedOffice, hireAgent } = useOrganisation();
   const uid = useId();
@@ -53,9 +59,24 @@ export function HireStep({
   const card = shopCards([profile])[0]!;
   const name = profile.draft.name;
   const choices = seatChoices(offices, agentsByOffice);
-  const selected = selectedOffice(choices, picked, focusedOffice?.id ?? null);
+  // Bureau présélectionné à l'ouverture : mémorisé, c'est un choix explicite (pas de bascule silencieuse).
+  const [initial] = useState(() => preselectedOffice(choices, focusedOffice?.id ?? null));
+  const chosen = explicitChoice(picked, initial);
+  const selected = selectedOffice(choices, chosen, focusedOffice?.id ?? null);
   const selectedName = choices.find((choice) => choice.id === selected)?.name ?? null;
-  const notice = selected === null ? seatNotice(choices, picked, name) : null;
+  const notice = selected === null ? seatNotice(choices, chosen, name) : null;
+
+  useEffect(() => {
+    onErrorChange?.(error !== null);
+  }, [error, onErrorChange]);
+
+  // Échap revient au catalogue : la fenêtre (le <dialog>) reste ouverte ; ignoré pendant l'embauche.
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (hireStepEscape({ pending }) === "back") onBack();
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -79,6 +100,7 @@ export function HireStep({
   return (
     <form
       onSubmit={(event) => void submit(event)}
+      onKeyDown={escape}
       aria-labelledby={titleId}
       className="flex flex-col gap-5 text-left"
     >

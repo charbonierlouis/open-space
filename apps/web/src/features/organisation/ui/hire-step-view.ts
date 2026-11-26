@@ -52,6 +52,20 @@ export function preselectedOffice(
   return (open.find((choice) => choice.id === focusedOfficeId) ?? open[0])?.id ?? null;
 }
 
+/**
+ * Le choix retenu : le clic de l'utilisateur, sinon le bureau présélectionné à l'ouverture de l'étape.
+ * Mémorisé, il compte comme un choix explicite : s'il se remplit, `selectedOffice` ne bascule pas
+ * silencieusement vers un autre bureau.
+ */
+export function explicitChoice(picked: Id | null, initial: Id | null): Id | null {
+  return picked ?? initial;
+}
+
+/** Échap dans l'étape : retour au catalogue (la fenêtre reste ouverte), ignoré pendant l'embauche. */
+export function hireStepEscape(state: { pending: boolean }): "back" | "ignore" {
+  return state.pending ? "ignore" : "back";
+}
+
 /** Le choix de l'utilisateur tant que son bureau a de la place ; sinon la présélection. */
 export function selectedOffice(
   choices: readonly SeatChoice[],
@@ -129,5 +143,5 @@ export function permissionReminder(name: string, capabilities: readonly Capabili
   if (actions.length === 0) {
     return `${name} a pour consigne de lire sans rien modifier : toute autre action demande d'abord votre accord.`;
   }
-  return `${name} lèvera la main avant ${actions.join(" ou ")} : rien ne se fait sans votre accord.`;
+  return `${name} lèvera la main avant ${actions.join(" ou ")} : vous gardez la main sur ces actions.`;
 }

@@ -1464,17 +1464,17 @@ sont ceux de #12 : aucun changement de protocole, d'API ni de schéma.
 - **Logique d'affichage, modules purs testés** : `shop-view.ts` (`shopCards`, `capabilitiesTitle` « Ce qu'elle / il sait faire »,
   `SHOP_FILTERS`, `filterCards`, `filterAnnouncement`, `showCreateCard`, légendes), `hire-step-view.ts` (`seatChoices` : pastilles de postes occupés à
   la couleur de l'agent et libres en creux, bureau complet ; `preselectedOffice` / `selectedOffice` ; `seatNotice`,
-  `permissionReminder` qui n'annonce « lèvera la main avant de modifier… » que pour ce qui demande vraiment avant, et
+  `permissionReminder` qui n'annonce « lèvera la main avant de modifier un fichier ou de lancer une commande : vous gardez la main sur ces actions. » que pour ce qui demande vraiment avant (jamais « rien ne se fait sans votre accord » : la lecture se fait sans demander et une commande approuvée a vos droits), `explicitChoice` (le bureau présélectionné à l'ouverture est mémorisé et compte comme un choix explicite : s'il se remplit, aucune bascule silencieuse, « vient d'être complet »), `hireStepEscape`, et
   dit pour la lecture seule : « Rose a pour consigne de lire sans rien modifier : toute autre action demande d'abord
   votre accord. » (une consigne donnée à l'agent, pas une restriction technique ; bouton « Embaucher X dans « Bureau »
-  » et sa version courte mobile ; titres et libellés), `recruitment-view.ts` (réduit à `attemptHire`,
+  » et sa version courte mobile ; titres et libellés), `recruitment-view.ts` (réduit à `attemptHire`, `shopScreen`,
   `describeHireFailure`, `agencyAvailability`, `joinedTeamMessage`, `JOINED_TOAST_MS`). Disparus avec l'ancienne
   présentation : `profileCard`, `officeChoices` (liste déroulante), `isRecruitDisabled`, `hireErrorPlacement`,
   `panelHireError`, `hireSuccessMessage` (il n'y a plus qu'un formulaire visible à la fois, et la fermeture est bloquée
   pendant l'embauche : l'échec s'affiche toujours dans l'étape, sans zone de repli).
-- **Composants** (`ui/`) : `agent-shop.tsx` (étape courante et **filtre** (remonté ici : conservé au retour), focus : titre de l'étape (id) à l'aller, bouton « Embaucher X » au retour ; base indisponible : message `role="status"` + « Réessayer », aucun bouton d'embauche, sauf si une embauche est en cours : l'étape reste montée et porte le résultat), `shop-catalogue.tsx` (filtres en
+- **Composants** (`ui/`) : `agent-shop.tsx` (étape courante et **filtre** (remonté ici : conservé au retour), focus : titre de l'étape (id) à l'aller, bouton « Embaucher X » au retour ; base indisponible : message `role="status"` + « Réessayer », aucun bouton d'embauche, sauf si une embauche est en cours **ou si l'étape porte une erreur d'embauche** (`shopScreen`) : l'étape reste montée et porte le résultat, même si la base tombe pendant l'embauche), `shop-catalogue.tsx` (filtres en
   pilules `aria-pressed`, légende de la main (masquée sous 640 px : aucune main dans les cartes compactes), grille, carte « Créer mon agent » désactivée « Bientôt » jusqu'à #13,
-  visible seulement dans « Tous »), `hire-step.tsx` (cartes radio natives, bouton pointillé « Ouvrir un nouveau
+  visible seulement dans « Tous »), `hire-step.tsx` (**Échap** : retour au catalogue (`onBack`, focus sur « Embaucher X »), ignoré pendant l'embauche, `preventDefault` + `stopPropagation` : le `<dialog>` reste ouvert ; cartes radio natives, bouton pointillé « Ouvrir un nouveau
   bureau » qui ouvre `build`, encadré ambre, erreur en `role="alert"` avec focus ; message `role="status"` quand le bureau choisi vient d'être complet (aucune bascule silencieuse : plus de bureau choisi, bouton désactivé) ; bouton relié au rappel ambre par `aria-describedby` ; pastilles libres à bordure ≥ 3:1), `capability-list.tsx` (✓ vert ;
   main ambre + texte masqué « vous demande avant » : l'icône seule ne porte aucun sens).
 - **Légende honnête de #12 conservée** : pied de boutique « Tout outil autre que la lecture demande votre accord, à
@@ -1482,7 +1482,7 @@ sont ceux de #12 : aucun changement de protocole, d'API ni de schéma.
   les commandes dans l'encadré de l'étape 2 pour les profils qui lancent des commandes.
 - **Après l'embauche** (`AppShell.agentHired`) : fenêtre fermée, `focusOffice(bureau)` (caméra), bulle « <nom final> a rejoint l'équipe » (le nom vient du serveur : « Rose (2) »), **écrite une fois la fenêtre fermée** (une fenêtre modale couvrirait l'annonce). La bulle est une région `role="status"` propre, toujours
   montée (annonce fiable), hors de la région des annonces de connexion ; elle disparaît seule après 5 s
-  (`JOINED_TOAST_MS`) et se place **sous la pilule du bureau ciblé à toutes les largeurs** (elle la recouvrait entre 640 et 1024 px). Le focus revient au
+  (`JOINED_TOAST_MS`) et se place **sous la pilule du bureau ciblé à toutes les largeurs** (elle la recouvrait entre 640 et 1024 px). La bulle est **consommée une seule fois** (`joined-toast.ts`, `toastAfterPanelChange`) : l'ouverture d'une autre fenêtre ou la fin du délai l'efface, elle ne revient pas (et n'est pas réannoncée) à la fermeture d'une fenêtre ouverte plus tard. Le focus revient au
   bouton Boutique.
 - **Mobile** (< 640 px) : feuille du bas (`ModalWindow`), cartes en liste compacte (avatar, prénom, métier, « Embaucher »
   dont le nom accessible garde le prénom), filtres qui défilent horizontalement, description et capacités dans l'étape 2 (la description n'y est visible que sous 640 px, les cartes compactes ne la montrent pas ; les capacités le sont à toutes les largeurs), bouton d'embauche collant en bas (texte court « Embaucher X · Bureau » (le nom accessible suit le texte visible)).

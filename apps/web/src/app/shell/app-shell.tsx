@@ -31,6 +31,7 @@ import {
   type OpenPanel,
   type PanelId,
 } from "./open-panel";
+import { toastAfterPanelChange, type JoinedToast } from "./joined-toast";
 import { ShellHeader } from "./shell-header";
 
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
@@ -100,7 +101,7 @@ export function AppShell() {
   // Bulle « X a rejoint l'équipe » : disparaît seule, sans toucher aux autres annonces.
   // L'embauche est faite : le message n'est écrit qu'une fois la fenêtre fermée (une fenêtre modale
   // couvre le reste de la page : un message écrit avant ne serait pas annoncé).
-  const [arrived, setArrived] = useState<{ id: string; message: string } | null>(null);
+  const [arrived, updateArrived] = useReducer(toastAfterPanelChange, null as JoinedToast | null);
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
@@ -139,7 +140,10 @@ export function AppShell() {
     setCreateAt(null);
     dispatch({ type: "close" });
     focusOffice(officeId);
-    setArrived({ id: agent.id, message: joinedTeamMessage(agent.name) });
+    updateArrived({
+      type: "hired",
+      toast: { id: agent.id, message: joinedTeamMessage(agent.name) },
+    });
   };
 
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
@@ -178,12 +182,15 @@ export function AppShell() {
   const joined = openPanel === null ? arrived : null;
   useEffect(() => {
     if (joined === null) return;
-    const timer = setTimeout(() => setArrived(null), JOINED_TOAST_MS);
+    const timer = setTimeout(() => updateArrived({ type: "expired" }), JOINED_TOAST_MS);
     return () => clearTimeout(timer);
   }, [joined]);
 
   useEffect(() => {
     openPanelRef.current = openPanel;
+    // La bulle est consommée une fois : une autre fenêtre qui s'ouvre l'efface (sinon elle reviendrait
+    // à la fermeture de cette fenêtre).
+    if (openPanel !== null) updateArrived({ type: "panel-opened" });
   }, [openPanel]);
 
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
