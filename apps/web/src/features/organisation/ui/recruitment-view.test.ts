@@ -3,6 +3,7 @@ import { agentFixture } from "../../../testing/organisation-fixtures";
 import { err, ok } from "../domain/result";
 import {
   agencyAvailability,
+  shopScreen,
   attemptHire,
   describeHireFailure,
   JOINED_TOAST_MS,
@@ -66,5 +67,22 @@ describe("bulle « a rejoint l'équipe » (#45)", () => {
   it("disparaît seule après quelques secondes", () => {
     expect(JOINED_TOAST_MS).toBeGreaterThanOrEqual(3000);
     expect(JOINED_TOAST_MS).toBeLessThanOrEqual(10000);
+  });
+});
+
+describe("shopScreen : étape montée ou message d'indisponibilité (#45)", () => {
+  const ready = agencyAvailability("ready");
+  const down = agencyAvailability("unavailable");
+  it("boutique prête : le contenu", () => {
+    expect(shopScreen(ready, { hiring: false, hireError: false })).toBe("content");
+  });
+  it("base indisponible sans embauche : le message", () => {
+    expect(shopScreen(down, { hiring: false, hireError: false })).toBe("unavailable");
+  });
+  it("embauche en cours : l'étape reste montée", () => {
+    expect(shopScreen(down, { hiring: true, hireError: false })).toBe("content");
+  });
+  it("embauche échouée parce que la base tombe : l'étape reste montée tant qu'elle porte l'erreur", () => {
+    expect(shopScreen(down, { hiring: false, hireError: true })).toBe("content");
   });
 });

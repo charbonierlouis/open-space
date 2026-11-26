@@ -4,6 +4,8 @@ import { findRecruitmentProfile, profileCapabilities } from "../domain/recruitme
 import {
   hireButtonLabel,
   hireButtonShortLabel,
+  explicitChoice,
+  hireStepEscape,
   hireStepTitle,
   installsLine,
   permissionReminder,
@@ -118,24 +120,29 @@ describe("textes de l'étape « Où va travailler X ? »", () => {
   });
 });
 
-describe("permissionReminder : rien ne se fait sans accord, sans promettre ce que le profil ne fait pas", () => {
+describe("permissionReminder : honnête sur ce qui demande l'accord, sans promettre ce que le profil ne fait pas", () => {
   const reminder = (id: string, name: string) =>
     permissionReminder(name, profileCapabilities(findRecruitmentProfile(id)!));
 
   it("modifier et commandes", () => {
     expect(reminder("frontend-developer", "Camille")).toBe(
-      "Camille lèvera la main avant de modifier un fichier ou de lancer une commande : rien ne se fait sans votre accord.",
+      "Camille lèvera la main avant de modifier un fichier ou de lancer une commande : vous gardez la main sur ces actions.",
     );
   });
   it("modifier seulement", () => {
     expect(reminder("documentation-writer", "Dorothée")).toBe(
-      "Dorothée lèvera la main avant de modifier un fichier : rien ne se fait sans votre accord.",
+      "Dorothée lèvera la main avant de modifier un fichier : vous gardez la main sur ces actions.",
     );
   });
   it("commandes seulement", () => {
     expect(reminder("qa-tester", "Quentin")).toBe(
-      "Quentin lèvera la main avant de lancer une commande : rien ne se fait sans votre accord.",
+      "Quentin lèvera la main avant de lancer une commande : vous gardez la main sur ces actions.",
     );
+  });
+  it("ne promet pas que « rien ne se fait » sans accord (la lecture se fait sans demander)", () => {
+    for (const id of ["frontend-developer", "documentation-writer", "qa-tester"]) {
+      expect(reminder(id, "Paul")).not.toMatch(/rien ne se fait/);
+    }
   });
   it("lecture seule : ne promet pas de modifier", () => {
     const text = reminder("reviewer", "Rose");
@@ -152,7 +159,7 @@ describe("permissionReminder : rien ne se fait sans accord, sans promettre ce qu
       { kind: "commands", asksFirst: true },
     ] as const;
     expect(permissionReminder("Paul", capabilities)).toBe(
-      "Paul lèvera la main avant de lancer une commande : rien ne se fait sans votre accord.",
+      "Paul lèvera la main avant de lancer une commande : vous gardez la main sur ces actions.",
     );
   });
   it("tout est autorisé d'avance : ne promet ni main levée ni lecture seule", () => {
@@ -169,7 +176,7 @@ describe("permissionReminder : rien ne se fait sans accord, sans promettre ce qu
         { kind: "other", asksFirst: true },
       ]),
     ).toBe(
-      "Paul lèvera la main avant d'effectuer une autre action : rien ne se fait sans votre accord.",
+      "Paul lèvera la main avant d'effectuer une autre action : vous gardez la main sur ces actions.",
     );
   });
 });
@@ -197,5 +204,41 @@ describe("seatNotice : pourquoi aucun bureau n'est choisi", () => {
     expect(seatNotice([], null, "Rose")).toBe(
       "Aucun bureau n'a de poste libre : ouvrez un nouveau bureau pour accueillir Rose.",
     );
+  });
+});
+
+describe("explicitChoice : le bureau présélectionné compte comme un choix (#45)", () => {
+  it("le choix de l'utilisateur prime sur la présélection d'ouverture", () => {
+    expect(explicitChoice("c", "b")).toBe("c");
+  });
+  it("sans clic, la présélection mémorisée à l'ouverture est le choix", () => {
+    expect(explicitChoice(null, "b")).toBe("b");
+  });
+  it("rien à l'ouverture et aucun clic : pas de choix", () => {
+    expect(explicitChoice(null, null)).toBeNull();
+  });
+
+  const full = seatChoices(offices, {
+    ...roster,
+    b: [...roster.b, agent("b", 1, "#1"), agent("b", 2, "#2"), agent("b", 3, "#3")],
+  });
+  it("le bureau présélectionné (non cliqué) qui se remplit : aucune bascule silencieuse", () => {
+    const opening = seatChoices(offices, roster);
+    const initial = preselectedOffice(opening, null);
+    expect(initial).toBe("b");
+    const chosen = explicitChoice(null, initial);
+    expect(selectedOffice(full, chosen, null)).toBeNull();
+    expect(seatNotice(full, chosen, "Rose")).toBe(
+      "« Beta » vient d'être complet : choisissez un autre bureau.",
+    );
+  });
+});
+
+describe("hireStepEscape : Échap dans l'étape « Où va travailler X ? »", () => {
+  it("revient au catalogue", () => {
+    expect(hireStepEscape({ pending: false })).toBe("back");
+  });
+  it("est ignoré pendant l'embauche (la fenêtre reste aussi ouverte)", () => {
+    expect(hireStepEscape({ pending: true })).toBe("ignore");
   });
 });
