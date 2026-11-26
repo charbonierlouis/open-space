@@ -125,6 +125,13 @@ describe("HttpOrganisationApi — lectures", () => {
       { offices: [{ ...officeDto, slot: { x: "1", y: 0 } }] },
       { offices: [{ ...officeDto, ambiance: "marbre" }] },
       { offices: [{ ...officeDto, ambiance: undefined }] },
+      { offices: [officeDto, { ...officeDto, id: "autre-id" }] },
+      {
+        offices: [
+          { ...officeDto, id: "id-a" },
+          { ...officeDto, id: "id-b" },
+        ],
+      },
       { offices: [null] },
       null,
     ];

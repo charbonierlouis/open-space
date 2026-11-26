@@ -261,6 +261,8 @@ describe("bureaux", () => {
       await post(deps, officeBody);
       const auto = await json(await post(deps, officeBody));
       expect(auto.office.slot).toEqual({ x: 0, y: -1 });
+      const third = await json(await post(deps, officeBody));
+      expect(third.office.slot).toEqual({ x: -1, y: 0 });
       const chosen = await json(
         await post(deps, { ...officeBody, slot: { x: 1, y: 0 }, ambiance: "gaming" }),
       );

@@ -38,14 +38,27 @@ describe("OpenOffice", () => {
       });
     });
 
-    it("sans emplacement demandé, prend le premier emplacement libre voisin (y puis x)", async () => {
+    it("sans emplacement demandé, prend le premier emplacement libre voisin (étage compact)", async () => {
       const world = createOrganisationWorld();
       const open = new OpenOffice(...world.deps);
       await open.execute(input);
       const second = await open.execute(input);
       const third = await open.execute(input);
       expect(second).toMatchObject({ ok: true, value: { slot: { x: 0, y: -1 } } });
-      expect(third).toMatchObject({ ok: true, value: { slot: { x: 0, y: -2 } } });
+      expect(third).toMatchObject({ ok: true, value: { slot: { x: -1, y: 0 } } });
+    });
+
+    it("ouvrir, fermer, rouvrir : l'emplacement libéré est réutilisé", async () => {
+      const world = createOrganisationWorld();
+      const open = new OpenOffice(...world.deps);
+      await open.execute(input);
+      const second = await open.execute(input);
+      if (!second.ok) throw new Error("bureau attendu");
+      await world.uow.run((tx) => tx.offices.delete(second.value.id));
+      const reopened = await open.execute(input);
+      expect(reopened).toMatchObject({ ok: true, value: { slot: { x: 0, y: -1 } } });
+      const asked = await open.execute({ ...input, slot: { x: 1, y: 0 } });
+      expect(asked).toMatchObject({ ok: true, value: { slot: { x: 1, y: 0 } } });
     });
 
     it("accepte un emplacement voisin et une ambiance demandés", async () => {

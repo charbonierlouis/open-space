@@ -128,6 +128,18 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("ouvrir, fermer, rouvrir au même emplacement : la cellule libérée est réutilisable", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          await offices.save(officeFixture());
+          await offices.save(officeFixture({ id: uid("office-2"), slot: { x: 1, y: 0 } }));
+          await offices.delete(uid("office-2"));
+          await offices.save(officeFixture({ id: uid("office-3"), slot: { x: 1, y: 0 } }));
+          expect(await offices.count()).toBe(2);
+          expect((await offices.get(uid("office-3")))?.slot).toEqual({ x: 1, y: 0 });
+        });
+      });
+
       it("une mise à jour du même bureau garde son emplacement sans conflit", async () => {
         const uow = await create();
         await uow.run(async ({ offices }) => {

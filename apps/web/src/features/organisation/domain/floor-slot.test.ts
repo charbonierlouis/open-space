@@ -62,17 +62,38 @@ describe("FloorSlot", () => {
 });
 
 describe("freeSlots (cellules voisines non occupées)", () => {
+  it("ordre : distance de Manhattan à l'origine, puis y, puis x (étage compact)", () => {
+    expect(freeSlots([at(0, 0), at(0, -1)])).toEqual([
+      at(-1, 0),
+      at(1, 0),
+      at(0, 1),
+      at(0, -2),
+      at(-1, -1),
+      at(1, -1),
+    ]);
+  });
+
+  it("les créations successives sans demande forment un étage compact, pas une colonne", () => {
+    const occupied: FloorSlot[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const next = chooseSlot(occupied);
+      if (!next.ok) throw new Error("emplacement attendu");
+      occupied.push(next.value);
+    }
+    expect(occupied).toEqual([at(0, 0), at(0, -1), at(-1, 0), at(1, 0), at(0, 1)]);
+  });
+
   it("étage vide : seule l'origine est libre (le tout premier bureau)", () => {
     expect(freeSlots([])).toEqual([at(0, 0)]);
   });
 
-  it("un bureau : ses quatre voisins, triés par y puis x", () => {
+  it("un bureau : ses quatre voisins (même distance), triés par y puis x", () => {
     expect(freeSlots([at(0, 0)])).toEqual([at(0, -1), at(-1, 0), at(1, 0), at(0, 1)]);
   });
 
   it("exclut les cellules occupées et ne répète pas une cellule voisine de deux bureaux", () => {
     const slots = freeSlots([at(0, 0), at(1, 0)]);
-    expect(slots).toEqual([at(0, -1), at(1, -1), at(-1, 0), at(2, 0), at(0, 1), at(1, 1)]);
+    expect(slots).toEqual([at(0, -1), at(-1, 0), at(0, 1), at(1, -1), at(2, 0), at(1, 1)]);
     expect(slots).toHaveLength(6);
   });
 
@@ -126,6 +147,16 @@ describe("chooseSlot (emplacement d'un nouveau bureau)", () => {
       ok: false,
       error: { code: "slot_not_adjacent" },
     });
+  });
+
+  it("sans demande et étage plein : floor_full (pas slot_not_adjacent), message clair", () => {
+    const full: FloorSlot[] = [];
+    for (let x = -MAX_SLOT_COORDINATE; x <= MAX_SLOT_COORDINATE; x += 1) {
+      for (let y = -MAX_SLOT_COORDINATE; y <= MAX_SLOT_COORDINATE; y += 1) full.push(at(x, y));
+    }
+    const result = chooseSlot(full);
+    expect(result).toMatchObject({ ok: false, error: { code: "floor_full" } });
+    if (!result.ok) expect(result.error.message).toMatch(/étage.*plein|plus aucun emplacement/i);
   });
 
   it("refuse un emplacement hors de l'étage (invalid)", () => {
