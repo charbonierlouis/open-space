@@ -3,11 +3,13 @@ import { agentFixture, officeFixture } from "../../../testing/organisation-fixtu
 import { findRecruitmentProfile, profileCapabilities } from "../domain/recruitment-catalogue";
 import {
   hireButtonLabel,
+  hireButtonShortLabel,
   hireStepTitle,
   installsLine,
   permissionReminder,
   preselectedOffice,
   seatChoices,
+  seatNotice,
   selectedOffice,
 } from "./hire-step-view";
 
@@ -46,8 +48,8 @@ describe("seatChoices : les bureaux en cartes radio avec pastilles de postes", (
   });
 
   it("un bureau complet est grisé (désactivé) et se dit « Complet »", () => {
-    expect(choices[0]).toMatchObject({ full: true, freeLabel: "Complet", freeSeats: 0 });
-    expect(choices[1]).toMatchObject({ full: false, freeLabel: "3 postes libres", freeSeats: 3 });
+    expect(choices[0]).toMatchObject({ full: true, freeLabel: "Complet" });
+    expect(choices[1]).toMatchObject({ full: false, freeLabel: "3 postes libres" });
   });
 
   it("accorde « 1 poste libre » au singulier", () => {
@@ -83,7 +85,7 @@ describe("préselection du bureau", () => {
 
   it("garde le choix de l'utilisateur tant que le bureau a de la place, sinon retombe sur la présélection", () => {
     expect(selectedOffice(choices, "c", null)).toBe("c");
-    expect(selectedOffice(choices, "a", "c")).toBe("c");
+    expect(selectedOffice(choices, "disparu", "c")).toBe("c");
     expect(selectedOffice(choices, "disparu", null)).toBe("b");
     expect(selectedOffice(choices, null, null)).toBe("b");
   });
@@ -97,9 +99,22 @@ describe("textes de l'étape « Où va travailler X ? »", () => {
   });
 
   it("bouton : prénom, bureau choisi, ou attente", () => {
-    expect(hireButtonLabel("Camille", "Studio", false)).toBe("Embaucher Camille au Studio");
+    expect(hireButtonLabel("Camille", "Studio", false)).toBe("Embaucher Camille dans « Studio »");
+    expect(hireButtonLabel("Camille", "Open Space", false)).toBe(
+      "Embaucher Camille dans « Open Space »",
+    );
+    expect(hireButtonLabel("Rose", "Annexe", false)).toBe("Embaucher Rose dans « Annexe »");
     expect(hireButtonLabel("Camille", null, false)).toBe("Embaucher Camille");
     expect(hireButtonLabel("Camille", "Studio", true)).toBe("Embauche en cours…");
+  });
+
+  it("version courte du bouton (mobile) : prénom et bureau", () => {
+    expect(hireButtonShortLabel("Camille", "Open Space", false)).toBe(
+      "Embaucher Camille · Open Space",
+    );
+    expect(hireButtonShortLabel("Rose", "Annexe", false)).toBe("Embaucher Rose · Annexe");
+    expect(hireButtonShortLabel("Rose", null, false)).toBe("Embaucher Rose");
+    expect(hireButtonShortLabel("Rose", "Annexe", true)).toBe("Embauche en cours…");
   });
 });
 
@@ -125,8 +140,55 @@ describe("permissionReminder : rien ne se fait sans accord, sans promettre ce qu
   it("lecture seule : ne promet pas de modifier", () => {
     const text = reminder("reviewer", "Rose");
     expect(text).toBe(
-      "Rose lit votre projet sans rien modifier. Toute autre action demande d'abord votre accord : rien ne se fait sans votre accord.",
+      "Rose a pour consigne de lire sans rien modifier : toute autre action demande d'abord votre accord.",
     );
     expect(text).not.toMatch(/lèvera la main/);
+    expect(text.match(/accord/g)).toHaveLength(1);
+  });
+  it("n'annonce « lèvera la main » que pour ce qui demande avant", () => {
+    const capabilities = [
+      { kind: "read", asksFirst: false },
+      { kind: "edit", asksFirst: false },
+      { kind: "commands", asksFirst: true },
+    ] as const;
+    expect(permissionReminder("Paul", capabilities)).toBe(
+      "Paul lèvera la main avant de lancer une commande : rien ne se fait sans votre accord.",
+    );
+  });
+  it("outil hors des trois familles : « une autre action »", () => {
+    expect(
+      permissionReminder("Paul", [
+        { kind: "read", asksFirst: false },
+        { kind: "other", asksFirst: true },
+      ]),
+    ).toBe(
+      "Paul lèvera la main avant d'effectuer une autre action : rien ne se fait sans votre accord.",
+    );
+  });
+});
+
+describe("seatNotice : pourquoi aucun bureau n'est choisi", () => {
+  const choices = seatChoices(offices, roster);
+
+  it("rien à dire quand le choix est valide ou absent", () => {
+    expect(seatNotice(choices, null, "Rose")).toBeNull();
+    expect(seatNotice(choices, "b", "Rose")).toBeNull();
+    expect(seatNotice(choices, "disparu", "Rose")).toBeNull();
+  });
+
+  it("le bureau choisi vient d'être complet : message, pas de bascule silencieuse", () => {
+    expect(selectedOffice(choices, "a", "c")).toBeNull();
+    expect(seatNotice(choices, "a", "Rose")).toBe(
+      "« Alpha » vient d'être complet : choisissez un autre bureau.",
+    );
+  });
+
+  it("aucun bureau n'a de poste libre : ouvrir un nouveau bureau", () => {
+    expect(seatNotice([choices[0]!], null, "Rose")).toBe(
+      "Aucun bureau n'a de poste libre : ouvrez un nouveau bureau pour accueillir Rose.",
+    );
+    expect(seatNotice([], null, "Rose")).toBe(
+      "Aucun bureau n'a de poste libre : ouvrez un nouveau bureau pour accueillir Rose.",
+    );
   });
 });

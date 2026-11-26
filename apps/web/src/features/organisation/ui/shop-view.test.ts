@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { RECRUITMENT_CATALOGUE, RECRUITMENT_CATEGORIES } from "../domain/recruitment-catalogue";
 import {
   PERMISSION_LEGEND,
   SAFETY_FOOTNOTE,
   SHOP_FILTERS,
   filterAnnouncement,
+  capabilitiesTitle,
   filterCards,
   shopCards,
   showCreateCard,
@@ -41,6 +42,45 @@ describe("shopCards", () => {
     expect(cards[2]!.capabilities.every((capability) => !capability.asksFirst)).toBe(true);
   });
 
+  it("libellés d'interface pour un profil qui demande avant : lire, modifier, lancer des commandes", () => {
+    const profile = RECRUITMENT_CATALOGUE[3]!;
+    expect(shopCards([profile])[0]!.capabilities).toEqual([
+      { kind: "read", label: "Lit votre projet", asksFirst: false },
+      { kind: "commands", label: "Lance les tests", asksFirst: true },
+    ]);
+  });
+
+  it("« Autres actions » (sur demande) pour un outil prévu hors des trois familles", () => {
+    const base = RECRUITMENT_CATALOGUE[2]!;
+    const card = shopCards([{ ...base, expectedApprovalTools: ["WebFetch"] }])[0]!;
+    expect(card.capabilities).toContainEqual({
+      kind: "other",
+      label: "Autres actions",
+      asksFirst: true,
+    });
+  });
+
+  it("n'affiche pas « vous demande avant » pour ce que le profil fait sans demande", () => {
+    const base = RECRUITMENT_CATALOGUE[0]!;
+    const card = shopCards([
+      {
+        ...base,
+        expectedApprovalTools: ["Edit"],
+        draft: { ...base.draft, allowedTools: [...base.draft.allowedTools, "Edit"] },
+      },
+    ])[0]!;
+    expect(card.capabilities.find((capability) => capability.kind === "edit")!.asksFirst).toBe(
+      false,
+    );
+  });
+
+  it("titre « Ce qu'elle sait faire » / « Ce qu'il sait faire » selon le profil", () => {
+    expect(capabilitiesTitle("elle")).toBe("Ce qu'elle sait faire");
+    expect(capabilitiesTitle("il")).toBe("Ce qu'il sait faire");
+    expect(cards[0]!.capabilitiesTitle).toBe("Ce qu'elle sait faire");
+    expect(cards[1]!.capabilitiesTitle).toBe("Ce qu'il sait faire");
+  });
+
   it("garde la mise en garde honnête sur Bash, sous une forme courte, pour les profils qui le prévoient", () => {
     for (const [index, profile] of RECRUITMENT_CATALOGUE.entries()) {
       const plansBash = profile.expectedApprovalTools.includes("Bash");
@@ -63,6 +103,11 @@ describe("filtres par métier", () => {
       ["quality", "Qualité"],
       ["writing", "Rédaction"],
     ]);
+  });
+
+  it("couvre toutes les catégories du catalogue, sans doublon", () => {
+    const ids = SHOP_FILTERS.map((filter) => filter.id).filter((id) => id !== "all");
+    expect([...ids].sort()).toEqual([...RECRUITMENT_CATEGORIES].sort());
   });
 
   it("Tous garde toutes les cartes, une catégorie ne garde que la sienne", () => {
