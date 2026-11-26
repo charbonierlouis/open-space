@@ -5,6 +5,7 @@ import {
   officeFilterChoices,
   reconcileFilter,
   searchEscape,
+  groupEmptyMessage,
   teamEmptyMessage,
   teamGroups,
   type TeamFilter,
@@ -149,5 +150,21 @@ describe("Échap dans la recherche", () => {
 
   it("laisse le tiroir se fermer quand la recherche est vide", () => {
     expect(searchEscape("")).toBe("close");
+  });
+});
+
+describe("constat 6 : le message vide n'apparaît qu'une fois", () => {
+  const groupOf = (filter: TeamFilter) =>
+    teamGroups(offices, roster, filter).find((g) => g.officeId === "c")!;
+
+  it("bureau filtré vide : le message de la liste suffit, pas celui du groupe", () => {
+    const filter: TeamFilter = { query: "", officeId: "c" };
+    const listMessage = teamEmptyMessage(filter, 3, 0);
+    expect(listMessage).not.toBeNull();
+    expect(groupEmptyMessage(groupOf(filter), listMessage)).toBeNull();
+  });
+
+  it("sans filtre, un bureau vide dit qu'il n'a personne", () => {
+    expect(groupEmptyMessage(groupOf(all), null)).toBe("Aucun agent pour l'instant.");
   });
 });

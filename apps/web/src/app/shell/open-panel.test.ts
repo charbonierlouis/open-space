@@ -6,6 +6,7 @@ import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
+  guardPanelAction,
   isDrawer,
   panelReducer,
   TEAM_DRAWER_ID,
@@ -208,5 +209,35 @@ describe("panelReducer : bascule du tiroir (boutons à aria-expanded)", () => {
 
   it("remplace une autre fenêtre ouverte", () => {
     expect(panelReducer("shop", { type: "toggle", panel: "team" })).toBe("team");
+  });
+});
+
+describe("constat 1 : guardPanelAction protège la saisie de la fiche", () => {
+  it("sans modification en attente : l'action s'applique", () => {
+    expect(guardPanelAction("team", { type: "close" }, false)).toBe("apply");
+    expect(guardPanelAction("team", { type: "toggle", panel: "team" }, false)).toBe("apply");
+  });
+
+  it("fermer le tiroir avec des modifications : avertir", () => {
+    expect(guardPanelAction("team", { type: "close" }, true)).toBe("warn");
+  });
+
+  it("un second clic sur Équipe : avertir", () => {
+    expect(guardPanelAction("team", { type: "toggle", panel: "team" }, true)).toBe("warn");
+  });
+
+  it("ouvrir Boutique ou Bureaux à la place du tiroir : avertir", () => {
+    expect(guardPanelAction("team", { type: "open", panel: "shop" }, true)).toBe("warn");
+    expect(guardPanelAction("team", { type: "open", panel: "offices" }, true)).toBe("warn");
+    expect(guardPanelAction("team", { type: "open", panel: "build" }, true)).toBe("warn");
+  });
+
+  it("rouvrir le tiroir déjà ouvert ne change rien : pas d'avertissement", () => {
+    expect(guardPanelAction("team", { type: "open", panel: "team" }, true)).toBe("apply");
+  });
+
+  it("tiroir fermé ou autre fenêtre : jamais d'avertissement", () => {
+    expect(guardPanelAction(null, { type: "open", panel: "shop" }, true)).toBe("apply");
+    expect(guardPanelAction("shop", { type: "close" }, true)).toBe("apply");
   });
 });

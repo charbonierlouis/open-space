@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { countAgents, headerSummary, summaryText, teamButtonLabel } from "./header-summary";
+import {
+  countAgents,
+  headerSummary,
+  summaryText,
+  teamButtonLabel,
+  teamButtonView,
+} from "./header-summary";
 
 describe("countAgents", () => {
   it("additionne les agents de tous les bureaux", () => {
@@ -34,5 +40,18 @@ describe("summaryText", () => {
 describe("teamButtonLabel (le résumé est le bouton « Mon équipe »)", () => {
   it("contient le texte visible, puis dit où il mène", () => {
     expect(teamButtonLabel({ agents: "5 agents" })).toBe("5 agents, Mon équipe");
+  });
+});
+
+describe("constat 5 : le bouton d'équipe existe toujours", () => {
+  it("prêt : le résumé", () => {
+    expect(teamButtonView({ agents: "5 agents" })).toEqual({
+      text: "5 agents",
+      label: "5 agents, Mon équipe",
+    });
+  });
+
+  it("pas prêt : libellé de repli", () => {
+    expect(teamButtonView(null)).toEqual({ text: "Mon équipe", label: "Mon équipe" });
   });
 });

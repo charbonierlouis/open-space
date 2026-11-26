@@ -8,6 +8,8 @@ import {
   COLOR_NAMES,
   describeAgentFailure,
   dismissCopy,
+  effectiveOfficeId,
+  officeSelectValue,
   dismissedMessage,
   dismissEscape,
   failureAfterEdit,
@@ -370,5 +372,75 @@ describe("Échap sur la confirmation d'un renvoi", () => {
 
   it("pendant l'envoi, ne ferme rien et ne renonce pas (le renvoi est parti)", () => {
     expect(dismissEscape(true)).toEqual({ preventDefault: true, cancel: false });
+  });
+});
+
+describe("constat 2 : le bureau affiché est celui qui est envoyé", () => {
+  const offices = [studio, data];
+
+  it("garde l'identifiant choisi s'il existe", () => {
+    expect(effectiveOfficeId("b", ada, offices)).toBe("b");
+    expect(officeSelectValue("b", offices)).toBe("b");
+  });
+
+  it("un bureau disparu : retour au bureau de l'agent", () => {
+    expect(effectiveOfficeId("zzz", ada, offices)).toBe("a");
+    expect(effectiveOfficeId(null, ada, offices)).toBe("a");
+  });
+
+  it("agent sans bureau connu : rien n'est envoyé et la liste affiche le choix vide", () => {
+    const orphan = { ...ada, officeId: "ferme" };
+    const form = {
+      ...formFromAgent(orphan),
+      officeId: effectiveOfficeId("ferme", orphan, offices),
+    };
+    expect(officeSelectValue(form.officeId, offices)).toBe("");
+    expect(pendingChanges(orphan, form).count).toBe(0);
+  });
+});
+
+describe("constat 3 : la couleur enregistrée hors palette reste proposée", () => {
+  it("après un clic sur une autre pastille, la couleur d'origine reste dans la liste", () => {
+    const choices = colorChoices("#3b82f6", "#010203");
+    expect(choices).toHaveLength(AGENT_COLORS.length + 1);
+    expect(choices.at(-1)).toMatchObject({ color: "#010203", selected: false });
+    expect(choices.filter((choice) => choice.selected).map((choice) => choice.color)).toEqual([
+      "#3b82f6",
+    ]);
+  });
+});
+
+describe("constat 4 : un refus qui vise un champ s'affiche sous ce champ", () => {
+  const rejectedOn = (field: string) =>
+    ({ kind: "rejected", code: "validation", message: "Refusé.", field }) as const;
+
+  it("appearance.color vise la couleur", () => {
+    const view = describeAgentFailure(rejectedOn("appearance.color"), "save", "Ada");
+    expect(view.fields).toEqual({ color: "Refusé." });
+    expect(view.message).toBeNull();
+    expect(firstInvalidAgentField(view.fields)).toBe("color");
+  });
+
+  it("name et systemPrompt visent leur champ", () => {
+    expect(describeAgentFailure(rejectedOn("name"), "save", "Ada").fields).toEqual({
+      name: "Refusé.",
+    });
+    expect(describeAgentFailure(rejectedOn("systemPrompt"), "save", "Ada").fields).toEqual({
+      systemPrompt: "Refusé.",
+    });
+  });
+
+  it("un champ non affiché reste un message général", () => {
+    const view = describeAgentFailure(rejectedOn("model"), "save", "Ada");
+    expect(view.fields).toEqual({});
+    expect(view.message).toBe("Refusé.");
+  });
+});
+
+describe("constat 7 : renvoi d'un agent sans bureau connu", () => {
+  it("n'invente pas de bureau", () => {
+    expect(dismissCopy(ada, null).body).toBe(
+      "Son poste sera libéré. L'historique de son travail reste dans le journal.",
+    );
   });
 });
