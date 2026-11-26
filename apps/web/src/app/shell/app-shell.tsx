@@ -15,10 +15,14 @@ import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
 import type { Agent } from "@/features/organisation/domain/agent";
 import { BuildingIcon, DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
+import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
+import { SideDrawer } from "@/shared/ui/side-drawer";
+import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import { OfficeFloor } from "../office-floor";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
@@ -26,7 +30,11 @@ import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
+  guardPanelAction,
+  type PanelAction,
+  isDrawer,
   panelReducer,
+  TEAM_DRAWER_ID,
   PANEL_VIEWS,
   SETTINGS_HELP,
   type OpenPanel,
@@ -130,18 +138,34 @@ export function AppShell() {
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
 
-  const open = (panel: PanelId) => (event: MouseEvent<HTMLElement>) => {
+  // Modifications non enregistrées de la fiche ouverte dans le tiroir, et tentatives de fermeture retenues.
+  const [teamPending, setTeamPending] = useState(false);
+  const [closeAttempt, setCloseAttempt] = useState(0);
+
+  // Garde unique : toute action qui ferait quitter le tiroir passe ici ; avec des modifications en
+  // attente, il reste ouvert et la fiche affiche l'avertissement (comme Échap).
+  const request = (action: PanelAction) => {
+    if (guardPanelAction(openPanel, action, teamPending) === "warn") {
+      setCloseAttempt((count) => count + 1);
+      return false;
+    }
+    dispatch(action);
+    return true;
+  };
+
+  const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
+    // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
+    if (!request({ type: panel === "team" ? "toggle" : "open", panel })) return;
     setTrigger(event.currentTarget);
     setCreateAt(null);
-    dispatch({ type: "open", panel });
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
   // est le bouton Bureaux) : « Construire une pièce » s'ouvre avec cet emplacement présélectionné.
   const createOfficeAt = (slot: FloorSlot) => {
+    if (!request({ type: "open", panel: "build" })) return;
     setTrigger(officesRef.current);
     setCreateAt(slot);
-    dispatch({ type: "open", panel: "build" });
   };
 
   // « Nouveau bureau » (fenêtre Mes bureaux) : même fenêtre, sans emplacement imposé.
@@ -168,6 +192,19 @@ export function AppShell() {
       type: "hired",
       toast: { id: agent.id, message: joinedTeamMessage(agent.name) },
     });
+  };
+
+  // « Embaucher un agent » (tiroir Mon équipe) : la Boutique remplace le tiroir (un seul à la fois) ; à sa
+  // fermeture le focus revient au bouton qui avait ouvert le tiroir.
+  const hireFromTeam = () => {
+    if (!request({ type: "open", panel: "shop" })) return;
+    setCreateAt(null);
+  };
+
+  // « Voir son poste » : la feuille modale cache la scène, elle se ferme (le focus revient au bouton
+  // « Équipe ») ; le tiroir latéral reste ouvert à côté de la scène.
+  const viewPost = () => {
+    if (closesDrawerOnViewPost(drawerMode(viewportWidth))) request({ type: "close" });
   };
 
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
@@ -197,7 +234,11 @@ export function AppShell() {
   // document, à un repli (bouton Bureaux, sinon la page).
   useEffect(() => {
     if (openPanel !== null || trigger === null) return;
-    const target = trigger.isConnected ? trigger : officesRef.current;
+    // Repli : le bouton Bureaux, qui existe à toutes les largeurs.
+    // Un déclencheur masqué (ex. bouton « Équipe » de la barre après un élargissement) ne peut pas
+    // recevoir le focus.
+    const usable = trigger.isConnected && (trigger.checkVisibility?.() ?? true);
+    const target = usable ? trigger : officesRef.current;
     target?.focus();
   }, [openPanel, trigger]);
 
@@ -217,8 +258,13 @@ export function AppShell() {
     if (openPanel !== null) updateArrived({ type: "panel-opened" });
   }, [openPanel]);
 
-  const view = openPanel ? PANEL_VIEWS[openPanel] : null;
-  const icon = openPanel ? PANEL_ICONS[openPanel] : null;
+  const drawerOpen = isDrawer(openPanel);
+  const viewportWidth = useViewportWidth();
+  // Tiroir latéral ouvert : barre d'actions, caméra et pilule se rangent à gauche du tiroir.
+  const layout = drawerOpen ? sideLayout(viewportWidth) : null;
+  const windowPanel = openPanel !== null && !isDrawer(openPanel) ? openPanel : null;
+  const view = windowPanel ? PANEL_VIEWS[windowPanel] : null;
+  const icon = windowPanel ? PANEL_ICONS[windowPanel] : null;
   const blockedReason = closeBlockedReason(openPanel, { hiring, building, officeAction });
 
   return (
@@ -229,15 +275,23 @@ export function AppShell() {
         announceConnection={announcementHost(openPanel) === "header"}
         onOpenConnection={open("connection")}
         onOpenSettings={open("settings")}
+        onOpenTeam={open("team")}
+        teamOpen={drawerOpen}
       />
       {focusedOfficeId !== null && (
-        <div className="pointer-events-none fixed top-[5.25rem] left-6 z-20 flex max-w-[calc(100vw-3rem)] max-sm:left-3 max-sm:max-w-[calc(100vw-1.5rem)]">
+        <div
+          style={layout ? { maxWidth: layout.pillMaxWidth } : undefined}
+          className="pointer-events-none fixed top-[5.25rem] left-6 z-20 flex max-w-[calc(100vw-3rem)] max-sm:left-3 max-sm:max-w-[calc(100vw-1.5rem)]"
+        >
           <div className="pointer-events-auto min-w-0">
             <FocusedOfficePill />
           </div>
         </div>
       )}
-      <div className="fixed right-6 bottom-40 z-20 max-sm:right-3 sm:bottom-6">
+      <div
+        style={layout ? { right: layout.cameraRight, bottom: layout.cameraBottom } : undefined}
+        className="fixed right-6 bottom-40 z-20 max-sm:right-3 sm:bottom-6"
+      >
         <CameraControls
           commands={commands}
           onFit={() => {
@@ -250,6 +304,9 @@ export function AppShell() {
         officesRef={officesRef}
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
+        onOpenTeam={open("team")}
+        teamOpen={drawerOpen}
+        centerX={layout?.barCenterX}
       />
       <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3">
         <p
@@ -263,9 +320,24 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
-      {openPanel && view && icon && (
+      {drawerOpen && (
+        <SideDrawer
+          id={TEAM_DRAWER_ID}
+          label="Mon équipe"
+          onClose={() => request({ type: "close" })}
+          liveRegion={<ConnectionAnnouncer />}
+        >
+          <TeamPanel
+            onHire={hireFromTeam}
+            onViewPost={viewPost}
+            onPendingChange={setTeamPending}
+            closeAttempt={closeAttempt}
+          />
+        </SideDrawer>
+      )}
+      {windowPanel && view && icon && (
         <ModalWindow
-          key={openPanel}
+          key={windowPanel}
           title={view.title}
           subtitle={view.subtitle}
           icon={icon.icon}
@@ -280,7 +352,7 @@ export function AppShell() {
           wide={view.wide}
         >
           <PanelContent
-            panel={openPanel}
+            panel={windowPanel}
             createAt={createAt}
             onBuild={buildRoom}
             onBuilt={roomBuilt}

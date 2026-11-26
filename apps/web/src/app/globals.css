@@ -21,8 +21,27 @@
       transform: translateY(0);
     }
   }
+
+  /* Tiroir « Mon équipe » (dès 640 px) : glisse depuis la droite. */
+  --animate-drawer-in: drawer-in 0.22s ease-out;
+
+  @keyframes drawer-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
 }
 
 body {
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+/* Tiroir en feuille plein écran modale : même seuil que `DRAWER_SHEET_QUERY` (shared/ui/drawer-layout.ts). */
+@custom-variant drawer-sheet {
+  @media (max-width: 819px) {
+    @slot;
+  }
 }

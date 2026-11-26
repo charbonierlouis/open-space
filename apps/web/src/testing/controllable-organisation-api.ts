@@ -1,4 +1,5 @@
 import type {
+  AgentRevisionRequest,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
@@ -38,6 +39,12 @@ export class ControllableOrganisationApi implements OrganisationApi {
   private readonly updates: Deferred<Reply<Office>>[] = [];
   private readonly closings: Deferred<Reply<void>>[] = [];
   private readonly hirings: Deferred<Reply<Agent>>[] = [];
+  private readonly revisions: Deferred<Reply<Agent>>[] = [];
+  private readonly dismissals: Deferred<Reply<void>>[] = [];
+  /** Révisions d'agent reçues (identifiant et demande), dans l'ordre. */
+  readonly reviseRequests: { id: string; revision: AgentRevisionRequest }[] = [];
+  /** Renvois d'agent reçus (identifiants), dans l'ordre. */
+  readonly dismissRequests: string[] = [];
   /** Demandes de recrutement reçues, dans l'ordre. */
   readonly hireRequests: HireAgentRequest[] = [];
 
@@ -60,6 +67,14 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   get hireCount(): number {
     return this.hirings.length;
+  }
+
+  get reviseCount(): number {
+    return this.revisions.length;
+  }
+
+  get dismissCount(): number {
+    return this.dismissals.length;
   }
 
   listOffices(): Promise<Reply<readonly Office[]>> {
@@ -102,6 +117,36 @@ export class ControllableOrganisationApi implements OrganisationApi {
     const call = deferred<Reply<Agent>>();
     this.hirings.push(call);
     return call.promise;
+  }
+
+  reviseAgent(id: string, revision: AgentRevisionRequest): Promise<Reply<Agent>> {
+    this.reviseRequests.push({ id, revision });
+    const call = deferred<Reply<Agent>>();
+    this.revisions.push(call);
+    return call.promise;
+  }
+
+  dismissAgent(id: string): Promise<Reply<void>> {
+    this.dismissRequests.push(id);
+    const call = deferred<Reply<void>>();
+    this.dismissals.push(call);
+    return call.promise;
+  }
+
+  settleRevision(index: number, agent: Agent): void {
+    this.revisions[index]!.resolve(ok(agent));
+  }
+
+  failRevision(index: number, failure: OrganisationApiFailure): void {
+    this.revisions[index]!.resolve(err(failure));
+  }
+
+  settleDismissal(index: number): void {
+    this.dismissals[index]!.resolve(ok(undefined));
+  }
+
+  failDismissal(index: number, failure: OrganisationApiFailure): void {
+    this.dismissals[index]!.resolve(err(failure));
   }
 
   settleHire(index: number, agent: Agent): void {

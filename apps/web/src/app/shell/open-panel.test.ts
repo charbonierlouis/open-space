@@ -6,7 +6,10 @@ import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
+  guardPanelAction,
+  isDrawer,
   panelReducer,
+  TEAM_DRAWER_ID,
   type OpenPanel,
 } from "./open-panel";
 
@@ -163,5 +166,78 @@ describe("vocabulaire de la fenêtre de connexion et des réglages (#46)", () =>
     expect(PANEL_VIEWS.connection.title).not.toMatch(technical);
     expect(PANEL_VIEWS.connection.subtitle).not.toMatch(technical);
     expect(SETTINGS_HELP).not.toMatch(technical);
+  });
+});
+
+describe("tiroir « Mon équipe » (#52)", () => {
+  it("est un tiroir, pas une fenêtre : les autres panneaux n'en sont pas", () => {
+    expect(isDrawer("team")).toBe(true);
+    for (const id of PANEL_IDS) expect(isDrawer(id)).toBe(false);
+    expect(isDrawer(null)).toBe(false);
+  });
+
+  it("une seule fenêtre ou un seul tiroir à la fois, dans les deux sens", () => {
+    expect(panelReducer(null, { type: "open", panel: "team" })).toBe("team");
+    expect(panelReducer("team", { type: "open", panel: "shop" })).toBe("shop");
+    expect(panelReducer("offices", { type: "open", panel: "team" })).toBe("team");
+    expect(panelReducer("team", { type: "close" })).toBeNull();
+  });
+
+  it("le tiroir héberge sa propre région d'annonces (mobile : il est modal et l'en-tête inerte)", () => {
+    expect(announcementHost("team")).toBe("window");
+  });
+
+  it("n'a jamais sa fermeture bloquée (aucune fenêtre modale à protéger)", () => {
+    expect(closeBlockedReason("team", { hiring: true, building: true, officeAction: true })).toBe(
+      undefined,
+    );
+  });
+
+  it("a un identifiant stable pour aria-controls", () => {
+    expect(TEAM_DRAWER_ID).toBe("team-drawer");
+  });
+});
+
+describe("panelReducer : bascule du tiroir (boutons à aria-expanded)", () => {
+  it("ouvre le tiroir s'il est fermé", () => {
+    expect(panelReducer(null, { type: "toggle", panel: "team" })).toBe("team");
+  });
+
+  it("le ferme s'il est déjà ouvert", () => {
+    expect(panelReducer("team", { type: "toggle", panel: "team" })).toBeNull();
+  });
+
+  it("remplace une autre fenêtre ouverte", () => {
+    expect(panelReducer("shop", { type: "toggle", panel: "team" })).toBe("team");
+  });
+});
+
+describe("constat 1 : guardPanelAction protège la saisie de la fiche", () => {
+  it("sans modification en attente : l'action s'applique", () => {
+    expect(guardPanelAction("team", { type: "close" }, false)).toBe("apply");
+    expect(guardPanelAction("team", { type: "toggle", panel: "team" }, false)).toBe("apply");
+  });
+
+  it("fermer le tiroir avec des modifications : avertir", () => {
+    expect(guardPanelAction("team", { type: "close" }, true)).toBe("warn");
+  });
+
+  it("un second clic sur Équipe : avertir", () => {
+    expect(guardPanelAction("team", { type: "toggle", panel: "team" }, true)).toBe("warn");
+  });
+
+  it("ouvrir Boutique ou Bureaux à la place du tiroir : avertir", () => {
+    expect(guardPanelAction("team", { type: "open", panel: "shop" }, true)).toBe("warn");
+    expect(guardPanelAction("team", { type: "open", panel: "offices" }, true)).toBe("warn");
+    expect(guardPanelAction("team", { type: "open", panel: "build" }, true)).toBe("warn");
+  });
+
+  it("rouvrir le tiroir déjà ouvert ne change rien : pas d'avertissement", () => {
+    expect(guardPanelAction("team", { type: "open", panel: "team" }, true)).toBe("apply");
+  });
+
+  it("tiroir fermé ou autre fenêtre : jamais d'avertissement", () => {
+    expect(guardPanelAction(null, { type: "open", panel: "shop" }, true)).toBe("apply");
+    expect(guardPanelAction("shop", { type: "close" }, true)).toBe("apply");
   });
 });

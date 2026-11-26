@@ -1,8 +1,10 @@
 import { ChangeOfficeFromBrowser } from "../application/change-office-from-browser";
 import { CloseOfficeFromBrowser } from "../application/close-office-from-browser";
+import { DismissAgentFromBrowser } from "../application/dismiss-agent-from-browser";
 import { HireFromCatalogue } from "../application/hire-from-catalogue";
 import { LoadOrganisation } from "../application/load-organisation";
 import { OpenOfficeFromBrowser } from "../application/open-office-from-browser";
+import { ReviseAgentFromBrowser } from "../application/revise-agent-from-browser";
 import { OrganisationSession } from "../application/organisation-session";
 import { HttpOrganisationApi } from "../infrastructure/http-organisation-api";
 
@@ -18,5 +20,7 @@ export function composeOrganisationSession(): OrganisationSession {
     new ChangeOfficeFromBrowser(api),
     new CloseOfficeFromBrowser(api),
     new HireFromCatalogue(api),
+    new ReviseAgentFromBrowser(api),
+    new DismissAgentFromBrowser(api),
   );
 }

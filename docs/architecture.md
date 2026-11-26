@@ -1536,6 +1536,129 @@ sont ceux de #12 : aucun changement de protocole, d'API ni de schéma.
   qui embauchent Rose en même temps : « Rose » et « Rose (2) » ; base arrêtée : message et « Réessayer », aucun
   bouton ; axe-core : 0 violation ; cibles ≥ 44 px.
 
+### Mon équipe (#52)
+
+Écrans « 8 · Mon équipe », « 9 · Fiche de l'agent », « 10 · Renvoyer » et « 11 · Mobile » de la maquette, dans la
+coque de #41. Aucun changement de protocole, d'API ni de schéma : `PATCH /api/agents/:id` (configuration **et**
+déplacement, `ReviseAgent` atomique) et `DELETE /api/agents/:id` (`DismissAgent`) existaient depuis #5.
+
+- **Tiroir, pas fenêtre** (`shared/ui/side-drawer.tsx`) : la scène doit rester visible **et utilisable**, ce que
+  `showModal()` interdit (reste de la page inerte, fond assombri). Dès 820 px le tiroir est donc un `<dialog>` **non modal**
+  (`show()`) : `role="dialog"` natif nommé par `aria-label`, ni inertie, ni piège à focus (Tab sort naturellement), pas de
+  fond. Sous 820 px c'est une feuille plein écran **modale** (`showModal()` : elle couvre tout, l'en-tête est inerte, le
+  focus reste dedans). Le mode est choisi à l'ouverture (`matchMedia`) **puis suit la largeur** : sur `change`, le
+  dialogue est fermé et rouvert dans l'autre mode (`drawerModeSwitch`), le focus est mémorisé et rendu, et une garde
+  (`switching`) empêche cette fermeture d'être prise pour une demande de fermeture. Échap : touche écoutée dans le tiroir (un
+  `<dialog>` non modal n'a pas de `cancel` natif) + `cancel` en mode modal ; un contrôle interne qui l'a déjà traitée
+  (`preventDefault`, ex. renoncer à une confirmation) ne ferme pas le tiroir. `show()` est appelé dans un
+  `useLayoutEffect` : le focus que le contenu pose ensuite (titre de la liste) n'est pas écrasé par l'ouverture native.
+  Échap dans la recherche non vide la vide sans fermer le tiroir (l'`Échap` est traité par le champ :
+  `preventDefault`, `searchEscape`) ; dans la fiche avec des modifications non enregistrées, il ne ferme pas et annonce
+  « Modifications non enregistrées : enregistrez ou revenez à la liste. » (`sheetEscape`) ; sur la confirmation d'un renvoi
+  il ne ferme jamais le tiroir, et ne renonce pas pendant l'envoi (`dismissEscape`). Le bouton Fermer est flottant (fond blanc, ombre : il recouvre la liste qui défile). Le tiroir est monté seulement quand
+  il est ouvert, héberge sa propre région `role="status"` des annonces de connexion (`announcementHost("team")` =
+  `window` : sur mobile l'en-tête est inerte).
+- **Géométrie du tiroir latéral** (`shared/ui/drawer-layout.ts`, fonctions pures testées ; `useViewportWidth` côté React).
+  Tiroir ouvert, la barre d'actions est **centrée dans l'espace libre à gauche du tiroir** (milieu de
+  `largeur - 416 - 2 × 16`), les boutons de caméra passent **au-dessus de la barre**, au bord droit de cet espace (à
+  820 px la bande libre fait 372 px : la barre de 312 px ne laisse pas la place d'un emplacement à côté), la pilule du
+  bureau ciblé voit sa largeur plafonnée à l'espace libre. **Choix du seuil** : sous 820 px la barre ne tient plus à côté
+  du tiroir ; plutôt que de rétrécir le tiroir (formulaire de la fiche trop étroit : champs, palette et boutons de 44 px),
+  il devient la feuille plein écran modale, qui cache barre et caméra (rien à chevaucher). Un seul seuil
+  (`DRAWER_SIDE_MIN_WIDTH`) pour le mode, la requête média (`DRAWER_SHEET_QUERY`) et le variant Tailwind `drawer-sheet`
+  (`globals.css`). Mesuré (`getBoundingClientRect`, tiroir ouvert, pilule ciblée) à 820, 1024 et 1280 px : aucun
+  chevauchement tiroir / barre / caméra / pilule ; à 640 px le tiroir est la feuille plein écran. Un clic réel sur
+  « Dézoomer » à 1024 px dézoome (il ouvrait « Mes bureaux » : la barre passait sous le tiroir).
+- **État de la coque** (`app/shell/open-panel.ts`) : `OpenPanel = PanelId | DrawerId | null`, `DrawerId = "team"`,
+  `isDrawer`, `TEAM_DRAWER_ID` (cible d'`aria-controls`). `panelReducer` reste « un seul à la fois » : ouvrir la Boutique
+  depuis le tiroir (« Embaucher un agent ») le remplace ; `PANEL_VIEWS` ne décrit que les fenêtres. Aucun blocage de
+  fermeture : il n'y a pas de fenêtre modale dont le résultat serait perdu (le tiroir démonté, un envoi en cours aboutit
+  quand même dans l'état de la session). Focus rendu au bouton d'origine par le mécanisme existant (`trigger`).
+- **Déclencheur** : le résumé « N agents » de l'en-tête est un `<button>` (`aria-expanded`, `aria-controls`, nom
+  accessible « 5 agents, Mon équipe » : `teamButtonLabel`, qui contient le texte visible). Il reste masqué sous 640 px (il
+  ferait tomber le nom à « Mon … ») : la barre d'actions y porte alors un bouton « Équipe » (`sm:hidden`, mêmes
+  attributs), 4 boutons à 364 px sur 390. Les deux boutons sont des **bascules** : `panelReducer` gagne `toggle`, un clic
+  tiroir ouvert le referme. Si le déclencheur est devenu invisible à la fermeture (bouton « Équipe » après un
+  élargissement, `checkVisibility`), le focus se replie sur le bouton Bureaux.
+- **Domaine** : `checkAgentChanges(changes, { moving })` (`agent.ts`, sur le modèle de `checkOfficeChanges`) : prénom et
+  métier rognés de 1 à 80, consignes ≤ 20 000 (non rognées, vides permises), politique connue, couleur `#rrggbb` en
+  minuscules ; **toutes** les erreurs par champ (`name`, `role`, `systemPrompt`, `toolApproval`, `color`), messages en
+  français sans jargon ; modification vide refusée (`changes`), sauf si l'agent change aussi de bureau. `agentChangesFrom(agent, saisie)` (même fichier) est la seule normalisation « ce qui change vraiment » (la fiche
+  y délègue : pas de dérive avec `checkAgentChanges`). `AgentChanges`
+  n'a ni `allowedTools` ni `model` : le type l'interdit, ils restent ceux du catalogue. `agent-palette.ts` : `AGENT_COLORS`,
+  palette fixe (5 couleurs du catalogue, 3 de l'équipe de départ, 4 autres) ; des tests relient la palette au catalogue et
+  au seed. Les noms lisibles (« Bleu »…) sont un libellé d'UI (`COLOR_NAMES`) ; une couleur hors palette (agent créé par
+  l'API) est proposée en plus (« Couleur actuelle ») et ne se perd pas.
+- **Port et cas d'usage navigateur** : `OrganisationApi` gagne `reviseAgent(agentId, { changes, officeId? })` (un seul
+  PATCH : configuration et déplacement atomiques côté serveur) et `dismissAgent(agentId)` (DELETE, 204). Adapter `fetch` :
+  même `send` que les bureaux ; 5xx, réseau, délai, réponse de mauvaise forme : `unavailable`. `ReviseAgentFromBrowser`
+  (validation du domaine avant l'envoi, champs normalisés) et `DismissAgentFromBrowser` (le navigateur ne connaît pas les
+  tâches : le refus du serveur est transmis tel quel) rendent un `AgentChangeFailure` (`invalid` | `rejected` | `unavailable`
+  | `not_ready`). Codes réels à expliquer : `agent_has_open_tasks` (409, tâche **à faire ou en cours**, pas `task_in_progress`
+  qui concerne le projet d'un bureau), `office_full`, `unknown_reference` (bureau cible disparu), `not_found`, `invalid`.
+  Les noms ne sont pas rendus uniques à la modification (limite déjà décrite en #12).
+- **Session** : `updateAgent(id, { changes, officeId? })` et `dismissAgent(id)`. Hors état « prêt » : `not_ready` sans appel.
+  Succès par `commitWrite` (comme `updateOffice` / `closeOffice` / `hireAgent`) : l'agent est remplacé **sur place** (même
+  rang), ou retiré de l'ancien bureau et ajouté après les autres du nouveau ; renvoyé, il quitte l'état. Si une lecture
+  (chargement ou relecture silencieuse) est en vol, une relecture lancée après l'écriture la supplante (`generation`) : un
+  instantané périmé ne fait **pas** réapparaître un agent renvoyé et n'écrase pas une modification. Refus qui révèle un état
+  périmé (`not_found`, `unknown_reference`, `office_full`, `agent_has_open_tasks`) ou panne (`unavailable` : l'action a pu
+  passer) : relecture silencieuse. Tests avec `FakeOrganisationApi` (fidèle : `busyAgentIds` simule les tâches, mêmes refus
+  que l'API) et `ControllableOrganisationApi` (différés `reviseAgent` / `dismissAgent`).
+- **Vues pures testées** (`organisation/ui`) : `team-list-view.ts` (`teamGroups` : groupes par bureau « Studio Web · 3 / 6
+  postes » avec l'effectif réel, recherche par prénom ou métier sans casse ni accents, filtre par bureau, `approvalBadge` :
+  « Demande avant » (`ask_always`) / « Lit librement » (`auto_read_only` : il peut lire sans demander mais pas modifier ;
+  cohérent avec `APPROVAL_CHOICES`), `teamEmptyMessage`), `agent-sheet-view.ts`
+  (`formFromAgent`, `pendingChanges` : champs modifiés et leur nombre, un espace autour du prénom ou une couleur en
+  majuscules n'est pas une modification ; `saveLabel` « Enregistrer · N modifications » ; `APPROVAL_CHOICES` : « Me
+  demander avant chaque action » / « Lire librement, demander pour le reste » ; `colorChoices`, `officeChoices` (bureau
+  complet désactivé, sauf l'actuel : règle `ensureSeatAvailable` du domaine), `arrivalLabel` « Dans l'équipe depuis le 25
+  novembre » (formulation neutre : les agents stockés n'ont pas de pronom), `viewPost`, `dismissCopy`, `dismissedMessage`
+  « X a quitté « Studio Web ». Un poste est libre. », `describeAgentFailure`, `firstInvalidAgentField`, `rebaseForm`, `failureAfterEdit`, `sheetEscape`,
+  `dismissEscape`), `team-screen.ts`
+  (réducteur liste / fiche / confirmation, `vanishedAgentEvent`). `reconcileFilter` remet le filtre sur « Tous les
+  bureaux » quand le bureau filtré a été fermé. **Resynchronisation** : quand l'agent change (relecture), la fiche applique
+  `rebaseForm(base, saisie, agent)` : un champ non touché (égal à la base) prend la nouvelle valeur, un champ touché garde
+  la saisie. **Erreurs** : `failureAfterEdit` efface l'erreur du champ modifié (et le message général, périmé) dès la saisie.
+- **Composants** : `TeamPanel` (écrans, focus, détection de disparition), `TeamList`, `AgentSheet`, `ColorPalette` (boutons
+  radio natifs, anneau en plus de la couleur), `DismissConfirmation`. Le vocabulaire est celui du grand public : jamais
+  `allowedTools`, `toolApproval` ni `systemPrompt` (un test parcourt les libellés). Les outils ne s'éditent pas.
+- **Fiche** : en-tête (avatar, bureau, arrivée, « Voir son poste » = `focusOffice` ; en feuille modale (qui cache la scène) le tiroir se ferme ensuite (`onViewPost`, focus rendu
+  au bouton « Équipe »), en mode latéral il reste ouvert ; `aria-disabled` avec
+  explication quand l'agent n'a pas de bureau connu), prénom, métier, couleur, bureau (« premier poste libre »), façon de
+  travailler, « Personnalité et consignes », « Enregistrer · N modifications » (désactivé sans changement ; **un seul appel** :
+  configuration et bureau), « Renvoyer X ». La confirmation est un écran du tiroir ; la fiche reste **montée** (`hidden`) pour
+  garder la saisie si l'on renonce. Après un enregistrement, le focus va au titre de la fiche (le bouton vient de se
+  désactiver) et « Modifications enregistrées. » est annoncé ; après un refus, au premier champ en erreur ou au bouton.
+- **Focus** (`TeamFocusRegistry`) : ouverture → titre de la liste ; fiche ouverte → le bouton retour « Mon équipe » (premier de
+  l'ordre de tabulation, décrit par le titre de la fiche via `aria-describedby` : le nom de l'agent est lu, et Tab ne saute
+  rien — plus accessible que le titre focalisé après lui, ou qu'un ordre visuel différent du DOM) ; fiche refermée → la ligne de l'agent ; confirmation → « Garder
+  X » (le choix sûr) ; confirmation annulée → « Renvoyer X » ; refus du serveur → « Garder X » (les boutons désactivés pendant
+  l'envoi font perdre le focus) ; après un renvoi ou une disparition → titre de la liste. Échap : sur la confirmation, y renonce (sans effet pendant l'envoi) ;
+  recherche non vide : la vide ; fiche modifiée : annonce, ne ferme pas ; sinon ferme le tiroir. Le radio coché de la
+  palette ou des façons de travailler reçoit le focus d'une erreur (sinon le premier).
+- **Renvoi et courses** : l'agent à renvoyer est figé à la demande (`Dismissal`) : il quitte l'état avant que `dismissed` ne
+  soit traité, la confirmation ne doit pas se vider. Pendant un renvoi (`dismissing`) la disparition de l'agent n'est pas prise
+  pour celle d'un autre onglet. Fiche ouverte sur un agent renvoyé ailleurs : la détection se fait **à la prochaine
+  relecture** (un enregistrement ou un renvoi refusé en `not_found`, un rechargement) : message « X n'est plus dans l'équipe :
+  renvoyé depuis un autre onglet. La liste est à jour. » et retour à la liste ; pas de scrutation (limite assumée). Sans effet
+  tant que le statut n'est pas « prêt ».
+- **Limites** : un agent sans bureau (`officeId` nul, possible par l'API) n'est pas dans `agentsByOffice` : il n'apparaît ni
+  dans la liste ni dans le résumé « N agents » (comme avant #52). Aucune activité, aucune tâche dans la fiche (#10).
+- **Vérifié** (Postgres 16 local, Chromium, 1280 × 800 et 390 × 844) : liste groupée, recherche « eloise » (Éloïse), filtre par
+  bureau, fiche ; prénom + couleur + bureau modifiés en un enregistrement : liste, « Mes bureaux » et scène à jour sans
+  rechargement (une seule requête PATCH) ; « Voir son poste » (pilule du bureau, tiroir ouvert) ; renvoi (confirmation, message,
+  poste libre, disparition de la scène, serveur) ; renvoi et déplacement d'un agent qui a une tâche à faire : refus expliqué ;
+  agent supprimé par curl pendant que la fiche est ouverte : message et retour à la liste ; « Embaucher un agent » ferme le tiroir
+  et ouvre la Boutique, focus rendu au bouton ; parcours complet au clavier (Échap sur la confirmation, puis sur la fiche) ;
+  mobile : feuille plein écran modale, bouton « Équipe » ; axe-core : 0 violation (liste, fiche, confirmation, refus,
+  desktop et mobile) ; cibles ≥ 44 px.
+- **Vérifié, correctifs de relecture** (Postgres 16 local, Chromium) : mesures de chevauchement à 640 / 820 / 1024 / 1280 px ;
+  clic réel sur « Dézoomer » à 1024 px (la scène dézoome, « Mes bureaux » ne s'ouvre pas) ; redimensionnement 1280 → 390 → 1280
+  tiroir ouvert (mode modal puis non modal, focus et saisie gardés) ; « Voir son poste » à 390 px (tiroir fermé, focus sur
+  « Équipe ») ; fiche resynchronisée après une modification par curl suivie d'une relecture (métier à jour, prénom et bureau
+  saisis gardés) ; erreur de prénom effacée en retapant ; axe-core : 0 violation.
+
 ### Découpage
 
 #5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant

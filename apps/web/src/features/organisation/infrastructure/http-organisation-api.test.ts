@@ -446,3 +446,92 @@ describe("HttpOrganisationApi — recrutement", () => {
     expect(await new HttpOrganisationApi(failing).hireAgent(request)).toEqual(unavailable);
   });
 });
+
+describe("HttpOrganisationApi — modifier, déplacer et renvoyer un agent (#52)", () => {
+  it("envoie en un seul PATCH la configuration et le bureau cible, et renvoie l'agent", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, { agent: { ...agentDto, name: "Rose", officeId: officeDto.id } }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).reviseAgent(agentDto.id, {
+      changes: { name: "Rose", toolApproval: "ask_always", appearance: { color: "#3b82f6" } },
+      officeId: officeDto.id,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(`/api/agents/${agentDto.id}`);
+    expect(calls[0]?.init.method).toBe("PATCH");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      name: "Rose",
+      toolApproval: "ask_always",
+      appearance: { color: "#3b82f6" },
+      officeId: officeDto.id,
+    });
+    expect(result.ok && result.value).toMatchObject({ id: agentDto.id, name: "Rose" });
+  });
+
+  it("n'envoie pas de bureau quand l'agent ne bouge pas, ni de champ vide", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { agent: agentDto }));
+    await new HttpOrganisationApi(fetchFn).reviseAgent("a/b", { changes: { role: "Cheffe" } });
+    expect(calls[0]?.url).toBe("/api/agents/a%2Fb");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ role: "Cheffe" });
+  });
+
+  it("renvoie le refus de l'API (agent occupé, bureau plein, introuvable) avec code et message", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(409, { error: { code: "agent_has_open_tasks", message: "L'agent a des tâches." } }),
+    );
+    expect(
+      await new HttpOrganisationApi(fetchFn).reviseAgent("x", { changes: {}, officeId: "o" }),
+    ).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "agent_has_open_tasks", message: "L'agent a des tâches." },
+    });
+  });
+
+  it("est « indisponible » sur 5xx, réseau ou réponse de mauvaise forme", async () => {
+    const cases: Array<() => Response> = [
+      () => json(500, {}),
+      () => json(503, {}),
+      () => json(200, {}),
+      () => json(200, { agent: { ...agentDto, appearance: { color: "bleu" } } }),
+    ];
+    for (const respond of cases) {
+      const { fetchFn } = fakeFetch(respond);
+      expect(
+        await new HttpOrganisationApi(fetchFn).reviseAgent("x", { changes: { name: "X" } }),
+      ).toEqual(unavailable);
+    }
+    const failing: FetchLike = async () => {
+      throw new TypeError("réseau");
+    };
+    expect(
+      await new HttpOrganisationApi(failing).reviseAgent("x", { changes: { name: "X" } }),
+    ).toEqual(unavailable);
+  });
+
+  it("renvoie un agent : DELETE, réponse 204 sans corps", async () => {
+    const { fetchFn, calls } = fakeFetch(() => new Response(null, { status: 204 }));
+    const result = await new HttpOrganisationApi(fetchFn).dismissAgent(agentDto.id);
+    expect(calls[0]?.url).toBe(`/api/agents/${agentDto.id}`);
+    expect(calls[0]?.init.method).toBe("DELETE");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(result).toEqual({ ok: true, value: undefined });
+  });
+
+  it("renvoi refusé (tâche en cours) : code et message de l'API ; indisponible sur 5xx ou réseau", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(409, { error: { code: "agent_has_open_tasks", message: "L'agent a des tâches." } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).dismissAgent("x")).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "agent_has_open_tasks", message: "L'agent a des tâches." },
+    });
+    const server = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(server.fetchFn).dismissAgent("x")).toEqual(unavailable);
+    const failing: FetchLike = async () => {
+      throw new TypeError("réseau");
+    };
+    expect(await new HttpOrganisationApi(failing).dismissAgent("x")).toEqual(unavailable);
+  });
+});

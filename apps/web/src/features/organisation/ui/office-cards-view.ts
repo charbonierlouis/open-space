@@ -44,7 +44,7 @@ export function avatarBackground(color: string): string {
     .join("")}`;
 }
 
-function toAvatar(agent: Agent): AvatarView {
+export function toAvatar(agent: Agent): AvatarView {
   const color = agent.appearance.color;
   return {
     id: agent.id,

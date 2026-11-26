@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AGENT_COLORS } from "../domain/agent-palette";
 import { officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { HireAgent } from "./hire-agent";
@@ -132,5 +133,13 @@ describe("SeedOrganisation", () => {
     const { offices, agents } = world.uow.snapshot();
     expect(offices).toHaveLength(1);
     expect(agents).toHaveLength(3);
+  });
+
+  it("les couleurs de l'équipe de départ font partie de la palette de la fiche d'agent (#52)", async () => {
+    const { world, seed } = seeder();
+    await seed.execute();
+    for (const agent of world.uow.snapshot().agents) {
+      expect(AGENT_COLORS).toContain(agent.appearance.color);
+    }
   });
 });

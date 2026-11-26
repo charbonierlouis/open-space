@@ -1,20 +1,47 @@
 /**
- * État d'ouverture des fenêtres de la coque : état d'UI pur, sans React ni navigateur.
- * Une seule fenêtre est ouverte à la fois (`null` : aucune).
+ * État d'ouverture des fenêtres et du tiroir de la coque : état d'UI pur, sans React ni navigateur.
+ * Une seule fenêtre ou un seul tiroir est ouvert à la fois (`null` : aucun).
  */
 export const PANEL_IDS = ["shop", "offices", "build", "connection", "settings"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
-export type OpenPanel = PanelId | null;
+/** Le tiroir « Mon équipe » : un panneau à droite, qui laisse la scène visible et utilisable. */
+export type DrawerId = "team";
+export type OpenPanel = PanelId | DrawerId | null;
 
-export type PanelAction = { type: "open"; panel: PanelId } | { type: "close" };
+/** Identifiant du tiroir dans la page : cible de `aria-controls` des boutons qui l'ouvrent. */
+export const TEAM_DRAWER_ID = "team-drawer";
 
-export function panelReducer(_current: OpenPanel, action: PanelAction): OpenPanel {
+export const isDrawer = (panel: OpenPanel): panel is DrawerId => panel === "team";
+
+export type PanelAction =
+  | { type: "open"; panel: PanelId | DrawerId }
+  /** Bouton à `aria-expanded` : un second clic referme ce qu'il a ouvert. */
+  | { type: "toggle"; panel: PanelId | DrawerId }
+  | { type: "close" };
+
+export function panelReducer(current: OpenPanel, action: PanelAction): OpenPanel {
   switch (action.type) {
     case "open":
       return action.panel;
+    case "toggle":
+      return current === action.panel ? null : action.panel;
     case "close":
       return null;
   }
+}
+
+/**
+ * Garde des modifications non enregistrées de la fiche d'un agent : toute action qui ferait quitter le
+ * tiroir (fermer, second clic sur « Équipe », ouvrir une autre fenêtre) est retenue (`warn`) tant que la
+ * fiche a des modifications en attente ; sinon elle s'applique (`apply`).
+ */
+export function guardPanelAction(
+  current: OpenPanel,
+  action: PanelAction,
+  hasPendingChanges: boolean,
+): "apply" | "warn" {
+  const leavesDrawer = isDrawer(current) && panelReducer(current, action) !== current;
+  return hasPendingChanges && leavesDrawer ? "warn" : "apply";
 }
 
 /** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */
@@ -69,7 +96,7 @@ export function acceptsBuiltRoom(openPanel: OpenPanel): boolean {
 /**
  * Où vit la région `aria-live` des annonces de connexion : l'en-tête, ou la fenêtre ouverte (le
  * reste de la page, en-tête compris, est inerte derrière `showModal()`). Un seul hôte à la fois :
- * pas de double annonce.
+ * pas de double annonce. Le tiroir héberge la sienne aussi : sur mobile il est modal.
  */
 export function announcementHost(panel: OpenPanel): "header" | "window" {
   return panel === null ? "header" : "window";

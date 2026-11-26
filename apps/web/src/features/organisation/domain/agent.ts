@@ -116,6 +116,93 @@ function validateConfig(draft: Partial<AgentDraft>): Result<Partial<Config>, Org
 }
 
 /**
+ * Champs d'un agent que la fiche « Mon équipe » modifie : prénom, métier, façon de travailler,
+ * consignes et couleur. Les outils (`allowedTools`) et le modèle n'en font pas partie : ils restent
+ * ceux du catalogue (le type l'interdit).
+ */
+export type AgentChanges = Partial<
+  Pick<AgentDraft, "name" | "role" | "systemPrompt" | "toolApproval" | "appearance">
+>;
+
+/** Champs d'un formulaire d'agent ; `changes` : erreur qui ne porte sur aucun champ (modification vide). */
+export type AgentField = "name" | "role" | "systemPrompt" | "toolApproval" | "color" | "changes";
+/** Message d'erreur par champ invalide (les champs valides sont absents). */
+export type AgentChangeErrors = Partial<Record<AgentField, string>>;
+
+/** Saisie d'une fiche d'agent : ce que les champs affichent (la couleur en `#rrggbb`, quelle que soit la casse). */
+export interface AgentEdit {
+  readonly name: string;
+  readonly role: string;
+  readonly color: string;
+  readonly toolApproval: ToolApprovalPolicy;
+  readonly systemPrompt: string;
+}
+
+/**
+ * Ce qu'une saisie change vraiment par rapport à l'agent : un espace autour du prénom ou du métier, ou une
+ * couleur en majuscules, n'est pas une modification (la normalisation est celle de `checkAgentChanges`).
+ * Un prénom vidé en est une : `checkAgentChanges` la refusera.
+ */
+export function agentChangesFrom(agent: Agent, edit: AgentEdit): AgentChanges {
+  const changes: { -readonly [K in keyof AgentChanges]: AgentChanges[K] } = {};
+  if (edit.name.trim() !== agent.name) changes.name = edit.name;
+  if (edit.role.trim() !== agent.role) changes.role = edit.role;
+  if (edit.color.toLowerCase() !== agent.appearance.color.toLowerCase()) {
+    changes.appearance = { color: edit.color };
+  }
+  if (edit.toolApproval !== agent.toolApproval) changes.toolApproval = edit.toolApproval;
+  if (edit.systemPrompt !== agent.systemPrompt) changes.systemPrompt = edit.systemPrompt;
+  return changes;
+}
+
+/**
+ * Vérifie les modifications d'une fiche avec les règles de l'API (prénom et métier rognés de 1 à 80
+ * caractères, consignes ≤ 20 000, politique connue, couleur `#rrggbb` en minuscules) et signale
+ * **toutes** les erreurs par champ. Valide, renvoie la forme normalisée, limitée aux champs fournis.
+ * Une modification vide est refusée, sauf si l'agent change aussi de bureau (`moving`).
+ */
+export function checkAgentChanges(
+  changes: AgentChanges,
+  { moving = false }: { readonly moving?: boolean } = {},
+): Result<AgentChanges, AgentChangeErrors> {
+  const errors: { -readonly [K in AgentField]?: string } = {};
+  const value: { -readonly [K in keyof AgentChanges]: AgentChanges[K] } = {};
+  if (changes.name !== undefined) {
+    const name = trimmedLabel("name", changes.name);
+    if (name.ok) value.name = name.value;
+    else errors.name = name.error.message;
+  }
+  if (changes.role !== undefined) {
+    const role = trimmedLabel("role", changes.role);
+    if (role.ok) value.role = role.value;
+    else errors.role = role.error.message;
+  }
+  if (changes.systemPrompt !== undefined) {
+    if (changes.systemPrompt.length > MAX_PROMPT_LENGTH) {
+      errors.systemPrompt = `Les consignes ne doivent pas dépasser ${MAX_PROMPT_LENGTH} caractères.`;
+    } else {
+      value.systemPrompt = changes.systemPrompt;
+    }
+  }
+  if (changes.toolApproval !== undefined) {
+    if (POLICIES.includes(changes.toolApproval)) value.toolApproval = changes.toolApproval;
+    else errors.toolApproval = "Choisissez une façon de travailler.";
+  }
+  if (changes.appearance !== undefined) {
+    if (COLOR.test(changes.appearance.color)) {
+      value.appearance = { color: changes.appearance.color.toLowerCase() };
+    } else {
+      errors.color = "La couleur doit être au format #rrggbb.";
+    }
+  }
+  if (Object.keys(errors).length > 0) return err(errors);
+  if (Object.keys(value).length === 0 && !moving) {
+    return err({ changes: "Aucune modification à enregistrer." });
+  }
+  return ok(value);
+}
+
+/**
  * Recrute un agent. Tous les champs sont requis (`toolApproval` absent est refusé) ; la règle
  * d'effectif du bureau relève de `staffing`.
  */

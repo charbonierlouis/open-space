@@ -5,9 +5,11 @@ import { agentFixture, officeFixture } from "../../../testing/organisation-fixtu
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import { CloseOfficeFromBrowser } from "./close-office-from-browser";
+import { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
 import { HireFromCatalogue } from "./hire-from-catalogue";
 import { LoadOrganisation } from "./load-organisation";
 import { OpenOfficeFromBrowser } from "./open-office-from-browser";
+import { ReviseAgentFromBrowser } from "./revise-agent-from-browser";
 import {
   INITIAL_ORGANISATION_STATE,
   OrganisationSession,
@@ -23,6 +25,8 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
     new ChangeOfficeFromBrowser(api),
     new CloseOfficeFromBrowser(api),
     new HireFromCatalogue(api),
+    new ReviseAgentFromBrowser(api),
+    new DismissAgentFromBrowser(api),
   );
   return { api, session };
 };
@@ -241,6 +245,8 @@ describe("OrganisationSession — courses", () => {
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     return { api, session };
   };
@@ -568,6 +574,8 @@ describe("OrganisationSession — recrutement refusé : bureau supprimé côté 
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     await session.load();
     // Un autre onglet supprime le bureau « a » : le nôtre le croit encore ouvert.
@@ -597,6 +605,8 @@ describe("OrganisationSession — recrutement et courses", () => {
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -682,6 +692,8 @@ describe("OrganisationSession — recrutement et courses", () => {
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     const loading = session.load();
     api.settleLoad(
@@ -800,6 +812,8 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -985,6 +999,8 @@ describe("OrganisationSession — modifier et fermer pendant une lecture (#44)",
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     return { api, session };
   };
@@ -1106,6 +1122,8 @@ describe("OrganisationSession — caméra sur un bureau construit pendant un cha
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1191,6 +1209,8 @@ describe("OrganisationSession — recrutement pendant une relecture silencieuse 
       new ChangeOfficeFromBrowser(api),
       new CloseOfficeFromBrowser(api),
       new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1212,5 +1232,213 @@ describe("OrganisationSession — recrutement pendant une relecture silencieuse 
     await vi.waitFor(() => expect(api.loadCount).toBe(3));
     api.settleLoad(2, [A], [agentFixture({ id: "n1", name: profile.draft.name, officeId: "a" })]);
     await vi.waitFor(() => expect(session.getState().agentsByOffice["a"]).toHaveLength(1));
+  });
+});
+
+describe("OrganisationSession — modifier et renvoyer un agent (#52)", () => {
+  const A = officeFixture({ id: "a", name: "Studio Web", seats: 3 });
+  const B = officeFixture({ id: "b", name: "Data", seats: 3, slot: { x: 1, y: 0 } });
+  const ada = agentFixture({ id: "ada", name: "Ada", officeId: "a" });
+  const bob = agentFixture({ id: "bob", name: "Bob", officeId: "a" });
+  const cleo = agentFixture({ id: "cleo", name: "Cléo", officeId: "b" });
+  const world = { offices: [A, B], agents: [ada, bob, cleo] };
+  const names = (session: OrganisationSession, officeId: string) =>
+    session.getState().agentsByOffice[officeId]?.map((agent) => agent.name);
+
+  const ready = async () => {
+    const result = setup(world);
+    await result.session.load();
+    return result;
+  };
+
+  it("modifie un agent sur place (même rang), sans recharger", async () => {
+    const { api, session } = await ready();
+    const reads = api.listOfficesCalls;
+    const result = await session.updateAgent("ada", {
+      changes: { name: "Rose", appearance: { color: "#3b82f6" } },
+    });
+    expect(result).toMatchObject({ ok: true, value: { name: "Rose" } });
+    expect(names(session, "a")).toEqual(["Rose", "Bob"]);
+    expect(session.getState().agentsByOffice["a"]?.[0]?.appearance.color).toBe("#3b82f6");
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("déplace l'agent : il quitte son bureau et rejoint l'autre (après les autres), sans recharger", async () => {
+    const { api, session } = await ready();
+    const reads = api.listOfficesCalls;
+    await session.updateAgent("ada", { changes: {}, officeId: "b" });
+    expect(names(session, "a")).toEqual(["Bob"]);
+    expect(names(session, "b")).toEqual(["Cléo", "Ada"]);
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("refuse hors état prêt, sans appel", async () => {
+    const { api, session } = setup(world);
+    expect(await session.updateAgent("ada", { changes: { name: "X" } })).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    expect(await session.dismissAgent("ada")).toEqual({ ok: false, error: { kind: "not_ready" } });
+    expect(api.revised).toEqual([]);
+    expect(api.dismissed).toEqual([]);
+  });
+
+  it("refuse une saisie invalide sans appel ni relecture", async () => {
+    const { api, session } = await ready();
+    const reads = api.listOfficesCalls;
+    const result = await session.updateAgent("ada", { changes: { name: " " } });
+    expect(result).toMatchObject({ ok: false, error: { kind: "invalid" } });
+    expect(api.revised).toEqual([]);
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("agent renvoyé depuis un autre onglet (not_found) : refus rendu, liste relue, l'agent disparaît", async () => {
+    const { api, session } = await ready();
+    api.agents = api.agents.filter((agent) => agent.id !== "ada");
+    const reads = api.listOfficesCalls;
+    const result = await session.updateAgent("ada", { changes: { name: "Rose" } });
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "not_found" } });
+    expect(api.listOfficesCalls).toBe(reads + 1);
+    expect(names(session, "a")).toEqual(["Bob"]);
+    expect(session.getState().status).toBe("ready");
+  });
+
+  it("déplacement refusé (agent occupé, bureau plein) : refus rendu, liste relue, rien ne bouge", async () => {
+    const { api, session } = await ready();
+    api.busyAgentIds.add("ada");
+    const reads = api.listOfficesCalls;
+    const busy = await session.updateAgent("ada", { changes: {}, officeId: "b" });
+    expect(busy).toMatchObject({ ok: false, error: { code: "agent_has_open_tasks" } });
+    expect(api.listOfficesCalls).toBe(reads + 1);
+    expect(names(session, "a")).toEqual(["Ada", "Bob"]);
+
+    api.busyAgentIds.clear();
+    api.agents.push(agentFixture({ id: "d", name: "D", officeId: "b" }));
+    api.agents.push(agentFixture({ id: "e", name: "E", officeId: "b" }));
+    const full = await session.updateAgent("ada", { changes: {}, officeId: "b" });
+    expect(full).toMatchObject({ ok: false, error: { code: "office_full" } });
+    expect(names(session, "b")).toEqual(["Cléo", "D", "E"]);
+  });
+
+  it("panne (indisponible) : la modification a pu passer, la liste est relue en silence", async () => {
+    const { api, session } = await ready();
+    api.reviseFailure = { kind: "unavailable" };
+    const reads = api.listOfficesCalls;
+    expect(await session.updateAgent("ada", { changes: { name: "X" } })).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+    expect(api.listOfficesCalls).toBe(reads + 1);
+    expect(session.getState().status).toBe("ready");
+  });
+
+  it("renvoie un agent libre : il quitte l'état, le poste est libéré, sans recharger", async () => {
+    const { api, session } = await ready();
+    const reads = api.listOfficesCalls;
+    expect(await session.dismissAgent("ada")).toEqual({ ok: true, value: undefined });
+    expect(names(session, "a")).toEqual(["Bob"]);
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("renvoi refusé (tâche en cours) : refus rendu, l'agent reste, liste relue", async () => {
+    const { api, session } = await ready();
+    api.busyAgentIds.add("ada");
+    const reads = api.listOfficesCalls;
+    const result = await session.dismissAgent("ada");
+    expect(result).toMatchObject({ ok: false, error: { code: "agent_has_open_tasks" } });
+    expect(names(session, "a")).toEqual(["Ada", "Bob"]);
+    expect(api.listOfficesCalls).toBe(reads + 1);
+  });
+
+  it("agent déjà renvoyé ailleurs (not_found) ou panne : la liste est relue", async () => {
+    const { api, session } = await ready();
+    api.agents = api.agents.filter((agent) => agent.id !== "ada");
+    const reads = api.listOfficesCalls;
+    expect(await session.dismissAgent("ada")).toMatchObject({ error: { code: "not_found" } });
+    expect(names(session, "a")).toEqual(["Bob"]);
+    api.dismissFailure = { kind: "unavailable" };
+    await session.dismissAgent("bob");
+    expect(api.listOfficesCalls).toBe(reads + 2);
+  });
+});
+
+describe("OrganisationSession — modifier et renvoyer un agent pendant une lecture (#52)", () => {
+  const A = officeFixture({ id: "a", name: "A", seats: 3 });
+  const ada = agentFixture({ id: "ada", name: "Ada", officeId: "a" });
+  const bob = agentFixture({ id: "bob", name: "Bob", officeId: "a" });
+  const draft = { name: "C", workingDirectory: "c", seats: 4 };
+
+  const controllable = async () => {
+    const api = new ControllableOrganisationApi();
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
+      new ReviseAgentFromBrowser(api),
+      new DismissAgentFromBrowser(api),
+    );
+    const first = session.load();
+    api.settleLoad(0, [A], [ada, bob]);
+    await first;
+    return { api, session };
+  };
+  const names = (session: OrganisationSession) =>
+    session.getState().agentsByOffice["a"]?.map((agent) => agent.name);
+
+  /** Une relecture silencieuse est en cours (n° 1) : une création « indisponible » l'a lancée. */
+  const withSilentReadInFlight = async () => {
+    const result = await controllable();
+    void result.session.openOffice(draft);
+    result.api.failCreation(0, { kind: "unavailable" });
+    await vi.waitFor(() => expect(result.api.loadCount).toBe(2));
+    return result;
+  };
+
+  it("renvoi pendant une relecture silencieuse : l'instantané périmé ne fait pas réapparaître l'agent", async () => {
+    const { api, session } = await withSilentReadInFlight();
+    const dismissal = session.dismissAgent("ada");
+    api.settleDismissal(0);
+    expect(await dismissal).toEqual({ ok: true, value: undefined });
+    expect(names(session)).toEqual(["Bob"]);
+    // La relecture partie avant le renvoi arrive : elle contient encore Ada, elle est ignorée.
+    api.settleLoad(1, [A], [ada, bob]);
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    expect(names(session)).toEqual(["Bob"]);
+    api.settleLoad(2, [A], [bob]);
+    await vi.waitFor(() => expect(names(session)).toEqual(["Bob"]));
+  });
+
+  it("modification pendant une relecture silencieuse : l'instantané périmé n'écrase pas le nouveau nom", async () => {
+    const { api, session } = await withSilentReadInFlight();
+    const update = session.updateAgent("ada", { changes: { name: "Rose" } });
+    api.settleRevision(0, { ...ada, name: "Rose" });
+    await update;
+    expect(names(session)).toEqual(["Rose", "Bob"]);
+    api.settleLoad(1, [A], [ada, bob]);
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    expect(names(session)).toEqual(["Rose", "Bob"]);
+    api.settleLoad(2, [A], [{ ...ada, name: "Rose" }, bob]);
+    await vi.waitFor(() => expect(names(session)).toEqual(["Rose", "Bob"]));
+  });
+
+  it("pendant un rechargement (état « chargement »), la modification est refusée sans appel", async () => {
+    const { api, session } = await controllable();
+    const reload = session.load();
+    const update = session.updateAgent("ada", { changes: { name: "Rose" } });
+    expect(await update).toEqual({ ok: false, error: { kind: "not_ready" } });
+    expect(api.reviseCount).toBe(0);
+    api.settleLoad(1, [A], [ada, bob]);
+    await reload;
+  });
+
+  it("sans lecture en cours, une écriture réussie ne relit rien", async () => {
+    const { api, session } = await controllable();
+    const update = session.updateAgent("bob", { changes: { name: "Bobby" } });
+    api.settleRevision(0, { ...bob, name: "Bobby" });
+    await update;
+    expect(api.loadCount).toBe(1);
+    expect(names(session)).toEqual(["Ada", "Bobby"]);
   });
 });

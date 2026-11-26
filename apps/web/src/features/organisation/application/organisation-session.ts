@@ -6,9 +6,12 @@ import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
 import type { ChangeOfficeFailure, ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import type { CloseOfficeFromBrowser } from "./close-office-from-browser";
+import type { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
 import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
 import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
+import type { AgentRevisionRequest } from "./organisation-api";
+import type { AgentChangeFailure, ReviseAgentFromBrowser } from "./revise-agent-from-browser";
 
 export type OrganisationStatus = "loading" | "ready" | "unavailable";
 
@@ -41,6 +44,59 @@ const isStaleChange = (failure: ChangeOfficeFailure): boolean =>
   failure.kind === "unavailable" ||
   (failure.kind === "rejected" &&
     (failure.code === "not_found" || failure.code === "office_not_empty"));
+
+/**
+ * Modification, déplacement ou renvoi d'un agent : l'API en sait plus que nous quand elle n'a pas
+ * répondu (l'action a pu aboutir), quand l'agent ou le bureau cible a disparu (`not_found`,
+ * `unknown_reference`), quand le bureau est plein ou l'agent occupé (autre onglet, tâche en cours).
+ */
+const STALE_AGENT_CODES: readonly string[] = [
+  "not_found",
+  "unknown_reference",
+  "office_full",
+  "agent_has_open_tasks",
+];
+const isStaleAgentChange = (failure: AgentChangeFailure): boolean =>
+  failure.kind === "unavailable" ||
+  (failure.kind === "rejected" && STALE_AGENT_CODES.includes(failure.code));
+
+/**
+ * L'état avec l'agent tel que le serveur le renvoie : remplacé sur place (même rang) dans son bureau,
+ * ou retiré de l'ancien et ajouté après les autres du nouveau (déplacement) ; ajouté s'il n'était pas
+ * connu. Un bureau cible inconnu le fait seulement disparaître de l'ancien.
+ */
+function withRevisedAgent(current: OrganisationState, agent: Agent): OrganisationState {
+  const entries = Object.entries(current.agentsByOffice).map(([officeId, agents]) => {
+    const stays = officeId === agent.officeId && agents.some((other) => other.id === agent.id);
+    return [
+      officeId,
+      stays
+        ? agents.map((other) => (other.id === agent.id ? agent : other))
+        : agents.filter((other) => other.id !== agent.id),
+    ] as const;
+  });
+  const agentsByOffice = Object.fromEntries(
+    entries.map(([officeId, agents]) =>
+      officeId === agent.officeId && !agents.some((other) => other.id === agent.id)
+        ? [officeId, [...agents, agent]]
+        : [officeId, agents],
+    ),
+  );
+  return { ...current, agentsByOffice };
+}
+
+/** L'état sans l'agent renvoyé (son poste est libéré). */
+function withoutAgent(current: OrganisationState, agentId: Id): OrganisationState {
+  return {
+    ...current,
+    agentsByOffice: Object.fromEntries(
+      Object.entries(current.agentsByOffice).map(([officeId, agents]) => [
+        officeId,
+        agents.filter((agent) => agent.id !== agentId),
+      ]),
+    ),
+  };
+}
 
 /** L'état avec l'agent ajouté à son bureau (après les autres) ; inchangé si le bureau a disparu ou l'agent est déjà là. */
 function withAgent(current: OrganisationState, agent: Agent): OrganisationState {
@@ -108,6 +164,8 @@ export class OrganisationSession {
     private readonly changeOfficeFromBrowser: ChangeOfficeFromBrowser,
     private readonly closeOfficeFromBrowser: CloseOfficeFromBrowser,
     private readonly hireFromCatalogue: HireFromCatalogue,
+    private readonly reviseAgentFromBrowser: ReviseAgentFromBrowser,
+    private readonly dismissAgentFromBrowser: DismissAgentFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -322,6 +380,48 @@ export class OrganisationSession {
     });
     this.hiring = tracked.catch(() => undefined);
     return tracked;
+  }
+
+  /**
+   * Modifie un agent (fiche) et, au besoin, le déplace : un seul appel. La version renvoyée par l'API
+   * remplace l'ancienne dans l'état sans rechargement. Hors état « prêt » : `not_ready`, sans appel.
+   * Un refus qui révèle un état périmé (agent renvoyé ailleurs, bureau plein ou disparu, agent occupé)
+   * ou une panne (la modification a pu passer) relit la liste en silence. Une écriture réussie passe par
+   * `commitWrite` : une lecture partie avant ne ramène pas l'ancienne fiche.
+   */
+  async updateAgent(
+    agentId: Id,
+    revision: AgentRevisionRequest,
+  ): Promise<Result<Agent, AgentChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const revised = await this.reviseAgentFromBrowser.execute(agentId, revision);
+    if (!revised.ok) {
+      if (isStaleAgentChange(revised.error) && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return revised;
+    }
+    const agent = revised.value;
+    this.commitWrite((current) => withRevisedAgent(current, agent));
+    return revised;
+  }
+
+  /**
+   * Renvoie un agent : il quitte l'état (son poste est libéré) sans rechargement. Même protection
+   * contre les courses (`commitWrite` : une relecture périmée ne le fait pas réapparaître). Un refus du
+   * serveur (tâche en cours, agent déjà renvoyé ailleurs) ou une panne relit la liste en silence.
+   */
+  async dismissAgent(agentId: Id): Promise<Result<void, AgentChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const dismissed = await this.dismissAgentFromBrowser.execute(agentId);
+    if (!dismissed.ok) {
+      if (isStaleAgentChange(dismissed.error) && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return dismissed;
+    }
+    this.commitWrite((current) => withoutAgent(current, agentId));
+    return dismissed;
   }
 
   private setHiring(hiring: boolean): void {
