@@ -33,6 +33,25 @@ export const PRESELECTION_TAKEN_NOTICE =
   "L'emplacement choisi sur la scène n'est plus libre : l'emplacement libre le plus proche est sélectionné.";
 
 /**
+ * Présélection jugée plus tard : les bureaux n'étaient pas prêts à l'ouverture (`ready` faux alors), ils le
+ * sont maintenant. `null` : rien à faire (pas encore prêt, ou déjà jugée, `resolved`) ; sinon le résultat de
+ * `preselectedSlot`, à appliquer une seule fois.
+ */
+export function latePreselection({
+  resolved,
+  ...rest
+}: {
+  initial: FloorSlot | null;
+  occupied: readonly FloorSlot[];
+  free: readonly FloorSlot[];
+  ready: boolean;
+  resolved: boolean;
+}): { slot: FloorSlot | null; notice: string | null } | null {
+  if (resolved || !rest.ready) return null;
+  return preselectedSlot(rest);
+}
+
+/**
  * Emplacement présélectionné à l'ouverture de « Construire une pièce » (lu une seule fois). S'il n'est
  * plus libre, l'emplacement libre le plus proche le remplace, avec un message. Tant que les bureaux
  * ne sont pas chargés (`ready` faux), rien n'est jugé.

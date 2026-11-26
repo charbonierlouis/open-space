@@ -15,7 +15,7 @@ const refuse = (message: string) => invalid("workingDirectory", message);
 
 /**
  * Normalise le dossier de travail d'un bureau (contrat de confinement du bridge, côté app) :
- * chemin relatif, sans `..` ni `.git`, découpé sur `/` (segments vides, d'espaces seuls, et `.` retirés). La valeur
+ * chemin relatif, sans `..` ni `.git`, découpé sur `/` (segments rognés, puis vides et `.` retirés). La valeur
  * stockée est la forme normalisée (`./a//b/` → `a/b`).
  */
 export function normalizeWorkingDirectory(raw: string): Result<string, OrganisationError> {
@@ -24,8 +24,12 @@ export function normalizeWorkingDirectory(raw: string): Result<string, Organisat
   if (raw.startsWith("/") || raw.startsWith("~") || WINDOWS_DRIVE.test(raw)) {
     return refuse("Le projet doit être un chemin relatif.");
   }
-  // Un segment fait d'espaces est vide (« "   " » n'est pas un projet).
-  const segments = raw.split("/").filter((segment) => segment.trim() !== "" && segment !== ".");
+  // Segments rognés : un segment fait d'espaces est vide (« "   " » n'est pas un projet) et les
+  // espaces autour d'un nom n'en font pas partie (« "  mon-projet" » donne « mon-projet »).
+  const segments = raw
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter((segment) => segment !== "" && segment !== ".");
   if (segments.some((segment) => segment === "..")) {
     return refuse("Le projet ne doit pas remonter l'arborescence (..).");
   }

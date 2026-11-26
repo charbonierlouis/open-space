@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import { OfficeCard } from "./office-card";
@@ -15,16 +15,32 @@ import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
 export function OfficesWindow({
   onBuild,
   onGoTo,
+  onBusyChange,
 }: {
   /** Ouvre la fenêtre « Construire une pièce ». */
   onBuild: () => void;
   /** Un bureau est ciblé (« Y aller ») : la fenêtre se ferme, la caméra s'y pose. */
   onGoTo: () => void;
+  /** Une carte enregistre une action : la fenêtre ne doit pas se fermer avant son résultat. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { status, offices, agentsByOffice, focusOffice, updateOffice, closeOffice, reload } =
     useOrganisation();
   const newButton = useRef<HTMLButtonElement>(null);
   const cards = toOfficeCards(offices, agentsByOffice);
+  // Échec d'une action dont la carte a disparu : affiché ici, la fenêtre survit à la carte.
+  const [actionFailure, setActionFailure] = useState<string | null>(null);
+  // Cartes en cours d'enregistrement (une seule en pratique) : la fenêtre ne se ferme pas avant la fin.
+  const busyCards = useRef(new Set<string>());
+  const busyChange = useRef(onBusyChange);
+  useEffect(() => {
+    busyChange.current = onBusyChange;
+  });
+  const cardBusy = useCallback((id: string, busy: boolean) => {
+    if (busy) busyCards.current.add(id);
+    else busyCards.current.delete(id);
+    busyChange.current?.(busyCards.current.size > 0);
+  }, []);
 
   return (
     <section aria-label="Mes bureaux" className="flex flex-col gap-4 text-left">
@@ -40,6 +56,12 @@ export function OfficesWindow({
           Nouveau bureau
         </button>
       </div>
+
+      {actionFailure && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          {actionFailure}
+        </p>
+      )}
 
       {status === "loading" && (
         <p role="status" className="text-sm text-[#5B5A66]">
@@ -78,6 +100,8 @@ export function OfficesWindow({
                 onClose={() => closeOffice(card.id)}
                 onClosed={() => newButton.current?.focus()}
                 onVanished={() => newButton.current?.focus()}
+                onActionFailed={setActionFailure}
+                onBusyChange={(busy) => cardBusy(card.id, busy)}
               />
             </li>
           ))}

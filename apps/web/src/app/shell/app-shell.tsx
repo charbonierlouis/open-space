@@ -45,6 +45,7 @@ function PanelContent({
   onBuild,
   onBuilt,
   onBuildingChange,
+  onOfficeActionChange,
   onGoTo,
 }: {
   panel: PanelId;
@@ -52,13 +53,16 @@ function PanelContent({
   onBuild: () => void;
   onBuilt: (office: Office) => void;
   onBuildingChange: (building: boolean) => void;
+  onOfficeActionChange: (busy: boolean) => void;
   onGoTo: () => void;
 }) {
   switch (panel) {
     case "shop":
       return <RecruitmentAgency />;
     case "offices":
-      return <OfficesWindow onBuild={onBuild} onGoTo={onGoTo} />;
+      return (
+        <OfficesWindow onBuild={onBuild} onGoTo={onGoTo} onBusyChange={onOfficeActionChange} />
+      );
     case "build":
       return (
         <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} onBusyChange={onBuildingChange} />
@@ -84,6 +88,8 @@ export function AppShell() {
   const [createAt, setCreateAt] = useState<FloorSlot | null>(null);
   // Une pièce se construit : la fenêtre « Construire une pièce » ne se ferme pas avant le résultat.
   const [building, setBuilding] = useState(false);
+  // Une carte de « Mes bureaux » enregistre une action : la fenêtre ne se ferme pas avant le résultat.
+  const [officeAction, setOfficeAction] = useState(false);
   // Fenêtre ouverte « maintenant » : le résultat d'une construction arrive après un `await`, dans une
   // fermeture qui a pu être créée avant un changement de fenêtre.
   const openPanelRef = useRef<OpenPanel>(null);
@@ -156,7 +162,7 @@ export function AppShell() {
 
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
   const icon = openPanel ? PANEL_ICONS[openPanel] : null;
-  const blockedReason = closeBlockedReason(openPanel, { hiring, building });
+  const blockedReason = closeBlockedReason(openPanel, { hiring, building, officeAction });
 
   return (
     <>
@@ -209,6 +215,7 @@ export function AppShell() {
             onBuild={buildRoom}
             onBuilt={roomBuilt}
             onBuildingChange={setBuilding}
+            onOfficeActionChange={setOfficeAction}
             onGoTo={goToOffice}
           />
         </ModalWindow>

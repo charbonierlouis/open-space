@@ -42,6 +42,23 @@ const isStaleChange = (failure: ChangeOfficeFailure): boolean =>
   (failure.kind === "rejected" &&
     (failure.code === "not_found" || failure.code === "office_not_empty"));
 
+/** L'état avec l'agent ajouté à son bureau (après les autres) ; inchangé si le bureau a disparu ou l'agent est déjà là. */
+function withAgent(current: OrganisationState, agent: Agent): OrganisationState {
+  const officeId = agent.officeId;
+  if (officeId === null || !(officeId in current.agentsByOffice)) return current;
+  const known = Object.values(current.agentsByOffice).some((agents) =>
+    agents.some((other) => other.id === agent.id),
+  );
+  if (known) return current;
+  return {
+    ...current,
+    agentsByOffice: {
+      ...current.agentsByOffice,
+      [officeId]: [...(current.agentsByOffice[officeId] ?? []), agent],
+    },
+  };
+}
+
 export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   status: "loading",
   offices: [],
@@ -79,6 +96,11 @@ export class OrganisationSession {
   /** File des recrutements : un seul à la fois, pour que noms et postes libres soient à jour. */
   private hiring: Promise<unknown> = Promise.resolve();
   private hiringInFlight = 0;
+  /**
+   * Bureau à cibler dès qu'il arrive : demandé pendant un chargement (construction réussie, état relancé en
+   * lecture), avant que le bureau soit dans l'état. Appliqué par la lecture suivante, puis oublié.
+   */
+  private pendingFocusId: Id | null = null;
 
   constructor(
     private readonly loadOrganisation: LoadOrganisation,
@@ -110,6 +132,7 @@ export class OrganisationSession {
     const loaded = await this.read();
     if (generation !== this.generation) return;
     if (!loaded.ok) {
+      this.pendingFocusId = null;
       this.set({ ...INITIAL_ORGANISATION_STATE, status: "unavailable", hiring: this.state.hiring });
       return;
     }
@@ -148,31 +171,48 @@ export class OrganisationSession {
       void this.load();
     } else if (current.status === "ready") {
       const staleReadInFlight = this.readsInFlight > 0;
-      this.set(change(current));
+      const next = change(current);
+      if (next !== current) this.set(next);
       if (staleReadInFlight) void this.reconcile();
     }
   }
 
   private apply({ offices, agentsByOffice }: OrganisationSnapshot): void {
-    const kept = offices.some((office) => office.id === this.state.focusedOfficeId);
+    const pending = this.pendingFocusId;
+    this.pendingFocusId = null;
+    const target =
+      pending !== null && offices.some((office) => office.id === pending)
+        ? pending
+        : offices.some((office) => office.id === this.state.focusedOfficeId)
+          ? this.state.focusedOfficeId
+          : null;
     this.set({
       status: "ready",
       hiring: this.state.hiring,
       offices,
       agentsByOffice,
-      focusedOfficeId: kept ? this.state.focusedOfficeId : null,
+      focusedOfficeId: target,
     });
   }
 
-  /** Cible un bureau ; un identifiant inconnu est ignoré. */
+  /**
+   * Cible un bureau ; un identifiant inconnu est ignoré, sauf pendant un chargement : le bureau peut
+   * arriver avec la lecture en cours, la demande est alors mémorisée (`pendingFocusId`) et appliquée si
+   * le bureau est là (oubliée sinon).
+   */
   focusOffice(id: Id): void {
+    if (!this.state.offices.some((office) => office.id === id)) {
+      this.pendingFocusId = this.state.status === "loading" ? id : null;
+      return;
+    }
+    this.pendingFocusId = null;
     if (this.state.focusedOfficeId === id) return;
-    if (!this.state.offices.some((office) => office.id === id)) return;
     this.set({ ...this.state, focusedOfficeId: id });
   }
 
   /** Revient à la vue d'ensemble. */
   showFloor(): void {
+    this.pendingFocusId = null;
     if (this.state.focusedOfficeId === null) return;
     this.set({ ...this.state, focusedOfficeId: null });
   }
@@ -322,29 +362,8 @@ export class OrganisationSession {
       return hired;
     }
     const agent = hired.value;
-    const current = this.getState();
-    if (current.status === "loading") {
-      void this.load();
-    } else if (current.status === "ready") {
-      this.addAgent(current, agent);
-    }
+    this.commitWrite((current) => withAgent(current, agent));
     return hired;
-  }
-
-  private addAgent(current: OrganisationState, agent: Agent): void {
-    const officeId = agent.officeId;
-    if (officeId === null || !(officeId in current.agentsByOffice)) return;
-    const known = Object.values(current.agentsByOffice).some((agents) =>
-      agents.some((other) => other.id === agent.id),
-    );
-    if (known) return;
-    this.set({
-      ...current,
-      agentsByOffice: {
-        ...current.agentsByOffice,
-        [officeId]: [...(current.agentsByOffice[officeId] ?? []), agent],
-      },
-    });
   }
 
   private set(next: OrganisationState): void {

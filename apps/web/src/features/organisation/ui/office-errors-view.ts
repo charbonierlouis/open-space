@@ -25,6 +25,23 @@ export function officeErrorMessage(code: string, fallback: string): string {
   return MESSAGES[code] ?? fallback;
 }
 
+/**
+ * Où afficher l'échec d'une action sur un bureau : dans la carte tant qu'elle existe ; si elle a disparu
+ * (la relecture a retiré le bureau, fermé depuis un autre onglet), dans la fenêtre, qui survit à la
+ * carte, et le focus est à rendre (`vanished`).
+ */
+export function routeActionFailure({
+  cardMounted,
+  message,
+}: {
+  cardMounted: boolean;
+  message: string;
+}): { inCard: string | null; inWindow: string | null; vanished: boolean } {
+  return cardMounted
+    ? { inCard: message, inWindow: null, vanished: false }
+    : { inCard: null, inWindow: message, vanished: true };
+}
+
 /** Message affiché sous la carte d'un bureau après l'échec d'une action (renommer, ambiance, fermer). */
 export function describeActionFailure(failure: OpenOfficeFailure): string {
   switch (failure.kind) {

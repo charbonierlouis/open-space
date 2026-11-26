@@ -19,7 +19,7 @@ import type { Result } from "../domain/result";
 import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
 import { AmbiancePicker } from "./ambiance-picker";
 import type { OfficeCardView } from "./office-cards-view";
-import { describeActionFailure } from "./office-errors-view";
+import { describeActionFailure, routeActionFailure } from "./office-errors-view";
 import { ambianceLabel } from "./office-options-view";
 import { menuPlacement } from "./menu-placement";
 import { OfficePreview } from "./office-preview";
@@ -49,6 +49,8 @@ export function OfficeCard({
   onClose,
   onClosed,
   onVanished,
+  onActionFailed,
+  onBusyChange,
 }: {
   card: OfficeCardView;
   occupantColors: readonly string[];
@@ -59,6 +61,13 @@ export function OfficeCard({
   onClosed: () => void;
   /** La carte a disparu pendant une action (bureau supprimé par relecture) : l'appelant rend le focus. */
   onVanished: () => void;
+  /**
+   * Échec d'une action dont la carte a disparu (bureau fermé dans un autre onglet, retiré par la relecture) :
+   * le message est affiché par la fenêtre, qui survit à la carte. `null` : l'action suivante efface le message.
+   */
+  onActionFailed: (message: string | null) => void;
+  /** Un enregistrement est en cours (la fenêtre ne doit pas se fermer avant son résultat). */
+  onBusyChange: (busy: boolean) => void;
 }) {
   const uid = useId();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,6 +81,19 @@ export function OfficeCard({
   const menuButton = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+
+  // Enregistrement en cours : signalé à la fenêtre (fermeture bloquée) ; démontée en plein envoi, la
+  // carte annonce la fin.
+  const busyChange = useRef(onBusyChange);
+  useEffect(() => {
+    busyChange.current = onBusyChange;
+  });
+  useEffect(() => {
+    busyChange.current(pending);
+    return () => {
+      if (pending) busyChange.current(false);
+    };
+  }, [pending]);
 
   // Menu ouvert : vers le bas sauf si la zone qui défile n'a pas la place (mesuré avant la peinture).
   useLayoutEffect(() => {
@@ -158,7 +180,19 @@ export function OfficeCard({
     leaveMode();
   };
 
+  /**
+   * Échec d'une action : dans la carte si elle existe encore ; sinon (la relecture a retiré le bureau) dans
+   * la fenêtre, avec le focus rendu par l'appelant.
+   */
+  const fail = (message: string) => {
+    const route = routeActionFailure({ cardMounted: menuButton.current !== null, message });
+    if (route.inCard !== null) setError(route.inCard);
+    if (route.inWindow !== null) onActionFailed(route.inWindow);
+    if (route.vanished) onVanished();
+  };
+
   const apply = async (changes: OfficeChanges, done: string) => {
+    onActionFailed(null);
     setPending(true);
     setError(null);
     const result = await onUpdate(changes);
@@ -169,11 +203,12 @@ export function OfficeCard({
       if (result.ok) {
         setNotice(done);
         setMode(null);
-      } else {
-        setError(describeActionFailure(result.error));
       }
     });
-    if (!result.ok) return;
+    if (!result.ok) {
+      fail(describeActionFailure(result.error));
+      return;
+    }
     // Carte disparue entre-temps (bureau supprimé par la relecture) : le focus va à « Nouveau bureau ».
     if (menuButton.current) menuButton.current.focus();
     else onVanished();
@@ -185,6 +220,7 @@ export function OfficeCard({
   };
 
   const close = async () => {
+    onActionFailed(null);
     setPending(true);
     setError(null);
     const result = await onClose();
@@ -192,8 +228,8 @@ export function OfficeCard({
       onClosed();
       return;
     }
-    setPending(false);
-    setError(describeActionFailure(result.error));
+    flushSync(() => setPending(false));
+    fail(describeActionFailure(result.error));
   };
 
   return (

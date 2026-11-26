@@ -37,13 +37,16 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
 /** Raison pour laquelle la fenêtre ne peut pas être fermée maintenant, `undefined` si elle le peut. */
 export function closeBlockedReason(
   panel: OpenPanel,
-  activity: { hiring: boolean; building: boolean },
+  activity: { hiring: boolean; building: boolean; officeAction?: boolean },
 ): string | undefined {
   // Fermer la Boutique démonterait l'agence de recrutement : le résultat du recrutement serait perdu.
   if (panel === "shop" && activity.hiring) return "Recrutement en cours…";
   // Idem pour « Construire une pièce » : la pièce construite fermerait une autre fenêtre ou ciblerait
   // la caméra sans que l'utilisateur l'ait demandé.
   if (panel === "build" && activity.building) return "Construction en cours…";
+  // Une carte de « Mes bureaux » enregistre (renommer, ambiance, fermer) : ses contrôles désactivés font
+  // perdre le focus au navigateur, Échap n'atteindrait plus la carte et fermerait toute la fenêtre.
+  if (panel === "offices" && activity.officeAction) return "Enregistrement en cours…";
   return undefined;
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { flushSync } from "react-dom";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { MAX_NAME_LENGTH } from "../domain/entity";
-import { nearestFreeSlot, type FloorSlot } from "../domain/floor-slot";
+import { freeSlots, nearestFreeSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeDraftErrors } from "../domain/office";
 import { AmbiancePicker } from "./ambiance-picker";
 import { FloorPlanMap } from "./floor-plan-map";
@@ -21,7 +21,7 @@ import {
 import { SizePicker } from "./size-picker";
 import { SlotRadioGroup } from "./slot-radio-group";
 import { slotChoices } from "./slot-choice-view";
-import { preselectedSlot, selectedSlot } from "./slot-selection";
+import { latePreselection, preselectedSlot, selectedSlot } from "./slot-selection";
 import { selectFreeSlots } from "../application/organisation-session";
 
 const input =
@@ -79,6 +79,8 @@ export function BuildRoomForm({
   const [notice, setNotice] = useState<string | null>(preselection.notice);
   // Cellule refusée (prise entre-temps) : l'emplacement libre le plus proche est choisi à sa place,
   // calculé sur la liste relue par la session après le refus.
+  // Présélection jugée : tout de suite si les bureaux étaient prêts à l'ouverture, sinon à leur arrivée.
+  const preselectionResolved = useRef(status === "ready");
   const [refused, setRefused] = useState<FloorSlot | null>(null);
   const submitting = useRef(false);
 
@@ -96,6 +98,22 @@ export function BuildRoomForm({
     setRefused(null);
     setNotice(null);
   };
+
+  // Bureaux arrivés après l'ouverture : la présélection est jugée alors, une seule fois.
+  useEffect(() => {
+    const taken = offices.map((office) => office.slot);
+    const late = latePreselection({
+      initial: initialSlot,
+      occupied: taken,
+      free: freeSlots(taken),
+      ready: status === "ready",
+      resolved: preselectionResolved.current,
+    });
+    if (late === null) return;
+    preselectionResolved.current = true;
+    setChosen(late.slot);
+    setNotice(late.notice);
+  }, [status, offices, initialSlot]);
 
   // Fenêtre fermée de force (démontage) : plus de construction à attendre.
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
