@@ -1414,9 +1414,8 @@ changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existai
   vol (chargement ou relecture silencieuse) a pu partir avant l'écriture : son instantané, périmé, aurait réécrit
   l'ancien nom, rouvert le bureau fermé ou fait disparaître le bureau créé. Si une lecture est en vol quand l'écriture
   réussit, une relecture lancée après elle la supplante (compteur `generation`) ; sinon l'état suffit et rien n'est
-  relu. Tests avec `ControllableOrganisationApi` (différés `updateOffice` / `closeOffice`). **Limite connue** : le
-  recrutement (`hireAgent`) garde sa protection d'origine (relance si l'état est « chargement ») ; un agent recruté
-  pendant une relecture silencieuse peut disparaître jusqu'à la prochaine relecture.
+  relu. Tests avec `ControllableOrganisationApi` (différés `updateOffice` / `closeOffice`). Le recrutement
+  (`hireAgent`) passe aussi par `commitWrite` : un agent recruté pendant une relecture silencieuse ne disparaît plus.
 - **Présélection** : `preselectedSlot` (pur) : si la cellule de « Nouvelle pièce ici » est prise à l'ouverture,
   `nearestFreeSlot` choisit la libre la plus proche avec un message ; `selectedSlot` porte la composition
   `nearest ?? chosen` puis `resolveSlot`.
@@ -1430,6 +1429,27 @@ changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existai
 - **Vérifié** (Postgres 16 local, Chromium, 1280 × 800 et 390 × 844) : focus rendu à « Actions du bureau » après
   Enregistrer et Appliquer ; Échap pendant « Construire » : fenêtre ouverte, « Construction en cours… » ; « Moquette »
   ne dépasse plus ; bouton visible sans défiler ; projet `"   "` refusé ; axe-core : 0 violation.
+
+#### Seconde relecture de #44
+
+- **Action sur un bureau fermé ailleurs** : la session relit avant de rendre la main, la carte est démontée
+  quand l'échec arrive. `routeActionFailure` (pur, `office-errors-view.ts`) décide : carte présente
+  (`menuButton.current !== null`) → message dans la carte ; carte disparue → `onActionFailed(message)` vers une
+  ligne `role="alert"` d'`OfficesWindow` (qui survit à la carte, effacée à l'action suivante) et `onVanished`
+  (focus sur « Nouveau bureau »).
+- **Caméra après une construction pendant un chargement** : `commitWrite` relance `load()` sans ajouter le
+  bureau, et `focusOffice` ignorait l'id inconnu. La session mémorise désormais `pendingFocusId` quand l'id est
+  inconnu **pendant un chargement** ; `apply()` le cible si le bureau est dans la lecture, puis l'oublie dans tous
+  les cas (bureau absent, panne, `showFloor`, autre cible). Hors chargement (`ready`, `unavailable`) : ignoré.
+- **Échap pendant un enregistrement** : les contrôles désactivés font perdre le focus, le gestionnaire de la carte
+  ne reçoit plus la touche et la fenêtre se fermait. Choix cohérent avec la coque (Boutique, Construire) :
+  `closeBlockedReason("offices", { officeAction })` renvoie « Enregistrement en cours… » ; les cartes signalent
+  `onBusyChange`, `OfficesWindow` agrège, `AppShell` porte `officeAction`.
+- **Présélection tardive** : si les bureaux n'étaient pas `ready` à l'ouverture, `latePreselection` (pur,
+  `slot-selection.ts`) juge la présélection à leur arrivée (une seule fois, drapeau « déjà jugée »), avec
+  `PRESELECTION_TAKEN_NOTICE` si la cellule est prise.
+- **Projet rogné** : `normalizeWorkingDirectory` rogne chaque segment (« `  mon-projet` » donne `mon-projet`,
+  `a/ .git ` est refusé) ; même domaine côté navigateur et API.
 
 ### Découpage
 
