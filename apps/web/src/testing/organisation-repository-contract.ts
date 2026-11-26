@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { OrganisationUnitOfWork } from "@/features/organisation/application/ports";
+import {
+  SlotTakenError,
+  type OrganisationUnitOfWork,
+} from "@/features/organisation/application/ports";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
@@ -64,7 +67,14 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         await uow.run(async ({ offices }) => {
           expect(await offices.get(uid("office-1"))).toBeNull();
           await offices.save(officeFixture());
-          await offices.save(officeFixture({ id: uid("office-2"), name: "Annexe", createdAt: 2 }));
+          await offices.save(
+            officeFixture({
+              id: uid("office-2"),
+              name: "Annexe",
+              createdAt: 2,
+              slot: { x: 1, y: 0 },
+            }),
+          );
           expect(await offices.get(uid("office-1"))).toEqual(officeFixture());
           await offices.save(officeFixture({ seats: 5, updatedAt: 9 }));
           expect(await offices.get(uid("office-1"))).toMatchObject({ seats: 5, updatedAt: 9 });
@@ -77,9 +87,9 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
       it("liste dans l'ordre de création", async () => {
         const uow = await create();
         await uow.run(async ({ offices }) => {
-          await offices.save(officeFixture({ id: uid("b"), createdAt: 2 }));
-          await offices.save(officeFixture({ id: uid("a"), createdAt: 1 }));
-          await offices.save(officeFixture({ id: uid("c"), createdAt: 3 }));
+          await offices.save(officeFixture({ id: uid("b"), createdAt: 2, slot: { x: 1, y: 0 } }));
+          await offices.save(officeFixture({ id: uid("a"), createdAt: 1, slot: { x: 0, y: 0 } }));
+          await offices.save(officeFixture({ id: uid("c"), createdAt: 3, slot: { x: 2, y: 0 } }));
           expect((await offices.list()).map((o) => o.id)).toEqual([uid("a"), uid("b"), uid("c")]);
         });
       });
@@ -87,6 +97,43 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
       it("lockCreation se résout (verrou de création tenu jusqu'à la fin de la transaction)", async () => {
         const uow = await create();
         await expect(uow.run(({ offices }) => offices.lockCreation())).resolves.toBeUndefined();
+      });
+
+      it("conserve l'emplacement et l'ambiance (aller-retour)", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          const office = officeFixture({ slot: { x: -3, y: 7 }, ambiance: "garden" });
+          await offices.save(office);
+          expect(await offices.get(uid("office-1"))).toEqual(office);
+          await offices.save({ ...office, ambiance: "carpet", updatedAt: 5 });
+          expect(await offices.get(uid("office-1"))).toMatchObject({
+            slot: { x: -3, y: 7 },
+            ambiance: "carpet",
+          });
+        });
+      });
+
+      it("refuse deux bureaux sur le même emplacement (SlotTakenError, filet d'unicité)", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          await offices.save(officeFixture());
+        });
+        await expect(
+          uow.run(async ({ offices }) => {
+            await offices.save(officeFixture({ id: uid("office-2") }));
+          }),
+        ).rejects.toBeInstanceOf(SlotTakenError);
+        await uow.run(async ({ offices }) => {
+          expect(await offices.count()).toBe(1);
+        });
+      });
+
+      it("une mise à jour du même bureau garde son emplacement sans conflit", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          await offices.save(officeFixture());
+          await expect(offices.save(officeFixture({ name: "Renommé" }))).resolves.toBeUndefined();
+        });
       });
 
       it("getForUpdate renvoie le bureau, ou null s'il n'existe pas", async () => {
@@ -117,7 +164,7 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         const uow = await create();
         await uow.run(async ({ offices, agents }) => {
           await offices.save(officeFixture());
-          await offices.save(officeFixture({ id: uid("office-2") }));
+          await offices.save(officeFixture({ id: uid("office-2"), slot: { x: 1, y: 0 } }));
           await agents.save(
             agentFixture({ id: uid("a1"), officeId: uid("office-1"), createdAt: 1 }),
           );
@@ -176,7 +223,7 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {
           await offices.save(officeFixture());
-          await offices.save(officeFixture({ id: uid("office-2") }));
+          await offices.save(officeFixture({ id: uid("office-2"), slot: { x: 1, y: 0 } }));
           await agents.save(agentFixture({ id: uid("a1") }));
           await agents.save(agentFixture({ id: uid("a2"), officeId: uid("office-2") }));
           await tasks.save(
@@ -228,7 +275,7 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {
           await offices.save(officeFixture());
-          await offices.save(officeFixture({ id: uid("office-2") }));
+          await offices.save(officeFixture({ id: uid("office-2"), slot: { x: 1, y: 0 } }));
           await agents.save(agentFixture({ id: uid("a1") }));
           await agents.save(agentFixture({ id: uid("a2"), officeId: uid("office-2") }));
           const put = (id: string, status: Task["status"], agentId: string | null) =>

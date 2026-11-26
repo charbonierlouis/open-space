@@ -1,6 +1,8 @@
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 /** Dossier des migrations générées par drizzle-kit (`apps/web/drizzle`) : ce sont elles qu'on teste. */
@@ -22,4 +24,24 @@ export async function createPgliteDatabase() {
     },
     close: () => client.close(),
   };
+}
+
+/**
+ * Copie les `count` premières migrations dans un dossier temporaire (SQL + journal tronqué) : permet
+ * de jouer une base « avant » une migration, d'y insérer des données, puis d'appliquer les
+ * migrations suivantes avec le vrai dossier (test de migration des données existantes).
+ */
+export function migrationsFolderUpTo(count: number): string {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "open-space-migrations-"));
+  fs.mkdirSync(path.join(folder, "meta"));
+  const journalPath = path.join(MIGRATIONS_FOLDER, "meta", "_journal.json");
+  const journal = JSON.parse(fs.readFileSync(journalPath, "utf8")) as {
+    entries: { tag: string }[];
+  };
+  journal.entries = journal.entries.slice(0, count);
+  fs.writeFileSync(path.join(folder, "meta", "_journal.json"), JSON.stringify(journal));
+  for (const { tag } of journal.entries) {
+    fs.copyFileSync(path.join(MIGRATIONS_FOLDER, `${tag}.sql`), path.join(folder, `${tag}.sql`));
+  }
+  return folder;
 }

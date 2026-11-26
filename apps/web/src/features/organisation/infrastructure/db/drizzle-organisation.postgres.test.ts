@@ -7,10 +7,12 @@ import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-
 import { CreateTask } from "../../application/create-task";
 import { HireAgent } from "../../application/hire-agent";
 import { OpenOffice } from "../../application/open-office";
+import { SlotTakenError } from "../../application/ports";
 import { MoveAgent } from "../../application/move-agent";
 import { SeedOrganisation } from "../../application/seed-organisation";
 import { UpdateOffice } from "../../application/update-office";
 import type { AgentDraft } from "../../domain/agent";
+import { openOffice } from "../../domain/office";
 import type { Result } from "../../domain/result";
 import { CryptoIdGenerator } from "../system/crypto-id-generator";
 import { SystemClock } from "../system/system-clock";
@@ -193,6 +195,57 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         const status = await pool.query("SELECT status FROM tasks WHERE id = $1", [task.value.id]);
         expect(status.rows[0].status).toBe("in_progress");
       }
+    });
+
+    it("deux créations simultanées sur le même emplacement : une seule réussit", async () => {
+      const { deps, open } = await setup();
+      const create = new OpenOffice(...deps);
+      await open(3, 0); // premier bureau en (0, 0)
+      const slots = async () =>
+        (await pool.query("SELECT slot_x, slot_y FROM offices ORDER BY slot_x, slot_y")).rows;
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const target = { x: round + 1, y: 0 };
+        // Chaîne contiguë : le voisin de gauche existe, la cellule visée est libre.
+        const request = { name: "Bureau", workingDirectory: "dossier", seats: 3, slot: target };
+        const results = await Promise.all([create.execute(request), create.execute(request)]);
+        expect(codes(results)).toEqual(["ok", "slot_taken"]);
+        expect(await slots()).toHaveLength(round + 2);
+      }
+    });
+
+    it("deux créations simultanées sans emplacement : deux emplacements distincts", async () => {
+      const { deps, open } = await setup();
+      const create = new OpenOffice(...deps);
+      await open(3, 0);
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const request = { name: "Bureau", workingDirectory: "dossier", seats: 3 };
+        const results = await Promise.all([create.execute(request), create.execute(request)]);
+        expect(codes(results)).toEqual(["ok", "ok"]);
+        const rows = await pool.query(
+          "SELECT count(DISTINCT (slot_x, slot_y)) AS d, count(*) AS n FROM offices",
+        );
+        expect(rows.rows[0].d).toBe(rows.rows[0].n);
+      }
+    });
+
+    it("sans verrou ni contrôle, la contrainte d'unicité refuse encore le doublon (filet)", async () => {
+      const { open } = await setup();
+      await open(3, 0);
+      const repository = new DrizzleOrganisationUnitOfWork(drizzle(pool));
+      const clash = openOffice(
+        { id: crypto.randomUUID(), now: 1 },
+        {
+          name: "Doublon",
+          workingDirectory: "doublon",
+          seats: 3,
+          slot: { x: 0, y: 0 },
+        },
+        [],
+      );
+      if (!clash.ok) throw new Error(clash.error.message);
+      await expect(repository.run((tx) => tx.offices.save(clash.value))).rejects.toBeInstanceOf(
+        SlotTakenError,
+      );
     });
 
     it("deux SeedOrganisation concurrents : un seul bureau, trois agents (verrou consultatif)", async () => {

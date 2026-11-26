@@ -240,6 +240,131 @@ describe("bureaux", () => {
     }
   });
 
+  describe("emplacement et ambiance", () => {
+    const post = (deps: OrganisationHttpDeps, body: object) =>
+      handlers.createOffice(call("/api/offices", { method: "POST", body }), deps);
+
+    it("le premier bureau est à l'origine, ambiance par défaut (renvoyés par POST puis GET)", async () => {
+      const { deps } = setup();
+      const response = await post(deps, officeBody);
+      expect(response.status).toBe(201);
+      expect((await json(response)).office).toMatchObject({
+        slot: { x: 0, y: 0 },
+        ambiance: "light_wood",
+      });
+      const list = await json(await handlers.listOffices(call("/api/offices"), deps));
+      expect(list.offices[0]).toMatchObject({ slot: { x: 0, y: 0 }, ambiance: "light_wood" });
+    });
+
+    it("sans slot : premier emplacement libre ; avec slot et ambiance : ils sont retenus", async () => {
+      const { deps } = setup();
+      await post(deps, officeBody);
+      const auto = await json(await post(deps, officeBody));
+      expect(auto.office.slot).toEqual({ x: 0, y: -1 });
+      const chosen = await json(
+        await post(deps, { ...officeBody, slot: { x: 1, y: 0 }, ambiance: "gaming" }),
+      );
+      expect(chosen.office).toMatchObject({ slot: { x: 1, y: 0 }, ambiance: "gaming" });
+      const read = await json(
+        await handlers.getOffice(call(`/api/offices/${chosen.office.id}`), deps, {
+          officeId: chosen.office.id,
+        }),
+      );
+      expect(read.office).toMatchObject({ slot: { x: 1, y: 0 }, ambiance: "gaming" });
+    });
+
+    it("emplacement déjà pris : 409 slot_taken avec un message clair", async () => {
+      const { deps, uow } = setup();
+      await post(deps, officeBody);
+      const response = await post(deps, { ...officeBody, slot: { x: 0, y: 0 } });
+      expect(response.status).toBe(409);
+      const { error } = await json(response);
+      expect(error.code).toBe("slot_taken");
+      expect(error.message).toMatch(/emplacement/);
+      expect(uow.snapshot().offices).toHaveLength(1);
+    });
+
+    it("emplacement non voisin : 422 slot_not_adjacent avec un message clair", async () => {
+      const { deps, uow } = setup();
+      await post(deps, officeBody);
+      const response = await post(deps, { ...officeBody, slot: { x: 4, y: 4 } });
+      expect(response.status).toBe(422);
+      const { error } = await json(response);
+      expect(error.code).toBe("slot_not_adjacent");
+      expect(error.message).toMatch(/voisin|côté/);
+      expect(uow.snapshot().offices).toHaveLength(1);
+    });
+
+    it("emplacement hors de l'étage : 422 invalid (champ slot) ; ambiance inconnue : 422 (champ ambiance)", async () => {
+      const { deps } = setup();
+      await post(deps, officeBody);
+      const outside = await post(deps, { ...officeBody, slot: { x: 51, y: 0 } });
+      expect(outside.status).toBe(422);
+      expect((await json(outside)).error).toMatchObject({ code: "invalid", field: "slot" });
+      const unknown = await post(deps, { ...officeBody, ambiance: "marbre" });
+      expect(unknown.status).toBe(422);
+      expect((await json(unknown)).error).toMatchObject({ code: "invalid", field: "ambiance" });
+    });
+
+    it.each([
+      ["slot incomplet", { slot: { x: 1 } }],
+      ["slot de mauvais type", { slot: { x: "1", y: 0 } }],
+      ["slot avec clé inconnue", { slot: { x: 1, y: 0, z: 2 } }],
+      ["ambiance de mauvais type", { ambiance: 3 }],
+    ])("refuse la forme invalide en 400 : %s", async (_label, extra) => {
+      const { deps } = setup();
+      const response = await post(deps, { ...officeBody, ...extra });
+      expect(response.status).toBe(400);
+    });
+
+    it("PATCH : l'ambiance est modifiable, le slot est refusé (déplacement hors périmètre, 400)", async () => {
+      const { deps } = setup();
+      const id = await createOffice(deps);
+      const changed = await handlers.updateOffice(
+        call(`/api/offices/${id}`, { method: "PATCH", body: { ambiance: "carpet" } }),
+        deps,
+        { officeId: id },
+      );
+      expect(changed.status).toBe(200);
+      expect((await json(changed)).office).toMatchObject({
+        ambiance: "carpet",
+        slot: { x: 0, y: 0 },
+      });
+      const moved = await handlers.updateOffice(
+        call(`/api/offices/${id}`, { method: "PATCH", body: { slot: { x: 1, y: 0 } } }),
+        deps,
+        { officeId: id },
+      );
+      expect(moved.status).toBe(400);
+    });
+
+    it("GET /api/offices/free-slots : l'origine sur un étage vide, puis les voisins libres", async () => {
+      const { deps } = setup();
+      const empty = await handlers.listFreeSlots(call("/api/offices/free-slots"), deps);
+      expect(empty.status).toBe(200);
+      expect(empty.headers.get("cache-control")).toBe("no-store");
+      expect(await json(empty)).toEqual({ slots: [{ x: 0, y: 0 }] });
+      await post(deps, officeBody);
+      expect(
+        await json(await handlers.listFreeSlots(call("/api/offices/free-slots"), deps)),
+      ).toEqual({
+        slots: [
+          { x: 0, y: -1 },
+          { x: -1, y: 0 },
+          { x: 1, y: 0 },
+          { x: 0, y: 1 },
+        ],
+      });
+    });
+
+    it("GET /api/offices/free-slots passe par la garde d'accès", async () => {
+      const { deps } = setup({ vercel: true });
+      expect((await handlers.listFreeSlots(call("/api/offices/free-slots"), deps)).status).toBe(
+        503,
+      );
+    });
+  });
+
   it("met à jour un sous-ensemble de champs", async () => {
     const { deps } = setup();
     const id = await createOffice(deps);

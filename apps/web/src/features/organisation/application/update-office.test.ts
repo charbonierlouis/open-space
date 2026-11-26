@@ -16,6 +16,28 @@ describe("UpdateOffice", () => {
     expect(world.uow.snapshot().offices[0]).toMatchObject({ name: "Neuf", seats: 5 });
   });
 
+  it("modifie l'ambiance sans toucher à l'emplacement", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture({ slot: { x: 2, y: 1 } })] });
+    const result = await new UpdateOffice(...world.deps).execute("office-1", {
+      ambiance: "garden",
+    });
+    expect(result).toMatchObject({ ok: true, value: { ambiance: "garden", slot: { x: 2, y: 1 } } });
+    expect(world.uow.snapshot().offices[0]).toMatchObject({
+      ambiance: "garden",
+      slot: { x: 2, y: 1 },
+    });
+  });
+
+  it("refuse une ambiance inconnue sans rien écrire", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()] });
+    expect(
+      await new UpdateOffice(...world.deps).execute("office-1", { ambiance: "marbre" }),
+    ).toMatchObject({ error: { code: "invalid", field: "ambiance" } });
+    expect(world.uow.snapshot().offices[0]?.ambiance).toBe("light_wood");
+  });
+
   it("renvoie not_found pour un bureau inconnu", async () => {
     const world = createOrganisationWorld();
     expect(await new UpdateOffice(...world.deps).execute("absent", { name: "x" })).toMatchObject({

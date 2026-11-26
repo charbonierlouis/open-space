@@ -12,7 +12,7 @@ import {
 const draft = { name: "Open Space", workingDirectory: "open-space", seats: 4 };
 
 const opened = (): Office => {
-  const result = openOffice({ id: "office-1", now: 1000 }, draft);
+  const result = openOffice({ id: "office-1", now: 1000 }, draft, []);
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
 };
@@ -30,8 +30,58 @@ describe("openOffice", () => {
       name: "Open Space",
       workingDirectory: "open-space",
       seats: 4,
+      slot: { x: 0, y: 0 },
+      ambiance: "light_wood",
       createdAt: 1000,
       updatedAt: 1000,
+    });
+  });
+
+  it("place le tout premier bureau à l'origine, avec l'ambiance par défaut", () => {
+    expect(opened()).toMatchObject({ slot: { x: 0, y: 0 }, ambiance: "light_wood" });
+  });
+
+  it("sans emplacement demandé : premier emplacement libre voisin d'un bureau existant", () => {
+    const result = openOffice({ id: "o", now: 1 }, draft, [{ x: 0, y: 0 }]);
+    expect(result).toMatchObject({ ok: true, value: { slot: { x: 0, y: -1 } } });
+  });
+
+  it("accepte l'emplacement et l'ambiance demandés", () => {
+    const result = openOffice(
+      { id: "o", now: 1 },
+      { ...draft, slot: { x: 1, y: 0 }, ambiance: "garden" },
+      [{ x: 0, y: 0 }],
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { slot: { x: 1, y: 0 }, ambiance: "garden" },
+    });
+  });
+
+  it.each([
+    ["emplacement pris", { x: 0, y: 0 }, "slot_taken"],
+    ["emplacement non voisin", { x: 5, y: 5 }, "slot_not_adjacent"],
+  ])("refuse : %s", (_name, slot, code) => {
+    const result = openOffice({ id: "o", now: 1 }, { ...draft, slot }, [{ x: 0, y: 0 }]);
+    expect(result).toMatchObject({ ok: false, error: { code } });
+  });
+
+  it("refuse un emplacement hors bornes ou non entier (invalid, champ slot)", () => {
+    for (const slot of [
+      { x: 51, y: 0 },
+      { x: 0.5, y: 0 },
+    ]) {
+      expect(openOffice({ id: "o", now: 1 }, { ...draft, slot }, [{ x: 0, y: 0 }])).toMatchObject({
+        ok: false,
+        error: { code: "invalid", field: "slot" },
+      });
+    }
+  });
+
+  it("refuse une ambiance inconnue (invalid, champ ambiance)", () => {
+    expect(openOffice({ id: "o", now: 1 }, { ...draft, ambiance: "marbre" }, [])).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "ambiance" },
     });
   });
 
@@ -39,6 +89,7 @@ describe("openOffice", () => {
     const result = openOffice(
       { id: "o", now: 1 },
       { ...draft, name: "  Siège  ", workingDirectory: "./a//b/" },
+      [],
     );
     expect(result).toMatchObject({ ok: true, value: { name: "Siège", workingDirectory: "a/b" } });
   });
@@ -52,7 +103,7 @@ describe("openOffice", () => {
     ["places non entières", { seats: 3.5 }, "seats"],
     ["places NaN", { seats: Number.NaN }, "seats"],
   ])("refuse : %s", (_name, override, field) => {
-    expect(openOffice({ id: "o", now: 1 }, { ...draft, ...override })).toMatchObject({
+    expect(openOffice({ id: "o", now: 1 }, { ...draft, ...override }, [])).toMatchObject({
       ok: false,
       error: { code: "invalid", field },
     });
@@ -60,9 +111,9 @@ describe("openOffice", () => {
 
   it("accepte 80 caractères et les bornes de places", () => {
     for (const seats of [MIN_SEATS, MAX_SEATS]) {
-      expect(openOffice({ id: "o", now: 1 }, { ...draft, name: "x".repeat(80), seats }).ok).toBe(
-        true,
-      );
+      expect(
+        openOffice({ id: "o", now: 1 }, { ...draft, name: "x".repeat(80), seats }, []).ok,
+      ).toBe(true);
     }
   });
 });
@@ -85,6 +136,18 @@ describe("updateOffice", () => {
     expect(updateOffice(opened(), { seats: 9 }, 2000).ok).toBe(false);
   });
 
+  it("modifie l'ambiance, jamais l'emplacement", () => {
+    const result = updateOffice(opened(), { ambiance: "gaming" }, 5);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { ambiance: "gaming", slot: { x: 0, y: 0 }, updatedAt: 5 },
+    });
+    expect(updateOffice(opened(), { ambiance: "marbre" }, 5)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "ambiance" },
+    });
+  });
+
   it("modifie le nom et le dossier", () => {
     expect(updateOffice(opened(), { name: " Neuf ", workingDirectory: "x/" }, 5)).toMatchObject({
       ok: true,
@@ -104,6 +167,20 @@ describe("checkOfficeDraft", () => {
       ok: true,
       value: { name: "Studio", workingDirectory: "apps/web", seats: 5 },
     });
+  });
+
+  it("conserve l'ambiance et l'emplacement demandés (forme normalisée)", () => {
+    const checked = checkOfficeDraft({ ...draft, ambiance: "carpet", slot: { x: 1, y: 0 } });
+    expect(checked).toEqual({
+      ok: true,
+      value: { ...draft, ambiance: "carpet", slot: { x: 1, y: 0 } },
+    });
+  });
+
+  it("signale une ambiance ou un emplacement invalides, par champ", () => {
+    const checked = checkOfficeDraft({ ...draft, ambiance: "marbre", slot: { x: 99, y: 0 } });
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) expect(Object.keys(checked.error).sort()).toEqual(["ambiance", "slot"]);
   });
 
   it("signale chaque champ invalide à la fois (pas seulement le premier)", () => {

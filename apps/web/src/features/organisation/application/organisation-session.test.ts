@@ -10,6 +10,7 @@ import {
   INITIAL_ORGANISATION_STATE,
   OrganisationSession,
   selectFocusedOffice,
+  selectFreeSlots,
 } from "./organisation-session";
 
 const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {}) => {
@@ -23,7 +24,10 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
 };
 
 const two = {
-  offices: [officeFixture({ id: "a", name: "A" }), officeFixture({ id: "b", name: "B" })],
+  offices: [
+    officeFixture({ id: "a", name: "A" }),
+    officeFixture({ id: "b", name: "B", slot: { x: 1, y: 0 } }),
+  ],
   agents: [agentFixture({ id: "1", officeId: "a" })],
 };
 
@@ -136,6 +140,53 @@ describe("OrganisationSession", () => {
     expect(state.agentsByOffice["office-3"]).toEqual([]);
     expect(state.focusedOfficeId).toBeNull();
     expect(api.listOfficesCalls).toBe(callsBefore);
+  });
+
+  it("le bureau ouvert sans emplacement reçoit le premier emplacement libre voisin", async () => {
+    const { session } = setup(two);
+    await session.load();
+    const result = await session.openOffice({ name: "C", workingDirectory: "c", seats: 4 });
+    expect(result.ok && result.value.slot).toEqual({ x: 0, y: -1 });
+    expect(session.getState().offices.map((office) => office.slot)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: -1 },
+    ]);
+  });
+
+  it("refuse l'emplacement pris ou non voisin avec le message de l'API, état inchangé", async () => {
+    const { session } = setup(two);
+    await session.load();
+    const before = session.getState();
+    const taken = await session.openOffice({
+      name: "C",
+      workingDirectory: "c",
+      seats: 4,
+      slot: { x: 1, y: 0 },
+    });
+    expect(taken).toMatchObject({ ok: false, error: { kind: "rejected" } });
+    const apart = await session.openOffice({
+      name: "C",
+      workingDirectory: "c",
+      seats: 4,
+      slot: { x: 9, y: 9 },
+    });
+    expect(apart).toMatchObject({ ok: false, error: { kind: "rejected" } });
+    expect(session.getState()).toBe(before);
+  });
+
+  it("selectFreeSlots : les emplacements libres déduits des bureaux de l'état", async () => {
+    const { session } = setup(two);
+    expect(selectFreeSlots(session.getState())).toEqual([{ x: 0, y: 0 }]);
+    await session.load();
+    expect(selectFreeSlots(session.getState())).toEqual([
+      { x: 0, y: -1 },
+      { x: 1, y: -1 },
+      { x: -1, y: 0 },
+      { x: 2, y: 0 },
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+    ]);
   });
 
   it("renvoie l'échec d'une création sans toucher à l'état", async () => {

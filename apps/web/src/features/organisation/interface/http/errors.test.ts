@@ -15,6 +15,8 @@ describe("table code d'erreur → statut HTTP", () => {
       invalid_transition: 409,
       task_not_editable: 409,
       task_in_progress: 409,
+      slot_taken: 409,
+      slot_not_adjacent: 422,
       payload_too_large: 413,
       unsupported_media_type: 415,
       invalid: 422,
