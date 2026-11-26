@@ -7,6 +7,7 @@ import {
   draftFromForm,
   focusedOfficeSummary,
   headcountLabel,
+  slotLabel,
 } from "./organisation-view";
 
 describe("draftFromForm", () => {
@@ -96,5 +97,35 @@ describe("focusedOfficeSummary (pilule du bureau ciblé)", () => {
 
   it("accorde « poste » au singulier", () => {
     expect(focusedOfficeSummary("Solo", 0, 1)).toBe("Solo · 0/1 poste");
+  });
+});
+
+describe("emplacement présélectionné (« Nouvelle pièce ici », #43)", () => {
+  it("draftFromForm ajoute l'emplacement choisi au brouillon", () => {
+    expect(
+      draftFromForm({ name: "A", workingDirectory: "a", seats: "4" }, { x: 2, y: -1 }),
+    ).toEqual({ name: "A", workingDirectory: "a", seats: 4, slot: { x: 2, y: -1 } });
+  });
+
+  it("sans emplacement, le brouillon n'a pas de clé slot (premier emplacement libre)", () => {
+    expect("slot" in draftFromForm(DEFAULT_FORM)).toBe(false);
+    expect("slot" in draftFromForm(DEFAULT_FORM, null)).toBe(false);
+  });
+
+  it("slotLabel affiche « Emplacement : x, y »", () => {
+    expect(slotLabel({ x: 2, y: -1 })).toBe("Emplacement : 2, -1");
+    expect(slotLabel({ x: 0, y: 0 })).toBe("Emplacement : 0, 0");
+  });
+
+  it("un refus d'emplacement (déjà pris, non voisin) s'affiche en message général, en français", () => {
+    for (const message of [
+      "Cet emplacement est déjà occupé par un autre bureau.",
+      "Le nouveau bureau doit partager un côté avec un bureau existant.",
+    ]) {
+      expect(describeOpenFailure({ kind: "rejected", message, field: "slot" })).toEqual({
+        fields: {},
+        form: message,
+      });
+    }
   });
 });

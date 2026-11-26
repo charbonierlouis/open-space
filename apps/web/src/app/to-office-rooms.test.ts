@@ -1,14 +1,44 @@
 import { describe, expect, it } from "vitest";
 import { toOfficeRooms } from "./to-office-rooms";
 
-const office = (id: string, seats = 4) => ({ id, name: `Bureau ${id}`, seats });
+const office = (
+  id: string,
+  seats = 4,
+  slot: { x: number; y: number } = { x: 0, y: 0 },
+  ambiance: "light_wood" | "gaming" | "garden" | "carpet" = "light_wood",
+) => ({ id, name: `Bureau ${id}`, seats, slot, ambiance });
 const agent = (id: string, color: string) => ({ id, appearance: { color } });
 
 describe("toOfficeRooms (Organisation → modèle de la scène)", () => {
   it("donne une pièce par bureau, dans l'ordre reçu", () => {
     expect(toOfficeRooms([office("a", 3), office("b", 6)], {})).toEqual([
-      { id: "a", name: "Bureau a", seats: 3, occupants: [] },
-      { id: "b", name: "Bureau b", seats: 6, occupants: [] },
+      {
+        id: "a",
+        name: "Bureau a",
+        seats: 3,
+        slot: { x: 0, y: 0 },
+        ambiance: "light_wood",
+        occupants: [],
+      },
+      {
+        id: "b",
+        name: "Bureau b",
+        seats: 6,
+        slot: { x: 0, y: 0 },
+        ambiance: "light_wood",
+        occupants: [],
+      },
+    ]);
+  });
+
+  it("transmet l'emplacement et l'ambiance de chaque bureau", () => {
+    const rooms = toOfficeRooms(
+      [office("a", 4, { x: 2, y: -1 }, "gaming"), office("b", 4, { x: 3, y: -1 }, "garden")],
+      {},
+    );
+    expect(rooms.map((r) => [r.slot, r.ambiance])).toEqual([
+      [{ x: 2, y: -1 }, "gaming"],
+      [{ x: 3, y: -1 }, "garden"],
     ]);
   });
 

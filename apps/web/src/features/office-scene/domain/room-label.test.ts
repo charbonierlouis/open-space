@@ -5,6 +5,7 @@ import {
   roomLabelElevation,
   roomLabelHeight,
   roomLabelText,
+  roomTitle,
 } from "./room-label";
 
 describe("roomLabelText", () => {
@@ -46,5 +47,18 @@ describe("roomLabelElevation (au-dessus des murs)", () => {
   it("place l'étiquette strictement au-dessus du haut du mur", () => {
     expect(roomLabelElevation(2.8)).toBeGreaterThan(2.8);
     expect(roomLabelElevation(0)).toBeGreaterThan(0);
+  });
+});
+
+describe("roomTitle (« Nom · n/m »)", () => {
+  it("ajoute les postes occupés sur le total", () => {
+    expect(roomTitle("Studio Web", 2, 6)).toBe("Studio Web · 2/6");
+    expect(roomTitle("  Marketing ", 0, 3)).toBe("Marketing · 0/3");
+  });
+
+  it("coupe le nom, jamais le décompte", () => {
+    const title = roomTitle("x".repeat(100), 3, 6);
+    expect(title.endsWith("… · 3/6")).toBe(true);
+    expect([...title.split(" · ")[0]!]).toHaveLength(MAX_LABEL_LENGTH);
   });
 });
