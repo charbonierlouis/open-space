@@ -1,6 +1,9 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
 
+export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing"] as const;
+export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
+
 /**
  * Profil de l'Agence de recrutement : le « CV » d'un agent prêt à l'emploi. `draft` est ce qui
  * devient l'agent (validé par les règles de `hireAgent`) ; la description n'appartient qu'au CV
@@ -9,6 +12,12 @@ import type { AgentDraft } from "./agent";
 export interface RecruitmentProfile {
   /** Identifiant stable du profil (données versionnées : ne jamais le renommer). */
   readonly id: string;
+  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction ». */
+  readonly category: RecruitmentCategory;
+  /** Métier en mots simples, affiché au grand public (le `role` de l'agent reste le terme technique). */
+  readonly jobTitle: string;
+  /** Accord de « Elle s'installera… » / « Il s'installera… ». */
+  readonly pronoun: "elle" | "il";
   /** Présentation affichée sur la carte de CV. */
   readonly description: string;
   /**
@@ -31,6 +40,9 @@ const reading = [...READ_ONLY_TOOLS];
 export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   {
     id: "frontend-developer",
+    category: "development",
+    jobTitle: "Développeuse de sites et d'applis",
+    pronoun: "elle",
     description:
       "Construit les interfaces : composants, accessibilité, responsive. Lit le code existant avant de le modifier et vérifie son travail en lançant les tests.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
@@ -47,6 +59,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "backend-developer",
+    category: "development",
+    jobTitle: "Développeur des coulisses",
+    pronoun: "il",
     description:
       "Conçoit les API, les données et la logique métier. Écrit d'abord le test, puis le code, et garde les migrations et les contrats compatibles.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
@@ -63,8 +78,11 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "reviewer",
+    category: "quality",
+    jobTitle: "Relectrice de code",
+    pronoun: "elle",
     description:
-      "Relit le code : bugs, risques de sécurité, incohérences, tests manquants. Consigne : ne modifie pas les fichiers.",
+      "Relit le code : bugs, risques de sécurité, incohérences, tests manquants. Ne modifie pas les fichiers : elle signale ce qu'elle trouve.",
     expectedApprovalTools: [],
     draft: {
       name: "Rose",
@@ -79,8 +97,11 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "qa-tester",
+    category: "quality",
+    jobTitle: "Testeur d'applis",
+    pronoun: "il",
     description:
-      "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Consigne : ne modifie pas le code.",
+      "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Ne modifie pas le code : il signale ce qu'il trouve.",
     expectedApprovalTools: ["Bash"],
     draft: {
       name: "Quentin",
@@ -95,8 +116,11 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "documentation-writer",
+    category: "writing",
+    jobTitle: "Rédactrice de documentation",
+    pronoun: "elle",
     description:
-      "Rédige et met à jour la documentation : README, guides, commentaires. Consigne : ne touche qu'à la documentation, reste fidèle au code lu et n'invente rien.",
+      "Rédige et met à jour la documentation : README, guides, commentaires. Ne touche qu'à la documentation : elle reste fidèle au code lu et n'invente rien.",
     expectedApprovalTools: ["Edit", "Write"],
     draft: {
       name: "Dorothée",
@@ -118,4 +142,48 @@ export function profileTools(profile: RecruitmentProfile): readonly string[] {
 
 export function findRecruitmentProfile(id: string): RecruitmentProfile | undefined {
   return RECRUITMENT_CATALOGUE.find((profile) => profile.id === id);
+}
+
+/**
+ * Famille d'actions d'un agent : lire, modifier des fichiers (`Edit` / `Write`), lancer des commandes
+ * (`Bash`), ou toute autre action prévue (`WebFetch`…). Le libellé relève de l'interface.
+ */
+export interface Capability {
+  readonly kind: "read" | "edit" | "commands" | "other";
+  /** L'agent demande l'accord de l'utilisateur avant au moins un usage de la famille. */
+  readonly asksFirst: boolean;
+}
+
+const EDIT_TOOLS = ["Edit", "Write"];
+const COMMAND_TOOLS = ["Bash"];
+
+/**
+ * Familles d'actions dérivées des outils du profil (lecture, modifier, commandes, autres), dans cet
+ * ordre. `asksFirst` est déduit de la politique réelle : une famille demande avant tant qu'un de ses
+ * outils n'est ni dans `allowedTools` (exécuté sans demande) ni en lecture seule sous
+ * `auto_read_only`. Ne change aucune règle de sécurité.
+ */
+export function profileCapabilities(profile: RecruitmentProfile): readonly Capability[] {
+  const tools = profileTools(profile);
+  const { allowedTools, toolApproval } = profile.draft;
+  const runsWithoutAsking = (tool: string) =>
+    allowedTools.includes(tool) ||
+    (toolApproval === "auto_read_only" && READ_ONLY_TOOLS.includes(tool));
+  const families: { kind: Capability["kind"]; members: string[] }[] = [
+    { kind: "read", members: tools.filter((tool) => READ_ONLY_TOOLS.includes(tool)) },
+    { kind: "edit", members: tools.filter((tool) => EDIT_TOOLS.includes(tool)) },
+    { kind: "commands", members: tools.filter((tool) => COMMAND_TOOLS.includes(tool)) },
+    {
+      kind: "other",
+      members: tools.filter(
+        (tool) => ![...READ_ONLY_TOOLS, ...EDIT_TOOLS, ...COMMAND_TOOLS].includes(tool),
+      ),
+    },
+  ];
+  return families
+    .filter((family) => family.members.length > 0)
+    .map((family) => ({
+      kind: family.kind,
+      asksFirst: !family.members.every(runsWithoutAsking),
+    }));
 }

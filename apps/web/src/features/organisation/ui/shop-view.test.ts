@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import { RECRUITMENT_CATALOGUE, RECRUITMENT_CATEGORIES } from "../domain/recruitment-catalogue";
+import {
+  PERMISSION_LEGEND,
+  SAFETY_FOOTNOTE,
+  SHOP_FILTERS,
+  filterAnnouncement,
+  capabilitiesTitle,
+  filterCards,
+  shopCards,
+  showCreateCard,
+} from "./shop-view";
+
+const cards = shopCards(RECRUITMENT_CATALOGUE);
+
+describe("shopCards", () => {
+  it("une carte par profil, avec prénom, métier grand public et description", () => {
+    const profile = RECRUITMENT_CATALOGUE[0]!;
+    expect(cards).toHaveLength(RECRUITMENT_CATALOGUE.length);
+    expect(cards[0]).toMatchObject({
+      id: profile.id,
+      name: "Camille",
+      jobTitle: "Développeuse de sites et d'applis",
+      description: profile.description,
+      category: "development",
+      color: profile.draft.appearance.color,
+      initial: "C",
+    });
+  });
+
+  it("donne à l'avatar un fond pastel de la couleur du profil", () => {
+    for (const card of cards) expect(card.avatarBackground).toMatch(/^#[0-9a-f]{6}$/);
+    expect(cards[0]!.avatarBackground).not.toBe(cards[0]!.color);
+  });
+
+  it("liste ce qu'il sait faire, avec « vous demande avant » pour écrire et lancer des commandes", () => {
+    expect(cards[0]!.capabilities).toEqual([
+      { kind: "read", label: "Lit votre projet", asksFirst: false },
+      { kind: "edit", label: "Modifie vos fichiers", asksFirst: true },
+      { kind: "commands", label: "Lance des commandes", asksFirst: true },
+    ]);
+    expect(cards[2]!.capabilities.every((capability) => !capability.asksFirst)).toBe(true);
+  });
+
+  it("libellés d'interface pour un profil qui demande avant : lire, modifier, lancer des commandes", () => {
+    const profile = RECRUITMENT_CATALOGUE[3]!;
+    expect(shopCards([profile])[0]!.capabilities).toEqual([
+      { kind: "read", label: "Lit votre projet", asksFirst: false },
+      { kind: "commands", label: "Lance les tests", asksFirst: true },
+    ]);
+  });
+
+  it("« Autres actions » (sur demande) pour un outil prévu hors des trois familles", () => {
+    const base = RECRUITMENT_CATALOGUE[2]!;
+    const card = shopCards([{ ...base, expectedApprovalTools: ["WebFetch"] }])[0]!;
+    expect(card.capabilities).toContainEqual({
+      kind: "other",
+      label: "Autres actions",
+      asksFirst: true,
+    });
+  });
+
+  it("n'affiche pas « vous demande avant » pour ce que le profil fait sans demande", () => {
+    const base = RECRUITMENT_CATALOGUE[0]!;
+    const card = shopCards([
+      {
+        ...base,
+        expectedApprovalTools: ["Edit"],
+        draft: { ...base.draft, allowedTools: [...base.draft.allowedTools, "Edit"] },
+      },
+    ])[0]!;
+    expect(card.capabilities.find((capability) => capability.kind === "edit")!.asksFirst).toBe(
+      false,
+    );
+  });
+
+  it("titre « Ce qu'elle sait faire » / « Ce qu'il sait faire » selon le profil", () => {
+    expect(capabilitiesTitle("elle")).toBe("Ce qu'elle sait faire");
+    expect(capabilitiesTitle("il")).toBe("Ce qu'il sait faire");
+    expect(cards[0]!.capabilitiesTitle).toBe("Ce qu'elle sait faire");
+    expect(cards[1]!.capabilitiesTitle).toBe("Ce qu'il sait faire");
+  });
+
+  it("garde la mise en garde honnête sur Bash, sous une forme courte, pour les profils qui le prévoient", () => {
+    for (const [index, profile] of RECRUITMENT_CATALOGUE.entries()) {
+      const plansBash = profile.expectedApprovalTools.includes("Bash");
+      if (plansBash) {
+        expect(cards[index]!.commandsNote).toBe(
+          "Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).",
+        );
+      } else {
+        expect(cards[index]!.commandsNote).toBeNull();
+      }
+    }
+  });
+});
+
+describe("filtres par métier", () => {
+  it("propose Tous, Développement, Qualité, Rédaction dans cet ordre", () => {
+    expect(SHOP_FILTERS.map((filter) => [filter.id, filter.label])).toEqual([
+      ["all", "Tous"],
+      ["development", "Développement"],
+      ["quality", "Qualité"],
+      ["writing", "Rédaction"],
+    ]);
+  });
+
+  it("couvre toutes les catégories du catalogue, sans doublon", () => {
+    const ids = SHOP_FILTERS.map((filter) => filter.id).filter((id) => id !== "all");
+    expect([...ids].sort()).toEqual([...RECRUITMENT_CATEGORIES].sort());
+  });
+
+  it("Tous garde toutes les cartes, une catégorie ne garde que la sienne", () => {
+    expect(filterCards(cards, "all")).toEqual(cards);
+    expect(filterCards(cards, "development").map((card) => card.name)).toEqual([
+      "Camille",
+      "Basile",
+    ]);
+    expect(filterCards(cards, "quality").map((card) => card.name)).toEqual(["Rose", "Quentin"]);
+    expect(filterCards(cards, "writing").map((card) => card.name)).toEqual(["Dorothée"]);
+  });
+
+  it("annonce le nombre d'agents affichés, au singulier comme au pluriel", () => {
+    expect(filterAnnouncement(5)).toBe("5 agents affichés");
+    expect(filterAnnouncement(1)).toBe("1 agent affiché");
+    expect(filterAnnouncement(0)).toBe("Aucun agent dans cette catégorie");
+  });
+
+  it("n'affiche la carte « Créer mon agent » que dans « Tous »", () => {
+    expect(showCreateCard("all")).toBe(true);
+    expect(showCreateCard("quality")).toBe(false);
+  });
+});
+
+describe("légendes", () => {
+  it("explique l'icône « main » : l'agent demande la permission à chaque fois", () => {
+    expect(PERMISSION_LEGEND).toBe("= l'agent vous demande la permission à chaque fois");
+  });
+
+  it("garde la légende honnête de #12 : tout outil hors lecture demande l'accord, droits de l'utilisateur", () => {
+    expect(SAFETY_FOOTNOTE).toContain("Tout outil autre que la lecture demande votre accord");
+    expect(SAFETY_FOOTNOTE).toContain("à chaque usage");
+    expect(SAFETY_FOOTNOTE).toContain("vos droits");
+    expect(SAFETY_FOOTNOTE).toContain("#33");
+  });
+});

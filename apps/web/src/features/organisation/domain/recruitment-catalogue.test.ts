@@ -5,7 +5,9 @@ import { MAX_NAME_LENGTH } from "./entity";
 import {
   RECRUITMENT_CATALOGUE,
   findRecruitmentProfile,
+  profileCapabilities,
   profileTools,
+  type RecruitmentProfile,
 } from "./recruitment-catalogue";
 
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
@@ -83,10 +85,18 @@ describe("catalogue de recrutement", () => {
     for (const profile of RECRUITMENT_CATALOGUE) {
       expect(profile.description).not.toMatch(/jamais|impossible|ne peut pas|lecture seule/i);
     }
-    for (const role of ["Reviewer", "Testeur QA", "Rédacteur doc"]) {
-      const profile = RECRUITMENT_CATALOGUE.find((candidate) => candidate.draft.role === role)!;
-      expect(profile.description).toContain("Consigne :");
-    }
+    const description = (role: string) =>
+      RECRUITMENT_CATALOGUE.find((candidate) => candidate.draft.role === role)!.description;
+    // Tournure naturelle, sans « Consigne : » : une demande faite à l'agent, pas une restriction.
+    for (const profile of RECRUITMENT_CATALOGUE)
+      expect(profile.description).not.toMatch(/Consigne/);
+    expect(description("Reviewer")).toContain(
+      "Ne modifie pas les fichiers : elle signale ce qu'elle trouve.",
+    );
+    expect(description("Testeur QA")).toContain(
+      "Ne modifie pas le code : il signale ce qu'il trouve.",
+    );
+    expect(description("Rédacteur doc")).toContain("Ne touche qu'à la documentation");
   });
 
   it("attribue les outils prévus à chaque profil", () => {
@@ -118,5 +128,131 @@ describe("catalogue de recrutement", () => {
     const profile = RECRUITMENT_CATALOGUE[2]!;
     expect(findRecruitmentProfile(profile.id)).toBe(profile);
     expect(findRecruitmentProfile("inconnu")).toBeUndefined();
+  });
+});
+
+describe("métier grand public et catégorie (#45)", () => {
+  const byId = (id: string) => findRecruitmentProfile(id)!;
+
+  it("range chaque profil dans une catégorie du catalogue", () => {
+    expect(RECRUITMENT_CATALOGUE.map((profile) => profile.category)).toEqual([
+      "development",
+      "development",
+      "quality",
+      "quality",
+      "writing",
+    ]);
+  });
+
+  it("donne à chaque profil un métier en mots simples, sans jargon", () => {
+    expect(byId("frontend-developer").jobTitle).toBe("Développeuse de sites et d'applis");
+    expect(byId("backend-developer").jobTitle).toBe("Développeur des coulisses");
+    expect(byId("reviewer").jobTitle).toBe("Relectrice de code");
+    expect(byId("qa-tester").jobTitle).toBe("Testeur d'applis");
+    expect(byId("documentation-writer").jobTitle).toBe("Rédactrice de documentation");
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      expect(profile.jobTitle).not.toMatch(/\b(front|back|QA|reviewer|doc)\b/i);
+    }
+  });
+
+  it("accorde au féminin ou au masculin selon le profil", () => {
+    expect(RECRUITMENT_CATALOGUE.map((profile) => profile.pronoun)).toEqual([
+      "elle",
+      "il",
+      "elle",
+      "il",
+      "elle",
+    ]);
+  });
+
+  it("ne change ni le rôle enregistré ni les règles de sécurité des profils", () => {
+    expect(byId("frontend-developer").draft.role).toBe("Développeur front");
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      for (const tool of profile.draft.allowedTools) expect(READ_ONLY_TOOLS).toContain(tool);
+    }
+  });
+});
+
+describe("profileCapabilities : « ce qu'il sait faire » dérivé des outils (#45)", () => {
+  const read = { kind: "read", asksFirst: false };
+  const edit = { kind: "edit", asksFirst: true };
+  const commands = { kind: "commands", asksFirst: true };
+  const byId = (id: string) => profileCapabilities(findRecruitmentProfile(id)!);
+  const base = findRecruitmentProfile("reviewer")!;
+  const custom = (
+    overrides: Partial<Omit<RecruitmentProfile, "draft">> & {
+      draft?: Partial<RecruitmentProfile["draft"]>;
+    },
+  ): RecruitmentProfile => ({
+    ...base,
+    ...overrides,
+    draft: { ...base.draft, ...overrides.draft },
+  });
+
+  it("lecture seule : seulement la lecture, sans demande", () => {
+    expect(byId("reviewer")).toEqual([read]);
+  });
+
+  it("Edit ou Write prévus : modifier, sur demande", () => {
+    expect(byId("documentation-writer")).toEqual([read, edit]);
+  });
+
+  it("Bash prévu : commandes, sur demande", () => {
+    expect(byId("frontend-developer")).toEqual([read, edit, commands]);
+    expect(byId("backend-developer")).toEqual([read, edit, commands]);
+    expect(byId("qa-tester")).toEqual([read, commands]);
+  });
+
+  it("ne donne le domaine aucun libellé d'interface", () => {
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      for (const capability of profileCapabilities(profile))
+        expect(capability).not.toHaveProperty("label");
+    }
+  });
+
+  it("n'inscrit « modifier » que pour Edit ou Write (un seul des deux suffit)", () => {
+    const only = (tool: string) => custom({ expectedApprovalTools: [tool] });
+    expect(profileCapabilities(only("Write")).map((c) => c.kind)).toEqual(["read", "edit"]);
+    expect(profileCapabilities(only("Edit")).map((c) => c.kind)).toEqual(["read", "edit"]);
+  });
+
+  it("un outil prévu hors des trois familles ne disparaît pas : « autres actions », sur demande", () => {
+    const capabilities = profileCapabilities(custom({ expectedApprovalTools: ["WebFetch"] }));
+    expect(capabilities).toEqual([read, { kind: "other", asksFirst: true }]);
+  });
+
+  it("un outil d'écriture autorisé sans demande ne « demande » pas avant", () => {
+    const profile = custom({
+      expectedApprovalTools: ["Write"],
+      draft: { allowedTools: [...READ_ONLY_TOOLS, "Edit"], toolApproval: "ask_always" },
+    });
+    // Edit autorisé mais Write (prévu) demande encore : la famille demande tant qu'un outil demande.
+    expect(profileCapabilities(profile)).toContainEqual({ kind: "edit", asksFirst: true });
+    const allAllowed = custom({
+      expectedApprovalTools: ["Edit"],
+      draft: { allowedTools: [...READ_ONLY_TOOLS, "Edit"], toolApproval: "ask_always" },
+    });
+    expect(profileCapabilities(allAllowed)).toContainEqual({ kind: "edit", asksFirst: false });
+  });
+
+  it("une lecture hors allowedTools avec ask_always demande avant", () => {
+    const profile = custom({
+      expectedApprovalTools: ["Read"],
+      draft: { allowedTools: [], toolApproval: "ask_always" },
+    });
+    expect(profileCapabilities(profile)).toEqual([{ kind: "read", asksFirst: true }]);
+  });
+
+  it("auto_read_only : la lecture ne demande pas, même absente de allowedTools", () => {
+    const profile = custom({
+      expectedApprovalTools: ["Read"],
+      draft: { allowedTools: [], toolApproval: "auto_read_only" },
+    });
+    expect(profileCapabilities(profile)).toEqual([read]);
+  });
+
+  it("ask_always sur un profil dont la lecture est dans allowedTools : la lecture ne demande pas (autorisée d'avance)", () => {
+    const profile = custom({ draft: { toolApproval: "ask_always" } });
+    expect(profileCapabilities(profile)).toEqual([read]);
   });
 });

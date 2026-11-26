@@ -13,7 +13,9 @@ import { FocusedOfficePill } from "@/features/organisation/ui/focused-office-pil
 import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
-import { RecruitmentAgency } from "@/features/organisation/ui/recruitment-agency";
+import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
+import type { Agent } from "@/features/organisation/domain/agent";
 import { BuildingIcon, DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import { OfficeFloor } from "../office-floor";
@@ -29,6 +31,7 @@ import {
   type OpenPanel,
   type PanelId,
 } from "./open-panel";
+import { toastAfterPanelChange, type JoinedToast } from "./joined-toast";
 import { ShellHeader } from "./shell-header";
 
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
@@ -47,6 +50,7 @@ function PanelContent({
   onBuildingChange,
   onOfficeActionChange,
   onGoTo,
+  onHired,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
@@ -55,10 +59,11 @@ function PanelContent({
   onBuildingChange: (building: boolean) => void;
   onOfficeActionChange: (busy: boolean) => void;
   onGoTo: () => void;
+  onHired: (agent: Agent, officeId: string) => void;
 }) {
   switch (panel) {
     case "shop":
-      return <RecruitmentAgency />;
+      return <AgentShop onBuild={onBuild} onHired={onHired} />;
     case "offices":
       return (
         <OfficesWindow onBuild={onBuild} onGoTo={onGoTo} onBusyChange={onOfficeActionChange} />
@@ -93,6 +98,10 @@ export function AppShell() {
   // Fenêtre ouverte « maintenant » : le résultat d'une construction arrive après un `await`, dans une
   // fermeture qui a pu être créée avant un changement de fenêtre.
   const openPanelRef = useRef<OpenPanel>(null);
+  // Bulle « X a rejoint l'équipe » : disparaît seule, sans toucher aux autres annonces.
+  // L'embauche est faite : le message n'est écrit qu'une fois la fenêtre fermée (une fenêtre modale
+  // couvre le reste de la page : un message écrit avant ne serait pas annoncé).
+  const [arrived, updateArrived] = useReducer(toastAfterPanelChange, null as JoinedToast | null);
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
@@ -123,6 +132,18 @@ export function AppShell() {
     setCreateAt(null);
     dispatch({ type: "close" });
     focusOffice(office.id);
+  };
+
+  // Agent embauché : la fenêtre se ferme, la caméra se pose sur la pièce et une bulle annonce son arrivée
+  // (le nom final, éventuellement suffixé, vient du serveur).
+  const agentHired = (agent: Agent, officeId: string) => {
+    setCreateAt(null);
+    dispatch({ type: "close" });
+    focusOffice(officeId);
+    updateArrived({
+      type: "hired",
+      toast: { id: agent.id, message: joinedTeamMessage(agent.name) },
+    });
   };
 
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
@@ -156,8 +177,20 @@ export function AppShell() {
     target?.focus();
   }, [openPanel, trigger]);
 
+  // La bulle disparaît seule 5 s après la fermeture de la fenêtre (le message de deux arrivées de
+  // suite est le même objet seulement s'il s'agit du même agent : l'identifiant relance le délai).
+  const joined = openPanel === null ? arrived : null;
+  useEffect(() => {
+    if (joined === null) return;
+    const timer = setTimeout(() => updateArrived({ type: "expired" }), JOINED_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [joined]);
+
   useEffect(() => {
     openPanelRef.current = openPanel;
+    // La bulle est consommée une fois : une autre fenêtre qui s'ouvre l'efface (sinon elle reviendrait
+    // à la fermeture de cette fenêtre).
+    if (openPanel !== null) updateArrived({ type: "panel-opened" });
   }, [openPanel]);
 
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
@@ -194,6 +227,18 @@ export function AppShell() {
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
       />
+      <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3">
+        <p
+          role="status"
+          className={
+            joined
+              ? "pointer-events-auto rounded-full bg-[#1C1B22] px-5 py-3 text-sm font-bold text-white shadow-[0_8px_24px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up"
+              : "sr-only"
+          }
+        >
+          {joined?.message}
+        </p>
+      </div>
       {openPanel && view && icon && (
         <ModalWindow
           key={openPanel}
@@ -217,6 +262,7 @@ export function AppShell() {
             onBuildingChange={setBuilding}
             onOfficeActionChange={setOfficeAction}
             onGoTo={goToOffice}
+            onHired={agentHired}
           />
         </ModalWindow>
       )}

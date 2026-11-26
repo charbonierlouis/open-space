@@ -39,7 +39,7 @@ describe("fenêtres de la coque", () => {
       expect(PANEL_VIEWS[id].title).not.toBe("");
       expect(PANEL_VIEWS[id].subtitle).not.toBe("");
     }
-    expect(PANEL_VIEWS.shop.title).toBe("Boutique");
+    expect(PANEL_VIEWS.shop.title).toBe("Boutique d'agents");
     expect(PANEL_VIEWS.offices.title).toBe("Mes bureaux");
     expect(PANEL_VIEWS.build.title).toBe("Construire une pièce");
     expect(PANEL_VIEWS.settings.title).toBe("Réglages");
@@ -134,5 +134,14 @@ describe("SETTINGS_HELP", () => {
   it("renvoie vers la pastille de connexion de l'en-tête, sans citer un libellé qui change", () => {
     expect(SETTINGS_HELP).toContain("pastille de connexion de l'en-tête");
     expect(SETTINGS_HELP).not.toContain("Ordinateur relié");
+  });
+});
+
+describe("fenêtre Boutique d'agents (#45)", () => {
+  it("garde le sous-titre de la maquette et une fenêtre large (grille de cartes)", () => {
+    expect(PANEL_VIEWS.shop.subtitle).toBe(
+      "Embauchez des coéquipiers prêts à travailler sur vos projets.",
+    );
+    expect(PANEL_VIEWS.shop.wide).toBe(true);
   });
 });

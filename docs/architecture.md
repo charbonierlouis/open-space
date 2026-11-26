@@ -1013,17 +1013,8 @@ L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existan
   périmé ne laisse donc pas l'utilisateur bloqué). Les
   recrutements d'une session passent **un par un** (noms et postes libres relus à chaque fois) ; un
   échec, un refus ou une promesse rejetée ne bloque pas les suivants (tests).
-- **UI** : `ui/recruitment-agency.tsx` (monté dans la fenêtre Boutique) ; logique d'affichage dans le
-  module pur `ui/recruitment-view.ts` (`profileCard`, `attemptHire` (un rejet devient « indisponible »), `officeChoices`, `defaultOfficeChoice`,
-  `describeHireFailure`, `agencyAvailability`, `isRecruitDisabled`, `hireErrorPlacement`, `panelHireError`).
-  **Un seul recrutement à la fois dans l'Agence** : pendant l'attente, les « Recruter » des autres
-  profils sont désactivés ; l'échec est rattaché au profil soumis (`HireError`) et annoncé dans son
-  formulaire s'il est visible, sinon (Agence fermée, autre carte) dans une zone `role="alert"` du
-  panneau, toujours présente, qui nomme le profil. Cartes de CV (nom, rôle, description, outils, modèle,
-  couleur), « Recruter » → liste des bureaux avec leurs postes libres (pleins désactivés ; bureau
-  ciblé présélectionné s'il a de la place) → confirmation → message de succès (`role="status"`,
-  focus) ; erreurs en `role="alert"` avec focus ; Échap ferme le formulaire (focus rendu à « Recruter ») ; « Confirmer » désactivé sans bureau sélectionnable ; désactivée avec un message si `status !== "ready"`.
-  La scène n'a rien à changer : l'agent y apparaît par les données (`useOrganisation()`).
+- **UI** : refondue par #45 (voir « Boutique d'agents et embauche (#45) » plus bas). Le cas d'usage, la
+  session, la file de recrutements et les règles de ce chapitre n'ont pas changé.
 
 ### Scène de l'étage (#14)
 
@@ -1096,7 +1087,7 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   `app-shell.tsx` (`"use client"`), `shell-header.tsx`, `action-bar.tsx`. `page.tsx` reste un Server
   Component qui monte `OrganisationProvider`, `BridgeConnectionProvider` et `AppShell`. Les composants
   de présentation restent dans leur contexte : `bridge-connection/ui/connection-pill.tsx`,
-  `organisation/ui/focused-office-pill.tsx` (+ `recruitment-agency` / `offices-window` /
+  `organisation/ui/focused-office-pill.tsx` (+ `agent-shop` / `offices-window` /
   `build-room-form` réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
   (icônes SVG, fenêtre modale, piège à focus) vivent dans `src/shared/ui/`.
 - **Une seule connexion au bridge** : `BridgeConnectionProvider` appelle `useBridgeConnection` une
@@ -1119,7 +1110,7 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   magasin retient la proposition **en mémoire** (testé) : la fenêtre ne se rouvre pas à chaque rendu,
   seul un rechargement la reproposera.
 - **Fermeture bloquée pendant un recrutement** (choix : bloquer, plutôt que garder le résultat dans la
-  session). Fermer la Boutique démonte `RecruitmentAgency` et son résultat (succès ou échec) serait
+  session). Fermer la Boutique démonte `AgentShop` et son résultat (succès ou échec) serait
   perdu ; le garder dans la session obligerait à y remonter l'état du formulaire et des messages
   (focus compris), alors qu'attendre quelques secondes est l'attente naturelle. `OrganisationSession`
   expose `hiring` dans son état (vrai de l'entrée à la sortie de la file de recrutements, retombé
@@ -1181,7 +1172,7 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   (`@custom-variant dark` sur `.dark`, jamais posée), la maquette n'ayant pas de thème sombre et les
   fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
   la CSP n'a pas de `font-src` : couvert par `default-src 'self'`). Fond de scène `#2E2A45` (la scène et son conteneur).
-- **Contenu provisoire des fenêtres** : Boutique = `RecruitmentAgency` (cartes affichées d'emblée) ; Bureaux =
+- **Contenu des fenêtres** : Boutique = `AgentShop` (#45) ; Bureaux =
   `OfficesWindow` (#44) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
   « bientôt ». Tâches est désactivé (« Bientôt ») jusqu'à #10.
 
@@ -1450,6 +1441,58 @@ changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existai
   `PRESELECTION_TAKEN_NOTICE` si la cellule est prise.
 - **Projet rogné** : `normalizeWorkingDirectory` rogne chaque segment (« `  mon-projet` » donne `mon-projet`,
   `a/ .git ` est refusé) ; même domaine côté navigateur et API.
+
+### Boutique d'agents et embauche (#45)
+
+Remplace la présentation de l'« Agence de recrutement » (`RecruitmentAgency`, supprimée) par les écrans « 2 ·
+Boutique » et « 3 · Embaucher » de la maquette, dans la fenêtre Boutique de la coque (#41, désormais `wide`,
+« Boutique d'agents »). Catalogue, règles (noms uniques, postes libres, sécurité des outils), `HireFromCatalogue`
+et `OrganisationSession.hireAgent` (file, `commitWrite`, `hiring`, fermeture bloquée « Recrutement en cours… »)
+sont ceux de #12 : aucun changement de protocole, d'API ni de schéma.
+
+- **Catalogue** : `RecruitmentProfile` gagne `category` (`development` | `quality` | `writing`), `jobTitle` (métier
+  en mots simples : « Développeuse de sites et d'applis », « Développeur des coulisses », « Relectrice de code »,
+  « Testeur d'applis », « Rédactrice de documentation ») et `pronoun` (`elle` | `il`, pour « Elle s'installera… » ; une
+  donnée du profil, pas déduite du prénom). Le `role` de l'agent (« Développeur front »…) est inchangé : il est
+  stocké, `jobTitle` n'est qu'un libellé de CV. `profileCapabilities` (pure, domaine) dérive des outils les familles d'actions
+  `{ kind, asksFirst }` : lecture (`READ_ONLY_TOOLS`), modifier (`Edit` / `Write`), commandes (`Bash`) et **autres**
+  (tout outil prévu hors des trois : il ne disparaît pas). `asksFirst` est **déduit de la politique réelle** : la
+  famille demande avant tant qu'un de ses outils n'est ni dans `allowedTools` ni en lecture seule sous
+  `auto_read_only` (une lecture sous `ask_always` hors `allowedTools` demande donc). Le domaine ne renvoie aucun
+  libellé : `shop-view.ts` les pose (« Lit votre projet », « Modifie vos fichiers », « Lance des commandes », ou « Lance
+  les tests » quand le profil ne modifie rien : un testeur ; « Autres actions »). Les règles de sécurité (`allowedTools` ⊆ `READ_ONLY_TOOLS`, `ask_always`) et leurs tests sont intacts.
+- **Logique d'affichage, modules purs testés** : `shop-view.ts` (`shopCards`, `capabilitiesTitle` « Ce qu'elle / il sait faire »,
+  `SHOP_FILTERS`, `filterCards`, `filterAnnouncement`, `showCreateCard`, légendes), `hire-step-view.ts` (`seatChoices` : pastilles de postes occupés à
+  la couleur de l'agent et libres en creux, bureau complet ; `preselectedOffice` / `selectedOffice` ; `seatNotice`,
+  `permissionReminder` qui n'annonce « lèvera la main avant de modifier un fichier ou de lancer une commande : vous gardez la main sur ces actions. » que pour ce qui demande vraiment avant (jamais « rien ne se fait sans votre accord » : la lecture se fait sans demander et une commande approuvée a vos droits), `explicitChoice` (le bureau présélectionné à l'ouverture est mémorisé et compte comme un choix explicite : s'il se remplit, aucune bascule silencieuse, « vient d'être complet »), `hireStepEscape`, et
+  dit pour la lecture seule : « Rose a pour consigne de lire sans rien modifier : toute autre action demande d'abord
+  votre accord. » (une consigne donnée à l'agent, pas une restriction technique ; bouton « Embaucher X dans « Bureau »
+  » et sa version courte mobile ; titres et libellés), `recruitment-view.ts` (réduit à `attemptHire`, `shopScreen`,
+  `describeHireFailure`, `agencyAvailability`, `joinedTeamMessage`, `JOINED_TOAST_MS`). Disparus avec l'ancienne
+  présentation : `profileCard`, `officeChoices` (liste déroulante), `isRecruitDisabled`, `hireErrorPlacement`,
+  `panelHireError`, `hireSuccessMessage` (il n'y a plus qu'un formulaire visible à la fois, et la fermeture est bloquée
+  pendant l'embauche : l'échec s'affiche toujours dans l'étape, sans zone de repli).
+- **Composants** (`ui/`) : `agent-shop.tsx` (étape courante et **filtre** (remonté ici : conservé au retour), focus : titre de l'étape (id) à l'aller, bouton « Embaucher X » au retour ; base indisponible : message `role="status"` + « Réessayer », aucun bouton d'embauche, sauf si une embauche est en cours **ou si l'étape porte une erreur d'embauche** (`shopScreen`) : l'étape reste montée et porte le résultat, même si la base tombe pendant l'embauche), `shop-catalogue.tsx` (filtres en
+  pilules `aria-pressed`, légende de la main (masquée sous 640 px : aucune main dans les cartes compactes), grille, carte « Créer mon agent » désactivée « Bientôt » jusqu'à #13,
+  visible seulement dans « Tous »), `hire-step.tsx` (**Échap** : retour au catalogue (`onBack`, focus sur « Embaucher X »), ignoré pendant l'embauche, `preventDefault` + `stopPropagation` : le `<dialog>` reste ouvert ; cartes radio natives, bouton pointillé « Ouvrir un nouveau
+  bureau » qui ouvre `build`, encadré ambre, erreur en `role="alert"` avec focus ; message `role="status"` quand le bureau choisi vient d'être complet (aucune bascule silencieuse : plus de bureau choisi, bouton désactivé) ; bouton relié au rappel ambre par `aria-describedby` ; pastilles libres à bordure ≥ 3:1), `capability-list.tsx` (✓ vert ;
+  main ambre + texte masqué « vous demande avant » : l'icône seule ne porte aucun sens).
+- **Légende honnête de #12 conservée** : pied de boutique « Tout outil autre que la lecture demande votre accord, à
+  chaque usage. Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33). » et la même phrase sur
+  les commandes dans l'encadré de l'étape 2 pour les profils qui lancent des commandes.
+- **Après l'embauche** (`AppShell.agentHired`) : fenêtre fermée, `focusOffice(bureau)` (caméra), bulle « <nom final> a rejoint l'équipe » (le nom vient du serveur : « Rose (2) »), **écrite une fois la fenêtre fermée** (une fenêtre modale couvrirait l'annonce). La bulle est une région `role="status"` propre, toujours
+  montée (annonce fiable), hors de la région des annonces de connexion ; elle disparaît seule après 5 s
+  (`JOINED_TOAST_MS`) et se place **sous la pilule du bureau ciblé à toutes les largeurs** (elle la recouvrait entre 640 et 1024 px). La bulle est **consommée une seule fois** (`joined-toast.ts`, `toastAfterPanelChange`) : l'ouverture d'une autre fenêtre ou la fin du délai l'efface, elle ne revient pas (et n'est pas réannoncée) à la fermeture d'une fenêtre ouverte plus tard. Le focus revient au
+  bouton Boutique.
+- **Mobile** (< 640 px) : feuille du bas (`ModalWindow`), cartes en liste compacte (avatar, prénom, métier, « Embaucher »
+  dont le nom accessible garde le prénom), filtres qui défilent horizontalement, description et capacités dans l'étape 2 (la description n'y est visible que sous 640 px, les cartes compactes ne la montrent pas ; les capacités le sont à toutes les largeurs), bouton d'embauche collant en bas (texte court « Embaucher X · Bureau » (le nom accessible suit le texte visible)).
+- **Limite** : « Ouvrir un nouveau bureau » remplace la fenêtre (une seule à la fois) ; après la construction, la caméra
+  se pose sur la nouvelle pièce mais l'embauche en cours n'est pas reprise (retour par la Boutique).
+- **Vérifié** (Postgres 16 local, Chromium, 1280 × 800 et 390 × 844) : parcours complet au clavier ; deux embauches du
+  même profil dans un bureau : « Rose » puis « Rose (2) » ; bureau complet grisé et désactivé ; embauche concurrente
+  dans le dernier poste (autre onglet) : message du serveur dans l'étape, bureau relu en « Complet » ; deux onglets
+  qui embauchent Rose en même temps : « Rose » et « Rose (2) » ; base arrêtée : message et « Réessayer », aucun
+  bouton ; axe-core : 0 violation ; cibles ≥ 44 px.
 
 ### Découpage
 

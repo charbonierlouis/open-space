@@ -105,3 +105,18 @@ export const MoreIcon = (p: IconProps) => (
     <circle cx="19" cy="12" r="1" />
   </Icon>
 );
+
+export const CheckIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </Icon>
+);
+
+/** Main levée : « l'agent vous demande avant ». */
+export const HandIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 13V6a1.5 1.5 0 0 1 3 0v5" />
+    <path d="M11 11V4.5a1.5 1.5 0 0 1 3 0V11" />
+    <path d="M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L3 14.5a1.5 1.5 0 0 1 2.5-1.6L8 15" />
+  </Icon>
+);
