@@ -35,6 +35,8 @@ export class ControllableOrganisationApi implements OrganisationApi {
   private readonly officeReads: Deferred<Reply<readonly Office[]>>[] = [];
   private readonly agentReads: Deferred<Reply<readonly Agent[]>>[] = [];
   private readonly creations: Deferred<Reply<Office>>[] = [];
+  private readonly updates: Deferred<Reply<Office>>[] = [];
+  private readonly closings: Deferred<Reply<void>>[] = [];
   private readonly hirings: Deferred<Reply<Agent>>[] = [];
   /** Demandes de recrutement reçues, dans l'ordre. */
   readonly hireRequests: HireAgentRequest[] = [];
@@ -46,6 +48,14 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   get creationCount(): number {
     return this.creations.length;
+  }
+
+  get updateCount(): number {
+    return this.updates.length;
+  }
+
+  get closeCount(): number {
+    return this.closings.length;
   }
 
   get hireCount(): number {
@@ -75,13 +85,16 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise;
   }
 
-  /** Non utilisés par les courses de la session (modification et fermeture : non utilisé). */
   updateOffice(): Promise<Reply<Office>> {
-    throw new Error("updateOffice n'est pas utilisé par ce faux (non utilisé).");
+    const call = deferred<Reply<Office>>();
+    this.updates.push(call);
+    return call.promise;
   }
 
   closeOffice(): Promise<Reply<void>> {
-    throw new Error("closeOffice n'est pas utilisé par ce faux (non utilisé).");
+    const call = deferred<Reply<void>>();
+    this.closings.push(call);
+    return call.promise;
   }
 
   hireAgent(request: HireAgentRequest): Promise<Reply<Agent>> {
@@ -118,6 +131,22 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   settleCreation(index: number, office: Office): void {
     this.creations[index]!.resolve(ok(office));
+  }
+
+  settleUpdate(index: number, office: Office): void {
+    this.updates[index]!.resolve(ok(office));
+  }
+
+  failUpdate(index: number, failure: OrganisationApiFailure): void {
+    this.updates[index]!.resolve(err(failure));
+  }
+
+  settleClose(index: number): void {
+    this.closings[index]!.resolve(ok(undefined));
+  }
+
+  failClose(index: number, failure: OrganisationApiFailure): void {
+    this.closings[index]!.resolve(err(failure));
   }
 
   failCreation(index: number, failure: OrganisationApiFailure): void {

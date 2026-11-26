@@ -21,6 +21,9 @@ describe("normalizeWorkingDirectory", () => {
     ["vide", ""],
     ["seulement des points", "./."],
     ["seulement des barres", "///"],
+    ["seulement des espaces", "   "],
+    ["espaces insécables", "\u00a0\u00a0"],
+    ["des espaces entre des barres", " / / "],
   ])("refuse un chemin sans segment (%s)", (_name, raw) => {
     const result = normalizeWorkingDirectory(raw);
     expect(result).toMatchObject({
@@ -62,7 +65,7 @@ describe("normalizeWorkingDirectory", () => {
 
 describe("vocabulaire : « projet » et non « dossier de travail » (#44)", () => {
   it("nomme le projet dans les messages de refus", () => {
-    for (const raw of ["/tmp", "../x", "a\\b", ".git/hooks", "", "a\u0001b"]) {
+    for (const raw of ["/tmp", "../x", "a\\b", ".git/hooks", "", "   ", "a\u0001b"]) {
       const result = normalizeWorkingDirectory(raw);
       if (result.ok) throw new Error(`refus attendu pour ${raw}`);
       expect(result.error.message).toMatch(/^Le projet /);

@@ -212,6 +212,24 @@ describe("checkOfficeDraft", () => {
   });
 });
 
+describe("projet fait d'espaces (#44)", () => {
+  it("checkOfficeDraft refuse un projet qui ne contient que des espaces", () => {
+    const result = checkOfficeDraft({ ...draft, workingDirectory: "   " });
+    if (result.ok) throw new Error("refus attendu");
+    expect(result.error.workingDirectory).toBe("Le projet est requis.");
+  });
+
+  it("openOffice et checkOfficeChanges le refusent aussi", () => {
+    expect(openOffice({ id: "o", now: 1 }, { ...draft, workingDirectory: "  " }, [])).toMatchObject(
+      { ok: false, error: { code: "invalid", field: "workingDirectory" } },
+    );
+    expect(checkOfficeChanges({ workingDirectory: "  " })).toMatchObject({
+      ok: false,
+      error: { workingDirectory: "Le projet est requis." },
+    });
+  });
+});
+
 describe("checkOfficeChanges (modification depuis un formulaire)", () => {
   it("normalise les champs fournis et ne renvoie que ceux-là", () => {
     expect(checkOfficeChanges({ name: " Data ", ambiance: "gaming" })).toEqual({
@@ -226,7 +244,10 @@ describe("checkOfficeChanges (modification depuis un formulaire)", () => {
     expect(Object.keys(result.error).sort()).toEqual(["ambiance", "name", "seats"]);
   });
 
-  it("refuse une modification vide", () => {
-    expect(checkOfficeChanges({})).toMatchObject({ ok: false });
+  it("refuse une modification vide, sous sa propre clé (pas sous le nom)", () => {
+    expect(checkOfficeChanges({})).toEqual({
+      ok: false,
+      error: { changes: "Aucune modification à enregistrer." },
+    });
   });
 });

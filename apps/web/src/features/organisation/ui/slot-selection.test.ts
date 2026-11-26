@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveSlot } from "./slot-selection";
+import { preselectedSlot, resolveSlot, selectedSlot } from "./slot-selection";
 
 const free = [
   { x: 0, y: -1 },
@@ -21,5 +21,75 @@ describe("resolveSlot : l'emplacement choisi reste toujours valide", () => {
 
   it("n'a rien à proposer quand il n'y a aucun emplacement libre", () => {
     expect(resolveSlot({ x: 1, y: 0 }, [])).toBeNull();
+  });
+});
+
+describe("selectedSlot : le plus proche d'un refus prime sur le choix", () => {
+  it("garde le choix sans refus", () => {
+    expect(selectedSlot({ chosen: { x: 1, y: 0 }, nearest: null, free })).toEqual({ x: 1, y: 0 });
+  });
+
+  it("prend l'emplacement le plus proche du refus quand il est libre", () => {
+    expect(selectedSlot({ chosen: { x: 1, y: 0 }, nearest: { x: 0, y: -1 }, free })).toEqual({
+      x: 0,
+      y: -1,
+    });
+  });
+
+  it("retombe sur le premier libre si ni le choix ni le plus proche ne le sont", () => {
+    expect(selectedSlot({ chosen: { x: 9, y: 9 }, nearest: { x: 8, y: 8 }, free })).toEqual({
+      x: 0,
+      y: -1,
+    });
+  });
+});
+
+describe("preselectedSlot : l'emplacement présélectionné à l'ouverture", () => {
+  const occupied = [{ x: 0, y: 0 }];
+  const freeAround = [
+    { x: 0, y: -1 },
+    { x: 1, y: 0 },
+    { x: -1, y: 0 },
+    { x: 0, y: 1 },
+  ];
+
+  it("sans présélection : rien, sans message", () => {
+    expect(preselectedSlot({ initial: null, occupied, free: freeAround, ready: true })).toEqual({
+      slot: null,
+      notice: null,
+    });
+  });
+
+  it("garde la présélection tant qu'elle est libre", () => {
+    expect(
+      preselectedSlot({ initial: { x: 1, y: 0 }, occupied, free: freeAround, ready: true }),
+    ).toEqual({ slot: { x: 1, y: 0 }, notice: null });
+  });
+
+  it("propose le plus proche libre, avec un message, quand elle a été prise", () => {
+    const taken = [...occupied, { x: 1, y: 0 }];
+    const result = preselectedSlot({
+      initial: { x: 1, y: 0 },
+      occupied: taken,
+      free: [
+        { x: 1, y: -1 },
+        { x: 2, y: 0 },
+        { x: 0, y: -1 },
+      ],
+      ready: true,
+    });
+    expect(result.slot).not.toBeNull();
+    expect(result.notice).toBe(
+      "L'emplacement choisi sur la scène n'est plus libre : l'emplacement libre le plus proche est sélectionné.",
+    );
+  });
+
+  it("ne juge rien tant que les bureaux ne sont pas chargés", () => {
+    expect(
+      preselectedSlot({ initial: { x: 5, y: 5 }, occupied: [], free: [], ready: false }),
+    ).toEqual({
+      slot: { x: 5, y: 5 },
+      notice: null,
+    });
   });
 });

@@ -970,3 +970,125 @@ describe("OrganisationSession — modifier et fermer un bureau (#44)", () => {
     expect(session.getState().offices).toHaveLength(2);
   });
 });
+
+describe("OrganisationSession — modifier et fermer pendant une lecture (#44)", () => {
+  const A = officeFixture({ id: "a", name: "A" });
+  const B = officeFixture({ id: "b", name: "B", slot: { x: 1, y: 0 } });
+  const renamed = { ...A, name: "Studio" };
+  const draft = { name: "C", workingDirectory: "c", seats: 4 };
+
+  const controllable = () => {
+    const api = new ControllableOrganisationApi();
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
+    );
+    return { api, session };
+  };
+  const names = (session: OrganisationSession) =>
+    session.getState().offices.map((office) => office.name);
+  const ids = (session: OrganisationSession) => session.getState().offices.map((o) => o.id);
+
+  const readyWithAB = async () => {
+    const result = controllable();
+    const first = result.session.load();
+    result.api.settleLoad(0, [A, B]);
+    await first;
+    return result;
+  };
+
+  /** Une relecture silencieuse est en cours (n° 1) : une création « indisponible » l'a lancée. */
+  const withSilentReadInFlight = async () => {
+    const result = await readyWithAB();
+    const creation = result.session.openOffice(draft);
+    result.api.failCreation(0, { kind: "unavailable" });
+    await vi.waitFor(() => expect(result.api.loadCount).toBe(2));
+    return { ...result, creation };
+  };
+
+  it("modification pendant un chargement : le chargement parti avant ne réécrit pas l'ancien nom", async () => {
+    const { api, session } = await readyWithAB();
+    const update = session.updateOffice("a", { name: "Studio" });
+    const reload = session.load();
+    api.settleUpdate(0, renamed);
+    expect((await update).ok).toBe(true);
+    api.settleLoad(1, [A, B]);
+    await reload;
+    expect(session.getState().status).toBe("loading");
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [renamed, B]);
+    await vi.waitFor(() => expect(session.getState().status).toBe("ready"));
+    expect(names(session)).toEqual(["Studio", "B"]);
+  });
+
+  it("modification pendant une relecture silencieuse : l'instantané périmé ne réécrit pas l'ancien nom", async () => {
+    const { api, session, creation } = await withSilentReadInFlight();
+    const update = session.updateOffice("a", { name: "Studio" });
+    api.settleUpdate(0, renamed);
+    expect((await update).ok).toBe(true);
+    expect(names(session)).toEqual(["Studio", "B"]);
+    // L'instantané lu avant la modification arrive : il est ignoré.
+    api.settleLoad(1, [A, B]);
+    await creation;
+    expect(names(session)).toEqual(["Studio", "B"]);
+    // Une relecture lancée après la modification fait foi.
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [renamed, B]);
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    expect(names(session)).toEqual(["Studio", "B"]);
+    expect(session.getState().status).toBe("ready");
+  });
+
+  it("fermeture pendant un chargement : le chargement parti avant ne rouvre pas le bureau", async () => {
+    const { api, session } = await readyWithAB();
+    const closing = session.closeOffice("b");
+    const reload = session.load();
+    api.settleClose(0);
+    expect((await closing).ok).toBe(true);
+    api.settleLoad(1, [A, B]);
+    await reload;
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [A]);
+    await vi.waitFor(() => expect(session.getState().status).toBe("ready"));
+    expect(ids(session)).toEqual(["a"]);
+  });
+
+  it("fermeture pendant une relecture silencieuse : le bureau fermé ne réapparaît pas", async () => {
+    const { api, session, creation } = await withSilentReadInFlight();
+    const closing = session.closeOffice("b");
+    api.settleClose(0);
+    expect((await closing).ok).toBe(true);
+    expect(ids(session)).toEqual(["a"]);
+    api.settleLoad(1, [A, B]);
+    await creation;
+    expect(ids(session)).toEqual(["a"]);
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [A]);
+    expect(ids(session)).toEqual(["a"]);
+  });
+
+  it("bureau créé pendant une relecture silencieuse : l'instantané périmé ne le fait pas disparaître", async () => {
+    const { api, session, creation } = await withSilentReadInFlight();
+    const C = officeFixture({ id: "c", name: "C", slot: { x: 0, y: -1 } });
+    const second = session.openOffice(draft);
+    api.settleCreation(1, C);
+    expect((await second).ok).toBe(true);
+    api.settleLoad(1, [A, B]);
+    await creation;
+    expect(ids(session)).toEqual(["a", "b", "c"]);
+  });
+
+  it("sans lecture en cours, une écriture réussie ne relit rien (état suffisant)", async () => {
+    const { api, session } = await readyWithAB();
+    const update = session.updateOffice("a", { name: "Studio" });
+    api.settleUpdate(0, renamed);
+    await update;
+    const closing = session.closeOffice("b");
+    api.settleClose(0);
+    await closing;
+    expect(api.loadCount).toBe(1);
+  });
+});

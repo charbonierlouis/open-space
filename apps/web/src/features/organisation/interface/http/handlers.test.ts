@@ -193,6 +193,19 @@ describe("bureaux", () => {
     expect((await json(response)).error).toMatchObject({ code: "invalid", field: "seats" });
   });
 
+  it("refuse un projet fait d'espaces en 422 (même domaine que le navigateur)", async () => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", { method: "POST", body: { ...officeBody, workingDirectory: "   " } }),
+      deps,
+    );
+    expect(response.status).toBe(422);
+    expect((await json(response)).error).toMatchObject({
+      code: "invalid",
+      field: "workingDirectory",
+    });
+  });
+
   it.each([
     ["clé inconnue", { ...officeBody, extra: 1 }],
     ["champ manquant", { name: "A", seats: 3 }],

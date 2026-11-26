@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { MAX_OFFICE_SEATS, MIN_OFFICE_SEATS } from "@open-space/shared/domain";
 import {
   DEFAULT_FORM,
+  FIELD_ORDER,
   UNAVAILABLE_TITLE,
   describeOpenFailure,
   draftFromForm,
+  firstInvalidField,
   focusedOfficeSummary,
   refusedSlot,
 } from "./organisation-view";
@@ -123,5 +125,55 @@ describe("refusedSlot : l'emplacement refusé, pour proposer le plus proche (#43
     expect(refusedSlot(slot, { ok: false, error: { kind: "unavailable" } })).toBeNull();
     expect(refusedSlot(slot, { ok: true, value: {} })).toBeNull();
     expect(refusedSlot(null, { ok: false, error: refusal("slot_taken") })).toBeNull();
+  });
+});
+
+describe("champs affichés par le formulaire (#44)", () => {
+  it("parcourt les champs dans l'ordre du formulaire, radios comprises", () => {
+    expect(FIELD_ORDER).toEqual(["name", "workingDirectory", "seats", "ambiance"]);
+  });
+
+  it("donne le focus au premier champ en erreur, dans cet ordre", () => {
+    expect(firstInvalidField({ ambiance: "x", seats: "y" })).toBe("seats");
+    expect(firstInvalidField({ ambiance: "x", name: "z" })).toBe("name");
+    expect(firstInvalidField({})).toBeNull();
+  });
+
+  it("ne cherche pas le focus sur un champ non affiché", () => {
+    expect(firstInvalidField({ slot: "hors étage" })).toBeNull();
+  });
+
+  it("replie dans le message général les erreurs des champs sans zone dédiée (emplacement)", () => {
+    const view = describeOpenFailure({
+      kind: "invalid",
+      errors: { name: "Nom requis.", slot: "Emplacement hors de l'étage." },
+    });
+    expect(view.fields).toEqual({ name: "Nom requis." });
+    expect(view.form).toBe("Emplacement hors de l'étage.");
+  });
+
+  it("replie aussi « aucune modification »", () => {
+    const view = describeOpenFailure({
+      kind: "invalid",
+      errors: { changes: "Aucune modification à enregistrer." },
+    });
+    expect(view).toEqual({ fields: {}, form: "Aucune modification à enregistrer." });
+  });
+
+  it("garde les erreurs de postes et d'ambiance sous leurs groupes", () => {
+    const view = describeOpenFailure({
+      kind: "invalid",
+      errors: { seats: "3 à 6.", ambiance: "Ambiance inconnue." },
+    });
+    expect(view).toEqual({
+      fields: { seats: "3 à 6.", ambiance: "Ambiance inconnue." },
+      form: null,
+    });
+  });
+
+  it("un refus du serveur sur les postes s'affiche sous le groupe des postes", () => {
+    expect(
+      describeOpenFailure({ kind: "rejected", code: "invalid", message: "3 à 6.", field: "seats" }),
+    ).toEqual({ fields: { seats: "3 à 6." }, form: null });
   });
 });
