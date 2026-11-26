@@ -9,6 +9,7 @@ import {
   headcountLabel,
   slotLabel,
   slotAfterOpen,
+  refusedSlot,
   SLOT_UNAVAILABLE_MESSAGE,
 } from "./organisation-view";
 
@@ -124,18 +125,29 @@ describe("emplacement présélectionné (« Nouvelle pièce ici », #43)", () =>
     expect(slotLabel({ x: 0, y: 0 })).toBe("Emplacement : 0, 0");
   });
 
-  it("un refus d'emplacement (déjà pris, non voisin) s'affiche en message général, en français", () => {
-    for (const message of [
-      "Cet emplacement est déjà occupé par un autre bureau.",
-      "Le nouveau bureau doit partager un côté avec un bureau existant.",
-    ]) {
-      expect(
-        describeOpenFailure({ kind: "rejected", code: "invalid", message, field: "slot" }),
-      ).toEqual({
+  it("un emplacement hors bornes (invalid, champ slot) affiche le message du serveur en général", () => {
+    const message = "L'emplacement doit avoir des coordonnées entières de -50 à 50.";
+    expect(
+      describeOpenFailure({ kind: "rejected", code: "invalid", message, field: "slot" }),
+    ).toEqual({ fields: {}, form: message });
+  });
+
+  it("un emplacement pris ou non voisin (messages réels du serveur) affiche le message dédié", () => {
+    for (const [code, message] of [
+      ["slot_taken", "Cet emplacement est déjà occupé par un autre bureau."],
+      ["slot_not_adjacent", "Le nouveau bureau doit partager un côté avec un bureau existant."],
+    ] as const) {
+      expect(describeOpenFailure({ kind: "rejected", code, message })).toEqual({
         fields: {},
-        form: message,
+        form: SLOT_UNAVAILABLE_MESSAGE,
       });
     }
+  });
+
+  it("slotLabel indique « (le plus proche) » pour un emplacement proposé", () => {
+    expect(slotLabel({ x: 1, y: -2 }, { nearest: true })).toBe(
+      "Emplacement : 1, -2 (le plus proche)",
+    );
   });
 });
 
@@ -144,10 +156,20 @@ describe("refus d'emplacement : le serveur choisira (#43)", () => {
   const refusal = (code: string) =>
     ({ kind: "rejected", code, message: "Message du serveur." }) as const;
 
-  it("le message dit que la pièce sera placée au plus près", () => {
+  it("le message dit qu'un emplacement libre le plus proche est proposé, à valider", () => {
     expect(SLOT_UNAVAILABLE_MESSAGE).toBe(
-      "Cet emplacement n'est plus disponible : la pièce sera placée au plus près.",
+      "Cet emplacement n'est plus disponible. L'emplacement libre le plus proche est proposé : validez à nouveau.",
     );
+  });
+
+  it("refusedSlot rend l'emplacement refusé (pris, non voisin), sinon null", () => {
+    for (const code of ["slot_taken", "slot_not_adjacent"]) {
+      expect(refusedSlot(slot, { ok: false, error: refusal(code) })).toBe(slot);
+    }
+    expect(refusedSlot(slot, { ok: false, error: refusal("office_full") })).toBeNull();
+    expect(refusedSlot(slot, { ok: false, error: { kind: "unavailable" } })).toBeNull();
+    expect(refusedSlot(slot, { ok: true, value: {} })).toBeNull();
+    expect(refusedSlot(null, { ok: false, error: refusal("slot_taken") })).toBeNull();
   });
 
   it("slot_taken et slot_not_adjacent s'affichent avec ce message, en message général", () => {

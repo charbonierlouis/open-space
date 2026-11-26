@@ -359,6 +359,39 @@ describe("OrganisationSession — courses", () => {
     expect(session.getState().status).toBe("ready");
   });
 
+  it("relit la liste en silence après un refus slot_taken (l'autre onglet a créé le bureau)", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    // Un autre onglet prend la cellule (0, -1) : l'état local la croit encore libre.
+    api.offices.push(officeFixture({ id: "c", name: "C", slot: { x: 0, y: -1 } }));
+    const statuses: string[] = [];
+    session.subscribe(() => statuses.push(session.getState().status));
+    const result = await session.openOffice({
+      name: "Studio",
+      workingDirectory: "s",
+      seats: 4,
+      slot: { x: 0, y: -1 },
+    });
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "slot_taken" } });
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a", "b", "c"]);
+    expect(selectFreeSlots(session.getState())).not.toContainEqual({ x: 0, y: -1 });
+    expect(statuses).not.toContain("loading");
+  });
+
+  it("relit la liste en silence après un refus slot_not_adjacent", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    api.offices.push(officeFixture({ id: "c", name: "C", slot: { x: 0, y: -1 } }));
+    const result = await session.openOffice({
+      name: "Studio",
+      workingDirectory: "s",
+      seats: 4,
+      slot: { x: 9, y: 9 },
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "slot_not_adjacent" } });
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a", "b", "c"]);
+  });
+
   it("garde l'état si le rechargement après une création « indisponible » échoue aussi", async () => {
     const { api, session } = setup(two);
     await session.load();

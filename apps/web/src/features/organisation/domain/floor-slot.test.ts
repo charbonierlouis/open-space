@@ -8,6 +8,7 @@ import {
   floorSlot,
   freeSlots,
   isSameSlot,
+  nearestFreeSlot,
   type FloorSlot,
 } from "./floor-slot";
 
@@ -110,6 +111,27 @@ describe("freeSlots (cellules voisines non occupées)", () => {
     const occupied = [at(1, 0), at(0, 0)];
     freeSlots(occupied);
     expect(occupied).toEqual([at(1, 0), at(0, 0)]);
+  });
+});
+
+describe("nearestFreeSlot (emplacement libre le plus proche d'une cellule)", () => {
+  it("renvoie l'emplacement libre le plus proche de la cible, la cible exclue", () => {
+    // (0,0) et (1,0) occupés ; la cible (1,0) est prise : (1,-1) et (1,1) sont à distance 1.
+    expect(nearestFreeSlot([at(0, 0), at(1, 0)], at(1, 0))).toEqual(at(1, -1));
+  });
+
+  it("choisit le plus proche de la cible et non de l'origine", () => {
+    const occupied = [at(0, 0), at(1, 0), at(2, 0), at(3, 0)];
+    expect(nearestFreeSlot(occupied, at(3, 0))).toEqual(at(3, -1));
+  });
+
+  it("ne renvoie jamais la cible, même libre (état périmé)", () => {
+    expect(nearestFreeSlot([at(0, 0)], at(0, -1))).toEqual(at(-1, 0));
+  });
+
+  it("étage vide : l'origine ; cible = seule cellule libre : null", () => {
+    expect(nearestFreeSlot([], at(4, 4))).toEqual(at(0, 0));
+    expect(nearestFreeSlot([], at(0, 0))).toBeNull();
   });
 });
 
