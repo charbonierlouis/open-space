@@ -1092,3 +1092,125 @@ describe("OrganisationSession — modifier et fermer pendant une lecture (#44)",
     expect(api.loadCount).toBe(1);
   });
 });
+
+describe("OrganisationSession — caméra sur un bureau construit pendant un chargement (#44)", () => {
+  const A = officeFixture({ id: "a", name: "A" });
+  const C = officeFixture({ id: "c", name: "C", slot: { x: 1, y: 0 } });
+  const draft = { name: "C", workingDirectory: "c", seats: 4 };
+
+  const readyWithA = async () => {
+    const api = new ControllableOrganisationApi();
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
+    );
+    const first = session.load();
+    api.settleLoad(0, [A]);
+    await first;
+    return { api, session };
+  };
+
+  /** Construction réussie pendant que la liste se recharge : `commitWrite` relance un chargement. */
+  const builtDuringLoad = async () => {
+    const { api, session } = await readyWithA();
+    const creation = session.openOffice(draft);
+    const reload = session.load();
+    api.settleCreation(0, C);
+    expect((await creation).ok).toBe(true);
+    expect(session.getState().status).toBe("loading");
+    return { api, session, reload };
+  };
+
+  it("cible le bureau construit quand le chargement relancé le ramène", async () => {
+    const { api, session, reload } = await builtDuringLoad();
+    session.focusOffice("c");
+    expect(session.getState().focusedOfficeId).toBeNull();
+    api.settleLoad(1, [A]);
+    await reload;
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [A, C]);
+    await vi.waitFor(() => expect(session.getState().status).toBe("ready"));
+    expect(session.getState().focusedOfficeId).toBe("c");
+  });
+
+  it("oublie la demande si le bureau n'apparaît pas après la relecture", async () => {
+    const { api, session, reload } = await builtDuringLoad();
+    session.focusOffice("c");
+    api.settleLoad(1, [A]);
+    await reload;
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [A]);
+    await vi.waitFor(() => expect(session.getState().status).toBe("ready"));
+    expect(session.getState().focusedOfficeId).toBeNull();
+    // Oubliée : une relecture qui ramène ensuite ce bureau ne déplace pas la caméra.
+    const again = session.load();
+    api.settleLoad(3, [A, C]);
+    await again;
+    expect(session.getState().focusedOfficeId).toBeNull();
+  });
+
+  it("une autre cible ou le retour à la vue d'ensemble annule la demande", async () => {
+    const { api, session, reload } = await builtDuringLoad();
+    session.focusOffice("c");
+    session.showFloor();
+    api.settleLoad(1, [A]);
+    await reload;
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [A, C]);
+    await vi.waitFor(() => expect(session.getState().status).toBe("ready"));
+    expect(session.getState().focusedOfficeId).toBeNull();
+  });
+
+  it("données indisponibles : rien n'est mémorisé", async () => {
+    const { api, session, reload } = await builtDuringLoad();
+    api.settleLoad(1, [A]);
+    await reload;
+    api.failLoad(2);
+    await vi.waitFor(() => expect(session.getState().status).toBe("unavailable"));
+    session.focusOffice("c");
+    const retry = session.load();
+    api.settleLoad(3, [A, C]);
+    await retry;
+    expect(session.getState().focusedOfficeId).toBeNull();
+  });
+});
+
+describe("OrganisationSession — recrutement pendant une relecture silencieuse (#44)", () => {
+  const profile = RECRUITMENT_CATALOGUE[0]!;
+  const A = officeFixture({ id: "a", name: "A", seats: 3 });
+  const draft = { name: "C", workingDirectory: "c", seats: 4 };
+
+  it("l'agent recruté ne disparaît pas quand l'instantané périmé de la relecture arrive", async () => {
+    const api = new ControllableOrganisationApi();
+    const session = new OrganisationSession(
+      new LoadOrganisation(api),
+      new OpenOfficeFromBrowser(api),
+      new ChangeOfficeFromBrowser(api),
+      new CloseOfficeFromBrowser(api),
+      new HireFromCatalogue(api),
+    );
+    const first = session.load();
+    api.settleLoad(0, [A]);
+    await first;
+    const hiring = session.hireAgent(profile.id, "a");
+    await vi.waitFor(() => expect(api.hireCount).toBe(1));
+    // Une création « indisponible » lance une relecture silencieuse (n° 1), partie avant le recrutement.
+    const creation = session.openOffice(draft);
+    api.failCreation(0, { kind: "unavailable" });
+    await vi.waitFor(() => expect(api.loadCount).toBe(2));
+    api.settleHire(0, agentFixture({ id: "n1", name: profile.draft.name, officeId: "a" }));
+    expect((await hiring).ok).toBe(true);
+    expect(session.getState().agentsByOffice["a"]).toHaveLength(1);
+    // L'instantané lu avant le recrutement arrive : il ne doit pas effacer l'agent.
+    api.settleLoad(1, [A], []);
+    await creation;
+    expect(session.getState().agentsByOffice["a"]).toHaveLength(1);
+    // Une relecture lancée après le recrutement fait foi.
+    await vi.waitFor(() => expect(api.loadCount).toBe(3));
+    api.settleLoad(2, [A], [agentFixture({ id: "n1", name: profile.draft.name, officeId: "a" })]);
+    await vi.waitFor(() => expect(session.getState().agentsByOffice["a"]).toHaveLength(1));
+  });
+});

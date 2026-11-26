@@ -88,6 +88,19 @@ describe("fermeture bloquée pendant la construction d'une pièce (#44)", () => 
     expect(closeBlockedReason("offices", { hiring: false, building: true })).toBeUndefined();
   });
 
+  it("bloque « Mes bureaux » pendant l'enregistrement d'une action (renommer, ambiance, fermer)", () => {
+    const activity = { hiring: false, building: false, officeAction: true };
+    expect(closeBlockedReason("offices", activity)).toBe("Enregistrement en cours…");
+    expect(closeBlockedReason("shop", activity)).toBeUndefined();
+    expect(closeBlockedReason("build", activity)).toBeUndefined();
+  });
+
+  it("laisse « Mes bureaux » se fermer sans action en cours", () => {
+    expect(
+      closeBlockedReason("offices", { hiring: false, building: false, officeAction: false }),
+    ).toBeUndefined();
+  });
+
   it("garde « Recrutement en cours… » pour la Boutique", () => {
     expect(closeBlockedReason("shop", { hiring: true, building: true })).toBe(
       "Recrutement en cours…",

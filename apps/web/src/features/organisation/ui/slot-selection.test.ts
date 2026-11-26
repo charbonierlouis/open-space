@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { preselectedSlot, resolveSlot, selectedSlot } from "./slot-selection";
+import {
+  PRESELECTION_TAKEN_NOTICE,
+  latePreselection,
+  preselectedSlot,
+  resolveSlot,
+  selectedSlot,
+} from "./slot-selection";
 
 const free = [
   { x: 0, y: -1 },
@@ -91,5 +97,42 @@ describe("preselectedSlot : l'emplacement présélectionné à l'ouverture", () 
       slot: { x: 5, y: 5 },
       notice: null,
     });
+  });
+});
+
+describe("latePreselection : présélection jugée quand les bureaux arrivent après l'ouverture", () => {
+  const occupied = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+  ];
+  const freeNow = [
+    { x: 1, y: -1 },
+    { x: 2, y: 0 },
+  ];
+  const base = { initial: { x: 1, y: 0 }, occupied, free: freeNow, ready: true, resolved: false };
+
+  it("ne juge rien tant que les bureaux ne sont pas prêts", () => {
+    expect(latePreselection({ ...base, ready: false })).toBeNull();
+  });
+
+  it("ne juge qu'une fois : après la résolution, plus rien", () => {
+    expect(latePreselection({ ...base, resolved: true })).toBeNull();
+  });
+
+  it("remplace une cellule prise par la plus proche libre, avec le message", () => {
+    const result = latePreselection(base);
+    expect(result?.notice).toBe(PRESELECTION_TAKEN_NOTICE);
+    expect(freeNow).toContainEqual(result?.slot);
+  });
+
+  it("garde la présélection si elle est libre, sans message", () => {
+    expect(latePreselection({ ...base, initial: { x: 2, y: 0 } })).toEqual({
+      slot: { x: 2, y: 0 },
+      notice: null,
+    });
+  });
+
+  it("sans présélection : résolu sans emplacement ni message", () => {
+    expect(latePreselection({ ...base, initial: null })).toEqual({ slot: null, notice: null });
   });
 });

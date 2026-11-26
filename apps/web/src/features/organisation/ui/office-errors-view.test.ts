@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { describeActionFailure, officeErrorMessage } from "./office-errors-view";
+import {
+  describeActionFailure,
+  officeErrorMessage,
+  routeActionFailure,
+} from "./office-errors-view";
 
 describe("officeErrorMessage : erreurs de l'API en français clair", () => {
   it("explique un emplacement pris", () => {
@@ -50,5 +54,21 @@ describe("describeActionFailure : message d'une action sur un bureau", () => {
 
   it("dit que les données ne sont pas prêtes", () => {
     expect(describeActionFailure({ kind: "not_ready" })).toMatch(/Données indisponibles/);
+  });
+});
+
+describe("routeActionFailure : où afficher l'échec d'une action sur un bureau", () => {
+  it("carte toujours là : le message reste dans la carte, rien à signaler à la fenêtre", () => {
+    expect(routeActionFailure({ cardMounted: true, message: "Refusé." })).toEqual({
+      inCard: "Refusé.",
+      inWindow: null,
+      vanished: false,
+    });
+  });
+
+  it("carte disparue (bureau fermé dans un autre onglet) : message dans la fenêtre, focus à rendre", () => {
+    expect(routeActionFailure({ cardMounted: false, message: "Ce bureau n'existe plus." })).toEqual(
+      { inCard: null, inWindow: "Ce bureau n'existe plus.", vanished: true },
+    );
   });
 });

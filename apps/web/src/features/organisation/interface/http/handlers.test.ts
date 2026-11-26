@@ -206,6 +206,19 @@ describe("bureaux", () => {
     });
   });
 
+  it("enregistre le projet rogné (« ␣␣mon-projet » devient « mon-projet »)", async () => {
+    const { deps } = setup();
+    const response = await handlers.createOffice(
+      call("/api/offices", {
+        method: "POST",
+        body: { ...officeBody, workingDirectory: "  mon-projet" },
+      }),
+      deps,
+    );
+    expect(response.status).toBe(201);
+    expect((await json(response)).office).toMatchObject({ workingDirectory: "mon-projet" });
+  });
+
   it.each([
     ["clé inconnue", { ...officeBody, extra: 1 }],
     ["champ manquant", { name: "A", seats: 3 }],

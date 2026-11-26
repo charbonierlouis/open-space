@@ -17,6 +17,17 @@ describe("normalizeWorkingDirectory", () => {
     expect(valid("a/./b")).toBe("a/b");
   });
 
+  it("rogne chaque segment : les espaces autour d'un nom ne font pas partie du projet", () => {
+    expect(valid("  mon-projet")).toBe("mon-projet");
+    expect(valid(" a / b ")).toBe("a/b");
+    expect(valid("a/ .git2 /b")).toBe("a/.git2/b");
+  });
+
+  it("refuse un .git ou un .. entouré d'espaces", () => {
+    expect(normalizeWorkingDirectory("a/ .git ").ok).toBe(false);
+    expect(normalizeWorkingDirectory(" .. /a").ok).toBe(false);
+  });
+
   it.each([
     ["vide", ""],
     ["seulement des points", "./."],
