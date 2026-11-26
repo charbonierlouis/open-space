@@ -1,7 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Agent, AgentDraft } from "../domain/agent";
 import type { FloorSlot } from "../domain/floor-slot";
-import type { Office, OfficeDraft } from "../domain/office";
+import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
 
 /** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
@@ -39,6 +39,13 @@ export interface OrganisationApi {
    * pris (`slot_taken`) ou non voisin (`slot_not_adjacent`) est refusé avec un message affichable.
    */
   createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>>;
+  /** Modifie un bureau (nom, ambiance…) ; refus `not_found` si le bureau a disparu. */
+  updateOffice(
+    officeId: Id,
+    changes: OfficeChanges,
+  ): Promise<Result<Office, OrganisationApiFailure>>;
+  /** Ferme un bureau vide ; refus `office_not_empty` (agents ou tâches) ou `not_found`. */
+  closeOffice(officeId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /**
    * Recrute un agent ; l'API reste l'autorité (bureau plein : refus `office_full`). Le serveur rend
    * le nom unique dans le bureau : l'agent renvoyé porte le nom final, à afficher tel quel.

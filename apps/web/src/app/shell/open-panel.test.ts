@@ -3,6 +3,7 @@ import {
   PANEL_IDS,
   PANEL_VIEWS,
   SETTINGS_HELP,
+  acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
   panelReducer,
@@ -29,8 +30,8 @@ describe("panelReducer (une seule fenêtre à la fois)", () => {
 });
 
 describe("fenêtres de la coque", () => {
-  it("connaît boutique, bureaux, connexion et réglages", () => {
-    expect([...PANEL_IDS].sort()).toEqual(["connection", "offices", "settings", "shop"]);
+  it("connaît boutique, bureaux, construction d'une pièce, connexion et réglages", () => {
+    expect([...PANEL_IDS].sort()).toEqual(["build", "connection", "offices", "settings", "shop"]);
   });
 
   it("donne un titre et un sous-titre à chaque fenêtre", () => {
@@ -39,24 +40,83 @@ describe("fenêtres de la coque", () => {
       expect(PANEL_VIEWS[id].subtitle).not.toBe("");
     }
     expect(PANEL_VIEWS.shop.title).toBe("Boutique");
-    expect(PANEL_VIEWS.offices.title).toBe("Bureaux");
+    expect(PANEL_VIEWS.offices.title).toBe("Mes bureaux");
+    expect(PANEL_VIEWS.build.title).toBe("Construire une pièce");
     expect(PANEL_VIEWS.settings.title).toBe("Réglages");
+  });
+});
+
+describe("sous-titre des fenêtres de bureaux (#44)", () => {
+  it("dit qu'un bureau est une équipe qui travaille sur un projet", () => {
+    expect(PANEL_VIEWS.offices.subtitle).toBe(
+      "Un bureau = une équipe qui travaille sur un projet de votre ordinateur.",
+    );
   });
 });
 
 describe("closeBlockedReason (fermeture bloquée pendant un recrutement)", () => {
   it("bloque la Boutique tant qu'un recrutement est en cours", () => {
-    expect(closeBlockedReason("shop", { hiring: true })).toBe("Recrutement en cours…");
+    expect(closeBlockedReason("shop", { hiring: true, building: false })).toBe(
+      "Recrutement en cours…",
+    );
   });
 
   it("ne bloque rien sans recrutement en cours", () => {
-    expect(closeBlockedReason("shop", { hiring: false })).toBeUndefined();
+    expect(closeBlockedReason("shop", { hiring: false, building: false })).toBeUndefined();
   });
 
   it("ne bloque pas les autres fenêtres, même pendant un recrutement", () => {
-    expect(closeBlockedReason("offices", { hiring: true })).toBeUndefined();
-    expect(closeBlockedReason("connection", { hiring: true })).toBeUndefined();
-    expect(closeBlockedReason(null, { hiring: true })).toBeUndefined();
+    expect(closeBlockedReason("offices", { hiring: true, building: false })).toBeUndefined();
+    expect(closeBlockedReason("connection", { hiring: true, building: false })).toBeUndefined();
+    expect(closeBlockedReason(null, { hiring: true, building: false })).toBeUndefined();
+  });
+});
+
+describe("fermeture bloquée pendant la construction d'une pièce (#44)", () => {
+  it("bloque « Construire une pièce » tant que la pièce se construit", () => {
+    expect(closeBlockedReason("build", { hiring: false, building: true })).toBe(
+      "Construction en cours…",
+    );
+  });
+
+  it("ne bloque pas « Construire une pièce » sans construction en cours", () => {
+    expect(closeBlockedReason("build", { hiring: false, building: false })).toBeUndefined();
+  });
+
+  it("ne bloque pas les autres fenêtres pendant une construction", () => {
+    expect(closeBlockedReason("shop", { hiring: false, building: true })).toBeUndefined();
+    expect(closeBlockedReason("offices", { hiring: false, building: true })).toBeUndefined();
+  });
+
+  it("bloque « Mes bureaux » pendant l'enregistrement d'une action (renommer, ambiance, fermer)", () => {
+    const activity = { hiring: false, building: false, officeAction: true };
+    expect(closeBlockedReason("offices", activity)).toBe("Enregistrement en cours…");
+    expect(closeBlockedReason("shop", activity)).toBeUndefined();
+    expect(closeBlockedReason("build", activity)).toBeUndefined();
+  });
+
+  it("laisse « Mes bureaux » se fermer sans action en cours", () => {
+    expect(
+      closeBlockedReason("offices", { hiring: false, building: false, officeAction: false }),
+    ).toBeUndefined();
+  });
+
+  it("garde « Recrutement en cours… » pour la Boutique", () => {
+    expect(closeBlockedReason("shop", { hiring: true, building: true })).toBe(
+      "Recrutement en cours…",
+    );
+  });
+});
+
+describe("acceptsBuiltRoom (défense : une pièce construite après la fermeture est ignorée)", () => {
+  it("accepte le résultat tant que « Construire une pièce » est la fenêtre ouverte", () => {
+    expect(acceptsBuiltRoom("build")).toBe(true);
+  });
+
+  it("l'ignore quand la fenêtre a été fermée ou remplacée", () => {
+    expect(acceptsBuiltRoom(null)).toBe(false);
+    expect(acceptsBuiltRoom("offices")).toBe(false);
+    expect(acceptsBuiltRoom("shop")).toBe(false);
   });
 });
 

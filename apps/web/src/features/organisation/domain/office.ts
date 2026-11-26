@@ -90,8 +90,11 @@ function validateFields(draft: OfficeChanges): Result<Partial<Fields>, Organisat
 
 /** Champs d'un brouillon de bureau, tels qu'un formulaire les présente. */
 export type OfficeField = keyof OfficeDraft;
-/** Message d'erreur par champ invalide (les champs valides sont absents). */
-export type OfficeDraftErrors = Partial<Record<OfficeField, string>>;
+/**
+ * Message d'erreur par champ invalide (les champs valides sont absents). `changes` : erreur qui ne
+ * porte sur aucun champ (une modification vide).
+ */
+export type OfficeDraftErrors = Partial<Record<OfficeField | "changes", string>>;
 
 /**
  * Vérifie un brouillon avec les règles de l'API (nom, dossier relatif normalisé, places) et signale
@@ -118,6 +121,41 @@ export function checkOfficeDraft(draft: OfficeDraft): Result<OfficeDraft, Office
   if (!seats.ok) errors.seats = seats.error.message;
   if (ambiance?.ok === false) errors.ambiance = ambiance.error.message;
   if (slot?.ok === false) errors.slot = slot.error.message;
+  return err(errors);
+}
+
+/**
+ * Vérifie des modifications (renommer, changer d'ambiance…) comme `checkOfficeDraft` : **toutes** les
+ * erreurs par champ, forme normalisée ne contenant que les champs fournis. Une modification vide est
+ * refusée (rien à enregistrer).
+ */
+export function checkOfficeChanges(
+  changes: OfficeChanges,
+): Result<OfficeChanges, OfficeDraftErrors> {
+  const name = changes.name === undefined ? undefined : validateName(changes.name);
+  const workingDirectory =
+    changes.workingDirectory === undefined
+      ? undefined
+      : normalizeWorkingDirectory(changes.workingDirectory);
+  const seats = changes.seats === undefined ? undefined : validateSeats(changes.seats);
+  const ambiance = changes.ambiance === undefined ? undefined : parseAmbiance(changes.ambiance);
+  const checks = [name, workingDirectory, seats, ambiance];
+  if (checks.every((check) => check === undefined)) {
+    return err({ changes: "Aucune modification à enregistrer." });
+  }
+  if (checks.every((check) => check?.ok !== false)) {
+    return ok({
+      ...(name?.ok ? { name: name.value } : {}),
+      ...(workingDirectory?.ok ? { workingDirectory: workingDirectory.value } : {}),
+      ...(seats?.ok ? { seats: seats.value } : {}),
+      ...(ambiance?.ok ? { ambiance: ambiance.value } : {}),
+    });
+  }
+  const errors: { -readonly [K in OfficeField]?: string } = {};
+  if (name?.ok === false) errors.name = name.error.message;
+  if (workingDirectory?.ok === false) errors.workingDirectory = workingDirectory.error.message;
+  if (seats?.ok === false) errors.seats = seats.error.message;
+  if (ambiance?.ok === false) errors.ambiance = ambiance.error.message;
   return err(errors);
 }
 

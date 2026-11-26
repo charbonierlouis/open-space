@@ -1,4 +1,4 @@
-import type { ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type {
   HireAgentRequest,
   OrganisationApi,
@@ -7,7 +7,7 @@ import type {
 import type { Agent } from "../domain/agent";
 import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
-import type { Office, OfficeDraft } from "../domain/office";
+import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 
 /** Sous-ensemble de `fetch` utilisé ici (injectable dans les tests). */
@@ -133,25 +133,51 @@ export class HttpOrganisationApi implements OrganisationApi {
   }
 
   async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {
-    const body = await this.post("/api/offices", draft, "la création a été refusée");
+    const body = await this.send("POST", "/api/offices", draft, "la création a été refusée");
     if (!body.ok) return body;
     const office = isObject(body.value) ? toOffice(body.value.office) : null;
     return office ? ok(office) : err(UNAVAILABLE);
   }
 
+  async updateOffice(
+    officeId: Id,
+    changes: OfficeChanges,
+  ): Promise<Result<Office, OrganisationApiFailure>> {
+    const body = await this.send(
+      "PATCH",
+      `/api/offices/${encodeURIComponent(officeId)}`,
+      changes,
+      "la modification a été refusée",
+    );
+    if (!body.ok) return body;
+    const office = isObject(body.value) ? toOffice(body.value.office) : null;
+    return office ? ok(office) : err(UNAVAILABLE);
+  }
+
+  async closeOffice(officeId: Id): Promise<Result<void, OrganisationApiFailure>> {
+    const body = await this.send(
+      "DELETE",
+      `/api/offices/${encodeURIComponent(officeId)}`,
+      undefined,
+      "la fermeture a été refusée",
+    );
+    return body.ok ? ok(undefined) : body;
+  }
+
   async hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>> {
-    const body = await this.post("/api/agents", request, "le recrutement a été refusé");
+    const body = await this.send("POST", "/api/agents", request, "le recrutement a été refusé");
     if (!body.ok) return body;
     const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
     return agent ? ok(agent) : err(UNAVAILABLE);
   }
 
   /**
-   * POST JSON : le corps d'un succès, sinon l'échec. 503 (API désactivée), erreurs serveur, réseau
-   * et délai : indisponible (la requête a pu aboutir : l'appelant relit la liste) ; un refus 4xx
-   * porte le message de l'API.
+   * Écriture JSON (POST, PATCH, DELETE) : le corps d'un succès (`null` pour un 204), sinon l'échec.
+   * 503 (API désactivée), erreurs serveur, réseau et délai : indisponible (la requête a pu aboutir :
+   * l'appelant relit la liste) ; un refus 4xx porte le message de l'API.
    */
-  private async post(
+  private async send(
+    method: "POST" | "PATCH" | "DELETE",
     path: string,
     payload: unknown,
     refusal: string,
@@ -159,10 +185,11 @@ export class HttpOrganisationApi implements OrganisationApi {
     let response: Response;
     try {
       response = await this.fetchFn(`${this.baseUrl}${path}`, {
-        method: "POST",
+        method,
         cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        ...(payload === undefined
+          ? {}
+          : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {

@@ -1,3 +1,5 @@
+import { ChangeOfficeFromBrowser } from "../application/change-office-from-browser";
+import { CloseOfficeFromBrowser } from "../application/close-office-from-browser";
 import { HireFromCatalogue } from "../application/hire-from-catalogue";
 import { LoadOrganisation } from "../application/load-organisation";
 import { OpenOfficeFromBrowser } from "../application/open-office-from-browser";
@@ -13,6 +15,8 @@ export function composeOrganisationSession(): OrganisationSession {
   return new OrganisationSession(
     new LoadOrganisation(api),
     new OpenOfficeFromBrowser(api),
+    new ChangeOfficeFromBrowser(api),
+    new CloseOfficeFromBrowser(api),
     new HireFromCatalogue(api),
   );
 }

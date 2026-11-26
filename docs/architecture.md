@@ -955,8 +955,7 @@ côté client dans un `useEffect`).
   création garde le message de l'API. Les réponses sont validées comme le domaine (`seats` entier,
   couleur `#rrggbb`, identifiants uniques) : sinon `unavailable`. Le `fetch` est injecté par `ui/compose-organisation-session.ts`.
 - `ui/` : `OrganisationProvider` (compose la session, la charge au montage), `useOrganisation()`
-  (`useSyncExternalStore`), `OrganisationPanel` (liste, bureau ciblé, repli « Données
-  indisponibles »), `CreateOfficeForm`, `organisation-view.ts` (libellés et conversions pures).
+  (`useSyncExternalStore`), `OfficesWindow` et `BuildRoomForm` (remplacent depuis #44 `OrganisationPanel` et `CreateOfficeForm` : voir « Mes bureaux et Construire une pièce (#44) »), `organisation-view.ts` (libellés et conversions pures).
 - Le dossier de travail saisi est **relatif** à la racine des espaces de travail du bridge (règle du
   domaine depuis #5), pas un chemin absolu.
 
@@ -1014,7 +1013,7 @@ L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existan
   périmé ne laisse donc pas l'utilisateur bloqué). Les
   recrutements d'une session passent **un par un** (noms et postes libres relus à chaque fois) ; un
   échec, un refus ou une promesse rejetée ne bloque pas les suivants (tests).
-- **UI** : `ui/recruitment-agency.tsx` (monté dans `OrganisationPanel`) ; logique d'affichage dans le
+- **UI** : `ui/recruitment-agency.tsx` (monté dans la fenêtre Boutique) ; logique d'affichage dans le
   module pur `ui/recruitment-view.ts` (`profileCard`, `attemptHire` (un rejet devient « indisponible »), `officeChoices`, `defaultOfficeChoice`,
   `describeHireFailure`, `agencyAvailability`, `isRecruitDisabled`, `hireErrorPlacement`, `panelHireError`).
   **Un seul recrutement à la fois dans l'Agence** : pendant l'attente, les « Recruter » des autres
@@ -1097,8 +1096,8 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   `app-shell.tsx` (`"use client"`), `shell-header.tsx`, `action-bar.tsx`. `page.tsx` reste un Server
   Component qui monte `OrganisationProvider`, `BridgeConnectionProvider` et `AppShell`. Les composants
   de présentation restent dans leur contexte : `bridge-connection/ui/connection-pill.tsx`,
-  `organisation/ui/focused-office-pill.tsx` (+ `recruitment-agency` / `organisation-panel`
-  réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
+  `organisation/ui/focused-office-pill.tsx` (+ `recruitment-agency` / `offices-window` /
+  `build-room-form` réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
   (icônes SVG, fenêtre modale, piège à focus) vivent dans `src/shared/ui/`.
 - **Une seule connexion au bridge** : `BridgeConnectionProvider` appelle `useBridgeConnection` une
   fois ; la pastille et la fenêtre de connexion (`BridgeStatusPanel`, désormais sans position fixe ni
@@ -1183,7 +1182,7 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
   la CSP n'a pas de `font-src` : couvert par `default-src 'self'`). Fond de scène `#2E2A45` (la scène et son conteneur).
 - **Contenu provisoire des fenêtres** : Boutique = `RecruitmentAgency` (cartes affichées d'emblée) ; Bureaux =
-  `OrganisationPanel` (sans l'agence) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
+  `OfficesWindow` (#44) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
   « bientôt ». Tâches est désactivé (« Bientôt ») jusqu'à #10.
 
 ### Emplacement et ambiance des bureaux (#42)
@@ -1316,21 +1315,11 @@ des emplacements des bureaux de l'état) et le callback `onCreateAt(slot)`.
   de la cellule (état local) ou quand il tient dans la cellule projetée (`actionLabelFits(zoom, largeur)` ⇔
   `projectedCellWidthPx(zoom) ≥ largeur + marge`, `actionLabelMode`). Dessiné sous les noms (`renderOrder`). La zone
   cliquable de la cellule est basse (0,3) pour ne pas déborder sur la pièce derrière. Sans bureau stocké (repli) :
-  aucune cellule libre. Accessibilité : la scène est décorative, le formulaire « Nouveau bureau » de la fenêtre
-  Bureaux reste le chemin au clavier ; le choix de l'emplacement au clavier (liste équivalente au plan) est
-  reporté à #44.
-- **« Nouvelle pièce ici » en attendant #44** : `AppShell` mémorise l'emplacement et ouvre la fenêtre
-  Bureaux ; `OrganisationPanel` ouvre le formulaire d'emblée, **avant la liste**, avec « Emplacement : x, y »
-  en lecture seule (`slotLabel`) ; `draftFromForm(form, slot)` le passe dans `OfficeDraft`. **L'emplacement ne sert
-  qu'une fois** : `slotAfterOpen` (module pur) le retire après une création réussie ou un refus d'emplacement, et
-  le formulaire remonte `onSlotConsumed` → `AppShell` remet `createAt` à `null` (aussi à la fermeture de la fenêtre
-  et au masquage du formulaire) : « Masquer le formulaire » puis « Nouveau bureau » ne le réutilise pas. Un refus
-  `slot_taken` / `slot_not_adjacent` (le `code` est transmis par `OpenOfficeFailure`) déclenche une relecture
-  silencieuse de la session (état périmé : l'autre onglet a créé le bureau), retire l'emplacement présélectionné
-  et affiche `SLOT_UNAVAILABLE_MESSAGE` ; le formulaire propose alors l'emplacement libre le plus proche de la
-  cellule refusée (`nearestFreeSlot`, fonction pure du domaine Organisation, calculée sur la liste relue,
-  affichée « Emplacement : x, y (le plus proche) ») : le visiteur valide à nouveau. Les autres erreurs gardent
-  l'emplacement.
+  aucune cellule libre. Accessibilité : la scène est décorative ; le chemin au clavier est la fenêtre « Construire une pièce »
+  (#44), avec son groupe de radios équivalent au plan.
+- **« Nouvelle pièce ici »** : depuis #44, `AppShell` mémorise l'emplacement et ouvre « Construire une pièce »
+  avec lui présélectionné (voir « Mes bureaux et Construire une pièce (#44) » pour la suite : présélection lue
+  une seule fois, relecture et emplacement libre le plus proche après un refus).
 - **Cadrage** : l'emprise est celle des cellules occupées et des cellules libres affichées (`computeFloorPlan`) ;
   une pièce ciblée est cadrée sur sa cellule. Une cellule libre qui apparaît ou disparaît change la clé de
   cadrage (`framingAreaKey`) et recadre. « Voir tout l'étage » retombe exactement sur
@@ -1341,6 +1330,126 @@ des emplacements des bureaux de l'état) et le callback `onCreateAt(slot)`.
   des étiquettes (un sprite chacune) ; avec 5 pièces, 21. Panoramique continu : 60 images, 1 800 draw calls
   (soit 30 par image) ; ~8 images/s en rendu logiciel (CPU), non représentatif d'un GPU. Le nombre de draw calls
   de géométrie ne dépend plus du nombre de pièces ; seules les étiquettes croissent.
+
+### Mes bureaux et Construire une pièce (#44)
+
+Remplace le panneau des bureaux de #14 (`OrganisationPanel`, `CreateOfficeForm`, supprimés) par les
+écrans « 4 · Mes bureaux » et « 5 · Nouveau bureau » de la maquette, dans la coque de #41. Aucun
+changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existaient (#5, #42).
+
+- **Fenêtres** : `PanelId` gagne `build` (« Construire une pièce ») ; `offices` s'appelle « Mes bureaux »
+  (sous-titre : « Un bureau = une équipe qui travaille sur un projet de votre ordinateur. »). `PANEL_VIEWS`
+  porte `wide` : `ModalWindow` accepte `wide` (64 rem au lieu de 40, feuille du bas inchangée sous 640 px).
+  « Nouveau bureau » / carte « Ouvrir un bureau » ouvrent `build` ; « Y aller » cible le bureau (`focusOffice`) et
+  ferme la fenêtre ; « Construire » ferme la fenêtre puis `focusOffice(bureau créé)` : la caméra se pose sur
+  la pièce (le bureau est déjà dans l'état, `openOffice` l'ajoute avant de rendre la main). « Nouvelle pièce
+  ici » (scène) ouvre `build` avec `createAt`.
+- **Logique pure (testée, `organisation/ui/*-view.ts`)** : `slot-choice-view.ts` (`relativeSlotLabel`,
+  `slotChoices` : « à droite de « Studio » », « derrière « Data » et à droite de « Studio » », calculés
+  d'après les voisines à 4 côtés ; `y + 1` est devant l'emplacement, qui est derrière la pièce) ;
+  `floor-plan-view.ts` (`buildFloorPlan` : projection isométrique des cellules, `x` vers la droite et le bas,
+  `y` vers la gauche et le bas comme la scène, ordre de peinture, porte jaune au milieu du côté commun avec
+  chaque voisine du choix, boîte de vue) ; `office-cards-view.ts` (`toOfficeCards` : nom, projet, avatars à
+  fond pastel `avatarBackground`, « N / M postes », `canClose`) ; `office-preview-view.ts` (vignette
+  isométrique : sol à la couleur de l'ambiance, un rond par poste) ; `office-options-view.ts` (4 tailles, 4
+  ambiances) ; `office-errors-view.ts` (`officeErrorMessage` : `slot_taken`, `slot_not_adjacent`,
+  `floor_full`, `office_not_empty`, `not_found`… en français, jamais le code) ; `slot-selection.ts`
+  (`resolveSlot` : le choix reste valide). Les SVG (`floor-plan-map`, `office-preview`) ne font que dessiner
+  ces modèles. Validation : `checkOfficeDraft` (nom, projet, postes, ambiance, emplacement) et le nouveau
+  `checkOfficeChanges` du domaine (toutes les erreurs par champ, modification vide refusée).
+- **Cas d'usage navigateur** : `ChangeOfficeFromBrowser` (valide, PATCH) et `CloseOfficeFromBrowser` (règle du
+  domaine `ensureOfficeCanClose` sur les agents connus, puis DELETE) ; le port `OrganisationApi` gagne
+  `updateOffice` / `closeOffice` (adapter `fetch` : l'écriture est factorisée en `send`, 204 sans corps ;
+  réponse de mauvaise forme ou 5xx : `unavailable`). `OrganisationSession.updateOffice` remplace le bureau dans
+  l'état, `closeOffice` le retire (avec son effectif et le ciblage), sans rechargement ; un refus qui révèle un
+  état périmé (`not_found`, `office_not_empty` venu du serveur) ou une panne relit la liste en silence. Un bureau
+  dont le navigateur sait qu'il a des agents est refusé sans appel (et sans relecture).
+- **Menu « … » et actions** : bouton `aria-haspopup="menu"` / `aria-expanded`, menu `role="menu"` (flèches,
+  Début/Fin, Échap : ferme le menu seul, `preventDefault` + `stopPropagation` pour que le `<dialog>` reste
+  ouvert, Tab le ferme). Renommer, changer d'ambiance (avec « Appliquer ») et fermer (confirmation) ouvrent un
+  panneau dans la carte ; le refus de l'API s'y affiche (`describeActionFailure`). « Fermer le bureau » est
+  `aria-disabled` quand des agents sont connus (explication visible) ; le refus du serveur (tâches, agent arrivé
+  depuis un autre onglet) est affiché tel quel, en français, et la carte se met à jour. Les contrôles
+  désactivés pendant l'envoi font perdre le focus au navigateur : il revient au panneau à la fin de l'action.
+- **« N au travail » omis** : l'activité des agents n'existe pas encore (décision de #41), aucune donnée inventée.
+- **Construire une pièce** : `BuildRoomForm` (nom ; « Projet » en champ texte, aide « Dossier du dépôt local,
+  relatif à la racine des espaces de travail. » ; 4 tailles et 4 ambiances en boutons radio natifs stylés ;
+  panneau sombre avec le plan, la légende et le groupe de radios des emplacements libres). Le plan est un
+  **raccourci souris** : `aria-hidden`, polygones cliquables hors de l'ordre de tabulation ; la liste de radios
+  (libellés relatifs) est son équivalent clavier et lecteur d'écran. Sur mobile : une colonne (champs, plan, liste,
+  bouton). Le plan ne propose que les emplacements libres de la session (`selectFreeSlots`).
+- **Logique de #43 conservée** : la présélection (`initialSlot`) n'est lue qu'à l'ouverture (état local, jamais
+  relue : `AppShell` remet `createAt` à `null` à l'ouverture et à la fermeture, d'où la suppression de
+  `slotAfterOpen` / `onSlotConsumed`) ; après un refus `slot_taken` / `slot_not_adjacent`, la session a relu la
+  liste, le plan est rafraîchi, `nearestFreeSlot` choisit l'emplacement libre le plus proche de la cellule
+  refusée et le message dit de valider à nouveau ; les autres erreurs gardent le choix.
+- **Vocabulaire** : « Projet » remplace « dossier de travail » dans l'UI, la pilule du bureau ciblé et les
+  messages du domaine (`working-directory.ts`).
+- **Couleurs des ambiances** : les contextes ne s'importent pas, `office-options-view.ts` garde ses propres
+  couleurs de sol et de mur ; `src/app/ambiance-colors.test.ts` (composition) vérifie qu'elles sont celles de
+  `AMBIANCE_STYLES` de la scène.
+- **Vérifié** (Postgres 16 local, Chromium) : parcours complet au clavier ; création sans rechargement et caméra
+  posée ; conflit (cellule prise par curl) → message, plan rafraîchi, plus proche choisi ; renommer, ambiance
+  (la scène change), fermer un bureau vide, refus d'un bureau occupé ; « Nouvelle pièce ici » présélectionne ;
+  axe-core : 0 violation (WCAG 2.2 AA + bonnes pratiques) ; cibles ≥ 44 px ; 1280 × 800 et 390 × 844.
+
+#### Relecture et QA de #44
+
+- **Focus rendu** : après « Enregistrer » / « Appliquer », la carte se met à jour dans un `flushSync` (le bouton
+  « … » est réactivé avant de recevoir le focus : désactivé, `focus()` échouait et le focus tombait sur `<body>`).
+  Si la carte a disparu (bureau supprimé par la relecture), `onVanished` rend le focus à « Nouveau bureau ».
+- **Fermeture pendant la construction** : `BuildRoomForm` signale `onBusyChange` ; `closeBlockedReason("build",
+{ building: true })` renvoie « Construction en cours… » (comme la Boutique pendant un recrutement : Échap, fond et
+  bouton Fermer sont bloqués). Défense : `AppShell.roomBuilt` ignore le résultat si `acceptsBuiltRoom(openPanel)` est
+  faux (lecture de la fenêtre ouverte « maintenant » par une référence, la fermeture ayant été créée avant).
+- **Projet fait d'espaces** : `normalizeWorkingDirectory` retire les segments vides _après rognage_ ; `"   "` donne
+  « Le projet est requis. » dans le navigateur comme à l'API (même domaine, test HTTP à l'appui).
+- **Plus de refus muet** : les erreurs de `seats` et `ambiance` s'affichent sous leurs groupes de radios
+  (`aria-describedby` sur le `fieldset`, qui reçoit le focus via sa radio cochée) ; `FIELD_ORDER` /
+  `firstInvalidField` (pur, `organisation-view.ts`) fixent l'ordre du focus ; une erreur sans zone dédiée
+  (`slot`, et `changes`, la modification vide, désormais sous sa propre clé et non sous `name`) est repliée dans le
+  message général. Les erreurs de la tentative précédente sont effacées à l'envoi suivant.
+- **Fermeture** : `toOfficeCards.canClose` utilise `ensureOfficeCanClose` du domaine (plus de règle réécrite dans l'UI).
+- **Courses d'écriture** : `updateOffice`, `closeOffice` et `openOffice` passent par `commitWrite`. Une lecture en
+  vol (chargement ou relecture silencieuse) a pu partir avant l'écriture : son instantané, périmé, aurait réécrit
+  l'ancien nom, rouvert le bureau fermé ou fait disparaître le bureau créé. Si une lecture est en vol quand l'écriture
+  réussit, une relecture lancée après elle la supplante (compteur `generation`) ; sinon l'état suffit et rien n'est
+  relu. Tests avec `ControllableOrganisationApi` (différés `updateOffice` / `closeOffice`). Le recrutement
+  (`hireAgent`) passe aussi par `commitWrite` : un agent recruté pendant une relecture silencieuse ne disparaît plus.
+- **Présélection** : `preselectedSlot` (pur) : si la cellule de « Nouvelle pièce ici » est prise à l'ouverture,
+  `nearestFreeSlot` choisit la libre la plus proche avec un message ; `selectedSlot` porte la composition
+  `nearest ?? chosen` puis `resolveSlot`.
+- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 × 2 dans une carte, 4 colonnes quand
+  la place y est) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
+  plan : toujours visible dans la zone qui défile) ; menu « … » ouvert vers le bas, ou vers le haut si `menuPlacement`
+  (pur) mesure que le bas manque de place dans la zone qui défile (`data-modal-scroll`).
+- **Vocabulaire** : le message de `task_in_progress` du domaine dit « projet » (code d'erreur inchangé).
+- **Convention des axes** : `src/app/slot-convention.test.ts` (composition) relie les libellés (« derrière » = `y - 1`)
+  à `neighbourSlot` de la grille de la scène.
+- **Vérifié** (Postgres 16 local, Chromium, 1280 × 800 et 390 × 844) : focus rendu à « Actions du bureau » après
+  Enregistrer et Appliquer ; Échap pendant « Construire » : fenêtre ouverte, « Construction en cours… » ; « Moquette »
+  ne dépasse plus ; bouton visible sans défiler ; projet `"   "` refusé ; axe-core : 0 violation.
+
+#### Seconde relecture de #44
+
+- **Action sur un bureau fermé ailleurs** : la session relit avant de rendre la main, la carte est démontée
+  quand l'échec arrive. `routeActionFailure` (pur, `office-errors-view.ts`) décide : carte présente
+  (`menuButton.current !== null`) → message dans la carte ; carte disparue → `onActionFailed(message)` vers une
+  ligne `role="alert"` d'`OfficesWindow` (qui survit à la carte, effacée à l'action suivante) et `onVanished`
+  (focus sur « Nouveau bureau »).
+- **Caméra après une construction pendant un chargement** : `commitWrite` relance `load()` sans ajouter le
+  bureau, et `focusOffice` ignorait l'id inconnu. La session mémorise désormais `pendingFocusId` quand l'id est
+  inconnu **pendant un chargement** ; `apply()` le cible si le bureau est dans la lecture, puis l'oublie dans tous
+  les cas (bureau absent, panne, `showFloor`, autre cible). Hors chargement (`ready`, `unavailable`) : ignoré.
+- **Échap pendant un enregistrement** : les contrôles désactivés font perdre le focus, le gestionnaire de la carte
+  ne reçoit plus la touche et la fenêtre se fermait. Choix cohérent avec la coque (Boutique, Construire) :
+  `closeBlockedReason("offices", { officeAction })` renvoie « Enregistrement en cours… » ; les cartes signalent
+  `onBusyChange`, `OfficesWindow` agrège, `AppShell` porte `officeAction`.
+- **Présélection tardive** : si les bureaux n'étaient pas `ready` à l'ouverture, `latePreselection` (pur,
+  `slot-selection.ts`) juge la présélection à leur arrivée (une seule fois, drapeau « déjà jugée »), avec
+  `PRESELECTION_TAKEN_NOTICE` si la cellule est prise.
+- **Projet rogné** : `normalizeWorkingDirectory` rogne chaque segment (« `  mon-projet` » donne `mon-projet`,
+  `a/ .git ` est refusé) ; même domaine côté navigateur et API.
 
 ### Découpage
 

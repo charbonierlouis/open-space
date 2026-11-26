@@ -8,16 +8,19 @@ import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
+import type { Office } from "@/features/organisation/domain/office";
 import { FocusedOfficePill } from "@/features/organisation/ui/focused-office-pill";
-import { OrganisationPanel } from "@/features/organisation/ui/organisation-panel";
+import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
+import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { RecruitmentAgency } from "@/features/organisation/ui/recruitment-agency";
-import { DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
+import { BuildingIcon, DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import { OfficeFloor } from "../office-floor";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
 import {
+  acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
   panelReducer,
@@ -31,6 +34,7 @@ import { ShellHeader } from "./shell-header";
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   shop: { icon: <ShopIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
   offices: { icon: <DeskIcon />, className: "bg-[#E0E7FF] text-[#4338CA]" },
+  build: { icon: <BuildingIcon />, className: "bg-[#E0E7FF] text-[#4338CA]" },
   connection: { icon: <LinkIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
 };
@@ -38,17 +42,31 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
 function PanelContent({
   panel,
   createAt,
-  onSlotConsumed,
+  onBuild,
+  onBuilt,
+  onBuildingChange,
+  onOfficeActionChange,
+  onGoTo,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
-  onSlotConsumed: () => void;
+  onBuild: () => void;
+  onBuilt: (office: Office) => void;
+  onBuildingChange: (building: boolean) => void;
+  onOfficeActionChange: (busy: boolean) => void;
+  onGoTo: () => void;
 }) {
   switch (panel) {
     case "shop":
       return <RecruitmentAgency />;
     case "offices":
-      return <OrganisationPanel createAt={createAt} onSlotConsumed={onSlotConsumed} />;
+      return (
+        <OfficesWindow onBuild={onBuild} onGoTo={onGoTo} onBusyChange={onOfficeActionChange} />
+      );
+    case "build":
+      return (
+        <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} onBusyChange={onBuildingChange} />
+      );
     case "connection":
       return <BridgeStatusPanel />;
     case "settings":
@@ -62,12 +80,19 @@ function PanelContent({
  * (`panelReducer`) ; à la fermeture, le focus revient au bouton qui l'a ouverte.
  */
 export function AppShell() {
-  const { showFloor, focusedOfficeId, hiring } = useOrganisation();
+  const { showFloor, focusOffice, focusedOfficeId, hiring } = useOrganisation();
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   // Emplacement choisi par « Nouvelle pièce ici » : présélectionné dans la fenêtre Bureaux.
   const [createAt, setCreateAt] = useState<FloorSlot | null>(null);
+  // Une pièce se construit : la fenêtre « Construire une pièce » ne se ferme pas avant le résultat.
+  const [building, setBuilding] = useState(false);
+  // Une carte de « Mes bureaux » enregistre une action : la fenêtre ne se ferme pas avant le résultat.
+  const [officeAction, setOfficeAction] = useState(false);
+  // Fenêtre ouverte « maintenant » : le résultat d'une construction arrive après un `await`, dans une
+  // fermeture qui a pu être créée avant un changement de fenêtre.
+  const openPanelRef = useRef<OpenPanel>(null);
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
@@ -79,11 +104,30 @@ export function AppShell() {
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
-  // est le bouton Bureaux). La création complète viendra avec #44 ; ici, le formulaire existant.
+  // est le bouton Bureaux) : « Construire une pièce » s'ouvre avec cet emplacement présélectionné.
   const createOfficeAt = (slot: FloorSlot) => {
     setTrigger(officesRef.current);
     setCreateAt(slot);
-    dispatch({ type: "open", panel: "offices" });
+    dispatch({ type: "open", panel: "build" });
+  };
+
+  // « Nouveau bureau » (fenêtre Mes bureaux) : même fenêtre, sans emplacement imposé.
+  const buildRoom = () => {
+    setCreateAt(null);
+    dispatch({ type: "open", panel: "build" });
+  };
+
+  // Pièce construite : la fenêtre se ferme et la caméra se pose sur la nouvelle pièce.
+  const roomBuilt = (office: Office) => {
+    if (!acceptsBuiltRoom(openPanelRef.current)) return;
+    setCreateAt(null);
+    dispatch({ type: "close" });
+    focusOffice(office.id);
+  };
+
+  // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
+  const goToOffice = () => {
+    dispatch({ type: "close" });
   };
 
   // Premier lancement sans token : la fenêtre de connexion s'ouvre une fois par session d'onglet ;
@@ -112,9 +156,13 @@ export function AppShell() {
     target?.focus();
   }, [openPanel, trigger]);
 
+  useEffect(() => {
+    openPanelRef.current = openPanel;
+  }, [openPanel]);
+
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
   const icon = openPanel ? PANEL_ICONS[openPanel] : null;
-  const blockedReason = closeBlockedReason(openPanel, { hiring });
+  const blockedReason = closeBlockedReason(openPanel, { hiring, building, officeAction });
 
   return (
     <>
@@ -159,11 +207,16 @@ export function AppShell() {
           }}
           closeBlockedReason={blockedReason}
           liveRegion={<ConnectionAnnouncer />}
+          wide={view.wide}
         >
           <PanelContent
             panel={openPanel}
             createAt={createAt}
-            onSlotConsumed={() => setCreateAt(null)}
+            onBuild={buildRoom}
+            onBuilt={roomBuilt}
+            onBuildingChange={setBuilding}
+            onOfficeActionChange={setOfficeAction}
+            onGoTo={goToOffice}
           />
         </ModalWindow>
       )}

@@ -17,10 +17,24 @@ describe("normalizeWorkingDirectory", () => {
     expect(valid("a/./b")).toBe("a/b");
   });
 
+  it("rogne chaque segment : les espaces autour d'un nom ne font pas partie du projet", () => {
+    expect(valid("  mon-projet")).toBe("mon-projet");
+    expect(valid(" a / b ")).toBe("a/b");
+    expect(valid("a/ .git2 /b")).toBe("a/.git2/b");
+  });
+
+  it("refuse un .git ou un .. entouré d'espaces", () => {
+    expect(normalizeWorkingDirectory("a/ .git ").ok).toBe(false);
+    expect(normalizeWorkingDirectory(" .. /a").ok).toBe(false);
+  });
+
   it.each([
     ["vide", ""],
     ["seulement des points", "./."],
     ["seulement des barres", "///"],
+    ["seulement des espaces", "   "],
+    ["espaces insécables", "\u00a0\u00a0"],
+    ["des espaces entre des barres", " / / "],
   ])("refuse un chemin sans segment (%s)", (_name, raw) => {
     const result = normalizeWorkingDirectory(raw);
     expect(result).toMatchObject({
@@ -57,5 +71,16 @@ describe("normalizeWorkingDirectory", () => {
   it("refuse plus de 255 caractères, accepte exactement 255", () => {
     expect(valid("a".repeat(255))).toHaveLength(255);
     expect(normalizeWorkingDirectory("a".repeat(256)).ok).toBe(false);
+  });
+});
+
+describe("vocabulaire : « projet » et non « dossier de travail » (#44)", () => {
+  it("nomme le projet dans les messages de refus", () => {
+    for (const raw of ["/tmp", "../x", "a\\b", ".git/hooks", "", "   ", "a\u0001b"]) {
+      const result = normalizeWorkingDirectory(raw);
+      if (result.ok) throw new Error(`refus attendu pour ${raw}`);
+      expect(result.error.message).toMatch(/^Le projet /);
+      expect(result.error.message).not.toMatch(/dossier de travail/);
+    }
   });
 });

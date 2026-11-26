@@ -44,6 +44,8 @@ export interface ModalWindowProps {
   icon: ReactNode;
   /** Classes de couleur de la pastille (fond et icône). */
   iconClassName: string;
+  /** `wide` : fenêtre large (grille de cartes, plan) ; par défaut une colonne de 40 rem. */
+  wide?: boolean;
   /** Demande de fermeture : Échap, bouton Fermer, clic sur le fond. */
   onClose: () => void;
   /**
@@ -77,6 +79,7 @@ export function ModalWindow({
   onClose,
   closeBlockedReason,
   liveRegion,
+  wide = false,
   children,
 }: ModalWindowProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -169,7 +172,7 @@ export function ModalWindow({
       onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
       onKeyDown={trapFocus}
-      className="m-auto max-h-[85dvh] w-[min(40rem,calc(100vw-2rem))] overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up"
+      className={`m-auto max-h-[85dvh] ${wide ? "w-[min(64rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"} overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up`}
     >
       <div className="flex max-h-[85dvh] flex-col">
         <span
@@ -199,7 +202,10 @@ export function ModalWindow({
             <CloseIcon />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 max-sm:px-5">
+        <div
+          data-modal-scroll=""
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 max-sm:px-5"
+        >
           {children}
         </div>
         {liveRegion}

@@ -2,7 +2,7 @@
  * État d'ouverture des fenêtres de la coque : état d'UI pur, sans React ni navigateur.
  * Une seule fenêtre est ouverte à la fois (`null` : aucune).
  */
-export const PANEL_IDS = ["shop", "offices", "connection", "settings"] as const;
+export const PANEL_IDS = ["shop", "offices", "build", "connection", "settings"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 export type OpenPanel = PanelId | null;
 
@@ -17,21 +17,45 @@ export function panelReducer(_current: OpenPanel, action: PanelAction): OpenPane
   }
 }
 
-/** Titre et sous-titre de l'en-tête de chaque fenêtre. */
-export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string }> = {
-  shop: { title: "Boutique", subtitle: "Recrutez de nouveaux agents" },
-  offices: { title: "Bureaux", subtitle: "Organisez vos espaces de travail" },
-  connection: { title: "Connexion", subtitle: "Reliez Open Space à votre ordinateur" },
-  settings: { title: "Réglages", subtitle: "Personnalisez Open Space" },
+/** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */
+export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wide: boolean }> = {
+  shop: { title: "Boutique", subtitle: "Recrutez de nouveaux agents", wide: false },
+  offices: {
+    title: "Mes bureaux",
+    subtitle: "Un bureau = une équipe qui travaille sur un projet de votre ordinateur.",
+    wide: true,
+  },
+  build: {
+    title: "Construire une pièce",
+    subtitle: "Choisissez la taille, l'ambiance et l'emplacement de la nouvelle pièce.",
+    wide: true,
+  },
+  connection: { title: "Connexion", subtitle: "Reliez Open Space à votre ordinateur", wide: false },
+  settings: { title: "Réglages", subtitle: "Personnalisez Open Space", wide: false },
 };
 
 /** Raison pour laquelle la fenêtre ne peut pas être fermée maintenant, `undefined` si elle le peut. */
 export function closeBlockedReason(
   panel: OpenPanel,
-  activity: { hiring: boolean },
+  activity: { hiring: boolean; building: boolean; officeAction?: boolean },
 ): string | undefined {
   // Fermer la Boutique démonterait l'agence de recrutement : le résultat du recrutement serait perdu.
-  return panel === "shop" && activity.hiring ? "Recrutement en cours…" : undefined;
+  if (panel === "shop" && activity.hiring) return "Recrutement en cours…";
+  // Idem pour « Construire une pièce » : la pièce construite fermerait une autre fenêtre ou ciblerait
+  // la caméra sans que l'utilisateur l'ait demandé.
+  if (panel === "build" && activity.building) return "Construction en cours…";
+  // Une carte de « Mes bureaux » enregistre (renommer, ambiance, fermer) : ses contrôles désactivés font
+  // perdre le focus au navigateur, Échap n'atteindrait plus la carte et fermerait toute la fenêtre.
+  if (panel === "offices" && activity.officeAction) return "Enregistrement en cours…";
+  return undefined;
+}
+
+/**
+ * Le résultat d'une construction n'est pris en compte que si « Construire une pièce » est toujours la
+ * fenêtre ouverte (défense : la fermeture est bloquée pendant la construction).
+ */
+export function acceptsBuiltRoom(openPanel: OpenPanel): boolean {
+  return openPanel === "build";
 }
 
 /**

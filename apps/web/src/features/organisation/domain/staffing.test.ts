@@ -73,6 +73,16 @@ describe("ensureNoTaskEngaged", () => {
   });
 });
 
+describe("ensureNoTaskEngaged : vocabulaire « projet » (#44)", () => {
+  it("parle du projet, pas du dossier de travail, et garde son code d'erreur", () => {
+    const result = ensureNoTaskEngaged(1);
+    if (result.ok) throw new Error("refus attendu");
+    expect(result.error.code).toBe("task_in_progress");
+    expect(result.error.message).toMatch(/^Le projet /);
+    expect(result.error.message).not.toMatch(/dossier de travail/);
+  });
+});
+
 describe("freeSeats", () => {
   it("compte les postes sans agent (places − effectif)", () => {
     expect(freeSeats({ seats: 6 }, 2)).toBe(4);

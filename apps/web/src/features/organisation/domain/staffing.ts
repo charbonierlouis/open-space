@@ -54,7 +54,7 @@ export function ensureNoTaskEngaged(engaged: number): Result<void, OrganisationE
   return engaged > 0
     ? conflict(
         "task_in_progress",
-        "Le dossier de travail ne peut pas changer tant qu'une tâche du bureau est en cours ou affectée à un agent.",
+        "Le projet ne peut pas changer tant qu'une tâche du bureau est en cours ou affectée à un agent.",
       )
     : OK;
 }

@@ -3,6 +3,7 @@ import { MAX_OFFICE_SEATS, MIN_OFFICE_SEATS } from "@open-space/shared/domain";
 import {
   MAX_SEATS,
   MIN_SEATS,
+  checkOfficeChanges,
   checkOfficeDraft,
   openOffice,
   updateOffice,
@@ -208,5 +209,45 @@ describe("checkOfficeDraft", () => {
     const checked = checkOfficeDraft({ ...draft, name: "" });
     expect(checked.ok).toBe(false);
     if (!checked.ok) expect(Object.keys(checked.error)).toEqual(["name"]);
+  });
+});
+
+describe("projet fait d'espaces (#44)", () => {
+  it("checkOfficeDraft refuse un projet qui ne contient que des espaces", () => {
+    const result = checkOfficeDraft({ ...draft, workingDirectory: "   " });
+    if (result.ok) throw new Error("refus attendu");
+    expect(result.error.workingDirectory).toBe("Le projet est requis.");
+  });
+
+  it("openOffice et checkOfficeChanges le refusent aussi", () => {
+    expect(openOffice({ id: "o", now: 1 }, { ...draft, workingDirectory: "  " }, [])).toMatchObject(
+      { ok: false, error: { code: "invalid", field: "workingDirectory" } },
+    );
+    expect(checkOfficeChanges({ workingDirectory: "  " })).toMatchObject({
+      ok: false,
+      error: { workingDirectory: "Le projet est requis." },
+    });
+  });
+});
+
+describe("checkOfficeChanges (modification depuis un formulaire)", () => {
+  it("normalise les champs fournis et ne renvoie que ceux-là", () => {
+    expect(checkOfficeChanges({ name: " Data ", ambiance: "gaming" })).toEqual({
+      ok: true,
+      value: { name: "Data", ambiance: "gaming" },
+    });
+  });
+
+  it("signale toutes les erreurs par champ", () => {
+    const result = checkOfficeChanges({ name: " ", ambiance: "marbre", seats: 9 });
+    if (result.ok) throw new Error("erreurs attendues");
+    expect(Object.keys(result.error).sort()).toEqual(["ambiance", "name", "seats"]);
+  });
+
+  it("refuse une modification vide, sous sa propre clé (pas sous le nom)", () => {
+    expect(checkOfficeChanges({})).toEqual({
+      ok: false,
+      error: { changes: "Aucune modification à enregistrer." },
+    });
   });
 });
