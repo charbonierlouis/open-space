@@ -8,6 +8,8 @@ import {
   focusedOfficeSummary,
   headcountLabel,
   slotLabel,
+  slotAfterOpen,
+  SLOT_UNAVAILABLE_MESSAGE,
 } from "./organisation-view";
 
 describe("draftFromForm", () => {
@@ -127,5 +129,50 @@ describe("emplacement présélectionné (« Nouvelle pièce ici », #43)", () =>
         form: message,
       });
     }
+  });
+});
+
+describe("refus d'emplacement : le serveur choisira (#43)", () => {
+  const slot = { x: 2, y: -1 };
+  const refusal = (code: string) =>
+    ({ kind: "rejected", code, message: "Message du serveur." }) as const;
+
+  it("le message dit que la pièce sera placée au plus près", () => {
+    expect(SLOT_UNAVAILABLE_MESSAGE).toBe(
+      "Cet emplacement n'est plus disponible : la pièce sera placée au plus près.",
+    );
+  });
+
+  it("slot_taken et slot_not_adjacent s'affichent avec ce message, en message général", () => {
+    for (const code of ["slot_taken", "slot_not_adjacent"]) {
+      expect(describeOpenFailure(refusal(code))).toEqual({
+        fields: {},
+        form: SLOT_UNAVAILABLE_MESSAGE,
+      });
+    }
+  });
+
+  it("un autre refus garde le message du serveur", () => {
+    expect(describeOpenFailure(refusal("office_full"))).toEqual({
+      fields: {},
+      form: "Message du serveur.",
+    });
+  });
+
+  it("l'emplacement est retiré après un refus d'emplacement et après une création réussie", () => {
+    for (const code of ["slot_taken", "slot_not_adjacent"]) {
+      expect(slotAfterOpen(slot, { ok: false, error: refusal(code) })).toBeNull();
+    }
+    expect(slotAfterOpen(slot, { ok: true, value: {} })).toBeNull();
+  });
+
+  it("l'emplacement est gardé après une autre erreur (nom vide, serveur indisponible…)", () => {
+    expect(slotAfterOpen(slot, { ok: false, error: { kind: "invalid", errors: {} } })).toBe(slot);
+    expect(slotAfterOpen(slot, { ok: false, error: { kind: "unavailable" } })).toBe(slot);
+    expect(slotAfterOpen(slot, { ok: false, error: refusal("office_full") })).toBe(slot);
+  });
+
+  it("sans emplacement présélectionné, il n'y en a toujours pas", () => {
+    expect(slotAfterOpen(null, { ok: true, value: {} })).toBeNull();
   });
 });

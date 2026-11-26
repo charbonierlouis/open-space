@@ -26,7 +26,14 @@ const room = (
   occupants: [{ id: `${id}-1`, color: "#e11d48" }],
 });
 
-const FURNITURE_PART = /^(plant|lamp|arcade|neon-post|sofa|rug|bench|whiteboard|bookshelf)/;
+/** Types de meubles du catalogue : les pièces d'un meuble portent le nom de son type (« plant-pot »…). */
+const FURNITURE_KINDS = new Set(
+  Object.values(FURNITURE_CATALOG).flatMap((items) => items.map((i) => i.kind)),
+);
+const isFurniturePart = (part: string) =>
+  [...FURNITURE_KINDS].some((kind) => part === kind || part.startsWith(`${kind}-`));
+/** Formes (pavé, sphère, demi-sphère, cylindre) × matériaux (éclairé, émissif) réellement utilisés. */
+const GROUP_COUNT = 7; // 4 formes × 2 matériaux, sauf la demi-sphère émissive (jamais utilisée)
 const ofPart = <T extends { part: string }>(parts: T[], name: string) =>
   parts.filter((p) => p.part === name);
 
@@ -194,7 +201,7 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
       return {
         floor: colors("floor"),
         walls: colors("wall-back"),
-        furniture: [...new Set(parts.filter((p) => FURNITURE_PART.test(p.part)).map((p) => p.part))]
+        furniture: [...new Set(parts.filter((p) => isFurniturePart(p.part)).map((p) => p.part))]
           .sort()
           .join(),
       };
@@ -224,7 +231,10 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
     ];
     const parts = buildScenePrimitives(computeFloorPlan(inputs, free), "o3");
     const groups = groupPrimitives(parts);
-    expect(groups.length).toBeLessThanOrEqual(8);
+    // Exactement les combinaisons forme × matériau présentes, une seule fois chacune.
+    expect(new Set(groups.map((g) => `${g.shape}:${g.emissive}`)).size).toBe(groups.length);
+    expect(groups.length).toBe(GROUP_COUNT);
+    expect(groups.some((g) => g.shape === "hemisphere" && g.emissive)).toBe(false);
     expect(parts.length).toBeLessThan(6000);
   });
 

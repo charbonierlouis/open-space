@@ -50,7 +50,12 @@ describe("OpenOfficeFromBrowser", () => {
       await new OpenOfficeFromBrowser(api).execute({ ...draft, slot: { x: 0, y: 0 } }),
     ).toEqual({
       ok: false,
-      error: { kind: "rejected", message: "Cet emplacement est déjà occupé.", field: "slot" },
+      error: {
+        kind: "rejected",
+        code: "slot_taken",
+        message: "Cet emplacement est déjà occupé.",
+        field: "slot",
+      },
     });
   });
 
