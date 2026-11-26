@@ -400,8 +400,9 @@ src/
                                 parse-bridge-event.ts, browser-pairing-store.ts,
                                 bridge-endpoint.ts, browser-scheduler.ts, system-clock.ts,
                                 math-random.ts, browser-environment.ts (détection Safari)
-      ui/                       bridge-status-panel.tsx, bridge-status-view.ts (libellés et règles
-                                d'affichage pures), use-bridge-connection.ts (hook React, n'appelle
+      ui/                       connection-guide.tsx, connection-guide-view.ts (statut, étapes,
+                                copie : règles d'affichage pures), advanced-connection-settings.tsx,
+                                advanced-connection-view.ts, use-bridge-connection.ts (hook React, n'appelle
                                 que les cas d'usage), compose-bridge-connection.ts (racine de
                                 composition : instancie adapters, session et cas d'usage)
     office-scene/
@@ -1091,8 +1092,7 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   `build-room-form` réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
   (icônes SVG, fenêtre modale, piège à focus) vivent dans `src/shared/ui/`.
 - **Une seule connexion au bridge** : `BridgeConnectionProvider` appelle `useBridgeConnection` une
-  fois ; la pastille et la fenêtre de connexion (`BridgeStatusPanel`, désormais sans position fixe ni
-  dépliant) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
+  fois ; la pastille et la fenêtre de connexion (`ConnectionGuide` depuis #46 ; avant, `BridgeStatusPanel`) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
   l'ouverture de la fenêtre.
 - **État des fenêtres = état d'UI pur** (`app/shell/open-panel.ts`, testé) : `OpenPanel = "shop" |
 "offices" | "connection" | "settings" | null` et `panelReducer` (`open` remplace la fenêtre
@@ -1173,8 +1173,32 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
   la CSP n'a pas de `font-src` : couvert par `default-src 'self'`). Fond de scène `#2E2A45` (la scène et son conteneur).
 - **Contenu des fenêtres** : Boutique = `AgentShop` (#45) ; Bureaux =
-  `OfficesWindow` (#44) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
-  « bientôt ». Tâches est désactivé (« Bientôt ») jusqu'à #10.
+  `OfficesWindow` (#44) ; connexion = `ConnectionGuide` (#46) ; Réglages = phrase
+  « bientôt » + `AdvancedConnectionSettings` (#46). Tâches est désactivé (« Bientôt ») jusqu'à #10.
+
+### Guide « Relier mon ordinateur » (#46)
+
+Écran « 6 · Relier mon ordinateur » : seul l'habillage change, le domaine, les cas d'usage de
+`bridge-connection` et le protocole sont intacts (`BridgeStatusPanel` et `bridge-status-view.ts` supprimés).
+
+- **Guide** (`ui/connection-guide.tsx`, fenêtre `wide`) : colonne rassurante (« vos fichiers ne quittent
+  jamais votre machine »), trois étapes (commande à copier, code à coller, « C'est prêt »), statut en
+  direct (`role="status"`) et boutons « Plus tard » / « Relier » (« Déconnecter » et « Commencer » une
+  fois relié ; « Commencer » ferme simplement le guide : l'ouverture de la Boutique en l'absence
+  d'agent n'est pas faite). La pastille d'en-tête et l'ouverture au premier lancement (#41) l'ouvrent.
+  La fenêtre n'héberge plus `ConnectionAnnouncer` : son statut en direct suffit (pas de double annonce).
+- **Règles pures** (`ui/connection-guide-view.ts`, testées) : `connectionStatus` (message et ton pour
+  chaque statut et chaque raison de refus), `guideSteps` (faite / courante / à venir depuis l'état),
+  `copyToClipboard` (écriture injectée, repli « sélectionné »), `canRelier`, constante unique
+  `ASSISTANT_COMMAND` (`pnpm --filter open-space-bridge dev` : le paquet n'est pas publié ; à remplacer
+  par `npx open-space-bridge` à la publication). Un test interdit « token », « bridge », « port »,
+  « appairage » dans les libellés du guide (la commande à copier est du code, hors contrôle).
+- **Limites du domaine, assumées** : le statut ne distingue pas « ordinateur trouvé, en attente du code »
+  (`connecting` couvre l'ouverture et la poignée de main) et le délai de la prochaine tentative n'est pas
+  dans `BridgeState` : ces messages ne sont pas inventés (« Nouvelle tentative automatique… » sans durée).
+- **Réglages avancés** (`ui/advanced-connection-settings.tsx`, dans la fenêtre Réglages) : seul endroit où
+  « port » et « code enregistré » apparaissent. `useBridgeConnection.changePort` reconnecte si un code
+  est enregistré, sinon retient le port en mémoire jusqu'à « Relier ».
 
 ### Emplacement et ambiance des bureaux (#42)
 

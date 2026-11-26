@@ -1,0 +1,153 @@
+import { isTokenTooLong } from "../domain/pairing";
+import type { BridgeState } from "../domain/connection-state";
+
+/**
+ * Commande qui lance l'assistant (le programme local qui fait travailler les agents). Le paquet
+ * n'étant pas publié, c'est la commande du dépôt : UNE seule constante à changer le jour de la
+ * publication (`npx open-space-bridge`). C'est du code à copier, pas un libellé : elle échappe au
+ * contrôle de vocabulaire du guide.
+ */
+export const ASSISTANT_COMMAND = "pnpm --filter open-space-bridge dev";
+
+/** Textes du guide (aucun mot technique : « token », « bridge », « port », « appairage »). */
+export const GUIDE_TEXT = {
+  sideTitle: "Vos agents travaillent sur votre ordinateur.",
+  reassurance:
+    "Vos fichiers ne quittent jamais votre machine : Open Space ne fait qu'afficher ce que font vos agents.",
+  step1Title: "Lancez l'assistant Open Space sur votre ordinateur",
+  step1Help: "Dans le Terminal (Mac) ou PowerShell (Windows), à la racine du projet.",
+  commandTip: "Astuce : la commande « pnpm dev » lance l'application et l'assistant ensemble.",
+  copy: "Copier",
+  step2Title: "Collez le code qu'il affiche",
+  codeLabel: "Code affiché par l'assistant",
+  codePlaceholder: "Collez le code ici",
+  step3Title: "C'est prêt : embauchez votre première équipe",
+  step3Help: "Le voyant passera au vert en haut de l'écran.",
+  later: "Plus tard",
+  start: "Commencer",
+  safariHint:
+    "Safari peut bloquer la liaison avec votre ordinateur depuis une page sécurisée (https). Utilisez Chrome ou Firefox, ou ouvrez l'application en local sur http://localhost:3000.",
+} as const;
+
+export const GUIDE_FOOTER_ACTIONS = { connect: "Relier", disconnect: "Déconnecter" } as const;
+
+export type StatusTone = "ok" | "pending" | "problem" | "neutral";
+
+export interface ConnectionStatusMessage {
+  text: string;
+  tone: StatusTone;
+}
+
+/**
+ * Statut en direct, en langage simple. Le domaine ne distingue pas « ordinateur trouvé, en attente
+ * du code » (la connexion est « en cours » de l'ouverture à la réponse) : ce message n'existe pas.
+ * Le délai de la prochaine tentative n'est pas dans l'état non plus : « Nouvelle tentative
+ * automatique… » sans durée.
+ */
+export function connectionStatus(
+  state: BridgeState,
+  context: { hasToken: boolean },
+): ConnectionStatusMessage {
+  switch (state.status) {
+    case "connected":
+      return { text: "Relié", tone: "ok" };
+    case "connecting":
+      return { text: "Connexion en cours…", tone: "pending" };
+    case "disconnected":
+      return {
+        text: "Ordinateur introuvable : lancez l'assistant (étape 1). Nouvelle tentative automatique…",
+        tone: "problem",
+      };
+    case "rejected":
+      return { text: rejectionText(state), tone: "problem" };
+    case "idle":
+      return context.hasToken
+        ? { text: "Non relié : cliquez sur « Relier ».", tone: "neutral" }
+        : { text: "Pas encore relié : suivez les trois étapes.", tone: "neutral" };
+  }
+}
+
+function rejectionText(state: BridgeState): string {
+  switch (state.rejection) {
+    case "invalid_token":
+      return "Code refusé : recopiez le code affiché par l'assistant.";
+    case "protocol_mismatch":
+      return "Versions différentes : mettez à jour l'assistant et l'application.";
+    case "handshake_timeout":
+      return "L'assistant n'a pas reçu le code à temps : cliquez sur « Relier » pour réessayer.";
+    case "invalid_message":
+      return "L'assistant n'a pas compris la demande : relancez-le (étape 1), puis réessayez.";
+    default:
+      return "Connexion refusée par l'assistant : relancez-le (étape 1), puis réessayez.";
+  }
+}
+
+export type StepStatus = "done" | "current" | "upcoming";
+
+/**
+ * Pastilles des trois étapes, calculées depuis l'état de connexion. Connexion à la première
+ * tentative : le code a été donné, l'étape 2 est en cours ; sinon l'assistant n'est pas joint
+ * (étape 1). Un refus de code prouve que l'assistant répond (étape 1 faite), pas un refus de
+ * version (il faut le mettre à jour).
+ */
+export function guideSteps(state: BridgeState): [StepStatus, StepStatus, StepStatus] {
+  switch (state.status) {
+    case "connected":
+      return ["done", "done", "current"];
+    case "connecting":
+      return state.attempt === 0
+        ? ["done", "current", "upcoming"]
+        : ["current", "upcoming", "upcoming"];
+    case "rejected":
+      return state.rejection === "protocol_mismatch"
+        ? ["current", "upcoming", "upcoming"]
+        : ["done", "current", "upcoming"];
+    case "idle":
+    case "disconnected":
+      return ["current", "upcoming", "upcoming"];
+  }
+}
+
+export function guideFooterAction(state: BridgeState): keyof typeof GUIDE_FOOTER_ACTIONS {
+  return state.status === "connected" ? "disconnect" : "connect";
+}
+
+/** « Relier » est possible avec un code non vide et de taille raisonnable. */
+export function canRelier(code: string): boolean {
+  return code.trim() !== "" && !isTokenTooLong(code);
+}
+
+export function tokenTooLongMessage(): string {
+  return "Ce code est trop long : collez uniquement le code affiché par l'assistant.";
+}
+
+export const COPY_MESSAGES = {
+  copied: "Copié",
+  manual: "Sélectionné : copiez avec Ctrl/Cmd+C",
+} as const;
+
+export type CopyOutcome = keyof typeof COPY_MESSAGES;
+
+/** Copie via l'écriture fournie (Clipboard API) ; `manual` quand elle manque ou échoue (repli : sélection). */
+export async function copyToClipboard(
+  text: string,
+  write: ((text: string) => Promise<void>) | undefined,
+): Promise<CopyOutcome> {
+  if (!write) return "manual";
+  try {
+    await write(text);
+    return "copied";
+  } catch {
+    return "manual";
+  }
+}
+
+/** Indice Safari : ws:// depuis une page https est souvent bloqué ; utile après un échec. */
+export function shouldShowSafariHint(
+  state: BridgeState,
+  isSafari: boolean,
+  protocol: string | null,
+): boolean {
+  const failing = state.status === "disconnected" || state.status === "connecting";
+  return isSafari && protocol === "https:" && state.attempt > 0 && failing;
+}

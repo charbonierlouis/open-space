@@ -4,7 +4,8 @@ import { useEffect, useReducer, useRef, useState, type MouseEvent, type ReactNod
 import { createConnectionPromptStore } from "@/features/bridge-connection/ui/connection-prompt";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-pill";
-import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status-panel";
+import { AdvancedConnectionSettings } from "@/features/bridge-connection/ui/advanced-connection-settings";
+import { ConnectionGuide } from "@/features/bridge-connection/ui/connection-guide";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
@@ -51,6 +52,7 @@ function PanelContent({
   onOfficeActionChange,
   onGoTo,
   onHired,
+  onClose,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
@@ -60,6 +62,7 @@ function PanelContent({
   onOfficeActionChange: (busy: boolean) => void;
   onGoTo: () => void;
   onHired: (agent: Agent, officeId: string) => void;
+  onClose: () => void;
 }) {
   switch (panel) {
     case "shop":
@@ -73,9 +76,14 @@ function PanelContent({
         <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} onBusyChange={onBuildingChange} />
       );
     case "connection":
-      return <BridgeStatusPanel />;
+      return <ConnectionGuide onLater={onClose} onStart={onClose} />;
     case "settings":
-      return <p className="text-sm text-[#5B5A66]">{SETTINGS_HELP}</p>;
+      return (
+        <>
+          <p className="text-sm text-[#5B5A66]">{SETTINGS_HELP}</p>
+          <AdvancedConnectionSettings />
+        </>
+      );
   }
 }
 
@@ -251,7 +259,8 @@ export function AppShell() {
             dispatch({ type: "close" });
           }}
           closeBlockedReason={blockedReason}
-          liveRegion={<ConnectionAnnouncer />}
+          // Le guide a son propre statut en direct (pied de fenêtre) : pas de seconde annonce.
+          liveRegion={openPanel === "connection" ? undefined : <ConnectionAnnouncer />}
           wide={view.wide}
         >
           <PanelContent
@@ -263,6 +272,7 @@ export function AppShell() {
             onOfficeActionChange={setOfficeAction}
             onGoTo={goToOffice}
             onHired={agentHired}
+            onClose={() => dispatch({ type: "close" })}
           />
         </ModalWindow>
       )}
