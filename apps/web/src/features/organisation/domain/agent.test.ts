@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { hireAgent, moveAgent, updateAgent, type Agent, type AgentDraft } from "./agent";
+import {
+  checkAgentChanges,
+  hireAgent,
+  moveAgent,
+  updateAgent,
+  type Agent,
+  type AgentDraft,
+} from "./agent";
 
 const draft: AgentDraft = {
   name: "Ada",
@@ -149,5 +156,75 @@ describe("moveAgent", () => {
       updatedAt: 50,
     });
     expect(moveAgent(hired(), null, 50).officeId).toBeNull();
+  });
+});
+
+describe("checkAgentChanges (modifier un agent depuis la fiche)", () => {
+  it("normalise les champs fournis et ignore les autres", () => {
+    expect(
+      checkAgentChanges({
+        name: "  Rose ",
+        role: " Relectrice ",
+        systemPrompt: "  Sois brève.  ",
+        toolApproval: "ask_always",
+        appearance: { color: "#3B82F6" },
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        name: "Rose",
+        role: "Relectrice",
+        systemPrompt: "  Sois brève.  ",
+        toolApproval: "ask_always",
+        appearance: { color: "#3b82f6" },
+      },
+    });
+  });
+
+  it("ne renvoie que les champs fournis", () => {
+    expect(checkAgentChanges({ name: "Rose" })).toEqual({ ok: true, value: { name: "Rose" } });
+  });
+
+  it("n'expose ni les outils ni le modèle : ils ne sont jamais renvoyés", () => {
+    const changes = { name: "Rose", allowedTools: ["Bash"], model: "x" } as never;
+    expect(checkAgentChanges(changes)).toEqual({ ok: true, value: { name: "Rose" } });
+  });
+
+  it("signale toutes les erreurs, champ par champ, en français", () => {
+    const result = checkAgentChanges({
+      name: " ",
+      role: "x".repeat(81),
+      systemPrompt: "x".repeat(20_001),
+      toolApproval: "tout" as never,
+      appearance: { color: "bleu" },
+    });
+    if (result.ok) throw new Error("refus attendu");
+    expect(Object.keys(result.error).sort()).toEqual([
+      "color",
+      "name",
+      "role",
+      "systemPrompt",
+      "toolApproval",
+    ]);
+    expect(result.error.name).toBe("Ce champ doit contenir de 1 à 80 caractères.");
+    expect(result.error.systemPrompt).toBe(
+      "Les consignes ne doivent pas dépasser 20000 caractères.",
+    );
+    expect(JSON.stringify(result.error)).not.toMatch(/prompt|systemPrompt|toolApproval/i);
+  });
+
+  it("accepte des consignes vides (rien n'est ajouté au prompt système)", () => {
+    expect(checkAgentChanges({ systemPrompt: "" })).toEqual({
+      ok: true,
+      value: { systemPrompt: "" },
+    });
+  });
+
+  it("refuse une modification vide, sauf quand l'agent change aussi de bureau", () => {
+    expect(checkAgentChanges({})).toEqual({
+      ok: false,
+      error: { changes: "Aucune modification à enregistrer." },
+    });
+    expect(checkAgentChanges({}, { moving: true })).toEqual({ ok: true, value: {} });
   });
 });
