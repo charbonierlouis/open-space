@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { HandIcon, PlusIcon } from "@/shared/ui/icons";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
@@ -23,15 +23,19 @@ const CARDS = shopCards(RECRUITMENT_CATALOGUE);
  * (désactivée jusqu'à #13). « Embaucher » ouvre l'étape « Où va travailler X ? ».
  */
 export function ShopCatalogue({
+  filter,
+  onFilterChange,
   onHire,
   hireButtonId,
 }: {
+  /** Filtre courant : remonté dans la boutique pour survivre à l'aller-retour vers l'étape 2. */
+  filter: ShopFilter;
+  onFilterChange: (filter: ShopFilter) => void;
   onHire: (profileId: string) => void;
   /** Id du bouton « Embaucher » d'une carte (le focus lui revient depuis l'étape 2). */
   hireButtonId: (profileId: string) => string;
 }) {
   const uid = useId();
-  const [filter, setFilter] = useState<ShopFilter>("all");
   const shown = filterCards(CARDS, filter);
 
   return (
@@ -47,7 +51,7 @@ export function ShopCatalogue({
               key={item.id}
               type="button"
               aria-pressed={filter === item.id}
-              onClick={() => setFilter(item.id)}
+              onClick={() => onFilterChange(item.id)}
               className={`min-h-11 shrink-0 rounded-full px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
                 filter === item.id
                   ? "bg-[#4F46E5] text-white"
@@ -58,7 +62,7 @@ export function ShopCatalogue({
             </button>
           ))}
         </div>
-        <p className="flex items-center gap-1.5 text-sm text-[#5B5A66]">
+        <p className="flex items-center gap-1.5 text-sm text-[#5B5A66] max-sm:hidden">
           <HandIcon className="size-4 shrink-0 text-[#B45309]" />
           <span>{PERMISSION_LEGEND}</span>
         </p>
@@ -90,12 +94,9 @@ export function ShopCatalogue({
               <p className="text-sm text-[#3F3E4A] max-sm:hidden">{card.description}</p>
               <div className="flex flex-1 flex-col gap-1 max-sm:hidden">
                 <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">
-                  Ce qu&apos;il sait faire
+                  {card.capabilitiesTitle}
                 </p>
-                <CapabilityList
-                  capabilities={card.capabilities}
-                  label={`Ce que ${card.name} sait faire`}
-                />
+                <CapabilityList capabilities={card.capabilities} label={card.capabilitiesTitle} />
               </div>
               <button
                 type="button"

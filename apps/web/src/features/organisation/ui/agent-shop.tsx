@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
@@ -9,6 +9,7 @@ import { HireStep } from "./hire-step";
 import { useOrganisation } from "./organisation-provider";
 import { agencyAvailability } from "./recruitment-view";
 import { ShopCatalogue } from "./shop-catalogue";
+import type { ShopFilter } from "./shop-view";
 
 /**
  * Contenu de la fenêtre « Boutique d'agents » : catalogue puis étape « Où va travailler X ? ».
@@ -22,18 +23,21 @@ export function AgentShop({
   onBuild: () => void;
   onHired: (agent: Agent, officeId: Id) => void;
 }) {
-  const { status, reload } = useOrganisation();
+  const { status, reload, hiring } = useOrganisation();
   const uid = useId();
-  const [hiring, setHiring] = useState<string | null>(null);
-  const root = useRef<HTMLDivElement>(null);
+  const [step, setStep] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ShopFilter>("all");
   const availability = agencyAvailability(status);
-  const profile = hiring === null ? undefined : findRecruitmentProfile(hiring);
+  const profile = step === null ? undefined : findRecruitmentProfile(step);
   const buttonId = (profileId: string) => `${uid}-hire-${profileId}`;
+  const titleId = `${uid}-hire-title`;
 
-  if (!availability.enabled) {
+  // Une embauche est en cours : l'étape reste montée (elle porte le résultat) même si la base devient
+  // indisponible entre-temps.
+  if (!availability.enabled && !hiring) {
     return (
-      <div role="status" className="flex flex-col items-start gap-2 text-sm text-amber-800">
-        <p>{availability.message}</p>
+      <div className="flex flex-col items-start gap-2 text-sm text-amber-800">
+        <p role="status">{availability.message}</p>
         {status === "unavailable" && (
           <button
             type="button"
@@ -48,13 +52,14 @@ export function AgentShop({
   }
 
   return (
-    <div ref={root}>
+    <div>
       {profile ? (
         <HireStep
           key={profile.id}
           profile={profile}
+          titleId={titleId}
           onBack={() => {
-            flushSync(() => setHiring(null));
+            flushSync(() => setStep(null));
             document.getElementById(buttonId(profile.id))?.focus();
           }}
           onBuild={onBuild}
@@ -62,11 +67,13 @@ export function AgentShop({
         />
       ) : (
         <ShopCatalogue
+          filter={filter}
+          onFilterChange={setFilter}
           hireButtonId={buttonId}
           onHire={(profileId) => {
-            flushSync(() => setHiring(profileId));
+            flushSync(() => setStep(profileId));
             // Le bouton cliqué disparaît : le focus passe au titre de l'étape.
-            root.current?.querySelector<HTMLElement>("h3")?.focus();
+            document.getElementById(titleId)?.focus();
           }}
         />
       )}

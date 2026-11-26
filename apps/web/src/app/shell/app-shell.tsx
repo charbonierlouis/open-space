@@ -98,7 +98,9 @@ export function AppShell() {
   // fermeture qui a pu être créée avant un changement de fenêtre.
   const openPanelRef = useRef<OpenPanel>(null);
   // Bulle « X a rejoint l'équipe » : disparaît seule, sans toucher aux autres annonces.
-  const [joined, setJoined] = useState<{ id: string; message: string } | null>(null);
+  // L'embauche est faite : le message n'est écrit qu'une fois la fenêtre fermée (une fenêtre modale
+  // couvre le reste de la page : un message écrit avant ne serait pas annoncé).
+  const [arrived, setArrived] = useState<{ id: string; message: string } | null>(null);
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
@@ -137,7 +139,7 @@ export function AppShell() {
     setCreateAt(null);
     dispatch({ type: "close" });
     focusOffice(officeId);
-    setJoined({ id: agent.id, message: joinedTeamMessage(agent.name) });
+    setArrived({ id: agent.id, message: joinedTeamMessage(agent.name) });
   };
 
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
@@ -171,9 +173,12 @@ export function AppShell() {
     target?.focus();
   }, [openPanel, trigger]);
 
+  // La bulle disparaît seule 5 s après la fermeture de la fenêtre (le message de deux arrivées de
+  // suite est le même objet seulement s'il s'agit du même agent : l'identifiant relance le délai).
+  const joined = openPanel === null ? arrived : null;
   useEffect(() => {
     if (joined === null) return;
-    const timer = setTimeout(() => setJoined(null), JOINED_TOAST_MS);
+    const timer = setTimeout(() => setArrived(null), JOINED_TOAST_MS);
     return () => clearTimeout(timer);
   }, [joined]);
 
@@ -215,7 +220,7 @@ export function AppShell() {
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
       />
-      <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3 sm:top-[5.25rem]">
+      <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3">
         <p
           role="status"
           className={

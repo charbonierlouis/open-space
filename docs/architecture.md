@@ -1454,36 +1454,38 @@ sont ceux de #12 : aucun changement de protocole, d'API ni de schéma.
   en mots simples : « Développeuse de sites et d'applis », « Développeur des coulisses », « Relectrice de code »,
   « Testeur d'applis », « Rédactrice de documentation ») et `pronoun` (`elle` | `il`, pour « Elle s'installera… » ; une
   donnée du profil, pas déduite du prénom). Le `role` de l'agent (« Développeur front »…) est inchangé : il est
-  stocké, `jobTitle` n'est qu'un libellé de CV. `profileCapabilities` (pure, domaine) dérive « ce qu'il sait faire »
-  des outils : lecture (« Lit votre projet », sans demande), `Edit` / `Write` prévus (« Modifie vos fichiers », sur
-  demande), `Bash` prévu (« Lance des commandes », ou « Lance les tests » quand le profil ne modifie rien : un
-  testeur). Les règles de sécurité (`allowedTools` ⊆ `READ_ONLY_TOOLS`, `ask_always`) et leurs tests sont intacts.
-- **Logique d'affichage, modules purs testés** : `shop-view.ts` (`shopCards`, `SHOP_FILTERS`, `filterCards`,
-  `filterAnnouncement`, `showCreateCard`, légendes), `hire-step-view.ts` (`seatChoices` : pastilles de postes occupés à
-  la couleur de l'agent et libres en creux, bureau complet ; `preselectedOffice` / `selectedOffice` ; `permissionReminder`
-  qui n'annonce « lèvera la main avant de modifier… » que pour ce que le profil prévoit, et dit « lit votre projet sans
-  rien modifier » pour la lecture seule ; titres et libellés), `recruitment-view.ts` (réduit à `attemptHire`,
+  stocké, `jobTitle` n'est qu'un libellé de CV. `profileCapabilities` (pure, domaine) dérive des outils les familles d'actions
+  `{ kind, asksFirst }` : lecture (`READ_ONLY_TOOLS`), modifier (`Edit` / `Write`), commandes (`Bash`) et **autres**
+  (tout outil prévu hors des trois : il ne disparaît pas). `asksFirst` est **déduit de la politique réelle** : la
+  famille demande avant tant qu'un de ses outils n'est ni dans `allowedTools` ni en lecture seule sous
+  `auto_read_only` (une lecture sous `ask_always` hors `allowedTools` demande donc). Le domaine ne renvoie aucun
+  libellé : `shop-view.ts` les pose (« Lit votre projet », « Modifie vos fichiers », « Lance des commandes », ou « Lance
+  les tests » quand le profil ne modifie rien : un testeur ; « Autres actions »). Les règles de sécurité (`allowedTools` ⊆ `READ_ONLY_TOOLS`, `ask_always`) et leurs tests sont intacts.
+- **Logique d'affichage, modules purs testés** : `shop-view.ts` (`shopCards`, `capabilitiesTitle` « Ce qu'elle / il sait faire »,
+  `SHOP_FILTERS`, `filterCards`, `filterAnnouncement`, `showCreateCard`, légendes), `hire-step-view.ts` (`seatChoices` : pastilles de postes occupés à
+  la couleur de l'agent et libres en creux, bureau complet ; `preselectedOffice` / `selectedOffice` ; `seatNotice`,
+  `permissionReminder` qui n'annonce « lèvera la main avant de modifier… » que pour ce qui demande vraiment avant, et
+  dit pour la lecture seule : « Rose a pour consigne de lire sans rien modifier : toute autre action demande d'abord
+  votre accord. » (une consigne donnée à l'agent, pas une restriction technique ; bouton « Embaucher X dans « Bureau »
+  » et sa version courte mobile ; titres et libellés), `recruitment-view.ts` (réduit à `attemptHire`,
   `describeHireFailure`, `agencyAvailability`, `joinedTeamMessage`, `JOINED_TOAST_MS`). Disparus avec l'ancienne
   présentation : `profileCard`, `officeChoices` (liste déroulante), `isRecruitDisabled`, `hireErrorPlacement`,
   `panelHireError`, `hireSuccessMessage` (il n'y a plus qu'un formulaire visible à la fois, et la fermeture est bloquée
   pendant l'embauche : l'échec s'affiche toujours dans l'étape, sans zone de repli).
-- **Composants** (`ui/`) : `agent-shop.tsx` (étape courante, focus : titre de l'étape à l'aller, bouton « Embaucher X » au
-  retour ; base indisponible : message + « Réessayer », aucun bouton d'embauche), `shop-catalogue.tsx` (filtres en
-  pilules `aria-pressed`, légende de la main, grille, carte « Créer mon agent » désactivée « Bientôt » jusqu'à #13,
+- **Composants** (`ui/`) : `agent-shop.tsx` (étape courante et **filtre** (remonté ici : conservé au retour), focus : titre de l'étape (id) à l'aller, bouton « Embaucher X » au retour ; base indisponible : message `role="status"` + « Réessayer », aucun bouton d'embauche, sauf si une embauche est en cours : l'étape reste montée et porte le résultat), `shop-catalogue.tsx` (filtres en
+  pilules `aria-pressed`, légende de la main (masquée sous 640 px : aucune main dans les cartes compactes), grille, carte « Créer mon agent » désactivée « Bientôt » jusqu'à #13,
   visible seulement dans « Tous »), `hire-step.tsx` (cartes radio natives, bouton pointillé « Ouvrir un nouveau
-  bureau » qui ouvre `build`, encadré ambre, erreur en `role="alert"` avec focus), `capability-list.tsx` (✓ vert ;
+  bureau » qui ouvre `build`, encadré ambre, erreur en `role="alert"` avec focus ; message `role="status"` quand le bureau choisi vient d'être complet (aucune bascule silencieuse : plus de bureau choisi, bouton désactivé) ; bouton relié au rappel ambre par `aria-describedby` ; pastilles libres à bordure ≥ 3:1), `capability-list.tsx` (✓ vert ;
   main ambre + texte masqué « vous demande avant » : l'icône seule ne porte aucun sens).
 - **Légende honnête de #12 conservée** : pied de boutique « Tout outil autre que la lecture demande votre accord, à
   chaque usage. Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33). » et la même phrase sur
   les commandes dans l'encadré de l'étape 2 pour les profils qui lancent des commandes.
-- **Après l'embauche** (`AppShell.agentHired`) : fenêtre fermée, `focusOffice(bureau)` (caméra), bulle « <nom final> a
-  rejoint l'équipe » (le nom vient du serveur : « Rose (2) »). La bulle est une région `role="status"` propre, toujours
+- **Après l'embauche** (`AppShell.agentHired`) : fenêtre fermée, `focusOffice(bureau)` (caméra), bulle « <nom final> a rejoint l'équipe » (le nom vient du serveur : « Rose (2) »), **écrite une fois la fenêtre fermée** (une fenêtre modale couvrirait l'annonce). La bulle est une région `role="status"` propre, toujours
   montée (annonce fiable), hors de la région des annonces de connexion ; elle disparaît seule après 5 s
-  (`JOINED_TOAST_MS`) et se place sous l'en-tête (sous la pilule du bureau ciblé sur mobile). Le focus revient au
+  (`JOINED_TOAST_MS`) et se place **sous la pilule du bureau ciblé à toutes les largeurs** (elle la recouvrait entre 640 et 1024 px). Le focus revient au
   bouton Boutique.
 - **Mobile** (< 640 px) : feuille du bas (`ModalWindow`), cartes en liste compacte (avatar, prénom, métier, « Embaucher »
-  dont le nom accessible garde le prénom), filtres qui défilent horizontalement, détail des capacités dans l'étape 2
-  (visible seulement sous 640 px, la carte complète le montre au-dessus), bouton d'embauche collant en bas.
+  dont le nom accessible garde le prénom), filtres qui défilent horizontalement, description et capacités dans l'étape 2 (la description n'y est visible que sous 640 px, les cartes compactes ne la montrent pas ; les capacités le sont à toutes les largeurs), bouton d'embauche collant en bas (texte court « Embaucher X · Bureau » (le nom accessible suit le texte visible)).
 - **Limite** : « Ouvrir un nouveau bureau » remplace la fenêtre (une seule à la fois) ; après la construction, la caméra
   se pose sur la nouvelle pièce mais l'embauche en cours n'est pas reprise (retour par la Boutique).
 - **Vérifié** (Postgres 16 local, Chromium, 1280 × 800 et 390 × 844) : parcours complet au clavier ; deux embauches du

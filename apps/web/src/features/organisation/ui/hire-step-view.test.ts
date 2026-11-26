@@ -155,6 +155,13 @@ describe("permissionReminder : rien ne se fait sans accord, sans promettre ce qu
       "Paul lèvera la main avant de lancer une commande : rien ne se fait sans votre accord.",
     );
   });
+  it("tout est autorisé d'avance : ne promet ni main levée ni lecture seule", () => {
+    const text = permissionReminder("Paul", [
+      { kind: "read", asksFirst: false },
+      { kind: "edit", asksFirst: false },
+    ]);
+    expect(text).toBe("Paul utilise ses outils autorisés sans demander votre accord.");
+  });
   it("outil hors des trois familles : « une autre action »", () => {
     expect(
       permissionReminder("Paul", [

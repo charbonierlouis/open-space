@@ -82,7 +82,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     jobTitle: "Relectrice de code",
     pronoun: "elle",
     description:
-      "Relit le code : bugs, risques de sécurité, incohérences, tests manquants. Consigne : ne modifie pas les fichiers.",
+      "Relit le code : bugs, risques de sécurité, incohérences, tests manquants. Ne modifie pas les fichiers : elle signale ce qu'elle trouve.",
     expectedApprovalTools: [],
     draft: {
       name: "Rose",
@@ -101,7 +101,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     jobTitle: "Testeur d'applis",
     pronoun: "il",
     description:
-      "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Consigne : ne modifie pas le code.",
+      "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Ne modifie pas le code : il signale ce qu'il trouve.",
     expectedApprovalTools: ["Bash"],
     draft: {
       name: "Quentin",
@@ -120,7 +120,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     jobTitle: "Rédactrice de documentation",
     pronoun: "elle",
     description:
-      "Rédige et met à jour la documentation : README, guides, commentaires. Consigne : ne touche qu'à la documentation, reste fidèle au code lu et n'invente rien.",
+      "Rédige et met à jour la documentation : README, guides, commentaires. Ne touche qu'à la documentation : elle reste fidèle au code lu et n'invente rien.",
     expectedApprovalTools: ["Edit", "Write"],
     draft: {
       name: "Dorothée",
@@ -144,34 +144,46 @@ export function findRecruitmentProfile(id: string): RecruitmentProfile | undefin
   return RECRUITMENT_CATALOGUE.find((profile) => profile.id === id);
 }
 
-/** Ce qu'un agent sait faire, en mots simples ; `asksFirst` : il demande l'accord avant chaque usage. */
+/**
+ * Famille d'actions d'un agent : lire, modifier des fichiers (`Edit` / `Write`), lancer des commandes
+ * (`Bash`), ou toute autre action prévue (`WebFetch`…). Le libellé relève de l'interface.
+ */
 export interface Capability {
-  readonly kind: "read" | "edit" | "commands";
-  readonly label: string;
+  readonly kind: "read" | "edit" | "commands" | "other";
+  /** L'agent demande l'accord de l'utilisateur avant au moins un usage de la famille. */
   readonly asksFirst: boolean;
 }
 
 const EDIT_TOOLS = ["Edit", "Write"];
+const COMMAND_TOOLS = ["Bash"];
 
 /**
- * Capacités dérivées des outils du profil : lecture (outils en lecture seule, sans demande), modifier
- * (`Edit` / `Write` prévus, sur approbation), commandes (`Bash` prévu, sur approbation ; « Lance les
- * tests » quand le profil ne modifie rien : c'est un testeur). Ne change aucune règle de sécurité.
+ * Familles d'actions dérivées des outils du profil (lecture, modifier, commandes, autres), dans cet
+ * ordre. `asksFirst` est déduit de la politique réelle : une famille demande avant tant qu'un de ses
+ * outils n'est ni dans `allowedTools` (exécuté sans demande) ni en lecture seule sous
+ * `auto_read_only`. Ne change aucune règle de sécurité.
  */
 export function profileCapabilities(profile: RecruitmentProfile): readonly Capability[] {
   const tools = profileTools(profile);
-  const capabilities: Capability[] = [];
-  if (tools.some((tool) => READ_ONLY_TOOLS.includes(tool))) {
-    capabilities.push({ kind: "read", label: "Lit votre projet", asksFirst: false });
-  }
-  const edits = tools.some((tool) => EDIT_TOOLS.includes(tool));
-  if (edits) capabilities.push({ kind: "edit", label: "Modifie vos fichiers", asksFirst: true });
-  if (tools.includes("Bash")) {
-    capabilities.push({
-      kind: "commands",
-      label: edits ? "Lance des commandes" : "Lance les tests",
-      asksFirst: true,
-    });
-  }
-  return capabilities;
+  const { allowedTools, toolApproval } = profile.draft;
+  const runsWithoutAsking = (tool: string) =>
+    allowedTools.includes(tool) ||
+    (toolApproval === "auto_read_only" && READ_ONLY_TOOLS.includes(tool));
+  const families: { kind: Capability["kind"]; members: string[] }[] = [
+    { kind: "read", members: tools.filter((tool) => READ_ONLY_TOOLS.includes(tool)) },
+    { kind: "edit", members: tools.filter((tool) => EDIT_TOOLS.includes(tool)) },
+    { kind: "commands", members: tools.filter((tool) => COMMAND_TOOLS.includes(tool)) },
+    {
+      kind: "other",
+      members: tools.filter(
+        (tool) => ![...READ_ONLY_TOOLS, ...EDIT_TOOLS, ...COMMAND_TOOLS].includes(tool),
+      ),
+    },
+  ];
+  return families
+    .filter((family) => family.members.length > 0)
+    .map((family) => ({
+      kind: family.kind,
+      asksFirst: !family.members.every(runsWithoutAsking),
+    }));
 }

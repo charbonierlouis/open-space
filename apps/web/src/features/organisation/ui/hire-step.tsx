@@ -6,32 +6,37 @@ import type { Id } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { HandIcon, PlusIcon } from "@/shared/ui/icons";
 import type { Agent } from "../domain/agent";
-import { profileCapabilities, type RecruitmentProfile } from "../domain/recruitment-catalogue";
+import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { CapabilityList } from "./capability-list";
 import {
   hireButtonLabel,
+  hireButtonShortLabel,
   hireStepTitle,
   installsLine,
   permissionReminder,
   seatChoices,
+  seatNotice,
   selectedOffice,
 } from "./hire-step-view";
 import { useOrganisation } from "./organisation-provider";
 import { attemptHire, describeHireFailure } from "./recruitment-view";
-import { COMMANDS_NOTE, shopCards } from "./shop-view";
+import { shopCards } from "./shop-view";
 
 /**
  * Étape « Où va travailler X ? » : bureaux en cartes radio avec pastilles de postes (bureau complet
- * grisé), « Ouvrir un nouveau bureau », rappel de l'accord, puis « Embaucher X au Bureau ». Le
+ * grisé), « Ouvrir un nouveau bureau », rappel de l'accord, puis « Embaucher X dans « Bureau » ». Le
  * recrutement passe par la session (file, relecture) ; un échec reste ici, en `role="alert"`.
  */
 export function HireStep({
   profile,
+  titleId,
   onBack,
   onBuild,
   onHired,
 }: {
   profile: RecruitmentProfile;
+  /** Id du titre de l'étape : la boutique y pose le focus à l'aller. */
+  titleId: string;
   /** « ← Boutique ». */
   onBack: () => void;
   /** « Ouvrir un nouveau bureau » : ouvre la fenêtre « Construire une pièce ». */
@@ -46,11 +51,11 @@ export function HireStep({
   const [error, setError] = useState<string | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const card = shopCards([profile])[0]!;
-  const capabilities = profileCapabilities(profile);
   const name = profile.draft.name;
   const choices = seatChoices(offices, agentsByOffice);
   const selected = selectedOffice(choices, picked, focusedOffice?.id ?? null);
   const selectedName = choices.find((choice) => choice.id === selected)?.name ?? null;
+  const notice = selected === null ? seatNotice(choices, picked, name) : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -74,7 +79,7 @@ export function HireStep({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      aria-labelledby={`${uid}-title`}
+      aria-labelledby={titleId}
       className="flex flex-col gap-5 text-left"
     >
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5 border-0 p-0">
@@ -98,15 +103,19 @@ export function HireStep({
             {card.initial}
           </span>
           <div className="min-w-0">
-            <h3 id={`${uid}-title`} tabIndex={-1} className="text-xl font-bold">
+            <h3 id={titleId} tabIndex={-1} className="text-xl font-bold">
               {hireStepTitle(name)}
             </h3>
             <p className="text-sm text-[#5B5A66]">{installsLine(profile.pronoun)}</p>
           </div>
         </div>
 
-        <div className="sm:hidden">
-          <CapabilityList capabilities={capabilities} label={`Ce que ${name} sait faire`} />
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-[#3F3E4A] sm:hidden">{card.description}</p>
+          <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">
+            {card.capabilitiesTitle}
+          </p>
+          <CapabilityList capabilities={card.capabilities} label={card.capabilitiesTitle} />
         </div>
 
         <fieldset className="flex min-w-0 flex-col gap-3 border-0 p-0">
@@ -154,7 +163,7 @@ export function HireStep({
                           ) : (
                             <span
                               key={index}
-                              className="size-4 rounded-full border-2 border-[#B8B8C6]"
+                              className="size-4 rounded-full border-2 border-[#8A8A98]"
                             />
                           ),
                         )}
@@ -178,19 +187,21 @@ export function HireStep({
               </button>
             </li>
           </ul>
-          {selected === null && (
-            <p className="text-sm font-medium text-amber-800">
-              Aucun bureau n&apos;a de poste libre : ouvrez un nouveau bureau pour accueillir {name}
-              .
+          {notice !== null && (
+            <p role="status" className="text-sm font-medium text-amber-800">
+              {notice}
             </p>
           )}
         </fieldset>
 
-        <div className="flex items-start gap-3 rounded-2xl bg-[#FEF3C7] p-4 text-sm text-[#78350F]">
+        <div
+          id={`${uid}-reminder`}
+          className="flex items-start gap-3 rounded-2xl bg-[#FEF3C7] p-4 text-sm text-[#78350F]"
+        >
           <HandIcon className="mt-0.5 size-5 shrink-0 text-[#B45309]" />
           <div className="flex flex-col gap-1">
-            <p>{permissionReminder(name, capabilities)}</p>
-            {card.commandsNote && <p>{COMMANDS_NOTE}</p>}
+            <p>{permissionReminder(name, card.capabilities)}</p>
+            {card.commandsNote && <p>{card.commandsNote}</p>}
           </div>
         </div>
 
@@ -207,9 +218,11 @@ export function HireStep({
           <button
             type="submit"
             disabled={selected === null}
+            aria-describedby={`${uid}-reminder`}
             className={`min-h-11 rounded-2xl bg-[#4F46E5] px-5 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
           >
-            {hireButtonLabel(name, selectedName, pending)}
+            <span className="max-sm:hidden">{hireButtonLabel(name, selectedName, pending)}</span>
+            <span className="sm:hidden">{hireButtonShortLabel(name, selectedName, pending)}</span>
           </button>
         </div>
       </fieldset>

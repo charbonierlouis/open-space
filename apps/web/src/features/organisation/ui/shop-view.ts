@@ -17,15 +17,39 @@ export interface ShopCard {
   readonly jobTitle: string;
   readonly description: string;
   readonly category: RecruitmentCategory;
-  /** « Ce qu'il sait faire », dérivé des outils du profil. */
-  readonly capabilities: readonly Capability[];
+  /** « Ce qu'elle / il sait faire » (titre accordé). */
+  readonly capabilitiesTitle: string;
+  /** Ce qu'il sait faire, dérivé des outils du profil, avec ses libellés. */
+  readonly capabilities: readonly ShopCapability[];
   /** Mise en garde honnête (#12) sur les commandes, courte ; `null` si le profil n'en lance pas. */
   readonly commandsNote: string | null;
 }
 
+/** Une capacité telle qu'affichée : le domaine donne la famille, l'interface le libellé. */
+export interface ShopCapability extends Capability {
+  readonly label: string;
+}
+
+export function capabilitiesTitle(pronoun: RecruitmentProfile["pronoun"]): string {
+  return `Ce qu'${pronoun === "elle" ? "elle" : "il"} sait faire`;
+}
+
+function capabilityLabel(kind: Capability["kind"], editsFiles: boolean): string {
+  switch (kind) {
+    case "read":
+      return "Lit votre projet";
+    case "edit":
+      return "Modifie vos fichiers";
+    case "commands":
+      // Sans modification de fichiers, les commandes sont celles d'un testeur.
+      return editsFiles ? "Lance des commandes" : "Lance les tests";
+    case "other":
+      return "Autres actions";
+  }
+}
+
 /** Une commande approuvée n'est pas confinée : elle a les droits de l'utilisateur (bac à sable : #33). */
-export const COMMANDS_NOTE =
-  "Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).";
+const COMMANDS_NOTE = "Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).";
 
 /** Légende de l'icône « main » (affichée à côté d'une main ambre). */
 export const PERMISSION_LEGEND = "= l'agent vous demande la permission à chaque fois";
@@ -39,7 +63,13 @@ export const SAFETY_FOOTNOTE =
 
 export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
   return profiles.map((profile) => {
-    const capabilities = profileCapabilities(profile);
+    const editsFiles = profileCapabilities(profile).some(
+      (capability) => capability.kind === "edit",
+    );
+    const capabilities = profileCapabilities(profile).map((capability) => ({
+      ...capability,
+      label: capabilityLabel(capability.kind, editsFiles),
+    }));
     const color = profile.draft.appearance.color;
     return {
       id: profile.id,
@@ -50,6 +80,7 @@ export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
       jobTitle: profile.jobTitle,
       description: profile.description,
       category: profile.category,
+      capabilitiesTitle: capabilitiesTitle(profile.pronoun),
       capabilities,
       commandsNote: capabilities.some((capability) => capability.kind === "commands")
         ? COMMANDS_NOTE

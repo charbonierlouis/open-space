@@ -1,5 +1,5 @@
 import { CheckIcon, HandIcon } from "@/shared/ui/icons";
-import type { Capability } from "../domain/recruitment-catalogue";
+import type { ShopCapability } from "./shop-view";
 
 /**
  * « Ce qu'il sait faire » : ✓ vert pour la lecture ; main ambre pour ce qui demande l'accord (texte
@@ -8,14 +8,12 @@ import type { Capability } from "../domain/recruitment-catalogue";
 export function CapabilityList({
   capabilities,
   label,
-  className = "",
 }: {
-  capabilities: readonly Capability[];
+  capabilities: readonly ShopCapability[];
   label: string;
-  className?: string;
 }) {
   return (
-    <ul aria-label={label} className={`flex flex-col gap-1.5 text-sm ${className}`}>
+    <ul aria-label={label} className="flex flex-col gap-1.5 text-sm">
       {capabilities.map((capability) => (
         <li key={capability.kind} className="flex items-center gap-2">
           {capability.asksFirst ? (
