@@ -9,6 +9,7 @@ import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
 import type { TeamFocusRegistry } from "./team-focus";
 import {
   officeFilterChoices,
+  searchEscape,
   teamEmptyMessage,
   teamGroups,
   type TeamFilter,
@@ -121,6 +122,12 @@ export function TeamList({
               placeholder="Prénom ou métier"
               autoComplete="off"
               onChange={(event) => onFilterChange({ ...filter, query: event.target.value })}
+              onKeyDown={(event) => {
+                // Échap vide la recherche ; le tiroir ne se ferme qu'à l'Échap suivant (champ vide).
+                if (event.key !== "Escape" || searchEscape(filter.query) === "close") return;
+                event.preventDefault();
+                onFilterChange({ ...filter, query: "" });
+              }}
               className={field}
             />
           </div>

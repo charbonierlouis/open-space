@@ -27,7 +27,7 @@ export interface TeamGroupView {
 
 /** Badge de la ligne : la façon de travailler, en mots simples. */
 export function approvalBadge(policy: ToolApprovalPolicy): string {
-  return policy === "ask_always" ? "Demande avant" : "Lecture seule";
+  return policy === "ask_always" ? "Demande avant" : "Lit librement";
 }
 
 /** Minuscules sans accents, pour chercher « eloise » et trouver « Éloïse ». */
@@ -76,6 +76,19 @@ export function teamGroups(
       };
     })
     .filter((group) => !searching || group.rows.length > 0);
+}
+
+/** Le bureau filtré a été fermé : retour à « tous les bureaux » (la recherche est gardée). */
+export function reconcileFilter(filter: TeamFilter, offices: readonly Office[]): TeamFilter {
+  if (filter.officeId === null || offices.some((office) => office.id === filter.officeId)) {
+    return filter;
+  }
+  return { ...filter, officeId: null };
+}
+
+/** Échap dans la recherche : vider une recherche non vide, sinon laisser fermer le tiroir. */
+export function searchEscape(query: string): "clear" | "close" {
+  return query === "" ? "close" : "clear";
 }
 
 /** Choix du filtre par bureau (la valeur vide = tous). */

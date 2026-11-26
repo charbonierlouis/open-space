@@ -1,7 +1,12 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { AgentRevisionRequest } from "../application/organisation-api";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
-import type { Agent, AgentChangeErrors, AgentChanges } from "../domain/agent";
+import {
+  agentChangesFrom,
+  type Agent,
+  type AgentChangeErrors,
+  type AgentChanges,
+} from "../domain/agent";
 import { AGENT_COLORS } from "../domain/agent-palette";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
@@ -39,23 +44,41 @@ export interface PendingChanges extends Partial<Pick<AgentRevisionRequest, "offi
 }
 
 /**
- * Compare la saisie à l'agent. Un espace autour du prénom ou du métier, ou une couleur en majuscules,
- * n'est pas une modification (le domaine normalise). Un prénom vidé en est une : le domaine le refusera.
+ * Compare la saisie à l'agent (la normalisation est celle du domaine : `agentChangesFrom`) et ajoute le
+ * bureau s'il change.
  */
 export function pendingChanges(agent: Agent, form: AgentForm): PendingChanges {
-  const changes: { -readonly [K in keyof AgentChanges]: AgentChanges[K] } = {};
-  if (form.name.trim() !== agent.name) changes.name = form.name;
-  if (form.role.trim() !== agent.role) changes.role = form.role;
-  if (form.color.toLowerCase() !== agent.appearance.color.toLowerCase()) {
-    changes.appearance = { color: form.color };
-  }
-  if (form.toolApproval !== agent.toolApproval) changes.toolApproval = form.toolApproval;
-  if (form.systemPrompt !== agent.systemPrompt) changes.systemPrompt = form.systemPrompt;
+  const changes = agentChangesFrom(agent, {
+    name: form.name,
+    role: form.role,
+    color: form.color,
+    toolApproval: form.toolApproval,
+    systemPrompt: form.systemPrompt,
+  });
   const moving = form.officeId !== null && form.officeId !== agent.officeId;
   return {
     changes,
     ...(moving ? { officeId: form.officeId } : {}),
     count: Object.keys(changes).length + (moving ? 1 : 0),
+  };
+}
+
+/**
+ * Le même agent a été relu (modification depuis un autre onglet, ou enregistrement) : les champs que
+ * l'utilisateur n'a pas touchés (égaux à `base`, la saisie de départ) prennent la nouvelle valeur de
+ * l'agent, les champs touchés gardent la saisie.
+ */
+export function rebaseForm(base: AgentForm, form: AgentForm, agent: Agent): AgentForm {
+  const fresh = formFromAgent(agent);
+  const pick = <K extends keyof AgentForm>(field: K): AgentForm[K] =>
+    form[field] === base[field] ? fresh[field] : form[field];
+  return {
+    name: pick("name"),
+    role: pick("role"),
+    color: pick("color"),
+    officeId: pick("officeId"),
+    toolApproval: pick("toolApproval"),
+    systemPrompt: pick("systemPrompt"),
   };
 }
 
@@ -201,7 +224,7 @@ export function dismissCopy(
 export function dismissedMessage(name: string, officeName: string | null): string {
   return officeName === null
     ? `${name} a quitté l'équipe.`
-    : `${name} a quitté le ${officeName}. Un poste est libre.`;
+    : `${name} a quitté « ${officeName} ». Un poste est libre.`;
 }
 
 /** L'agent n'existe plus (renvoyé depuis un autre onglet). */
@@ -274,4 +297,42 @@ export function describeAgentFailure(
           return general(failure.message);
       }
   }
+}
+
+/**
+ * L'échec affiché après une modification de la saisie : l'erreur des champs modifiés disparaît, et le
+ * message général (bureau plein, tâche en cours…) aussi, devenu périmé. `null` : plus rien à afficher.
+ */
+export function failureAfterEdit(
+  failure: AgentFailureView | null,
+  edited: readonly (keyof AgentForm)[],
+): AgentFailureView | null {
+  if (failure === null) return null;
+  const fields: { -readonly [K in AgentShownField]?: string } = {};
+  for (const field of AGENT_FIELD_ORDER) {
+    const message = failure.fields[field];
+    if (message !== undefined && !edited.includes(field)) fields[field] = message;
+  }
+  return Object.keys(fields).length > 0 ? { fields, message: null } : null;
+}
+
+export const UNSAVED_CHANGES_MESSAGE =
+  "Modifications non enregistrées : enregistrez ou revenez à la liste.";
+
+/**
+ * Échap dans la fiche : avec des modifications non enregistrées, le tiroir reste ouvert (la saisie serait
+ * perdue) et on l'annonce ; sinon il se ferme.
+ */
+export function sheetEscape(changeCount: number): { close: boolean; announce: string | null } {
+  return changeCount > 0
+    ? { close: false, announce: UNSAVED_CHANGES_MESSAGE }
+    : { close: true, announce: null };
+}
+
+/**
+ * Échap sur la confirmation d'un renvoi : jamais de fermeture du tiroir ; on renonce au renvoi, sauf
+ * pendant l'envoi (le renvoi est parti, on ne peut plus y renoncer).
+ */
+export function dismissEscape(pending: boolean): { preventDefault: true; cancel: boolean } {
+  return { preventDefault: true, cancel: !pending };
 }

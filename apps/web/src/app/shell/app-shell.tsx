@@ -20,7 +20,9 @@ import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/r
 import type { Agent } from "@/features/organisation/domain/agent";
 import { BuildingIcon, DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
+import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
 import { SideDrawer } from "@/shared/ui/side-drawer";
+import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import { OfficeFloor } from "../office-floor";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
@@ -137,7 +139,8 @@ export function AppShell() {
   const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
     setTrigger(event.currentTarget);
     setCreateAt(null);
-    dispatch({ type: "open", panel });
+    // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
+    dispatch({ type: panel === "team" ? "toggle" : "open", panel });
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
@@ -181,6 +184,12 @@ export function AppShell() {
     dispatch({ type: "open", panel: "shop" });
   };
 
+  // « Voir son poste » : la feuille modale cache la scène, elle se ferme (le focus revient au bouton
+  // « Équipe ») ; le tiroir latéral reste ouvert à côté de la scène.
+  const viewPost = () => {
+    if (closesDrawerOnViewPost(drawerMode(viewportWidth))) dispatch({ type: "close" });
+  };
+
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
   const goToOffice = () => {
     dispatch({ type: "close" });
@@ -209,7 +218,10 @@ export function AppShell() {
   useEffect(() => {
     if (openPanel !== null || trigger === null) return;
     // Repli : le bouton Bureaux, qui existe à toutes les largeurs.
-    const target = trigger.isConnected ? trigger : officesRef.current;
+    // Un déclencheur masqué (ex. bouton « Équipe » de la barre après un élargissement) ne peut pas
+    // recevoir le focus.
+    const usable = trigger.isConnected && (trigger.checkVisibility?.() ?? true);
+    const target = usable ? trigger : officesRef.current;
     target?.focus();
   }, [openPanel, trigger]);
 
@@ -230,6 +242,9 @@ export function AppShell() {
   }, [openPanel]);
 
   const drawerOpen = isDrawer(openPanel);
+  const viewportWidth = useViewportWidth();
+  // Tiroir latéral ouvert : barre d'actions, caméra et pilule se rangent à gauche du tiroir.
+  const layout = drawerOpen ? sideLayout(viewportWidth) : null;
   const windowPanel = openPanel !== null && !isDrawer(openPanel) ? openPanel : null;
   const view = windowPanel ? PANEL_VIEWS[windowPanel] : null;
   const icon = windowPanel ? PANEL_ICONS[windowPanel] : null;
@@ -247,14 +262,18 @@ export function AppShell() {
         teamOpen={drawerOpen}
       />
       {focusedOfficeId !== null && (
-        <div className="pointer-events-none fixed top-[5.25rem] left-6 z-20 flex max-w-[calc(100vw-3rem)] max-sm:left-3 max-sm:max-w-[calc(100vw-1.5rem)]">
+        <div
+          style={layout ? { maxWidth: layout.pillMaxWidth } : undefined}
+          className="pointer-events-none fixed top-[5.25rem] left-6 z-20 flex max-w-[calc(100vw-3rem)] max-sm:left-3 max-sm:max-w-[calc(100vw-1.5rem)]"
+        >
           <div className="pointer-events-auto min-w-0">
             <FocusedOfficePill />
           </div>
         </div>
       )}
       <div
-        className={`fixed right-6 bottom-40 z-20 max-sm:right-3 sm:bottom-6 ${drawerOpen ? "sm:right-[28.5rem]" : ""}`}
+        style={layout ? { right: layout.cameraRight, bottom: layout.cameraBottom } : undefined}
+        className="fixed right-6 bottom-40 z-20 max-sm:right-3 sm:bottom-6"
       >
         <CameraControls
           commands={commands}
@@ -270,6 +289,7 @@ export function AppShell() {
         onOpenOffices={open("offices")}
         onOpenTeam={open("team")}
         teamOpen={drawerOpen}
+        centerX={layout?.barCenterX}
       />
       <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3">
         <p
@@ -290,7 +310,7 @@ export function AppShell() {
           onClose={() => dispatch({ type: "close" })}
           liveRegion={<ConnectionAnnouncer />}
         >
-          <TeamPanel onHire={hireFromTeam} />
+          <TeamPanel onHire={hireFromTeam} onViewPost={viewPost} />
         </SideDrawer>
       )}
       {windowPanel && view && icon && (

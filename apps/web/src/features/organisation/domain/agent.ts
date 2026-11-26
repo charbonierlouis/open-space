@@ -129,6 +129,32 @@ export type AgentField = "name" | "role" | "systemPrompt" | "toolApproval" | "co
 /** Message d'erreur par champ invalide (les champs valides sont absents). */
 export type AgentChangeErrors = Partial<Record<AgentField, string>>;
 
+/** Saisie d'une fiche d'agent : ce que les champs affichent (la couleur en `#rrggbb`, quelle que soit la casse). */
+export interface AgentEdit {
+  readonly name: string;
+  readonly role: string;
+  readonly color: string;
+  readonly toolApproval: ToolApprovalPolicy;
+  readonly systemPrompt: string;
+}
+
+/**
+ * Ce qu'une saisie change vraiment par rapport à l'agent : un espace autour du prénom ou du métier, ou une
+ * couleur en majuscules, n'est pas une modification (la normalisation est celle de `checkAgentChanges`).
+ * Un prénom vidé en est une : `checkAgentChanges` la refusera.
+ */
+export function agentChangesFrom(agent: Agent, edit: AgentEdit): AgentChanges {
+  const changes: { -readonly [K in keyof AgentChanges]: AgentChanges[K] } = {};
+  if (edit.name.trim() !== agent.name) changes.name = edit.name;
+  if (edit.role.trim() !== agent.role) changes.role = edit.role;
+  if (edit.color.toLowerCase() !== agent.appearance.color.toLowerCase()) {
+    changes.appearance = { color: edit.color };
+  }
+  if (edit.toolApproval !== agent.toolApproval) changes.toolApproval = edit.toolApproval;
+  if (edit.systemPrompt !== agent.systemPrompt) changes.systemPrompt = edit.systemPrompt;
+  return changes;
+}
+
 /**
  * Vérifie les modifications d'une fiche avec les règles de l'API (prénom et métier rognés de 1 à 80
  * caractères, consignes ≤ 20 000, politique connue, couleur `#rrggbb` en minuscules) et signale

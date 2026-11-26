@@ -64,10 +64,13 @@ export function ActionBar({
   onOpenTeam,
   teamOpen,
   officesRef,
+  centerX,
 }: {
   /** Bouton « Équipe » (mobile) : ouvre le tiroir « Mon équipe ». */
   onOpenTeam: MouseEventHandler<HTMLButtonElement>;
   teamOpen: boolean;
+  /** Tiroir latéral ouvert : abscisse (px) du centre de la barre, au milieu de l'espace libre à sa gauche. */
+  centerX?: number;
   /** Bouton Bureaux : repli du focus quand le déclencheur d'une fenêtre a disparu. */
   officesRef?: Ref<HTMLButtonElement>;
   onOpenShop: MouseEventHandler<HTMLButtonElement>;
@@ -76,6 +79,7 @@ export function ActionBar({
   return (
     <nav
       aria-label="Actions"
+      style={centerX === undefined ? undefined : { left: centerX }}
       className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-[28px] bg-white p-2 shadow-[0_8px_32px_rgba(28,27,34,0.3)]"
     >
       <ActionButton

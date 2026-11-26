@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { ArrowLeftIcon } from "@/shared/ui/icons";
 import type { Agent } from "../domain/agent";
@@ -8,11 +8,14 @@ import {
   APPROVAL_CHOICES,
   arrivalLabel,
   describeAgentFailure,
+  failureAfterEdit,
   firstInvalidAgentField,
   formFromAgent,
   officeChoices,
   pendingChanges,
+  rebaseForm,
   saveLabel,
+  sheetEscape,
   viewPost,
   type AgentFailureView,
   type AgentForm,
@@ -45,16 +48,22 @@ export function AgentSheet({
   registry,
   onBack,
   onAskDismiss,
+  onViewPost,
 }: {
   agent: Agent;
   hidden: boolean;
   registry: TeamFocusRegistry;
   onBack: () => void;
   onAskDismiss: () => void;
+  /** Après « Voir son poste » : l'appelant ferme le tiroir s'il cache la scène (feuille modale). */
+  onViewPost: () => void;
 }) {
   const { offices, agentsByOffice, focusOffice, updateAgent } = useOrganisation();
   const uid = useId();
   const [form, setForm] = useState<AgentForm>(() => formFromAgent(agent));
+  // L'agent sur lequel `form` est basé : une relecture (autre onglet, enregistrement) en apporte un nouveau.
+  const [base, setBase] = useState(agent);
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<AgentFailureView | null>(null);
   const [saved, setSaved] = useState(false);
@@ -64,6 +73,12 @@ export function AgentSheet({
   const saveButton = useRef<HTMLButtonElement>(null);
   // Où mettre le focus à la fin d'un envoi : les contrôles désactivés le font perdre au navigateur.
   const focusAfter = useRef<Target | null>(null);
+
+  if (base !== agent) {
+    // Champs non touchés : nouvelle valeur ; champs touchés : la saisie reste (ajustement pendant le rendu).
+    setForm((current) => rebaseForm(formFromAgent(base), current, agent));
+    setBase(agent);
+  }
 
   const changes = pendingChanges(agent, form);
   const office = offices.find((known) => known.id === agent.officeId) ?? null;
@@ -79,7 +94,10 @@ export function AgentSheet({
     else {
       const element = document.getElementById(`${uid}-${target}`);
       if (element instanceof HTMLFieldSetElement) {
-        element.querySelector<HTMLInputElement>("input:checked, input")?.focus();
+        (
+          element.querySelector<HTMLInputElement>("input:checked") ??
+          element.querySelector<HTMLInputElement>("input")
+        )?.focus();
       } else element?.focus();
     }
   }, [pending, uid]);
@@ -87,6 +105,18 @@ export function AgentSheet({
   const edit = (patch: Partial<AgentForm>) => {
     setForm((current) => ({ ...current, ...patch }));
     setSaved(false);
+    setUnsaved(null);
+    // L'erreur d'un champ corrigé disparaît tout de suite.
+    setFailure((current) => failureAfterEdit(current, Object.keys(patch) as (keyof AgentForm)[]));
+  };
+
+  // Échap avec des modifications non enregistrées : le tiroir reste ouvert et on l'annonce.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const outcome = sheetEscape(changes.count);
+    if (outcome.close) return;
+    event.preventDefault();
+    setUnsaved(outcome.announce);
   };
 
   const save = async (event: FormEvent) => {
@@ -95,6 +125,7 @@ export function AgentSheet({
     setPending(true);
     setFailure(null);
     setSaved(false);
+    setUnsaved(null);
     const result = await updateAgent(agent.id, {
       changes: changes.changes,
       ...(changes.officeId === undefined ? {} : { officeId: changes.officeId }),
@@ -116,10 +147,16 @@ export function AgentSheet({
     [errors[field] ? `${uid}-${field}-err` : null, ...more].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div hidden={hidden} className="flex flex-col gap-5 px-6 pt-3 pb-0 max-sm:px-5">
+    <div
+      hidden={hidden}
+      onKeyDown={onKeyDown}
+      className="flex flex-col gap-5 px-6 pt-3 pb-0 max-sm:px-5"
+    >
       <div className="pr-12">
         <button
           type="button"
+          ref={(element) => registry.sheetBack(element)}
+          aria-describedby={`${uid}-title`}
           onClick={onBack}
           className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] ${FOCUS_RING}`}
         >
@@ -165,7 +202,9 @@ export function AgentSheet({
           aria-disabled={post.officeId === null}
           aria-describedby={post.explanation ? `${uid}-post-help` : undefined}
           onClick={() => {
-            if (post.officeId !== null) focusOffice(post.officeId);
+            if (post.officeId === null) return;
+            focusOffice(post.officeId);
+            onViewPost();
           }}
           className={`min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${FOCUS_RING}`}
         >
@@ -324,8 +363,17 @@ export function AgentSheet({
               {failure.message}
             </p>
           )}
-          <p role="status" className={saved ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
-            {saved ? "Modifications enregistrées." : ""}
+          <p
+            role="status"
+            className={
+              unsaved
+                ? "text-sm font-medium text-amber-900"
+                : saved
+                  ? "text-sm font-medium text-[#065F46]"
+                  : "sr-only"
+            }
+          >
+            {unsaved ?? (saved ? "Modifications enregistrées." : "")}
           </p>
           <button
             ref={saveButton}

@@ -13,12 +13,18 @@ export const TEAM_DRAWER_ID = "team-drawer";
 
 export const isDrawer = (panel: OpenPanel): panel is DrawerId => panel === "team";
 
-export type PanelAction = { type: "open"; panel: PanelId | DrawerId } | { type: "close" };
+export type PanelAction =
+  | { type: "open"; panel: PanelId | DrawerId }
+  /** Bouton à `aria-expanded` : un second clic referme ce qu'il a ouvert. */
+  | { type: "toggle"; panel: PanelId | DrawerId }
+  | { type: "close" };
 
-export function panelReducer(_current: OpenPanel, action: PanelAction): OpenPanel {
+export function panelReducer(current: OpenPanel, action: PanelAction): OpenPanel {
   switch (action.type) {
     case "open":
       return action.panel;
+    case "toggle":
+      return current === action.panel ? null : action.panel;
     case "close":
       return null;
   }

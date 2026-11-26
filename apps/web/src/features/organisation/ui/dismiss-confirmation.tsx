@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { Agent } from "../domain/agent";
-import { dismissCopy } from "./agent-sheet-view";
+import { dismissCopy, dismissEscape } from "./agent-sheet-view";
 import type { TeamFocusRegistry } from "./team-focus";
 
 /**
@@ -39,10 +39,11 @@ export function DismissConfirmation({
   }, [pending, failure]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" || pending) return;
-    // Renoncer au renvoi ne ferme pas le tiroir.
-    event.preventDefault();
-    onCancel();
+    if (event.key !== "Escape") return;
+    // Jamais de fermeture du tiroir ici ; renoncer au renvoi seulement s'il n'est pas déjà parti.
+    const outcome = dismissEscape(pending);
+    if (outcome.preventDefault) event.preventDefault();
+    if (outcome.cancel) onCancel();
   };
 
   return (

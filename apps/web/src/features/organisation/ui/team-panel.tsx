@@ -9,7 +9,7 @@ import { DismissConfirmation } from "./dismiss-confirmation";
 import { useOrganisation } from "./organisation-provider";
 import type { TeamFocusRegistry } from "./team-focus";
 import { TeamList } from "./team-list";
-import type { TeamFilter } from "./team-list-view";
+import { reconcileFilter, type TeamFilter } from "./team-list-view";
 import { INITIAL_TEAM_SCREEN, teamScreenReducer, vanishedAgentEvent } from "./team-screen";
 
 const NO_FILTER: TeamFilter = { query: "", officeId: null };
@@ -28,10 +28,12 @@ interface Dismissal {
  * ouverte, « Garder X » ; confirmation annulée, « Renvoyer X » ; après un renvoi ou si l'agent a
  * disparu, le titre de la liste (le message est dans une région vocale). `onHire` ouvre la Boutique.
  */
-export function TeamPanel({ onHire }: { onHire: () => void }) {
+export function TeamPanel({ onHire, onViewPost }: { onHire: () => void; onViewPost: () => void }) {
   const { status, offices, agentsByOffice, dismissAgent } = useOrganisation();
   const [screen, dispatch] = useReducer(teamScreenReducer, INITIAL_TEAM_SCREEN);
-  const [filter, setFilter] = useState<TeamFilter>(NO_FILTER);
+  const [chosenFilter, setFilter] = useState<TeamFilter>(NO_FILTER);
+  // Un bureau fermé entre-temps ne filtre plus rien (le champ revient à « Tous les bureaux »).
+  const filter = reconcileFilter(chosenFilter, offices);
   const [dismissal, setDismissal] = useState<Dismissal | null>(null);
   const [dismissFailure, setDismissFailure] = useState<string | null>(null);
   // Un renvoi est en vol : l'agent peut quitter l'état avant que le résultat ne soit traité.
@@ -45,6 +47,7 @@ export function TeamPanel({ onHire }: { onHire: () => void }) {
     listHeading: null as HTMLElement | null,
     rows: new Map<Id, HTMLElement>(),
     sheetHeading: null as HTMLElement | null,
+    sheetBack: null as HTMLElement | null,
     dismissButton: null as HTMLElement | null,
     keepButton: null as HTMLElement | null,
   });
@@ -58,6 +61,9 @@ export function TeamPanel({ onHire }: { onHire: () => void }) {
     },
     sheetHeading: (element) => {
       targets.current.sheetHeading = element;
+    },
+    sheetBack: (element) => {
+      targets.current.sheetBack = element;
     },
     dismissButton: (element) => {
       targets.current.dismissButton = element;
@@ -77,7 +83,7 @@ export function TeamPanel({ onHire }: { onHire: () => void }) {
         before.screen === "sheet" && screen.agentId ? found.rows.get(screen.agentId) : null;
       (row ?? found.listHeading)?.focus();
     } else if (screen.screen === "sheet") {
-      (before.screen === "dismiss" ? found.dismissButton : found.sheetHeading)?.focus();
+      (before.screen === "dismiss" ? found.dismissButton : found.sheetBack)?.focus();
     } else {
       found.keepButton?.focus();
     }
@@ -140,6 +146,7 @@ export function TeamPanel({ onHire }: { onHire: () => void }) {
           registry={registry}
           onBack={() => dispatch({ type: "back" })}
           onAskDismiss={askDismiss}
+          onViewPost={onViewPost}
         />
       )}
       {screen.screen === "dismiss" && dismissal && (

@@ -38,3 +38,10 @@
 body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+/* Tiroir en feuille plein écran modale : même seuil que `DRAWER_SHEET_QUERY` (shared/ui/drawer-layout.ts). */
+@custom-variant drawer-sheet {
+  @media (max-width: 819px) {
+    @slot;
+  }
+}
