@@ -1,5 +1,6 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type {
+  AgentRevisionRequest,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
@@ -169,6 +170,31 @@ export class HttpOrganisationApi implements OrganisationApi {
     if (!body.ok) return body;
     const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
     return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
+  async reviseAgent(
+    agentId: Id,
+    { changes, officeId }: AgentRevisionRequest,
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    const body = await this.send(
+      "PATCH",
+      `/api/agents/${encodeURIComponent(agentId)}`,
+      { ...changes, ...(officeId === undefined ? {} : { officeId }) },
+      "la modification a été refusée",
+    );
+    if (!body.ok) return body;
+    const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
+    return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
+  async dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>> {
+    const body = await this.send(
+      "DELETE",
+      `/api/agents/${encodeURIComponent(agentId)}`,
+      undefined,
+      "le renvoi a été refusé",
+    );
+    return body.ok ? ok(undefined) : body;
   }
 
   /**

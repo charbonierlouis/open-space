@@ -15,10 +15,12 @@ import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
 import type { Agent } from "@/features/organisation/domain/agent";
 import { BuildingIcon, DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
+import { SideDrawer } from "@/shared/ui/side-drawer";
 import { OfficeFloor } from "../office-floor";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
@@ -26,7 +28,9 @@ import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
+  isDrawer,
   panelReducer,
+  TEAM_DRAWER_ID,
   PANEL_VIEWS,
   SETTINGS_HELP,
   type OpenPanel,
@@ -130,7 +134,7 @@ export function AppShell() {
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
 
-  const open = (panel: PanelId) => (event: MouseEvent<HTMLElement>) => {
+  const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
     setTrigger(event.currentTarget);
     setCreateAt(null);
     dispatch({ type: "open", panel });
@@ -170,6 +174,13 @@ export function AppShell() {
     });
   };
 
+  // « Embaucher un agent » (tiroir Mon équipe) : la Boutique remplace le tiroir (un seul à la fois) ; à sa
+  // fermeture le focus revient au bouton qui avait ouvert le tiroir.
+  const hireFromTeam = () => {
+    setCreateAt(null);
+    dispatch({ type: "open", panel: "shop" });
+  };
+
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
   const goToOffice = () => {
     dispatch({ type: "close" });
@@ -197,6 +208,7 @@ export function AppShell() {
   // document, à un repli (bouton Bureaux, sinon la page).
   useEffect(() => {
     if (openPanel !== null || trigger === null) return;
+    // Repli : le bouton Bureaux, qui existe à toutes les largeurs.
     const target = trigger.isConnected ? trigger : officesRef.current;
     target?.focus();
   }, [openPanel, trigger]);
@@ -217,8 +229,10 @@ export function AppShell() {
     if (openPanel !== null) updateArrived({ type: "panel-opened" });
   }, [openPanel]);
 
-  const view = openPanel ? PANEL_VIEWS[openPanel] : null;
-  const icon = openPanel ? PANEL_ICONS[openPanel] : null;
+  const drawerOpen = isDrawer(openPanel);
+  const windowPanel = openPanel !== null && !isDrawer(openPanel) ? openPanel : null;
+  const view = windowPanel ? PANEL_VIEWS[windowPanel] : null;
+  const icon = windowPanel ? PANEL_ICONS[windowPanel] : null;
   const blockedReason = closeBlockedReason(openPanel, { hiring, building, officeAction });
 
   return (
@@ -229,6 +243,8 @@ export function AppShell() {
         announceConnection={announcementHost(openPanel) === "header"}
         onOpenConnection={open("connection")}
         onOpenSettings={open("settings")}
+        onOpenTeam={open("team")}
+        teamOpen={drawerOpen}
       />
       {focusedOfficeId !== null && (
         <div className="pointer-events-none fixed top-[5.25rem] left-6 z-20 flex max-w-[calc(100vw-3rem)] max-sm:left-3 max-sm:max-w-[calc(100vw-1.5rem)]">
@@ -237,7 +253,9 @@ export function AppShell() {
           </div>
         </div>
       )}
-      <div className="fixed right-6 bottom-40 z-20 max-sm:right-3 sm:bottom-6">
+      <div
+        className={`fixed right-6 bottom-40 z-20 max-sm:right-3 sm:bottom-6 ${drawerOpen ? "sm:right-[28.5rem]" : ""}`}
+      >
         <CameraControls
           commands={commands}
           onFit={() => {
@@ -250,6 +268,8 @@ export function AppShell() {
         officesRef={officesRef}
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
+        onOpenTeam={open("team")}
+        teamOpen={drawerOpen}
       />
       <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3">
         <p
@@ -263,9 +283,19 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
-      {openPanel && view && icon && (
+      {drawerOpen && (
+        <SideDrawer
+          id={TEAM_DRAWER_ID}
+          label="Mon équipe"
+          onClose={() => dispatch({ type: "close" })}
+          liveRegion={<ConnectionAnnouncer />}
+        >
+          <TeamPanel onHire={hireFromTeam} />
+        </SideDrawer>
+      )}
+      {windowPanel && view && icon && (
         <ModalWindow
-          key={openPanel}
+          key={windowPanel}
           title={view.title}
           subtitle={view.subtitle}
           icon={icon.icon}
@@ -280,7 +310,7 @@ export function AppShell() {
           wide={view.wide}
         >
           <PanelContent
-            panel={openPanel}
+            panel={windowPanel}
             createAt={createAt}
             onBuild={buildRoom}
             onBuilt={roomBuilt}

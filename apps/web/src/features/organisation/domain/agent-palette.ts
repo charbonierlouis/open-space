@@ -1,0 +1,20 @@
+/**
+ * Palette fixe des couleurs d'agent proposées dans la fiche : celles du catalogue de recrutement et
+ * de l'équipe de départ, plus quelques autres pour que deux agents d'un même bureau se distinguent.
+ * Ce sont des `#rrggbb` en minuscules, déjà acceptés par la validation de `agent.ts`. Les noms
+ * lisibles (« Bleu »…) sont un libellé de présentation, ils vivent dans l'UI.
+ */
+export const AGENT_COLORS: readonly string[] = [
+  "#3b82f6", // catalogue
+  "#8b5cf6", // catalogue
+  "#f59e0b", // catalogue
+  "#ec4899", // catalogue
+  "#84cc16", // catalogue
+  "#e76f51", // équipe de départ
+  "#2a9d8f", // équipe de départ
+  "#264653", // équipe de départ
+  "#ef4444",
+  "#06b6d4",
+  "#6366f1",
+  "#78716c",
+];

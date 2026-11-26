@@ -120,3 +120,28 @@ export const HandIcon = (p: IconProps) => (
     <path d="M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L3 14.5a1.5 1.5 0 0 1 2.5-1.6L8 15" />
   </Icon>
 );
+
+/** Deux silhouettes : « Mon équipe ». */
+export const TeamIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+    <path d="M16 4.7a3.5 3.5 0 0 1 0 6.6" />
+    <path d="M18.5 14a6.5 6.5 0 0 1 3 6" />
+  </Icon>
+);
+
+/** Flèche vers la gauche : retour. */
+export const ArrowLeftIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M19 12H5" />
+    <path d="M11 6l-6 6 6 6" />
+  </Icon>
+);
+
+/** Chevron vers la droite : ouvrir une ligne. */
+export const ChevronRightIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 5l7 7-7 7" />
+  </Icon>
+);

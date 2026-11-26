@@ -210,7 +210,7 @@ describe("checkAgentChanges (modifier un agent depuis la fiche)", () => {
     expect(result.error.systemPrompt).toBe(
       "Les consignes ne doivent pas dépasser 20000 caractères.",
     );
-    expect(JSON.stringify(result.error)).not.toMatch(/prompt|systemPrompt|toolApproval/i);
+    expect(Object.values(result.error).join(" ")).not.toMatch(/prompt|systemPrompt|toolApproval/i);
   });
 
   it("accepte des consignes vides (rien n'est ajouté au prompt système)", () => {

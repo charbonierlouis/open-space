@@ -236,7 +236,7 @@ describe("describeAgentFailure : jamais le code technique", () => {
       "Ada a encore des tâches à faire ou en cours : terminez-les ou changez leur responsable avant de renvoyer cet agent.",
     );
     expect(describeAgentFailure(rejected("agent_has_open_tasks"), "save", "Ada").message).toBe(
-      "Ada a encore des tâches à faire ou en cours : elle ou il ne peut pas changer de bureau pour l'instant. Les autres modifications n'ont pas été enregistrées.",
+      "Ada a encore des tâches à faire ou en cours : un agent occupé ne peut pas changer de bureau. Les autres modifications n'ont pas été enregistrées.",
     );
   });
 

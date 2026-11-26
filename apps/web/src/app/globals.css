@@ -21,6 +21,18 @@
       transform: translateY(0);
     }
   }
+
+  /* Tiroir « Mon équipe » (dès 640 px) : glisse depuis la droite. */
+  --animate-drawer-in: drawer-in 0.22s ease-out;
+
+  @keyframes drawer-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
 }
 
 body {

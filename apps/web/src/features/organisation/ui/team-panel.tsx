@@ -1,0 +1,162 @@
+"use client";
+
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import type { Id } from "@open-space/shared/domain";
+import type { Agent } from "../domain/agent";
+import { AgentSheet } from "./agent-sheet";
+import { describeAgentFailure, dismissedMessage } from "./agent-sheet-view";
+import { DismissConfirmation } from "./dismiss-confirmation";
+import { useOrganisation } from "./organisation-provider";
+import type { TeamFocusRegistry } from "./team-focus";
+import { TeamList } from "./team-list";
+import type { TeamFilter } from "./team-list-view";
+import { INITIAL_TEAM_SCREEN, teamScreenReducer, vanishedAgentEvent } from "./team-screen";
+
+const NO_FILTER: TeamFilter = { query: "", officeId: null };
+
+/** L'agent qu'on s'apprête à renvoyer, figé à la demande : il disparaît de l'état dès le renvoi réussi. */
+interface Dismissal {
+  readonly agent: Agent;
+  readonly officeName: string | null;
+}
+
+/**
+ * Contenu du tiroir « Mon équipe » : la liste, la fiche d'un agent et la confirmation du renvoi. Le
+ * panneau est monté seulement quand le tiroir est ouvert (il repart donc de la liste).
+ *
+ * Focus rendu : à l'ouverture, le titre de la liste ; fiche refermée, la ligne de l'agent ; confirmation
+ * ouverte, « Garder X » ; confirmation annulée, « Renvoyer X » ; après un renvoi ou si l'agent a
+ * disparu, le titre de la liste (le message est dans une région vocale). `onHire` ouvre la Boutique.
+ */
+export function TeamPanel({ onHire }: { onHire: () => void }) {
+  const { status, offices, agentsByOffice, dismissAgent } = useOrganisation();
+  const [screen, dispatch] = useReducer(teamScreenReducer, INITIAL_TEAM_SCREEN);
+  const [filter, setFilter] = useState<TeamFilter>(NO_FILTER);
+  const [dismissal, setDismissal] = useState<Dismissal | null>(null);
+  const [dismissFailure, setDismissFailure] = useState<string | null>(null);
+  // Un renvoi est en vol : l'agent peut quitter l'état avant que le résultat ne soit traité.
+  const [dismissing, setDismissing] = useState(false);
+
+  const agents = useMemo(() => Object.values(agentsByOffice).flat(), [agentsByOffice]);
+  const agent = agents.find((known) => known.id === screen.agentId);
+
+  // Éléments à qui rendre le focus (enregistrés par les écrans).
+  const targets = useRef({
+    listHeading: null as HTMLElement | null,
+    rows: new Map<Id, HTMLElement>(),
+    sheetHeading: null as HTMLElement | null,
+    dismissButton: null as HTMLElement | null,
+    keepButton: null as HTMLElement | null,
+  });
+  const [registry] = useState<TeamFocusRegistry>(() => ({
+    listHeading: (element) => {
+      targets.current.listHeading = element;
+    },
+    row: (id, element) => {
+      if (element) targets.current.rows.set(id, element);
+      else targets.current.rows.delete(id);
+    },
+    sheetHeading: (element) => {
+      targets.current.sheetHeading = element;
+    },
+    dismissButton: (element) => {
+      targets.current.dismissButton = element;
+    },
+    keepButton: (element) => {
+      targets.current.keepButton = element;
+    },
+  }));
+
+  const previous = useRef(screen);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = screen;
+    const found = targets.current;
+    if (screen.screen === "list") {
+      const row =
+        before.screen === "sheet" && screen.agentId ? found.rows.get(screen.agentId) : null;
+      (row ?? found.listHeading)?.focus();
+    } else if (screen.screen === "sheet") {
+      (before.screen === "dismiss" ? found.dismissButton : found.sheetHeading)?.focus();
+    } else {
+      found.keepButton?.focus();
+    }
+  }, [screen]);
+
+  // Un autre onglet a renvoyé l'agent dont la fiche est ouverte (la relecture l'a retiré de l'état) :
+  // message et retour à la liste. Pas pendant notre propre renvoi.
+  useEffect(() => {
+    if (dismissing) return;
+    const event = vanishedAgentEvent(screen, agents, status === "ready");
+    if (event) dispatch(event);
+  }, [screen, agents, status, dismissing]);
+
+  const askDismiss = () => {
+    if (!agent) return;
+    const office = offices.find((known) => known.id === agent.officeId);
+    setDismissal({ agent, officeName: office?.name ?? null });
+    setDismissFailure(null);
+    dispatch({ type: "ask-dismiss" });
+  };
+
+  const confirmDismiss = async () => {
+    if (!dismissal || dismissing) return;
+    setDismissing(true);
+    setDismissFailure(null);
+    const result = await dismissAgent(dismissal.agent.id);
+    if (result.ok) {
+      dispatch({
+        type: "dismissed",
+        message: dismissedMessage(dismissal.agent.name, dismissal.officeName),
+      });
+      setDismissal(null);
+    } else {
+      setDismissFailure(
+        describeAgentFailure(result.error, "dismiss", dismissal.agent.name).message,
+      );
+    }
+    setDismissing(false);
+  };
+
+  return (
+    <>
+      {screen.screen === "list" && (
+        <TeamList
+          filter={filter}
+          onFilterChange={setFilter}
+          notice={screen.notice}
+          onOpenAgent={(row) =>
+            dispatch({ type: "open-agent", agentId: row.id, agentName: row.name })
+          }
+          onHire={onHire}
+          registry={registry}
+        />
+      )}
+      {screen.screen !== "list" && agent && (
+        <AgentSheet
+          key={agent.id}
+          agent={agent}
+          hidden={screen.screen === "dismiss"}
+          registry={registry}
+          onBack={() => dispatch({ type: "back" })}
+          onAskDismiss={askDismiss}
+        />
+      )}
+      {screen.screen === "dismiss" && dismissal && (
+        <DismissConfirmation
+          agent={dismissal.agent}
+          officeName={dismissal.officeName ?? "son bureau"}
+          pending={dismissing}
+          failure={dismissFailure}
+          onConfirm={() => void confirmDismiss()}
+          onCancel={() => dispatch({ type: "back" })}
+          registry={registry}
+        />
+      )}
+      {/* Région vocale toujours montée : le message d'un renvoi arrive avec le changement d'écran. */}
+      <p role="status" className="sr-only">
+        {screen.notice}
+      </p>
+    </>
+  );
+}

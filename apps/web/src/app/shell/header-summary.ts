@@ -21,3 +21,8 @@ export function headerSummary(input: { ready: boolean; agents: number }): Header
 export function summaryText(summary: HeaderSummary): string {
   return summary.agents;
 }
+
+/** Nom accessible du bouton « N agents » : contient le texte visible, puis dit où il mène. */
+export function teamButtonLabel(summary: HeaderSummary): string {
+  return `${summary.agents}, Mon équipe`;
+}

@@ -1,0 +1,105 @@
+import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { Agent } from "../domain/agent";
+import type { Office } from "../domain/office";
+import type { Roster } from "../domain/roster";
+import { seatsLabel, toAvatar, type AvatarView } from "./office-cards-view";
+
+/** Recherche et filtre de la liste « Mon équipe » (`officeId` nul : tous les bureaux). */
+export interface TeamFilter {
+  readonly query: string;
+  readonly officeId: Id | null;
+}
+
+/** Une ligne de la liste : l'avatar à la couleur de l'agent, prénom, métier et façon de travailler. */
+export interface TeamRowView extends AvatarView {
+  readonly role: string;
+  readonly color: string;
+  readonly badge: string;
+}
+
+/** Les agents d'un bureau : « Studio Web · 3 / 6 postes » (effectif réel du bureau, filtre ou non). */
+export interface TeamGroupView {
+  readonly officeId: Id;
+  readonly officeName: string;
+  readonly countLabel: string;
+  readonly rows: readonly TeamRowView[];
+}
+
+/** Badge de la ligne : la façon de travailler, en mots simples. */
+export function approvalBadge(policy: ToolApprovalPolicy): string {
+  return policy === "ask_always" ? "Demande avant" : "Lecture seule";
+}
+
+/** Minuscules sans accents, pour chercher « eloise » et trouver « Éloïse ». */
+function searchable(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr").trim();
+}
+
+function matches(agent: Agent, query: string): boolean {
+  const wanted = searchable(query);
+  return (
+    wanted === "" ||
+    searchable(agent.name).includes(wanted) ||
+    searchable(agent.role).includes(wanted)
+  );
+}
+
+function toRow(agent: Agent): TeamRowView {
+  return {
+    ...toAvatar(agent),
+    role: agent.role,
+    color: agent.appearance.color,
+    badge: approvalBadge(agent.toolApproval),
+  };
+}
+
+/**
+ * Agents groupés par bureau, dans l'ordre des bureaux. La recherche porte sur le prénom ou le métier ;
+ * avec une recherche, les bureaux sans résultat disparaissent. Le filtre garde un seul bureau (même
+ * vide, quand rien n'est recherché).
+ */
+export function teamGroups(
+  offices: readonly Office[],
+  agentsByOffice: Roster,
+  filter: TeamFilter,
+): TeamGroupView[] {
+  const searching = searchable(filter.query) !== "";
+  return offices
+    .filter((office) => filter.officeId === null || office.id === filter.officeId)
+    .map((office) => {
+      const agents = agentsByOffice[office.id] ?? [];
+      return {
+        officeId: office.id,
+        officeName: office.name,
+        countLabel: `${office.name} · ${seatsLabel(agents.length, office.seats)}`,
+        rows: agents.filter((agent) => matches(agent, filter.query)).map(toRow),
+      };
+    })
+    .filter((group) => !searching || group.rows.length > 0);
+}
+
+/** Choix du filtre par bureau (la valeur vide = tous). */
+export function officeFilterChoices(
+  offices: readonly Office[],
+): { value: string; label: string }[] {
+  return [
+    { value: "", label: "Tous les bureaux" },
+    ...offices.map((office) => ({ value: office.id, label: office.name })),
+  ];
+}
+
+/** Ce que dit la liste quand elle n'affiche aucune ligne (`null` : rien à dire). */
+export function teamEmptyMessage(
+  filter: TeamFilter,
+  totalAgents: number,
+  shownRows: number,
+): string | null {
+  if (shownRows > 0) return null;
+  if (totalAgents === 0) {
+    return "Personne dans l'équipe pour l'instant. Embauchez un premier agent depuis la Boutique.";
+  }
+  const query = filter.query.trim();
+  if (query !== "") return `Aucun agent ne correspond à « ${query} ».`;
+  if (filter.officeId !== null) return "Aucun agent dans ce bureau pour l'instant.";
+  return null;
+}

@@ -20,6 +20,8 @@ import {
 import type { Agent } from "../domain/agent";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+import type { AgentRevisionRequest } from "../application/organisation-api";
+import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
@@ -38,6 +40,8 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  *   l'état est mis à jour sans rechargement.
  * - `hireAgent(profileId, officeId)` : recrute un profil du catalogue ; l'agent rejoint
  *   `agentsByOffice[officeId]` sans rechargement.
+ * - `updateAgent(id, revision)` (fiche : prénom, métier, couleur, façon de travailler, consignes, et
+ *   bureau) et `dismissAgent(id)` (renvoi) : l'état est mis à jour sans rechargement.
  */
 export interface UseOrganisation extends OrganisationState {
   readonly focusedOffice: Office | null;
@@ -47,6 +51,11 @@ export interface UseOrganisation extends OrganisationState {
   updateOffice: (id: Id, changes: OfficeChanges) => Promise<Result<Office, ChangeOfficeFailure>>;
   closeOffice: (id: Id) => Promise<Result<void, ChangeOfficeFailure>>;
   hireAgent: (profileId: string, officeId: Id) => Promise<Result<Agent, HireFromCatalogueFailure>>;
+  updateAgent: (
+    id: Id,
+    revision: AgentRevisionRequest,
+  ) => Promise<Result<Agent, AgentChangeFailure>>;
+  dismissAgent: (id: Id) => Promise<Result<void, AgentChangeFailure>>;
   reload: () => void;
 }
 
@@ -86,6 +95,11 @@ export function useOrganisation(): UseOrganisation {
     (profileId: string, officeId: Id) => session.hireAgent(profileId, officeId),
     [session],
   );
+  const updateAgent = useCallback(
+    (id: Id, revision: AgentRevisionRequest) => session.updateAgent(id, revision),
+    [session],
+  );
+  const dismissAgent = useCallback((id: Id) => session.dismissAgent(id), [session]);
   const reload = useCallback(() => void session.load(), [session]);
 
   return useMemo(
@@ -98,8 +112,21 @@ export function useOrganisation(): UseOrganisation {
       updateOffice,
       closeOffice,
       hireAgent,
+      updateAgent,
+      dismissAgent,
       reload,
     }),
-    [state, focusOffice, showFloor, openOffice, updateOffice, closeOffice, hireAgent, reload],
+    [
+      state,
+      focusOffice,
+      showFloor,
+      openOffice,
+      updateOffice,
+      closeOffice,
+      hireAgent,
+      updateAgent,
+      dismissAgent,
+      reload,
+    ],
   );
 }

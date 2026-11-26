@@ -1,11 +1,22 @@
 import type { Id } from "@open-space/shared/domain";
-import type { Agent, AgentDraft } from "../domain/agent";
+import type { Agent, AgentChanges, AgentDraft } from "../domain/agent";
 import type { FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
 
 /** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
 export type HireAgentRequest = AgentDraft & { readonly officeId: Id };
+
+/**
+ * Modification d'un agent : sa configuration (champs de la fiche) et, s'il change de bureau, le
+ * bureau cible (l'agent prend le premier poste libre). Les deux partent dans **un seul** appel : le
+ * serveur les applique ensemble ou pas du tout.
+ */
+export interface AgentRevisionRequest {
+  readonly changes: AgentChanges;
+  /** Absent : l'agent ne change pas de bureau. */
+  readonly officeId?: Id;
+}
 
 /** Pourquoi un appel à l'API de l'Organisation a échoué, vu du navigateur. */
 export type OrganisationApiFailure =
@@ -51,4 +62,15 @@ export interface OrganisationApi {
    * le nom unique dans le bureau : l'agent renvoyé porte le nom final, à afficher tel quel.
    */
   hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>>;
+  /**
+   * Modifie un agent et, au besoin, le déplace (un seul appel, atomique). Refus : `not_found` (agent
+   * renvoyé ailleurs), `unknown_reference` (bureau disparu), `office_full`, `agent_has_open_tasks`
+   * (déplacement d'un agent occupé), `invalid` (champ).
+   */
+  reviseAgent(
+    agentId: Id,
+    revision: AgentRevisionRequest,
+  ): Promise<Result<Agent, OrganisationApiFailure>>;
+  /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
+  dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;
 }
