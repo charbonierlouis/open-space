@@ -98,3 +98,17 @@ describe("BrowserPairingStore", () => {
     expect(new BrowserPairingStore(session, broken).load()).toEqual({ token: "tok", port: null });
   });
 });
+
+describe("BrowserPairingStore.savePort", () => {
+  it("enregistre le port seul en localStorage, sans toucher au token", () => {
+    const { store, session, local } = make();
+    store.savePort(4500);
+    expect(local.data.get("open-space:bridge-port")).toBe("4500");
+    expect(session.data.size).toBe(0);
+    expect(store.load()).toEqual({ token: "", port: 4500 });
+  });
+
+  it("survit à un stockage indisponible", () => {
+    expect(() => new BrowserPairingStore(broken, broken).savePort(4500)).not.toThrow();
+  });
+});

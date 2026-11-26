@@ -1,6 +1,7 @@
 import { DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
-import { ADVANCED_TEXT, portError } from "./advanced-connection-view";
+import { INITIAL_BRIDGE_STATE } from "../domain/connection-state";
+import { ADVANCED_TEXT, diagnosticLines, portError } from "./advanced-connection-view";
 
 describe("réglages avancés de la connexion", () => {
   it("les mots techniques sont tolérés ici : port et code enregistré", () => {
@@ -26,5 +27,48 @@ describe("réglages avancés de la connexion", () => {
     expect(portError("0")).toBe("Port invalide (1 à 65535).");
     expect(portError("70000")).toBe("Port invalide (1 à 65535).");
     expect(portError("12.5")).toBe("Port invalide (1 à 65535).");
+  });
+});
+
+describe("diagnostic de la liaison", () => {
+  const base = INITIAL_BRIDGE_STATE;
+
+  it("relié : version de l'assistant et dernier signe de vie en langage simple", () => {
+    const lines = diagnosticLines(
+      { ...base, status: "connected", bridgeVersion: "1.2.3", lastHeartbeat: 7_000 },
+      10_000,
+      1,
+    );
+    expect(lines).toEqual(["Version de l'assistant : 1.2.3", "Dernier signe de vie : il y a 3 s"]);
+  });
+
+  it("versions différentes : les deux versions du protocole", () => {
+    const lines = diagnosticLines(
+      { ...base, status: "rejected", rejection: "protocol_mismatch", bridgeProtocolVersion: 2 },
+      0,
+      5,
+    );
+    expect(lines).toEqual(["Versions du protocole : assistant 2, application 5"]);
+  });
+
+  it("rien à diagnostiquer au repos", () => {
+    expect(diagnosticLines(base, 0, 1)).toEqual([]);
+  });
+
+  it("âge du signe de vie : à l'instant, secondes, minutes", () => {
+    const at = (ms: number) =>
+      diagnosticLines({ ...base, status: "connected", lastHeartbeat: 0 }, ms, 1)[0];
+    expect(at(400)).toBe("Dernier signe de vie : à l'instant");
+    expect(at(59_000)).toBe("Dernier signe de vie : il y a 59 s");
+    expect(at(120_000)).toBe("Dernier signe de vie : il y a 2 min");
+  });
+
+  it("aucun mot technique hors réglages avancés n'est requis, mais pas de « heartbeat »", () => {
+    const lines = diagnosticLines(
+      { ...base, status: "connected", bridgeVersion: "1", lastHeartbeat: 0 },
+      5_000,
+      1,
+    );
+    for (const line of lines) expect(line).not.toMatch(/heartbeat|battement/i);
   });
 });

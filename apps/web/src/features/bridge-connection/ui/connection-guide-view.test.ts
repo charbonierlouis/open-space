@@ -7,6 +7,7 @@ import {
   COPY_MESSAGES,
   GUIDE_TEXT,
   GUIDE_FOOTER_ACTIONS,
+  STEP_LABEL,
   canRelier,
   connectionStatus,
   copyToClipboard,
@@ -36,8 +37,11 @@ function allStatuses(): ConnectionStatusMessage[] {
         out.push(connectionStatus(state({ status, attempt }), { hasToken }));
       }
     }
+    // Le domaine ne rend « rejected » que pour un refus fatal ; les autres raisons laissent « disconnected ».
     for (const rejection of REASONS) {
-      out.push(connectionStatus(state({ status: "rejected", rejection }), { hasToken }));
+      const fatal = rejection === "invalid_token" || rejection === "protocol_mismatch";
+      const status = fatal ? "rejected" : "disconnected";
+      out.push(connectionStatus(state({ status, rejection, attempt: 3 }), { hasToken }));
     }
   }
   return out;
@@ -67,21 +71,47 @@ describe("connectionStatus", () => {
     expect(s.text).toBe("Versions différentes : mettez à jour l'assistant et l'application.");
   });
 
-  it("autres refus : un message à part chacun, jamais le texte brut du protocole", () => {
-    const timeout = connectionStatus(
-      state({ status: "rejected", rejection: "handshake_timeout" }),
-      {
-        hasToken: true,
-      },
-    );
-    const invalid = connectionStatus(state({ status: "rejected", rejection: "invalid_message" }), {
-      hasToken: true,
-    });
+  it("refus sans raison connue : message générique, jamais le texte brut du protocole", () => {
     const unknown = connectionStatus(state({ status: "rejected", rejection: null }), {
       hasToken: true,
     });
-    expect(new Set([timeout.text, invalid.text, unknown.text]).size).toBe(3);
-    for (const s of [timeout, invalid, unknown]) expect(s.tone).toBe("problem");
+    expect(unknown.text).toBe(
+      "Connexion refusée par l'assistant : relancez-le (étape 1), puis réessayez.",
+    );
+    expect(unknown.tone).toBe("problem");
+  });
+
+  it("délai dépassé : l'assistant est joint, la reconnexion est automatique (pas « introuvable »)", () => {
+    const s = connectionStatus(
+      state({ status: "disconnected", rejection: "handshake_timeout", attempt: 1 }),
+      { hasToken: true },
+    );
+    expect(s.text).toBe(
+      "L'assistant n'a pas reçu le code à temps : nouvelle tentative automatique…",
+    );
+    expect(s.text).not.toContain("introuvable");
+    expect(s.tone).toBe("problem");
+  });
+
+  it("demande incomprise : l'assistant est joint, la reconnexion est automatique", () => {
+    const s = connectionStatus(
+      state({ status: "disconnected", rejection: "invalid_message", attempt: 1 }),
+      { hasToken: true },
+    );
+    expect(s.text).toBe("L'assistant n'a pas compris la demande : nouvelle tentative automatique…");
+  });
+
+  it("introuvable de façon répétée : renvoie vers les réglages avancés", () => {
+    const early = connectionStatus(state({ status: "disconnected", attempt: 2 }), {
+      hasToken: true,
+    });
+    const repeated = connectionStatus(state({ status: "disconnected", attempt: 3 }), {
+      hasToken: true,
+    });
+    expect(early.text).not.toContain("Réglages avancés");
+    expect(repeated.text).toBe(
+      "Ordinateur introuvable : lancez l'assistant (étape 1). Nouvelle tentative automatique… Toujours introuvable ? Voir Réglages avancés.",
+    );
   });
 
   it("connexion en cours", () => {
@@ -161,8 +191,8 @@ describe("guideSteps", () => {
     ]);
   });
 
-  it("relié : étapes 1 et 2 faites, étape 3 en évidence", () => {
-    expect(steps({ status: "connected" })).toEqual(["done", "done", "current"]);
+  it("relié : les trois étapes sont faites", () => {
+    expect(steps({ status: "connected" })).toEqual(["done", "done", "done"]);
   });
 });
 
@@ -246,6 +276,10 @@ describe("vocabulaire du guide", () => {
     for (const text of Object.values(GUIDE_FOOTER_ACTIONS)) {
       expect(text).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
     }
+    for (const text of Object.values(STEP_LABEL)) {
+      expect(text).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
+    }
+    expect(tokenTooLongMessage()).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
   });
 
   it("rassure : les fichiers restent sur l'ordinateur", () => {

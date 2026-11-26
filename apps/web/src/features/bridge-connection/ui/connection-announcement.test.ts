@@ -26,16 +26,27 @@ describe("connectionAnnouncement (annonce vocale des changements d'état)", () =
         "connecting",
         state({ status: "rejected", rejection: "invalid_token" }),
       ),
-    ).toBe("Token invalide");
+    ).toBe("Code refusé");
     expect(
       connectionAnnouncement(
         "connecting",
         state({ status: "rejected", rejection: "protocol_mismatch" }),
       ),
-    ).toBe("Versions incompatibles");
+    ).toBe("Versions différentes");
     expect(connectionAnnouncement("connecting", state({ status: "rejected" }))).toBe(
-      "Appairage refusé",
+      "Connexion refusée par l'assistant",
     );
+  });
+
+  it("n'emploie aucun mot technique dans les annonces vocales", () => {
+    const statuses = ["idle", "connecting", "connected", "disconnected", "rejected"] as const;
+    const reasons = ["invalid_token", "protocol_mismatch", "handshake_timeout", null] as const;
+    for (const status of statuses) {
+      for (const rejection of reasons) {
+        const text = connectionAnnouncement("connecting", state({ status, rejection }));
+        if (text) expect(text).not.toMatch(/\b(token|bridge|port|appairage|protocole)\b/i);
+      }
+    }
   });
 
   it("n'annonce rien sans changement de statut", () => {
@@ -64,12 +75,9 @@ describe("trackAnnouncement (texte de la région aria-live)", () => {
   });
 
   it("vide le texte d'un refus quand une nouvelle tentative démarre, pour réannoncer un second refus identique", () => {
-    const retry = trackAnnouncement(
-      at("rejected", "Token invalide"),
-      state({ status: "connecting" }),
-    );
+    const retry = trackAnnouncement(at("rejected", "Code refusé"), state({ status: "connecting" }));
     expect(retry).toEqual(at("connecting", ""));
-    expect(trackAnnouncement(retry, rejected)).toEqual(at("rejected", "Token invalide"));
+    expect(trackAnnouncement(retry, rejected)).toEqual(at("rejected", "Code refusé"));
   });
 
   it("ne vide pas le texte pendant les reconnexions automatiques (pas de ré-annonce en boucle)", () => {

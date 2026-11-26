@@ -156,3 +156,12 @@ describe("fenêtre Boutique d'agents (#45)", () => {
     expect(PANEL_VIEWS.shop.wide).toBe(true);
   });
 });
+
+describe("vocabulaire de la fenêtre de connexion et des réglages (#46)", () => {
+  it("aucun mot technique dans le titre, le sous-titre et l'aide des réglages", () => {
+    const technical = /\b(token|bridge|port|appairage|protocole)\b/i;
+    expect(PANEL_VIEWS.connection.title).not.toMatch(technical);
+    expect(PANEL_VIEWS.connection.subtitle).not.toMatch(technical);
+    expect(SETTINGS_HELP).not.toMatch(technical);
+  });
+});
