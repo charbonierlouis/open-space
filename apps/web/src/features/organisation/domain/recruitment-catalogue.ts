@@ -1,6 +1,9 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
 
+export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing"] as const;
+export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
+
 /**
  * Profil de l'Agence de recrutement : le « CV » d'un agent prêt à l'emploi. `draft` est ce qui
  * devient l'agent (validé par les règles de `hireAgent`) ; la description n'appartient qu'au CV
@@ -9,6 +12,12 @@ import type { AgentDraft } from "./agent";
 export interface RecruitmentProfile {
   /** Identifiant stable du profil (données versionnées : ne jamais le renommer). */
   readonly id: string;
+  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction ». */
+  readonly category: RecruitmentCategory;
+  /** Métier en mots simples, affiché au grand public (le `role` de l'agent reste le terme technique). */
+  readonly jobTitle: string;
+  /** Accord de « Elle s'installera… » / « Il s'installera… ». */
+  readonly pronoun: "elle" | "il";
   /** Présentation affichée sur la carte de CV. */
   readonly description: string;
   /**
@@ -31,6 +40,9 @@ const reading = [...READ_ONLY_TOOLS];
 export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   {
     id: "frontend-developer",
+    category: "development",
+    jobTitle: "Développeuse de sites et d'applis",
+    pronoun: "elle",
     description:
       "Construit les interfaces : composants, accessibilité, responsive. Lit le code existant avant de le modifier et vérifie son travail en lançant les tests.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
@@ -47,6 +59,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "backend-developer",
+    category: "development",
+    jobTitle: "Développeur des coulisses",
+    pronoun: "il",
     description:
       "Conçoit les API, les données et la logique métier. Écrit d'abord le test, puis le code, et garde les migrations et les contrats compatibles.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
@@ -63,6 +78,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "reviewer",
+    category: "quality",
+    jobTitle: "Relectrice de code",
+    pronoun: "elle",
     description:
       "Relit le code : bugs, risques de sécurité, incohérences, tests manquants. Consigne : ne modifie pas les fichiers.",
     expectedApprovalTools: [],
@@ -79,6 +97,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "qa-tester",
+    category: "quality",
+    jobTitle: "Testeur d'applis",
+    pronoun: "il",
     description:
       "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Consigne : ne modifie pas le code.",
     expectedApprovalTools: ["Bash"],
@@ -95,6 +116,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   },
   {
     id: "documentation-writer",
+    category: "writing",
+    jobTitle: "Rédactrice de documentation",
+    pronoun: "elle",
     description:
       "Rédige et met à jour la documentation : README, guides, commentaires. Consigne : ne touche qu'à la documentation, reste fidèle au code lu et n'invente rien.",
     expectedApprovalTools: ["Edit", "Write"],
@@ -118,4 +142,36 @@ export function profileTools(profile: RecruitmentProfile): readonly string[] {
 
 export function findRecruitmentProfile(id: string): RecruitmentProfile | undefined {
   return RECRUITMENT_CATALOGUE.find((profile) => profile.id === id);
+}
+
+/** Ce qu'un agent sait faire, en mots simples ; `asksFirst` : il demande l'accord avant chaque usage. */
+export interface Capability {
+  readonly kind: "read" | "edit" | "commands";
+  readonly label: string;
+  readonly asksFirst: boolean;
+}
+
+const EDIT_TOOLS = ["Edit", "Write"];
+
+/**
+ * Capacités dérivées des outils du profil : lecture (outils en lecture seule, sans demande), modifier
+ * (`Edit` / `Write` prévus, sur approbation), commandes (`Bash` prévu, sur approbation ; « Lance les
+ * tests » quand le profil ne modifie rien : c'est un testeur). Ne change aucune règle de sécurité.
+ */
+export function profileCapabilities(profile: RecruitmentProfile): readonly Capability[] {
+  const tools = profileTools(profile);
+  const capabilities: Capability[] = [];
+  if (tools.some((tool) => READ_ONLY_TOOLS.includes(tool))) {
+    capabilities.push({ kind: "read", label: "Lit votre projet", asksFirst: false });
+  }
+  const edits = tools.some((tool) => EDIT_TOOLS.includes(tool));
+  if (edits) capabilities.push({ kind: "edit", label: "Modifie vos fichiers", asksFirst: true });
+  if (tools.includes("Bash")) {
+    capabilities.push({
+      kind: "commands",
+      label: edits ? "Lance des commandes" : "Lance les tests",
+      asksFirst: true,
+    });
+  }
+  return capabilities;
 }

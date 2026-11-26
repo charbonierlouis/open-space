@@ -13,7 +13,9 @@ import { FocusedOfficePill } from "@/features/organisation/ui/focused-office-pil
 import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
-import { RecruitmentAgency } from "@/features/organisation/ui/recruitment-agency";
+import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
+import type { Agent } from "@/features/organisation/domain/agent";
 import { BuildingIcon, DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import { OfficeFloor } from "../office-floor";
@@ -47,6 +49,7 @@ function PanelContent({
   onBuildingChange,
   onOfficeActionChange,
   onGoTo,
+  onHired,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
@@ -55,10 +58,11 @@ function PanelContent({
   onBuildingChange: (building: boolean) => void;
   onOfficeActionChange: (busy: boolean) => void;
   onGoTo: () => void;
+  onHired: (agent: Agent, officeId: string) => void;
 }) {
   switch (panel) {
     case "shop":
-      return <RecruitmentAgency />;
+      return <AgentShop onBuild={onBuild} onHired={onHired} />;
     case "offices":
       return (
         <OfficesWindow onBuild={onBuild} onGoTo={onGoTo} onBusyChange={onOfficeActionChange} />
@@ -93,6 +97,8 @@ export function AppShell() {
   // Fenêtre ouverte « maintenant » : le résultat d'une construction arrive après un `await`, dans une
   // fermeture qui a pu être créée avant un changement de fenêtre.
   const openPanelRef = useRef<OpenPanel>(null);
+  // Bulle « X a rejoint l'équipe » : disparaît seule, sans toucher aux autres annonces.
+  const [joined, setJoined] = useState<{ id: string; message: string } | null>(null);
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
@@ -125,6 +131,15 @@ export function AppShell() {
     focusOffice(office.id);
   };
 
+  // Agent embauché : la fenêtre se ferme, la caméra se pose sur la pièce et une bulle annonce son arrivée
+  // (le nom final, éventuellement suffixé, vient du serveur).
+  const agentHired = (agent: Agent, officeId: string) => {
+    setCreateAt(null);
+    dispatch({ type: "close" });
+    focusOffice(officeId);
+    setJoined({ id: agent.id, message: joinedTeamMessage(agent.name) });
+  };
+
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
   const goToOffice = () => {
     dispatch({ type: "close" });
@@ -155,6 +170,12 @@ export function AppShell() {
     const target = trigger.isConnected ? trigger : officesRef.current;
     target?.focus();
   }, [openPanel, trigger]);
+
+  useEffect(() => {
+    if (joined === null) return;
+    const timer = setTimeout(() => setJoined(null), JOINED_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [joined]);
 
   useEffect(() => {
     openPanelRef.current = openPanel;
@@ -194,6 +215,18 @@ export function AppShell() {
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
       />
+      <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3 sm:top-[5.25rem]">
+        <p
+          role="status"
+          className={
+            joined
+              ? "pointer-events-auto rounded-full bg-[#1C1B22] px-5 py-3 text-sm font-bold text-white shadow-[0_8px_24px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up"
+              : "sr-only"
+          }
+        >
+          {joined?.message}
+        </p>
+      </div>
       {openPanel && view && icon && (
         <ModalWindow
           key={openPanel}
@@ -217,6 +250,7 @@ export function AppShell() {
             onBuildingChange={setBuilding}
             onOfficeActionChange={setOfficeAction}
             onGoTo={goToOffice}
+            onHired={agentHired}
           />
         </ModalWindow>
       )}

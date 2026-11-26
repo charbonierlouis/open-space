@@ -19,7 +19,11 @@ export function panelReducer(_current: OpenPanel, action: PanelAction): OpenPane
 
 /** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */
 export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wide: boolean }> = {
-  shop: { title: "Boutique", subtitle: "Recrutez de nouveaux agents", wide: false },
+  shop: {
+    title: "Boutique d'agents",
+    subtitle: "Embauchez des coéquipiers prêts à travailler sur vos projets.",
+    wide: true,
+  },
   offices: {
     title: "Mes bureaux",
     subtitle: "Un bureau = une équipe qui travaille sur un projet de votre ordinateur.",
