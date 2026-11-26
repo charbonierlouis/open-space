@@ -122,6 +122,41 @@ export function checkOfficeDraft(draft: OfficeDraft): Result<OfficeDraft, Office
 }
 
 /**
+ * Vérifie des modifications (renommer, changer d'ambiance…) comme `checkOfficeDraft` : **toutes** les
+ * erreurs par champ, forme normalisée ne contenant que les champs fournis. Une modification vide est
+ * refusée (rien à enregistrer).
+ */
+export function checkOfficeChanges(
+  changes: OfficeChanges,
+): Result<OfficeChanges, OfficeDraftErrors> {
+  const name = changes.name === undefined ? undefined : validateName(changes.name);
+  const workingDirectory =
+    changes.workingDirectory === undefined
+      ? undefined
+      : normalizeWorkingDirectory(changes.workingDirectory);
+  const seats = changes.seats === undefined ? undefined : validateSeats(changes.seats);
+  const ambiance = changes.ambiance === undefined ? undefined : parseAmbiance(changes.ambiance);
+  const checks = [name, workingDirectory, seats, ambiance];
+  if (checks.every((check) => check === undefined)) {
+    return err({ name: "Aucune modification à enregistrer." });
+  }
+  if (checks.every((check) => check?.ok !== false)) {
+    return ok({
+      ...(name?.ok ? { name: name.value } : {}),
+      ...(workingDirectory?.ok ? { workingDirectory: workingDirectory.value } : {}),
+      ...(seats?.ok ? { seats: seats.value } : {}),
+      ...(ambiance?.ok ? { ambiance: ambiance.value } : {}),
+    });
+  }
+  const errors: { -readonly [K in OfficeField]?: string } = {};
+  if (name?.ok === false) errors.name = name.error.message;
+  if (workingDirectory?.ok === false) errors.workingDirectory = workingDirectory.error.message;
+  if (seats?.ok === false) errors.seats = seats.error.message;
+  if (ambiance?.ok === false) errors.ambiance = ambiance.error.message;
+  return err(errors);
+}
+
+/**
  * Ouvre un bureau : nom, dossier et places sont requis et validés. `occupied` : emplacements des
  * bureaux existants, lus sous le verrou de création ; l'emplacement est demandé (libre et voisin
  * d'une pièce existante) ou, à défaut, le premier emplacement libre (l'origine pour le premier

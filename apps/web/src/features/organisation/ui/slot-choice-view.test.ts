@@ -23,7 +23,7 @@ describe("relativeSlotLabel : où se trouve l'emplacement par rapport aux pièce
   it("énumère toutes les voisines (derrière, à gauche, à droite, devant) reliées par « et »", () => {
     const rooms = [studio, { slot: { x: 1, y: 1 }, name: "Data" }];
     expect(relativeSlotLabel({ x: 1, y: 0 }, rooms)).toBe(
-      "à droite de « Studio » et devant « Data »",
+      "derrière « Data » et à droite de « Studio »",
     );
   });
 
@@ -34,7 +34,7 @@ describe("relativeSlotLabel : où se trouve l'emplacement par rapport aux pièce
       { slot: { x: 1, y: 1 }, name: "C" },
     ];
     expect(relativeSlotLabel({ x: 1, y: 0 }, rooms)).toBe(
-      "à gauche de « B », à droite de « A » et devant « C »",
+      "derrière « C », à gauche de « B » et à droite de « A »",
     );
   });
 

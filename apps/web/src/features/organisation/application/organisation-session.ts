@@ -1,9 +1,11 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
-import type { Office, OfficeDraft } from "../domain/office";
+import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
+import type { ChangeOfficeFailure, ChangeOfficeFromBrowser } from "./change-office-from-browser";
+import type { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
 import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
@@ -30,6 +32,15 @@ const isStale = (failure: OpenOfficeFailure): boolean =>
   failure.kind === "unavailable" ||
   (failure.kind === "rejected" &&
     (failure.code === "slot_taken" || failure.code === "slot_not_adjacent"));
+
+/**
+ * Modification ou fermeture : l'API en sait plus que nous quand elle n'a pas répondu (l'action a pu
+ * aboutir), quand le bureau a disparu (`not_found`) ou quand il n'est plus vide (`office_not_empty`).
+ */
+const isStaleChange = (failure: ChangeOfficeFailure): boolean =>
+  failure.kind === "unavailable" ||
+  (failure.kind === "rejected" &&
+    (failure.code === "not_found" || failure.code === "office_not_empty"));
 
 export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   status: "loading",
@@ -70,6 +81,8 @@ export class OrganisationSession {
   constructor(
     private readonly loadOrganisation: LoadOrganisation,
     private readonly openOfficeFromBrowser: OpenOfficeFromBrowser,
+    private readonly changeOfficeFromBrowser: ChangeOfficeFromBrowser,
+    private readonly closeOfficeFromBrowser: CloseOfficeFromBrowser,
     private readonly hireFromCatalogue: HireFromCatalogue,
   ) {}
 
@@ -170,6 +183,67 @@ export class OrganisationSession {
       });
     }
     return ok(office);
+  }
+
+  /**
+   * Modifie un bureau (nom, ambiance) ; la version renvoyée par l'API remplace l'ancienne dans
+   * l'état sans rechargement. Hors état « prêt » : `not_ready`, sans appel. Un refus qui révèle un
+   * état périmé (bureau disparu) ou une panne (la modification a pu passer) relit la liste.
+   */
+  async updateOffice(
+    officeId: Id,
+    changes: OfficeChanges,
+  ): Promise<Result<Office, ChangeOfficeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const updated = await this.changeOfficeFromBrowser.execute(officeId, changes);
+    if (!updated.ok) {
+      if (isStaleChange(updated.error) && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return updated;
+    }
+    const current = this.getState();
+    if (current.status === "loading") {
+      void this.load();
+    } else if (current.status === "ready") {
+      this.set({
+        ...current,
+        offices: current.offices.map((office) => (office.id === officeId ? updated.value : office)),
+      });
+    }
+    return updated;
+  }
+
+  /**
+   * Ferme un bureau vide : il quitte l'état (et le ciblage, s'il l'était) sans rechargement. Un bureau
+   * que l'on sait occupé est refusé sans appel ; un refus du serveur (tâches, agent arrivé depuis un
+   * autre onglet, bureau déjà fermé) relit la liste.
+   */
+  async closeOffice(officeId: Id): Promise<Result<void, ChangeOfficeFailure>> {
+    const before = this.state;
+    if (before.status !== "ready") return err({ kind: "not_ready" });
+    const known = before.agentsByOffice[officeId]?.length ?? 0;
+    const closed = await this.closeOfficeFromBrowser.execute(officeId, known);
+    if (!closed.ok) {
+      if (isStaleChange(closed.error) && this.getState().status === "ready" && known === 0) {
+        await this.reconcile();
+      }
+      return closed;
+    }
+    const current = this.getState();
+    if (current.status === "loading") {
+      void this.load();
+    } else if (current.status === "ready") {
+      const { [officeId]: _closed, ...agentsByOffice } = current.agentsByOffice;
+      void _closed;
+      this.set({
+        ...current,
+        offices: current.offices.filter((office) => office.id !== officeId),
+        agentsByOffice,
+        focusedOfficeId: current.focusedOfficeId === officeId ? null : current.focusedOfficeId,
+      });
+    }
+    return closed;
   }
 
   /**

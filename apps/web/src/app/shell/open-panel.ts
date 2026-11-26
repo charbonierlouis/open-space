@@ -2,7 +2,7 @@
  * État d'ouverture des fenêtres de la coque : état d'UI pur, sans React ni navigateur.
  * Une seule fenêtre est ouverte à la fois (`null` : aucune).
  */
-export const PANEL_IDS = ["shop", "offices", "connection", "settings"] as const;
+export const PANEL_IDS = ["shop", "offices", "build", "connection", "settings"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 export type OpenPanel = PanelId | null;
 
@@ -17,12 +17,21 @@ export function panelReducer(_current: OpenPanel, action: PanelAction): OpenPane
   }
 }
 
-/** Titre et sous-titre de l'en-tête de chaque fenêtre. */
-export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string }> = {
-  shop: { title: "Boutique", subtitle: "Recrutez de nouveaux agents" },
-  offices: { title: "Bureaux", subtitle: "Organisez vos espaces de travail" },
-  connection: { title: "Connexion", subtitle: "Reliez Open Space à votre ordinateur" },
-  settings: { title: "Réglages", subtitle: "Personnalisez Open Space" },
+/** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */
+export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wide: boolean }> = {
+  shop: { title: "Boutique", subtitle: "Recrutez de nouveaux agents", wide: false },
+  offices: {
+    title: "Mes bureaux",
+    subtitle: "Un bureau = une équipe qui travaille sur un projet de votre ordinateur.",
+    wide: true,
+  },
+  build: {
+    title: "Construire une pièce",
+    subtitle: "Choisissez la taille, l'ambiance et l'emplacement de la nouvelle pièce.",
+    wide: true,
+  },
+  connection: { title: "Connexion", subtitle: "Reliez Open Space à votre ordinateur", wide: false },
+  settings: { title: "Réglages", subtitle: "Personnalisez Open Space", wide: false },
 };
 
 /** Raison pour laquelle la fenêtre ne peut pas être fermée maintenant, `undefined` si elle le peut. */

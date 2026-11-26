@@ -14,12 +14,12 @@ export function FocusedOfficePill() {
   return (
     <section
       aria-label="Bureau ciblé"
-      title={`Dossier de travail : ${focusedOffice.workingDirectory}`}
+      title={`Projet : ${focusedOffice.workingDirectory}`}
       className="flex max-w-full items-center gap-1 rounded-2xl bg-white py-1 pr-1 pl-4 text-sm shadow-[0_2px_12px_rgba(28,27,34,0.2)]"
     >
       <p className="min-w-0 truncate font-semibold text-[#1C1B22]">
         {focusedOfficeSummary(focusedOffice.name, agents, focusedOffice.seats)}
-        <span className="sr-only">. Dossier de travail : {focusedOffice.workingDirectory}</span>
+        <span className="sr-only">. Projet : {focusedOffice.workingDirectory}</span>
       </p>
       <button
         type="button"

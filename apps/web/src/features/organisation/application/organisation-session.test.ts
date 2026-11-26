@@ -928,7 +928,8 @@ describe("OrganisationSession — modifier et fermer un bureau (#44)", () => {
     expect(state.offices.map((office) => office.id)).toEqual(["a"]);
     expect(Object.keys(state.agentsByOffice)).toEqual(["a"]);
     expect(api.listOfficesCalls).toBe(1);
-    expect(selectFreeSlots(state).some((slot) => slot.x === 1 && slot.y === 0)).toBe(false);
+    // L'emplacement du bureau fermé redevient libre.
+    expect(selectFreeSlots(state).some((slot) => slot.x === 1 && slot.y === 0)).toBe(true);
   });
 
   it("revient à la vue d'ensemble quand le bureau fermé était ciblé, et garde un autre ciblage", async () => {
