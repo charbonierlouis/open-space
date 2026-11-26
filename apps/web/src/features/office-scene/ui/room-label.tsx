@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CanvasTexture, SRGBColorSpace, type Sprite, type SpriteMaterial } from "three";
-import { roomLabelHeight, roomLabelText } from "../domain/room-label";
+import {
+  ACTION_COMPACT_DIAMETER_PX,
+  ACTION_LABEL_SCALE,
+  LABEL_SCREEN_HEIGHT_PX,
+  roomLabelHeight,
+} from "../domain/room-label";
+import { setSpriteShown } from "./sprite-interaction";
 
 /** Hauteur de la pastille dans la texture (pixels) ; la largeur suit le texte. */
 const TEXTURE_HEIGHT_PX = 88;
@@ -17,22 +23,52 @@ interface LabelTexture {
   aspect: number;
 }
 
-/** Dessine la pastille du nom dans un canvas 2D (aucune police ni image à charger) ; `null` sans contexte 2D. */
-function drawLabel(text: string, focused: boolean): LabelTexture | null {
+/**
+ * Apparence de la pastille : normale, de la pièce ciblée, ou bouton d'action d'un emplacement libre
+ * (texte complet, ou pastille ronde « + » compacte).
+ */
+export type LabelStyle = "normal" | "focused" | "action" | "action-compact";
+
+/** Taille relative et ordre de dessin : les boutons des emplacements libres passent sous les noms. */
+const SCALES: Record<LabelStyle, number> = {
+  normal: 1,
+  focused: 1,
+  action: ACTION_LABEL_SCALE,
+  "action-compact": ACTION_COMPACT_DIAMETER_PX / LABEL_SCREEN_HEIGHT_PX,
+};
+const RENDER_ORDER: Record<LabelStyle, number> = {
+  normal: 10,
+  focused: 11,
+  action: 9,
+  "action-compact": 9,
+};
+
+const STYLES: Record<LabelStyle, { fill: string; text: string }> = {
+  normal: { fill: "rgba(255,255,255,0.94)", text: "#27272a" },
+  focused: { fill: "#18181b", text: "#ffffff" },
+  action: { fill: "#4F46E5", text: "#ffffff" },
+  "action-compact": { fill: "#4F46E5", text: "#ffffff" },
+};
+
+/** Dessine la pastille dans un canvas 2D (aucune police ni image à charger) ; `null` sans contexte 2D. */
+function drawLabel(text: string, style: LabelStyle): LabelTexture | null {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) return null;
-  context.font = FONT;
+  const compact = style === "action-compact";
+  // Pastille ronde « + » : un cercle, le glyphe plus grand que celui d'un texte.
+  const font = compact ? `700 ${1.2 * FONT_PX}px system-ui, sans-serif` : FONT;
+  context.font = font;
   const height = TEXTURE_HEIGHT_PX;
-  canvas.width = Math.ceil(context.measureText(text).width + 2 * PADDING_PX);
+  canvas.width = compact ? height : Math.ceil(context.measureText(text).width + 2 * PADDING_PX);
   canvas.height = height;
   // Le redimensionnement du canvas réinitialise le contexte.
-  context.font = FONT;
-  context.fillStyle = focused ? "#18181b" : "rgba(255,255,255,0.94)";
+  context.font = font;
+  context.fillStyle = STYLES[style].fill;
   context.beginPath();
   context.roundRect(0, 0, canvas.width, height, height / 2);
   context.fill();
-  context.fillStyle = focused ? "#ffffff" : "#27272a";
+  context.fillStyle = STYLES[style].text;
   context.textBaseline = "middle";
   context.textAlign = "center";
   context.fillText(text, canvas.width / 2, height / 2 + 2);
@@ -42,52 +78,62 @@ function drawLabel(text: string, focused: boolean): LabelTexture | null {
 }
 
 /**
- * Nom du bureau, en pastille toujours tournée vers la caméra, posée au-dessus du mur du fond (son
- * bas est à `position`, sans test de profondeur : jamais masquée par un mur). Sa taille à l'écran
+ * Étiquette en pastille toujours tournée vers la caméra (nom et postes d'une pièce, ou « Nouvelle
+ * pièce ici » d'un emplacement libre), son bas à `position`, sans test de profondeur : jamais masquée
+ * par un mur ou un meuble. Sa taille à l'écran
  * est constante : la caméra est orthographique, la hauteur dans la scène suit donc le zoom. Texte
  * brut dessiné sur un canvas : jamais interprété comme du HTML. La texture est créée et libérée
  * dans un même effet ; sans contexte 2D, la pastille reste invisible.
  */
 export function RoomLabel({
-  name,
-  focused,
+  text,
+  style = "normal",
   position,
 }: {
-  name: string;
-  focused: boolean;
+  /** Texte déjà composé (et coupé) par le domaine : dessiné tel quel. */
+  text: string;
+  style?: LabelStyle;
   position: [number, number, number];
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const sprite = useRef<Sprite>(null);
   const material = useRef<SpriteMaterial>(null);
   const aspect = useRef(1);
-  const text = roomLabelText(name);
+
+  // Masqué (et non cliquable) tant que la texture n'est pas dessinée : `visible` seul ne coupe pas le
+  // lancer de rayon (voir `setSpriteShown`).
+  useLayoutEffect(() => {
+    if (sprite.current) setSpriteShown(sprite.current, false);
+  }, []);
 
   useEffect(() => {
     const target = sprite.current;
     const spriteMaterial = material.current;
     if (!target || !spriteMaterial) return;
-    const label = drawLabel(text, focused);
+    const label = drawLabel(text, style);
     if (!label) return;
     aspect.current = label.aspect;
     spriteMaterial.map = label.texture;
     spriteMaterial.needsUpdate = true;
-    target.visible = true;
+    setSpriteShown(target, true);
     invalidate();
     return () => {
-      target.visible = false;
+      setSpriteShown(target, false);
       spriteMaterial.map = null;
       label.texture.dispose();
     };
-  }, [text, focused, invalidate]);
+  }, [text, style, invalidate]);
 
+  const scale = SCALES[style];
   useFrame(({ camera }) => {
-    const height = roomLabelHeight(camera.zoom);
-    sprite.current?.scale.set(aspect.current * height, height, 1);
+    const height = roomLabelHeight(camera.zoom) * scale;
+    const target = sprite.current;
+    if (!target) return;
+    target.scale.set(aspect.current * height, height, 1);
   });
 
   return (
-    <sprite ref={sprite} position={position} center={[0.5, 0]} renderOrder={10} visible={false}>
+    <sprite ref={sprite} position={position} center={[0.5, 0]} renderOrder={RENDER_ORDER[style]}>
       <spriteMaterial ref={material} transparent depthTest={false} toneMapped={false} />
     </sprite>
   );

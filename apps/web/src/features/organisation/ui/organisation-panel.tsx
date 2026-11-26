@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import type { FloorSlot } from "../domain/floor-slot";
 import { CreateOfficeForm } from "./create-office-form";
 import { useOrganisation } from "./organisation-provider";
 import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE, headcountLabel } from "./organisation-view";
@@ -10,19 +11,52 @@ const btn =
 const outline = `${btn} border border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800`;
 
 /**
- * Contenu de la fenêtre « Bureaux » : liste, bureau ciblé, création, et repli quand les données
- * sont indisponibles. (Le recrutement vit dans la fenêtre « Boutique ».)
+ * Contenu de la fenêtre « Bureaux » : liste, bureau ciblé, création (ouverte d'emblée si `createAt`
+ * présélectionne un emplacement), et repli quand les données sont indisponibles. (Le recrutement vit dans la fenêtre « Boutique ».)
  */
-export function OrganisationPanel() {
+export function OrganisationPanel({
+  createAt = null,
+  onSlotConsumed,
+}: {
+  createAt?: FloorSlot | null;
+  /** L'emplacement présélectionné a servi (création, refus) ou a été écarté : ne plus le redonner. */
+  onSlotConsumed?: () => void;
+}) {
   const { status, offices, agentsByOffice, focusedOffice, focusOffice, showFloor, reload } =
     useOrganisation();
-  const [creating, setCreating] = useState(false);
+  // « Nouvelle pièce ici » (scène) ouvre la fenêtre avec le formulaire déjà ouvert sur l'emplacement.
+  const [creating, setCreating] = useState(createAt !== null);
+  // Venu de la scène : fixé à l'ouverture (la disposition ne bouge pas quand l'emplacement est consommé).
+  const [fromScene] = useState(createAt !== null);
   const uid = useId();
   const focusedAgents = focusedOffice ? (agentsByOffice[focusedOffice.id] ?? []) : [];
+
+  const createSection = status === "ready" && (
+    <div>
+      <button
+        type="button"
+        aria-expanded={creating}
+        aria-controls={`${uid}-create`}
+        onClick={() => {
+          // Masquer le formulaire abandonne l'emplacement présélectionné : il ne resservira pas.
+          if (creating) onSlotConsumed?.();
+          setCreating((open) => !open);
+        }}
+        className={outline}
+      >
+        {creating ? "Masquer le formulaire" : "Nouveau bureau"}
+      </button>
+      <div id={`${uid}-create`} hidden={!creating} className="mt-3">
+        {creating && <CreateOfficeForm slot={createAt} onSlotConsumed={onSlotConsumed} />}
+      </div>
+    </div>
+  );
 
   return (
     <section aria-label="Bureaux" className="text-left">
       <div className="flex flex-col gap-3">
+        {/* Venu de « Nouvelle pièce ici » : le formulaire passe avant la liste, il est visible d'emblée. */}
+        {fromScene && createSection}
         {status === "loading" && (
           <p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">
             Chargement des bureaux…
@@ -107,22 +141,7 @@ export function OrganisationPanel() {
           </nav>
         )}
 
-        {status === "ready" && (
-          <div>
-            <button
-              type="button"
-              aria-expanded={creating}
-              aria-controls={`${uid}-create`}
-              onClick={() => setCreating((open) => !open)}
-              className={outline}
-            >
-              {creating ? "Masquer le formulaire" : "Nouveau bureau"}
-            </button>
-            <div id={`${uid}-create`} hidden={!creating} className="mt-3">
-              {creating && <CreateOfficeForm />}
-            </div>
-          </div>
-        )}
+        {!fromScene && createSection}
       </div>
     </section>
   );

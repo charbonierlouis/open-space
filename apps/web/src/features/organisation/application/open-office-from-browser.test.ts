@@ -50,7 +50,12 @@ describe("OpenOfficeFromBrowser", () => {
       await new OpenOfficeFromBrowser(api).execute({ ...draft, slot: { x: 0, y: 0 } }),
     ).toEqual({
       ok: false,
-      error: { kind: "rejected", message: "Cet emplacement est déjà occupé.", field: "slot" },
+      error: {
+        kind: "rejected",
+        code: "slot_taken",
+        message: "Cet emplacement est déjà occupé.",
+        field: "slot",
+      },
     });
   });
 
@@ -77,7 +82,7 @@ describe("OpenOfficeFromBrowser", () => {
     };
     expect(await new OpenOfficeFromBrowser(api).execute(draft)).toEqual({
       ok: false,
-      error: { kind: "rejected", message: "Le nom est déjà pris.", field: "name" },
+      error: { kind: "rejected", code: "invalid", message: "Le nom est déjà pris.", field: "name" },
     });
   });
 
@@ -86,7 +91,7 @@ describe("OpenOfficeFromBrowser", () => {
     api.createFailure = { kind: "rejected", code: "bad_request", message: "Requête invalide." };
     expect(await new OpenOfficeFromBrowser(api).execute(draft)).toEqual({
       ok: false,
-      error: { kind: "rejected", message: "Requête invalide." },
+      error: { kind: "rejected", code: "bad_request", message: "Requête invalide." },
     });
   });
 

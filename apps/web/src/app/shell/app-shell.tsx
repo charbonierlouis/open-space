@@ -7,6 +7,7 @@ import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-
 import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status-panel";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
+import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
 import { FocusedOfficePill } from "@/features/organisation/ui/focused-office-pill";
 import { OrganisationPanel } from "@/features/organisation/ui/organisation-panel";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
@@ -34,12 +35,20 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
 };
 
-function PanelContent({ panel }: { panel: PanelId }) {
+function PanelContent({
+  panel,
+  createAt,
+  onSlotConsumed,
+}: {
+  panel: PanelId;
+  createAt: FloorSlot | null;
+  onSlotConsumed: () => void;
+}) {
   switch (panel) {
     case "shop":
       return <RecruitmentAgency />;
     case "offices":
-      return <OrganisationPanel />;
+      return <OrganisationPanel createAt={createAt} onSlotConsumed={onSlotConsumed} />;
     case "connection":
       return <BridgeStatusPanel />;
     case "settings":
@@ -57,13 +66,24 @@ export function AppShell() {
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  // Emplacement choisi par « Nouvelle pièce ici » : présélectionné dans la fenêtre Bureaux.
+  const [createAt, setCreateAt] = useState<FloorSlot | null>(null);
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
 
   const open = (panel: PanelId) => (event: MouseEvent<HTMLElement>) => {
     setTrigger(event.currentTarget);
+    setCreateAt(null);
     dispatch({ type: "open", panel });
+  };
+
+  // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
+  // est le bouton Bureaux). La création complète viendra avec #44 ; ici, le formulaire existant.
+  const createOfficeAt = (slot: FloorSlot) => {
+    setTrigger(officesRef.current);
+    setCreateAt(slot);
+    dispatch({ type: "open", panel: "offices" });
   };
 
   // Premier lancement sans token : la fenêtre de connexion s'ouvre une fois par session d'onglet ;
@@ -98,7 +118,7 @@ export function AppShell() {
 
   return (
     <>
-      <OfficeFloor cameraCommands={commands} />
+      <OfficeFloor cameraCommands={commands} onCreateAt={createOfficeAt} />
       <ShellHeader
         pillRef={pillRef}
         announceConnection={announcementHost(openPanel) === "header"}
@@ -133,11 +153,18 @@ export function AppShell() {
           subtitle={view.subtitle}
           icon={icon.icon}
           iconClassName={icon.className}
-          onClose={() => dispatch({ type: "close" })}
+          onClose={() => {
+            setCreateAt(null);
+            dispatch({ type: "close" });
+          }}
           closeBlockedReason={blockedReason}
           liveRegion={<ConnectionAnnouncer />}
         >
-          <PanelContent panel={openPanel} />
+          <PanelContent
+            panel={openPanel}
+            createAt={createAt}
+            onSlotConsumed={() => setCreateAt(null)}
+          />
         </ModalWindow>
       )}
     </>

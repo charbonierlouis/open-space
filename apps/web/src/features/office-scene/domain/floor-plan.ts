@@ -1,9 +1,18 @@
+import { DEFAULT_ROOM_AMBIANCE, type RoomAmbiance } from "./ambiance-furniture";
+import {
+  cellCenter,
+  slotsFootprint,
+  type CellSlot,
+  type Footprint,
+  CELL_DEPTH,
+  CELL_WIDTH,
+  WALL_HEIGHT,
+} from "./building-grid";
 import { DEFAULT_SEATS } from "./default-office";
-import { computeOfficeLayout, type Workstation } from "./office-layout";
+import { clampWorkstationCount, computeOfficeLayout, type Workstation } from "./office-layout";
 import type { RoomDimensions } from "./room";
 
-/** Écart entre deux pièces voisines de l'étage (unités de scène) : de quoi voir les murs de chacune. */
-export const ROOM_GAP = 3;
+export type { Footprint } from "./building-grid";
 
 /** Agent assis à un poste : seul ce que la scène en affiche (identité et couleur du marqueur). */
 export interface RoomOccupant {
@@ -14,12 +23,15 @@ export interface RoomOccupant {
 /**
  * Modèle d'entrée de la scène : un bureau à afficher. Défini ici (et non importé d'Organisation)
  * car les bounded contexts sont étanches ; la composition dans `src/app` traduit l'un en l'autre.
- * `occupants` est dans l'ordre de recrutement : ils prennent les postes dans cet ordre.
+ * `slot` est la cellule de la pièce sur la grille de l'étage ; `occupants` est dans l'ordre de
+ * recrutement : ils prennent les postes dans cet ordre.
  */
 export interface OfficeRoomInput {
   id: string;
   name: string;
   seats: number;
+  slot: CellSlot;
+  ambiance: RoomAmbiance;
   occupants: readonly RoomOccupant[];
 }
 
@@ -32,84 +44,77 @@ export interface PlacedRoom {
   /** `null` pour le bureau par défaut (repli sans données) : non sélectionnable. */
   officeId: string | null;
   name: string;
+  slot: CellSlot;
+  ambiance: RoomAmbiance;
   /** Centre de la pièce, au sol. */
   center: { x: number; z: number };
+  /** Toujours la taille de la cellule : toutes les pièces ont la même. */
   room: RoomDimensions;
+  /** Nombre de postes affichés. */
+  seats: number;
+  /** Postes occupés (au plus `seats`). */
+  occupied: number;
   workstations: PlacedWorkstation[];
 }
 
-/** Emprise rectangulaire (plan XZ). */
-export interface Footprint {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
+/** Cellule libre proposée autour du bâtiment (« Nouvelle pièce ici »). */
+export interface FreeCell {
+  slot: CellSlot;
+  center: { x: number; z: number };
 }
 
 export interface FloorPlan {
   rooms: PlacedRoom[];
-  /** Emprise de l'étage entier, centrée sur l'origine. */
+  freeCells: FreeCell[];
+  /** Emprise du bâtiment (cellules occupées et libres affichées), centrée sur l'origine. */
   footprint: Footprint;
 }
 
-const maxOf = (values: readonly number[]) => values.reduce((a, b) => Math.max(a, b), 0);
+const ROOM_DIMENSIONS: RoomDimensions = {
+  width: CELL_WIDTH,
+  depth: CELL_DEPTH,
+  wallHeight: WALL_HEIGHT,
+};
+
+/** Bureau à placer : un bureau stocké, ou le bureau par défaut (sans identifiant). */
+type RoomSource = Omit<OfficeRoomInput, "id"> & { id: string | null };
+
+const DEFAULT_INPUT: RoomSource = {
+  id: null,
+  name: "",
+  seats: DEFAULT_SEATS,
+  slot: { x: 0, y: 0 },
+  ambiance: DEFAULT_ROOM_AMBIANCE,
+  occupants: [],
+};
 
 /**
- * Disposition de l'étage : les pièces en grille (≈ carrée, remplie ligne par ligne dans l'ordre
- * reçu), chaque pièce centrée dans sa cellule, colonnes et rangées séparées de `ROOM_GAP`. Le
- * tout est recentré sur l'origine. Sans bureau : le bureau par défaut (`DEFAULT_SEATS`).
+ * Disposition de l'étage : chaque pièce à son emplacement (`cellCenter`, voir `building-grid`),
+ * remplissant sa cellule ; les voisines sont donc collées. Les cellules libres (`freeSlots`) sont
+ * placées sur la même grille. Le tout est translaté pour que l'emprise (pièces + cellules libres)
+ * soit centrée sur l'origine (le soleil, la caméra et ses plans de clipping en dépendent). Sans
+ * bureau : le bureau par défaut, sans cellule libre (ce n'est pas une vraie pièce).
  */
-export function computeFloorPlan(inputs: readonly OfficeRoomInput[]): FloorPlan {
-  const entries =
-    inputs.length > 0
-      ? inputs.map((input) => ({ input, layout: computeOfficeLayout({ seats: input.seats }) }))
-      : [
-          {
-            input: { id: null, name: "", seats: DEFAULT_SEATS, occupants: [] },
-            layout: computeOfficeLayout({ seats: DEFAULT_SEATS }),
-          },
-        ];
+export function computeFloorPlan(
+  inputs: readonly OfficeRoomInput[],
+  freeSlots: readonly CellSlot[] = [],
+): FloorPlan {
+  const rooms: readonly RoomSource[] = inputs.length > 0 ? inputs : [DEFAULT_INPUT];
+  const free = inputs.length > 0 ? freeSlots : [];
 
-  const columns = Math.ceil(Math.sqrt(entries.length));
-  const rowCount = Math.ceil(entries.length / columns);
-  const columnWidths = Array.from({ length: columns }, (_, c) =>
-    maxOf(entries.filter((_, i) => i % columns === c).map((e) => e.layout.room.width)),
-  );
-  const rowDepths = Array.from({ length: rowCount }, (_, r) =>
-    maxOf(entries.filter((_, i) => Math.floor(i / columns) === r).map((e) => e.layout.room.depth)),
-  );
-  // Origine (bord min) de chaque colonne / rangée.
-  const columnStarts: number[] = [];
-  columnWidths.reduce((x, width, c) => ((columnStarts[c] = x), x + width + ROOM_GAP), 0);
-  const rowStarts: number[] = [];
-  rowDepths.reduce((z, depth, r) => ((rowStarts[r] = z), z + depth + ROOM_GAP), 0);
+  const raw = slotsFootprint([...rooms.map((r) => r.slot), ...free])!;
+  const shiftX = (raw.minX + raw.maxX) / 2;
+  const shiftZ = (raw.minZ + raw.maxZ) / 2;
+  const centerOf = (slot: CellSlot) => {
+    const center = cellCenter(slot);
+    return { x: center.x - shiftX, z: center.z - shiftZ };
+  };
 
-  const raw = entries.map(({ input, layout }, index) => {
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    return {
-      input,
-      layout,
-      x: columnStarts[column]! + columnWidths[column]! / 2,
-      z: rowStarts[row]! + rowDepths[row]! / 2,
-    };
-  });
-
-  const minX = Math.min(...raw.map((r) => r.x - r.layout.room.width / 2));
-  const maxX = Math.max(...raw.map((r) => r.x + r.layout.room.width / 2));
-  const minZ = Math.min(...raw.map((r) => r.z - r.layout.room.depth / 2));
-  const maxZ = Math.max(...raw.map((r) => r.z + r.layout.room.depth / 2));
-  const shiftX = (minX + maxX) / 2;
-  const shiftZ = (minZ + maxZ) / 2;
-
-  const rooms = raw.map(({ input, layout, x, z }): PlacedRoom => {
-    const center = { x: x - shiftX, z: z - shiftZ };
-    return {
-      officeId: input.id,
-      name: input.name,
-      center,
-      room: layout.room,
-      workstations: layout.workstations.map((workstation, index) => ({
+  return {
+    rooms: rooms.map((input): PlacedRoom => {
+      const center = centerOf(input.slot);
+      const layout = computeOfficeLayout({ seats: input.seats });
+      const workstations = layout.workstations.map((workstation, index) => ({
         ...workstation,
         id: `${input.id ?? "default"}:${workstation.id}`,
         position: {
@@ -117,17 +122,25 @@ export function computeFloorPlan(inputs: readonly OfficeRoomInput[]): FloorPlan 
           z: center.z + workstation.position.z,
         },
         occupant: input.occupants[index] ?? null,
-      })),
-    };
-  });
-
-  return {
-    rooms,
+      }));
+      return {
+        officeId: input.id,
+        name: input.name,
+        slot: input.slot,
+        ambiance: input.ambiance,
+        center,
+        room: ROOM_DIMENSIONS,
+        seats: clampWorkstationCount(input.seats),
+        occupied: workstations.filter((w) => w.occupant !== null).length,
+        workstations,
+      };
+    }),
+    freeCells: free.map((slot) => ({ slot, center: centerOf(slot) })),
     footprint: {
-      minX: minX - shiftX,
-      maxX: maxX - shiftX,
-      minZ: minZ - shiftZ,
-      maxZ: maxZ - shiftZ,
+      minX: raw.minX - shiftX,
+      maxX: raw.maxX - shiftX,
+      minZ: raw.minZ - shiftZ,
+      maxZ: raw.maxZ - shiftZ,
     },
   };
 }

@@ -10,7 +10,13 @@ import type { OrganisationApi } from "./organisation-api";
 /** Échec d'ouverture d'un bureau, affichable par le formulaire. */
 export type OpenOfficeFailure =
   | { readonly kind: "invalid"; readonly errors: OfficeDraftErrors }
-  | { readonly kind: "rejected"; readonly message: string; readonly field?: string }
+  | {
+      readonly kind: "rejected";
+      /** Code métier du refus (ex. `slot_taken`, `slot_not_adjacent`). */
+      readonly code: string;
+      readonly message: string;
+      readonly field?: string;
+    }
   | { readonly kind: "unavailable" }
   /** Les données ne sont pas prêtes (chargement, indisponibles) : aucun appel n'a été fait. */
   | { readonly kind: "not_ready" };
@@ -31,6 +37,7 @@ export class OpenOfficeFromBrowser {
     if (failure.kind === "unavailable") return err(failure);
     return err({
       kind: "rejected",
+      code: failure.code,
       message: failure.message,
       ...(failure.field === undefined ? {} : { field: failure.field }),
     });

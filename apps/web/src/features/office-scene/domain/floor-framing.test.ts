@@ -4,13 +4,16 @@ import { computeFloorPlan, type OfficeRoomInput } from "./floor-plan";
 import { computeFraming, framingAreaKey } from "./floor-framing";
 
 const viewport = { width: 1280, height: 800 };
-const input = (id: string, seats: number): OfficeRoomInput => ({
+const input = (id: string, seats: number, x = 0, y = 0): OfficeRoomInput => ({
   id,
   name: id,
   seats,
+  slot: { x, y },
+  ambiance: "light_wood",
   occupants: [],
 });
-const plan = computeFloorPlan([input("a", 6), input("b", 4), input("c", 3)]);
+// Un L : a (0,0), b (1,0), c (1,1).
+const plan = computeFloorPlan([input("a", 6, 0, 0), input("b", 4, 1, 0), input("c", 3, 1, 1)]);
 
 describe("computeFraming : vue d'ensemble", () => {
   it("cible le centre de l'étage et borne le pan à son emprise", () => {
@@ -82,9 +85,12 @@ describe("computeFraming : bureau ciblé", () => {
 describe("framingAreaKey (clé de disposition pour décider du recadrage)", () => {
   const rebuilt = (occupantColor?: string) =>
     computeFloorPlan([
-      { ...input("a", 6), occupants: occupantColor ? [{ id: "x", color: occupantColor }] : [] },
-      input("b", 4),
-      input("c", 3),
+      {
+        ...input("a", 6, 0, 0),
+        occupants: occupantColor ? [{ id: "x", color: occupantColor }] : [],
+      },
+      input("b", 4, 1, 0),
+      input("c", 3, 1, 1),
     ]);
 
   it("est identique pour un plan reconstruit à contenu égal (nouvelles références)", () => {
@@ -98,15 +104,54 @@ describe("framingAreaKey (clé de disposition pour décider du recadrage)", () =
   });
 
   it("change avec un bureau ajouté, un bureau redimensionné ou un autre bureau ciblé", () => {
-    const more = computeFloorPlan([input("a", 6), input("b", 4), input("c", 3), input("d", 6)]);
-    const resized = computeFloorPlan([input("a", 6), input("b", 4), input("c", 6)]);
+    const more = computeFloorPlan([
+      input("a", 6, 0, 0),
+      input("b", 4, 1, 0),
+      input("c", 3, 1, 1),
+      input("d", 6, 2, 0),
+    ]);
     expect(framingAreaKey(more, null)).not.toBe(framingAreaKey(plan, null));
-    expect(framingAreaKey(resized, null)).not.toBe(framingAreaKey(plan, null));
     expect(framingAreaKey(plan, "a")).not.toBe(framingAreaKey(plan, "b"));
     expect(framingAreaKey(plan, "a")).not.toBe(framingAreaKey(plan, null));
   });
 
   it("un identifiant inconnu vaut la vue d'ensemble", () => {
     expect(framingAreaKey(plan, "inconnu")).toBe(framingAreaKey(plan, null));
+  });
+
+  it("change quand un emplacement libre agrandit l'emprise affichée", () => {
+    const withFree = computeFloorPlan(
+      [input("a", 6, 0, 0), input("b", 4, 1, 0), input("c", 3, 1, 1)],
+      [{ x: 2, y: 0 }],
+    );
+    expect(framingAreaKey(withFree, null)).not.toBe(framingAreaKey(plan, null));
+  });
+});
+
+describe("computeFraming : emprise réelle du bâtiment", () => {
+  it("la vue d'ensemble cadre les cellules occupées et les cellules libres affichées", () => {
+    const rooms = [input("a", 6, 0, 0), input("b", 4, 1, 0)];
+    const alone = computeFraming(computeFloorPlan(rooms), null, viewport);
+    const withFree = computeFraming(
+      computeFloorPlan(rooms, [
+        { x: 2, y: 0 },
+        { x: 0, y: -1 },
+      ]),
+      null,
+      viewport,
+    );
+    expect(withFree.zoom).toBeLessThan(alone.zoom);
+    expect(withFree.bounds.pan.maxX - withFree.bounds.pan.minX).toBeGreaterThan(
+      alone.bounds.pan.maxX - alone.bounds.pan.minX,
+    );
+  });
+
+  it("le cadrage d'une pièce est celui de sa cellule, avec ou sans voisines", () => {
+    const solo = computeFraming(computeFloorPlan([input("a", 6, 0, 0)]), "a", viewport);
+    const crowded = computeFraming(plan, "a", viewport);
+    expect(crowded.zoom).toBeCloseTo(solo.zoom);
+    expect(crowded.bounds.pan.maxX - crowded.bounds.pan.minX).toBeCloseTo(
+      solo.bounds.pan.maxX - solo.bounds.pan.minX,
+    );
   });
 });

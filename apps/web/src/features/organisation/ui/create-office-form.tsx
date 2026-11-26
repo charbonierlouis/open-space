@@ -3,11 +3,15 @@
 import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { flushSync } from "react-dom";
 import { MAX_NAME_LENGTH } from "../domain/entity";
+import { nearestFreeSlot, type FloorSlot } from "../domain/floor-slot";
 import { MAX_SEATS, MIN_SEATS, type OfficeDraftErrors, type OfficeField } from "../domain/office";
 import {
   DEFAULT_FORM,
   describeOpenFailure,
   draftFromForm,
+  refusedSlot,
+  slotAfterOpen,
+  slotLabel,
   type OfficeForm,
 } from "./organisation-view";
 import { useOrganisation } from "./organisation-provider";
@@ -18,15 +22,38 @@ const input =
 const FIELD_ORDER: readonly OfficeField[] = ["name", "workingDirectory", "seats"];
 const errorText = "mt-1 text-xs text-red-700 dark:text-red-400";
 
-/** Formulaire de création d'un bureau : nom, dossier de travail, nombre de postes. */
-export function CreateOfficeForm() {
-  const { status, openOffice } = useOrganisation();
+/**
+ * Formulaire de création d'un bureau : nom, dossier de travail, nombre de postes. `slot` : emplacement
+ * présélectionné (« Nouvelle pièce ici », affiché en lecture seule) ; sans lui, premier emplacement libre.
+ * Il sert une seule fois : consommé par la création, ou abandonné après un refus d'emplacement (le
+ * serveur choisit alors) ; `onSlotConsumed` le signale à l'appelant, qui ne doit plus le redonner.
+ */
+export function CreateOfficeForm({
+  slot: requested = null,
+  onSlotConsumed,
+}: {
+  slot?: FloorSlot | null;
+  onSlotConsumed?: () => void;
+}) {
+  const { status, offices, openOffice } = useOrganisation();
   const uid = useId();
   const [form, setForm] = useState<OfficeForm>(DEFAULT_FORM);
   const [fieldErrors, setFieldErrors] = useState<OfficeDraftErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // L'emplacement présélectionné sert une seule fois : une fois la pièce créée, il est pris.
+  const [chosen, setSlot] = useState(requested);
+  // Cellule refusée (prise entre-temps) : l'emplacement libre le plus proche est proposé à sa place,
+  // calculé sur la liste relue par la session après le refus.
+  const [refused, setRefused] = useState<FloorSlot | null>(null);
+  const nearest = refused
+    ? nearestFreeSlot(
+        offices.map((office) => office.slot),
+        refused,
+      )
+    : null;
+  const slot = nearest ?? chosen;
 
   const set = (field: keyof OfficeForm) => (value: string) =>
     setForm((current) => ({ ...current, [field]: value }));
@@ -35,7 +62,11 @@ export function CreateOfficeForm() {
     event.preventDefault();
     setPending(true);
     setCreated(null);
-    const result = await openOffice(draftFromForm(form));
+    const result = await openOffice(draftFromForm(form, slot));
+    const remaining = slotAfterOpen(slot, result);
+    if (slot && !remaining) onSlotConsumed?.();
+    setSlot(remaining);
+    setRefused(refusedSlot(slot, result));
     if (result.ok) {
       setPending(false);
       setFieldErrors({});
@@ -95,6 +126,14 @@ export function CreateOfficeForm() {
   return (
     <form onSubmit={submit} noValidate aria-label="Créer un bureau">
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-3 border-0 p-0">
+        {slot && (
+          <p
+            data-testid="create-office-slot"
+            className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+          >
+            {slotLabel(slot, { nearest: nearest !== null })}
+          </p>
+        )}
         {field("name", "Nom du bureau", {
           type: "text",
           autoComplete: "off",

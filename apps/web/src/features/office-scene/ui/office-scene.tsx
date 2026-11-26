@@ -8,6 +8,7 @@ import { orbitPosition } from "../domain/camera-bounds";
 import type { CameraCommandChannel } from "../domain/camera-commands";
 import { stepZoom, zoomBase } from "../domain/camera-zoom";
 import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "../domain/camera-clipping";
+import { flushInertia } from "./controls-inertia";
 import { createPanKeeper } from "../domain/pan-keeper";
 import {
   createTransitionStep,
@@ -17,13 +18,16 @@ import {
   type ZoomRange,
 } from "../domain/camera-transition";
 import { computeShadowFrustum } from "../domain/shadow-frustum";
+import type { CellSlot } from "../domain/building-grid";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
-import { BoxInstances } from "./box-instances";
-import { PlacedRoomView } from "./room";
-import { buildWorkstationBoxes } from "./workstation-boxes";
+import { zoomBucket, zoomOfBucket } from "../domain/room-label";
+import { PrimitiveInstances } from "./primitive-instances";
+import { FreeCellView, PlacedRoomView } from "./room";
+import { buildScenePrimitives } from "./scene-primitives";
 
 const NO_ROOMS: readonly OfficeRoomInput[] = [];
+const NO_SLOTS: readonly CellSlot[] = [];
 
 export interface OfficeSceneProps {
   /** Bureaux à afficher, une pièce chacun ; vide : le bureau par défaut. Mémoïsé par l'appelant. */
@@ -32,6 +36,10 @@ export interface OfficeSceneProps {
   focusedOfficeId?: string | null;
   /** Clic sur une pièce de la scène. */
   onSelectOffice?: (officeId: string) => void;
+  /** Emplacements libres autour du bâtiment, affichés en pointillés ; mémoïsé par l'appelant. */
+  freeSlots?: readonly CellSlot[];
+  /** Clic sur « Nouvelle pièce ici » d'un emplacement libre. */
+  onCreateAt?: (slot: CellSlot) => void;
   /** Canal des commandes de caméra (zoom +/−, tout l'étage), émises par les boutons de la page. */
   cameraCommands?: CameraCommandChannel;
 }
@@ -151,6 +159,14 @@ function CameraRig({
     if (!controls) return;
     const { target, zoom } = framingRef.current;
     const { camera, invalidate } = getState();
+    // Le reste d'inertie d'un pan en cours est vidé avant de poser la cible : sinon il la pousserait
+    // encore après le recadrage. `update()` émet `change` : pas de correction de pan pendant ce temps.
+    placing.current = true;
+    try {
+      flushInertia(controls);
+    } finally {
+      placing.current = false;
+    }
     if (placed.current && !prefersReducedMotion()) {
       animating.current = true;
       elapsed.current = 0;
@@ -316,16 +332,38 @@ function Sun({ plan }: { plan: FloorPlan }) {
   );
 }
 
+/**
+ * Zoom de la caméra, mis à jour en état React seulement quand il franchit un seuil (`zoomBucket`) :
+ * les étiquettes et boutons se recomposent à ces seuils, pas à chaque image (rien alloué par image).
+ */
+function useZoomThreshold(): number {
+  const getState = useThree((state) => state.get);
+  const [bucket, setBucket] = useState(() => zoomBucket(getState().camera.zoom));
+  const current = useRef(bucket);
+  useFrame(({ camera, invalidate }) => {
+    const next = zoomBucket(camera.zoom);
+    if (next === current.current) return;
+    current.current = next;
+    setBucket(next);
+    invalidate();
+  });
+  return zoomOfBucket(bucket);
+}
+
 function Floor({
   rooms,
+  freeSlots,
   focusedOfficeId,
   onSelectOffice,
+  onCreateAt,
   cameraCommands,
-}: Omit<Required<OfficeSceneProps>, "cameraCommands"> & { cameraCommands?: CameraCommandChannel }) {
-  const plan = useMemo(() => computeFloorPlan(rooms), [rooms]);
-  const boxes = useMemo(
-    () => plan.rooms.flatMap((placed) => buildWorkstationBoxes(placed.workstations)),
-    [plan],
+}: Required<Omit<OfficeSceneProps, "cameraCommands">> & { cameraCommands?: CameraCommandChannel }) {
+  const plan = useMemo(() => computeFloorPlan(rooms, freeSlots), [rooms, freeSlots]);
+  const zoom = useZoomThreshold();
+  // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
+  const primitives = useMemo(
+    () => buildScenePrimitives(plan, focusedOfficeId),
+    [plan, focusedOfficeId],
   );
 
   return (
@@ -337,15 +375,23 @@ function Floor({
         return (
           <PlacedRoomView
             key={officeId ?? "default"}
-            room={placed.room}
-            center={placed.center}
-            name={placed.name}
+            room={placed}
             focused={officeId !== null && officeId === focusedOfficeId}
+            zoom={zoom}
             onSelect={officeId === null ? undefined : () => onSelectOffice(officeId)}
           />
         );
       })}
-      <BoxInstances boxes={boxes} />
+      {plan.freeCells.map((cell) => (
+        <FreeCellView
+          key={`${cell.slot.x},${cell.slot.y}`}
+          cell={cell}
+          room={plan.rooms[0]!.room}
+          zoom={zoom}
+          onCreate={() => onCreateAt(cell.slot)}
+        />
+      ))}
+      <PrimitiveInstances primitives={primitives} />
       <StaticShadows plan={plan} />
       <CameraRig plan={plan} focusedOfficeId={focusedOfficeId} cameraCommands={cameraCommands} />
     </>
@@ -371,8 +417,10 @@ const INITIAL_CAMERA_POSITION = orbitPosition(
  */
 export function OfficeScene({
   rooms = NO_ROOMS,
+  freeSlots = NO_SLOTS,
   focusedOfficeId = null,
   onSelectOffice = noop,
+  onCreateAt = noop,
   cameraCommands,
 }: OfficeSceneProps) {
   return (
@@ -386,8 +434,10 @@ export function OfficeScene({
       <color attach="background" args={[SCENE_BACKGROUND]} />
       <Floor
         rooms={rooms}
+        freeSlots={freeSlots}
         focusedOfficeId={focusedOfficeId}
         onSelectOffice={onSelectOffice}
+        onCreateAt={onCreateAt}
         cameraCommands={cameraCommands}
       />
     </Canvas>
