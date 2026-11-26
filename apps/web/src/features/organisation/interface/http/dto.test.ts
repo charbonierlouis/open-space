@@ -5,7 +5,7 @@ import {
   officeFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
-import { activityDto, agentDto, officeDto, taskDto } from "./dto";
+import { activityDto, agentDto, officeDto, slotDto, taskDto } from "./dto";
 
 describe("DTO JSON", () => {
   it("expose un bureau avec horodatages en ms", () => {
@@ -14,9 +14,16 @@ describe("DTO JSON", () => {
       name: "Open Space",
       workingDirectory: "open-space",
       seats: 3,
+      slot: { x: 0, y: 0 },
+      ambiance: "light_wood",
       createdAt: 5,
       updatedAt: 9,
     });
+  });
+
+  it("expose un emplacement { x, y } (copie, aucun autre champ)", () => {
+    const slot = { x: 2, y: -1, extra: true } as { x: number; y: number };
+    expect(slotDto(slot)).toEqual({ x: 2, y: -1 });
   });
 
   it("expose un agent (outils copiés, apparence)", () => {

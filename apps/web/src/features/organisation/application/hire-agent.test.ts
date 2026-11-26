@@ -98,7 +98,10 @@ describe("HireAgent", () => {
   it("n'applique l'unicité qu'au bureau cible et laisse les agents sans bureau inchangés", async () => {
     const world = createOrganisationWorld();
     await world.put({
-      offices: [officeFixture({ id: "office-1" }), officeFixture({ id: "office-2" })],
+      offices: [
+        officeFixture({ id: "office-1" }),
+        officeFixture({ id: "office-2", slot: { x: 1, y: 0 } }),
+      ],
       agents: [agentFixture({ id: "a1", officeId: "office-1", name: "ada" })],
     });
     const hire = new HireAgent(...world.deps);

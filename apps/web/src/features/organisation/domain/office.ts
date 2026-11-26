@@ -3,8 +3,10 @@ import {
   MIN_OFFICE_SEATS,
   type Office as SharedOffice,
 } from "@open-space/shared/domain";
+import { DEFAULT_AMBIANCE, parseAmbiance, type Ambiance } from "./ambiance";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
+import { chooseSlot, floorSlot, type FloorSlot } from "./floor-slot";
 import { err, ok, type Result } from "./result";
 import { normalizeWorkingDirectory } from "./working-directory";
 
@@ -12,15 +14,36 @@ import { normalizeWorkingDirectory } from "./working-directory";
 export const MIN_SEATS = MIN_OFFICE_SEATS;
 export const MAX_SEATS = MAX_OFFICE_SEATS;
 
-export type Office = Readonly<SharedOffice> & Timestamps;
+/**
+ * Bureau : les champs du shared kernel, plus son emplacement sur l'étage et son ambiance (propres à
+ * l'app web : le bridge ne les connaît pas). Deux bureaux n'occupent jamais le même emplacement.
+ */
+export type Office = Readonly<SharedOffice> &
+  Timestamps & {
+    readonly slot: FloorSlot;
+    readonly ambiance: Ambiance;
+  };
 
+/**
+ * Saisie d'un bureau. `slot` et `ambiance` sont facultatifs : sans `slot`, le bureau prend le premier
+ * emplacement libre ; sans `ambiance`, le parquet clair. Ils sont validés comme le reste.
+ */
 export interface OfficeDraft {
   readonly name: string;
   readonly workingDirectory: string;
   readonly seats: number;
+  readonly slot?: { readonly x: number; readonly y: number };
+  readonly ambiance?: string;
 }
 
-type Fields = Pick<Office, "name" | "workingDirectory" | "seats">;
+/**
+ * Champs modifiables d'un bureau existant. L'emplacement n'en fait pas partie : déplacer une pièce
+ * est hors périmètre (#42), le type l'interdit.
+ */
+export type OfficeChanges = Partial<Omit<OfficeDraft, "slot">>;
+
+type Fields = Pick<Office, "name" | "workingDirectory" | "seats"> &
+  Partial<Pick<Office, "ambiance">>;
 
 function validateName(raw: string): Result<string, OrganisationError> {
   const name = raw.trim();
@@ -40,7 +63,7 @@ function validateSeats(seats: number): Result<number, OrganisationError> {
   return ok(seats);
 }
 
-function validateFields(draft: Partial<OfficeDraft>): Result<Partial<Fields>, OrganisationError> {
+function validateFields(draft: OfficeChanges): Result<Partial<Fields>, OrganisationError> {
   const fields: { -readonly [K in keyof Fields]?: Fields[K] } = {};
   if (draft.name !== undefined) {
     const name = validateName(draft.name);
@@ -56,6 +79,11 @@ function validateFields(draft: Partial<OfficeDraft>): Result<Partial<Fields>, Or
     const seats = validateSeats(draft.seats);
     if (!seats.ok) return seats;
     fields.seats = seats.value;
+  }
+  if (draft.ambiance !== undefined) {
+    const ambiance = parseAmbiance(draft.ambiance);
+    if (!ambiance.ok) return ambiance;
+    fields.ambiance = ambiance.value;
   }
   return ok(fields);
 }
@@ -73,30 +101,57 @@ export function checkOfficeDraft(draft: OfficeDraft): Result<OfficeDraft, Office
   const name = validateName(draft.name);
   const workingDirectory = normalizeWorkingDirectory(draft.workingDirectory);
   const seats = validateSeats(draft.seats);
-  if (name.ok && workingDirectory.ok && seats.ok) {
-    return ok({ name: name.value, workingDirectory: workingDirectory.value, seats: seats.value });
+  const ambiance = draft.ambiance === undefined ? undefined : parseAmbiance(draft.ambiance);
+  const slot = draft.slot === undefined ? undefined : floorSlot(draft.slot.x, draft.slot.y);
+  if (name.ok && workingDirectory.ok && seats.ok && ambiance?.ok !== false && slot?.ok !== false) {
+    return ok({
+      name: name.value,
+      workingDirectory: workingDirectory.value,
+      seats: seats.value,
+      ...(slot ? { slot: slot.value } : {}),
+      ...(ambiance ? { ambiance: ambiance.value } : {}),
+    });
   }
   const errors: { -readonly [K in OfficeField]?: string } = {};
   if (!name.ok) errors.name = name.error.message;
   if (!workingDirectory.ok) errors.workingDirectory = workingDirectory.error.message;
   if (!seats.ok) errors.seats = seats.error.message;
+  if (ambiance?.ok === false) errors.ambiance = ambiance.error.message;
+  if (slot?.ok === false) errors.slot = slot.error.message;
   return err(errors);
 }
 
-/** Ouvre un bureau : tous les champs sont requis et validés. */
+/**
+ * Ouvre un bureau : nom, dossier et places sont requis et validés. `occupied` : emplacements des
+ * bureaux existants, lus sous le verrou de création ; l'emplacement est demandé (libre et voisin
+ * d'une pièce existante) ou, à défaut, le premier emplacement libre (l'origine pour le premier
+ * bureau).
+ */
 export function openOffice(
   { id, now }: Creation,
   draft: OfficeDraft,
+  occupied: readonly FloorSlot[],
 ): Result<Office, OrganisationError> {
-  const fields = validateFields(draft);
+  const { slot: requested, ...rest } = draft;
+  const fields = validateFields(rest);
   if (!fields.ok) return fields;
-  return ok({ id, ...(fields.value as Fields), createdAt: now, updatedAt: now });
+  const slot = chooseSlot(occupied, requested);
+  if (!slot.ok) return slot;
+  const { ambiance = DEFAULT_AMBIANCE, ...required } = fields.value;
+  return ok({
+    id,
+    ...(required as Omit<Fields, "ambiance">),
+    slot: slot.value,
+    ambiance,
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 /** Modifie les champs fournis ; la règle d'effectif (places ≥ agents) relève de `staffing`. */
 export function updateOffice(
   office: Office,
-  changes: Partial<OfficeDraft>,
+  changes: OfficeChanges,
   now: number,
 ): Result<Office, OrganisationError> {
   const fields = validateFields(changes);

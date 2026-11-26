@@ -9,6 +9,8 @@ export const officeFixture = (override: Partial<Office> = {}): Office => ({
   name: "Open Space",
   workingDirectory: "open-space",
   seats: 3,
+  slot: { x: 0, y: 0 },
+  ambiance: "light_wood",
   createdAt: 1,
   updatedAt: 1,
   ...override,

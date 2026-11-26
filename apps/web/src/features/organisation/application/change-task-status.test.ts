@@ -56,7 +56,7 @@ describe("ChangeTaskStatus", () => {
     const setupMoved = async () => {
       const world = createOrganisationWorld();
       await world.put({
-        offices: [officeFixture(), officeFixture({ id: "office-2" })],
+        offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
         agents: [agentFixture()],
         tasks: [taskFixture({ status: "review", result: "r" })],
       });
@@ -90,7 +90,7 @@ describe("ChangeTaskStatus", () => {
     it("rework concurrent d'un déplacement : la tâche n'est jamais affectée hors bureau", async () => {
       const world = createOrganisationWorld();
       await world.put({
-        offices: [officeFixture(), officeFixture({ id: "office-2" })],
+        offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
         agents: [agentFixture()],
         tasks: [taskFixture({ status: "review", result: "r" })],
       });

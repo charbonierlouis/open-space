@@ -26,6 +26,14 @@ describe("SeedOrganisation", () => {
     ]);
   });
 
+  it("place le bureau du seed à l'origine (0, 0), ambiance par défaut", async () => {
+    const { world, seed } = seeder();
+    await seed.execute();
+    expect(world.uow.snapshot().offices).toMatchObject([
+      { slot: { x: 0, y: 0 }, ambiance: "light_wood" },
+    ]);
+  });
+
   it("recrute trois agents dans ce bureau, aux couleurs distinctes", async () => {
     const { world, seed } = seeder();
     await seed.execute();

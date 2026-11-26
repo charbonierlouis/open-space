@@ -1,5 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
+import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
@@ -28,6 +29,15 @@ export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   focusedOfficeId: null,
   hiring: false,
 };
+
+/**
+ * Emplacements où ouvrir un bureau, déduits des bureaux de l'état (fonction pure du domaine, sans
+ * appel réseau, même ordre que l'API). Après un refus `slot_taken`, la source de vérité reste
+ * `OrganisationApi.listFreeSlots`.
+ */
+export function selectFreeSlots(state: OrganisationState): FloorSlot[] {
+  return freeSlots(state.offices.map((office) => office.slot));
+}
 
 /** Bureau ciblé, ou `null` en vue d'ensemble. */
 export function selectFocusedOffice(state: OrganisationState): Office | null {

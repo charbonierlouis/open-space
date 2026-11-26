@@ -8,6 +8,13 @@
       "when": 1795597358851,
       "tag": "0000_organisation_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795683583368,
+      "tag": "0001_office_slot_and_ambiance",
+      "breakpoints": true
     }
   ]
 }

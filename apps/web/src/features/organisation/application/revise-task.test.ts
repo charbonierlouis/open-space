@@ -7,7 +7,7 @@ import { ReviseTask } from "./revise-task";
 const setup = async () => {
   const world = createOrganisationWorld();
   await world.put({
-    offices: [officeFixture(), officeFixture({ id: "office-2" })],
+    offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
     agents: [agentFixture(), agentFixture({ id: "foreign", officeId: "office-2" })],
     tasks: [taskFixture({ agentId: null, title: "Avant" })],
   });

@@ -16,6 +16,44 @@ describe("OpenOfficeFromBrowser", () => {
     expect(result.ok && result.value).toMatchObject({ id: "office-1", ...draft });
   });
 
+  it("transmet l'emplacement et l'ambiance choisis", async () => {
+    const api = new FakeOrganisationApi();
+    await new OpenOfficeFromBrowser(api).execute({
+      ...draft,
+      slot: { x: 1, y: 0 },
+      ambiance: "gaming",
+    });
+    expect(api.created).toEqual([{ ...draft, slot: { x: 1, y: 0 }, ambiance: "gaming" }]);
+  });
+
+  it("refuse une ambiance ou un emplacement invalides sans appeler l'API", async () => {
+    const api = new FakeOrganisationApi();
+    const result = await new OpenOfficeFromBrowser(api).execute({
+      ...draft,
+      ambiance: "marbre",
+      slot: { x: 99, y: 0 },
+    });
+    expect(api.created).toEqual([]);
+    if (result.ok || result.error.kind !== "invalid") throw new Error("invalid attendu");
+    expect(Object.keys(result.error.errors).sort()).toEqual(["ambiance", "slot"]);
+  });
+
+  it("affiche le refus d'emplacement de l'API (pris ou non voisin)", async () => {
+    const api = new FakeOrganisationApi();
+    api.createFailure = {
+      kind: "rejected",
+      code: "slot_taken",
+      message: "Cet emplacement est déjà occupé.",
+      field: "slot",
+    };
+    expect(
+      await new OpenOfficeFromBrowser(api).execute({ ...draft, slot: { x: 0, y: 0 } }),
+    ).toEqual({
+      ok: false,
+      error: { kind: "rejected", message: "Cet emplacement est déjà occupé.", field: "slot" },
+    });
+  });
+
   it("refuse un brouillon invalide sans appeler l'API, avec une erreur par champ", async () => {
     const api = new FakeOrganisationApi();
     const result = await new OpenOfficeFromBrowser(api).execute({

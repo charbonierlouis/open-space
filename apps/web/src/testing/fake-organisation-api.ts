@@ -4,6 +4,8 @@ import type {
   OrganisationApiFailure,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
+import { DEFAULT_AMBIANCE, isAmbiance } from "@/features/organisation/domain/ambiance";
+import { chooseSlot, freeSlots, type FloorSlot } from "@/features/organisation/domain/floor-slot";
 import type { Office, OfficeDraft } from "@/features/organisation/domain/office";
 import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
@@ -41,12 +43,43 @@ export class FakeOrganisationApi implements OrganisationApi {
     return this.readFailure ? err(this.readFailure) : ok([...this.agents]);
   }
 
+  async listFreeSlots(): Promise<Result<readonly FloorSlot[], OrganisationApiFailure>> {
+    return this.readFailure
+      ? err(this.readFailure)
+      : ok(freeSlots(this.offices.map((office) => office.slot)));
+  }
+
+  /** Comme l'API réelle : emplacement libre et voisin (ou premier libre), sinon refus `rejected`. */
   async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {
     this.created.push(draft);
     if (this.createFailure && !this.createdDespiteFailure) return err(this.createFailure);
+    if (draft.ambiance !== undefined && !isAmbiance(draft.ambiance)) {
+      return err({
+        kind: "rejected",
+        code: "invalid",
+        message: "Ambiance inconnue.",
+        field: "ambiance",
+      });
+    }
+    const slot = chooseSlot(
+      this.offices.map((office) => office.slot),
+      draft.slot,
+    );
+    if (!slot.ok) {
+      return err({
+        kind: "rejected",
+        code: slot.error.code,
+        message: slot.error.message,
+        ...(slot.error.code === "invalid" ? { field: "slot" } : {}),
+      });
+    }
+    const { slot: _requested, ambiance, ...fields } = draft;
+    void _requested;
     const office: Office = {
       id: `office-${this.offices.length + 1}`,
-      ...draft,
+      ...fields,
+      slot: slot.value,
+      ambiance: ambiance !== undefined && isAmbiance(ambiance) ? ambiance : DEFAULT_AMBIANCE,
       createdAt: 1,
       updatedAt: 1,
     };

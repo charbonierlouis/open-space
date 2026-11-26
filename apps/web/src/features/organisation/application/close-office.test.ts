@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { CloseOffice } from "./close-office";
 
@@ -38,5 +39,15 @@ describe("CloseOffice", () => {
     expect(await new CloseOffice(...world.deps).execute("office-1")).toMatchObject({
       error: { code: "office_not_empty" },
     });
+  });
+
+  it("prend le verrou de création avant la ligne du bureau (même ordre que l'ouverture)", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()] });
+    const locks: string[] = [];
+    await new CloseOffice(recordLocks(world.uow, locks), world.ids, world.clock).execute(
+      "office-1",
+    );
+    expect(locks).toEqual(["creation", "office:office-1"]);
   });
 });

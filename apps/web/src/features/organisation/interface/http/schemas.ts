@@ -20,8 +20,16 @@ const officeFields = {
   name: z.string(),
   workingDirectory: z.string(),
   seats: z.number(),
+  // Liste fermée et bornes : règles du domaine (ici, seulement des types).
+  ambiance: z.string(),
 };
-export const officeCreateSchema = z.strictObject(officeFields);
+const slot = z.strictObject({ x: z.number(), y: z.number() });
+export const officeCreateSchema = z.strictObject({
+  ...officeFields,
+  ambiance: officeFields.ambiance.optional(),
+  slot: slot.optional(),
+});
+/** Pas de `slot` : déplacer un bureau est hors périmètre (clé inconnue, 400). */
 export const officeUpdateSchema = z
   .strictObject(officeFields)
   .partial()

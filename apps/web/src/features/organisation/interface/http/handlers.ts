@@ -2,7 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { z } from "zod";
 import type { OrganisationError } from "../../domain/errors";
 import type { Result } from "../../domain/result";
-import { activityDto, agentDto, officeDto, taskDto } from "./dto";
+import { activityDto, agentDto, officeDto, slotDto, taskDto } from "./dto";
 import type { OrganisationHttpDeps } from "./deps";
 import { apiError, jsonResponse, organisationErrorResponse } from "./errors";
 import { guardRequest } from "./guards";
@@ -98,6 +98,14 @@ export const listOffices = (request: Request, deps: OrganisationHttpDeps) =>
   handle(request, deps, async () =>
     respond(await deps.listOffices.execute(), (offices) =>
       jsonResponse(200, { offices: offices.map(officeDto) }),
+    ),
+  );
+
+/** Emplacements où ouvrir un bureau (étage compact : distance à l'origine, puis y, puis x). Route statique, avant `[officeId]`. */
+export const listFreeSlots = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () =>
+    respond(await deps.listFreeSlots.execute(), (slots) =>
+      jsonResponse(200, { slots: slots.map(slotDto) }),
     ),
   );
 

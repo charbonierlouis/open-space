@@ -3,13 +3,14 @@ import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
-import type {
-  ActivityLogRepository,
-  AgentRepository,
-  OfficeRepository,
-  OrganisationTransaction,
-  OrganisationUnitOfWork,
-  TaskRepository,
+import {
+  SlotTakenError,
+  type ActivityLogRepository,
+  type AgentRepository,
+  type OfficeRepository,
+  type OrganisationTransaction,
+  type OrganisationUnitOfWork,
+  type TaskRepository,
 } from "@/features/organisation/application/ports";
 
 interface State {
@@ -139,7 +140,18 @@ class Session {
       lockCreation: () => this.lock("office-creation", "*"),
       list: async () => byCreation(this.view().offices.values()),
       count: async () => this.view().offices.size,
-      save: async (office) => this.write((s) => void s.offices.set(office.id, office)),
+      save: async (office) =>
+        this.write((s) => {
+          // Comme la contrainte UNIQUE (slot_x, slot_y) de la base.
+          const clash = [...s.offices.values()].some(
+            (other) =>
+              other.id !== office.id &&
+              other.slot.x === office.slot.x &&
+              other.slot.y === office.slot.y,
+          );
+          if (clash) throw new SlotTakenError();
+          s.offices.set(office.id, office);
+        }),
       delete: async (id) =>
         this.write((s) => {
           const used =

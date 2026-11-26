@@ -5,6 +5,8 @@ import type {
   OrganisationApiFailure,
 } from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
+import { isAmbiance } from "../domain/ambiance";
+import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 
@@ -27,12 +29,22 @@ const isToolApproval = (value: unknown): value is ToolApprovalPolicy =>
   TOOL_APPROVALS.includes(value as ToolApprovalPolicy);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 
+/** Emplacement `{ x, y }` valide (entiers dans les bornes de l'étage), comme le domaine. */
+function toSlot(raw: unknown): FloorSlot | null {
+  if (!isObject(raw) || !isNumber(raw.x) || !isNumber(raw.y)) return null;
+  const slot = floorSlot(raw.x, raw.y);
+  return slot.ok ? slot.value : null;
+}
+
 function toOffice(raw: unknown): Office | null {
   if (!isObject(raw)) return null;
-  const { id, name, workingDirectory, seats, createdAt, updatedAt } = raw;
+  const { id, name, workingDirectory, seats, ambiance, createdAt, updatedAt } = raw;
   if (!isString(id) || !isString(name) || !isString(workingDirectory)) return null;
   if (!isInteger(seats) || !isNumber(createdAt) || !isNumber(updatedAt)) return null;
-  return { id, name, workingDirectory, seats, createdAt, updatedAt };
+  if (!isString(ambiance) || !isAmbiance(ambiance)) return null;
+  const slot = toSlot(raw.slot);
+  if (!slot) return null;
+  return { id, name, workingDirectory, seats, slot, ambiance, createdAt, updatedAt };
 }
 
 function toAgent(raw: unknown): Agent | null {
@@ -72,15 +84,21 @@ function toRejection(body: unknown): OrganisationApiFailure | null {
   return { kind: "rejected", code, message, ...(isString(field) ? { field } : {}) };
 }
 
-/** Convertit chaque élément ; `null` si l'un est mal formé ou si deux éléments ont le même `id`. */
+/**
+ * Convertit chaque élément ; `null` si l'un est mal formé, si deux éléments ont le même `id` ou la
+ * même clé d'unicité supplémentaire (`uniqueKey`, ex. l'emplacement d'un bureau).
+ */
 function mapAll<T extends { id: string }>(
   raw: unknown,
   convert: (item: unknown) => T | null,
+  uniqueKey?: (item: T) => string,
 ): T[] | null {
   if (!Array.isArray(raw)) return null;
   const items = raw.map(convert);
   if (!items.every((item): item is T => item !== null)) return null;
-  return new Set(items.map((item) => item.id)).size === items.length ? items : null;
+  const distinct = (key: (item: T) => string) => new Set(items.map(key)).size === items.length;
+  if (!distinct((item) => item.id)) return null;
+  return uniqueKey === undefined || distinct(uniqueKey) ? items : null;
 }
 
 /** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
@@ -92,7 +110,9 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   async listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>> {
     const body = await this.read("/api/offices");
-    const offices = isObject(body) ? mapAll(body.offices, toOffice) : null;
+    const offices = isObject(body)
+      ? mapAll(body.offices, toOffice, ({ slot }) => `${slot.x},${slot.y}`)
+      : null;
     return offices ? ok(offices) : err(UNAVAILABLE);
   }
 
@@ -100,6 +120,16 @@ export class HttpOrganisationApi implements OrganisationApi {
     const body = await this.read("/api/agents");
     const agents = isObject(body) ? mapAll(body.agents, toAgent) : null;
     return agents ? ok(agents) : err(UNAVAILABLE);
+  }
+
+  async listFreeSlots(): Promise<Result<readonly FloorSlot[], OrganisationApiFailure>> {
+    const body = await this.read("/api/offices/free-slots");
+    const slots =
+      isObject(body) && Array.isArray(body.slots) ? body.slots.map((raw) => toSlot(raw)) : null;
+    if (!slots || !slots.every((slot) => slot !== null)) return err(UNAVAILABLE);
+    // Jamais vide (l'étage a toujours une cellule libre) ni de doublon : sinon, réponse suspecte.
+    const distinct = new Set(slots.map((slot) => `${slot.x},${slot.y}`)).size === slots.length;
+    return slots.length > 0 && distinct ? ok(slots) : err(UNAVAILABLE);
   }
 
   async createOffice(draft: OfficeDraft): Promise<Result<Office, OrganisationApiFailure>> {

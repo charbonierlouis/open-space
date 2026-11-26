@@ -8,7 +8,7 @@ const base = { officeId: "office-1", title: "Écrire", description: "Un texte" }
 const setup = async () => {
   const world = createOrganisationWorld();
   await world.put({
-    offices: [officeFixture(), officeFixture({ id: "office-2" })],
+    offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
     agents: [agentFixture(), agentFixture({ id: "other", officeId: "office-2" })],
   });
   return world;

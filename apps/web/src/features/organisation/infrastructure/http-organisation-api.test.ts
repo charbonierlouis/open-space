@@ -6,6 +6,8 @@ const officeDto = {
   name: "Studio",
   workingDirectory: "apps/web",
   seats: 4,
+  slot: { x: 1, y: -2 },
+  ambiance: "garden",
   createdAt: 10,
   updatedAt: 20,
   extra: "ignoré",
@@ -59,6 +61,8 @@ describe("HttpOrganisationApi — lectures", () => {
           name: "Studio",
           workingDirectory: "apps/web",
           seats: 4,
+          slot: { x: 1, y: -2 },
+          ambiance: "garden",
           createdAt: 10,
           updatedAt: 20,
         },
@@ -115,6 +119,19 @@ describe("HttpOrganisationApi — lectures", () => {
       { offices: [{ ...officeDto, seats: 4.5 }] },
       { offices: [officeDto, { ...officeDto, name: "Autre" }] },
       { offices: [{ ...officeDto, name: undefined }] },
+      { offices: [{ ...officeDto, slot: undefined }] },
+      { offices: [{ ...officeDto, slot: { x: 1.5, y: 0 } }] },
+      { offices: [{ ...officeDto, slot: { x: 99, y: 0 } }] },
+      { offices: [{ ...officeDto, slot: { x: "1", y: 0 } }] },
+      { offices: [{ ...officeDto, ambiance: "marbre" }] },
+      { offices: [{ ...officeDto, ambiance: undefined }] },
+      { offices: [officeDto, { ...officeDto, id: "autre-id" }] },
+      {
+        offices: [
+          { ...officeDto, id: "id-a" },
+          { ...officeDto, id: "id-b" },
+        ],
+      },
       { offices: [null] },
       null,
     ];
@@ -139,6 +156,50 @@ describe("HttpOrganisationApi — lectures", () => {
   });
 });
 
+describe("HttpOrganisationApi — emplacements libres", () => {
+  it("lit GET /api/offices/free-slots sans cache", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, {
+        slots: [
+          { x: 0, y: -1 },
+          { x: 1, y: 0 },
+        ],
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listFreeSlots();
+    expect(calls[0]?.url).toBe("/api/offices/free-slots");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        { x: 0, y: -1 },
+        { x: 1, y: 0 },
+      ],
+    });
+  });
+
+  it("est « indisponible » sur une réponse de mauvaise forme ou une erreur", async () => {
+    for (const body of [
+      { slots: "non" },
+      { slots: [{ x: 1 }] },
+      { slots: [{ x: 99, y: 0 }] },
+      { slots: [] },
+      {
+        slots: [
+          { x: 1, y: 0 },
+          { x: 1, y: 0 },
+        ],
+      },
+      null,
+    ]) {
+      const { fetchFn } = fakeFetch(() => json(200, body));
+      expect(await new HttpOrganisationApi(fetchFn).listFreeSlots()).toEqual(unavailable);
+    }
+    const { fetchFn } = fakeFetch(() => json(503, {}));
+    expect(await new HttpOrganisationApi(fetchFn).listFreeSlots()).toEqual(unavailable);
+  });
+});
+
 describe("HttpOrganisationApi — création d'un bureau", () => {
   const draft = { name: "Studio", workingDirectory: "apps/web", seats: 4 };
 
@@ -150,6 +211,28 @@ describe("HttpOrganisationApi — création d'un bureau", () => {
     expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual(draft);
     expect(result.ok && result.value).toMatchObject({ id: officeDto.id, name: "Studio" });
+  });
+
+  it("envoie l'emplacement et l'ambiance demandés", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(201, { office: officeDto }));
+    const withPlacement = { ...draft, slot: { x: 1, y: -2 }, ambiance: "garden" };
+    await new HttpOrganisationApi(fetchFn).createOffice(withPlacement);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(withPlacement);
+  });
+
+  it("renvoie le refus slot_taken / slot_not_adjacent avec le message de l'API", async () => {
+    for (const [status, code] of [
+      [409, "slot_taken"],
+      [422, "slot_not_adjacent"],
+    ] as const) {
+      const { fetchFn } = fakeFetch(() =>
+        json(status, { error: { code, message: "Emplacement refusé." } }),
+      );
+      expect(await new HttpOrganisationApi(fetchFn).createOffice(draft)).toEqual({
+        ok: false,
+        error: { kind: "rejected", code, message: "Emplacement refusé." },
+      });
+    }
   });
 
   it("renvoie l'erreur de validation de l'API, message et champ compris", async () => {

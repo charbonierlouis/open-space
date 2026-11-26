@@ -8,7 +8,10 @@ describe("ListOffices / GetOffice", () => {
   it("liste les bureaux dans l'ordre de création", async () => {
     const world = createOrganisationWorld();
     await world.put({
-      offices: [officeFixture({ id: "a" }), officeFixture({ id: "b", createdAt: 2 })],
+      offices: [
+        officeFixture({ id: "a" }),
+        officeFixture({ id: "b", createdAt: 2, slot: { x: 1, y: 0 } }),
+      ],
     });
     const result = await new ListOffices(world.uow).execute();
     expect(result.ok && result.value.map((o) => o.id)).toEqual(["a", "b"]);

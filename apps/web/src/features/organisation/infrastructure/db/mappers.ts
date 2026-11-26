@@ -1,5 +1,6 @@
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import { isAmbiance, type Ambiance } from "../../domain/ambiance";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
 import type { activityEntries, agents, offices, tasks } from "./schema";
@@ -11,17 +12,31 @@ type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
 const ms = (date: Date): number => date.getTime();
 const date = (instant: number): Date => new Date(instant);
 
+/** Ambiance lue en base : la contrainte CHECK la garantit ; une autre valeur est un défaut de données. */
+function toAmbiance(raw: string): Ambiance {
+  if (!isAmbiance(raw)) throw new Error(`Ambiance inconnue en base : « ${raw} ».`);
+  return raw;
+}
+
 export const toOffice = (row: Row<typeof offices>): Office => ({
   id: row.id,
   name: row.name,
   workingDirectory: row.workingDirectory,
   seats: row.seats,
+  slot: { x: row.slotX, y: row.slotY },
+  ambiance: toAmbiance(row.ambiance),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
 
 export const fromOffice = (office: Office): Row<typeof offices> => ({
-  ...office,
+  id: office.id,
+  name: office.name,
+  workingDirectory: office.workingDirectory,
+  seats: office.seats,
+  slotX: office.slot.x,
+  slotY: office.slot.y,
+  ambiance: office.ambiance,
   createdAt: date(office.createdAt),
   updatedAt: date(office.updatedAt),
 });
