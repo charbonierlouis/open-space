@@ -53,6 +53,11 @@ export class BridgeConnection {
     };
   }
 
+  /** Adresse réellement utilisée par la connexion active ou en cours ; `null` sans connexion (inactif). */
+  get activeUrl(): string | null {
+    return this.active ? this.url : null;
+  }
+
   /** Ouvre la connexion (en remplaçant la précédente) ; repart d'un état neuf. */
   start(url: string, token: string): void {
     this.url = url;
@@ -62,6 +67,11 @@ export class BridgeConnection {
     this.release(undefined);
     this.current = INITIAL_BRIDGE_STATE;
     this.open();
+  }
+
+  /** Rouvre la connexion avec le même code à une autre adresse (repart d'un état neuf). */
+  retarget(url: string): void {
+    this.start(url, this.token);
   }
 
   /** Ferme définitivement la connexion (pas de reconnexion) et revient à l'état inactif. */

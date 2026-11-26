@@ -12,6 +12,11 @@ export interface UseBridgeConnection {
   ready: boolean;
   connect: (token: string, port: number) => void;
   disconnect: () => void;
+  /**
+   * Change le port de l'assistant (cas d'usage `ChangeBridgePort`) : toujours enregistré,
+   * reconnexion seulement si une connexion est active ou en cours.
+   */
+  changePort: (port: number) => void;
   /** Se déconnecte et oublie le token enregistré. */
   forget: () => void;
 }
@@ -43,6 +48,14 @@ export function useBridgeConnection(): UseBridgeConnection {
 
   const disconnect = useCallback(() => services.disconnectFromBridge.execute(), [services]);
 
+  const changePort = useCallback(
+    (port: number) => {
+      const retained = services.changeBridgePort.execute(port);
+      if (retained !== null) setPairing((p) => ({ ...p, port: retained }));
+    },
+    [services],
+  );
+
   const forget = useCallback(() => {
     services.forgetToken.execute();
     setPairing((p) => ({ ...p, token: "" }));
@@ -58,5 +71,5 @@ export function useBridgeConnection(): UseBridgeConnection {
     return () => services.disconnectFromBridge.execute();
   }, [services, connect]);
 
-  return { state, pairing, ready, connect, disconnect, forget };
+  return { state, pairing, ready, connect, disconnect, changePort, forget };
 }

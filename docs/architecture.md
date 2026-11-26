@@ -400,8 +400,9 @@ src/
                                 parse-bridge-event.ts, browser-pairing-store.ts,
                                 bridge-endpoint.ts, browser-scheduler.ts, system-clock.ts,
                                 math-random.ts, browser-environment.ts (détection Safari)
-      ui/                       bridge-status-panel.tsx, bridge-status-view.ts (libellés et règles
-                                d'affichage pures), use-bridge-connection.ts (hook React, n'appelle
+      ui/                       connection-guide.tsx, connection-guide-view.ts (statut, étapes,
+                                copie : règles d'affichage pures), advanced-connection-settings.tsx,
+                                advanced-connection-view.ts, use-bridge-connection.ts (hook React, n'appelle
                                 que les cas d'usage), compose-bridge-connection.ts (racine de
                                 composition : instancie adapters, session et cas d'usage)
     office-scene/
@@ -1091,8 +1092,7 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   `build-room-form` réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
   (icônes SVG, fenêtre modale, piège à focus) vivent dans `src/shared/ui/`.
 - **Une seule connexion au bridge** : `BridgeConnectionProvider` appelle `useBridgeConnection` une
-  fois ; la pastille et la fenêtre de connexion (`BridgeStatusPanel`, désormais sans position fixe ni
-  dépliant) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
+  fois ; la pastille et la fenêtre de connexion (`ConnectionGuide` depuis #46 ; avant, `BridgeStatusPanel`) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
   l'ouverture de la fenêtre.
 - **État des fenêtres = état d'UI pur** (`app/shell/open-panel.ts`, testé) : `OpenPanel = "shop" |
 "offices" | "connection" | "settings" | null` et `panelReducer` (`open` remplace la fenêtre
@@ -1173,8 +1173,50 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
   la CSP n'a pas de `font-src` : couvert par `default-src 'self'`). Fond de scène `#2E2A45` (la scène et son conteneur).
 - **Contenu des fenêtres** : Boutique = `AgentShop` (#45) ; Bureaux =
-  `OfficesWindow` (#44) ; connexion = `BridgeStatusPanel` ; Réglages = phrase
-  « bientôt ». Tâches est désactivé (« Bientôt ») jusqu'à #10.
+  `OfficesWindow` (#44) ; connexion = `ConnectionGuide` (#46) ; Réglages = phrase
+  « bientôt » + `AdvancedConnectionSettings` (#46). Tâches est désactivé (« Bientôt ») jusqu'à #10.
+
+### Guide « Relier mon ordinateur » (#46)
+
+Écran « 6 · Relier mon ordinateur » : seul l'habillage change, le domaine, les cas d'usage de
+`bridge-connection` et le protocole sont intacts (`BridgeStatusPanel` et `bridge-status-view.ts` supprimés).
+
+- **Guide** (`ui/connection-guide.tsx`, fenêtre `wide`) : colonne rassurante (« vos fichiers ne quittent
+  jamais votre machine »), trois étapes (commande à copier, code à coller, « C'est prêt »), statut
+  visible (texte simple, sans `aria-live`) et boutons « Plus tard » / « Relier ». L'arrêt est proposé dans tout état avec une connexion
+  (`guideFooterAction` = `disconnect` en `connecting`, `disconnected` et `connected` ; libellé
+  « Arrêter d'essayer » pendant les tentatives, « Déconnecter » une fois relié ; `rejected` n'a pas de boucle :
+  « Relier ») : sans cela la boucle de reconnexion était impossible à arrêter. Une fois relié, le bouton final
+  est décidé par la coque (`app/shell/start-action.ts`, pur) : équipe vide (état `ready`, aucun agent) →
+  « Embaucher mon équipe », qui ouvre la Boutique ; sinon (ou équipe inconnue) « Commencer », qui ferme.
+  Après 3 tentatives (toute raison de `disconnected`, `suggestsAdvancedSettings`), le statut renvoie vers les réglages
+  avancés et un bouton « Ouvrir les réglages avancés » (`onOpenSettings`, fourni par la coque) ouvre la fenêtre Réglages. La pastille d'en-tête et l'ouverture au premier lancement (#41) l'ouvrent.
+  `ConnectionAnnouncer` reste l'unique région vocale (`liveRegion`) de la fenêtre de connexion comme des
+  autres : le statut visible du pied n'est pas une région `aria-live` (sinon double annonce, et boucle
+  pendant le backoff). Annonces en langage simple (« Code refusé », « Versions différentes »).
+  Le champ du code est un `type="password"` (bouton Afficher / Masquer, `aria-pressed`) et reste masqué une fois relié.
+- **Règles pures** (`ui/connection-guide-view.ts`, testées) : `connectionStatus` (message et ton pour
+  chaque statut et chaque raison de refus), `guideSteps` (faite / courante / à venir depuis l'état),
+  `copyToClipboard` (écriture injectée, repli « sélectionné »), `canRelier`, constante unique
+  `ASSISTANT_COMMAND` (`pnpm --filter open-space-bridge dev` : le paquet n'est pas publié ; à remplacer
+  par `npx open-space-bridge` à la publication). Un test interdit « token », « bridge », « port »,
+  « appairage » dans les libellés du guide (la commande à copier est du code, hors contrôle).
+- **Limites du domaine, assumées** : le statut ne distingue pas « ordinateur trouvé, en attente du code »
+  (`connecting` couvre l'ouverture et la poignée de main ; `connecting` à la tentative 0 marque l'étape 1 faite) et le délai de la prochaine tentative n'est pas
+  dans `BridgeState` : ces messages ne sont pas inventés (« Nouvelle tentative automatique… » sans durée).
+- **Réglages avancés** (`ui/advanced-connection-settings.tsx`, dans la fenêtre Réglages) : seul endroit où
+  « port » et « code enregistré » apparaissent, avec le diagnostic (version de l'assistant, versions du
+  protocole en cas de refus de version, dernier signe de vie). Cas d'usage `ChangeBridgePort`
+  (`application/`, testé) : valide le port (`isValidPort`), l'enregistre via `PairingStore.savePort` même
+  sans code (localStorage : non secret), ne reconnecte (`BridgeConnection.retarget`, même code) que si
+  la connexion est en cours, reliée ou perdue avec reconnexion (jamais après une déconnexion volontaire ni
+  après un refus : le code refusé n'est pas renvoyé). Le « même port » se compare au port
+  **réellement utilisé** (`BridgeConnection.activeUrl`), pas au port enregistré (stockage indisponible) ;
+  sans connexion, au port enregistré ; même port : aucun effet. Le hook se limite à appeler le cas d'usage.
+- **Délai dépassé** : le domaine ne rend « rejected » (fatal) que pour `invalid_token` et
+  `protocol_mismatch` ; `handshake_timeout` et `invalid_message` donnent `disconnected` + `rejection`
+  avec reconnexion automatique : `connectionStatus` lit donc la raison en `disconnected` (et non
+  « Ordinateur introuvable »).
 
 ### Emplacement et ambiance des bureaux (#42)
 

@@ -3,11 +3,11 @@ import type { BridgeState, BridgeStatus } from "../domain/connection-state";
 function rejectionAnnouncement(state: BridgeState): string {
   switch (state.rejection) {
     case "invalid_token":
-      return "Token invalide";
+      return "Code refusé";
     case "protocol_mismatch":
-      return "Versions incompatibles";
+      return "Versions différentes";
     default:
-      return "Appairage refusé";
+      return "Connexion refusée par l'assistant";
   }
 }
 
@@ -39,7 +39,7 @@ export interface TrackedAnnouncement {
 
 /**
  * Nouvel état de la région d'annonce après un changement d'état de connexion. Quand une nouvelle
- * tentative suit un refus, le texte est vidé : un second refus identique (« Token invalide »)
+ * tentative suit un refus, le texte est vidé : un second refus identique (« Code refusé »)
  * change alors le contenu de la région et est réannoncé. Les reconnexions automatiques gardent le
  * texte (« Ordinateur non relié » n'est pas répété en boucle).
  */

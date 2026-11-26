@@ -47,6 +47,10 @@ export class BrowserPairingStore implements PairingStore {
     this.attempt(() => this.local().setItem(PORT_KEY, String(port)));
   }
 
+  savePort(port: number): void {
+    this.attempt(() => this.local().setItem(PORT_KEY, String(port)));
+  }
+
   forgetToken(): void {
     this.attempt(() => this.session().removeItem(TOKEN_KEY));
     this.purgeLegacyToken();

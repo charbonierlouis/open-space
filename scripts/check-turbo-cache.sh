@@ -51,13 +51,14 @@ if [ -n "$stale" ]; then
 fi
 
 # Une erreur de type dans un composant .tsx du web (cas de la PR #29) doit aussi être vue
-# par `pnpm typecheck`, sans `build`.
+# par `pnpm typecheck`, sans `build`. Cible : la fenêtre partagée de la coque, composant stable
+# utilisé par toutes les fenêtres (les props `title` passées en chaîne deviennent fausses).
 restore
 backup=$(mktemp)
-web=apps/web/src/features/bridge-connection/ui/bridge-status-view.ts
+web=apps/web/src/shared/ui/modal-window.tsx
 cp "$web" "$backup"
 file=$web
-mutate "$web" "protocol: string | null" "protocol: string"
+mutate "$web" "  title: string;" "  title: number;"
 if pnpm typecheck >/dev/null 2>&1; then
   echo "ÉCHEC : pnpm typecheck ne détecte pas une erreur de type côté web"
   exit 1

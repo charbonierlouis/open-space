@@ -34,7 +34,11 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
     subtitle: "Choisissez la taille, l'ambiance et l'emplacement de la nouvelle pièce.",
     wide: true,
   },
-  connection: { title: "Connexion", subtitle: "Reliez Open Space à votre ordinateur", wide: false },
+  connection: {
+    title: "Reliez votre ordinateur",
+    subtitle: "Trois étapes, une seule fois.",
+    wide: true,
+  },
   settings: { title: "Réglages", subtitle: "Personnalisez Open Space", wide: false },
 };
 
@@ -71,6 +75,6 @@ export function announcementHost(panel: OpenPanel): "header" | "window" {
   return panel === null ? "header" : "window";
 }
 
-/** Texte de la fenêtre Réglages (pas encore de réglages propres). */
+/** Texte de la fenêtre Réglages (pas encore de réglages propres hors « Réglages avancés »). */
 export const SETTINGS_HELP =
-  "Les réglages arrivent bientôt. En attendant, le token d'appairage et le port du bridge se règlent dans la fenêtre de connexion (la pastille de connexion de l'en-tête).";
+  "Les réglages arrivent bientôt. En attendant, les réglages techniques de la liaison avec votre ordinateur sont dans la section « Réglages avancés » ci-dessous.";

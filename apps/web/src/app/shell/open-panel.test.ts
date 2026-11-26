@@ -131,9 +131,20 @@ describe("announcementHost (où vit la région d'annonce de la connexion)", () =
 });
 
 describe("SETTINGS_HELP", () => {
-  it("renvoie vers la pastille de connexion de l'en-tête, sans citer un libellé qui change", () => {
-    expect(SETTINGS_HELP).toContain("pastille de connexion de l'en-tête");
+  it("annonce la section « Réglages avancés » et ne renvoie plus à l'ancienne fenêtre technique", () => {
+    expect(SETTINGS_HELP).toContain("Réglages avancés");
+    expect(SETTINGS_HELP).not.toContain("pastille de connexion");
     expect(SETTINGS_HELP).not.toContain("Ordinateur relié");
+  });
+});
+
+describe("fenêtre « Reliez votre ordinateur » (#46)", () => {
+  it("titre et sous-titre du guide, en fenêtre large, sans mot technique", () => {
+    expect(PANEL_VIEWS.connection).toEqual({
+      title: "Reliez votre ordinateur",
+      subtitle: "Trois étapes, une seule fois.",
+      wide: true,
+    });
   });
 });
 
@@ -143,5 +154,14 @@ describe("fenêtre Boutique d'agents (#45)", () => {
       "Embauchez des coéquipiers prêts à travailler sur vos projets.",
     );
     expect(PANEL_VIEWS.shop.wide).toBe(true);
+  });
+});
+
+describe("vocabulaire de la fenêtre de connexion et des réglages (#46)", () => {
+  it("aucun mot technique dans le titre, le sous-titre et l'aide des réglages", () => {
+    const technical = /\b(token|bridge|port|appairage|protocole)\b/i;
+    expect(PANEL_VIEWS.connection.title).not.toMatch(technical);
+    expect(PANEL_VIEWS.connection.subtitle).not.toMatch(technical);
+    expect(SETTINGS_HELP).not.toMatch(technical);
   });
 });

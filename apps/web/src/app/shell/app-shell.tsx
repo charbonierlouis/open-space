@@ -4,7 +4,8 @@ import { useEffect, useReducer, useRef, useState, type MouseEvent, type ReactNod
 import { createConnectionPromptStore } from "@/features/bridge-connection/ui/connection-prompt";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-pill";
-import { BridgeStatusPanel } from "@/features/bridge-connection/ui/bridge-status-panel";
+import { AdvancedConnectionSettings } from "@/features/bridge-connection/ui/advanced-connection-settings";
+import { ConnectionGuide } from "@/features/bridge-connection/ui/connection-guide";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
@@ -32,6 +33,7 @@ import {
   type PanelId,
 } from "./open-panel";
 import { toastAfterPanelChange, type JoinedToast } from "./joined-toast";
+import { startAction, type StartAction } from "./start-action";
 import { ShellHeader } from "./shell-header";
 
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
@@ -51,6 +53,10 @@ function PanelContent({
   onOfficeActionChange,
   onGoTo,
   onHired,
+  onClose,
+  onOpenSettings,
+  start,
+  onStart,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
@@ -60,6 +66,10 @@ function PanelContent({
   onOfficeActionChange: (busy: boolean) => void;
   onGoTo: () => void;
   onHired: (agent: Agent, officeId: string) => void;
+  onClose: () => void;
+  onOpenSettings: () => void;
+  start: StartAction;
+  onStart: () => void;
 }) {
   switch (panel) {
     case "shop":
@@ -73,9 +83,21 @@ function PanelContent({
         <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} onBusyChange={onBuildingChange} />
       );
     case "connection":
-      return <BridgeStatusPanel />;
+      return (
+        <ConnectionGuide
+          onLater={onClose}
+          onStart={onStart}
+          startLabel={start.label}
+          onOpenSettings={onOpenSettings}
+        />
+      );
     case "settings":
-      return <p className="text-sm text-[#5B5A66]">{SETTINGS_HELP}</p>;
+      return (
+        <>
+          <p className="text-sm text-[#5B5A66]">{SETTINGS_HELP}</p>
+          <AdvancedConnectionSettings />
+        </>
+      );
   }
 }
 
@@ -85,7 +107,9 @@ function PanelContent({
  * (`panelReducer`) ; à la fermeture, le focus revient au bouton qui l'a ouverte.
  */
 export function AppShell() {
-  const { showFloor, focusOffice, focusedOfficeId, hiring } = useOrganisation();
+  const organisation = useOrganisation();
+  const { showFloor, focusOffice, focusedOfficeId, hiring } = organisation;
+  const start = startAction(organisation);
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -251,6 +275,7 @@ export function AppShell() {
             dispatch({ type: "close" });
           }}
           closeBlockedReason={blockedReason}
+          // Une seule région vocale, pour toutes les fenêtres (le statut visible du guide est du texte simple).
           liveRegion={<ConnectionAnnouncer />}
           wide={view.wide}
         >
@@ -263,6 +288,10 @@ export function AppShell() {
             onOfficeActionChange={setOfficeAction}
             onGoTo={goToOffice}
             onHired={agentHired}
+            onClose={() => dispatch({ type: "close" })}
+            onOpenSettings={() => dispatch({ type: "open", panel: "settings" })}
+            start={start}
+            onStart={() => dispatch(start.action)}
           />
         </ModalWindow>
       )}

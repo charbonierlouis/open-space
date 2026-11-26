@@ -1,4 +1,5 @@
 import { BridgeConnection } from "../application/bridge-connection";
+import { ChangeBridgePort } from "../application/change-bridge-port";
 import { ConnectToBridge } from "../application/connect-to-bridge";
 import { DisconnectFromBridge } from "../application/disconnect-from-bridge";
 import { ForgetToken } from "../application/forget-token";
@@ -29,6 +30,7 @@ export function composeBridgeConnection() {
     observeBridgeConnection: new ObserveBridgeConnection(connection),
     loadPairing: new LoadPairing(store, endpoint),
     connectToBridge: new ConnectToBridge(connection, store, endpoint),
+    changeBridgePort: new ChangeBridgePort(connection, store, endpoint),
     disconnectFromBridge: new DisconnectFromBridge(connection),
     forgetToken: new ForgetToken(connection, store),
   };
