@@ -5,8 +5,9 @@ import type {
 
 /**
  * Enveloppe une unité de travail pour noter, dans l'ordre, les verrous de ligne posés
- * (`getForUpdate`) : « office:<id> », « agent:<id> », « task:<id> ». Sert à prouver l'ordre de
- * verrouillage documenté (bureau, agent, tâche).
+ * (`getForUpdate`) : « office:<id> », « agent:<id> », « task:<id> », et le verrou de création de
+ * bureau (`lockCreation`) : « creation ». Sert à prouver l'ordre de verrouillage documenté
+ * (création, bureau, agent, tâche).
  */
 export function recordLocks(uow: OrganisationUnitOfWork, log: string[]): OrganisationUnitOfWork {
   const spy = <T extends { getForUpdate(id: string): Promise<unknown> }>(
@@ -24,7 +25,13 @@ export function recordLocks(uow: OrganisationUnitOfWork, log: string[]): Organis
       uow.run((tx) =>
         work({
           ...tx,
-          offices: spy(tx.offices, "office"),
+          offices: {
+            ...spy(tx.offices, "office"),
+            lockCreation: async () => {
+              log.push("creation");
+              return tx.offices.lockCreation();
+            },
+          },
           agents: spy(tx.agents, "agent"),
           tasks: spy(tx.tasks, "task"),
         } satisfies OrganisationTransaction),

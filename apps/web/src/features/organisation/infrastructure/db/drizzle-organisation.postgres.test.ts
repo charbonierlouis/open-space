@@ -6,6 +6,7 @@ import { describeOrganisationRepositoryContract } from "../../../../testing/orga
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { CreateTask } from "../../application/create-task";
 import { HireAgent } from "../../application/hire-agent";
+import { CloseOffice } from "../../application/close-office";
 import { OpenOffice } from "../../application/open-office";
 import { SlotTakenError } from "../../application/ports";
 import { MoveAgent } from "../../application/move-agent";
@@ -246,6 +247,54 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       await expect(repository.run((tx) => tx.offices.save(clash.value))).rejects.toBeInstanceOf(
         SlotTakenError,
       );
+    });
+
+    it("CloseOffice attend le verrou de création tenu par une autre transaction", async () => {
+      const { deps, open } = await setup();
+      const first = await open(3, 0);
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("select pg_advisory_xact_lock(hashtext('open-space:office-creation'))");
+        let settled = false;
+        const closing = new CloseOffice(...deps).execute(first).finally(() => {
+          settled = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        expect(settled).toBe(false);
+        await holder.query("COMMIT");
+        expect(await closing).toMatchObject({ ok: true });
+      } finally {
+        holder.release();
+      }
+    });
+
+    it("ouverture voisine de (1,0) contre fermeture de (1,0) : l'issue est toujours celle d'un ordre série", async () => {
+      const { deps } = await setup();
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
+        const create = new OpenOffice(...deps);
+        const draft = { name: "Bureau", workingDirectory: "dossier", seats: 3 };
+        const origin = await create.execute({ ...draft, slot: { x: 0, y: 0 } });
+        const middle = await create.execute({ ...draft, slot: { x: 1, y: 0 } });
+        if (!origin.ok || !middle.ok) throw new Error("bureaux de départ attendus");
+        const [closed, opened] = await Promise.all([
+          new CloseOffice(...deps).execute(middle.value.id),
+          create.execute({ ...draft, slot: { x: 2, y: 0 } }),
+        ]);
+        const slots = (await pool.query("SELECT slot_x FROM offices ORDER BY slot_x")).rows.map(
+          (row) => row.slot_x,
+        );
+        expect(closed.ok).toBe(true);
+        if (opened.ok) {
+          // Ouverture puis fermeture : (2,0) était voisin de (1,0) au moment de l'ouverture.
+          expect(slots).toEqual([0, 2]);
+        } else {
+          // Fermeture puis ouverture : (2,0) ne touche plus aucune pièce, refusé proprement.
+          expect(opened.error.code).toBe("slot_not_adjacent");
+          expect(slots).toEqual([0]);
+        }
+      }
     });
 
     it("deux SeedOrganisation concurrents : un seul bureau, trois agents (verrou consultatif)", async () => {

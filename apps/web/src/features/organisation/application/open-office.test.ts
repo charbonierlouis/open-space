@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { officeFixture } from "../../../testing/organisation-fixtures";
 import { OpenOffice } from "./open-office";
@@ -107,6 +108,28 @@ describe("OpenOffice", () => {
       const world = createOrganisationWorld();
       const result = await new OpenOffice(...world.deps).execute({ ...input, ambiance: "marbre" });
       expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "ambiance" } });
+    });
+
+    it("un brouillon invalide ne prend pas le verrou de création", async () => {
+      const world = createOrganisationWorld();
+      const locks: string[] = [];
+      const open = new OpenOffice(recordLocks(world.uow, locks), world.ids, world.clock);
+      const drafts = [
+        { ...input, name: "" },
+        { ...input, seats: 2 },
+        { ...input, ambiance: "marbre" },
+        { ...input, slot: { x: 99, y: 0 } },
+      ];
+      const fields = ["name", "seats", "ambiance", "slot"];
+      for (const [index, draft] of drafts.entries()) {
+        expect(await open.execute(draft)).toMatchObject({
+          ok: false,
+          error: { code: "invalid", field: fields[index] },
+        });
+      }
+      expect(locks).toEqual([]);
+      await open.execute(input);
+      expect(locks).toEqual(["creation"]);
     });
 
     it("choisit l'emplacement sous le verrou de création, dans la même unité de travail", async () => {

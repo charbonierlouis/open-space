@@ -159,6 +159,38 @@ describe("migration 0001 : bureaux existants", () => {
     await client.close();
   });
 
+  it("lève une erreur claire au-delà de 2 601 bureaux, avant toute contrainte", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(1) });
+    await client.exec(`
+      INSERT INTO offices (id, name, working_directory, seats, created_at, updated_at)
+      SELECT gen_random_uuid(), 'B' || n, 'b' || n, 3, now(), now() FROM generate_series(1, 2602) AS n;
+    `);
+    // drizzle enveloppe l'erreur Postgres : le message de la migration est dans `cause`.
+    const failure = await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }).catch(
+      (error: Error & { cause?: Error }) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error & { cause?: Error }).cause?.message).toMatch(/2601.*2602|2602.*2601/);
+    await client.close();
+  });
+
+  it("accepte exactement 2 601 bureaux (51 × 51, dans les bornes)", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(1) });
+    await client.exec(`
+      INSERT INTO offices (id, name, working_directory, seats, created_at, updated_at)
+      SELECT gen_random_uuid(), 'B' || n, 'b' || n, 3, now(), now() FROM generate_series(1, 2601) AS n;
+    `);
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    expect((await client.query("SELECT count(*)::int AS n FROM offices")).rows).toEqual([
+      { n: 2601 },
+    ]);
+    await client.close();
+  });
+
   it("n'échoue pas sur une base sans bureau", async () => {
     const client = new PGlite();
     const db = drizzle(client);

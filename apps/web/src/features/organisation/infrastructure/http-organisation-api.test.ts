@@ -183,6 +183,13 @@ describe("HttpOrganisationApi — emplacements libres", () => {
       { slots: "non" },
       { slots: [{ x: 1 }] },
       { slots: [{ x: 99, y: 0 }] },
+      { slots: [] },
+      {
+        slots: [
+          { x: 1, y: 0 },
+          { x: 1, y: 0 },
+        ],
+      },
       null,
     ]) {
       const { fetchFn } = fakeFetch(() => json(200, body));

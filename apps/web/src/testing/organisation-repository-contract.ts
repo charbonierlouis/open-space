@@ -128,6 +128,20 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("après un SlotTakenError rattrapé, la transaction reste utilisable (savepoint)", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          await offices.save(officeFixture());
+          await expect(offices.save(officeFixture({ id: uid("office-2") }))).rejects.toBeInstanceOf(
+            SlotTakenError,
+          );
+          // Sans savepoint, Postgres répondrait « current transaction is aborted ».
+          expect(await offices.count()).toBe(1);
+          await offices.save(officeFixture({ id: uid("office-3"), slot: { x: 1, y: 0 } }));
+          expect(await offices.count()).toBe(2);
+        });
+      });
+
       it("ouvrir, fermer, rouvrir au même emplacement : la cellule libérée est réutilisable", async () => {
         const uow = await create();
         await uow.run(async ({ offices }) => {
