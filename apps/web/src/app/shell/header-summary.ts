@@ -26,3 +26,13 @@ export function summaryText(summary: HeaderSummary): string {
 export function teamButtonLabel(summary: HeaderSummary): string {
   return `${summary.agents}, Mon équipe`;
 }
+
+/**
+ * Le bouton qui ouvre « Mon équipe » existe toujours (le chargement et « Réessayer » sont dans le
+ * tiroir) : tant que l'état n'est pas prêt, il porte un libellé de repli.
+ */
+export function teamButtonView(summary: HeaderSummary | null): { text: string; label: string } {
+  return summary
+    ? { text: summaryText(summary), label: teamButtonLabel(summary) }
+    : { text: "Mon équipe", label: "Mon équipe" };
+}

@@ -132,16 +132,21 @@ export interface ColorChoice {
  * La palette, avec la couleur choisie cochée. Une couleur hors palette (agent ancien, créé par l'API)
  * est proposée en plus : elle ne se perd pas.
  */
-export function colorChoices(current: string): ColorChoice[] {
+export function colorChoices(current: string, saved: string = current): ColorChoice[] {
   const wanted = current.toLowerCase();
-  const choices = AGENT_COLORS.map((color) => ({
+  const choices: ColorChoice[] = AGENT_COLORS.map((color) => ({
     color,
     name: COLOR_NAMES[color] ?? color,
     selected: color === wanted,
   }));
-  return AGENT_COLORS.includes(wanted)
-    ? choices
-    : [...choices, { color: wanted, name: "Couleur actuelle", selected: true }];
+  // La couleur enregistrée hors palette reste proposée même quand on en choisit une autre.
+  const extras = [...new Set([saved.toLowerCase(), wanted])].filter(
+    (color) => !AGENT_COLORS.includes(color),
+  );
+  return [
+    ...choices,
+    ...extras.map((color) => ({ color, name: "Couleur actuelle", selected: color === wanted })),
+  ];
 }
 
 export interface OfficeChoice {
@@ -151,6 +156,25 @@ export interface OfficeChoice {
   readonly current: boolean;
   readonly disabled: boolean;
   readonly note: string | null;
+}
+
+/**
+ * Le bureau réellement pris en compte : celui choisi s'il existe encore, sinon celui de l'agent (un
+ * bureau fermé ailleurs ne doit pas être envoyé). Ce que la liste affiche est toujours ce qui est envoyé.
+ */
+export function effectiveOfficeId(
+  officeId: Id | null,
+  agent: Agent,
+  offices: readonly Office[],
+): Id | null {
+  return officeId !== null && offices.some((office) => office.id === officeId)
+    ? officeId
+    : agent.officeId;
+}
+
+/** Valeur de la liste des bureaux : l'identifiant s'il est connu, sinon `""` (choix de remplacement). */
+export function officeSelectValue(officeId: Id | null, offices: readonly Office[]): string {
+  return officeId !== null && offices.some((office) => office.id === officeId) ? officeId : "";
 }
 
 /**
@@ -210,11 +234,13 @@ export function viewPost(
 /** Textes de la confirmation du renvoi : ce qui se passe, sans jargon. */
 export function dismissCopy(
   agent: Agent,
-  officeName: string,
+  officeName: string | null,
 ): { title: string; body: string; confirmLabel: string; cancelLabel: string } {
   return {
     title: `Renvoyer ${agent.name} ?`,
-    body: `Son poste dans « ${officeName} » sera libéré. L'historique de son travail reste dans le journal.`,
+    body: `${
+      officeName === null ? "Son poste" : `Son poste dans « ${officeName} »`
+    } sera libéré. L'historique de son travail reste dans le journal.`,
     confirmLabel: `Oui, renvoyer ${agent.name}`,
     cancelLabel: `Garder ${agent.name}`,
   };
@@ -250,6 +276,13 @@ export interface AgentFailureView {
   readonly message: string | null;
 }
 
+/** Le champ de la fiche visé par un refus de l'API (`appearance.color` → `color`), `null` s'il n'est pas affiché. */
+function shownFieldOf(field: string | undefined): AgentShownField | null {
+  if (field === undefined) return null;
+  if (field === "appearance.color") return "color";
+  return isShownField(field) ? field : null;
+}
+
 function splitErrors(errors: AgentChangeErrors): AgentFailureView {
   const fields: { -readonly [K in AgentShownField]?: string } = {};
   const general: string[] = [];
@@ -279,7 +312,9 @@ export function describeAgentFailure(
       );
     case "not_ready":
       return general(NOT_READY_MESSAGE);
-    case "rejected":
+    case "rejected": {
+      const shown = shownFieldOf(failure.field);
+      if (shown !== null) return { fields: { [shown]: failure.message }, message: null };
       switch (failure.code) {
         case "agent_has_open_tasks":
           return general(
@@ -296,6 +331,7 @@ export function describeAgentFailure(
         default:
           return general(failure.message);
       }
+    }
   }
 }
 

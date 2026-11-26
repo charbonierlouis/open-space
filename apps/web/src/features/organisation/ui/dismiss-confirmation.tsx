@@ -21,7 +21,7 @@ export function DismissConfirmation({
   registry,
 }: {
   agent: Agent;
-  officeName: string;
+  officeName: string | null;
   pending: boolean;
   failure: string | null;
   onConfirm: () => void;

@@ -101,6 +101,14 @@ export function officeFilterChoices(
   ];
 }
 
+/**
+ * Ce que dit un bureau sans agent dans la liste. Quand la liste a déjà son propre message vide (filtre
+ * sur un bureau vide), le groupe se tait : le message n'apparaît qu'une fois.
+ */
+export function groupEmptyMessage(group: TeamGroupView, listMessage: string | null): string | null {
+  return group.rows.length === 0 && listMessage === null ? "Aucun agent pour l'instant." : null;
+}
+
 /** Ce que dit la liste quand elle n'affiche aucune ligne (`null` : rien à dire). */
 export function teamEmptyMessage(
   filter: TeamFilter,

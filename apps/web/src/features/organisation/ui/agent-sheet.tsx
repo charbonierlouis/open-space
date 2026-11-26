@@ -8,14 +8,17 @@ import {
   APPROVAL_CHOICES,
   arrivalLabel,
   describeAgentFailure,
+  effectiveOfficeId,
   failureAfterEdit,
   firstInvalidAgentField,
   formFromAgent,
   officeChoices,
+  officeSelectValue,
   pendingChanges,
   rebaseForm,
   saveLabel,
   sheetEscape,
+  UNSAVED_CHANGES_MESSAGE,
   viewPost,
   type AgentFailureView,
   type AgentForm,
@@ -49,6 +52,8 @@ export function AgentSheet({
   onBack,
   onAskDismiss,
   onViewPost,
+  onPendingChange,
+  closeAttempt,
 }: {
   agent: Agent;
   hidden: boolean;
@@ -57,6 +62,10 @@ export function AgentSheet({
   onAskDismiss: () => void;
   /** Après « Voir son poste » : l'appelant ferme le tiroir s'il cache la scène (feuille modale). */
   onViewPost: () => void;
+  /** Dit à la coque si la fiche a des modifications non enregistrées (garde de fermeture du tiroir). */
+  onPendingChange: (pending: boolean) => void;
+  /** Compteur des tentatives de fermeture retenues par la garde : chacune affiche l'avertissement. */
+  closeAttempt: number;
 }) {
   const { offices, agentsByOffice, focusOffice, updateAgent } = useOrganisation();
   const uid = useId();
@@ -64,6 +73,7 @@ export function AgentSheet({
   // L'agent sur lequel `form` est basé : une relecture (autre onglet, enregistrement) en apporte un nouveau.
   const [base, setBase] = useState(agent);
   const [unsaved, setUnsaved] = useState<string | null>(null);
+  const [seenAttempt, setSeenAttempt] = useState(closeAttempt);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<AgentFailureView | null>(null);
   const [saved, setSaved] = useState(false);
@@ -80,7 +90,20 @@ export function AgentSheet({
     setBase(agent);
   }
 
-  const changes = pendingChanges(agent, form);
+  if (seenAttempt !== closeAttempt) {
+    // Fermeture retenue par la garde (ajustement pendant le rendu) : même avertissement qu'avec Échap.
+    setSeenAttempt(closeAttempt);
+    setUnsaved(UNSAVED_CHANGES_MESSAGE);
+  }
+
+  // Le bureau envoyé est celui affiché : un bureau disparu revient à celui de l'agent.
+  const officeId = effectiveOfficeId(form.officeId, agent, offices);
+  const changes = pendingChanges(agent, { ...form, officeId });
+  const hasChanges = changes.count > 0;
+  useEffect(() => {
+    onPendingChange(hasChanges);
+    return () => onPendingChange(false);
+  }, [hasChanges, onPendingChange]);
   const office = offices.find((known) => known.id === agent.officeId) ?? null;
   const post = viewPost(agent, offices);
   const errors = failure?.fields ?? {};
@@ -261,7 +284,11 @@ export function AgentSheet({
             className="min-w-0 border-0 p-0"
           >
             <legend className={label}>Couleur</legend>
-            <ColorPalette value={form.color} onChange={(color) => edit({ color })} />
+            <ColorPalette
+              value={form.color}
+              saved={agent.appearance.color}
+              onChange={(color) => edit({ color })}
+            />
             <p
               id={`${uid}-color-err`}
               role="alert"
@@ -277,11 +304,16 @@ export function AgentSheet({
             </label>
             <select
               id={`${uid}-office`}
-              value={form.officeId ?? ""}
+              value={officeSelectValue(officeId, offices)}
               onChange={(event) => edit({ officeId: event.target.value })}
               aria-describedby={`${uid}-office-help`}
               className={input}
             >
+              {officeSelectValue(officeId, offices) === "" && (
+                <option value="" disabled>
+                  Choisir un bureau
+                </option>
+              )}
               {officeChoices(offices, agentsByOffice, agent).map((choice) => (
                 <option key={choice.id} value={choice.id} disabled={choice.disabled}>
                   {choice.name} · {choice.seatsLabel}

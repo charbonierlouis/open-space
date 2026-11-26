@@ -10,15 +10,18 @@ import { colorChoices } from "./agent-sheet-view";
  */
 export function ColorPalette({
   value,
+  saved = value,
   onChange,
 }: {
   value: string;
+  /** Couleur enregistrée de l'agent : proposée même hors palette. */
+  saved?: string;
   onChange: (color: string) => void;
 }) {
   const name = useId();
   return (
     <div className="flex flex-wrap gap-1">
-      {colorChoices(value).map((choice) => (
+      {colorChoices(value, saved).map((choice) => (
         <label
           key={choice.color}
           className="relative flex size-11 cursor-pointer items-center justify-center"

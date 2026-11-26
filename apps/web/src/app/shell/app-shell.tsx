@@ -30,6 +30,8 @@ import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
+  guardPanelAction,
+  type PanelAction,
   isDrawer,
   panelReducer,
   TEAM_DRAWER_ID,
@@ -136,19 +138,34 @@ export function AppShell() {
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
 
+  // Modifications non enregistrées de la fiche ouverte dans le tiroir, et tentatives de fermeture retenues.
+  const [teamPending, setTeamPending] = useState(false);
+  const [closeAttempt, setCloseAttempt] = useState(0);
+
+  // Garde unique : toute action qui ferait quitter le tiroir passe ici ; avec des modifications en
+  // attente, il reste ouvert et la fiche affiche l'avertissement (comme Échap).
+  const request = (action: PanelAction) => {
+    if (guardPanelAction(openPanel, action, teamPending) === "warn") {
+      setCloseAttempt((count) => count + 1);
+      return false;
+    }
+    dispatch(action);
+    return true;
+  };
+
   const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
+    // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
+    if (!request({ type: panel === "team" ? "toggle" : "open", panel })) return;
     setTrigger(event.currentTarget);
     setCreateAt(null);
-    // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
-    dispatch({ type: panel === "team" ? "toggle" : "open", panel });
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
   // est le bouton Bureaux) : « Construire une pièce » s'ouvre avec cet emplacement présélectionné.
   const createOfficeAt = (slot: FloorSlot) => {
+    if (!request({ type: "open", panel: "build" })) return;
     setTrigger(officesRef.current);
     setCreateAt(slot);
-    dispatch({ type: "open", panel: "build" });
   };
 
   // « Nouveau bureau » (fenêtre Mes bureaux) : même fenêtre, sans emplacement imposé.
@@ -180,14 +197,14 @@ export function AppShell() {
   // « Embaucher un agent » (tiroir Mon équipe) : la Boutique remplace le tiroir (un seul à la fois) ; à sa
   // fermeture le focus revient au bouton qui avait ouvert le tiroir.
   const hireFromTeam = () => {
+    if (!request({ type: "open", panel: "shop" })) return;
     setCreateAt(null);
-    dispatch({ type: "open", panel: "shop" });
   };
 
   // « Voir son poste » : la feuille modale cache la scène, elle se ferme (le focus revient au bouton
   // « Équipe ») ; le tiroir latéral reste ouvert à côté de la scène.
   const viewPost = () => {
-    if (closesDrawerOnViewPost(drawerMode(viewportWidth))) dispatch({ type: "close" });
+    if (closesDrawerOnViewPost(drawerMode(viewportWidth))) request({ type: "close" });
   };
 
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
@@ -307,10 +324,15 @@ export function AppShell() {
         <SideDrawer
           id={TEAM_DRAWER_ID}
           label="Mon équipe"
-          onClose={() => dispatch({ type: "close" })}
+          onClose={() => request({ type: "close" })}
           liveRegion={<ConnectionAnnouncer />}
         >
-          <TeamPanel onHire={hireFromTeam} onViewPost={viewPost} />
+          <TeamPanel
+            onHire={hireFromTeam}
+            onViewPost={viewPost}
+            onPendingChange={setTeamPending}
+            closeAttempt={closeAttempt}
+          />
         </SideDrawer>
       )}
       {windowPanel && view && icon && (

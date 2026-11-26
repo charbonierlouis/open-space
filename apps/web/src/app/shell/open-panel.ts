@@ -30,6 +30,20 @@ export function panelReducer(current: OpenPanel, action: PanelAction): OpenPanel
   }
 }
 
+/**
+ * Garde des modifications non enregistrées de la fiche d'un agent : toute action qui ferait quitter le
+ * tiroir (fermer, second clic sur « Équipe », ouvrir une autre fenêtre) est retenue (`warn`) tant que la
+ * fiche a des modifications en attente ; sinon elle s'applique (`apply`).
+ */
+export function guardPanelAction(
+  current: OpenPanel,
+  action: PanelAction,
+  hasPendingChanges: boolean,
+): "apply" | "warn" {
+  const leavesDrawer = isDrawer(current) && panelReducer(current, action) !== current;
+  return hasPendingChanges && leavesDrawer ? "warn" : "apply";
+}
+
 /** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */
 export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wide: boolean }> = {
   shop: {

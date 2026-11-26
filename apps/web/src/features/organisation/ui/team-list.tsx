@@ -8,6 +8,7 @@ import { useOrganisation } from "./organisation-provider";
 import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
 import type { TeamFocusRegistry } from "./team-focus";
 import {
+  groupEmptyMessage,
   officeFilterChoices,
   searchEscape,
   teamEmptyMessage,
@@ -172,7 +173,11 @@ export function TeamList({
               {group.countLabel}
             </h3>
             {group.rows.length === 0 ? (
-              <p className="px-1 py-2 text-sm text-[#5B5A66]">Aucun agent pour l&apos;instant.</p>
+              groupEmptyMessage(group, empty) && (
+                <p className="px-1 py-2 text-sm text-[#5B5A66]">
+                  {groupEmptyMessage(group, empty)}
+                </p>
+              )
             ) : (
               <ul className="flex flex-col">
                 {group.rows.map((row) => (

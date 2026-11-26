@@ -28,7 +28,19 @@ interface Dismissal {
  * ouverte, « Garder X » ; confirmation annulée, « Renvoyer X » ; après un renvoi ou si l'agent a
  * disparu, le titre de la liste (le message est dans une région vocale). `onHire` ouvre la Boutique.
  */
-export function TeamPanel({ onHire, onViewPost }: { onHire: () => void; onViewPost: () => void }) {
+export function TeamPanel({
+  onHire,
+  onViewPost,
+  onPendingChange,
+  closeAttempt,
+}: {
+  onHire: () => void;
+  onViewPost: () => void;
+  /** La fiche ouverte a (ou n'a plus) des modifications non enregistrées. */
+  onPendingChange: (pending: boolean) => void;
+  /** Tentatives de fermeture retenues par la garde de la coque. */
+  closeAttempt: number;
+}) {
   const { status, offices, agentsByOffice, dismissAgent } = useOrganisation();
   const [screen, dispatch] = useReducer(teamScreenReducer, INITIAL_TEAM_SCREEN);
   const [chosenFilter, setFilter] = useState<TeamFilter>(NO_FILTER);
@@ -147,12 +159,14 @@ export function TeamPanel({ onHire, onViewPost }: { onHire: () => void; onViewPo
           onBack={() => dispatch({ type: "back" })}
           onAskDismiss={askDismiss}
           onViewPost={onViewPost}
+          onPendingChange={onPendingChange}
+          closeAttempt={closeAttempt}
         />
       )}
       {screen.screen === "dismiss" && dismissal && (
         <DismissConfirmation
           agent={dismissal.agent}
-          officeName={dismissal.officeName ?? "son bureau"}
+          officeName={dismissal.officeName}
           pending={dismissing}
           failure={dismissFailure}
           onConfirm={() => void confirmDismiss()}
