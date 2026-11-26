@@ -196,3 +196,17 @@ describe("tiroir « Mon équipe » (#52)", () => {
     expect(TEAM_DRAWER_ID).toBe("team-drawer");
   });
 });
+
+describe("panelReducer : bascule du tiroir (boutons à aria-expanded)", () => {
+  it("ouvre le tiroir s'il est fermé", () => {
+    expect(panelReducer(null, { type: "toggle", panel: "team" })).toBe("team");
+  });
+
+  it("le ferme s'il est déjà ouvert", () => {
+    expect(panelReducer("team", { type: "toggle", panel: "team" })).toBeNull();
+  });
+
+  it("remplace une autre fenêtre ouverte", () => {
+    expect(panelReducer("shop", { type: "toggle", panel: "team" })).toBe("team");
+  });
+});

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentChangesFrom,
   checkAgentChanges,
   hireAgent,
   moveAgent,
@@ -226,5 +227,51 @@ describe("checkAgentChanges (modifier un agent depuis la fiche)", () => {
       error: { changes: "Aucune modification à enregistrer." },
     });
     expect(checkAgentChanges({}, { moving: true })).toEqual({ ok: true, value: {} });
+  });
+});
+
+describe("agentChangesFrom (ce qu'une saisie change vraiment)", () => {
+  const edit = () => ({
+    name: "Ada",
+    role: "Développeuse",
+    color: "#aabbcc",
+    toolApproval: "auto_read_only" as const,
+    systemPrompt: "Tu es Ada.",
+  });
+
+  it("ne change rien quand la saisie est celle de l'agent", () => {
+    expect(agentChangesFrom(hired(), edit())).toEqual({});
+  });
+
+  it("un espace autour du prénom ou du métier, ou une couleur en majuscules, n'est pas une modification", () => {
+    expect(
+      agentChangesFrom(hired(), {
+        ...edit(),
+        name: "  Ada ",
+        role: "Développeuse ",
+        color: "#AABBCC",
+      }),
+    ).toEqual({});
+  });
+
+  it("ne garde que les champs modifiés", () => {
+    expect(
+      agentChangesFrom(hired(), {
+        ...edit(),
+        name: "Rose",
+        color: "#ec4899",
+        toolApproval: "ask_always",
+        systemPrompt: "",
+      }),
+    ).toEqual({
+      name: "Rose",
+      appearance: { color: "#ec4899" },
+      toolApproval: "ask_always",
+      systemPrompt: "",
+    });
+  });
+
+  it("un prénom vidé est une modification (le domaine la refusera)", () => {
+    expect(agentChangesFrom(hired(), { ...edit(), name: "   " })).toEqual({ name: "   " });
   });
 });

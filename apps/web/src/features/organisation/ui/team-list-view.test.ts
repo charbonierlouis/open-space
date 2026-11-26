@@ -3,6 +3,8 @@ import { agentFixture, officeFixture } from "../../../testing/organisation-fixtu
 import {
   approvalBadge,
   officeFilterChoices,
+  reconcileFilter,
+  searchEscape,
   teamEmptyMessage,
   teamGroups,
   type TeamFilter,
@@ -54,11 +56,11 @@ describe("teamGroups : agents groupés par bureau", () => {
     expect(row?.background).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  it("badge « Demande avant » (ask_always) ou « Lecture seule » (auto_read_only)", () => {
+  it("badge « Demande avant » (ask_always) ou « Lit librement » (auto_read_only)", () => {
     expect(approvalBadge("ask_always")).toBe("Demande avant");
-    expect(approvalBadge("auto_read_only")).toBe("Lecture seule");
+    expect(approvalBadge("auto_read_only")).toBe("Lit librement");
     const rows = teamGroups(offices, roster, all)[0]!.rows;
-    expect(rows.map((row) => row.badge)).toEqual(["Demande avant", "Lecture seule"]);
+    expect(rows.map((row) => row.badge)).toEqual(["Demande avant", "Lit librement"]);
   });
 
   it("la recherche porte sur le prénom ou le métier, sans casse ni accents", () => {
@@ -118,5 +120,34 @@ describe("teamEmptyMessage", () => {
 
   it("rien à dire quand des lignes sont affichées", () => {
     expect(teamEmptyMessage(all, 3, 3)).toBeNull();
+  });
+});
+
+describe("reconcileFilter : le filtre ne survit pas à un bureau fermé", () => {
+  it("garde le filtre quand le bureau existe encore", () => {
+    const filter: TeamFilter = { query: "ada", officeId: "b" };
+    expect(reconcileFilter(filter, offices)).toBe(filter);
+  });
+
+  it("remet le bureau à « tous » quand il n'existe plus, en gardant la recherche", () => {
+    expect(reconcileFilter({ query: "ada", officeId: "zzz" }, offices)).toEqual({
+      query: "ada",
+      officeId: null,
+    });
+  });
+
+  it("sans filtre de bureau, rien ne change", () => {
+    const filter: TeamFilter = { query: "", officeId: null };
+    expect(reconcileFilter(filter, offices)).toBe(filter);
+  });
+});
+
+describe("Échap dans la recherche", () => {
+  it("vide la recherche non vide sans fermer le tiroir", () => {
+    expect(searchEscape("ada")).toBe("clear");
+  });
+
+  it("laisse le tiroir se fermer quand la recherche est vide", () => {
+    expect(searchEscape("")).toBe("close");
   });
 });

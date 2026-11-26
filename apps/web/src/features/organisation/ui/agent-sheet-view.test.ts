@@ -9,11 +9,15 @@ import {
   describeAgentFailure,
   dismissCopy,
   dismissedMessage,
+  dismissEscape,
+  failureAfterEdit,
   firstInvalidAgentField,
   formFromAgent,
   officeChoices,
   pendingChanges,
+  rebaseForm,
   saveLabel,
+  sheetEscape,
   viewPost,
 } from "./agent-sheet-view";
 
@@ -221,7 +225,7 @@ describe("renvoi : textes", () => {
 
   it("annonce le départ et le poste libre", () => {
     expect(dismissedMessage("Ada", "Studio Web")).toBe(
-      "Ada a quitté le Studio Web. Un poste est libre.",
+      "Ada a quitté « Studio Web ». Un poste est libre.",
     );
     expect(dismissedMessage("Ada", null)).toBe("Ada a quitté l'équipe.");
   });
@@ -284,5 +288,87 @@ describe("describeAgentFailure : jamais le code technique", () => {
   it("firstInvalidAgentField suit l'ordre de la fiche", () => {
     expect(firstInvalidAgentField({ systemPrompt: "x", role: "y" })).toBe("role");
     expect(firstInvalidAgentField({})).toBeNull();
+  });
+});
+
+describe("rebaseForm : une relecture ne perd ni la saisie ni les nouvelles valeurs", () => {
+  const base = formFromAgent(ada);
+
+  it("les champs non touchés prennent la nouvelle valeur de l'agent", () => {
+    const reread = { ...ada, name: "Ada L.", role: "Cheffe", officeId: "b" };
+    expect(rebaseForm(base, base, reread)).toEqual(formFromAgent(reread));
+  });
+
+  it("les champs touchés gardent la saisie", () => {
+    const form = { ...base, name: "Rose", systemPrompt: "Nouvelles consignes" };
+    const reread = { ...ada, name: "Ada L.", role: "Cheffe", systemPrompt: "Autre" };
+    expect(rebaseForm(base, form, reread)).toEqual({
+      ...formFromAgent(reread),
+      name: "Rose",
+      systemPrompt: "Nouvelles consignes",
+    });
+  });
+
+  it("le bureau et la couleur suivent la même règle", () => {
+    const reread = { ...ada, officeId: "b", appearance: { color: "#ec4899" } };
+    const touched = { ...base, officeId: "c", color: "#06b6d4" };
+    expect(rebaseForm(base, touched, reread)).toMatchObject({ officeId: "c", color: "#06b6d4" });
+    expect(rebaseForm(base, base, reread)).toMatchObject({ officeId: "b", color: "#ec4899" });
+  });
+
+  it("une saisie revenue à la valeur d'origine n'est plus une saisie", () => {
+    const reread = { ...ada, role: "Cheffe" };
+    expect(rebaseForm(base, { ...base, role: "Développeuse" }, reread).role).toBe("Cheffe");
+  });
+});
+
+describe("failureAfterEdit : l'erreur d'un champ disparaît dès qu'on le modifie", () => {
+  const failure = {
+    fields: { name: "Ce champ doit contenir de 1 à 80 caractères.", role: "Trop long." },
+    message: null,
+  };
+
+  it("efface l'erreur du champ modifié et garde les autres", () => {
+    expect(failureAfterEdit(failure, ["name"])).toEqual({
+      fields: { role: "Trop long." },
+      message: null,
+    });
+  });
+
+  it("rien à afficher une fois toutes les erreurs corrigées", () => {
+    expect(failureAfterEdit({ fields: { name: "x" }, message: null }, ["name"])).toBeNull();
+  });
+
+  it("le message général (bureau plein, tâche en cours…) disparaît à la première modification", () => {
+    expect(
+      failureAfterEdit({ fields: {}, message: "Ce bureau n'a plus de poste libre." }, ["officeId"]),
+    ).toBeNull();
+  });
+
+  it("sans échec, rien ne change", () => {
+    expect(failureAfterEdit(null, ["name"])).toBeNull();
+  });
+});
+
+describe("Échap dans la fiche", () => {
+  it("ferme le tiroir quand rien n'est à perdre", () => {
+    expect(sheetEscape(0)).toEqual({ close: true, announce: null });
+  });
+
+  it("ne ferme pas avec des modifications non enregistrées, et le dit", () => {
+    expect(sheetEscape(2)).toEqual({
+      close: false,
+      announce: "Modifications non enregistrées : enregistrez ou revenez à la liste.",
+    });
+  });
+});
+
+describe("Échap sur la confirmation d'un renvoi", () => {
+  it("renonce au renvoi, sans fermer le tiroir", () => {
+    expect(dismissEscape(false)).toEqual({ preventDefault: true, cancel: true });
+  });
+
+  it("pendant l'envoi, ne ferme rien et ne renonce pas (le renvoi est parti)", () => {
+    expect(dismissEscape(true)).toEqual({ preventDefault: true, cancel: false });
   });
 });
