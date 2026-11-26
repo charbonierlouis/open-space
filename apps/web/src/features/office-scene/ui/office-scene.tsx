@@ -8,7 +8,7 @@ import { orbitPosition } from "../domain/camera-bounds";
 import type { CameraCommandChannel } from "../domain/camera-commands";
 import { stepZoom, zoomBase } from "../domain/camera-zoom";
 import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "../domain/camera-clipping";
-import { flushInertia } from "../domain/controls-inertia";
+import { flushInertia } from "./controls-inertia";
 import { createPanKeeper } from "../domain/pan-keeper";
 import {
   createTransitionStep,

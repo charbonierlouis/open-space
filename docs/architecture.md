@@ -1325,13 +1325,16 @@ des emplacements des bureaux de l'état) et le callback `onCreateAt(slot)`.
   qu'une fois** : `slotAfterOpen` (module pur) le retire après une création réussie ou un refus d'emplacement, et
   le formulaire remonte `onSlotConsumed` → `AppShell` remet `createAt` à `null` (aussi à la fermeture de la fenêtre
   et au masquage du formulaire) : « Masquer le formulaire » puis « Nouveau bureau » ne le réutilise pas. Un refus
-  `slot_taken` / `slot_not_adjacent` (le `code` est désormais transmis par `OpenOfficeFailure`) retire l'emplacement
-  présélectionné et affiche `SLOT_UNAVAILABLE_MESSAGE` (« Cet emplacement n'est plus disponible : la pièce sera
-  placée au plus près. ») : le visiteur peut renvoyer, le serveur choisit. Les autres erreurs gardent l'emplacement.
+  `slot_taken` / `slot_not_adjacent` (le `code` est transmis par `OpenOfficeFailure`) déclenche une relecture
+  silencieuse de la session (état périmé : l'autre onglet a créé le bureau), retire l'emplacement présélectionné
+  et affiche `SLOT_UNAVAILABLE_MESSAGE` ; le formulaire propose alors l'emplacement libre le plus proche de la
+  cellule refusée (`nearestFreeSlot`, fonction pure du domaine Organisation, calculée sur la liste relue,
+  affichée « Emplacement : x, y (le plus proche) ») : le visiteur valide à nouveau. Les autres erreurs gardent
+  l'emplacement.
 - **Cadrage** : l'emprise est celle des cellules occupées et des cellules libres affichées (`computeFloorPlan`) ;
   une pièce ciblée est cadrée sur sa cellule. Une cellule libre qui apparaît ou disparaît change la clé de
   cadrage (`framingAreaKey`) et recadre. « Voir tout l'étage » retombe exactement sur
-  le cadrage initial (même `computeFraming`) : `flushInertia` vide d'abord l'inertie de pan des contrôles amortis (sans
+  le cadrage initial (même `computeFraming`) : `flushInertia` (`ui/controls-inertia.ts` : détail d'OrbitControls, pas une règle métier) vide d'abord l'inertie de pan des contrôles amortis (sans
   cela le reste du glissement poussait la cible après le recadrage) ; l'orientation de la caméra n'est pas réinitialisée.
 - **Mesure** (10 pièces + 3 à 5 cellules libres, Chromium + SwiftShader, 1280 × 800, `drawElements*`
   comptés par un script injecté) : une image = environ 30 draw calls, dont 7 pièces instanciées et le reste

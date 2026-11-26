@@ -22,6 +22,15 @@ export interface OrganisationState {
   readonly hiring: boolean;
 }
 
+/**
+ * L'API en sait plus que nous : création « indisponible » (a pu aboutir) ou refus d'emplacement
+ * (`slot_taken`, `slot_not_adjacent` : un autre onglet a pris ou créé la cellule).
+ */
+const isStale = (failure: OpenOfficeFailure): boolean =>
+  failure.kind === "unavailable" ||
+  (failure.kind === "rejected" &&
+    (failure.code === "slot_taken" || failure.code === "slot_not_adjacent"));
+
 export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   status: "loading",
   offices: [],
@@ -140,7 +149,7 @@ export class OrganisationSession {
     if (this.state.status !== "ready") return err({ kind: "not_ready" });
     const opened = await this.openOfficeFromBrowser.execute(draft);
     if (!opened.ok) {
-      if (opened.error.kind === "unavailable" && this.getState().status === "ready") {
+      if (isStale(opened.error) && this.getState().status === "ready") {
         await this.reconcile();
       }
       return opened;

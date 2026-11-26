@@ -3,12 +3,13 @@
 import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { flushSync } from "react-dom";
 import { MAX_NAME_LENGTH } from "../domain/entity";
-import type { FloorSlot } from "../domain/floor-slot";
+import { nearestFreeSlot, type FloorSlot } from "../domain/floor-slot";
 import { MAX_SEATS, MIN_SEATS, type OfficeDraftErrors, type OfficeField } from "../domain/office";
 import {
   DEFAULT_FORM,
   describeOpenFailure,
   draftFromForm,
+  refusedSlot,
   slotAfterOpen,
   slotLabel,
   type OfficeForm,
@@ -34,7 +35,7 @@ export function CreateOfficeForm({
   slot?: FloorSlot | null;
   onSlotConsumed?: () => void;
 }) {
-  const { status, openOffice } = useOrganisation();
+  const { status, offices, openOffice } = useOrganisation();
   const uid = useId();
   const [form, setForm] = useState<OfficeForm>(DEFAULT_FORM);
   const [fieldErrors, setFieldErrors] = useState<OfficeDraftErrors>({});
@@ -42,7 +43,17 @@ export function CreateOfficeForm({
   const [created, setCreated] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   // L'emplacement présélectionné sert une seule fois : une fois la pièce créée, il est pris.
-  const [slot, setSlot] = useState(requested);
+  const [chosen, setSlot] = useState(requested);
+  // Cellule refusée (prise entre-temps) : l'emplacement libre le plus proche est proposé à sa place,
+  // calculé sur la liste relue par la session après le refus.
+  const [refused, setRefused] = useState<FloorSlot | null>(null);
+  const nearest = refused
+    ? nearestFreeSlot(
+        offices.map((office) => office.slot),
+        refused,
+      )
+    : null;
+  const slot = nearest ?? chosen;
 
   const set = (field: keyof OfficeForm) => (value: string) =>
     setForm((current) => ({ ...current, [field]: value }));
@@ -55,6 +66,7 @@ export function CreateOfficeForm({
     const remaining = slotAfterOpen(slot, result);
     if (slot && !remaining) onSlotConsumed?.();
     setSlot(remaining);
+    setRefused(refusedSlot(slot, result));
     if (result.ok) {
       setPending(false);
       setFieldErrors({});
@@ -119,7 +131,7 @@ export function CreateOfficeForm({
             data-testid="create-office-slot"
             className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
           >
-            {slotLabel(slot)}
+            {slotLabel(slot, { nearest: nearest !== null })}
           </p>
         )}
         {field("name", "Nom du bureau", {

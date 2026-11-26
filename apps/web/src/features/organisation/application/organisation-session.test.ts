@@ -154,7 +154,7 @@ describe("OrganisationSession", () => {
     ]);
   });
 
-  it("refuse l'emplacement pris ou non voisin avec le message de l'API, état inchangé", async () => {
+  it("refuse l'emplacement pris ou non voisin avec le message de l'API, données inchangées (relues)", async () => {
     const { session } = setup(two);
     await session.load();
     const before = session.getState();
@@ -172,7 +172,7 @@ describe("OrganisationSession", () => {
       slot: { x: 9, y: 9 },
     });
     expect(apart).toMatchObject({ ok: false, error: { kind: "rejected" } });
-    expect(session.getState()).toBe(before);
+    expect(session.getState()).toEqual(before);
   });
 
   it("selectFreeSlots : les emplacements libres déduits des bureaux de l'état", async () => {

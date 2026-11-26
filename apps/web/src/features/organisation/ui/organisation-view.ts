@@ -33,8 +33,11 @@ export function draftFromForm(form: OfficeForm, slot?: FloorSlot | null): Office
 }
 
 /** « Emplacement : 2, -1 » : l'emplacement présélectionné, en lecture seule dans le formulaire. */
-export function slotLabel(slot: FloorSlot): string {
-  return `Emplacement : ${slot.x}, ${slot.y}`;
+export function slotLabel(
+  slot: FloorSlot,
+  { nearest = false }: { nearest?: boolean } = {},
+): string {
+  return `Emplacement : ${slot.x}, ${slot.y}${nearest ? " (le plus proche)" : ""}`;
 }
 
 /** « 2 agents · 6 postes ». */
@@ -47,13 +50,21 @@ export function focusedOfficeSummary(name: string, agents: number, seats: number
   return `${name} · ${agents}/${seats} poste${seats > 1 ? "s" : ""}`;
 }
 
-/** Dit pourquoi l'emplacement présélectionné est abandonné : le serveur choisit le plus proche. */
+/** Dit pourquoi l'emplacement est abandonné : le formulaire propose le plus proche, à valider. */
 export const SLOT_UNAVAILABLE_MESSAGE =
-  "Cet emplacement n'est plus disponible : la pièce sera placée au plus près.";
+  "Cet emplacement n'est plus disponible. L'emplacement libre le plus proche est proposé : validez à nouveau.";
 
 const SLOT_REFUSALS: readonly string[] = ["slot_taken", "slot_not_adjacent"];
 const isSlotRefusal = (failure: OpenOfficeFailure): boolean =>
   failure.kind === "rejected" && SLOT_REFUSALS.includes(failure.code);
+
+/** L'emplacement refusé (pris, non voisin) par ce résultat, sinon `null`. */
+export function refusedSlot(
+  slot: FloorSlot | null,
+  result: Result<unknown, OpenOfficeFailure>,
+): FloorSlot | null {
+  return !result.ok && isSlotRefusal(result.error) ? slot : null;
+}
 
 /**
  * Emplacement présélectionné après une tentative de création : consommé (retiré) par une création

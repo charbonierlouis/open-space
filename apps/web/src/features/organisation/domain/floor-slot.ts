@@ -73,6 +73,23 @@ export function freeSlots(occupied: readonly FloorSlot[]): FloorSlot[] {
 }
 
 /**
+ * Emplacement libre le plus proche de `target` (distance de Manhattan), `target` exclu même s'il
+ * semble libre (état périmé). Égalités départagées par l'ordre de `freeSlots`. `null` s'il n'y en a pas.
+ */
+export function nearestFreeSlot(
+  occupied: readonly FloorSlot[],
+  target: FloorSlot,
+): FloorSlot | null {
+  const distance = (slot: FloorSlot) => Math.abs(slot.x - target.x) + Math.abs(slot.y - target.y);
+  let best: FloorSlot | null = null;
+  for (const candidate of freeSlots(occupied)) {
+    if (isSameSlot(candidate, target)) continue;
+    if (best === null || distance(candidate) < distance(best)) best = candidate;
+  }
+  return best;
+}
+
+/**
  * Emplacement d'un nouveau bureau. Sans demande : le premier emplacement libre, ou `floor_full` si
  * l'étage n'en a plus. Avec demande : hors de l'étage `invalid`, déjà pris `slot_taken`, libre mais
  * ni à l'origine (étage vide) ni voisin d'une pièce existante `slot_not_adjacent`.
