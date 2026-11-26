@@ -1182,11 +1182,14 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
 `bridge-connection` et le protocole sont intacts (`BridgeStatusPanel` et `bridge-status-view.ts` supprimés).
 
 - **Guide** (`ui/connection-guide.tsx`, fenêtre `wide`) : colonne rassurante (« vos fichiers ne quittent
-  jamais votre machine »), trois étapes (commande à copier, code à coller, « C'est prêt »), statut en
-  direct (`role="status"`) et boutons « Plus tard » / « Relier » (« Déconnecter » et « Commencer » une
+  jamais votre machine »), trois étapes (commande à copier, code à coller, « C'est prêt »), statut
+  visible (texte simple, sans `aria-live`) et boutons « Plus tard » / « Relier » (« Déconnecter » et « Commencer » une
   fois relié ; « Commencer » ferme simplement le guide : l'ouverture de la Boutique en l'absence
   d'agent n'est pas faite). La pastille d'en-tête et l'ouverture au premier lancement (#41) l'ouvrent.
-  La fenêtre n'héberge plus `ConnectionAnnouncer` : son statut en direct suffit (pas de double annonce).
+  `ConnectionAnnouncer` reste l'unique région vocale (`liveRegion`) de la fenêtre de connexion comme des
+  autres : le statut visible du pied n'est pas une région `aria-live` (sinon double annonce, et boucle
+  pendant le backoff). Annonces en langage simple (« Code refusé », « Versions différentes »).
+  Le champ du code est un `type="password"` (bouton Afficher / Masquer, `aria-pressed`) et reste masqué une fois relié.
 - **Règles pures** (`ui/connection-guide-view.ts`, testées) : `connectionStatus` (message et ton pour
   chaque statut et chaque raison de refus), `guideSteps` (faite / courante / à venir depuis l'état),
   `copyToClipboard` (écriture injectée, repli « sélectionné »), `canRelier`, constante unique
@@ -1194,11 +1197,19 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   par `npx open-space-bridge` à la publication). Un test interdit « token », « bridge », « port »,
   « appairage » dans les libellés du guide (la commande à copier est du code, hors contrôle).
 - **Limites du domaine, assumées** : le statut ne distingue pas « ordinateur trouvé, en attente du code »
-  (`connecting` couvre l'ouverture et la poignée de main) et le délai de la prochaine tentative n'est pas
+  (`connecting` couvre l'ouverture et la poignée de main ; `connecting` à la tentative 0 marque l'étape 1 faite) et le délai de la prochaine tentative n'est pas
   dans `BridgeState` : ces messages ne sont pas inventés (« Nouvelle tentative automatique… » sans durée).
 - **Réglages avancés** (`ui/advanced-connection-settings.tsx`, dans la fenêtre Réglages) : seul endroit où
-  « port » et « code enregistré » apparaissent. `useBridgeConnection.changePort` reconnecte si un code
-  est enregistré, sinon retient le port en mémoire jusqu'à « Relier ».
+  « port » et « code enregistré » apparaissent, avec le diagnostic (version de l'assistant, versions du
+  protocole en cas de refus de version, dernier signe de vie). Cas d'usage `ChangeBridgePort`
+  (`application/`, testé) : valide le port (`isValidPort`), l'enregistre via `PairingStore.savePort` même
+  sans code (localStorage : non secret), ne reconnecte (`BridgeConnection.retarget`, même code) que si
+  la connexion est active ou en cours (jamais après une déconnexion volontaire) ; même port : aucun
+  effet. Le hook se limite à appeler le cas d'usage.
+- **Délai dépassé** : le domaine ne rend « rejected » (fatal) que pour `invalid_token` et
+  `protocol_mismatch` ; `handshake_timeout` et `invalid_message` donnent `disconnected` + `rejection`
+  avec reconnexion automatique : `connectionStatus` lit donc la raison en `disconnected` (et non
+  « Ordinateur introuvable »).
 
 ### Emplacement et ambiance des bureaux (#42)
 

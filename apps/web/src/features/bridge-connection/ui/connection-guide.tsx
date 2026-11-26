@@ -10,6 +10,7 @@ import {
   COPY_MESSAGES,
   GUIDE_FOOTER_ACTIONS,
   GUIDE_TEXT,
+  STEP_LABEL,
   canRelier,
   connectionStatus,
   copyToClipboard,
@@ -35,12 +36,6 @@ const TONE_DOT: Record<StatusTone, string> = {
   pending: "bg-amber-500 motion-safe:animate-pulse",
   problem: "bg-red-500",
   neutral: "bg-zinc-400",
-};
-
-const STEP_LABEL: Record<StepStatus, string> = {
-  done: "Étape faite",
-  current: "Étape en cours",
-  upcoming: "Étape à venir",
 };
 
 const STEP_BADGE: Record<StepStatus, string> = {
@@ -103,8 +98,15 @@ export function ConnectionGuide({
   onLater: () => void;
   onStart: () => void;
 }) {
-  const { state, pairing, connect, disconnect } = useSharedBridgeConnection();
+  const { state, pairing, ready, connect, disconnect } = useSharedBridgeConnection();
   const [code, setCode] = useState(pairing.token);
+  const [codeSynced, setCodeSynced] = useState(false);
+  const [codeShown, setCodeShown] = useState(false);
+  // Le code enregistré n'est lu qu'après l'hydratation : on resynchronise le champ une seule fois.
+  if (ready && !codeSynced) {
+    setCodeSynced(true);
+    setCode(pairing.token);
+  }
   const [copy, setCopy] = useState<CopyOutcome | null>(null);
   const [safari, setSafari] = useState(false);
   const commandRef = useRef<HTMLElement>(null);
@@ -188,25 +190,37 @@ export function ConnectionGuide({
           <li className="flex gap-3">
             <StepBadge index={2} status={steps[1]} />
             <div className="min-w-0 flex-1">
-              <h3 className="font-bold">
-                <label htmlFor={`${uid}-code`}>{GUIDE_TEXT.step2Title}</label>
-              </h3>
+              <h3 className="font-bold">{GUIDE_TEXT.step2Title}</h3>
               <label htmlFor={`${uid}-code`} className="mt-1 mb-1 block text-sm text-[#5B5A66]">
                 {GUIDE_TEXT.codeLabel}
               </label>
-              <input
-                id={`${uid}-code`}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                placeholder={GUIDE_TEXT.codePlaceholder}
-                aria-invalid={tooLong}
-                aria-describedby={tooLong ? `${uid}-code-err` : undefined}
-                disabled={connected}
-                className={`min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-[#1C1B22] disabled:bg-zinc-100 ${focusRing}`}
-              />
+              <div className="flex items-stretch gap-2">
+                <input
+                  id={`${uid}-code`}
+                  // Le code est un secret : masqué par défaut, et toujours une fois relié.
+                  type={codeShown && !connected ? "text" : "password"}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder={GUIDE_TEXT.codePlaceholder}
+                  aria-invalid={tooLong}
+                  aria-describedby={tooLong ? `${uid}-code-err` : undefined}
+                  disabled={connected}
+                  className={`min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-[#1C1B22] disabled:bg-zinc-100 ${focusRing}`}
+                />
+                {!connected && (
+                  <button
+                    type="button"
+                    onClick={() => setCodeShown((shown) => !shown)}
+                    aria-pressed={codeShown}
+                    aria-controls={`${uid}-code`}
+                    className={secondary}
+                  >
+                    {codeShown ? GUIDE_TEXT.hideCode : GUIDE_TEXT.showCode}
+                  </button>
+                )}
+              </div>
               {tooLong && (
                 <p id={`${uid}-code-err`} role="alert" className="mt-1 text-sm text-red-700">
                   {tokenTooLongMessage()}
@@ -233,11 +247,7 @@ export function ConnectionGuide({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
-          <p
-            role="status"
-            aria-live="polite"
-            className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-sm font-semibold text-[#1C1B22]"
-          >
+          <p className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-sm font-semibold text-[#1C1B22]">
             <span
               aria-hidden="true"
               className={`mt-1.5 size-2.5 shrink-0 rounded-full ${TONE_DOT[status.tone]}`}

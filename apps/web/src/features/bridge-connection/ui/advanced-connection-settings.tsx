@@ -1,10 +1,10 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
-import { isValidPort } from "../domain/pairing";
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { currentOrigin } from "../infrastructure/browser-environment";
 import { useSharedBridgeConnection } from "./bridge-connection-provider";
-import { ADVANCED_TEXT, portError } from "./advanced-connection-view";
+import { ADVANCED_TEXT, diagnosticLines, portError } from "./advanced-connection-view";
 
 const focusRing =
   "focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]";
@@ -12,15 +12,31 @@ const button = `min-h-11 rounded-2xl px-5 text-sm font-bold ${focusRing} disable
 
 /** Section « Réglages avancés » : port de l'assistant et oubli du code (mots techniques tolérés ici). */
 export function AdvancedConnectionSettings() {
-  const { pairing, changePort, forget } = useSharedBridgeConnection();
+  const { state, pairing, ready, changePort, forget } = useSharedBridgeConnection();
   const [port, setPort] = useState(String(pairing.port));
+  const [portSynced, setPortSynced] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  // Le port enregistré n'est lu qu'après l'hydratation : on resynchronise le champ une seule fois.
+  if (ready && !portSynced) {
+    setPortSynced(true);
+    setPort(String(pairing.port));
+  }
+
+  // L'âge du dernier signe de vie avance chaque seconde tant qu'il y en a un.
+  const hasHeartbeat = state.lastHeartbeat !== null;
+  useEffect(() => {
+    if (!hasHeartbeat) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [hasHeartbeat]);
+  const diagnostics = diagnosticLines(state, now, PROTOCOL_VERSION);
   const uid = useId();
   const error = portError(port);
   const origin = currentOrigin();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (port !== "" && isValidPort(Number(port))) changePort(Number(port));
+    if (error === null && port !== "") changePort(Number(port));
   };
 
   return (
@@ -47,7 +63,7 @@ export function AdvancedConnectionSettings() {
           />
           <button
             type="submit"
-            disabled={port === "" || error !== null}
+            disabled={error !== null || port === ""}
             className={`${button} border border-zinc-300 enabled:hover:bg-zinc-100`}
           >
             {ADVANCED_TEXT.applyPort}
@@ -67,6 +83,13 @@ export function AdvancedConnectionSettings() {
           </p>
         )}
       </form>
+      {diagnostics.length > 0 && (
+        <ul className="mt-4 text-sm text-[#5B5A66]">
+          {diagnostics.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
       <div className="mt-4">
         <button
           type="button"

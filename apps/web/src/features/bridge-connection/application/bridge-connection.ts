@@ -64,6 +64,11 @@ export class BridgeConnection {
     this.open();
   }
 
+  /** Rouvre la connexion avec le même code à une autre adresse (repart d'un état neuf). */
+  retarget(url: string): void {
+    this.start(url, this.token);
+  }
+
   /** Ferme définitivement la connexion (pas de reconnexion) et revient à l'état inactif. */
   stop(): void {
     if (!this.active) return;

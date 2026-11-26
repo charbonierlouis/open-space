@@ -18,6 +18,8 @@ export const GUIDE_TEXT = {
   step1Help: "Dans le Terminal (Mac) ou PowerShell (Windows), à la racine du projet.",
   commandTip: "Astuce : la commande « pnpm dev » lance l'application et l'assistant ensemble.",
   copy: "Copier",
+  showCode: "Afficher",
+  hideCode: "Masquer",
   step2Title: "Collez le code qu'il affiche",
   codeLabel: "Code affiché par l'assistant",
   codePlaceholder: "Collez le code ici",
@@ -54,10 +56,7 @@ export function connectionStatus(
     case "connecting":
       return { text: "Connexion en cours…", tone: "pending" };
     case "disconnected":
-      return {
-        text: "Ordinateur introuvable : lancez l'assistant (étape 1). Nouvelle tentative automatique…",
-        tone: "problem",
-      };
+      return { text: disconnectedText(state), tone: "problem" };
     case "rejected":
       return { text: rejectionText(state), tone: "problem" };
     case "idle":
@@ -67,16 +66,37 @@ export function connectionStatus(
   }
 }
 
+/** Après ce nombre de tentatives sans succès, on oriente vers les réglages avancés. */
+const REPEATED_FAILURE_ATTEMPTS = 3;
+
+/**
+ * Connexion perdue, reconnexion automatique. Le domaine ne rend « rejected » que pour un refus
+ * fatal : un délai dépassé ou une demande incomprise donnent « disconnected » avec la raison, et
+ * l'assistant a alors répondu (il n'est pas « introuvable »).
+ */
+function disconnectedText(state: BridgeState): string {
+  switch (state.rejection) {
+    case "handshake_timeout":
+      return "L'assistant n'a pas reçu le code à temps : nouvelle tentative automatique…";
+    case "invalid_message":
+      return "L'assistant n'a pas compris la demande : nouvelle tentative automatique…";
+    default: {
+      const base =
+        "Ordinateur introuvable : lancez l'assistant (étape 1). Nouvelle tentative automatique…";
+      return state.attempt >= REPEATED_FAILURE_ATTEMPTS
+        ? `${base} Toujours introuvable ? Voir Réglages avancés.`
+        : base;
+    }
+  }
+}
+
+/** Refus fatal (« rejected ») : code refusé, versions différentes, ou refus sans raison connue. */
 function rejectionText(state: BridgeState): string {
   switch (state.rejection) {
     case "invalid_token":
       return "Code refusé : recopiez le code affiché par l'assistant.";
     case "protocol_mismatch":
       return "Versions différentes : mettez à jour l'assistant et l'application.";
-    case "handshake_timeout":
-      return "L'assistant n'a pas reçu le code à temps : cliquez sur « Relier » pour réessayer.";
-    case "invalid_message":
-      return "L'assistant n'a pas compris la demande : relancez-le (étape 1), puis réessayez.";
     default:
       return "Connexion refusée par l'assistant : relancez-le (étape 1), puis réessayez.";
   }
@@ -84,16 +104,24 @@ function rejectionText(state: BridgeState): string {
 
 export type StepStatus = "done" | "current" | "upcoming";
 
+export const STEP_LABEL: Record<StepStatus, string> = {
+  done: "Étape faite",
+  current: "Étape en cours",
+  upcoming: "Étape à venir",
+};
+
 /**
  * Pastilles des trois étapes, calculées depuis l'état de connexion. Connexion à la première
  * tentative : le code a été donné, l'étape 2 est en cours ; sinon l'assistant n'est pas joint
  * (étape 1). Un refus de code prouve que l'assistant répond (étape 1 faite), pas un refus de
- * version (il faut le mettre à jour).
+ * version (il faut le mettre à jour). Limite du domaine : `connecting` avec `attempt` 0 marque
+ * l'étape 1 faite dès l'ouverture, avant même de savoir si l'assistant répond. Relié : les trois
+ * étapes sont faites.
  */
 export function guideSteps(state: BridgeState): [StepStatus, StepStatus, StepStatus] {
   switch (state.status) {
     case "connected":
-      return ["done", "done", "current"];
+      return ["done", "done", "done"];
     case "connecting":
       return state.attempt === 0
         ? ["done", "current", "upcoming"]

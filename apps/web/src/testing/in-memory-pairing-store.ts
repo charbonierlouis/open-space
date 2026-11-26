@@ -17,6 +17,10 @@ export class InMemoryPairingStore implements PairingStore {
     this.saved = { ...pairing };
   }
 
+  savePort(port: number): void {
+    this.saved = { ...this.saved, port };
+  }
+
   forgetToken(): void {
     this.saved = { ...this.saved, token: "" };
   }

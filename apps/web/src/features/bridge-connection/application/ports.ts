@@ -34,6 +34,8 @@ export interface BridgeTransport {
 export interface PairingStore {
   load(): SavedPairing;
   save(pairing: Pairing): void;
+  /** Retient le port seul (non secret), avec ou sans code enregistré. */
+  savePort(port: number): void;
   forgetToken(): void;
 }
 

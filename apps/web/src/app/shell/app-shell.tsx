@@ -259,8 +259,8 @@ export function AppShell() {
             dispatch({ type: "close" });
           }}
           closeBlockedReason={blockedReason}
-          // Le guide a son propre statut en direct (pied de fenêtre) : pas de seconde annonce.
-          liveRegion={openPanel === "connection" ? undefined : <ConnectionAnnouncer />}
+          // Une seule région vocale, pour toutes les fenêtres (le statut visible du guide est du texte simple).
+          liveRegion={<ConnectionAnnouncer />}
           wide={view.wide}
         >
           <PanelContent
