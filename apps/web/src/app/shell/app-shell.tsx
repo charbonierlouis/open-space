@@ -33,6 +33,7 @@ import {
   type PanelId,
 } from "./open-panel";
 import { toastAfterPanelChange, type JoinedToast } from "./joined-toast";
+import { startAction, type StartAction } from "./start-action";
 import { ShellHeader } from "./shell-header";
 
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
@@ -53,6 +54,9 @@ function PanelContent({
   onGoTo,
   onHired,
   onClose,
+  onOpenSettings,
+  start,
+  onStart,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
@@ -63,6 +67,9 @@ function PanelContent({
   onGoTo: () => void;
   onHired: (agent: Agent, officeId: string) => void;
   onClose: () => void;
+  onOpenSettings: () => void;
+  start: StartAction;
+  onStart: () => void;
 }) {
   switch (panel) {
     case "shop":
@@ -76,7 +83,14 @@ function PanelContent({
         <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} onBusyChange={onBuildingChange} />
       );
     case "connection":
-      return <ConnectionGuide onLater={onClose} onStart={onClose} />;
+      return (
+        <ConnectionGuide
+          onLater={onClose}
+          onStart={onStart}
+          startLabel={start.label}
+          onOpenSettings={onOpenSettings}
+        />
+      );
     case "settings":
       return (
         <>
@@ -93,7 +107,9 @@ function PanelContent({
  * (`panelReducer`) ; à la fermeture, le focus revient au bouton qui l'a ouverte.
  */
 export function AppShell() {
-  const { showFloor, focusOffice, focusedOfficeId, hiring } = useOrganisation();
+  const organisation = useOrganisation();
+  const { showFloor, focusOffice, focusedOfficeId, hiring } = organisation;
+  const start = startAction(organisation);
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -273,6 +289,9 @@ export function AppShell() {
             onGoTo={goToOffice}
             onHired={agentHired}
             onClose={() => dispatch({ type: "close" })}
+            onOpenSettings={() => dispatch({ type: "open", panel: "settings" })}
+            start={start}
+            onStart={() => dispatch(start.action)}
           />
         </ModalWindow>
       )}

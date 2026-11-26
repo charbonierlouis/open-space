@@ -1183,9 +1183,14 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
 
 - **Guide** (`ui/connection-guide.tsx`, fenêtre `wide`) : colonne rassurante (« vos fichiers ne quittent
   jamais votre machine »), trois étapes (commande à copier, code à coller, « C'est prêt »), statut
-  visible (texte simple, sans `aria-live`) et boutons « Plus tard » / « Relier » (« Déconnecter » et « Commencer » une
-  fois relié ; « Commencer » ferme simplement le guide : l'ouverture de la Boutique en l'absence
-  d'agent n'est pas faite). La pastille d'en-tête et l'ouverture au premier lancement (#41) l'ouvrent.
+  visible (texte simple, sans `aria-live`) et boutons « Plus tard » / « Relier ». L'arrêt est proposé dans tout état avec une connexion
+  (`guideFooterAction` = `disconnect` en `connecting`, `disconnected` et `connected` ; libellé
+  « Arrêter d'essayer » pendant les tentatives, « Déconnecter » une fois relié ; `rejected` n'a pas de boucle :
+  « Relier ») : sans cela la boucle de reconnexion était impossible à arrêter. Une fois relié, le bouton final
+  est décidé par la coque (`app/shell/start-action.ts`, pur) : équipe vide (état `ready`, aucun agent) →
+  « Embaucher mon équipe », qui ouvre la Boutique ; sinon (ou équipe inconnue) « Commencer », qui ferme.
+  Après 3 tentatives (toute raison de `disconnected`, `suggestsAdvancedSettings`), le statut renvoie vers les réglages
+  avancés et un bouton « Ouvrir les réglages avancés » (`onOpenSettings`, fourni par la coque) ouvre la fenêtre Réglages. La pastille d'en-tête et l'ouverture au premier lancement (#41) l'ouvrent.
   `ConnectionAnnouncer` reste l'unique région vocale (`liveRegion`) de la fenêtre de connexion comme des
   autres : le statut visible du pied n'est pas une région `aria-live` (sinon double annonce, et boucle
   pendant le backoff). Annonces en langage simple (« Code refusé », « Versions différentes »).
@@ -1204,8 +1209,10 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   protocole en cas de refus de version, dernier signe de vie). Cas d'usage `ChangeBridgePort`
   (`application/`, testé) : valide le port (`isValidPort`), l'enregistre via `PairingStore.savePort` même
   sans code (localStorage : non secret), ne reconnecte (`BridgeConnection.retarget`, même code) que si
-  la connexion est active ou en cours (jamais après une déconnexion volontaire) ; même port : aucun
-  effet. Le hook se limite à appeler le cas d'usage.
+  la connexion est en cours, reliée ou perdue avec reconnexion (jamais après une déconnexion volontaire ni
+  après un refus : le code refusé n'est pas renvoyé). Le « même port » se compare au port
+  **réellement utilisé** (`BridgeConnection.activeUrl`), pas au port enregistré (stockage indisponible) ;
+  sans connexion, au port enregistré ; même port : aucun effet. Le hook se limite à appeler le cas d'usage.
 - **Délai dépassé** : le domaine ne rend « rejected » (fatal) que pour `invalid_token` et
   `protocol_mismatch` ; `handshake_timeout` et `invalid_message` donnent `disconnected` + `rejection`
   avec reconnexion automatique : `connectionStatus` lit donc la raison en `disconnected` (et non

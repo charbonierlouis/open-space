@@ -15,6 +15,9 @@ import {
   connectionStatus,
   copyToClipboard,
   guideFooterAction,
+  guideFooterLabel,
+  OPEN_ADVANCED_SETTINGS_LABEL,
+  suggestsAdvancedSettings,
   guideSteps,
   shouldShowSafariHint,
   tokenTooLongMessage,
@@ -94,9 +97,15 @@ function LinkIllustration() {
 export function ConnectionGuide({
   onLater,
   onStart,
+  startLabel = GUIDE_TEXT.start,
+  onOpenSettings,
 }: {
   onLater: () => void;
   onStart: () => void;
+  /** Libellé du bouton final une fois relié (décidé par la coque : « Embaucher mon équipe » / « Commencer »). */
+  startLabel?: string;
+  /** Ouvre la fenêtre Réglages (avancés) ; fourni par la coque. */
+  onOpenSettings: () => void;
 }) {
   const { state, pairing, ready, connect, disconnect } = useSharedBridgeConnection();
   const [code, setCode] = useState(pairing.token);
@@ -246,6 +255,14 @@ export function ConnectionGuide({
           </p>
         )}
 
+        {suggestsAdvancedSettings(state) && (
+          <div>
+            <button type="button" onClick={onOpenSettings} className={secondary}>
+              {OPEN_ADVANCED_SETTINGS_LABEL}
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
           <p className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-sm font-semibold text-[#1C1B22]">
             <span
@@ -254,16 +271,16 @@ export function ConnectionGuide({
             />
             <span>{status.text}</span>
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {action === "disconnect" && (
+              <button type="button" onClick={disconnect} className={secondary}>
+                {guideFooterLabel(state)}
+              </button>
+            )}
             {connected ? (
-              <>
-                <button type="button" onClick={disconnect} className={secondary}>
-                  {GUIDE_FOOTER_ACTIONS.disconnect}
-                </button>
-                <button type="button" onClick={onStart} className={primary}>
-                  {GUIDE_TEXT.start}
-                </button>
-              </>
+              <button type="button" onClick={onStart} className={primary}>
+                {startLabel}
+              </button>
             ) : (
               <>
                 <button type="button" onClick={onLater} className={secondary}>

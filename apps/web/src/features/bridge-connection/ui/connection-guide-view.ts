@@ -69,24 +69,27 @@ export function connectionStatus(
 /** Après ce nombre de tentatives sans succès, on oriente vers les réglages avancés. */
 const REPEATED_FAILURE_ATTEMPTS = 3;
 
+const ADVANCED_SETTINGS_HINT = "Toujours introuvable ? Voir Réglages avancés.";
+
+/** Reconnexion qui échoue de façon répétée : on renvoie vers les réglages avancés (quelle que soit la raison). */
+export function suggestsAdvancedSettings(state: BridgeState): boolean {
+  return state.status === "disconnected" && state.attempt >= REPEATED_FAILURE_ATTEMPTS;
+}
+
 /**
  * Connexion perdue, reconnexion automatique. Le domaine ne rend « rejected » que pour un refus
  * fatal : un délai dépassé ou une demande incomprise donnent « disconnected » avec la raison, et
  * l'assistant a alors répondu (il n'est pas « introuvable »).
  */
 function disconnectedText(state: BridgeState): string {
+  const hint = suggestsAdvancedSettings(state) ? ` ${ADVANCED_SETTINGS_HINT}` : "";
   switch (state.rejection) {
     case "handshake_timeout":
-      return "L'assistant n'a pas reçu le code à temps : nouvelle tentative automatique…";
+      return `L'assistant n'a pas reçu le code à temps : nouvelle tentative automatique…${hint}`;
     case "invalid_message":
-      return "L'assistant n'a pas compris la demande : nouvelle tentative automatique…";
-    default: {
-      const base =
-        "Ordinateur introuvable : lancez l'assistant (étape 1). Nouvelle tentative automatique…";
-      return state.attempt >= REPEATED_FAILURE_ATTEMPTS
-        ? `${base} Toujours introuvable ? Voir Réglages avancés.`
-        : base;
-    }
+      return `L'assistant n'a pas compris la demande : nouvelle tentative automatique…${hint}`;
+    default:
+      return `Ordinateur introuvable : lancez l'assistant (étape 1). Nouvelle tentative automatique…${hint}`;
   }
 }
 
@@ -136,8 +139,23 @@ export function guideSteps(state: BridgeState): [StepStatus, StepStatus, StepSta
   }
 }
 
+export const STOP_TRYING_LABEL = "Arrêter d'essayer";
+export const OPEN_ADVANCED_SETTINGS_LABEL = "Ouvrir les réglages avancés";
+
+/**
+ * Action du pied : « disconnect » dès qu'une connexion existe (en cours, perdue avec reconnexion
+ * automatique, ou reliée) : c'est le seul moyen d'arrêter la boucle de tentatives. Un refus n'a pas
+ * de boucle : « Relier » pour réessayer.
+ */
 export function guideFooterAction(state: BridgeState): keyof typeof GUIDE_FOOTER_ACTIONS {
-  return state.status === "connected" ? "disconnect" : "connect";
+  return state.status === "idle" || state.status === "rejected" ? "connect" : "disconnect";
+}
+
+/** Libellé du bouton d'arrêt : « Arrêter d'essayer » pendant les tentatives, « Déconnecter » une fois relié. */
+export function guideFooterLabel(state: BridgeState): string {
+  const action = guideFooterAction(state);
+  if (action === "connect") return GUIDE_FOOTER_ACTIONS.connect;
+  return state.status === "connected" ? GUIDE_FOOTER_ACTIONS.disconnect : STOP_TRYING_LABEL;
 }
 
 /** « Relier » est possible avec un code non vide et de taille raisonnable. */
