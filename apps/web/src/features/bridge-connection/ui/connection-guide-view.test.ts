@@ -1,0 +1,276 @@
+import type { RejectionReason } from "@open-space/shared/domain";
+import { describe, expect, it } from "vitest";
+import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
+import { MAX_TOKEN_BYTES } from "../domain/pairing";
+import {
+  ASSISTANT_COMMAND,
+  COPY_MESSAGES,
+  GUIDE_TEXT,
+  GUIDE_FOOTER_ACTIONS,
+  canRelier,
+  connectionStatus,
+  copyToClipboard,
+  guideFooterAction,
+  guideSteps,
+  shouldShowSafariHint,
+  tokenTooLongMessage,
+  type ConnectionStatusMessage,
+} from "./connection-guide-view";
+
+const state = (patch: Partial<BridgeState>): BridgeState => ({ ...INITIAL_BRIDGE_STATE, ...patch });
+
+const REASONS: (RejectionReason | null)[] = [
+  "invalid_token",
+  "protocol_mismatch",
+  "handshake_timeout",
+  "invalid_message",
+  null,
+];
+
+/** Tous les états de connexion possibles du domaine (statut x raison de refus x token connu). */
+function allStatuses(): ConnectionStatusMessage[] {
+  const out: ConnectionStatusMessage[] = [];
+  for (const hasToken of [true, false]) {
+    for (const status of ["idle", "connecting", "connected", "disconnected"] as const) {
+      for (const attempt of [0, 3]) {
+        out.push(connectionStatus(state({ status, attempt }), { hasToken }));
+      }
+    }
+    for (const rejection of REASONS) {
+      out.push(connectionStatus(state({ status: "rejected", rejection }), { hasToken }));
+    }
+  }
+  return out;
+}
+
+describe("connectionStatus", () => {
+  it("ordinateur introuvable : lancer l'assistant, nouvelle tentative automatique", () => {
+    const s = connectionStatus(state({ status: "disconnected", attempt: 2 }), { hasToken: true });
+    expect(s.text).toBe(
+      "Ordinateur introuvable : lancez l'assistant (étape 1). Nouvelle tentative automatique…",
+    );
+    expect(s.tone).toBe("problem");
+  });
+
+  it("code refusé", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "invalid_token" }), {
+      hasToken: true,
+    });
+    expect(s.text).toBe("Code refusé : recopiez le code affiché par l'assistant.");
+    expect(s.tone).toBe("problem");
+  });
+
+  it("versions différentes", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "protocol_mismatch" }), {
+      hasToken: true,
+    });
+    expect(s.text).toBe("Versions différentes : mettez à jour l'assistant et l'application.");
+  });
+
+  it("autres refus : un message à part chacun, jamais le texte brut du protocole", () => {
+    const timeout = connectionStatus(
+      state({ status: "rejected", rejection: "handshake_timeout" }),
+      {
+        hasToken: true,
+      },
+    );
+    const invalid = connectionStatus(state({ status: "rejected", rejection: "invalid_message" }), {
+      hasToken: true,
+    });
+    const unknown = connectionStatus(state({ status: "rejected", rejection: null }), {
+      hasToken: true,
+    });
+    expect(new Set([timeout.text, invalid.text, unknown.text]).size).toBe(3);
+    for (const s of [timeout, invalid, unknown]) expect(s.tone).toBe("problem");
+  });
+
+  it("connexion en cours", () => {
+    expect(connectionStatus(state({ status: "connecting" }), { hasToken: true })).toEqual({
+      text: "Connexion en cours…",
+      tone: "pending",
+    });
+  });
+
+  it("relié", () => {
+    expect(connectionStatus(state({ status: "connected" }), { hasToken: true })).toEqual({
+      text: "Relié",
+      tone: "ok",
+    });
+  });
+
+  it("au repos : invite à suivre les étapes, sans code ou avec code enregistré", () => {
+    const fresh = connectionStatus(state({ status: "idle" }), { hasToken: false });
+    const saved = connectionStatus(state({ status: "idle" }), { hasToken: true });
+    expect(fresh.text).toBe("Pas encore relié : suivez les trois étapes.");
+    expect(saved.text).toBe("Non relié : cliquez sur « Relier ».");
+    expect(fresh.tone).toBe("neutral");
+  });
+
+  it("n'invente pas « trouvé, en attente du code » (le domaine ne distingue pas l'ouverture)", () => {
+    for (const s of allStatuses()) expect(s.text).not.toContain("trouvé, en attente");
+  });
+
+  it("chaque message est non vide et sans mot technique", () => {
+    for (const s of allStatuses()) {
+      expect(s.text).not.toBe("");
+      expect(s.text).not.toMatch(/\b(token|bridge|port|appairage|protocole)\b/i);
+    }
+  });
+});
+
+describe("guideSteps", () => {
+  const steps = (patch: Partial<BridgeState>) => guideSteps(state(patch));
+
+  it("au repos : étape 1 courante, les autres à venir", () => {
+    expect(steps({ status: "idle" })).toEqual(["current", "upcoming", "upcoming"]);
+  });
+
+  it("ordinateur introuvable : retour à l'étape 1", () => {
+    expect(steps({ status: "disconnected", attempt: 1 })).toEqual([
+      "current",
+      "upcoming",
+      "upcoming",
+    ]);
+  });
+
+  it("connexion en cours : le code est donné, étape 2 courante", () => {
+    expect(steps({ status: "connecting", attempt: 0 })).toEqual(["done", "current", "upcoming"]);
+  });
+
+  it("nouvelle tentative après échec : étape 1 courante", () => {
+    expect(steps({ status: "connecting", attempt: 2 })).toEqual([
+      "current",
+      "upcoming",
+      "upcoming",
+    ]);
+  });
+
+  it("code refusé : l'assistant a répondu, étape 2 courante", () => {
+    expect(steps({ status: "rejected", rejection: "invalid_token" })).toEqual([
+      "done",
+      "current",
+      "upcoming",
+    ]);
+  });
+
+  it("versions différentes : étape 1 courante (mettre à jour l'assistant)", () => {
+    expect(steps({ status: "rejected", rejection: "protocol_mismatch" })).toEqual([
+      "current",
+      "upcoming",
+      "upcoming",
+    ]);
+  });
+
+  it("relié : étapes 1 et 2 faites, étape 3 en évidence", () => {
+    expect(steps({ status: "connected" })).toEqual(["done", "done", "current"]);
+  });
+});
+
+describe("pied du guide", () => {
+  it("« Relier » tant que non relié, « Déconnecter » une fois relié", () => {
+    expect(guideFooterAction(state({ status: "idle" }))).toBe("connect");
+    expect(guideFooterAction(state({ status: "rejected" }))).toBe("connect");
+    expect(guideFooterAction(state({ status: "connected" }))).toBe("disconnect");
+    expect(GUIDE_FOOTER_ACTIONS).toEqual({ connect: "Relier", disconnect: "Déconnecter" });
+  });
+
+  it("« Relier » demande un code non vide et de taille raisonnable", () => {
+    expect(canRelier("")).toBe(false);
+    expect(canRelier("   ")).toBe(false);
+    expect(canRelier("abc")).toBe(true);
+    expect(canRelier("a".repeat(MAX_TOKEN_BYTES))).toBe(false);
+  });
+
+  it("le message de code trop long reste en langage simple", () => {
+    expect(tokenTooLongMessage()).toBe(
+      "Ce code est trop long : collez uniquement le code affiché par l'assistant.",
+    );
+  });
+});
+
+describe("copyToClipboard", () => {
+  it("copié quand le presse-papiers accepte", async () => {
+    let written = "";
+    const outcome = await copyToClipboard("cmd", async (t) => {
+      written = t;
+    });
+    expect(outcome).toBe("copied");
+    expect(written).toBe("cmd");
+  });
+
+  it("repli manuel quand l'écriture échoue", async () => {
+    expect(
+      await copyToClipboard("cmd", async () => {
+        throw new Error("refusé");
+      }),
+    ).toBe("manual");
+  });
+
+  it("repli manuel quand l'API est absente ou lève de façon synchrone", async () => {
+    expect(await copyToClipboard("cmd", undefined)).toBe("manual");
+    expect(
+      await copyToClipboard("cmd", () => {
+        throw new Error("sync");
+      }),
+    ).toBe("manual");
+  });
+
+  it("messages", () => {
+    expect(COPY_MESSAGES).toEqual({
+      copied: "Copié",
+      manual: "Sélectionné : copiez avec Ctrl/Cmd+C",
+    });
+  });
+});
+
+describe("commande de l'assistant", () => {
+  it("une seule constante : la commande du dépôt (le paquet n'est pas publié)", () => {
+    expect(ASSISTANT_COMMAND).toBe("pnpm --filter open-space-bridge dev");
+  });
+
+  it("le texte du guide mentionne que `pnpm dev` lance tout ensemble", () => {
+    expect(GUIDE_TEXT.commandTip).toContain("pnpm dev");
+    expect(GUIDE_TEXT.commandTip).toContain("ensemble");
+  });
+});
+
+describe("vocabulaire du guide", () => {
+  it("aucun « token », « bridge », « port » ni « appairage » dans les textes affichés", () => {
+    // La commande à copier (ASSISTANT_COMMAND) est du code, pas un libellé.
+    for (const [key, text] of Object.entries(GUIDE_TEXT)) {
+      expect(text, key).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
+    }
+    for (const text of Object.values(COPY_MESSAGES)) {
+      expect(text).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
+    }
+    for (const text of Object.values(GUIDE_FOOTER_ACTIONS)) {
+      expect(text).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
+    }
+  });
+
+  it("rassure : les fichiers restent sur l'ordinateur", () => {
+    expect(GUIDE_TEXT.reassurance).toBe(
+      "Vos fichiers ne quittent jamais votre machine : Open Space ne fait qu'afficher ce que font vos agents.",
+    );
+  });
+});
+
+describe("shouldShowSafariHint", () => {
+  const failing = state({ status: "disconnected", attempt: 1 });
+
+  it("vrai sous Safari, en https, après une tentative échouée", () => {
+    expect(shouldShowSafariHint(failing, true, "https:")).toBe(true);
+    expect(shouldShowSafariHint(state({ status: "connecting", attempt: 2 }), true, "https:")).toBe(
+      true,
+    );
+  });
+
+  it("faux hors Safari, hors https, sans tentative ou si le statut n'est pas en échec", () => {
+    expect(shouldShowSafariHint(failing, false, "https:")).toBe(false);
+    expect(shouldShowSafariHint(failing, true, "http:")).toBe(false);
+    expect(shouldShowSafariHint({ ...failing, attempt: 0 }, true, "https:")).toBe(false);
+    expect(shouldShowSafariHint(state({ status: "connected", attempt: 1 }), true, "https:")).toBe(
+      false,
+    );
+  });
+});
