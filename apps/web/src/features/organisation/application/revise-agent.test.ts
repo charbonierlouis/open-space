@@ -7,7 +7,10 @@ import { ReviseAgent } from "./revise-agent";
 const setup = async (targetSeats = 3) => {
   const world = createOrganisationWorld();
   await world.put({
-    offices: [officeFixture(), officeFixture({ id: "office-2", seats: targetSeats })],
+    offices: [
+      officeFixture(),
+      officeFixture({ id: "office-2", slot: { x: 1, y: 0 }, seats: targetSeats }),
+    ],
     agents: [agentFixture()],
   });
   return world;

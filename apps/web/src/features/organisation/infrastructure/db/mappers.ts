@@ -1,5 +1,6 @@
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { Ambiance } from "../../domain/ambiance";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
 import type { activityEntries, agents, offices, tasks } from "./schema";
@@ -16,12 +17,20 @@ export const toOffice = (row: Row<typeof offices>): Office => ({
   name: row.name,
   workingDirectory: row.workingDirectory,
   seats: row.seats,
+  slot: { x: row.slotX, y: row.slotY },
+  ambiance: row.ambiance as Ambiance,
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
 
 export const fromOffice = (office: Office): Row<typeof offices> => ({
-  ...office,
+  id: office.id,
+  name: office.name,
+  workingDirectory: office.workingDirectory,
+  seats: office.seats,
+  slotX: office.slot.x,
+  slotY: office.slot.y,
+  ambiance: office.ambiance,
   createdAt: date(office.createdAt),
   updatedAt: date(office.updatedAt),
 });

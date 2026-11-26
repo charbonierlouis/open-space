@@ -110,7 +110,7 @@ describe("ApplyTaskLifecycleEvent", () => {
   it("ignore task.started d'un agent qui n'est plus dans le bureau de la tâche", async () => {
     const world = createOrganisationWorld();
     await world.put({
-      offices: [officeFixture(), officeFixture({ id: "office-2" })],
+      offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
       agents: [agentFixture({ officeId: "office-2" })],
       tasks: [taskFixture({ status: "todo" })],
     });

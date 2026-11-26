@@ -1,6 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import { notFound, type OrganisationError } from "../domain/errors";
-import { updateOffice, type Office, type OfficeDraft } from "../domain/office";
+import { updateOffice, type Office, type OfficeChanges } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import { ensureNoTaskEngaged, ensureSeatsCoverHeadcount } from "../domain/staffing";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
@@ -10,7 +10,8 @@ import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
  * travail est figé tant qu'une tâche du bureau est engagée (`in_progress`, ou `todo` avec un agent
  * affecté : le web a pu l'envoyer au bridge avec l'ancien dossier). Le bureau est verrouillé en
  * premier, comme sur tous les chemins qui affectent ou démarrent une tâche (ordre bureau, agent,
- * tâche) : les transactions se sérialisent.
+ * tâche) : les transactions se sérialisent. L'ambiance est modifiable ; l'emplacement ne l'est pas
+ * (déplacer une pièce est hors périmètre : `OfficeChanges` n'a pas de `slot`).
  */
 export class UpdateOffice {
   // `ids` n'est pas utilisé (pas de journal) : la signature reste celle des cas d'usage d'écriture.
@@ -20,7 +21,7 @@ export class UpdateOffice {
     private readonly clock: Clock,
   ) {}
 
-  execute(officeId: Id, changes: Partial<OfficeDraft>): Promise<Result<Office, OrganisationError>> {
+  execute(officeId: Id, changes: OfficeChanges): Promise<Result<Office, OrganisationError>> {
     return this.uow.run(async (tx) => {
       const office = await tx.offices.getForUpdate(officeId);
       if (!office) return notFound("Bureau introuvable.");

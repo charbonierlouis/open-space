@@ -9,6 +9,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { TaskFailure } from "../../domain/task";
@@ -26,10 +27,27 @@ export const offices = pgTable(
     name: text("name").notNull(),
     workingDirectory: text("working_directory").notNull(),
     seats: integer("seats").notNull(),
+    // Emplacement sur l'étage (cellule) et ambiance : voir `domain/floor-slot.ts` et `ambiance.ts`.
+    slotX: integer("slot_x").notNull(),
+    slotY: integer("slot_y").notNull(),
+    ambiance: text("ambiance").notNull(),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
-  (table) => [check("offices_seats_check", sql`${table.seats} BETWEEN 3 AND 6`)],
+  (table) => [
+    check("offices_seats_check", sql`${table.seats} BETWEEN 3 AND 6`),
+    // Filets SQL : les bornes (MAX_SLOT_COORDINATE) et la liste (AMBIANCES) vivent dans le domaine.
+    check(
+      "offices_slot_bounds_check",
+      sql`${table.slotX} BETWEEN -50 AND 50 AND ${table.slotY} BETWEEN -50 AND 50`,
+    ),
+    check(
+      "offices_ambiance_check",
+      sql`${table.ambiance} IN ('light_wood', 'gaming', 'garden', 'carpet')`,
+    ),
+    // Deux bureaux n'occupent jamais la même cellule, même en concurrence.
+    unique("offices_slot_unique").on(table.slotX, table.slotY),
+  ],
 );
 
 export const agents = pgTable(

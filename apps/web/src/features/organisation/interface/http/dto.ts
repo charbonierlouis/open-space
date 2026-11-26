@@ -1,16 +1,21 @@
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
 
 // Entité → JSON camelCase, horodatages en ms epoch (comme le protocole). Chaque champ est listé :
 // un champ ajouté plus tard à une entité n'est jamais exposé par accident.
 
+export const slotDto = (slot: FloorSlot) => ({ x: slot.x, y: slot.y });
+
 export const officeDto = (office: Office) => ({
   id: office.id,
   name: office.name,
   workingDirectory: office.workingDirectory,
   seats: office.seats,
+  slot: slotDto(office.slot),
+  ambiance: office.ambiance,
   createdAt: office.createdAt,
   updatedAt: office.updatedAt,
 });

@@ -1,0 +1,15 @@
+import type { OrganisationError } from "../domain/errors";
+import { freeSlots, type FloorSlot } from "../domain/floor-slot";
+import { ok, type Result } from "../domain/result";
+import type { OrganisationUnitOfWork } from "./ports";
+
+/** Requête : les emplacements où un nouveau bureau peut être ouvert (ordre : y puis x). */
+export class ListFreeSlots {
+  constructor(private readonly uow: OrganisationUnitOfWork) {}
+
+  execute(): Promise<Result<FloorSlot[], OrganisationError>> {
+    return this.uow.run(async (tx) =>
+      ok(freeSlots((await tx.offices.list()).map((office) => office.slot))),
+    );
+  }
+}

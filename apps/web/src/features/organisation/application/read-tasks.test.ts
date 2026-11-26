@@ -8,7 +8,7 @@ describe("ListTasks / GetTask", () => {
   it("filtre par bureau, agent et statut", async () => {
     const world = createOrganisationWorld();
     await world.put({
-      offices: [officeFixture(), officeFixture({ id: "office-2" })],
+      offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
       agents: [agentFixture()],
       tasks: [
         taskFixture({ id: "t1", status: "todo" }),

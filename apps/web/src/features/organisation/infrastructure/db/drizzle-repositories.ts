@@ -13,12 +13,13 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import type {
-  ActivityLogRepository,
-  AgentRepository,
-  OfficeRepository,
-  TaskFilter,
-  TaskRepository,
+import {
+  SlotTakenError,
+  type ActivityLogRepository,
+  type AgentRepository,
+  type OfficeRepository,
+  type TaskFilter,
+  type TaskRepository,
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
@@ -43,6 +44,20 @@ function withoutIdentity<T extends { id: string; createdAt: Date }>(row: T) {
   void _id;
   void _createdAt;
   return changes;
+}
+
+const SLOT_UNIQUE_CONSTRAINT = "offices_slot_unique";
+
+/**
+ * Violation de la contrainte d'unicité des emplacements (SQLSTATE 23505). Drizzle enveloppe l'erreur
+ * du driver (`cause`) ; PGlite et `pg` exposent tous deux `code` et `constraint`.
+ */
+function isSlotViolation(error: unknown): boolean {
+  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+    const { code, constraint } = current as { code?: unknown; constraint?: unknown };
+    if (code === "23505" && constraint === SLOT_UNIQUE_CONSTRAINT) return true;
+  }
+  return false;
 }
 
 export class DrizzleOfficeRepository implements OfficeRepository {
@@ -83,10 +98,15 @@ export class DrizzleOfficeRepository implements OfficeRepository {
 
   async save(office: Office): Promise<void> {
     const row = fromOffice(office);
-    await this.db
-      .insert(offices)
-      .values(row)
-      .onConflictDoUpdate({ target: offices.id, set: withoutIdentity(row) });
+    try {
+      await this.db
+        .insert(offices)
+        .values(row)
+        .onConflictDoUpdate({ target: offices.id, set: withoutIdentity(row) });
+    } catch (error) {
+      if (isSlotViolation(error)) throw new SlotTakenError();
+      throw error;
+    }
   }
 
   async delete(id: Id): Promise<void> {

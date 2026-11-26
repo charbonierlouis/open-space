@@ -45,7 +45,7 @@ describe("OpenOffice", () => {
       const second = await open.execute(input);
       const third = await open.execute(input);
       expect(second).toMatchObject({ ok: true, value: { slot: { x: 0, y: -1 } } });
-      expect(third).toMatchObject({ ok: true, value: { slot: { x: -1, y: 0 } } });
+      expect(third).toMatchObject({ ok: true, value: { slot: { x: 0, y: -2 } } });
     });
 
     it("accepte un emplacement voisin et une ambiance demandés", async () => {

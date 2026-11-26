@@ -3,7 +3,10 @@ import { agentFixture, officeFixture, taskFixture } from "../../../testing/organ
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { MoveAgent } from "./move-agent";
 
-const twoOffices = () => [officeFixture(), officeFixture({ id: "office-2", seats: 3 })];
+const twoOffices = () => [
+  officeFixture(),
+  officeFixture({ id: "office-2", slot: { x: 1, y: 0 }, seats: 3 }),
+];
 
 describe("MoveAgent", () => {
   it("déplace vers un autre bureau : journal du bureau de départ ET de celui d'arrivée", async () => {
@@ -11,7 +14,7 @@ describe("MoveAgent", () => {
     await world.put({
       offices: [
         officeFixture({ name: "Siège" }),
-        officeFixture({ id: "office-2", name: "Annexe" }),
+        officeFixture({ id: "office-2", slot: { x: 1, y: 0 }, name: "Annexe" }),
       ],
       agents: [agentFixture()],
     });
@@ -123,7 +126,7 @@ describe("MoveAgent", () => {
     await world.put({
       offices: [
         officeFixture({ id: "office-1", seats: 3 }),
-        officeFixture({ id: "office-2", seats: 3 }),
+        officeFixture({ id: "office-2", slot: { x: 1, y: 0 }, seats: 3 }),
       ],
       agents: [
         agentFixture({ id: "b1", officeId: "office-2" }),

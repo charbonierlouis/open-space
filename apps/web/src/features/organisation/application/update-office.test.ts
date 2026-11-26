@@ -119,7 +119,7 @@ describe("UpdateOffice", () => {
     it("ne tient compte que des tâches de ce bureau", async () => {
       const world = createOrganisationWorld();
       await world.put({
-        offices: [officeFixture(), officeFixture({ id: "office-2" })],
+        offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
         agents: [agentFixture({ officeId: "office-2" })],
         tasks: [taskFixture({ officeId: "office-2", status: "in_progress" })],
       });

@@ -8,7 +8,7 @@ describe("ListAgents / GetAgent", () => {
   it("filtre par bureau, sans bureau (null) ou liste tout", async () => {
     const world = createOrganisationWorld();
     await world.put({
-      offices: [officeFixture(), officeFixture({ id: "office-2" })],
+      offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
       agents: [
         agentFixture({ id: "a1" }),
         agentFixture({ id: "a2", officeId: "office-2" }),

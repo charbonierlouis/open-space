@@ -18,6 +18,18 @@ export interface OrganisationTransaction {
   activity: ActivityLogRepository;
 }
 
+/**
+ * Levée par `OfficeRepository.save` quand deux bureaux occuperaient le même emplacement (contrainte
+ * d'unicité). Filet : le cas d'usage choisit déjà un emplacement libre sous le verrou de création,
+ * il la traduit en erreur métier `slot_taken`.
+ */
+export class SlotTakenError extends Error {
+  constructor() {
+    super("Emplacement déjà occupé par un autre bureau.");
+    this.name = "SlotTakenError";
+  }
+}
+
 export interface OfficeRepository {
   get(id: Id): Promise<Office | null>;
   /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
@@ -32,7 +44,7 @@ export interface OfficeRepository {
   /** Ordre de création. */
   list(): Promise<Office[]>;
   count(): Promise<number>;
-  /** Insertion ou mise à jour. */
+  /** Insertion ou mise à jour ; lève `SlotTakenError` si l'emplacement est pris par un autre bureau. */
   save(office: Office): Promise<void>;
   delete(id: Id): Promise<void>;
 }

@@ -11,6 +11,7 @@ import { GetTask } from "../../application/get-task";
 import { HireAgent } from "../../application/hire-agent";
 import { ListActivity } from "../../application/list-activity";
 import { ListAgents } from "../../application/list-agents";
+import { ListFreeSlots } from "../../application/list-free-slots";
 import { ListOffices } from "../../application/list-offices";
 import { ListTasks } from "../../application/list-tasks";
 import { MoveAgent } from "../../application/move-agent";
@@ -35,6 +36,7 @@ export interface OrganisationHttpDeps {
   readonly guard: GuardOptions;
   readonly openOffice: OpenOffice;
   readonly listOffices: ListOffices;
+  readonly listFreeSlots: ListFreeSlots;
   readonly getOffice: GetOffice;
   readonly updateOffice: UpdateOffice;
   readonly closeOffice: CloseOffice;
@@ -67,6 +69,7 @@ export function createOrganisationHttpDeps(
     guard,
     openOffice: new OpenOffice(uow, ids, clock),
     listOffices: new ListOffices(uow),
+    listFreeSlots: new ListFreeSlots(uow),
     getOffice: new GetOffice(uow),
     updateOffice: new UpdateOffice(uow, ids, clock),
     closeOffice: new CloseOffice(uow, ids, clock),

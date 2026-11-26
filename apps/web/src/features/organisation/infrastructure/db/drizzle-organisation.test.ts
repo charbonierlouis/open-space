@@ -8,6 +8,7 @@ import {
   MIGRATIONS_FOLDER,
   createPgliteDatabase,
   migrationsFolderUpTo,
+  removeTemporaryMigrationFolders,
 } from "./testing/test-database";
 
 let database: Awaited<ReturnType<typeof createPgliteDatabase>>;
@@ -17,6 +18,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  removeTemporaryMigrationFolders();
   await database.close();
 });
 

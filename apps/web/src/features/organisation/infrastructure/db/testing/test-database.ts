@@ -26,6 +26,14 @@ export async function createPgliteDatabase() {
   };
 }
 
+const temporaryFolders: string[] = [];
+
+/** Supprime les dossiers créés par `migrationsFolderUpTo` (à appeler en fin de fichier de test). */
+export function removeTemporaryMigrationFolders(): void {
+  for (const folder of temporaryFolders.splice(0))
+    fs.rmSync(folder, { recursive: true, force: true });
+}
+
 /**
  * Copie les `count` premières migrations dans un dossier temporaire (SQL + journal tronqué) : permet
  * de jouer une base « avant » une migration, d'y insérer des données, puis d'appliquer les
@@ -33,6 +41,7 @@ export async function createPgliteDatabase() {
  */
 export function migrationsFolderUpTo(count: number): string {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "open-space-migrations-"));
+  temporaryFolders.push(folder);
   fs.mkdirSync(path.join(folder, "meta"));
   const journalPath = path.join(MIGRATIONS_FOLDER, "meta", "_journal.json");
   const journal = JSON.parse(fs.readFileSync(journalPath, "utf8")) as {

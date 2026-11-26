@@ -4,6 +4,7 @@ import type {
   OrganisationApiFailure,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
 import type { Office } from "@/features/organisation/domain/office";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 
@@ -61,6 +62,11 @@ export class ControllableOrganisationApi implements OrganisationApi {
     const call = deferred<Reply<readonly Agent[]>>();
     this.agentReads.push(call);
     return call.promise;
+  }
+
+  /** Pas utilisé par les courses de la session (emplacements libres déduits de l'état). */
+  async listFreeSlots(): Promise<Reply<readonly FloorSlot[]>> {
+    return ok([]);
   }
 
   createOffice(): Promise<Reply<Office>> {
