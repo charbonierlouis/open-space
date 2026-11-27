@@ -1,0 +1,141 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { ControllableOrganisationApi } from "../../../testing/controllable-organisation-api";
+import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
+import { FakeTaskExecutionLink } from "../../../testing/fake-task-execution-link";
+import { flush } from "../../../testing/flush";
+import { ManualScheduler } from "../../../testing/manual-scheduler";
+import { assignmentFixture } from "../../../testing/organisation-fixtures";
+import { DispatchTasks } from "./dispatch-tasks";
+import { DISPATCH_POLL_MS } from "./task-execution";
+
+describe("DispatchTasks", () => {
+  let api: FakeOrganisationApi;
+  let link: FakeTaskExecutionLink;
+  let scheduler: ManualScheduler;
+  let dispatch: DispatchTasks;
+
+  beforeEach(() => {
+    api = new FakeOrganisationApi();
+    link = new FakeTaskExecutionLink();
+    scheduler = new ManualScheduler();
+    dispatch = new DispatchTasks(api, link, scheduler);
+  });
+
+  it("ne répartit rien tant qu'aucun snapshot n'a ouvert la répartition", async () => {
+    api.assignable = [assignmentFixture("t1")];
+    await dispatch.request();
+    expect(api.claimRequests).toEqual([]);
+    expect(link.launched).toEqual([]);
+  });
+
+  it("réserve avec la capacité du snapshot puis lance chaque affectation", async () => {
+    api.assignable = [assignmentFixture("t1"), assignmentFixture("t2")];
+    dispatch.open(3);
+    await dispatch.request();
+    expect(api.claimRequests).toEqual([3]);
+    expect(link.launched.map((a) => a.taskId)).toEqual(["t1", "t2"]);
+  });
+
+  it("ne fait plus rien après close() (ordinateur déconnecté)", async () => {
+    api.assignable = [assignmentFixture("t1")];
+    dispatch.open(3);
+    dispatch.close();
+    await dispatch.request();
+    expect(api.claimRequests).toEqual([]);
+  });
+
+  it("si le lancement est refusé (déconnecté), n'en fait pas plus : la réservation expirera côté serveur", async () => {
+    api.assignable = [assignmentFixture("t1"), assignmentFixture("t2")];
+    link.linked = false;
+    dispatch.open(3);
+    await dispatch.request();
+    expect(link.launched).toEqual([]);
+    expect(api.claimRequests).toHaveLength(1);
+  });
+
+  it("un refus de réservation n'envoie rien ; la nouvelle tentative a lieu au passage périodique suivant", async () => {
+    api.assignable = [assignmentFixture("t1")];
+    api.claimFailure = { kind: "unavailable" };
+    dispatch.open(3);
+    await dispatch.request();
+    expect(link.launched).toEqual([]);
+    api.claimFailure = null;
+    scheduler.advance(DISPATCH_POLL_MS);
+    await flush();
+    expect(link.launched.map((a) => a.taskId)).toEqual(["t1"]);
+  });
+
+  it("passe périodiquement tant que la répartition est ouverte, et plus après close()", async () => {
+    dispatch.open(2);
+    scheduler.advance(DISPATCH_POLL_MS);
+    await flush();
+    scheduler.advance(DISPATCH_POLL_MS);
+    await flush();
+    expect(api.claimRequests).toEqual([2, 2]);
+    dispatch.close();
+    scheduler.advance(DISPATCH_POLL_MS * 3);
+    await flush();
+    expect(api.claimRequests).toHaveLength(2);
+    expect(scheduler.pendingDelays).toEqual([]);
+  });
+
+  it("rouvrir remplace le passage périodique (un seul à la fois) et la capacité", async () => {
+    dispatch.open(2);
+    dispatch.open(5);
+    expect(scheduler.pendingDelays).toEqual([DISPATCH_POLL_MS]);
+    await dispatch.request();
+    expect(api.claimRequests).toEqual([5]);
+  });
+
+  it("une seule exécution à la fois ; les demandes reçues pendant l'exécution provoquent une seule relance", async () => {
+    const controllable = new ControllableOrganisationApi();
+    const gated = new DispatchTasks(controllable, link, scheduler);
+    gated.open(3);
+    const first = gated.request();
+    const second = gated.request();
+    const third = gated.request();
+    await flush();
+    expect(controllable.claimCount).toBe(1);
+    controllable.settleClaim(0, [assignmentFixture("t1")]);
+    await flush();
+    expect(controllable.claimCount).toBe(2);
+    expect(link.launched.map((a) => a.taskId)).toEqual(["t1"]);
+    controllable.settleClaim(1, []);
+    await Promise.all([first, second, third]);
+    expect(controllable.claimCount).toBe(2);
+  });
+
+  it("deux onglets partageant le même serveur : une seule réservation, donc un seul lancement", async () => {
+    const otherLink = new FakeTaskExecutionLink();
+    const other = new DispatchTasks(api, otherLink, new ManualScheduler());
+    api.assignable = [assignmentFixture("t1")];
+    dispatch.open(3);
+    other.open(3);
+    await Promise.all([dispatch.request(), other.request()]);
+    expect(link.launched.length + otherLink.launched.length).toBe(1);
+  });
+
+  it("à la reconnexion, rien n'est renvoyé : la réservation a déjà été consommée", async () => {
+    api.assignable = [assignmentFixture("t1")];
+    dispatch.open(3);
+    await dispatch.request();
+    dispatch.close();
+    dispatch.open(3);
+    await dispatch.request();
+    expect(link.launched.map((a) => a.taskId)).toEqual(["t1"]);
+  });
+
+  it("une panne inattendue de l'adapter ne bloque pas les demandes suivantes", async () => {
+    const failing = new FakeOrganisationApi();
+    let calls = 0;
+    failing.claimTasks = () => {
+      calls += 1;
+      return Promise.reject(new Error("réseau"));
+    };
+    const d = new DispatchTasks(failing, link, scheduler);
+    d.open(3);
+    await d.request();
+    await d.request();
+    expect(calls).toBe(2);
+  });
+});
