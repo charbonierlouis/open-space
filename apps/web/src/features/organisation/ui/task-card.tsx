@@ -136,7 +136,7 @@ export function TaskCard({
             aria-label={`Confier à… (« ${card.title} »)`}
             disabled={busy}
             onClick={(event) => onAssign(event.currentTarget)}
-            className={`${button} ml-auto shrink-0 border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 text-[#3730A3] enabled:hover:bg-[#E0E7FF]`}
+            className={`${button} ml-auto shrink-0 border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 whitespace-nowrap text-[#3730A3] enabled:hover:bg-[#E0E7FF]`}
           >
             Confier à…
           </button>

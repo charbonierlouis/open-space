@@ -4,11 +4,11 @@ import type { DragEvent, ReactNode } from "react";
 import type { TaskStatus } from "@open-space/shared/domain";
 
 const TONES: Record<TaskStatus, { box: string; title: string; drop: string }> = {
-  backlog: { box: "bg-[#F5F3EF]", title: "text-[#4B4A55]", drop: "ring-[#8E8EA0]" },
-  todo: { box: "bg-[#EEF2FF]", title: "text-[#4338CA]", drop: "ring-[#6366F1]" },
-  in_progress: { box: "bg-[#ECFDF5]", title: "text-[#047857]", drop: "ring-[#10B981]" },
-  review: { box: "bg-[#FFFBEB]", title: "text-[#B45309]", drop: "ring-[#F59E0B]" },
-  done: { box: "bg-[#F0FDF4]", title: "text-[#166534]", drop: "ring-[#22C55E]" },
+  backlog: { box: "bg-[#F5F3EF]", title: "text-[#4B4A55]", drop: "outline-[#8E8EA0]" },
+  todo: { box: "bg-[#EEF2FF]", title: "text-[#4338CA]", drop: "outline-[#6366F1]" },
+  in_progress: { box: "bg-[#ECFDF5]", title: "text-[#047857]", drop: "outline-[#10B981]" },
+  review: { box: "bg-[#FFFBEB]", title: "text-[#B45309]", drop: "outline-[#F59E0B]" },
+  done: { box: "bg-[#F0FDF4]", title: "text-[#166534]", drop: "outline-[#22C55E]" },
 };
 
 const EMPTY: Record<TaskStatus, string> = {
@@ -57,7 +57,7 @@ export function TaskColumn({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={`flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 rounded-[18px] p-3 max-[819px]:flex-none max-[819px]:bg-transparent max-[819px]:p-0 ${tone.box} ${
-        highlight ? `ring-dashed ring-2 ${tone.drop}` : ""
+        highlight ? `outline-2 -outline-offset-2 outline-dashed ${tone.drop}` : ""
       }`}
     >
       <header className="flex items-center justify-between px-1 pt-0.5 max-[819px]:hidden">

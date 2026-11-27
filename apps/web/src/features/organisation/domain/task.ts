@@ -87,11 +87,6 @@ export type Task = Readonly<SharedTask> &
 /** La tâche telle que l'utilisateur la voit : sans la tentative, détail interne de la répartition. */
 export type TaskView = Omit<Task, "attempt">;
 
-export function toTaskView({ attempt: _attempt, ...view }: Task): TaskView {
-  void _attempt;
-  return view;
-}
-
 /** Refus passagers du bridge : la répartition réessaie seule (sinon il faut un `retry`). */
 const TRANSIENT_REJECTIONS: readonly TaskRejectionReason[] = ["agent_busy", "capacity_reached"];
 
@@ -250,7 +245,8 @@ function ensureNotEngaged(
 
 /**
  * Affecte un agent du même bureau (`backlog` → `todo`, ou changement d'agent d'une tâche à faire)
- * ou désaffecte avec `null` (`todo` → `backlog`). Refusé pour une tâche en cours, en relecture ou
+ * ou désaffecte avec `null` (`todo` → `backlog`). Désaffecter, ou changer d'agent, efface l'échec
+ * de l'ancien agent et sa réservation expirée. Refusé pour une tâche en cours, en relecture ou
  * terminée, et pour une tâche à faire dont la réservation est active ou qui tourne ailleurs.
  */
 export function assignTask(
@@ -278,10 +274,31 @@ export function assignTask(
   }
   const free = ensureNotEngaged(task, now, "son agent ne peut pas changer");
   if (!free.ok) return free;
-  if (agent === null) return ok({ ...task, status: "backlog", agentId: null, updatedAt: now });
+  if (agent === null) {
+    return ok({
+      ...withoutPreviousRun(task, now),
+      status: "backlog",
+      agentId: null,
+      updatedAt: now,
+    });
+  }
   const placed = ensureAgentInOffice(task, agent);
   if (!placed.ok) return placed;
-  return ok({ ...task, status: "todo", agentId: agent.id, updatedAt: now });
+  const changed = task.agentId !== agent.id;
+  return ok({
+    ...(changed ? withoutPreviousRun(task, now) : task),
+    status: "todo",
+    agentId: agent.id,
+    updatedAt: now,
+  });
+}
+
+/**
+ * Un autre agent reprend la tâche : l'échec (ou le refus) de l'ancien ne la suit pas, et sa
+ * réservation expirée non plus (une réservation active a déjà été refusée par `ensureNotEngaged`).
+ */
+function withoutPreviousRun(task: Task, now: number): Task {
+  return { ...task, failure: null, attempt: isClaimLive(task, now) ? task.attempt : null };
 }
 
 /**
@@ -421,6 +438,8 @@ export function completeTask(
     result: truncate(input.result),
     resultTruncated: input.resultTruncated || input.result.length > MAX_TASK_RESULT_LENGTH,
     usage: usage.value,
+    // La session a abouti : un motif « tourne ailleurs » (ou un refus passager) n'a plus lieu d'être.
+    failure: null,
     attempt: null,
     updatedAt: now,
   });

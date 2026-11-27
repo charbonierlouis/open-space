@@ -1,3 +1,4 @@
+import { toTaskView } from "./to-task-view";
 import type {
   OrganisationApiFailure,
   TaskCreationRequest,
@@ -16,7 +17,6 @@ import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import type { OrganisationError } from "@/features/organisation/domain/errors";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 import {
-  toTaskView,
   type AliveSession,
   type Task,
   type TaskDraft,

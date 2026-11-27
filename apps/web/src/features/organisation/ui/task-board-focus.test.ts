@@ -4,7 +4,12 @@ import { planCardFocus, readyToFocus } from "./task-board-focus";
 describe("planCardFocus : où va le focus après une action sur une carte", () => {
   it("colonnes : la carte reçoit le focus dans sa nouvelle colonne, sans changer d'onglet", () => {
     expect(
-      planCardFocus({ cardId: "t1", layout: "columns", currentTab: "todo", destination: "backlog" }),
+      planCardFocus({
+        cardId: "t1",
+        layout: "columns",
+        currentTab: "todo",
+        destination: "backlog",
+      }),
     ).toEqual({ cardId: "t1", tab: null, expected: "backlog" });
   });
 

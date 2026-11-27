@@ -98,3 +98,25 @@ export function taskResultView(
     commentLabel: `Un commentaire pour ${who} (si vous redemandez)`,
   };
 }
+
+/** Avertissement affiché tant qu'un commentaire est saisi : « Valider » ne l'enverrait pas. */
+export const APPROVE_WITH_COMMENT_HINT =
+  "Votre commentaire ne sera pas envoyé si vous validez : utilisez « Redemander », ou effacez-le pour valider.";
+
+/**
+ * État des boutons de la fenêtre du résultat. Un commentaire n'est transmis qu'avec « Redemander » :
+ * « Valider » est donc désactivé tant qu'un commentaire est saisi (il serait perdu en silence), et un
+ * texte l'explique.
+ */
+export function reviewDecision(feedback: string): {
+  count: { text: string; over: boolean };
+  approveDisabled: boolean;
+  approveHint: string | null;
+} {
+  const typed = feedback.trim() !== "";
+  return {
+    count: feedbackCount(feedback),
+    approveDisabled: typed,
+    approveHint: typed ? APPROVE_WITH_COMMENT_HINT : null,
+  };
+}

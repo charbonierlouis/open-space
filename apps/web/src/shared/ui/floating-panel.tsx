@@ -1,19 +1,13 @@
 "use client";
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { panelKeyDecision } from "./panel-keys";
 import { placePopover, type PopoverAnchor } from "./popover-placement";
 
 /**
  * Panneau flottant (menu, choix) posé près d'un point, dans la fenêtre modale en cours (il en reste
  * un enfant : le reste de la page est inerte). Il est ramené dans l'écran (`placePopover`), se ferme
- * par Échap (la fenêtre en dessous reste ouverte) ou par un clic à l'extérieur ; le focus retourne au déclencheur
+ * par Échap (la fenêtre en dessous reste ouverte, même si le focus a quitté le panneau), par Tab pour un menu, ou par un clic à l'extérieur ; le focus retourne au déclencheur
  * (c'est l'affaire de l'appelant). Sous 640 px il devient une feuille collée en bas de l'écran.
  */
 export function FloatingPanel({
@@ -63,19 +57,27 @@ export function FloatingPanel({
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, []);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeRef.current();
-  };
+  // Clavier : écouté sur le document (capture) pour que Échap marche même si le focus a quitté le
+  // panneau, sans fermer la fenêtre en dessous. Tab ferme un menu sans empêcher le focus d'avancer.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const decision = panelKeyDecision({ key: event.key, role });
+      if (decision !== "close") return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [role]);
 
   return (
     <div
       ref={ref}
       role={role}
       aria-label={label}
-      onKeyDown={onKeyDown}
       style={
         position
           ? { left: position.left, top: position.top }

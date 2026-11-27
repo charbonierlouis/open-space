@@ -5,7 +5,7 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import { AgentDot } from "./agent-dot";
 import type { AgentChip } from "./task-board-view";
-import { feedbackCount, type TaskResultView } from "./task-form-view";
+import { reviewDecision, TASK_FEEDBACK_MAX, type TaskResultView } from "./task-form-view";
 
 /**
  * Résultat d'une tâche à valider : qui l'a fait et quand, « Ce que X a fait » en texte brut (jamais
@@ -31,7 +31,7 @@ export function TaskResultDialog({
 }) {
   const uid = useId();
   const [feedback, setFeedback] = useState("");
-  const count = feedbackCount(feedback);
+  const { count, approveDisabled, approveHint } = reviewDecision(feedback);
 
   return (
     <SubDialog
@@ -80,13 +80,15 @@ export function TaskResultDialog({
           <label htmlFor={`${uid}-feedback`} className="mb-1 block text-sm font-bold">
             {view.commentLabel}
           </label>
-          <input
+          <textarea
             id={`${uid}-feedback`}
             value={feedback}
+            rows={3}
+            maxLength={TASK_FEEDBACK_MAX}
             onChange={(event) => setFeedback(event.target.value)}
             aria-describedby={`${uid}-count`}
             placeholder="Ex. : ajoute aussi le numéro SIRET"
-            className={`min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm ${FOCUS_RING}`}
+            className={`min-h-20 w-full resize-y rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm ${FOCUS_RING}`}
           />
           <p
             id={`${uid}-count`}
@@ -95,6 +97,12 @@ export function TaskResultDialog({
             {count.text}
           </p>
         </div>
+
+        {approveHint && (
+          <p id={`${uid}-hint`} className="text-sm font-medium text-[#92400E]">
+            {approveHint}
+          </p>
+        )}
 
         {error && (
           <p
@@ -116,7 +124,8 @@ export function TaskResultDialog({
           </button>
           <button
             type="button"
-            disabled={pending}
+            disabled={pending || approveDisabled}
+            aria-describedby={approveHint ? `${uid}-hint` : undefined}
             onClick={onApprove}
             className={`min-h-11 rounded-xl bg-[#15803D] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#166534] disabled:opacity-50 ${FOCUS_RING}`}
           >

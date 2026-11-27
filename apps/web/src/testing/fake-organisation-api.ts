@@ -1,3 +1,4 @@
+import { toTaskView } from "./to-task-view";
 import type {
   AgentRevisionRequest,
   HireAgentRequest,
@@ -15,7 +16,6 @@ import {
   resetTask,
   retryTask,
   reworkTask,
-  toTaskView,
   updateTask as applyTaskChanges,
   type AliveSession,
   type Task,

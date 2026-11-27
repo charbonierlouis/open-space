@@ -151,7 +151,9 @@ export function ModalWindow({
             <h2 id={titleId} className="text-2xl font-bold">
               {title}
             </h2>
-            <p className="text-sm text-[#5B5A66]">{subtitle}</p>
+            <p className={`text-sm text-[#5B5A66] ${board ? "max-[819px]:hidden" : ""}`}>
+              {subtitle}
+            </p>
           </div>
           <button
             type="button"

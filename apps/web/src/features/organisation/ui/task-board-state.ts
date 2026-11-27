@@ -85,3 +85,18 @@ export function describeTaskFailure(failure: TaskChangeFailure): string {
       return "Les tâches se chargent encore, réessayez dans un instant.";
   }
 }
+
+/**
+ * Annonce après la relecture. Une tâche redemandée dont l'agent n'est plus dans le bureau retourne
+ * dans le Backlog (`reworkTask`) : on le dit au lieu d'annoncer une relance qui n'a pas lieu.
+ */
+export function reviewOutcomeMessage(
+  action: "approve" | "rework",
+  task: Pick<TaskView, "title" | "status">,
+  agentName: string,
+): string {
+  if (action === "approve") return `« ${task.title} » est validée.`;
+  return task.status === "backlog"
+    ? `« ${task.title} » est retournée dans le Backlog (son agent a changé de bureau).`
+    : `« ${task.title} » est redemandée à ${agentName}.`;
+}

@@ -239,7 +239,8 @@ function actionsFor(task: TaskView): CardActions {
   const { status } = task;
   return {
     assign: status === "backlog",
-    unassign: status === "todo",
+    // Une tâche qui tourne déjà ailleurs n'est pas retirable : le serveur refuserait.
+    unassign: status === "todo" && !isRunningElsewhere(task),
     viewResult: status === "review",
     retry:
       status === "todo" &&
@@ -273,7 +274,7 @@ function toCard(
     line: lineFor(task, input.tasks, agent?.name ?? "l'agent", input.live),
     doneAt: task.status === "done" ? clockLabel(task.updatedAt) : null,
     dimmed: task.status === "done",
-    draggable: task.status === "backlog" || task.status === "todo",
+    draggable: task.status === "backlog" || (task.status === "todo" && !isRunningElsewhere(task)),
     actions: actionsFor(task),
   };
 }

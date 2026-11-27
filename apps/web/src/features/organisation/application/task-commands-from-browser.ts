@@ -1,5 +1,5 @@
 import type { Id } from "@open-space/shared/domain";
-import { err, type Result } from "../domain/result";
+import { err, ok, type Result } from "../domain/result";
 import { validateFeedback, validateTaskDraft, type TaskDraft, type TaskView } from "../domain/task";
 import type {
   OrganisationApi,
@@ -44,8 +44,22 @@ export class TaskCommandsFromBrowser {
     return this.api.assignTask(taskId, agentId);
   }
 
-  unassign(taskId: Id): Promise<Result<TaskView, TaskChangeFailure>> {
-    return this.api.unassignTask(taskId);
+  /**
+   * Retire l'agent. Idempotent : si le serveur répond `invalid_transition` (la tâche est déjà dans le
+   * Backlog, un autre onglet l'a retirée) et que la tâche relue y est bien, l'action a réussi.
+   */
+  async unassign(taskId: Id): Promise<Result<TaskView, TaskChangeFailure>> {
+    const result = await this.api.unassignTask(taskId);
+    if (
+      result.ok ||
+      result.error.kind !== "rejected" ||
+      result.error.code !== "invalid_transition"
+    ) {
+      return result;
+    }
+    const tasks = await this.api.listTasks();
+    const current = tasks.ok ? tasks.value.find((task) => task.id === taskId) : undefined;
+    return current?.status === "backlog" ? ok(current) : result;
   }
 
   async changeStatus(

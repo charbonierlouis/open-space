@@ -24,11 +24,13 @@ import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
 import { TaskAssignPanel } from "./task-assign-panel";
 import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
 import type { BoardActions } from "./task-board-actions";
+import { planCardFocus, readyToFocus, type PendingFocus } from "./task-board-focus";
 import {
   describeTaskFailure,
   initialOverlay,
   overlayReducer,
   reconcileOverlay,
+  reviewOutcomeMessage,
   type Anchor,
   type OverlayAction,
 } from "./task-board-state";
@@ -114,6 +116,8 @@ export function TaskBoard({
   const [dropTarget, setDropTarget] = useState<TaskStatus | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<string | null>(null);
+  // Focus promis à une carte après une action (le bouton cliqué est désactivé pendant l'appel).
+  const pendingFocus = useRef<PendingFocus | null>(null);
 
   const view = useMemo(
     () => taskBoardView({ tasks, offices, agents, officeFilter, live }),
@@ -127,7 +131,24 @@ export function TaskBoard({
   useEffect(() => {
     if (rawOverlay !== overlay) dispatch({ type: "close" });
     const open = overlay.kind !== "none";
-    if (wasOpen.current && !open) {
+    // Focus en attente : consommé quand la carte est à sa place (colonne ou onglet affiché).
+    let focusHandled = false;
+    const pending = pendingFocus.current;
+    if (pending) {
+      const state = readyToFocus(pending, cards);
+      if (state === "drop") pendingFocus.current = null;
+      else {
+        const element = root.current?.querySelector<HTMLElement>(
+          `[data-card="${CSS.escape(pending.cardId)}"]`,
+        );
+        if (state === "focus" && element) {
+          element.focus();
+          pendingFocus.current = null;
+        }
+        focusHandled = true;
+      }
+    }
+    if (!focusHandled && wasOpen.current && !open) {
       const active = document.activeElement;
       if (!active || active === document.body || active === root.current?.closest("dialog")) {
         const key = trigger.current ?? "";
@@ -159,6 +180,13 @@ export function TaskBoard({
   };
   const close = () => dispatch({ type: "close" });
 
+  /** Promet le focus à la carte une fois l'action finie ; en onglets, suit la carte dans sa nouvelle colonne. */
+  const followCard = (cardId: Id, destination: TaskStatus | null) => {
+    const plan = planCardFocus({ cardId, layout, currentTab: tab, destination });
+    pendingFocus.current = plan;
+    if (plan.tab !== null) setTab(plan.tab);
+  };
+
   const canCreate = status === "ready" && offices.length > 0;
   const startCreation = (key: string) =>
     show(
@@ -170,6 +198,7 @@ export function TaskBoard({
   const run = async <T,>(
     call: Promise<Result<T, TaskChangeFailure>>,
   ): Promise<{ ok: true; value: T } | { ok: false; message: string }> => {
+    pendingFocus.current = null;
     setBusy(true);
     setNotice(null);
     setInfo(null);
@@ -189,18 +218,21 @@ export function TaskBoard({
   const assign = async (taskId: Id, agentId: Id) => {
     const done = await run(actions.assignTask(taskId, agentId));
     close();
+    followCard(taskId, done.ok ? done.value.status : null);
     if (done.ok) setInfo(`« ${done.value.title} » est confiée à ${agentName(agentId)}.`);
     else setNotice(done.message);
   };
 
   const unassign = async (taskId: Id) => {
     const done = await run(actions.unassignTask(taskId));
+    followCard(taskId, done.ok ? done.value.status : null);
     if (done.ok) setInfo(`« ${done.value.title} » est retournée dans le Backlog.`);
     else setNotice(done.message);
   };
 
   const retry = async (taskId: Id) => {
     const done = await run(actions.changeTaskStatus(taskId, { action: "retry" }));
+    followCard(taskId, done.ok ? done.value.status : null);
     if (done.ok) setInfo(`« ${done.value.title} » va être relancée.`);
     else setNotice(done.message);
   };
@@ -240,11 +272,8 @@ export function TaskBoard({
     const done = await run(actions.changeTaskStatus(taskId, change));
     if (!done.ok) return setDialogError(done.message);
     close();
-    setInfo(
-      change.action === "approve"
-        ? `« ${done.value.title} » est validée.`
-        : `« ${done.value.title} » est redemandée à ${agentName(done.value.agentId)}.`,
-    );
+    followCard(taskId, done.value.status);
+    setInfo(reviewOutcomeMessage(change.action, done.value, agentName(done.value.agentId)));
   };
 
   const confirm = async (what: "delete" | "reset", taskId: Id) => {
@@ -254,6 +283,7 @@ export function TaskBoard({
         : await run(actions.changeTaskStatus(taskId, { action: "reset" }));
     if (!done.ok) return setDialogError(done.message);
     close();
+    if (what === "reset") followCard(taskId, "todo");
     setInfo(what === "delete" ? "La tâche est supprimée." : "La tâche est remise à faire.");
   };
 
