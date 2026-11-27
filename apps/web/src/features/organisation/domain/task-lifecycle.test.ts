@@ -135,12 +135,15 @@ describe("applyTaskLifecycleEvent", () => {
     });
   });
 
-  it("task_already_running : réservation effacée, aucun motif enregistré", () => {
+  it("task_already_running : réservation effacée, la tâche tourne ailleurs (running_elsewhere)", () => {
     const event: TaskLifecycleEvent = { ...rejected, reason: "task_already_running" } as const;
     const result = applyTaskLifecycleEvent(reserved(), event, 9, ada);
     expect(result).toMatchObject({
       ok: true,
-      value: { outcome: "applied", task: { attempt: null, failure: null } },
+      value: {
+        outcome: "applied",
+        task: { attempt: null, failure: { kind: "running_elsewhere" } },
+      },
     });
   });
 

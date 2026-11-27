@@ -15,6 +15,7 @@ describe("table code d'erreur → statut HTTP", () => {
       invalid_transition: 409,
       task_not_editable: 409,
       task_in_progress: 409,
+      task_claimed: 409,
       slot_taken: 409,
       slot_not_adjacent: 422,
       floor_full: 409,
