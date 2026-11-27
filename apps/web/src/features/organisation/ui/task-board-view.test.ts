@@ -398,3 +398,21 @@ describe("boardLayout : onglets sous 820 px", () => {
     expect(boardLayout(390)).toBe("tabs");
   });
 });
+
+describe("taskBoardView : tâche qui tourne déjà ailleurs", () => {
+  const elsewhere = todo({
+    failure: { kind: "running_elsewhere", message: "m", since: 1 } as TaskFailure,
+  });
+
+  it("ni « Retirer l'agent » ni glisser vers le Backlog : le serveur refuserait", () => {
+    const c = card([elsewhere], "todo");
+    expect(c.actions.unassign).toBe(false);
+    expect(c.draggable).toBe(false);
+  });
+
+  it("une tâche à faire ordinaire reste retirable et glissable", () => {
+    const c = card([todo()], "todo");
+    expect(c.actions.unassign).toBe(true);
+    expect(c.draggable).toBe(true);
+  });
+});

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { taskFixture } from "../../../testing/organisation-fixtures";
 import {
   describeTaskFailure,
+  reviewOutcomeMessage,
   initialOverlay,
   overlayReducer,
   reconcileOverlay,
@@ -126,6 +127,27 @@ describe("describeTaskFailure : le message affiché à l'utilisateur", () => {
     );
     expect(describeTaskFailure({ kind: "not_ready" })).toBe(
       "Les tâches se chargent encore, réessayez dans un instant.",
+    );
+  });
+});
+
+describe("reviewOutcomeMessage : ce que l'on annonce après la relecture", () => {
+  const done = (status: "done" | "todo" | "backlog") =>
+    taskFixture({ title: "Tarifs", status, agentId: status === "backlog" ? null : "a1" });
+
+  it("valider", () => {
+    expect(reviewOutcomeMessage("approve", done("done"), "Rose")).toBe("« Tarifs » est validée.");
+  });
+
+  it("redemander : la tâche repart chez son agent", () => {
+    expect(reviewOutcomeMessage("rework", done("todo"), "Rose")).toBe(
+      "« Tarifs » est redemandée à Rose.",
+    );
+  });
+
+  it("redemander alors que l'agent est parti : la tâche est retournée dans le Backlog", () => {
+    expect(reviewOutcomeMessage("rework", done("backlog"), "l'agent")).toBe(
+      "« Tarifs » est retournée dans le Backlog (son agent a changé de bureau).",
     );
   });
 });

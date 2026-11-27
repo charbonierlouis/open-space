@@ -85,6 +85,30 @@ describe("TaskCommandsFromBrowser — modifier, confier, retirer, supprimer", ()
     });
   });
 
+  it("retirer l'agent d'une tâche déjà dans le Backlog réussit (idempotent : un autre onglet l'a fait)", async () => {
+    const { commands } = setup();
+    expect(await commands.unassign("t1")).toMatchObject({
+      ok: true,
+      value: { id: "t1", status: "backlog" },
+    });
+  });
+
+  it("garde le refus quand la tâche relue n'est pas dans le Backlog", async () => {
+    const { commands } = setup([
+      taskFixture({ id: "t1", officeId: "o1", agentId: "rose", status: "review" }),
+    ]);
+    expect(await commands.unassign("t1")).toMatchObject({ ok: false, error: { kind: "rejected" } });
+  });
+
+  it("garde le refus quand la relecture des tâches échoue", async () => {
+    const { api, commands } = setup();
+    api.listTasks = async () => ({ ok: false, error: { kind: "unavailable" } });
+    expect(await commands.unassign("t1")).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "invalid_transition" },
+    });
+  });
+
   it("supprime la tâche", async () => {
     const { api, commands } = setup();
     expect(await commands.remove("t1")).toEqual({ ok: true, value: undefined });

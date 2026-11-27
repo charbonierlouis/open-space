@@ -6,6 +6,7 @@ import {
   checkTaskForm,
   defaultOfficeId,
   feedbackCount,
+  reviewDecision,
   taskResultView,
 } from "./task-form-view";
 import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
@@ -126,5 +127,24 @@ describe("taskResultView : fenêtre « Voir le résultat »", () => {
   it("compteur du commentaire (limite du domaine)", () => {
     expect(feedbackCount("abc")).toEqual({ text: "3 / 2000", over: false });
     expect(feedbackCount("x".repeat(2001)).over).toBe(true);
+  });
+});
+
+describe("reviewDecision : « Valider » ne perd pas un commentaire en silence", () => {
+  it("sans commentaire (ou espaces) : on peut valider, pas d'avertissement", () => {
+    expect(reviewDecision("")).toMatchObject({ approveDisabled: false, approveHint: null });
+    expect(reviewDecision("  \n ")).toMatchObject({ approveDisabled: false, approveHint: null });
+  });
+
+  it("avec un commentaire : Valider est désactivé et on explique pourquoi", () => {
+    const decision = reviewDecision("Ajoute le SIRET");
+    expect(decision.approveDisabled).toBe(true);
+    expect(decision.approveHint).toBe(
+      "Votre commentaire ne sera pas envoyé si vous validez : utilisez « Redemander », ou effacez-le pour valider.",
+    );
+  });
+
+  it("reprend le compteur du commentaire", () => {
+    expect(reviewDecision("abc").count).toEqual({ text: "3 / 2000", over: false });
   });
 });
