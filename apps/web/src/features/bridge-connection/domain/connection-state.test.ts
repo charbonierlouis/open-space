@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   INITIAL_BRIDGE_STATE,
   applyClose,
+  OPEN_TIMEOUT_MS,
   applySignal,
+  applyWatchdogExpiry,
   markDisconnected,
   startConnecting,
   type BridgeState,
@@ -139,5 +141,43 @@ describe("markDisconnected", () => {
       lastHeartbeat: null,
     });
     expect(markDisconnected(state).attempt).toBe(2);
+  });
+});
+
+describe("OPEN_TIMEOUT_MS", () => {
+  it("est un délai d'ouverture strictement positif", () => {
+    expect(OPEN_TIMEOUT_MS).toBeGreaterThan(0);
+  });
+});
+
+describe("applyWatchdogExpiry", () => {
+  const rejectedSignal = (reason: "invalid_token" | "protocol_mismatch" | "handshake_timeout") =>
+    applySignal(
+      startConnecting(INITIAL_BRIDGE_STATE),
+      { type: "rejected", reason, protocolVersion: 1 },
+      NOW,
+    );
+
+  it.each(["invalid_token", "protocol_mismatch"] as const)(
+    "refus fatal %s déjà reçu -> rejected, sans tentative de plus",
+    (reason) => {
+      const state = applyWatchdogExpiry(rejectedSignal(reason));
+      expect(state).toMatchObject({ status: "rejected", rejection: reason, attempt: 0 });
+    },
+  );
+
+  it("refus non fatal -> disconnected (reconnexion due)", () => {
+    expect(applyWatchdogExpiry(rejectedSignal("handshake_timeout"))).toMatchObject({
+      status: "disconnected",
+      attempt: 1,
+    });
+  });
+
+  it("sans refus -> disconnected, efface la session", () => {
+    expect(applyWatchdogExpiry(connected())).toMatchObject({
+      status: "disconnected",
+      attempt: 1,
+      bridgeVersion: null,
+    });
   });
 });

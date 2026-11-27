@@ -4,7 +4,7 @@ import { FakeBridgeTransport } from "../../../testing/fake-bridge-transport";
 import { FakeClock } from "../../../testing/fake-clock";
 import { FixedRandom } from "../../../testing/fixed-random";
 import { ManualScheduler } from "../../../testing/manual-scheduler";
-import type { BridgeState } from "../domain/connection-state";
+import { OPEN_TIMEOUT_MS, type BridgeState } from "../domain/connection-state";
 import type { ConnectionSignal } from "../domain/signals";
 import { BridgeConnection } from "./bridge-connection";
 
@@ -271,6 +271,90 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("disconnected");
     connection.stop();
     expect(current().status).toBe("idle");
+  });
+
+  describe("refus sans fermeture", () => {
+    it.each(["invalid_token", "protocol_mismatch"] as const)(
+      "bridge.rejected %s sans fermeture : à l'expiration du chien de garde -> rejected, sans reconnexion",
+      (reason) => {
+        connection.start(URL, "tok");
+        transport.last.open();
+        transport.last.receive({ type: "rejected", reason, protocolVersion: 1 });
+        const first = transport.last;
+        scheduler.advance(HEARTBEAT_TIMEOUT_MS);
+        expect(first.closed).toBe(true);
+        expect(current()).toMatchObject({ status: "rejected", rejection: reason });
+        scheduler.advance(10 * 60_000);
+        expect(transport.connections).toHaveLength(1);
+        expect(scheduler.pendingDelays).toHaveLength(0);
+      },
+    );
+
+    it("un refus fatal ne consomme pas l'aléa à l'expiration du chien de garde", () => {
+      const draws: number[] = [];
+      const c = new BridgeConnection({
+        transport,
+        scheduler,
+        clock,
+        random: { next: () => (draws.push(1), 1) },
+      });
+      c.start(URL, "tok");
+      transport.last.open();
+      transport.last.receive({ type: "rejected", reason: "invalid_token", protocolVersion: 1 });
+      scheduler.advance(HEARTBEAT_TIMEOUT_MS);
+      expect(draws).toHaveLength(0);
+    });
+  });
+
+  describe("connexion bloquée en ouverture", () => {
+    it("abandonne la tentative au-delà de OPEN_TIMEOUT_MS et programme une reconnexion", () => {
+      connection.start(URL, "tok");
+      const stuck = transport.last;
+      scheduler.advance(OPEN_TIMEOUT_MS - 1);
+      expect(current().status).toBe("connecting");
+      expect(stuck.closed).toBe(false);
+      scheduler.advance(1);
+      expect(stuck.closed).toBe(true);
+      expect(current()).toMatchObject({ status: "disconnected", attempt: 1 });
+      scheduler.advance(1_000);
+      expect(transport.connections).toHaveLength(2);
+      expect(current().status).toBe("connecting");
+    });
+
+    it("ignore les événements tardifs (open, message, close) de la socket abandonnée", () => {
+      connection.start(URL, "tok");
+      const stuck = transport.last;
+      scheduler.advance(OPEN_TIMEOUT_MS);
+      stuck.open();
+      stuck.receive(HELLO);
+      stuck.serverClose(4001);
+      expect(stuck.sent).toEqual([]);
+      expect(current()).toMatchObject({ status: "disconnected", attempt: 1 });
+      expect(scheduler.pendingDelays).toHaveLength(1);
+    });
+
+    it("le délai d'ouverture est annulé une fois la socket ouverte", () => {
+      connection.start(URL, "tok");
+      transport.last.open();
+      transport.last.receive(HELLO);
+      scheduler.advance(OPEN_TIMEOUT_MS + 1);
+      expect(current().status).toBe("connected");
+    });
+
+    it("le délai d'ouverture est annulé par stop()", () => {
+      connection.start(URL, "tok");
+      connection.stop();
+      expect(scheduler.pendingDelays).toHaveLength(0);
+    });
+
+    it("des tentatives bloquées successives suivent le backoff", () => {
+      connection.start(URL, "tok");
+      scheduler.advance(OPEN_TIMEOUT_MS);
+      scheduler.advance(1_000);
+      scheduler.advance(OPEN_TIMEOUT_MS);
+      expect(current()).toMatchObject({ status: "disconnected", attempt: 2 });
+      expect(scheduler.pendingDelays).toEqual([2_000]);
+    });
   });
 
   describe("send", () => {
