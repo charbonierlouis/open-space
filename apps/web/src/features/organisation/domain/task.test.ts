@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskUsage } from "@open-space/shared/domain";
+import type { Result } from "./result";
 import {
   MAX_TASK_RESULT_LENGTH,
   approveTask,
@@ -681,10 +682,9 @@ describe("machine à états", () => {
 
   describe("tâche du backlog : transitions interdites", () => {
     const backlog = () => base({ status: "backlog", agentId: null });
-    const forbiddenWith = (result: { ok: boolean }) => {
+    const forbiddenWith = (result: Result<unknown, { message: string }>) => {
       expect(result).toMatchObject({ ok: false, error: { code: "invalid_transition" } });
-      const message = (result as { error: { message: string } }).error.message;
-      expect(message).toMatch(/backlog/i);
+      expect(!result.ok && result.error.message).toMatch(/backlog/i);
     };
 
     it("ne peut être ni réservée, ni démarrée, ni terminée, ni en échec, ni refusée", () => {
