@@ -1,3 +1,8 @@
+import {
+  PAIRING_CODE_ALPHABET,
+  PAIRING_CODE_LENGTH,
+  PAIRING_CODE_PATTERN,
+} from "@open-space/shared/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConsoleLogger } from "./console-logger";
 import { CryptoIdGenerator } from "./crypto-id-generator";
@@ -68,6 +73,27 @@ describe("CryptoPairingSecrets", () => {
     const token = secrets.generateToken();
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(secrets.generateToken()).not.toBe(token);
+  });
+
+  it("génère des codes d'appairage de la bonne longueur, dans l'alphabet Crockford", () => {
+    for (let i = 0; i < 200; i++) {
+      const code = secrets.generatePairingCode();
+      expect(code).toHaveLength(PAIRING_CODE_LENGTH);
+      expect(code).toMatch(PAIRING_CODE_PATTERN);
+      expect([...code].every((c) => PAIRING_CODE_ALPHABET.includes(c))).toBe(true);
+    }
+  });
+
+  it("utilise tout l'alphabet (tirage sans caractère exclu) et varie d'un appel à l'autre", () => {
+    const seen = new Set<string>();
+    const codes = new Set<string>();
+    for (let i = 0; i < 2000; i++) {
+      const code = secrets.generatePairingCode();
+      codes.add(code);
+      for (const c of code) seen.add(c);
+    }
+    expect(seen.size).toBe(PAIRING_CODE_ALPHABET.length);
+    expect(codes.size).toBeGreaterThan(1990);
   });
 
   it("compare sans fuite sur la longueur", () => {

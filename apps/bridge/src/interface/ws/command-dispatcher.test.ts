@@ -89,6 +89,13 @@ describe("CommandDispatcher", () => {
     expect(replies).toEqual([{ type: "error", message: "déjà authentifié" }]);
   });
 
+  it("app.pair après l'authentification : erreur « déjà authentifié »", () => {
+    const { calls, replies, dispatch } = setup();
+    dispatch({ kind: "pair", protocolVersion: 5, code: "K7M4QX" });
+    expect(calls).toEqual([]);
+    expect(replies).toEqual([{ type: "error", message: "déjà authentifié" }]);
+  });
+
   it("commande invalide : erreur à l'émetteur, rien n'est exécuté", () => {
     const { calls, replies, dispatcher } = setup();
     dispatcher.dispatch({ ok: false, error: "JSON invalide" }, (event) => replies.push(event));

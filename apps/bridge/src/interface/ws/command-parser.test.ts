@@ -245,3 +245,39 @@ describe("parseAppCommand : modèle et outils valides", () => {
     expect(parseAppCommand(JSON.stringify({ ...ASSIGN, agent })).ok).toBe(true);
   });
 });
+
+describe("parseAppCommand : app.pair", () => {
+  it("accepte la forme canonique du code (6 caractères de l'alphabet Crockford)", () => {
+    expect(
+      parseAppCommand(JSON.stringify({ type: "app.pair", protocolVersion: 5, code: "K7M4QX" })),
+    ).toEqual({ ok: true, command: { kind: "pair", protocolVersion: 5, code: "K7M4QX" } });
+  });
+
+  it.each([
+    "K7M-4QX", // tiret : l'app normalise, pas le bridge
+    "k7m4qx", // minuscules
+    "K7M4Q", // trop court
+    "K7M4QXX", // trop long
+    "K7M4QI", // I hors alphabet
+    "K7M4QO", // O hors alphabet
+    "K7M4QL", // L hors alphabet
+    "K7M4QU", // U hors alphabet
+    " K7M4Q",
+    "K7M4Q\n",
+    "",
+  ])("refuse le code %j", (code) => {
+    expect(parseAppCommand(JSON.stringify({ type: "app.pair", protocolVersion: 5, code })).ok).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    { type: "app.pair", code: "K7M4QX" },
+    { type: "app.pair", protocolVersion: "5", code: "K7M4QX" },
+    { type: "app.pair", protocolVersion: 5 },
+    { type: "app.pair", protocolVersion: 5, code: 123456 },
+    { type: "app.pair", protocolVersion: 5, code: ["K7M4QX"] },
+  ])("refuse la forme invalide %j", (message) => {
+    expect(parseAppCommand(JSON.stringify(message)).ok).toBe(false);
+  });
+});
