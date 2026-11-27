@@ -38,9 +38,11 @@ trap cleanup EXIT
 fail() { echo "ÉCHEC : $1"; exit 1; }
 
 # --- 1. Contrôle réel : la racine et le port parviennent au bridge ---------------------------
+# --log-order=stream : en CI, turbo regroupe sinon la sortie d'une tâche jusqu'à sa fin, ce qui
+# n'arrive jamais pour `dev` (aucune ligne visible, faux échec).
 set -m # le processus lancé devient chef de son propre groupe (pour l'arrêter proprement)
 OPEN_SPACE_WORKSPACE_ROOT="$root" OPEN_SPACE_BRIDGE_PORT="$port" \
-  npx turbo run dev --filter open-space-bridge --ui=stream >"$log" 2>&1 &
+  npx turbo run dev --filter open-space-bridge --ui=stream --log-order=stream >"$log" 2>&1 &
 pid=$!
 set +m
 
