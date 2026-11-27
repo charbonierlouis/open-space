@@ -4,6 +4,7 @@ import {
   INTERRUPT_CONFIRM_LABEL,
   agentLiveView,
   confirmInterrupt,
+  interruptFocusTarget,
   interruptQuestion,
   interruptWarning,
   journalLine,
@@ -43,6 +44,15 @@ describe("agentLiveView", () => {
       since: "depuis 5 min",
     });
     expect(v.free).toBeNull();
+  });
+
+  it("tâche en cours sans activité en direct : jamais « Libre »", () => {
+    expect(view({ activity: undefined }).status).toEqual({ label: "En attente", live: false });
+    expect(view({ activity: undefined, linked: false }).status).toEqual({
+      label: "Ordinateur déconnecté",
+      live: false,
+    });
+    expect(view({ linked: false }).status.label).toBe("Ordinateur déconnecté");
   });
 
   it("libre : aucune tâche en cours, dernières tâches triées avec durée connue", () => {
@@ -163,5 +173,12 @@ describe("nextTabIndex", () => {
     expect(nextTabIndex(1, "Home", 2)).toBe(0);
     expect(nextTabIndex(0, "End", 2)).toBe(1);
     expect(nextTabIndex(0, "a", 2)).toBeNull();
+  });
+});
+
+describe("interruptFocusTarget", () => {
+  it("rend le focus au déclencheur, ou au titre du journal si la carte a disparu", () => {
+    expect(interruptFocusTarget(true)).toBe("trigger");
+    expect(interruptFocusTarget(false)).toBe("heading");
   });
 });

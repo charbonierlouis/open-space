@@ -4,6 +4,7 @@ import {
   JOURNAL_MAX_TEXT,
   applyToJournals,
   describeTool,
+  journalStartedAt,
   type JournalBoard,
 } from "./activity-journal";
 import type { SessionEvent } from "./session-events";
@@ -153,6 +154,45 @@ describe("applyToJournals", () => {
     const board = run([status("t1"), tool({ file_path: "a" }), status("t2")]);
     expect(board["a1"]?.taskId).toBe("t2");
     expect(entries(board).map((e) => e.kind)).toEqual(["started"]);
+  });
+
+  it("une tâche relancée après sa fin ouvre un nouveau journal", () => {
+    const board = applyToJournals(
+      run([
+        status("t1"),
+        tool({ file_path: "a" }),
+        { type: "task_finished", agentId: "a1", taskId: "t1", outcome: "failed" },
+      ]),
+      status("t1"),
+      5000,
+    );
+    expect(entries(board)).toMatchObject([{ kind: "started", at: 5000 }]);
+    expect(board["a1"]?.startedAt).toBe(5000);
+  });
+
+  it("un outil d'une tâche relancée ouvre aussi un nouveau journal, un statut libre non", () => {
+    const finished = run([
+      status("t1"),
+      { type: "task_finished", agentId: "a1", taskId: "t1", outcome: "completed" },
+    ]);
+    const idle: SessionEvent = { type: "status", agentId: "a1", activity: "idle", taskId: "t1" };
+    expect(applyToJournals(finished, idle, 9)).toBe(finished);
+    const again = applyToJournals(finished, tool({ file_path: "b" }), 7000);
+    expect(entries(again).map((e) => e.kind)).toEqual(["started", "read"]);
+    expect(again["a1"]?.startedAt).toBe(7000);
+  });
+
+  it("garde le démarrage sur le journal, même après la borne des entrées", () => {
+    const events = [
+      status("t1"),
+      ...Array.from({ length: JOURNAL_MAX_ENTRIES + 5 }, (_, i) => tool({ file_path: `f${i}` })),
+    ];
+    const board = run(events);
+    expect(entries(board).some((e) => e.kind === "started")).toBe(false);
+    expect(board["a1"]?.startedAt).toBe(1000);
+    expect(journalStartedAt(board["a1"], "t1")).toBe(1000);
+    expect(journalStartedAt(board["a1"], "t2")).toBeUndefined();
+    expect(journalStartedAt(undefined, "t1")).toBeUndefined();
   });
 
   it("garde le journal à la déconnexion et au snapshot", () => {
