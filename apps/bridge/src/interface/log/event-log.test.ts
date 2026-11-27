@@ -51,3 +51,9 @@ describe("formatEventLog — bridge.snapshot", () => {
     expect(line).not.toMatch(/SECRET|ssh/);
   });
 });
+
+describe("formatEventLog : bridge.paired", () => {
+  it("n'écrit jamais le token dans le journal", () => {
+    expect(formatEventLog({ type: "bridge.paired", token: "secret-token" })).toBeNull();
+  });
+});

@@ -2,6 +2,11 @@
 export interface PairingSecrets {
   /** Génère un token d'appairage aléatoire. */
   generateToken(): string;
-  /** Comparaison en temps constant du token attendu et du token reçu. */
+  /**
+   * Génère un code d'appairage court : `PAIRING_CODE_LENGTH` caractères de `PAIRING_CODE_ALPHABET`,
+   * tirés sans biais, sous forme canonique (sans tiret).
+   */
+  generatePairingCode(): string;
+  /** Comparaison en temps constant de la valeur attendue (token ou code) et de la valeur reçue. */
   matches(expected: string, received: string): boolean;
 }

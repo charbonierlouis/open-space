@@ -157,13 +157,11 @@ export function createBridgeServer(
       const parsed = parseAppCommand(rawToString(data));
 
       if (!authenticated.has(ws)) {
-        // Avant authentification, seul app.hello valide est accepté.
+        // Avant authentification, seul un app.hello ou un app.pair valide est accepté.
         clearTimeout(handshakeTimer);
-        const hello = parsed.ok && parsed.command.kind === "hello" ? parsed.command : null;
+        const command = parsed.ok ? parsed.command : null;
         const refusal = authenticate.execute(
-          hello
-            ? { kind: "hello", protocolVersion: hello.protocolVersion, token: hello.token }
-            : { kind: "other" },
+          command?.kind === "hello" || command?.kind === "pair" ? command : { kind: "other" },
           token,
           {
             accept: () => {
@@ -175,6 +173,8 @@ export function createBridgeServer(
                 bridgeVersion: BRIDGE_VERSION,
               });
             },
+            // Le token n'est livré qu'à la connexion appairée par code (jamais diffusé ni journalisé).
+            deliverToken: (paired) => send(ws, { type: "bridge.paired", token: paired }),
             // Un onglet rechargé ou rouvert retrouve les demandes en cours (cette connexion seulement).
             publish: (event) => send(ws, toBridgeEvent(event)),
           },

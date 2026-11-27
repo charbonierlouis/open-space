@@ -1,6 +1,7 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { decideHandshake } from "./handshake";
+import type { PairingCodeVerdict } from "./pairing-desk";
 
 describe("decideHandshake : ordre des refus", () => {
   it("accepte un app.hello valide (version et token)", () => {
@@ -39,5 +40,38 @@ describe("decideHandshake : ordre des refus", () => {
         tokenMatches: () => false,
       }),
     ).toBe("invalid_token");
+  });
+});
+
+describe("decideHandshake : app.pair", () => {
+  const pair = (
+    over: Partial<{ protocolVersion: number; verdict: PairingCodeVerdict }> = {},
+    calls: string[] = [],
+  ) =>
+    decideHandshake({
+      kind: "pair",
+      protocolVersion: over.protocolVersion ?? PROTOCOL_VERSION,
+      redeemCode: () => {
+        calls.push("redeem");
+        return over.verdict ?? "paired";
+      },
+    });
+
+  it("accepte un code valide : null", () => {
+    expect(pair()).toBeNull();
+  });
+
+  it("une mauvaise version donne protocol_mismatch sans consommer d'essai", () => {
+    const calls: string[] = [];
+    expect(pair({ protocolVersion: PROTOCOL_VERSION + 1 }, calls)).toBe("protocol_mismatch");
+    expect(calls).toEqual([]);
+  });
+
+  it("un code refusé donne invalid_code", () => {
+    expect(pair({ verdict: "invalid_code" })).toBe("invalid_code");
+  });
+
+  it("un guichet verrouillé donne too_many_attempts", () => {
+    expect(pair({ verdict: "too_many_attempts" })).toBe("too_many_attempts");
   });
 });

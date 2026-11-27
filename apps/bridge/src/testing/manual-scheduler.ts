@@ -6,7 +6,7 @@ interface Scheduled {
   cancelled: boolean;
 }
 
-/** Minuteries déclenchées à la main : `fireAll()` exécute les tâches non annulées. */
+/** Minuteries déclenchées à la main : `fireAll()` exécute les tâches non annulées armées à cet instant. */
 export class ManualScheduler implements Scheduler {
   readonly scheduled: Scheduled[] = [];
 
@@ -24,7 +24,8 @@ export class ManualScheduler implements Scheduler {
   }
 
   fireAll(): void {
-    for (const entry of this.scheduled) {
+    // Copie : une tâche peut en reprogrammer une autre, qui n'est exécutée qu'au prochain appel.
+    for (const entry of [...this.scheduled]) {
       if (entry.cancelled) continue;
       entry.cancelled = true;
       entry.task();

@@ -1,3 +1,5 @@
+import { PAIRING_CODE_PATTERN } from "@open-space/shared/domain";
+
 /** Appairage : token affiché par le bridge et port sur lequel il écoute. */
 export interface Pairing {
   token: string;
@@ -47,4 +49,43 @@ export function createPairing(token: string, port: number): Pairing | null {
   const cleanToken = token.trim();
   if (!cleanToken || isTokenTooLong(cleanToken) || !isValidPort(port)) return null;
   return { token: cleanToken, port };
+}
+
+/** Ce que l'utilisateur a saisi : un code d'appairage court (canonique) ou un long token. */
+export type PairingInput = { kind: "code"; code: string } | { kind: "token"; token: string };
+
+/** Confusions de lecture corrigées dans un code : O -> 0, I et L -> 1 (l'alphabet n'a ni O, I, L). */
+const LOOK_ALIKES: Readonly<Record<string, string>> = { O: "0", I: "1", L: "1" };
+
+/** Forme canonique d'un code saisi : majuscules, sans espaces ni tirets, confusions corrigées. */
+function normalizeCode(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[\s-]/g, "")
+    .replace(/[OIL]/g, (char) => LOOK_ALIKES[char]!);
+}
+
+/**
+ * Interprète la saisie du guide. Une fois normalisée, une saisie de six caractères de l'alphabet
+ * est un code d'appairage ; sinon ce sont les règles du token (rogné, non vide, borné). `null` si
+ * la saisie est vide ou si le token est trop long.
+ */
+export function parsePairingInput(raw: string): PairingInput | null {
+  const code = normalizeCode(raw);
+  if (PAIRING_CODE_PATTERN.test(code)) return { kind: "code", code };
+  const token = raw.trim();
+  if (!token || isTokenTooLong(token)) return null;
+  return { kind: "token", token };
+}
+
+/**
+ * Appairage affiché après une demande de connexion. Un token saisi remplace l'ancien ; un
+ * appairage par code (`token` nul) garde l'ancien token, toujours enregistré tant qu'aucun `paired`
+ * ne le remplace : l'état affiché reflète le stockage.
+ */
+export function pairingAfterConnect(
+  previous: Pairing,
+  request: { port: number; token: string | null },
+): Pairing {
+  return { port: request.port, token: request.token ?? previous.token };
 }

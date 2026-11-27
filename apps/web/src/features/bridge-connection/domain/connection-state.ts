@@ -14,6 +14,13 @@ export type BridgeStatus =
   /** Refus d'appairage : pas de reconnexion automatique, l'utilisateur doit agir. */
   | "rejected";
 
+/**
+ * Raison d'un refus ou d'une perte : celles du protocole, plus `pairing_interrupted`, locale au
+ * domaine web (la liaison a été perdue après l'envoi d'un code d'appairage, sans réponse : le code
+ * est peut-être consommé, ce n'est pas un refus du bridge).
+ */
+export type BridgeRejection = RejectionReason | "pairing_interrupted";
+
 export interface BridgeState {
   status: BridgeStatus;
   /** Version du bridge, connue une fois connecté. */
@@ -21,7 +28,7 @@ export interface BridgeState {
   /** Instant (ms) du dernier battement reçu. */
   lastHeartbeat: number | null;
   /** Raison du refus quand `status === "rejected"`. */
-  rejection: RejectionReason | null;
+  rejection: BridgeRejection | null;
   /** Version du protocole annoncée par le bridge lors d'un refus. */
   bridgeProtocolVersion: number | null;
   /** Nombre de tentatives de reconnexion consécutives. */
@@ -47,10 +54,15 @@ export const INITIAL_BRIDGE_STATE: BridgeState = {
 export const FATAL_CLOSE_CODES: Readonly<Record<number, RejectionReason>> = {
   4001: "invalid_token",
   4002: "protocol_mismatch",
+  4005: "invalid_code",
+  4006: "too_many_attempts",
 };
 
-const isFatal = (reason: RejectionReason | null): reason is RejectionReason =>
-  reason === "invalid_token" || reason === "protocol_mismatch";
+const isFatal = (reason: BridgeRejection | null): reason is RejectionReason =>
+  reason === "invalid_token" ||
+  reason === "protocol_mismatch" ||
+  reason === "invalid_code" ||
+  reason === "too_many_attempts";
 
 /** Ouverture (ou réouverture) de la connexion : un refus précédent est oublié. */
 export function startConnecting(state: BridgeState): BridgeState {
@@ -77,6 +89,9 @@ export function applySignal(
       return { ...state, rejection: signal.reason, bridgeProtocolVersion: signal.protocolVersion };
     case "heartbeat":
       return { ...state, lastHeartbeat: now };
+    case "paired":
+      // Le token est affaire de la session (BridgeConnection), pas de l'état affiché.
+      return state;
   }
 }
 

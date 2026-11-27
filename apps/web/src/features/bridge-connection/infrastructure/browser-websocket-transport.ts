@@ -30,6 +30,8 @@ export class BrowserWebSocketTransport implements BridgeTransport {
       handlers.onActivity();
       const signal = toConnectionSignal(event);
       if (signal) handlers.onSignal(signal);
+      // `bridge.paired` invalide : écarté, le token ne doit pas être transmis aux autres contextes.
+      else if (event.type === "bridge.paired") return;
       else handlers.onMessage(event as unknown as InboundBridgeMessage);
     };
     ws.onerror = () => {

@@ -1,6 +1,7 @@
 import { MAX_PERMISSION_MESSAGE_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
 import type { AssignTask } from "../../application/assign-task";
 import type { InterruptAgent } from "../../application/interrupt-agent";
+import type { ListProjects } from "../../application/list-projects";
 import type { RespondToPermission } from "../../application/respond-to-permission";
 import type { ParseResult } from "./command-parser";
 import { truncate } from "./truncate";
@@ -9,6 +10,7 @@ export interface CommandDispatcherDeps {
   assignTask: Pick<AssignTask, "execute">;
   interruptAgent: Pick<InterruptAgent, "execute">;
   respondToPermission: Pick<RespondToPermission, "execute">;
+  listProjects: Pick<ListProjects, "execute">;
 }
 
 /**
@@ -30,8 +32,15 @@ export class CommandDispatcher {
     const command = parsed.command;
     switch (command.kind) {
       case "hello":
+      case "pair":
         reply({ type: "error", message: "déjà authentifié" });
         return;
+      case "listProjects": {
+        // Instantané adressé à l'émetteur seul : uniquement des noms.
+        const { names, truncated } = this.deps.listProjects.execute();
+        reply({ type: "projects.listed", projects: names.map((name) => ({ name })), truncated });
+        return;
+      }
       case "assign":
         this.deps.assignTask.execute(command.command);
         return;

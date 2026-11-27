@@ -3,6 +3,11 @@
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
 import { AuthenticateConnection } from "./application/authenticate-connection";
+import { ListProjects } from "./application/list-projects";
+import { RotatePairingCode } from "./application/rotate-pairing-code";
+import type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
+import { PairingDesk } from "./domain/connection/pairing-desk";
+import { ConsolePairingCodeDisplay } from "./interface/cli/console-pairing-code-display";
 import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import type { Clock } from "./application/ports/clock";
 import type { Logger } from "./application/ports/logger";
@@ -35,6 +40,10 @@ export interface ComposeBridgeOptions {
   pairingSecrets?: PairingSecrets;
   clock?: Clock;
   scheduler?: Scheduler;
+  /** Affichage du code d'appairage (terminal par défaut). */
+  pairingDisplay?: PairingCodeDisplay;
+  /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
+  onListening?: (server: BridgeServer) => void;
 }
 
 /**
@@ -53,10 +62,22 @@ export async function composeBridge(
   const clock = options.clock ?? new SystemClock();
   const scheduler = options.scheduler ?? new NodeScheduler();
   const live: { server?: BridgeServer } = {};
+  const desk = new PairingDesk();
+  const rotation = new RotatePairingCode({
+    desk,
+    secrets: pairingSecrets,
+    display:
+      options.pairingDisplay ??
+      // Sortie standard du terminal, volontairement hors `Logger` (le code ne doit jamais y passer).
+      new ConsolePairingCodeDisplay({ now: () => clock.now() }),
+    clock,
+    scheduler,
+  });
 
+  const fs = new NodeWorkspaceFileSystem();
   const core = createSessionCore({
     launcher: new ClaudeAgentSessionLauncher(options.queryFn),
-    fs: new NodeWorkspaceFileSystem(),
+    fs,
     clock,
     scheduler,
     ids: new CryptoIdGenerator(),
@@ -74,13 +95,22 @@ export async function composeBridge(
       pairingSecrets,
       core.snapshotSessions,
       core.replayPendingPermissions,
+      { desk, rotation, clock },
     ),
-    dispatcher: new CommandDispatcher(core),
+    dispatcher: new CommandDispatcher({
+      ...core,
+      listProjects: new ListProjects(fs, config.workspaceRoot, logger),
+    }),
     pairingSecrets,
     logger,
     scheduler,
     clock,
-    shutdown: () => core.shutdown.execute(),
+    shutdown: () => {
+      rotation.stop();
+      return core.shutdown.execute();
+    },
   });
+  options.onListening?.(live.server);
+  rotation.start();
   return live.server;
 }

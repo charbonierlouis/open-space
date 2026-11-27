@@ -1,16 +1,22 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it, vi } from "vitest";
+import { PairingDesk } from "../domain/connection/pairing-desk";
 import type { DomainEvent } from "../domain/events";
+import { FakeClock } from "../testing/fake-clock";
 import { RecordingEventPublisher } from "../testing/recording-event-publisher";
 import { assignCommand, createHarness } from "../testing/session-harness";
 import { AuthenticateConnection, type ConnectionToAuthenticate } from "./authenticate-connection";
 import type { PairingSecrets } from "./ports/pairing-secrets";
+import type { RotatePairingCode } from "./rotate-pairing-code";
 
 /** Secrets de test : les tokens sont égaux ou non, et on compte les comparaisons. */
 class FakeSecrets implements PairingSecrets {
   comparisons = 0;
   generateToken(): string {
     return "generated";
+  }
+  generatePairingCode(): string {
+    return "ABCDEF";
   }
   matches(expected: string, received: string): boolean {
     this.comparisons++;
@@ -24,6 +30,9 @@ class RecordingConnection extends RecordingEventPublisher implements ConnectionT
   accept(): void {
     this.log.push("accept");
   }
+  deliverToken(token: string): void {
+    this.log.push(`token:${token}`);
+  }
   override publish(event: DomainEvent): void {
     this.log.push(event.kind);
     super.publish(event);
@@ -33,12 +42,20 @@ class RecordingConnection extends RecordingEventPublisher implements ConnectionT
 function setup() {
   const h = createHarness();
   const secrets = new FakeSecrets();
+  const desk = new PairingDesk();
+  desk.issue("ABCDEF", 0);
+  const clock = new FakeClock(1);
+  const verdicts: string[] = [];
+  const rotation: Pick<RotatePairingCode, "afterAttempt"> = {
+    afterAttempt: (verdict) => verdicts.push(verdict),
+  };
   const authenticate = new AuthenticateConnection(
     secrets,
     h.core.snapshotSessions,
     h.core.replayPendingPermissions,
+    { desk, rotation, clock },
   );
-  return { h, secrets, authenticate };
+  return { h, secrets, authenticate, desk, verdicts };
 }
 
 const hello = (token = "tok", protocolVersion: number = PROTOCOL_VERSION) =>
@@ -139,5 +156,84 @@ describe("AuthenticateConnection", () => {
       expect(connection.ofKind("SessionsSnapshot")).toEqual([]);
       expect(connection.log).toEqual([]);
     }
+  });
+
+  describe("app.pair", () => {
+    const pair = (code = "ABCDEF", protocolVersion: number = PROTOCOL_VERSION) =>
+      ({ kind: "pair", protocolVersion, code }) as const;
+
+    it("succès : accept, puis le token (cette connexion seulement), puis l'instantané", () => {
+      const { authenticate, verdicts } = setup();
+      const connection = new RecordingConnection();
+      expect(authenticate.execute(pair(), "tok", connection)).toBeNull();
+      expect(connection.log).toEqual(["accept", "token:tok", "SessionsSnapshot"]);
+      expect(verdicts).toEqual(["paired"]);
+    });
+
+    it("succès : puis rejoue les permissions en attente, après l'instantané", () => {
+      const { h, authenticate } = setup();
+      h.core.assignTask.execute(assignCommand());
+      const launch = h.launcher.launches[0]!;
+      void launch.callbacks.askPermission(
+        { tool: "Bash", input: {}, toolUseId: "u1" },
+        launch.signal,
+      );
+      const published = h.publisher.events.length;
+      const connection = new RecordingConnection();
+      expect(authenticate.execute(pair(), "tok", connection)).toBeNull();
+      expect(connection.log).toEqual([
+        "accept",
+        "token:tok",
+        "SessionsSnapshot",
+        "AgentActivityChanged",
+        "PermissionRequested",
+      ]);
+      expect(h.publisher.events).toHaveLength(published);
+    });
+
+    it("le code est à usage unique", () => {
+      const { authenticate } = setup();
+      expect(authenticate.execute(pair(), "tok", new RecordingConnection())).toBeNull();
+      expect(authenticate.execute(pair(), "tok", new RecordingConnection())).toBe("invalid_code");
+    });
+
+    it("mauvais code : invalid_code, ni token ni instantané", () => {
+      const { authenticate, verdicts } = setup();
+      const connection = new RecordingConnection();
+      expect(authenticate.execute(pair("ZZZZZZ"), "tok", connection)).toBe("invalid_code");
+      expect(connection.log).toEqual([]);
+      expect(verdicts).toEqual(["invalid_code"]);
+    });
+
+    it("autre version : protocol_mismatch, sans consommer d'essai ni prévenir la rotation", () => {
+      const { authenticate, secrets, verdicts } = setup();
+      const connection = new RecordingConnection();
+      expect(authenticate.execute(pair("ABCDEF", PROTOCOL_VERSION + 1), "tok", connection)).toBe(
+        "protocol_mismatch",
+      );
+      expect(secrets.comparisons).toBe(0);
+      expect(verdicts).toEqual([]);
+    });
+
+    it("5 échecs brûlent le code : le bon code reçoit too_many_attempts", () => {
+      const { authenticate, verdicts } = setup();
+      for (let i = 0; i < 5; i++) {
+        expect(authenticate.execute(pair("ZZZZZZ"), "tok", new RecordingConnection())).toBe(
+          "invalid_code",
+        );
+      }
+      const connection = new RecordingConnection();
+      expect(authenticate.execute(pair(), "tok", connection)).toBe("too_many_attempts");
+      expect(connection.log).toEqual([]);
+      expect(verdicts.at(-1)).toBe("too_many_attempts");
+    });
+
+    it("un message autre qu'app.pair ou app.hello ne consomme pas d'essai", () => {
+      const { authenticate, verdicts } = setup();
+      expect(authenticate.execute({ kind: "other" }, "tok", new RecordingConnection())).toBe(
+        "invalid_message",
+      );
+      expect(verdicts).toEqual([]);
+    });
   });
 });

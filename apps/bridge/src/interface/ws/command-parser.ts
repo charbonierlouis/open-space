@@ -2,6 +2,7 @@ import { APP_COMMAND_TYPES, type AppCommandType } from "@open-space/shared/contr
 import {
   ATTEMPT_ID_PATTERN,
   MODEL_ID_PATTERN,
+  PAIRING_CODE_PATTERN,
   TOOL_NAME_PATTERN,
   type Id,
   type ToolApprovalPolicy,
@@ -12,6 +13,8 @@ import type { SessionSpec } from "../../domain/sessions/session-spec";
 /** Commande de l'app, validée et traduite du DTO en langage du domaine. */
 export type ParsedCommand =
   | { kind: "hello"; protocolVersion: number; token: string }
+  | { kind: "pair"; protocolVersion: number; code: string }
+  | { kind: "listProjects" }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string };
@@ -97,6 +100,20 @@ export function parseAppCommand(raw: string): ParseResult {
         ok: true,
         command: { kind: "hello", protocolVersion: data.protocolVersion, token: data.token },
       };
+    case "app.pair":
+      if (typeof data.protocolVersion !== "number" || !Number.isFinite(data.protocolVersion)) {
+        return { ok: false, error: "app.pair : protocolVersion invalide" };
+      }
+      // Forme canonique stricte : c'est à l'app de normaliser la saisie.
+      if (typeof data.code !== "string" || !PAIRING_CODE_PATTERN.test(data.code)) {
+        return { ok: false, error: "app.pair : code invalide" };
+      }
+      return {
+        ok: true,
+        command: { kind: "pair", protocolVersion: data.protocolVersion, code: data.code },
+      };
+    case "projects.list":
+      return { ok: true, command: { kind: "listProjects" } };
     case "task.assign": {
       // Validation de forme uniquement : le confinement de workingDirectory à la racine
       // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).

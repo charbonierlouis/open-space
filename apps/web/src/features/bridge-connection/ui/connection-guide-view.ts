@@ -1,4 +1,5 @@
-import { isTokenTooLong } from "../domain/pairing";
+import { PAIRING_CODE_LENGTH } from "@open-space/shared/domain";
+import { parsePairingInput } from "../domain/pairing";
 import type { BridgeState } from "../domain/connection-state";
 
 /**
@@ -20,9 +21,9 @@ export const GUIDE_TEXT = {
   copy: "Copier",
   showCode: "Afficher",
   hideCode: "Masquer",
-  step2Title: "Collez le code qu'il affiche",
-  codeLabel: "Code affiché par l'assistant",
-  codePlaceholder: "Collez le code ici",
+  step2Title: "Recopiez le code qu'il affiche",
+  codeLabel: "Recopiez le code affiché par l'assistant (ex. K7M-4QX)",
+  codePlaceholder: "K7M-4QX",
   step3Title: "C'est prêt : embauchez votre première équipe",
   step3Help: "Le voyant passera au vert en haut de l'écran.",
   later: "Plus tard",
@@ -98,6 +99,12 @@ function rejectionText(state: BridgeState): string {
   switch (state.rejection) {
     case "invalid_token":
       return "Code refusé : recopiez le code affiché par l'assistant.";
+    case "invalid_code":
+      return "Code refusé : recopiez le dernier code affiché par l'assistant.";
+    case "pairing_interrupted":
+      return "Liaison perdue pendant l'appairage : recopiez le dernier code affiché par l'assistant.";
+    case "too_many_attempts":
+      return "Trop d'essais : attendez le nouveau code affiché par l'assistant, puis recopiez-le.";
     case "protocol_mismatch":
       return "Versions différentes : mettez à jour l'assistant et l'application.";
     default:
@@ -158,9 +165,41 @@ export function guideFooterLabel(state: BridgeState): string {
   return state.status === "connected" ? GUIDE_FOOTER_ACTIONS.disconnect : STOP_TRYING_LABEL;
 }
 
-/** « Relier » est possible avec un code non vide et de taille raisonnable. */
+/** « Relier » est possible avec un code court, ou un long code non vide et de taille raisonnable. */
 export function canRelier(code: string): boolean {
-  return code.trim() !== "" && !isTokenTooLong(code);
+  return parsePairingInput(code) !== null;
+}
+
+/** Au-delà de cette longueur, la saisie ne peut plus être un code court (`K7M - 4QX` en fait 9). */
+const MAX_SHORT_CODE_INPUT = 12;
+
+/** Caractères d'un code en cours de frappe : alphabet du code et confusions de lecture (O, I, L). */
+const CODE_TYPING_PATTERN = /^[0-9A-HJKMNP-TV-ZOIL]*$/;
+
+/**
+ * La saisie peut être (le début d') un code court, pas un long code : l'affichage « Afficher »
+ * n'a alors rien à révéler. Court, et sans caractère hors alphabet une fois tirets et espaces
+ * retirés.
+ */
+export function isShortCodeInput(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_SHORT_CODE_INPUT) return false;
+  const compact = trimmed.toUpperCase().replace(/[\s-]/g, "");
+  return compact.length <= PAIRING_CODE_LENGTH && CODE_TYPING_PATTERN.test(compact);
+}
+
+/**
+ * Le champ masque-t-il la saisie ? Un code court se recopie : il reste lisible. Un long code (secret
+ * durable) est masqué, sauf demande (« Afficher »), et toujours une fois relié.
+ */
+export function codeFieldMasked(
+  value: string,
+  shown: boolean,
+  context: { connected?: boolean } = {},
+): boolean {
+  if (context.connected) return true;
+  if (shown) return false;
+  return !isShortCodeInput(value);
 }
 
 export function tokenTooLongMessage(): string {

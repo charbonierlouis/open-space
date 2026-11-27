@@ -21,6 +21,12 @@ export interface BridgeConfig {
   maxConcurrentAgents: number;
 }
 
+/**
+ * Longueur minimale d'un token personnalisé : plus court, l'app web le prendrait pour un code
+ * d'appairage (6 caractères) et le token serait inutilisable.
+ */
+export const MIN_CUSTOM_TOKEN_LENGTH = 16;
+
 /** Dossier racine par défaut des espaces de travail, relatif au dossier personnel. */
 export const DEFAULT_WORKSPACE_DIRNAME = "OpenSpace";
 
@@ -61,6 +67,11 @@ export function loadConfig(
   const allowedOrigins = [...new Set([...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins])];
 
   const token = env.OPEN_SPACE_BRIDGE_TOKEN?.trim() || undefined;
+  if (token !== undefined && token.length < MIN_CUSTOM_TOKEN_LENGTH) {
+    throw new Error(
+      `OPEN_SPACE_BRIDGE_TOKEN trop court : au moins ${MIN_CUSTOM_TOKEN_LENGTH} caractères exigés (un token court serait pris pour un code d'appairage). Retirez la variable pour en générer un.`,
+    );
+  }
 
   const rawRoot = env.OPEN_SPACE_WORKSPACE_ROOT?.trim();
   let workspaceRoot: string;

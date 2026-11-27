@@ -48,6 +48,15 @@ describe("ChangeBridgePort", () => {
     expect(store.saved).toEqual({ token: "tok", port: 4500 });
   });
 
+  it("code en attente, puis changement de port avant l'envoi : paired enregistre le token avec le nouveau port", () => {
+    connect.execute("K7M-4QX", 4317);
+    expect(changePort.execute(4400)).toBe(4400);
+    transport.last.open();
+    transport.last.receive({ type: "hello", protocolVersion: 5, bridgeVersion: "1" });
+    transport.last.receive({ type: "paired", token: "tok-emis" });
+    expect(store.saved).toEqual({ token: "tok-emis", port: 4400 });
+  });
+
   it("ne reconnecte pas après une déconnexion volontaire, mais retient le port", () => {
     connect.execute("tok", 4317);
     new DisconnectFromBridge(connection).execute();

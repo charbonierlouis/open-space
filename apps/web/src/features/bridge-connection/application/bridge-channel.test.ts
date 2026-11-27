@@ -184,5 +184,12 @@ describe("BridgeConnection.channel", () => {
       expect(connection.channel.post({ type: "app.hello", token: "volé" })).toBe(false);
       expect(transport.last.sent).toHaveLength(before);
     });
+
+    it("refuse app.pair : l'appairage reste l'affaire de la connexion", () => {
+      connect();
+      const before = transport.last.sent.length;
+      expect(connection.channel.post({ type: "app.pair", code: "K7M4QX" })).toBe(false);
+      expect(transport.last.sent).toHaveLength(before);
+    });
   });
 });

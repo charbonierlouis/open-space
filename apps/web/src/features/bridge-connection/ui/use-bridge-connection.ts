@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { BridgeChannel } from "../application/bridge-channel";
 import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
-import type { Pairing } from "../domain/pairing";
+import { pairingAfterConnect, type Pairing } from "../domain/pairing";
 import { composeBridgeConnection } from "./compose-bridge-connection";
 
 export interface UseBridgeConnection {
@@ -11,7 +11,8 @@ export interface UseBridgeConnection {
   /** Appairage courant (token et port) ; `ready` passe à vrai après lecture du stockage. */
   pairing: Pairing;
   ready: boolean;
-  connect: (token: string, port: number) => void;
+  /** `input` : code d'appairage court ou long code ; le code est échangé contre un token (jamais stocké). */
+  connect: (input: string, port: number) => void;
   disconnect: () => void;
   /**
    * Change le port de l'assistant (cas d'usage `ChangeBridgePort`) : toujours enregistré,
@@ -42,9 +43,11 @@ export function useBridgeConnection(): UseBridgeConnection {
   }, [services]);
 
   const connect = useCallback(
-    (token: string, port: number) => {
-      const next = services.connectToBridge.execute(token, port);
-      if (next) setPairing(next);
+    (input: string, port: number) => {
+      const next = services.connectToBridge.execute(input, port, (token) =>
+        setPairing((p) => ({ ...p, token })),
+      );
+      if (next) setPairing((p) => pairingAfterConnect(p, next));
     },
     [services],
   );
@@ -70,9 +73,13 @@ export function useBridgeConnection(): UseBridgeConnection {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lecture unique du stockage navigateur
     setPairing(saved);
     setReady(true);
-    if (saved.token) connect(saved.token, saved.port);
+    if (saved.token) {
+      // Token enregistré : jamais interprété comme un code, même s'il en a la forme.
+      const next = services.connectToBridge.withToken(saved.token, saved.port);
+      if (next) setPairing({ port: next.port, token: next.token ?? "" });
+    }
     return () => services.disconnectFromBridge.execute();
-  }, [services, connect]);
+  }, [services]);
 
   return {
     state,

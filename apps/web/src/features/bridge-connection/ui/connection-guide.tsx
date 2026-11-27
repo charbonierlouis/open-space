@@ -12,10 +12,12 @@ import {
   GUIDE_TEXT,
   STEP_LABEL,
   canRelier,
+  codeFieldMasked,
   connectionStatus,
   copyToClipboard,
   guideFooterAction,
   guideFooterLabel,
+  isShortCodeInput,
   OPEN_ADVANCED_SETTINGS_LABEL,
   suggestsAdvancedSettings,
   guideSteps,
@@ -206,8 +208,8 @@ export function ConnectionGuide({
               <div className="flex items-stretch gap-2">
                 <input
                   id={`${uid}-code`}
-                  // Le code est un secret : masqué par défaut, et toujours une fois relié.
-                  type={codeShown && !connected ? "text" : "password"}
+                  // Un code court se recopie en clair ; un long code (secret durable) est masqué.
+                  type={codeFieldMasked(code, codeShown, { connected }) ? "password" : "text"}
                   autoComplete="off"
                   spellCheck={false}
                   value={code}
@@ -218,7 +220,7 @@ export function ConnectionGuide({
                   disabled={connected}
                   className={`min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-[#1C1B22] disabled:bg-zinc-100 ${focusRing}`}
                 />
-                {!connected && (
+                {!connected && !isShortCodeInput(code) && (
                   <button
                     type="button"
                     onClick={() => setCodeShown((shown) => !shown)}

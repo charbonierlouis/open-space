@@ -25,9 +25,20 @@ describe("loadConfig", () => {
   });
 
   it("lit le port et le token depuis l'environnement", () => {
-    const config = loadConfig({ OPEN_SPACE_BRIDGE_PORT: "5000", OPEN_SPACE_BRIDGE_TOKEN: " abc " });
+    const config = loadConfig({
+      OPEN_SPACE_BRIDGE_PORT: "5000",
+      OPEN_SPACE_BRIDGE_TOKEN: " abcdefghijklmnop ",
+    });
     expect(config.port).toBe(5000);
-    expect(config.token).toBe("abc");
+    expect(config.token).toBe("abcdefghijklmnop");
+  });
+
+  it("refuse un token personnalisé trop court (confondu avec un code d'appairage)", () => {
+    expect(() => loadConfig({ OPEN_SPACE_BRIDGE_TOKEN: "secret" })).toThrow(
+      /OPEN_SPACE_BRIDGE_TOKEN.*16 caractères/,
+    );
+    expect(() => loadConfig({ OPEN_SPACE_BRIDGE_TOKEN: "a".repeat(15) })).toThrow(/16 caractères/);
+    expect(loadConfig({ OPEN_SPACE_BRIDGE_TOKEN: "a".repeat(16) }).token).toBe("a".repeat(16));
   });
 
   it("tolère le port 0 (port éphémère)", () => {

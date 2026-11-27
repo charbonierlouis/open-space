@@ -1,6 +1,9 @@
-import type { RejectionReason } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
+import {
+  INITIAL_BRIDGE_STATE,
+  type BridgeRejection,
+  type BridgeState,
+} from "../domain/connection-state";
 import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import {
   ASSISTANT_COMMAND,
@@ -9,6 +12,8 @@ import {
   GUIDE_FOOTER_ACTIONS,
   STEP_LABEL,
   canRelier,
+  codeFieldMasked,
+  isShortCodeInput,
   connectionStatus,
   copyToClipboard,
   guideFooterAction,
@@ -22,11 +27,14 @@ import {
 
 const state = (patch: Partial<BridgeState>): BridgeState => ({ ...INITIAL_BRIDGE_STATE, ...patch });
 
-const REASONS: (RejectionReason | null)[] = [
+const REASONS: (BridgeRejection | null)[] = [
+  "pairing_interrupted",
   "invalid_token",
   "protocol_mismatch",
   "handshake_timeout",
   "invalid_message",
+  "invalid_code",
+  "too_many_attempts",
   null,
 ];
 
@@ -41,7 +49,12 @@ function allStatuses(): ConnectionStatusMessage[] {
     }
     // Le domaine ne rend « rejected » que pour un refus fatal ; les autres raisons laissent « disconnected ».
     for (const rejection of REASONS) {
-      const fatal = rejection === "invalid_token" || rejection === "protocol_mismatch";
+      const fatal =
+        rejection === "invalid_token" ||
+        rejection === "protocol_mismatch" ||
+        rejection === "invalid_code" ||
+        rejection === "pairing_interrupted" ||
+        rejection === "too_many_attempts";
       const status = fatal ? "rejected" : "disconnected";
       out.push(connectionStatus(state({ status, rejection, attempt: 3 }), { hasToken }));
     }
@@ -63,6 +76,34 @@ describe("connectionStatus", () => {
       hasToken: true,
     });
     expect(s.text).toBe("Code refusé : recopiez le code affiché par l'assistant.");
+    expect(s.tone).toBe("problem");
+  });
+
+  it("code refusé (code d'appairage) : recopier le dernier code affiché", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "invalid_code" }), {
+      hasToken: false,
+    });
+    expect(s.text).toBe("Code refusé : recopiez le dernier code affiché par l'assistant.");
+    expect(s.tone).toBe("problem");
+  });
+
+  it("liaison perdue pendant l'appairage : recopier le dernier code affiché", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "pairing_interrupted" }), {
+      hasToken: false,
+    });
+    expect(s.text).toBe(
+      "Liaison perdue pendant l'appairage : recopiez le dernier code affiché par l'assistant.",
+    );
+    expect(s.tone).toBe("problem");
+  });
+
+  it("trop d'essais : attendre le nouveau code", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "too_many_attempts" }), {
+      hasToken: false,
+    });
+    expect(s.text).toBe(
+      "Trop d'essais : attendez le nouveau code affiché par l'assistant, puis recopiez-le.",
+    );
     expect(s.tone).toBe("problem");
   });
 
@@ -143,9 +184,12 @@ describe("connectionStatus", () => {
   });
 
   it("chaque message est non vide et sans mot technique", () => {
+    // Seule exception, imposée par la relecture : « Liaison perdue pendant l'appairage : … ».
+    const TECHNICAL = /\b(token|bridge|port|appairage|protocole)\b/i;
+    const interrupted = /^Liaison perdue pendant l'appairage : recopiez/;
     for (const s of allStatuses()) {
       expect(s.text).not.toBe("");
-      expect(s.text).not.toMatch(/\b(token|bridge|port|appairage|protocole)\b/i);
+      if (!interrupted.test(s.text)) expect(s.text).not.toMatch(TECHNICAL);
     }
   });
 });
@@ -214,6 +258,40 @@ describe("pied du guide", () => {
     expect(guideFooterLabel(state({ status: "connecting" }))).toBe("Arrêter d'essayer");
     expect(guideFooterLabel(state({ status: "disconnected" }))).toBe("Arrêter d'essayer");
     expect(guideFooterLabel(state({ status: "connected" }))).toBe("Déconnecter");
+  });
+
+  it("« Relier » accepte le code court (en minuscules, avec tiret) comme le long code", () => {
+    expect(canRelier("K7M-4QX")).toBe(true);
+    expect(canRelier("k7m 4qx")).toBe(true);
+  });
+
+  it("le champ affiche la saisie en clair tant qu'elle peut être un code court, la masque au-delà", () => {
+    expect(codeFieldMasked("K7M-4QX", false)).toBe(false);
+    expect(codeFieldMasked("", false)).toBe(false);
+    expect(codeFieldMasked("Ab0_-".repeat(9), false)).toBe(true);
+    expect(codeFieldMasked("Ab0_-".repeat(9), true)).toBe(false);
+  });
+
+  it("masque une saisie courte qui ne peut pas être un code (caractère hors alphabet)", () => {
+    expect(codeFieldMasked("ab_cd", false)).toBe(true);
+    expect(codeFieldMasked("U7M-4QX", false)).toBe(true);
+    expect(isShortCodeInput("ab_cd")).toBe(false);
+  });
+
+  it("laisse visible une saisie qui ressemble à un code en cours de frappe", () => {
+    expect(codeFieldMasked("k7m 4q", false)).toBe(false);
+    expect(codeFieldMasked("K7M-4QX", false)).toBe(false);
+    expect(codeFieldMasked("o1l-i0", false)).toBe(false);
+  });
+
+  it("« Afficher / Masquer » n'est utile que pour une saisie qui n'est pas un code court", () => {
+    expect(isShortCodeInput("K7M-4QX")).toBe(true);
+    expect(isShortCodeInput("")).toBe(true);
+    expect(isShortCodeInput("Ab0_-".repeat(9))).toBe(false);
+  });
+
+  it("le champ est toujours masqué une fois relié, même pour un code court", () => {
+    expect(codeFieldMasked("K7M-4QX", false, { connected: true })).toBe(true);
   });
 
   it("« Relier » demande un code non vide et de taille raisonnable", () => {
@@ -292,6 +370,10 @@ describe("vocabulaire du guide", () => {
       expect(text).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
     }
     expect(tokenTooLongMessage()).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
+  });
+
+  it("le libellé du champ demande de recopier le code court, avec un exemple", () => {
+    expect(GUIDE_TEXT.codeLabel).toBe("Recopiez le code affiché par l'assistant (ex. K7M-4QX)");
   });
 
   it("rassure : les fichiers restent sur l'ordinateur", () => {
