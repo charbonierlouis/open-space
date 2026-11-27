@@ -86,12 +86,33 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         );
         await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
         const { rows } = await scoped.query(
-          "SELECT title, status, agent_id, feedback FROM tasks ORDER BY id",
+          "SELECT title, status, agent_id, feedback, reviewed_result, reviewed_result_truncated FROM tasks ORDER BY id",
         );
         expect(rows).toEqual([
-          { title: "sans agent", status: "backlog", agent_id: null, feedback: null },
-          { title: "avec agent", status: "todo", agent_id: AGENT, feedback: null },
-          { title: "relue sans agent", status: "review", agent_id: null, feedback: null },
+          {
+            title: "sans agent",
+            status: "backlog",
+            agent_id: null,
+            feedback: null,
+            reviewed_result: null,
+            reviewed_result_truncated: false,
+          },
+          {
+            title: "avec agent",
+            status: "todo",
+            agent_id: AGENT,
+            feedback: null,
+            reviewed_result: null,
+            reviewed_result_truncated: false,
+          },
+          {
+            title: "relue sans agent",
+            status: "review",
+            agent_id: null,
+            feedback: null,
+            reviewed_result: null,
+            reviewed_result_truncated: false,
+          },
         ]);
       } finally {
         await scoped.end();

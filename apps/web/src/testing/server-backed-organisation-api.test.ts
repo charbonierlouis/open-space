@@ -38,7 +38,7 @@ describe("ServerBackedOrganisationApi : tâches (#10, vrais cas d'usage serveur)
     expect(assignment).toMatchObject({ taskId: task.id, prompt: "Écrire\n\nd" });
     const event = { taskId: task.id, agentId: "agent-1", attemptId: assignment!.attemptId };
     await api.relayLifecycleEvent({ type: "started", ...event });
-    expect(value(await api.listTasks())[0]).toMatchObject({ status: "in_progress" });
+    expect(value(await api.listTasks()).tasks[0]).toMatchObject({ status: "in_progress" });
     await api.relayLifecycleEvent({
       type: "completed",
       ...event,
@@ -46,7 +46,10 @@ describe("ServerBackedOrganisationApi : tâches (#10, vrais cas d'usage serveur)
       resultTruncated: false,
       usage,
     });
-    expect(value(await api.listTasks())[0]).toMatchObject({ status: "review", result: "fait" });
+    expect(value(await api.listTasks()).tasks[0]).toMatchObject({
+      status: "review",
+      result: "fait",
+    });
     expect(value(await api.changeTaskStatus(task.id, { action: "approve" }))).toMatchObject({
       status: "done",
     });
@@ -117,6 +120,6 @@ describe("ServerBackedOrganisationApi : tâches (#10, vrais cas d'usage serveur)
       title: "Neuf",
     });
     expect(await api.deleteTask(task.id)).toEqual({ ok: true, value: undefined });
-    expect(value(await api.listTasks())).toEqual([]);
+    expect(value(await api.listTasks())).toEqual({ tasks: [], truncated: false });
   });
 });

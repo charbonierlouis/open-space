@@ -4,6 +4,7 @@ import type {
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
+  TaskList,
   TaskCreationRequest,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
@@ -78,6 +79,8 @@ export class FakeOrganisationApi implements OrganisationApi {
   tasks: Task[];
   /** Panne des appels de tâche (lecture comprise) : rien n'est modifié. */
   taskFailure: OrganisationApiFailure | null = null;
+  /** `listTasks` signale une liste tronquée (plafond de pages atteint). */
+  tasksTruncated = false;
   private taskCounter = 0;
   /** Panne des lectures (`listOffices`, `listAgents`, `listTasks`). */
   readFailure: OrganisationApiFailure | null = null;
@@ -306,10 +309,10 @@ export class FakeOrganisationApi implements OrganisationApi {
     return ok(undefined);
   }
 
-  async listTasks(): Promise<Result<readonly TaskView[], OrganisationApiFailure>> {
+  async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {
     if (this.readFailure) return err(this.readFailure);
     if (this.taskFailure) return err(this.taskFailure);
-    return ok(this.tasks.map(toTaskView));
+    return ok({ tasks: this.tasks.map(toTaskView), truncated: this.tasksTruncated });
   }
 
   /** Comme l'API réelle : bureau ou agent inconnu `unknown_reference`, sans agent la tâche est au backlog. */

@@ -4,6 +4,7 @@ import type {
   OrganisationApi,
   OrganisationApiFailure,
   TaskCreationRequest,
+  TaskList,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
@@ -40,7 +41,7 @@ type Reply<T> = Result<T, OrganisationApiFailure>;
 export class ControllableOrganisationApi implements OrganisationApi {
   private readonly officeReads: Deferred<Reply<readonly Office[]>>[] = [];
   private readonly agentReads: Deferred<Reply<readonly Agent[]>>[] = [];
-  private readonly taskReads: Deferred<Reply<readonly TaskView[]>>[] = [];
+  private readonly taskReads: Deferred<Reply<TaskList>>[] = [];
   private readonly creations: Deferred<Reply<Office>>[] = [];
   private readonly updates: Deferred<Reply<Office>>[] = [];
   private readonly closings: Deferred<Reply<void>>[] = [];
@@ -120,8 +121,8 @@ export class ControllableOrganisationApi implements OrganisationApi {
   }
 
   /** La lecture des tâches fait partie d'un chargement : `settleLoad` / `failLoad` la terminent. */
-  listTasks(): Promise<Reply<readonly TaskView[]>> {
-    const call = deferred<Reply<readonly TaskView[]>>();
+  listTasks(): Promise<Reply<TaskList>> {
+    const call = deferred<Reply<TaskList>>();
     this.taskReads.push(call);
     return call.promise;
   }
@@ -300,7 +301,7 @@ export class ControllableOrganisationApi implements OrganisationApi {
   ): void {
     this.officeReads[index]!.resolve(ok(offices));
     this.agentReads[index]!.resolve(ok(agents));
-    this.taskReads[index]!.resolve(ok(tasks));
+    this.taskReads[index]!.resolve(ok({ tasks, truncated: false }));
   }
 
   /** Fait échouer le chargement n° `index` (API indisponible). */

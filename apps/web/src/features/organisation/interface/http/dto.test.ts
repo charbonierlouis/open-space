@@ -60,9 +60,17 @@ describe("DTO JSON", () => {
       failure,
       usage: null,
       feedback: null,
+      reviewedResult: null,
+      reviewedResultTruncated: false,
       createdAt: 1,
       updatedAt: 1,
     });
+  });
+
+  it("expose le résultat relu et sa troncature", () => {
+    expect(
+      taskDto(taskFixture({ reviewedResult: "avant", reviewedResultTruncated: true })),
+    ).toMatchObject({ reviewedResult: "avant", reviewedResultTruncated: true });
   });
 
   it("expose le retour de relecture et le statut backlog", () => {

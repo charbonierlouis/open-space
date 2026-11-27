@@ -37,6 +37,8 @@ const taskRow = {
   attemptId: null,
   attemptClaimedAt: null,
   feedback: null,
+  reviewedResult: null,
+  reviewedResultTruncated: false,
   createdAt: new Date(10),
   updatedAt: new Date(20),
 };
@@ -48,6 +50,22 @@ describe("tâche : retour de relecture et backlog (ligne ⇄ entité)", () => {
     expect(task.feedback).toBe("Reprends");
     expect(fromTask(task)).toMatchObject({ feedback: "Reprends" });
     expect(fromTask({ ...task, feedback: null })).toMatchObject({ feedback: null });
+  });
+
+  it("lit et écrit le résultat relu (et sa troncature)", () => {
+    expect(toTask(taskRow)).toMatchObject({ reviewedResult: null, reviewedResultTruncated: false });
+    const task = toTask({ ...taskRow, reviewedResult: "avant", reviewedResultTruncated: true });
+    expect(task).toMatchObject({ reviewedResult: "avant", reviewedResultTruncated: true });
+    expect(fromTask(task)).toMatchObject({
+      reviewedResult: "avant",
+      reviewedResultTruncated: true,
+    });
+    expect(
+      fromTask({ ...task, reviewedResult: null, reviewedResultTruncated: false }),
+    ).toMatchObject({
+      reviewedResult: null,
+      reviewedResultTruncated: false,
+    });
   });
 
   it("lit le statut backlog", () => {

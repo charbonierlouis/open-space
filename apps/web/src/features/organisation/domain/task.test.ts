@@ -55,6 +55,8 @@ const base = (override: Partial<Task> = {}): Task => ({
   usage: null,
   attempt: null,
   feedback: null,
+  reviewedResult: null,
+  reviewedResultTruncated: false,
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -668,6 +670,59 @@ describe("machine à états", () => {
     expect(value(reworkTask(review, null, 70))).toMatchObject({
       status: "backlog",
       agentId: null,
+    });
+  });
+
+  describe("résultat relu (reviewedResult)", () => {
+    const review = (override: Partial<Task> = {}) =>
+      base({ status: "review", result: "r", resultTruncated: true, ...override });
+    const rerun = (todo: Task) => value(startTask(value(claimTask(todo, ATT, 71)), ada, ATT, 72));
+
+    it("rework copie le résultat relu (et sa troncature) quand il y a un retour", () => {
+      expect(value(reworkTask(review(), ada, 70, "Reprends"))).toMatchObject({
+        feedback: "Reprends",
+        reviewedResult: "r",
+        reviewedResultTruncated: true,
+      });
+    });
+
+    it("sans retour : rien à commenter, pas de résultat relu", () => {
+      expect(value(reworkTask(review(), ada, 70))).toMatchObject({
+        feedback: null,
+        reviewedResult: null,
+        reviewedResultTruncated: false,
+      });
+    });
+
+    it("le résultat relu survit au démarrage, à la remise à faire et à la perte", () => {
+      const started = rerun(value(reworkTask(review(), ada, 70, "Reprends")));
+      expect(started).toMatchObject({ result: null, reviewedResult: "r" });
+      expect(value(resetTask(started, 73)).reviewedResult).toBe("r");
+      expect(value(loseTask(started, 74)).reviewedResult).toBe("r");
+    });
+
+    it("la fin d'une session remplace result, reviewedResult reste jusqu'au rework suivant", () => {
+      const started = rerun(value(reworkTask(review(), ada, 70, "Reprends")));
+      const done = value(
+        completeTask(
+          started,
+          { agentId: "a1", attemptId: ATT, result: "r2", resultTruncated: false, usage },
+          73,
+        ),
+      );
+      expect(done).toMatchObject({ result: "r2", reviewedResult: "r" });
+      expect(value(reworkTask(done, ada, 74, "Encore"))).toMatchObject({ reviewedResult: "r2" });
+    });
+
+    it("approve l'efface en même temps que le retour", () => {
+      const done = value(
+        approveTask(review({ feedback: "Reprends", reviewedResult: "avant" }), 60),
+      );
+      expect(done).toMatchObject({
+        feedback: null,
+        reviewedResult: null,
+        reviewedResultTruncated: false,
+      });
     });
   });
 

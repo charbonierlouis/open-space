@@ -3,6 +3,7 @@ import { agentFixture, officeFixture, taskFixture } from "../../../testing/organ
 import type { TaskFailure } from "../domain/task";
 import {
   BOARD_TABS_BELOW,
+  boardAvailability,
   boardLayout,
   clockLabel,
   dropDecision,
@@ -410,9 +411,61 @@ describe("taskBoardView : tâche qui tourne déjà ailleurs", () => {
     expect(c.draggable).toBe(false);
   });
 
+  it("ni « Supprimer » : le serveur refuserait, la session tourne encore", () => {
+    expect(card([elsewhere], "todo").actions.remove).toBe(false);
+    expect(card([todo()], "todo").actions.remove).toBe(true);
+  });
+
+  it("l'agent est occupé : une autre de ses tâches à faire attend la fin, comme pour une tâche en cours", () => {
+    const other = todo({ id: "autre", createdAt: 5 });
+    const blocked = todo({
+      id: "bloquee",
+      createdAt: 9,
+      failure: { kind: "running_elsewhere", message: "m", since: 1 } as TaskFailure,
+    });
+    expect(card([other, blocked], "autre").line).toEqual({
+      tone: "info",
+      text: "Démarre dès que Rose a fini",
+    });
+  });
+
+  it("une tâche plus ancienne qui tourne ailleurs fait aussi attendre la suivante", () => {
+    const old = todo({
+      id: "vieille",
+      createdAt: 1,
+      failure: { kind: "running_elsewhere", message: "m", since: 1 } as TaskFailure,
+    });
+    const next = todo({ id: "suivante", createdAt: 5, agentId: "rose" });
+    expect(card([old, next], "suivante").line?.text).toBe("Démarre dès que Rose a fini");
+  });
+
+  it("une tâche qui tourne ailleurs chez un autre agent ne fait pas attendre Rose", () => {
+    const other = todo({
+      id: "ailleurs",
+      agentId: "camille",
+      failure: { kind: "running_elsewhere", message: "m", since: 1 } as TaskFailure,
+    });
+    expect(card([other, todo()], "todo").line?.text).toBe("Démarre dans un instant");
+  });
+
   it("une tâche à faire ordinaire reste retirable et glissable", () => {
     const c = card([todo()], "todo");
     expect(c.actions.unassign).toBe(true);
     expect(c.draggable).toBe(true);
+  });
+});
+
+describe("boardAvailability : état du tableau selon l'Organisation et les tâches", () => {
+  it("chargement et indisponibilité de l'Organisation passent avant tout", () => {
+    expect(boardAvailability("loading", "ready")).toBe("loading");
+    expect(boardAvailability("unavailable", "ready")).toBe("unavailable");
+  });
+
+  it("Organisation prête mais tâches indisponibles : le tableau est indisponible (Réessayer)", () => {
+    expect(boardAvailability("ready", "unavailable")).toBe("unavailable");
+  });
+
+  it("Organisation et tâches prêtes : le tableau s'affiche", () => {
+    expect(boardAvailability("ready", "ready")).toBe("ready");
   });
 });

@@ -2,6 +2,7 @@ import { toTaskView } from "./to-task-view";
 import type {
   OrganisationApiFailure,
   TaskCreationRequest,
+  TaskList,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import { ApplyTaskLifecycleEvent } from "@/features/organisation/application/apply-task-lifecycle-event";
@@ -51,11 +52,13 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
     return result.ok ? ok(toTaskView(result.value)) : err(rejection(result.error));
   }
 
-  override async listTasks(): Promise<Result<readonly TaskView[], OrganisationApiFailure>> {
+  override async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {
     if (this.readFailure) return err(this.readFailure);
     if (this.taskFailure) return err(this.taskFailure);
     const page = await new ListTasks(this.world.uow).execute({ limit: MAX_TASK_PAGE_SIZE });
-    return page.ok ? ok(page.value.tasks.map(toTaskView)) : err(rejection(page.error));
+    return page.ok
+      ? ok({ tasks: page.value.tasks.map(toTaskView), truncated: false })
+      : err(rejection(page.error));
   }
 
   override createTask(

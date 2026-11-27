@@ -926,6 +926,7 @@ describe("tâches", () => {
         status: "todo",
         feedback: "Plus de tests.",
         result: "fait",
+        reviewedResult: "fait",
       });
     });
 

@@ -52,6 +52,8 @@ describe("OrganisationSession", () => {
       focusedOfficeId: null,
       hiring: false,
       tasks: [],
+      tasksStatus: "ready",
+      tasksTruncated: false,
     });
   });
 
@@ -1508,11 +1510,67 @@ describe("OrganisationSession — tableau des tâches (#10)", () => {
     expect(statuses).toEqual(["ready"]);
   });
 
-  it("une panne des tâches rend la session indisponible (même mécanisme que le reste)", async () => {
+  it("une panne des seules tâches ne dégrade que le tableau : bureaux, agents et scène restent", async () => {
     const { api, session } = setup(world);
     api.taskFailure = { kind: "unavailable" };
     await session.load();
-    expect(session.getState()).toMatchObject({ status: "unavailable", tasks: [] });
+    expect(session.getState()).toMatchObject({
+      status: "ready",
+      tasksStatus: "unavailable",
+      tasks: [],
+    });
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a"]);
+    expect(session.getState().agentsByOffice["a"]?.map((agent) => agent.id)).toEqual(["rose"]);
+  });
+
+  it("recharger après la panne des tâches les rétablit", async () => {
+    const { api, session } = setup(world);
+    api.taskFailure = { kind: "unavailable" };
+    await session.load();
+    api.taskFailure = null;
+    await session.load();
+    expect(session.getState()).toMatchObject({ status: "ready", tasksStatus: "ready" });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("une liste tronquée est affichée et signalée", async () => {
+    const { api, session } = setup(world);
+    api.tasksTruncated = true;
+    await session.load();
+    expect(session.getState()).toMatchObject({ tasksStatus: "ready", tasksTruncated: true });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("refresh pendant une panne des tâches : bureaux et agents à jour, tâches telles quelles, sans erreur", async () => {
+    const { api, session } = await ready();
+    api.offices.push(officeFixture({ id: "c", name: "C", slot: { x: 2, y: 0 } }));
+    api.taskFailure = { kind: "unavailable" };
+    await expect(session.refresh()).resolves.toBeUndefined();
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a", "c"]);
+    expect(session.getState()).toMatchObject({ status: "ready", tasksStatus: "ready" });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("refresh rétablit les tâches une fois la panne passée", async () => {
+    const { api, session } = setup(world);
+    api.taskFailure = { kind: "unavailable" };
+    await session.load();
+    api.taskFailure = null;
+    await session.refresh();
+    expect(session.getState()).toMatchObject({ tasksStatus: "ready" });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("tâches indisponibles : les écritures de tâche sont refusées (not_ready), sans appel", async () => {
+    const { api, session } = setup(world);
+    api.taskFailure = { kind: "unavailable" };
+    await session.load();
+    api.taskFailure = null;
+    expect(await session.createTask({ officeId: "a", title: "T", description: "" })).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    expect(api.tasks).toHaveLength(1);
   });
 
   it("crée une tâche sans agent : elle arrive dans le Backlog sans recharger", async () => {

@@ -213,7 +213,7 @@ describe("FakeOrganisationApi : tâches (fidèle à l'API, #10)", () => {
 
   it("liste les tâches sans la tentative", async () => {
     const api = setup([{ id: "t1", officeId: "o1", agentId: "ada" }]);
-    const tasks = value(await api.listTasks());
+    const { tasks } = value(await api.listTasks());
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).not.toHaveProperty("attempt");
     api.readFailure = { kind: "unavailable" };
@@ -297,7 +297,7 @@ describe("FakeOrganisationApi : tâches (fidèle à l'API, #10)", () => {
     });
     expect(
       value(await api.changeTaskStatus("t2", { action: "rework", feedback: "Plus court." })),
-    ).toMatchObject({ status: "todo", feedback: "Plus court.", result: "r" });
+    ).toMatchObject({ status: "todo", feedback: "Plus court.", result: "r", reviewedResult: "r" });
     expect(await api.changeTaskStatus("t3", { action: "approve" })).toMatchObject({
       error: { code: "invalid_transition", message: expect.stringMatching(/backlog/i) },
     });

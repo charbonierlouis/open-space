@@ -233,13 +233,57 @@ describe("migration 0003 : backlog et retour de relecture (#10)", () => {
       agent_id: string | null;
       result: string | null;
       feedback: string | null;
-    }>("SELECT title, status, agent_id, result, feedback FROM tasks ORDER BY id");
+      reviewed_result: string | null;
+      reviewed_result_truncated: boolean;
+    }>(
+      "SELECT title, status, agent_id, result, feedback, reviewed_result, reviewed_result_truncated FROM tasks ORDER BY id",
+    );
     expect(rows).toEqual([
-      { title: "sans agent", status: "backlog", agent_id: null, result: null, feedback: null },
-      { title: "avec agent", status: "todo", agent_id: AGENT, result: null, feedback: null },
-      { title: "en cours", status: "in_progress", agent_id: AGENT, result: null, feedback: null },
-      { title: "relue sans agent", status: "review", agent_id: null, result: "r", feedback: null },
-      { title: "finie sans agent", status: "done", agent_id: null, result: "r", feedback: null },
+      {
+        title: "sans agent",
+        status: "backlog",
+        agent_id: null,
+        result: null,
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "avec agent",
+        status: "todo",
+        agent_id: AGENT,
+        result: null,
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "en cours",
+        status: "in_progress",
+        agent_id: AGENT,
+        result: null,
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "relue sans agent",
+        status: "review",
+        agent_id: null,
+        result: "r",
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "finie sans agent",
+        status: "done",
+        agent_id: null,
+        result: "r",
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
     ]);
     await client.close();
   });

@@ -728,6 +728,8 @@ const taskDto = {
   failure: null,
   usage,
   feedback: "Plus court.",
+  reviewedResult: "avant",
+  reviewedResultTruncated: true,
   createdAt: 10,
   updatedAt: 20,
   extra: "ignoré",
@@ -744,6 +746,8 @@ const taskEntity = {
   failure: null,
   usage,
   feedback: "Plus court.",
+  reviewedResult: "avant",
+  reviewedResultTruncated: true,
   createdAt: 10,
   updatedAt: 20,
 };
@@ -769,9 +773,12 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
     expect(calls[0]?.init.cache).toBe("no-store");
     expect(result).toEqual({
       ok: true,
-      value: [taskEntity, { ...taskEntity, id: second.id, status: "backlog", agentId: null }],
+      value: {
+        tasks: [taskEntity, { ...taskEntity, id: second.id, status: "backlog", agentId: null }],
+        truncated: false,
+      },
     });
-    expect(result.ok && result.value[0]).not.toHaveProperty("attempt");
+    expect(result.ok && result.value.tasks[0]).not.toHaveProperty("attempt");
   });
 
   it("conserve un échec (failed, lost, running_elsewhere) et accepte l'absence de retour", async () => {
@@ -789,18 +796,37 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
     }));
     const { fetchFn } = fakeFetch(() => json(200, { tasks, nextOffset: null }));
     const result = await new HttpOrganisationApi(fetchFn).listTasks();
-    expect(result.ok && result.value.map((task) => task.failure)).toEqual(failures);
+    expect(result.ok && result.value.tasks.map((task) => task.failure)).toEqual(failures);
   });
 
   it.each([
     ["statut inconnu", { ...taskDto, status: "bizarre" }],
     ["retour absent", { ...taskDto, feedback: undefined }],
+    ["résultat relu absent", { ...taskDto, reviewedResult: undefined }],
+    ["résultat relu d'un mauvais type", { ...taskDto, reviewedResult: 3 }],
+    ["troncature du résultat relu absente", { ...taskDto, reviewedResultTruncated: undefined }],
     ["agent d'un mauvais type", { ...taskDto, agentId: 3 }],
     ["échec malformé", { ...taskDto, failure: { kind: "failed" } }],
     ["consommation malformée", { ...taskDto, usage: { inputTokens: "1" } }],
   ])("réponse mal formée (%s) : indisponible", async (_name, bad) => {
     const { fetchFn } = fakeFetch(() => json(200, { tasks: [bad], nextOffset: null }));
     expect(await new HttpOrganisationApi(fetchFn).listTasks()).toEqual(unavailable);
+  });
+
+  it("au-delà de 50 pages : les tâches chargées sont renvoyées, signalées comme tronquées", async () => {
+    let page = 0;
+    const { fetchFn, calls } = fakeFetch(() => {
+      const n = page++;
+      const task = {
+        ...taskDto,
+        id: `5555${String(n).padStart(4, "0")}-5555-4555-8555-555555555555`,
+      };
+      return json(200, { tasks: [task], nextOffset: n + 1 });
+    });
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(calls).toHaveLength(50);
+    expect(result.ok && result.value.truncated).toBe(true);
+    expect(result.ok && result.value.tasks).toHaveLength(50);
   });
 
   it("deux tâches de même identifiant, une panne réseau ou un 5xx : indisponible", async () => {
