@@ -181,7 +181,11 @@ describe("shouldRefreshOnLink : liste redemandée au retour de la liaison", () =
 describe("shouldMarkUnavailableOnUnlink : liste périmée à la perte de la liaison", () => {
   it("liaison perdue : la liste reçue devient indisponible", () => {
     expect(
-      shouldMarkUnavailableOnUnlink(true, false, { status: "listed", names: ["a"], truncated: false }),
+      shouldMarkUnavailableOnUnlink(true, false, {
+        status: "listed",
+        names: ["a"],
+        truncated: false,
+      }),
     ).toBe(true);
   });
 

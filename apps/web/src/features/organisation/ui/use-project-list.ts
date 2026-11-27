@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import {
   projectListState,
+  shouldMarkUnavailableOnUnlink,
   shouldRefreshOnLink,
   type ProjectListState,
 } from "./project-choice-view";
@@ -41,11 +42,14 @@ export function useProjectList(
     setRound((n) => n + 1);
   };
 
-  // Retour de la liaison avec l'ordinateur : une liste « indisponible » est redemandée (ajustement
+  // Retour de la liaison avec l'ordinateur : la liste est toujours redemandée, et marquée « indisponible » à la perte de la liaison (ajustement
   // d'état pendant le rendu, sur le changement de `linked`).
   const [wasLinked, setWasLinked] = useState(linked);
   if (wasLinked !== linked) {
     setWasLinked(linked);
+    if (catalogue && shouldMarkUnavailableOnUnlink(wasLinked, linked, list)) {
+      setList({ status: "unavailable" });
+    }
     if (catalogue && shouldRefreshOnLink(wasLinked, linked, list)) refresh();
   }
 

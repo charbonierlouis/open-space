@@ -1,3 +1,4 @@
+import { PAIRING_CODE_LENGTH } from "@open-space/shared/domain";
 import { parsePairingInput } from "../domain/pairing";
 import type { BridgeState } from "../domain/connection-state";
 
@@ -172,9 +173,19 @@ export function canRelier(code: string): boolean {
 /** Au-delà de cette longueur, la saisie ne peut plus être un code court (`K7M - 4QX` en fait 9). */
 const MAX_SHORT_CODE_INPUT = 12;
 
-/** La saisie peut être un code court (pas un long code) : l'affichage « Afficher » n'a alors rien à révéler. */
+/** Caractères d'un code en cours de frappe : alphabet du code et confusions de lecture (O, I, L). */
+const CODE_TYPING_PATTERN = /^[0-9A-HJKMNP-TV-ZOIL]*$/;
+
+/**
+ * La saisie peut être (le début d') un code court, pas un long code : l'affichage « Afficher »
+ * n'a alors rien à révéler. Court, et sans caractère hors alphabet une fois tirets et espaces
+ * retirés.
+ */
 export function isShortCodeInput(value: string): boolean {
-  return value.trim().length <= MAX_SHORT_CODE_INPUT;
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_SHORT_CODE_INPUT) return false;
+  const compact = trimmed.toUpperCase().replace(/[\s-]/g, "");
+  return compact.length <= PAIRING_CODE_LENGTH && CODE_TYPING_PATTERN.test(compact);
 }
 
 /**

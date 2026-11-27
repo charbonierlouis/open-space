@@ -115,8 +115,19 @@ export class BridgeConnection {
     this.open();
   }
 
-  /** Rouvre la connexion avec le même identifiant à une autre adresse (repart d'un état neuf). */
+  /**
+   * Rouvre la connexion avec le même identifiant à une autre adresse (repart d'un état neuf). Un
+   * code déjà envoyé sans token en retour est peut-être consommé : il n'est pas renvoyé, la
+   * liaison est interrompue (aucun token enregistré avec lequel se reconnecter).
+   */
   retarget(url: string): void {
+    if (this.credential.kind === "code" && this.codeSent) {
+      this.url = url;
+      this.clearTimers();
+      this.release(undefined);
+      this.emit(this.pairingInterrupted(markDisconnected(this.current)));
+      return;
+    }
     this.start(url, this.credential, { onTokenIssued: this.onTokenIssued ?? undefined });
   }
 
@@ -261,18 +272,22 @@ export class BridgeConnection {
     if (this.credential.kind === "code" && this.codeSent) {
       // Le code (à usage unique) est parti sans qu'un token en revienne : peut-être consommé, on ne
       // le renvoie pas. Ce n'est pas un refus du bridge (saturation, silence…) : liaison interrompue.
-      this.emit({
-        ...next,
-        status: "rejected",
-        rejection: "pairing_interrupted",
-        bridgeVersion: null,
-        lastHeartbeat: null,
-      });
+      this.emit(this.pairingInterrupted(next));
       return;
     }
     const delay = this.backoff();
     this.emit(next);
     this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
+  }
+
+  private pairingInterrupted(next: BridgeState): BridgeState {
+    return {
+      ...next,
+      status: "rejected",
+      rejection: "pairing_interrupted",
+      bridgeVersion: null,
+      lastHeartbeat: null,
+    };
   }
 
   private backoff(): number {

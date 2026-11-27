@@ -56,7 +56,8 @@ export class ConnectToBridge {
     this.store.savePort(port);
     this.connection.start(this.endpoint.urlFor(port), parsed, {
       onTokenIssued: (token) => {
-        const pairing = createPairing(token, port);
+        // Le port courant fait foi : l'utilisateur a pu en changer pendant l'appairage.
+        const pairing = createPairing(token, this.store.load().port ?? port);
         if (!pairing) return;
         this.store.save(pairing);
         this.consumed = { code: parsed.code, token: pairing.token };

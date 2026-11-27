@@ -139,11 +139,20 @@ export function reconcileOther(input: { other: boolean; known: string; value: st
   return { other: value === "" ? false : other, known: value };
 }
 
-/** La liste « indisponible » est redemandée quand l'ordinateur se relie (passage de non relié à relié). */
+/** La liste est redemandée à chaque retour de la liaison (l'ordinateur a pu changer), quel que soit son état. */
 export function shouldRefreshOnLink(
+  wasLinked: boolean,
+  linked: boolean,
+  _list: ProjectListState,
+): boolean {
+  return !wasLinked && linked;
+}
+
+/** Liaison perdue : la liste reçue est périmée, elle est marquée « indisponible ». */
+export function shouldMarkUnavailableOnUnlink(
   wasLinked: boolean,
   linked: boolean,
   list: ProjectListState,
 ): boolean {
-  return !wasLinked && linked && list.status === "unavailable";
+  return wasLinked && !linked && list.status === "listed";
 }
