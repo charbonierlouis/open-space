@@ -55,6 +55,15 @@ describe("agentLiveView", () => {
     expect(view({ linked: false }).status.label).toBe("Ordinateur déconnecté");
   });
 
+  it("« depuis » vient du journal de cette tâche, jamais d'un autre", () => {
+    expect(view({ journal: { taskId: "t1", startedAt: 2 * MIN } }).current?.since).toBe(
+      "depuis 3 min",
+    );
+    expect(view({ journal: { taskId: "autre", startedAt: 2 * MIN } }).current?.since).toBe(
+      "depuis 5 min",
+    );
+  });
+
   it("libre : aucune tâche en cours, dernières tâches triées avec durée connue", () => {
     const v = view({
       activity: undefined,
