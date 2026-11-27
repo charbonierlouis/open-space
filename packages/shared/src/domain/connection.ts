@@ -16,8 +16,12 @@
  *    `permission.request` enrichie (`taskId`, `toolUseId`, `title`, `expiresAt`…),
  *    `permission.response.message`, nouvel événement `permission.resolved`, `error.requestId`.
  *    Les outils hors `allowedTools` ne sont plus refusés d'office mais soumis à l'utilisateur.
+ *  - v4 (#56) : identifiant de tentative `attemptId` (`task.assign` et événements du cycle de vie
+ *    `task.started`, `task.rejected`, `task.completed`, `task.failed`) ; nouvel événement
+ *    `bridge.snapshot` (sessions en cours, fins récentes rejouées, capacité), émis juste après
+ *    `bridge.hello` ; `agent.status.detail` borné (`MAX_ACTIVITY_DETAIL_LENGTH`).
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
