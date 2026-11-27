@@ -117,6 +117,22 @@ describe("RotatePairingCode", () => {
     expect(scheduler.pendingDelays).toEqual([PAIRING_LOCKOUT_BASE_MS]);
   });
 
+  it("minuterie en avance de 1 ms sur l'horloge : ne ré-annonce pas le verrouillage et reprogramme", () => {
+    const { clock, display, scheduler, desk, rotation } = setup();
+    rotation.start();
+    fail(desk, clock.now());
+    rotation.afterAttempt("invalid_code");
+    clock.advance(PAIRING_LOCKOUT_BASE_MS - 1);
+    scheduler.fireAll();
+    expect(display.locked).toHaveLength(1);
+    expect(display.shown).toHaveLength(1);
+    expect(scheduler.pendingDelays).toEqual([1]);
+
+    clock.advance(1);
+    scheduler.fireAll();
+    expect(display.shown.map((c) => c.code)).toEqual(["CODE01", "CODE02"]);
+  });
+
   it("après la fin d'un verrouillage, un nouveau verrouillage est de nouveau annoncé (durée doublée)", () => {
     const { clock, display, desk, scheduler, rotation } = setup();
     rotation.start();
