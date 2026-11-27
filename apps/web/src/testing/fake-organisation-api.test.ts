@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ControllableOrganisationApi } from "./controllable-organisation-api";
 import { FakeOrganisationApi } from "./fake-organisation-api";
-import { agentFixture, officeFixture } from "./organisation-fixtures";
+import { agentFixture, officeFixture, taskFixture } from "./organisation-fixtures";
 
 describe("FakeOrganisationApi.createOffice (fidèle à l'API)", () => {
   it("refuse une ambiance inconnue (rejected, champ ambiance)", async () => {
@@ -191,5 +191,178 @@ describe("ControllableOrganisationApi : relais, réservation et réconciliation 
     expect((await relay).ok).toBe(false);
     expect((await claim).ok).toBe(false);
     expect((await reconcile).ok).toBe(false);
+  });
+});
+
+describe("FakeOrganisationApi : tâches (fidèle à l'API, #10)", () => {
+  const office = officeFixture({ id: "o1" });
+  const other = officeFixture({ id: "o2", slot: { x: 1, y: 0 } });
+  const ada = agentFixture({ id: "ada", officeId: "o1" });
+  const bob = agentFixture({ id: "bob", officeId: "o2" });
+  const draft = { officeId: "o1", title: "Écrire", description: "d" };
+  const setup = (tasks: Parameters<typeof taskFixture>[0][] = []) =>
+    new FakeOrganisationApi({
+      offices: [office, other],
+      agents: [ada, bob],
+      tasks: tasks.map((task) => taskFixture(task)),
+    });
+  const value = <T>(result: { ok: true; value: T } | { ok: false }): T => {
+    if (!result.ok) throw new Error("succès attendu");
+    return result.value;
+  };
+
+  it("liste les tâches sans la tentative", async () => {
+    const api = setup([{ id: "t1", officeId: "o1", agentId: "ada" }]);
+    const { tasks } = value(await api.listTasks());
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).not.toHaveProperty("attempt");
+    api.readFailure = { kind: "unavailable" };
+    expect(await api.listTasks()).toEqual({ ok: false, error: { kind: "unavailable" } });
+  });
+
+  it("crée une tâche : sans agent dans le backlog, avec un agent à faire", async () => {
+    const api = setup();
+    expect(value(await api.createTask(draft))).toMatchObject({ status: "backlog", agentId: null });
+    expect(value(await api.createTask({ ...draft, agentId: "ada" }))).toMatchObject({
+      status: "todo",
+      agentId: "ada",
+    });
+    expect(api.tasks).toHaveLength(2);
+    expect(new Set(api.tasks.map((task) => task.id)).size).toBe(2);
+  });
+
+  it("refuse un bureau ou un agent inconnu, un agent d'un autre bureau, un titre vide", async () => {
+    const api = setup();
+    expect(await api.createTask({ ...draft, officeId: "zzz" })).toMatchObject({
+      error: { code: "unknown_reference", field: "officeId" },
+    });
+    expect(await api.createTask({ ...draft, agentId: "zzz" })).toMatchObject({
+      error: { code: "unknown_reference", field: "agentId" },
+    });
+    expect(await api.createTask({ ...draft, agentId: "bob" })).toMatchObject({
+      error: { code: "agent_not_in_office" },
+    });
+    expect(await api.createTask({ ...draft, title: " " })).toMatchObject({
+      error: { code: "invalid", field: "title" },
+    });
+    expect(api.tasks).toEqual([]);
+  });
+
+  it("affecte une tâche du backlog (à faire) puis la désaffecte (backlog)", async () => {
+    const api = setup([{ id: "t1", officeId: "o1", status: "backlog", agentId: null }]);
+    expect(value(await api.assignTask("t1", "ada"))).toMatchObject({
+      status: "todo",
+      agentId: "ada",
+    });
+    expect(value(await api.unassignTask("t1"))).toMatchObject({ status: "backlog", agentId: null });
+  });
+
+  it("refuse d'affecter à un agent d'un autre bureau ou inconnu, de retirer l'agent d'une tâche en cours", async () => {
+    const api = setup([
+      { id: "t1", officeId: "o1", status: "backlog", agentId: null },
+      { id: "t2", officeId: "o1", status: "in_progress", agentId: "ada" },
+    ]);
+    expect(await api.assignTask("t1", "bob")).toMatchObject({
+      error: { code: "agent_not_in_office" },
+    });
+    expect(await api.assignTask("t1", "zzz")).toMatchObject({
+      error: { code: "unknown_reference" },
+    });
+    expect(await api.unassignTask("t2")).toMatchObject({ error: { code: "task_in_progress" } });
+    expect(await api.assignTask("absent", "ada")).toMatchObject({ error: { code: "not_found" } });
+  });
+
+  it("modifie titre et description, refuse une tâche inconnue ou non modifiable", async () => {
+    const api = setup([
+      { id: "t1", officeId: "o1", status: "backlog", agentId: null },
+      { id: "t2", officeId: "o1", status: "review", agentId: "ada" },
+    ]);
+    expect(value(await api.updateTask("t1", { title: "Neuf" }))).toMatchObject({ title: "Neuf" });
+    expect(await api.updateTask("t2", { title: "x" })).toMatchObject({
+      error: { code: "task_not_editable" },
+    });
+    expect(await api.updateTask("absent", { title: "x" })).toMatchObject({
+      error: { code: "not_found" },
+    });
+  });
+
+  it("applique les transitions : validation, retour de relecture, interdits sur le backlog", async () => {
+    const api = setup([
+      { id: "t1", officeId: "o1", status: "review", agentId: "ada", result: "r" },
+      { id: "t2", officeId: "o1", status: "review", agentId: "ada", result: "r" },
+      { id: "t3", officeId: "o1", status: "backlog", agentId: null },
+    ]);
+    expect(value(await api.changeTaskStatus("t1", { action: "approve" }))).toMatchObject({
+      status: "done",
+    });
+    expect(
+      value(await api.changeTaskStatus("t2", { action: "rework", feedback: "Plus court." })),
+    ).toMatchObject({ status: "todo", feedback: "Plus court.", result: "r", reviewedResult: "r" });
+    expect(await api.changeTaskStatus("t3", { action: "approve" })).toMatchObject({
+      error: { code: "invalid_transition", message: expect.stringMatching(/backlog/i) },
+    });
+    expect(await api.changeTaskStatus("absent", { action: "approve" })).toMatchObject({
+      error: { code: "not_found" },
+    });
+  });
+
+  it("supprime une tâche, refuse une tâche en cours ou inconnue", async () => {
+    const api = setup([
+      { id: "t1", officeId: "o1", status: "backlog", agentId: null },
+      { id: "t2", officeId: "o1", status: "in_progress", agentId: "ada" },
+    ]);
+    expect(await api.deleteTask("t1")).toEqual({ ok: true, value: undefined });
+    expect(api.tasks.map((task) => task.id)).toEqual(["t2"]);
+    expect(await api.deleteTask("t2")).toMatchObject({ error: { code: "task_in_progress" } });
+    expect(await api.deleteTask("absent")).toMatchObject({ error: { code: "not_found" } });
+  });
+
+  it("panne injectée : la modification n'est pas appliquée", async () => {
+    const api = setup([{ id: "t1", officeId: "o1", status: "backlog", agentId: null }]);
+    api.taskFailure = { kind: "unavailable" };
+    expect(await api.assignTask("t1", "ada")).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+    expect(await api.createTask(draft)).toEqual({ ok: false, error: { kind: "unavailable" } });
+    expect(await api.deleteTask("t1")).toEqual({ ok: false, error: { kind: "unavailable" } });
+    expect(api.tasks).toHaveLength(1);
+    expect(api.tasks[0]).toMatchObject({ status: "backlog" });
+  });
+});
+
+describe("ControllableOrganisationApi : tâches (#10)", () => {
+  it("chaque appel de tâche reste en attente jusqu'à ce que le test le résolve", async () => {
+    const api = new ControllableOrganisationApi();
+    const task = { ...taskFixture(), status: "backlog" as const, agentId: null };
+    const { attempt: _attempt, ...view } = task;
+    void _attempt;
+    const creation = api.createTask({ officeId: "o1", title: "T", description: "" });
+    const assignment = api.assignTask("t", "a");
+    const unassignment = api.unassignTask("t");
+    const update = api.updateTask("t", { title: "x" });
+    const change = api.changeTaskStatus("t", { action: "approve" });
+    const deletion = api.deleteTask("t");
+    expect(api.taskCallCount).toBe(6);
+    api.settleTaskCall(0, view);
+    api.settleTaskCall(1, view);
+    api.failTaskCall(2, { kind: "unavailable" });
+    api.settleTaskCall(3, view);
+    api.settleTaskCall(4, view);
+    api.settleTaskCall(5, undefined);
+    expect(await creation).toEqual({ ok: true, value: view });
+    expect(await assignment).toEqual({ ok: true, value: view });
+    expect(await unassignment).toEqual({ ok: false, error: { kind: "unavailable" } });
+    expect(await update).toEqual({ ok: true, value: view });
+    expect(await change).toEqual({ ok: true, value: view });
+    expect(await deletion).toEqual({ ok: true, value: undefined });
+    expect(api.taskRequests.map((request) => request.method)).toEqual([
+      "createTask",
+      "assignTask",
+      "unassignTask",
+      "updateTask",
+      "changeTaskStatus",
+      "deleteTask",
+    ]);
   });
 });

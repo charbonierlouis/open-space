@@ -201,6 +201,110 @@ describe("migration 0001 : bureaux existants", () => {
   });
 });
 
+describe("migration 0003 : backlog et retour de relecture (#10)", () => {
+  const OFFICE = "00000000-0000-4000-8000-000000000001";
+  const AGENT = "00000000-0000-4000-8000-0000000000a1";
+  const task = (n: number) => `00000000-0000-4000-8000-00000000010${n}`;
+
+  const seed = async (client: PGlite) => {
+    await client.exec(`
+      INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+        VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now());
+      INSERT INTO agents (id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
+        VALUES ('${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#112233"}', '${OFFICE}', now(), now());
+      INSERT INTO tasks (id, title, description, status, office_id, agent_id, result, result_truncated, created_at, updated_at) VALUES
+        ('${task(1)}', 'sans agent', '', 'todo', '${OFFICE}', NULL, NULL, false, now(), now()),
+        ('${task(2)}', 'avec agent', '', 'todo', '${OFFICE}', '${AGENT}', NULL, false, now(), now()),
+        ('${task(3)}', 'en cours', '', 'in_progress', '${OFFICE}', '${AGENT}', NULL, false, now(), now()),
+        ('${task(4)}', 'relue sans agent', '', 'review', '${OFFICE}', NULL, 'r', false, now(), now()),
+        ('${task(5)}', 'finie sans agent', '', 'done', '${OFFICE}', NULL, 'r', false, now(), now());
+    `);
+  };
+
+  it("passe en backlog les tâches à faire sans agent, sans toucher aux autres ni rien perdre", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(3) });
+    await seed(client);
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const { rows } = await client.query<{
+      title: string;
+      status: string;
+      agent_id: string | null;
+      result: string | null;
+      feedback: string | null;
+      reviewed_result: string | null;
+      reviewed_result_truncated: boolean;
+    }>(
+      "SELECT title, status, agent_id, result, feedback, reviewed_result, reviewed_result_truncated FROM tasks ORDER BY id",
+    );
+    expect(rows).toEqual([
+      {
+        title: "sans agent",
+        status: "backlog",
+        agent_id: null,
+        result: null,
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "avec agent",
+        status: "todo",
+        agent_id: AGENT,
+        result: null,
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "en cours",
+        status: "in_progress",
+        agent_id: AGENT,
+        result: null,
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "relue sans agent",
+        status: "review",
+        agent_id: null,
+        result: "r",
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+      {
+        title: "finie sans agent",
+        status: "done",
+        agent_id: null,
+        result: "r",
+        feedback: null,
+        reviewed_result: null,
+        reviewed_result_truncated: false,
+      },
+    ]);
+    await client.close();
+  });
+
+  it("la contrainte accepte backlog, refuse toujours un statut inconnu, et feedback est nullable", async () => {
+    await database.reset();
+    const query = (status: string, feedback: string) =>
+      database.db.$client.query(
+        `INSERT INTO tasks (id, title, description, status, office_id, feedback, result_truncated, created_at, updated_at)
+         VALUES (gen_random_uuid(), 'T', '', '${status}', '${OFFICE}', ${feedback}, false, now(), now())`,
+      );
+    await database.db.$client.query(
+      `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+       VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+    );
+    await expect(query("backlog", "NULL")).resolves.toBeDefined();
+    await expect(query("backlog", "'Reprends'")).resolves.toBeDefined();
+    await expect(query("bizarre", "NULL")).rejects.toThrow(/tasks_status_check/);
+  });
+});
+
 describe("migration 0002 : tentative d'une tâche (#56)", () => {
   const OFFICE = "00000000-0000-4000-8000-000000000001";
   const TASK = "00000000-0000-4000-8000-000000000002";

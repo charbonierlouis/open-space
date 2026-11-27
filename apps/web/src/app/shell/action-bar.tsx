@@ -13,7 +13,6 @@ function ActionButton({
   icon,
   onClick,
   buttonRef,
-  soon = false,
   drawer,
   className = "",
 }: {
@@ -22,7 +21,6 @@ function ActionButton({
   icon: ReactNode;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   buttonRef?: Ref<HTMLButtonElement>;
-  soon?: boolean;
   /** Ouvre un tiroir : `aria-expanded` / `aria-controls` au lieu de `aria-haspopup="dialog"`. */
   drawer?: { id: string; open: boolean };
   className?: string;
@@ -31,36 +29,31 @@ function ActionButton({
     <button
       ref={buttonRef}
       type="button"
-      disabled={soon}
-      aria-haspopup={soon || drawer ? undefined : "dialog"}
+      aria-haspopup={drawer ? undefined : "dialog"}
       aria-expanded={drawer?.open}
       aria-controls={drawer?.id}
       onClick={onClick}
-      className={`${className} relative flex min-h-11 w-24 flex-col items-center gap-1.5 rounded-[20px] p-1.5 text-[13px] font-bold text-[#1C1B22] enabled:hover:bg-zinc-100 disabled:cursor-not-allowed ${focus} max-sm:w-[5.25rem]`}
+      className={`${className} relative flex min-h-11 w-24 flex-col items-center gap-1.5 rounded-[20px] p-1.5 text-[13px] font-bold text-[#1C1B22] hover:bg-zinc-100 ${focus} max-sm:w-[5.25rem]`}
     >
       <span
         aria-hidden="true"
-        className={`flex size-14 items-center justify-center rounded-[18px] ${iconClassName} ${soon ? "opacity-60" : ""}`}
+        className={`flex size-14 items-center justify-center rounded-[18px] ${iconClassName}`}
       >
         {icon}
       </span>
-      <span className={soon ? "text-[#5B5A66]" : ""}>{label}</span>
-      {soon && (
-        <span className="absolute top-0 right-1 rounded-full bg-[#1C1B22] px-2 py-0.5 text-[11px] font-bold text-white">
-          Bientôt
-        </span>
-      )}
+      <span>{label}</span>
     </button>
   );
 }
 
 /**
  * Barre d'actions flottante : Boutique, Bureaux, Équipe (sous 640 px seulement : en haut de l'écran le
- * résumé « N agents » n'a plus la place), Tâches (en attente de #10).
+ * résumé « N agents » n'a plus la place), Tâches.
  */
 export function ActionBar({
   onOpenShop,
   onOpenOffices,
+  onOpenTasks,
   onOpenTeam,
   teamOpen,
   officesRef,
@@ -75,6 +68,7 @@ export function ActionBar({
   officesRef?: Ref<HTMLButtonElement>;
   onOpenShop: MouseEventHandler<HTMLButtonElement>;
   onOpenOffices: MouseEventHandler<HTMLButtonElement>;
+  onOpenTasks: MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
     <nav
@@ -107,7 +101,7 @@ export function ActionBar({
         label="Tâches"
         iconClassName="bg-[#CCFBF1] text-[#0F766E]"
         icon={<ClipboardIcon className="size-7" />}
-        soon
+        onClick={onOpenTasks}
       />
     </nav>
   );

@@ -2,8 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
-import type { Task } from "../domain/task";
-import type { TaskStatus } from "@open-space/shared/domain";
+import type { Task, TaskStatus } from "../domain/task";
 
 /** Unité de travail : tout est validé, ou rien. Les adapters (Drizzle, mémoire) l'implémentent. */
 export interface OrganisationUnitOfWork {

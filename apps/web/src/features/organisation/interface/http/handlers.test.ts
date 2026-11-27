@@ -646,6 +646,23 @@ describe("tâches", () => {
   const newTask = (deps: OrganisationHttpDeps, body: object) =>
     handlers.createTask(call("/api/tasks", { method: "POST", body }), deps);
 
+  it("crée une tâche sans agent dans le backlog (201) : elle ne démarre aucune session", async () => {
+    const { deps } = setup();
+    const { officeId } = await office(deps);
+    const response = await newTask(deps, { officeId, title: "Idée", description: "" });
+    expect(response.status).toBe(201);
+    expect((await json(response)).task).toMatchObject({
+      status: "backlog",
+      agentId: null,
+      feedback: null,
+    });
+    const dispatched = await handlers.dispatchTasks(
+      call("/api/tasks/dispatch", { method: "POST", body: { capacity: 4 } }),
+      deps,
+    );
+    expect((await json(dispatched)).assignments).toEqual([]);
+  });
+
   it("crée une tâche (201), éventuellement affectée, et la relit", async () => {
     const { deps } = setup();
     const { officeId, agentId } = await office(deps);
@@ -708,7 +725,8 @@ describe("tâches", () => {
       (await json(await handlers.listTasks(call(`/api/tasks${query}`), deps))).tasks.length;
     expect(await count("")).toBe(2);
     expect(await count(`?agentId=${agentId}`)).toBe(1);
-    expect(await count(`?officeId=${officeId}&status=todo`)).toBe(2);
+    expect(await count(`?officeId=${officeId}&status=todo`)).toBe(1);
+    expect(await count(`?officeId=${officeId}&status=backlog`)).toBe(1);
     expect(await count("?status=review")).toBe(0);
     for (const bad of ["?status=bizarre", "?officeId=x", "?agentId=x", "?inconnu=1"]) {
       expect((await handlers.listTasks(call(`/api/tasks${bad}`), deps)).status).toBe(400);
@@ -768,6 +786,62 @@ describe("tâches", () => {
       await handlers.getTask(call(`/api/tasks/${id}`), deps, { taskId: id }),
     );
     expect(after.task).toMatchObject({ title: "A", agentId: null });
+  });
+
+  it("modifie le titre d'une tâche du backlog, puis l'affecte (à faire) et la désaffecte (backlog)", async () => {
+    const { deps } = setup();
+    const { officeId, agentId } = await office(deps);
+    const id = (await json(await newTask(deps, { officeId, title: "A", description: "" }))).task.id;
+    const patch = async (body: object) =>
+      json(
+        await handlers.updateTask(call(`/api/tasks/${id}`, { method: "PATCH", body }), deps, {
+          taskId: id,
+        }),
+      );
+    expect((await patch({ title: "Neuf" })).task).toMatchObject({
+      title: "Neuf",
+      status: "backlog",
+    });
+    expect((await patch({ agentId })).task).toMatchObject({ status: "todo", agentId });
+    expect((await patch({ agentId: null })).task).toMatchObject({
+      status: "backlog",
+      agentId: null,
+    });
+  });
+
+  it("refuse de retirer l'agent d'une tâche en cours (409 task_in_progress) ou réservée (409 task_claimed)", async () => {
+    const { deps, uow } = setup();
+    await uow.run(async (tx) => {
+      await tx.offices.save(officeFixture({ id: uuid(1) }));
+      await tx.agents.save(agentFixture({ id: uuid(3), officeId: uuid(1) }));
+      await tx.tasks.save(
+        taskFixture({ id: uuid(2), officeId: uuid(1), agentId: uuid(3), status: "in_progress" }),
+      );
+      await tx.tasks.save(
+        taskFixture({
+          id: uuid(4),
+          officeId: uuid(1),
+          agentId: uuid(3),
+          status: "todo",
+          attempt: { id: uuid(5), claimedAt: 1_000 },
+        }),
+      );
+    });
+    const unassign = (id: string) =>
+      handlers.updateTask(
+        call(`/api/tasks/${id}`, { method: "PATCH", body: { agentId: null } }),
+        deps,
+        { taskId: id },
+      );
+    const running = await unassign(uuid(2));
+    expect(running.status).toBe(409);
+    expect((await json(running)).error).toMatchObject({
+      code: "task_in_progress",
+      message: expect.stringMatching(/en cours/),
+    });
+    const claimed = await unassign(uuid(4));
+    expect(claimed.status).toBe(409);
+    expect((await json(claimed)).error.code).toBe("task_claimed");
   });
 
   it("refuse de modifier une tâche qui n'est plus à faire (409)", async () => {
@@ -842,6 +916,76 @@ describe("tâches", () => {
     it("renvoie une tâche en revue à faire (rework)", async () => {
       const { deps } = await reviewTask();
       expect((await json(await transition(deps, { action: "rework" }))).task.status).toBe("todo");
+    });
+
+    it("rework avec un retour : il est renvoyé et conservé ; il s'efface à la validation", async () => {
+      const { deps } = await reviewTask();
+      const reworked = await transition(deps, { action: "rework", feedback: "Plus de tests." });
+      expect(reworked.status).toBe(200);
+      expect((await json(reworked)).task).toMatchObject({
+        status: "todo",
+        feedback: "Plus de tests.",
+        result: "fait",
+        reviewedResult: "fait",
+      });
+    });
+
+    it("rework avec un retour trop long : 422 invalid (feedback)", async () => {
+      const { deps } = await reviewTask();
+      const response = await transition(deps, { action: "rework", feedback: "x".repeat(2001) });
+      expect(response.status).toBe(422);
+      expect((await json(response)).error).toMatchObject({ code: "invalid", field: "feedback" });
+    });
+
+    it("le retour n'est accepté que pour rework, et doit être un texte (400)", async () => {
+      const { deps } = await reviewTask();
+      expect((await transition(deps, { action: "approve", feedback: "x" })).status).toBe(400);
+      expect((await transition(deps, { action: "rework", feedback: 3 })).status).toBe(400);
+      expect((await transition(deps, { action: "rework", feedback: null })).status).toBe(400);
+    });
+
+    it("approve efface le retour d'un rework précédent", async () => {
+      const { deps, uow } = await reviewTask();
+      await uow.run(async (tx) => {
+        const task = await tx.tasks.get(uuid(2));
+        if (!task) throw new Error("tâche attendue");
+        await tx.tasks.save({ ...task, feedback: "Ancien" });
+      });
+      expect((await json(await transition(deps, { action: "approve" }))).task).toMatchObject({
+        status: "done",
+        feedback: null,
+      });
+    });
+
+    it("refuse approve et rework sur une tâche du backlog (409 invalid_transition, message clair)", async () => {
+      const { deps, uow } = await reviewTask();
+      await uow.run(async (tx) => {
+        const task = await tx.tasks.get(uuid(2));
+        if (!task) throw new Error("tâche attendue");
+        await tx.tasks.save({ ...task, status: "backlog", agentId: null });
+      });
+      for (const action of ["approve", "rework", "reset", "retry"]) {
+        const response = await transition(deps, { action });
+        expect(response.status).toBe(409);
+        expect((await json(response)).error).toMatchObject({
+          code: "invalid_transition",
+          message: expect.stringMatching(/backlog/i),
+        });
+      }
+    });
+
+    it("rework d'une tâche dont l'agent a quitté le bureau : elle retourne dans le backlog", async () => {
+      const { deps, uow } = await reviewTask();
+      await uow.run(async (tx) => {
+        await tx.offices.save(officeFixture({ id: uuid(9), slot: { x: 1, y: 0 } }));
+        const agent = await tx.agents.get(uuid(3));
+        if (!agent) throw new Error("agent attendu");
+        await tx.agents.save({ ...agent, officeId: uuid(9) });
+      });
+      expect((await json(await transition(deps, { action: "rework" }))).task).toMatchObject({
+        status: "backlog",
+        agentId: null,
+      });
     });
 
     it("relance (retry) une tâche en échec : le motif est effacé", async () => {

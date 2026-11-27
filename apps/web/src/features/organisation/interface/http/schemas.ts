@@ -68,13 +68,20 @@ export const taskUpdateSchema = z
   .strictObject({ title: z.string(), description: z.string(), agentId: id.nullable() })
   .partial()
   .refine(nonEmpty, NON_EMPTY);
-export const taskTransitionSchema = z.strictObject({
-  action: z.enum(["approve", "rework", "reset", "retry"]),
-});
+/**
+ * `feedback` (retour de relecture) n'existe que pour `rework` ; sa longueur est une règle du domaine.
+ * Toute autre action le refuse (clé inconnue).
+ */
+export const taskTransitionSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("approve") }),
+  z.strictObject({ action: z.literal("rework"), feedback: z.string().optional() }),
+  z.strictObject({ action: z.literal("reset") }),
+  z.strictObject({ action: z.literal("retry") }),
+]);
 export const tasksQuerySchema = z.strictObject({
   officeId: id.optional(),
   agentId: id.optional(),
-  status: z.enum(["todo", "in_progress", "review", "done"]).optional(),
+  status: z.enum(["backlog", "todo", "in_progress", "review", "done"]).optional(),
   // Bornes métier (limit 1..200, offset ≥ 0) validées par le cas d'usage `ListTasks`.
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
   offset: z.string().regex(/^\d+$/).transform(Number).optional(),

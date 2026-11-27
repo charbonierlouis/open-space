@@ -1,0 +1,43 @@
+import type { Id, TaskStatus } from "@open-space/shared/domain";
+import type { boardLayout } from "./task-board-view";
+
+/**
+ * Focus en attente vers une carte : pendant une action (Retirer l'agent, Relancer, Redemander…), le
+ * bouton désactivé perd le focus, puis la carte change de colonne. On garde donc l'intention (« la
+ * carte X ») et on la consomme au rendu où la carte est à sa place.
+ */
+export interface PendingFocus {
+  readonly cardId: Id;
+  /** Onglet à afficher d'abord (mode onglets), `null` pour rester sur l'onglet courant. */
+  readonly tab: TaskStatus | null;
+  /** Colonne où la carte doit se trouver avant de recevoir le focus, `null` : là où elle est. */
+  readonly expected: TaskStatus | null;
+}
+
+/**
+ * Choix : en mode onglets, on **suit la carte** en basculant sur l'onglet de destination (c'est ce
+ * qui se passe à l'écran en mode colonnes, où la carte change de colonne sous le regard), plutôt
+ * que de laisser le focus sur un onglet qui n'a plus la carte. Le déplacement est aussi annoncé
+ * dans la région `status` du tableau. `destination` est `null` quand l'action a échoué : la carte
+ * n'a pas bougé, on lui rend le focus sans changer d'onglet.
+ */
+export function planCardFocus(input: {
+  cardId: Id;
+  layout: ReturnType<typeof boardLayout>;
+  currentTab: TaskStatus;
+  destination: TaskStatus | null;
+}): PendingFocus {
+  const { cardId, layout, currentTab, destination } = input;
+  const switchTab = layout === "tabs" && destination !== null && destination !== currentTab;
+  return { cardId, tab: switchTab ? destination : null, expected: destination };
+}
+
+/** `focus` : la carte est prête ; `wait` : pas encore dans la colonne attendue ; `drop` : disparue. */
+export function readyToFocus(
+  pending: PendingFocus,
+  cards: readonly { readonly id: Id; readonly status: TaskStatus }[],
+): "focus" | "wait" | "drop" {
+  const card = cards.find((candidate) => candidate.id === pending.cardId);
+  if (!card) return "drop";
+  return pending.expected === null || card.status === pending.expected ? "focus" : "wait";
+}

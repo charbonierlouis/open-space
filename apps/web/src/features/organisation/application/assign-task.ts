@@ -6,7 +6,10 @@ import { assignTask, type Task } from "../domain/task";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
-/** Cas d'usage : affecter une tâche à un agent du bureau, ou la désaffecter (`null`). */
+/**
+ * Cas d'usage : affecter une tâche à un agent du bureau (une tâche du backlog passe à faire), ou la
+ * désaffecter (`null` : une tâche à faire retourne dans le backlog).
+ */
 export class AssignTask {
   constructor(
     private readonly uow: OrganisationUnitOfWork,
@@ -39,7 +42,7 @@ export class AssignTask {
     await tx.tasks.save(assigned.value);
     const entry = agent
       ? taskActivity("task.assigned", assigned.value, now)
-      : taskActivity("task.unassigned", task, now);
+      : taskActivity("task.unassigned", task, now, "renvoyée dans le backlog");
     await recordActivity(tx, this.ids, entry);
     return ok(assigned.value);
   }

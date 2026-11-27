@@ -1,0 +1,670 @@
+"use client";
+
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
+import type { Id, TaskStatus } from "@open-space/shared/domain";
+import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { useViewportWidth } from "@/shared/ui/use-viewport-width";
+import type { OrganisationStatus, TasksStatus } from "../application/organisation-session";
+import type { TaskChangeFailure } from "../application/task-commands-from-browser";
+import type { Agent } from "../domain/agent";
+import type { Office } from "../domain/office";
+import type { Result } from "../domain/result";
+import type { Roster } from "../domain/roster";
+import type { TaskView } from "../domain/task";
+import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
+import { TaskAssignPanel } from "./task-assign-panel";
+import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
+import type { BoardActions } from "./task-board-actions";
+import { planCardFocus, readyToFocus, type PendingFocus } from "./task-board-focus";
+import {
+  describeTaskFailure,
+  initialOverlay,
+  overlayReducer,
+  reconcileOverlay,
+  reviewOutcomeMessage,
+  type Anchor,
+  type OverlayAction,
+} from "./task-board-state";
+import {
+  boardAvailability,
+  boardLayout,
+  dropDecision,
+  reconcileOfficeFilter,
+  taskBoardView,
+  TASKS_TRUNCATED_NOTICE,
+  TASKS_UNAVAILABLE_DETAIL,
+  TASKS_UNAVAILABLE_TITLE,
+  type BoardLive,
+  type CardActions,
+  type CardView,
+  type ColumnView,
+} from "./task-board-view";
+import { TaskCard } from "./task-card";
+import { TaskColumn } from "./task-column";
+import { TaskConfirmDialog } from "./task-confirm-dialog";
+import { TaskFormDialog, type TaskFormSubmission } from "./task-form-dialog";
+import { defaultOfficeId, taskResultView } from "./task-form-view";
+import { TaskMenu } from "./task-menu";
+import { menuItems, type MenuKey } from "./task-menu-view";
+import { TaskResultDialog } from "./task-result-dialog";
+
+/** Durée d'affichage de la confirmation d'une action (ms). */
+const INFO_MS = 6000;
+
+const NO_ACTIONS: CardActions = {
+  assign: false,
+  unassign: false,
+  viewResult: false,
+  retry: false,
+  reset: false,
+  edit: false,
+  remove: false,
+};
+
+const toAnchor = (element: HTMLElement): Anchor => {
+  const rect = element.getBoundingClientRect();
+  return { left: rect.left, top: rect.top, bottom: rect.bottom };
+};
+
+/**
+ * Tableau des tâches : Backlog, À faire, En cours, À valider, Terminé, avec le nombre de tâches par colonne,
+ * un filtre par bureau, la création, « Confier à… » (ou glisser une carte du Backlog vers À faire),
+ * le résultat à valider et les autres actions (modifier, supprimer, remettre à faire). Sous 820 px les
+ * colonnes deviennent des onglets. Les données et les actions viennent de la composition (`src/app`).
+ */
+export function TaskBoard({
+  status: organisationStatus,
+  tasksStatus,
+  tasksTruncated,
+  tasks,
+  offices,
+  agentsByOffice,
+  live,
+  focusedOfficeId,
+  actions,
+  onReload,
+}: {
+  status: OrganisationStatus;
+  tasksStatus: TasksStatus;
+  tasksTruncated: boolean;
+  tasks: readonly TaskView[];
+  offices: readonly Office[];
+  agentsByOffice: Roster;
+  live: BoardLive;
+  focusedOfficeId: Id | null;
+  actions: BoardActions;
+  onReload: () => void;
+}) {
+  const uid = useId();
+  // Les tâches se lisent à part : leur panne seule rend le tableau indisponible, pas l'Organisation.
+  const status = boardAvailability(organisationStatus, tasksStatus);
+  const tasksOnly = organisationStatus === "ready" && tasksStatus === "unavailable";
+  const viewportWidth = useViewportWidth();
+  const layout = boardLayout(viewportWidth);
+  const agents = useMemo<Agent[]>(() => Object.values(agentsByOffice).flat(), [agentsByOffice]);
+
+  const [rawFilter, setFilter] = useState<Id | null>(null);
+  const officeFilter = reconcileOfficeFilter(rawFilter, offices);
+  const [tab, setTab] = useState<TaskStatus>("backlog");
+  const [rawOverlay, dispatch] = useReducer(overlayReducer, initialOverlay);
+  const overlay = reconcileOverlay(rawOverlay, tasks);
+  const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  // Refus d'une action de carte (retirer l'agent, relancer, dépôt refusé…) : annoncé en haut du tableau.
+  const [notice, setNotice] = useState<string | null>(null);
+  // Confirmation de ce qui vient d'être fait (annoncée, jamais bloquante).
+  const [info, setInfo] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<{ id: Id; status: TaskStatus } | null>(null);
+  const [dropTarget, setDropTarget] = useState<TaskStatus | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<string | null>(null);
+  // Focus promis à une carte après une action (le bouton cliqué est désactivé pendant l'appel).
+  const pendingFocus = useRef<PendingFocus | null>(null);
+
+  const view = useMemo(
+    () => taskBoardView({ tasks, offices, agents, officeFilter, live }),
+    [tasks, offices, agents, officeFilter, live],
+  );
+  const cards = view.columns.flatMap((column) => column.cards);
+
+  // Le focus ne reste jamais perdu : à la fermeture d'une fenêtre ou d'un panneau, il retourne à ce qui l'a
+  // ouvert, ou à défaut à la carte, ou au bouton « Nouvelle tâche » (la carte a pu changer de colonne).
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (rawOverlay !== overlay) dispatch({ type: "close" });
+    const open = overlay.kind !== "none";
+    // Focus en attente : consommé quand la carte est à sa place (colonne ou onglet affiché).
+    let focusHandled = false;
+    const pending = pendingFocus.current;
+    if (pending) {
+      const state = readyToFocus(pending, cards);
+      if (state === "drop") pendingFocus.current = null;
+      else {
+        const element = root.current?.querySelector<HTMLElement>(
+          `[data-card="${CSS.escape(pending.cardId)}"]`,
+        );
+        if (state === "focus" && element) {
+          element.focus();
+          pendingFocus.current = null;
+        }
+        focusHandled = true;
+      }
+    }
+    if (!focusHandled && wasOpen.current && !open) {
+      const active = document.activeElement;
+      if (!active || active === document.body || active === root.current?.closest("dialog")) {
+        const key = trigger.current ?? "";
+        const cardId = key.split(":")[1];
+        const target =
+          root.current?.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]`) ??
+          (cardId
+            ? root.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(cardId)}"]`)
+            : null) ??
+          root.current?.querySelector<HTMLElement>('[data-focus-key="new"]');
+        target?.focus();
+      }
+    }
+    wasOpen.current = open;
+  });
+
+  // La confirmation s'efface seule : elle a été annoncée, elle n'a pas à rester.
+  useEffect(() => {
+    if (info === null) return;
+    const timer = setTimeout(() => setInfo(null), INFO_MS);
+    return () => clearTimeout(timer);
+  }, [info]);
+
+  const show = (action: OverlayAction, key: string) => {
+    trigger.current = key;
+    setDialogError(null);
+    setNotice(null);
+    dispatch(action);
+  };
+  const close = () => dispatch({ type: "close" });
+
+  /** Promet le focus à la carte une fois l'action finie ; en onglets, suit la carte dans sa nouvelle colonne. */
+  const followCard = (cardId: Id, destination: TaskStatus | null) => {
+    const plan = planCardFocus({ cardId, layout, currentTab: tab, destination });
+    pendingFocus.current = plan;
+    if (plan.tab !== null) setTab(plan.tab);
+  };
+
+  const canCreate = status === "ready" && offices.length > 0;
+  const startCreation = (key: string) =>
+    show(
+      { type: "create", officeId: defaultOfficeId(offices, officeFilter, focusedOfficeId) },
+      key,
+    );
+
+  /** Lance une écriture : un seul appel à la fois ; le résultat revient tel quel (message de l'API). */
+  const run = async <T,>(
+    call: Promise<Result<T, TaskChangeFailure>>,
+  ): Promise<{ ok: true; value: T } | { ok: false; message: string }> => {
+    pendingFocus.current = null;
+    setBusy(true);
+    setNotice(null);
+    setInfo(null);
+    try {
+      const result = await call;
+      return result.ok
+        ? { ok: true, value: result.value }
+        : { ok: false, message: describeTaskFailure(result.error) };
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const agentName = (id: Id | null) => agents.find((agent) => agent.id === id)?.name ?? "l'agent";
+  const taskById = (id: Id) => tasks.find((task) => task.id === id);
+
+  const assign = async (taskId: Id, agentId: Id) => {
+    const done = await run(actions.assignTask(taskId, agentId));
+    close();
+    followCard(taskId, done.ok ? done.value.status : null);
+    if (done.ok) setInfo(`« ${done.value.title} » est confiée à ${agentName(agentId)}.`);
+    else setNotice(done.message);
+  };
+
+  const unassign = async (taskId: Id) => {
+    const done = await run(actions.unassignTask(taskId));
+    followCard(taskId, done.ok ? done.value.status : null);
+    if (done.ok) setInfo(`« ${done.value.title} » est retournée dans le Backlog.`);
+    else setNotice(done.message);
+  };
+
+  const retry = async (taskId: Id) => {
+    const done = await run(actions.changeTaskStatus(taskId, { action: "retry" }));
+    followCard(taskId, done.ok ? done.value.status : null);
+    if (done.ok) setInfo(`« ${done.value.title} » va être relancée.`);
+    else setNotice(done.message);
+  };
+
+  const submitForm = async (submission: TaskFormSubmission) => {
+    const editing = overlay.kind === "edit" ? overlay : null;
+    const done = editing
+      ? await run(
+          actions.updateTask(editing.taskId, {
+            title: submission.title,
+            description: submission.description,
+          }),
+        )
+      : await run(
+          actions.createTask({
+            officeId: submission.officeId,
+            title: submission.title,
+            description: submission.description,
+            ...(submission.agentId === undefined ? {} : { agentId: submission.agentId }),
+          }),
+        );
+    if (!done.ok) return setDialogError(done.message);
+    close();
+    setInfo(
+      editing
+        ? `« ${done.value.title} » est enregistrée.`
+        : submission.agentId === undefined
+          ? `« ${done.value.title} » est dans le Backlog.`
+          : `« ${done.value.title} » est confiée à ${agentName(submission.agentId)}.`,
+    );
+  };
+
+  const finishReview = async (
+    taskId: Id,
+    change: { action: "approve" } | { action: "rework"; feedback: string },
+  ) => {
+    const done = await run(actions.changeTaskStatus(taskId, change));
+    if (!done.ok) return setDialogError(done.message);
+    close();
+    followCard(taskId, done.value.status);
+    setInfo(reviewOutcomeMessage(change.action, done.value, agentName(done.value.agentId)));
+  };
+
+  const confirm = async (what: "delete" | "reset", taskId: Id) => {
+    const done =
+      what === "delete"
+        ? await run(actions.deleteTask(taskId))
+        : await run(actions.changeTaskStatus(taskId, { action: "reset" }));
+    if (!done.ok) return setDialogError(done.message);
+    close();
+    if (what === "reset") followCard(taskId, "todo");
+    setInfo(what === "delete" ? "La tâche est supprimée." : "La tâche est remise à faire.");
+  };
+
+  const pickFromMenu = (key: MenuKey, taskId: Id) => {
+    const anchorKey = `menu:${taskId}`;
+    if (key === "edit") show({ type: "edit", taskId }, anchorKey);
+    else show({ type: "confirm", what: key === "remove" ? "delete" : "reset", taskId }, anchorKey);
+  };
+
+  // --- Glisser-déposer (souris) : le clavier passe par « Confier à… » ---------------------------------
+  const onCardDragStart = (card: CardView) => (event: DragEvent<HTMLElement>) => {
+    event.dataTransfer.setData("text/plain", card.id);
+    event.dataTransfer.effectAllowed = "move";
+    setNotice(null);
+    setDragging({ id: card.id, status: card.status });
+  };
+  const endDrag = () => {
+    setDragging(null);
+    setDropTarget(null);
+  };
+  const onColumnDragOver = (target: TaskStatus) => (event: DragEvent<HTMLElement>) => {
+    if (!dragging) return;
+    event.preventDefault();
+    const accepted = ["choose-agent", "unassign"].includes(
+      dropDecision(dragging.status, target).kind,
+    );
+    // Le dépôt reste possible partout : sur une colonne refusée, le tableau explique pourquoi.
+    event.dataTransfer.dropEffect = "move";
+    if (dropTarget !== (accepted ? target : null)) setDropTarget(accepted ? target : null);
+  };
+  const onColumnDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
+  };
+  const onColumnDrop = (target: TaskStatus) => (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    const source = dragging;
+    endDrag();
+    if (!source) return;
+    const decision = dropDecision(source.status, target);
+    if (decision.kind === "choose-agent") {
+      const point = { left: event.clientX, top: event.clientY, bottom: event.clientY };
+      show(
+        { type: "assign", taskId: source.id, from: "drop", anchor: point },
+        `assign:${source.id}`,
+      );
+    } else if (decision.kind === "unassign") void unassign(source.id);
+    else if (decision.kind === "refused") setNotice(decision.message);
+  };
+
+  // --- Rendu ---------------------------------------------------------------------------------------
+  const renderCard = (card: CardView) => (
+    <TaskCard
+      key={card.id}
+      card={card}
+      dragging={dragging?.id === card.id}
+      busy={busy}
+      onDragStart={onCardDragStart(card)}
+      onDragEnd={endDrag}
+      onAssign={(button) =>
+        show(
+          { type: "assign", taskId: card.id, from: "button", anchor: toAnchor(button) },
+          `assign:${card.id}`,
+        )
+      }
+      onUnassign={() => void unassign(card.id)}
+      onRetry={() => void retry(card.id)}
+      onViewResult={() => show({ type: "result", taskId: card.id }, `result:${card.id}`)}
+      onOpenMenu={(button) =>
+        show({ type: "menu", taskId: card.id, anchor: toAnchor(button) }, `menu:${card.id}`)
+      }
+    />
+  );
+
+  const renderColumn = (column: ColumnView) => (
+    <TaskColumn
+      key={column.status}
+      status={column.status}
+      title={column.title}
+      subtitle={column.subtitle}
+      count={column.count}
+      label={column.label}
+      highlight={dropTarget === column.status}
+      onDragOver={onColumnDragOver(column.status)}
+      onDragLeave={onColumnDragLeave}
+      onDrop={onColumnDrop(column.status)}
+      footer={
+        column.status === "backlog" ? (
+          <button
+            type="button"
+            data-focus-key="idea"
+            disabled={!canCreate}
+            onClick={() => startCreation("idea")}
+            className={`min-h-11 rounded-xl border border-dashed border-[#CFCBC2] bg-transparent px-3 text-[13px] font-bold text-[#4B4A55] enabled:hover:bg-white/70 disabled:opacity-50 ${FOCUS_RING}`}
+          >
+            + Noter une idée
+          </button>
+        ) : null
+      }
+    >
+      {column.cards.map(renderCard)}
+    </TaskColumn>
+  );
+
+  const newTaskButton = (
+    <button
+      type="button"
+      data-focus-key="new"
+      disabled={!canCreate}
+      onClick={() => startCreation("new")}
+      className={`min-h-11 shrink-0 rounded-[14px] bg-[#4F46E5] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 max-[819px]:w-full ${FOCUS_RING}`}
+    >
+      + Nouvelle tâche
+    </button>
+  );
+
+  const selectedColumn = view.columns.find((column) => column.status === tab) ?? view.columns[0]!;
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = view.columns.findIndex((column) => column.status === tab);
+    const next = moveChoice({ index, count: view.columns.length, key: event.key });
+    if (next === null || event.key === "ArrowDown" || event.key === "ArrowUp") return;
+    event.preventDefault();
+    setTab(view.columns[next]!.status);
+    tabRefs.current[next]?.focus();
+  };
+
+  const overlayTask =
+    overlay.kind === "none" || overlay.kind === "create" ? null : taskById(overlay.taskId);
+  const overlayCard = cards.find((card) => card.id === overlayTask?.id);
+  const overlayAgent = overlayTask?.agentId
+    ? (agents.find((agent) => agent.id === overlayTask.agentId) ?? null)
+    : null;
+  const choicesFor = (officeId: Id) =>
+    agentChoices({
+      task: { id: "", officeId, agentId: null },
+      agents,
+      tasks,
+      permissions: live.permissions,
+    });
+
+  return (
+    <div ref={root} className="flex min-h-0 flex-1 flex-col gap-3">
+      {status === "loading" && (
+        <p role="status" className="text-sm text-[#4B4A55]">
+          Chargement des tâches…
+        </p>
+      )}
+      {status === "unavailable" && (
+        <div role="status" className="text-sm">
+          <p className="font-medium text-amber-800">
+            {tasksOnly ? TASKS_UNAVAILABLE_TITLE : UNAVAILABLE_TITLE}
+          </p>
+          <p className="mt-1 text-xs text-[#4B4A55]">
+            {tasksOnly ? TASKS_UNAVAILABLE_DETAIL : UNAVAILABLE_DETAIL}
+          </p>
+          <button
+            type="button"
+            onClick={onReload}
+            className={`mt-2 min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
+          >
+            Réessayer
+          </button>
+        </div>
+      )}
+      {status === "ready" && tasksTruncated && (
+        <p role="status" className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
+          {TASKS_TRUNCATED_NOTICE}
+        </p>
+      )}
+      {status === "ready" && offices.length === 0 && (
+        <p className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
+          Aucun bureau pour le moment : ouvrez-en un depuis « Bureaux » avant de noter une tâche.
+        </p>
+      )}
+
+      {status === "ready" && (
+        <>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            {view.filters.length > 0 ? (
+              <div
+                role="group"
+                aria-label="Filtrer par bureau"
+                className="-mx-1 flex min-w-0 gap-2 overflow-x-auto px-1 py-0.5"
+              >
+                {view.filters.map((chip) => (
+                  <button
+                    key={chip.officeId ?? "all"}
+                    type="button"
+                    aria-pressed={chip.pressed}
+                    onClick={() => setFilter(chip.officeId)}
+                    className={`min-h-11 shrink-0 rounded-full px-3.5 text-[13px] ${FOCUS_RING} ${
+                      chip.pressed
+                        ? "bg-[#1C1B22] font-bold text-white"
+                        : "border border-[#D4D4DE] bg-white font-semibold text-[#1C1B22] hover:bg-zinc-50"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span />
+            )}
+            {layout === "columns" && newTaskButton}
+          </div>
+
+          {/* Une région vocale toujours montée : l'annonce n'est lue que si elle existe déjà au changement. */}
+          <p role="status" className={info ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+            {info}
+          </p>
+          {notice && (
+            <p
+              role="alert"
+              className="flex items-start justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+            >
+              <span>{notice}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className={`-my-1 min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold underline ${FOCUS_RING}`}
+              >
+                Fermer ce message
+              </button>
+            </p>
+          )}
+
+          {layout === "columns" ? (
+            <div className="flex min-h-0 flex-1 gap-2.5">{view.columns.map(renderColumn)}</div>
+          ) : (
+            <>
+              <div
+                role="tablist"
+                aria-label="Colonnes du tableau"
+                onKeyDown={onTabKeyDown}
+                className="-mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1"
+              >
+                {view.columns.map((column, index) => {
+                  const selected = column.status === tab;
+                  return (
+                    <button
+                      key={column.status}
+                      ref={(element) => {
+                        tabRefs.current[index] = element;
+                      }}
+                      type="button"
+                      role="tab"
+                      id={`${uid}-tab-${column.status}`}
+                      aria-selected={selected}
+                      aria-controls={`${uid}-panel`}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => setTab(column.status)}
+                      className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold whitespace-nowrap ${FOCUS_RING} ${
+                        selected ? "bg-[#1C1B22] text-white" : "bg-[#F5F3EF] text-[#1C1B22]"
+                      }`}
+                    >
+                      {column.title}{" "}
+                      <span className={selected ? "text-white/80" : "text-[#4B4A55]"}>
+                        {column.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                role="tabpanel"
+                id={`${uid}-panel`}
+                aria-labelledby={`${uid}-tab-${tab}`}
+                className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+              >
+                {renderColumn(selectedColumn)}
+              </div>
+              <div className="shrink-0 border-t border-[#E6E3DC] pt-3">{newTaskButton}</div>
+            </>
+          )}
+        </>
+      )}
+
+      {overlay.kind === "menu" && overlayTask && (
+        <TaskMenu
+          anchor={overlay.anchor}
+          title={overlayTask.title}
+          items={menuItems(overlayCard?.actions ?? NO_ACTIONS)}
+          onPick={(key) => pickFromMenu(key, overlayTask.id)}
+          onClose={close}
+        />
+      )}
+
+      {overlay.kind === "assign" && overlayTask && (
+        <TaskAssignPanel
+          anchor={overlay.anchor}
+          prompt={assignPrompt(
+            offices.find((office) => office.id === overlayTask.officeId) ?? null,
+            agentChoices({ task: overlayTask, agents, tasks, permissions: live.permissions })
+              .length,
+          )}
+          choices={agentChoices({
+            task: overlayTask,
+            agents,
+            tasks,
+            permissions: live.permissions,
+          })}
+          fromDrop={overlay.from === "drop"}
+          pending={busy}
+          onChoose={(agentId) => void assign(overlayTask.id, agentId)}
+          onClose={close}
+        />
+      )}
+
+      {overlay.kind === "create" && (
+        <TaskFormDialog
+          mode="create"
+          offices={offices}
+          initial={{ title: "", description: "", officeId: overlay.officeId }}
+          choicesFor={choicesFor}
+          pending={busy}
+          error={dialogError}
+          onSubmit={(submission) => void submitForm(submission)}
+          onClose={close}
+        />
+      )}
+
+      {overlay.kind === "edit" && overlayTask && (
+        <TaskFormDialog
+          mode="edit"
+          offices={offices}
+          initial={{
+            title: overlayTask.title,
+            description: overlayTask.description,
+            officeId: overlayTask.officeId,
+          }}
+          choicesFor={choicesFor}
+          pending={busy}
+          error={dialogError}
+          onSubmit={(submission) => void submitForm(submission)}
+          onClose={close}
+        />
+      )}
+
+      {overlay.kind === "result" && overlayTask && (
+        <TaskResultDialog
+          view={taskResultView(overlayTask, overlayAgent)}
+          agent={overlayCard?.agent ?? null}
+          pending={busy}
+          error={dialogError}
+          onApprove={() => void finishReview(overlayTask.id, { action: "approve" })}
+          onRework={(feedback) => void finishReview(overlayTask.id, { action: "rework", feedback })}
+          onClose={close}
+        />
+      )}
+
+      {overlay.kind === "confirm" && overlayTask && (
+        <TaskConfirmDialog
+          title={
+            overlay.what === "delete"
+              ? `Supprimer « ${overlayTask.title} » ?`
+              : `Remettre « ${overlayTask.title} » à faire ?`
+          }
+          body={
+            overlay.what === "delete"
+              ? "La tâche disparaît du tableau, avec son résultat. Cette action est définitive."
+              : `À utiliser seulement si ${agentName(overlayTask.agentId)} semble bloqué. La tâche repart dans « À faire » et lui sera confiée de nouveau. Si le travail continuait malgré tout sur l'ordinateur, elle attendra sa fin sans être lancée en double.`
+          }
+          keepLabel={overlay.what === "delete" ? "Garder la tâche" : "Laisser en cours"}
+          confirmLabel={overlay.what === "delete" ? "Supprimer" : "Remettre à faire"}
+          pending={busy}
+          error={dialogError}
+          onConfirm={() => void confirm(overlay.what, overlayTask.id)}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}

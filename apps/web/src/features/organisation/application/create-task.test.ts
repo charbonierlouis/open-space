@@ -15,12 +15,12 @@ const setup = async () => {
 };
 
 describe("CreateTask", () => {
-  it("crée une tâche non affectée et journalise task.created", async () => {
+  it("crée une tâche sans agent dans le backlog et journalise seulement task.created", async () => {
     const world = await setup();
     const result = await new CreateTask(...world.deps).execute(base);
     expect(result).toMatchObject({
       ok: true,
-      value: { id: "id-1", status: "todo", agentId: null, title: "Écrire" },
+      value: { id: "id-1", status: "backlog", agentId: null, title: "Écrire", feedback: null },
     });
     expect(world.uow.snapshot().activity.map((e) => e.kind)).toEqual(["task.created"]);
   });
@@ -28,7 +28,7 @@ describe("CreateTask", () => {
   it("affecte l'agent donné et journalise aussi task.assigned", async () => {
     const world = await setup();
     const result = await new CreateTask(...world.deps).execute({ ...base, agentId: "agent-1" });
-    expect(result).toMatchObject({ ok: true, value: { agentId: "agent-1" } });
+    expect(result).toMatchObject({ ok: true, value: { agentId: "agent-1", status: "todo" } });
     expect(world.uow.snapshot().activity.map((e) => e.kind)).toEqual([
       "task.created",
       "task.assigned",
@@ -46,7 +46,7 @@ describe("CreateTask", () => {
   it("traite agentId null comme l'absence d'agent", async () => {
     const world = await setup();
     const result = await new CreateTask(...world.deps).execute({ ...base, agentId: null });
-    expect(result).toMatchObject({ ok: true, value: { agentId: null } });
+    expect(result).toMatchObject({ ok: true, value: { agentId: null, status: "backlog" } });
   });
 
   it("refuse un bureau inconnu, un agent inconnu, un agent d'un autre bureau", async () => {

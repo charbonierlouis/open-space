@@ -1,9 +1,18 @@
-import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import type {
+  Id,
+  TaskFailureReason,
+  TaskRejectionReason,
+  TaskUsage,
+  ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 import type {
   AgentRevisionRequest,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
+  TaskCreationRequest,
+  TaskList,
+  TaskStatusChange,
 } from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
 import type { TaskAssignment } from "../domain/dispatch";
@@ -11,7 +20,7 @@ import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
-import type { AliveSession } from "../domain/task";
+import type { AliveSession, TaskDraft, TaskFailure, TaskStatus, TaskView } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Sous-ensemble de `fetch` utilisé ici (injectable dans les tests). */
@@ -32,6 +41,10 @@ const isInteger = (value: unknown): value is number => Number.isInteger(value);
 const isToolApproval = (value: unknown): value is ToolApprovalPolicy =>
   TOOL_APPROVALS.includes(value as ToolApprovalPolicy);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+const TASK_STATUSES: readonly TaskStatus[] = ["backlog", "todo", "in_progress", "review", "done"];
+/** Pages de 200 tâches (plafond de l'API) ; au-delà de 50 pages la liste est tronquée. */
+const TASK_PAGE_SIZE = 200;
+const MAX_TASK_PAGES = 50;
 
 /** Emplacement `{ x, y }` valide (entiers dans les bornes de l'étage), comme le domaine. */
 function toSlot(raw: unknown): FloorSlot | null {
@@ -100,6 +113,82 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   };
 }
 
+const USAGE_KEYS = [
+  "inputTokens",
+  "outputTokens",
+  "cacheReadInputTokens",
+  "cacheCreationInputTokens",
+  "costUsd",
+  "durationMs",
+  "numTurns",
+] as const;
+
+function toUsage(raw: unknown): TaskUsage | null {
+  if (!isObject(raw) || !USAGE_KEYS.every((key) => isNumber(raw[key]))) return null;
+  const usage = Object.fromEntries(USAGE_KEYS.map((key) => [key, raw[key]]));
+  return usage as unknown as TaskUsage;
+}
+
+/** Échec d'une tâche : `undefined` si la forme est inconnue (réponse mal formée). */
+function toFailure(raw: unknown): TaskFailure | undefined {
+  if (!isObject(raw) || !isString(raw.message)) return undefined;
+  const { kind, message } = raw;
+  if (kind === "failed" || kind === "rejected") {
+    if (!isString(raw.reason)) return undefined;
+    return kind === "failed"
+      ? { kind, reason: raw.reason as TaskFailureReason, message }
+      : { kind, reason: raw.reason as TaskRejectionReason, message };
+  }
+  if (kind === "lost") {
+    return isString(raw.attemptId)
+      ? { kind, message, attemptId: raw.attemptId }
+      : raw.attemptId === undefined
+        ? { kind, message }
+        : undefined;
+  }
+  if (kind === "running_elsewhere") {
+    return isNumber(raw.since) ? { kind, message, since: raw.since } : undefined;
+  }
+  return undefined;
+}
+
+/** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
+function toTask(raw: unknown): TaskView | null {
+  if (!isObject(raw)) return null;
+  const { id, title, description, status, officeId, agentId, result, feedback, reviewedResult } =
+    raw;
+  if (!isString(id) || !isString(title) || !isString(description)) return null;
+  if (!isString(status) || !TASK_STATUSES.includes(status as TaskStatus)) return null;
+  if (!isString(officeId) || (agentId !== null && !isString(agentId))) return null;
+  if ((result !== null && !isString(result)) || (feedback !== null && !isString(feedback))) {
+    return null;
+  }
+  if (reviewedResult !== null && !isString(reviewedResult)) return null;
+  if (typeof raw.resultTruncated !== "boolean") return null;
+  if (typeof raw.reviewedResultTruncated !== "boolean") return null;
+  if (!isNumber(raw.createdAt) || !isNumber(raw.updatedAt)) return null;
+  const failure = raw.failure === null ? null : toFailure(raw.failure);
+  const usage = raw.usage === null ? null : toUsage(raw.usage);
+  if (failure === undefined || (raw.usage !== null && usage === null)) return null;
+  return {
+    id,
+    title,
+    description,
+    status: status as TaskStatus,
+    officeId,
+    agentId,
+    result,
+    resultTruncated: raw.resultTruncated,
+    failure,
+    usage,
+    feedback,
+    reviewedResult,
+    reviewedResultTruncated: raw.reviewedResultTruncated,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
 /** Événement du domaine → DTO relayé à `POST /api/bridge-events` (`resultTruncated` devient `truncated`). */
 function toBridgeEvent(event: TaskLifecycleEvent): Json {
   const { taskId, agentId, attemptId } = event;
@@ -162,6 +251,8 @@ function mapAll<T extends { id: string }>(
   if (!distinct((item) => item.id)) return null;
   return uniqueKey === undefined || distinct(uniqueKey) ? items : null;
 }
+
+const taskPath = (taskId: Id) => `/api/tasks/${encodeURIComponent(taskId)}`;
 
 /** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
 export class HttpOrganisationApi implements OrganisationApi {
@@ -258,6 +349,80 @@ export class HttpOrganisationApi implements OrganisationApi {
     return body.ok ? ok(undefined) : body;
   }
 
+  /**
+   * Toutes les pages de `GET /api/tasks` (200 par page) : une page en échec rend la liste indisponible.
+   * Au plafond de pages, ce qui est chargé est renvoyé et signalé (`truncated`) : une liste incomplète
+   * vaut mieux qu'un tableau vide, et le plafond ne protège que d'une boucle sans fin.
+   */
+  async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {
+    const tasks: TaskView[] = [];
+    let offset: number | null = 0;
+    let truncated = false;
+    for (let page = 0; offset !== null; page += 1) {
+      if (page >= MAX_TASK_PAGES) {
+        truncated = true;
+        break;
+      }
+      const body = await this.read(`/api/tasks?limit=${TASK_PAGE_SIZE}&offset=${offset}`);
+      if (!isObject(body) || !Array.isArray(body.tasks)) return err(UNAVAILABLE);
+      const converted = body.tasks.map(toTask);
+      if (!converted.every((task): task is TaskView => task !== null)) return err(UNAVAILABLE);
+      tasks.push(...converted);
+      const next: unknown = body.nextOffset;
+      if (next !== null && !(isInteger(next) && next > offset)) return err(UNAVAILABLE);
+      offset = next;
+    }
+    return new Set(tasks.map((task) => task.id)).size === tasks.length
+      ? ok({ tasks, truncated })
+      : err(UNAVAILABLE);
+  }
+
+  createTask(request: TaskCreationRequest): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.sendTask("POST", "/api/tasks", request, "la création a été refusée");
+  }
+
+  updateTask(
+    taskId: Id,
+    changes: Partial<TaskDraft>,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.sendTask("PATCH", taskPath(taskId), changes, "la modification a été refusée");
+  }
+
+  assignTask(taskId: Id, agentId: Id): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.sendTask("PATCH", taskPath(taskId), { agentId }, "l'affectation a été refusée");
+  }
+
+  unassignTask(taskId: Id): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.sendTask(
+      "PATCH",
+      taskPath(taskId),
+      { agentId: null },
+      "le retrait de l'agent a été refusé",
+    );
+  }
+
+  changeTaskStatus(
+    taskId: Id,
+    change: TaskStatusChange,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.sendTask(
+      "POST",
+      `${taskPath(taskId)}/transitions`,
+      change,
+      "le changement de statut a été refusé",
+    );
+  }
+
+  async deleteTask(taskId: Id): Promise<Result<void, OrganisationApiFailure>> {
+    const body = await this.send(
+      "DELETE",
+      taskPath(taskId),
+      undefined,
+      "la suppression a été refusée",
+    );
+    return body.ok ? ok(undefined) : body;
+  }
+
   async relayLifecycleEvent(
     event: TaskLifecycleEvent,
   ): Promise<Result<{ readonly outcome: "applied" | "ignored" }, OrganisationApiFailure>> {
@@ -303,6 +468,19 @@ export class HttpOrganisationApi implements OrganisationApi {
     if (!body.ok) return body;
     const lost = isObject(body.value) ? body.value.lost : null;
     return Array.isArray(lost) && lost.every(isString) ? ok({ lost }) : err(UNAVAILABLE);
+  }
+
+  /** Écriture dont la réponse de succès est `{ task }`. */
+  private async sendTask(
+    method: "POST" | "PATCH",
+    path: string,
+    payload: unknown,
+    refusal: string,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    const body = await this.send(method, path, payload, refusal);
+    if (!body.ok) return body;
+    const task = isObject(body.value) ? toTask(body.value.task) : null;
+    return task ? ok(task) : err(UNAVAILABLE);
   }
 
   /**

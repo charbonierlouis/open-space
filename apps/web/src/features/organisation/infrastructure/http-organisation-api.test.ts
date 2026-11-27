@@ -715,3 +715,237 @@ describe("HttpOrganisationApi — réconciliation des tâches en cours (#56)", (
     expect(await new HttpOrganisationApi(server.fetchFn).reconcile([])).toEqual(unavailable);
   });
 });
+
+const taskDto = {
+  id: TASK,
+  title: "Écrire",
+  description: "Un texte",
+  status: "review",
+  officeId: officeDto.id,
+  agentId: agentDto.id,
+  result: "fait",
+  resultTruncated: false,
+  failure: null,
+  usage,
+  feedback: "Plus court.",
+  reviewedResult: "avant",
+  reviewedResultTruncated: true,
+  createdAt: 10,
+  updatedAt: 20,
+  extra: "ignoré",
+};
+const taskEntity = {
+  id: TASK,
+  title: "Écrire",
+  description: "Un texte",
+  status: "review",
+  officeId: officeDto.id,
+  agentId: agentDto.id,
+  result: "fait",
+  resultTruncated: false,
+  failure: null,
+  usage,
+  feedback: "Plus court.",
+  reviewedResult: "avant",
+  reviewedResultTruncated: true,
+  createdAt: 10,
+  updatedAt: 20,
+};
+
+describe("HttpOrganisationApi — tâches (#10)", () => {
+  it("liste les tâches (sans tentative) : GET /api/tasks, page par page jusqu'à la dernière", async () => {
+    const second = {
+      ...taskDto,
+      id: "55555555-5555-4555-8555-555555555555",
+      status: "backlog",
+      agentId: null,
+    };
+    const pages = [
+      json(200, { tasks: [taskDto], nextOffset: 1 }),
+      json(200, { tasks: [second], nextOffset: null }),
+    ];
+    const { fetchFn, calls } = fakeFetch(() => pages.shift()!);
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(calls.map((call) => call.url)).toEqual([
+      "/api/tasks?limit=200&offset=0",
+      "/api/tasks?limit=200&offset=1",
+    ]);
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        tasks: [taskEntity, { ...taskEntity, id: second.id, status: "backlog", agentId: null }],
+        truncated: false,
+      },
+    });
+    expect(result.ok && result.value.tasks[0]).not.toHaveProperty("attempt");
+  });
+
+  it("conserve un échec (failed, lost, running_elsewhere) et accepte l'absence de retour", async () => {
+    const failures = [
+      { kind: "failed", reason: "max_turns", message: "trop long" },
+      { kind: "lost", message: "perdue", attemptId: ATTEMPT },
+      { kind: "running_elsewhere", message: "tourne", since: 5 },
+    ];
+    const tasks = failures.map((failure, n) => ({
+      ...taskDto,
+      id: `5555555${n}-5555-4555-8555-555555555555`,
+      status: "todo",
+      failure,
+      feedback: null,
+    }));
+    const { fetchFn } = fakeFetch(() => json(200, { tasks, nextOffset: null }));
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(result.ok && result.value.tasks.map((task) => task.failure)).toEqual(failures);
+  });
+
+  it.each([
+    ["statut inconnu", { ...taskDto, status: "bizarre" }],
+    ["retour absent", { ...taskDto, feedback: undefined }],
+    ["résultat relu absent", { ...taskDto, reviewedResult: undefined }],
+    ["résultat relu d'un mauvais type", { ...taskDto, reviewedResult: 3 }],
+    ["troncature du résultat relu absente", { ...taskDto, reviewedResultTruncated: undefined }],
+    ["agent d'un mauvais type", { ...taskDto, agentId: 3 }],
+    ["échec malformé", { ...taskDto, failure: { kind: "failed" } }],
+    ["consommation malformée", { ...taskDto, usage: { inputTokens: "1" } }],
+  ])("réponse mal formée (%s) : indisponible", async (_name, bad) => {
+    const { fetchFn } = fakeFetch(() => json(200, { tasks: [bad], nextOffset: null }));
+    expect(await new HttpOrganisationApi(fetchFn).listTasks()).toEqual(unavailable);
+  });
+
+  it("au-delà de 50 pages : les tâches chargées sont renvoyées, signalées comme tronquées", async () => {
+    let page = 0;
+    const { fetchFn, calls } = fakeFetch(() => {
+      const n = page++;
+      const task = {
+        ...taskDto,
+        id: `5555${String(n).padStart(4, "0")}-5555-4555-8555-555555555555`,
+      };
+      return json(200, { tasks: [task], nextOffset: n + 1 });
+    });
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(calls).toHaveLength(50);
+    expect(result.ok && result.value.truncated).toBe(true);
+    expect(result.ok && result.value.tasks).toHaveLength(50);
+  });
+
+  it("deux tâches de même identifiant, une panne réseau ou un 5xx : indisponible", async () => {
+    const dup = fakeFetch(() => json(200, { tasks: [taskDto, taskDto], nextOffset: null }));
+    expect(await new HttpOrganisationApi(dup.fetchFn).listTasks()).toEqual(unavailable);
+    const server = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(server.fetchFn).listTasks()).toEqual(unavailable);
+  });
+
+  it("crée une tâche : POST /api/tasks ; sans agent, la tâche renvoyée est dans le backlog", async () => {
+    const created = { ...taskDto, status: "backlog", agentId: null, feedback: null };
+    const { fetchFn, calls } = fakeFetch(() => json(201, { task: created }));
+    const result = await new HttpOrganisationApi(fetchFn).createTask({
+      officeId: officeDto.id,
+      title: "Écrire",
+      description: "Un texte",
+    });
+    expect(calls[0]?.url).toBe("/api/tasks");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(bodyOf(calls[0])).toEqual({
+      officeId: officeDto.id,
+      title: "Écrire",
+      description: "Un texte",
+    });
+    expect(result).toMatchObject({ ok: true, value: { status: "backlog", agentId: null } });
+  });
+
+  it("crée une tâche avec un agent : l'agent part dans le corps", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(201, { task: { ...taskDto, status: "todo" } }));
+    await new HttpOrganisationApi(fetchFn).createTask({
+      officeId: officeDto.id,
+      title: "Écrire",
+      description: "",
+      agentId: agentDto.id,
+    });
+    expect(bodyOf(calls[0])).toMatchObject({ agentId: agentDto.id });
+  });
+
+  it("modifie titre et description : PATCH /api/tasks/:id", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: taskDto }));
+    const result = await new HttpOrganisationApi(fetchFn).updateTask(TASK, { title: "Neuf" });
+    expect(calls[0]?.url).toBe(`/api/tasks/${TASK}`);
+    expect(calls[0]?.init.method).toBe("PATCH");
+    expect(bodyOf(calls[0])).toEqual({ title: "Neuf" });
+    expect(result).toEqual({ ok: true, value: taskEntity });
+  });
+
+  it("affecte (PATCH agentId) et désaffecte (PATCH agentId null)", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: taskDto }));
+    const api = new HttpOrganisationApi(fetchFn);
+    await api.assignTask(TASK, agentDto.id);
+    await api.unassignTask(TASK);
+    expect(calls.map((call) => [call.url, call.init.method, bodyOf(call)])).toEqual([
+      [`/api/tasks/${TASK}`, "PATCH", { agentId: agentDto.id }],
+      [`/api/tasks/${TASK}`, "PATCH", { agentId: null }],
+    ]);
+  });
+
+  it("change le statut : POST /api/tasks/:id/transitions, avec le retour pour rework", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: taskDto }));
+    const api = new HttpOrganisationApi(fetchFn);
+    await api.changeTaskStatus(TASK, { action: "approve" });
+    await api.changeTaskStatus(TASK, { action: "rework", feedback: "Plus court." });
+    await api.changeTaskStatus(TASK, { action: "rework" });
+    await api.changeTaskStatus(TASK, { action: "reset" });
+    await api.changeTaskStatus(TASK, { action: "retry" });
+    expect(calls.every((call) => call.url === `/api/tasks/${TASK}/transitions`)).toBe(true);
+    expect(calls.every((call) => call.init.method === "POST")).toBe(true);
+    expect(calls.map(bodyOf)).toEqual([
+      { action: "approve" },
+      { action: "rework", feedback: "Plus court." },
+      { action: "rework" },
+      { action: "reset" },
+      { action: "retry" },
+    ]);
+  });
+
+  it("supprime une tâche : DELETE, réponse 204", async () => {
+    const { fetchFn, calls } = fakeFetch(() => new Response(null, { status: 204 }));
+    const result = await new HttpOrganisationApi(fetchFn).deleteTask(TASK);
+    expect(calls[0]?.url).toBe(`/api/tasks/${TASK}`);
+    expect(calls[0]?.init.method).toBe("DELETE");
+    expect(result).toEqual({ ok: true, value: undefined });
+  });
+
+  it("refus (transition interdite, tâche en cours…) : code, message et champ de l'API", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(409, {
+        error: { code: "task_in_progress", message: "Une tâche en cours reste à son agent." },
+      }),
+    );
+    const api = new HttpOrganisationApi(fetchFn);
+    const expected = {
+      ok: false,
+      error: {
+        kind: "rejected",
+        code: "task_in_progress",
+        message: "Une tâche en cours reste à son agent.",
+      },
+    };
+    expect(await api.unassignTask(TASK)).toEqual(expected);
+    expect(await api.assignTask(TASK, agentDto.id)).toEqual(expected);
+    expect(await api.updateTask(TASK, { title: "x" })).toEqual(expected);
+    expect(await api.changeTaskStatus(TASK, { action: "approve" })).toEqual(expected);
+    expect(await api.deleteTask(TASK)).toEqual(expected);
+    expect(await api.createTask({ officeId: "o", title: "t", description: "" })).toEqual(expected);
+  });
+
+  it("5xx, réseau ou réponse de succès illisible : indisponible", async () => {
+    const server = fakeFetch(() => json(500, {}));
+    const failing: FetchLike = async () => {
+      throw new TypeError("réseau");
+    };
+    const garbage = fakeFetch(() => json(200, { task: { id: 3 } }));
+    for (const fetchFn of [server.fetchFn, failing, garbage.fetchFn]) {
+      const api = new HttpOrganisationApi(fetchFn);
+      expect(await api.updateTask(TASK, { title: "x" })).toEqual(unavailable);
+      expect(await api.changeTaskStatus(TASK, { action: "approve" })).toEqual(unavailable);
+    }
+    expect(await new HttpOrganisationApi(server.fetchFn).deleteTask(TASK)).toEqual(unavailable);
+  });
+});

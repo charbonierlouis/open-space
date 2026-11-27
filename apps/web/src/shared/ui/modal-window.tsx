@@ -4,38 +4,14 @@ import {
   useEffect,
   useId,
   useRef,
-  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
 import { shouldCloseOnBackdrop } from "./backdrop-click";
 import { CloseIcon } from "./icons";
-import { isTabStop, wrapFocusIndex, type FocusPosition } from "./focus-wrap";
+import { trapTabKey } from "./trap-focus";
 import { canRequestClose, closeButtonLabel } from "./modal-close";
-
-// Candidats ; `isTabStop` écarte ensuite les contrôles désactivés (aussi par un fieldset), les
-// `tabindex="-1"` natifs et les éléments invisibles.
-const FOCUSABLE =
-  'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
-
-/** Position du focus par rapport aux éléments focalisables de la fenêtre (lecture du DOM). */
-function focusPosition(
-  dialog: HTMLElement,
-  items: readonly HTMLElement[],
-  active: Element | null,
-): FocusPosition {
-  if (!(active instanceof HTMLElement) || !dialog.contains(active) || active === dialog) {
-    return { kind: "outside" };
-  }
-  const index = items.indexOf(active);
-  if (index >= 0) return { kind: "item", index };
-  // Élément hors liste : combien d'éléments focalisables le précèdent dans le document ?
-  const before = items.filter((el) =>
-    Boolean(el.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING),
-  ).length;
-  return { kind: "between", before };
-}
 
 export interface ModalWindowProps {
   title: string;
@@ -46,6 +22,11 @@ export interface ModalWindowProps {
   iconClassName: string;
   /** `wide` : fenêtre large (grille de cartes, plan) ; par défaut une colonne de 40 rem. */
   wide?: boolean;
+  /**
+   * `board` : fenêtre de travail (tableau des tâches) : plus large, hauteur fixe, et son contenu
+   * remplit la place (il gère son propre défilement) ; une feuille quasi plein écran sous 640 px.
+   */
+  board?: boolean;
   /** Demande de fermeture : Échap, bouton Fermer, clic sur le fond. */
   onClose: () => void;
   /**
@@ -80,6 +61,7 @@ export function ModalWindow({
   closeBlockedReason,
   liveRegion,
   wide = false,
+  board = false,
   children,
 }: ModalWindowProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -130,27 +112,6 @@ export function ModalWindow({
     if (close) requestClose();
   };
 
-  const trapFocus = (event: KeyboardEvent<HTMLDialogElement>) => {
-    if (event.key !== "Tab") return;
-    const dialog = event.currentTarget;
-    const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) =>
-      isTabStop({
-        disabled: el.matches(":disabled"),
-        tabindex: el.getAttribute("tabindex"),
-        visible: el.offsetParent !== null,
-        active: el === document.activeElement,
-      }),
-    );
-    const target = wrapFocusIndex({
-      count: items.length,
-      backwards: event.shiftKey,
-      position: focusPosition(dialog, items, document.activeElement),
-    });
-    if (target === null) return;
-    event.preventDefault();
-    items[target]?.focus();
-  };
-
   return (
     <dialog
       ref={ref}
@@ -171,10 +132,10 @@ export function ModalWindow({
       }}
       onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
-      onKeyDown={trapFocus}
-      className={`m-auto max-h-[85dvh] ${wide ? "w-[min(64rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"} overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up`}
+      onKeyDown={trapTabKey}
+      className={`m-auto ${board ? "h-[min(46rem,88dvh)] w-[min(76rem,calc(100vw-2rem))] max-sm:h-[94dvh]" : `max-h-[85dvh] ${wide ? "w-[min(64rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"}`} overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up`}
     >
-      <div className="flex max-h-[85dvh] flex-col">
+      <div className={`flex flex-col ${board ? "h-full" : "max-h-[85dvh]"}`}>
         <span
           aria-hidden="true"
           className="mx-auto mt-2 hidden h-1.5 w-10 shrink-0 rounded-full bg-zinc-300 max-sm:block"
@@ -190,7 +151,9 @@ export function ModalWindow({
             <h2 id={titleId} className="text-2xl font-bold">
               {title}
             </h2>
-            <p className="text-sm text-[#5B5A66]">{subtitle}</p>
+            <p className={`text-sm text-[#5B5A66] ${board ? "max-[819px]:hidden" : ""}`}>
+              {subtitle}
+            </p>
           </div>
           <button
             type="button"
@@ -204,7 +167,7 @@ export function ModalWindow({
         </header>
         <div
           data-modal-scroll=""
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 max-sm:px-5"
+          className={`min-h-0 flex-1 overscroll-contain px-6 pb-6 max-sm:px-5 ${board ? "flex flex-col overflow-hidden max-sm:pb-4" : "overflow-y-auto"}`}
         >
           {children}
         </div>

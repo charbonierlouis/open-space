@@ -1,11 +1,28 @@
+import { toTaskView } from "./to-task-view";
 import type {
   AgentRevisionRequest,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
+  TaskList,
+  TaskCreationRequest,
+  TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
-import type { AliveSession } from "@/features/organisation/domain/task";
+import {
+  approveTask,
+  assignTask as applyTaskAssignment,
+  createTask as buildTask,
+  ensureTaskDeletable,
+  resetTask,
+  retryTask,
+  reworkTask,
+  updateTask as applyTaskChanges,
+  type AliveSession,
+  type Task,
+  type TaskDraft,
+  type TaskView,
+} from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import { updateAgent as applyAgentChanges, type Agent } from "@/features/organisation/domain/agent";
 import { DEFAULT_AMBIANCE, isAmbiance } from "@/features/organisation/domain/ambiance";
@@ -32,6 +49,11 @@ const NOT_FOUND_AGENT: OrganisationApiFailure = {
   code: "not_found",
   message: "Agent introuvable.",
 };
+const NOT_FOUND_TASK: OrganisationApiFailure = {
+  kind: "rejected",
+  code: "not_found",
+  message: "Tâche introuvable.",
+};
 const UNKNOWN_OFFICE: OrganisationApiFailure = {
   kind: "rejected",
   code: "unknown_reference",
@@ -53,7 +75,14 @@ function refusal(error: OrganisationError): OrganisationApiFailure {
 export class FakeOrganisationApi implements OrganisationApi {
   offices: Office[];
   agents: Agent[];
-  /** Panne des lectures (`listOffices` et `listAgents`). */
+  /** Tâches côté serveur (avec leur tentative : `listTasks` ne l'expose pas). */
+  tasks: Task[];
+  /** Panne des appels de tâche (lecture comprise) : rien n'est modifié. */
+  taskFailure: OrganisationApiFailure | null = null;
+  /** `listTasks` signale une liste tronquée (plafond de pages atteint). */
+  tasksTruncated = false;
+  private taskCounter = 0;
+  /** Panne des lectures (`listOffices`, `listAgents`, `listTasks`). */
   readFailure: OrganisationApiFailure | null = null;
   /** Panne de `createOffice`. */
   createFailure: OrganisationApiFailure | null = null;
@@ -99,9 +128,10 @@ export class FakeOrganisationApi implements OrganisationApi {
   /** Listes de sessions vivantes rapportées à `reconcile`, dans l'ordre. */
   readonly reconciled: (readonly AliveSession[])[] = [];
 
-  constructor(initial: { offices?: Office[]; agents?: Agent[] } = {}) {
+  constructor(initial: { offices?: Office[]; agents?: Agent[]; tasks?: Task[] } = {}) {
     this.offices = [...(initial.offices ?? [])];
     this.agents = [...(initial.agents ?? [])];
+    this.tasks = [...(initial.tasks ?? [])];
   }
 
   async listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>> {
@@ -277,6 +307,110 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!idle.ok) return err(refusal(idle.error));
     this.agents = this.agents.filter((agent) => agent.id !== id);
     return ok(undefined);
+  }
+
+  async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {
+    if (this.readFailure) return err(this.readFailure);
+    if (this.taskFailure) return err(this.taskFailure);
+    return ok({ tasks: this.tasks.map(toTaskView), truncated: this.tasksTruncated });
+  }
+
+  /** Comme l'API réelle : bureau ou agent inconnu `unknown_reference`, sans agent la tâche est au backlog. */
+  async createTask(
+    request: TaskCreationRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    if (this.taskFailure) return err(this.taskFailure);
+    if (!this.offices.some((office) => office.id === request.officeId)) return err(UNKNOWN_OFFICE);
+    const agent = request.agentId
+      ? (this.agents.find((known) => known.id === request.agentId) ?? null)
+      : null;
+    if (request.agentId && !agent) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Agent introuvable.",
+        field: "agentId",
+      });
+    }
+    this.taskCounter += 1;
+    const created = buildTask({ id: `task-${this.taskCounter}`, now: 1 }, request, agent);
+    if (!created.ok) return err(refusal(created.error));
+    this.tasks.push(created.value);
+    return ok(toTaskView(created.value));
+  }
+
+  async updateTask(
+    taskId: string,
+    changes: Partial<TaskDraft>,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.replaceTask(taskId, (task) => applyTaskChanges(task, changes, 1));
+  }
+
+  async assignTask(
+    taskId: string,
+    agentId: string,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    if (this.taskFailure) return err(this.taskFailure);
+    if (!this.tasks.some((task) => task.id === taskId)) return err(NOT_FOUND_TASK);
+    const agent = this.agents.find((known) => known.id === agentId);
+    if (!agent) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Agent introuvable.",
+        field: "agentId",
+      });
+    }
+    return this.replaceTask(taskId, (task) => applyTaskAssignment(task, agent, 1));
+  }
+
+  async unassignTask(taskId: string): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.replaceTask(taskId, (task) => applyTaskAssignment(task, null, 1));
+  }
+
+  async changeTaskStatus(
+    taskId: string,
+    change: TaskStatusChange,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.replaceTask(taskId, (task) => {
+      switch (change.action) {
+        case "approve":
+          return approveTask(task, 1);
+        case "rework": {
+          const agent = this.agents.find((known) => known.id === task.agentId) ?? null;
+          return reworkTask(task, agent, 1, change.feedback);
+        }
+        case "reset":
+          return resetTask(task, 1);
+        case "retry":
+          return retryTask(task, 1);
+      }
+    });
+  }
+
+  async deleteTask(taskId: string): Promise<Result<void, OrganisationApiFailure>> {
+    if (this.taskFailure) return err(this.taskFailure);
+    const task = this.tasks.find((known) => known.id === taskId);
+    if (!task) return err(NOT_FOUND_TASK);
+    const deletable = ensureTaskDeletable(task, 1);
+    if (!deletable.ok) return err(refusal(deletable.error));
+    this.tasks = this.tasks.filter((known) => known.id !== taskId);
+    return ok(undefined);
+  }
+
+  /** Applique une règle du domaine à la tâche, ou renvoie son refus ; rien n'est modifié en cas de panne. */
+  private replaceTask(
+    taskId: string,
+    change: (task: Task) => Result<Task, OrganisationError>,
+  ): Result<TaskView, OrganisationApiFailure> {
+    if (this.taskFailure) return err(this.taskFailure);
+    const index = this.tasks.findIndex((task) => task.id === taskId);
+    const task = this.tasks[index];
+    if (!task) return err(NOT_FOUND_TASK);
+    const changed = change(task);
+    if (!changed.ok) return err(refusal(changed.error));
+    this.tasks[index] = changed.value;
+    return ok(toTaskView(changed.value));
   }
 
   async relayLifecycleEvent(

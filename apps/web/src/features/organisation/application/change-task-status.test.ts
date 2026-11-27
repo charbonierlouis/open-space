@@ -5,12 +5,18 @@ import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { ChangeTaskStatus } from "./change-task-status";
 import { MoveAgent } from "./move-agent";
 
-const setup = async (status: "todo" | "in_progress" | "review" | "done") => {
+const setup = async (status: "backlog" | "todo" | "in_progress" | "review" | "done") => {
   const world = createOrganisationWorld();
   await world.put({
     offices: [officeFixture()],
     agents: [agentFixture()],
-    tasks: [taskFixture({ status, result: status === "review" ? "r" : null })],
+    tasks: [
+      taskFixture({
+        status,
+        agentId: status === "backlog" ? null : "agent-1",
+        result: status === "review" ? "r" : null,
+      }),
+    ],
   });
   return world;
 };
@@ -36,6 +42,56 @@ describe("ChangeTaskStatus", () => {
     expect(result).toMatchObject({ ok: true, value: { status: to } });
     expect(world.uow.snapshot().activity).toMatchObject([{ kind, taskId: "task-1" }]);
   });
+
+  it("rework avec un retour : il est conservé sur la tâche, qui repart à faire", async () => {
+    const world = await setup("review");
+    const result = await new ChangeTaskStatus(...world.deps).execute(
+      "task-1",
+      "rework",
+      "Ajoute des tests.",
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { status: "todo", feedback: "Ajoute des tests.", result: "r" },
+    });
+    expect(world.uow.snapshot().tasks[0]?.feedback).toBe("Ajoute des tests.");
+  });
+
+  it("rework avec un retour trop long : invalid (feedback), rien n'est écrit", async () => {
+    const world = await setup("review");
+    const result = await new ChangeTaskStatus(...world.deps).execute(
+      "task-1",
+      "rework",
+      "x".repeat(2001),
+    );
+    expect(result).toMatchObject({ error: { code: "invalid", field: "feedback" } });
+    expect(world.uow.snapshot().tasks[0]?.status).toBe("review");
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("approve efface le retour de relecture", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture({ status: "review", result: "r", feedback: "Ancien" })],
+    });
+    const result = await new ChangeTaskStatus(...world.deps).execute("task-1", "approve");
+    expect(result).toMatchObject({ ok: true, value: { status: "done", feedback: null } });
+  });
+
+  it.each(["approve", "rework", "reset", "retry"] as const)(
+    "%s sur une tâche du backlog : invalid_transition (message clair), rien n'est écrit",
+    async (action) => {
+      const world = await setup("backlog");
+      const result = await new ChangeTaskStatus(...world.deps).execute("task-1", action);
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "invalid_transition", message: expect.stringMatching(/backlog/i) },
+      });
+      expect(world.uow.snapshot().activity).toEqual([]);
+    },
+  );
 
   it("retry : efface le motif d'un échec bloquant et journalise task.retried", async () => {
     const world = createOrganisationWorld();
@@ -86,18 +142,18 @@ describe("ChangeTaskStatus", () => {
       return world;
     };
 
-    it("rework désaffecte la tâche : elle ne reste pas à un agent d'un autre bureau", async () => {
+    it("rework renvoie la tâche dans le backlog : elle ne reste pas à un agent d'un autre bureau", async () => {
       const world = await setupMoved();
       const result = await new ChangeTaskStatus(...world.deps).execute("task-1", "rework");
       expect(result).toMatchObject({
         ok: true,
-        value: { status: "todo", agentId: null, officeId: "office-1" },
+        value: { status: "backlog", agentId: null, officeId: "office-1" },
       });
       expect(world.uow.snapshot().activity.at(-1)).toMatchObject({
         kind: "task.reworked",
         taskId: "task-1",
         agentId: "agent-1",
-        message: expect.stringContaining("désaffectée"),
+        message: expect.stringContaining("backlog"),
       });
     });
 
@@ -105,7 +161,7 @@ describe("ChangeTaskStatus", () => {
       const world = await setup("review");
       const result = await new ChangeTaskStatus(...world.deps).execute("task-1", "rework");
       expect(result).toMatchObject({ ok: true, value: { status: "todo", agentId: "agent-1" } });
-      expect(world.uow.snapshot().activity.at(-1)?.message).not.toContain("désaffectée");
+      expect(world.uow.snapshot().activity.at(-1)?.message).not.toContain("backlog");
     });
 
     it("rework concurrent d'un déplacement : la tâche n'est jamais affectée hors bureau", async () => {

@@ -2,7 +2,7 @@
  * État d'ouverture des fenêtres et du tiroir de la coque : état d'UI pur, sans React ni navigateur.
  * Une seule fenêtre ou un seul tiroir est ouvert à la fois (`null` : aucun).
  */
-export const PANEL_IDS = ["shop", "offices", "build", "connection", "settings"] as const;
+export const PANEL_IDS = ["shop", "offices", "build", "connection", "settings", "tasks"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 /** Le tiroir « Mon équipe » : un panneau à droite, qui laisse la scène visible et utilisable. */
 export type DrawerId = "team";
@@ -67,6 +67,11 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
     wide: true,
   },
   settings: { title: "Réglages", subtitle: "Personnalisez Open Space", wide: false },
+  tasks: {
+    title: "Tâches",
+    subtitle: "Notez vos idées, confiez-les à vos agents, validez leur travail.",
+    wide: true,
+  },
 };
 
 /** Raison pour laquelle la fenêtre ne peut pas être fermée maintenant, `undefined` si elle le peut. */

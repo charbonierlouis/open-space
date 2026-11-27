@@ -20,7 +20,12 @@ import type { Result } from "../../domain/result";
 import { CryptoIdGenerator } from "../system/crypto-id-generator";
 import { SystemClock } from "../system/system-clock";
 import { DrizzleOrganisationUnitOfWork } from "./drizzle-unit-of-work";
-import { MIGRATIONS_FOLDER, TABLES } from "./testing/test-database";
+import {
+  MIGRATIONS_FOLDER,
+  TABLES,
+  migrationsFolderUpTo,
+  removeTemporaryMigrationFolders,
+} from "./testing/test-database";
 
 /**
  * Test d'intégration **opt-in** contre un vrai Postgres : seul moyen de prouver les verrous
@@ -44,7 +49,76 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
   });
 
   afterAll(async () => {
+    removeTemporaryMigrationFolders();
     await pool.end();
+  });
+
+  describe("migration 0003 sur des données existantes (#10)", () => {
+    const OFFICE = "00000000-0000-4000-8000-000000000001";
+    const AGENT = "00000000-0000-4000-8000-0000000000a1";
+    const task = (n: number) => `00000000-0000-4000-8000-00000000010${n}`;
+
+    it("passe en backlog les tâches à faire sans agent, sans toucher aux autres", async () => {
+      // Base jetable (les migrations qualifient leurs tables `public`) : rejoue l'« avant » 0003
+      // sans toucher aux tables des autres tests ; son nom contient « test » comme la base mère.
+      const name = `${new URL(url!).pathname.slice(1)}_migration_0003`;
+      await pool.query(`DROP DATABASE IF EXISTS ${name}`);
+      await pool.query(`CREATE DATABASE ${name}`);
+      const databaseUrl = new URL(url!);
+      databaseUrl.pathname = `/${name}`;
+      const scoped = new Pool({ connectionString: databaseUrl.toString(), max: 1 });
+      try {
+        const db = drizzle(scoped);
+        await migrate(db, { migrationsFolder: migrationsFolderUpTo(3) });
+        await scoped.query(
+          `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+           VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+        );
+        await scoped.query(
+          `INSERT INTO agents (id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
+           VALUES ('${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#112233"}', '${OFFICE}', now(), now())`,
+        );
+        await scoped.query(
+          `INSERT INTO tasks (id, title, description, status, office_id, agent_id, result, result_truncated, created_at, updated_at) VALUES
+           ('${task(1)}', 'sans agent', '', 'todo', '${OFFICE}', NULL, NULL, false, now(), now()),
+           ('${task(2)}', 'avec agent', '', 'todo', '${OFFICE}', '${AGENT}', NULL, false, now(), now()),
+           ('${task(3)}', 'relue sans agent', '', 'review', '${OFFICE}', NULL, 'r', false, now(), now())`,
+        );
+        await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+        const { rows } = await scoped.query(
+          "SELECT title, status, agent_id, feedback, reviewed_result, reviewed_result_truncated FROM tasks ORDER BY id",
+        );
+        expect(rows).toEqual([
+          {
+            title: "sans agent",
+            status: "backlog",
+            agent_id: null,
+            feedback: null,
+            reviewed_result: null,
+            reviewed_result_truncated: false,
+          },
+          {
+            title: "avec agent",
+            status: "todo",
+            agent_id: AGENT,
+            feedback: null,
+            reviewed_result: null,
+            reviewed_result_truncated: false,
+          },
+          {
+            title: "relue sans agent",
+            status: "review",
+            agent_id: null,
+            feedback: null,
+            reviewed_result: null,
+            reviewed_result_truncated: false,
+          },
+        ]);
+      } finally {
+        await scoped.end();
+        await pool.query(`DROP DATABASE IF EXISTS ${name}`);
+      }
+    });
   });
 
   describeOrganisationRepositoryContract("Drizzle/Postgres réel", async () => {

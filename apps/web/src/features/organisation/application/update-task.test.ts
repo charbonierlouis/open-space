@@ -3,7 +3,7 @@ import { officeFixture, taskFixture } from "../../../testing/organisation-fixtur
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { UpdateTask } from "./update-task";
 
-const setup = async (status: "todo" | "review" = "todo") => {
+const setup = async (status: "backlog" | "todo" | "review" = "todo") => {
   const world = createOrganisationWorld();
   await world.put({ offices: [officeFixture()], tasks: [taskFixture({ status, agentId: null })] });
   return world;
@@ -18,6 +18,14 @@ describe("UpdateTask", () => {
     });
     expect(result).toMatchObject({ ok: true, value: { title: "Neuf", description: "d" } });
     expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("modifie une tâche du backlog", async () => {
+    const world = await setup("backlog");
+    expect(await new UpdateTask(...world.deps).execute("task-1", { title: "Neuf" })).toMatchObject({
+      ok: true,
+      value: { title: "Neuf", status: "backlog" },
+    });
   });
 
   it("renvoie not_found, invalid, task_not_editable", async () => {

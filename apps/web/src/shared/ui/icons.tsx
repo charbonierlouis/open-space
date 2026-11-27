@@ -145,3 +145,21 @@ export const ChevronRightIcon = (p: IconProps) => (
     <path d="M9 5l7 7-7 7" />
   </Icon>
 );
+
+/** Poignée de déplacement (six points) : pastille décorative d'une carte glissable. */
+export const GripIcon = (p: IconProps) => (
+  <svg
+    aria-hidden="true"
+    focusable="false"
+    viewBox="0 0 12 16"
+    fill="currentColor"
+    className={p.className ?? "h-4 w-3"}
+  >
+    <circle cx="3" cy="3" r="1.5" />
+    <circle cx="9" cy="3" r="1.5" />
+    <circle cx="3" cy="8" r="1.5" />
+    <circle cx="9" cy="8" r="1.5" />
+    <circle cx="3" cy="13" r="1.5" />
+    <circle cx="9" cy="13" r="1.5" />
+  </svg>
+);

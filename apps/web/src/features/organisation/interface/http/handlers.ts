@@ -294,7 +294,9 @@ export const transitionTask = (
     if (!id.ok) return id.response;
     const body = await validateBody(request, taskTransitionSchema);
     if (!body.ok) return body.response;
-    return respond(await deps.changeTaskStatus.execute(id.value, body.value.action), (task) =>
+    const { action } = body.value;
+    const feedback = body.value.action === "rework" ? body.value.feedback : undefined;
+    return respond(await deps.changeTaskStatus.execute(id.value, action, feedback), (task) =>
       jsonResponse(200, { task: taskDto(task) }),
     );
   });

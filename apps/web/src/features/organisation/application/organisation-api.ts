@@ -4,7 +4,7 @@ import type { TaskAssignment } from "../domain/dispatch";
 import type { FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
-import type { AliveSession } from "../domain/task";
+import type { AliveSession, TaskDraft, TaskView } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
@@ -19,6 +19,33 @@ export interface AgentRevisionRequest {
   readonly changes: AgentChanges;
   /** Absent : l'agent ne change pas de bureau. */
   readonly officeId?: Id;
+}
+
+/**
+ * Création d'une tâche : sans `agentId`, elle arrive dans le Backlog (aucune session) ; avec un agent
+ * du bureau, elle est à faire.
+ */
+export type TaskCreationRequest = TaskDraft & {
+  readonly officeId: Id;
+  readonly agentId?: Id;
+};
+
+/**
+ * Action de l'utilisateur sur le statut d'une tâche : valider (`approve`), redemander (`rework`, avec
+ * un retour de relecture facultatif de 2 000 caractères au plus), remettre à faire une tâche en
+ * cours (`reset`) ou relancer une tâche en échec (`retry`).
+ */
+export type TaskStatusChange =
+  | { readonly action: "approve" | "reset" | "retry" }
+  | { readonly action: "rework"; readonly feedback?: string };
+
+/**
+ * Les tâches lues. `truncated` : l'adapter s'est arrêté avant la dernière page (plafond de pages) ;
+ * la liste est incomplète mais exploitable.
+ */
+export interface TaskList {
+  readonly tasks: readonly TaskView[];
+  readonly truncated: boolean;
 }
 
 /** Pourquoi un appel à l'API de l'Organisation a échoué, vu du navigateur. */
@@ -76,6 +103,34 @@ export interface OrganisationApi {
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;
+  /** Toutes les tâches, dans l'ordre de création (le serveur les pagine : l'adapter les rassemble). */
+  listTasks(): Promise<Result<TaskList, OrganisationApiFailure>>;
+  /** Crée une tâche (Backlog sans agent, À faire avec un agent) ; refus `unknown_reference`, `agent_not_in_office`, `invalid`. */
+  createTask(request: TaskCreationRequest): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /** Modifie le titre et/ou la description (Backlog ou À faire) ; refus `task_not_editable`, `not_found`, `invalid`. */
+  updateTask(
+    taskId: Id,
+    changes: Partial<TaskDraft>,
+  ): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /**
+   * Confie la tâche à un agent de son bureau : Backlog → À faire (ou changement d'agent d'une tâche à
+   * faire). Refus : `agent_not_in_office`, `unknown_reference`, `task_claimed`, `task_in_progress`,
+   * `task_not_editable`, `not_found`.
+   */
+  assignTask(taskId: Id, agentId: Id): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /**
+   * Retire l'agent d'une tâche à faire : elle retourne dans le Backlog. Refus : `task_claimed`
+   * (envoyée à l'ordinateur à l'instant), `task_in_progress` (en cours ou tourne ailleurs),
+   * `invalid_transition` (déjà dans le Backlog), `task_not_editable`, `not_found`.
+   */
+  unassignTask(taskId: Id): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /** Valide, redemande, remet à faire ou relance ; refus `invalid_transition` (message affichable), `invalid`, `not_found`. */
+  changeTaskStatus(
+    taskId: Id,
+    change: TaskStatusChange,
+  ): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /** Supprime une tâche (pas en cours) ; refus `task_in_progress`, `task_claimed`, `not_found`. */
+  deleteTask(taskId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /**
    * Relaie au serveur un `task.*` reçu du bridge (`started`, `completed`, `failed`, `rejected`).
    * L'application est idempotente côté serveur : `ignored` pour un doublon ou une exécution ancienne.

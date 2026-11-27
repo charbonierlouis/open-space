@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from "vitest";
+import { err, ok } from "@/features/organisation/domain/result";
+import { taskFixture } from "@/testing/organisation-fixtures";
+import { requestingDispatch, type BoardActions } from "./task-actions";
+
+const view = (({ attempt: _attempt, ...rest }) => (void _attempt, rest))(taskFixture());
+
+const base = (): BoardActions => ({
+  createTask: vi.fn(async () => ok(view)),
+  updateTask: vi.fn(async () => ok(view)),
+  assignTask: vi.fn(async () => ok(view)),
+  unassignTask: vi.fn(async () => ok(view)),
+  changeTaskStatus: vi.fn(async () => ok(view)),
+  deleteTask: vi.fn(async () => ok(undefined)),
+});
+
+describe("requestingDispatch : la répartition est demandée après un travail confié", () => {
+  it("après une affectation réussie : demande de répartition (sans attendre le passage de 30 s)", async () => {
+    const dispatch = vi.fn();
+    const actions = requestingDispatch(base(), dispatch);
+    await actions.assignTask("t", "rose");
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("après une affectation refusée : aucune demande", async () => {
+    const dispatch = vi.fn();
+    const raw = base();
+    raw.assignTask = vi.fn(async () => err({ kind: "unavailable" as const }));
+    await requestingDispatch(raw, dispatch).assignTask("t", "rose");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("création directement À faire : demande ; dans le Backlog : aucune", async () => {
+    const dispatch = vi.fn();
+    const actions = requestingDispatch(base(), dispatch);
+    await actions.createTask({ officeId: "o", title: "T", description: "" });
+    expect(dispatch).not.toHaveBeenCalled();
+    await actions.createTask({ officeId: "o", title: "T", description: "", agentId: "rose" });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("redemander, relancer, remettre à faire : demande ; valider : aucune", async () => {
+    const dispatch = vi.fn();
+    const actions = requestingDispatch(base(), dispatch);
+    await actions.changeTaskStatus("t", { action: "approve" });
+    expect(dispatch).not.toHaveBeenCalled();
+    await actions.changeTaskStatus("t", { action: "rework", feedback: "x" });
+    await actions.changeTaskStatus("t", { action: "retry" });
+    await actions.changeTaskStatus("t", { action: "reset" });
+    expect(dispatch).toHaveBeenCalledTimes(3);
+  });
+
+  it("retirer, modifier, supprimer : jamais de demande, et les résultats passent tels quels", async () => {
+    const dispatch = vi.fn();
+    const actions = requestingDispatch(base(), dispatch);
+    expect(await actions.unassignTask("t")).toEqual(ok(view));
+    await actions.updateTask("t", { title: "x" });
+    expect(await actions.deleteTask("t")).toEqual(ok(undefined));
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});

@@ -33,7 +33,7 @@ const completed: TaskLifecycleEvent = {
   usage,
 };
 
-const setup = async (status: "todo" | "in_progress" = "todo") => {
+const setup = async (status: "backlog" | "todo" | "in_progress" = "todo") => {
   const world = createOrganisationWorld();
   await world.put({
     offices: [officeFixture()],
@@ -220,5 +220,19 @@ describe("ApplyTaskLifecycleEvent", () => {
       status: "todo",
       failure: { kind: "failed" },
     });
+  });
+
+  it("un événement started sur une tâche du backlog est ignoré : rien n'est écrit", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture({ status: "backlog", agentId: null })],
+    });
+    const before = world.uow.snapshot();
+    const result = await new ApplyTaskLifecycleEvent(...world.deps).execute(started);
+    expect(result).toEqual({ ok: true, value: { outcome: "ignored" } });
+    expect(world.uow.snapshot()).toEqual(before);
+    expect(world.uow.snapshot().tasks[0]?.status).toBe("backlog");
   });
 });

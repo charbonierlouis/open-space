@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { TaskUsage } from "@open-space/shared/domain";
+import type { Result } from "./result";
+import { selectDispatchable } from "./dispatch";
 import {
+  MAX_TASK_DESCRIPTION_LENGTH,
   MAX_TASK_RESULT_LENGTH,
+  MAX_TASK_TITLE_LENGTH,
   approveTask,
   assignTask,
   completeTask,
@@ -23,6 +27,7 @@ import {
   resetTask,
   startTask,
   updateTask,
+  validateTaskDraft,
   type Task,
 } from "./task";
 
@@ -49,6 +54,9 @@ const base = (override: Partial<Task> = {}): Task => ({
   failure: null,
   usage: null,
   attempt: null,
+  feedback: null,
+  reviewedResult: null,
+  reviewedResultTruncated: false,
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -62,7 +70,7 @@ const value = <T>(
 };
 
 describe("createTask", () => {
-  it("crée une tâche à faire non affectée", () => {
+  it("crée une tâche non affectée dans le backlog", () => {
     expect(
       value(
         createTask(
@@ -75,7 +83,7 @@ describe("createTask", () => {
       id: "t1",
       title: "Écrire",
       description: "d",
-      status: "todo",
+      status: "backlog",
       officeId: "o1",
       agentId: null,
       result: null,
@@ -83,16 +91,19 @@ describe("createTask", () => {
       failure: null,
       usage: null,
       attempt: null,
+      feedback: null,
+      reviewedResult: null,
+      reviewedResultTruncated: false,
       createdAt: 7,
       updatedAt: 7,
     });
   });
 
-  it("affecte un agent du même bureau", () => {
+  it("affecte un agent du même bureau : la tâche est à faire", () => {
     const task = value(
       createTask({ id: "t", now: 1 }, { officeId: "o1", title: "x", description: "" }, ada),
     );
-    expect(task.agentId).toBe("a1");
+    expect(task).toMatchObject({ agentId: "a1", status: "todo" });
   });
 
   it("refuse un agent d'un autre bureau ou sans bureau", () => {
@@ -130,6 +141,12 @@ describe("createTask", () => {
 });
 
 describe("updateTask", () => {
+  it("modifie titre et description d'une tâche du backlog", () => {
+    expect(
+      value(updateTask(base({ status: "backlog", agentId: null }), { title: "Neuf" }, 9)),
+    ).toMatchObject({ title: "Neuf", status: "backlog", updatedAt: 9 });
+  });
+
   it("modifie titre et description d'une tâche à faire", () => {
     expect(value(updateTask(base(), { title: " Neuf ", description: "d" }, 9))).toMatchObject({
       title: "Neuf",
@@ -155,10 +172,51 @@ describe("updateTask", () => {
 });
 
 describe("assignTask", () => {
-  it("affecte puis désaffecte", () => {
-    const assigned = value(assignTask(base({ agentId: null }), ada, 5));
-    expect(assigned).toMatchObject({ agentId: "a1", updatedAt: 5 });
-    expect(value(assignTask(assigned, null, 6)).agentId).toBeNull();
+  const backlog = (override: Partial<Task> = {}) =>
+    base({ status: "backlog", agentId: null, ...override });
+
+  it("affecter un agent à une tâche du backlog la passe à faire", () => {
+    expect(value(assignTask(backlog(), ada, 5))).toMatchObject({
+      status: "todo",
+      agentId: "a1",
+      updatedAt: 5,
+    });
+  });
+
+  it("désaffecter une tâche à faire la renvoie dans le backlog", () => {
+    expect(value(assignTask(base(), null, 6))).toMatchObject({
+      status: "backlog",
+      agentId: null,
+      updatedAt: 6,
+    });
+  });
+
+  it("changer d'agent d'une tâche à faire la laisse à faire", () => {
+    expect(value(assignTask(base(), { id: "a2", officeId: "o1" }, 6))).toMatchObject({
+      status: "todo",
+      agentId: "a2",
+    });
+  });
+
+  it("affecter depuis le backlog refuse un agent d'un autre bureau", () => {
+    expect(assignTask(backlog(), { id: "a2", officeId: "o2" }, 5)).toMatchObject({
+      error: { code: "agent_not_in_office" },
+    });
+  });
+
+  it("désaffecter une tâche déjà dans le backlog est refusé avec un message clair", () => {
+    const refused = assignTask(backlog(), null, 5);
+    expect(refused).toMatchObject({ ok: false, error: { code: "invalid_transition" } });
+    expect(!refused.ok && refused.error.message).toMatch(/backlog/i);
+  });
+
+  it("refuse de retirer ou changer l'agent d'une tâche en cours (task_in_progress, message clair)", () => {
+    const running = base({ status: "in_progress", attempt: { id: "att", claimedAt: 1 } });
+    for (const agent of [null, ada]) {
+      const refused = assignTask(running, agent, 5);
+      expect(refused).toMatchObject({ ok: false, error: { code: "task_in_progress" } });
+      expect(!refused.ok && refused.error.message).toMatch(/en cours/);
+    }
   });
 
   it("refuse un agent d'un autre bureau", () => {
@@ -179,7 +237,41 @@ describe("assignTask", () => {
     expect(assignTask(elsewhere, null, 6)).toMatchObject({ error: { code: "task_in_progress" } });
   });
 
-  it("refuse hors du statut todo", () => {
+  describe("l'échec de l'ancien agent ne suit pas la tâche vers un nouvel agent", () => {
+    const bob = { id: "a2", officeId: "o1" };
+    const failures: Task["failure"][] = [
+      { kind: "failed", reason: "max_turns", message: "trop long" },
+      { kind: "lost", message: "perdue", attemptId: "att-old" },
+      { kind: "rejected", reason: "agent_busy", message: "occupé" },
+    ];
+
+    it.each(failures)("désaffecter puis affecter à Bob efface le motif %o", (failure) => {
+      const failed = base({ failure, attempt: { id: "att-old", claimedAt: 1 } });
+      const unassigned = value(assignTask(failed, null, 100_000));
+      expect(unassigned).toMatchObject({ status: "backlog", agentId: null, failure: null });
+      expect(unassigned.attempt).toBeNull();
+      const reassigned = value(assignTask(unassigned, bob, 100_001));
+      expect(reassigned).toMatchObject({ status: "todo", agentId: "a2", failure: null });
+      const offices = [{ id: "o1" }];
+      expect(selectDispatchable([reassigned], [bob], offices, 5, 100_002)).toEqual([reassigned]);
+    });
+
+    it("changer d'agent d'une tâche à faire en échec efface le motif et la réservation expirée", () => {
+      const failed = base({
+        failure: failures[0] ?? null,
+        attempt: { id: "att-old", claimedAt: 1 },
+      });
+      const changed = value(assignTask(failed, bob, 100_000));
+      expect(changed).toMatchObject({ agentId: "a2", failure: null, attempt: null });
+    });
+
+    it("réaffecter le même agent garde son motif", () => {
+      const failed = base({ failure: failures[0] ?? null });
+      expect(value(assignTask(failed, ada, 6)).failure).toEqual(failures[0]);
+    });
+  });
+
+  it("refuse en relecture ou terminée (task_not_editable)", () => {
     expect(assignTask(base({ status: "review" }), ada, 5)).toMatchObject({
       error: { code: "task_not_editable" },
     });
@@ -193,7 +285,7 @@ describe("ensureTaskDeletable", () => {
       error: { code: "task_in_progress" },
     });
   });
-  it.each(["todo", "review", "done"] as const)("accepte en statut %s", (status) => {
+  it.each(["backlog", "todo", "review", "done"] as const)("accepte en statut %s", (status) => {
     expect(ensureTaskDeletable(base({ status }), 10).ok).toBe(true);
   });
   it("refuse une tâche dont la réservation est active (elle peut déjà tourner sur le bridge)", () => {
@@ -544,6 +636,12 @@ describe("machine à états", () => {
     expect(approveTask(base(), 1).ok).toBe(false);
   });
 
+  it("approve efface le retour de relecture", () => {
+    expect(
+      value(approveTask(base({ status: "review", result: "r", feedback: "Reprends" }), 60)),
+    ).toMatchObject({ status: "done", feedback: null });
+  });
+
   it("rework : review → todo en conservant le résultat", () => {
     expect(value(reworkTask(base({ status: "review", result: "r" }), ada, 70))).toMatchObject({
       status: "todo",
@@ -554,20 +652,156 @@ describe("machine à états", () => {
     expect(reworkTask(base(), ada, 1)).toMatchObject({ error: { code: "invalid_transition" } });
   });
 
-  it("rework désaffecte la tâche quand l'agent a quitté le bureau de la tâche", () => {
+  it("rework renvoie la tâche dans le backlog quand l'agent a quitté le bureau de la tâche", () => {
     const review = base({ status: "review", result: "r" });
     expect(value(reworkTask(review, { id: "a1", officeId: "o2" }, 70))).toMatchObject({
-      status: "todo",
+      status: "backlog",
       result: "r",
       agentId: null,
     });
-    expect(value(reworkTask(review, { id: "a1", officeId: null }, 70)).agentId).toBeNull();
-    expect(value(reworkTask(review, null, 70)).agentId).toBeNull();
+    for (const agent of [{ id: "a1", officeId: null }, null]) {
+      expect(value(reworkTask(review, agent, 70))).toMatchObject({
+        status: "backlog",
+        agentId: null,
+      });
+    }
   });
 
-  it("rework d'une tâche sans agent la laisse sans agent", () => {
+  it("rework d'une tâche sans agent la renvoie dans le backlog", () => {
     const review = base({ status: "review", agentId: null });
-    expect(value(reworkTask(review, null, 70))).toMatchObject({ status: "todo", agentId: null });
+    expect(value(reworkTask(review, null, 70))).toMatchObject({
+      status: "backlog",
+      agentId: null,
+    });
+  });
+
+  describe("résultat relu (reviewedResult)", () => {
+    const review = (override: Partial<Task> = {}) =>
+      base({ status: "review", result: "r", resultTruncated: true, ...override });
+    const rerun = (todo: Task) => value(startTask(value(claimTask(todo, ATT, 71)), ada, ATT, 72));
+
+    it("rework copie le résultat relu (et sa troncature) quand il y a un retour", () => {
+      expect(value(reworkTask(review(), ada, 70, "Reprends"))).toMatchObject({
+        feedback: "Reprends",
+        reviewedResult: "r",
+        reviewedResultTruncated: true,
+      });
+    });
+
+    it("sans retour : rien à commenter, pas de résultat relu", () => {
+      expect(value(reworkTask(review(), ada, 70))).toMatchObject({
+        feedback: null,
+        reviewedResult: null,
+        reviewedResultTruncated: false,
+      });
+    });
+
+    it("le résultat relu survit au démarrage, à la remise à faire et à la perte", () => {
+      const started = rerun(value(reworkTask(review(), ada, 70, "Reprends")));
+      expect(started).toMatchObject({ result: null, reviewedResult: "r" });
+      expect(value(resetTask(started, 73)).reviewedResult).toBe("r");
+      expect(value(loseTask(started, 74)).reviewedResult).toBe("r");
+    });
+
+    it("la fin d'une session remplace result, reviewedResult reste jusqu'au rework suivant", () => {
+      const started = rerun(value(reworkTask(review(), ada, 70, "Reprends")));
+      const done = value(
+        completeTask(
+          started,
+          { agentId: "a1", attemptId: ATT, result: "r2", resultTruncated: false, usage },
+          73,
+        ),
+      );
+      expect(done).toMatchObject({ result: "r2", reviewedResult: "r" });
+      expect(value(reworkTask(done, ada, 74, "Encore"))).toMatchObject({ reviewedResult: "r2" });
+    });
+
+    it("approve l'efface en même temps que le retour", () => {
+      const done = value(
+        approveTask(review({ feedback: "Reprends", reviewedResult: "avant" }), 60),
+      );
+      expect(done).toMatchObject({
+        feedback: null,
+        reviewedResult: null,
+        reviewedResultTruncated: false,
+      });
+    });
+  });
+
+  describe("rework avec un retour de relecture (feedback)", () => {
+    const review = () => base({ status: "review", result: "r" });
+
+    it("conserve le retour (rogné) sur la tâche", () => {
+      expect(value(reworkTask(review(), ada, 70, "  Ajoute des tests.  "))).toMatchObject({
+        status: "todo",
+        feedback: "Ajoute des tests.",
+        result: "r",
+      });
+    });
+
+    it("sans retour (absent ou blanc) : feedback null", () => {
+      expect(value(reworkTask(review(), ada, 70)).feedback).toBeNull();
+      expect(value(reworkTask(review(), ada, 70, "  \n ")).feedback).toBeNull();
+    });
+
+    it("le retour du rework suivant remplace le précédent (même sans retour)", () => {
+      const again = base({ status: "review", result: "r2", feedback: "Ancien" });
+      expect(value(reworkTask(again, ada, 71, "Nouveau")).feedback).toBe("Nouveau");
+      expect(value(reworkTask(again, ada, 71)).feedback).toBeNull();
+    });
+
+    it("accepte 2 000 caractères, refuse 2 001 (invalid, champ feedback)", () => {
+      expect(reworkTask(review(), ada, 70, "x".repeat(2000)).ok).toBe(true);
+      expect(reworkTask(review(), ada, 70, "x".repeat(2001))).toMatchObject({
+        ok: false,
+        error: { code: "invalid", field: "feedback" },
+      });
+    });
+
+    it("le retour survit au démarrage et à la fin de la session, jusqu'à la validation", () => {
+      const todo = value(reworkTask(review(), ada, 70, "Reprends"));
+      const reserved = value(claimTask(todo, ATT, 71));
+      const started = value(startTask(reserved, ada, ATT, 72));
+      expect(started.feedback).toBe("Reprends");
+      const done = value(
+        completeTask(
+          started,
+          { agentId: "a1", attemptId: ATT, result: "r3", resultTruncated: false, usage },
+          73,
+        ),
+      );
+      expect(done).toMatchObject({ status: "review", feedback: "Reprends" });
+      expect(value(approveTask(done, 74)).feedback).toBeNull();
+    });
+  });
+
+  describe("tâche du backlog : transitions interdites", () => {
+    const backlog = () => base({ status: "backlog", agentId: null });
+    const forbiddenWith = (result: Result<unknown, { message: string }>) => {
+      expect(result).toMatchObject({ ok: false, error: { code: "invalid_transition" } });
+      expect(!result.ok && result.error.message).toMatch(/backlog/i);
+    };
+
+    it("ne peut être ni réservée, ni démarrée, ni terminée, ni en échec, ni refusée", () => {
+      forbiddenWith(claimTask(backlog(), ATT, 1));
+      forbiddenWith(startTask(backlog(), ada, ATT, 1));
+      const input = { agentId: "a1", attemptId: ATT };
+      forbiddenWith(
+        completeTask(backlog(), { ...input, result: "r", resultTruncated: false, usage }, 1),
+      );
+      forbiddenWith(
+        failTask(backlog(), { ...input, reason: "max_turns", message: "m", usage: null }, 1),
+      );
+      forbiddenWith(rejectTask(backlog(), { ...input, reason: "agent_busy", message: "m" }, 1));
+    });
+
+    it("ne peut être ni validée, ni redemandée, ni remise à faire, ni relancée, ni perdue", () => {
+      forbiddenWith(approveTask(backlog(), 1));
+      forbiddenWith(reworkTask(backlog(), ada, 1, "retour"));
+      forbiddenWith(resetTask(backlog(), 1));
+      forbiddenWith(retryTask(backlog(), 1));
+      forbiddenWith(loseTask(backlog(), 1));
+    });
   });
 
   it("reset : in_progress → todo seulement, tentative effacée", () => {
@@ -681,6 +915,15 @@ describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
     expect(completed).toMatchObject({ status: "review", result: "ok", attempt: null });
   });
 
+  it("task.completed efface le motif « tourne ailleurs » : redemandée, la tâche est répartissable", () => {
+    const completed = value(completeTask(elsewhere(), done, 200));
+    expect(completed.failure).toBeNull();
+    const reworked = value(reworkTask(completed, ada, 300, "Plus court."));
+    expect(reworked).toMatchObject({ status: "todo", failure: null });
+    expect(isRunningElsewhere(reworked)).toBe(false);
+    expect(selectDispatchable([reworked], [ada], [{ id: "o1" }], 5, 400_000)).toHaveLength(1);
+  });
+
   it("task.failed d'une autre tentative est accepté", () => {
     const failed = value(
       failTask(
@@ -751,5 +994,39 @@ describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
     it("une tâche à faire ordinaire n'est jamais perdue", () => {
       expect(isSessionLost(base(), [], 1_000_000)).toBe(false);
     });
+  });
+});
+
+describe("validateTaskDraft : saisie d'une tâche (même règle que la création)", () => {
+  it("rogne le titre et garde la description telle quelle", () => {
+    expect(validateTaskDraft({ title: "  Page Tarifs  ", description: " détail " })).toEqual({
+      ok: true,
+      value: { title: "Page Tarifs", description: " détail " },
+    });
+  });
+
+  it("refuse un titre vide ou fait d'espaces", () => {
+    const result = validateTaskDraft({ title: "   ", description: "" });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "title" } });
+  });
+
+  it("refuse un titre trop long, accepte la borne", () => {
+    expect(
+      validateTaskDraft({ title: "x".repeat(MAX_TASK_TITLE_LENGTH + 1), description: "" }).ok,
+    ).toBe(false);
+    expect(
+      validateTaskDraft({ title: "x".repeat(MAX_TASK_TITLE_LENGTH), description: "" }).ok,
+    ).toBe(true);
+  });
+
+  it("refuse une description trop longue, accepte la borne", () => {
+    const tooLong = validateTaskDraft({
+      title: "T",
+      description: "x".repeat(MAX_TASK_DESCRIPTION_LENGTH + 1),
+    });
+    expect(tooLong).toMatchObject({ ok: false, error: { field: "description" } });
+    expect(
+      validateTaskDraft({ title: "T", description: "x".repeat(MAX_TASK_DESCRIPTION_LENGTH) }).ok,
+    ).toBe(true);
   });
 });

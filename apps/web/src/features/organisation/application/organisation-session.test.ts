@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { ControllableOrganisationApi } from "../../../testing/controllable-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
-import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
 import { HireFromCatalogue } from "./hire-from-catalogue";
 import { LoadOrganisation } from "./load-organisation";
+import { TaskCommandsFromBrowser } from "./task-commands-from-browser";
 import { OpenOfficeFromBrowser } from "./open-office-from-browser";
 import { ReviseAgentFromBrowser } from "./revise-agent-from-browser";
 import {
@@ -27,6 +28,7 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
     new HireFromCatalogue(api),
     new ReviseAgentFromBrowser(api),
     new DismissAgentFromBrowser(api),
+    new TaskCommandsFromBrowser(api),
   );
   return { api, session };
 };
@@ -49,6 +51,9 @@ describe("OrganisationSession", () => {
       agentsByOffice: {},
       focusedOfficeId: null,
       hiring: false,
+      tasks: [],
+      tasksStatus: "ready",
+      tasksTruncated: false,
     });
   });
 
@@ -247,6 +252,7 @@ describe("OrganisationSession — courses", () => {
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     return { api, session };
   };
@@ -576,6 +582,7 @@ describe("OrganisationSession — recrutement refusé : bureau supprimé côté 
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     await session.load();
     // Un autre onglet supprime le bureau « a » : le nôtre le croit encore ouvert.
@@ -607,6 +614,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -694,6 +702,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     const loading = session.load();
     api.settleLoad(
@@ -814,6 +823,7 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1001,6 +1011,7 @@ describe("OrganisationSession — modifier et fermer pendant une lecture (#44)",
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     return { api, session };
   };
@@ -1124,6 +1135,7 @@ describe("OrganisationSession — caméra sur un bureau construit pendant un cha
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1211,6 +1223,7 @@ describe("OrganisationSession — recrutement pendant une relecture silencieuse 
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1378,6 +1391,7 @@ describe("OrganisationSession — modifier et renvoyer un agent pendant une lect
       new HireFromCatalogue(api),
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
+      new TaskCommandsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A], [ada, bob]);
@@ -1462,5 +1476,211 @@ describe("OrganisationSession.refresh", () => {
     api.readFailure = { kind: "unavailable" };
     await session.refresh();
     expect(session.getState()).toBe(before);
+  });
+});
+
+describe("OrganisationSession — tableau des tâches (#10)", () => {
+  const A = officeFixture({ id: "a", name: "Studio Web", seats: 3 });
+  const rose = agentFixture({ id: "rose", name: "Rose", officeId: "a" });
+  const idea = taskFixture({ id: "t1", officeId: "a", status: "backlog", agentId: null });
+  const world = { offices: [A], agents: [rose], tasks: [idea] };
+  const taskIds = (session: OrganisationSession) => session.getState().tasks.map((task) => task.id);
+  const statusOf = (session: OrganisationSession, id: string) =>
+    session.getState().tasks.find((task) => task.id === id)?.status;
+
+  const ready = async () => {
+    const result = setup(world);
+    await result.session.load();
+    return result;
+  };
+
+  it("charge les tâches avec les bureaux et les agents", async () => {
+    const { session } = await ready();
+    expect(session.getState().status).toBe("ready");
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("refresh relit les tâches (le serveur a changé) sans repasser par « chargement »", async () => {
+    const { api, session } = await ready();
+    const statuses: string[] = [];
+    session.subscribe(() => statuses.push(session.getState().status));
+    api.tasks = [taskFixture({ id: "t1", officeId: "a", status: "review", agentId: "rose" })];
+    await session.refresh();
+    expect(statusOf(session, "t1")).toBe("review");
+    expect(statuses).toEqual(["ready"]);
+  });
+
+  it("une panne des seules tâches ne dégrade que le tableau : bureaux, agents et scène restent", async () => {
+    const { api, session } = setup(world);
+    api.taskFailure = { kind: "unavailable" };
+    await session.load();
+    expect(session.getState()).toMatchObject({
+      status: "ready",
+      tasksStatus: "unavailable",
+      tasks: [],
+    });
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a"]);
+    expect(session.getState().agentsByOffice["a"]?.map((agent) => agent.id)).toEqual(["rose"]);
+  });
+
+  it("recharger après la panne des tâches les rétablit", async () => {
+    const { api, session } = setup(world);
+    api.taskFailure = { kind: "unavailable" };
+    await session.load();
+    api.taskFailure = null;
+    await session.load();
+    expect(session.getState()).toMatchObject({ status: "ready", tasksStatus: "ready" });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("une liste tronquée est affichée et signalée", async () => {
+    const { api, session } = setup(world);
+    api.tasksTruncated = true;
+    await session.load();
+    expect(session.getState()).toMatchObject({ tasksStatus: "ready", tasksTruncated: true });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("refresh pendant une panne des tâches : bureaux et agents à jour, tâches telles quelles, sans erreur", async () => {
+    const { api, session } = await ready();
+    api.offices.push(officeFixture({ id: "c", name: "C", slot: { x: 2, y: 0 } }));
+    api.taskFailure = { kind: "unavailable" };
+    await expect(session.refresh()).resolves.toBeUndefined();
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a", "c"]);
+    expect(session.getState()).toMatchObject({ status: "ready", tasksStatus: "ready" });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("refresh rétablit les tâches une fois la panne passée", async () => {
+    const { api, session } = setup(world);
+    api.taskFailure = { kind: "unavailable" };
+    await session.load();
+    api.taskFailure = null;
+    await session.refresh();
+    expect(session.getState()).toMatchObject({ tasksStatus: "ready" });
+    expect(taskIds(session)).toEqual(["t1"]);
+  });
+
+  it("tâches indisponibles : les écritures de tâche sont refusées (not_ready), sans appel", async () => {
+    const { api, session } = setup(world);
+    api.taskFailure = { kind: "unavailable" };
+    await session.load();
+    api.taskFailure = null;
+    expect(await session.createTask({ officeId: "a", title: "T", description: "" })).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    expect(api.tasks).toHaveLength(1);
+  });
+
+  it("crée une tâche sans agent : elle arrive dans le Backlog sans recharger", async () => {
+    const { api, session } = await ready();
+    const reads = api.listOfficesCalls;
+    const result = await session.createTask({ officeId: "a", title: "Tarifs", description: "" });
+    expect(result).toMatchObject({ ok: true, value: { status: "backlog" } });
+    expect(session.getState().tasks).toHaveLength(2);
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("confie une tâche : la carte passe À faire, retire l'agent : retour au Backlog", async () => {
+    const { session } = await ready();
+    await session.assignTask("t1", "rose");
+    expect(statusOf(session, "t1")).toBe("todo");
+    expect(session.getState().tasks[0]?.agentId).toBe("rose");
+    await session.unassignTask("t1");
+    expect(statusOf(session, "t1")).toBe("backlog");
+  });
+
+  it("modifie, valide et supprime", async () => {
+    const { api, session } = await ready();
+    await session.updateTask("t1", { title: "Autre titre" });
+    expect(session.getState().tasks[0]?.title).toBe("Autre titre");
+    api.tasks = [taskFixture({ id: "t1", officeId: "a", status: "review", agentId: "rose" })];
+    await session.refresh();
+    await session.changeTaskStatus("t1", { action: "approve" });
+    expect(statusOf(session, "t1")).toBe("done");
+    expect(await session.deleteTask("t1")).toEqual({ ok: true, value: undefined });
+    expect(taskIds(session)).toEqual([]);
+  });
+
+  it("refuse hors état prêt, sans appel", async () => {
+    const { api, session } = setup(world);
+    expect(await session.assignTask("t1", "rose")).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    expect(api.tasks[0]?.status).toBe("backlog");
+  });
+
+  it("garde l'état et transmet le message quand l'API refuse (transition interdite)", async () => {
+    const { session } = await ready();
+    const result = await session.changeTaskStatus("t1", { action: "approve" });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "invalid_transition" },
+    });
+    expect(statusOf(session, "t1")).toBe("backlog");
+  });
+
+  it("un refus qui révèle un état périmé relit les tâches (tâche déjà partie en cours)", async () => {
+    const { api, session } = await ready();
+    // Un autre onglet (ou l'exécution) a fait avancer la tâche : le navigateur ne le sait pas encore.
+    api.tasks = [taskFixture({ id: "t1", officeId: "a", status: "in_progress", agentId: "rose" })];
+    const result = await session.assignTask("t1", "rose");
+    expect(result).toMatchObject({ ok: false, error: { code: "task_in_progress" } });
+    expect(statusOf(session, "t1")).toBe("in_progress");
+  });
+
+  describe("courses", () => {
+    const controllable = async () => {
+      const api = new ControllableOrganisationApi();
+      const session = new OrganisationSession(
+        new LoadOrganisation(api),
+        new OpenOfficeFromBrowser(api),
+        new ChangeOfficeFromBrowser(api),
+        new CloseOfficeFromBrowser(api),
+        new HireFromCatalogue(api),
+        new ReviseAgentFromBrowser(api),
+        new DismissAgentFromBrowser(api),
+        new TaskCommandsFromBrowser(api),
+      );
+      const first = session.load();
+      api.settleLoad(0, [A], [rose], []);
+      await first;
+      return { api, session };
+    };
+
+    it("une relecture périmée n'efface pas la tâche créée après son départ", async () => {
+      const { api, session } = await controllable();
+      const reading = session.refresh();
+      const creating = session.createTask({ officeId: "a", title: "Nouvelle", description: "" });
+      await vi.waitFor(() => expect(api.taskCallCount).toBe(1));
+      api.settleTaskCall(0, { ...idea, id: "t9", title: "Nouvelle" });
+      expect((await creating).ok).toBe(true);
+      expect(taskIds(session)).toEqual(["t9"]);
+      // L'instantané lu avant la création arrive : il ne doit pas la faire disparaître.
+      api.settleLoad(1, [A], [rose], []);
+      await reading;
+      expect(taskIds(session)).toEqual(["t9"]);
+      // La relecture lancée après l'écriture fait foi.
+      await vi.waitFor(() => expect(api.loadCount).toBe(3));
+      api.settleLoad(2, [A], [rose], [{ ...idea, id: "t9", title: "Nouvelle" }]);
+      await vi.waitFor(() => expect(taskIds(session)).toEqual(["t9"]));
+    });
+
+    it("une relecture périmée ne ramène pas l'ancien statut d'une tâche confiée", async () => {
+      const { api, session } = await controllable();
+      const reading = session.refresh();
+      const assigning = session.assignTask("t1", "rose");
+      await vi.waitFor(() => expect(api.taskCallCount).toBe(1));
+      // La tâche n'était pas encore dans l'état : l'écriture ne change rien d'inattendu.
+      api.settleTaskCall(0, { ...idea, status: "todo", agentId: "rose" });
+      await assigning;
+      api.settleLoad(1, [A], [rose], [idea]);
+      await reading;
+      await vi.waitFor(() => expect(api.loadCount).toBe(3));
+      api.settleLoad(2, [A], [rose], [{ ...idea, status: "todo", agentId: "rose" }]);
+      await vi.waitFor(() => expect(statusOf(session, "t1")).toBe("todo"));
+    });
   });
 });

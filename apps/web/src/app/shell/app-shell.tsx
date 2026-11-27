@@ -18,12 +18,20 @@ import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
 import type { Agent } from "@/features/organisation/domain/agent";
-import { BuildingIcon, DeskIcon, GearIcon, LinkIcon, ShopIcon } from "@/shared/ui/icons";
+import {
+  BuildingIcon,
+  ClipboardIcon,
+  DeskIcon,
+  GearIcon,
+  LinkIcon,
+  ShopIcon,
+} from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
 import { SideDrawer } from "@/shared/ui/side-drawer";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import { OfficeFloor } from "../office-floor";
+import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
 import {
@@ -50,6 +58,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   build: { icon: <BuildingIcon />, className: "bg-[#E0E7FF] text-[#4338CA]" },
   connection: { icon: <LinkIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
+  tasks: { icon: <ClipboardIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
 };
 
 function PanelContent({
@@ -99,6 +108,8 @@ function PanelContent({
           onOpenSettings={onOpenSettings}
         />
       );
+    case "tasks":
+      return <TasksWindow />;
     case "settings":
       return (
         <>
@@ -304,6 +315,7 @@ export function AppShell() {
         officesRef={officesRef}
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
+        onOpenTasks={open("tasks")}
         onOpenTeam={open("team")}
         teamOpen={drawerOpen}
         centerX={layout?.barCenterX}
@@ -350,6 +362,7 @@ export function AppShell() {
           // Une seule région vocale, pour toutes les fenêtres (le statut visible du guide est du texte simple).
           liveRegion={<ConnectionAnnouncer />}
           wide={view.wide}
+          board={windowPanel === "tasks"}
         >
           <PanelContent
             panel={windowPanel}

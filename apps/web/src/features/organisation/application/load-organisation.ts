@@ -1,28 +1,46 @@
 import type { Office } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import { groupAgentsByOffice, type Roster } from "../domain/roster";
+import type { TaskView } from "../domain/task";
 import type { OrganisationApi } from "./organisation-api";
 
-/** Ce que l'UI affiche : les bureaux et, pour chacun, ses agents. */
+/**
+ * Les tâches d'un chargement. Leur lecture est indépendante : une panne ne dégrade que le tableau,
+ * jamais les bureaux, les agents ni la scène. `truncated` : liste incomplète (plafond de pages).
+ */
+export type TasksSnapshot =
+  | { readonly status: "ready"; readonly tasks: readonly TaskView[]; readonly truncated: boolean }
+  | { readonly status: "unavailable" };
+
+/** Ce que l'UI affiche : les bureaux, pour chacun ses agents, et les tâches. */
 export interface OrganisationSnapshot {
   readonly offices: readonly Office[];
   readonly agentsByOffice: Roster;
+  /** Toutes les tâches (le tableau les range par statut et par bureau), ou leur indisponibilité. */
+  readonly tasks: TasksSnapshot;
 }
 
 export interface OrganisationUnavailable {
   readonly kind: "unavailable";
 }
 
-/** Cas d'usage (navigateur) : charger les bureaux et leurs agents. */
+/** Cas d'usage (navigateur) : charger les bureaux, leurs agents et les tâches. */
 export class LoadOrganisation {
   constructor(private readonly api: OrganisationApi) {}
 
   async execute(): Promise<Result<OrganisationSnapshot, OrganisationUnavailable>> {
-    const [offices, agents] = await Promise.all([this.api.listOffices(), this.api.listAgents()]);
+    const [offices, agents, tasks] = await Promise.all([
+      this.api.listOffices(),
+      this.api.listAgents(),
+      this.api.listTasks(),
+    ]);
     if (!offices.ok || !agents.ok) return err({ kind: "unavailable" });
     return ok({
       offices: offices.value,
       agentsByOffice: groupAgentsByOffice(offices.value, agents.value),
+      tasks: tasks.ok
+        ? { status: "ready", tasks: tasks.value.tasks, truncated: tasks.value.truncated }
+        : { status: "unavailable" },
     });
   }
 }

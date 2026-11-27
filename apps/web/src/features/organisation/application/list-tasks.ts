@@ -1,7 +1,7 @@
-import type { Id, TaskStatus } from "@open-space/shared/domain";
+import type { Id } from "@open-space/shared/domain";
 import { invalid, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
-import type { Task } from "../domain/task";
+import type { Task, TaskStatus } from "../domain/task";
 import type { OrganisationUnitOfWork } from "./ports";
 
 export const DEFAULT_TASK_PAGE_SIZE = 100;

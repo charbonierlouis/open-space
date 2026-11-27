@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ControllableOrganisationApi } from "../../../testing/controllable-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { flush } from "../../../testing/flush";
-import {
-  completedFixture,
-  failedFixture,
-  startedFixture,
-} from "../../../testing/organisation-fixtures";
+import { completedFixture, startedFixture } from "../../../testing/organisation-fixtures";
 import { ManualScheduler } from "../../../testing/manual-scheduler";
 import { RelayTaskLifecycle } from "./relay-task-lifecycle";
 import { SerialQueue } from "./serial-queue";

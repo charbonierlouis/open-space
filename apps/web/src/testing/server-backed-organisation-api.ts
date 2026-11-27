@@ -1,11 +1,28 @@
-import type { OrganisationApiFailure } from "@/features/organisation/application/organisation-api";
+import { toTaskView } from "./to-task-view";
+import type {
+  OrganisationApiFailure,
+  TaskCreationRequest,
+  TaskList,
+  TaskStatusChange,
+} from "@/features/organisation/application/organisation-api";
 import { ApplyTaskLifecycleEvent } from "@/features/organisation/application/apply-task-lifecycle-event";
 import { ClaimTasksForDispatch } from "@/features/organisation/application/claim-tasks-for-dispatch";
+import { AssignTask } from "@/features/organisation/application/assign-task";
+import { ChangeTaskStatus } from "@/features/organisation/application/change-task-status";
+import { CreateTask } from "@/features/organisation/application/create-task";
+import { DeleteTask } from "@/features/organisation/application/delete-task";
+import { ListTasks, MAX_TASK_PAGE_SIZE } from "@/features/organisation/application/list-tasks";
 import { ReconcileRunningTasks } from "@/features/organisation/application/reconcile-running-tasks";
+import { ReviseTask } from "@/features/organisation/application/revise-task";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import type { OrganisationError } from "@/features/organisation/domain/errors";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
-import type { AliveSession } from "@/features/organisation/domain/task";
+import {
+  type AliveSession,
+  type Task,
+  type TaskDraft,
+  type TaskView,
+} from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import { FakeOrganisationApi } from "./fake-organisation-api";
 import type { OrganisationWorld } from "./organisation-world";
@@ -24,6 +41,64 @@ const rejection = (error: OrganisationError): OrganisationApiFailure => ({
 export class ServerBackedOrganisationApi extends FakeOrganisationApi {
   constructor(private readonly world: OrganisationWorld) {
     super();
+  }
+
+  /** Une écriture de tâche : panne injectée, sinon le vrai cas d'usage et son résultat en vue. */
+  private async task(
+    run: () => Promise<Result<Task, OrganisationError>>,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    if (this.taskFailure) return err(this.taskFailure);
+    const result = await run();
+    return result.ok ? ok(toTaskView(result.value)) : err(rejection(result.error));
+  }
+
+  override async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {
+    if (this.readFailure) return err(this.readFailure);
+    if (this.taskFailure) return err(this.taskFailure);
+    const page = await new ListTasks(this.world.uow).execute({ limit: MAX_TASK_PAGE_SIZE });
+    return page.ok
+      ? ok({ tasks: page.value.tasks.map(toTaskView), truncated: false })
+      : err(rejection(page.error));
+  }
+
+  override createTask(
+    request: TaskCreationRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.task(() => new CreateTask(...this.world.deps).execute(request));
+  }
+
+  override updateTask(
+    taskId: string,
+    changes: Partial<TaskDraft>,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.task(() => new ReviseTask(...this.world.deps).execute(taskId, { changes }));
+  }
+
+  override assignTask(
+    taskId: string,
+    agentId: string,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.task(() => new AssignTask(...this.world.deps).execute(taskId, agentId));
+  }
+
+  override unassignTask(taskId: string): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.task(() => new AssignTask(...this.world.deps).execute(taskId, null));
+  }
+
+  override changeTaskStatus(
+    taskId: string,
+    change: TaskStatusChange,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    const feedback = change.action === "rework" ? change.feedback : undefined;
+    return this.task(() =>
+      new ChangeTaskStatus(...this.world.deps).execute(taskId, change.action, feedback),
+    );
+  }
+
+  override async deleteTask(taskId: string): Promise<Result<void, OrganisationApiFailure>> {
+    if (this.taskFailure) return err(this.taskFailure);
+    const deleted = await new DeleteTask(...this.world.deps).execute(taskId);
+    return deleted.ok ? ok(undefined) : err(rejection(deleted.error));
   }
 
   override async relayLifecycleEvent(
