@@ -47,6 +47,7 @@ export const taskDto = (task: Task) => ({
   resultTruncated: task.resultTruncated,
   failure: task.failure,
   usage: task.usage,
+  feedback: task.feedback,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });

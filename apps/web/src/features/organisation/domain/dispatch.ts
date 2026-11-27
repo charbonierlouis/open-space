@@ -59,9 +59,22 @@ export function selectDispatchable(
   return [...oldestPerAgent.values()].sort(byAge).slice(0, budget);
 }
 
-/** Prompt envoyé à l'agent : le titre, puis (si elle n'est pas vide) une ligne vide et la description. */
-export function taskPrompt(task: Pick<Task, "title" | "description">): string {
-  return task.description.trim() === "" ? task.title : `${task.title}\n\n${task.description}`;
+/**
+ * Prompt envoyé à l'agent : le titre, puis (si elle n'est pas vide) une ligne vide et la description.
+ * Une tâche redemandée avec un retour de relecture y ajoute la section « Retour de la relecture »,
+ * suivie du résultat précédent s'il a été conservé.
+ */
+export function taskPrompt(
+  task: Pick<Task, "title" | "description" | "feedback" | "result">,
+): string {
+  let prompt = task.description.trim() === "" ? task.title : `${task.title}\n\n${task.description}`;
+  if (task.feedback !== null) {
+    prompt += `\n\nRetour de la relecture :\n${task.feedback}`;
+    if (task.result !== null && task.result.trim() !== "") {
+      prompt += `\n\nRésultat précédent :\n${task.result}`;
+    }
+  }
+  return prompt;
 }
 
 /**

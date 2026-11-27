@@ -94,6 +94,8 @@ export const tasks = pgTable(
     // Tentative d'exécution (voir `domain/task.ts`) : les deux colonnes vont ensemble.
     attemptId: uuid("attempt_id"),
     attemptClaimedAt: timestamp("attempt_claimed_at", { withTimezone: true, mode: "date" }),
+    // Retour de la dernière relecture (voir `reworkTask`) ; nul tant que la tâche n'a pas été redemandée.
+    feedback: text("feedback"),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -104,7 +106,10 @@ export const tasks = pgTable(
     ),
     index("tasks_office_id_status_idx").on(table.officeId, table.status),
     index("tasks_agent_id_idx").on(table.agentId),
-    check("tasks_status_check", sql`${table.status} IN ('todo', 'in_progress', 'review', 'done')`),
+    check(
+      "tasks_status_check",
+      sql`${table.status} IN ('backlog', 'todo', 'in_progress', 'review', 'done')`,
+    ),
   ],
 );
 

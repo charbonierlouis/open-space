@@ -14,6 +14,8 @@ import { ok, type Result } from "./result";
 export const MAX_TASK_RESULT_LENGTH = 8000;
 const MAX_TITLE_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 20_000;
+/** Plafond du retour de relecture (`reworkTask`) : refusé au-delà, jamais coupé en silence. */
+export const MAX_TASK_FEEDBACK_LENGTH = 2000;
 
 /** Durée de validité d'une réservation (`attempt.claimedAt`) : au-delà, la tâche est de nouveau répartissable. */
 export const DISPATCH_LEASE_MS = 30_000;
@@ -60,15 +62,36 @@ export interface TaskAttempt {
   readonly claimedAt: number;
 }
 
-export type Task = Readonly<SharedTask> &
+/**
+ * Statut d'une tâche. `backlog` : tâche notée, sans agent, jamais envoyée au bridge. Le type du
+ * noyau partagé ne le connaît pas encore : le domaine l'ajoute ici (à porter dans `packages/shared`
+ * par l'agent `architect`).
+ */
+export type TaskStatus = SharedTask["status"] | "backlog";
+
+export type Task = Readonly<Omit<SharedTask, "status">> &
   Timestamps & {
+    readonly status: TaskStatus;
     readonly resultTruncated: boolean;
     readonly failure: TaskFailure | null;
     /** Consommation de la dernière session terminée. */
     readonly usage: TaskUsage | null;
     /** Réservation ou exécution en cours ; `null` quand la tâche n'est confiée à personne. */
     readonly attempt: TaskAttempt | null;
+    /**
+     * Retour de la dernière relecture (`reworkTask`) : consigne ajoutée au prompt de la session
+     * suivante. Conservé jusqu'à la validation (`approveTask`) ou remplacé au `rework` suivant.
+     */
+    readonly feedback: string | null;
   };
+
+/** La tâche telle que l'utilisateur la voit : sans la tentative, détail interne de la répartition. */
+export type TaskView = Omit<Task, "attempt">;
+
+export function toTaskView({ attempt: _attempt, ...view }: Task): TaskView {
+  void _attempt;
+  return view;
+}
 
 /** Refus passagers du bridge : la répartition réessaie seule (sinon il faut un `retry`). */
 const TRANSIENT_REJECTIONS: readonly TaskRejectionReason[] = ["agent_busy", "capacity_reached"];
@@ -121,13 +144,19 @@ function ensureAgentInOffice(
     : conflict("agent_not_in_office", "L'agent n'appartient pas au bureau de la tâche.");
 }
 
-function ensureTodo(task: Task): Result<void, OrganisationError> {
-  return task.status === "todo"
+function ensureEditable(task: Task): Result<void, OrganisationError> {
+  return task.status === "backlog" || task.status === "todo"
     ? ok(undefined)
-    : conflict("task_not_editable", "La tâche n'est modifiable que lorsqu'elle est à faire.");
+    : conflict(
+        "task_not_editable",
+        "La tâche n'est modifiable que lorsqu'elle est dans le backlog ou à faire.",
+      );
 }
 
-/** Crée une tâche à faire, éventuellement affectée à un agent du même bureau. */
+/**
+ * Crée une tâche. Sans agent, elle est dans le backlog (notée, jamais envoyée au bridge) ; avec un
+ * agent du même bureau, elle est à faire.
+ */
 export function createTask(
   { id, now }: Creation,
   input: TaskDraft & { readonly officeId: Id },
@@ -145,7 +174,7 @@ export function createTask(
     id,
     title: title.value,
     description: description.value,
-    status: "todo",
+    status: agent ? "todo" : "backlog",
     officeId: input.officeId,
     agentId: agent?.id ?? null,
     result: null,
@@ -153,18 +182,19 @@ export function createTask(
     failure: null,
     usage: null,
     attempt: null,
+    feedback: null,
     createdAt: now,
     updatedAt: now,
   });
 }
 
-/** Modifie titre et/ou description (statut `todo` seulement). */
+/** Modifie titre et/ou description (statuts `backlog` et `todo` seulement). */
 export function updateTask(
   task: Task,
   changes: Partial<TaskDraft>,
   now: number,
 ): Result<Task, OrganisationError> {
-  const editable = ensureTodo(task);
+  const editable = ensureEditable(task);
   if (!editable.ok) return editable;
   let { title, description } = task;
   if (changes.title !== undefined) {
@@ -198,23 +228,39 @@ function ensureNotEngaged(
 }
 
 /**
- * Affecte (ou désaffecte avec `null`) un agent du même bureau (statut `todo` seulement, sans
- * réservation active ni exécution qui tourne ailleurs).
+ * Affecte un agent du même bureau (`backlog` → `todo`, ou changement d'agent d'une tâche à faire)
+ * ou désaffecte avec `null` (`todo` → `backlog`). Refusé pour une tâche en cours, en relecture ou
+ * terminée, et pour une tâche à faire dont la réservation est active ou qui tourne ailleurs.
  */
 export function assignTask(
   task: Task,
   agent: AgentRef | null,
   now: number,
 ): Result<Task, OrganisationError> {
-  const editable = ensureTodo(task);
-  if (!editable.ok) return editable;
+  if (task.status === "in_progress") {
+    return conflict(
+      "task_in_progress",
+      "Une tâche en cours reste confiée à son agent : on ne peut ni le retirer ni le changer.",
+    );
+  }
+  if (task.status !== "backlog" && task.status !== "todo") {
+    return conflict(
+      "task_not_editable",
+      "L'agent d'une tâche ne change que tant qu'elle est dans le backlog ou à faire.",
+    );
+  }
+  if (task.status === "backlog" && agent === null) {
+    return conflict(
+      "invalid_transition",
+      "La tâche est déjà dans le backlog : elle n'a pas d'agent à retirer.",
+    );
+  }
   const free = ensureNotEngaged(task, now, "son agent ne peut pas changer");
   if (!free.ok) return free;
-  if (agent) {
-    const placed = ensureAgentInOffice(task, agent);
-    if (!placed.ok) return placed;
-  }
-  return ok({ ...task, agentId: agent?.id ?? null, updatedAt: now });
+  if (agent === null) return ok({ ...task, status: "backlog", agentId: null, updatedAt: now });
+  const placed = ensureAgentInOffice(task, agent);
+  if (!placed.ok) return placed;
+  return ok({ ...task, status: "todo", agentId: agent.id, updatedAt: now });
 }
 
 /**
@@ -230,8 +276,19 @@ export function ensureTaskDeletable(task: Task, now: number): Result<void, Organ
 
 // --- Machine à états (`in_progress` n'est jamais posé à la main) -----------------------------------
 
-const forbidden = (action: string): Result<never, OrganisationError> =>
-  conflict("invalid_transition", `Transition impossible : ${action}.`);
+const STATUS_PHRASES: Record<TaskStatus, string> = {
+  backlog: "dans le backlog",
+  todo: "à faire",
+  in_progress: "en cours",
+  review: "à valider",
+  done: "terminée",
+};
+
+const forbidden = (action: string, task: Pick<Task, "status">): Result<never, OrganisationError> =>
+  conflict(
+    "invalid_transition",
+    `Transition impossible : ${action} (la tâche est ${STATUS_PHRASES[task.status]}).`,
+  );
 
 const truncate = (text: string): string => text.slice(0, MAX_TASK_RESULT_LENGTH);
 
@@ -264,7 +321,7 @@ const canFinish = (task: Task, agentId: Id, attemptId: Id): boolean =>
  */
 export function claimTask(task: Task, attemptId: Id, now: number): Result<Task, OrganisationError> {
   if (task.status !== "todo" || task.agentId === null || isClaimLive(task, now)) {
-    return forbidden("réserver");
+    return forbidden("réserver", task);
   }
   return ok({ ...task, attempt: { id: attemptId, claimedAt: now }, updatedAt: now });
 }
@@ -308,7 +365,7 @@ export function startTask(
     agent.officeId !== task.officeId ||
     !canStart(task, attemptId)
   ) {
-    return forbidden("démarrer");
+    return forbidden("démarrer", task);
   }
   return ok({
     ...task,
@@ -336,7 +393,7 @@ export function completeTask(
 ): Result<Task, OrganisationError> {
   const usage = validateUsage(input.usage);
   if (!usage.ok) return usage;
-  if (!canFinish(task, input.agentId, input.attemptId)) return forbidden("terminer");
+  if (!canFinish(task, input.agentId, input.attemptId)) return forbidden("terminer", task);
   return ok({
     ...task,
     status: "review",
@@ -362,7 +419,7 @@ export function failTask(
 ): Result<Task, OrganisationError> {
   const usage = validateUsage(input.usage);
   if (!usage.ok) return usage;
-  if (!canFinish(task, input.agentId, input.attemptId)) return forbidden("échouer");
+  if (!canFinish(task, input.agentId, input.attemptId)) return forbidden("échouer", task);
   return ok({
     ...task,
     status: "todo",
@@ -385,7 +442,7 @@ export function rejectTask(
   now: number,
 ): Result<Task, OrganisationError> {
   if (task.status !== "todo" || !ownsAttempt(task, input.agentId, input.attemptId)) {
-    return forbidden("refuser");
+    return forbidden("refuser", task);
   }
   const failure: TaskFailure =
     input.reason === "task_already_running"
@@ -394,28 +451,55 @@ export function rejectTask(
   return ok({ ...task, failure, attempt: null, updatedAt: now });
 }
 
-function leaveReview(task: Task, status: "done" | "todo", now: number, action: string) {
-  return task.status === "review" ? ok({ ...task, status, updatedAt: now }) : forbidden(action);
+/**
+ * Utilisateur : review → done (terminal). Le retour de relecture a rempli son rôle : il est effacé.
+ */
+export function approveTask(task: Task, now: number): Result<Task, OrganisationError> {
+  return task.status === "review"
+    ? ok({ ...task, status: "done", feedback: null, updatedAt: now })
+    : forbidden("approuver", task);
 }
 
-/** Utilisateur : review → done (terminal). */
-export const approveTask = (task: Task, now: number): Result<Task, OrganisationError> =>
-  leaveReview(task, "done", now, "approuver");
+function validateFeedback(
+  raw: string | null | undefined,
+): Result<string | null, OrganisationError> {
+  const feedback = raw?.trim() ?? "";
+  if (feedback.length > MAX_TASK_FEEDBACK_LENGTH) {
+    return invalid(
+      "feedback",
+      `Le retour de relecture ne doit pas dépasser ${MAX_TASK_FEEDBACK_LENGTH} caractères.`,
+    );
+  }
+  return ok(feedback === "" ? null : feedback);
+}
 
 /**
- * Utilisateur : review → todo, le résultat est conservé (effacé au démarrage). Si l'agent de la
- * tâche n'est plus dans le bureau de la tâche (déplacé pendant la relecture), elle est désaffectée.
+ * Utilisateur : review → todo avec un retour de relecture facultatif (rogné ; vide = aucun) qui
+ * remplace le précédent. Le résultat est conservé (effacé au démarrage). Si l'agent de la tâche
+ * n'est plus dans le bureau de la tâche (déplacé ou renvoyé pendant la relecture), elle n'a plus
+ * d'agent : elle retourne dans le backlog.
  */
 export function reworkTask(
   task: Task,
   agent: AgentRef | null,
   now: number,
+  feedback?: string | null,
 ): Result<Task, OrganisationError> {
-  const reworked = leaveReview(task, "todo", now, "reprendre");
-  if (!reworked.ok) return reworked;
+  if (task.status !== "review") return forbidden("reprendre", task);
+  const checked = validateFeedback(feedback);
+  if (!checked.ok) return checked;
   const stillInOffice =
-    agent !== null && agent.id === task.agentId && agent.officeId === task.officeId;
-  return ok(stillInOffice ? reworked.value : { ...reworked.value, agentId: null });
+    agent !== null &&
+    task.agentId !== null &&
+    agent.id === task.agentId &&
+    agent.officeId === task.officeId;
+  return ok({
+    ...task,
+    status: stillInOffice ? "todo" : "backlog",
+    agentId: stillInOffice ? task.agentId : null,
+    feedback: checked.value,
+    updatedAt: now,
+  });
 }
 
 /**
@@ -426,7 +510,7 @@ export function reworkTask(
 export function resetTask(task: Task, now: number): Result<Task, OrganisationError> {
   return task.status === "in_progress"
     ? ok({ ...task, status: "todo", attempt: null, updatedAt: now })
-    : forbidden("remettre à faire");
+    : forbidden("remettre à faire", task);
 }
 
 /**
@@ -447,7 +531,7 @@ export function loseTask(task: Task, now: number): Result<Task, OrganisationErro
         },
         updatedAt: now,
       })
-    : forbidden("déclarer perdue");
+    : forbidden("déclarer perdue", task);
 }
 
 /**
@@ -460,7 +544,7 @@ export function retryTask(task: Task, now: number): Result<Task, OrganisationErr
     isBlockingFailure(task.failure) &&
     !isRunningElsewhere(task)
     ? ok({ ...task, failure: null, updatedAt: now })
-    : forbidden("relancer");
+    : forbidden("relancer", task);
 }
 
 /** Session vivante côté bridge : son `taskId` et son `attemptId`, tels que le bridge les rapporte. */

@@ -3,10 +3,12 @@ import type {
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
+  TaskCreationRequest,
+  TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
-import type { AliveSession } from "@/features/organisation/domain/task";
+import type { AliveSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
 import type { Office } from "@/features/organisation/domain/office";
@@ -47,6 +49,9 @@ export class ControllableOrganisationApi implements OrganisationApi {
   private readonly relays: Deferred<Reply<{ readonly outcome: "applied" | "ignored" }>>[] = [];
   private readonly claims: Deferred<Reply<readonly TaskAssignment[]>>[] = [];
   private readonly reconciliations: Deferred<Reply<{ readonly lost: readonly string[] }>>[] = [];
+  private readonly taskCalls: Deferred<Reply<unknown>>[] = [];
+  /** Appels de tâche reçus (méthode et arguments), dans l'ordre. */
+  readonly taskRequests: { method: string; args: readonly unknown[] }[] = [];
   /** Capacités demandées à `claimTasks`, dans l'ordre. */
   readonly claimRequests: number[] = [];
   /** Événements relayés, dans l'ordre. */
@@ -93,12 +98,61 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return this.relays.length;
   }
 
+  /** Nombre d'appels de tâche (liste, création, modification, affectation, statut, suppression). */
+  get taskCallCount(): number {
+    return this.taskCalls.length;
+  }
+
   get claimCount(): number {
     return this.claims.length;
   }
 
   get reconcileCount(): number {
     return this.reconciliations.length;
+  }
+
+  private taskCall<T>(method: string, ...args: unknown[]): Promise<Reply<T>> {
+    this.taskRequests.push({ method, args });
+    const call = deferred<Reply<unknown>>();
+    this.taskCalls.push(call);
+    return call.promise as Promise<Reply<T>>;
+  }
+
+  listTasks(): Promise<Reply<readonly TaskView[]>> {
+    return this.taskCall("listTasks");
+  }
+
+  createTask(request: TaskCreationRequest): Promise<Reply<TaskView>> {
+    return this.taskCall("createTask", request);
+  }
+
+  updateTask(taskId: string, changes: Partial<TaskDraft>): Promise<Reply<TaskView>> {
+    return this.taskCall("updateTask", taskId, changes);
+  }
+
+  assignTask(taskId: string, agentId: string): Promise<Reply<TaskView>> {
+    return this.taskCall("assignTask", taskId, agentId);
+  }
+
+  unassignTask(taskId: string): Promise<Reply<TaskView>> {
+    return this.taskCall("unassignTask", taskId);
+  }
+
+  changeTaskStatus(taskId: string, change: TaskStatusChange): Promise<Reply<TaskView>> {
+    return this.taskCall("changeTaskStatus", taskId, change);
+  }
+
+  deleteTask(taskId: string): Promise<Reply<void>> {
+    return this.taskCall("deleteTask", taskId);
+  }
+
+  /** Termine l'appel de tâche n° `index` avec cette valeur (`undefined` pour une suppression). */
+  settleTaskCall(index: number, value: unknown): void {
+    this.taskCalls[index]!.resolve(ok(value));
+  }
+
+  failTaskCall(index: number, failure: OrganisationApiFailure): void {
+    this.taskCalls[index]!.resolve(err(failure));
   }
 
   relayLifecycleEvent(
