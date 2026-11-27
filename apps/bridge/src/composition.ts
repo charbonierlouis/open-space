@@ -3,6 +3,7 @@
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
 import { AuthenticateConnection } from "./application/authenticate-connection";
+import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import type { Clock } from "./application/ports/clock";
 import type { Logger } from "./application/ports/logger";
 import type { PairingSecrets } from "./application/ports/pairing-secrets";
@@ -66,9 +67,14 @@ export async function composeBridge(
     }, logger),
     workspaceRoot: config.workspaceRoot,
     maxConcurrentAgents: config.maxConcurrentAgents,
+    finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
   live.server = await createBridgeServer(config, {
-    authenticate: new AuthenticateConnection(pairingSecrets, core.replayPendingPermissions),
+    authenticate: new AuthenticateConnection(
+      pairingSecrets,
+      core.snapshotSessions,
+      core.replayPendingPermissions,
+    ),
     dispatcher: new CommandDispatcher(core),
     pairingSecrets,
     logger,

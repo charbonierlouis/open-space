@@ -7,6 +7,7 @@ import {
 import { describeToolUse } from "../domain/sessions/activity";
 import { activityChanged } from "../domain/sessions/events";
 import type { AgentSession } from "../domain/sessions/agent-session";
+import { announceActivity } from "./announce-activity";
 import type { PendingPermissionDesk } from "./pending-permission-desk";
 import type { PermissionAsk } from "./ports/agent-session-launcher";
 import type { Clock } from "./ports/clock";
@@ -74,9 +75,9 @@ export class RequestPermission {
         if (!session.finished && !desk.isWaiting(session)) {
           if (outcome === "allowed") {
             const { activity, detail } = describeToolUse(ask.tool, ask.input);
-            publisher.publish(activityChanged(session, activity, detail));
+            announceActivity(publisher, session, activity, detail);
           } else {
-            publisher.publish(activityChanged(session, "thinking"));
+            announceActivity(publisher, session, "thinking");
           }
         }
         resolve(resolution.verdict);
@@ -84,6 +85,7 @@ export class RequestPermission {
 
       signal.addEventListener("abort", onAbort, { once: true });
       desk.add({ request, session, settle });
+      session.noteActivity("waiting_permission");
       publisher.publish({
         ...activityChanged(session, "waiting_permission"),
         waitingFor: { tool: ask.tool, input: ask.input },

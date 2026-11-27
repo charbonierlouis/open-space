@@ -13,12 +13,16 @@ export interface TaskStarted {
   kind: "TaskStarted";
   taskId: Id;
   agentId: Id;
+  /** Tentative qui a démarré cette exécution, renvoyée telle quelle à l'app. */
+  attemptId: Id;
 }
 
 export interface TaskRejected {
   kind: "TaskRejected";
   taskId: Id;
   agentId: Id;
+  /** Tentative refusée (celle de la commande). */
+  attemptId: Id;
   reason: TaskRejectionReason;
   message: string;
 }
@@ -27,6 +31,7 @@ export interface TaskCompleted {
   kind: "TaskCompleted";
   taskId: Id;
   agentId: Id;
+  attemptId: Id;
   result: string;
   usage: TaskUsage;
 }
@@ -35,6 +40,7 @@ export interface TaskFailed {
   kind: "TaskFailed";
   taskId: Id;
   agentId: Id;
+  attemptId: Id;
   reason: TaskFailureReason;
   message: string;
   usage?: TaskUsage;
@@ -81,7 +87,28 @@ export interface InterruptRejected {
   agentId: Id;
 }
 
+/** Session en cours, telle que vue par un instantané : sa dernière activité connue. */
+export interface RunningSession {
+  taskId: Id;
+  agentId: Id;
+  attemptId: Id;
+  activity: AgentActivity;
+  detail?: string;
+}
+
+/**
+ * État des sessions destiné à UNE connexion qui vient de s'authentifier : sessions en cours,
+ * fins récentes (de la plus ancienne à la plus récente) et capacité du bridge.
+ */
+export interface SessionsSnapshot {
+  kind: "SessionsSnapshot";
+  capacity: number;
+  running: RunningSession[];
+  finished: Array<TaskCompleted | TaskFailed>;
+}
+
 export type SessionEvent =
+  | SessionsSnapshot
   | TaskStarted
   | TaskRejected
   | TaskCompleted

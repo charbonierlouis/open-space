@@ -1,7 +1,7 @@
 import { describeToolUse } from "../domain/sessions/activity";
-import { activityChanged } from "../domain/sessions/events";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionMessage } from "../domain/sessions/session-message";
+import { announceActivity } from "./announce-activity";
 import type { FinishSession } from "./finish-session";
 import type { PendingPermissionDesk } from "./pending-permission-desk";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
@@ -27,7 +27,7 @@ export class HandleSessionMessage {
         // demande attend, `waiting_permission` ne doit pas être écrasé.
         if (!this.desk.isWaiting(session)) {
           const { activity, detail } = describeToolUse(tool, input);
-          this.publisher.publish(activityChanged(session, activity, detail));
+          announceActivity(this.publisher, session, activity, detail);
         }
         return;
       }
@@ -43,7 +43,7 @@ export class HandleSessionMessage {
           });
         }
         if (message.results.length > 0 && !this.desk.isWaiting(session)) {
-          this.publisher.publish(activityChanged(session, "thinking"));
+          announceActivity(this.publisher, session, "thinking");
         }
         return;
       case "completed":

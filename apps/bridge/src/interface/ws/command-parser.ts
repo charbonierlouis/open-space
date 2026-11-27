@@ -1,5 +1,6 @@
 import { APP_COMMAND_TYPES, type AppCommandType } from "@open-space/shared/contracts";
 import {
+  ATTEMPT_ID_PATTERN,
   MODEL_ID_PATTERN,
   TOOL_NAME_PATTERN,
   type Id,
@@ -15,7 +16,10 @@ export type ParsedCommand =
   | { kind: "interrupt"; agentId: Id }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string };
 
-export type ParseResult = { ok: true; command: ParsedCommand } | { ok: false; error: string };
+export type ParseResult =
+  | { ok: true; command: ParsedCommand }
+  /** `taskId` : tâche visée par la commande invalide, lorsqu'elle est identifiable. */
+  | { ok: false; error: string; taskId?: Id };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -23,6 +27,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
+}
+
+function isAttemptId(value: unknown): value is string {
+  return typeof value === "string" && ATTEMPT_ID_PATTERN.test(value);
 }
 
 function isCommandType(value: unknown): value is AppCommandType {
@@ -95,7 +103,20 @@ export function parseAppCommand(raw: string): ParseResult {
       const spec = isNonEmptyString(data.workingDirectory)
         ? parseSessionSpec(data.agent, data.workingDirectory)
         : null;
-      if (!isNonEmptyString(data.taskId) || !spec || !isNonEmptyString(data.prompt)) {
+      // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
+      if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
+        return {
+          ok: false,
+          error: "task.assign : attemptId requis (1 à 64 caractères : lettres, chiffres, _ et -)",
+          taskId: data.taskId,
+        };
+      }
+      if (
+        !isNonEmptyString(data.taskId) ||
+        !isAttemptId(data.attemptId) ||
+        !spec ||
+        !isNonEmptyString(data.prompt)
+      ) {
         return {
           ok: false,
           error: "task.assign : taskId, agent, workingDirectory et prompt requis",
@@ -105,7 +126,7 @@ export function parseAppCommand(raw: string): ParseResult {
         ok: true,
         command: {
           kind: "assign",
-          command: { taskId: data.taskId, prompt: data.prompt, spec },
+          command: { taskId: data.taskId, attemptId: data.attemptId, prompt: data.prompt, spec },
         },
       };
     }
