@@ -56,8 +56,9 @@ export class RotatePairingCode {
     // Pendant un verrouillage, aucun code n'est tiré : on attend sa fin.
     const lockedUntil = desk.lockedUntil(now);
     if (lockedUntil !== null) {
+      // Une minuterie peut se déclencher ~1 ms avant la fin : on reprogramme sans ré-annoncer.
+      if (!this.lockAnnounced) display.showLocked(lockedUntil);
       this.lockAnnounced = true;
-      display.showLocked(lockedUntil);
       this.cancelTimer = scheduler.schedule(lockedUntil - now, () => this.rotate());
       return;
     }

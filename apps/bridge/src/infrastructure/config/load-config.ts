@@ -21,13 +21,13 @@ export interface BridgeConfig {
   maxConcurrentAgents: number;
 }
 
-/** Dossier racine par défaut des espaces de travail, relatif au dossier personnel. */
 /**
  * Longueur minimale d'un token personnalisé : plus court, l'app web le prendrait pour un code
  * d'appairage (6 caractères) et le token serait inutilisable.
  */
 export const MIN_CUSTOM_TOKEN_LENGTH = 16;
 
+/** Dossier racine par défaut des espaces de travail, relatif au dossier personnel. */
 export const DEFAULT_WORKSPACE_DIRNAME = "OpenSpace";
 
 /**
