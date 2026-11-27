@@ -1,0 +1,400 @@
+import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import type { TaskFailure } from "../domain/task";
+import {
+  BOARD_TABS_BELOW,
+  boardLayout,
+  clockLabel,
+  dropDecision,
+  reconcileOfficeFilter,
+  taskBoardView,
+  toActivityLine,
+  type BoardLive,
+  type CardView,
+} from "./task-board-view";
+
+const studio = officeFixture({ id: "a", name: "Studio Web" });
+const data = officeFixture({ id: "b", name: "Équipe Data", slot: { x: 1, y: 0 } });
+const rose = agentFixture({
+  id: "rose",
+  name: "Rose",
+  officeId: "a",
+  appearance: { color: "#e76f51" },
+});
+const camille = agentFixture({ id: "camille", name: "Camille", officeId: "a" });
+const basile = agentFixture({ id: "basile", name: "Basile", officeId: "b" });
+const agents = [rose, camille, basile];
+
+const offline: BoardLive = {
+  activities: {},
+  permissions: [],
+  disconnectedTaskIds: [],
+  linked: true,
+};
+const live = (override: Partial<BoardLive> = {}): BoardLive => ({ ...offline, ...override });
+
+const view = (
+  tasks: Parameters<typeof taskBoardView>[0]["tasks"],
+  options: { officeId?: string | null; live?: BoardLive } = {},
+) =>
+  taskBoardView({
+    tasks,
+    offices: [studio, data],
+    agents,
+    officeFilter: options.officeId ?? null,
+    live: options.live ?? offline,
+  });
+
+const card = (
+  tasks: Parameters<typeof view>[0],
+  id: string,
+  options?: Parameters<typeof view>[1],
+) =>
+  view(tasks, options)
+    .columns.flatMap((column) => column.cards)
+    .find((candidate) => candidate.id === id) as CardView;
+
+const idea = taskFixture({
+  id: "idea",
+  title: "Tarifs",
+  status: "backlog",
+  agentId: null,
+  officeId: "a",
+});
+const todo = (override = {}) =>
+  taskFixture({
+    id: "todo",
+    title: "Formulaire",
+    status: "todo",
+    agentId: "rose",
+    officeId: "a",
+    ...override,
+  });
+const running = (override = {}) =>
+  taskFixture({
+    id: "run",
+    title: "Accueil",
+    status: "in_progress",
+    agentId: "camille",
+    officeId: "a",
+    ...override,
+  });
+
+describe("taskBoardView : colonnes et nombres", () => {
+  it("cinq colonnes dans l'ordre, avec leurs libellés grand public", () => {
+    const { columns } = view([]);
+    expect(columns.map((column) => [column.status, column.title, column.subtitle])).toEqual([
+      ["backlog", "Backlog", "Idées à préparer"],
+      ["todo", "À faire", "Confiées, en attente"],
+      ["in_progress", "En cours", "Ils y travaillent"],
+      ["review", "À valider", "Résultat prêt"],
+      ["done", "Terminé", "Validé"],
+    ]);
+  });
+
+  it("compte les tâches par colonne et nomme chaque colonne pour les lecteurs d'écran", () => {
+    const { columns } = view([
+      idea,
+      taskFixture({ id: "i2", status: "backlog", agentId: null }),
+      todo(),
+    ]);
+    expect(columns.map((column) => column.count)).toEqual([2, 1, 0, 0, 0]);
+    expect(columns[0]?.label).toBe("Backlog, 2 tâches");
+    expect(columns[1]?.label).toBe("À faire, 1 tâche");
+    expect(columns[2]?.label).toBe("En cours, aucune tâche");
+  });
+
+  it("filtre par bureau : cartes et nombres suivent le filtre", () => {
+    const tasks = [idea, taskFixture({ id: "d", status: "backlog", agentId: null, officeId: "b" })];
+    const filtered = view(tasks, { officeId: "b" });
+    expect(filtered.columns[0]?.cards.map((c) => c.id)).toEqual(["d"]);
+    expect(filtered.columns[0]?.count).toBe(1);
+  });
+
+  it("puces de filtre : « Tous les bureaux » puis un bureau chacune, l'actif est pressé", () => {
+    expect(view([], { officeId: "b" }).filters).toEqual([
+      { officeId: null, label: "Tous les bureaux", pressed: false },
+      { officeId: "a", label: "Studio Web", pressed: false },
+      { officeId: "b", label: "Équipe Data", pressed: true },
+    ]);
+  });
+
+  it("pas de puces avec un seul bureau (filtre inutile)", () => {
+    const one = taskBoardView({
+      tasks: [],
+      offices: [studio],
+      agents,
+      officeFilter: null,
+      live: offline,
+    });
+    expect(one.filters).toEqual([]);
+  });
+
+  it("trie : Backlog et À faire par ancienneté, Terminé du plus récent au plus ancien", () => {
+    const { columns } = view([
+      taskFixture({ id: "b2", status: "backlog", agentId: null, createdAt: 20 }),
+      taskFixture({ id: "b1", status: "backlog", agentId: null, createdAt: 10 }),
+      taskFixture({ id: "d1", status: "done", updatedAt: 100 }),
+      taskFixture({ id: "d2", status: "done", updatedAt: 200 }),
+    ]);
+    expect(columns[0]?.cards.map((c) => c.id)).toEqual(["b1", "b2"]);
+    expect(columns[4]?.cards.map((c) => c.id)).toEqual(["d2", "d1"]);
+  });
+
+  it("une tâche d'un bureau inconnu garde une carte (nom de bureau vide, pas de plantage)", () => {
+    expect(card([taskFixture({ id: "x", officeId: "disparu" })], "x").officeName).toBe("");
+  });
+});
+
+describe("taskBoardView : carte du Backlog et de À faire", () => {
+  it("Backlog : « Confier à… », modifier, supprimer ; déplaçable ; aucun agent", () => {
+    const c = card([idea], "idea");
+    expect(c).toMatchObject({ officeName: "Studio Web", agent: null, line: null, draggable: true });
+    expect(c.actions).toMatchObject({ assign: true, edit: true, remove: true, unassign: false });
+  });
+
+  it("À faire : l'agent apparaît (initiale, couleur), « Retirer l'agent » remplace « Confier à… »", () => {
+    const c = card([todo()], "todo");
+    expect(c.agent).toMatchObject({ name: "Rose", initial: "R", color: "#e76f51" });
+    expect(c.actions).toMatchObject({ unassign: true, assign: false, edit: true });
+  });
+
+  it("« Démarre dès que Rose a fini » quand l'agent travaille déjà", () => {
+    const c = card([todo(), running({ agentId: "rose", id: "r" })], "todo");
+    expect(c.line).toEqual({ tone: "info", text: "Démarre dès que Rose a fini" });
+  });
+
+  it("« Démarre dès que Rose a fini » aussi quand une tâche plus ancienne attend Rose", () => {
+    const c = card(
+      [todo({ id: "t-new", createdAt: 5 }), todo({ id: "t-old", createdAt: 1 })],
+      "t-new",
+    );
+    expect(c.line?.text).toBe("Démarre dès que Rose a fini");
+    expect(
+      card([todo({ id: "t-new", createdAt: 5 }), todo({ id: "t-old", createdAt: 1 })], "t-old").line
+        ?.text,
+    ).toBe("Démarre dans un instant");
+  });
+
+  it("« En attente : ordinateur à relier » quand l'ordinateur n'est pas relié", () => {
+    const c = card([todo()], "todo", { live: live({ linked: false }) });
+    expect(c.line).toEqual({ tone: "warning", text: "En attente : ordinateur à relier" });
+  });
+
+  it("relié et agent libre : « Démarre dans un instant »", () => {
+    expect(card([todo()], "todo").line?.text).toBe("Démarre dans un instant");
+  });
+});
+
+describe("taskBoardView : carte En cours", () => {
+  it("affiche l'activité en direct de l'agent pour cette tâche", () => {
+    const c = card([running()], "run", {
+      live: live({
+        activities: { camille: { agentId: "camille", taskId: "run", activity: "editing" } },
+      }),
+    });
+    expect(c.line).toEqual({ tone: "live", text: "Écrit du code…" });
+  });
+
+  it("ignore l'activité d'une autre tâche du même agent", () => {
+    const c = card([running()], "run", {
+      live: live({
+        activities: { camille: { agentId: "camille", taskId: "autre", activity: "editing" } },
+      }),
+    });
+    expect(c.line).toEqual({ tone: "live", text: "Au travail…" });
+  });
+
+  it("« ✋ Attend votre accord » quand une demande de permission attend pour la tâche", () => {
+    const c = card([running()], "run", {
+      live: live({ permissions: [{ agentId: "camille", taskId: "run" }] }),
+    });
+    expect(c.line).toEqual({ tone: "waiting", text: "✋ Attend votre accord" });
+  });
+
+  it("« Ordinateur déconnecté » l'emporte sur l'activité, avec « Remettre à faire »", () => {
+    const c = card([running()], "run", {
+      live: live({
+        linked: false,
+        disconnectedTaskIds: ["run"],
+        activities: { camille: { agentId: "camille", taskId: "run", activity: "reading" } },
+      }),
+    });
+    expect(c.line).toEqual({ tone: "alert", text: "Ordinateur déconnecté" });
+    expect(c.actions.reset).toBe(true);
+  });
+
+  it("« Remettre à faire » est proposé (menu) sur toute tâche en cours, jamais ailleurs", () => {
+    expect(card([running()], "run").actions).toMatchObject({
+      reset: true,
+      remove: false,
+      edit: false,
+    });
+    expect(card([idea], "idea").actions.reset).toBe(false);
+  });
+});
+
+describe("taskBoardView : étiquettes d'activité", () => {
+  it.each([
+    ["thinking", "Réfléchit…"],
+    ["reading", "Lit les fichiers…"],
+    ["editing", "Écrit du code…"],
+    ["running_command", "Lance une commande…"],
+    ["waiting_permission", "✋ Attend votre accord"],
+    ["idle", "Au travail…"],
+    ["done", "Termine…"],
+    ["error", "Rencontre un problème…"],
+  ] as const)("%s → %s", (activity, text) => {
+    expect(toActivityLine(activity).text).toBe(text);
+  });
+});
+
+describe("taskBoardView : motifs d'échec lisibles et « Relancer »", () => {
+  const failed = (failure: TaskFailure) => card([todo({ failure })], "todo");
+
+  it("échec : motif en mots simples et « Relancer »", () => {
+    const c = failed({ kind: "failed", reason: "max_turns", message: "max" });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "S'est arrêté : trop d'étapes sans conclure.",
+    });
+    expect(c.actions.retry).toBe(true);
+  });
+
+  it("interrompue et erreur d'exécution", () => {
+    expect(failed({ kind: "failed", reason: "interrupted", message: "" }).line?.text).toBe(
+      "Interrompue avant la fin.",
+    );
+    expect(failed({ kind: "failed", reason: "execution_error", message: "boom" }).line?.text).toBe(
+      "Un problème est survenu pendant le travail.",
+    );
+  });
+
+  it("refus passager (agent occupé) : nouvel essai automatique, pas de « Relancer »", () => {
+    const c = failed({ kind: "rejected", reason: "agent_busy", message: "occupé" });
+    expect(c.line).toEqual({
+      tone: "info",
+      text: "Rose est occupé(e) : nouvel essai automatique.",
+    });
+    expect(c.actions.retry).toBe(false);
+  });
+
+  it("refus passager (trop d'agents au travail)", () => {
+    expect(failed({ kind: "rejected", reason: "capacity_reached", message: "" }).line?.text).toBe(
+      "Trop d'agents au travail : nouvel essai automatique.",
+    );
+  });
+
+  it("refus bloquant (dossier introuvable) : « Relancer » proposé", () => {
+    const c = failed({ kind: "rejected", reason: "invalid_working_directory", message: "x" });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "Dossier du projet introuvable : vérifiez le bureau.",
+    });
+    expect(c.actions.retry).toBe(true);
+  });
+
+  it("session perdue : explication et « Relancer »", () => {
+    const c = failed({ kind: "lost", message: "perdu" });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "La session a été perdue (ordinateur déconnecté).",
+    });
+    expect(c.actions.retry).toBe(true);
+  });
+
+  it("tourne déjà sur l'ordinateur : attente, pas de « Relancer »", () => {
+    const c = failed({ kind: "running_elsewhere", message: "", since: 1 });
+    expect(c.line).toEqual({
+      tone: "warning",
+      text: "Tourne déjà sur l'ordinateur : en attente de sa fin.",
+    });
+    expect(c.actions.retry).toBe(false);
+  });
+
+  it("le motif d'échec l'emporte sur « ordinateur à relier »", () => {
+    const c = card([todo({ failure: { kind: "lost", message: "" } })], "todo", {
+      live: live({ linked: false }),
+    });
+    expect(c.line?.tone).toBe("alert");
+  });
+});
+
+describe("taskBoardView : À valider et Terminé", () => {
+  const review = taskFixture({
+    id: "rev",
+    status: "review",
+    agentId: "rose",
+    officeId: "a",
+    result: "Fait",
+  });
+
+  it("À valider : « Voir le résultat », pas de glisser-déposer", () => {
+    const c = card([review], "rev");
+    expect(c.actions.viewResult).toBe(true);
+    expect(c.draggable).toBe(false);
+  });
+
+  it("Terminé : atténuée, avec l'heure de fin", () => {
+    const at = new Date(2026, 0, 5, 10, 12).getTime();
+    const c = card(
+      [taskFixture({ id: "d", status: "done", agentId: "rose", officeId: "a", updatedAt: at })],
+      "d",
+    );
+    expect(c.dimmed).toBe(true);
+    expect(c.doneAt).toBe("10 h 12");
+    expect(c.actions).toMatchObject({ remove: true, viewResult: false, edit: false });
+  });
+
+  it("les autres colonnes ne sont pas atténuées", () => {
+    expect(card([idea], "idea")).toMatchObject({ dimmed: false, doneAt: null });
+  });
+});
+
+describe("clockLabel : heure du jour en français", () => {
+  it("« 9 h 40 » et « 10 h 05 » (minutes sur deux chiffres)", () => {
+    expect(clockLabel(new Date(2026, 0, 5, 9, 40).getTime())).toBe("9 h 40");
+    expect(clockLabel(new Date(2026, 0, 5, 10, 5).getTime())).toBe("10 h 05");
+  });
+});
+
+describe("dropDecision : où une carte peut être déposée", () => {
+  it("Backlog → À faire : choisir l'agent", () => {
+    expect(dropDecision("backlog", "todo")).toEqual({ kind: "choose-agent" });
+  });
+
+  it("À faire → Backlog : retirer l'agent", () => {
+    expect(dropDecision("todo", "backlog")).toEqual({ kind: "unassign" });
+  });
+
+  it("même colonne : rien", () => {
+    expect(dropDecision("todo", "todo")).toEqual({ kind: "ignore" });
+  });
+
+  it("toute autre colonne est refusée avec une explication", () => {
+    expect(dropDecision("backlog", "done")).toEqual({
+      kind: "refused",
+      message:
+        "Une carte ne se déplace que du Backlog vers « À faire » (pour la confier) ou en sens inverse. Le reste suit le travail des agents.",
+    });
+    expect(dropDecision("in_progress", "todo").kind).toBe("refused");
+  });
+});
+
+describe("reconcileOfficeFilter : le bureau filtré a disparu", () => {
+  it("garde le filtre d'un bureau présent, l'oublie sinon", () => {
+    expect(reconcileOfficeFilter("a", [studio, data])).toBe("a");
+    expect(reconcileOfficeFilter("zzz", [studio, data])).toBeNull();
+    expect(reconcileOfficeFilter(null, [studio])).toBeNull();
+  });
+});
+
+describe("boardLayout : onglets sous 820 px", () => {
+  it("colonnes à partir de 820 px, onglets en dessous", () => {
+    expect(BOARD_TABS_BELOW).toBe(820);
+    expect(boardLayout(1280)).toBe("columns");
+    expect(boardLayout(820)).toBe("columns");
+    expect(boardLayout(819)).toBe("tabs");
+    expect(boardLayout(390)).toBe("tabs");
+  });
+});

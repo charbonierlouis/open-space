@@ -40,6 +40,7 @@ type Reply<T> = Result<T, OrganisationApiFailure>;
 export class ControllableOrganisationApi implements OrganisationApi {
   private readonly officeReads: Deferred<Reply<readonly Office[]>>[] = [];
   private readonly agentReads: Deferred<Reply<readonly Agent[]>>[] = [];
+  private readonly taskReads: Deferred<Reply<readonly TaskView[]>>[] = [];
   private readonly creations: Deferred<Reply<Office>>[] = [];
   private readonly updates: Deferred<Reply<Office>>[] = [];
   private readonly closings: Deferred<Reply<void>>[] = [];
@@ -98,7 +99,7 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return this.relays.length;
   }
 
-  /** Nombre d'appels de tâche (liste, création, modification, affectation, statut, suppression). */
+  /** Nombre d'appels de tâche (création, modification, affectation, statut, suppression ; la lecture est celle d'un chargement). */
   get taskCallCount(): number {
     return this.taskCalls.length;
   }
@@ -118,8 +119,11 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise as Promise<Reply<T>>;
   }
 
+  /** La lecture des tâches fait partie d'un chargement : `settleLoad` / `failLoad` la terminent. */
   listTasks(): Promise<Reply<readonly TaskView[]>> {
-    return this.taskCall("listTasks");
+    const call = deferred<Reply<readonly TaskView[]>>();
+    this.taskReads.push(call);
+    return call.promise;
   }
 
   createTask(request: TaskCreationRequest): Promise<Reply<TaskView>> {
@@ -288,15 +292,22 @@ export class ControllableOrganisationApi implements OrganisationApi {
   }
 
   /** Termine le chargement n° `index` avec ces données. */
-  settleLoad(index: number, offices: readonly Office[], agents: readonly Agent[] = []): void {
+  settleLoad(
+    index: number,
+    offices: readonly Office[],
+    agents: readonly Agent[] = [],
+    tasks: readonly TaskView[] = [],
+  ): void {
     this.officeReads[index]!.resolve(ok(offices));
     this.agentReads[index]!.resolve(ok(agents));
+    this.taskReads[index]!.resolve(ok(tasks));
   }
 
   /** Fait échouer le chargement n° `index` (API indisponible). */
   failLoad(index: number): void {
     this.officeReads[index]!.resolve(err({ kind: "unavailable" }));
     this.agentReads[index]!.resolve(err({ kind: "unavailable" }));
+    this.taskReads[index]!.resolve(err({ kind: "unavailable" }));
   }
 
   settleCreation(index: number, office: Office): void {

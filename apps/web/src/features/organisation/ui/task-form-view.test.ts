@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { officeFixture } from "../../../testing/organisation-fixtures";
+import {
+  TASK_DESCRIPTION_MAX,
+  TASK_TITLE_MAX,
+  checkTaskForm,
+  defaultOfficeId,
+  feedbackCount,
+  taskResultView,
+} from "./task-form-view";
+import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
+
+const a = officeFixture({ id: "a", name: "Studio Web" });
+const b = officeFixture({ id: "b", name: "Data", slot: { x: 1, y: 0 } });
+
+describe("checkTaskForm : validation alignée sur le domaine", () => {
+  it("accepte un titre et une description valides (titre rogné)", () => {
+    expect(
+      checkTaskForm({ title: " Tarifs ", description: "Trois colonnes", officeId: "a" }),
+    ).toEqual({
+      ok: true,
+      value: { title: "Tarifs", description: "Trois colonnes", officeId: "a" },
+    });
+  });
+
+  it("refuse un titre vide avec le message du domaine", () => {
+    const result = checkTaskForm({ title: " ", description: "", officeId: "a" });
+    expect(result).toEqual({
+      ok: false,
+      errors: { title: "Le titre doit contenir de 1 à 200 caractères." },
+    });
+  });
+
+  it("refuse un titre trop long et une description trop longue", () => {
+    const result = checkTaskForm({
+      title: "x".repeat(TASK_TITLE_MAX + 1),
+      description: "y".repeat(TASK_DESCRIPTION_MAX + 1),
+      officeId: "a",
+    });
+    expect(result.ok).toBe(false);
+    expect(!result.ok && Object.keys(result.errors)).toEqual(["title", "description"]);
+  });
+
+  it("refuse l'absence de bureau", () => {
+    expect(checkTaskForm({ title: "T", description: "", officeId: "" })).toEqual({
+      ok: false,
+      errors: { officeId: "Choisissez un bureau." },
+    });
+  });
+
+  it("expose les bornes du domaine", () => {
+    expect([TASK_TITLE_MAX, TASK_DESCRIPTION_MAX]).toEqual([200, 20_000]);
+  });
+});
+
+describe("defaultOfficeId : bureau proposé à la création", () => {
+  it("le filtre du tableau d'abord, puis le bureau ciblé, puis le premier", () => {
+    expect(defaultOfficeId([a, b], "b", "a")).toBe("b");
+    expect(defaultOfficeId([a, b], null, "b")).toBe("b");
+    expect(defaultOfficeId([a, b], null, null)).toBe("a");
+    expect(defaultOfficeId([a, b], "zzz", "yyy")).toBe("a");
+    expect(defaultOfficeId([], null, null)).toBe("");
+  });
+});
+
+describe("taskResultView : fenêtre « Voir le résultat »", () => {
+  const rose = agentFixture({ id: "rose", name: "Rose", officeId: "a" });
+  const at = new Date(2026, 0, 5, 11, 5).getTime();
+  const review = taskFixture({
+    id: "t",
+    title: "Relire les mentions légales",
+    status: "review",
+    agentId: "rose",
+    officeId: "a",
+    result: "J'ai relu la page.\n- fichier modifié",
+    updatedAt: at,
+    usage: {
+      inputTokens: 1,
+      outputTokens: 1,
+      cacheReadInputTokens: 0,
+      cacheCreationInputTokens: 0,
+      costUsd: 0,
+      durationMs: 12 * 60_000,
+      numTurns: 3,
+    },
+  });
+
+  it("agent, heure de fin, durée et libellés", () => {
+    expect(taskResultView(review, rose)).toMatchObject({
+      title: "Relire les mentions légales",
+      byline: "Rose a terminé à 11 h 05 · 12 min de travail",
+      resultHeading: "Ce que Rose a fait",
+      commentLabel: "Un commentaire pour Rose (si vous redemandez)",
+      truncatedNote: null,
+    });
+  });
+
+  it("le résultat reste du texte brut, tel quel (jamais interprété)", () => {
+    const hostile = { ...review, result: "<img src=x onerror=alert(1)> **gras**" };
+    expect(taskResultView(hostile, rose).text).toBe("<img src=x onerror=alert(1)> **gras**");
+  });
+
+  it("signale un résultat tronqué", () => {
+    expect(taskResultView({ ...review, resultTruncated: true }, rose).truncatedNote).toBe(
+      "Le résultat était trop long : la fin a été coupée.",
+    );
+  });
+
+  it("sans résultat ni durée ni agent : formulations neutres", () => {
+    const bare = { ...review, result: null, usage: null };
+    expect(taskResultView(bare, null)).toMatchObject({
+      byline: "Terminé à 11 h 05",
+      text: "L'agent n'a pas laissé de compte rendu.",
+      resultHeading: "Ce que l'agent a fait",
+      commentLabel: "Un commentaire pour l'agent (si vous redemandez)",
+    });
+  });
+
+  it("durée : moins d'une minute, minutes, heures", () => {
+    const withDuration = (durationMs: number) =>
+      taskResultView({ ...review, usage: { ...review.usage!, durationMs } }, rose).byline;
+    expect(withDuration(20_000)).toBe("Rose a terminé à 11 h 05 · moins d'une minute de travail");
+    expect(withDuration(65 * 60_000)).toBe("Rose a terminé à 11 h 05 · 1 h 05 de travail");
+  });
+
+  it("compteur du commentaire (limite du domaine)", () => {
+    expect(feedbackCount("abc")).toEqual({ text: "3 / 2000", over: false });
+    expect(feedbackCount("x".repeat(2001)).over).toBe(true);
+  });
+});

@@ -337,22 +337,19 @@ describe("ControllableOrganisationApi : tâches (#10)", () => {
     const task = { ...taskFixture(), status: "backlog" as const, agentId: null };
     const { attempt: _attempt, ...view } = task;
     void _attempt;
-    const listing = api.listTasks();
     const creation = api.createTask({ officeId: "o1", title: "T", description: "" });
     const assignment = api.assignTask("t", "a");
     const unassignment = api.unassignTask("t");
     const update = api.updateTask("t", { title: "x" });
     const change = api.changeTaskStatus("t", { action: "approve" });
     const deletion = api.deleteTask("t");
-    expect(api.taskCallCount).toBe(7);
-    api.settleTaskCall(0, [view]);
+    expect(api.taskCallCount).toBe(6);
+    api.settleTaskCall(0, view);
     api.settleTaskCall(1, view);
-    api.settleTaskCall(2, view);
-    api.failTaskCall(3, { kind: "unavailable" });
+    api.failTaskCall(2, { kind: "unavailable" });
+    api.settleTaskCall(3, view);
     api.settleTaskCall(4, view);
-    api.settleTaskCall(5, view);
-    api.settleTaskCall(6, undefined);
-    expect(await listing).toEqual({ ok: true, value: [view] });
+    api.settleTaskCall(5, undefined);
     expect(await creation).toEqual({ ok: true, value: view });
     expect(await assignment).toEqual({ ok: true, value: view });
     expect(await unassignment).toEqual({ ok: false, error: { kind: "unavailable" } });
@@ -360,7 +357,6 @@ describe("ControllableOrganisationApi : tâches (#10)", () => {
     expect(await change).toEqual({ ok: true, value: view });
     expect(await deletion).toEqual({ ok: true, value: undefined });
     expect(api.taskRequests.map((request) => request.method)).toEqual([
-      "listTasks",
       "createTask",
       "assignTask",
       "unassignTask",

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { TaskUsage } from "@open-space/shared/domain";
 import type { Result } from "./result";
 import {
+  MAX_TASK_DESCRIPTION_LENGTH,
   MAX_TASK_RESULT_LENGTH,
+  MAX_TASK_TITLE_LENGTH,
   approveTask,
   assignTask,
   completeTask,
@@ -24,6 +26,7 @@ import {
   resetTask,
   startTask,
   updateTask,
+  validateTaskDraft,
   type Task,
 } from "./task";
 
@@ -890,5 +893,39 @@ describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
     it("une tâche à faire ordinaire n'est jamais perdue", () => {
       expect(isSessionLost(base(), [], 1_000_000)).toBe(false);
     });
+  });
+});
+
+describe("validateTaskDraft : saisie d'une tâche (même règle que la création)", () => {
+  it("rogne le titre et garde la description telle quelle", () => {
+    expect(validateTaskDraft({ title: "  Page Tarifs  ", description: " détail " })).toEqual({
+      ok: true,
+      value: { title: "Page Tarifs", description: " détail " },
+    });
+  });
+
+  it("refuse un titre vide ou fait d'espaces", () => {
+    const result = validateTaskDraft({ title: "   ", description: "" });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "title" } });
+  });
+
+  it("refuse un titre trop long, accepte la borne", () => {
+    expect(
+      validateTaskDraft({ title: "x".repeat(MAX_TASK_TITLE_LENGTH + 1), description: "" }).ok,
+    ).toBe(false);
+    expect(
+      validateTaskDraft({ title: "x".repeat(MAX_TASK_TITLE_LENGTH), description: "" }).ok,
+    ).toBe(true);
+  });
+
+  it("refuse une description trop longue, accepte la borne", () => {
+    const tooLong = validateTaskDraft({
+      title: "T",
+      description: "x".repeat(MAX_TASK_DESCRIPTION_LENGTH + 1),
+    });
+    expect(tooLong).toMatchObject({ ok: false, error: { field: "description" } });
+    expect(
+      validateTaskDraft({ title: "T", description: "x".repeat(MAX_TASK_DESCRIPTION_LENGTH) }).ok,
+    ).toBe(true);
   });
 });
