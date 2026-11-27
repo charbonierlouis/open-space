@@ -13,7 +13,7 @@ const spec = (agentId: string): SessionSpec => ({
 
 /** Démarre une session dans le pool (seule voie de création d'une session). */
 const start = (pool: SessionPool, agentId: string, taskId: string) =>
-  pool.start(taskId, spec(agentId));
+  pool.start(taskId, `at-${taskId}`, spec(agentId));
 
 describe("AgentSession", () => {
   it("expose l'agent et la tâche, et n'est pas terminée au départ", () => {
@@ -29,6 +29,28 @@ describe("AgentSession", () => {
     expect(pool.finish(s)).toBe(true);
     expect(pool.finish(s)).toBe(false);
     expect(s.finished).toBe(true);
+  });
+
+  it("porte l'attemptId de la tentative", () => {
+    expect(start(new SessionPool(2), "a1", "t1").attemptId).toBe("at-t1");
+  });
+
+  it("démarre en thinking, sans détail", () => {
+    const s = start(new SessionPool(2), "a1", "t1");
+    expect(s.activity).toBe("thinking");
+    expect(s.activityDetail).toBeUndefined();
+  });
+
+  it("retient sa dernière activité et son détail ; un changement sans détail l'efface", () => {
+    const s = start(new SessionPool(2), "a1", "t1");
+    s.noteActivity("reading", "Lit a.ts");
+    expect([s.activity, s.activityDetail]).toEqual(["reading", "Lit a.ts"]);
+    s.noteActivity("thinking");
+    expect([s.activity, s.activityDetail]).toEqual(["thinking", undefined]);
+  });
+
+  it("expose la capacité du pool", () => {
+    expect(new SessionPool(4).capacity).toBe(4);
   });
 
   it("n'expose aucune méthode pour se terminer soi-même", () => {
@@ -157,9 +179,9 @@ describe("SessionPool — invariants", () => {
   it("start refuse (lève) ce qu'admit refuserait, avec le même message", () => {
     const pool = new SessionPool(1);
     start(pool, "a1", "t1");
-    expect(() => pool.start("t1", spec("a2"))).toThrow("la tâche t1 est déjà en cours");
-    expect(() => pool.start("t2", spec("a1"))).toThrow("l'agent a1 exécute déjà une tâche");
-    expect(() => pool.start("t2", spec("a2"))).toThrow(
+    expect(() => pool.start("t1", "x", spec("a2"))).toThrow("la tâche t1 est déjà en cours");
+    expect(() => pool.start("t2", "x", spec("a1"))).toThrow("l'agent a1 exécute déjà une tâche");
+    expect(() => pool.start("t2", "x", spec("a2"))).toThrow(
       "limite de 1 agent(s) simultané(s) atteinte",
     );
     expect(pool.activeCount).toBe(1);
@@ -168,7 +190,7 @@ describe("SessionPool — invariants", () => {
   it("start refuse pendant l'arrêt du bridge", () => {
     const pool = new SessionPool(2);
     pool.beginClosing();
-    expect(() => pool.start("t1", spec("a1"))).toThrow("bridge en cours d'arrêt");
+    expect(() => pool.start("t1", "x", spec("a1"))).toThrow("bridge en cours d'arrêt");
     expect(pool.activeCount).toBe(0);
   });
 
@@ -177,7 +199,7 @@ describe("SessionPool — invariants", () => {
     const s = start(pool, "a1", "t1");
     pool.finish(s);
     pool.markStopping(s);
-    expect(() => pool.start("t2", spec("a1"))).toThrow("termine encore sa tâche précédente");
+    expect(() => pool.start("t2", "x", spec("a1"))).toThrow("termine encore sa tâche précédente");
   });
 
   it("markStopping exige une session terminée", () => {

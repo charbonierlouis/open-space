@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DomainEvent } from "../domain/events";
 import { RecordingEventPublisher } from "../testing/recording-event-publisher";
 import { assignCommand, createHarness } from "../testing/session-harness";
@@ -33,7 +33,11 @@ class RecordingConnection extends RecordingEventPublisher implements ConnectionT
 function setup() {
   const h = createHarness();
   const secrets = new FakeSecrets();
-  const authenticate = new AuthenticateConnection(secrets, h.core.replayPendingPermissions);
+  const authenticate = new AuthenticateConnection(
+    secrets,
+    h.core.snapshotSessions,
+    h.core.replayPendingPermissions,
+  );
   return { h, secrets, authenticate };
 }
 
@@ -41,11 +45,11 @@ const hello = (token = "tok", protocolVersion: number = PROTOCOL_VERSION) =>
   ({ kind: "hello", protocolVersion, token }) as const;
 
 describe("AuthenticateConnection", () => {
-  it("accepte un app.hello valide : renvoie null et accepte la connexion", () => {
+  it("accepte un app.hello valide : renvoie null, accepte la connexion puis envoie l'instantané", () => {
     const { authenticate } = setup();
     const connection = new RecordingConnection();
     expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
-    expect(connection.log).toEqual(["accept"]);
+    expect(connection.log).toEqual(["accept", "SessionsSnapshot"]);
   });
 
   it("refuse tout autre message : invalid_message, sans comparer le token", () => {
@@ -91,7 +95,49 @@ describe("AuthenticateConnection", () => {
 
     expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
 
-    expect(connection.log).toEqual(["accept", "AgentActivityChanged", "PermissionRequested"]);
+    expect(connection.log).toEqual([
+      "accept",
+      "SessionsSnapshot",
+      "AgentActivityChanged",
+      "PermissionRequested",
+    ]);
     expect(h.publisher.events).toHaveLength(published);
+  });
+
+  it("l'instantané reflète les sessions en cours, les fins récentes et la capacité, pour cette connexion seulement", async () => {
+    const { h, authenticate } = setup();
+    h.core.assignTask.execute(assignCommand({ taskId: "t0", attemptId: "old" }));
+    h.launcher.launches[0]!.push({ kind: "failed", reason: "execution_error", message: "m" });
+    await vi.waitFor(() => expect(h.core.activeCount).toBe(0));
+    h.core.assignTask.execute(assignCommand({ taskId: "t1", attemptId: "cur" }));
+    const published = h.publisher.events.length;
+    const connection = new RecordingConnection();
+
+    expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
+
+    expect(connection.ofKind("SessionsSnapshot")).toEqual([
+      {
+        kind: "SessionsSnapshot",
+        capacity: 3,
+        running: [{ taskId: "t1", agentId: "a1", attemptId: "cur", activity: "thinking" }],
+        finished: [expect.objectContaining({ kind: "TaskFailed", attemptId: "old" })],
+      },
+    ]);
+    expect(h.publisher.events).toHaveLength(published);
+  });
+
+  it("refus : aucun instantané n'est émis avant l'authentification", () => {
+    const { h, authenticate } = setup();
+    h.core.assignTask.execute(assignCommand());
+    for (const attempt of [
+      { kind: "other" } as const,
+      hello("faux"),
+      hello("tok", PROTOCOL_VERSION + 1),
+    ]) {
+      const connection = new RecordingConnection();
+      expect(authenticate.execute(attempt, "tok", connection)).not.toBeNull();
+      expect(connection.ofKind("SessionsSnapshot")).toEqual([]);
+      expect(connection.log).toEqual([]);
+    }
   });
 });
