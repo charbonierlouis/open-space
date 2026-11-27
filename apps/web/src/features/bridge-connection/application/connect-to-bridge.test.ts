@@ -58,4 +58,43 @@ describe("ConnectToBridge", () => {
     expect(first.closed).toBe(true);
     expect(transport.connections).toHaveLength(2);
   });
+
+  describe("avec un code d'appairage", () => {
+    const pair = () => {
+      const issued: string[] = [];
+      const result = connectToBridge.execute("k7m-4qx", 4400, (token) => issued.push(token));
+      return { result, issued };
+    };
+
+    it("enregistre le port tout de suite, pas le code, et envoie le code normalisé", () => {
+      const { result } = pair();
+      expect(result).toEqual({ port: 4400, token: null });
+      expect(store.saved).toEqual({ token: "", port: 4400 });
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Pair", code: "K7M4QX" }]);
+    });
+
+    it("enregistre le token (avec le port) à la réception de paired, et prévient l'appelant", () => {
+      const { issued } = pair();
+      transport.last.open();
+      transport.last.receive({ type: "hello", protocolVersion: 5, bridgeVersion: "1" });
+      transport.last.receive({ type: "paired", token: "tok-emis" });
+      expect(store.saved).toEqual({ token: "tok-emis", port: 4400 });
+      expect(issued).toEqual(["tok-emis"]);
+    });
+
+    it("ne stocke jamais le code, même après refus", () => {
+      pair();
+      transport.last.open();
+      transport.last.serverClose(4005);
+      expect(JSON.stringify(store.saved)).not.toContain("K7M4QX");
+      expect(store.saved.token).toBe("");
+    });
+
+    it("ne stocke aucun token tant que paired n'est pas reçu", () => {
+      pair();
+      transport.last.open();
+      expect(store.saved.token).toBe("");
+    });
+  });
 });

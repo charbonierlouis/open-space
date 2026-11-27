@@ -5,6 +5,7 @@ import {
 } from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
 import { FATAL_CLOSE_CODES } from "../domain/connection-state";
+import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import { toAppCommand, toConnectionSignal } from "./protocol-mapper";
 
 describe("toAppCommand", () => {
@@ -13,6 +14,16 @@ describe("toAppCommand", () => {
       type: "app.hello",
       protocolVersion: PROTOCOL_VERSION,
       token: "tok",
+    });
+  });
+});
+
+describe("toAppCommand (Pair)", () => {
+  it("traduit Pair en app.pair avec la version du protocole", () => {
+    expect(toAppCommand({ type: "Pair", code: "K7M4QX" })).toEqual({
+      type: "app.pair",
+      protocolVersion: PROTOCOL_VERSION,
+      code: "K7M4QX",
     });
   });
 });
@@ -50,6 +61,24 @@ describe("toConnectionSignal", () => {
     });
   });
 
+  it("bridge.paired -> paired", () => {
+    expect(toConnectionSignal({ type: "bridge.paired", token: "tok" })).toEqual({
+      type: "paired",
+      token: "tok",
+    });
+  });
+
+  it.each([
+    ["vide", ""],
+    ["absent", undefined],
+    ["non textuel", 42],
+    ["trop long", "a".repeat(MAX_TOKEN_BYTES)],
+  ])("bridge.paired au token invalide (%s) est ignoré", (_name, token) => {
+    expect(
+      toConnectionSignal({ type: "bridge.paired", token } as unknown as BridgeEvent),
+    ).toBeNull();
+  });
+
   it("les autres événements ne sont pas des signaux de connexion", () => {
     expect(
       toConnectionSignal({ type: "agent.status", agentId: "a", activity: "idle" } as BridgeEvent),
@@ -58,10 +87,25 @@ describe("toConnectionSignal", () => {
 });
 
 describe("codes de fermeture fatals du domaine", () => {
-  it("restent identiques à BRIDGE_CLOSE_CODES du protocole", () => {
-    expect(FATAL_CLOSE_CODES).toEqual({
-      [BRIDGE_CLOSE_CODES.invalid_token]: "invalid_token",
-      [BRIDGE_CLOSE_CODES.protocol_mismatch]: "protocol_mismatch",
-    });
+  /** Refus que l'utilisateur doit corriger : pas de reconnexion automatique (voir protocol.ts). */
+  const FATAL_REASONS = ["invalid_token", "protocol_mismatch", "invalid_code", "too_many_attempts"];
+
+  it("couvrent exactement les refus fatals de BRIDGE_CLOSE_CODES, avec les mêmes codes", () => {
+    const fatal = Object.entries(BRIDGE_CLOSE_CODES).filter(([reason]) =>
+      FATAL_REASONS.includes(reason),
+    );
+    expect(fatal).toHaveLength(FATAL_REASONS.length);
+    expect(FATAL_CLOSE_CODES).toEqual(Object.fromEntries(fatal.map(([r, code]) => [code, r])));
+  });
+
+  it("aucun autre code du protocole n'est fatal (délai de poignée de main, message invalide)", () => {
+    for (const [reason, code] of Object.entries(BRIDGE_CLOSE_CODES)) {
+      if (!FATAL_REASONS.includes(reason)) expect(FATAL_CLOSE_CODES[code]).toBeUndefined();
+    }
+  });
+
+  it("chaque raison du protocole est classée (aucun nouveau code oublié)", () => {
+    const known = [...FATAL_REASONS, "handshake_timeout", "invalid_message"].sort();
+    expect(Object.keys(BRIDGE_CLOSE_CODES).sort()).toEqual(known);
   });
 });

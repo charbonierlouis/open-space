@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TOKEN_BYTES, createPairing, isTokenTooLong, isValidPort } from "./pairing";
+import {
+  MAX_TOKEN_BYTES,
+  createPairing,
+  isTokenTooLong,
+  isValidPort,
+  parsePairingInput,
+} from "./pairing";
 
 describe("isValidPort", () => {
   it.each([1, 80, 4317, 65535])("accepte %i", (port) => {
@@ -58,5 +64,45 @@ describe("longueur du token (octets UTF-8 une fois encodé en JSON, comme dans a
   it("createPairing refuse un token trop long", () => {
     expect(createPairing(`${atLimit}a`, 4317)).toBeNull();
     expect(createPairing(atLimit, 4317)).not.toBeNull();
+  });
+});
+
+describe("parsePairingInput", () => {
+  it.each([
+    ["K7M-4QX", "K7M4QX"],
+    ["k7m-4qx", "K7M4QX"],
+    ["K7M 4QX", "K7M4QX"],
+    ["  k7m4qx \n", "K7M4QX"],
+    ["K7M - 4QX", "K7M4QX"],
+  ])("reconnaît le code %j", (raw, code) => {
+    expect(parsePairingInput(raw)).toEqual({ kind: "code", code });
+  });
+
+  it("corrige les confusions : O devient 0, I et L deviennent 1", () => {
+    expect(parsePairingInput("OIL-OIL")).toEqual({ kind: "code", code: "011011" });
+    expect(parsePairingInput("o1l-k7m")).toEqual({ kind: "code", code: "011K7M" });
+  });
+
+  it("un long code (token) reste un token, rogné", () => {
+    const token = "Ab0_-Ab0_-Ab0_-Ab0_-Ab0_-Ab0_-Ab0_-Ab0_-xyz";
+    expect(parsePairingInput(`  ${token}\n`)).toEqual({ kind: "token", token });
+  });
+
+  it("six caractères hors de l'alphabet (U) : ce n'est pas un code, mais un token", () => {
+    expect(parsePairingInput("UUUUUU")).toEqual({ kind: "token", token: "UUUUUU" });
+  });
+
+  it("cinq ou sept caractères de l'alphabet : un token", () => {
+    expect(parsePairingInput("K7M4Q")).toEqual({ kind: "token", token: "K7M4Q" });
+    expect(parsePairingInput("K7M4QXZ")).toEqual({ kind: "token", token: "K7M4QXZ" });
+  });
+
+  it("renvoie null pour une saisie vide ou blanche", () => {
+    expect(parsePairingInput("")).toBeNull();
+    expect(parsePairingInput("  \n ")).toBeNull();
+  });
+
+  it("renvoie null pour un token trop long", () => {
+    expect(parsePairingInput("a".repeat(MAX_TOKEN_BYTES))).toBeNull();
   });
 });

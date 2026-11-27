@@ -483,6 +483,112 @@ describe("BridgeConnection", () => {
     });
   });
 
+  describe("appairage par code", () => {
+    const CODE = { kind: "code", code: "K7M4QX" } as const;
+    const PAIRED: ConnectionSignal = { type: "paired", token: "tok-emis" };
+
+    it("envoie Pair une seule fois à l'ouverture", () => {
+      connection.start(URL, CODE);
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Pair", code: "K7M4QX" }]);
+    });
+
+    it("à la réception de paired : le token est annoncé, la session reste connectée", () => {
+      const issued: string[] = [];
+      connection.start(URL, CODE, { onTokenIssued: (token) => issued.push(token) });
+      transport.last.open();
+      transport.last.receive(HELLO);
+      transport.last.receive(PAIRED);
+      expect(issued).toEqual(["tok-emis"]);
+      expect(current().status).toBe("connected");
+    });
+
+    it("après paired, la reconnexion passe par Authenticate avec le token, jamais par le code", () => {
+      connection.start(URL, CODE, { onTokenIssued: () => {} });
+      transport.last.open();
+      transport.last.receive(HELLO);
+      transport.last.receive(PAIRED);
+      transport.last.serverClose(1006);
+      scheduler.advance(60_000);
+      transport.last.open();
+      expect(transport.connections).toHaveLength(2);
+      expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "tok-emis" }]);
+    });
+
+    it("un second paired est ignoré (le token reçu ne change plus)", () => {
+      const issued: string[] = [];
+      connection.start(URL, CODE, { onTokenIssued: (token) => issued.push(token) });
+      transport.last.open();
+      transport.last.receive(HELLO);
+      transport.last.receive(PAIRED);
+      transport.last.receive({ type: "paired", token: "autre" });
+      expect(issued).toEqual(["tok-emis"]);
+    });
+
+    it("paired reçu avec un token déjà saisi est ignoré (aucune demande de code)", () => {
+      const issued: string[] = [];
+      connection.start(URL, "tok", { onTokenIssued: (token) => issued.push(token) });
+      transport.last.open();
+      transport.last.receive(HELLO);
+      transport.last.receive(PAIRED);
+      expect(issued).toEqual([]);
+    });
+
+    it.each([4005, 4006] as const)("fermeture %i : refus fatal, aucune reconnexion", (code) => {
+      connection.start(URL, CODE);
+      transport.last.open();
+      transport.last.serverClose(code);
+      expect(current()).toMatchObject({
+        status: "rejected",
+        rejection: code === 4005 ? "invalid_code" : "too_many_attempts",
+      });
+      expect(scheduler.pendingDelays).toHaveLength(0);
+      scheduler.advance(10 * 60_000);
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it.each(["invalid_code", "too_many_attempts"] as const)(
+      "bridge.rejected %s : rejected tout de suite, socket fermée, aucune reconnexion",
+      (reason) => {
+        connection.start(URL, CODE);
+        transport.last.open();
+        const first = transport.last;
+        first.receive({ type: "rejected", reason, protocolVersion: PROTOCOL_VERSION });
+        expect(current()).toMatchObject({ status: "rejected", rejection: reason });
+        expect(first.closed).toBe(true);
+        scheduler.advance(10 * 60_000);
+        expect(transport.connections).toHaveLength(1);
+      },
+    );
+
+    it("connexion perdue après l'envoi du code, sans paired : le code n'est pas renvoyé", () => {
+      connection.start(URL, CODE);
+      transport.last.open();
+      transport.last.serverClose(1006);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_code" });
+      scheduler.advance(10 * 60_000);
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("échec d'ouverture avant tout envoi : le code reste utilisable à la reconnexion", () => {
+      connection.start(URL, CODE);
+      transport.last.serverClose(1006);
+      scheduler.advance(60_000);
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Pair", code: "K7M4QX" }]);
+    });
+
+    it("changer d'adresse après paired rouvre avec le token", () => {
+      connection.start(URL, CODE, { onTokenIssued: () => {} });
+      transport.last.open();
+      transport.last.receive(HELLO);
+      transport.last.receive(PAIRED);
+      connection.retarget("ws://bridge.test:4400");
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "tok-emis" }]);
+    });
+  });
+
   describe("subscribe", () => {
     it("expose l'état courant et permet de se désabonner", () => {
       const seen: BridgeState[] = [];

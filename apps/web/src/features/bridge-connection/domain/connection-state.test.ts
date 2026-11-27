@@ -99,6 +99,22 @@ describe("applyClose", () => {
     });
   });
 
+  it("4005 -> rejected invalid_code (fatal)", () => {
+    expect(applyClose(connected(), 4005)).toMatchObject({
+      status: "rejected",
+      rejection: "invalid_code",
+      lastCloseCode: 4005,
+    });
+  });
+
+  it("4006 -> rejected too_many_attempts (fatal)", () => {
+    expect(applyClose(connected(), 4006)).toMatchObject({
+      status: "rejected",
+      rejection: "too_many_attempts",
+      lastCloseCode: 4006,
+    });
+  });
+
   it.each([4003, 4004, 1006, 1000])("%i -> disconnected, la reconnexion est permise", (code) => {
     expect(applyClose(connected(), code)).toMatchObject({
       status: "disconnected",
@@ -151,14 +167,21 @@ describe("OPEN_TIMEOUT_MS", () => {
 });
 
 describe("applyAttemptTimeout", () => {
-  const rejectedSignal = (reason: "invalid_token" | "protocol_mismatch" | "handshake_timeout") =>
+  const rejectedSignal = (
+    reason:
+      | "invalid_token"
+      | "protocol_mismatch"
+      | "handshake_timeout"
+      | "invalid_code"
+      | "too_many_attempts",
+  ) =>
     applySignal(
       startConnecting(INITIAL_BRIDGE_STATE),
       { type: "rejected", reason, protocolVersion: 1 },
       NOW,
     );
 
-  it.each(["invalid_token", "protocol_mismatch"] as const)(
+  it.each(["invalid_token", "protocol_mismatch", "invalid_code", "too_many_attempts"] as const)(
     "refus fatal %s déjà reçu -> rejected, sans tentative de plus",
     (reason) => {
       const state = applyAttemptTimeout(rejectedSignal(reason));
@@ -184,5 +207,12 @@ describe("applyAttemptTimeout", () => {
       attempt: 1,
       bridgeVersion: null,
     });
+  });
+});
+
+describe("signal paired", () => {
+  it("n'a aucun effet sur l'état (le token est affaire de la session)", () => {
+    const state = startConnecting(INITIAL_BRIDGE_STATE);
+    expect(applySignal(state, { type: "paired", token: "tok" }, NOW)).toEqual(state);
   });
 });

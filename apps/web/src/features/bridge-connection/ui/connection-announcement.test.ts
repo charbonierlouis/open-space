@@ -38,6 +38,21 @@ describe("connectionAnnouncement (annonce vocale des changements d'état)", () =
     );
   });
 
+  it("annonce le refus d'un code d'appairage et le trop grand nombre d'essais", () => {
+    expect(
+      connectionAnnouncement(
+        "connecting",
+        state({ status: "rejected", rejection: "invalid_code" }),
+      ),
+    ).toBe("Code refusé");
+    expect(
+      connectionAnnouncement(
+        "connecting",
+        state({ status: "rejected", rejection: "too_many_attempts" }),
+      ),
+    ).toBe("Trop d'essais");
+  });
+
   it("n'emploie aucun mot technique dans les annonces vocales", () => {
     const statuses = ["idle", "connecting", "connected", "disconnected", "rejected"] as const;
     const reasons = ["invalid_token", "protocol_mismatch", "handshake_timeout", null] as const;

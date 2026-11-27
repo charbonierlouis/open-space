@@ -9,6 +9,7 @@ import {
   GUIDE_FOOTER_ACTIONS,
   STEP_LABEL,
   canRelier,
+  codeFieldMasked,
   connectionStatus,
   copyToClipboard,
   guideFooterAction,
@@ -27,6 +28,8 @@ const REASONS: (RejectionReason | null)[] = [
   "protocol_mismatch",
   "handshake_timeout",
   "invalid_message",
+  "invalid_code",
+  "too_many_attempts",
   null,
 ];
 
@@ -41,7 +44,11 @@ function allStatuses(): ConnectionStatusMessage[] {
     }
     // Le domaine ne rend « rejected » que pour un refus fatal ; les autres raisons laissent « disconnected ».
     for (const rejection of REASONS) {
-      const fatal = rejection === "invalid_token" || rejection === "protocol_mismatch";
+      const fatal =
+        rejection === "invalid_token" ||
+        rejection === "protocol_mismatch" ||
+        rejection === "invalid_code" ||
+        rejection === "too_many_attempts";
       const status = fatal ? "rejected" : "disconnected";
       out.push(connectionStatus(state({ status, rejection, attempt: 3 }), { hasToken }));
     }
@@ -63,6 +70,24 @@ describe("connectionStatus", () => {
       hasToken: true,
     });
     expect(s.text).toBe("Code refusé : recopiez le code affiché par l'assistant.");
+    expect(s.tone).toBe("problem");
+  });
+
+  it("code refusé (code d'appairage) : recopier le dernier code affiché", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "invalid_code" }), {
+      hasToken: false,
+    });
+    expect(s.text).toBe("Code refusé : recopiez le dernier code affiché par l'assistant.");
+    expect(s.tone).toBe("problem");
+  });
+
+  it("trop d'essais : attendre le nouveau code", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "too_many_attempts" }), {
+      hasToken: false,
+    });
+    expect(s.text).toBe(
+      "Trop d'essais : attendez le nouveau code affiché par l'assistant, puis recopiez-le.",
+    );
     expect(s.tone).toBe("problem");
   });
 
@@ -216,6 +241,22 @@ describe("pied du guide", () => {
     expect(guideFooterLabel(state({ status: "connected" }))).toBe("Déconnecter");
   });
 
+  it("« Relier » accepte le code court (en minuscules, avec tiret) comme le long code", () => {
+    expect(canRelier("K7M-4QX")).toBe(true);
+    expect(canRelier("k7m 4qx")).toBe(true);
+  });
+
+  it("le champ affiche la saisie en clair tant qu'elle peut être un code court, la masque au-delà", () => {
+    expect(codeFieldMasked("K7M-4QX", false)).toBe(false);
+    expect(codeFieldMasked("", false)).toBe(false);
+    expect(codeFieldMasked("Ab0_-".repeat(9), false)).toBe(true);
+    expect(codeFieldMasked("Ab0_-".repeat(9), true)).toBe(false);
+  });
+
+  it("le champ est toujours masqué une fois relié, même pour un code court", () => {
+    expect(codeFieldMasked("K7M-4QX", false, { connected: true })).toBe(true);
+  });
+
   it("« Relier » demande un code non vide et de taille raisonnable", () => {
     expect(canRelier("")).toBe(false);
     expect(canRelier("   ")).toBe(false);
@@ -292,6 +333,10 @@ describe("vocabulaire du guide", () => {
       expect(text).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
     }
     expect(tokenTooLongMessage()).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
+  });
+
+  it("le libellé du champ demande de recopier le code court, avec un exemple", () => {
+    expect(GUIDE_TEXT.codeLabel).toBe("Recopiez le code affiché par l'assistant (ex. K7M-4QX)");
   });
 
   it("rassure : les fichiers restent sur l'ordinateur", () => {
