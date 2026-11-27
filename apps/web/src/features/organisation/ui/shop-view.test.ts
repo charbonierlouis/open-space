@@ -9,6 +9,7 @@ import {
   filterCards,
   shopCards,
   showCreateCard,
+  splitSections,
 } from "./shop-view";
 
 const cards = shopCards(RECRUITMENT_CATALOGUE);
@@ -96,9 +97,10 @@ describe("shopCards", () => {
 });
 
 describe("filtres par métier", () => {
-  it("propose Tous, Développement, Qualité, Rédaction dans cet ordre", () => {
+  it("propose Tous, Mes agents, Développement, Qualité, Rédaction dans cet ordre", () => {
     expect(SHOP_FILTERS.map((filter) => [filter.id, filter.label])).toEqual([
       ["all", "Tous"],
+      ["mine", "Mes agents"],
       ["development", "Développement"],
       ["quality", "Qualité"],
       ["writing", "Rédaction"],
@@ -106,7 +108,9 @@ describe("filtres par métier", () => {
   });
 
   it("couvre toutes les catégories du catalogue, sans doublon", () => {
-    const ids = SHOP_FILTERS.map((filter) => filter.id).filter((id) => id !== "all");
+    const ids = SHOP_FILTERS.map((filter) => filter.id).filter(
+      (id) => id !== "all" && id !== "mine",
+    );
     expect([...ids].sort()).toEqual([...RECRUITMENT_CATEGORIES].sort());
   });
 
@@ -126,9 +130,27 @@ describe("filtres par métier", () => {
     expect(filterAnnouncement(0)).toBe("Aucun agent dans cette catégorie");
   });
 
-  it("n'affiche la carte « Créer mon agent » que dans « Tous »", () => {
+  it("affiche la tuile « Créer un agent » dans « Tous » et « Mes agents » seulement", () => {
     expect(showCreateCard("all")).toBe(true);
+    expect(showCreateCard("mine")).toBe(true);
     expect(showCreateCard("quality")).toBe(false);
+  });
+
+  it("sépare « Mes agents » (créés par vous) du catalogue", () => {
+    const mine = shopCards([
+      { ...RECRUITMENT_CATALOGUE[0]!, id: "p1", category: "custom", createdByUser: true },
+    ]);
+    const all = [...mine, ...cards];
+    expect(mine[0]).toMatchObject({
+      createdByUser: true,
+      capabilitiesTitle: "Ce qu'il ou elle sait faire",
+    });
+    expect(cards.every((card) => !card.createdByUser)).toBe(true);
+    expect(filterCards(all, "mine").map((card) => card.id)).toEqual(["p1"]);
+    expect(filterCards(all, "development").map((card) => card.id)).not.toContain("p1");
+    expect(splitSections(all, "all")).toEqual({ mine, catalogue: cards });
+    expect(splitSections(all, "mine")).toEqual({ mine, catalogue: [] });
+    expect(splitSections(all, "quality").mine).toEqual([]);
   });
 });
 

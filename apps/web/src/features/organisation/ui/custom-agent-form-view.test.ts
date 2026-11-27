@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import { AGENT_COLORS } from "../domain/agent-palette";
+import {
+  CAPABILITY_CHOICES,
+  SPEED_CHOICES,
+  STARTER_TEMPLATES,
+  applyTemplate,
+  describeCreationFailure,
+  emptyForm,
+  formToDraft,
+  previewCard,
+  toggleCapability,
+} from "./custom-agent-form-view";
+
+describe("formulaire « Créer un agent »", () => {
+  it("propose les quatre modèles de départ", () => {
+    expect(STARTER_TEMPLATES.map((template) => template.label)).toEqual([
+      "Développeur",
+      "Relecteur",
+      "Rédacteur",
+      "Testeur",
+    ]);
+  });
+
+  it("dit les capacités en mots simples, avec Libre pour la lecture seulement", () => {
+    expect(CAPABILITY_CHOICES.map((c) => [c.id, c.label, c.badge])).toEqual([
+      ["read", "Lire vos fichiers", "Libre"],
+      ["edit", "Modifier des fichiers", "Vous demande avant"],
+      ["web", "Consulter des sites web", "Vous demande avant"],
+      ["commands", "Lancer des commandes", "Vous demande avant"],
+    ]);
+  });
+
+  it("propose trois rapidités", () => {
+    expect(SPEED_CHOICES.map((s) => [s.id, s.label])).toEqual([
+      ["fast", "Rapide"],
+      ["balanced", "Équilibré"],
+      ["capable", "Le plus capable"],
+    ]);
+  });
+
+  it("n'emploie jamais de jargon technique dans les libellés", () => {
+    const text = JSON.stringify([CAPABILITY_CHOICES, SPEED_CHOICES, STARTER_TEMPLATES]);
+    expect(text).not.toMatch(/allowedTools|\btools?\b|\bmodel\b|prompt/i);
+  });
+
+  it("démarre vide : lecture cochée, équilibré, première couleur", () => {
+    expect(emptyForm()).toMatchObject({
+      name: "",
+      jobTitle: "",
+      instructions: "",
+      capabilities: ["read"],
+      speed: "balanced",
+      color: AGENT_COLORS[0],
+    });
+  });
+
+  it("un modèle remplit métier, consignes et capacités mais garde le nom et la couleur", () => {
+    const form = { ...emptyForm(), name: "Margaux", color: AGENT_COLORS[3]! };
+    const next = applyTemplate(form, "writer");
+    expect(next.name).toBe("Margaux");
+    expect(next.color).toBe(AGENT_COLORS[3]);
+    expect(next.jobTitle).not.toBe("");
+    expect(next.instructions).not.toBe("");
+    expect(next.capabilities).toEqual(
+      STARTER_TEMPLATES.find((t) => t.id === "writer")!.capabilities,
+    );
+    expect(applyTemplate(form, "inconnu")).toBe(form);
+  });
+
+  it("coche et décoche une capacité", () => {
+    const form = emptyForm();
+    const withEdit = toggleCapability(form, "edit");
+    expect(withEdit.capabilities).toEqual(["read", "edit"]);
+    expect(toggleCapability(withEdit, "edit").capabilities).toEqual(["read"]);
+  });
+
+  it("produit le brouillon du domaine", () => {
+    const form = { ...emptyForm(), name: "Léa", jobTitle: "Relectrice", instructions: "Relis." };
+    expect(formToDraft(form)).toEqual({
+      name: "Léa",
+      jobTitle: "Relectrice",
+      instructions: "Relis.",
+      capabilities: ["read"],
+      speed: "balanced",
+      color: AGENT_COLORS[0],
+    });
+  });
+
+  it("aperçu en direct : initiale, nom, métier, couleur et capacités qui demandent avant", () => {
+    const preview = previewCard({
+      ...emptyForm(),
+      name: "margaux",
+      jobTitle: "Rédactrice SEO",
+      capabilities: ["read", "edit", "web"],
+    });
+    expect(preview).toMatchObject({ name: "margaux", initial: "M", jobTitle: "Rédactrice SEO" });
+    expect(preview.capabilities.map((c) => [c.kind, c.asksFirst])).toEqual([
+      ["read", false],
+      ["edit", true],
+      ["other", true],
+    ]);
+  });
+
+  it("aperçu sans saisie : valeurs par défaut lisibles", () => {
+    expect(previewCard(emptyForm())).toMatchObject({ name: "Votre agent", initial: "V" });
+  });
+
+  it("traduit un refus en message par champ ou général", () => {
+    expect(
+      describeCreationFailure({
+        kind: "rejected",
+        code: "invalid",
+        message: "Nom trop long.",
+        field: "name",
+      }),
+    ).toEqual({ fields: { name: "Nom trop long." }, general: null });
+    expect(describeCreationFailure({ kind: "unavailable" }).general).toMatch(/réessayer/i);
+  });
+});
