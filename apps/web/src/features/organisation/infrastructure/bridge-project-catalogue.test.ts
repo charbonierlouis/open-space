@@ -112,6 +112,15 @@ describe("BridgeProjectCatalogue", () => {
       ["lecteur Windows", "C:projet"],
       [".git", ".git"],
       ["trop long", "a".repeat(256)],
+      ["caché (point initial)", ".secret"],
+      ["caractère de contrôle C1", "a\u0085b"],
+      ["DEL", "a\u007fb"],
+      ["marque de direction U+200E", "a\u200eb"],
+      ["marque de direction U+200F", "a\u200fb"],
+      ["formatage bidirectionnel U+202E", "a\u202eb"],
+      ["formatage bidirectionnel U+202A", "a\u202ab"],
+      ["isolat bidirectionnel U+2066", "a\u2066b"],
+      ["isolat bidirectionnel U+2069", "a\u2069b"],
     ])("écarte un nom %s", async (_label, name) => {
       const result = ask();
       channel.receive(listed(named("ok", name, "bon")));

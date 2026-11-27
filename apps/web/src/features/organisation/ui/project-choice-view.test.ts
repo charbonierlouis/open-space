@@ -4,6 +4,8 @@ import {
   chooseProject,
   projectChoiceView,
   projectListState,
+  reconcileOther,
+  shouldRefreshOnLink,
   type ProjectListState,
 } from "./project-choice-view";
 
@@ -131,6 +133,47 @@ describe("chooseProject", () => {
   it("une valeur inconnue (index hors liste) revient à l'invite", () => {
     expect(chooseProject("9", names)).toEqual({ workingDirectory: "", other: false });
     expect(chooseProject("x", names)).toEqual({ workingDirectory: "", other: false });
+  });
+});
+
+describe("reconcileOther : « Autre… » suit les remises à zéro du formulaire", () => {
+  it("valeur remise à zéro de l'extérieur : « Autre… » est refermé", () => {
+    expect(reconcileOther({ other: true, known: "mon-projet", value: "" })).toEqual({
+      other: false,
+      known: "",
+    });
+  });
+
+  it("valeur effacée à la saisie (déjà connue du champ) : « Autre… » reste ouvert", () => {
+    expect(reconcileOther({ other: true, known: "", value: "" })).toEqual({
+      other: true,
+      known: "",
+    });
+  });
+
+  it("valeur changée de l'extérieur mais non vide : « Autre… » inchangé", () => {
+    expect(reconcileOther({ other: true, known: "a", value: "b" })).toEqual({
+      other: true,
+      known: "b",
+    });
+  });
+});
+
+describe("shouldRefreshOnLink : liste redemandée au retour de la liaison", () => {
+  it("liaison rétablie alors que la liste est indisponible : oui", () => {
+    expect(shouldRefreshOnLink(false, true, UNAVAILABLE)).toBe(true);
+  });
+
+  it("liaison déjà établie, ou perdue : non", () => {
+    expect(shouldRefreshOnLink(true, true, UNAVAILABLE)).toBe(false);
+    expect(shouldRefreshOnLink(true, false, UNAVAILABLE)).toBe(false);
+  });
+
+  it("liste déjà reçue ou en cours de chargement : non", () => {
+    expect(shouldRefreshOnLink(false, true, { status: "loading" })).toBe(false);
+    expect(
+      shouldRefreshOnLink(false, true, { status: "listed", names: ["a"], truncated: false }),
+    ).toBe(false);
   });
 });
 

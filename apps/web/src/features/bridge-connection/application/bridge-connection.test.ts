@@ -563,13 +563,38 @@ describe("BridgeConnection", () => {
       },
     );
 
-    it("connexion perdue après l'envoi du code, sans paired : le code n'est pas renvoyé", () => {
+    it("connexion perdue après l'envoi du code, sans paired : liaison interrompue, code non renvoyé", () => {
       connection.start(URL, CODE);
       transport.last.open();
       transport.last.serverClose(1006);
-      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_code" });
+      expect(current()).toMatchObject({ status: "rejected", rejection: "pairing_interrupted" });
       scheduler.advance(10 * 60_000);
       expect(transport.connections).toHaveLength(1);
+    });
+
+    it("saturation (1013) après l'envoi du code : liaison interrompue, pas « code refusé »", () => {
+      connection.start(URL, CODE);
+      transport.last.open();
+      transport.last.serverClose(1013);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "pairing_interrupted" });
+      scheduler.advance(10 * 60_000);
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("chien de garde après l'envoi du code : liaison interrompue, code non renvoyé", () => {
+      connection.start(URL, CODE);
+      transport.last.open();
+      scheduler.advance(HEARTBEAT_TIMEOUT_MS);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "pairing_interrupted" });
+      scheduler.advance(10 * 60_000);
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("invalid_code reçu : toujours « code refusé » (jamais liaison interrompue)", () => {
+      connection.start(URL, CODE);
+      transport.last.open();
+      transport.last.receive({ type: "rejected", reason: "invalid_code", protocolVersion: 1 });
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_code" });
     });
 
     it("échec d'ouverture avant tout envoi : le code reste utilisable à la reconnexion", () => {

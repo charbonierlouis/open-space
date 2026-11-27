@@ -1,6 +1,9 @@
-import type { RejectionReason } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
+import {
+  INITIAL_BRIDGE_STATE,
+  type BridgeRejection,
+  type BridgeState,
+} from "../domain/connection-state";
 import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import {
   ASSISTANT_COMMAND,
@@ -24,7 +27,8 @@ import {
 
 const state = (patch: Partial<BridgeState>): BridgeState => ({ ...INITIAL_BRIDGE_STATE, ...patch });
 
-const REASONS: (RejectionReason | null)[] = [
+const REASONS: (BridgeRejection | null)[] = [
+  "pairing_interrupted",
   "invalid_token",
   "protocol_mismatch",
   "handshake_timeout",
@@ -49,6 +53,7 @@ function allStatuses(): ConnectionStatusMessage[] {
         rejection === "invalid_token" ||
         rejection === "protocol_mismatch" ||
         rejection === "invalid_code" ||
+        rejection === "pairing_interrupted" ||
         rejection === "too_many_attempts";
       const status = fatal ? "rejected" : "disconnected";
       out.push(connectionStatus(state({ status, rejection, attempt: 3 }), { hasToken }));
@@ -79,6 +84,16 @@ describe("connectionStatus", () => {
       hasToken: false,
     });
     expect(s.text).toBe("Code refusé : recopiez le dernier code affiché par l'assistant.");
+    expect(s.tone).toBe("problem");
+  });
+
+  it("liaison perdue pendant l'appairage : recopier le dernier code affiché", () => {
+    const s = connectionStatus(state({ status: "rejected", rejection: "pairing_interrupted" }), {
+      hasToken: false,
+    });
+    expect(s.text).toBe(
+      "Liaison perdue pendant l'appairage : recopiez le dernier code affiché par l'assistant.",
+    );
     expect(s.tone).toBe("problem");
   });
 

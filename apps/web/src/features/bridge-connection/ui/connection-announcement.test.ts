@@ -53,6 +53,15 @@ describe("connectionAnnouncement (annonce vocale des changements d'état)", () =
     ).toBe("Trop d'essais");
   });
 
+  it("annonce une liaison perdue pendant l'appairage", () => {
+    expect(
+      connectionAnnouncement(
+        "connecting",
+        state({ status: "rejected", rejection: "pairing_interrupted" }),
+      ),
+    ).toBe("Liaison perdue pendant l'appairage");
+  });
+
   it("n'emploie aucun mot technique dans les annonces vocales", () => {
     const statuses = ["idle", "connecting", "connected", "disconnected", "rejected"] as const;
     const reasons = ["invalid_token", "protocol_mismatch", "handshake_timeout", null] as const;

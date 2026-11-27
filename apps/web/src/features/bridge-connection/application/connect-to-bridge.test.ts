@@ -98,6 +98,34 @@ describe("ConnectToBridge", () => {
     });
   });
 
+  describe("code déjà consommé", () => {
+    const pairThenDisconnect = () => {
+      connectToBridge.execute("K7M-4QX", 4400);
+      transport.last.open();
+      transport.last.receive({ type: "hello", protocolVersion: 5, bridgeVersion: "1" });
+      transport.last.receive({ type: "paired", token: "tok-emis" });
+      connection.stop();
+    };
+
+    it("relier avec la saisie restée dans le champ : aucun Pair, reconnexion par Authenticate", () => {
+      pairThenDisconnect();
+      const request = connectToBridge.execute("K7M-4QX", 4400);
+      expect(request).toEqual({ port: 4400, token: "tok-emis" });
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "tok-emis" }]);
+      expect(
+        transport.connections.flatMap((c) => c.sent).filter((m) => m.type === "Pair"),
+      ).toHaveLength(1);
+    });
+
+    it("un autre code saisi reste un nouvel appairage", () => {
+      pairThenDisconnect();
+      connectToBridge.execute("ABCDEF", 4400);
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Pair", code: "ABCDEF" }]);
+    });
+  });
+
   describe("reprise avec un token enregistré", () => {
     it("un token de six caractères de l'alphabet n'est pas pris pour un code", () => {
       expect(connectToBridge.withToken("K7M4QX", 4400)).toEqual({ port: 4400, token: "K7M4QX" });

@@ -4,6 +4,7 @@ import {
   createPairing,
   isTokenTooLong,
   isValidPort,
+  pairingAfterConnect,
   parsePairingInput,
 } from "./pairing";
 
@@ -104,5 +105,23 @@ describe("parsePairingInput", () => {
 
   it("renvoie null pour un token trop long", () => {
     expect(parsePairingInput("a".repeat(MAX_TOKEN_BYTES))).toBeNull();
+  });
+});
+
+describe("pairingAfterConnect : appairage affiché après une demande de connexion", () => {
+  const previous = { token: "ancien", port: 4317 };
+
+  it("un token saisi remplace l'ancien", () => {
+    expect(pairingAfterConnect(previous, { port: 4400, token: "nouveau" })).toEqual({
+      token: "nouveau",
+      port: 4400,
+    });
+  });
+
+  it("un appairage par code garde l'ancien token (toujours enregistré) et change le port", () => {
+    expect(pairingAfterConnect(previous, { port: 4400, token: null })).toEqual({
+      token: "ancien",
+      port: 4400,
+    });
   });
 });
