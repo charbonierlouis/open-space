@@ -1,7 +1,7 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { assignmentFixture } from "../../../testing/organisation-fixtures";
-import type { ExecutionNotice } from "../application/task-execution";
+import { MAX_DISPATCH_CAPACITY, type ExecutionNotice } from "../application/task-execution";
 import {
   BridgeTaskExecutionLink,
   type ChannelLike,
@@ -307,7 +307,8 @@ describe("BridgeTaskExecutionLink", () => {
       }));
       channel.receive({ ...snapshotBase, running, finished });
       const [n] = notices as unknown as { running: unknown[]; finished: { taskId: string }[] }[];
-      expect(n!.running.length).toBeLessThanOrEqual(50);
+      // Autant que le plafond de capacité de la répartition : aucune session vivante ne manque dans `alive`.
+      expect(n!.running).toHaveLength(MAX_DISPATCH_CAPACITY);
       expect(n!.finished).toHaveLength(MAX_REPLAYED_FINISHES);
       // Les plus récentes sont gardées (le bridge envoie de la plus ancienne à la plus récente).
       expect(n!.finished.at(-1)!.taskId).toBe("f299");

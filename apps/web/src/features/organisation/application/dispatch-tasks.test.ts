@@ -6,7 +6,8 @@ import { flush } from "../../../testing/flush";
 import { ManualScheduler } from "../../../testing/manual-scheduler";
 import { assignmentFixture } from "../../../testing/organisation-fixtures";
 import { DispatchTasks } from "./dispatch-tasks";
-import { DISPATCH_POLL_MS } from "./task-execution";
+import { SerialQueue } from "./serial-queue";
+import { DISPATCH_POLL_MS, MAX_DISPATCH_CAPACITY } from "./task-execution";
 
 describe("DispatchTasks", () => {
   let api: FakeOrganisationApi;
@@ -18,7 +19,7 @@ describe("DispatchTasks", () => {
     api = new FakeOrganisationApi();
     link = new FakeTaskExecutionLink();
     scheduler = new ManualScheduler();
-    dispatch = new DispatchTasks(api, link, scheduler);
+    dispatch = new DispatchTasks(api, link, scheduler, new SerialQueue());
   });
 
   it("ne répartit rien tant qu'aucun snapshot n'a ouvert la répartition", async () => {
@@ -89,7 +90,7 @@ describe("DispatchTasks", () => {
 
   it("une seule exécution à la fois ; les demandes reçues pendant l'exécution provoquent une seule relance", async () => {
     const controllable = new ControllableOrganisationApi();
-    const gated = new DispatchTasks(controllable, link, scheduler);
+    const gated = new DispatchTasks(controllable, link, scheduler, new SerialQueue());
     gated.open(3);
     const first = gated.request();
     const second = gated.request();
@@ -107,7 +108,7 @@ describe("DispatchTasks", () => {
 
   it("deux onglets partageant le même serveur : une seule réservation, donc un seul lancement", async () => {
     const otherLink = new FakeTaskExecutionLink();
-    const other = new DispatchTasks(api, otherLink, new ManualScheduler());
+    const other = new DispatchTasks(api, otherLink, new ManualScheduler(), new SerialQueue());
     api.assignable = [assignmentFixture("t1")];
     dispatch.open(3);
     other.open(3);
@@ -132,10 +133,49 @@ describe("DispatchTasks", () => {
       calls += 1;
       return Promise.reject(new Error("réseau"));
     };
-    const d = new DispatchTasks(failing, link, scheduler);
+    const d = new DispatchTasks(failing, link, scheduler, new SerialQueue());
     d.open(3);
     await d.request();
     await d.request();
     expect(calls).toBe(2);
+  });
+
+  it("plafonne la capacité annoncée à MAX_DISPATCH_CAPACITY (64)", async () => {
+    expect(MAX_DISPATCH_CAPACITY).toBe(64);
+    dispatch.open(500);
+    await dispatch.request();
+    expect(api.claimRequests).toEqual([64]);
+  });
+
+  it("n'agit pas tant qu'un relais est en attente dans la file série (même sur le passage périodique)", async () => {
+    const queue = new SerialQueue();
+    const gated = new DispatchTasks(api, link, scheduler, queue);
+    api.assignable = [assignmentFixture("t1")];
+    let release!: () => void;
+    const blocker = queue.run(() => new Promise<void>((resolve) => (release = resolve)));
+    gated.open(3);
+    const requested = gated.request();
+    await flush();
+    expect(api.claimRequests).toEqual([]);
+    release();
+    await blocker;
+    await requested;
+    expect(api.claimRequests).toEqual([3]);
+  });
+
+  it("une réservation déjà en file n'est pas faite si la répartition est fermée entre-temps", async () => {
+    const queue = new SerialQueue();
+    const gated = new DispatchTasks(api, link, scheduler, queue);
+    let release!: () => void;
+    const blocker = queue.run(() => new Promise<void>((resolve) => (release = resolve)));
+    gated.open(3);
+    const requested = gated.request();
+    await flush();
+    gated.close();
+    release();
+    await blocker;
+    await requested;
+    expect(api.claimRequests).toEqual([]);
+    expect(link.launched).toEqual([]);
   });
 });

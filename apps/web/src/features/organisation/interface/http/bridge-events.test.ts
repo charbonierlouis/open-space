@@ -206,11 +206,14 @@ describe("POST /api/bridge-events : idempotence (plusieurs onglets)", () => {
 });
 
 describe("POST /api/bridge-events : refus", () => {
-  it("répond 404 pour une tâche inconnue", async () => {
-    const { relay } = await setup();
-    const response = await relay({ ...started, taskId: UNKNOWN });
-    expect(response.status).toBe(404);
-    expect((await body(response)).error?.code).toBe("not_found");
+  it("répond 200 ignored pour une tâche inconnue ou supprimée (une fin rejouée ne doit pas bloquer le navigateur)", async () => {
+    const { relay, entries } = await setup();
+    for (const event of [started, completed]) {
+      const response = await relay({ ...event, taskId: UNKNOWN });
+      expect(response.status).toBe(200);
+      expect(await body(response)).toEqual({ outcome: "ignored" });
+    }
+    expect(entries()).toEqual([]);
   });
 
   it.each(["agent.message", "agent.tool_use", "permission.request", "error", "inconnu.type"])(

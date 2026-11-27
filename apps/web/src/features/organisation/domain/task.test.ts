@@ -11,6 +11,7 @@ import {
   DISPATCH_LEASE_MS,
   failTask,
   isBlockingFailure,
+  isRunningElsewhere,
   isSessionLost,
   loseTask,
   RECONCILE_GRACE_MS,
@@ -166,6 +167,18 @@ describe("assignTask", () => {
     });
   });
 
+  it("refuse de changer l'agent d'une tâche dont la réservation est active", () => {
+    const claimed = base({ attempt: { id: "att-1", claimedAt: 5 } });
+    expect(assignTask(claimed, null, 6)).toMatchObject({ error: { code: "task_claimed" } });
+    expect(assignTask(claimed, ada, 6).ok).toBe(false);
+    expect(assignTask(claimed, null, 5 + DISPATCH_LEASE_MS).ok).toBe(true);
+  });
+
+  it("refuse de changer l'agent d'une tâche qui tourne déjà ailleurs", () => {
+    const elsewhere = base({ failure: { kind: "running_elsewhere", message: "m" } });
+    expect(assignTask(elsewhere, null, 6)).toMatchObject({ error: { code: "task_in_progress" } });
+  });
+
   it("refuse hors du statut todo", () => {
     expect(assignTask(base({ status: "review" }), ada, 5)).toMatchObject({
       error: { code: "task_not_editable" },
@@ -176,12 +189,28 @@ describe("assignTask", () => {
 
 describe("ensureTaskDeletable", () => {
   it("refuse une tâche en cours", () => {
-    expect(ensureTaskDeletable(base({ status: "in_progress" }))).toMatchObject({
+    expect(ensureTaskDeletable(base({ status: "in_progress" }), 10)).toMatchObject({
       error: { code: "task_in_progress" },
     });
   });
   it.each(["todo", "review", "done"] as const)("accepte en statut %s", (status) => {
-    expect(ensureTaskDeletable(base({ status })).ok).toBe(true);
+    expect(ensureTaskDeletable(base({ status }), 10).ok).toBe(true);
+  });
+  it("refuse une tâche dont la réservation est active (elle peut déjà tourner sur le bridge)", () => {
+    const claimed = base({ attempt: { id: "att-1", claimedAt: 10 } });
+    expect(ensureTaskDeletable(claimed, 10 + DISPATCH_LEASE_MS - 1)).toMatchObject({
+      error: { code: "task_claimed" },
+    });
+  });
+  it("accepte une tâche dont la réservation a expiré", () => {
+    const claimed = base({ attempt: { id: "att-1", claimedAt: 10 } });
+    expect(ensureTaskDeletable(claimed, 10 + DISPATCH_LEASE_MS).ok).toBe(true);
+  });
+  it("refuse une tâche qui tourne déjà ailleurs", () => {
+    const elsewhere = base({ failure: { kind: "running_elsewhere", message: "m" } });
+    expect(ensureTaskDeletable(elsewhere, 10)).toMatchObject({
+      error: { code: "task_in_progress" },
+    });
   });
 });
 
@@ -401,26 +430,25 @@ describe("machine à états", () => {
     });
   });
 
-  it("reject n'enregistre aucun motif pour task_already_running, mais efface la réservation", () => {
+  it("reject task_already_running : la tâche tourne ailleurs (running_elsewhere), réservation effacée", () => {
+    const input = {
+      agentId: "a1",
+      attemptId: ATT,
+      reason: "task_already_running" as const,
+      message: "déjà",
+    };
+    const rejected = value(rejectTask(reserved(), input, 50));
+    expect(rejected).toMatchObject({
+      status: "todo",
+      attempt: null,
+      failure: { kind: "running_elsewhere" },
+    });
+    expect(isRunningElsewhere(rejected)).toBe(true);
+    // Même avec un échec antérieur : l'état « ailleurs » prime.
     const previous = reserved({ failure: { kind: "failed", reason: "max_turns", message: "m" } });
-    const rejected = value(
-      rejectTask(
-        previous,
-        { agentId: "a1", attemptId: ATT, reason: "task_already_running", message: "déjà" },
-        50,
-      ),
-    );
-    expect(rejected.failure).toEqual(previous.failure);
-    expect(rejected.attempt).toBeNull();
-    expect(
-      value(
-        rejectTask(
-          reserved(),
-          { agentId: "a1", attemptId: ATT, reason: "task_already_running", message: "déjà" },
-          50,
-        ),
-      ).failure,
-    ).toBeNull();
+    expect(value(rejectTask(previous, input, 50)).failure).toMatchObject({
+      kind: "running_elsewhere",
+    });
   });
 
   it("reject refuse un autre agent, une autre tentative, un autre statut", () => {
@@ -562,6 +590,91 @@ describe("machine à états", () => {
     });
     it("seule une tâche en cours peut être perdue", () => {
       expect(isSessionLost(reserved(), [], 1_000_000)).toBe(false);
+    });
+  });
+});
+
+describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
+  const elsewhere = (override: Partial<Task> = {}) =>
+    base({ failure: { kind: "running_elsewhere", message: "m" }, updatedAt: 100, ...override });
+  const done = {
+    agentId: "a1",
+    attemptId: "attempt-reelle",
+    result: "ok",
+    resultTruncated: false,
+    usage,
+  };
+
+  it("est un motif bloquant : jamais répartissable, et pas relançable à la main", () => {
+    expect(isBlockingFailure({ kind: "running_elsewhere", message: "m" })).toBe(true);
+    expect(retryTask(elsewhere(), 200)).toMatchObject({ error: { code: "invalid_transition" } });
+  });
+
+  it("task.completed d'une autre tentative est accepté : on adopte la tentative réelle", () => {
+    const completed = value(completeTask(elsewhere(), done, 200));
+    expect(completed).toMatchObject({ status: "review", result: "ok", attempt: null });
+  });
+
+  it("task.failed d'une autre tentative est accepté", () => {
+    const failed = value(
+      failTask(
+        elsewhere(),
+        {
+          agentId: "a1",
+          attemptId: "attempt-reelle",
+          reason: "max_turns",
+          message: "m",
+          usage: null,
+        },
+        200,
+      ),
+    );
+    expect(failed).toMatchObject({
+      status: "todo",
+      failure: { kind: "failed", reason: "max_turns" },
+      attempt: null,
+    });
+  });
+
+  it("task.started d'une autre tentative est adopté (en cours, motif effacé)", () => {
+    expect(value(startTask(elsewhere(), ada, "attempt-reelle", 200))).toMatchObject({
+      status: "in_progress",
+      failure: null,
+      attempt: { id: "attempt-reelle", claimedAt: 200 },
+    });
+  });
+
+  it("refuse la fin d'un autre agent", () => {
+    expect(completeTask(elsewhere(), { ...done, agentId: "a2" }, 200).ok).toBe(false);
+  });
+
+  it("une tâche ordinaire (sans motif) refuse toujours la fin d'une autre tentative", () => {
+    expect(completeTask(reserved(), done, 200).ok).toBe(false);
+  });
+
+  describe("réconciliation", () => {
+    it("perdue si aucune session de la tâche n'est vivante après le délai de grâce", () => {
+      expect(isSessionLost(elsewhere(), [], 100 + RECONCILE_GRACE_MS + 1)).toBe(true);
+      expect(isSessionLost(elsewhere(), [], 100 + RECONCILE_GRACE_MS)).toBe(false);
+    });
+    it("vivante (quelle que soit la tentative) : pas perdue", () => {
+      expect(
+        isSessionLost(
+          elsewhere(),
+          [{ taskId: "t1", attemptId: "autre" }],
+          100 + 10 * RECONCILE_GRACE_MS,
+        ),
+      ).toBe(false);
+    });
+    it("loseTask la remet à faire avec l'échec « lost »", () => {
+      expect(value(loseTask(elsewhere(), 300))).toMatchObject({
+        status: "todo",
+        attempt: null,
+        failure: { kind: "lost", message: LOST_SESSION_MESSAGE },
+      });
+    });
+    it("une tâche à faire ordinaire n'est jamais perdue", () => {
+      expect(isSessionLost(base(), [], 1_000_000)).toBe(false);
     });
   });
 });

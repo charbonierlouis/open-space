@@ -76,6 +76,9 @@ describe("selectDispatchable", () => {
       select([todo("t1", { failure: { kind: "failed", reason: "max_turns", message: "m" } })]),
     ).toEqual([]);
     expect(select([todo("t1", { failure: { kind: "lost", message: "m" } })])).toEqual([]);
+    expect(select([todo("t1", { failure: { kind: "running_elsewhere", message: "m" } })])).toEqual(
+      [],
+    );
     expect(
       select([
         todo("t1", {

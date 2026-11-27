@@ -108,6 +108,45 @@ describe("BridgeConnection.channel", () => {
     expect(received).toEqual([{ type: "unlinked" }, { type: "message", message: SNAPSHOT }]);
   });
 
+  describe("abonné tardif : le dernier bridge.snapshot de la connexion courante lui est rejoué", () => {
+    it("reçoit le snapshot déjà délivré, avant tout autre message", () => {
+      connect();
+      transport.last.receiveMessage(SNAPSHOT);
+      const late: ChannelSignal[] = [];
+      connection.channel.subscribe((signal) => late.push(signal));
+      expect(late).toEqual([{ type: "message", message: SNAPSHOT }]);
+    });
+
+    it("ne rejoue que le dernier snapshot, pas les autres messages", () => {
+      connect();
+      transport.last.receiveMessage(SNAPSHOT);
+      transport.last.receiveMessage({ type: "agent.status", agentId: "a" });
+      const newer = { ...SNAPSHOT, capacity: 5 };
+      transport.last.receiveMessage(newer);
+      const late: ChannelSignal[] = [];
+      connection.channel.subscribe((signal) => late.push(signal));
+      expect(late).toEqual([{ type: "message", message: newer }]);
+    });
+
+    it("ne rejoue rien après la perte de la connexion ni avant tout snapshot", () => {
+      const early: ChannelSignal[] = [];
+      connection.channel.subscribe((signal) => early.push(signal));
+      expect(early).toEqual([]);
+      connect();
+      transport.last.receiveMessage(SNAPSHOT);
+      transport.last.serverClose(1006);
+      const late: ChannelSignal[] = [];
+      connection.channel.subscribe((signal) => late.push(signal));
+      expect(late).toEqual([]);
+    });
+
+    it("les abonnés présents ne reçoivent pas le snapshot deux fois", () => {
+      connect();
+      transport.last.receiveMessage(SNAPSHOT);
+      expect(received).toEqual([{ type: "message", message: SNAPSHOT }]);
+    });
+  });
+
   it("le désabonnement arrête la livraison", () => {
     const other: ChannelSignal[] = [];
     const off = connection.channel.subscribe((s) => other.push(s));

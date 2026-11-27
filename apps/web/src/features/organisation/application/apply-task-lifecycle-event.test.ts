@@ -3,7 +3,9 @@ import { agentFixture, officeFixture, taskFixture } from "../../../testing/organ
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
+import { DISPATCH_LEASE_MS } from "../domain/task";
 import { ApplyTaskLifecycleEvent } from "./apply-task-lifecycle-event";
+import { ClaimTasksForDispatch } from "./claim-tasks-for-dispatch";
 
 const usage = {
   inputTokens: 1,
@@ -102,11 +104,49 @@ describe("ApplyTaskLifecycleEvent", () => {
     expect(snapshot.activity.filter((e) => e.kind === "task.completed")).toHaveLength(1);
   });
 
-  it("renvoie not_found pour une tâche inconnue", async () => {
+  it("ignore (sans erreur) un événement pour une tâche inconnue ou supprimée", async () => {
     const world = await setup();
-    expect(
-      await new ApplyTaskLifecycleEvent(...world.deps).execute({ ...started, taskId: "absent" }),
-    ).toMatchObject({ error: { code: "not_found" } });
+    for (const event of [started, completed]) {
+      expect(
+        await new ApplyTaskLifecycleEvent(...world.deps).execute({ ...event, taskId: "absent" }),
+      ).toEqual({ ok: true, value: { outcome: "ignored" } });
+    }
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("scénario : started X perdu, réservation expirée, refus task_already_running Y, puis fin de X écrite", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture()],
+    });
+    const apply = new ApplyTaskLifecycleEvent(...world.deps);
+    const claim = new ClaimTasksForDispatch(...world.deps);
+    const first = await claim.execute(5);
+    const x = first.ok ? first.value[0]?.attemptId : undefined;
+    // Le `task.started` de X n'est jamais relayé ; la réservation expire, T est réservée sous Y.
+    world.clock.advance(DISPATCH_LEASE_MS);
+    const second = await claim.execute(5);
+    const y = second.ok ? second.value[0]?.attemptId : undefined;
+    expect(x).toBeDefined();
+    expect(y).toBeDefined();
+    expect(y).not.toBe(x);
+    await apply.execute({
+      type: "rejected",
+      taskId: "task-1",
+      agentId: "agent-1",
+      attemptId: y!,
+      reason: "task_already_running",
+      message: "déjà",
+    });
+    // La tâche n'est plus répartissable à l'aveugle : aucune troisième réservation.
+    world.clock.advance(DISPATCH_LEASE_MS * 2);
+    expect(await claim.execute(5)).toEqual({ ok: true, value: [] });
+    // La fin de X est acceptée : le résultat n'est pas perdu.
+    const finished = await apply.execute({ ...completed, attemptId: x! });
+    expect(finished).toEqual({ ok: true, value: { outcome: "applied" } });
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "review", result: "fini" });
   });
 
   it("refuse une consommation invalide sans rien écrire", async () => {

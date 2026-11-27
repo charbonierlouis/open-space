@@ -1,20 +1,27 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { FakeClock } from "../../../testing/fake-clock";
+import { createOrganisationWorld } from "../../../testing/organisation-world";
+import { ServerBackedOrganisationApi } from "../../../testing/server-backed-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { FakeTaskExecutionLink } from "../../../testing/fake-task-execution-link";
 import { flush } from "../../../testing/flush";
 import { ManualScheduler } from "../../../testing/manual-scheduler";
 import {
+  agentFixture,
   assignmentFixture,
   completedFixture,
   failedFixture,
+  officeFixture,
   startedFixture,
+  taskFixture,
 } from "../../../testing/organisation-fixtures";
 import { DispatchTasks } from "./dispatch-tasks";
 import { ReconcileTaskExecution } from "./reconcile-task-execution";
 import { RelayTaskLifecycle } from "./relay-task-lifecycle";
 import { RunTaskExecution } from "./run-task-execution";
 import { SerialQueue } from "./serial-queue";
-import type { SnapshotNotice } from "./task-execution";
+import { DISPATCH_LEASE_MS } from "../domain/task";
+import { MAX_DISPATCH_CAPACITY, type SnapshotNotice } from "./task-execution";
 
 const snapshot = (over: Partial<SnapshotNotice> = {}): SnapshotNotice => ({
   type: "snapshot",
@@ -30,15 +37,23 @@ function tab(api: FakeOrganisationApi) {
   const queue = new SerialQueue();
   let reloads = 0;
   const reload = async () => void (reloads += 1);
+  const relay = new RelayTaskLifecycle(api, reload, queue, scheduler);
   const run = new RunTaskExecution(
     link,
-    new RelayTaskLifecycle(api, reload, queue),
-    new ReconcileTaskExecution(api, reload),
-    new DispatchTasks(api, link, scheduler),
+    relay,
+    new ReconcileTaskExecution(api, reload, relay),
+    new DispatchTasks(api, link, scheduler, queue),
     queue,
   );
   const stop = run.start();
-  return { link, scheduler, run, stop, reloads: () => reloads };
+  /** Fait passer `ms` de temps virtuel par pas d'une seconde (les rejeux s'enchaînent entre deux pas). */
+  const tick = async (ms: number) => {
+    for (let elapsed = 0; elapsed < ms; elapsed += 1_000) {
+      scheduler.advance(1_000);
+      await flush();
+    }
+  };
+  return { link, scheduler, run, stop, tick, reloads: () => reloads };
 }
 
 describe("RunTaskExecution", () => {
@@ -240,5 +255,148 @@ describe("RunTaskExecution", () => {
     t.link.emit(completedFixture("t1"));
     await flush(100);
     expect(log).toEqual(["reconcile:début", "reconcile:fin", "relay:completed"]);
+  });
+
+  it("plafonne la capacité annoncée par le snapshot à 64 pour la réservation", async () => {
+    const t = tab(api);
+    t.link.emit(snapshot({ capacity: 500 }));
+    await flush();
+    expect(MAX_DISPATCH_CAPACITY).toBe(64);
+    expect(api.claimRequests).toEqual([64]);
+  });
+
+  describe("relais en échec : aucune répartition tant qu'un relais est en attente", () => {
+    it("pas de réservation (demande locale ni passage périodique) pendant le rejeu, puis reprise", async () => {
+      const t = tab(api);
+      t.link.emit(snapshot());
+      await flush();
+      expect(api.claimRequests).toHaveLength(1);
+      api.relayFailure = { kind: "unavailable" };
+      t.link.emit(startedFixture("t1"));
+      await flush();
+      void t.run.requestDispatch();
+      await t.tick(65_000);
+      expect(api.claimRequests).toHaveLength(1);
+      expect(api.relayed.length).toBeGreaterThan(3);
+      api.relayFailure = null;
+      await t.tick(35_000);
+      expect(api.claimRequests.length).toBeGreaterThan(1);
+    });
+
+    it("une fin en échec (5xx) est rejouée, puis la tâche quitte « en cours » et la répartition repart", async () => {
+      const world = createOrganisationWorld();
+      await world.put({
+        offices: [officeFixture()],
+        agents: [agentFixture()],
+        tasks: [
+          taskFixture({
+            status: "in_progress",
+            attempt: { id: "attempt-task-1", claimedAt: 1_000 },
+          }),
+        ],
+      });
+      const server = new ServerBackedOrganisationApi(world);
+      const t = tab(server);
+      t.link.emit(
+        snapshot({
+          running: [{ taskId: "task-1", agentId: "agent-1", attemptId: "attempt-task-1" }],
+        }),
+      );
+      await flush();
+      const claimsBefore = server.claimRequests.length;
+      server.relayFailure = { kind: "unavailable" };
+      t.link.emit(completedFixture("task-1"));
+      await t.tick(10_000);
+      expect(world.uow.snapshot().tasks[0]?.status).toBe("in_progress");
+      server.relayFailure = null;
+      await t.tick(20_000);
+      expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "review", result: "ok" });
+      expect(server.claimRequests.length).toBeGreaterThan(claimsBefore);
+    });
+
+    it("scénario : started X en échec, réservation expirée, fin de X : la fin est écrite et rien n'est ré-affecté", async () => {
+      const world = createOrganisationWorld();
+      await world.put({
+        offices: [officeFixture()],
+        agents: [agentFixture()],
+        tasks: [taskFixture()],
+      });
+      const server = new ServerBackedOrganisationApi(world);
+      const t = tab(server);
+      t.link.emit(snapshot({ capacity: 2 }));
+      await flush();
+      const [assigned] = t.link.launched;
+      expect(assigned).toBeDefined();
+      const attemptId = assigned!.attemptId;
+      server.relayFailure = { kind: "unavailable" };
+      t.link.emit({ type: "started", taskId: "task-1", agentId: "agent-1", attemptId });
+      await t.tick(5_000);
+      // Trente secondes plus tard côté serveur : la réservation a expiré.
+      world.clock.advance(DISPATCH_LEASE_MS + 1_000);
+      await t.tick(70_000);
+      expect(t.link.launched).toHaveLength(1);
+      server.relayFailure = null;
+      await t.tick(35_000);
+      t.link.emit({ ...completedFixture("task-1"), attemptId });
+      await t.tick(2_000);
+      expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "review", result: "ok" });
+      expect(t.link.launched).toHaveLength(1);
+    });
+  });
+
+  it("à la perte du lien, un relais en attente reste en file et est rejoué (le serveur est idempotent)", async () => {
+    const t = tab(api);
+    t.link.emit(snapshot());
+    await flush();
+    api.relayFailure = { kind: "unavailable" };
+    t.link.emit(completedFixture("t1"));
+    await flush();
+    t.link.emit({ type: "unlinked" });
+    api.relayFailure = null;
+    await t.tick(2_000);
+    expect(api.relayed.map((e) => e.type)).toEqual(["completed", "completed"]);
+    expect(t.scheduler.pendingDelays).toEqual([]);
+  });
+
+  describe("arrêt (démontage)", () => {
+    it("après l'arrêt, le passage périodique ne réserve ni ne lance plus rien", async () => {
+      const t = tab(api);
+      t.link.emit(snapshot());
+      await flush();
+      const before = api.claimRequests.length;
+      t.stop();
+      api.assignable = [assignmentFixture("t1")];
+      t.scheduler.advance(30_000);
+      await flush();
+      expect(api.claimRequests).toHaveLength(before);
+      expect(t.link.launched).toEqual([]);
+      expect(t.scheduler.pendingDelays).toEqual([]);
+    });
+
+    it("l'arrêt annule le rejeu d'un relais en attente", async () => {
+      const t = tab(api);
+      t.link.emit(snapshot());
+      await flush();
+      api.relayFailure = { kind: "unavailable" };
+      t.link.emit(completedFixture("t1"));
+      await flush();
+      expect(t.scheduler.pendingDelays).toContain(1_000);
+      t.stop();
+      expect(t.scheduler.pendingDelays).toEqual([]);
+      const relays = api.relayed.length;
+      await t.tick(60_000);
+      expect(api.relayed).toHaveLength(relays);
+    });
+
+    it("l'arrêt vide les démarrages vus : un snapshot tardif ne les rapporte pas", async () => {
+      const t = tab(api);
+      t.link.emit(snapshot());
+      await flush();
+      t.link.emit(startedFixture("t7"));
+      await flush();
+      t.stop();
+      await t.run.handle(snapshot());
+      expect(api.reconciled.at(-1)).toEqual([]);
+    });
   });
 });

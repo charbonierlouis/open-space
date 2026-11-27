@@ -61,4 +61,19 @@ describe("AssignTask", () => {
     });
     expect(review.uow.snapshot().activity).toEqual([]);
   });
+
+  it("refuse de changer l'agent d'une tâche réservée (task_claimed) ou qui tourne ailleurs", async () => {
+    const claimed = await setup({ agentId: "agent-1", attempt: { id: "att", claimedAt: 1_000 } });
+    expect(await new AssignTask(...claimed.deps).execute("task-1", null)).toMatchObject({
+      error: { code: "task_claimed" },
+    });
+    const elsewhere = await setup({
+      agentId: "agent-1",
+      failure: { kind: "running_elsewhere", message: "m" },
+    });
+    expect(await new AssignTask(...elsewhere.deps).execute("task-1", null)).toMatchObject({
+      error: { code: "task_in_progress" },
+    });
+    expect(elsewhere.uow.snapshot().tasks[0]?.agentId).toBe("agent-1");
+  });
 });

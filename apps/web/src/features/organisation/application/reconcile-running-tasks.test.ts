@@ -107,4 +107,27 @@ describe("ReconcileRunningTasks", () => {
     expect(lost).toEqual([0, 1]);
     expect(world.uow.snapshot().activity).toHaveLength(1);
   });
+
+  describe("tâche qui tourne déjà ailleurs (refus task_already_running)", () => {
+    const elsewhere = { kind: "running_elsewhere", message: "m" } as const;
+    const stale = { updatedAt: 1_000 - 2 * RECONCILE_GRACE_MS };
+
+    it("est déclarée perdue quand aucune de ses sessions n'est vivante au-delà du délai de grâce", async () => {
+      const world = await setup([taskFixture({ failure: elsewhere, ...stale })]);
+      expect(await reconcile(world, [])).toEqual({ lost: ["task-1"] });
+      expect(world.uow.snapshot().tasks[0]).toMatchObject({
+        status: "todo",
+        failure: { kind: "lost", message: LOST_SESSION_MESSAGE },
+      });
+      expect(world.uow.snapshot().activity).toMatchObject([{ kind: "task.lost" }]);
+    });
+
+    it("reste en l'état quand une session de la tâche est vivante (n'importe quelle tentative)", async () => {
+      const world = await setup([taskFixture({ failure: elsewhere, ...stale })]);
+      expect(await reconcile(world, [{ taskId: "task-1", attemptId: "autre" }])).toEqual({
+        lost: [],
+      });
+      expect(world.uow.snapshot().tasks[0]?.failure).toEqual(elsewhere);
+    });
+  });
 });
