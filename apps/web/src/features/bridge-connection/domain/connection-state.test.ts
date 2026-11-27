@@ -166,6 +166,11 @@ describe("applyAttemptTimeout", () => {
     },
   );
 
+  it("refus fatal : oublie le code de fermeture d'une connexion précédente", () => {
+    const stale = { ...rejectedSignal("invalid_token"), lastCloseCode: 1006 };
+    expect(applyAttemptTimeout(stale).lastCloseCode).toBeNull();
+  });
+
   it("refus non fatal -> disconnected (reconnexion due)", () => {
     expect(applyAttemptTimeout(rejectedSignal("handshake_timeout"))).toMatchObject({
       status: "disconnected",

@@ -289,36 +289,54 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("idle");
   });
 
-  describe("refus sans fermeture", () => {
+  describe("refus fatal sans fermeture par le bridge", () => {
+    const fatal = (reason: "invalid_token" | "protocol_mismatch") =>
+      ({ type: "rejected", reason, protocolVersion: 1 }) as const;
+
     it.each(["invalid_token", "protocol_mismatch"] as const)(
-      "bridge.rejected %s sans fermeture : à l'expiration du chien de garde -> rejected, sans reconnexion",
+      "bridge.rejected %s : rejected tout de suite, socket fermée, aucune minuterie, une seule connexion",
       (reason) => {
         connection.start(URL, "tok");
         transport.last.open();
-        transport.last.receive({ type: "rejected", reason, protocolVersion: 1 });
         const first = transport.last;
-        scheduler.advance(HEARTBEAT_TIMEOUT_MS);
-        expect(first.closed).toBe(true);
+        first.receive(fatal(reason));
         expect(current()).toMatchObject({ status: "rejected", rejection: reason });
+        expect(first.closed).toBe(true);
+        expect(scheduler.pendingDelays).toHaveLength(0);
         scheduler.advance(10 * 60_000);
         expect(transport.connections).toHaveLength(1);
-        expect(scheduler.pendingDelays).toHaveLength(0);
       },
     );
 
-    it("fermeture tardive de la socket après le refus par chien de garde : sans effet", () => {
+    it("des messages reçus après le refus fatal sont ignorés : rejected, même après 10 min", () => {
       connection.start(URL, "tok");
       transport.last.open();
-      transport.last.receive({ type: "rejected", reason: "invalid_token", protocolVersion: 1 });
       const first = transport.last;
-      scheduler.advance(HEARTBEAT_TIMEOUT_MS);
-      first.serverClose(4001);
+      first.receive(fatal("invalid_token"));
+      first.receive(HEARTBEAT);
+      first.receive(HELLO);
+      first.receiveOtherEvent();
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+      expect(scheduler.pendingDelays).toHaveLength(0);
       scheduler.advance(10 * 60_000);
       expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
       expect(transport.connections).toHaveLength(1);
     });
 
-    it("un refus fatal ne consomme pas l'aléa à l'expiration du chien de garde", () => {
+    it("fermeture tardive de la socket après le refus : sans effet", () => {
+      connection.start(URL, "tok");
+      transport.last.open();
+      const first = transport.last;
+      first.receive(fatal("invalid_token"));
+      const count = states.length;
+      first.serverClose(4001);
+      scheduler.advance(10 * 60_000);
+      expect(states).toHaveLength(count);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("un refus fatal ne consomme pas l'aléa du backoff", () => {
       const draws: number[] = [];
       const c = new BridgeConnection({
         transport,
@@ -328,7 +346,7 @@ describe("BridgeConnection", () => {
       });
       c.start(URL, "tok");
       transport.last.open();
-      transport.last.receive({ type: "rejected", reason: "invalid_token", protocolVersion: 1 });
+      transport.last.receive(fatal("invalid_token"));
       scheduler.advance(HEARTBEAT_TIMEOUT_MS);
       expect(draws).toHaveLength(0);
     });
