@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskUsage } from "@open-space/shared/domain";
 import type { Result } from "./result";
+import { selectDispatchable } from "./dispatch";
 import {
   MAX_TASK_DESCRIPTION_LENGTH,
   MAX_TASK_RESULT_LENGTH,
@@ -230,6 +231,40 @@ describe("assignTask", () => {
   it("refuse de changer l'agent d'une tâche qui tourne déjà ailleurs", () => {
     const elsewhere = base({ failure: { kind: "running_elsewhere", message: "m", since: 100 } });
     expect(assignTask(elsewhere, null, 6)).toMatchObject({ error: { code: "task_in_progress" } });
+  });
+
+  describe("l'échec de l'ancien agent ne suit pas la tâche vers un nouvel agent", () => {
+    const bob = { id: "a2", officeId: "o1" };
+    const failures: Task["failure"][] = [
+      { kind: "failed", reason: "max_turns", message: "trop long" },
+      { kind: "lost", message: "perdue", attemptId: "att-old" },
+      { kind: "rejected", reason: "agent_busy", message: "occupé" },
+    ];
+
+    it.each(failures)("désaffecter puis affecter à Bob efface le motif %o", (failure) => {
+      const failed = base({ failure, attempt: { id: "att-old", claimedAt: 1 } });
+      const unassigned = value(assignTask(failed, null, 100_000));
+      expect(unassigned).toMatchObject({ status: "backlog", agentId: null, failure: null });
+      expect(unassigned.attempt).toBeNull();
+      const reassigned = value(assignTask(unassigned, bob, 100_001));
+      expect(reassigned).toMatchObject({ status: "todo", agentId: "a2", failure: null });
+      const offices = [{ id: "o1" }];
+      expect(selectDispatchable([reassigned], [bob], offices, 5, 100_002)).toEqual([reassigned]);
+    });
+
+    it("changer d'agent d'une tâche à faire en échec efface le motif et la réservation expirée", () => {
+      const failed = base({
+        failure: failures[0] ?? null,
+        attempt: { id: "att-old", claimedAt: 1 },
+      });
+      const changed = value(assignTask(failed, bob, 100_000));
+      expect(changed).toMatchObject({ agentId: "a2", failure: null, attempt: null });
+    });
+
+    it("réaffecter le même agent garde son motif", () => {
+      const failed = base({ failure: failures[0] ?? null });
+      expect(value(assignTask(failed, ada, 6)).failure).toEqual(failures[0]);
+    });
   });
 
   it("refuse en relecture ou terminée (task_not_editable)", () => {
@@ -821,6 +856,15 @@ describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
   it("task.completed d'une autre tentative est accepté : on adopte la tentative réelle", () => {
     const completed = value(completeTask(elsewhere(), done, 200));
     expect(completed).toMatchObject({ status: "review", result: "ok", attempt: null });
+  });
+
+  it("task.completed efface le motif « tourne ailleurs » : redemandée, la tâche est répartissable", () => {
+    const completed = value(completeTask(elsewhere(), done, 200));
+    expect(completed.failure).toBeNull();
+    const reworked = value(reworkTask(completed, ada, 300, "Plus court."));
+    expect(reworked).toMatchObject({ status: "todo", failure: null });
+    expect(isRunningElsewhere(reworked)).toBe(false);
+    expect(selectDispatchable([reworked], [ada], [{ id: "o1" }], 5, 400_000)).toHaveLength(1);
   });
 
   it("task.failed d'une autre tentative est accepté", () => {
