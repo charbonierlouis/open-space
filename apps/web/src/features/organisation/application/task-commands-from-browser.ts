@@ -58,7 +58,7 @@ export class TaskCommandsFromBrowser {
       return result;
     }
     const tasks = await this.api.listTasks();
-    const current = tasks.ok ? tasks.value.find((task) => task.id === taskId) : undefined;
+    const current = tasks.ok ? tasks.value.tasks.find((task) => task.id === taskId) : undefined;
     return current?.status === "backlog" ? ok(current) : result;
   }
 

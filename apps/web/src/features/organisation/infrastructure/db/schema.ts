@@ -96,6 +96,9 @@ export const tasks = pgTable(
     attemptClaimedAt: timestamp("attempt_claimed_at", { withTimezone: true, mode: "date" }),
     // Retour de la dernière relecture (voir `reworkTask`) ; nul tant que la tâche n'a pas été redemandée.
     feedback: text("feedback"),
+    // Résultat que ce retour commente (copié au rework, car `result` est effacé au démarrage) ; nul sans retour.
+    reviewedResult: text("reviewed_result"),
+    reviewedResultTruncated: boolean("reviewed_result_truncated").notNull().default(false),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },

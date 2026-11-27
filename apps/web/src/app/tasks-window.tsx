@@ -52,6 +52,8 @@ export function TasksWindow() {
   return (
     <TaskBoard
       status={organisation.status}
+      tasksStatus={organisation.tasksStatus}
+      tasksTruncated={organisation.tasksTruncated}
       tasks={tasks}
       offices={organisation.offices}
       agentsByOffice={organisation.agentsByOffice}

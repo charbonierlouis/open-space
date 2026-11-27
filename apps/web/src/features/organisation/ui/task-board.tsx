@@ -13,7 +13,7 @@ import {
 import type { Id, TaskStatus } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
-import type { OrganisationStatus } from "../application/organisation-session";
+import type { OrganisationStatus, TasksStatus } from "../application/organisation-session";
 import type { TaskChangeFailure } from "../application/task-commands-from-browser";
 import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
@@ -35,10 +35,14 @@ import {
   type OverlayAction,
 } from "./task-board-state";
 import {
+  boardAvailability,
   boardLayout,
   dropDecision,
   reconcileOfficeFilter,
   taskBoardView,
+  TASKS_TRUNCATED_NOTICE,
+  TASKS_UNAVAILABLE_DETAIL,
+  TASKS_UNAVAILABLE_TITLE,
   type BoardLive,
   type CardActions,
   type CardView,
@@ -78,7 +82,9 @@ const toAnchor = (element: HTMLElement): Anchor => {
  * colonnes deviennent des onglets. Les données et les actions viennent de la composition (`src/app`).
  */
 export function TaskBoard({
-  status,
+  status: organisationStatus,
+  tasksStatus,
+  tasksTruncated,
   tasks,
   offices,
   agentsByOffice,
@@ -88,6 +94,8 @@ export function TaskBoard({
   onReload,
 }: {
   status: OrganisationStatus;
+  tasksStatus: TasksStatus;
+  tasksTruncated: boolean;
   tasks: readonly TaskView[];
   offices: readonly Office[];
   agentsByOffice: Roster;
@@ -97,6 +105,9 @@ export function TaskBoard({
   onReload: () => void;
 }) {
   const uid = useId();
+  // Les tâches se lisent à part : leur panne seule rend le tableau indisponible, pas l'Organisation.
+  const status = boardAvailability(organisationStatus, tasksStatus);
+  const tasksOnly = organisationStatus === "ready" && tasksStatus === "unavailable";
   const viewportWidth = useViewportWidth();
   const layout = boardLayout(viewportWidth);
   const agents = useMemo<Agent[]>(() => Object.values(agentsByOffice).flat(), [agentsByOffice]);
@@ -433,8 +444,12 @@ export function TaskBoard({
       )}
       {status === "unavailable" && (
         <div role="status" className="text-sm">
-          <p className="font-medium text-amber-800">{UNAVAILABLE_TITLE}</p>
-          <p className="mt-1 text-xs text-[#4B4A55]">{UNAVAILABLE_DETAIL}</p>
+          <p className="font-medium text-amber-800">
+            {tasksOnly ? TASKS_UNAVAILABLE_TITLE : UNAVAILABLE_TITLE}
+          </p>
+          <p className="mt-1 text-xs text-[#4B4A55]">
+            {tasksOnly ? TASKS_UNAVAILABLE_DETAIL : UNAVAILABLE_DETAIL}
+          </p>
           <button
             type="button"
             onClick={onReload}
@@ -443,6 +458,11 @@ export function TaskBoard({
             Réessayer
           </button>
         </div>
+      )}
+      {status === "ready" && tasksTruncated && (
+        <p role="status" className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
+          {TASKS_TRUNCATED_NOTICE}
+        </p>
       )}
       {status === "ready" && offices.length === 0 && (
         <p className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">

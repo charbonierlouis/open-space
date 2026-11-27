@@ -39,6 +39,15 @@ export type TaskStatusChange =
   | { readonly action: "approve" | "reset" | "retry" }
   | { readonly action: "rework"; readonly feedback?: string };
 
+/**
+ * Les tâches lues. `truncated` : l'adapter s'est arrêté avant la dernière page (plafond de pages) ;
+ * la liste est incomplète mais exploitable.
+ */
+export interface TaskList {
+  readonly tasks: readonly TaskView[];
+  readonly truncated: boolean;
+}
+
 /** Pourquoi un appel à l'API de l'Organisation a échoué, vu du navigateur. */
 export type OrganisationApiFailure =
   /** Réseau, API désactivée (503), erreur serveur ou réponse illisible : rien d'exploitable. */
@@ -95,7 +104,7 @@ export interface OrganisationApi {
   /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /** Toutes les tâches, dans l'ordre de création (le serveur les pagine : l'adapter les rassemble). */
-  listTasks(): Promise<Result<readonly TaskView[], OrganisationApiFailure>>;
+  listTasks(): Promise<Result<TaskList, OrganisationApiFailure>>;
   /** Crée une tâche (Backlog sans agent, À faire avec un agent) ; refus `unknown_reference`, `agent_not_in_office`, `invalid`. */
   createTask(request: TaskCreationRequest): Promise<Result<TaskView, OrganisationApiFailure>>;
   /** Modifie le titre et/ou la description (Backlog ou À faire) ; refus `task_not_editable`, `not_found`, `invalid`. */

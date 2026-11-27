@@ -84,6 +84,8 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   usage: row.usage,
   attempt: toAttempt(row),
   feedback: row.feedback,
+  reviewedResult: row.reviewedResult,
+  reviewedResultTruncated: row.reviewedResultTruncated,
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });

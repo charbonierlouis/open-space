@@ -174,6 +174,10 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
   }
 }
 
+/** Une tâche occupe son agent : en cours, ou qui tourne déjà ailleurs (comme pour la répartition). */
+const occupiesAgent = (task: TaskView): boolean =>
+  task.status === "in_progress" || isRunningElsewhere(task);
+
 const byAge = (a: TaskView, b: TaskView): number =>
   a.createdAt - b.createdAt || a.id.localeCompare(b.id);
 
@@ -184,7 +188,9 @@ const waitsBehind = (task: TaskView, tasks: readonly TaskView[]): boolean =>
       other.id !== task.id &&
       other.agentId === task.agentId &&
       other.status === "todo" &&
-      (other.failure === null || isTransientRejection(other.failure)) &&
+      (other.failure === null ||
+        isTransientRejection(other.failure) ||
+        isRunningElsewhere(other)) &&
       byAge(other, task) < 0,
   );
 
@@ -197,7 +203,7 @@ function todoLine(
   if (task.failure) return failureLine(task.failure, agentName);
   if (!live.linked) return { tone: "warning", text: "En attente : ordinateur à relier" };
   const agentWorking = tasks.some(
-    (other) => other.agentId === task.agentId && other.status === "in_progress",
+    (other) => other.id !== task.id && other.agentId === task.agentId && occupiesAgent(other),
   );
   if (agentWorking || waitsBehind(task, tasks)) {
     return { tone: "info", text: `Démarre dès que ${agentName} a fini` };
@@ -249,7 +255,8 @@ function actionsFor(task: TaskView): CardActions {
       !isRunningElsewhere(task),
     reset: status === "in_progress",
     edit: status === "backlog" || status === "todo",
-    remove: status !== "in_progress",
+    // Comme « Retirer l'agent » : une tâche qui tourne ailleurs n'est pas supprimable (le serveur refuserait).
+    remove: status !== "in_progress" && !isRunningElsewhere(task),
   };
 }
 
@@ -346,4 +353,24 @@ export function dropDecision(from: TaskStatus, to: TaskStatus): DropDecision {
   if (from === "backlog" && to === "todo") return { kind: "choose-agent" };
   if (from === "todo" && to === "backlog") return { kind: "unassign" };
   return { kind: "refused", message: DROP_REFUSED_MESSAGE };
+}
+
+/** Message du tableau quand seules les tâches sont illisibles (bureaux et agents restent disponibles). */
+export const TASKS_UNAVAILABLE_TITLE = "Tâches indisponibles";
+export const TASKS_UNAVAILABLE_DETAIL =
+  "Les tâches ne peuvent pas être chargées. Les bureaux et les agents restent disponibles.";
+/** Annonce quand la liste est tronquée (plafond de pages atteint). */
+export const TASKS_TRUNCATED_NOTICE =
+  "La liste est incomplète : seules les tâches les plus anciennes sont affichées.";
+
+/**
+ * Ce que le tableau montre : le chargement et l'indisponibilité de l'Organisation passent avant ; une
+ * Organisation prête dont les tâches sont illisibles rend le tableau indisponible (« Réessayer »).
+ */
+export function boardAvailability(
+  status: "loading" | "ready" | "unavailable",
+  tasksStatus: "ready" | "unavailable",
+): "loading" | "ready" | "unavailable" {
+  if (status !== "ready") return status;
+  return tasksStatus === "ready" ? "ready" : "unavailable";
 }

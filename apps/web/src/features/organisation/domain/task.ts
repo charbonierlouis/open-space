@@ -82,6 +82,13 @@ export type Task = Readonly<SharedTask> &
      * suivante. Conservé jusqu'à la validation (`approveTask`) ou remplacé au `rework` suivant.
      */
     readonly feedback: string | null;
+    /**
+     * Résultat que `feedback` commente : copié par `reworkTask` (`result` est effacé au démarrage de
+     * la session suivante), conservé tant que `feedback` existe, effacé avec lui par `approveTask`.
+     * Toujours `null` quand il n'y a pas de retour.
+     */
+    readonly reviewedResult: string | null;
+    readonly reviewedResultTruncated: boolean;
   };
 
 /** La tâche telle que l'utilisateur la voit : sans la tentative, détail interne de la répartition. */
@@ -199,6 +206,8 @@ export function createTask(
     usage: null,
     attempt: null,
     feedback: null,
+    reviewedResult: null,
+    reviewedResultTruncated: false,
     createdAt: now,
     updatedAt: now,
   });
@@ -496,7 +505,14 @@ export function rejectTask(
  */
 export function approveTask(task: Task, now: number): Result<Task, OrganisationError> {
   return task.status === "review"
-    ? ok({ ...task, status: "done", feedback: null, updatedAt: now })
+    ? ok({
+        ...task,
+        status: "done",
+        feedback: null,
+        reviewedResult: null,
+        reviewedResultTruncated: false,
+        updatedAt: now,
+      })
     : forbidden("approuver", task);
 }
 
@@ -515,7 +531,8 @@ export function validateFeedback(
 
 /**
  * Utilisateur : review → todo avec un retour de relecture facultatif (rogné ; vide = aucun) qui
- * remplace le précédent. Le résultat est conservé (effacé au démarrage). Si l'agent de la tâche
+ * remplace le précédent. Le résultat est conservé (effacé au démarrage) et copié dans `reviewedResult`
+ * quand il y a un retour : c'est lui que le prompt de la relance rappelle. Si l'agent de la tâche
  * n'est plus dans le bureau de la tâche (déplacé ou renvoyé pendant la relecture), elle n'a plus
  * d'agent : elle retourne dans le backlog.
  */
@@ -538,6 +555,9 @@ export function reworkTask(
     status: stillInOffice ? "todo" : "backlog",
     agentId: stillInOffice ? task.agentId : null,
     feedback: checked.value,
+    // Le retour commente le résultat relu : sans retour, rien à rappeler à l'agent.
+    reviewedResult: checked.value === null ? null : task.result,
+    reviewedResultTruncated: checked.value === null ? false : task.resultTruncated,
     updatedAt: now,
   });
 }

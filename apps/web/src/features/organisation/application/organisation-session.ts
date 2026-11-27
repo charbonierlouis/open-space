@@ -21,6 +21,9 @@ import type { TaskChangeFailure, TaskCommandsFromBrowser } from "./task-commands
 
 export type OrganisationStatus = "loading" | "ready" | "unavailable";
 
+/** Les tâches se lisent à part : « prêt » (éventuellement tronquées) ou « indisponible ». */
+export type TasksStatus = "ready" | "unavailable";
+
 /** État observable de l'Organisation côté navigateur (immuable : un nouvel objet à chaque changement). */
 export interface OrganisationState {
   readonly status: OrganisationStatus;
@@ -31,8 +34,15 @@ export interface OrganisationState {
   readonly focusedOfficeId: Id | null;
   /** Un recrutement est en cours (ou en file) : la Boutique ne doit pas être fermée avant son résultat. */
   readonly hiring: boolean;
-  /** Toutes les tâches, dans l'ordre de création ; vide tant que `status !== "ready"`. */
+  /** Toutes les tâches, dans l'ordre de création ; vide tant que `status !== "ready"` ou `tasksStatus` indisponible. */
   readonly tasks: readonly TaskView[];
+  /**
+   * État des seules tâches : leur panne laisse bureaux, agents et scène disponibles (`status` reste
+   * « ready ») ; le tableau affiche « Tâches indisponibles » et « Réessayer ».
+   */
+  readonly tasksStatus: TasksStatus;
+  /** La liste est incomplète (plafond de pages atteint) : ce qui est chargé est affiché, et signalé. */
+  readonly tasksTruncated: boolean;
 }
 
 /**
@@ -164,6 +174,8 @@ export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   focusedOfficeId: null,
   hiring: false,
   tasks: [],
+  tasksStatus: "ready",
+  tasksTruncated: false,
 };
 
 /**
@@ -238,7 +250,7 @@ export class OrganisationSession {
       this.set({ ...INITIAL_ORGANISATION_STATE, status: "unavailable", hiring: this.state.hiring });
       return;
     }
-    this.apply(loaded.value);
+    this.apply(loaded.value, "load");
   }
 
   /**
@@ -254,7 +266,7 @@ export class OrganisationSession {
     const generation = ++this.generation;
     const loaded = await this.read();
     if (generation !== this.generation || !loaded.ok) return;
-    this.apply(loaded.value);
+    this.apply(loaded.value, "refresh");
   }
 
   private async read() {
@@ -284,7 +296,15 @@ export class OrganisationSession {
     }
   }
 
-  private apply({ offices, agentsByOffice, tasks }: OrganisationSnapshot): void {
+  /**
+   * Applique un instantané. Une panne des seules tâches : au chargement elles deviennent
+   * « indisponibles » ; à une relecture silencieuse (travail en direct), les dernières tâches connues
+   * restent affichées, bureaux et agents étant mis à jour.
+   */
+  private apply(
+    { offices, agentsByOffice, tasks }: OrganisationSnapshot,
+    origin: "load" | "refresh",
+  ): void {
     const pending = this.pendingFocusId;
     this.pendingFocusId = null;
     const target =
@@ -293,12 +313,21 @@ export class OrganisationSession {
         : offices.some((office) => office.id === this.state.focusedOfficeId)
           ? this.state.focusedOfficeId
           : null;
+    const kept = origin === "refresh" && tasks.status === "unavailable" && this.tasksReady();
     this.set({
       status: "ready",
       hiring: this.state.hiring,
       offices,
       agentsByOffice,
-      tasks,
+      ...(kept
+        ? {
+            tasks: this.state.tasks,
+            tasksStatus: this.state.tasksStatus,
+            tasksTruncated: this.state.tasksTruncated,
+          }
+        : tasks.status === "ready"
+          ? { tasks: tasks.tasks, tasksStatus: "ready", tasksTruncated: tasks.truncated }
+          : { tasks: [], tasksStatus: "unavailable", tasksTruncated: false }),
       focusedOfficeId: target,
     });
   }
@@ -511,7 +540,7 @@ export class OrganisationSession {
 
   /** Supprime une tâche (pas en cours) : elle quitte l'état sans rechargement. */
   async deleteTask(taskId: Id): Promise<Result<void, TaskChangeFailure>> {
-    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    if (!this.tasksReady()) return err({ kind: "not_ready" });
     const removed = await this.taskCommands.remove(taskId);
     if (!removed.ok) {
       await this.reconcileAfterRefusal(removed.error);
@@ -525,7 +554,7 @@ export class OrganisationSession {
   private async writeTask(
     run: () => Promise<Result<TaskView, TaskChangeFailure>>,
   ): Promise<Result<TaskView, TaskChangeFailure>> {
-    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    if (!this.tasksReady()) return err({ kind: "not_ready" });
     const written = await run();
     if (!written.ok) {
       await this.reconcileAfterRefusal(written.error);
@@ -534,6 +563,11 @@ export class OrganisationSession {
     const task = written.value;
     this.commitWrite((current) => withTask(current, task));
     return written;
+  }
+
+  /** Les tâches sont lisibles : l'écriture d'une tâche est possible (sinon `not_ready`, sans appel). */
+  private tasksReady(): boolean {
+    return this.state.status === "ready" && this.state.tasksStatus === "ready";
   }
 
   private async reconcileAfterRefusal(failure: TaskChangeFailure): Promise<void> {

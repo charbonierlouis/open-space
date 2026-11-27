@@ -48,6 +48,8 @@ export const taskDto = (task: Task) => ({
   failure: task.failure,
   usage: task.usage,
   feedback: task.feedback,
+  reviewedResult: task.reviewedResult,
+  reviewedResultTruncated: task.reviewedResultTruncated,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });

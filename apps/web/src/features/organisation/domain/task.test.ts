@@ -92,6 +92,8 @@ describe("createTask", () => {
       usage: null,
       attempt: null,
       feedback: null,
+      reviewedResult: null,
+      reviewedResultTruncated: false,
       createdAt: 7,
       updatedAt: 7,
     });

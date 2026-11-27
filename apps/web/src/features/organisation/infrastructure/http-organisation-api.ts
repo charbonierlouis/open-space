@@ -11,6 +11,7 @@ import type {
   OrganisationApi,
   OrganisationApiFailure,
   TaskCreationRequest,
+  TaskList,
   TaskStatusChange,
 } from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
@@ -41,7 +42,7 @@ const isToolApproval = (value: unknown): value is ToolApprovalPolicy =>
   TOOL_APPROVALS.includes(value as ToolApprovalPolicy);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const TASK_STATUSES: readonly TaskStatus[] = ["backlog", "todo", "in_progress", "review", "done"];
-/** Pages de 200 tâches (plafond de l'API) ; au-delà de 50 pages la réponse est jugée suspecte. */
+/** Pages de 200 tâches (plafond de l'API) ; au-delà de 50 pages la liste est tronquée. */
 const TASK_PAGE_SIZE = 200;
 const MAX_TASK_PAGES = 50;
 
@@ -154,14 +155,17 @@ function toFailure(raw: unknown): TaskFailure | undefined {
 /** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
 function toTask(raw: unknown): TaskView | null {
   if (!isObject(raw)) return null;
-  const { id, title, description, status, officeId, agentId, result, feedback } = raw;
+  const { id, title, description, status, officeId, agentId, result, feedback, reviewedResult } =
+    raw;
   if (!isString(id) || !isString(title) || !isString(description)) return null;
   if (!isString(status) || !TASK_STATUSES.includes(status as TaskStatus)) return null;
   if (!isString(officeId) || (agentId !== null && !isString(agentId))) return null;
   if ((result !== null && !isString(result)) || (feedback !== null && !isString(feedback))) {
     return null;
   }
+  if (reviewedResult !== null && !isString(reviewedResult)) return null;
   if (typeof raw.resultTruncated !== "boolean") return null;
+  if (typeof raw.reviewedResultTruncated !== "boolean") return null;
   if (!isNumber(raw.createdAt) || !isNumber(raw.updatedAt)) return null;
   const failure = raw.failure === null ? null : toFailure(raw.failure);
   const usage = raw.usage === null ? null : toUsage(raw.usage);
@@ -178,6 +182,8 @@ function toTask(raw: unknown): TaskView | null {
     failure,
     usage,
     feedback,
+    reviewedResult,
+    reviewedResultTruncated: raw.reviewedResultTruncated,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };
@@ -343,15 +349,22 @@ export class HttpOrganisationApi implements OrganisationApi {
     return body.ok ? ok(undefined) : body;
   }
 
-  /** Toutes les pages de `GET /api/tasks` (200 par page) : une page en échec rend la liste indisponible. */
-  async listTasks(): Promise<Result<readonly TaskView[], OrganisationApiFailure>> {
+  /**
+   * Toutes les pages de `GET /api/tasks` (200 par page) : une page en échec rend la liste indisponible.
+   * Au plafond de pages, ce qui est chargé est renvoyé et signalé (`truncated`) : une liste incomplète
+   * vaut mieux qu'un tableau vide, et le plafond ne protège que d'une boucle sans fin.
+   */
+  async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {
     const tasks: TaskView[] = [];
     let offset: number | null = 0;
+    let truncated = false;
     for (let page = 0; offset !== null; page += 1) {
-      const body = await this.read(`/api/tasks?limit=${TASK_PAGE_SIZE}&offset=${offset}`);
-      if (!isObject(body) || !Array.isArray(body.tasks) || page >= MAX_TASK_PAGES) {
-        return err(UNAVAILABLE);
+      if (page >= MAX_TASK_PAGES) {
+        truncated = true;
+        break;
       }
+      const body = await this.read(`/api/tasks?limit=${TASK_PAGE_SIZE}&offset=${offset}`);
+      if (!isObject(body) || !Array.isArray(body.tasks)) return err(UNAVAILABLE);
       const converted = body.tasks.map(toTask);
       if (!converted.every((task): task is TaskView => task !== null)) return err(UNAVAILABLE);
       tasks.push(...converted);
@@ -360,7 +373,7 @@ export class HttpOrganisationApi implements OrganisationApi {
       offset = next;
     }
     return new Set(tasks.map((task) => task.id)).size === tasks.length
-      ? ok(tasks)
+      ? ok({ tasks, truncated })
       : err(UNAVAILABLE);
   }
 

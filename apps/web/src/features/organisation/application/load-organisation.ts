@@ -4,12 +4,20 @@ import { groupAgentsByOffice, type Roster } from "../domain/roster";
 import type { TaskView } from "../domain/task";
 import type { OrganisationApi } from "./organisation-api";
 
+/**
+ * Les tâches d'un chargement. Leur lecture est indépendante : une panne ne dégrade que le tableau,
+ * jamais les bureaux, les agents ni la scène. `truncated` : liste incomplète (plafond de pages).
+ */
+export type TasksSnapshot =
+  | { readonly status: "ready"; readonly tasks: readonly TaskView[]; readonly truncated: boolean }
+  | { readonly status: "unavailable" };
+
 /** Ce que l'UI affiche : les bureaux, pour chacun ses agents, et les tâches. */
 export interface OrganisationSnapshot {
   readonly offices: readonly Office[];
   readonly agentsByOffice: Roster;
-  /** Toutes les tâches (le tableau les range par statut et par bureau). */
-  readonly tasks: readonly TaskView[];
+  /** Toutes les tâches (le tableau les range par statut et par bureau), ou leur indisponibilité. */
+  readonly tasks: TasksSnapshot;
 }
 
 export interface OrganisationUnavailable {
@@ -26,11 +34,13 @@ export class LoadOrganisation {
       this.api.listAgents(),
       this.api.listTasks(),
     ]);
-    if (!offices.ok || !agents.ok || !tasks.ok) return err({ kind: "unavailable" });
+    if (!offices.ok || !agents.ok) return err({ kind: "unavailable" });
     return ok({
       offices: offices.value,
       agentsByOffice: groupAgentsByOffice(offices.value, agents.value),
-      tasks: tasks.value,
+      tasks: tasks.ok
+        ? { status: "ready", tasks: tasks.value.tasks, truncated: tasks.value.truncated }
+        : { status: "unavailable" },
     });
   }
 }

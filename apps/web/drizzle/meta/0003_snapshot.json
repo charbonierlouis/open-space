@@ -411,6 +411,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reviewed_result": {
+          "name": "reviewed_result",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_result_truncated": {
+          "name": "reviewed_result_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
