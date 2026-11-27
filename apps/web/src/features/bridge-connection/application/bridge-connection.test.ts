@@ -605,6 +605,20 @@ describe("BridgeConnection", () => {
       expect(transport.last.sent).toEqual([{ type: "Pair", code: "K7M4QX" }]);
     });
 
+    it("changer d'adresse après l'envoi du code, sans paired : aucun second Pair, liaison interrompue", () => {
+      connection.start(URL, CODE, { onTokenIssued: () => {} });
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Pair", code: "K7M4QX" }]);
+      const opened = transport.connections.length;
+      connection.retarget("ws://bridge.test:4400");
+      expect(transport.connections).toHaveLength(opened);
+      expect(transport.connections.flatMap((c) => c.sent)).toEqual([
+        { type: "Pair", code: "K7M4QX" },
+      ]);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "pairing_interrupted" });
+      expect(scheduler.pendingDelays).toHaveLength(0);
+    });
+
     it("changer d'adresse après paired rouvre avec le token", () => {
       connection.start(URL, CODE, { onTokenIssued: () => {} });
       transport.last.open();

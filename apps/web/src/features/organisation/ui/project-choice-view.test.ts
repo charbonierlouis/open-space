@@ -5,6 +5,7 @@ import {
   projectChoiceView,
   projectListState,
   reconcileOther,
+  shouldMarkUnavailableOnUnlink,
   shouldRefreshOnLink,
   type ProjectListState,
 } from "./project-choice-view";
@@ -169,11 +170,26 @@ describe("shouldRefreshOnLink : liste redemandée au retour de la liaison", () =
     expect(shouldRefreshOnLink(true, false, UNAVAILABLE)).toBe(false);
   });
 
-  it("liste déjà reçue ou en cours de chargement : non", () => {
-    expect(shouldRefreshOnLink(false, true, { status: "loading" })).toBe(false);
+  it("liaison rétablie : la liste est redemandée quel que soit son état", () => {
+    expect(shouldRefreshOnLink(false, true, { status: "loading" })).toBe(true);
     expect(
       shouldRefreshOnLink(false, true, { status: "listed", names: ["a"], truncated: false }),
-    ).toBe(false);
+    ).toBe(true);
+  });
+});
+
+describe("shouldMarkUnavailableOnUnlink : liste périmée à la perte de la liaison", () => {
+  it("liaison perdue : la liste reçue devient indisponible", () => {
+    expect(
+      shouldMarkUnavailableOnUnlink(true, false, { status: "listed", names: ["a"], truncated: false }),
+    ).toBe(true);
+  });
+
+  it("liaison inchangée, rétablie, ou liste déjà indisponible : non", () => {
+    const listedState: ProjectListState = { status: "listed", names: ["a"], truncated: false };
+    expect(shouldMarkUnavailableOnUnlink(false, false, listedState)).toBe(false);
+    expect(shouldMarkUnavailableOnUnlink(false, true, listedState)).toBe(false);
+    expect(shouldMarkUnavailableOnUnlink(true, false, UNAVAILABLE)).toBe(false);
   });
 });
 

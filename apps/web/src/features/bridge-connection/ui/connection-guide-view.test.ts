@@ -272,6 +272,18 @@ describe("pied du guide", () => {
     expect(codeFieldMasked("Ab0_-".repeat(9), true)).toBe(false);
   });
 
+  it("masque une saisie courte qui ne peut pas être un code (caractère hors alphabet)", () => {
+    expect(codeFieldMasked("ab_cd", false)).toBe(true);
+    expect(codeFieldMasked("U7M-4QX", false)).toBe(true);
+    expect(isShortCodeInput("ab_cd")).toBe(false);
+  });
+
+  it("laisse visible une saisie qui ressemble à un code en cours de frappe", () => {
+    expect(codeFieldMasked("k7m 4q", false)).toBe(false);
+    expect(codeFieldMasked("K7M-4QX", false)).toBe(false);
+    expect(codeFieldMasked("o1l-i0", false)).toBe(false);
+  });
+
   it("« Afficher / Masquer » n'est utile que pour une saisie qui n'est pas un code court", () => {
     expect(isShortCodeInput("K7M-4QX")).toBe(true);
     expect(isShortCodeInput("")).toBe(true);
