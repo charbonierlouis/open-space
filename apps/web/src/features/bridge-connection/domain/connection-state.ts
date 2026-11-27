@@ -122,13 +122,20 @@ export function applyClose(state: BridgeState, code: number): BridgeState {
 export const OPEN_TIMEOUT_MS = 10_000;
 
 /**
- * Expiration du chien de garde (ou du délai d'ouverture) : la connexion est abandonnée. Un refus
- * fatal déjà reçu (`bridge.rejected` sans fermeture de socket) mène à « rejected », sans
- * reconnexion avec le même mauvais code ; sinon une reconnexion est due.
+ * Abandon de la connexion (refus fatal reçu, expiration du chien de garde ou du délai d'ouverture).
+ * Un refus fatal déjà reçu (`bridge.rejected` sans fermeture de socket) mène à « rejected », sans
+ * reconnexion avec le même mauvais code ; la socket n'a pas été fermée par le bridge, donc aucun
+ * code de fermeture ne vaut (`lastCloseCode` remis à null). Sinon une reconnexion est due.
  */
 export function applyAttemptTimeout(state: BridgeState): BridgeState {
   if (isFatal(state.rejection)) {
-    return { ...state, status: "rejected", bridgeVersion: null, lastHeartbeat: null };
+    return {
+      ...state,
+      status: "rejected",
+      bridgeVersion: null,
+      lastHeartbeat: null,
+      lastCloseCode: null,
+    };
   }
   return markDisconnected(state);
 }

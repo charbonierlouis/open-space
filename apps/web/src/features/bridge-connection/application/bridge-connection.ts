@@ -11,6 +11,7 @@ import {
   startConnecting,
   type BridgeState,
 } from "../domain/connection-state";
+import type { ConnectionSignal } from "../domain/signals";
 import type { BridgeTransport, Clock, Random, Scheduler, TransportHandle } from "./ports";
 
 export interface BridgeConnectionDeps {
@@ -122,7 +123,7 @@ export class BridgeConnection {
           if (isCurrent()) this.armWatchdog();
         },
         onSignal: (signal) => {
-          if (isCurrent()) this.emit(applySignal(this.current, signal, this.deps.clock.now()));
+          if (isCurrent()) this.onSignal(signal);
         },
         onClose: (code) => {
           if (isCurrent()) this.onClosed(code);
@@ -152,6 +153,20 @@ export class BridgeConnection {
   private authenticate(handle: TransportHandle): void {
     this.armWatchdog();
     handle.send({ type: "Authenticate", token: this.token });
+  }
+
+  private onSignal(signal: ConnectionSignal): void {
+    const next = applySignal(this.current, signal, this.deps.clock.now());
+    const abandoned = signal.type === "rejected" ? applyAttemptTimeout(next) : null;
+    if (abandoned?.status === "rejected") {
+      // Refus fatal : on ferme tout de suite (les événements tardifs sont ignorés) sans attendre le
+      // chien de garde, qu'un bridge bavard réarmerait indéfiniment.
+      this.clearWatchdog();
+      this.release(undefined);
+      this.emit(abandoned);
+      return;
+    }
+    this.emit(next);
   }
 
   private onClosed(code: number): void {
