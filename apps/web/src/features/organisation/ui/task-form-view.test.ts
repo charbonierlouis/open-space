@@ -27,7 +27,7 @@ describe("checkTaskForm : validation alignée sur le domaine", () => {
     const result = checkTaskForm({ title: " ", description: "", officeId: "a" });
     expect(result).toEqual({
       ok: false,
-      errors: { title: "Le titre doit contenir de 1 à 200 caractères." },
+      error: { title: "Le titre doit contenir de 1 à 200 caractères." },
     });
   });
 
@@ -38,13 +38,13 @@ describe("checkTaskForm : validation alignée sur le domaine", () => {
       officeId: "a",
     });
     expect(result.ok).toBe(false);
-    expect(!result.ok && Object.keys(result.errors)).toEqual(["title", "description"]);
+    expect(!result.ok && Object.keys(result.error)).toEqual(["title", "description"]);
   });
 
   it("refuse l'absence de bureau", () => {
     expect(checkTaskForm({ title: "T", description: "", officeId: "" })).toEqual({
       ok: false,
-      errors: { officeId: "Choisissez un bureau." },
+      error: { officeId: "Choisissez un bureau." },
     });
   });
 
