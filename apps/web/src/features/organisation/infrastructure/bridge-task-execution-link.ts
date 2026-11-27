@@ -1,0 +1,175 @@
+import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
+import type { TaskFailureReason, TaskRejectionReason, TaskUsage } from "@open-space/shared/domain";
+import type {
+  ExecutionNotice,
+  FinishedEvent,
+  RunningAttempt,
+  TaskExecutionLink,
+} from "../application/task-execution";
+import type { TaskAssignment } from "../domain/dispatch";
+
+/** Message du canal : enveloppe seulement, le contenu est revalidé ici (jamais supposé conforme). */
+export interface ChannelMessage {
+  readonly type: string;
+  readonly [field: string]: unknown;
+}
+
+/**
+ * Forme structurelle du canal vers le bridge (celui du contexte `bridge-connection`) : déclarée ici
+ * pour que les contextes restent étanches ; la composition les raccorde.
+ */
+export interface ChannelLike {
+  subscribe(
+    listener: (signal: { type: "message"; message: ChannelMessage } | { type: "unlinked" }) => void,
+  ): () => void;
+  post(message: ChannelMessage): boolean;
+}
+
+/** Au plus ce nombre de sessions retenues dans un snapshot (le bridge en envoie au plus `capacity`). */
+const MAX_RUNNING_SESSIONS = 50;
+const MAX_ID_LENGTH = 200;
+
+const FAILURE_REASONS: ReadonlySet<string> = new Set<TaskFailureReason>([
+  "interrupted",
+  "max_turns",
+  "execution_error",
+]);
+const REJECTION_REASONS: ReadonlySet<string> = new Set<TaskRejectionReason>([
+  "agent_busy",
+  "task_already_running",
+  "capacity_reached",
+  "invalid_working_directory",
+]);
+const USAGE_FIELDS = [
+  "inputTokens",
+  "outputTokens",
+  "cacheReadInputTokens",
+  "cacheCreationInputTokens",
+  "costUsd",
+  "durationMs",
+  "numTurns",
+] as const;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const id = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH ? value : null;
+
+/** Consommation valide (nombres finis positifs ou nuls), sinon `null`. */
+function toUsage(value: unknown): TaskUsage | null {
+  if (!isObject(value)) return null;
+  const usage: Record<string, number> = {};
+  for (const field of USAGE_FIELDS) {
+    const n = value[field];
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return null;
+    usage[field] = n;
+  }
+  return usage as unknown as TaskUsage;
+}
+
+function toRunning(entry: unknown): RunningAttempt | null {
+  if (!isObject(entry)) return null;
+  const taskId = id(entry.taskId);
+  const agentId = id(entry.agentId);
+  const attemptId = id(entry.attemptId);
+  return taskId && agentId && attemptId ? { taskId, agentId, attemptId } : null;
+}
+
+function toCompleted(m: Record<string, unknown>): FinishedEvent | null {
+  const ref = toRunning(m);
+  const usage = toUsage(m.usage);
+  if (!ref || !usage || typeof m.result !== "string" || typeof m.truncated !== "boolean") {
+    return null;
+  }
+  const tooLong = m.result.length > MAX_EVENT_TEXT_LENGTH;
+  return {
+    type: "completed",
+    ...ref,
+    result: tooLong ? m.result.slice(0, MAX_EVENT_TEXT_LENGTH) : m.result,
+    resultTruncated: m.truncated || tooLong,
+    usage,
+  };
+}
+
+function toFailed(m: Record<string, unknown>): FinishedEvent | null {
+  const ref = toRunning(m);
+  if (!ref || typeof m.message !== "string") return null;
+  if (typeof m.reason !== "string" || !FAILURE_REASONS.has(m.reason)) return null;
+  return {
+    type: "failed",
+    ...ref,
+    reason: m.reason as TaskFailureReason,
+    message: m.message.slice(0, MAX_EVENT_TEXT_LENGTH),
+    // Une consommation illisible ne doit pas faire perdre la fin de la tâche.
+    usage: toUsage(m.usage),
+  };
+}
+
+function toFinished(entry: unknown): FinishedEvent | null {
+  if (!isObject(entry)) return null;
+  if (entry.type === "task.completed") return toCompleted(entry);
+  if (entry.type === "task.failed") return toFailed(entry);
+  return null;
+}
+
+function toSnapshot(m: ChannelMessage): ExecutionNotice | null {
+  const capacity = m.capacity;
+  if (typeof capacity !== "number" || !Number.isInteger(capacity) || capacity < 1) return null;
+  if (!Array.isArray(m.running) || !Array.isArray(m.finished)) return null;
+  const running = m.running
+    .slice(0, MAX_RUNNING_SESSIONS)
+    .map(toRunning)
+    .filter((entry): entry is RunningAttempt => entry !== null);
+  // Le bridge envoie de la plus ancienne à la plus récente : on garde les plus récentes.
+  const finished = m.finished
+    .slice(-MAX_REPLAYED_FINISHES)
+    .map(toFinished)
+    .filter((entry): entry is FinishedEvent => entry !== null);
+  return { type: "snapshot", capacity, running, finished };
+}
+
+/** Message du bridge (DTO) → notice d'exécution ; `null` si invalide ou sans rapport avec les tâches. */
+export function toExecutionNotice(m: ChannelMessage): ExecutionNotice | null {
+  switch (m.type) {
+    case "task.started": {
+      const ref = toRunning(m);
+      return ref ? { type: "started", ...ref } : null;
+    }
+    case "task.completed":
+      return toCompleted(m);
+    case "task.failed":
+      return toFailed(m);
+    case "task.rejected": {
+      const ref = toRunning(m);
+      if (!ref || typeof m.message !== "string") return null;
+      if (typeof m.reason !== "string" || !REJECTION_REASONS.has(m.reason)) return null;
+      return {
+        type: "rejected",
+        ...ref,
+        reason: m.reason as TaskRejectionReason,
+        message: m.message.slice(0, MAX_EVENT_TEXT_LENGTH),
+      };
+    }
+    case "bridge.snapshot":
+      return toSnapshot(m);
+    default:
+      return null;
+  }
+}
+
+/** Couche anti-corruption : l'exécution des tâches, vue à travers le canal vers le bridge. */
+export class BridgeTaskExecutionLink implements TaskExecutionLink {
+  constructor(private readonly channel: ChannelLike) {}
+
+  subscribe(listener: (notice: ExecutionNotice) => void): () => void {
+    return this.channel.subscribe((signal) => {
+      if (signal.type === "unlinked") return listener({ type: "unlinked" });
+      const notice = toExecutionNotice(signal.message);
+      if (notice) listener(notice);
+    });
+  }
+
+  launch(assignment: TaskAssignment): boolean {
+    return this.channel.post({ type: "task.assign", ...assignment });
+  }
+}

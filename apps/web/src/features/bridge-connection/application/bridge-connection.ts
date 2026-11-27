@@ -1,4 +1,5 @@
 import { HEARTBEAT_TIMEOUT_MS } from "@open-space/shared/domain";
+import type { OutboundBridgeMessage } from "../domain/bridge-message";
 import { computeBackoff } from "../domain/backoff";
 import type { BridgeCommand } from "../domain/commands";
 import {
@@ -12,6 +13,7 @@ import {
   type BridgeState,
 } from "../domain/connection-state";
 import type { ConnectionSignal } from "../domain/signals";
+import type { BridgeChannel, ChannelSignal } from "./bridge-channel";
 import type { BridgeTransport, Clock, Random, Scheduler, TransportHandle } from "./ports";
 
 export interface BridgeConnectionDeps {
@@ -28,6 +30,7 @@ interface Session {
 }
 
 type Listener = (state: BridgeState) => void;
+type ChannelListener = (signal: ChannelSignal) => void;
 
 /**
  * Session de connexion au bridge : ouverture, authentification, chien de garde, reconnexion avec
@@ -42,6 +45,21 @@ export class BridgeConnection {
   private token = "";
   private active = false;
   private readonly listeners = new Set<Listener>();
+  private readonly channelListeners = new Set<ChannelListener>();
+
+  /**
+   * Canal offert aux autres contextes : messages de la session authentifiée courante (à l'état
+   * « connected » seulement), `unlinked` à la perte de cette session, dépôt de commandes.
+   */
+  readonly channel: BridgeChannel = {
+    subscribe: (listener) => {
+      this.channelListeners.add(listener);
+      return () => {
+        this.channelListeners.delete(listener);
+      };
+    },
+    post: (message) => this.post(message),
+  };
 
   constructor(private readonly deps: BridgeConnectionDeps) {}
 
@@ -68,6 +86,7 @@ export class BridgeConnection {
     this.active = true;
     this.clearTimers();
     this.release(undefined);
+    if (this.current.status === "connected") this.signalChannel({ type: "unlinked" });
     this.current = INITIAL_BRIDGE_STATE;
     this.open();
   }
@@ -94,9 +113,21 @@ export class BridgeConnection {
     return true;
   }
 
+  /** Dépose un message sur la session authentifiée ; `app.hello` reste réservé à la connexion. */
+  private post(message: OutboundBridgeMessage): boolean {
+    if (message.type === "app.hello") return false;
+    return this.send({ type: "Forward", message });
+  }
+
+  private signalChannel(signal: ChannelSignal): void {
+    for (const listener of [...this.channelListeners]) listener(signal);
+  }
+
   private emit(next: BridgeState): void {
+    const wasConnected = this.current.status === "connected";
     this.current = next;
     for (const listener of [...this.listeners]) listener(next);
+    if (wasConnected && next.status !== "connected") this.signalChannel({ type: "unlinked" });
   }
 
   private open(): void {
@@ -124,6 +155,11 @@ export class BridgeConnection {
         },
         onSignal: (signal) => {
           if (isCurrent()) this.onSignal(signal);
+        },
+        onMessage: (message) => {
+          if (isCurrent() && this.current.status === "connected") {
+            this.signalChannel({ type: "message", message });
+          }
         },
         onClose: (code) => {
           if (isCurrent()) this.onClosed(code);

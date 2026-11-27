@@ -1,3 +1,4 @@
+import type { InboundBridgeMessage } from "../domain/bridge-message";
 import type { BridgeCommand } from "../domain/commands";
 import type { Pairing, SavedPairing } from "../domain/pairing";
 import type { ConnectionSignal } from "../domain/signals";
@@ -10,6 +11,8 @@ export interface TransportHandlers {
   onActivity(): void;
   /** Le message reçu est un signal de la connexion (poignée de main, battement). */
   onSignal(signal: ConnectionSignal): void;
+  /** Le message reçu n'est pas un signal de connexion : transmis tel quel, sans être interprété. */
+  onMessage(message: InboundBridgeMessage): void;
   /** La connexion est fermée (code WebSocket). */
   onClose(code: number): void;
 }

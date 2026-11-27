@@ -1,0 +1,15 @@
+import type { SessionCommand } from "../domain/session-commands";
+import type { SessionEvent } from "../domain/session-events";
+
+/** Lien vers les sessions des agents (le bridge, derrière une couche anti-corruption). */
+export interface SessionLink {
+  /** Écoute les événements des sessions ; `unlinked` signale la perte du lien. */
+  subscribe(listener: (event: SessionEvent) => void): () => void;
+  /** Envoie une commande ; `false` si l'ordinateur n'est pas relié (rien n'est parti). */
+  send(command: SessionCommand): boolean;
+}
+
+/** Instant courant en ms epoch. */
+export interface Clock {
+  now(): number;
+}

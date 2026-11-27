@@ -238,7 +238,7 @@ describe("BridgeSessionLink", () => {
         activity: "thinking",
       }));
       channel.receive({ type: "bridge.snapshot", capacity: 3, running, finished: [] });
-      const [event] = events as { snapshot: { running: unknown[] } }[];
+      const [event] = events as unknown as { snapshot: { running: unknown[] } }[];
       expect(event!.snapshot.running.length).toBeLessThanOrEqual(50);
     });
 

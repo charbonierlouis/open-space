@@ -306,7 +306,7 @@ describe("BridgeTaskExecutionLink", () => {
         message: "m",
       }));
       channel.receive({ ...snapshotBase, running, finished });
-      const [n] = notices as { running: unknown[]; finished: { taskId: string }[] }[];
+      const [n] = notices as unknown as { running: unknown[]; finished: { taskId: string }[] }[];
       expect(n!.running.length).toBeLessThanOrEqual(50);
       expect(n!.finished).toHaveLength(MAX_REPLAYED_FINISHES);
       // Les plus récentes sont gardées (le bridge envoie de la plus ancienne à la plus récente).

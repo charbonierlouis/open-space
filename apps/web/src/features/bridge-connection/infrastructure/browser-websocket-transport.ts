@@ -1,4 +1,5 @@
 import type { BridgeTransport, TransportHandle, TransportHandlers } from "../application/ports";
+import type { InboundBridgeMessage } from "../domain/bridge-message";
 import { parseBridgeEvent } from "./parse-bridge-event";
 import { toAppCommand, toConnectionSignal } from "./protocol-mapper";
 
@@ -29,6 +30,7 @@ export class BrowserWebSocketTransport implements BridgeTransport {
       handlers.onActivity();
       const signal = toConnectionSignal(event);
       if (signal) handlers.onSignal(signal);
+      else handlers.onMessage(event as unknown as InboundBridgeMessage);
     };
     ws.onerror = () => {
       // L'événement `close` suit toujours : la gestion se fait là.

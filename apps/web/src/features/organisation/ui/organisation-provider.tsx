@@ -130,3 +130,15 @@ export function useOrganisation(): UseOrganisation {
     ],
   );
 }
+
+/**
+ * Session de l'Organisation, pour la composition (`src/app`) : le travail en direct la recharge
+ * après chaque écriture que le serveur fait à la suite d'un événement de l'ordinateur.
+ */
+export function useOrganisationSession(): OrganisationSession {
+  const session = useContext(SessionContext);
+  if (!session) {
+    throw new Error("useOrganisationSession doit être utilisé sous <OrganisationProvider>.");
+  }
+  return session;
+}

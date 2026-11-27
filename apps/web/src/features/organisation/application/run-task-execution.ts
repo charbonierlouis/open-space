@@ -1,0 +1,74 @@
+import type { AliveSession } from "../domain/task";
+import type { DispatchTasks } from "./dispatch-tasks";
+import type { ReconcileTaskExecution } from "./reconcile-task-execution";
+import type { RelayTaskLifecycle } from "./relay-task-lifecycle";
+import type { SerialQueue } from "./serial-queue";
+import type { ExecutionNotice, TaskExecutionLink } from "./task-execution";
+
+/**
+ * Chef d'orchestre de l'exécution des tâches côté navigateur : écoute le lien vers l'ordinateur et
+ * enchaîne relais, réconciliation et répartition.
+ *  - snapshot : répartition fermée, réconciliation (en série), puis répartition ouverte avec la
+ *    capacité annoncée et un premier passage ;
+ *  - started / completed / failed / rejected : relais en série ; une fin relayée (réussie ou en
+ *    échec) relance la répartition, jamais un refus ni un démarrage ;
+ *  - unlinked : répartition fermée.
+ */
+export class RunTaskExecution {
+  /** Numéro de la connexion courante (change au snapshot et à la perte du lien). */
+  private generation = 0;
+  /** Démarrages vus sur la connexion courante depuis son snapshot. */
+  private startedSince: AliveSession[] = [];
+
+  constructor(
+    private readonly link: TaskExecutionLink,
+    private readonly relay: RelayTaskLifecycle,
+    private readonly reconcile: ReconcileTaskExecution,
+    private readonly dispatch: DispatchTasks,
+    private readonly queue: SerialQueue,
+  ) {}
+
+  /** Se met à l'écoute du lien ; renvoie l'arrêt. */
+  start(): () => void {
+    // Un échec inattendu (rechargement, adapter) ne doit pas interrompre l'écoute du lien.
+    return this.link.subscribe((notice) => void this.handle(notice).catch(() => undefined));
+  }
+
+  /** Changement local des tâches (création, affectation…) : demande un passage de répartition. */
+  requestDispatch(): Promise<void> {
+    return this.dispatch.request();
+  }
+
+  async handle(notice: ExecutionNotice): Promise<void> {
+    switch (notice.type) {
+      case "unlinked":
+        this.generation += 1;
+        this.startedSince = [];
+        this.dispatch.close();
+        return;
+      case "snapshot": {
+        const generation = ++this.generation;
+        this.startedSince = [];
+        this.dispatch.close();
+        await this.queue.run(() => this.reconcile.execute(notice, () => this.startedSince));
+        if (generation !== this.generation) return;
+        this.dispatch.open(notice.capacity);
+        await this.dispatch.request();
+        return;
+      }
+      case "started":
+        this.startedSince.push({ taskId: notice.taskId, attemptId: notice.attemptId });
+        await this.relay.relay(notice);
+        return;
+      case "completed":
+      case "failed": {
+        const relayed = await this.relay.relay(notice);
+        if (relayed !== "failed") await this.dispatch.request();
+        return;
+      }
+      case "rejected":
+        await this.relay.relay(notice);
+        return;
+    }
+  }
+}

@@ -115,14 +115,15 @@ contrats) : le cœur importe `@open-space/shared/domain`.
 
 ## Bounded contexts
 
-| Contexte                   | Responsabilité                                                                                                                          | Où                                  |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| **Sessions d'agents**      | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation   | bridge (cœur), web (affichage)      |
-| **Permissions**            | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande             | bridge (cœur), web (modale à venir) |
-| **Espace de travail**      | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                               | bridge                              |
-| **Connexion app ↔ bridge** | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                              | bridge et web                       |
-| **Organisation**           | Bureaux, agents, tâches côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — section « Organisation (#5) » | web (`features/organisation`)       |
-| **Scène du bureau**        | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                          | web (`features/office-scene`)       |
+| Contexte                    | Responsabilité                                                                                                                                                   | Où                                  |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| **Sessions d'agents**       | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation                            | bridge (cœur), web (affichage)      |
+| **Permissions**             | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande                                      | bridge (cœur), web (modale à venir) |
+| **Espace de travail**       | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                                                        | bridge                              |
+| **Connexion app ↔ bridge**  | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                                                       | bridge et web                       |
+| **Organisation**            | Bureaux, agents, tâches côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — section « Organisation (#5) »                          | web (`features/organisation`)       |
+| **Scène du bureau**         | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                                                   | web (`features/office-scene`)       |
+| **Sessions d'agents (web)** | Travail en direct vu du navigateur : activité de chaque agent, demandes d'autorisation en attente, réponse et interruption — section « Travail en direct (#56) » | web (`features/agent-sessions`)     |
 
 Les contextes communiquent par des **événements de domaine** à l'intérieur d'une app, et par le
 **protocole** (contrats) entre apps.
@@ -1672,6 +1673,78 @@ déplacement, `ReviseAgent` atomique) et `DELETE /api/agents/:id` (`DismissAgent
   « Équipe ») ; fiche resynchronisée après une modification par curl suivie d'une relecture (métier à jour, prénom et bureau
   saisis gardés) ; erreur de prénom effacée en retapant ; axe-core : 0 violation.
 
+### Travail en direct (#56)
+
+Relie la page web au bridge : les tâches partent vers l'ordinateur, l'activité revient en direct.
+Quatre acteurs : le **navigateur** (seul à parler au bridge, qui est local), le **bridge**, le
+**serveur** (`organisation`, source de vérité des tâches) et le **canal**.
+
+```
+ serveur (organisation)                navigateur                          bridge (127.0.0.1)
+ ──────────────────────        ───────────────────────────────        ─────────────────────────
+ POST /api/tasks/dispatch  ◄── DispatchTasks ── launch ─► canal ─ task.assign ─────────────►
+   (réservation, attemptId)         │                                  ◄── task.started / completed /
+ POST /api/bridge-events   ◄── RelayTaskLifecycle ◄── canal ◄──────────  failed / rejected
+ POST /api/tasks/reconcile ◄── ReconcileTaskExecution ◄── bridge.snapshot (à chaque connexion)
+                                    LiveSessions ◄── canal ◄── agent.status / message / permission.*
+```
+
+**Contextes (étanches, rien ne s'importe d'un contexte à l'autre)**
+
+| Contexte            | Rôle dans ce flux                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bridge-connection` | Possède la connexion et expose un **canal neutre** (`BridgeChannel`) : messages de la session authentifiée courante, `unlinked` à sa perte, `post`. Il n'interprète aucun contenu.                |
+| `agent-sessions`    | Activité en direct (`LiveActivity`, `applyToBoard`), demandes en attente (`PendingPermissions`), cas d'usage `AnswerPermission` / `InterruptAgent`. Couche anti-corruption `bridge-session-link`. |
+| `organisation`      | Exécution des tâches : `RelayTaskLifecycle`, `ReconcileTaskExecution`, `DispatchTasks`, orchestrés par `RunTaskExecution`. Couche anti-corruption `bridge-task-execution-link`.                   |
+| `src/app`           | Seul endroit qui connaît plusieurs contextes : `live-work-provider.tsx` raccorde le canal aux deux autres et expose `useLiveWork()` ; `disconnected-computer.ts` combine connexion et tâches.     |
+
+Hiérarchie dans `page.tsx` : `OrganisationProvider > BridgeConnectionProvider > LiveWorkProvider`.
+
+**Le canal.** `BridgeConnection.channel` délivre un message seulement pour la session courante et à
+l'état `connected` (le `bridge.snapshot` arrive juste après `bridge.hello`, donc il est délivré ;
+ceux d'une ancienne connexion sont ignorés). `unlinked` est émis à toute perte de la session
+authentifiée (fermeture, silence, arrêt, remplacement). `post` renvoie `false` hors connexion et
+refuse `app.hello` (réservé à la connexion). Le transport transmet les événements qui ne sont pas des
+signaux de connexion (`onMessage`), `BridgeCommand` gagne `Forward`. Chaque contexte consommateur
+déclare sa propre forme structurelle du canal (`ChannelLike`) : la composition les raccorde, sans
+import entre contextes.
+
+**Langage ubiquitaire**
+
+| Terme (FR)              | Définition                                                                                                                                                                          |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canal                   | Liaison neutre navigateur ↔ bridge : messages reçus de la session authentifiée, `unlinked`, dépôt de commandes.                                                                     |
+| Tentative (`attemptId`) | Une exécution d'une tâche, identifiée à la réservation ; tous les événements du bridge la reprennent, ce qui rend les relais idempotents.                                           |
+| Réservation             | Le serveur marque une tâche `todo` comme réservée pour une tentative (délai de validité) : une seule réservation, donc un seul `task.assign`, même avec plusieurs onglets.          |
+| Répartition             | Réserver auprès du serveur (`claimTasks(capacity)`) puis lancer chaque affectation vers le bridge. Une exécution à la fois, une seule relance pour les demandes reçues entre-temps. |
+| Instantané (snapshot)   | `bridge.snapshot` : capacité, sessions en cours, fins récentes rejouées. Reçu à chaque connexion ; déclenche la réconciliation.                                                     |
+| Session perdue          | Tâche `in_progress` que l'ordinateur ne connaît plus (ni en cours, ni dans les fins rejouées) : le serveur la solde (retour à faire, échec `lost`) à la réconciliation.             |
+| Activité en direct      | Ce que fait un agent maintenant (`LiveActivity`), remis à zéro à la fin de la tâche ou à `unlinked`.                                                                                |
+| Demandes en attente     | Demandes d'autorisation non résolues, dans l'ordre d'arrivée, dédoublonnées par `requestId` (le bridge les rejoue à chaque connexion), expirées écartées, au plus 50.               |
+
+**Réconciliation** (à chaque `bridge.snapshot`, dans la file série des relais) : 1. relayer chaque
+fin rejouée ; 2. relayer un `task.started` pour chaque session en cours ; 3. `reconcile(alive)` avec
+`alive` = sessions du snapshot + démarrages vus sur la connexion depuis (lus au moment de
+réconcilier) ; 4. recharger la session ; 5. ouvrir la répartition avec la capacité du snapshot et
+lancer un premier passage. Si un relais échoue, l'étape 3 est sautée (une tâche terminée dont la fin
+n'est pas écrite serait déclarée perdue à tort).
+
+**Répartition.** Aucune répartition tant qu'un snapshot n'a pas été réconcilié sur la connexion
+courante, ni après `unlinked`. Déclencheurs : fin de la réconciliation, chaque `task.completed` /
+`task.failed` relayé, `requestDispatch()` (changement local des tâches), passage périodique toutes
+les `DISPATCH_POLL_MS` (30 s) tant que l'ordinateur est relié ; jamais sur `task.rejected`. Si
+`launch` refuse (déconnecté), rien n'est tenté de plus : la réservation expirera côté serveur.
+
+**Écarts et limites.**
+
+- `BridgeConnection` n'« est » pas le canal : son `subscribe` existant porte l'état de connexion ; le
+  canal est l'objet `connection.channel`.
+- `OrganisationSession` ne porte pas encore les tâches (#8) : son rechargement (`refresh()`, relecture
+  silencieuse des bureaux et agents) est le point d'accroche prévu ; `tasksOnDisconnectedComputer`
+  est prêt pour les cartes de tâches (aucune interface au-delà tant qu'elles n'existent pas).
+- Demandes expirées : l'état se relit à l'échéance (`nextExpiryAt`), sans minuterie
+  dans l'application.
+
 ### Découpage
 
 #5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant
@@ -1690,7 +1763,7 @@ déplacement, `ReviseAgent` atomique) et `DELETE /api/agents/:id` (`DismissAgent
 6. **Relais (côté serveur)** : `POST /api/bridge-events`, test des deux relais concurrents.
 
 La case « Le bridge remonte statuts et résultats » est couverte côté serveur ; le branchement du
-navigateur est un écart de périmètre noté sur l'issue et rattaché à #8 / #11. Neon réel
+navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
 (intégration Marketplace), migrations en production et authentification : #6.
 
 ## TDD

@@ -1,0 +1,92 @@
+import type { Id } from "@open-space/shared/domain";
+import { applyToBoard, type LiveBoard } from "../domain/live-activity";
+import {
+  EMPTY_PENDING,
+  activeRequests,
+  applyToPending,
+  type PendingPermissions,
+} from "../domain/pending-permissions";
+import type { PermissionRequest } from "../domain/session-events";
+import type { Clock, SessionLink } from "./ports";
+
+/** État observable du travail en direct (immuable : un nouvel objet à chaque changement). */
+export interface LiveSessionsState {
+  /** Ce que fait chaque agent en ce moment. */
+  readonly activities: LiveBoard;
+  /** Demandes d'autorisation en attente de réponse (non expirées), dans l'ordre d'arrivée. */
+  readonly permissions: readonly PermissionRequest[];
+  /** Plus proche échéance parmi les demandes en attente ; `null` sans demande. Sert à relire l'état à temps. */
+  readonly nextExpiryAt: number | null;
+}
+
+const nextExpiry = (permissions: readonly PermissionRequest[]): number | null =>
+  permissions.length === 0 ? null : Math.min(...permissions.map((p) => p.expiresAt));
+
+/**
+ * Magasin observable du travail en direct : l'activité de chaque agent et les demandes en attente.
+ * `subscribe` / `getState` suivent le contrat d'un store externe (`getState` renvoie la même
+ * référence tant que rien ne change). Les demandes expirées sont écartées à la lecture.
+ */
+export class LiveSessions {
+  private activities: LiveBoard = {};
+  private pending: PendingPermissions = EMPTY_PENDING;
+  private state: LiveSessionsState = { activities: {}, permissions: [], nextExpiryAt: null };
+  private readonly listeners = new Set<() => void>();
+
+  constructor(
+    private readonly link: SessionLink,
+    private readonly clock: Clock,
+  ) {}
+
+  /** Se met à l'écoute du lien ; renvoie l'arrêt. */
+  start(): () => void {
+    return this.link.subscribe((event) => {
+      const now = this.clock.now();
+      const activities = applyToBoard(this.activities, event, now);
+      const pending = applyToPending(this.pending, event);
+      if (activities === this.activities && pending === this.pending) return;
+      this.activities = activities;
+      this.pending = pending;
+      this.publish(true);
+    });
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** État courant ; une demande devenue expirée depuis la dernière lecture en est écartée. */
+  getState(): LiveSessionsState {
+    if (this.state.nextExpiryAt !== null && this.clock.now() >= this.state.nextExpiryAt) {
+      this.publish(false);
+    }
+    return this.state;
+  }
+
+  /** Retire une demande localement (réponse envoyée) sans attendre `permission.resolved`. */
+  forget(requestId: Id): void {
+    const pending = applyToPending(this.pending, {
+      type: "permission_resolved",
+      requestId,
+      agentId: "",
+      taskId: "",
+      outcome: "cancelled",
+    });
+    if (pending === this.pending) return;
+    this.pending = pending;
+    this.publish(true);
+  }
+
+  private publish(notify: boolean): void {
+    const permissions = activeRequests(this.pending, this.clock.now());
+    this.state = {
+      activities: this.activities,
+      permissions,
+      nextExpiryAt: nextExpiry(permissions),
+    };
+    if (notify) for (const listener of [...this.listeners]) listener();
+  }
+}
