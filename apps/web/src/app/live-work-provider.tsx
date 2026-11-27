@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import type { Id } from "@open-space/shared/domain";
+import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
 import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
 import { composeLiveSessions } from "@/features/agent-sessions/ui/compose-live-sessions";
@@ -15,6 +16,7 @@ import { composeTaskExecution } from "@/features/organisation/ui/compose-task-ex
 /**
  * Le travail en direct, pour les écrans (#8 tâches, #9 permissions, #10 activité, #11 scène) :
  *  - `activities` : ce que fait chaque agent en ce moment (par `agentId`) ;
+ *  - `journals` : journal borné de chaque agent (conservé à la déconnexion) ;
  *  - `permissions` : demandes d'autorisation en attente, dans l'ordre d'arrivée ;
  *  - `answerPermission` / `interrupt` : renvoient `false` si l'ordinateur n'est pas relié ;
  *  - `projectCatalogue` : les projets de l'ordinateur (formulaire « Construire une pièce ») ;
@@ -25,6 +27,7 @@ import { composeTaskExecution } from "@/features/organisation/ui/compose-task-ex
 export interface LiveWork {
   readonly linked: boolean;
   readonly activities: LiveBoard;
+  readonly journals: JournalBoard;
   readonly permissions: readonly PermissionRequest[];
   readonly projectCatalogue: ProjectCatalogue;
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
@@ -55,6 +58,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     () => ({
       linked: state.status === "connected",
       activities: sessions.activities,
+      journals: sessions.journals,
       permissions: sessions.permissions,
       projectCatalogue,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),

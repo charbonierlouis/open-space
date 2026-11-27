@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { AgentSheet } from "./agent-sheet";
@@ -33,6 +33,7 @@ export function TeamPanel({
   onViewPost,
   onPendingChange,
   closeAttempt,
+  wrapSheet,
 }: {
   onHire: () => void;
   onViewPost: () => void;
@@ -40,6 +41,16 @@ export function TeamPanel({
   onPendingChange: (pending: boolean) => void;
   /** Tentatives de fermeture retenues par la garde de la coque. */
   closeAttempt: number;
+  /** Habille la fiche d'un agent (onglets « En direct » / « Fiche ») : branché par la composition. */
+  wrapSheet?: (parts: {
+    agent: Agent;
+    sheet: ReactNode;
+    hidden: boolean;
+    onBack: () => void;
+    /** Pour enregistrer le bouton retour que l'habillage affiche à la place de la fiche. */
+    registry: TeamFocusRegistry;
+    closeAttempt: number;
+  }) => ReactNode;
 }) {
   const { status, offices, agentsByOffice, dismissAgent } = useOrganisation();
   const [screen, dispatch] = useReducer(teamScreenReducer, INITIAL_TEAM_SCREEN);
@@ -150,19 +161,35 @@ export function TeamPanel({
           registry={registry}
         />
       )}
-      {screen.screen !== "list" && agent && (
-        <AgentSheet
-          key={agent.id}
-          agent={agent}
-          hidden={screen.screen === "dismiss"}
-          registry={registry}
-          onBack={() => dispatch({ type: "back" })}
-          onAskDismiss={askDismiss}
-          onViewPost={onViewPost}
-          onPendingChange={onPendingChange}
-          closeAttempt={closeAttempt}
-        />
-      )}
+      {screen.screen !== "list" &&
+        agent &&
+        (() => {
+          const hidden = screen.screen === "dismiss";
+          const sheet = (
+            <AgentSheet
+              key={agent.id}
+              agent={agent}
+              hidden={hidden}
+              registry={registry}
+              onBack={() => dispatch({ type: "back" })}
+              onAskDismiss={askDismiss}
+              onViewPost={onViewPost}
+              onPendingChange={onPendingChange}
+              closeAttempt={closeAttempt}
+              embedded={wrapSheet !== undefined}
+            />
+          );
+          return wrapSheet
+            ? wrapSheet({
+                agent,
+                sheet,
+                hidden,
+                onBack: () => dispatch({ type: "back" }),
+                registry,
+                closeAttempt,
+              })
+            : sheet;
+        })()}
       {screen.screen === "dismiss" && dismissal && (
         <DismissConfirmation
           agent={dismissal.agent}

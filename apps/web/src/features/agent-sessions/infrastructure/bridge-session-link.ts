@@ -75,7 +75,7 @@ function toTool(m: ChannelMessage): SessionEvent | null {
   const toolUseId = id(m.toolUseId);
   const tool = id(m.tool);
   if (!agentId || !taskId || !toolUseId || !tool) return null;
-  return { type: "tool", agentId, taskId, toolUseId, tool };
+  return { type: "tool", agentId, taskId, toolUseId, tool, input: m.input };
 }
 
 function toMessage(m: ChannelMessage): SessionEvent | null {

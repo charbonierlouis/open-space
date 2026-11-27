@@ -48,7 +48,7 @@ describe("LiveSessions", () => {
 
   it("garde la même référence d'état quand rien ne change", () => {
     const before = sessions.getState();
-    link.emit({ type: "tool", agentId: "a1", taskId: "t1", toolUseId: "u", tool: "Read" });
+    link.emit({ type: "status", agentId: "a1", activity: "idle" });
     expect(sessions.getState()).toBe(before);
     expect(notified).toBe(0);
   });
@@ -96,5 +96,26 @@ describe("LiveSessions", () => {
     expect(link.listenerCount).toBe(0);
     link.emit({ type: "status", agentId: "a1", activity: "thinking", taskId: "t1" });
     expect(sessions.getState().activities).toEqual({});
+  });
+
+  it("tient le journal de chaque agent et prévient les abonnés", () => {
+    link.emit({ type: "status", agentId: "a1", activity: "reading", taskId: "t1" });
+    link.emit({
+      type: "tool",
+      agentId: "a1",
+      taskId: "t1",
+      toolUseId: "u",
+      tool: "Read",
+      input: { file_path: "a.ts" },
+    });
+    const journal = sessions.getState().journals["a1"];
+    expect(journal?.entries.map((e) => e.kind)).toEqual(["started", "read"]);
+    expect(notified).toBe(2);
+  });
+
+  it("garde le journal quand l'ordinateur est délié", () => {
+    link.emit({ type: "status", agentId: "a1", activity: "reading", taskId: "t1" });
+    link.emit({ type: "unlinked" });
+    expect(sessions.getState().journals["a1"]?.entries).toHaveLength(1);
   });
 });
