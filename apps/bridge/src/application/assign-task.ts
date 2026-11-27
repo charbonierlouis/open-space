@@ -2,8 +2,8 @@ import type { Id, TaskRejectionReason } from "@open-space/shared/domain";
 import { errorMessage } from "../domain/errors";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
-import { activityChanged } from "../domain/sessions/events";
 import type { SessionSpec } from "../domain/sessions/session-spec";
+import { announceActivity } from "./announce-activity";
 import type { FinishSession } from "./finish-session";
 import { guardToolUse } from "./guard-tool-use";
 import type { HandleSessionMessage } from "./handle-session-message";
@@ -16,6 +16,8 @@ import type { SessionRuns } from "./session-runs";
 
 export interface AssignTaskCommand {
   taskId: Id;
+  /** Tentative à l'origine de la commande, renvoyée dans les événements de tâche. */
+  attemptId: Id;
   spec: SessionSpec;
   prompt: string;
 }
@@ -40,21 +42,21 @@ export interface AssignTaskDeps {
 export class AssignTask {
   constructor(private readonly deps: AssignTaskDeps) {}
 
-  execute({ taskId, spec, prompt }: AssignTaskCommand): void {
+  execute({ taskId, attemptId, spec, prompt }: AssignTaskCommand): void {
     const { pool, fs, publisher, runs } = this.deps;
     const agentId = spec.agentId;
     const reject = (reason: TaskRejectionReason, message: string) =>
-      publisher.publish({ kind: "TaskRejected", taskId, agentId, reason, message });
+      publisher.publish({ kind: "TaskRejected", taskId, agentId, attemptId, reason, message });
 
     const rejection = pool.admit(taskId, agentId);
     if (rejection) return reject(rejection.reason, rejection.message);
     const cwd = resolveWorkingDirectory(fs, this.deps.workspaceRoot, spec.workingDirectory);
     if (!cwd.ok) return reject("invalid_working_directory", cwd.message);
 
-    const session = pool.start(taskId, spec);
+    const session = pool.start(taskId, attemptId, spec);
     const signal = runs.open(session);
-    publisher.publish({ kind: "TaskStarted", taskId, agentId });
-    publisher.publish(activityChanged(session, "thinking"));
+    publisher.publish({ kind: "TaskStarted", taskId, agentId, attemptId });
+    announceActivity(publisher, session, "thinking");
 
     runs.track(session, this.run(session, cwd.path, prompt, signal));
   }

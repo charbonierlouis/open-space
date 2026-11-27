@@ -26,6 +26,7 @@ export function composeBridgeConnection() {
     random: new MathRandom(),
   });
   return {
+    channel: connection.channel,
     defaultPort: () => endpoint.defaultPort(),
     observeBridgeConnection: new ObserveBridgeConnection(connection),
     loadPairing: new LoadPairing(store, endpoint),

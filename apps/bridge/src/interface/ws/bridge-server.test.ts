@@ -82,6 +82,13 @@ describe("createBridgeServer", () => {
       type: "bridge.hello",
       protocolVersion: PROTOCOL_VERSION,
     });
+    // Juste après bridge.hello : l'instantané des sessions (bridge vide ici).
+    expect(await c.nextMessage()).toEqual({
+      type: "bridge.snapshot",
+      capacity: loadConfig({}).maxConcurrentAgents,
+      running: [],
+      finished: [],
+    });
   });
 
   it("mauvais token : bridge.rejected invalid_token puis close 4001", async () => {
@@ -201,6 +208,8 @@ describe("createBridgeServer", () => {
     const c = connect(s.port);
     await c.opened;
     c.ws.send(hello());
+    // bridge.hello puis bridge.snapshot.
+    await c.nextMessage();
     await c.nextMessage();
     c.ws.send("{cassé");
     expect(await c.nextMessage()).toMatchObject({ type: "error" });
@@ -215,6 +224,8 @@ describe("createBridgeServer", () => {
     const anonymous = connect(s.port);
     await Promise.all([authed.opened, anonymous.opened]);
     authed.ws.send(hello());
+    // bridge.hello puis bridge.snapshot.
+    await authed.nextMessage();
     await authed.nextMessage();
 
     const event = {

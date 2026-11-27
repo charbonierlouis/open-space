@@ -42,6 +42,7 @@ export const taskFixture = (override: Partial<Task> = {}): Task => ({
   resultTruncated: false,
   failure: null,
   usage: null,
+  attempt: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -57,3 +58,55 @@ export const activityFixture = (override: Partial<ActivityEntry> = {}): Activity
   message: "Bureau ouvert : Open Space",
   ...override,
 });
+
+/** Affectation de tâche valide (forme de `task.assign`, sans `type`). */
+export const assignmentFixture = (
+  taskId = "task-1",
+  override: Partial<import("@/features/organisation/domain/dispatch").TaskAssignment> = {},
+): import("@/features/organisation/domain/dispatch").TaskAssignment => ({
+  taskId,
+  attemptId: `attempt-${taskId}`,
+  agent: {
+    id: "agent-1",
+    name: "Ada",
+    systemPrompt: "Tu es Ada.",
+    allowedTools: ["Read"],
+    toolApproval: "auto_read_only",
+    model: "",
+  },
+  workingDirectory: "open-space",
+  prompt: "Écrire",
+  ...override,
+});
+
+const USAGE = {
+  inputTokens: 1,
+  outputTokens: 2,
+  cacheReadInputTokens: 0,
+  cacheCreationInputTokens: 0,
+  costUsd: 0.01,
+  durationMs: 10,
+  numTurns: 1,
+};
+export const completedFixture = (taskId: string, agentId = "agent-1") =>
+  ({
+    type: "completed",
+    taskId,
+    agentId,
+    attemptId: `attempt-${taskId}`,
+    result: "ok",
+    resultTruncated: false,
+    usage: USAGE,
+  }) as const;
+export const failedFixture = (taskId: string, agentId = "agent-1") =>
+  ({
+    type: "failed",
+    taskId,
+    agentId,
+    attemptId: `attempt-${taskId}`,
+    reason: "execution_error",
+    message: "boum",
+    usage: null,
+  }) as const;
+export const startedFixture = (taskId: string, agentId = "agent-1") =>
+  ({ type: "started", taskId, agentId, attemptId: `attempt-${taskId}` }) as const;

@@ -20,7 +20,7 @@ export class SessionPool {
   private readonly ends = new WeakMap<AgentSession, () => boolean>();
   private isClosing = false;
 
-  constructor(private readonly capacity: number) {}
+  constructor(private readonly limit: number) {}
 
   /** `true` une fois l'arrêt du bridge demandé : plus aucune affectation. */
   get closing(): boolean {
@@ -29,6 +29,11 @@ export class SessionPool {
 
   beginClosing(): void {
     this.isClosing = true;
+  }
+
+  /** Nombre maximal de sessions simultanées. */
+  get capacity(): number {
+    return this.limit;
   }
 
   get activeCount(): number {
@@ -72,10 +77,10 @@ export class SessionPool {
         message: `l'agent ${agentId} termine encore sa tâche précédente`,
       };
     }
-    if (this.active.size + this.stopping.size >= this.capacity) {
+    if (this.active.size + this.stopping.size >= this.limit) {
       return {
         reason: "capacity_reached",
-        message: `limite de ${this.capacity} agent(s) simultané(s) atteinte`,
+        message: `limite de ${this.limit} agent(s) simultané(s) atteinte`,
       };
     }
     return null;
@@ -86,10 +91,10 @@ export class SessionPool {
    * l'affectation serait refusée : le pool ne peut jamais dépasser sa capacité ni héberger deux
    * sessions pour un agent ou une tâche.
    */
-  start(taskId: Id, spec: SessionSpec): AgentSession {
+  start(taskId: Id, attemptId: Id, spec: SessionSpec): AgentSession {
     const rejection = this.admit(taskId, spec.agentId);
     if (rejection) throw new Error(rejection.message);
-    const { session, end } = AgentSession.open(taskId, spec);
+    const { session, end } = AgentSession.open(taskId, attemptId, spec);
     this.ends.set(session, end);
     this.active.set(session.agentId, session);
     return session;

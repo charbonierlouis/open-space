@@ -535,3 +535,183 @@ describe("HttpOrganisationApi — modifier, déplacer et renvoyer un agent (#52)
     expect(await new HttpOrganisationApi(failing).dismissAgent("x")).toEqual(unavailable);
   });
 });
+
+const ATTEMPT = "33333333-3333-4333-8333-333333333333";
+const TASK = "44444444-4444-4444-8444-444444444444";
+const assignmentDto = {
+  taskId: TASK,
+  attemptId: ATTEMPT,
+  agent: {
+    id: agentDto.id,
+    name: "Ada",
+    systemPrompt: "Tu es Ada.",
+    allowedTools: ["Read"],
+    toolApproval: "auto_read_only",
+    model: "",
+  },
+  workingDirectory: "apps/web",
+  prompt: "Écrire",
+};
+const usage = {
+  inputTokens: 1,
+  outputTokens: 2,
+  cacheReadInputTokens: 3,
+  cacheCreationInputTokens: 4,
+  costUsd: 0.5,
+  durationMs: 6,
+  numTurns: 7,
+};
+
+const bodyOf = (call: Call | undefined): unknown => JSON.parse(String(call?.init.body));
+
+describe("HttpOrganisationApi — relais des événements du cycle de vie (#56)", () => {
+  const ref = { taskId: TASK, agentId: agentDto.id, attemptId: ATTEMPT };
+
+  it.each([
+    ["started", { type: "started", ...ref } as const, { type: "task.started", ...ref }],
+    [
+      "completed (resultTruncated devient truncated)",
+      { type: "completed", ...ref, result: "ok", resultTruncated: true, usage } as const,
+      { type: "task.completed", ...ref, result: "ok", truncated: true, usage },
+    ],
+    [
+      "failed avec consommation",
+      { type: "failed", ...ref, reason: "max_turns", message: "m", usage } as const,
+      { type: "task.failed", ...ref, reason: "max_turns", message: "m", usage },
+    ],
+    [
+      "failed sans consommation (usage omis)",
+      { type: "failed", ...ref, reason: "interrupted", message: "m", usage: null } as const,
+      { type: "task.failed", ...ref, reason: "interrupted", message: "m" },
+    ],
+    [
+      "rejected",
+      { type: "rejected", ...ref, reason: "agent_busy", message: "m" } as const,
+      { type: "task.rejected", ...ref, reason: "agent_busy", message: "m" },
+    ],
+  ])("envoie %s à POST /api/bridge-events au format du protocole", async (_label, event, wire) => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { outcome: "applied" }));
+    const result = await new HttpOrganisationApi(fetchFn).relayLifecycleEvent(event);
+    expect(calls[0]?.url).toBe("/api/bridge-events");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(bodyOf(calls[0])).toEqual(wire);
+    expect(result).toEqual({ ok: true, value: { outcome: "applied" } });
+  });
+
+  it("renvoie l'issue « ignored »", async () => {
+    const { fetchFn } = fakeFetch(() => json(200, { outcome: "ignored" }));
+    expect(
+      await new HttpOrganisationApi(fetchFn).relayLifecycleEvent({ type: "started", ...ref }),
+    ).toEqual({ ok: true, value: { outcome: "ignored" } });
+  });
+
+  it("est « indisponible » sur réponse illisible, 5xx ou réseau ; un refus 4xx est rapporté", async () => {
+    const event = { type: "started", ...ref } as const;
+    const odd = fakeFetch(() => json(200, { outcome: "bizarre" }));
+    expect(await new HttpOrganisationApi(odd.fetchFn).relayLifecycleEvent(event)).toEqual(
+      unavailable,
+    );
+    const server = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(server.fetchFn).relayLifecycleEvent(event)).toEqual(
+      unavailable,
+    );
+    const refused = fakeFetch(() =>
+      json(404, { error: { code: "not_found", message: "Tâche introuvable." } }),
+    );
+    expect(await new HttpOrganisationApi(refused.fetchFn).relayLifecycleEvent(event)).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "not_found", message: "Tâche introuvable." },
+    });
+  });
+});
+
+describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", () => {
+  it("POST /api/tasks/dispatch { capacity } et traduit les affectations", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { assignments: [assignmentDto] }));
+    const result = await new HttpOrganisationApi(fetchFn).claimTasks(3);
+    expect(calls[0]?.url).toBe("/api/tasks/dispatch");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(bodyOf(calls[0])).toEqual({ capacity: 3 });
+    expect(result).toEqual({ ok: true, value: [assignmentDto] });
+  });
+
+  it("accepte une liste vide", async () => {
+    const { fetchFn } = fakeFetch(() => json(200, { assignments: [] }));
+    expect(await new HttpOrganisationApi(fetchFn).claimTasks(1)).toEqual({ ok: true, value: [] });
+  });
+
+  it("ne garde que les champs du protocole", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { assignments: [{ ...assignmentDto, extra: 1 }] }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).claimTasks(1)).toEqual({
+      ok: true,
+      value: [assignmentDto],
+    });
+  });
+
+  it.each([
+    ["sans liste", {}],
+    ["affectation non objet", { assignments: [3] }],
+    ["taskId manquant", { assignments: [{ ...assignmentDto, taskId: undefined }] }],
+    ["attemptId manquant", { assignments: [{ ...assignmentDto, attemptId: 4 }] }],
+    ["agent manquant", { assignments: [{ ...assignmentDto, agent: null }] }],
+    [
+      "politique d'approbation inconnue",
+      { assignments: [{ ...assignmentDto, agent: { ...assignmentDto.agent, toolApproval: "x" } }] },
+    ],
+    [
+      "outils non textuels",
+      { assignments: [{ ...assignmentDto, agent: { ...assignmentDto.agent, allowedTools: [1] } }] },
+    ],
+    ["dossier manquant", { assignments: [{ ...assignmentDto, workingDirectory: 1 }] }],
+    ["prompt manquant", { assignments: [{ ...assignmentDto, prompt: null }] }],
+    ["doublon de tâche", { assignments: [assignmentDto, assignmentDto] }],
+  ])("est « indisponible » si la réponse est mal formée : %s", async (_label, body) => {
+    const { fetchFn } = fakeFetch(() => json(200, body));
+    expect(await new HttpOrganisationApi(fetchFn).claimTasks(1)).toEqual(unavailable);
+  });
+
+  it("est « indisponible » sur 5xx ou réseau ; un refus 400 est rapporté", async () => {
+    const server = fakeFetch(() => json(503, {}));
+    expect(await new HttpOrganisationApi(server.fetchFn).claimTasks(1)).toEqual(unavailable);
+    const failing: FetchLike = async () => {
+      throw new TypeError("réseau");
+    };
+    expect(await new HttpOrganisationApi(failing).claimTasks(1)).toEqual(unavailable);
+    const bad = fakeFetch(() =>
+      json(400, { error: { code: "bad_request", message: "Requête invalide." } }),
+    );
+    expect(await new HttpOrganisationApi(bad.fetchFn).claimTasks(0)).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "bad_request" },
+    });
+  });
+});
+
+describe("HttpOrganisationApi — réconciliation des tâches en cours (#56)", () => {
+  const alive = [{ taskId: TASK, attemptId: ATTEMPT }];
+
+  it("POST /api/tasks/reconcile { alive } et renvoie les tâches perdues", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { lost: [TASK] }));
+    const result = await new HttpOrganisationApi(fetchFn).reconcile(alive);
+    expect(calls[0]?.url).toBe("/api/tasks/reconcile");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(bodyOf(calls[0])).toEqual({ alive });
+    expect(result).toEqual({ ok: true, value: { lost: [TASK] } });
+  });
+
+  it.each([
+    ["sans liste", {}],
+    ["identifiant non textuel", { lost: [1] }],
+    ["liste non tableau", { lost: "x" }],
+  ])("est « indisponible » si la réponse est mal formée : %s", async (_label, body) => {
+    const { fetchFn } = fakeFetch(() => json(200, body));
+    expect(await new HttpOrganisationApi(fetchFn).reconcile(alive)).toEqual(unavailable);
+  });
+
+  it("est « indisponible » sur 5xx ou réseau", async () => {
+    const server = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(server.fetchFn).reconcile([])).toEqual(unavailable);
+  });
+});

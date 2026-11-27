@@ -13,9 +13,13 @@
  *  4. Une fois authentifié, le bridge émet `bridge.heartbeat` toutes les
  *     `HEARTBEAT_INTERVAL_MS` ; l'app considère la connexion morte au-delà de
  *     `HEARTBEAT_TIMEOUT_MS` sans message et se reconnecte.
- *  5. Juste après `bridge.hello`, le bridge renvoie à cette seule connexion chaque
- *     `permission.request` encore en attente (même `requestId`, même `expiresAt`) : un onglet
- *     rechargé ou rouvert retrouve les demandes en cours.
+ *  5. Juste après `bridge.hello`, le bridge envoie à cette seule connexion, dans cet ordre :
+ *     a. `bridge.snapshot` : sessions en cours, fins de tâche récentes (rejouées), capacité ; l'app
+ *        réconcilie ainsi ce qui s'est passé pendant une coupure (aucun événement n'est mis en
+ *        file pour une connexion absente) ;
+ *     b. chaque `permission.request` encore en attente (même `requestId`, même `expiresAt`),
+ *        précédée du `agent.status` `waiting_permission` de son agent : un onglet rechargé ou
+ *        rouvert retrouve les demandes en cours.
  *
  * Les événements sont diffusés à toutes les connexions authentifiées (plusieurs onglets).
  *
@@ -70,6 +74,28 @@ export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [
  */
 export const MAX_EVENT_TEXT_LENGTH = 8_000;
 
+/**
+ * Longueur maximale (en `String.length`) de `agent.status.detail` et de `RunningTask.detail` :
+ * phrase courte d'activité (« Lit src/index.ts »). Au-delà, le bridge coupe (sans drapeau
+ * `truncated` : le détail est indicatif, jamais une base de décision).
+ */
+export const MAX_ACTIVITY_DETAIL_LENGTH = 200;
+
+/**
+ * Nombre maximal de fins de tâche (`task.completed` / `task.failed`) que le bridge conserve pour
+ * les rejouer dans `bridge.snapshot.finished` : les plus récentes sont gardées, les plus anciennes
+ * oubliées. Avec `MAX_EVENT_TEXT_LENGTH`, borne la taille d'un snapshot (≈ 330 000 caractères au
+ * pire), envoyé une seule fois par connexion.
+ */
+export const MAX_REPLAYED_FINISHES = 20;
+
+/**
+ * Durée (ms, horloge du bridge) pendant laquelle une fin de tâche reste rejouable dans
+ * `bridge.snapshot.finished`. Au-delà, ou après un redémarrage du bridge (journal en mémoire
+ * seulement), la fin est perdue : l'app solde alors elle-même la tâche (session perdue).
+ */
+export const FINISH_RETENTION_MS = 60 * 60_000;
+
 /** Longueur maximale de `permission.request.title` (une seule ligne, coupée par le bridge). */
 export const MAX_PERMISSION_TITLE_LENGTH = 200;
 
@@ -113,6 +139,50 @@ export const BRIDGE_CLOSE_CODES = {
   invalid_message: 4004,
 } as const satisfies Record<RejectionReason, number>;
 
+/**
+ * Fin réussie d'une tentative : `result` est la réponse finale de l'agent (coupée à
+ * `MAX_EVENT_TEXT_LENGTH`, `truncated`). Émise en direct ou rejouée dans `bridge.snapshot.finished`.
+ */
+export interface TaskCompletedEvent {
+  type: "task.completed";
+  taskId: Id;
+  agentId: Id;
+  /** `attemptId` du `task.assign` qui a démarré cette exécution, renvoyé tel quel. */
+  attemptId: Id;
+  result: string;
+  truncated: boolean;
+  usage: TaskUsage;
+}
+
+/**
+ * Fin en échec d'une tentative. `usage` est absent si le SDK n'a pas pu le fournir (ex. interruption
+ * précoce). `message` est coupé à `MAX_EVENT_TEXT_LENGTH`. Émise en direct ou rejouée dans
+ * `bridge.snapshot.finished`.
+ */
+export interface TaskFailedEvent {
+  type: "task.failed";
+  taskId: Id;
+  agentId: Id;
+  /** `attemptId` du `task.assign` qui a démarré cette exécution, renvoyé tel quel. */
+  attemptId: Id;
+  reason: TaskFailureReason;
+  message: string;
+  usage?: TaskUsage;
+}
+
+/**
+ * Session en cours au moment d'un `bridge.snapshot` : tâche démarrée (`task.started` émis) et pas
+ * encore terminée. `activity` / `detail` reprennent le dernier `agent.status` de la session
+ * (`detail` coupé à `MAX_ACTIVITY_DETAIL_LENGTH`, texte issu du modèle : à afficher en texte brut).
+ */
+export interface RunningTask {
+  taskId: Id;
+  agentId: Id;
+  attemptId: Id;
+  activity: AgentActivity;
+  detail?: string;
+}
+
 /** Messages envoyés par le bridge vers l'app. */
 export type BridgeEvent =
   /** Réponse à un `app.hello` valide : la session est authentifiée. */
@@ -127,6 +197,29 @@ export type BridgeEvent =
   /** Battement périodique : prouve la réception temps réel et permet de détecter une connexion morte. */
   | { type: "bridge.heartbeat"; timestamp: number }
   /**
+   * État des sessions à l'instant de l'authentification, envoyé une seule fois, à la seule connexion
+   * qui vient de recevoir `bridge.hello`, avant le rejeu des permissions en attente. Jamais émis à
+   * une connexion non authentifiée.
+   *  - `capacity` : limite de sessions simultanées du bridge (`OPEN_SPACE_MAX_CONCURRENT_AGENTS`,
+   *    entier ≥ 1) ; l'app n'envoie pas plus de `task.assign` que de places libres.
+   *  - `running` : sessions en cours, au plus `capacity` entrées (une par agent). Une session
+   *    interrompue dont le sous-processus n'est pas encore arrêté n'y figure pas (sa fin a déjà été
+   *    émise).
+   *  - `finished` : fins de tâche des `FINISH_RETENTION_MS` dernières millisecondes, au plus
+   *    `MAX_REPLAYED_FINISHES`, de la plus ancienne à la plus récente, identiques aux événements
+   *    émis en direct (déjà coupés). Elles ont pu être reçues par un autre onglet : l'app les relaie
+   *    de façon idempotente (par `attemptId`) et ne les traite pas comme de l'activité en direct.
+   * Une tâche que l'app croit en cours, absente de `running` comme de `finished`, est perdue
+   * (bridge redémarré, fin trop ancienne) : c'est à l'app de la solder.
+   * Le bridge le fait suivre des `permission.request` en attente (étape 5.b de la séquence).
+   */
+  | {
+      type: "bridge.snapshot";
+      capacity: number;
+      running: RunningTask[];
+      finished: (TaskCompletedEvent | TaskFailedEvent)[];
+    }
+  /**
    * Changement d'activité d'un agent (animation 3D). `taskId` est présent tant qu'une tâche est
    * en cours. En fin de tâche, le bridge émet `done` (succès), `error` (échec) ou `idle`
    * (interruption) ; dans tous les cas l'agent est de nouveau disponible.
@@ -134,6 +227,8 @@ export type BridgeEvent =
    * de l'agent est en attente ; à la dernière résolution, retour à l'activité de l'outil approuvé
    * (`allowed`) ou à `thinking` (`denied`, `timeout`) ; pour `cancelled`, ce sont les événements de
    * fin de tâche qui donnent le statut final.
+   * `detail` : phrase courte (outil, fichier ou commande), coupée à `MAX_ACTIVITY_DETAIL_LENGTH`,
+   * venant du modèle : texte non fiable, affiché en texte brut.
    */
   | { type: "agent.status"; agentId: Id; activity: AgentActivity; detail?: string; taskId?: Id }
   /**
@@ -213,29 +308,25 @@ export type BridgeEvent =
     }
   /**
    * Le `task.assign` est accepté et la session démarre. Émis avant tout autre événement de la
-   * tâche. Toute tâche démarrée se termine par exactement un `task.completed` ou `task.failed`.
+   * tâche. Toute tâche démarrée se termine par exactement un `task.completed` ou `task.failed`
+   * portant le même `attemptId`.
    */
-  | { type: "task.started"; taskId: Id; agentId: Id }
-  /** Le `task.assign` est refusé : aucune session démarrée, l'état de l'agent est inchangé. */
-  | { type: "task.rejected"; taskId: Id; agentId: Id; reason: TaskRejectionReason; message: string }
-  /** Fin réussie : `result` est la réponse finale de l'agent (tronquée). */
+  | { type: "task.started"; taskId: Id; agentId: Id; attemptId: Id }
+  /**
+   * Le `task.assign` est refusé : aucune session démarrée, l'état de l'agent est inchangé.
+   * `attemptId` est celui de la commande refusée. `task_already_running` : la tâche tourne déjà sous
+   * une autre tentative (son `attemptId` est dans le `task.started` / `bridge.snapshot` d'origine).
+   */
   | {
-      type: "task.completed";
+      type: "task.rejected";
       taskId: Id;
       agentId: Id;
-      result: string;
-      truncated: boolean;
-      usage: TaskUsage;
-    }
-  /** Fin en échec. `usage` est absent si le SDK n'a pas pu le fournir (ex. interruption précoce). */
-  | {
-      type: "task.failed";
-      taskId: Id;
-      agentId: Id;
-      reason: TaskFailureReason;
+      attemptId: Id;
+      reason: TaskRejectionReason;
       message: string;
-      usage?: TaskUsage;
     }
+  | TaskCompletedEvent
+  | TaskFailedEvent
   /**
    * Erreur non rattachée au cycle de vie d'une tâche : commande invalide, commande non
    * applicable (ex. `agent.interrupt` sur un agent sans tâche, avec `agentId`)… `agentId` /
@@ -262,10 +353,17 @@ export type AppCommand =
    *  - sinon : `task.rejected` avec `reason: "invalid_working_directory"`, sans démarrer de session.
    * Le chemin effectif n'est pas renvoyé dans `message` s'il est hors racine (pas de fuite
    * d'information sur le système de fichiers).
+   *
+   * `attemptId` (valeur NON fiable) : identifiant de cette tentative, généré par l'app à la
+   * réservation de la tâche. Le bridge exige `ATTEMPT_ID_PATTERN` (sinon `error` avec `taskId`, sans
+   * démarrer de session) et le renvoie tel quel dans `task.started` / `task.rejected` /
+   * `task.completed` / `task.failed`. Il ne sert pas à l'admission : l'unicité reste par `taskId`
+   * (`task_already_running`) et par agent (`agent_busy`).
    */
   | {
       type: "task.assign";
       taskId: Id;
+      attemptId: Id;
       agent: AgentSessionConfig;
       /** Dossier de travail de la session (`cwd`), typiquement `Office.workingDirectory`. */
       workingDirectory: string;
@@ -305,6 +403,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "bridge.hello": true,
   "bridge.rejected": true,
   "bridge.heartbeat": true,
+  "bridge.snapshot": true,
   "agent.status": true,
   "agent.tool_use": true,
   "agent.tool_result": true,

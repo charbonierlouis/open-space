@@ -9,6 +9,8 @@ const short = shortenSummary;
  */
 export function formatEventLog(event: BridgeEvent): string | null {
   switch (event.type) {
+    case "bridge.snapshot":
+      return `[bridge] snapshot : ${event.running.length} en cours (capacité ${event.capacity}), ${event.finished.length} fin(s) récente(s)`;
     case "agent.status":
       return `[${event.agentId}] status ${event.activity}${event.detail ? ` ${short(event.detail)}` : ""}`;
     case "agent.tool_use":

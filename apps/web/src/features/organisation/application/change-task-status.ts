@@ -3,12 +3,12 @@ import { taskActivity, type ActivityKind } from "../domain/activity";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { Agent } from "../domain/agent";
-import { approveTask, resetTask, reworkTask, type Task } from "../domain/task";
+import { approveTask, resetTask, retryTask, reworkTask, type Task } from "../domain/task";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
 /** Actions de l'utilisateur sur le statut d'une tâche (`in_progress` n'est jamais posé à la main). */
-export type TaskAction = "approve" | "rework" | "reset";
+export type TaskAction = "approve" | "rework" | "reset" | "retry";
 
 type Transition = (task: Task, agent: Agent | null, now: number) => Result<Task, OrganisationError>;
 
@@ -16,9 +16,10 @@ const ACTIONS = {
   approve: { transition: (task, _agent, now) => approveTask(task, now), kind: "task.approved" },
   rework: { transition: reworkTask, kind: "task.reworked" },
   reset: { transition: (task, _agent, now) => resetTask(task, now), kind: "task.reset" },
+  retry: { transition: (task, _agent, now) => retryTask(task, now), kind: "task.retried" },
 } satisfies Record<TaskAction, { transition: Transition; kind: ActivityKind }>;
 
-/** Cas d'usage : valider, faire reprendre ou remettre à faire une tâche (machine à états). */
+/** Cas d'usage : valider, faire reprendre, remettre à faire ou relancer une tâche (machine à états). */
 export class ChangeTaskStatus {
   constructor(
     private readonly uow: OrganisationUnitOfWork,

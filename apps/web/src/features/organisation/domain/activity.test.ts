@@ -71,6 +71,11 @@ describe("entrées de journal", () => {
     );
   });
 
+  it("décrit une session perdue et une relance", () => {
+    expect(taskActivity("task.lost", task, 5).message).toBe("Session perdue : Écrire");
+    expect(taskActivity("task.retried", task, 5).message).toBe("Tâche relancée : Écrire");
+  });
+
   it("tronque les messages trop longs", () => {
     const long = { ...task, title: "x".repeat(600) };
     expect(taskActivity("task.created", long, 5).message).toHaveLength(500);

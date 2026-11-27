@@ -199,8 +199,13 @@ export class OrganisationSession {
 
   /**
    * Relit les données sans repasser par « chargement » (l'interface ne bouge pas) ; en cas d'échec
-   * ou si un autre chargement a pris le relais, l'état est laissé tel quel.
+   * ou si un autre chargement a pris le relais, l'état est laissé tel quel. Public : le travail en
+   * direct (tâches relayées par l'ordinateur) y recourt pour refléter ce que le serveur a écrit.
    */
+  async refresh(): Promise<void> {
+    await this.reconcile();
+  }
+
   private async reconcile(): Promise<void> {
     const generation = ++this.generation;
     const loaded = await this.read();

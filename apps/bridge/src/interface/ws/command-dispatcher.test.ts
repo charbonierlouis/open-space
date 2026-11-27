@@ -6,6 +6,7 @@ import type { ParsedCommand } from "./command-parser";
 
 const ASSIGN: AssignTaskCommand = {
   taskId: "t1",
+  attemptId: "at1",
   prompt: "go",
   spec: {
     agentId: "a1",
@@ -93,5 +94,21 @@ describe("CommandDispatcher", () => {
     dispatcher.dispatch({ ok: false, error: "JSON invalide" }, (event) => replies.push(event));
     expect(calls).toEqual([]);
     expect(replies).toEqual([{ type: "error", message: "commande invalide : JSON invalide" }]);
+  });
+
+  it("une commande invalide qui nomme sa tâche : error avec taskId, sans rien exécuter", () => {
+    const { calls, replies, dispatcher } = setup();
+    dispatcher.dispatch(
+      { ok: false, error: "task.assign : attemptId invalide", taskId: "t9" },
+      (event) => replies.push(event),
+    );
+    expect(replies).toEqual([
+      {
+        type: "error",
+        message: "commande invalide : task.assign : attemptId invalide",
+        taskId: "t9",
+      },
+    ]);
+    expect(calls).toEqual([]);
   });
 });

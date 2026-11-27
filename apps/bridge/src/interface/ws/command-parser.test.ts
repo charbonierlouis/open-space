@@ -12,6 +12,7 @@ const AGENT = {
 const ASSIGN = {
   type: "task.assign",
   taskId: "t",
+  attemptId: "at-1",
   agent: AGENT,
   workingDirectory: "projet",
   prompt: "p",
@@ -42,11 +43,15 @@ describe("parseAppCommand", () => {
         {
           type: "task.assign",
           taskId: "t1",
+          attemptId: "9f1c-A_b",
           agent: AGENT,
           workingDirectory: "projet",
           prompt: "fais ceci",
         },
-        { kind: "assign", command: { taskId: "t1", prompt: "fais ceci", spec: SPEC } },
+        {
+          kind: "assign",
+          command: { taskId: "t1", attemptId: "9f1c-A_b", prompt: "fais ceci", spec: SPEC },
+        },
       ],
       [
         { type: "agent.interrupt", agentId: "a1" },
@@ -64,6 +69,7 @@ describe("parseAppCommand", () => {
         {
           type: "task.assign",
           taskId: "t2",
+          attemptId: "b",
           agent: { ...AGENT, toolApproval: "ask_always" },
           workingDirectory: "p",
           prompt: "x",
@@ -72,6 +78,7 @@ describe("parseAppCommand", () => {
           kind: "assign",
           command: {
             taskId: "t2",
+            attemptId: "b",
             prompt: "x",
             spec: { ...SPEC, toolApproval: "ask_always", workingDirectory: "p" },
           },
@@ -94,7 +101,10 @@ describe("parseAppCommand", () => {
     );
     expect(result).toEqual({
       ok: true,
-      command: { kind: "assign", command: { taskId: "t", prompt: "p", spec: SPEC } },
+      command: {
+        kind: "assign",
+        command: { taskId: "t", attemptId: "at-1", prompt: "p", spec: SPEC },
+      },
     });
   });
 
@@ -123,6 +133,35 @@ describe("parseAppCommand", () => {
       ).toBe(false);
     },
   );
+
+  it("accepte un attemptId de 64 caractères (limite) et le transporte tel quel", () => {
+    const attemptId = "a".repeat(64);
+    expect(parseAppCommand(JSON.stringify({ ...ASSIGN, attemptId }))).toMatchObject({
+      ok: true,
+      command: { kind: "assign", command: { attemptId } },
+    });
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["vide", ""],
+    ["trop long (65)", "a".repeat(65)],
+    ["avec un espace", "a b"],
+    ["avec un point", "a.b"],
+    ["avec une barre oblique", "a/b"],
+    ["avec un retour à la ligne", "ab\n"],
+    ["avec un caractère accentué", "tentativé"],
+    ["numérique", 42],
+    ["nul", null],
+    ["objet", { id: "x" }],
+  ])("refuse un task.assign dont l'attemptId est %s, en nommant la tâche", (_label, attemptId) => {
+    const result = parseAppCommand(JSON.stringify({ ...ASSIGN, attemptId }));
+    expect(result).toEqual({
+      ok: false,
+      error: expect.stringContaining("attemptId"),
+      taskId: "t",
+    });
+  });
 
   it("refuse un JSON cassé", () => {
     expect(parseAppCommand("{pas du json")).toEqual({ ok: false, error: "JSON invalide" });

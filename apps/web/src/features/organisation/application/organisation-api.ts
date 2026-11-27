@@ -1,8 +1,11 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Agent, AgentChanges, AgentDraft } from "../domain/agent";
+import type { TaskAssignment } from "../domain/dispatch";
 import type { FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+import type { AliveSession } from "../domain/task";
+import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
 export type HireAgentRequest = AgentDraft & { readonly officeId: Id };
@@ -73,4 +76,23 @@ export interface OrganisationApi {
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;
+  /**
+   * Relaie au serveur un `task.*` reçu du bridge (`started`, `completed`, `failed`, `rejected`).
+   * L'application est idempotente côté serveur : `ignored` pour un doublon ou une exécution ancienne.
+   */
+  relayLifecycleEvent(
+    event: TaskLifecycleEvent,
+  ): Promise<Result<{ readonly outcome: "applied" | "ignored" }, OrganisationApiFailure>>;
+  /**
+   * Demande au serveur de réserver les tâches à envoyer au bridge (au plus `capacity`, une par
+   * agent) et renvoie leurs affectations, prêtes pour `task.assign`. Aucune tâche : liste vide.
+   */
+  claimTasks(capacity: number): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>>;
+  /**
+   * Rapporte les sessions vivantes du bridge ; le serveur déclare perdues les tâches en cours qui
+   * n'y figurent plus (délai de grâce compris) et renvoie leurs identifiants.
+   */
+  reconcile(
+    alive: readonly AliveSession[],
+  ): Promise<Result<{ readonly lost: readonly Id[] }, OrganisationApiFailure>>;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { BridgeChannel } from "../application/bridge-channel";
 import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
 import type { Pairing } from "../domain/pairing";
 import { composeBridgeConnection } from "./compose-bridge-connection";
@@ -19,6 +20,8 @@ export interface UseBridgeConnection {
   changePort: (port: number) => void;
   /** Se déconnecte et oublie le token enregistré. */
   forget: () => void;
+  /** Canal neutre vers le bridge (stable) : les autres contextes y lisent et y déposent leurs messages. */
+  channel: BridgeChannel;
 }
 
 /** Adapter React : compose la fonctionnalité et n'appelle que les cas d'usage et requêtes (jamais la session). */
@@ -71,5 +74,14 @@ export function useBridgeConnection(): UseBridgeConnection {
     return () => services.disconnectFromBridge.execute();
   }, [services, connect]);
 
-  return { state, pairing, ready, connect, disconnect, changePort, forget };
+  return {
+    state,
+    pairing,
+    ready,
+    connect,
+    disconnect,
+    changePort,
+    forget,
+    channel: services.channel,
+  };
 }

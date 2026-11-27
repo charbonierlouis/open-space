@@ -103,7 +103,8 @@ async function authed(port: number) {
   const c = connect(port);
   await c.opened;
   c.ws.send(JSON.stringify({ type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: TOKEN }));
-  await vi.waitFor(() => expect(c.messages[0]).toMatchObject({ type: "bridge.hello" }));
+  await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+  expect(types(c.messages)).toEqual(["bridge.hello", "bridge.snapshot"]);
   c.messages.length = 0;
   return c;
 }
@@ -112,6 +113,7 @@ const assign = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
     type: "task.assign",
     taskId: "t1",
+    attemptId: "att-1",
     agent: {
       id: "a1",
       name: "Ada",
@@ -152,9 +154,15 @@ describe("task.assign via WebSocket", () => {
     expect(types(a.messages)).toEqual(expected);
     // La seconde session (qui n'a rien envoyé) reçoit exactement le même flux.
     expect(b.messages).toEqual(a.messages);
-    expect(a.messages[0]).toMatchObject({ type: "task.started", taskId: "t1", agentId: "a1" });
+    expect(a.messages[0]).toMatchObject({
+      type: "task.started",
+      taskId: "t1",
+      agentId: "a1",
+      attemptId: "att-1",
+    });
     expect(a.messages[7]).toMatchObject({
       type: "task.completed",
+      attemptId: "att-1",
       result: "OK",
       usage: { inputTokens: 1, outputTokens: 2, numTurns: 1 },
     });
@@ -193,6 +201,7 @@ describe("task.assign via WebSocket", () => {
       type: "task.rejected",
       reason: "invalid_working_directory",
       taskId: "t1",
+      attemptId: "att-1",
     });
     c.ws.send(assign());
     c.ws.send(assign({ taskId: "t2" }));
@@ -275,5 +284,88 @@ describe("task.assign via WebSocket", () => {
     release();
     await closing;
     server = undefined;
+  });
+});
+
+describe("attemptId via WebSocket", () => {
+  const errorsOf = (events: BridgeEvent[]) => events.filter((e) => e.type === "error");
+
+  it.each([
+    ["absent", undefined],
+    ["vide", ""],
+    ["trop long", "a".repeat(65)],
+    ["avec des caractères interdits", "a b/../c"],
+  ])("task.assign avec un attemptId %s : error (avec taskId), aucune session", async (_l, id) => {
+    const queries: unknown[] = [];
+    const spy: QueryFn = (params) => {
+      queries.push(params);
+      return fakeQuery([success])(params);
+    };
+    const s = await start(spy);
+    const c = await authed(s.port);
+    c.ws.send(assign({ attemptId: id }));
+    await vi.waitFor(() => expect(c.messages).toHaveLength(1));
+    expect(errorsOf(c.messages)).toEqual([
+      expect.objectContaining({
+        type: "error",
+        taskId: "t1",
+        message: expect.stringMatching(/attemptId/),
+      }),
+    ]);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(c.messages).toHaveLength(1);
+    expect(queries).toHaveLength(0);
+    // Aucune session n'a été démarrée : la même tâche avec un attemptId valide démarre.
+    c.ws.send(assign());
+    await vi.waitFor(() => expect(types(c.messages)).toContain("task.completed"));
+  });
+
+  it("l'attemptId est renvoyé tel quel dans task.started et task.completed", async () => {
+    const s = await start(fakeQuery([success]));
+    const c = await authed(s.port);
+    c.ws.send(assign({ attemptId: "Att_9-z" }));
+    await vi.waitFor(() => expect(types(c.messages)).toContain("task.completed"));
+    const started = c.messages.find((m) => m.type === "task.started");
+    const completed = c.messages.find((m) => m.type === "task.completed");
+    expect(started).toMatchObject({ attemptId: "Att_9-z" });
+    expect(completed).toMatchObject({ attemptId: "Att_9-z" });
+  });
+
+  it("l'attemptId est renvoyé dans task.failed (interruption) et task.rejected (agent occupé)", async () => {
+    const s = await start(fakeQuery([], true));
+    const c = await authed(s.port);
+    c.ws.send(assign({ attemptId: "first" }));
+    await vi.waitFor(() => expect(types(c.messages)).toContain("task.started"));
+    c.ws.send(assign({ taskId: "t2", attemptId: "second" }));
+    await vi.waitFor(() => expect(types(c.messages)).toContain("task.rejected"));
+    expect(c.messages.find((m) => m.type === "task.rejected")).toMatchObject({
+      reason: "agent_busy",
+      taskId: "t2",
+      attemptId: "second",
+    });
+    c.ws.send(JSON.stringify({ type: "agent.interrupt", agentId: "a1" }));
+    await vi.waitFor(() => expect(types(c.messages)).toContain("task.failed"));
+    expect(c.messages.find((m) => m.type === "task.failed")).toMatchObject({
+      taskId: "t1",
+      attemptId: "first",
+    });
+  });
+
+  it("task.failed sur erreur du moteur porte l'attemptId", async () => {
+    const failing: QueryFn = () => {
+      async function* gen(): AsyncGenerator<SDKMessage> {
+        yield* [] as SDKMessage[];
+        throw new Error("boum");
+      }
+      return Object.assign(gen(), { close: () => {} }) as unknown as Query;
+    };
+    const s = await start(failing);
+    const c = await authed(s.port);
+    c.ws.send(assign({ attemptId: "att-err" }));
+    await vi.waitFor(() => expect(types(c.messages)).toContain("task.failed"));
+    expect(c.messages.find((m) => m.type === "task.failed")).toMatchObject({
+      reason: "execution_error",
+      attemptId: "att-err",
+    });
   });
 });

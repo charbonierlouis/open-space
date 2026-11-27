@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { DeleteTask } from "./delete-task";
 
@@ -39,5 +39,32 @@ describe("DeleteTask", () => {
     expect(await new DeleteTask(...world.deps).execute("absent")).toMatchObject({
       error: { code: "not_found" },
     });
+  });
+
+  it("refuse une tâche dont la réservation est active (task_claimed), l'accepte une fois expirée", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture({ attempt: { id: "att", claimedAt: 1_000 } })],
+    });
+    expect(await new DeleteTask(...world.deps).execute("task-1")).toMatchObject({
+      error: { code: "task_claimed" },
+    });
+    world.clock.advance(30_000);
+    expect((await new DeleteTask(...world.deps).execute("task-1")).ok).toBe(true);
+  });
+
+  it("refuse une tâche qui tourne déjà ailleurs", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture({ failure: { kind: "running_elsewhere", message: "m", since: 1 } })],
+    });
+    expect(await new DeleteTask(...world.deps).execute("task-1")).toMatchObject({
+      error: { code: "task_in_progress" },
+    });
+    expect(world.uow.snapshot().tasks).toHaveLength(1);
   });
 });

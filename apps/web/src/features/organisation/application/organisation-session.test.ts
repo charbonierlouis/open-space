@@ -1442,3 +1442,25 @@ describe("OrganisationSession — modifier et renvoyer un agent pendant une lect
     expect(names(session)).toEqual(["Ada", "Bobby"]);
   });
 });
+
+describe("OrganisationSession.refresh", () => {
+  it("relit les données sans repasser par « chargement »", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    api.offices.push(officeFixture({ id: "c", name: "C", slot: { x: 2, y: 0 } }));
+    const statuses: string[] = [];
+    session.subscribe(() => statuses.push(session.getState().status));
+    await session.refresh();
+    expect(statuses).toEqual(["ready"]);
+    expect(session.getState().offices.map((office) => office.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("laisse l'état tel quel quand la relecture échoue", async () => {
+    const { api, session } = setup(two);
+    await session.load();
+    const before = session.getState();
+    api.readFailure = { kind: "unavailable" };
+    await session.refresh();
+    expect(session.getState()).toBe(before);
+  });
+});

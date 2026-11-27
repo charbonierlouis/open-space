@@ -19,7 +19,7 @@ describe("AssignTask — démarrage", () => {
     h.core.assignTask.execute(assignCommand({ spec: { workingDirectory: "projet/../projet" } }));
 
     expect(h.publisher.events).toEqual([
-      { kind: "TaskStarted", taskId: "t1", agentId: "a1" },
+      { kind: "TaskStarted", taskId: "t1", agentId: "a1", attemptId: "at1" },
       { kind: "AgentActivityChanged", agentId: "a1", taskId: "t1", activity: "thinking" },
     ]);
     expect(h.launcher.launches).toHaveLength(1);
@@ -39,6 +39,7 @@ describe("AssignTask — démarrage", () => {
         kind: "TaskRejected",
         taskId: "t1",
         agentId: "a1",
+        attemptId: "at1",
         reason: "invalid_working_directory",
       }),
     ]);
@@ -159,7 +160,14 @@ describe("AssignTask — messages de la session", () => {
     h.launcher.launches[0]!.push({ kind: "completed", result: "fini", usage });
     await vi.waitFor(() => expect(h.core.activeCount).toBe(0));
     expect(h.publisher.events.slice(2)).toEqual([
-      { kind: "TaskCompleted", taskId: "t1", agentId: "a1", result: "fini", usage },
+      {
+        kind: "TaskCompleted",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "at1",
+        result: "fini",
+        usage,
+      },
       { kind: "AgentActivityChanged", agentId: "a1", taskId: "t1", activity: "done" },
     ]);
     // Le moteur n'a pas terminé son flux : la boucle sort d'elle-même et ferme la session.
@@ -184,6 +192,7 @@ describe("AssignTask — messages de la session", () => {
         kind: "TaskFailed",
         taskId: "t1",
         agentId: "a1",
+        attemptId: "at1",
         reason: "max_turns",
         message: "nombre maximal de tours atteint",
         usage,
@@ -308,4 +317,70 @@ describe("AssignTask — l'agent est de nouveau disponible après chaque fin", (
       expect(h.core.activeCount).toBe(1);
     },
   );
+});
+
+describe("AssignTask — attemptId", () => {
+  it("le même attemptId figure dans TaskStarted puis TaskCompleted", async () => {
+    const h = createHarness();
+    h.core.assignTask.execute(assignCommand({ attemptId: "att-A" }));
+    h.launcher.launches[0]!.push({ kind: "completed", result: "ok", usage });
+    await vi.waitFor(() => expect(h.core.activeCount).toBe(0));
+    expect(h.publisher.ofKind("TaskStarted")[0]).toMatchObject({ attemptId: "att-A" });
+    expect(h.publisher.ofKind("TaskCompleted")[0]).toMatchObject({ attemptId: "att-A" });
+  });
+
+  it("le même attemptId figure dans TaskStarted puis TaskFailed (échec, interruption)", async () => {
+    const h = createHarness({ maxConcurrentAgents: 2 });
+    h.core.assignTask.execute(assignCommand({ attemptId: "att-B" }));
+    h.core.assignTask.execute(
+      assignCommand({ taskId: "t2", attemptId: "att-C", spec: { agentId: "a2" } }),
+    );
+    h.launcher.launches[0]!.fail(new Error("boum"));
+    await vi.waitFor(() => expect(h.core.activeCount).toBe(1));
+    h.core.interruptAgent.execute("a2");
+    const failed = h.publisher.ofKind("TaskFailed");
+    expect(failed.map((e) => [e.taskId, e.attemptId])).toEqual([
+      ["t1", "att-B"],
+      ["t2", "att-C"],
+    ]);
+  });
+
+  it("TaskRejected porte l'attemptId de la commande refusée, quelle que soit la raison", () => {
+    const h = createHarness({ maxConcurrentAgents: 1 });
+    h.core.assignTask.execute(assignCommand({ attemptId: "first" }));
+    h.core.assignTask.execute(assignCommand({ attemptId: "second" })); // task_already_running
+    h.core.assignTask.execute(assignCommand({ taskId: "t2", attemptId: "third" })); // agent_busy
+    h.core.assignTask.execute(
+      assignCommand({ taskId: "t3", attemptId: "fourth", spec: { agentId: "a2" } }),
+    ); // capacity_reached
+    h.core.assignTask.execute(
+      assignCommand({
+        taskId: "t4",
+        attemptId: "fifth",
+        spec: { agentId: "a3", workingDirectory: "../dehors" },
+      }),
+    ); // capacité atteinte d'abord
+    expect(h.publisher.ofKind("TaskRejected").map((e) => [e.reason, e.attemptId])).toEqual([
+      ["task_already_running", "second"],
+      ["agent_busy", "third"],
+      ["capacity_reached", "fourth"],
+      ["capacity_reached", "fifth"],
+    ]);
+  });
+
+  it("ne sert pas à l'admission : même attemptId sur deux tâches / deux agents, c'est la tâche et l'agent qui comptent", () => {
+    const h = createHarness({ maxConcurrentAgents: 3 });
+    h.core.assignTask.execute(assignCommand({ taskId: "t1", attemptId: "same" }));
+    h.core.assignTask.execute(
+      assignCommand({ taskId: "t2", attemptId: "same", spec: { agentId: "a2" } }),
+    );
+    expect(h.publisher.ofKind("TaskStarted")).toHaveLength(2);
+    // Même tâche, autre attemptId : toujours task_already_running.
+    h.core.assignTask.execute(
+      assignCommand({ taskId: "t1", attemptId: "autre", spec: { agentId: "a3" } }),
+    );
+    expect(h.publisher.ofKind("TaskRejected")).toEqual([
+      expect.objectContaining({ reason: "task_already_running", attemptId: "autre" }),
+    ]);
+  });
 });

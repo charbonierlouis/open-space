@@ -100,6 +100,7 @@ async function authed(port: number) {
 const assign = JSON.stringify({
   type: "task.assign",
   taskId: "t1",
+  attemptId: "att-1",
   agent: {
     id: "a1",
     name: "Ada",
@@ -205,12 +206,13 @@ describe("permission.response via WebSocket", () => {
 
     const late = await authed(s.port);
     await vi.waitFor(() => expect(requestOf(late.messages)).toBeDefined());
-    expect(types(late.messages).slice(0, 3)).toEqual([
+    expect(types(late.messages).slice(0, 4)).toEqual([
       "bridge.hello",
+      "bridge.snapshot",
       "agent.status",
       "permission.request",
     ]);
-    expect(late.messages[1]).toEqual({
+    expect(late.messages[2]).toEqual({
       type: "agent.status",
       agentId: "a1",
       activity: "waiting_permission",

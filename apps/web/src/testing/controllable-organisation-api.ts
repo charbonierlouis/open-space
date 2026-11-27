@@ -5,6 +5,9 @@ import type {
   OrganisationApiFailure,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
+import type { AliveSession } from "@/features/organisation/domain/task";
+import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
 import type { Office } from "@/features/organisation/domain/office";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
@@ -41,6 +44,15 @@ export class ControllableOrganisationApi implements OrganisationApi {
   private readonly hirings: Deferred<Reply<Agent>>[] = [];
   private readonly revisions: Deferred<Reply<Agent>>[] = [];
   private readonly dismissals: Deferred<Reply<void>>[] = [];
+  private readonly relays: Deferred<Reply<{ readonly outcome: "applied" | "ignored" }>>[] = [];
+  private readonly claims: Deferred<Reply<readonly TaskAssignment[]>>[] = [];
+  private readonly reconciliations: Deferred<Reply<{ readonly lost: readonly string[] }>>[] = [];
+  /** Capacités demandées à `claimTasks`, dans l'ordre. */
+  readonly claimRequests: number[] = [];
+  /** Événements relayés, dans l'ordre. */
+  readonly relayRequests: TaskLifecycleEvent[] = [];
+  /** Listes de sessions vivantes rapportées à `reconcile`, dans l'ordre. */
+  readonly reconcileRequests: (readonly AliveSession[])[] = [];
   /** Révisions d'agent reçues (identifiant et demande), dans l'ordre. */
   readonly reviseRequests: { id: string; revision: AgentRevisionRequest }[] = [];
   /** Renvois d'agent reçus (identifiants), dans l'ordre. */
@@ -75,6 +87,65 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   get dismissCount(): number {
     return this.dismissals.length;
+  }
+
+  get relayCount(): number {
+    return this.relays.length;
+  }
+
+  get claimCount(): number {
+    return this.claims.length;
+  }
+
+  get reconcileCount(): number {
+    return this.reconciliations.length;
+  }
+
+  relayLifecycleEvent(
+    event: TaskLifecycleEvent,
+  ): Promise<Reply<{ readonly outcome: "applied" | "ignored" }>> {
+    this.relayRequests.push(event);
+    const call = deferred<Reply<{ readonly outcome: "applied" | "ignored" }>>();
+    this.relays.push(call);
+    return call.promise;
+  }
+
+  claimTasks(capacity: number): Promise<Reply<readonly TaskAssignment[]>> {
+    this.claimRequests.push(capacity);
+    const call = deferred<Reply<readonly TaskAssignment[]>>();
+    this.claims.push(call);
+    return call.promise;
+  }
+
+  reconcile(alive: readonly AliveSession[]): Promise<Reply<{ readonly lost: readonly string[] }>> {
+    this.reconcileRequests.push(alive);
+    const call = deferred<Reply<{ readonly lost: readonly string[] }>>();
+    this.reconciliations.push(call);
+    return call.promise;
+  }
+
+  settleRelay(index: number, outcome: "applied" | "ignored" = "applied"): void {
+    this.relays[index]!.resolve(ok({ outcome }));
+  }
+
+  failRelay(index: number, failure: OrganisationApiFailure): void {
+    this.relays[index]!.resolve(err(failure));
+  }
+
+  settleClaim(index: number, assignments: readonly TaskAssignment[]): void {
+    this.claims[index]!.resolve(ok(assignments));
+  }
+
+  failClaim(index: number, failure: OrganisationApiFailure): void {
+    this.claims[index]!.resolve(err(failure));
+  }
+
+  settleReconcile(index: number, lost: readonly string[] = []): void {
+    this.reconciliations[index]!.resolve(ok({ lost }));
+  }
+
+  failReconcile(index: number, failure: OrganisationApiFailure): void {
+    this.reconciliations[index]!.resolve(err(failure));
   }
 
   listOffices(): Promise<Reply<readonly Office[]>> {

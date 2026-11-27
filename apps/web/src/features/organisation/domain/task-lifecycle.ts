@@ -12,11 +12,17 @@ import { completeTask, failTask, rejectTask, startTask, type Task } from "./task
 
 /** Fin ou début de session relayé depuis le bridge (traduit du DTO par l'interface). */
 export type TaskLifecycleEvent =
-  | { readonly type: "started"; readonly taskId: Id; readonly agentId: Id }
+  | {
+      readonly type: "started";
+      readonly taskId: Id;
+      readonly agentId: Id;
+      readonly attemptId: Id;
+    }
   | {
       readonly type: "completed";
       readonly taskId: Id;
       readonly agentId: Id;
+      readonly attemptId: Id;
       readonly result: string;
       readonly resultTruncated: boolean;
       readonly usage: TaskUsage;
@@ -25,6 +31,7 @@ export type TaskLifecycleEvent =
       readonly type: "failed";
       readonly taskId: Id;
       readonly agentId: Id;
+      readonly attemptId: Id;
       readonly reason: TaskFailureReason;
       readonly message: string;
       readonly usage: TaskUsage | null;
@@ -33,6 +40,7 @@ export type TaskLifecycleEvent =
       readonly type: "rejected";
       readonly taskId: Id;
       readonly agentId: Id;
+      readonly attemptId: Id;
       readonly reason: TaskRejectionReason;
       readonly message: string;
     };
@@ -51,7 +59,7 @@ function transition(
 ): Result<Task, OrganisationError> {
   switch (event.type) {
     case "started":
-      return startTask(task, agent, now);
+      return startTask(task, agent, event.attemptId, now);
     case "completed":
       return completeTask(task, event, now);
     case "failed":
@@ -63,7 +71,8 @@ function transition(
 
 /**
  * Applique un événement du bridge de façon idempotente : si la garde de la machine à états ne tient
- * pas (doublon d'un autre onglet, tâche remise à faire, autre agent), il est **ignoré** sans erreur.
+ * pas (doublon d'un autre onglet, tâche remise à faire, autre agent, **autre tentative** : fin d'une
+ * exécution ancienne rejouée), il est **ignoré** sans erreur.
  * Seule une consommation invalide refuse l'événement.
  *
  * `agent` (état courant de l'agent de l'événement) ne sert qu'à `started` : si l'agent n'est plus

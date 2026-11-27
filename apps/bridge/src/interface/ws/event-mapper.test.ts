@@ -1,4 +1,8 @@
-import { MAX_EVENT_TEXT_LENGTH, MAX_PERMISSION_TITLE_LENGTH } from "@open-space/shared/contracts";
+import {
+  MAX_ACTIVITY_DETAIL_LENGTH,
+  MAX_EVENT_TEXT_LENGTH,
+  MAX_PERMISSION_TITLE_LENGTH,
+} from "@open-space/shared/contracts";
 import type { TaskUsage } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import type { DomainEvent } from "../../domain/events";
@@ -18,10 +22,11 @@ const one = toBridgeEvent;
 
 describe("toBridgeEvent — sessions", () => {
   it("TaskStarted → task.started", () => {
-    expect(one({ kind: "TaskStarted", taskId: "t1", agentId: "a1" })).toEqual({
+    expect(one({ kind: "TaskStarted", taskId: "t1", agentId: "a1", attemptId: "at1" })).toEqual({
       type: "task.started",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
     });
   });
 
@@ -31,6 +36,7 @@ describe("toBridgeEvent — sessions", () => {
         kind: "TaskRejected",
         taskId: "t1",
         agentId: "a1",
+        attemptId: "at1",
         reason: "agent_busy",
         message: "m",
       }),
@@ -38,6 +44,7 @@ describe("toBridgeEvent — sessions", () => {
       type: "task.rejected",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
       reason: "agent_busy",
       message: "m",
     });
@@ -45,11 +52,19 @@ describe("toBridgeEvent — sessions", () => {
 
   it("TaskCompleted → task.completed ; résultat long tronqué avec truncated", () => {
     expect(
-      one({ kind: "TaskCompleted", taskId: "t1", agentId: "a1", result: "ok", usage }),
+      one({
+        kind: "TaskCompleted",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "at1",
+        result: "ok",
+        usage,
+      }),
     ).toEqual({
       type: "task.completed",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
       result: "ok",
       truncated: false,
       usage,
@@ -58,6 +73,7 @@ describe("toBridgeEvent — sessions", () => {
       kind: "TaskCompleted",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
       result: "x".repeat(MAX_EVENT_TEXT_LENGTH + 5),
       usage,
     });
@@ -70,6 +86,7 @@ describe("toBridgeEvent — sessions", () => {
       kind: "TaskFailed",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
       reason: "interrupted",
       message: "m",
     });
@@ -77,6 +94,7 @@ describe("toBridgeEvent — sessions", () => {
       type: "task.failed",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
       reason: "interrupted",
       message: "m",
     });
@@ -85,6 +103,7 @@ describe("toBridgeEvent — sessions", () => {
       kind: "TaskFailed",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
       reason: "max_turns",
       message: "y".repeat(MAX_EVENT_TEXT_LENGTH + 1),
       usage,
@@ -116,6 +135,24 @@ describe("toBridgeEvent — sessions", () => {
       activity: "reading",
       detail: "Lit a.txt",
     });
+  });
+
+  it("AgentActivityChanged : detail coupé à MAX_ACTIVITY_DETAIL_LENGTH", () => {
+    const long = one({
+      kind: "AgentActivityChanged",
+      agentId: "a1",
+      taskId: "t1",
+      activity: "reading",
+      detail: "d".repeat(MAX_ACTIVITY_DETAIL_LENGTH + 50),
+    });
+    expect(long.type === "agent.status" && long.detail).toHaveLength(MAX_ACTIVITY_DETAIL_LENGTH);
+    const exact = one({
+      kind: "AgentActivityChanged",
+      agentId: "a1",
+      activity: "reading",
+      detail: "e".repeat(MAX_ACTIVITY_DETAIL_LENGTH),
+    });
+    expect(exact.type === "agent.status" && exact.detail).toHaveLength(MAX_ACTIVITY_DETAIL_LENGTH);
   });
 
   it("AgentActivityChanged waiting_permission : detail = titre de la demande (tronqué)", () => {
@@ -296,5 +333,66 @@ describe("toBridgeEvent — permissions", () => {
       taskId: "t1",
       outcome: "timeout",
     });
+  });
+});
+
+describe("toBridgeEvent — instantané", () => {
+  const failed = {
+    kind: "TaskFailed",
+    taskId: "t0",
+    agentId: "a2",
+    attemptId: "old",
+    reason: "max_turns",
+    message: "y".repeat(MAX_EVENT_TEXT_LENGTH + 1),
+  } as const;
+  const completed = {
+    kind: "TaskCompleted",
+    taskId: "t9",
+    agentId: "a3",
+    attemptId: "older",
+    result: "ok",
+    usage,
+  } as const;
+
+  it("SessionsSnapshot → bridge.snapshot : capacité, sessions en cours, fins mappées comme en direct", () => {
+    const snapshot = one({
+      kind: "SessionsSnapshot",
+      capacity: 3,
+      running: [
+        { taskId: "t1", agentId: "a1", attemptId: "cur", activity: "reading", detail: "Lit a.ts" },
+        { taskId: "t2", agentId: "a4", attemptId: "cur2", activity: "thinking" },
+      ],
+      finished: [completed, failed],
+    });
+    expect(snapshot).toEqual({
+      type: "bridge.snapshot",
+      capacity: 3,
+      running: [
+        { taskId: "t1", agentId: "a1", attemptId: "cur", activity: "reading", detail: "Lit a.ts" },
+        { taskId: "t2", agentId: "a4", attemptId: "cur2", activity: "thinking" },
+      ],
+      finished: [one(completed), one(failed)],
+    });
+    expect(snapshot.type === "bridge.snapshot" && snapshot.running[1]).not.toHaveProperty("detail");
+  });
+
+  it("le détail d'une session en cours est coupé à MAX_ACTIVITY_DETAIL_LENGTH", () => {
+    const snapshot = one({
+      kind: "SessionsSnapshot",
+      capacity: 1,
+      running: [
+        {
+          taskId: "t1",
+          agentId: "a1",
+          attemptId: "cur",
+          activity: "running_command",
+          detail: "c".repeat(MAX_ACTIVITY_DETAIL_LENGTH + 10),
+        },
+      ],
+      finished: [],
+    });
+    expect(snapshot.type === "bridge.snapshot" && snapshot.running[0]?.detail).toHaveLength(
+      MAX_ACTIVITY_DETAIL_LENGTH,
+    );
   });
 });

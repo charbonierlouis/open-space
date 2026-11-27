@@ -10,8 +10,9 @@ describe("BridgeEventPublisher", () => {
       kind: "TaskStarted",
       taskId: "t1",
       agentId: "a1",
+      attemptId: "at1",
     });
-    expect(sent).toEqual([{ type: "task.started", taskId: "t1", agentId: "a1" }]);
+    expect(sent).toEqual([{ type: "task.started", taskId: "t1", agentId: "a1", attemptId: "at1" }]);
   });
 
   it("une erreur de l'émetteur est journalisée, jamais propagée", () => {
@@ -20,7 +21,7 @@ describe("BridgeEventPublisher", () => {
       throw new Error("socket fermé");
     }, logger);
     expect(() =>
-      publisher.publish({ kind: "TaskStarted", taskId: "t1", agentId: "a1" }),
+      publisher.publish({ kind: "TaskStarted", taskId: "t1", agentId: "a1", attemptId: "at1" }),
     ).not.toThrow();
     expect(logger.errors).toEqual(["Erreur lors de l'émission d'un événement : socket fermé"]);
   });

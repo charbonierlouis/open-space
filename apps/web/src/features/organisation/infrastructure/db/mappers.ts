@@ -62,6 +62,15 @@ export const fromAgent = (agent: Agent): Row<typeof agents> => ({
   updatedAt: date(agent.updatedAt),
 });
 
+/** Les deux colonnes de la tentative vont ensemble (CHECK) ; une ligne incohérente est un défaut de données. */
+function toAttempt(row: Row<typeof tasks>): Task["attempt"] {
+  if (row.attemptId === null && row.attemptClaimedAt === null) return null;
+  if (row.attemptId === null || row.attemptClaimedAt === null) {
+    throw new Error(`Tentative incohérente en base pour la tâche ${row.id}.`);
+  }
+  return { id: row.attemptId, claimedAt: ms(row.attemptClaimedAt) };
+}
+
 export const toTask = (row: Row<typeof tasks>): Task => ({
   id: row.id,
   title: row.title,
@@ -73,12 +82,15 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   resultTruncated: row.resultTruncated,
   failure: row.failure,
   usage: row.usage,
+  attempt: toAttempt(row),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
 
-export const fromTask = (task: Task): Row<typeof tasks> => ({
+export const fromTask = ({ attempt, ...task }: Task): Row<typeof tasks> => ({
   ...task,
+  attemptId: attempt?.id ?? null,
+  attemptClaimedAt: attempt === null ? null : date(attempt.claimedAt),
   createdAt: date(task.createdAt),
   updatedAt: date(task.updatedAt),
 });

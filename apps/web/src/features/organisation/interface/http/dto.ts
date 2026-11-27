@@ -1,5 +1,7 @@
+import type { AppCommand } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { TaskAssignment } from "../../domain/dispatch";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
@@ -57,4 +59,22 @@ export const activityDto = (entry: ActivityEntry) => ({
   agentId: entry.agentId,
   taskId: entry.taskId,
   message: entry.message,
+});
+
+/** Forme exacte attendue par le bridge : `task.assign` sans son `type` (vérifié à la compilation). */
+type TaskAssignWire = Omit<Extract<AppCommand, { type: "task.assign" }>, "type">;
+
+export const assignmentDto = (assignment: TaskAssignment): TaskAssignWire => ({
+  taskId: assignment.taskId,
+  attemptId: assignment.attemptId,
+  agent: {
+    id: assignment.agent.id,
+    name: assignment.agent.name,
+    systemPrompt: assignment.agent.systemPrompt,
+    allowedTools: [...assignment.agent.allowedTools],
+    toolApproval: assignment.agent.toolApproval,
+    model: assignment.agent.model,
+  },
+  workingDirectory: assignment.workingDirectory,
+  prompt: assignment.prompt,
 });

@@ -6,7 +6,7 @@ import type {
 /**
  * Enveloppe une unité de travail pour noter, dans l'ordre, les verrous de ligne posés
  * (`getForUpdate`) : « office:<id> », « agent:<id> », « task:<id> », et le verrou de création de
- * bureau (`lockCreation`) : « creation ». Sert à prouver l'ordre de verrouillage documenté
+ * bureau (`lockCreation`) : « creation », et celui de répartition (`lockDispatch`) : « dispatch ». Sert à prouver l'ordre de verrouillage documenté
  * (création, bureau, agent, tâche).
  */
 export function recordLocks(uow: OrganisationUnitOfWork, log: string[]): OrganisationUnitOfWork {
@@ -33,7 +33,13 @@ export function recordLocks(uow: OrganisationUnitOfWork, log: string[]): Organis
             },
           },
           agents: spy(tx.agents, "agent"),
-          tasks: spy(tx.tasks, "task"),
+          tasks: {
+            ...spy(tx.tasks, "task"),
+            lockDispatch: async () => {
+              log.push("dispatch");
+              return tx.tasks.lockDispatch();
+            },
+          },
         } satisfies OrganisationTransaction),
       ),
   };

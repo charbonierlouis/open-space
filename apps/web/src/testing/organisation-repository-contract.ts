@@ -245,6 +245,45 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("conserve la tentative (identifiant et date), l'efface avec null", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          const attempt = { id: uid("attempt-1"), claimedAt: 1_234_567 };
+          await tasks.save(taskFixture({ attempt }));
+          expect(await tasks.get(uid("task-1"))).toMatchObject({ attempt });
+          await tasks.save(taskFixture({ attempt: null }));
+          expect(await tasks.get(uid("task-1"))).toMatchObject({ attempt: null });
+        });
+      });
+
+      it("lockDispatch se résout (verrou de répartition tenu jusqu'à la fin de la transaction)", async () => {
+        const uow = await create();
+        await expect(uow.run(({ tasks }) => tasks.lockDispatch())).resolves.toBeUndefined();
+      });
+
+      it("deux transactions sous lockDispatch s'exécutent l'une après l'autre", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          await tasks.save(taskFixture());
+        });
+        const claim = (attempt: string) =>
+          uow.run(async ({ tasks }) => {
+            await tasks.lockDispatch();
+            const [task] = await tasks.list({ status: "todo" });
+            // Lectures répétées : laissent l'autre transaction s'intercaler si le verrou ne la retient pas.
+            for (let turn = 0; turn < 60; turn += 1) await tasks.list({ status: "todo" });
+            if (!task || task.attempt) return false;
+            await tasks.save({ ...task, attempt: { id: attempt, claimedAt: 1 } });
+            return true;
+          });
+        const outcomes = await Promise.all([claim(uid("att-a")), claim(uid("att-b"))]);
+        expect(outcomes.filter(Boolean)).toHaveLength(1);
+      });
+
       it("filtre par bureau, agent et statut ; compte les tâches ouvertes", async () => {
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {

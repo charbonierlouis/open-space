@@ -1,6 +1,7 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { TransportHandlers } from "../application/ports";
+import type { InboundBridgeMessage } from "../domain/bridge-message";
 import type { ConnectionSignal } from "../domain/signals";
 import {
   BrowserWebSocketTransport,
@@ -31,6 +32,7 @@ class FakeWebSocket implements WebSocketLike {
 describe("BrowserWebSocketTransport", () => {
   let log: string[];
   let signals: ConnectionSignal[];
+  let messages: InboundBridgeMessage[];
   let handlers: TransportHandlers;
   let transport: BrowserWebSocketTransport;
   const socket = () => FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
@@ -39,10 +41,12 @@ describe("BrowserWebSocketTransport", () => {
     FakeWebSocket.instances = [];
     log = [];
     signals = [];
+    messages = [];
     handlers = {
       onOpen: () => log.push("open"),
       onActivity: () => log.push("activity"),
       onSignal: (s) => signals.push(s),
+      onMessage: (m) => messages.push(m),
       onClose: (code) => log.push(`close:${code}`),
     };
     transport = new BrowserWebSocketTransport(FakeWebSocket as WebSocketFactory);
@@ -88,12 +92,45 @@ describe("BrowserWebSocketTransport", () => {
     expect(signals).toEqual([]);
   });
 
+  it("transmet tel quel (sans l'interpréter) un événement d'un autre contexte", () => {
+    transport.open("ws://x", handlers);
+    const snapshot = { type: "bridge.snapshot", capacity: 2, running: [], finished: [] };
+    socket().onmessage?.({ data: JSON.stringify(snapshot) });
+    expect(messages).toEqual([snapshot]);
+  });
+
+  it("ne transmet pas comme message les signaux de connexion (poignée de main, battement)", () => {
+    transport.open("ws://x", handlers);
+    socket().onmessage?.({
+      data: JSON.stringify({ type: "bridge.heartbeat", timestamp: 1 }),
+    });
+    socket().onmessage?.({
+      data: JSON.stringify({ type: "bridge.hello", protocolVersion: 1, bridgeVersion: "1" }),
+    });
+    expect(messages).toEqual([]);
+  });
+
+  it("n'écarte pas un événement valide dont le contenu est incohérent (le contenu n'est pas interprété ici)", () => {
+    transport.open("ws://x", handlers);
+    socket().onmessage?.({ data: JSON.stringify({ type: "agent.status", agentId: 12 }) });
+    expect(messages).toEqual([{ type: "agent.status", agentId: 12 }]);
+  });
+
+  it("envoie telle quelle en JSON une commande transmise (Forward)", () => {
+    const handle = transport.open("ws://x", handlers);
+    handle.send({ type: "Forward", message: { type: "agent.interrupt", agentId: "a1" } });
+    expect(socket().sent.map((m) => JSON.parse(m))).toEqual([
+      { type: "agent.interrupt", agentId: "a1" },
+    ]);
+  });
+
   it("ignore les messages illisibles ou inconnus", () => {
     transport.open("ws://x", handlers);
     socket().onmessage?.({ data: "{cassé" });
     socket().onmessage?.({ data: JSON.stringify({ type: "inconnu" }) });
     expect(log).toEqual([]);
     expect(signals).toEqual([]);
+    expect(messages).toEqual([]);
   });
 
   it("relaie le code de fermeture", () => {

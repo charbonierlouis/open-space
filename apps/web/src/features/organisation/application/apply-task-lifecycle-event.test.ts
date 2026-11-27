@@ -3,7 +3,9 @@ import { agentFixture, officeFixture, taskFixture } from "../../../testing/organ
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
+import { DISPATCH_LEASE_MS } from "../domain/task";
 import { ApplyTaskLifecycleEvent } from "./apply-task-lifecycle-event";
+import { ClaimTasksForDispatch } from "./claim-tasks-for-dispatch";
 
 const usage = {
   inputTokens: 1,
@@ -14,11 +16,18 @@ const usage = {
   durationMs: 1,
   numTurns: 1,
 };
-const started: TaskLifecycleEvent = { type: "started", taskId: "task-1", agentId: "agent-1" };
+const ATT = "att-1";
+const started: TaskLifecycleEvent = {
+  type: "started",
+  taskId: "task-1",
+  agentId: "agent-1",
+  attemptId: ATT,
+};
 const completed: TaskLifecycleEvent = {
   type: "completed",
   taskId: "task-1",
   agentId: "agent-1",
+  attemptId: ATT,
   result: "fini",
   resultTruncated: false,
   usage,
@@ -29,7 +38,13 @@ const setup = async (status: "todo" | "in_progress" = "todo") => {
   await world.put({
     offices: [officeFixture()],
     agents: [agentFixture()],
-    tasks: [taskFixture({ status })],
+    tasks: [
+      taskFixture({
+        status,
+        // « todo » = réservée : un `started` n'est accepté que pour une tâche réservée.
+        attempt: { id: ATT, claimedAt: 1 },
+      }),
+    ],
   });
   return world;
 };
@@ -90,11 +105,49 @@ describe("ApplyTaskLifecycleEvent", () => {
     expect(snapshot.activity.filter((e) => e.kind === "task.completed")).toHaveLength(1);
   });
 
-  it("renvoie not_found pour une tâche inconnue", async () => {
+  it("ignore (sans erreur) un événement pour une tâche inconnue ou supprimée", async () => {
     const world = await setup();
-    expect(
-      await new ApplyTaskLifecycleEvent(...world.deps).execute({ ...started, taskId: "absent" }),
-    ).toMatchObject({ error: { code: "not_found" } });
+    for (const event of [started, completed]) {
+      expect(
+        await new ApplyTaskLifecycleEvent(...world.deps).execute({ ...event, taskId: "absent" }),
+      ).toEqual({ ok: true, value: { outcome: "ignored" } });
+    }
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("scénario : started X perdu, réservation expirée, refus task_already_running Y, puis fin de X écrite", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture()],
+    });
+    const apply = new ApplyTaskLifecycleEvent(...world.deps);
+    const claim = new ClaimTasksForDispatch(...world.deps);
+    const first = await claim.execute(5);
+    const x = first.ok ? first.value[0]?.attemptId : undefined;
+    // Le `task.started` de X n'est jamais relayé ; la réservation expire, T est réservée sous Y.
+    world.clock.advance(DISPATCH_LEASE_MS);
+    const second = await claim.execute(5);
+    const y = second.ok ? second.value[0]?.attemptId : undefined;
+    expect(x).toBeDefined();
+    expect(y).toBeDefined();
+    expect(y).not.toBe(x);
+    await apply.execute({
+      type: "rejected",
+      taskId: "task-1",
+      agentId: "agent-1",
+      attemptId: y!,
+      reason: "task_already_running",
+      message: "déjà",
+    });
+    // La tâche n'est plus répartissable à l'aveugle : aucune troisième réservation.
+    world.clock.advance(DISPATCH_LEASE_MS * 2);
+    expect(await claim.execute(5)).toEqual({ ok: true, value: [] });
+    // La fin de X est acceptée : le résultat n'est pas perdu.
+    const finished = await apply.execute({ ...completed, attemptId: x! });
+    expect(finished).toEqual({ ok: true, value: { outcome: "applied" } });
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "review", result: "fini" });
   });
 
   it("refuse une consommation invalide sans rien écrire", async () => {
@@ -129,14 +182,27 @@ describe("ApplyTaskLifecycleEvent", () => {
     expect(result).toEqual({ ok: true, value: { outcome: "ignored" } });
   });
 
-  // Limite connue : l'idempotence repose sur l'état de la tâche, pas sur l'identité de l'événement.
-  it("limite connue : une session courte (started puis failed) relayée en retard par un second onglet est réappliquée", async () => {
+  it("ignore la fin d'une exécution ancienne : la tâche a déjà été reprise sous une autre tentative", async () => {
+    const world = await setup("in_progress");
+    const result = await new ApplyTaskLifecycleEvent(...world.deps).execute({
+      ...completed,
+      attemptId: "ancienne",
+    });
+    expect(result).toEqual({ ok: true, value: { outcome: "ignored" } });
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "in_progress" });
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  // Un `started` relayé en retard (tâche de nouveau à faire, sans réservation) est ignoré : il ne
+  // peut ni rouvrir une tâche terminée ni écraser une réservation.
+  it("une session courte (started puis failed) relayée en retard par un second onglet est ignorée", async () => {
     const world = await setup("todo");
     const apply = new ApplyTaskLifecycleEvent(...world.deps);
     const failed: TaskLifecycleEvent = {
       type: "failed",
       taskId: "task-1",
       agentId: "agent-1",
+      attemptId: ATT,
       reason: "max_turns",
       message: "trop long",
       usage: null,
@@ -145,10 +211,14 @@ describe("ApplyTaskLifecycleEvent", () => {
     await apply.execute(started);
     await apply.execute(failed);
     // Second onglet : mêmes événements, relayés en retard, quand la tâche est de nouveau à faire.
-    expect(await apply.execute(started)).toEqual({ ok: true, value: { outcome: "applied" } });
-    expect(await apply.execute(failed)).toEqual({ ok: true, value: { outcome: "applied" } });
+    expect(await apply.execute(started)).toEqual({ ok: true, value: { outcome: "ignored" } });
+    expect(await apply.execute(failed)).toEqual({ ok: true, value: { outcome: "ignored" } });
     const kinds = world.uow.snapshot().activity.map((e) => e.kind);
-    expect(kinds.filter((k) => k === "task.started")).toHaveLength(2);
-    expect(kinds.filter((k) => k === "task.failed")).toHaveLength(2);
+    expect(kinds.filter((k) => k === "task.started")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "task.failed")).toHaveLength(1);
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({
+      status: "todo",
+      failure: { kind: "failed" },
+    });
   });
 });

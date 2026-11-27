@@ -7,6 +7,10 @@ export function toAppCommand(command: BridgeCommand): AppCommand {
   switch (command.type) {
     case "Authenticate":
       return { type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: command.token };
+    case "Forward":
+      // Le message vient de la couche anti-corruption d'un autre contexte, qui a construit un DTO
+      // du protocole ; `post` a déjà refusé `app.hello`.
+      return command.message as unknown as AppCommand;
   }
 }
 

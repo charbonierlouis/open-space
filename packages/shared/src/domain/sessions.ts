@@ -43,6 +43,16 @@ export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
  */
 export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]*$/;
 
+/**
+ * Forme d'un identifiant de tentative (`attemptId`) : jeton opaque généré par l'app à la
+ * réservation d'une tâche (un UUID côté web), transmis dans `task.assign` et renvoyé tel quel par
+ * le bridge dans chaque événement du cycle de vie de cette exécution. Il distingue deux exécutions
+ * d'une même tâche (doublon de relais, rejeu d'une fin ancienne). Règle commune : le web le génère
+ * conforme, le bridge refuse tout `task.assign` dont l'`attemptId` ne correspond pas (`error`,
+ * aucune session démarrée). Sans drapeau `g` / `y` : `test` est sans état.
+ */
+export const ATTEMPT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** Raison typée du refus d'un `task.assign` (aucune session n'a été démarrée). */
 export type TaskRejectionReason =
   /** L'agent exécute déjà une tâche : une seule tâche à la fois par agent, pas de file d'attente. */

@@ -37,6 +37,27 @@ describe("ChangeTaskStatus", () => {
     expect(world.uow.snapshot().activity).toMatchObject([{ kind, taskId: "task-1" }]);
   });
 
+  it("retry : efface le motif d'un échec bloquant et journalise task.retried", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture({ failure: { kind: "lost", message: "perdue" } })],
+    });
+    const result = await new ChangeTaskStatus(...world.deps).execute("task-1", "retry");
+    expect(result).toMatchObject({ ok: true, value: { status: "todo", failure: null } });
+    expect(world.uow.snapshot().activity).toMatchObject([
+      { kind: "task.retried", taskId: "task-1" },
+    ]);
+  });
+
+  it("retry refuse une tâche sans motif bloquant (invalid_transition)", async () => {
+    const world = await setup("todo");
+    expect(await new ChangeTaskStatus(...world.deps).execute("task-1", "retry")).toMatchObject({
+      error: { code: "invalid_transition" },
+    });
+  });
+
   it("refuse hors de la ligne de la machine à états (invalid_transition) sans journal", async () => {
     const world = await setup("todo");
     expect(await new ChangeTaskStatus(...world.deps).execute("task-1", "approve")).toMatchObject({

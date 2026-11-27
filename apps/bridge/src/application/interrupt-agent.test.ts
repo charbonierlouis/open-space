@@ -12,6 +12,7 @@ describe("InterruptAgent", () => {
         kind: "TaskFailed",
         taskId: "t1",
         agentId: "a1",
+        attemptId: "at1",
         reason: "interrupted",
         message: "tâche interrompue",
       },

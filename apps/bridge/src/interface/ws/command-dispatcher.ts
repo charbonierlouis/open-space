@@ -20,7 +20,11 @@ export class CommandDispatcher {
 
   dispatch(parsed: ParseResult, reply: (event: BridgeEvent) => void): void {
     if (!parsed.ok) {
-      reply({ type: "error", message: `commande invalide : ${parsed.error}` });
+      reply({
+        type: "error",
+        message: `commande invalide : ${parsed.error}`,
+        ...(parsed.taskId ? { taskId: parsed.taskId } : {}),
+      });
       return;
     }
     const command = parsed.command;

@@ -1,0 +1,349 @@
+import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { assignmentFixture } from "../../../testing/organisation-fixtures";
+import { MAX_DISPATCH_CAPACITY, type ExecutionNotice } from "../application/task-execution";
+import {
+  BridgeTaskExecutionLink,
+  type ChannelLike,
+  type ChannelMessage,
+} from "./bridge-task-execution-link";
+
+type Signal =
+  { type: "message"; message: ChannelMessage; replayed?: boolean } | { type: "unlinked" };
+
+class FakeChannel implements ChannelLike {
+  readonly posted: ChannelMessage[] = [];
+  open = true;
+  private readonly listeners = new Set<(signal: Signal) => void>();
+  subscribe(listener: (signal: Signal) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  post(message: ChannelMessage): boolean {
+    if (!this.open) return false;
+    this.posted.push(message);
+    return true;
+  }
+  receive(message: ChannelMessage, replayed = false): void {
+    for (const l of this.listeners) l({ type: "message", message, ...(replayed && { replayed }) });
+  }
+  unlink(): void {
+    for (const l of this.listeners) l({ type: "unlinked" });
+  }
+}
+
+const USAGE = {
+  inputTokens: 1,
+  outputTokens: 2,
+  cacheReadInputTokens: 3,
+  cacheCreationInputTokens: 4,
+  costUsd: 0.5,
+  durationMs: 6,
+  numTurns: 7,
+};
+
+describe("BridgeTaskExecutionLink", () => {
+  let channel: FakeChannel;
+  let link: BridgeTaskExecutionLink;
+  let notices: ExecutionNotice[];
+
+  beforeEach(() => {
+    channel = new FakeChannel();
+    link = new BridgeTaskExecutionLink(channel);
+    notices = [];
+    link.subscribe((n) => notices.push(n));
+  });
+
+  describe("lancement", () => {
+    it("traduit l'affectation en task.assign", () => {
+      const assignment = assignmentFixture("t1");
+      expect(link.launch(assignment)).toBe(true);
+      expect(channel.posted).toEqual([{ type: "task.assign", ...assignment }]);
+    });
+
+    it("renvoie false quand le canal refuse (déconnecté)", () => {
+      channel.open = false;
+      expect(link.launch(assignmentFixture("t1"))).toBe(false);
+    });
+  });
+
+  describe("notices entrantes", () => {
+    it("traduit task.started", () => {
+      channel.receive({ type: "task.started", taskId: "t1", agentId: "a1", attemptId: "x1" });
+      expect(notices).toEqual([{ type: "started", taskId: "t1", agentId: "a1", attemptId: "x1" }]);
+    });
+
+    it("écarte un task.started sans identifiants valides", () => {
+      channel.receive({ type: "task.started", taskId: "t1", agentId: "a1" });
+      channel.receive({ type: "task.started", taskId: 1, agentId: "a1", attemptId: "x" });
+      channel.receive({ type: "task.started", taskId: "", agentId: "a1", attemptId: "x" });
+      expect(notices).toEqual([]);
+    });
+
+    it("traduit task.completed (truncated → resultTruncated)", () => {
+      channel.receive({
+        type: "task.completed",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        result: "fini",
+        truncated: true,
+        usage: USAGE,
+      });
+      expect(notices).toEqual([
+        {
+          type: "completed",
+          taskId: "t1",
+          agentId: "a1",
+          attemptId: "x1",
+          result: "fini",
+          resultTruncated: true,
+          usage: USAGE,
+        },
+      ]);
+    });
+
+    it("coupe un résultat démesuré et le marque tronqué", () => {
+      channel.receive({
+        type: "task.completed",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        result: "r".repeat(MAX_EVENT_TEXT_LENGTH + 1),
+        truncated: false,
+        usage: USAGE,
+      });
+      const [n] = notices as { result: string; resultTruncated: boolean }[];
+      expect(n!.result).toHaveLength(MAX_EVENT_TEXT_LENGTH);
+      expect(n!.resultTruncated).toBe(true);
+    });
+
+    it("écarte un task.completed dont l'usage, le résultat ou les identifiants sont invalides", () => {
+      const base = { type: "task.completed", taskId: "t1", agentId: "a1", attemptId: "x1" };
+      channel.receive({ ...base, result: "ok", truncated: false });
+      channel.receive({
+        ...base,
+        result: "ok",
+        truncated: false,
+        usage: { ...USAGE, costUsd: "1" },
+      });
+      channel.receive({
+        ...base,
+        result: "ok",
+        truncated: false,
+        usage: { ...USAGE, numTurns: -1 },
+      });
+      channel.receive({ ...base, result: 3, truncated: false, usage: USAGE });
+      channel.receive({
+        ...base,
+        attemptId: undefined,
+        result: "ok",
+        truncated: false,
+        usage: USAGE,
+      });
+      expect(notices).toEqual([]);
+    });
+
+    it("traduit task.failed, avec ou sans usage", () => {
+      const base = {
+        type: "task.failed",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        reason: "interrupted",
+        message: "stop",
+      };
+      channel.receive(base);
+      channel.receive({ ...base, usage: USAGE });
+      expect(notices).toEqual([
+        {
+          type: "failed",
+          taskId: "t1",
+          agentId: "a1",
+          attemptId: "x1",
+          reason: "interrupted",
+          message: "stop",
+          usage: null,
+        },
+        {
+          type: "failed",
+          taskId: "t1",
+          agentId: "a1",
+          attemptId: "x1",
+          reason: "interrupted",
+          message: "stop",
+          usage: USAGE,
+        },
+      ]);
+    });
+
+    it("traite un usage invalide d'un task.failed comme absent (la fin reste relayée)", () => {
+      channel.receive({
+        type: "task.failed",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        reason: "execution_error",
+        message: "m",
+        usage: { inputTokens: "beaucoup" },
+      });
+      expect(notices).toMatchObject([{ type: "failed", usage: null }]);
+    });
+
+    it("écarte un task.failed à la raison inconnue ou au message absent", () => {
+      const base = { type: "task.failed", taskId: "t1", agentId: "a1", attemptId: "x1" };
+      channel.receive({ ...base, reason: "magie", message: "m" });
+      channel.receive({ ...base, reason: "interrupted" });
+      expect(notices).toEqual([]);
+    });
+
+    it("traduit task.rejected et écarte une raison inconnue", () => {
+      const base = {
+        type: "task.rejected",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        message: "occupé",
+      };
+      channel.receive({ ...base, reason: "agent_busy" });
+      channel.receive({ ...base, reason: "inconnue" });
+      expect(notices).toEqual([
+        {
+          type: "rejected",
+          taskId: "t1",
+          agentId: "a1",
+          attemptId: "x1",
+          reason: "agent_busy",
+          message: "occupé",
+        },
+      ]);
+    });
+
+    const snapshotBase = {
+      type: "bridge.snapshot",
+      capacity: 3,
+      running: [{ taskId: "t1", agentId: "a1", attemptId: "x1", activity: "thinking" }],
+      finished: [
+        {
+          type: "task.completed",
+          taskId: "t2",
+          agentId: "a2",
+          attemptId: "x2",
+          result: "ok",
+          truncated: false,
+          usage: USAGE,
+        },
+        {
+          type: "task.failed",
+          taskId: "t3",
+          agentId: "a3",
+          attemptId: "x3",
+          reason: "max_turns",
+          message: "trop",
+        },
+      ],
+    };
+
+    it("traduit bridge.snapshot (capacité, sessions, fins rejouées dans l'ordre)", () => {
+      channel.receive(snapshotBase);
+      expect(notices).toEqual([
+        {
+          type: "snapshot",
+          capacity: 3,
+          running: [{ taskId: "t1", agentId: "a1", attemptId: "x1" }],
+          finished: [
+            {
+              type: "completed",
+              taskId: "t2",
+              agentId: "a2",
+              attemptId: "x2",
+              result: "ok",
+              resultTruncated: false,
+              usage: USAGE,
+            },
+            {
+              type: "failed",
+              taskId: "t3",
+              agentId: "a3",
+              attemptId: "x3",
+              reason: "max_turns",
+              message: "trop",
+              usage: null,
+            },
+          ],
+        },
+      ]);
+    });
+
+    it("un snapshot rejoué par le canal est marqué replayed ; un snapshot frais ne l'est pas", () => {
+      channel.receive(snapshotBase, true);
+      channel.receive(snapshotBase);
+      expect(notices).toMatchObject([{ type: "snapshot", replayed: true }, { type: "snapshot" }]);
+      expect(notices[1]).not.toHaveProperty("replayed", true);
+    });
+
+    it("écarte du snapshot les entrées invalides, sans écarter le snapshot", () => {
+      channel.receive({
+        ...snapshotBase,
+        running: [{ taskId: "t1" }, "x", null, snapshotBase.running[0]],
+        finished: [{ type: "task.started" }, { type: "task.failed", taskId: "t9" }, "x"],
+      });
+      expect(notices).toEqual([
+        {
+          type: "snapshot",
+          capacity: 3,
+          running: [{ taskId: "t1", agentId: "a1", attemptId: "x1" }],
+          finished: [],
+        },
+      ]);
+    });
+
+    it("borne les listes du snapshot", () => {
+      const running = Array.from({ length: 300 }, (_, i) => ({
+        taskId: `t${i}`,
+        agentId: `a${i}`,
+        attemptId: "x",
+        activity: "idle",
+      }));
+      const finished = Array.from({ length: 300 }, (_, i) => ({
+        type: "task.failed",
+        taskId: `f${i}`,
+        agentId: "a",
+        attemptId: "x",
+        reason: "interrupted",
+        message: "m",
+      }));
+      channel.receive({ ...snapshotBase, running, finished });
+      const [n] = notices as unknown as { running: unknown[]; finished: { taskId: string }[] }[];
+      // Autant que le plafond de capacité de la répartition : aucune session vivante ne manque dans `alive`.
+      expect(n!.running).toHaveLength(MAX_DISPATCH_CAPACITY);
+      expect(n!.finished).toHaveLength(MAX_REPLAYED_FINISHES);
+      // Les plus récentes sont gardées (le bridge envoie de la plus ancienne à la plus récente).
+      expect(n!.finished.at(-1)!.taskId).toBe("f299");
+    });
+
+    it("écarte un snapshot sans capacité valide ou aux listes absentes", () => {
+      channel.receive({ ...snapshotBase, capacity: 0 });
+      channel.receive({ ...snapshotBase, capacity: 1.5 });
+      channel.receive({ ...snapshotBase, capacity: "3" });
+      channel.receive({ ...snapshotBase, running: undefined });
+      channel.receive({ ...snapshotBase, finished: "non" });
+      expect(notices).toEqual([]);
+    });
+
+    it("traduit la perte du canal et ignore les messages sans rapport", () => {
+      channel.unlink();
+      channel.receive({ type: "agent.status", agentId: "a1", activity: "idle" });
+      channel.receive({ type: "error", message: "x" });
+      expect(notices).toEqual([{ type: "unlinked" }]);
+    });
+  });
+
+  it("le désabonnement se propage au canal", () => {
+    const seen: ExecutionNotice[] = [];
+    const off = link.subscribe((n) => seen.push(n));
+    off();
+    channel.unlink();
+    expect(seen).toEqual([]);
+  });
+});

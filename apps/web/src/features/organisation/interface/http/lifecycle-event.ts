@@ -7,7 +7,7 @@ import type { TaskLifecycleEvent } from "../../domain/task-lifecycle";
 // en événement du domaine ; les règles (consommation positive, machine à états) restent au domaine.
 
 const id = z.uuid();
-const taskRef = { taskId: id, agentId: id };
+const taskRef = { taskId: id, agentId: id, attemptId: id };
 
 // Énumérations du protocole (contracts/protocol.ts) : si elles changent, ce typage l'impose ici.
 const failureReasons = [
@@ -74,12 +74,18 @@ export function eventType(body: unknown): string | null {
 export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent {
   switch (event.type) {
     case "task.started":
-      return { type: "started", taskId: event.taskId, agentId: event.agentId };
+      return {
+        type: "started",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
+      };
     case "task.completed":
       return {
         type: "completed",
         taskId: event.taskId,
         agentId: event.agentId,
+        attemptId: event.attemptId,
         result: event.result,
         resultTruncated: event.truncated,
         usage: event.usage,
@@ -89,6 +95,7 @@ export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent 
         type: "failed",
         taskId: event.taskId,
         agentId: event.agentId,
+        attemptId: event.attemptId,
         reason: event.reason,
         message: event.message,
         usage: event.usage ?? null,
@@ -98,6 +105,7 @@ export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent 
         type: "rejected",
         taskId: event.taskId,
         agentId: event.agentId,
+        attemptId: event.attemptId,
         reason: event.reason,
         message: event.message,
       };

@@ -6,7 +6,10 @@ import { ensureTaskDeletable } from "../domain/task";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
-/** Cas d'usage : supprimer une tâche (tout statut sauf `in_progress`). */
+/**
+ * Cas d'usage : supprimer une tâche (tout statut sauf `in_progress`, hors réservation active et hors
+ * exécution qui tourne ailleurs).
+ */
 export class DeleteTask {
   constructor(
     private readonly uow: OrganisationUnitOfWork,
@@ -18,7 +21,7 @@ export class DeleteTask {
     return this.uow.run(async (tx) => {
       const task = await tx.tasks.getForUpdate(taskId);
       if (!task) return notFound("Tâche introuvable.");
-      const deletable = ensureTaskDeletable(task);
+      const deletable = ensureTaskDeletable(task, this.clock.now());
       if (!deletable.ok) return deletable;
       await tx.tasks.delete(taskId);
       await recordActivity(tx, this.ids, taskActivity("task.deleted", task, this.clock.now()));

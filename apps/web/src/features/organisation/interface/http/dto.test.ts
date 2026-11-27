@@ -5,7 +5,11 @@ import {
   officeFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
-import { activityDto, agentDto, officeDto, slotDto, taskDto } from "./dto";
+import type { AppCommand } from "@open-space/shared/contracts";
+import type { TaskAssignment } from "../../domain/dispatch";
+import { activityDto, agentDto, assignmentDto, officeDto, slotDto, taskDto } from "./dto";
+
+type AssignCommand = Extract<AppCommand, { type: "task.assign" }>;
 
 describe("DTO JSON", () => {
   it("expose un bureau avec horodatages en ms", () => {
@@ -70,5 +74,34 @@ describe("DTO JSON", () => {
       taskId: null,
       message: "Bureau ouvert : Open Space",
     });
+  });
+
+  it("n'expose pas la tentative d'une tâche (détail interne de la répartition)", () => {
+    const dto = taskDto(taskFixture({ attempt: { id: "att", claimedAt: 5 } }));
+    expect(dto).not.toHaveProperty("attempt");
+  });
+
+  it("expose une affectation avec exactement la forme de task.assign (hors type)", () => {
+    const assignment: TaskAssignment = {
+      taskId: "t1",
+      attemptId: "att",
+      agent: {
+        id: "a1",
+        name: "Ada",
+        systemPrompt: "p",
+        allowedTools: ["Read"],
+        toolApproval: "ask_always",
+        model: "",
+      },
+      workingDirectory: "open-space",
+      prompt: "Écrire",
+    };
+    const wire: Omit<AssignCommand, "type"> = assignmentDto(assignment);
+    // Même forme dans les deux sens : un champ ajouté d'un côté seulement ne compile plus.
+    const back: TaskAssignment = wire;
+    expect(back).toEqual(assignment);
+    expect(Object.keys(wire).sort()).toEqual(
+      ["agent", "attemptId", "prompt", "taskId", "workingDirectory"].sort(),
+    );
   });
 });

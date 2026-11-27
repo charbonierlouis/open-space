@@ -6,10 +6,13 @@ import type {
   OrganisationApiFailure,
 } from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
+import type { TaskAssignment } from "../domain/dispatch";
 import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
+import type { AliveSession } from "../domain/task";
+import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Sous-ensemble de `fetch` utilisé ici (injectable dans les tests). */
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -75,6 +78,64 @@ function toAgent(raw: unknown): Agent | null {
     createdAt,
     updatedAt,
   };
+}
+
+/** Affectation `task.assign` (sans `type`) : forme exacte, sinon `null`. */
+function toAssignment(raw: unknown): TaskAssignment | null {
+  if (!isObject(raw)) return null;
+  const { taskId, attemptId, agent, workingDirectory, prompt } = raw;
+  if (!isString(taskId) || !isString(attemptId)) return null;
+  if (!isString(workingDirectory) || !isString(prompt)) return null;
+  if (!isObject(agent)) return null;
+  const { id, name, systemPrompt, allowedTools, toolApproval, model } = agent;
+  if (!isString(id) || !isString(name) || !isString(systemPrompt) || !isString(model)) return null;
+  if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
+  if (!isToolApproval(toolApproval)) return null;
+  return {
+    taskId,
+    attemptId,
+    agent: { id, name, systemPrompt, allowedTools: [...allowedTools], toolApproval, model },
+    workingDirectory,
+    prompt,
+  };
+}
+
+/** Événement du domaine → DTO relayé à `POST /api/bridge-events` (`resultTruncated` devient `truncated`). */
+function toBridgeEvent(event: TaskLifecycleEvent): Json {
+  const { taskId, agentId, attemptId } = event;
+  switch (event.type) {
+    case "started":
+      return { type: "task.started", taskId, agentId, attemptId };
+    case "completed":
+      return {
+        type: "task.completed",
+        taskId,
+        agentId,
+        attemptId,
+        result: event.result,
+        truncated: event.resultTruncated,
+        usage: event.usage,
+      };
+    case "failed":
+      return {
+        type: "task.failed",
+        taskId,
+        agentId,
+        attemptId,
+        reason: event.reason,
+        message: event.message,
+        ...(event.usage === null ? {} : { usage: event.usage }),
+      };
+    case "rejected":
+      return {
+        type: "task.rejected",
+        taskId,
+        agentId,
+        attemptId,
+        reason: event.reason,
+        message: event.message,
+      };
+  }
 }
 
 /** Corps d'erreur `{ error: { code, message, field? } }` de l'API, ou `null` s'il est illisible. */
@@ -195,6 +256,53 @@ export class HttpOrganisationApi implements OrganisationApi {
       "le renvoi a été refusé",
     );
     return body.ok ? ok(undefined) : body;
+  }
+
+  async relayLifecycleEvent(
+    event: TaskLifecycleEvent,
+  ): Promise<Result<{ readonly outcome: "applied" | "ignored" }, OrganisationApiFailure>> {
+    const body = await this.send(
+      "POST",
+      "/api/bridge-events",
+      toBridgeEvent(event),
+      "le relais a été refusé",
+    );
+    if (!body.ok) return body;
+    const outcome = isObject(body.value) ? body.value.outcome : null;
+    return outcome === "applied" || outcome === "ignored" ? ok({ outcome }) : err(UNAVAILABLE);
+  }
+
+  async claimTasks(
+    capacity: number,
+  ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>> {
+    const body = await this.send(
+      "POST",
+      "/api/tasks/dispatch",
+      { capacity },
+      "la réservation a été refusée",
+    );
+    if (!body.ok) return body;
+    const raw = isObject(body.value) ? body.value.assignments : null;
+    if (!Array.isArray(raw)) return err(UNAVAILABLE);
+    const assignments = raw.map(toAssignment);
+    if (!assignments.every((assignment) => assignment !== null)) return err(UNAVAILABLE);
+    // Une tâche n'est affectée qu'une fois par réponse : un doublon rend la réponse suspecte.
+    const distinct = new Set(assignments.map((assignment) => assignment.taskId)).size;
+    return distinct === assignments.length ? ok(assignments) : err(UNAVAILABLE);
+  }
+
+  async reconcile(
+    alive: readonly AliveSession[],
+  ): Promise<Result<{ readonly lost: readonly Id[] }, OrganisationApiFailure>> {
+    const body = await this.send(
+      "POST",
+      "/api/tasks/reconcile",
+      { alive: alive.map(({ taskId, attemptId }) => ({ taskId, attemptId })) },
+      "la réconciliation a été refusée",
+    );
+    if (!body.ok) return body;
+    const lost = isObject(body.value) ? body.value.lost : null;
+    return Array.isArray(lost) && lost.every(isString) ? ok({ lost }) : err(UNAVAILABLE);
   }
 
   /**

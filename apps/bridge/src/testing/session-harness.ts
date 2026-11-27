@@ -1,3 +1,4 @@
+import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import { createSessionCore, type SessionCore } from "../application/session-core";
 import type { AssignTaskCommand } from "../application/assign-task";
 import { FakeAgentSessionLauncher } from "./fake-agent-session-launcher";
@@ -32,6 +33,7 @@ export function createHarness(options: { maxConcurrentAgents?: number } = {}): S
     publisher,
     workspaceRoot: "/ws",
     maxConcurrentAgents: options.maxConcurrentAgents ?? 3,
+    finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
   return { core, launcher, publisher, clock, scheduler, fs };
 }
@@ -45,6 +47,7 @@ export function assignCommand(
   const { spec, ...rest } = over;
   return {
     taskId: "t1",
+    attemptId: "at1",
     prompt: "go",
     ...rest,
     spec: {

@@ -17,6 +17,13 @@ describe("toAppCommand", () => {
   });
 });
 
+describe("toAppCommand (Forward)", () => {
+  it("transmet le message tel quel", () => {
+    const message = { type: "permission.response", requestId: "r1", allow: true };
+    expect(toAppCommand({ type: "Forward", message })).toEqual(message);
+  });
+});
+
 describe("toConnectionSignal", () => {
   it("bridge.hello -> hello", () => {
     const event: BridgeEvent = {

@@ -1,4 +1,4 @@
-import type { BridgeEvent } from "@open-space/shared/contracts";
+import { MAX_ACTIVITY_DETAIL_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
 import type { DomainEvent } from "../../domain/events";
 import { permissionDetail, permissionTitleOf } from "./permission-text";
 import { truncate, truncateDeep } from "./truncate";
@@ -8,15 +8,49 @@ import { truncate, truncateDeep } from "./truncate";
  * que s'appliquent les limites de transport : troncature des textes, drapeaux `truncated`, titre et
  * détail (neutralisés) des demandes de permission.
  */
+/** Détail d'activité coupé à `MAX_ACTIVITY_DETAIL_LENGTH` (indicatif : pas de drapeau `truncated`). */
+function shortDetail(detail: string | undefined): string | undefined {
+  return detail === undefined ? undefined : truncate(detail, MAX_ACTIVITY_DETAIL_LENGTH).value;
+}
+
 export function toBridgeEvent(event: DomainEvent): BridgeEvent {
   switch (event.kind) {
+    case "SessionsSnapshot":
+      return {
+        type: "bridge.snapshot",
+        capacity: event.capacity,
+        running: event.running.map((session) => {
+          const detail = shortDetail(session.detail);
+          return {
+            taskId: session.taskId,
+            agentId: session.agentId,
+            attemptId: session.attemptId,
+            activity: session.activity,
+            ...(detail ? { detail } : {}),
+          };
+        }),
+        finished: event.finished.map((finished) => {
+          const mapped = toBridgeEvent(finished);
+          // Les fins sont des événements de tâche : le mapper ne renvoie que ces deux types.
+          if (mapped.type !== "task.completed" && mapped.type !== "task.failed") {
+            throw new Error(`fin de tâche inattendue : ${mapped.type}`);
+          }
+          return mapped;
+        }),
+      };
     case "TaskStarted":
-      return { type: "task.started", taskId: event.taskId, agentId: event.agentId };
+      return {
+        type: "task.started",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
+      };
     case "TaskRejected":
       return {
         type: "task.rejected",
         taskId: event.taskId,
         agentId: event.agentId,
+        attemptId: event.attemptId,
         reason: event.reason,
         message: event.message,
       };
@@ -26,6 +60,7 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         type: "task.completed",
         taskId: event.taskId,
         agentId: event.agentId,
+        attemptId: event.attemptId,
         result: result.value,
         truncated: result.truncated,
         usage: event.usage,
@@ -36,6 +71,7 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         type: "task.failed",
         taskId: event.taskId,
         agentId: event.agentId,
+        attemptId: event.attemptId,
         reason: event.reason,
         message: truncate(event.message).value,
         ...(event.usage ? { usage: event.usage } : {}),
@@ -43,7 +79,7 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
     case "AgentActivityChanged": {
       const detail = event.waitingFor
         ? permissionTitleOf(event.waitingFor.tool, event.waitingFor.input).value
-        : event.detail;
+        : shortDetail(event.detail);
       return {
         type: "agent.status",
         agentId: event.agentId,
