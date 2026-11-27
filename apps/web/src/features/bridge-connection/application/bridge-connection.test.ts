@@ -58,7 +58,7 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("disconnected");
     expect(scheduler.pendingDelays).toHaveLength(1);
     transport.duringOpen = null;
-    scheduler.advance(1_000);
+    scheduler.advance(scheduler.pendingDelays[0]!);
     expect(transport.connections).toHaveLength(2);
     expect(current().status).toBe("connecting");
   });
@@ -254,10 +254,26 @@ describe("BridgeConnection", () => {
     transport.failOpen = true;
     connection.start(URL, "tok");
     expect(current()).toMatchObject({ status: "disconnected", attempt: 1 });
+    expect(scheduler.pendingDelays).toHaveLength(1);
     transport.failOpen = false;
-    scheduler.advance(1_000);
+    scheduler.advance(scheduler.pendingDelays[0]!);
     expect(transport.connections).toHaveLength(1);
     expect(current().status).toBe("connecting");
+  });
+
+  it("des ouvertures qui échouent toujours n'entretiennent qu'une seule chaîne de reconnexion, arrêtable par stop()", () => {
+    transport.failOpen = true;
+    connection.start(URL, "tok");
+    // Au-delà de OPEN_TIMEOUT_MS de backoff, un délai d'ouverture orphelin se déclencherait.
+    while (current().attempt < 6) {
+      expect(scheduler.pendingDelays).toHaveLength(1);
+      scheduler.advance(scheduler.pendingDelays[0]!);
+    }
+    expect(scheduler.pendingDelays).toHaveLength(1);
+    connection.stop();
+    expect(scheduler.pendingDelays).toHaveLength(0);
+    scheduler.advance(10 * 60_000);
+    expect(current().status).toBe("idle");
   });
 
   it("ne fait pas de bruit si la fermeture du transport lève", () => {
@@ -327,8 +343,12 @@ describe("BridgeConnection", () => {
       expect(stuck.closed).toBe(false);
       scheduler.advance(1);
       expect(stuck.closed).toBe(true);
-      expect(current()).toMatchObject({ status: "disconnected", attempt: 1 });
-      scheduler.advance(1_000);
+      expect(current()).toMatchObject({
+        status: "disconnected",
+        attempt: 1,
+        rejection: null,
+      });
+      scheduler.advance(scheduler.pendingDelays[0]!);
       expect(transport.connections).toHaveLength(2);
       expect(current().status).toBe("connecting");
     });

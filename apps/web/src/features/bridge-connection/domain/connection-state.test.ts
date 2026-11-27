@@ -1,9 +1,9 @@
-import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { HEARTBEAT_TIMEOUT_MS, PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
   INITIAL_BRIDGE_STATE,
-  applyClose,
   OPEN_TIMEOUT_MS,
+  applyClose,
   applySignal,
   applyWatchdogExpiry,
   markDisconnected,
@@ -145,8 +145,8 @@ describe("markDisconnected", () => {
 });
 
 describe("OPEN_TIMEOUT_MS", () => {
-  it("est un délai d'ouverture strictement positif", () => {
-    expect(OPEN_TIMEOUT_MS).toBeGreaterThan(0);
+  it("est plus court que le délai du chien de garde (une tentative bloquée est abandonnée plus tôt)", () => {
+    expect(OPEN_TIMEOUT_MS).toBeLessThan(HEARTBEAT_TIMEOUT_MS);
   });
 });
 
