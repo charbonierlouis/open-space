@@ -200,3 +200,48 @@ describe("migration 0001 : bureaux existants", () => {
     await client.close();
   });
 });
+
+describe("migration 0002 : tentative d'une tâche (#56)", () => {
+  const OFFICE = "00000000-0000-4000-8000-000000000001";
+  const TASK = "00000000-0000-4000-8000-000000000002";
+
+  it("ajoute les colonnes de la tentative, nulles pour les tâches existantes (rien n'est perdu)", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(2) });
+    await client.exec(`
+      INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+        VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now());
+      INSERT INTO tasks (id, title, description, status, office_id, result_truncated, created_at, updated_at)
+        VALUES ('${TASK}', 'T', 'd', 'in_progress', '${OFFICE}', false, now(), now());
+    `);
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const { rows } = await client.query<{
+      title: string;
+      status: string;
+      attempt_id: string | null;
+      attempt_claimed_at: string | null;
+    }>("SELECT title, status, attempt_id, attempt_claimed_at FROM tasks");
+    expect(rows).toEqual([
+      { title: "T", status: "in_progress", attempt_id: null, attempt_claimed_at: null },
+    ]);
+    await client.close();
+  });
+
+  it("refuse une tentative à moitié renseignée (contrainte CHECK)", async () => {
+    await database.reset();
+    await database.db.$client.query(
+      `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+       VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+    );
+    const insert = (attempt: string) =>
+      database.db.$client.query(
+        `INSERT INTO tasks (id, title, description, status, office_id, result_truncated, ${attempt.split("|")[0]}, created_at, updated_at)
+         VALUES ('${TASK}', 'T', '', 'todo', '${OFFICE}', false, ${attempt.split("|")[1]}, now(), now())`,
+      );
+    await expect(insert(`attempt_id|'00000000-0000-4000-8000-0000000000aa'`)).rejects.toThrow(
+      /tasks_attempt_check/,
+    );
+    await expect(insert(`attempt_claimed_at|now()`)).rejects.toThrow(/tasks_attempt_check/);
+  });
+});

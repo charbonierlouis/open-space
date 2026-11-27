@@ -14,11 +14,18 @@ const usage = {
   durationMs: 1,
   numTurns: 1,
 };
-const started: TaskLifecycleEvent = { type: "started", taskId: "task-1", agentId: "agent-1" };
+const ATT = "att-1";
+const started: TaskLifecycleEvent = {
+  type: "started",
+  taskId: "task-1",
+  agentId: "agent-1",
+  attemptId: ATT,
+};
 const completed: TaskLifecycleEvent = {
   type: "completed",
   taskId: "task-1",
   agentId: "agent-1",
+  attemptId: ATT,
   result: "fini",
   resultTruncated: false,
   usage,
@@ -29,7 +36,12 @@ const setup = async (status: "todo" | "in_progress" = "todo") => {
   await world.put({
     offices: [officeFixture()],
     agents: [agentFixture()],
-    tasks: [taskFixture({ status })],
+    tasks: [
+      taskFixture({
+        status,
+        attempt: status === "in_progress" ? { id: ATT, claimedAt: 1 } : null,
+      }),
+    ],
   });
   return world;
 };
@@ -129,7 +141,19 @@ describe("ApplyTaskLifecycleEvent", () => {
     expect(result).toEqual({ ok: true, value: { outcome: "ignored" } });
   });
 
-  // Limite connue : l'idempotence repose sur l'état de la tâche, pas sur l'identité de l'événement.
+  it("ignore la fin d'une exécution ancienne : la tâche a déjà été reprise sous une autre tentative", async () => {
+    const world = await setup("in_progress");
+    const result = await new ApplyTaskLifecycleEvent(...world.deps).execute({
+      ...completed,
+      attemptId: "ancienne",
+    });
+    expect(result).toEqual({ ok: true, value: { outcome: "ignored" } });
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "in_progress" });
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  // Limite connue : un `started` relayé en retard (tâche de nouveau à faire) n'est pas distinguable
+  // d'un vrai démarrage ; l'attemptId limite en revanche les fins rejouées (voir ci-dessus).
   it("limite connue : une session courte (started puis failed) relayée en retard par un second onglet est réappliquée", async () => {
     const world = await setup("todo");
     const apply = new ApplyTaskLifecycleEvent(...world.deps);
@@ -137,6 +161,7 @@ describe("ApplyTaskLifecycleEvent", () => {
       type: "failed",
       taskId: "task-1",
       agentId: "agent-1",
+      attemptId: ATT,
       reason: "max_turns",
       message: "trop long",
       usage: null,

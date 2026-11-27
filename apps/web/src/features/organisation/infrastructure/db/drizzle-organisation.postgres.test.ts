@@ -6,7 +6,9 @@ import { describeOrganisationRepositoryContract } from "../../../../testing/orga
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { CreateTask } from "../../application/create-task";
 import { HireAgent } from "../../application/hire-agent";
+import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
 import { CloseOffice } from "../../application/close-office";
+import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { OpenOffice } from "../../application/open-office";
 import { SlotTakenError } from "../../application/ports";
 import { MoveAgent } from "../../application/move-agent";
@@ -188,13 +190,90 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         if (!task.ok) throw new Error(task.error.message);
         const [updated, started] = await Promise.all([
           update.execute(officeId, { workingDirectory: "autre" }),
-          apply.execute({ type: "started", taskId: task.value.id, agentId: agent.value.id }),
+          apply.execute({
+            type: "started",
+            taskId: task.value.id,
+            agentId: agent.value.id,
+            attemptId: crypto.randomUUID(),
+          }),
         ]);
         expect(started).toEqual({ ok: true, value: { outcome: "applied" } });
         expect(updated).toMatchObject({ ok: false, error: { code: "task_in_progress" } });
         expect(await workingDirectory(officeId)).toBe("dossier");
         const status = await pool.query("SELECT status FROM tasks WHERE id = $1", [task.value.id]);
         expect(status.rows[0].status).toBe("in_progress");
+      }
+    });
+
+    it("deux ClaimTasksForDispatch simultanés : la tâche n'est réservée qu'une fois (verrou de répartition)", async () => {
+      const { deps, hire, open } = await setup();
+      const claim = new ClaimTasksForDispatch(...deps);
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const officeId = await open(3, 0);
+        const agent = await hire.execute({ ...draft, officeId });
+        if (!agent.ok) throw new Error(agent.error.message);
+        const task = await new CreateTask(...deps).execute({
+          officeId,
+          title: "Écrire",
+          description: "",
+          agentId: agent.value.id,
+        });
+        if (!task.ok) throw new Error(task.error.message);
+        const results = await Promise.all([claim.execute(64), claim.execute(64)]);
+        const claimed = results.flatMap((r) => (r.ok ? r.value : []));
+        expect(claimed.filter((a) => a.taskId === task.value.id)).toHaveLength(1);
+        const row = await pool.query("SELECT attempt_id FROM tasks WHERE id = $1", [task.value.id]);
+        expect(row.rows[0].attempt_id).toBe(
+          claimed.find((a) => a.taskId === task.value.id)?.attemptId,
+        );
+      }
+    });
+
+    it("deux ReconcileRunningTasks simultanés : la perte n'est déclarée et journalisée qu'une fois", async () => {
+      const { deps, hire, open } = await setup();
+      const reconcile = new ReconcileRunningTasks(...deps);
+      const officeId = await open(3, 0);
+      const agent = await hire.execute({ ...draft, officeId });
+      if (!agent.ok) throw new Error(agent.error.message);
+      const task = await new CreateTask(...deps).execute({
+        officeId,
+        title: "Écrire",
+        description: "",
+        agentId: agent.value.id,
+      });
+      if (!task.ok) throw new Error(task.error.message);
+      await pool.query(
+        `UPDATE tasks SET status = 'in_progress', attempt_id = $2, attempt_claimed_at = now() - interval '1 hour' WHERE id = $1`,
+        [task.value.id, crypto.randomUUID()],
+      );
+      const results = await Promise.all([
+        reconcile.execute({ alive: [] }),
+        reconcile.execute({ alive: [] }),
+      ]);
+      const lost = results.flatMap((r) => (r.ok ? r.value.lost : []));
+      expect(lost).toEqual([task.value.id]);
+      const journal = await pool.query(
+        "SELECT count(*) FROM activity_entries WHERE kind = 'task.lost'",
+      );
+      expect(Number(journal.rows[0].count)).toBe(1);
+    });
+
+    it("ClaimTasksForDispatch attend le verrou de répartition tenu par une autre transaction", async () => {
+      const { deps } = await setup();
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("select pg_advisory_xact_lock(hashtext('open-space:task-dispatch'))");
+        let settled = false;
+        const claiming = new ClaimTasksForDispatch(...deps).execute(64).finally(() => {
+          settled = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(settled).toBe(false);
+        await holder.query("COMMIT");
+        await expect(claiming).resolves.toEqual({ ok: true, value: [] });
+      } finally {
+        holder.release();
       }
     });
 

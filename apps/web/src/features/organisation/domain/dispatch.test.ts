@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { selectDispatchable, taskPrompt, toTaskAssignment } from "./dispatch";
+import { DISPATCH_LEASE_MS, isClaimLive, type Task } from "./task";
+
+const NOW = 1_000_000;
+const offices = [officeFixture({ id: "o1" })];
+const ada = agentFixture({ id: "a1", officeId: "o1" });
+const bob = agentFixture({ id: "a2", officeId: "o1", name: "Bob" });
+const agents = [ada, bob];
+
+const todo = (id: string, override: Partial<Task> = {}) =>
+  taskFixture({ id, officeId: "o1", agentId: "a1", createdAt: 1, ...override });
+const claim = (claimedAt: number) => ({ id: "att", claimedAt });
+const ids = (tasks: readonly Task[]) => tasks.map((task) => task.id);
+const select = (tasks: Task[], capacity = 10, pool = agents, office = offices) =>
+  ids(selectDispatchable(tasks, pool, office, capacity, NOW));
+
+describe("isClaimLive", () => {
+  it("une réservation est active tant que claimedAt + 30 s > now", () => {
+    expect(DISPATCH_LEASE_MS).toBe(30_000);
+    expect(isClaimLive(todo("t", { attempt: claim(NOW - DISPATCH_LEASE_MS + 1) }), NOW)).toBe(true);
+  });
+  it("expire à claimedAt + 30 s exactement", () => {
+    expect(isClaimLive(todo("t", { attempt: claim(NOW - DISPATCH_LEASE_MS) }), NOW)).toBe(false);
+  });
+  it("sans tentative : pas de réservation", () => {
+    expect(isClaimLive(todo("t"), NOW)).toBe(false);
+  });
+});
+
+describe("selectDispatchable", () => {
+  it("choisit une tâche à faire avec un agent du bureau", () => {
+    expect(select([todo("t1")])).toEqual(["t1"]);
+  });
+
+  it("écarte une tâche sans agent, hors todo, ou dont le bureau est inconnu", () => {
+    expect(select([todo("t1", { agentId: null })])).toEqual([]);
+    expect(select([todo("t1", { status: "review" }), todo("t2", { status: "done" })])).toEqual([]);
+    expect(select([todo("t1", { officeId: "inconnu" })])).toEqual([]);
+  });
+
+  it("écarte une tâche dont l'agent est absent ou n'est plus dans le bureau de la tâche", () => {
+    expect(select([todo("t1", { agentId: "fantome" })])).toEqual([]);
+    expect(select([todo("t1")], 10, [agentFixture({ id: "a1", officeId: "o2" })])).toEqual([]);
+    expect(select([todo("t1")], 10, [agentFixture({ id: "a1", officeId: null })])).toEqual([]);
+  });
+
+  it("écarte la tâche d'un agent qui exécute déjà une tâche", () => {
+    expect(select([todo("t1"), todo("t2", { status: "in_progress", attempt: claim(1) })])).toEqual(
+      [],
+    );
+  });
+
+  it("écarte les autres tâches d'un agent qui a une réservation active", () => {
+    expect(select([todo("t1"), todo("t2", { attempt: claim(NOW - 1000) })])).toEqual([]);
+  });
+
+  it("écarte une tâche qui a elle-même une réservation active", () => {
+    expect(select([todo("t1", { attempt: claim(NOW - 1000) })])).toEqual([]);
+  });
+
+  it("reprend une tâche dont la réservation a expiré", () => {
+    expect(select([todo("t1", { attempt: claim(NOW - DISPATCH_LEASE_MS) })])).toEqual(["t1"]);
+  });
+
+  it("accepte un motif passager (agent_busy, capacity_reached) ou aucun motif", () => {
+    const rejected = (reason: "agent_busy" | "capacity_reached") =>
+      ({ kind: "rejected", reason, message: "m" }) as const;
+    expect(select([todo("t1", { failure: rejected("agent_busy") })])).toEqual(["t1"]);
+    expect(select([todo("t1", { failure: rejected("capacity_reached") })])).toEqual(["t1"]);
+  });
+
+  it("écarte un motif bloquant : failed, lost, refus de dossier de travail (il faut un retry)", () => {
+    expect(
+      select([todo("t1", { failure: { kind: "failed", reason: "max_turns", message: "m" } })]),
+    ).toEqual([]);
+    expect(select([todo("t1", { failure: { kind: "lost", message: "m" } })])).toEqual([]);
+    expect(
+      select([
+        todo("t1", {
+          failure: { kind: "rejected", reason: "invalid_working_directory", message: "m" },
+        }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("une seule tâche par agent : la plus ancienne (createdAt, puis id)", () => {
+    expect(
+      select([
+        todo("t3", { createdAt: 5 }),
+        todo("t2", { createdAt: 2 }),
+        todo("t1", { createdAt: 2 }),
+      ]),
+    ).toEqual(["t1"]);
+  });
+
+  it("une tâche par agent, plusieurs agents : la plus ancienne de chacun, la plus ancienne d'abord", () => {
+    expect(
+      select([
+        todo("t1", { agentId: "a2", createdAt: 3 }),
+        todo("t2", { agentId: "a1", createdAt: 2 }),
+        todo("t3", { agentId: "a1", createdAt: 1 }),
+      ]),
+    ).toEqual(["t3", "t1"]);
+  });
+
+  it("le rang d'un agent ne dépend pas de l'ordre d'entrée (égalité de createdAt : par id)", () => {
+    expect(
+      select([
+        todo("tb", { agentId: "a2", createdAt: 1 }),
+        todo("ta", { agentId: "a1", createdAt: 1 }),
+      ]),
+    ).toEqual(["ta", "tb"]);
+  });
+
+  describe("capacité : au plus capacity − in_progress − réservations actives", () => {
+    const wanting = [
+      todo("t1", { agentId: "a1", createdAt: 1 }),
+      todo("t2", { agentId: "a2", createdAt: 2 }),
+    ];
+    it("borne le nombre de tâches choisies, les plus anciennes d'abord", () => {
+      expect(select(wanting, 1)).toEqual(["t1"]);
+      expect(select(wanting, 2)).toEqual(["t1", "t2"]);
+    });
+    it("déduit les tâches en cours (de n'importe quel agent)", () => {
+      const other = agentFixture({ id: "a3", officeId: "o1" });
+      const busy = todo("t3", { agentId: "a3", status: "in_progress", attempt: claim(1) });
+      expect(select([...wanting, busy], 2, [...agents, other])).toEqual(["t1"]);
+      expect(select([...wanting, busy], 1, [...agents, other])).toEqual([]);
+    });
+    it("déduit les réservations actives (une réservation expirée ne compte plus)", () => {
+      const other = agentFixture({ id: "a3", officeId: "o1" });
+      const live = todo("t3", { agentId: "a3", attempt: claim(NOW - 1) });
+      const expired = todo("t4", {
+        agentId: "a3",
+        createdAt: 10,
+        attempt: claim(NOW - DISPATCH_LEASE_MS),
+      });
+      expect(select([...wanting, live], 2, [...agents, other])).toEqual(["t1"]);
+      expect(select([...wanting, expired], 3, [...agents, other])).toEqual(["t1", "t2", "t4"]);
+    });
+    it("une tâche en cours ayant une réservation active ne compte qu'une fois", () => {
+      const other = agentFixture({ id: "a3", officeId: "o1" });
+      const busy = todo("t3", { agentId: "a3", status: "in_progress", attempt: claim(NOW - 1) });
+      expect(select([...wanting, busy], 2, [...agents, other])).toEqual(["t1"]);
+    });
+    it("capacité épuisée ou négative : rien", () => {
+      expect(select(wanting, 0)).toEqual([]);
+      expect(select(wanting, -3)).toEqual([]);
+    });
+  });
+});
+
+describe("taskPrompt", () => {
+  it("le titre seul quand la description est vide", () => {
+    expect(taskPrompt(todo("t", { title: "Écrire", description: "" }))).toBe("Écrire");
+    expect(taskPrompt(todo("t", { title: "Écrire", description: "  \n " }))).toBe("Écrire");
+  });
+  it("le titre, une ligne vide, puis la description", () => {
+    expect(taskPrompt(todo("t", { title: "Écrire", description: "Un test." }))).toBe(
+      "Écrire\n\nUn test.",
+    );
+  });
+});
+
+describe("toTaskAssignment", () => {
+  it("compose l'affectation envoyée au bridge", () => {
+    const agent = agentFixture({
+      id: "a1",
+      name: "Ada",
+      systemPrompt: "Tu es Ada.",
+      allowedTools: ["Read"],
+      toolApproval: "ask_always",
+      model: "m",
+    });
+    const office = officeFixture({ id: "o1", workingDirectory: "open-space" });
+    const task = todo("t1", { title: "Écrire", description: "Détails" });
+    expect(toTaskAssignment(task, agent, office, "att-9")).toEqual({
+      taskId: "t1",
+      attemptId: "att-9",
+      agent: {
+        id: "a1",
+        name: "Ada",
+        systemPrompt: "Tu es Ada.",
+        allowedTools: ["Read"],
+        toolApproval: "ask_always",
+        model: "m",
+      },
+      workingDirectory: "open-space",
+      prompt: "Écrire\n\nDétails",
+    });
+  });
+  it("copie la liste d'outils (aucun partage avec l'entité)", () => {
+    const agent = agentFixture({ allowedTools: ["Read"] });
+    const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a");
+    expect(assignment.agent.allowedTools).not.toBe(agent.allowedTools);
+  });
+});

@@ -13,6 +13,8 @@ const usage: TaskUsage = {
   numTurns: 1,
 };
 
+const ATT = "att-1";
+
 const task = (override: Partial<Task> = {}): Task => ({
   id: "t1",
   title: "Écrire",
@@ -24,150 +26,193 @@ const task = (override: Partial<Task> = {}): Task => ({
   resultTruncated: false,
   failure: null,
   usage: null,
+  attempt: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,
 });
 
-const running = task({ status: "in_progress" });
+const reserved = (override: Partial<Task> = {}) =>
+  task({ attempt: { id: ATT, claimedAt: 5 }, ...override });
+const running = reserved({ status: "in_progress" });
 const ada = { id: "a1", officeId: "o1" };
+const ignored = { ok: true, value: { outcome: "ignored" } };
+
+const started: TaskLifecycleEvent = {
+  type: "started",
+  taskId: "t1",
+  agentId: "a1",
+  attemptId: ATT,
+};
+const completed: TaskLifecycleEvent = {
+  type: "completed",
+  taskId: "t1",
+  agentId: "a1",
+  attemptId: ATT,
+  result: "fini",
+  resultTruncated: false,
+  usage,
+};
+const failed: TaskLifecycleEvent = {
+  type: "failed",
+  taskId: "t1",
+  agentId: "a1",
+  attemptId: ATT,
+  reason: "max_turns",
+  message: "trop de tours",
+  usage: null,
+};
+const rejected: TaskLifecycleEvent = {
+  type: "rejected",
+  taskId: "t1",
+  agentId: "a1",
+  attemptId: ATT,
+  reason: "capacity_reached",
+  message: "plein",
+};
 
 describe("applyTaskLifecycleEvent", () => {
-  it("applique task.started et produit l'entrée de journal", () => {
-    const result = applyTaskLifecycleEvent(
-      task(),
-      { type: "started", taskId: "t1", agentId: "a1" },
-      9,
-      ada,
-    );
-    expect(result).toMatchObject({
+  it("applique task.started, adopte la tentative et produit l'entrée de journal", () => {
+    expect(applyTaskLifecycleEvent(reserved(), started, 9, ada)).toMatchObject({
       ok: true,
       value: {
         outcome: "applied",
-        task: { status: "in_progress", updatedAt: 9 },
+        task: { status: "in_progress", attempt: { id: ATT }, updatedAt: 9 },
         entry: { kind: "task.started", at: 9, taskId: "t1", agentId: "a1", officeId: "o1" },
       },
     });
   });
 
-  it("applique task.completed", () => {
-    const event: TaskLifecycleEvent = {
-      type: "completed",
-      taskId: "t1",
-      agentId: "a1",
-      result: "fini",
-      resultTruncated: false,
-      usage,
-    };
-    expect(applyTaskLifecycleEvent(running, event, 9, ada)).toMatchObject({
+  it("task.started adopte l'attemptId de l'événement même s'il diffère de la réservation", () => {
+    const event = { ...started, attemptId: "autre" };
+    expect(applyTaskLifecycleEvent(reserved(), event, 9, ada)).toMatchObject({
+      ok: true,
+      value: { outcome: "applied", task: { status: "in_progress", attempt: { id: "autre" } } },
+    });
+  });
+
+  it("task.started s'applique aussi à une tâche sans réservation", () => {
+    expect(applyTaskLifecycleEvent(task(), started, 9, ada)).toMatchObject({
+      ok: true,
+      value: { outcome: "applied", task: { attempt: { id: ATT } } },
+    });
+  });
+
+  it("applique task.completed (tentative effacée)", () => {
+    expect(applyTaskLifecycleEvent(running, completed, 9, ada)).toMatchObject({
       ok: true,
       value: {
         outcome: "applied",
-        task: { status: "review", result: "fini", usage },
+        task: { status: "review", result: "fini", usage, attempt: null },
         entry: { kind: "task.completed" },
       },
     });
   });
 
   it("applique task.failed (avec le motif dans le journal)", () => {
-    const event: TaskLifecycleEvent = {
-      type: "failed",
-      taskId: "t1",
-      agentId: "a1",
-      reason: "max_turns",
-      message: "trop de tours",
-      usage: null,
-    };
-    expect(applyTaskLifecycleEvent(running, event, 9, ada)).toMatchObject({
+    expect(applyTaskLifecycleEvent(running, failed, 9, ada)).toMatchObject({
       ok: true,
       value: {
         outcome: "applied",
-        task: { status: "todo", failure: { kind: "failed", reason: "max_turns" } },
+        task: {
+          status: "todo",
+          attempt: null,
+          failure: { kind: "failed", reason: "max_turns" },
+        },
         entry: { kind: "task.failed", message: expect.stringContaining("max_turns") },
       },
     });
   });
 
-  it("applique task.rejected", () => {
-    const event: TaskLifecycleEvent = {
-      type: "rejected",
-      taskId: "t1",
-      agentId: "a1",
-      reason: "capacity_reached",
-      message: "plein",
-    };
-    expect(applyTaskLifecycleEvent(task(), event, 9, ada)).toMatchObject({
+  it("applique task.rejected : réservation effacée, motif enregistré", () => {
+    expect(applyTaskLifecycleEvent(reserved(), rejected, 9, ada)).toMatchObject({
       ok: true,
       value: {
         outcome: "applied",
-        task: { failure: { kind: "rejected" } },
+        task: { attempt: null, failure: { kind: "rejected", reason: "capacity_reached" } },
         entry: { kind: "task.rejected" },
       },
     });
   });
 
-  it("ignore un doublon (tâche déjà dans l'état visé) sans erreur", () => {
-    const started = applyTaskLifecycleEvent(
-      task(),
-      { type: "started", taskId: "t1", agentId: "a1" },
-      9,
-      ada,
-    );
-    if (!started.ok || started.value.outcome !== "applied") throw new Error("attendu : appliqué");
+  it("task_already_running : réservation effacée, aucun motif enregistré", () => {
+    const event: TaskLifecycleEvent = { ...rejected, reason: "task_already_running" } as const;
+    const result = applyTaskLifecycleEvent(reserved(), event, 9, ada);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { outcome: "applied", task: { attempt: null, failure: null } },
+    });
+  });
+
+  it("ignore un doublon de démarrage (déjà en cours)", () => {
+    const first = applyTaskLifecycleEvent(reserved(), started, 9, ada);
+    if (!first.ok || first.value.outcome !== "applied") throw new Error("attendu : appliqué");
+    expect(applyTaskLifecycleEvent(first.value.task, started, 10, ada)).toEqual(ignored);
+  });
+
+  it("ignore un second relais du même refus (doublon multi-onglets)", () => {
+    const first = applyTaskLifecycleEvent(reserved(), rejected, 1, ada);
+    if (!first.ok || first.value.outcome !== "applied") throw new Error("attendu : appliqué");
+    expect(applyTaskLifecycleEvent(first.value.task, rejected, 2, ada)).toEqual(ignored);
+  });
+
+  it("ignore un second relais de la même fin (doublon multi-onglets)", () => {
+    const first = applyTaskLifecycleEvent(running, completed, 1, ada);
+    if (!first.ok || first.value.outcome !== "applied") throw new Error("attendu : appliqué");
+    expect(applyTaskLifecycleEvent(first.value.task, completed, 2, ada)).toEqual(ignored);
+    const lost = applyTaskLifecycleEvent(running, failed, 1, ada);
+    if (!lost.ok || lost.value.outcome !== "applied") throw new Error("attendu : appliqué");
+    expect(applyTaskLifecycleEvent(lost.value.task, failed, 2, ada)).toEqual(ignored);
+  });
+
+  it("ignore la fin d'une exécution ancienne (attemptId d'une autre tentative)", () => {
+    const current = reserved({ status: "in_progress", attempt: { id: "nouvelle", claimedAt: 9 } });
+    expect(applyTaskLifecycleEvent(current, completed, 10, ada)).toEqual(ignored);
+    expect(applyTaskLifecycleEvent(current, failed, 10, ada)).toEqual(ignored);
     expect(
       applyTaskLifecycleEvent(
-        started.value.task,
-        { type: "started", taskId: "t1", agentId: "a1" },
+        reserved({ attempt: { id: "nouvelle", claimedAt: 9 } }),
+        rejected,
         10,
         ada,
       ),
-    ).toEqual({ ok: true, value: { outcome: "ignored" } });
+    ).toEqual(ignored);
   });
 
-  it("ignore un événement d'un autre agent ou d'une tâche remise à faire", () => {
-    const completed: TaskLifecycleEvent = {
-      type: "completed",
-      taskId: "t1",
-      agentId: "a2",
-      result: "x",
-      resultTruncated: false,
-      usage,
-    };
-    expect(applyTaskLifecycleEvent(running, completed, 1, ada)).toEqual({
+  it("ignore une fin pour une tâche sans tentative (remise à faire, session perdue)", () => {
+    expect(applyTaskLifecycleEvent(task(), completed, 1, ada)).toEqual(ignored);
+    expect(applyTaskLifecycleEvent(task(), failed, 1, ada)).toEqual(ignored);
+    expect(applyTaskLifecycleEvent(task(), rejected, 1, ada)).toEqual(ignored);
+  });
+
+  it("accepte une fin depuis todo réservée (démarrage jamais relayé)", () => {
+    expect(applyTaskLifecycleEvent(reserved(), completed, 9, ada)).toMatchObject({
       ok: true,
-      value: { outcome: "ignored" },
+      value: { outcome: "applied", task: { status: "review", attempt: null } },
     });
-    expect(applyTaskLifecycleEvent(task(), { ...completed, agentId: "a1" }, 1, ada)).toEqual({
+    expect(applyTaskLifecycleEvent(reserved(), failed, 9, ada)).toMatchObject({
       ok: true,
-      value: { outcome: "ignored" },
+      value: { outcome: "applied", task: { status: "todo", failure: { kind: "failed" } } },
     });
   });
 
-  it("applique un second rejet de même contenu (limite connue : le doublon multi-onglets passe)", () => {
-    const event: TaskLifecycleEvent = {
-      type: "rejected",
-      taskId: "t1",
-      agentId: "a1",
-      reason: "agent_busy",
-      message: "occupé",
-    };
-    const first = applyTaskLifecycleEvent(task(), event, 1, ada);
-    if (!first.ok || first.value.outcome !== "applied") throw new Error("attendu : appliqué");
-    expect(applyTaskLifecycleEvent(first.value.task, event, 2, ada)).toMatchObject({
-      ok: true,
-      value: { outcome: "applied", entry: { kind: "task.rejected" } },
-    });
+  it("les tâches en relecture ou terminées ignorent les fins rejouées", () => {
+    for (const status of ["review", "done"] as const) {
+      const settled = reserved({ status });
+      expect(applyTaskLifecycleEvent(settled, completed, 1, ada)).toEqual(ignored);
+      expect(applyTaskLifecycleEvent(settled, failed, 1, ada)).toEqual(ignored);
+      expect(applyTaskLifecycleEvent(settled, rejected, 1, ada)).toEqual(ignored);
+    }
+  });
+
+  it("ignore un événement d'un autre agent", () => {
+    expect(applyTaskLifecycleEvent(running, { ...completed, agentId: "a2" }, 1, ada)).toEqual(
+      ignored,
+    );
   });
 
   it("refuse une consommation invalide (événement malformé)", () => {
-    const event: TaskLifecycleEvent = {
-      type: "completed",
-      taskId: "t1",
-      agentId: "a1",
-      result: "x",
-      resultTruncated: false,
-      usage: { ...usage, costUsd: -1 },
-    };
+    const event: TaskLifecycleEvent = { ...completed, usage: { ...usage, costUsd: -1 } } as const;
     expect(applyTaskLifecycleEvent(running, event, 1, ada)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "usage" },
@@ -175,14 +220,9 @@ describe("applyTaskLifecycleEvent", () => {
   });
 
   it("ignore task.started quand l'agent n'est plus dans le bureau de la tâche", () => {
-    const event: TaskLifecycleEvent = { type: "started", taskId: "t1", agentId: "a1" };
-    expect(applyTaskLifecycleEvent(task(), event, 9, { id: "a1", officeId: "o2" })).toEqual({
-      ok: true,
-      value: { outcome: "ignored" },
-    });
-    expect(applyTaskLifecycleEvent(task(), event, 9, null)).toEqual({
-      ok: true,
-      value: { outcome: "ignored" },
-    });
+    expect(applyTaskLifecycleEvent(task(), started, 9, { id: "a1", officeId: "o2" })).toEqual(
+      ignored,
+    );
+    expect(applyTaskLifecycleEvent(task(), started, 9, null)).toEqual(ignored);
   });
 });

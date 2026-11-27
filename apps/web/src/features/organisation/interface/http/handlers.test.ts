@@ -844,6 +844,28 @@ describe("tâches", () => {
       expect((await json(await transition(deps, { action: "rework" }))).task.status).toBe("todo");
     });
 
+    it("relance (retry) une tâche en échec : le motif est effacé", async () => {
+      const { deps, uow } = await reviewTask();
+      await uow.run(async (tx) => {
+        const task = await tx.tasks.get(uuid(2));
+        if (!task) throw new Error("tâche attendue");
+        await tx.tasks.save({
+          ...task,
+          status: "todo",
+          failure: { kind: "lost", message: "perdue" },
+        });
+      });
+      const response = await transition(deps, { action: "retry" });
+      expect(response.status).toBe(200);
+      expect((await json(response)).task).toMatchObject({ status: "todo", failure: null });
+    });
+
+    it("refuse retry sans motif bloquant (409 invalid_transition)", async () => {
+      const { deps } = await reviewTask();
+      const response = await transition(deps, { action: "retry" });
+      expect(response.status).toBe(409);
+    });
+
     it("refuse une transition hors de sa ligne (409 invalid_transition)", async () => {
       const { deps } = await reviewTask();
       await transition(deps, { action: "approve" });

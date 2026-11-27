@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { recordLocks } from "../../../testing/lock-recorder";
+import { createOrganisationWorld } from "../../../testing/organisation-world";
+import { DISPATCH_LEASE_MS } from "../domain/task";
+import { ClaimTasksForDispatch } from "./claim-tasks-for-dispatch";
+
+const setup = async (tasks = [taskFixture()]) => {
+  const world = createOrganisationWorld();
+  await world.put({
+    offices: [officeFixture({ workingDirectory: "open-space" })],
+    agents: [agentFixture({ id: "agent-1" }), agentFixture({ id: "agent-2", name: "Bob" })],
+    tasks,
+  });
+  return world;
+};
+
+const assignments = async (world: Awaited<ReturnType<typeof setup>>, capacity = 5) => {
+  const result = await new ClaimTasksForDispatch(...world.deps).execute(capacity);
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+};
+
+describe("ClaimTasksForDispatch", () => {
+  it("réserve la tâche (tentative + date du serveur) et renvoie l'affectation", async () => {
+    const world = await setup([taskFixture({ title: "Écrire", description: "Détails" })]);
+    const [assignment] = await assignments(world);
+    expect(assignment).toMatchObject({
+      taskId: "task-1",
+      agent: { id: "agent-1", name: "Ada" },
+      workingDirectory: "open-space",
+      prompt: "Écrire\n\nDétails",
+    });
+    const attempt = world.uow.snapshot().tasks[0]?.attempt;
+    expect(attempt).toEqual({ id: assignment?.attemptId, claimedAt: 1_000 });
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "todo" });
+  });
+
+  it("pose le verrou de répartition avant toute lecture, puis verrouille les tâches choisies", async () => {
+    const world = await setup();
+    const locks: string[] = [];
+    await new ClaimTasksForDispatch(recordLocks(world.uow, locks), world.ids, world.clock).execute(
+      5,
+    );
+    expect(locks).toEqual(["dispatch", "task:task-1"]);
+  });
+
+  it("ne renvoie rien tant que la réservation est active, puis reprend la tâche une fois expirée", async () => {
+    const world = await setup();
+    const first = await assignments(world);
+    expect(first).toHaveLength(1);
+    expect(await assignments(world)).toEqual([]);
+    world.clock.advance(DISPATCH_LEASE_MS);
+    const [retry] = await assignments(world);
+    expect(retry?.attemptId).not.toBe(first[0]?.attemptId);
+  });
+
+  it("deux réservations concurrentes : une seule réussit", async () => {
+    const world = await setup();
+    const claim = new ClaimTasksForDispatch(...world.deps);
+    const [a, b] = await Promise.all([claim.execute(5), claim.execute(5)]);
+    const counts = [a, b].map((r) => (r.ok ? r.value.length : -1)).sort();
+    expect(counts).toEqual([0, 1]);
+  });
+
+  it("respecte la capacité et une seule tâche par agent", async () => {
+    const world = await setup([
+      taskFixture({ id: "t1", agentId: "agent-1", createdAt: 1 }),
+      taskFixture({ id: "t2", agentId: "agent-1", createdAt: 2 }),
+      taskFixture({ id: "t3", agentId: "agent-2", createdAt: 3 }),
+    ]);
+    expect((await assignments(world, 1)).map((a) => a.taskId)).toEqual(["t1"]);
+    const rest = await assignments(world, 5);
+    expect(rest.map((a) => a.taskId)).toEqual(["t3"]);
+  });
+
+  it("déduit les tâches déjà en cours de la capacité", async () => {
+    const world = await setup([
+      taskFixture({ id: "t1", agentId: "agent-1", status: "in_progress" }),
+      taskFixture({ id: "t2", agentId: "agent-2" }),
+    ]);
+    expect(await assignments(world, 1)).toEqual([]);
+    expect(await assignments(world, 2)).toHaveLength(1);
+  });
+
+  it("écarte les tâches en échec bloquant, sans agent ou dont le bureau est inconnu", async () => {
+    const world = await setup([
+      taskFixture({
+        id: "t1",
+        failure: { kind: "failed", reason: "max_turns", message: "m" },
+      }),
+      taskFixture({ id: "t2", agentId: null }),
+    ]);
+    expect(await assignments(world)).toEqual([]);
+  });
+
+  it("n'écrit rien quand il n'y a rien à répartir", async () => {
+    const world = await setup([taskFixture({ status: "review" })]);
+    expect(await assignments(world)).toEqual([]);
+    expect(world.uow.snapshot().tasks[0]?.attempt).toBeNull();
+  });
+
+  it("saute une tâche qui n'est plus répartissable une fois verrouillée", async () => {
+    const world = await setup();
+    const racing = {
+      run: <T>(work: Parameters<typeof world.uow.run<T>>[0]) =>
+        world.uow.run((tx) =>
+          work({
+            ...tx,
+            tasks: {
+              ...tx.tasks,
+              getForUpdate: async (id) => {
+                const task = await tx.tasks.getForUpdate(id);
+                return task && { ...task, status: "review" };
+              },
+            },
+          }),
+        ),
+    };
+    const result = await new ClaimTasksForDispatch(racing, world.ids, world.clock).execute(5);
+    expect(result).toEqual({ ok: true, value: [] });
+    expect(world.uow.snapshot().tasks[0]?.attempt).toBeNull();
+  });
+
+  it("saute une tâche supprimée entre la lecture et le verrou", async () => {
+    const world = await setup();
+    const racing = {
+      run: <T>(work: Parameters<typeof world.uow.run<T>>[0]) =>
+        world.uow.run((tx) =>
+          work({ ...tx, tasks: { ...tx.tasks, getForUpdate: async () => null } }),
+        ),
+    };
+    expect(await new ClaimTasksForDispatch(racing, world.ids, world.clock).execute(5)).toEqual({
+      ok: true,
+      value: [],
+    });
+  });
+});

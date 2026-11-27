@@ -25,6 +25,8 @@ const AGENT = "10000000-0000-4000-8000-000000000002";
 const OTHER_AGENT = "10000000-0000-4000-8000-000000000004";
 const TASK = "10000000-0000-4000-8000-000000000003";
 const UNKNOWN = "20000000-0000-4000-8000-000000000000";
+const ATTEMPT = "30000000-0000-4000-8000-000000000001";
+const OLD_ATTEMPT = "30000000-0000-4000-8000-000000000002";
 
 const usage = {
   inputTokens: 10,
@@ -35,6 +37,9 @@ const usage = {
   durationMs: 1500,
   numTurns: 3,
 };
+
+/** Tâche réservée ou en cours sous `ATTEMPT` : les fins ne s'appliquent qu'à la bonne tentative. */
+const claimed = { attempt: { id: ATTEMPT, claimedAt: 4_000 } };
 
 async function setup(task: Partial<Task> = {}) {
   const uow = new InMemoryOrganisationUnitOfWork();
@@ -62,11 +67,12 @@ async function setup(task: Partial<Task> = {}) {
   return { uow, relay, task$, entries };
 }
 
-const started = { type: "task.started", taskId: TASK, agentId: AGENT };
+const started = { type: "task.started", taskId: TASK, agentId: AGENT, attemptId: ATTEMPT };
 const completed = {
   type: "task.completed",
   taskId: TASK,
   agentId: AGENT,
+  attemptId: ATTEMPT,
   result: "Voici le résultat.",
   truncated: false,
   usage,
@@ -83,12 +89,16 @@ describe("POST /api/bridge-events : événements de cycle de vie", () => {
     expect(response.status).toBe(200);
     expect(await body(response)).toEqual({ outcome: "applied" });
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await task$()).toMatchObject({ status: "in_progress", updatedAt: 5_000 });
+    expect(await task$()).toMatchObject({
+      status: "in_progress",
+      attempt: { id: ATTEMPT, claimedAt: 5_000 },
+      updatedAt: 5_000,
+    });
     expect(entries()).toMatchObject([{ kind: "task.started", agentId: AGENT, at: 5_000 }]);
   });
 
   it("task.completed : la tâche passe en revue avec résultat et consommation", async () => {
-    const { relay, task$, entries } = await setup({ status: "in_progress" });
+    const { relay, task$, entries } = await setup({ status: "in_progress", ...claimed });
     expect(await body(await relay(completed))).toEqual({ outcome: "applied" });
     expect(await task$()).toMatchObject({
       status: "review",
@@ -100,17 +110,18 @@ describe("POST /api/bridge-events : événements de cycle de vie", () => {
   });
 
   it("task.completed tronqué : resultTruncated est positionné", async () => {
-    const { relay, task$ } = await setup({ status: "in_progress" });
+    const { relay, task$ } = await setup({ status: "in_progress", ...claimed });
     await relay({ ...completed, truncated: true });
     expect(await task$()).toMatchObject({ status: "review", resultTruncated: true });
   });
 
   it("task.failed : retour à faire avec l'échec ; usage absent devient null", async () => {
-    const { relay, task$ } = await setup({ status: "in_progress" });
+    const { relay, task$ } = await setup({ status: "in_progress", ...claimed });
     const event = {
       type: "task.failed",
       taskId: TASK,
       agentId: AGENT,
+      attemptId: ATTEMPT,
       reason: "max_turns",
       message: "trop long",
     };
@@ -123,11 +134,12 @@ describe("POST /api/bridge-events : événements de cycle de vie", () => {
   });
 
   it("task.failed avec consommation : elle est conservée", async () => {
-    const { relay, task$ } = await setup({ status: "in_progress" });
+    const { relay, task$ } = await setup({ status: "in_progress", ...claimed });
     await relay({
       type: "task.failed",
       taskId: TASK,
       agentId: AGENT,
+      attemptId: ATTEMPT,
       reason: "interrupted",
       message: "stop",
       usage,
@@ -136,11 +148,12 @@ describe("POST /api/bridge-events : événements de cycle de vie", () => {
   });
 
   it("task.rejected : la tâche reste à faire avec le refus", async () => {
-    const { relay, task$, entries } = await setup();
+    const { relay, task$, entries } = await setup(claimed);
     const event = {
       type: "task.rejected",
       taskId: TASK,
       agentId: AGENT,
+      attemptId: ATTEMPT,
       reason: "agent_busy",
       message: "occupé",
     };
@@ -164,12 +177,21 @@ describe("POST /api/bridge-events : idempotence (plusieurs onglets)", () => {
   });
 
   it("deux relais simultanés (deux onglets) : un seul est appliqué", async () => {
-    const { relay, entries } = await setup({ status: "in_progress" });
+    const { relay, entries } = await setup({ status: "in_progress", ...claimed });
     const outcomes = await Promise.all([relay(completed), relay(completed)]).then((responses) =>
       Promise.all(responses.map(async (response) => (await body(response)).outcome)),
     );
     expect([...outcomes].sort()).toEqual(["applied", "ignored"]);
     expect(entries()).toHaveLength(1);
+  });
+
+  it("ignore (200) la fin d'une exécution ancienne (autre attemptId), sans écrire", async () => {
+    const { relay, task$, entries } = await setup({ status: "in_progress", ...claimed });
+    expect(await body(await relay({ ...completed, attemptId: OLD_ATTEMPT }))).toEqual({
+      outcome: "ignored",
+    });
+    expect((await task$()).status).toBe("in_progress");
+    expect(entries()).toEqual([]);
   });
 
   it("ignore (200) un événement d'un autre agent ou hors de la machine à états, sans écrire", async () => {
@@ -202,7 +224,7 @@ describe("POST /api/bridge-events : refus", () => {
   );
 
   it("répond 422 pour une consommation invalide (règle du domaine)", async () => {
-    const { relay, entries } = await setup({ status: "in_progress" });
+    const { relay, entries } = await setup({ status: "in_progress", ...claimed });
     const response = await relay({ ...completed, usage: { ...usage, costUsd: -1 } });
     expect(response.status).toBe(422);
     expect((await body(response)).error).toMatchObject({ code: "invalid", field: "usage" });
@@ -213,7 +235,10 @@ describe("POST /api/bridge-events : refus", () => {
     ["corps non objet", [started]],
     ["type absent", { taskId: TASK, agentId: AGENT }],
     ["type non textuel", { type: 3, taskId: TASK, agentId: AGENT }],
-    ["agentId absent", { type: "task.started", taskId: TASK }],
+    ["agentId absent", { type: "task.started", taskId: TASK, attemptId: ATTEMPT }],
+    ["attemptId absent", { type: "task.started", taskId: TASK, agentId: AGENT }],
+    ["attemptId non UUID", { ...started, attemptId: "abc" }],
+    ["attemptId absent d'une fin", { ...completed, attemptId: undefined }],
     ["taskId non UUID", { ...started, taskId: "abc" }],
     ["clé inconnue", { ...started, extra: true }],
     ["resultat non textuel", { ...completed, result: 12 }],

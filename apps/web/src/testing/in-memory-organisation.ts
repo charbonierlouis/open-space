@@ -200,6 +200,7 @@ class Session {
         await this.lock("task", id);
         return this.view().tasks.get(id) ?? null;
       },
+      lockDispatch: () => this.lock("task-dispatch", "*"),
       list: async (filter) => {
         const matching = byCreation(this.view().tasks.values()).filter(
           (t) =>

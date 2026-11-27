@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toOffice } from "./mappers";
+import { fromTask, toOffice, toTask } from "./mappers";
 
 const row = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -20,5 +20,51 @@ describe("toOffice (ligne → entité)", () => {
 
   it("échoue explicitement sur une ambiance inconnue en base (pas de cast silencieux)", () => {
     expect(() => toOffice({ ...row, ambiance: "marbre" })).toThrow(/ambiance.*marbre/i);
+  });
+});
+
+const taskRow = {
+  id: "22222222-2222-4222-8222-222222222222",
+  title: "Écrire",
+  description: "",
+  status: "todo",
+  officeId: row.id,
+  agentId: null,
+  result: null,
+  resultTruncated: false,
+  failure: null,
+  usage: null,
+  attemptId: null,
+  attemptClaimedAt: null,
+  createdAt: new Date(10),
+  updatedAt: new Date(20),
+};
+
+describe("tâche : tentative (ligne ⇄ entité)", () => {
+  it("lit l'absence de tentative", () => {
+    expect(toTask(taskRow)).toMatchObject({ attempt: null });
+  });
+
+  it("lit la tentative (identifiant et date en ms)", () => {
+    const attemptId = "33333333-3333-4333-8333-333333333333";
+    expect(toTask({ ...taskRow, attemptId, attemptClaimedAt: new Date(77) })).toMatchObject({
+      attempt: { id: attemptId, claimedAt: 77 },
+    });
+  });
+
+  it("écrit les colonnes de la tentative, et aucune colonne `attempt`", () => {
+    const task = toTask({ ...taskRow, attemptId: "att", attemptClaimedAt: new Date(77) });
+    const written = fromTask(task);
+    expect(written).toMatchObject({ attemptId: "att", attemptClaimedAt: new Date(77) });
+    expect(written).not.toHaveProperty("attempt");
+    expect(fromTask({ ...task, attempt: null })).toMatchObject({
+      attemptId: null,
+      attemptClaimedAt: null,
+    });
+  });
+
+  it("échoue explicitement si seule l'une des deux colonnes est renseignée", () => {
+    expect(() => toTask({ ...taskRow, attemptId: "att" })).toThrow(/tentative/i);
+    expect(() => toTask({ ...taskRow, attemptClaimedAt: new Date(1) })).toThrow(/tentative/i);
   });
 });
