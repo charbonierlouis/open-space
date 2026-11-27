@@ -4,8 +4,9 @@ import type { SessionLink } from "./ports";
 
 /**
  * Cas d'usage : répond à une demande d'autorisation d'un agent. La demande est retirée de l'état
- * local seulement si la réponse est partie ; l'ordinateur étant déconnecté, elle reste visible
- * (le bridge la rejouera à la reconnexion si elle n'a pas expiré).
+ * local seulement si la réponse est partie. Si `send` renvoie `false`, le lien est déjà perdu et
+ * `unlinked` a déjà vidé les demandes : il n'y a rien à retirer (le bridge rejouera celles qui
+ * n'ont pas expiré à la reconnexion).
  */
 export class AnswerPermission {
   constructor(

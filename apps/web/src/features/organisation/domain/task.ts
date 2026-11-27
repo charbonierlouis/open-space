@@ -22,6 +22,9 @@ export const DISPATCH_LEASE_MS = 30_000;
  * jamais déclarée perdue (son démarrage a pu ne pas encore figurer dans l'instantané du bridge).
  */
 export const RECONCILE_GRACE_MS = 10_000;
+/** Message du motif « running_elsewhere » (refus `task_already_running` du bridge). */
+export const RUNNING_ELSEWHERE_MESSAGE =
+  "La tâche tourne déjà sur l'ordinateur : en attente de sa fin.";
 /** Message de l'échec « lost » (session perdue : ordinateur déconnecté). */
 export const LOST_SESSION_MESSAGE = "Ordinateur déconnecté : la session a été perdue.";
 
@@ -29,7 +32,15 @@ export type TaskFailure =
   | { readonly kind: "failed"; readonly reason: TaskFailureReason; readonly message: string }
   | { readonly kind: "rejected"; readonly reason: TaskRejectionReason; readonly message: string }
   /** La session a disparu sans fin relayée (bridge arrêté, ordinateur éteint) : voir `loseTask`. */
-  | { readonly kind: "lost"; readonly message: string };
+  | { readonly kind: "lost"; readonly message: string }
+  /**
+   * Le bridge a refusé une réservation parce que la tâche y tourne déjà (`task_already_running`) :
+   * une exécution précédente, dont le `task.started` n'a pas été écrit, est encore vivante. La tâche
+   * n'est plus répartissable à l'aveugle ; le prochain `started` / `completed` / `failed` de cette
+   * tâche est accepté quelle que soit sa tentative (on adopte l'exécution réelle), et la
+   * réconciliation la déclare perdue si aucune session de la tâche n'est vivante.
+   */
+  | { readonly kind: "running_elsewhere"; readonly message: string };
 
 /**
  * Tentative d'exécution : réservée par la répartition (`claimedAt`, horloge du serveur), puis adoptée
@@ -63,6 +74,10 @@ export const isBlockingFailure = (failure: TaskFailure): boolean => !isTransient
 /** Réservation active : posée il y a moins de `DISPATCH_LEASE_MS`. */
 export const isClaimLive = (task: Pick<Task, "attempt">, now: number): boolean =>
   task.attempt !== null && task.attempt.claimedAt + DISPATCH_LEASE_MS > now;
+
+/** La tâche tourne déjà sur le bridge sous une tentative inconnue du serveur (voir `TaskFailure`). */
+export const isRunningElsewhere = (task: Pick<Task, "status" | "failure">): boolean =>
+  task.status === "todo" && task.failure?.kind === "running_elsewhere";
 
 type AgentRef = Pick<Agent, "id" | "officeId">;
 
@@ -156,7 +171,27 @@ export function updateTask(
   return ok({ ...task, title, description, updatedAt: now });
 }
 
-/** Affecte (ou désaffecte avec `null`) un agent du même bureau (statut `todo` seulement). */
+/**
+ * Une tâche engagée auprès du bridge (réservation active, ou qui tourne déjà ailleurs) a pu partir
+ * sous son agent : on ne la supprime pas et on ne change pas son agent.
+ */
+function ensureNotEngaged(
+  task: Task,
+  now: number,
+  action: string,
+): Result<void, OrganisationError> {
+  if (isRunningElsewhere(task)) {
+    return conflict("task_in_progress", `La tâche tourne déjà sur l'ordinateur : ${action}.`);
+  }
+  return isClaimLive(task, now)
+    ? conflict("task_claimed", `La tâche vient d'être envoyée à l'ordinateur : ${action}.`)
+    : ok(undefined);
+}
+
+/**
+ * Affecte (ou désaffecte avec `null`) un agent du même bureau (statut `todo` seulement, sans
+ * réservation active ni exécution qui tourne ailleurs).
+ */
 export function assignTask(
   task: Task,
   agent: AgentRef | null,
@@ -164,6 +199,8 @@ export function assignTask(
 ): Result<Task, OrganisationError> {
   const editable = ensureTodo(task);
   if (!editable.ok) return editable;
+  const free = ensureNotEngaged(task, now, "son agent ne peut pas changer");
+  if (!free.ok) return free;
   if (agent) {
     const placed = ensureAgentInOffice(task, agent);
     if (!placed.ok) return placed;
@@ -171,11 +208,15 @@ export function assignTask(
   return ok({ ...task, agentId: agent?.id ?? null, updatedAt: now });
 }
 
-/** Supprimer une tâche : tout statut sauf `in_progress`. */
-export function ensureTaskDeletable(task: Task): Result<void, OrganisationError> {
-  return task.status === "in_progress"
-    ? conflict("task_in_progress", "Une tâche en cours ne peut pas être supprimée.")
-    : ok(undefined);
+/**
+ * Supprimer une tâche : tout statut sauf `in_progress`, et pas pendant une réservation active ni
+ * quand elle tourne déjà ailleurs (sa fin serait relayée pour une tâche disparue).
+ */
+export function ensureTaskDeletable(task: Task, now: number): Result<void, OrganisationError> {
+  if (task.status === "in_progress") {
+    return conflict("task_in_progress", "Une tâche en cours ne peut pas être supprimée.");
+  }
+  return ensureNotEngaged(task, now, "elle ne peut pas être supprimée");
 }
 
 // --- Machine à états (`in_progress` n'est jamais posé à la main) -----------------------------------
@@ -199,11 +240,14 @@ const ownsAttempt = (task: Task, agentId: Id, attemptId: Id): boolean =>
 
 /**
  * Une fin est acceptée en cours d'exécution, ou depuis `todo` (réservée) quand le `task.started`
- * n'a jamais été relayé. `review` et `done` ignorent les fins rejouées.
+ * n'a jamais été relayé, ou depuis l'état « tourne ailleurs ». `review` et `done` ignorent les fins
+ * rejouées.
  */
 const canFinish = (task: Task, agentId: Id, attemptId: Id): boolean =>
   (task.status === "in_progress" || task.status === "todo") &&
-  ownsAttempt(task, agentId, attemptId);
+  (ownsAttempt(task, agentId, attemptId) ||
+    // Tourne ailleurs : la fin est celle de l'exécution réelle, quelle que soit sa tentative.
+    (isRunningElsewhere(task) && task.agentId === agentId));
 
 /**
  * Répartition : réserve une tâche à faire (avec agent, sans réservation active) sous une nouvelle
@@ -304,8 +348,8 @@ export function failTask(
 /**
  * `task.rejected` : todo → todo, la réservation est effacée. La tentative doit être celle de la
  * tâche : un second relais du même refus (réservation déjà effacée) est donc ignoré. Le motif est
- * enregistré, sauf `task_already_running` : la tâche tourne déjà sous une autre tentative, ce n'est
- * pas un échec de celle-ci.
+ * enregistré ; `task_already_running` donne l'état « tourne ailleurs » (`running_elsewhere`) : la
+ * tâche tourne déjà sous une autre tentative, elle n'est plus répartissable à l'aveugle.
  */
 export function rejectTask(
   task: Task,
@@ -315,9 +359,9 @@ export function rejectTask(
   if (task.status !== "todo" || !ownsAttempt(task, input.agentId, input.attemptId)) {
     return forbidden("refuser");
   }
-  const failure: TaskFailure | null =
+  const failure: TaskFailure =
     input.reason === "task_already_running"
-      ? task.failure
+      ? { kind: "running_elsewhere", message: RUNNING_ELSEWHERE_MESSAGE }
       : { kind: "rejected", reason: input.reason, message: truncate(input.message) };
   return ok({ ...task, failure, attempt: null, updatedAt: now });
 }
@@ -346,7 +390,11 @@ export function reworkTask(
   return ok(stillInOffice ? reworked.value : { ...reworked.value, agentId: null });
 }
 
-/** Utilisateur : in_progress → todo (sortie de secours si la fin de session n'a pas été relayée). */
+/**
+ * Utilisateur : in_progress → todo (sortie de secours si la fin de session n'a pas été relayée).
+ * Si la session tourne en réalité encore sur le bridge, la répartition suivante est refusée par lui
+ * (`task_already_running`) et la tâche passe en « tourne ailleurs » : pas de double exécution.
+ */
 export function resetTask(task: Task, now: number): Result<Task, OrganisationError> {
   return task.status === "in_progress"
     ? ok({ ...task, status: "todo", attempt: null, updatedAt: now })
@@ -354,12 +402,12 @@ export function resetTask(task: Task, now: number): Result<Task, OrganisationErr
 }
 
 /**
- * Réconciliation : in_progress → todo, la session a disparu sans fin relayée. La tâche garde un
+ * Réconciliation : in_progress (ou « tourne ailleurs ») → todo, la session a disparu sans fin relayée. La tâche garde un
  * échec « lost » (il faut un `retry` avant une nouvelle répartition) et sa tentative est effacée :
  * une fin tardive de l'ancienne exécution sera ignorée.
  */
 export function loseTask(task: Task, now: number): Result<Task, OrganisationError> {
-  return task.status === "in_progress"
+  return task.status === "in_progress" || isRunningElsewhere(task)
     ? ok({
         ...task,
         status: "todo",
@@ -375,7 +423,10 @@ export function loseTask(task: Task, now: number): Result<Task, OrganisationErro
  * ce qui la rend de nouveau répartissable.
  */
 export function retryTask(task: Task, now: number): Result<Task, OrganisationError> {
-  return task.status === "todo" && task.failure !== null && isBlockingFailure(task.failure)
+  return task.status === "todo" &&
+    task.failure !== null &&
+    isBlockingFailure(task.failure) &&
+    !isRunningElsewhere(task)
     ? ok({ ...task, failure: null, updatedAt: now })
     : forbidden("relancer");
 }
@@ -390,8 +441,16 @@ export interface AliveSession {
  * Une tâche en cours est **perdue** quand le bridge ne la rapporte pas (même tâche, même tentative)
  * et qu'elle est réservée depuis plus de `RECONCILE_GRACE_MS` (horloge du serveur). Sans tentative
  * (ligne antérieure à la migration), l'ancienneté se mesure à `updatedAt`.
+ *
+ * Une tâche « qui tourne ailleurs » n'a pas de tentative connue : elle est perdue si **aucune**
+ * session de cette tâche (quelle que soit la tentative) n'est vivante, `RECONCILE_GRACE_MS` après
+ * le refus (`updatedAt`).
  */
 export function isSessionLost(task: Task, alive: readonly AliveSession[], now: number): boolean {
+  if (isRunningElsewhere(task)) {
+    if (alive.some((session) => session.taskId === task.id)) return false;
+    return now - task.updatedAt > RECONCILE_GRACE_MS;
+  }
   if (task.status !== "in_progress") return false;
   const isAlive = alive.some(
     (session) => session.taskId === task.id && session.attemptId === task.attempt?.id,

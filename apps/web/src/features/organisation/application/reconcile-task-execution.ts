@@ -1,5 +1,6 @@
 import type { AliveSession } from "../domain/task";
 import type { OrganisationApi } from "./organisation-api";
+import type { RelayTaskLifecycle } from "./relay-task-lifecycle";
 import type { SnapshotNotice } from "./task-execution";
 
 /**
@@ -9,13 +10,14 @@ import type { SnapshotNotice } from "./task-execution";
  * recharge la session. À exécuter dans la file série des relais.
  *
  * `alive` = sessions du snapshot + démarrages vus sur cette connexion depuis (`startedSince`, lu au
- * moment de réconcilier). Si un relais a échoué, on ne réconcilie pas : une tâche terminée dont la
+ * moment de réconcilier). Si un relais n'a pas pu être écrit (arrêt), on ne réconcilie pas : une tâche terminée dont la
  * fin n'est pas écrite serait déclarée perdue à tort.
  */
 export class ReconcileTaskExecution {
   constructor(
     private readonly api: OrganisationApi,
     private readonly reload: () => Promise<void>,
+    private readonly relay: Pick<RelayTaskLifecycle, "deliver">,
   ) {}
 
   /** `true` si la réconciliation a eu lieu et abouti. */
@@ -24,9 +26,10 @@ export class ReconcileTaskExecution {
     startedSince: () => readonly AliveSession[],
   ): Promise<boolean> {
     let relaysSucceeded = true;
-    const relay = async (event: Parameters<OrganisationApi["relayLifecycleEvent"]>[0]) => {
-      const relayed = await this.api.relayLifecycleEvent(event).catch(() => null);
-      if (!relayed || !relayed.ok) relaysSucceeded = false;
+    // Remise avec rejeu : seul l'arrêt (`failed`) laisse un relais non écrit. Un refus définitif
+    // (tâche supprimée, 4xx) est ignoré et ne bloque pas la réconciliation.
+    const relay = async (event: Parameters<RelayTaskLifecycle["deliver"]>[0]) => {
+      if ((await this.relay.deliver(event)) === "failed") relaysSucceeded = false;
     };
     for (const finished of snapshot.finished) await relay(finished);
     for (const session of snapshot.running) await relay({ type: "started", ...session });

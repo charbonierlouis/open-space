@@ -24,11 +24,13 @@ export function composeTaskExecution(
   const link = new BridgeTaskExecutionLink(channel);
   const queue = new SerialQueue();
   const reload = () => session.refresh();
+  const scheduler = new BrowserScheduler();
+  const relay = new RelayTaskLifecycle(api, reload, queue, scheduler);
   return new RunTaskExecution(
     link,
-    new RelayTaskLifecycle(api, reload, queue),
-    new ReconcileTaskExecution(api, reload),
-    new DispatchTasks(api, link, new BrowserScheduler()),
+    relay,
+    new ReconcileTaskExecution(api, reload, relay),
+    new DispatchTasks(api, link, scheduler, queue),
     queue,
   );
 }

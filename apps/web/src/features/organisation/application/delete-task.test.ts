@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { DeleteTask } from "./delete-task";
 
@@ -45,6 +45,7 @@ describe("DeleteTask", () => {
     const world = createOrganisationWorld();
     await world.put({
       offices: [officeFixture()],
+      agents: [agentFixture()],
       tasks: [taskFixture({ attempt: { id: "att", claimedAt: 1_000 } })],
     });
     expect(await new DeleteTask(...world.deps).execute("task-1")).toMatchObject({
@@ -58,6 +59,7 @@ describe("DeleteTask", () => {
     const world = createOrganisationWorld();
     await world.put({
       offices: [officeFixture()],
+      agents: [agentFixture()],
       tasks: [taskFixture({ failure: { kind: "running_elsewhere", message: "m" } })],
     });
     expect(await new DeleteTask(...world.deps).execute("task-1")).toMatchObject({

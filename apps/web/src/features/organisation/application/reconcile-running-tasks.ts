@@ -10,7 +10,8 @@ import { recordActivity } from "./record-activity";
 /**
  * Cas d'usage : le navigateur rapporte les sessions vivantes du bridge (`bridge.snapshot`) ; toute
  * tâche en cours absente de cette liste et réservée depuis plus du délai de grâce (horloge du
- * serveur) est déclarée perdue : retour à faire, échec « lost », entrée `task.lost` au journal.
+ * serveur) est déclarée perdue (idem pour une tâche « qui tourne ailleurs » dont aucune session n'est
+ * vivante) : retour à faire, échec « lost », entrée `task.lost` au journal.
  * Chaque tâche est verrouillée et réévaluée : une réconciliation concurrente (autre onglet) ne la
  * déclare pas perdue deux fois.
  */
@@ -27,7 +28,12 @@ export class ReconcileRunningTasks {
     return runAtomically(this.uow, async (tx) => {
       const now = this.clock.now();
       const lost: Id[] = [];
-      for (const candidate of await tx.tasks.list({ status: "in_progress" })) {
+      // Tâches en cours, et tâches à faire qui « tournent ailleurs » (refus task_already_running).
+      const candidates = [
+        ...(await tx.tasks.list({ status: "in_progress" })),
+        ...(await tx.tasks.list({ status: "todo" })),
+      ];
+      for (const candidate of candidates) {
         if (!isSessionLost(candidate, input.alive, now)) continue;
         const task = await tx.tasks.getForUpdate(candidate.id);
         if (!task || !isSessionLost(task, input.alive, now)) continue;

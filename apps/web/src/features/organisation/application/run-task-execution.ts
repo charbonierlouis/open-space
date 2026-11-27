@@ -28,10 +28,22 @@ export class RunTaskExecution {
     private readonly queue: SerialQueue,
   ) {}
 
-  /** Se met à l'écoute du lien ; renvoie l'arrêt. */
+  /**
+   * Se met à l'écoute du lien ; renvoie l'arrêt : désabonnement, répartition fermée (plus de
+   * passage périodique), démarrages oubliés, rejeux de relais annulés.
+   */
   start(): () => void {
     // Un échec inattendu (rechargement, adapter) ne doit pas interrompre l'écoute du lien.
-    return this.link.subscribe((notice) => void this.handle(notice).catch(() => undefined));
+    const unsubscribe = this.link.subscribe(
+      (notice) => void this.handle(notice).catch(() => undefined),
+    );
+    return () => {
+      unsubscribe();
+      this.generation += 1;
+      this.startedSince = [];
+      this.dispatch.close();
+      this.relay.stop();
+    };
   }
 
   /** Changement local des tâches (création, affectation…) : demande un passage de répartition. */

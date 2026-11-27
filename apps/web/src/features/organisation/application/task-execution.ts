@@ -5,6 +5,16 @@ import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 /** Délai (ms) entre deux passages de répartition tant que l'ordinateur est relié. */
 export const DISPATCH_POLL_MS = 30_000;
 
+/**
+ * Plafond unique de capacité : sessions simultanées prises en compte par la répartition, et sessions
+ * `running` retenues d'un snapshot (aucune session vivante ne doit manquer dans `alive`).
+ */
+export const MAX_DISPATCH_CAPACITY = 64;
+
+/** Délai avant le premier rejeu d'un relais en échec passager ; il double jusqu'à `RELAY_RETRY_MAX_MS`. */
+export const RELAY_RETRY_BASE_MS = 1_000;
+export const RELAY_RETRY_MAX_MS = 30_000;
+
 /** Session en cours de l'ordinateur au moment où il est relié. */
 export interface RunningAttempt {
   readonly taskId: Id;

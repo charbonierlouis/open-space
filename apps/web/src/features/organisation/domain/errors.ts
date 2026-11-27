@@ -9,6 +9,7 @@ export type ConflictCode =
   | "invalid_transition"
   | "task_not_editable"
   | "task_in_progress"
+  | "task_claimed"
   | "agent_not_in_office"
   | "slot_taken"
   | "slot_not_adjacent"

@@ -1,10 +1,11 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import type { TaskFailureReason, TaskRejectionReason, TaskUsage } from "@open-space/shared/domain";
-import type {
-  ExecutionNotice,
-  FinishedEvent,
-  RunningAttempt,
-  TaskExecutionLink,
+import {
+  MAX_DISPATCH_CAPACITY,
+  type ExecutionNotice,
+  type FinishedEvent,
+  type RunningAttempt,
+  type TaskExecutionLink,
 } from "../application/task-execution";
 import type { TaskAssignment } from "../domain/dispatch";
 
@@ -25,8 +26,8 @@ export interface ChannelLike {
   post(message: ChannelMessage): boolean;
 }
 
-/** Au plus ce nombre de sessions retenues dans un snapshot (le bridge en envoie au plus `capacity`). */
-const MAX_RUNNING_SESSIONS = 50;
+/** Sessions retenues dans un snapshot : le plafond de capacité de la répartition (aucune vivante ne manque). */
+const MAX_RUNNING_SESSIONS = MAX_DISPATCH_CAPACITY;
 const MAX_ID_LENGTH = 200;
 
 const FAILURE_REASONS: ReadonlySet<string> = new Set<TaskFailureReason>([

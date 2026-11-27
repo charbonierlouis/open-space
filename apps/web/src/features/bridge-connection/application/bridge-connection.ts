@@ -1,5 +1,5 @@
 import { HEARTBEAT_TIMEOUT_MS } from "@open-space/shared/domain";
-import type { OutboundBridgeMessage } from "../domain/bridge-message";
+import type { InboundBridgeMessage, OutboundBridgeMessage } from "../domain/bridge-message";
 import { computeBackoff } from "../domain/backoff";
 import type { BridgeCommand } from "../domain/commands";
 import {
@@ -46,6 +46,8 @@ export class BridgeConnection {
   private active = false;
   private readonly listeners = new Set<Listener>();
   private readonly channelListeners = new Set<ChannelListener>();
+  /** Dernier `bridge.snapshot` de la session courante, rejoué aux abonnés tardifs du canal. */
+  private lastSnapshot: InboundBridgeMessage | null = null;
 
   /**
    * Canal offert aux autres contextes : messages de la session authentifiée courante (à l'état
@@ -54,6 +56,10 @@ export class BridgeConnection {
   readonly channel: BridgeChannel = {
     subscribe: (listener) => {
       this.channelListeners.add(listener);
+      // Abonné tardif (instance recréée après la connexion) : il reçoit le dernier snapshot.
+      if (this.lastSnapshot && this.current.status === "connected") {
+        listener({ type: "message", message: this.lastSnapshot });
+      }
       return () => {
         this.channelListeners.delete(listener);
       };
@@ -120,6 +126,8 @@ export class BridgeConnection {
   }
 
   private signalChannel(signal: ChannelSignal): void {
+    if (signal.type === "unlinked") this.lastSnapshot = null;
+    else if (signal.message.type === "bridge.snapshot") this.lastSnapshot = signal.message;
     for (const listener of [...this.channelListeners]) listener(signal);
   }
 
