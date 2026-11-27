@@ -83,19 +83,21 @@ describe("applyTaskLifecycleEvent", () => {
     });
   });
 
-  it("task.started adopte l'attemptId de l'événement même s'il diffère de la réservation", () => {
+  it("ignore un task.started d'une autre tentative que la réservation (périmé : on n'écrase pas la réservation)", () => {
     const event = { ...started, attemptId: "autre" };
-    expect(applyTaskLifecycleEvent(reserved(), event, 9, ada)).toMatchObject({
-      ok: true,
-      value: { outcome: "applied", task: { status: "in_progress", attempt: { id: "autre" } } },
-    });
+    expect(applyTaskLifecycleEvent(reserved(), event, 9, ada)).toEqual(ignored);
   });
 
-  it("task.started s'applique aussi à une tâche sans réservation", () => {
-    expect(applyTaskLifecycleEvent(task(), started, 9, ada)).toMatchObject({
-      ok: true,
-      value: { outcome: "applied", task: { attempt: { id: ATT } } },
-    });
+  it("ignore un task.started pour une tâche sans réservation", () => {
+    expect(applyTaskLifecycleEvent(task(), started, 9, ada)).toEqual(ignored);
+  });
+
+  it("deux onglets : started(X), failed(X), puis started(X) tardif → la tâche reste en échec", () => {
+    const first = applyTaskLifecycleEvent(reserved(), started, 9, ada);
+    if (!first.ok || first.value.outcome !== "applied") throw new Error("started refusé");
+    const second = applyTaskLifecycleEvent(first.value.task, failed, 10, ada);
+    if (!second.ok || second.value.outcome !== "applied") throw new Error("failed refusé");
+    expect(applyTaskLifecycleEvent(second.value.task, started, 11, ada)).toEqual(ignored);
   });
 
   it("applique task.completed (tentative effacée)", () => {

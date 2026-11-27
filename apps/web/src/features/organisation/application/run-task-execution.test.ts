@@ -358,6 +358,59 @@ describe("RunTaskExecution", () => {
     expect(t.scheduler.pendingDelays).toEqual([]);
   });
 
+  describe("redémarrage après arrêt (StrictMode, Fast Refresh)", () => {
+    it("start → stop → start → snapshot → réservation → started : le relais appelle l'API", async () => {
+      const t = tab(api);
+      t.stop();
+      t.run.start();
+      api.assignable = [assignmentFixture("t1")];
+      t.link.emit(snapshot());
+      await flush();
+      expect(t.link.launched.map((a) => a.taskId)).toEqual(["t1"]);
+      t.link.emit(startedFixture("t1"));
+      await flush();
+      expect(api.relayed).toEqual([startedFixture("t1")]);
+      t.link.emit(completedFixture("t1"));
+      await flush();
+      expect(api.relayed.map((e) => e.type)).toEqual(["started", "completed"]);
+    });
+  });
+
+  describe("snapshot rejoué à un abonné tardif : capacité seulement", () => {
+    const old = (over: Partial<SnapshotNotice> = {}) => snapshot({ replayed: true, ...over });
+
+    it("ne réconcilie pas et ne relaie ni fin ni démarrage", async () => {
+      const t = tab(api);
+      t.link.emit(
+        old({
+          running: [{ taskId: "t1", agentId: "agent-1", attemptId: "attempt-t1" }],
+          finished: [completedFixture("t2")],
+        }),
+      );
+      await flush();
+      expect(api.reconciled).toEqual([]);
+      expect(api.relayed).toEqual([]);
+    });
+
+    it("ouvre la répartition avec la capacité du snapshot rejoué", async () => {
+      const t = tab(api);
+      api.assignable = [assignmentFixture("t1")];
+      t.link.emit(old({ capacity: 5 }));
+      await flush();
+      expect(api.claimRequests).toEqual([5]);
+      expect(t.link.launched.map((a) => a.taskId)).toEqual(["t1"]);
+    });
+
+    it("un snapshot frais (reconnexion) réconcilie toujours", async () => {
+      const t = tab(api);
+      t.link.emit(old());
+      await flush();
+      t.link.emit(snapshot());
+      await flush();
+      expect(api.reconciled).toEqual([[]]);
+    });
+  });
+
   describe("arrêt (démontage)", () => {
     it("après l'arrêt, le passage périodique ne réserve ni ne lance plus rien", async () => {
       const t = tab(api);

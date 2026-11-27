@@ -8,7 +8,9 @@ import {
   type ChannelMessage,
 } from "./bridge-task-execution-link";
 
-type Signal = { type: "message"; message: ChannelMessage } | { type: "unlinked" };
+type Signal =
+  | { type: "message"; message: ChannelMessage; replayed?: boolean }
+  | { type: "unlinked" };
 
 class FakeChannel implements ChannelLike {
   readonly posted: ChannelMessage[] = [];
@@ -23,8 +25,8 @@ class FakeChannel implements ChannelLike {
     this.posted.push(message);
     return true;
   }
-  receive(message: ChannelMessage): void {
-    for (const l of this.listeners) l({ type: "message", message });
+  receive(message: ChannelMessage, replayed = false): void {
+    for (const l of this.listeners) l({ type: "message", message, ...(replayed && { replayed }) });
   }
   unlink(): void {
     for (const l of this.listeners) l({ type: "unlinked" });
@@ -272,6 +274,13 @@ describe("BridgeTaskExecutionLink", () => {
           ],
         },
       ]);
+    });
+
+    it("un snapshot rejoué par le canal est marqué replayed ; un snapshot frais ne l'est pas", () => {
+      channel.receive(snapshotBase, true);
+      channel.receive(snapshotBase);
+      expect(notices).toMatchObject([{ type: "snapshot", replayed: true }, { type: "snapshot" }]);
+      expect(notices[1]).not.toHaveProperty("replayed", true);
     });
 
     it("écarte du snapshot les entrées invalides, sans écarter le snapshot", () => {

@@ -76,7 +76,7 @@ describe("selectDispatchable", () => {
       select([todo("t1", { failure: { kind: "failed", reason: "max_turns", message: "m" } })]),
     ).toEqual([]);
     expect(select([todo("t1", { failure: { kind: "lost", message: "m" } })])).toEqual([]);
-    expect(select([todo("t1", { failure: { kind: "running_elsewhere", message: "m" } })])).toEqual(
+    expect(select([todo("t1", { failure: { kind: "running_elsewhere", message: "m", since: 1 } })])).toEqual(
       [],
     );
     expect(
@@ -86,6 +86,24 @@ describe("selectDispatchable", () => {
         }),
       ]),
     ).toEqual([]);
+  });
+
+  describe("tâche qui tourne ailleurs (running_elsewhere)", () => {
+    const elsewhere = (id: string, agentId: string) =>
+      todo(id, {
+        agentId,
+        failure: { kind: "running_elsewhere", message: "m", since: 1 },
+      });
+
+    it("occupe son agent : une autre tâche du même agent n'est pas choisie", () => {
+      expect(select([elsewhere("t1", "a1"), todo("t2", { createdAt: 2 })])).toEqual([]);
+    });
+
+    it("consomme le budget comme une tâche en cours", () => {
+      const tasks = [elsewhere("t1", "a1"), todo("t2", { agentId: "a2", createdAt: 2 })];
+      expect(select(tasks, 1)).toEqual([]);
+      expect(select(tasks, 2)).toEqual(["t2"]);
+    });
   });
 
   it("une seule tâche par agent : la plus ancienne (createdAt, puis id)", () => {

@@ -114,7 +114,13 @@ describe("BridgeConnection.channel", () => {
       transport.last.receiveMessage(SNAPSHOT);
       const late: ChannelSignal[] = [];
       connection.channel.subscribe((signal) => late.push(signal));
-      expect(late).toEqual([{ type: "message", message: SNAPSHOT }]);
+      expect(late).toEqual([{ type: "message", message: SNAPSHOT, replayed: true }]);
+    });
+
+    it("le snapshot délivré en direct n'est pas marqué rejoué", () => {
+      connect();
+      transport.last.receiveMessage(SNAPSHOT);
+      expect(received).toEqual([{ type: "message", message: SNAPSHOT }]);
     });
 
     it("ne rejoue que le dernier snapshot, pas les autres messages", () => {
@@ -125,7 +131,7 @@ describe("BridgeConnection.channel", () => {
       transport.last.receiveMessage(newer);
       const late: ChannelSignal[] = [];
       connection.channel.subscribe((signal) => late.push(signal));
-      expect(late).toEqual([{ type: "message", message: newer }]);
+      expect(late).toEqual([{ type: "message", message: newer, replayed: true }]);
     });
 
     it("ne rejoue rien après la perte de la connexion ni avant tout snapshot", () => {

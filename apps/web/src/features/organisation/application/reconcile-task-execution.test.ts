@@ -106,6 +106,30 @@ describe("ReconcileTaskExecution", () => {
     expect(api.reconciled[0]).toHaveLength(1);
   });
 
+  it("dédoublonne par tâche et plafonne `alive` à 64, en gardant les sessions du snapshot en priorité", async () => {
+    const api = new LoggingApi();
+    const running = Array.from({ length: 64 }, (_, i) => ({
+      taskId: `r${i}`,
+      agentId: "a",
+      attemptId: `ar${i}`,
+    }));
+    const since = [
+      { taskId: "r0", attemptId: "autre" },
+      { taskId: "s1", attemptId: "as1" },
+    ];
+    await build(api).reconcile.execute(snapshot({ running }), () => since);
+    const alive = api.reconciled[0]!;
+    expect(alive).toHaveLength(64);
+    expect(alive.map((s) => s.taskId)).toEqual(running.map((s) => s.taskId));
+    expect(alive[0]).toEqual({ taskId: "r0", attemptId: "ar0" });
+  });
+
+  it("garde un démarrage récent quand il reste de la place", async () => {
+    const api = new LoggingApi();
+    await build(api).reconcile.execute(snapshot(), () => [{ taskId: "s1", attemptId: "as1" }]);
+    expect(api.reconciled[0]).toEqual([{ taskId: "s1", attemptId: "as1" }]);
+  });
+
   it("réconcilie même sans rien à relayer (liste vide : tout ce qui est en cours est perdu)", async () => {
     const api = new LoggingApi();
     await build(api).reconcile.execute(snapshot(), () => []);

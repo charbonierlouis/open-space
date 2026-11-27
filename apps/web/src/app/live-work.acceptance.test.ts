@@ -237,4 +237,54 @@ describe("exécution des tâches : une tâche n'est jamais envoyée deux fois (f
     });
     expect(srv.calls.some((c) => c.path.endsWith("/api/bridge-events"))).toBe(true);
   });
+
+  it("StrictMode / Fast Refresh : start → stop → start, puis snapshot : le started est bien relayé à l'API", async () => {
+    const srv = server();
+    const pc = computer();
+    const run = composeTaskExecution(pc.connection.channel, { refresh: async () => undefined });
+    run.start()();
+    run.start();
+    pc.connect();
+    pc.transport.last.receiveMessage(SNAPSHOT);
+    await flush(200);
+    expect(assigns(pc)).toHaveLength(1);
+    pc.transport.last.receiveMessage({
+      type: "task.started",
+      taskId: "t1",
+      agentId: "agent-1",
+      attemptId: "attempt-t1",
+    });
+    await flush(200);
+    const events = srv.calls.filter((c) => c.path.endsWith("/api/bridge-events"));
+    expect(events.map((c) => (c.body as { type: string }).type)).toEqual(["task.started"]);
+  });
+
+  it("abonné tardif sur une connexion ancienne : aucun reconcile ni relais rejoué, répartition ouverte", async () => {
+    const srv = server();
+    srv.assignable.splice(0);
+    const pc = computer();
+    pc.connect();
+    pc.transport.last.receiveMessage({
+      ...SNAPSHOT,
+      running: [{ taskId: "t0", agentId: "agent-1", attemptId: "attempt-t0" }],
+      finished: [
+        {
+          type: "task.failed",
+          taskId: "t9",
+          agentId: "agent-1",
+          attemptId: "attempt-t9",
+          reason: "max_turns",
+          message: "trop",
+        },
+      ],
+    });
+    srv.assignable.push(assignmentFixture("t1"));
+    const run = composeTaskExecution(pc.connection.channel, { refresh: async () => undefined });
+    run.start();
+    await flush(300);
+    expect(srv.calls.filter((c) => c.path.endsWith("/api/tasks/reconcile"))).toEqual([]);
+    expect(srv.calls.filter((c) => c.path.endsWith("/api/bridge-events"))).toEqual([]);
+    expect(srv.calls.filter((c) => c.path.endsWith("/api/tasks/dispatch"))).toHaveLength(1);
+    expect(assigns(pc)).toHaveLength(1);
+  });
 });

@@ -66,6 +66,39 @@ describe("RelayTaskLifecycle", () => {
     expect(reloads).toBe(2);
   });
 
+  it("après stop() puis resume(), le relais appelle de nouveau l'API (redémarrage StrictMode)", async () => {
+    const api = new FakeOrganisationApi();
+    const relay = new RelayTaskLifecycle(
+      api,
+      async () => undefined,
+      new SerialQueue(),
+      new ManualScheduler(),
+    );
+    relay.stop();
+    expect(await relay.relay(startedFixture("t1"))).toBe("failed");
+    expect(api.relayed).toEqual([]);
+    relay.resume();
+    expect(await relay.relay(startedFixture("t1"))).toBe("applied");
+    expect(api.relayed).toEqual([startedFixture("t1")]);
+  });
+
+  it("un rejeu lancé avant stop() ne reprend pas après resume()", async () => {
+    const api = new FakeOrganisationApi();
+    api.relayFailure = { kind: "unavailable" };
+    const scheduler = new ManualScheduler();
+    const relay = new RelayTaskLifecycle(
+      api,
+      async () => undefined,
+      new SerialQueue(),
+      scheduler,
+    );
+    const old = relay.relay(startedFixture("t1"));
+    await flush();
+    relay.stop();
+    relay.resume();
+    expect(await old).toBe("failed");
+  });
+
   describe("relais en échec : jamais perdu, rejoué en tête de la file", () => {
     const setup = () => {
       const api = new FakeOrganisationApi();
