@@ -2,6 +2,8 @@
  * État d'ouverture des fenêtres et du tiroir de la coque : état d'UI pur, sans React ni navigateur.
  * Une seule fenêtre ou un seul tiroir est ouvert à la fois (`null` : aucun).
  */
+import type { DrawerMode } from "@/shared/ui/drawer-layout";
+
 export const PANEL_IDS = ["shop", "offices", "build", "connection", "settings", "tasks"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 /** Le tiroir « Mon équipe » : un panneau à droite, qui laisse la scène visible et utilisable. */
@@ -12,6 +14,14 @@ export type OpenPanel = PanelId | DrawerId | null;
 export const TEAM_DRAWER_ID = "team-drawer";
 
 export const isDrawer = (panel: OpenPanel): panel is DrawerId => panel === "team";
+
+/**
+ * Les demandes d'autorisation (notification, pastille, fenêtre) sont inertes derrière toute fenêtre
+ * modale : une fenêtre, ou le tiroir « Équipe » affiché en feuille modale (le tiroir latéral laisse
+ * la page utilisable).
+ */
+export const permissionsBlocked = (panel: OpenPanel, mode: DrawerMode): boolean =>
+  panel !== null && !(isDrawer(panel) && mode === "side");
 
 export type PanelAction =
   | { type: "open"; panel: PanelId | DrawerId }

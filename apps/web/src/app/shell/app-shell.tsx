@@ -33,6 +33,7 @@ import { SideDrawer } from "@/shared/ui/side-drawer";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import { useLiveWork } from "../live-work-provider";
 import { OfficeFloor } from "../office-floor";
+import { PermissionsLayer } from "../permissions/permissions-layer";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
@@ -40,6 +41,7 @@ import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
+  permissionsBlocked,
   guardPanelAction,
   type PanelAction,
   isDrawer,
@@ -161,6 +163,7 @@ export function AppShell() {
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
+  const tasksRef = useRef<HTMLButtonElement>(null);
 
   // Modifications non enregistrées de la fiche ouverte dans le tiroir, et tentatives de fermeture retenues.
   const [teamPending, setTeamPending] = useState(false);
@@ -326,6 +329,7 @@ export function AppShell() {
       </div>
       <ActionBar
         officesRef={officesRef}
+        tasksRef={tasksRef}
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
         onOpenTasks={open("tasks")}
@@ -345,6 +349,10 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
+      <PermissionsLayer
+        blocked={permissionsBlocked(openPanel, drawerMode(viewportWidth))}
+        tasksRef={tasksRef}
+      />
       {drawerOpen && (
         <SideDrawer
           id={TEAM_DRAWER_ID}
