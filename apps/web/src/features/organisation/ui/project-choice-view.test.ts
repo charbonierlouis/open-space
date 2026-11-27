@@ -162,19 +162,17 @@ describe("reconcileOther : « Autre… » suit les remises à zéro du formulair
 
 describe("shouldRefreshOnLink : liste redemandée au retour de la liaison", () => {
   it("liaison rétablie alors que la liste est indisponible : oui", () => {
-    expect(shouldRefreshOnLink(false, true, UNAVAILABLE)).toBe(true);
+    expect(shouldRefreshOnLink(false, true)).toBe(true);
   });
 
   it("liaison déjà établie, ou perdue : non", () => {
-    expect(shouldRefreshOnLink(true, true, UNAVAILABLE)).toBe(false);
-    expect(shouldRefreshOnLink(true, false, UNAVAILABLE)).toBe(false);
+    expect(shouldRefreshOnLink(true, true)).toBe(false);
+    expect(shouldRefreshOnLink(true, false)).toBe(false);
   });
 
   it("liaison rétablie : la liste est redemandée quel que soit son état", () => {
-    expect(shouldRefreshOnLink(false, true, { status: "loading" })).toBe(true);
-    expect(
-      shouldRefreshOnLink(false, true, { status: "listed", names: ["a"], truncated: false }),
-    ).toBe(true);
+    expect(shouldRefreshOnLink(false, true)).toBe(true);
+    expect(shouldRefreshOnLink(false, true)).toBe(true);
   });
 });
 

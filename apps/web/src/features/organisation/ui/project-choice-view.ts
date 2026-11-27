@@ -140,11 +140,7 @@ export function reconcileOther(input: { other: boolean; known: string; value: st
 }
 
 /** La liste est redemandée à chaque retour de la liaison (l'ordinateur a pu changer), quel que soit son état. */
-export function shouldRefreshOnLink(
-  wasLinked: boolean,
-  linked: boolean,
-  _list: ProjectListState,
-): boolean {
+export function shouldRefreshOnLink(wasLinked: boolean, linked: boolean): boolean {
   return !wasLinked && linked;
 }
 

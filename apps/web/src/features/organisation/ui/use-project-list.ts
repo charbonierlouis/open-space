@@ -50,7 +50,7 @@ export function useProjectList(
     if (catalogue && shouldMarkUnavailableOnUnlink(wasLinked, linked, list)) {
       setList({ status: "unavailable" });
     }
-    if (catalogue && shouldRefreshOnLink(wasLinked, linked, list)) refresh();
+    if (catalogue && shouldRefreshOnLink(wasLinked, linked)) refresh();
   }
 
   return { list, refresh };
