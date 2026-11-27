@@ -188,13 +188,19 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
           agentId: agent.value.id,
         });
         if (!task.ok) throw new Error(task.error.message);
+        // Un `started` n'est accepté que pour une tâche réservée : on la réserve d'abord.
+        const attemptId = crypto.randomUUID();
+        await pool.query(
+          "UPDATE tasks SET attempt_id = $1, attempt_claimed_at = now() WHERE id = $2",
+          [attemptId, task.value.id],
+        );
         const [updated, started] = await Promise.all([
           update.execute(officeId, { workingDirectory: "autre" }),
           apply.execute({
             type: "started",
             taskId: task.value.id,
             agentId: agent.value.id,
-            attemptId: crypto.randomUUID(),
+            attemptId,
           }),
         ]);
         expect(started).toEqual({ ok: true, value: { outcome: "applied" } });

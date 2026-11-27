@@ -22,10 +22,13 @@ export type RelayResult = "applied" | "ignored" | "failed";
  *
  * À la perte du lien (`unlinked`) la file est conservée (une fin reste vraie). À l'arrêt (`stop()`,
  * démontage) les rejeux sont annulés et les événements en attente abandonnés : le bridge rejoue ses
- * fins récentes et ses sessions en cours au snapshot suivant.
+ * fins récentes et ses sessions en cours au snapshot suivant. L'arrêt n'est pas définitif : `resume()`
+ * (au redémarrage de l'exécution, StrictMode ou Fast Refresh) repart d'un état propre.
  */
 export class RelayTaskLifecycle {
   private stopped = false;
+  /** Change à chaque arrêt : un rejeu lancé avant l'arrêt ne reprend pas après un `resume()`. */
+  private epoch = 0;
   private cancelWait: (() => void) | null = null;
   private wake: (() => void) | null = null;
 
@@ -49,7 +52,8 @@ export class RelayTaskLifecycle {
    * déjà dans la file série (la réconciliation, qui recharge à la fin), sinon il s'attendrait lui-même.
    */
   async deliver(event: TaskLifecycleEvent): Promise<RelayResult> {
-    for (let failures = 0; !this.stopped; failures += 1) {
+    const epoch = this.epoch;
+    for (let failures = 0; !this.stopped && epoch === this.epoch; failures += 1) {
       const relayed = await this.api.relayLifecycleEvent(event).catch(() => null);
       if (relayed?.ok) {
         return relayed.value.outcome;
@@ -60,9 +64,15 @@ export class RelayTaskLifecycle {
     return "failed";
   }
 
-  /** Annule le rejeu en attente ; les relais suivants sont abandonnés. */
+  /** Reprend après un `stop()` : les relais suivants sont de nouveau remis au serveur. */
+  resume(): void {
+    this.stopped = false;
+  }
+
+  /** Annule le rejeu en attente ; les relais suivants sont abandonnés jusqu'à `resume()`. */
   stop(): void {
     this.stopped = true;
+    this.epoch += 1;
     this.cancelWait?.();
     this.cancelWait = null;
     this.wake?.();

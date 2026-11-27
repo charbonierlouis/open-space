@@ -33,6 +33,11 @@ export interface SnapshotNotice {
   readonly running: readonly RunningAttempt[];
   /** Fins récentes, de la plus ancienne à la plus récente. */
   readonly finished: readonly FinishedEvent[];
+  /**
+   * Snapshot rejoué à un abonné tardif (pris à l'authentification, peut être vieux) : bon pour la
+   * capacité seulement, jamais pour relayer des fins ni réconcilier.
+   */
+  readonly replayed?: boolean;
 }
 
 /** Ce que l'exécution des tâches signale : cycle de vie d'une tentative, snapshot, perte du lien. */

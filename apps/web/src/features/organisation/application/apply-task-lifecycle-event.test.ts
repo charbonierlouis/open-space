@@ -41,7 +41,8 @@ const setup = async (status: "todo" | "in_progress" = "todo") => {
     tasks: [
       taskFixture({
         status,
-        attempt: status === "in_progress" ? { id: ATT, claimedAt: 1 } : null,
+        // « todo » = réservée : un `started` n'est accepté que pour une tâche réservée.
+        attempt: { id: ATT, claimedAt: 1 },
       }),
     ],
   });
@@ -192,9 +193,9 @@ describe("ApplyTaskLifecycleEvent", () => {
     expect(world.uow.snapshot().activity).toEqual([]);
   });
 
-  // Limite connue : un `started` relayé en retard (tâche de nouveau à faire) n'est pas distinguable
-  // d'un vrai démarrage ; l'attemptId limite en revanche les fins rejouées (voir ci-dessus).
-  it("limite connue : une session courte (started puis failed) relayée en retard par un second onglet est réappliquée", async () => {
+  // Un `started` relayé en retard (tâche de nouveau à faire, sans réservation) est ignoré : il ne
+  // peut ni rouvrir une tâche terminée ni écraser une réservation.
+  it("une session courte (started puis failed) relayée en retard par un second onglet est ignorée", async () => {
     const world = await setup("todo");
     const apply = new ApplyTaskLifecycleEvent(...world.deps);
     const failed: TaskLifecycleEvent = {
@@ -210,10 +211,14 @@ describe("ApplyTaskLifecycleEvent", () => {
     await apply.execute(started);
     await apply.execute(failed);
     // Second onglet : mêmes événements, relayés en retard, quand la tâche est de nouveau à faire.
-    expect(await apply.execute(started)).toEqual({ ok: true, value: { outcome: "applied" } });
-    expect(await apply.execute(failed)).toEqual({ ok: true, value: { outcome: "applied" } });
+    expect(await apply.execute(started)).toEqual({ ok: true, value: { outcome: "ignored" } });
+    expect(await apply.execute(failed)).toEqual({ ok: true, value: { outcome: "ignored" } });
     const kinds = world.uow.snapshot().activity.map((e) => e.kind);
-    expect(kinds.filter((k) => k === "task.started")).toHaveLength(2);
-    expect(kinds.filter((k) => k === "task.failed")).toHaveLength(2);
+    expect(kinds.filter((k) => k === "task.started")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "task.failed")).toHaveLength(1);
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({
+      status: "todo",
+      failure: { kind: "failed" },
+    });
   });
 });

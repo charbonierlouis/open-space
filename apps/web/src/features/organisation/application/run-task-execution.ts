@@ -8,6 +8,8 @@ import type { ExecutionNotice, TaskExecutionLink } from "./task-execution";
 /**
  * Chef d'orchestre de l'exécution des tâches côté navigateur : écoute le lien vers l'ordinateur et
  * enchaîne relais, réconciliation et répartition.
+ *  - snapshot rejoué (abonné tardif) : capacité seulement, répartition ouverte, ni relais ni
+ *    réconciliation ;
  *  - snapshot : répartition fermée, réconciliation (en série), puis répartition ouverte avec la
  *    capacité annoncée et un premier passage ;
  *  - started / completed / failed / rejected : relais en série ; une fin relayée (réussie ou en
@@ -29,10 +31,12 @@ export class RunTaskExecution {
   ) {}
 
   /**
-   * Se met à l'écoute du lien ; renvoie l'arrêt : désabonnement, répartition fermée (plus de
+   * Se met à l'écoute du lien (repart d'un état propre : le relais arrêté par un `start()` précédent
+   * est repris, StrictMode et Fast Refresh redémarrent la même instance) ; renvoie l'arrêt : désabonnement, répartition fermée (plus de
    * passage périodique), démarrages oubliés, rejeux de relais annulés.
    */
   start(): () => void {
+    this.relay.resume();
     // Un échec inattendu (rechargement, adapter) ne doit pas interrompre l'écoute du lien.
     const unsubscribe = this.link.subscribe(
       (notice) => void this.handle(notice).catch(() => undefined),
@@ -59,6 +63,14 @@ export class RunTaskExecution {
         this.dispatch.close();
         return;
       case "snapshot": {
+        if (notice.replayed) {
+          // Snapshot rejoué à un abonné tardif : vieux de toute la connexion. Il ne dit que la
+          // capacité ; relayer ses fins ou réconcilier sur lui déclarerait perdues des tâches
+          // démarrées depuis.
+          this.dispatch.open(notice.capacity);
+          await this.dispatch.request();
+          return;
+        }
         const generation = ++this.generation;
         this.startedSince = [];
         this.dispatch.close();

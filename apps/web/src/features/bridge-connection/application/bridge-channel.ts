@@ -3,7 +3,12 @@ import type { InboundBridgeMessage, OutboundBridgeMessage } from "../domain/brid
 /** Ce que le canal annonce à ses abonnés. */
 export type ChannelSignal =
   /** Message du bridge reçu pendant la session authentifiée courante. */
-  | { type: "message"; message: InboundBridgeMessage }
+  | {
+      type: "message";
+      message: InboundBridgeMessage;
+      /** Snapshot rejoué à un abonné tardif (peut être ancien) ; absent pour un message en direct. */
+      replayed?: true;
+    }
   /** La session authentifiée est perdue (fermeture, silence, arrêt, remplacement). */
   | { type: "unlinked" };
 

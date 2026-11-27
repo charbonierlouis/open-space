@@ -523,7 +523,8 @@ type Agent = Readonly<Omit<SharedAgent, "allowedTools">> & {
 type TaskFailure =
   | { kind: "failed"; reason: TaskFailureReason; message: string } // task.failed
   | { kind: "rejected"; reason: TaskRejectionReason; message: string } // task.rejected
-  | { kind: "lost"; message: string }; // session perdue (réconciliation, #56)
+  | { kind: "lost"; message: string; attemptId?: Id } // session perdue (réconciliation, #56) ; attemptId = tentative perdue
+  | { kind: "running_elsewhere"; message: string; since: number }; // le bridge refuse : elle y tourne déjà (since = instant du refus)
 type TaskAttempt = { readonly id: Id; readonly claimedAt: number }; // réservée puis adoptée au démarrage
 type Task = Readonly<SharedTask> &
   Timestamps & {
@@ -574,18 +575,18 @@ après normalisation) :
 **Machine à états d'une tâche** (`in_progress` n'est jamais posé à la main : seul le bridge sait
 qu'une session a démarré) :
 
-| Action                               | De                               | Vers          | Garde                                                     | Effet                                                                                                        | Source                  |
-| ------------------------------------ | -------------------------------- | ------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| `claim(attemptId)`                   | `todo`                           | `todo`        | agent affecté, pas de réservation active                  | `attempt = { id, claimedAt: now }` (réservation de 30 s, `DISPATCH_LEASE_MS`)                                | `ClaimTasksForDispatch` |
-| `start(agentId, attemptId)`          | `todo`                           | `in_progress` | `task.agentId` non nul et égal à `agentId`                | efface `failure`, `result`, `resultTruncated`, `usage` ; **adopte** `attemptId` (`claimedAt = now`)          | `task.started` relayé   |
-| `complete(attemptId, result, …)`     | `in_progress` ou `todo` réservée | `review`      | même agent, `attempt.id === attemptId`                    | `result`, `usage`, `attempt = null`                                                                          | `task.completed` relayé |
-| `fail(attemptId, reason, …)`         | `in_progress` ou `todo` réservée | `todo`        | même agent, `attempt.id === attemptId`                    | `failure = { kind: "failed" … }`, `usage`, `attempt = null`                                                  | `task.failed` relayé    |
-| `reject(attemptId, reason, message)` | `todo`                           | `todo`        | même agent, `attempt.id === attemptId`                    | `attempt = null` ; `failure = { kind: "rejected" … }` sauf `task_already_running` (aucun motif)              | `task.rejected` relayé  |
-| `lose`                               | `in_progress`                    | `todo`        | —                                                         | `failure = { kind: "lost" … }`, `attempt = null`                                                             | `ReconcileRunningTasks` |
-| `retry`                              | `todo`                           | `todo`        | `failure` bloquant (`failed`, `lost`, refus non passager) | efface `failure` (la tâche redevient répartissable)                                                          | utilisateur             |
-| `approve`                            | `review`                         | `done`        | —                                                         | —                                                                                                            | utilisateur             |
-| `rework`                             | `review`                         | `todo`        | —                                                         | `result` conservé (retour du manager), effacé au démarrage ; tâche désaffectée si l'agent a changé de bureau | utilisateur             |
-| `reset`                              | `in_progress`                    | `todo`        | —                                                         | sortie de secours si la fin de session n'a pas été relayée ; `attempt = null`                                | utilisateur             |
+| Action                               | De                               | Vers          | Garde                                                                                                               | Effet                                                                                                           | Source                  |
+| ------------------------------------ | -------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `claim(attemptId)`                   | `todo`                           | `todo`        | agent affecté, pas de réservation active                                                                            | `attempt = { id, claimedAt: now }` (réservation de 30 s, `DISPATCH_LEASE_MS`)                                   | `ClaimTasksForDispatch` |
+| `start(agentId, attemptId)`          | `todo`                           | `in_progress` | `task.agentId` non nul et égal à `agentId` ; réservée sous `attemptId`, ou « ailleurs », ou `lost` sous `attemptId` | efface `failure`, `result`, `resultTruncated`, `usage` ; `claimedAt = now` (adopte `attemptId` si « ailleurs ») | `task.started` relayé   |
+| `complete(attemptId, result, …)`     | `in_progress` ou `todo` réservée | `review`      | même agent, `attempt.id === attemptId`                                                                              | `result`, `usage`, `attempt = null`                                                                             | `task.completed` relayé |
+| `fail(attemptId, reason, …)`         | `in_progress` ou `todo` réservée | `todo`        | même agent, `attempt.id === attemptId`                                                                              | `failure = { kind: "failed" … }`, `usage`, `attempt = null`                                                     | `task.failed` relayé    |
+| `reject(attemptId, reason, message)` | `todo`                           | `todo`        | même agent, `attempt.id === attemptId`                                                                              | `attempt = null` ; `failure = { kind: "rejected" … }` sauf `task_already_running` (aucun motif)                 | `task.rejected` relayé  |
+| `lose`                               | `in_progress` ou « ailleurs »    | `todo`        | —                                                                                                                   | `failure = { kind: "lost", attemptId }`, `attempt = null`                                                       | `ReconcileRunningTasks` |
+| `retry`                              | `todo`                           | `todo`        | `failure` bloquant (`failed`, `lost`, refus non passager)                                                           | efface `failure` (la tâche redevient répartissable)                                                             | utilisateur             |
+| `approve`                            | `review`                         | `done`        | —                                                                                                                   | —                                                                                                               | utilisateur             |
+| `rework`                             | `review`                         | `todo`        | —                                                                                                                   | `result` conservé (retour du manager), effacé au démarrage ; tâche désaffectée si l'agent a changé de bureau    | utilisateur             |
+| `reset`                              | `in_progress`                    | `todo`        | —                                                                                                                   | sortie de secours si la fin de session n'a pas été relayée ; `attempt = null`                                   | utilisateur             |
 
 `done` est terminal. **Idempotence** : `applyTaskLifecycleEvent(task, event, now)` renvoie
 `{ outcome: "applied", task, entry }` ou `{ outcome: "ignored" }` ; un événement dont la garde ne
@@ -595,9 +596,9 @@ actions de l'utilisateur, elles, renvoient `invalid_transition` (409) hors de le
 
 **Répartition (#56)** : `domain/dispatch.ts` (règles pures). `selectDispatchable(tasks, agents,
 offices, capacity, now)` choisit les tâches `todo` avec agent du bureau, sans réservation active
-(`isClaimLive`), dont l'agent est libre (aucune tâche en cours ni réservation active) et dont le motif
+(`isClaimLive`), dont l'agent est libre (aucune tâche en cours ou « qui tourne ailleurs », aucune réservation active) et dont le motif
 est absent ou passager (`agent_busy`, `capacity_reached`) ; une tâche par agent (la plus ancienne),
-au plus `capacity − en cours − réservations actives`. Un échec `failed`, `lost` ou un refus définitif
+au plus `capacity − en cours (ou « ailleurs ») − réservations actives`. Un échec `failed`, `lost` ou un refus définitif
 exige un `retry`. `ClaimTasksForDispatch` réserve sous `tasks.lockDispatch()` (verrou consultatif,
 clé distincte de `lockCreation`), puis verrouille et revalide chaque tâche ; `ReconcileRunningTasks`
 déclare perdue (`loseTask`, journal `task.lost`) toute tâche en cours absente de `alive` et réservée
@@ -901,9 +902,10 @@ bridge ──task.completed──▶ onglet A ──POST /api/bridge-events─�
   `task.rejected` / `task.completed` / `task.failed`. Une fin n'est appliquée que si
   `task.attempt.id === attemptId` (puis la tentative est effacée) : le doublon d'un autre onglet et
   la fin d'une exécution ancienne rejouée sont ignorés, de même qu'un second relais du même refus.
-  `task.started` adopte l'`attemptId` reçu. Limite restante : un `task.started` relayé en retard
-  (tâche de nouveau à faire) est indistinguable d'un vrai démarrage et est réappliqué ; figée par le
-  test « limite connue » de `apply-task-lifecycle-event.test.ts`.
+  `task.started` n'est accepté que pour une tâche réservée sous **son** `attemptId`, « qui tourne
+  ailleurs » (on adopte alors la tentative réelle) ou `lost` sous la tentative perdue : un `started`
+  en double ou périmé (tâche terminée, en échec, sans réservation, ou réservée sous une autre
+  tentative) est ignoré ; voir « Travail en direct (#56) ».
 - **Limites assumées** (à afficher dans l'UI plus tard) : (1) aucun onglet ouvert pendant une fin
   de session ⇒ événement perdu (le bridge ne rejoue pas les événements de tâche) ⇒ tâche bloquée en
   `in_progress` ⇒ action `reset` ; (2) un doublon retardé d'une session précédente peut terminer la
@@ -1733,21 +1735,27 @@ passe à la suite, la réconciliation n'est pas bloquée. À `unlinked`, la file
 serveur est idempotent, une fin reste vraie). À l'arrêt (`start()` renvoie l'arrêt, appelé au
 démontage React) : désabonnement, répartition fermée, démarrages oubliés, rejeux annulés et
 événements en attente abandonnés ; le bridge rejoue ses fins récentes et ses sessions en cours au
-snapshot suivant, ce qui rattrape ce qui n'a pas été écrit.
+snapshot suivant, ce qui rattrape ce qui n'a pas été écrit. L'arrêt n'est **pas définitif** :
+`start()` reprend le relais (`resume()`) et repart d'un état propre, car React (StrictMode au
+montage en dev, Fast Refresh) rappelle `start()` sur la même instance après le nettoyage.
 
 **Réconciliation** (à chaque `bridge.snapshot`, dans la file série des relais) : 1. relayer chaque
 fin rejouée (avec rejeu) ; 2. relayer un `task.started` pour chaque session en cours ; 3.
 `reconcile(alive)` avec `alive` = sessions du snapshot + démarrages vus sur la connexion depuis (lus au
-moment de réconcilier) ; 4. recharger la session ; 5. ouvrir la répartition avec la capacité du
+moment de réconcilier), **dédoublonnées par tâche et plafonnées à 64** (limite de `reconcileSchema`,
+les sessions du snapshot d'abord ; choix : plafonner côté client plutôt que relever la limite du
+serveur, la capacité étant elle-même plafonnée à 64) ; 4. recharger la session ; 5. ouvrir la répartition avec la capacité du
 snapshot et lancer un premier passage. L'étape 3 n'est sautée que si le relais a été arrêté. Côté
 serveur, un événement pour une tâche introuvable (supprimée) répond `200 ignored`, pas 404.
 
 **Tâche qui « tourne ailleurs » (`running_elsewhere`).** Si le bridge refuse une réservation
-(`task_already_running`), la tâche garde un motif `failure: { kind: "running_elsewhere" }` : bloquant
+(`task_already_running`), la tâche garde un motif `failure: { kind: "running_elsewhere", since }`
+(`since` = instant du refus ; `failure` est du jsonb, donc sans migration) : bloquant
 (jamais répartissable à l'aveugle, pas de `retry` manuel). Le prochain `started`, `completed` ou
 `failed` de **cette tâche** (même agent) est accepté quel que soit son `attemptId` : on adopte
 l'exécution réelle. La réconciliation la déclare perdue (`lost`) si aucune session de la tâche n'est
-dans `alive` `RECONCILE_GRACE_MS` après le refus. Une tâche à réservation active ou « ailleurs » ne
+dans `alive` `RECONCILE_GRACE_MS` après `since` (et non `updatedAt`, que toute modification repousse).
+Elle compte comme une tâche en cours pour la répartition (budget et agent occupé). Une tâche à réservation active ou « ailleurs » ne
 peut être ni supprimée ni changer d'agent (`task_claimed` / `task_in_progress`, 409). Conséquence
 pour `reset` (`in_progress` → `todo`, sortie de secours) : si la session tourne encore sur le bridge,
 la répartition suivante est refusée par lui et la tâche passe en « ailleurs » au lieu d'être
@@ -1758,8 +1766,21 @@ exécutée deux fois ; sa fin, ou la réconciliation, la fait alors sortir de ce
 pour qu'aucune session vivante ne manque dans `alive`.
 
 **Snapshot rejoué.** Le canal garde le dernier `bridge.snapshot` de la connexion courante (effacé à
-`unlinked`) et le rejoue à un abonné tardif : une instance recréée après la connexion (démontage puis
-remontage) ne reste pas fermée.
+`unlinked`) et le rejoue à un abonné tardif, **marqué `replayed: true`** (signal du canal, puis
+`SnapshotNotice.replayed`) : une instance recréée après la connexion (démontage puis remontage) ne
+reste pas fermée. Un snapshot rejoué peut être vieux de toute la connexion : il ne sert qu'à connaître
+la capacité et à ouvrir la répartition. Aucun relais de ses `finished` / `running`, aucun `reconcile`
+(une tâche démarrée depuis, relayée `in_progress`, serait déclarée perdue à tort). Un snapshot frais
+(connexion ou reconnexion) réconcilie toujours.
+
+**Accepter un `started` (`startTask`).** Il ouvre une tâche `todo` seulement si : (1) elle est
+réservée **sous cet `attemptId`** (un `started` d'une autre tentative n'écrase pas une réservation
+plus récente ; l'ancienne adoption « quel que soit l'id » est réservée à l'état « ailleurs », qui
+existe pour ce cas) et sans motif bloquant ; (2) elle « tourne ailleurs » (adoption de la tentative
+réelle) ; (3) elle a été déclarée `lost` **sous cette même tentative** : une tâche réellement en cours
+déclarée perdue à tort est récupérée par le `started` que la réconciliation relaie pour chaque
+`running`, d'où `failure.attemptId` conservé par `loseTask`. Jamais pour `failed` ni un refus, ni sans
+réservation : un `started` en double ou tardif (second onglet) ne rouvre pas une tâche terminée.
 
 **Répartition.** Aucune répartition tant qu'un snapshot n'a pas été réconcilié sur la connexion
 courante, ni après `unlinked` ou l'arrêt. Déclencheurs : fin de la réconciliation, chaque

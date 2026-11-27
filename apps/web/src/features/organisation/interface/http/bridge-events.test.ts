@@ -84,7 +84,7 @@ async function body(response: Response) {
 
 describe("POST /api/bridge-events : événements de cycle de vie", () => {
   it("task.started : la tâche passe en cours (200 applied) et l'entrée est journalisée", async () => {
-    const { relay, task$, entries } = await setup();
+    const { relay, task$, entries } = await setup(claimed);
     const response = await relay(started);
     expect(response.status).toBe(200);
     expect(await body(response)).toEqual({ outcome: "applied" });
@@ -168,7 +168,7 @@ describe("POST /api/bridge-events : événements de cycle de vie", () => {
 
 describe("POST /api/bridge-events : idempotence (plusieurs onglets)", () => {
   it("deux relais du même événement : un applied, un ignored, une seule entrée de journal", async () => {
-    const { relay, entries, task$ } = await setup();
+    const { relay, entries, task$ } = await setup(claimed);
     const first = await body(await relay(started));
     const second = await body(await relay(started));
     expect([first.outcome, second.outcome]).toEqual(["applied", "ignored"]);

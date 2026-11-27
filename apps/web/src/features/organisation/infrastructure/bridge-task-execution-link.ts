@@ -21,7 +21,10 @@ export interface ChannelMessage {
  */
 export interface ChannelLike {
   subscribe(
-    listener: (signal: { type: "message"; message: ChannelMessage } | { type: "unlinked" }) => void,
+    listener: (
+      signal:
+        { type: "message"; message: ChannelMessage; replayed?: boolean } | { type: "unlinked" },
+    ) => void,
   ): () => void;
   post(message: ChannelMessage): boolean;
 }
@@ -166,7 +169,10 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     return this.channel.subscribe((signal) => {
       if (signal.type === "unlinked") return listener({ type: "unlinked" });
       const notice = toExecutionNotice(signal.message);
-      if (notice) listener(notice);
+      if (!notice) return;
+      listener(
+        notice.type === "snapshot" && signal.replayed ? { ...notice, replayed: true } : notice,
+      );
     });
   }
 

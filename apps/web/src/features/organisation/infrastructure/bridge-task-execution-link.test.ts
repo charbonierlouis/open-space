@@ -9,8 +9,7 @@ import {
 } from "./bridge-task-execution-link";
 
 type Signal =
-  | { type: "message"; message: ChannelMessage; replayed?: boolean }
-  | { type: "unlinked" };
+  { type: "message"; message: ChannelMessage; replayed?: boolean } | { type: "unlinked" };
 
 class FakeChannel implements ChannelLike {
   readonly posted: ChannelMessage[] = [];

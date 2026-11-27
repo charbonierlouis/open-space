@@ -1,7 +1,7 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import type { Office } from "./office";
-import { isBlockingFailure, isClaimLive, type Task } from "./task";
+import { isBlockingFailure, isClaimLive, isRunningElsewhere, type Task } from "./task";
 
 // Règles de répartition (pures) : quelles tâches à faire partent vers le bridge, dans quelle limite.
 // La répartition est pilotée par le navigateur (le bridge est local) ; le serveur réserve et décide.
@@ -13,9 +13,9 @@ const byAge = (a: Task, b: Task): number =>
 /**
  * Tâches à envoyer au bridge, dans l'ordre. Une tâche est choisie si elle est `todo` avec un agent
  * présent dans le bureau (existant) de la tâche, sans réservation active, que son agent est libre
- * (aucune tâche en cours, aucune réservation active) et qu'elle n'a pas de motif bloquant (échec,
+ * (aucune tâche en cours ou qui tourne ailleurs, aucune réservation active) et qu'elle n'a pas de motif bloquant (échec,
  * session perdue, refus définitif : il faut un `retry`). Bornes : une tâche par agent (la plus
- * ancienne) et au plus `capacity − tâches en cours − réservations actives`.
+ * ancienne) et au plus `capacity − tâches en cours (ou qui tournent ailleurs) − réservations actives`.
  */
 export function selectDispatchable(
   tasks: readonly Task[],
@@ -24,7 +24,8 @@ export function selectDispatchable(
   capacity: number,
   now: number,
 ): Task[] {
-  const running = tasks.filter((task) => task.status === "in_progress");
+  // Une tâche qui tourne ailleurs occupe son agent et le budget, comme une tâche en cours.
+  const running = tasks.filter((task) => task.status === "in_progress" || isRunningElsewhere(task));
   const claimed = tasks.filter((task) => task.status === "todo" && isClaimLive(task, now));
   const budget = capacity - running.length - claimed.length;
   if (budget <= 0) return [];

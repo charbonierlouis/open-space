@@ -69,7 +69,7 @@ describe("AssignTask", () => {
     });
     const elsewhere = await setup({
       agentId: "agent-1",
-      failure: { kind: "running_elsewhere", message: "m" },
+      failure: { kind: "running_elsewhere", message: "m", since: 1 },
     });
     expect(await new AssignTask(...elsewhere.deps).execute("task-1", null)).toMatchObject({
       error: { code: "task_in_progress" },

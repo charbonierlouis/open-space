@@ -109,8 +109,12 @@ describe("ReconcileRunningTasks", () => {
   });
 
   describe("tâche qui tourne déjà ailleurs (refus task_already_running)", () => {
-    const elsewhere = { kind: "running_elsewhere", message: "m" } as const;
-    const stale = { updatedAt: 1_000 - 2 * RECONCILE_GRACE_MS };
+    const elsewhere = {
+      kind: "running_elsewhere",
+      message: "m",
+      since: 1_000 - 2 * RECONCILE_GRACE_MS,
+    } as const;
+    const stale = { updatedAt: 1_000 };
 
     it("est déclarée perdue quand aucune de ses sessions n'est vivante au-delà du délai de grâce", async () => {
       const world = await setup([taskFixture({ failure: elsewhere, ...stale })]);

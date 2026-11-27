@@ -1,7 +1,7 @@
 import type { AliveSession } from "../domain/task";
 import type { OrganisationApi } from "./organisation-api";
 import type { RelayTaskLifecycle } from "./relay-task-lifecycle";
-import type { SnapshotNotice } from "./task-execution";
+import { MAX_DISPATCH_CAPACITY, type SnapshotNotice } from "./task-execution";
 
 /**
  * Cas d'usage : à la réception du snapshot de l'ordinateur, remet le serveur d'accord avec ce qui
@@ -10,7 +10,8 @@ import type { SnapshotNotice } from "./task-execution";
  * recharge la session. À exécuter dans la file série des relais.
  *
  * `alive` = sessions du snapshot + démarrages vus sur cette connexion depuis (`startedSince`, lu au
- * moment de réconcilier). Si un relais n'a pas pu être écrit (arrêt), on ne réconcilie pas : une tâche terminée dont la
+ * moment de réconcilier), dédoublonnées par tâche et plafonnées à `MAX_DISPATCH_CAPACITY` (limite du
+ * serveur), les sessions du snapshot d'abord. Si un relais n'a pas pu être écrit (arrêt), on ne réconcilie pas : une tâche terminée dont la
  * fin n'est pas écrite serait déclarée perdue à tort.
  */
 export class ReconcileTaskExecution {
@@ -36,12 +37,12 @@ export class ReconcileTaskExecution {
 
     let reconciled = false;
     if (relaysSucceeded) {
+      // Une session par tâche, celles du snapshot d'abord, plafonnée comme le serveur l'accepte.
       const alive = new Map<string, AliveSession>();
       for (const session of [...snapshot.running, ...startedSince()]) {
-        alive.set(`${session.taskId}/${session.attemptId}`, {
-          taskId: session.taskId,
-          attemptId: session.attemptId,
-        });
+        if (alive.size >= MAX_DISPATCH_CAPACITY) break;
+        if (alive.has(session.taskId)) continue;
+        alive.set(session.taskId, { taskId: session.taskId, attemptId: session.attemptId });
       }
       const result = await this.api.reconcile([...alive.values()]).catch(() => null);
       reconciled = result !== null && result.ok;

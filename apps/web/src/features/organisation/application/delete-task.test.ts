@@ -60,7 +60,7 @@ describe("DeleteTask", () => {
     await world.put({
       offices: [officeFixture()],
       agents: [agentFixture()],
-      tasks: [taskFixture({ failure: { kind: "running_elsewhere", message: "m" } })],
+      tasks: [taskFixture({ failure: { kind: "running_elsewhere", message: "m", since: 1 } })],
     });
     expect(await new DeleteTask(...world.deps).execute("task-1")).toMatchObject({
       error: { code: "task_in_progress" },

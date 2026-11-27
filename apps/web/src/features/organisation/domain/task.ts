@@ -31,16 +31,25 @@ export const LOST_SESSION_MESSAGE = "Ordinateur déconnecté : la session a ét�
 export type TaskFailure =
   | { readonly kind: "failed"; readonly reason: TaskFailureReason; readonly message: string }
   | { readonly kind: "rejected"; readonly reason: TaskRejectionReason; readonly message: string }
-  /** La session a disparu sans fin relayée (bridge arrêté, ordinateur éteint) : voir `loseTask`. */
-  | { readonly kind: "lost"; readonly message: string }
+  /**
+   * La session a disparu sans fin relayée (bridge arrêté, ordinateur éteint) : voir `loseTask`.
+   * `attemptId` conserve la tentative déclarée perdue : si elle tournait en réalité, son `started`
+   * (rejoué au snapshot) la récupère ; aucune autre tentative ne le peut (voir `startTask`).
+   */
+  | { readonly kind: "lost"; readonly message: string; readonly attemptId?: Id }
   /**
    * Le bridge a refusé une réservation parce que la tâche y tourne déjà (`task_already_running`) :
    * une exécution précédente, dont le `task.started` n'a pas été écrit, est encore vivante. La tâche
    * n'est plus répartissable à l'aveugle ; le prochain `started` / `completed` / `failed` de cette
    * tâche est accepté quelle que soit sa tentative (on adopte l'exécution réelle), et la
-   * réconciliation la déclare perdue si aucune session de la tâche n'est vivante.
+   * réconciliation la déclare perdue si aucune session de la tâche est vivante, `RECONCILE_GRACE_MS`
+   * après `since` (instant du refus, pas `updatedAt` que toute modification repousse).
    */
-  | { readonly kind: "running_elsewhere"; readonly message: string };
+  | {
+      readonly kind: "running_elsewhere";
+      readonly message: string;
+      readonly since: number;
+    };
 
 /**
  * Tentative d'exécution : réservée par la répartition (`claimedAt`, horloge du serveur), puis adoptée
@@ -261,10 +270,28 @@ export function claimTask(task: Task, attemptId: Id, now: number): Result<Task, 
 }
 
 /**
+ * Un `started` n'est accepté que s'il correspond à ce que le serveur a confié :
+ *  - la tâche « tourne ailleurs » : on adopte la tentative réelle, quelle qu'elle soit ;
+ *  - la tâche est réservée : seulement pour **sa** tentative (un `started` périmé d'une autre
+ *    tentative n'écrase pas une réservation plus récente), et sans motif bloquant ;
+ *  - la tâche a été déclarée **perdue** : seulement pour la tentative perdue (elle tournait en
+ *    réalité) ; `failed` et les refus ne sont jamais rouverts par un `started` ;
+ *  - sans réservation ni motif : jamais (doublon ou événement périmé).
+ */
+function canStart(task: Task, attemptId: Id): boolean {
+  if (isRunningElsewhere(task)) return true;
+  if (task.attempt !== null) {
+    return (
+      task.attempt.id === attemptId && (task.failure === null || isTransientRejection(task.failure))
+    );
+  }
+  return task.failure?.kind === "lost" && task.failure.attemptId === attemptId;
+}
+
+/**
  * `task.started` : todo → in_progress (efface les traces de l'exécution précédente). L'agent doit
  * être celui de la tâche ET toujours dans son bureau : sinon la session s'ouvrirait dans le
- * dossier d'un autre bureau. La tentative de l'événement est **adoptée**, même si elle diffère de
- * la réservation (l'exécution a bien démarré : c'est elle qui fait foi). `claimedAt` repart de
+ * dossier d'un autre bureau. Voir `canStart` pour la tentative acceptée. `claimedAt` repart de
  * l'instant du démarrage, ce qui décale d'autant le délai de grâce de la réconciliation.
  */
 export function startTask(
@@ -278,7 +305,8 @@ export function startTask(
     task.agentId === null ||
     agent === null ||
     task.agentId !== agent.id ||
-    agent.officeId !== task.officeId
+    agent.officeId !== task.officeId ||
+    !canStart(task, attemptId)
   ) {
     return forbidden("démarrer");
   }
@@ -361,7 +389,7 @@ export function rejectTask(
   }
   const failure: TaskFailure =
     input.reason === "task_already_running"
-      ? { kind: "running_elsewhere", message: RUNNING_ELSEWHERE_MESSAGE }
+      ? { kind: "running_elsewhere", message: RUNNING_ELSEWHERE_MESSAGE, since: now }
       : { kind: "rejected", reason: input.reason, message: truncate(input.message) };
   return ok({ ...task, failure, attempt: null, updatedAt: now });
 }
@@ -412,7 +440,11 @@ export function loseTask(task: Task, now: number): Result<Task, OrganisationErro
         ...task,
         status: "todo",
         attempt: null,
-        failure: { kind: "lost", message: LOST_SESSION_MESSAGE },
+        failure: {
+          kind: "lost",
+          message: LOST_SESSION_MESSAGE,
+          ...(task.attempt !== null && { attemptId: task.attempt.id }),
+        },
         updatedAt: now,
       })
     : forbidden("déclarer perdue");
@@ -444,12 +476,12 @@ export interface AliveSession {
  *
  * Une tâche « qui tourne ailleurs » n'a pas de tentative connue : elle est perdue si **aucune**
  * session de cette tâche (quelle que soit la tentative) n'est vivante, `RECONCILE_GRACE_MS` après
- * le refus (`updatedAt`).
+ * le refus (`failure.since`, que les autres modifications de la tâche ne repoussent pas).
  */
 export function isSessionLost(task: Task, alive: readonly AliveSession[], now: number): boolean {
-  if (isRunningElsewhere(task)) {
+  if (task.failure?.kind === "running_elsewhere") {
     if (alive.some((session) => session.taskId === task.id)) return false;
-    return now - task.updatedAt > RECONCILE_GRACE_MS;
+    return now - task.failure.since > RECONCILE_GRACE_MS;
   }
   if (task.status !== "in_progress") return false;
   const isAlive = alive.some(

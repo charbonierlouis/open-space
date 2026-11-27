@@ -287,7 +287,9 @@ describe("machine à états", () => {
 
   describe("start : seulement pour une tâche réservée ou qui tourne ailleurs", () => {
     it("refuse une tâche sans réservation (aucune tentative)", () => {
-      expect(startTask(base(), ada, ATT, 2)).toMatchObject({ error: { code: "invalid_transition" } });
+      expect(startTask(base(), ada, ATT, 2)).toMatchObject({
+        error: { code: "invalid_transition" },
+      });
     });
 
     it("refuse la tentative d'un échec relayé, même sans réservation", () => {
@@ -656,7 +658,11 @@ describe("machine à états", () => {
 
 describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
   const elsewhere = (override: Partial<Task> = {}) =>
-    base({ failure: { kind: "running_elsewhere", message: "m", since: 100 }, updatedAt: 100, ...override });
+    base({
+      failure: { kind: "running_elsewhere", message: "m", since: 100 },
+      updatedAt: 100,
+      ...override,
+    });
   const done = {
     agentId: "a1",
     attemptId: "attempt-reelle",

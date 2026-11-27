@@ -58,7 +58,7 @@ export class BridgeConnection {
       this.channelListeners.add(listener);
       // Abonné tardif (instance recréée après la connexion) : il reçoit le dernier snapshot.
       if (this.lastSnapshot && this.current.status === "connected") {
-        listener({ type: "message", message: this.lastSnapshot });
+        listener({ type: "message", message: this.lastSnapshot, replayed: true });
       }
       return () => {
         this.channelListeners.delete(listener);

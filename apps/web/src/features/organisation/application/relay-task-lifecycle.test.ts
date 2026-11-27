@@ -86,12 +86,7 @@ describe("RelayTaskLifecycle", () => {
     const api = new FakeOrganisationApi();
     api.relayFailure = { kind: "unavailable" };
     const scheduler = new ManualScheduler();
-    const relay = new RelayTaskLifecycle(
-      api,
-      async () => undefined,
-      new SerialQueue(),
-      scheduler,
-    );
+    const relay = new RelayTaskLifecycle(api, async () => undefined, new SerialQueue(), scheduler);
     const old = relay.relay(startedFixture("t1"));
     await flush();
     relay.stop();
