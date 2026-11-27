@@ -4,7 +4,7 @@ import { FakeBridgeTransport } from "../../../testing/fake-bridge-transport";
 import { FakeClock } from "../../../testing/fake-clock";
 import { FixedRandom } from "../../../testing/fixed-random";
 import { ManualScheduler } from "../../../testing/manual-scheduler";
-import type { BridgeState } from "../domain/connection-state";
+import { OPEN_TIMEOUT_MS, type BridgeState } from "../domain/connection-state";
 import type { ConnectionSignal } from "../domain/signals";
 import { BridgeConnection } from "./bridge-connection";
 
@@ -58,7 +58,7 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("disconnected");
     expect(scheduler.pendingDelays).toHaveLength(1);
     transport.duringOpen = null;
-    scheduler.advance(60_000);
+    scheduler.advance(scheduler.pendingDelays[0]!);
     expect(transport.connections).toHaveLength(2);
     expect(current().status).toBe("connecting");
   });
@@ -254,10 +254,26 @@ describe("BridgeConnection", () => {
     transport.failOpen = true;
     connection.start(URL, "tok");
     expect(current()).toMatchObject({ status: "disconnected", attempt: 1 });
+    expect(scheduler.pendingDelays).toHaveLength(1);
     transport.failOpen = false;
-    scheduler.advance(1_000);
+    scheduler.advance(scheduler.pendingDelays[0]!);
     expect(transport.connections).toHaveLength(1);
     expect(current().status).toBe("connecting");
+  });
+
+  it("des ouvertures qui échouent toujours n'entretiennent qu'une seule chaîne de reconnexion, arrêtable par stop()", () => {
+    transport.failOpen = true;
+    connection.start(URL, "tok");
+    // Au-delà de OPEN_TIMEOUT_MS de backoff, un délai d'ouverture orphelin se déclencherait.
+    while (current().attempt < 6) {
+      expect(scheduler.pendingDelays).toHaveLength(1);
+      scheduler.advance(scheduler.pendingDelays[0]!);
+    }
+    expect(scheduler.pendingDelays).toHaveLength(1);
+    connection.stop();
+    expect(scheduler.pendingDelays).toHaveLength(0);
+    scheduler.advance(10 * 60_000);
+    expect(current().status).toBe("idle");
   });
 
   it("ne fait pas de bruit si la fermeture du transport lève", () => {
@@ -271,6 +287,128 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("disconnected");
     connection.stop();
     expect(current().status).toBe("idle");
+  });
+
+  describe("refus fatal sans fermeture par le bridge", () => {
+    const fatal = (reason: "invalid_token" | "protocol_mismatch") =>
+      ({ type: "rejected", reason, protocolVersion: 1 }) as const;
+
+    it.each(["invalid_token", "protocol_mismatch"] as const)(
+      "bridge.rejected %s : rejected tout de suite, socket fermée, aucune minuterie, une seule connexion",
+      (reason) => {
+        connection.start(URL, "tok");
+        transport.last.open();
+        const first = transport.last;
+        first.receive(fatal(reason));
+        expect(current()).toMatchObject({ status: "rejected", rejection: reason });
+        expect(first.closed).toBe(true);
+        expect(scheduler.pendingDelays).toHaveLength(0);
+        scheduler.advance(10 * 60_000);
+        expect(transport.connections).toHaveLength(1);
+      },
+    );
+
+    it("des messages reçus après le refus fatal sont ignorés : rejected, même après 10 min", () => {
+      connection.start(URL, "tok");
+      transport.last.open();
+      const first = transport.last;
+      first.receive(fatal("invalid_token"));
+      first.receive(HEARTBEAT);
+      first.receive(HELLO);
+      first.receiveOtherEvent();
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+      expect(scheduler.pendingDelays).toHaveLength(0);
+      scheduler.advance(10 * 60_000);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("fermeture tardive de la socket après le refus : sans effet", () => {
+      connection.start(URL, "tok");
+      transport.last.open();
+      const first = transport.last;
+      first.receive(fatal("invalid_token"));
+      const count = states.length;
+      first.serverClose(4001);
+      scheduler.advance(10 * 60_000);
+      expect(states).toHaveLength(count);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+      expect(transport.connections).toHaveLength(1);
+    });
+
+    it("un refus fatal ne consomme pas l'aléa du backoff", () => {
+      const draws: number[] = [];
+      const c = new BridgeConnection({
+        transport,
+        scheduler,
+        clock,
+        random: { next: () => (draws.push(1), 1) },
+      });
+      c.start(URL, "tok");
+      transport.last.open();
+      transport.last.receive(fatal("invalid_token"));
+      scheduler.advance(HEARTBEAT_TIMEOUT_MS);
+      expect(draws).toHaveLength(0);
+    });
+  });
+
+  describe("connexion bloquée en ouverture", () => {
+    it("abandonne la tentative au-delà de OPEN_TIMEOUT_MS et programme une reconnexion", () => {
+      connection.start(URL, "tok");
+      const stuck = transport.last;
+      scheduler.advance(OPEN_TIMEOUT_MS - 1);
+      expect(current().status).toBe("connecting");
+      expect(stuck.closed).toBe(false);
+      scheduler.advance(1);
+      expect(stuck.closed).toBe(true);
+      expect(current()).toMatchObject({
+        status: "disconnected",
+        attempt: 1,
+        rejection: null,
+      });
+      scheduler.advance(scheduler.pendingDelays[0]!);
+      expect(transport.connections).toHaveLength(2);
+      expect(current().status).toBe("connecting");
+    });
+
+    it("ignore les événements tardifs (open, message, close) de la socket abandonnée", () => {
+      connection.start(URL, "tok");
+      const stuck = transport.last;
+      scheduler.advance(OPEN_TIMEOUT_MS);
+      stuck.open();
+      stuck.receive(HELLO);
+      stuck.serverClose(4001);
+      expect(stuck.sent).toEqual([]);
+      expect(current()).toMatchObject({ status: "disconnected", attempt: 1 });
+      expect(scheduler.pendingDelays).toHaveLength(1);
+    });
+
+    it("le délai d'ouverture est annulé une fois la socket ouverte", () => {
+      connection.start(URL, "tok");
+      transport.last.open();
+      transport.last.receive(HELLO);
+      scheduler.advance(OPEN_TIMEOUT_MS + 1);
+      expect(current().status).toBe("connected");
+    });
+
+    it("le délai d'ouverture est annulé par stop()", () => {
+      connection.start(URL, "tok");
+      connection.stop();
+      expect(transport.last.closed).toBe(true);
+      expect(current().status).toBe("idle");
+      scheduler.advance(OPEN_TIMEOUT_MS * 10);
+      expect(transport.connections).toHaveLength(1);
+      expect(scheduler.pendingDelays).toHaveLength(0);
+    });
+
+    it("des tentatives bloquées successives suivent le backoff", () => {
+      connection.start(URL, "tok");
+      scheduler.advance(OPEN_TIMEOUT_MS);
+      scheduler.advance(1_000);
+      scheduler.advance(OPEN_TIMEOUT_MS);
+      expect(current()).toMatchObject({ status: "disconnected", attempt: 2 });
+      expect(scheduler.pendingDelays).toEqual([2_000]);
+    });
   });
 
   describe("send", () => {

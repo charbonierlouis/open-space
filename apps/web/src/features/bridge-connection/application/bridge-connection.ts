@@ -3,12 +3,15 @@ import { computeBackoff } from "../domain/backoff";
 import type { BridgeCommand } from "../domain/commands";
 import {
   INITIAL_BRIDGE_STATE,
+  OPEN_TIMEOUT_MS,
   applyClose,
   applySignal,
+  applyAttemptTimeout,
   markDisconnected,
   startConnecting,
   type BridgeState,
 } from "../domain/connection-state";
+import type { ConnectionSignal } from "../domain/signals";
 import type { BridgeTransport, Clock, Random, Scheduler, TransportHandle } from "./ports";
 
 export interface BridgeConnectionDeps {
@@ -104,6 +107,9 @@ export class BridgeConnection {
     const session: Session = { handle: null, opened: false };
     this.session = session;
     const isCurrent = () => this.session === session;
+    // Tentative qui ne s'ouvre ni ne se ferme : abandonnée au bout de OPEN_TIMEOUT_MS. L'ouverture
+    // effective (authentification) remplace ce délai par le chien de garde.
+    this.armTimeout(OPEN_TIMEOUT_MS);
     let handle: TransportHandle;
     try {
       handle = this.deps.transport.open(this.url, {
@@ -117,7 +123,7 @@ export class BridgeConnection {
           if (isCurrent()) this.armWatchdog();
         },
         onSignal: (signal) => {
-          if (isCurrent()) this.emit(applySignal(this.current, signal, this.deps.clock.now()));
+          if (isCurrent()) this.onSignal(signal);
         },
         onClose: (code) => {
           if (isCurrent()) this.onClosed(code);
@@ -126,7 +132,8 @@ export class BridgeConnection {
     } catch {
       if (isCurrent()) {
         this.session = null;
-        this.scheduleReconnect();
+        this.clearWatchdog();
+        this.scheduleReconnect(markDisconnected(this.current));
       }
       return;
     }
@@ -148,6 +155,20 @@ export class BridgeConnection {
     handle.send({ type: "Authenticate", token: this.token });
   }
 
+  private onSignal(signal: ConnectionSignal): void {
+    const next = applySignal(this.current, signal, this.deps.clock.now());
+    const abandoned = signal.type === "rejected" ? applyAttemptTimeout(next) : null;
+    if (abandoned?.status === "rejected") {
+      // Refus fatal : on ferme tout de suite (les événements tardifs sont ignorés) sans attendre le
+      // chien de garde, qu'un bridge bavard réarmerait indéfiniment.
+      this.clearWatchdog();
+      this.release(undefined);
+      this.emit(abandoned);
+      return;
+    }
+    this.emit(next);
+  }
+
   private onClosed(code: number): void {
     this.session = null;
     this.clearWatchdog();
@@ -157,14 +178,13 @@ export class BridgeConnection {
       this.emit(next);
       return;
     }
-    const delay = this.backoff();
-    this.emit(next);
-    this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
+    this.scheduleReconnect(next);
   }
 
-  private scheduleReconnect(): void {
+  /** Émet l'état « déconnecté » décidé par le domaine, puis programme la reconnexion. */
+  private scheduleReconnect(next: BridgeState): void {
     const delay = this.backoff();
-    this.emit(markDisconnected(this.current));
+    this.emit(next);
     this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
   }
 
@@ -173,11 +193,23 @@ export class BridgeConnection {
   }
 
   private armWatchdog(): void {
+    this.armTimeout(HEARTBEAT_TIMEOUT_MS);
+  }
+
+  /** Programme l'abandon de la connexion courante (chien de garde ou délai d'ouverture). */
+  private armTimeout(delayMs: number): void {
     this.clearWatchdog();
-    this.cancelWatchdog = this.deps.scheduler.schedule(HEARTBEAT_TIMEOUT_MS, () => {
-      // Aucun message depuis trop longtemps : connexion morte.
+    this.cancelWatchdog = this.deps.scheduler.schedule(delayMs, () => {
+      // Silence trop long ou ouverture bloquée : connexion morte. Un refus fatal déjà reçu est
+      // définitif (pas de reconnexion avec le même code).
+      this.cancelWatchdog = null;
       this.release(undefined);
-      this.scheduleReconnect();
+      const next = applyAttemptTimeout(this.current);
+      if (next.status === "rejected") {
+        this.emit(next);
+        return;
+      }
+      this.scheduleReconnect(next);
     });
   }
 

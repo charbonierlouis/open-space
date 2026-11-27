@@ -1,9 +1,11 @@
-import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { HEARTBEAT_TIMEOUT_MS, PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
   INITIAL_BRIDGE_STATE,
+  OPEN_TIMEOUT_MS,
   applyClose,
   applySignal,
+  applyAttemptTimeout,
   markDisconnected,
   startConnecting,
   type BridgeState,
@@ -139,5 +141,48 @@ describe("markDisconnected", () => {
       lastHeartbeat: null,
     });
     expect(markDisconnected(state).attempt).toBe(2);
+  });
+});
+
+describe("OPEN_TIMEOUT_MS", () => {
+  it("est plus court que le délai du chien de garde (une tentative bloquée est abandonnée plus tôt)", () => {
+    expect(OPEN_TIMEOUT_MS).toBeLessThan(HEARTBEAT_TIMEOUT_MS);
+  });
+});
+
+describe("applyAttemptTimeout", () => {
+  const rejectedSignal = (reason: "invalid_token" | "protocol_mismatch" | "handshake_timeout") =>
+    applySignal(
+      startConnecting(INITIAL_BRIDGE_STATE),
+      { type: "rejected", reason, protocolVersion: 1 },
+      NOW,
+    );
+
+  it.each(["invalid_token", "protocol_mismatch"] as const)(
+    "refus fatal %s déjà reçu -> rejected, sans tentative de plus",
+    (reason) => {
+      const state = applyAttemptTimeout(rejectedSignal(reason));
+      expect(state).toMatchObject({ status: "rejected", rejection: reason, attempt: 0 });
+    },
+  );
+
+  it("refus fatal : oublie le code de fermeture d'une connexion précédente", () => {
+    const stale = { ...rejectedSignal("invalid_token"), lastCloseCode: 1006 };
+    expect(applyAttemptTimeout(stale).lastCloseCode).toBeNull();
+  });
+
+  it("refus non fatal -> disconnected (reconnexion due)", () => {
+    expect(applyAttemptTimeout(rejectedSignal("handshake_timeout"))).toMatchObject({
+      status: "disconnected",
+      attempt: 1,
+    });
+  });
+
+  it("sans refus -> disconnected, efface la session", () => {
+    expect(applyAttemptTimeout(connected())).toMatchObject({
+      status: "disconnected",
+      attempt: 1,
+      bridgeVersion: null,
+    });
   });
 });
