@@ -33,6 +33,7 @@ import { SideDrawer } from "@/shared/ui/side-drawer";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import { useLiveWork } from "../live-work-provider";
 import { OfficeFloor } from "../office-floor";
+import { PermissionsLayer } from "../permissions/permissions-layer";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
 import { shouldPromptConnection } from "./first-launch";
@@ -345,6 +346,7 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
+      <PermissionsLayer blocked={openPanel !== null && !drawerOpen} />
       {drawerOpen && (
         <SideDrawer
           id={TEAM_DRAWER_ID}
