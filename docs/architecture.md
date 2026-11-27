@@ -527,10 +527,10 @@ type TaskFailure =
   | { kind: "lost"; message: string; attemptId?: Id } // session perdue (réconciliation, #56) ; attemptId = tentative perdue
   | { kind: "running_elsewhere"; message: string; since: number }; // le bridge refuse : elle y tourne déjà (since = instant du refus)
 type TaskAttempt = { readonly id: Id; readonly claimedAt: number }; // réservée puis adoptée au démarrage
-type TaskStatus = SharedTask["status"] | "backlog"; // `backlog` : propre au domaine web (voir `Task`)
-type Task = Readonly<Omit<SharedTask, "status">> &
+// TaskStatus : celui du noyau partagé (backlog | todo | in_progress | review | done), réexporté.
+// backlog ⇒ agentId null ; todo ⇒ agent affecté (invariants de `assignTask`, `reworkTask`)
+type Task = Readonly<SharedTask> &
   Timestamps & {
-    readonly status: TaskStatus; // backlog ⇒ agentId null ; todo ⇒ agent affecté (invariants de `assignTask`, `reworkTask`)
     readonly feedback: string | null; // retour de la dernière relecture (`rework`) ; effacé par `approve`
     readonly resultTruncated: boolean;
     readonly failure: TaskFailure | null;

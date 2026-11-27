@@ -3,6 +3,7 @@ import type {
   Task as SharedTask,
   TaskFailureReason,
   TaskRejectionReason,
+  TaskStatus,
   TaskUsage,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
@@ -62,16 +63,11 @@ export interface TaskAttempt {
   readonly claimedAt: number;
 }
 
-/**
- * Statut d'une tâche. `backlog` : tâche notée, sans agent, jamais envoyée au bridge. Le type du
- * noyau partagé ne le connaît pas encore : le domaine l'ajoute ici (à porter dans `packages/shared`
- * par l'agent `architect`).
- */
-export type TaskStatus = SharedTask["status"] | "backlog";
+/** Statut d'une tâche : celui du noyau partagé, réexporté pour les couches du contexte. */
+export type { TaskStatus };
 
-export type Task = Readonly<Omit<SharedTask, "status">> &
+export type Task = Readonly<SharedTask> &
   Timestamps & {
-    readonly status: TaskStatus;
     readonly resultTruncated: boolean;
     readonly failure: TaskFailure | null;
     /** Consommation de la dernière session terminée. */

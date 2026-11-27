@@ -42,7 +42,18 @@ export interface Agent {
   };
 }
 
-export type TaskStatus = "todo" | "in_progress" | "review" | "done";
+/**
+ * Statut d'une tâche, dans l'ordre des colonnes du tableau : Backlog → À faire → En cours →
+ * À valider → Terminé.
+ *  - `backlog` : tâche notée, pas encore confiée à un agent (`agentId` nul) ; jamais envoyée au
+ *    bridge, la répartition l'ignore. L'affecter à un agent la passe `todo`.
+ *  - `todo` : confiée à un agent, en attente de répartition vers le bridge.
+ *  - `in_progress` : une session de l'agent l'exécute (posé au `task.started` du bridge).
+ *  - `review` : terminée par l'agent, en attente de la relecture du manager.
+ *  - `done` : validée par le manager (terminal).
+ * N'apparaît dans aucun message du protocole WebSocket (le bridge ne connaît que `taskId`).
+ */
+export type TaskStatus = "backlog" | "todo" | "in_progress" | "review" | "done";
 
 export interface Task {
   id: Id;
