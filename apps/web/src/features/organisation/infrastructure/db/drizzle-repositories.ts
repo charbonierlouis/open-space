@@ -181,6 +181,11 @@ export class DrizzleTaskRepository implements TaskRepository {
     return row ? toTask(row) : null;
   }
 
+  /** Verrou consultatif de transaction, clé distincte de celui de la création de bureau. */
+  async lockDispatch(): Promise<void> {
+    await this.db.execute(sql`select pg_advisory_xact_lock(hashtext('open-space:task-dispatch'))`);
+  }
+
   async list(filter?: TaskFilter): Promise<Task[]> {
     const conditions: SQL[] = [];
     if (filter?.officeId !== undefined) conditions.push(eq(tasks.officeId, filter.officeId));

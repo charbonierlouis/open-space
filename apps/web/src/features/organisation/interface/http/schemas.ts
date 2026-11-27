@@ -69,7 +69,7 @@ export const taskUpdateSchema = z
   .partial()
   .refine(nonEmpty, NON_EMPTY);
 export const taskTransitionSchema = z.strictObject({
-  action: z.enum(["approve", "rework", "reset"]),
+  action: z.enum(["approve", "rework", "reset", "retry"]),
 });
 export const tasksQuerySchema = z.strictObject({
   officeId: id.optional(),
@@ -78,6 +78,18 @@ export const tasksQuerySchema = z.strictObject({
   // Bornes métier (limit 1..200, offset ≥ 0) validées par le cas d'usage `ListTasks`.
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
   offset: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+// --- Répartition ---------------------------------------------------------------------------------
+
+/** Plafond des sessions : le bridge n'en exécute que quelques-unes (capacité), 64 laisse de la marge. */
+const MAX_DISPATCH_CAPACITY = 64;
+
+export const dispatchSchema = z.strictObject({
+  capacity: z.number().int().min(1).max(MAX_DISPATCH_CAPACITY),
+});
+export const reconcileSchema = z.strictObject({
+  alive: z.array(z.strictObject({ taskId: id, attemptId: id })).max(MAX_DISPATCH_CAPACITY),
 });
 
 // --- Journal -------------------------------------------------------------------------------------

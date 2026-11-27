@@ -91,10 +91,17 @@ export const tasks = pgTable(
     resultTruncated: boolean("result_truncated").notNull(),
     failure: jsonb("failure").$type<TaskFailure>(),
     usage: jsonb("usage").$type<TaskUsage>(),
+    // Tentative d'exécution (voir `domain/task.ts`) : les deux colonnes vont ensemble.
+    attemptId: uuid("attempt_id"),
+    attemptClaimedAt: timestamp("attempt_claimed_at", { withTimezone: true, mode: "date" }),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
   (table) => [
+    check(
+      "tasks_attempt_check",
+      sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,
+    ),
     index("tasks_office_id_status_idx").on(table.officeId, table.status),
     index("tasks_agent_id_idx").on(table.agentId),
     check("tasks_status_check", sql`${table.status} IN ('todo', 'in_progress', 'review', 'done')`),

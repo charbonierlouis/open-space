@@ -4,6 +4,9 @@ import type {
   OrganisationApi,
   OrganisationApiFailure,
 } from "@/features/organisation/application/organisation-api";
+import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
+import type { AliveSession } from "@/features/organisation/domain/task";
+import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import { updateAgent as applyAgentChanges, type Agent } from "@/features/organisation/domain/agent";
 import { DEFAULT_AMBIANCE, isAmbiance } from "@/features/organisation/domain/ambiance";
 import { chooseSlot, freeSlots, type FloorSlot } from "@/features/organisation/domain/floor-slot";
@@ -77,6 +80,24 @@ export class FakeOrganisationApi implements OrganisationApi {
   /** Agents qui ont des tâches à faire ou en cours côté serveur : déplacement et renvoi refusés. */
   busyAgentIds = new Set<string>();
   listOfficesCalls = 0;
+  /** Événements relayés (`relayLifecycleEvent`), dans l'ordre. */
+  readonly relayed: TaskLifecycleEvent[] = [];
+  /** Panne du relais (l'événement est tout de même enregistré dans `relayed`). */
+  relayFailure: OrganisationApiFailure | null = null;
+  /** Issue renvoyée par un relais réussi. */
+  relayOutcome: "applied" | "ignored" = "applied";
+  /** Affectations que `claimTasks` servira (dans la limite de la capacité), puis retirera. */
+  assignable: TaskAssignment[] = [];
+  /** Panne de `claimTasks` (les affectations ne sont pas consommées). */
+  claimFailure: OrganisationApiFailure | null = null;
+  /** Capacités demandées à `claimTasks`, dans l'ordre. */
+  readonly claimRequests: number[] = [];
+  /** Tâches que `reconcile` déclarera perdues. */
+  lostTaskIds: string[] = [];
+  /** Panne de `reconcile`. */
+  reconcileFailure: OrganisationApiFailure | null = null;
+  /** Listes de sessions vivantes rapportées à `reconcile`, dans l'ordre. */
+  readonly reconciled: (readonly AliveSession[])[] = [];
 
   constructor(initial: { offices?: Office[]; agents?: Agent[] } = {}) {
     this.offices = [...(initial.offices ?? [])];
@@ -256,5 +277,27 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!idle.ok) return err(refusal(idle.error));
     this.agents = this.agents.filter((agent) => agent.id !== id);
     return ok(undefined);
+  }
+
+  async relayLifecycleEvent(
+    event: TaskLifecycleEvent,
+  ): Promise<Result<{ readonly outcome: "applied" | "ignored" }, OrganisationApiFailure>> {
+    this.relayed.push(event);
+    return this.relayFailure ? err(this.relayFailure) : ok({ outcome: this.relayOutcome });
+  }
+
+  async claimTasks(
+    capacity: number,
+  ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>> {
+    this.claimRequests.push(capacity);
+    if (this.claimFailure) return err(this.claimFailure);
+    return ok(this.assignable.splice(0, capacity));
+  }
+
+  async reconcile(
+    alive: readonly AliveSession[],
+  ): Promise<Result<{ readonly lost: readonly string[] }, OrganisationApiFailure>> {
+    this.reconciled.push(alive);
+    return this.reconcileFailure ? err(this.reconcileFailure) : ok({ lost: [...this.lostTaskIds] });
   }
 }

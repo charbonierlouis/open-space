@@ -74,6 +74,14 @@ export interface TaskFilter {
 export interface TaskRepository {
   get(id: Id): Promise<Task | null>;
   getForUpdate(id: Id): Promise<Task | null>;
+  /**
+   * Sérialise les répartitions concurrentes : verrou exclusif (global, clé distincte de celui de
+   * `OfficeRepository.lockCreation`) tenu jusqu'à la fin de la transaction. « Cette tâche n'est pas
+   * réservée » se lit sur plusieurs lignes (tâches de l'agent, capacité) : un verrou de ligne ne
+   * suffit pas, deux réservations simultanées pourraient chacune voir l'agent libre. Ordre des
+   * verrous : répartition, puis lignes (tâche).
+   */
+  lockDispatch(): Promise<void>;
   /** Ordre de création ; `limit` / `offset` paginent (tout si `limit` est absent). */
   list(filter?: TaskFilter): Promise<Task[]>;
   /** Tâches `todo` + `in_progress`. */

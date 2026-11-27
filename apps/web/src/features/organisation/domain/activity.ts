@@ -16,6 +16,8 @@ export type ActivityKind =
   | "task.failed"
   | "task.rejected"
   | "task.reset"
+  | "task.lost"
+  | "task.retried"
   | "task.approved"
   | "task.reworked"
   | "task.deleted";
@@ -48,6 +50,8 @@ const LABELS: Record<ActivityKind, string> = {
   "task.failed": "Tâche en échec",
   "task.rejected": "Tâche refusée",
   "task.reset": "Tâche remise à faire",
+  "task.lost": "Session perdue",
+  "task.retried": "Tâche relancée",
   "task.approved": "Tâche approuvée",
   "task.reworked": "Tâche à reprendre",
   "task.deleted": "Tâche supprimée",

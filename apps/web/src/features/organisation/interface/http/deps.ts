@@ -1,6 +1,7 @@
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { AssignTask } from "../../application/assign-task";
 import { ChangeTaskStatus } from "../../application/change-task-status";
+import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
 import { CloseOffice } from "../../application/close-office";
 import { CreateTask } from "../../application/create-task";
 import { DeleteTask } from "../../application/delete-task";
@@ -17,6 +18,7 @@ import { ListTasks } from "../../application/list-tasks";
 import { MoveAgent } from "../../application/move-agent";
 import { OpenOffice } from "../../application/open-office";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "../../application/ports";
+import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { ReviseAgent } from "../../application/revise-agent";
 import { ReviseTask } from "../../application/revise-task";
 import { UpdateAgent } from "../../application/update-agent";
@@ -58,6 +60,10 @@ export interface OrganisationHttpDeps {
   readonly changeTaskStatus: ChangeTaskStatus;
   readonly deleteTask: DeleteTask;
   readonly applyTaskLifecycleEvent: ApplyTaskLifecycleEvent;
+  /** Réservation des tâches à envoyer au bridge (`POST /api/tasks/dispatch`). */
+  readonly claimTasksForDispatch: ClaimTasksForDispatch;
+  /** Tâches en cours dont la session a disparu (`POST /api/tasks/reconcile`). */
+  readonly reconcileRunningTasks: ReconcileRunningTasks;
   readonly listActivity: ListActivity;
 }
 
@@ -89,6 +95,8 @@ export function createOrganisationHttpDeps(
     changeTaskStatus: new ChangeTaskStatus(uow, ids, clock),
     deleteTask: new DeleteTask(uow, ids, clock),
     applyTaskLifecycleEvent: new ApplyTaskLifecycleEvent(uow, ids, clock),
+    claimTasksForDispatch: new ClaimTasksForDispatch(uow, ids, clock),
+    reconcileRunningTasks: new ReconcileRunningTasks(uow, ids, clock),
     listActivity: new ListActivity(uow),
   };
 }

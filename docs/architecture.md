@@ -143,7 +143,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Affecter une tâche               | `AssignTask` (Organisation), `agentId`                                                         | Organisation      | Choisir l'agent d'une tâche `todo` (même bureau). À ne pas confondre avec « affecter » des Sessions (`task.assign`, démarrage d'une session), appelé « lancer » côté Organisation                                                                                                                                                                                                                                                                                                                                                     |
 | Relecture / valider / reprendre  | `review`, `approve`, `rework`                                                                  | Organisation      | Une tâche terminée par l'agent attend la relecture du manager, qui la valide (`done`) ou la renvoie (`todo`)                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Remettre à faire                 | `reset`                                                                                        | Organisation      | Sortie de secours manuelle `in_progress` → `todo` quand la fin de session n'a pas été relayée (aucun onglet ouvert)                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Échec d'une tâche                | `TaskFailure` (`failed` \| `rejected`)                                                         | Organisation      | Dernière raison pour laquelle une tâche est (re)venue ou restée en `todo` : `task.failed` ou `task.rejected` relayé ; effacé au démarrage suivant                                                                                                                                                                                                                                                                                                                                                                                     |
+| Échec d'une tâche                | `TaskFailure` (`failed` \| `rejected` \| `lost`)                                               | Organisation      | Dernière raison pour laquelle une tâche est (re)venue ou restée en `todo` : `task.failed` ou `task.rejected` relayé ; effacé au démarrage suivant                                                                                                                                                                                                                                                                                                                                                                                     |
 | Événement de cycle de vie        | `TaskLifecycleEvent`, `ApplyTaskLifecycleEvent`                                                | Organisation      | Traduction domaine de `task.started` / `task.completed` / `task.failed` / `task.rejected`, relayée par le navigateur ; appliquée de façon idempotente (`applied` / `ignored`)                                                                                                                                                                                                                                                                                                                                                         |
 | Journal d'activité / entrée      | `ActivityLog`, `ActivityEntry`, `ActivityKind`                                                 | Organisation      | Historique append-only des faits métier de l'Organisation (recrutement, création, démarrage, fin…). Distinct de l'activité temps réel d'un agent (`AgentActivity`, Sessions), qui n'est pas stockée                                                                                                                                                                                                                                                                                                                                   |
 | Unité de travail                 | `OrganisationUnitOfWork`                                                                       | Organisation      | Transaction applicative : toutes les lectures verrouillées et écritures d'un cas d'usage sont validées ensemble ou pas du tout                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -521,11 +521,14 @@ type Agent = Readonly<Omit<SharedAgent, "allowedTools">> & {
 } & Timestamps;
 type TaskFailure =
   | { kind: "failed"; reason: TaskFailureReason; message: string } // task.failed
-  | { kind: "rejected"; reason: TaskRejectionReason; message: string }; // task.rejected
+  | { kind: "rejected"; reason: TaskRejectionReason; message: string } // task.rejected
+  | { kind: "lost"; message: string }; // session perdue (réconciliation, #56)
+type TaskAttempt = { readonly id: Id; readonly claimedAt: number }; // réservée puis adoptée au démarrage
 type Task = Readonly<SharedTask> &
   Timestamps & {
     readonly resultTruncated: boolean;
     readonly failure: TaskFailure | null;
+    readonly attempt: TaskAttempt | null; // colonnes attempt_id / attempt_claimed_at (#56)
     readonly usage: TaskUsage | null; // consommation de la dernière session terminée
   };
 type ActivityEntry = {
@@ -570,28 +573,41 @@ après normalisation) :
 **Machine à états d'une tâche** (`in_progress` n'est jamais posé à la main : seul le bridge sait
 qu'une session a démarré) :
 
-| Action                               | De            | Vers          | Garde                                      | Effet                                                                                                        | Source                  |
-| ------------------------------------ | ------------- | ------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| `start(agentId)`                     | `todo`        | `in_progress` | `task.agentId` non nul et égal à `agentId` | efface `failure`, `result`, `resultTruncated`, `usage`                                                       | `task.started` relayé   |
-| `complete(result, truncated, usage)` | `in_progress` | `review`      | même agent                                 | `result`, `usage`                                                                                            | `task.completed` relayé |
-| `fail(reason, message, usage?)`      | `in_progress` | `todo`        | même agent                                 | `failure = { kind: "failed" … }`, `usage`                                                                    | `task.failed` relayé    |
-| `reject(reason, message)`            | `todo`        | `todo`        | même agent                                 | `failure = { kind: "rejected" … }` (un second refus de même contenu est accepté et journalisé)               | `task.rejected` relayé  |
-| `approve`                            | `review`      | `done`        | —                                          | —                                                                                                            | utilisateur             |
-| `rework`                             | `review`      | `todo`        | —                                          | `result` conservé (retour du manager), effacé au démarrage ; tâche désaffectée si l'agent a changé de bureau | utilisateur             |
-| `reset`                              | `in_progress` | `todo`        | —                                          | sortie de secours si la fin de session n'a pas été relayée                                                   | utilisateur             |
+| Action                               | De                               | Vers          | Garde                                                     | Effet                                                                                                        | Source                  |
+| ------------------------------------ | -------------------------------- | ------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| `claim(attemptId)`                   | `todo`                           | `todo`        | agent affecté, pas de réservation active                  | `attempt = { id, claimedAt: now }` (réservation de 30 s, `DISPATCH_LEASE_MS`)                                | `ClaimTasksForDispatch` |
+| `start(agentId, attemptId)`          | `todo`                           | `in_progress` | `task.agentId` non nul et égal à `agentId`                | efface `failure`, `result`, `resultTruncated`, `usage` ; **adopte** `attemptId` (`claimedAt = now`)          | `task.started` relayé   |
+| `complete(attemptId, result, …)`     | `in_progress` ou `todo` réservée | `review`      | même agent, `attempt.id === attemptId`                    | `result`, `usage`, `attempt = null`                                                                          | `task.completed` relayé |
+| `fail(attemptId, reason, …)`         | `in_progress` ou `todo` réservée | `todo`        | même agent, `attempt.id === attemptId`                    | `failure = { kind: "failed" … }`, `usage`, `attempt = null`                                                  | `task.failed` relayé    |
+| `reject(attemptId, reason, message)` | `todo`                           | `todo`        | même agent, `attempt.id === attemptId`                    | `attempt = null` ; `failure = { kind: "rejected" … }` sauf `task_already_running` (aucun motif)              | `task.rejected` relayé  |
+| `lose`                               | `in_progress`                    | `todo`        | —                                                         | `failure = { kind: "lost" … }`, `attempt = null`                                                             | `ReconcileRunningTasks` |
+| `retry`                              | `todo`                           | `todo`        | `failure` bloquant (`failed`, `lost`, refus non passager) | efface `failure` (la tâche redevient répartissable)                                                          | utilisateur             |
+| `approve`                            | `review`                         | `done`        | —                                                         | —                                                                                                            | utilisateur             |
+| `rework`                             | `review`                         | `todo`        | —                                                         | `result` conservé (retour du manager), effacé au démarrage ; tâche désaffectée si l'agent a changé de bureau | utilisateur             |
+| `reset`                              | `in_progress`                    | `todo`        | —                                                         | sortie de secours si la fin de session n'a pas été relayée ; `attempt = null`                                | utilisateur             |
 
 `done` est terminal. **Idempotence** : `applyTaskLifecycleEvent(task, event, now)` renvoie
 `{ outcome: "applied", task, entry }` ou `{ outcome: "ignored" }` ; un événement dont la garde ne
-tient pas (doublon d'un autre onglet, tâche remise à faire entre-temps, agent différent) est
-**ignoré sans erreur ni écriture**. Exception : un second `task.rejected` de même contenu est
-**appliqué et journalisé** (voir « Limite d'idempotence »). Les actions de l'utilisateur, elles,
-renvoient `invalid_transition` (409) hors de leur ligne.
+tient pas (doublon d'un autre onglet, tâche remise à faire entre-temps, agent différent, **autre
+tentative** : fin d'une exécution ancienne rejouée) est **ignoré sans erreur ni écriture**. Les
+actions de l'utilisateur, elles, renvoient `invalid_transition` (409) hors de leur ligne.
+
+**Répartition (#56)** : `domain/dispatch.ts` (règles pures). `selectDispatchable(tasks, agents,
+offices, capacity, now)` choisit les tâches `todo` avec agent du bureau, sans réservation active
+(`isClaimLive`), dont l'agent est libre (aucune tâche en cours ni réservation active) et dont le motif
+est absent ou passager (`agent_busy`, `capacity_reached`) ; une tâche par agent (la plus ancienne),
+au plus `capacity − en cours − réservations actives`. Un échec `failed`, `lost` ou un refus définitif
+exige un `retry`. `ClaimTasksForDispatch` réserve sous `tasks.lockDispatch()` (verrou consultatif,
+clé distincte de `lockCreation`), puis verrouille et revalide chaque tâche ; `ReconcileRunningTasks`
+déclare perdue (`loseTask`, journal `task.lost`) toute tâche en cours absente de `alive` et réservée
+depuis plus de `RECONCILE_GRACE_MS` (10 s, horloge du serveur). Routes : `POST /api/tasks/dispatch`,
+`POST /api/tasks/reconcile`, transition `retry`.
 
 **Journal d'activité** : append-only, écrit **par les cas d'usage**, dans la même unité de travail
 que le changement d'état qu'il décrit (jamais par un client) : un doublon ignoré n'écrit donc
 rien. `ActivityKind` = `office.opened` | `office.closed` | `agent.hired` | `agent.moved` |
 `agent.dismissed` | `task.created` | `task.assigned` | `task.unassigned` | `task.started` |
-`task.completed` | `task.failed` | `task.rejected` | `task.reset` | `task.approved` |
+`task.completed` | `task.failed` | `task.rejected` | `task.reset` | `task.lost` | `task.retried` | `task.approved` |
 `task.reworked` | `task.deleted`. Un déplacement d'agent écrit une entrée `agent.moved` par bureau
 concerné (départ rattaché au bureau source, arrivée au bureau cible, dates `now` et `now + 1`), pour
 qu'il figure dans le journal des deux ; l'entrée d'un `rework` qui désaffecte la tâche porte l'agent
@@ -717,9 +733,11 @@ Cas d'usage (classes à méthode `execute`, comme `bridge-connection`), tous ren
 | `ListTasks`, `GetTask`     | filtre / `taskId`                                            | —                                                                                                                                                                               | —                                                                                                                     |
 | `UpdateTask`               | `taskId`, `{ title?, description? }`                         | `task_not_editable` hors `todo`                                                                                                                                                 | —                                                                                                                     |
 | `AssignTask`               | `taskId`, `agentId \| null`                                  | `todo` seulement ; agent du même bureau                                                                                                                                         | `task.assigned` / `task.unassigned`                                                                                   |
-| `ChangeTaskStatus`         | `taskId`, `"approve" \| "rework" \| "reset"`                 | machine à états ; `rework` : bureau, agent puis tâche, désaffectation si l'agent a changé de bureau (l'entrée de journal porte alors l'agent d'avant)                           | `task.approved` / `task.reworked` / `task.reset`                                                                      |
+| `ChangeTaskStatus`         | `taskId`, `"approve" \| "rework" \| "reset" \| "retry"`      | machine à états ; `rework` : bureau, agent puis tâche, désaffectation si l'agent a changé de bureau (l'entrée de journal porte alors l'agent d'avant)                           | `task.approved` / `task.reworked` / `task.reset`                                                                      |
 | `DeleteTask`               | `taskId`                                                     | `task_in_progress`                                                                                                                                                              | `task.deleted`                                                                                                        |
 | `ApplyTaskLifecycleEvent`  | `TaskLifecycleEvent`                                         | machine à états, idempotente ; `started` : bureau, agent puis tâche verrouillés, ignoré s'il a quitté le bureau ; tâche inconnue → `not_found`                                  | `task.started` / `completed` / `failed` / `rejected` si appliqué                                                      |
+| `ClaimTasksForDispatch`    | `capacity`                                                   | sous `lockDispatch` ; `selectDispatchable` puis tâche verrouillée et revalidée ; réserve (`attempt`)                                                                            | — (aucune entrée)                                                                                                     |
+| `ReconcileRunningTasks`    | `{ alive: { taskId, attemptId }[] }`                         | tâche en cours absente de `alive` et réservée depuis plus de 10 s : `loseTask` (tâche verrouillée, réévaluée)                                                                   | `task.lost`                                                                                                           |
 | `ListActivity`             | `{ officeId?, agentId?, taskId?, before?, limit ≤ 100 }`     | —                                                                                                                                                                               | —                                                                                                                     |
 | `SeedOrganisation`         | —                                                            | sans effet si un bureau existe déjà (idempotent) ; passe par `OpenOffice` / `HireAgent` dans UNE unité de travail (tout ou rien), sous le verrou de création de bureau          | via ces cas d'usage                                                                                                   |
 
@@ -877,20 +895,14 @@ bridge ──task.completed──▶ onglet A ──POST /api/bridge-events─�
   faite et est ignoré (200 `ignored`). Le journal étant écrit dans la même transaction, il n'a pas
   de doublon. Aucune élection d'onglet, aucun identifiant d'événement : pas de changement de
   protocole.
-- **Limite d'idempotence (connue)** : elle repose sur l'**état** de la tâche, pas sur l'identité de
-  l'événement. Une session courte (`started` puis `failed`, la tâche revenant à `todo`) relayée en
-  retard par un second onglet est **réappliquée** : la tâche repasse `in_progress` puis `todo` et le
-  journal compte des doublons (`task.started`, `task.failed`). Le comportement est figé par le test
-  « limite connue » de `apply-task-lifecycle-event.test.ts`. Pistes pour #8 / #11 : (a) un seul
-  onglet relaie (Web Locks API ou `BroadcastChannel` pour élire le relayeur), sans toucher au
-  protocole ; (b) un identifiant de tentative (session) dans les événements `task.*`, dédupliqué
-  côté serveur, via `/protocol-change` (`PROTOCOL_VERSION` + 1).
-  **Refus répétés** : un second `task.rejected` de même contenu (même agent, même motif, même
-  message) est **accepté et journalisé** : sans identifiant de tentative, il ne se distingue pas
-  d'une relance légitime refusée pour la même raison (l'ignorer faisait perdre une tentative réelle
-  du journal). Limite connue, de même nature : le doublon de relais multi-onglets d'un même refus est
-  donc journalisé deux fois (`task.rejected` ×2, la tâche reste `todo` avec le même `failure`, sans
-  autre effet). Même remède que ci-dessus (élection du relayeur ou identifiant de tentative).
+- **Idempotence par tentative (#56)** : chaque `task.assign` porte un `attemptId` généré par le
+  serveur à la réservation (`ClaimTasksForDispatch`) ; le bridge le renvoie dans `task.started` /
+  `task.rejected` / `task.completed` / `task.failed`. Une fin n'est appliquée que si
+  `task.attempt.id === attemptId` (puis la tentative est effacée) : le doublon d'un autre onglet et
+  la fin d'une exécution ancienne rejouée sont ignorés, de même qu'un second relais du même refus.
+  `task.started` adopte l'`attemptId` reçu. Limite restante : un `task.started` relayé en retard
+  (tâche de nouveau à faire) est indistinguable d'un vrai démarrage et est réappliqué ; figée par le
+  test « limite connue » de `apply-task-lifecycle-event.test.ts`.
 - **Limites assumées** (à afficher dans l'UI plus tard) : (1) aucun onglet ouvert pendant une fin
   de session ⇒ événement perdu (le bridge ne rejoue pas les événements de tâche) ⇒ tâche bloquée en
   `in_progress` ⇒ action `reset` ; (2) un doublon retardé d'une session précédente peut terminer la

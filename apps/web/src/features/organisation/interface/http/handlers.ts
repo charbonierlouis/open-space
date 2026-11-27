@@ -2,7 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { z } from "zod";
 import type { OrganisationError } from "../../domain/errors";
 import type { Result } from "../../domain/result";
-import { activityDto, agentDto, officeDto, slotDto, taskDto } from "./dto";
+import { activityDto, agentDto, assignmentDto, officeDto, slotDto, taskDto } from "./dto";
 import type { OrganisationHttpDeps } from "./deps";
 import { apiError, jsonResponse, organisationErrorResponse } from "./errors";
 import { guardRequest } from "./guards";
@@ -19,9 +19,11 @@ import {
   agentCreateSchema,
   agentUpdateSchema,
   agentsQuerySchema,
+  dispatchSchema,
   officeCreateSchema,
   officeUpdateSchema,
   parseId,
+  reconcileSchema,
   taskCreateSchema,
   taskTransitionSchema,
   taskUpdateSchema,
@@ -294,6 +296,34 @@ export const transitionTask = (
     if (!body.ok) return body.response;
     return respond(await deps.changeTaskStatus.execute(id.value, body.value.action), (task) =>
       jsonResponse(200, { task: taskDto(task) }),
+    );
+  });
+
+// --- Répartition et réconciliation (#56) ---------------------------------------------------------
+
+/**
+ * `POST /api/tasks/dispatch` : réserve au plus `capacity` tâches à envoyer au bridge (une par agent)
+ * et renvoie leurs affectations au format de `task.assign`. Route statique, avant `[taskId]`.
+ */
+export const dispatchTasks = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const body = await validateBody(request, dispatchSchema);
+    if (!body.ok) return body.response;
+    return respond(await deps.claimTasksForDispatch.execute(body.value.capacity), (assignments) =>
+      jsonResponse(200, { assignments: assignments.map(assignmentDto) }),
+    );
+  });
+
+/**
+ * `POST /api/tasks/reconcile` : le navigateur rapporte les sessions vivantes du bridge ; les tâches
+ * en cours qui n'y figurent plus (délai de grâce passé) sont déclarées perdues.
+ */
+export const reconcileTasks = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const body = await validateBody(request, reconcileSchema);
+    if (!body.ok) return body.response;
+    return respond(await deps.reconcileRunningTasks.execute(body.value), ({ lost }) =>
+      jsonResponse(200, { lost }),
     );
   });
 

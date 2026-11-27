@@ -1,0 +1,105 @@
+import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { Agent } from "./agent";
+import type { Office } from "./office";
+import { isBlockingFailure, isClaimLive, type Task } from "./task";
+
+// Règles de répartition (pures) : quelles tâches à faire partent vers le bridge, dans quelle limite.
+// La répartition est pilotée par le navigateur (le bridge est local) ; le serveur réserve et décide.
+
+/** Plus ancienne d'abord (`createdAt`, puis `id`) : ordre stable, indépendant de l'ordre d'entrée. */
+const byAge = (a: Task, b: Task): number =>
+  a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * Tâches à envoyer au bridge, dans l'ordre. Une tâche est choisie si elle est `todo` avec un agent
+ * présent dans le bureau (existant) de la tâche, sans réservation active, que son agent est libre
+ * (aucune tâche en cours, aucune réservation active) et qu'elle n'a pas de motif bloquant (échec,
+ * session perdue, refus définitif : il faut un `retry`). Bornes : une tâche par agent (la plus
+ * ancienne) et au plus `capacity − tâches en cours − réservations actives`.
+ */
+export function selectDispatchable(
+  tasks: readonly Task[],
+  agents: readonly Pick<Agent, "id" | "officeId">[],
+  offices: readonly Pick<Office, "id">[],
+  capacity: number,
+  now: number,
+): Task[] {
+  const running = tasks.filter((task) => task.status === "in_progress");
+  const claimed = tasks.filter((task) => task.status === "todo" && isClaimLive(task, now));
+  const budget = capacity - running.length - claimed.length;
+  if (budget <= 0) return [];
+
+  const busyAgents = new Set<Id>();
+  for (const task of [...running, ...claimed]) {
+    if (task.agentId !== null) busyAgents.add(task.agentId);
+  }
+  const officeIds = new Set(offices.map((office) => office.id));
+  const agentOffice = new Map(agents.map((agent) => [agent.id, agent.officeId]));
+
+  const eligible = tasks
+    .filter(
+      (task) =>
+        task.status === "todo" &&
+        task.agentId !== null &&
+        !busyAgents.has(task.agentId) &&
+        !isClaimLive(task, now) &&
+        officeIds.has(task.officeId) &&
+        agentOffice.get(task.agentId) === task.officeId &&
+        (task.failure === null || !isBlockingFailure(task.failure)),
+    )
+    .sort(byAge);
+
+  const oldestPerAgent = new Map<Id, Task>();
+  for (const task of eligible) {
+    if (task.agentId !== null && !oldestPerAgent.has(task.agentId)) {
+      oldestPerAgent.set(task.agentId, task);
+    }
+  }
+  return [...oldestPerAgent.values()].sort(byAge).slice(0, budget);
+}
+
+/** Prompt envoyé à l'agent : le titre, puis (si elle n'est pas vide) une ligne vide et la description. */
+export function taskPrompt(task: Pick<Task, "title" | "description">): string {
+  return task.description.trim() === "" ? task.title : `${task.title}\n\n${task.description}`;
+}
+
+/**
+ * Ce que le bridge reçoit pour démarrer une tâche. Même forme que `task.assign` du protocole (sans
+ * `type`) : l'interface HTTP le vérifie à la compilation, le domaine n'importe pas les contrats.
+ */
+export interface TaskAssignment {
+  readonly taskId: Id;
+  readonly attemptId: Id;
+  readonly agent: {
+    readonly id: Id;
+    readonly name: string;
+    readonly systemPrompt: string;
+    readonly allowedTools: string[];
+    readonly toolApproval: ToolApprovalPolicy;
+    readonly model: string;
+  };
+  readonly workingDirectory: string;
+  readonly prompt: string;
+}
+
+export function toTaskAssignment(
+  task: Task,
+  agent: Agent,
+  office: Pick<Office, "workingDirectory">,
+  attemptId: Id,
+): TaskAssignment {
+  return {
+    taskId: task.id,
+    attemptId,
+    agent: {
+      id: agent.id,
+      name: agent.name,
+      systemPrompt: agent.systemPrompt,
+      allowedTools: [...agent.allowedTools],
+      toolApproval: agent.toolApproval,
+      model: agent.model,
+    },
+    workingDirectory: office.workingDirectory,
+    prompt: taskPrompt(task),
+  };
+}
