@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { DirectoryEntry } from "../domain/workspace/project-listing";
+import type { LinkTarget, ListedEntry } from "../domain/workspace/project-listing";
 import type { WorkspaceFileSystem } from "../application/ports/workspace-file-system";
 
 /**
@@ -83,21 +83,19 @@ export class InMemoryWorkspaceFileSystem implements WorkspaceFileSystem {
     this.addDir(p);
   }
 
-  listEntries(p: string, limit: number): { entries: DirectoryEntry[]; complete: boolean } | null {
+  resolveLink(directory: string, name: string): LinkTarget {
+    const realPath = this.realPath(path.posix.join(directory, name));
+    return { realPath, targetIsDirectory: realPath !== null && this.dirs.has(realPath) };
+  }
+
+  listEntries(p: string, limit: number): { entries: ListedEntry[]; complete: boolean } | null {
     if (!this.dirs.has(p)) return null;
-    const children: DirectoryEntry[] = [];
+    const children: ListedEntry[] = [];
     for (const child of [...this.dirs, ...this.files, ...this.links.keys()]) {
       if (child === p || path.posix.dirname(child) !== p) continue;
       const name = path.posix.basename(child);
-      if (this.links.has(child)) {
-        const realPath = this.realPath(child);
-        children.push({
-          kind: "link",
-          name,
-          realPath,
-          targetIsDirectory: realPath !== null && this.dirs.has(realPath),
-        });
-      } else if (this.dirs.has(child)) children.push({ kind: "directory", name });
+      if (this.links.has(child)) children.push({ kind: "link", name });
+      else if (this.dirs.has(child)) children.push({ kind: "directory", name });
       else children.push({ kind: "other", name });
     }
     return { entries: children.slice(0, limit), complete: children.length <= limit };

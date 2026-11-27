@@ -84,7 +84,10 @@ describe("NodeWorkspaceFileSystem", () => {
         realPath: path.join(root, "projet"),
         targetIsDirectory: true,
       });
-      expect(fs.resolveLink(root, "externe")).toEqual({ realPath: outside, targetIsDirectory: true });
+      expect(fs.resolveLink(root, "externe")).toEqual({
+        realPath: outside,
+        targetIsDirectory: true,
+      });
       expect(fs.resolveLink(root, "pendant")).toEqual({ realPath: null, targetIsDirectory: false });
       expect(fs.resolveLink(root, "vers-fichier")).toEqual({
         realPath: path.join(root, "notes.txt"),

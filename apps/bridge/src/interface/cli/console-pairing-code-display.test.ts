@@ -43,7 +43,9 @@ describe("ConsolePairingCodeDisplay", () => {
 describe("ConsolePairingCodeDisplay (sortie par défaut)", () => {
   it("écrit sur la sortie standard du terminal, sans passer par aucun Logger", () => {
     const written: string[] = [];
-    const spy = vi.spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array) => {
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation(((
+      chunk: string | Uint8Array,
+    ) => {
       written.push(String(chunk));
       return true;
     }) as typeof process.stdout.write);

@@ -1,4 +1,9 @@
-import { MAX_SCANNED_ENTRIES, selectProjects } from "../domain/workspace/project-listing";
+import {
+  isListableName,
+  MAX_SCANNED_ENTRIES,
+  selectProjects,
+  type DirectoryEntry,
+} from "../domain/workspace/project-listing";
 import type { Logger } from "./ports/logger";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 
@@ -30,6 +35,12 @@ export class ListProjects {
     }
     // Chemins réels, donc normalisés : un chemin Windows n'utilise que des antislashs.
     const separator = root.includes("\\") && !root.includes("/") ? "\\" : "/";
-    return selectProjects(root, listing.entries, listing.complete, separator);
+    // Les liens ne sont résolus (coût disque) qu'après le filtre de nom : un nom exclu ne l'est jamais.
+    const entries: DirectoryEntry[] = listing.entries.map((entry) => {
+      if (entry.kind !== "link") return { kind: entry.kind, name: entry.name };
+      if (!isListableName(entry.name)) return { kind: "other", name: entry.name };
+      return { kind: "link", name: entry.name, ...this.fs.resolveLink(root, entry.name) };
+    });
+    return selectProjects(root, entries, listing.complete, separator);
   }
 }

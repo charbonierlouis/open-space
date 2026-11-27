@@ -25,7 +25,10 @@ describe("loadConfig", () => {
   });
 
   it("lit le port et le token depuis l'environnement", () => {
-    const config = loadConfig({ OPEN_SPACE_BRIDGE_PORT: "5000", OPEN_SPACE_BRIDGE_TOKEN: " abcdefghijklmnop " });
+    const config = loadConfig({
+      OPEN_SPACE_BRIDGE_PORT: "5000",
+      OPEN_SPACE_BRIDGE_TOKEN: " abcdefghijklmnop ",
+    });
     expect(config.port).toBe(5000);
     expect(config.token).toBe("abcdefghijklmnop");
   });

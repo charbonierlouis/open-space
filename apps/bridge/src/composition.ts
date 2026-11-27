@@ -68,10 +68,8 @@ export async function composeBridge(
     secrets: pairingSecrets,
     display:
       options.pairingDisplay ??
-      new ConsolePairingCodeDisplay({
-        print: (line) => logger.info(line),
-        now: () => clock.now(),
-      }),
+      // Sortie standard du terminal, volontairement hors `Logger` (le code ne doit jamais y passer).
+      new ConsolePairingCodeDisplay({ now: () => clock.now() }),
     clock,
     scheduler,
   });
@@ -107,7 +105,10 @@ export async function composeBridge(
     logger,
     scheduler,
     clock,
-    shutdown: () => core.shutdown.execute(),
+    shutdown: () => {
+      rotation.stop();
+      return core.shutdown.execute();
+    },
   });
   options.onListening?.(live.server);
   rotation.start();

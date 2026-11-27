@@ -20,6 +20,7 @@ export interface RotatePairingCodeDeps {
 export class RotatePairingCode {
   private cancelTimer: (() => void) | null = null;
   private lockAnnounced = false;
+  private stopped = false;
 
   constructor(private readonly deps: RotatePairingCodeDeps) {}
 
@@ -30,6 +31,7 @@ export class RotatePairingCode {
 
   /** À appeler après chaque essai d'appairage compté par le guichet. */
   afterAttempt(verdict: PairingCodeVerdict): void {
+    if (this.stopped) return;
     if (verdict === "paired") {
       this.rotate();
       return;
@@ -39,7 +41,15 @@ export class RotatePairingCode {
     }
   }
 
+  /** Arrête la rotation : minuterie annulée, plus aucun code émis ni affiché. Irréversible. */
+  stop(): void {
+    this.stopped = true;
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+  }
+
   private rotate(): void {
+    if (this.stopped) return;
     const { desk, secrets, display, clock, scheduler } = this.deps;
     this.cancelTimer?.();
     const now = clock.now();

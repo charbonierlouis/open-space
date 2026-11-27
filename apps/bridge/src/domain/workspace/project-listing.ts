@@ -19,6 +19,18 @@ export type DirectoryEntry =
     }
   | { kind: "other"; name: string };
 
+/** Entrée directe telle que listée, avant résolution des liens (aucun accès à leur cible). */
+export interface ListedEntry {
+  kind: "directory" | "link" | "other";
+  name: string;
+}
+
+/** Cible d'un lien : chemin réel (`null` si pendant) et nature. */
+export interface LinkTarget {
+  realPath: string | null;
+  targetIsDirectory: boolean;
+}
+
 export interface ProjectSelection {
   names: string[];
   /** Vrai si des projets ont été laissés de côté (lecture incomplète, trop d'entrées ou de noms). */
@@ -41,7 +53,7 @@ function isForbiddenCharacter(code: number): boolean {
  * Nom utilisable tel quel comme `workingDirectory` : exclu (jamais neutralisé, sinon il ne désignerait
  * plus le dossier) s'il est caché, ambigu à l'affichage ou trop long.
  */
-function isListableName(name: string): boolean {
+export function isListableName(name: string): boolean {
   return (
     name.length > 0 &&
     name.length <= MAX_PROJECT_NAME_LENGTH &&

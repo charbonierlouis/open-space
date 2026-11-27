@@ -1,4 +1,4 @@
-import type { DirectoryEntry } from "../../domain/workspace/project-listing";
+import type { LinkTarget, ListedEntry } from "../../domain/workspace/project-listing";
 
 /**
  * Accès au disque pour l'espace de travail. **Synchrone** volontairement : la vérification d'un
@@ -19,8 +19,10 @@ export interface WorkspaceFileSystem {
   ensureDirectory(path: string): void;
   /**
    * Entrées **directes** d'un dossier (sans récursion), au plus `limit` ; `complete` est faux s'il
-   * en reste. Un lien est décrit par son chemin réel (`null` s'il est pendant) et la nature de sa
-   * cible. `null` si le dossier est absent ou illisible.
+   * en reste. Un lien n'est **pas** résolu (coût) : voir `resolveLink`. `null` si le dossier est
+   * absent ou illisible.
    */
-  listEntries(path: string, limit: number): { entries: DirectoryEntry[]; complete: boolean } | null;
+  listEntries(path: string, limit: number): { entries: ListedEntry[]; complete: boolean } | null;
+  /** Résout le lien `name` du dossier `directory` : chemin réel et nature de la cible. */
+  resolveLink(directory: string, name: string): LinkTarget;
 }
