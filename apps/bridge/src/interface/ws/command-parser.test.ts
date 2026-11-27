@@ -281,3 +281,19 @@ describe("parseAppCommand : app.pair", () => {
     expect(parseAppCommand(JSON.stringify(message)).ok).toBe(false);
   });
 });
+
+describe("parseAppCommand : projects.list", () => {
+  it("accepte la commande sans champ", () => {
+    expect(parseAppCommand('{"type":"projects.list"}')).toEqual({
+      ok: true,
+      command: { kind: "listProjects" },
+    });
+  });
+
+  it("ignore les champs superflus (rien d'une commande n'est relayé)", () => {
+    expect(parseAppCommand('{"type":"projects.list","path":"/etc"}')).toEqual({
+      ok: true,
+      command: { kind: "listProjects" },
+    });
+  });
+});

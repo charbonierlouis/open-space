@@ -1,6 +1,15 @@
-import { MAX_PERMISSION_MESSAGE_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
+import {
+  MAX_LISTED_PROJECTS,
+  MAX_PERMISSION_MESSAGE_LENGTH,
+  MAX_PROJECT_NAME_LENGTH,
+  type BridgeEvent,
+} from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
 import type { AssignTaskCommand } from "../../application/assign-task";
+import {
+  MAX_LISTED_PROJECTS as DOMAIN_MAX_LISTED_PROJECTS,
+  MAX_PROJECT_NAME_LENGTH as DOMAIN_MAX_PROJECT_NAME_LENGTH,
+} from "../../domain/workspace/project-listing";
 import { CommandDispatcher } from "./command-dispatcher";
 import type { ParsedCommand } from "./command-parser";
 
@@ -18,7 +27,10 @@ const ASSIGN: AssignTaskCommand = {
   },
 };
 
-function setup(respondResult = true) {
+function setup(
+  respondResult = true,
+  listing: { names: string[]; truncated: boolean } = { names: [], truncated: false },
+) {
   const calls: unknown[][] = [];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
@@ -28,6 +40,12 @@ function setup(respondResult = true) {
       execute: (requestId, allow, message) => {
         calls.push(["respond", requestId, allow, message]);
         return respondResult;
+      },
+    },
+    listProjects: {
+      execute: () => {
+        calls.push(["listProjects"]);
+        return listing;
       },
     },
   });
@@ -87,6 +105,20 @@ describe("CommandDispatcher", () => {
     dispatch({ kind: "hello", protocolVersion: 3, token: "t" });
     expect(calls).toEqual([]);
     expect(replies).toEqual([{ type: "error", message: "déjà authentifié" }]);
+  });
+
+  it("projects.list : répond projects.listed à l'émetteur seul, sans rien exécuter d'autre", () => {
+    const { calls, replies, dispatch } = setup(true, { names: ["alpha", "beta"], truncated: true });
+    dispatch({ kind: "listProjects" });
+    expect(calls).toEqual([["listProjects"]]);
+    expect(replies).toEqual([
+      { type: "projects.listed", projects: [{ name: "alpha" }, { name: "beta" }], truncated: true },
+    ]);
+  });
+
+  it("les bornes du domaine (liste, longueur d'un nom) égalent celles du protocole", () => {
+    expect(MAX_LISTED_PROJECTS).toBe(DOMAIN_MAX_LISTED_PROJECTS);
+    expect(MAX_PROJECT_NAME_LENGTH).toBe(DOMAIN_MAX_PROJECT_NAME_LENGTH);
   });
 
   it("app.pair après l'authentification : erreur « déjà authentifié »", () => {

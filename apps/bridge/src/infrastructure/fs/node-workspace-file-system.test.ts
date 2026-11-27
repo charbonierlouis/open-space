@@ -44,4 +44,75 @@ describe("NodeWorkspaceFileSystem", () => {
     expect(fs.isDirectory(target)).toBe(true);
     expect(() => fs.ensureDirectory(path.join(base, "dir", "f.txt", "x"))).toThrow();
   });
+
+  describe("listEntries", () => {
+    const byName = (entries: ReturnType<typeof fs.listEntries>) =>
+      Object.fromEntries((entries?.entries ?? []).map((e) => [e.name, e]));
+
+    it("décrit dossiers, fichiers et liens (cible réelle et nature de la cible)", () => {
+      const outside = path.join(base, "dehors");
+      mkdirSync(outside);
+      const root = path.join(base, "racine");
+      mkdirSync(path.join(root, "projet", "src"), { recursive: true });
+      mkdirSync(path.join(root, ".cache"));
+      writeFileSync(path.join(root, "notes.txt"), "x");
+      symlinkSync(path.join(root, "projet"), path.join(root, "interne"));
+      symlinkSync(outside, path.join(root, "externe"));
+      symlinkSync(path.join(root, "absent"), path.join(root, "pendant"));
+      symlinkSync(path.join(root, "notes.txt"), path.join(root, "vers-fichier"));
+
+      const result = fs.listEntries(root, 100);
+
+      expect(result?.complete).toBe(true);
+      expect(byName(result)).toEqual({
+        projet: { kind: "directory", name: "projet" },
+        ".cache": { kind: "directory", name: ".cache" },
+        "notes.txt": { kind: "other", name: "notes.txt" },
+        interne: {
+          kind: "link",
+          name: "interne",
+          realPath: path.join(root, "projet"),
+          targetIsDirectory: true,
+        },
+        externe: { kind: "link", name: "externe", realPath: outside, targetIsDirectory: true },
+        pendant: { kind: "link", name: "pendant", realPath: null, targetIsDirectory: false },
+        "vers-fichier": {
+          kind: "link",
+          name: "vers-fichier",
+          realPath: path.join(root, "notes.txt"),
+          targetIsDirectory: false,
+        },
+      });
+    });
+
+    it("n'est pas récursif", () => {
+      const names = fs.listEntries(base, 100)?.entries.map((e) => e.name) ?? [];
+      expect(names).not.toContain("f.txt");
+      expect(names).toContain("dir");
+    });
+
+    it("lit au plus `limit` entrées et signale une lecture incomplète", () => {
+      const root = path.join(base, "beaucoup");
+      mkdirSync(root);
+      for (let i = 0; i < 5; i++) mkdirSync(path.join(root, `d${i}`));
+      const partial = fs.listEntries(root, 3);
+      expect(partial?.entries).toHaveLength(3);
+      expect(partial?.complete).toBe(false);
+      const exact = fs.listEntries(root, 5);
+      expect(exact?.entries).toHaveLength(5);
+      expect(exact?.complete).toBe(true);
+      expect(fs.listEntries(root, 6)?.complete).toBe(true);
+    });
+
+    it("un dossier vide est complet", () => {
+      const root = path.join(base, "vide");
+      mkdirSync(root);
+      expect(fs.listEntries(root, 10)).toEqual({ entries: [], complete: true });
+    });
+
+    it("renvoie null pour un dossier absent ou un fichier", () => {
+      expect(fs.listEntries(path.join(base, "absent"), 10)).toBeNull();
+      expect(fs.listEntries(path.join(base, "dir", "f.txt"), 10)).toBeNull();
+    });
+  });
 });
