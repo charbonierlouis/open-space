@@ -102,3 +102,36 @@ describe("HireFromCatalogue", () => {
     });
   });
 });
+
+describe("HireFromCatalogue : profil créé par vous (#13)", () => {
+  it("embauche un profil personnel avec ses consignes et ses seuls outils de lecture auto-approuvés", async () => {
+    const { api, hire } = setup();
+    const created = await api.createCustomProfile({
+      name: "Léa",
+      jobTitle: "Relectrice de textes",
+      instructions: "Tu relis les textes.",
+      capabilities: ["read", "commands"],
+      speed: "fast",
+      color: "#3b82f6",
+    });
+    if (!created.ok) throw new Error("création attendue");
+    const result = await hire.execute({ profileId: created.value.id, office, agents: api.agents });
+    expect(api.hired[0]).toMatchObject({
+      name: "Léa",
+      systemPrompt: "Tu relis les textes.",
+      allowedTools: ["Read", "Glob", "Grep", "LS"],
+      toolApproval: "ask_always",
+      model: "haiku",
+      officeId: "o1",
+    });
+    expect(result.ok && result.value.name).toBe("Léa");
+  });
+
+  it("profil inconnu même après lecture du catalogue personnel", async () => {
+    const { api, hire } = setup();
+    expect(await hire.execute({ profileId: "nope", office, agents: api.agents })).toEqual({
+      ok: false,
+      error: { kind: "unknown_profile" },
+    });
+  });
+});

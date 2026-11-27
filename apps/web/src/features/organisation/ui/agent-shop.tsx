@@ -5,10 +5,12 @@ import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
+import { CustomAgentDialog } from "./custom-agent-dialog";
 import { HireStep } from "./hire-step";
 import { useOrganisation } from "./organisation-provider";
 import { agencyAvailability, shopScreen } from "./recruitment-view";
 import { ShopCatalogue } from "./shop-catalogue";
+import { useCustomProfiles } from "./use-custom-profiles";
 import type { ShopFilter } from "./shop-view";
 
 /**
@@ -27,10 +29,17 @@ export function AgentShop({
   const uid = useId();
   const [step, setStep] = useState<string | null>(null);
   const [filter, setFilter] = useState<ShopFilter>("all");
+  const [creating, setCreating] = useState(false);
+  const custom = useCustomProfiles();
   // L'étape porte un message d'échec : elle reste montée même si la base devient indisponible.
   const [hireError, setHireError] = useState(false);
   const availability = agencyAvailability(status);
-  const profile = step === null ? undefined : findRecruitmentProfile(step);
+  const profile =
+    step === null
+      ? undefined
+      : (findRecruitmentProfile(step) ??
+        custom.profiles.find((candidate) => candidate.id === step));
+  const createButtonId = `${uid}-create`;
   const buttonId = (profileId: string) => `${uid}-hire-${profileId}`;
   const titleId = `${uid}-hire-title`;
 
@@ -76,10 +85,35 @@ export function AgentShop({
           filter={filter}
           onFilterChange={setFilter}
           hireButtonId={buttonId}
+          customProfiles={custom.profiles}
+          customError={custom.list.status === "error" ? custom.list : null}
+          onRetryCustom={custom.retry}
+          createButtonId={createButtonId}
+          onCreate={() => setCreating(true)}
           onHire={(profileId) => {
             flushSync(() => setStep(profileId));
             // Le bouton cliqué disparaît : le focus passe au titre de l'étape.
             document.getElementById(titleId)?.focus();
+          }}
+        />
+      )}
+      {creating && (
+        <CustomAgentDialog
+          onCreate={async (draft) => {
+            const created = await custom.create(draft);
+            if (created.ok) {
+              // L'agent apparaît dans « Mes agents » : on y va, et le focus revient à la tuile.
+              flushSync(() => {
+                setFilter("mine");
+                setCreating(false);
+              });
+              document.getElementById(buttonId(created.value.id))?.focus();
+            }
+            return created;
+          }}
+          onClose={() => {
+            flushSync(() => setCreating(false));
+            document.getElementById(createButtonId)?.focus();
           }}
         />
       )}

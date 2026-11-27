@@ -13,6 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { AMBIANCES } from "../../domain/ambiance";
+import { SPEEDS } from "../../domain/custom-profile";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
 import type { TaskFailure } from "../../domain/task";
 
@@ -72,6 +73,27 @@ export const agents = pgTable(
     check(
       "agents_tool_approval_check",
       sql`${table.toolApproval} IN ('ask_always', 'auto_read_only')`,
+    ),
+  ],
+);
+
+/** Catalogue personnel : les profils d'agent créés par l'utilisateur (#13). */
+export const customProfiles = pgTable(
+  "custom_profiles",
+  {
+    id: uuid("id").primaryKey(),
+    name: text("name").notNull(),
+    jobTitle: text("job_title").notNull(),
+    instructions: text("instructions").notNull(),
+    capabilities: text("capabilities").array().notNull(),
+    speed: text("speed").notNull(),
+    color: text("color").notNull(),
+    createdAt: instant("created_at"),
+  },
+  (table) => [
+    check(
+      "custom_profiles_speed_check",
+      sql`${table.speed} IN (${sql.raw(SPEEDS.map((speed) => `'${speed}'`).join(", "))})`,
     ),
   ],
 );

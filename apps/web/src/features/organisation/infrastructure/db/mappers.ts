@@ -1,9 +1,10 @@
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import { isAmbiance, type Ambiance } from "../../domain/ambiance";
+import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
-import type { activityEntries, agents, offices, tasks } from "./schema";
+import type { activityEntries, agents, customProfiles, offices, tasks } from "./schema";
 
 // Ligne ⇄ entité : les horodatages passent de `Date` (timestamptz) aux ms epoch du domaine.
 
@@ -111,4 +112,21 @@ export const toActivityEntry = (row: Row<typeof activityEntries>): ActivityEntry
 export const fromActivityEntry = (entry: ActivityEntry): Row<typeof activityEntries> => ({
   ...entry,
   at: date(entry.at),
+});
+
+export const toCustomProfile = (row: Row<typeof customProfiles>): CustomProfile => ({
+  id: row.id,
+  name: row.name,
+  jobTitle: row.jobTitle,
+  instructions: row.instructions,
+  capabilities: row.capabilities as CustomProfile["capabilities"],
+  speed: row.speed as CustomProfile["speed"],
+  color: row.color,
+  createdAt: ms(row.createdAt),
+});
+
+export const fromCustomProfile = (profile: CustomProfile): Row<typeof customProfiles> => ({
+  ...profile,
+  capabilities: [...profile.capabilities],
+  createdAt: date(profile.createdAt),
 });

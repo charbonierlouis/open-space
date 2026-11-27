@@ -100,7 +100,8 @@ export function hireStepTitle(name: string): string {
 }
 
 export function installsLine(pronoun: RecruitmentProfile["pronoun"]): string {
-  return `${pronoun === "elle" ? "Elle" : "Il"} s'installera au premier poste libre du bureau choisi.`;
+  const who = pronoun === "neutre" ? "Il ou elle" : pronoun === "elle" ? "Elle" : "Il";
+  return `${who} s'installera au premier poste libre du bureau choisi.`;
 }
 
 export function hireButtonLabel(name: string, officeName: string | null, pending: boolean): string {

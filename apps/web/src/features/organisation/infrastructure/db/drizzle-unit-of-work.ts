@@ -3,6 +3,7 @@ import type { Database } from "./database";
 import {
   DrizzleActivityLogRepository,
   DrizzleAgentRepository,
+  DrizzleCustomProfileRepository,
   DrizzleOfficeRepository,
   DrizzleTaskRepository,
 } from "./drizzle-repositories";
@@ -19,6 +20,7 @@ export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
       work({
         offices: new DrizzleOfficeRepository(tx),
         agents: new DrizzleAgentRepository(tx),
+        customProfiles: new DrizzleCustomProfileRepository(tx),
         tasks: new DrizzleTaskRepository(tx),
         activity: new DrizzleActivityLogRepository(tx),
       }),

@@ -9,7 +9,13 @@ import path from "node:path";
 export const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, "../../../../../../drizzle");
 
 /** Tables à vider entre deux tests (enfants avant parents, sans dépendre des clés étrangères). */
-export const TABLES = ["activity_entries", "tasks", "agents", "offices"] as const;
+export const TABLES = [
+  "activity_entries",
+  "tasks",
+  "agents",
+  "custom_profiles",
+  "offices",
+] as const;
 
 /** Postgres en WASM dans le process, schéma créé par les **vraies migrations**. */
 export async function createPgliteDatabase() {

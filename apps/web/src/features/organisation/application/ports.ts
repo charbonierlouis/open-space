@@ -1,6 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
 import type { Task, TaskStatus } from "../domain/task";
 
@@ -13,6 +14,7 @@ export interface OrganisationUnitOfWork {
 export interface OrganisationTransaction {
   offices: OfficeRepository;
   agents: AgentRepository;
+  customProfiles: CustomProfileRepository;
   tasks: TaskRepository;
   activity: ActivityLogRepository;
 }
@@ -60,6 +62,13 @@ export interface AgentRepository {
   save(agent: Agent): Promise<void>;
   /** Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null`. */
   delete(id: Id): Promise<void>;
+}
+
+/** Catalogue personnel de l'entreprise : les profils créés par l'utilisateur. */
+export interface CustomProfileRepository {
+  /** Ordre de création. */
+  list(): Promise<CustomProfile[]>;
+  save(profile: CustomProfile): Promise<void>;
 }
 
 export interface TaskFilter {

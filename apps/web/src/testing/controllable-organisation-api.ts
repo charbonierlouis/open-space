@@ -12,6 +12,7 @@ import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import type { AliveSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
+import type { RecruitmentProfile } from "@/features/organisation/domain/recruitment-catalogue";
 import type { Office } from "@/features/organisation/domain/office";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 
@@ -222,6 +223,14 @@ export class ControllableOrganisationApi implements OrganisationApi {
   /** Les emplacements libres sont déduits de l'état : la session n'appelle pas ce port. */
   listFreeSlots(): Promise<Reply<readonly FloorSlot[]>> {
     throw new Error("listFreeSlots n'est pas utilisé par ce faux.");
+  }
+
+  listCatalogue(): Promise<Reply<readonly RecruitmentProfile[]>> {
+    throw new Error("listCatalogue n'est pas utilisé par ce faux.");
+  }
+
+  createCustomProfile(): Promise<Reply<RecruitmentProfile>> {
+    throw new Error("createCustomProfile n'est pas utilisé par ce faux.");
   }
 
   createOffice(): Promise<Reply<Office>> {

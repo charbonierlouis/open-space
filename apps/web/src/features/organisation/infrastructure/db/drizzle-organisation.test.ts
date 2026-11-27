@@ -349,3 +349,56 @@ describe("migration 0002 : tentative d'une tâche (#56)", () => {
     await expect(insert(`attempt_claimed_at|now()`)).rejects.toThrow(/tasks_attempt_check/);
   });
 });
+
+describe("migration 0004 : catalogue personnel (#13)", () => {
+  const PROFILE = "00000000-0000-4000-8000-0000000000b1";
+
+  it("ajoute la table sans toucher aux données existantes", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(4) });
+    await client.exec(
+      "INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at) VALUES ('00000000-0000-4000-8000-000000000001', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())",
+    );
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    expect((await client.query("SELECT count(*)::int AS n FROM offices")).rows).toEqual([{ n: 1 }]);
+    await client.exec(
+      `INSERT INTO custom_profiles (id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ('${PROFILE}', 'Léa', 'Relectrice', 'Tu relis.', '{read}', 'fast', '#3b82f6', now())`,
+    );
+    expect((await client.query("SELECT name FROM custom_profiles")).rows).toEqual([
+      { name: "Léa" },
+    ]);
+    await client.close();
+  });
+
+  it("refuse une rapidité inconnue (filet SQL)", async () => {
+    await database.reset();
+    await expect(
+      database.db.$client.query(
+        `INSERT INTO custom_profiles (id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ('${PROFILE}', 'L', 'R', 'x', '{read}', 'turbo', '#3b82f6', now())`,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("enregistre et relit un profil par le dépôt, dans l'ordre de création", async () => {
+    await database.reset();
+    const uow = new DrizzleOrganisationUnitOfWork(database.db);
+    const profile = (id: string, createdAt: number) => ({
+      id,
+      name: "Léa",
+      jobTitle: "Relectrice",
+      instructions: "Tu relis.",
+      capabilities: ["read", "edit"] as const,
+      speed: "fast" as const,
+      color: "#3b82f6",
+      createdAt,
+    });
+    await uow.run(async (tx) => {
+      await tx.customProfiles.save(profile("00000000-0000-4000-8000-0000000000b2", 2));
+      await tx.customProfiles.save(profile(PROFILE, 1));
+    });
+    const listed = await uow.run((tx) => tx.customProfiles.list());
+    expect(listed.map((p) => p.id)).toEqual([PROFILE, "00000000-0000-4000-8000-0000000000b2"]);
+    expect(listed[0]).toMatchObject({ capabilities: ["read", "edit"], createdAt: 1 });
+  });
+});

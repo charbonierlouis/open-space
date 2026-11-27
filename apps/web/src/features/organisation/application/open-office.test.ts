@@ -26,7 +26,13 @@ describe("OpenOffice", () => {
     const world = createOrganisationWorld();
     const result = await new OpenOffice(...world.deps).execute({ ...input, seats: 2 });
     expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "seats" } });
-    expect(world.uow.snapshot()).toEqual({ offices: [], agents: [], tasks: [], activity: [] });
+    expect(world.uow.snapshot()).toEqual({
+      offices: [],
+      agents: [],
+      customProfiles: [],
+      tasks: [],
+      activity: [],
+    });
   });
 
   describe("emplacement et ambiance", () => {

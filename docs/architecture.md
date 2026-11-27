@@ -1605,6 +1605,28 @@ sont ceux de #12 : aucun changement de protocole, d'API ni de schéma.
   qui embauchent Rose en même temps : « Rose » et « Rose (2) » ; base arrêtée : message et « Réessayer », aucun
   bouton ; axe-core : 0 violation ; cibles ≥ 44 px.
 
+### Catalogue personnel : créer un agent (#13)
+
+Un agent créé par l'utilisateur est un **profil de catalogue de plus**, rattaché à l'entreprise (version
+allégée ; export, modification et suppression : #67).
+
+- **Domaine** (`domain/custom-profile.ts`) : `CustomProfile` (nom, métier, consignes bornées à 4 000 caractères,
+  capacités `read | edit | web | commands`, rapidité `fast | balanced | capable`, couleur de `AGENT_COLORS`),
+  validé par `createCustomProfile`. `toolPolicyFor(capacités)` porte la **règle de sécurité** : seule la lecture
+  (`READ_ONLY_TOOLS`) va dans `allowedTools` (« auto-approuvé ») ; modifier, web et commandes sont des
+  `expectedApprovalTools` qui passent par la demande d'autorisation (`ask_always`). La rapidité devient un alias
+  de modèle (`haiku`, `sonnet`, `opus`). `customProfileToRecruitment` en fait un `RecruitmentProfile`
+  (`category: "custom"`, `createdByUser`) : cartes, embauche (#45) et `task.assign` sont inchangés.
+- **Persistance** : table `custom_profiles` (migration `0004`), port `CustomProfileRepository` dans
+  `OrganisationTransaction`. Seules les capacités sont stockées : les outils sont dérivés à la lecture, donc
+  la règle de sécurité ne dépend jamais d'une donnée stockée.
+- **API** : `GET /api/catalogue` (`ListCatalogue` : catalogue intégré puis profils personnels) et
+  `POST /api/catalogue` (`CreateCustomProfile` ; le corps n'a aucun champ d'outils). Port `OrganisationApi` :
+  `listCatalogue`, `createCustomProfile`. `HireFromCatalogue` lit le profil personnel par `listCatalogue`.
+- **UI** : filtre « Mes agents », tuile « Créer un agent » et badge « Créé par vous » (`shop-catalogue.tsx`),
+  fenêtre `CustomAgentDialog` (une `SubDialog`, comme le formulaire de tâche) avec aperçu en direct ;
+  modèle de vue pur : `custom-agent-form-view.ts`.
+
 ### Mon équipe (#52)
 
 Écrans « 8 · Mon équipe », « 9 · Fiche de l'agent », « 10 · Renvoyer » et « 11 · Mobile » de la maquette, dans la

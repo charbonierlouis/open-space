@@ -1,32 +1,36 @@
 import { CheckIcon, HandIcon } from "@/shared/ui/icons";
-import type { ShopCapability } from "./shop-view";
+import type { PermissionSection, PermissionSections } from "./shop-view";
+
+function Section({ section, ask }: { section: PermissionSection; ask: boolean }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">{section.title}</p>
+      <ul aria-label={section.title} className="flex flex-col gap-1.5 text-sm">
+        {section.labels.map((label) => (
+          <li key={label} className="flex items-center gap-2">
+            {ask ? (
+              <HandIcon className="size-4 shrink-0 text-[#B45309]" />
+            ) : (
+              <CheckIcon className="size-4 shrink-0 text-[#15803D]" />
+            )}
+            <span>{label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /**
- * « Ce qu'il sait faire » : ✓ vert pour la lecture ; main ambre pour ce qui demande l'accord (texte
- * masqué « vous demande avant » pour les lecteurs d'écran, l'icône seule ne dit rien).
+ * Permissions d'un agent : ✓ ce qu'il fait sans demander ; main ambre ce qu'il demandera avant de
+ * faire ; et la promesse de l'accord pour toute autre action.
  */
-export function CapabilityList({
-  capabilities,
-  label,
-}: {
-  capabilities: readonly ShopCapability[];
-  label: string;
-}) {
+export function CapabilityList({ sections }: { sections: PermissionSections }) {
   return (
-    <ul aria-label={label} className="flex flex-col gap-1.5 text-sm">
-      {capabilities.map((capability) => (
-        <li key={capability.kind} className="flex items-center gap-2">
-          {capability.asksFirst ? (
-            <HandIcon className="size-4 shrink-0 text-[#B45309]" />
-          ) : (
-            <CheckIcon className="size-4 shrink-0 text-[#15803D]" />
-          )}
-          <span>
-            {capability.label}
-            {capability.asksFirst && <span className="sr-only"> : vous demande avant</span>}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-2">
+      {sections.free && <Section section={sections.free} ask={false} />}
+      {sections.ask && <Section section={sections.ask} ask />}
+      <p className="text-xs text-[#5B5A66]">{sections.closing}</p>
+    </div>
   );
 }

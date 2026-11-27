@@ -13,11 +13,13 @@ export interface RecruitmentProfile {
   /** Identifiant stable du profil (données versionnées : ne jamais le renommer). */
   readonly id: string;
   /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction ». */
-  readonly category: RecruitmentCategory;
+  readonly category: RecruitmentCategory | "custom";
+  /** Profil créé par l'utilisateur (« Créé par vous »), absent du catalogue intégré. */
+  readonly createdByUser?: boolean;
   /** Métier en mots simples, affiché au grand public (le `role` de l'agent reste le terme technique). */
   readonly jobTitle: string;
   /** Accord de « Elle s'installera… » / « Il s'installera… ». */
-  readonly pronoun: "elle" | "il";
+  readonly pronoun: "elle" | "il" | "neutre";
   /** Présentation affichée sur la carte de CV. */
   readonly description: string;
   /**

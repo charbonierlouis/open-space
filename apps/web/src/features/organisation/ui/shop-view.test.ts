@@ -6,9 +6,11 @@ import {
   SHOP_FILTERS,
   filterAnnouncement,
   capabilitiesTitle,
+  permissionSections,
   filterCards,
   shopCards,
   showCreateCard,
+  splitSections,
 } from "./shop-view";
 
 const cards = shopCards(RECRUITMENT_CATALOGUE);
@@ -96,9 +98,10 @@ describe("shopCards", () => {
 });
 
 describe("filtres par métier", () => {
-  it("propose Tous, Développement, Qualité, Rédaction dans cet ordre", () => {
+  it("propose Tous, Mes agents, Développement, Qualité, Rédaction dans cet ordre", () => {
     expect(SHOP_FILTERS.map((filter) => [filter.id, filter.label])).toEqual([
       ["all", "Tous"],
+      ["mine", "Mes agents"],
       ["development", "Développement"],
       ["quality", "Qualité"],
       ["writing", "Rédaction"],
@@ -106,7 +109,9 @@ describe("filtres par métier", () => {
   });
 
   it("couvre toutes les catégories du catalogue, sans doublon", () => {
-    const ids = SHOP_FILTERS.map((filter) => filter.id).filter((id) => id !== "all");
+    const ids = SHOP_FILTERS.map((filter) => filter.id).filter(
+      (id) => id !== "all" && id !== "mine",
+    );
     expect([...ids].sort()).toEqual([...RECRUITMENT_CATEGORIES].sort());
   });
 
@@ -126,9 +131,33 @@ describe("filtres par métier", () => {
     expect(filterAnnouncement(0)).toBe("Aucun agent dans cette catégorie");
   });
 
-  it("n'affiche la carte « Créer mon agent » que dans « Tous »", () => {
+  it("affiche la tuile « Créer un agent » dans « Tous » et « Mes agents » seulement", () => {
     expect(showCreateCard("all")).toBe(true);
+    expect(showCreateCard("mine")).toBe(true);
     expect(showCreateCard("quality")).toBe(false);
+  });
+
+  it("sépare « Mes agents » (créés par vous) du catalogue", () => {
+    const mine = shopCards([
+      {
+        ...RECRUITMENT_CATALOGUE[0]!,
+        id: "p1",
+        category: "custom",
+        createdByUser: true,
+        pronoun: "neutre",
+      },
+    ]);
+    const all = [...mine, ...cards];
+    expect(mine[0]).toMatchObject({
+      createdByUser: true,
+      capabilitiesTitle: "Ce qu'il ou elle sait faire",
+    });
+    expect(cards.every((card) => !card.createdByUser)).toBe(true);
+    expect(filterCards(all, "mine").map((card) => card.id)).toEqual(["p1"]);
+    expect(filterCards(all, "development").map((card) => card.id)).not.toContain("p1");
+    expect(splitSections(all, "all")).toEqual({ mine, catalogue: cards });
+    expect(splitSections(all, "mine")).toEqual({ mine, catalogue: [] });
+    expect(splitSections(all, "quality").mine).toEqual([]);
   });
 });
 
@@ -142,5 +171,60 @@ describe("légendes", () => {
     expect(SAFETY_FOOTNOTE).toContain("à chaque usage");
     expect(SAFETY_FOOTNOTE).toContain("vos droits");
     expect(SAFETY_FOOTNOTE).toContain("#33");
+  });
+});
+
+describe("permissionSections : ce qui est fait sans demander, ce qui demande l'accord", () => {
+  const card = (
+    capabilities: readonly ("read" | "edit" | "commands")[],
+    pronoun: "il" | "elle" | "neutre",
+  ) =>
+    permissionSections(
+      shopCards([
+        {
+          ...RECRUITMENT_CATALOGUE[0]!,
+          pronoun,
+          draft: {
+            ...RECRUITMENT_CATALOGUE[0]!.draft,
+            allowedTools: capabilities.includes("read") ? ["Read"] : [],
+          },
+          expectedApprovalTools: [
+            ...(capabilities.includes("edit") ? ["Edit"] : []),
+            ...(capabilities.includes("commands") ? ["Bash"] : []),
+          ],
+        },
+      ])[0]!.capabilities,
+      pronoun,
+    );
+
+  it("la lecture est faite sans demander, le reste est demandé avant", () => {
+    const sections = card(["read", "edit"], "neutre");
+    expect(sections.free).toEqual({
+      title: "Ce qu'il ou elle fait sans vous demander",
+      labels: ["Lit votre projet"],
+    });
+    expect(sections.ask).toEqual({
+      title: "Ce qu'il ou elle vous demandera avant de faire",
+      labels: ["Modifie vos fichiers"],
+    });
+  });
+
+  it("une capacité décochée n'apparaît nulle part, jamais comme interdite", () => {
+    const sections = card(["read"], "elle");
+    expect(sections.ask).toBeNull();
+    expect(sections.free?.title).toBe("Ce qu'elle fait sans vous demander");
+    expect(JSON.stringify(sections)).not.toMatch(/interdit|ne peut pas|ne fait pas/i);
+  });
+
+  it("sans lecture, seule la section « demandera avant » existe", () => {
+    const sections = card(["edit"], "il");
+    expect(sections.free).toBeNull();
+    expect(sections.ask?.title).toBe("Ce qu'il vous demandera avant de faire");
+  });
+
+  it("promet toujours l'accord pour toute autre action", () => {
+    expect(card(["read"], "il").closing).toBe(
+      "Pour toute autre action, il ou elle vous demandera toujours votre accord.",
+    );
   });
 });

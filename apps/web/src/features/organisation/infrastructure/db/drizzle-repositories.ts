@@ -17,26 +17,30 @@ import {
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
+  type CustomProfileRepository,
   type OfficeRepository,
   type TaskFilter,
   type TaskRepository,
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
 import type { Database } from "./database";
 import {
   fromActivityEntry,
   fromAgent,
+  fromCustomProfile,
   fromOffice,
   fromTask,
   toActivityEntry,
   toAgent,
+  toCustomProfile,
   toOffice,
   toTask,
 } from "./mappers";
-import { activityEntries, agents, offices, tasks } from "./schema";
+import { activityEntries, agents, customProfiles, offices, tasks } from "./schema";
 
 /** Mise à jour d'un upsert : tout sauf l'identifiant et la date de création. */
 function withoutIdentity<T extends { id: string; createdAt: Date }>(row: T) {
@@ -115,6 +119,26 @@ export class DrizzleOfficeRepository implements OfficeRepository {
 
   async delete(id: Id): Promise<void> {
     await this.db.delete(offices).where(eq(offices.id, id));
+  }
+}
+
+export class DrizzleCustomProfileRepository implements CustomProfileRepository {
+  constructor(private readonly db: Database) {}
+
+  async list(): Promise<CustomProfile[]> {
+    const rows = await this.db
+      .select()
+      .from(customProfiles)
+      .orderBy(asc(customProfiles.createdAt), asc(customProfiles.id));
+    return rows.map(toCustomProfile);
+  }
+
+  async save(profile: CustomProfile): Promise<void> {
+    const row = fromCustomProfile(profile);
+    await this.db
+      .insert(customProfiles)
+      .values(row)
+      .onConflictDoUpdate({ target: customProfiles.id, set: withoutIdentity(row) });
   }
 }
 

@@ -1069,3 +1069,47 @@ describe("journal d'activité", () => {
     }
   });
 });
+
+describe("catalogue personnel (#13)", () => {
+  const profileBody = {
+    name: "Léa",
+    jobTitle: "Relectrice de textes",
+    instructions: "Tu relis les textes.",
+    capabilities: ["read"],
+    speed: "balanced",
+    color: "#3b82f6",
+  };
+
+  it("crée un profil (201) puis le liste après le catalogue intégré", async () => {
+    const { deps } = setup();
+    const created = await handlers.createCustomProfile(
+      call("/api/catalogue", { method: "POST", body: profileBody }),
+      deps,
+    );
+    expect(created.status).toBe(201);
+    const listed = await json(await handlers.listCatalogue(call("/api/catalogue"), deps));
+    expect(listed.profiles.at(-1)).toMatchObject({
+      createdByUser: true,
+      draft: { name: "Léa", systemPrompt: "Tu relis les textes.", toolApproval: "auto_read_only" },
+    });
+  });
+
+  it("refuse une règle métier en 422 avec le champ", async () => {
+    const { deps } = setup();
+    const response = await handlers.createCustomProfile(
+      call("/api/catalogue", { method: "POST", body: { ...profileBody, capabilities: [] } }),
+      deps,
+    );
+    expect(response.status).toBe(422);
+    expect((await json(response)).error.field).toBe("capabilities");
+  });
+
+  it("refuse une clé inconnue en 400", async () => {
+    const { deps } = setup();
+    const response = await handlers.createCustomProfile(
+      call("/api/catalogue", { method: "POST", body: { ...profileBody, allowedTools: ["Bash"] } }),
+      deps,
+    );
+    expect(response.status).toBe(400);
+  });
+});

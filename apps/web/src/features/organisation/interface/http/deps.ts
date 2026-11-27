@@ -3,6 +3,7 @@ import { AssignTask } from "../../application/assign-task";
 import { ChangeTaskStatus } from "../../application/change-task-status";
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
 import { CloseOffice } from "../../application/close-office";
+import { CreateCustomProfile } from "../../application/create-custom-profile";
 import { CreateTask } from "../../application/create-task";
 import { DeleteTask } from "../../application/delete-task";
 import { DismissAgent } from "../../application/dismiss-agent";
@@ -12,6 +13,7 @@ import { GetTask } from "../../application/get-task";
 import { HireAgent } from "../../application/hire-agent";
 import { ListActivity } from "../../application/list-activity";
 import { ListAgents } from "../../application/list-agents";
+import { ListCatalogue } from "../../application/list-catalogue";
 import { ListFreeSlots } from "../../application/list-free-slots";
 import { ListOffices } from "../../application/list-offices";
 import { ListTasks } from "../../application/list-tasks";
@@ -65,6 +67,9 @@ export interface OrganisationHttpDeps {
   /** Tâches en cours dont la session a disparu (`POST /api/tasks/reconcile`). */
   readonly reconcileRunningTasks: ReconcileRunningTasks;
   readonly listActivity: ListActivity;
+  /** Catalogue fusionné et création d'un profil personnel (`/api/catalogue`). */
+  readonly listCatalogue: ListCatalogue;
+  readonly createCustomProfile: CreateCustomProfile;
 }
 
 export function createOrganisationHttpDeps(
@@ -98,5 +103,7 @@ export function createOrganisationHttpDeps(
     claimTasksForDispatch: new ClaimTasksForDispatch(uow, ids, clock),
     reconcileRunningTasks: new ReconcileRunningTasks(uow, ids, clock),
     listActivity: new ListActivity(uow),
+    listCatalogue: new ListCatalogue(uow),
+    createCustomProfile: new CreateCustomProfile(uow, ids, clock),
   };
 }

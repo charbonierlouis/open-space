@@ -98,6 +98,9 @@ describe("textes de l'étape « Où va travailler X ? »", () => {
     expect(hireStepTitle("Camille")).toBe("Où va travailler Camille ?");
     expect(installsLine("elle")).toBe("Elle s'installera au premier poste libre du bureau choisi.");
     expect(installsLine("il")).toBe("Il s'installera au premier poste libre du bureau choisi.");
+    expect(installsLine("neutre")).toBe(
+      "Il ou elle s'installera au premier poste libre du bureau choisi.",
+    );
   });
 
   it("bouton : prénom, bureau choisi, ou attente", () => {

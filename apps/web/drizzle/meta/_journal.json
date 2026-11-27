@@ -29,6 +29,13 @@
       "when": 1795768445320,
       "tag": "0003_task_backlog_and_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795808235381,
+      "tag": "0004_custom_profiles",
+      "breakpoints": true
     }
   ]
 }

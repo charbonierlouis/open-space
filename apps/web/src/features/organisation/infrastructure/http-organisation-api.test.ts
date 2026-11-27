@@ -949,3 +949,73 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
     expect(await new HttpOrganisationApi(server.fetchFn).deleteTask(TASK)).toEqual(unavailable);
   });
 });
+
+describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
+  const profileDto = {
+    id: "33333333-3333-4333-8333-333333333333",
+    category: "custom",
+    createdByUser: true,
+    jobTitle: "Relectrice",
+    pronoun: "il",
+    description: "Tu relis.",
+    expectedApprovalTools: ["Edit", "Write"],
+    draft: {
+      name: "Léa",
+      role: "Relectrice",
+      systemPrompt: "Tu relis.",
+      allowedTools: ["Read"],
+      toolApproval: "ask_always",
+      model: "haiku",
+      appearance: { color: "#3b82f6" },
+    },
+  };
+  const request = {
+    name: "Léa",
+    jobTitle: "Relectrice",
+    instructions: "Tu relis.",
+    capabilities: ["read", "edit"] as const,
+    speed: "fast" as const,
+    color: "#3b82f6",
+  };
+
+  it("lit le catalogue fusionné (GET /api/catalogue)", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { profiles: [profileDto] }));
+    const result = await new HttpOrganisationApi(fetchFn).listCatalogue();
+    expect(calls[0]?.url).toBe("/api/catalogue");
+    expect(result).toEqual({ ok: true, value: [profileDto] });
+  });
+
+  it("est « indisponible » si la réponse n'est pas une liste", async () => {
+    const { fetchFn } = fakeFetch(() => json(200, { profiles: "x" }));
+    expect(await new HttpOrganisationApi(fetchFn).listCatalogue()).toEqual(unavailable);
+  });
+
+  it("ignore un profil invalide sans rendre tout le catalogue indisponible", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { profiles: [{ ...profileDto, draft: null }, profileDto] }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).listCatalogue()).toEqual({
+      ok: true,
+      value: [profileDto],
+    });
+  });
+
+  it("crée un profil (POST /api/catalogue) et renvoie son profil de catalogue", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(201, { profile: profileDto }));
+    const result = await new HttpOrganisationApi(fetchFn).createCustomProfile(request);
+    expect(calls[0]?.url).toBe("/api/catalogue");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(request);
+    expect(result).toEqual({ ok: true, value: profileDto });
+  });
+
+  it("renvoie le refus 422 avec son champ", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(422, { error: { code: "invalid", message: "Nom invalide.", field: "name" } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).createCustomProfile(request)).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "invalid", message: "Nom invalide.", field: "name" },
+    });
+  });
+});
