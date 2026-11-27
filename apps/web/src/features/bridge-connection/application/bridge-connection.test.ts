@@ -58,7 +58,7 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("disconnected");
     expect(scheduler.pendingDelays).toHaveLength(1);
     transport.duringOpen = null;
-    scheduler.advance(60_000);
+    scheduler.advance(1_000);
     expect(transport.connections).toHaveLength(2);
     expect(current().status).toBe("connecting");
   });

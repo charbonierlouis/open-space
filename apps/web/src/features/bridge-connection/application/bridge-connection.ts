@@ -3,8 +3,10 @@ import { computeBackoff } from "../domain/backoff";
 import type { BridgeCommand } from "../domain/commands";
 import {
   INITIAL_BRIDGE_STATE,
+  OPEN_TIMEOUT_MS,
   applyClose,
   applySignal,
+  applyWatchdogExpiry,
   markDisconnected,
   startConnecting,
   type BridgeState,
@@ -104,6 +106,9 @@ export class BridgeConnection {
     const session: Session = { handle: null, opened: false };
     this.session = session;
     const isCurrent = () => this.session === session;
+    // Tentative qui ne s'ouvre ni ne se ferme : abandonnée au bout de OPEN_TIMEOUT_MS. L'ouverture
+    // effective (authentification) remplace ce délai par le chien de garde.
+    this.armTimeout(OPEN_TIMEOUT_MS);
     let handle: TransportHandle;
     try {
       handle = this.deps.transport.open(this.url, {
@@ -126,6 +131,7 @@ export class BridgeConnection {
     } catch {
       if (isCurrent()) {
         this.session = null;
+        this.clearWatchdog();
         this.scheduleReconnect();
       }
       return;
@@ -173,10 +179,22 @@ export class BridgeConnection {
   }
 
   private armWatchdog(): void {
+    this.armTimeout(HEARTBEAT_TIMEOUT_MS);
+  }
+
+  /** Programme l'abandon de la connexion courante (chien de garde ou délai d'ouverture). */
+  private armTimeout(delayMs: number): void {
     this.clearWatchdog();
-    this.cancelWatchdog = this.deps.scheduler.schedule(HEARTBEAT_TIMEOUT_MS, () => {
-      // Aucun message depuis trop longtemps : connexion morte.
+    this.cancelWatchdog = this.deps.scheduler.schedule(delayMs, () => {
+      // Silence trop long ou ouverture bloquée : connexion morte. Un refus fatal déjà reçu est
+      // définitif (pas de reconnexion avec le même code).
+      this.cancelWatchdog = null;
       this.release(undefined);
+      const next = applyWatchdogExpiry(this.current);
+      if (next.status === "rejected") {
+        this.emit(next);
+        return;
+      }
       this.scheduleReconnect();
     });
   }

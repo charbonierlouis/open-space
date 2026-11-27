@@ -114,3 +114,21 @@ export function applyClose(state: BridgeState, code: number): BridgeState {
   }
   return markDisconnected(closed);
 }
+
+/**
+ * Délai maximal (ms) d'ouverture d'une tentative : au-delà, elle est abandonnée et une reconnexion
+ * est programmée (pare-feu qui ignore les paquets : la socket ne s'ouvre ni ne se ferme).
+ */
+export const OPEN_TIMEOUT_MS = 10_000;
+
+/**
+ * Expiration du chien de garde (ou du délai d'ouverture) : la connexion est abandonnée. Un refus
+ * fatal déjà reçu (`bridge.rejected` sans fermeture de socket) mène à « rejected », sans
+ * reconnexion avec le même mauvais code ; sinon une reconnexion est due.
+ */
+export function applyWatchdogExpiry(state: BridgeState): BridgeState {
+  if (isFatal(state.rejection)) {
+    return { ...state, status: "rejected", bridgeVersion: null, lastHeartbeat: null };
+  }
+  return markDisconnected(state);
+}
