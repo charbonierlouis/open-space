@@ -25,6 +25,11 @@ configuration TypeScript, lancer aussi `pnpm check:typecheck` : il vérifie qu'u
 dans `packages/shared` ou dans un composant web fait bien échouer `pnpm typecheck` malgré le cache
 turbo (l'arbre de travail est restauré à la fin).
 
+Si la modification touche `turbo.json`, une variable d'environnement lue par le bridge ou le web,
+ou les scripts `dev`, lancer aussi `pnpm check:env` : il vérifie que Turborepo (mode strict)
+transmet bien les variables attendues aux tâches (`OPEN_SPACE_*`, authentification du SDK,
+`NEXT_PUBLIC_*`, `DATABASE_URL`, `TEST_DATABASE_URL`). La CI lance les deux contrôles.
+
 ## En cas d'échec
 
 1. `format:check` : lancer `pnpm format`, puis relancer.

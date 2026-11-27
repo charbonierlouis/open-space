@@ -50,6 +50,20 @@ Variables d'environnement du bridge :
 | `OPEN_SPACE_WORKSPACE_ROOT`        | Racine autorisée des dossiers de travail des agents (défaut `~/OpenSpace`, créée au démarrage ; `/`, le dossier personnel et ses ancêtres sont refusés)                                                  |
 | `OPEN_SPACE_MAX_CONCURRENT_AGENTS` | Nombre maximal d'agents exécutés en parallèle (entier ≥ 1, défaut `3`)                                                                                                                                   |
 
+Ces variables fonctionnent aussi avec `pnpm dev` : `turbo.json` transmet au bridge les variables
+`OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`, `CLAUDE_*`), et au web
+`NEXT_PUBLIC_*` et `DATABASE_URL` (Turborepo filtre sinon toute variable non déclarée ;
+`pnpm check:env` le vérifie). Pour fixer durablement la racine des projets, par exemple sur le
+dossier Documents, ajoutez à `~/.zshrc` :
+
+```bash
+export OPEN_SPACE_WORKSPACE_ROOT=~/Documents
+```
+
+Sur macOS, le dossier Documents est protégé : au premier accès, autorisez votre terminal à y
+accéder (sinon la liste des projets reste vide ; réglage : Réglages Système → Confidentialité et
+sécurité → Fichiers et dossiers).
+
 Le bridge refuse toute connexion dont l'`Origin` n'est pas autorisée (403), y compris les clients
 sans en-tête `Origin`. Au démarrage, le bridge affiche un **code d'appairage** court (`K7M-4QX`, 10 min, usage unique) à saisir dans l'app, puis le token (réglages avancés). Le code ne sert qu'à obtenir le token : après 5 essais ratés, le code est brûlé et plus aucun code n'est accepté pendant 1 min (durée doublée à chaque code brûlé à la suite, 60 min au plus) ; le bridge affiche alors un nouveau code. L'app peut aussi demander la liste des projets (`projects.list` : noms des sous-dossiers directs de la racine des espaces de travail, sans fichiers, dossiers cachés ni liens sortant de la racine). Avant appairage, le bridge admet au plus 8 connexions simultanées (fermeture 1013 au-delà) et refuse tout message de plus de 4 Ko (fermeture 1009) ; la limite reste 1 Mo après appairage. Le contrôle des 4 Ko a lieu une fois le message reçu : un client non appairé peut faire lire jusqu'à 1 Mo par connexion avant d'être refusé (8 Mo au plus). Ces limites protègent des pages web (déjà filtrées par l'`Origin`) ; un processus local malveillant, qui tourne avec vos droits, n'est pas dans le périmètre (il pourrait aussi bien arrêter le bridge).
 
