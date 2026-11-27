@@ -5,7 +5,7 @@ import {
   OPEN_TIMEOUT_MS,
   applyClose,
   applySignal,
-  applyWatchdogExpiry,
+  applyAttemptTimeout,
   markDisconnected,
   startConnecting,
   type BridgeState,
@@ -150,7 +150,7 @@ describe("OPEN_TIMEOUT_MS", () => {
   });
 });
 
-describe("applyWatchdogExpiry", () => {
+describe("applyAttemptTimeout", () => {
   const rejectedSignal = (reason: "invalid_token" | "protocol_mismatch" | "handshake_timeout") =>
     applySignal(
       startConnecting(INITIAL_BRIDGE_STATE),
@@ -161,20 +161,20 @@ describe("applyWatchdogExpiry", () => {
   it.each(["invalid_token", "protocol_mismatch"] as const)(
     "refus fatal %s déjà reçu -> rejected, sans tentative de plus",
     (reason) => {
-      const state = applyWatchdogExpiry(rejectedSignal(reason));
+      const state = applyAttemptTimeout(rejectedSignal(reason));
       expect(state).toMatchObject({ status: "rejected", rejection: reason, attempt: 0 });
     },
   );
 
   it("refus non fatal -> disconnected (reconnexion due)", () => {
-    expect(applyWatchdogExpiry(rejectedSignal("handshake_timeout"))).toMatchObject({
+    expect(applyAttemptTimeout(rejectedSignal("handshake_timeout"))).toMatchObject({
       status: "disconnected",
       attempt: 1,
     });
   });
 
   it("sans refus -> disconnected, efface la session", () => {
-    expect(applyWatchdogExpiry(connected())).toMatchObject({
+    expect(applyAttemptTimeout(connected())).toMatchObject({
       status: "disconnected",
       attempt: 1,
       bridgeVersion: null,

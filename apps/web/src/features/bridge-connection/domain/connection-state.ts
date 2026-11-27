@@ -126,7 +126,7 @@ export const OPEN_TIMEOUT_MS = 10_000;
  * fatal déjà reçu (`bridge.rejected` sans fermeture de socket) mène à « rejected », sans
  * reconnexion avec le même mauvais code ; sinon une reconnexion est due.
  */
-export function applyWatchdogExpiry(state: BridgeState): BridgeState {
+export function applyAttemptTimeout(state: BridgeState): BridgeState {
   if (isFatal(state.rejection)) {
     return { ...state, status: "rejected", bridgeVersion: null, lastHeartbeat: null };
   }

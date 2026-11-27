@@ -6,7 +6,7 @@ import {
   OPEN_TIMEOUT_MS,
   applyClose,
   applySignal,
-  applyWatchdogExpiry,
+  applyAttemptTimeout,
   markDisconnected,
   startConnecting,
   type BridgeState,
@@ -132,7 +132,7 @@ export class BridgeConnection {
       if (isCurrent()) {
         this.session = null;
         this.clearWatchdog();
-        this.scheduleReconnect();
+        this.scheduleReconnect(markDisconnected(this.current));
       }
       return;
     }
@@ -163,14 +163,13 @@ export class BridgeConnection {
       this.emit(next);
       return;
     }
-    const delay = this.backoff();
-    this.emit(next);
-    this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
+    this.scheduleReconnect(next);
   }
 
-  private scheduleReconnect(): void {
+  /** Émet l'état « déconnecté » décidé par le domaine, puis programme la reconnexion. */
+  private scheduleReconnect(next: BridgeState): void {
     const delay = this.backoff();
-    this.emit(markDisconnected(this.current));
+    this.emit(next);
     this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
   }
 
@@ -190,12 +189,12 @@ export class BridgeConnection {
       // définitif (pas de reconnexion avec le même code).
       this.cancelWatchdog = null;
       this.release(undefined);
-      const next = applyWatchdogExpiry(this.current);
+      const next = applyAttemptTimeout(this.current);
       if (next.status === "rejected") {
         this.emit(next);
         return;
       }
-      this.scheduleReconnect();
+      this.scheduleReconnect(next);
     });
   }
 
