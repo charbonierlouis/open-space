@@ -50,10 +50,10 @@ Variables d'environnement du bridge :
 | `OPEN_SPACE_WORKSPACE_ROOT`        | Racine autorisée des dossiers de travail des agents (défaut `~/OpenSpace`, créée au démarrage ; `/`, le dossier personnel et ses ancêtres sont refusés)                                                  |
 | `OPEN_SPACE_MAX_CONCURRENT_AGENTS` | Nombre maximal d'agents exécutés en parallèle (entier ≥ 1, défaut `3`)                                                                                                                                   |
 
-Ces variables fonctionnent aussi avec `pnpm dev` : `turbo.json` transmet au bridge les variables
-`OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`, `CLAUDE_*`), et au web
-`NEXT_PUBLIC_*` et `DATABASE_URL` (Turborepo filtre sinon toute variable non déclarée ;
-`pnpm check:env` le vérifie). Pour fixer durablement la racine des projets, par exemple sur le
+Ces variables fonctionnent aussi avec `pnpm dev` : `apps/bridge/turbo.json` transmet au bridge
+seul les variables `OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`,
+`CLAUDE_*`), et `turbo.json` transmet au web `NEXT_PUBLIC_*` et `DATABASE_URL` (Turborepo filtre
+sinon toute variable non déclarée ; `pnpm check:env` le vérifie). Pour fixer durablement la racine des projets, par exemple sur le
 dossier Documents, ajoutez à `~/.zshrc` :
 
 ```bash
