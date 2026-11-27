@@ -41,6 +41,7 @@ import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
+  permissionsBlocked,
   guardPanelAction,
   type PanelAction,
   isDrawer,
@@ -162,6 +163,7 @@ export function AppShell() {
   const { ready, pairing } = useSharedBridgeConnection();
   const pillRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
+  const tasksRef = useRef<HTMLButtonElement>(null);
 
   // Modifications non enregistrées de la fiche ouverte dans le tiroir, et tentatives de fermeture retenues.
   const [teamPending, setTeamPending] = useState(false);
@@ -327,6 +329,7 @@ export function AppShell() {
       </div>
       <ActionBar
         officesRef={officesRef}
+        tasksRef={tasksRef}
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
         onOpenTasks={open("tasks")}
@@ -346,7 +349,10 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
-      <PermissionsLayer blocked={openPanel !== null && !drawerOpen} />
+      <PermissionsLayer
+        blocked={permissionsBlocked(openPanel, drawerMode(viewportWidth))}
+        tasksRef={tasksRef}
+      />
       {drawerOpen && (
         <SideDrawer
           id={TEAM_DRAWER_ID}

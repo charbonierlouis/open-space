@@ -57,6 +57,7 @@ export function ActionBar({
   onOpenTeam,
   teamOpen,
   officesRef,
+  tasksRef,
   centerX,
 }: {
   /** Bouton « Équipe » (mobile) : ouvre le tiroir « Mon équipe ». */
@@ -66,6 +67,8 @@ export function ActionBar({
   centerX?: number;
   /** Bouton Bureaux : repli du focus quand le déclencheur d'une fenêtre a disparu. */
   officesRef?: Ref<HTMLButtonElement>;
+  /** Bouton « Tâches » : repli du focus des demandes d'autorisation. */
+  tasksRef?: Ref<HTMLButtonElement>;
   onOpenShop: MouseEventHandler<HTMLButtonElement>;
   onOpenOffices: MouseEventHandler<HTMLButtonElement>;
   onOpenTasks: MouseEventHandler<HTMLButtonElement>;
@@ -99,6 +102,7 @@ export function ActionBar({
       />
       <ActionButton
         label="Tâches"
+        buttonRef={tasksRef}
         iconClassName="bg-[#CCFBF1] text-[#0F766E]"
         icon={<ClipboardIcon className="size-7" />}
         onClick={onOpenTasks}

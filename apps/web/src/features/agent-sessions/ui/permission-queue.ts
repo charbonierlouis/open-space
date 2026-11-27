@@ -1,9 +1,13 @@
 import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
 
-/** Demande suivie dans la fenêtre : son identifiant, et sa place au cas où elle disparaîtrait. */
+/**
+ * Demande affichée dans la fenêtre : son identifiant et sa place. `gone` : elle a expiré ou été
+ * traitée ailleurs, la fenêtre l'annonce au lieu de montrer la suivante sous le même bouton.
+ */
 export interface Focus {
   readonly id: string;
   readonly index: number;
+  readonly gone?: boolean;
 }
 
 /**
@@ -18,17 +22,62 @@ export function notificationTarget(
 }
 
 /**
- * Demande à montrer : celle qu'on suivait, sinon (répondue ou résolue ailleurs) celle qui a pris sa
- * place, sinon la dernière. `null` quand plus rien n'attend.
+ * Recale la demande affichée sur la file : son rang suit les expirations qui la précèdent ; si elle a
+ * disparu elle devient `gone` (jamais remplacée d'office). `null` quand plus rien n'attend.
  */
-export function resolveFocus(
-  pending: readonly PermissionRequest[],
-  focus: Focus,
-): { request: PermissionRequest; index: number } | null {
+export function syncFocus(pending: readonly PermissionRequest[], focus: Focus): Focus | null {
   if (pending.length === 0) return null;
   const found = pending.findIndex((request) => request.requestId === focus.id);
-  const index = found >= 0 ? found : Math.min(focus.index, pending.length - 1);
-  return { request: pending[index]!, index };
+  if (found >= 0) return { id: focus.id, index: found, gone: false };
+  return { id: focus.id, index: Math.min(focus.index, pending.length - 1), gone: true };
+}
+
+/** « Demande suivante » après une disparition : celle qui a pris sa place, sinon la dernière. */
+export function advanceFromGone(pending: readonly PermissionRequest[], focus: Focus): Focus | null {
+  if (pending.length === 0) return null;
+  const index = Math.min(focus.index, pending.length - 1);
+  return { id: pending[index]!.requestId, index };
+}
+
+/** Après une réponse : la demande qui prend la place de celle qu'on vient de traiter, ou `null`. */
+export function focusAfterAnswer(
+  pending: readonly PermissionRequest[],
+  answeredId: string,
+  index: number,
+): Focus | null {
+  return advanceFromGone(
+    pending.filter((request) => request.requestId !== answeredId),
+    { id: answeredId, index },
+  );
+}
+
+/** « Plus tard » : ne garde que les identifiants encore dans la file (même ensemble si rien ne change). */
+export function pruneLater(
+  later: ReadonlySet<string>,
+  pending: readonly PermissionRequest[],
+): ReadonlySet<string> {
+  const ids = new Set(pending.map((request) => request.requestId));
+  const kept = [...later].filter((id) => ids.has(id));
+  return kept.length === later.size ? later : new Set(kept);
+}
+
+export const SEND_FAILED_MESSAGE =
+  "Votre ordinateur n'est plus relié : votre réponse n'est pas partie. La demande sera refusée automatiquement.";
+
+/** Texte de la zone d'annonce : l'échec d'envoi d'abord, sinon la notification, sinon rien. */
+export function statusMessage(sendFailed: boolean, notification: string | null): string {
+  return sendFailed ? SEND_FAILED_MESSAGE : (notification ?? "");
+}
+
+export type FocusReturn = "notification" | "pill" | "tasks";
+
+/** Où rendre le focus à la fermeture : le déclencheur, sinon la pastille, sinon le bouton Tâches. */
+export function focusReturn(
+  trigger: "notification" | "pill" | null,
+  available: { notification: boolean; pill: boolean },
+): FocusReturn {
+  if (trigger !== null && available[trigger]) return trigger;
+  return available.pill ? "pill" : "tasks";
 }
 
 /** Précédent (-1) ou suivant (+1), sans sortir de la file. */
