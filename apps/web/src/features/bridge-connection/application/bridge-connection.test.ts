@@ -486,6 +486,8 @@ describe("BridgeConnection", () => {
   describe("appairage par code", () => {
     const CODE = { kind: "code", code: "K7M4QX" } as const;
     const PAIRED: ConnectionSignal = { type: "paired", token: "tok-emis" };
+    /** Laisse passer le délai de reconnexion (la seule minuterie en attente après une fermeture). */
+    const reconnect = () => scheduler.advance(Math.min(...scheduler.pendingDelays));
 
     it("envoie Pair une seule fois à l'ouverture", () => {
       connection.start(URL, CODE);
@@ -509,7 +511,7 @@ describe("BridgeConnection", () => {
       transport.last.receive(HELLO);
       transport.last.receive(PAIRED);
       transport.last.serverClose(1006);
-      scheduler.advance(60_000);
+      reconnect();
       transport.last.open();
       expect(transport.connections).toHaveLength(2);
       expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "tok-emis" }]);
@@ -573,7 +575,7 @@ describe("BridgeConnection", () => {
     it("échec d'ouverture avant tout envoi : le code reste utilisable à la reconnexion", () => {
       connection.start(URL, CODE);
       transport.last.serverClose(1006);
-      scheduler.advance(60_000);
+      reconnect();
       transport.last.open();
       expect(transport.last.sent).toEqual([{ type: "Pair", code: "K7M4QX" }]);
     });

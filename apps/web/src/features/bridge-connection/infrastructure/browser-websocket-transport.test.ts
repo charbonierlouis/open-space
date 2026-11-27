@@ -70,6 +70,28 @@ describe("BrowserWebSocketTransport", () => {
     ]);
   });
 
+  it("envoie Pair en JSON app.pair", () => {
+    transport.open("ws://x", handlers).send({ type: "Pair", code: "K7M4QX" });
+    expect(socket().sent.map((m) => JSON.parse(m))).toEqual([
+      { type: "app.pair", protocolVersion: PROTOCOL_VERSION, code: "K7M4QX" },
+    ]);
+  });
+
+  it("traduit bridge.paired en signal paired", () => {
+    transport.open("ws://x", handlers);
+    socket().onmessage?.({ data: JSON.stringify({ type: "bridge.paired", token: "tok" }) });
+    expect(signals).toEqual([{ type: "paired", token: "tok" }]);
+    expect(messages).toEqual([]);
+  });
+
+  it("un bridge.paired invalide est écarté : ni signal, ni transmis aux autres contextes", () => {
+    transport.open("ws://x", handlers);
+    socket().onmessage?.({ data: JSON.stringify({ type: "bridge.paired", token: "" }) });
+    socket().onmessage?.({ data: JSON.stringify({ type: "bridge.paired", token: 12 }) });
+    expect(signals).toEqual([]);
+    expect(messages).toEqual([]);
+  });
+
   it("traduit bridge.hello en signal et compte comme activité", () => {
     transport.open("ws://x", handlers);
     socket().onmessage?.({

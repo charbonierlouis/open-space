@@ -10,6 +10,7 @@ import {
   STEP_LABEL,
   canRelier,
   codeFieldMasked,
+  isShortCodeInput,
   connectionStatus,
   copyToClipboard,
   guideFooterAction,
@@ -251,6 +252,12 @@ describe("pied du guide", () => {
     expect(codeFieldMasked("", false)).toBe(false);
     expect(codeFieldMasked("Ab0_-".repeat(9), false)).toBe(true);
     expect(codeFieldMasked("Ab0_-".repeat(9), true)).toBe(false);
+  });
+
+  it("« Afficher / Masquer » n'est utile que pour une saisie qui n'est pas un code court", () => {
+    expect(isShortCodeInput("K7M-4QX")).toBe(true);
+    expect(isShortCodeInput("")).toBe(true);
+    expect(isShortCodeInput("Ab0_-".repeat(9))).toBe(false);
   });
 
   it("le champ est toujours masqué une fois relié, même pour un code court", () => {

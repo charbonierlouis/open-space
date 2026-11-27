@@ -97,4 +97,18 @@ describe("ConnectToBridge", () => {
       expect(store.saved.token).toBe("");
     });
   });
+
+  describe("reprise avec un token enregistré", () => {
+    it("un token de six caractères de l'alphabet n'est pas pris pour un code", () => {
+      expect(connectToBridge.withToken("K7M4QX", 4400)).toEqual({ port: 4400, token: "K7M4QX" });
+      transport.last.open();
+      expect(transport.last.sent).toEqual([{ type: "Authenticate", token: "K7M4QX" }]);
+    });
+
+    it("refuse un token vide ou un port invalide", () => {
+      expect(connectToBridge.withToken("  ", 4400)).toBeNull();
+      expect(connectToBridge.withToken("tok", 0)).toBeNull();
+      expect(transport.connections).toHaveLength(0);
+    });
+  });
 });
