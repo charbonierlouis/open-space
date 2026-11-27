@@ -20,8 +20,11 @@
  *    `task.started`, `task.rejected`, `task.completed`, `task.failed`) ; nouvel événement
  *    `bridge.snapshot` (sessions en cours, fins récentes rejouées, capacité), émis juste après
  *    `bridge.hello` ; `agent.status.detail` borné (`MAX_ACTIVITY_DETAIL_LENGTH`).
+ *  - v5 (#47) : appairage par code court (`app.pair`, `bridge.paired`, refus `invalid_code` et
+ *    `too_many_attempts`, codes 4005 et 4006) ; liste des projets (`projects.list`,
+ *    `projects.listed`).
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
@@ -35,6 +38,25 @@ export const HEARTBEAT_INTERVAL_MS = 15_000;
 /** Au-delà de ce délai sans aucun message du bridge, l'app considère la connexion morte. */
 export const HEARTBEAT_TIMEOUT_MS = 3 * HEARTBEAT_INTERVAL_MS;
 
+/**
+ * Alphabet du code d'appairage court (Crockford base32 : ni I, L, O, U, pour éviter les
+ * confusions de lecture). Le bridge tire chaque caractère sans biais dans cet alphabet.
+ */
+export const PAIRING_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/**
+ * Longueur du code d'appairage sous sa forme canonique (sans tiret) : 32⁶ = 2³⁰ valeurs. Le
+ * terminal l'affiche coupé en deux (`K7M-4QX`) ; sur le fil, il est toujours canonique.
+ */
+export const PAIRING_CODE_LENGTH = 6;
+
+/**
+ * Forme canonique exigée par le bridge pour `app.pair.code` : `PAIRING_CODE_LENGTH` caractères de
+ * `PAIRING_CODE_ALPHABET`, en majuscules, sans tiret ni espace. Le bridge est strict ; c'est à
+ * l'app de normaliser la saisie (majuscules, tirets et espaces retirés, O → 0, I et L → 1).
+ */
+export const PAIRING_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{6}$/;
+
 /** Raison d'un refus d'appairage, transmise dans `bridge.rejected`. */
 export type RejectionReason =
   /** Token absent ou différent de celui généré par le bridge. */
@@ -43,5 +65,15 @@ export type RejectionReason =
   | "protocol_mismatch"
   /** `app.hello` non reçu dans les `HANDSHAKE_TIMEOUT_MS`. */
   | "handshake_timeout"
-  /** Message illisible (JSON invalide, forme inattendue) ou autre commande reçue avant `app.hello`. */
-  | "invalid_message";
+  /**
+   * Message illisible (JSON invalide, forme inattendue) ou autre commande reçue avant `app.hello`
+   * / `app.pair`.
+   */
+  | "invalid_message"
+  /** `app.pair.code` différent du code en cours (code périmé, déjà utilisé ou erroné). */
+  | "invalid_code"
+  /**
+   * Code brûlé après trop d'échecs : aucun code n'est accepté pendant le verrouillage, même le
+   * bon (anti-force brute). Un nouveau code s'affiche dans le terminal à la fin du verrouillage.
+   */
+  | "too_many_attempts";

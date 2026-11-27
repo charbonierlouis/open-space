@@ -177,7 +177,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Fichiers auto-exécutés           | `AUTO_EXECUTED_PATHS`                                                                          | Espace de travail | `.envrc`, `.vscode`… : écriture toujours soumise à l'utilisateur                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Appairage / token d'appairage    | `pairing`, `token`                                                                             | Connexion         | Secret affiché par le bridge, saisi dans l'app                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Poignée de main                  | `app.hello` / `bridge.hello`                                                                   | Connexion         | Authentification de la connexion dans `HANDSHAKE_TIMEOUT_MS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Refus d'appairage                | `RejectionReason`                                                                              | Connexion         | `invalid_token`, `protocol_mismatch`, `handshake_timeout`, `invalid_message`                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Refus d'appairage                | `RejectionReason`                                                                              | Connexion         | `invalid_token`, `protocol_mismatch`, `handshake_timeout`, `invalid_message`, `invalid_code`, `too_many_attempts` (#47)                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Origine autorisée                | `allowedOrigins`                                                                               | Connexion         | `Origin` HTTP acceptée à l'upgrade (comparaison exacte)                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Version du protocole             | `PROTOCOL_VERSION`, `ProtocolVersion`                                                          | Connexion         | Version attendue des deux côtés ; un écart donne `protocol_mismatch`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Battement                        | `heartbeat`                                                                                    | Connexion         | Preuve de vie ; au-delà de `HEARTBEAT_TIMEOUT_MS` sans message, connexion morte                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -1916,6 +1916,111 @@ l'ordinateur est déconnecté, et `linked`. La composition la construit ; aucune
 **Limites.** Le tableau se met à jour après chaque événement de l'ordinateur et après chaque action
 locale ; un changement fait dans un autre onglet n'apparaît qu'au prochain relais ou rechargement. Les
 tâches terminées affichent l'heure de dernière modification (pas d'heure de fin dédiée dans le modèle).
+
+### Code d'appairage et projets (#47)
+
+Deux ajouts au protocole (**`PROTOCOL_VERSION` 5**) pour simplifier les essais : un **code
+d'appairage court** à saisir au lieu du long token, et la **liste des projets** de l'ordinateur pour
+choisir le projet d'une pièce au lieu de le taper. Le lot 0 (shared kernel, contrats, ce document)
+fige le protocole ; les lots A (bridge, code), B (bridge, projets), C (web, code) et D (web,
+projets) l'implémentent en parallèle.
+
+**Code d'appairage : il ne sert qu'à obtenir le token existant.** Premier message possible à la
+place d'`app.hello` : `app.pair { protocolVersion, code }`. En cas de succès : `bridge.hello`, puis
+`bridge.paired { token }` (cette connexion seulement, jamais diffusé ni journalisé), puis la suite
+habituelle (`bridge.snapshot`, permissions en attente). L'app conserve ce token comme un token saisi
+(`sessionStorage`) et se reconnecte avec `app.hello { token }` ; le code n'est jamais stocké ni
+renvoyé. Aucun nouveau type de session, `app.hello` inchangé. L'invariant « avant `bridge.hello`,
+rien d'autre que `bridge.rejected` » tient toujours.
+
+- **Forme** (shared kernel, `domain/connection.ts`) : `PAIRING_CODE_ALPHABET` (Crockford base32, ni
+  I, L, O, U), `PAIRING_CODE_LENGTH` = 6, soit 2³⁰ valeurs ; affiché `K7M-4QX` dans le terminal,
+  toujours canonique sur le fil (`PAIRING_CODE_PATTERN`, majuscules sans tiret). Le bridge est strict
+  (forme invalide : `invalid_message`) ; l'app normalise la saisie (majuscules, tirets et espaces
+  retirés, O → 0, I et L → 1). Tirage sans biais (`crypto.randomInt`).
+- **Durée de vie et usage unique** (bridge, `domain/connection/pairing-desk.ts`) : 10 min
+  (`PAIRING_CODE_TTL_MS`), un seul code valable à la fois. Nouveau code tiré et affiché au démarrage,
+  à l'expiration (minuterie `unref`), après un appairage réussi et à la fin d'un verrouillage. Un code
+  périmé ou remplacé est oublié : il est refusé comme un code erroné (`invalid_code`, pas de motif
+  « expiré » qui révélerait qu'un code a existé).
+- **Anti-force brute** : échecs comptés **globalement** pour le code en cours (toutes connexions ;
+  chaque connexion n'a qu'un essai, le refus la ferme). Au 5ᵉ échec (`MAX_PAIRING_CODE_FAILURES`) le
+  code est **brûlé** et le guichet **verrouillé** : tout `app.pair` reçoit `too_many_attempts`, même
+  avec le bon code. Verrouillage de 1 min (`PAIRING_LOCKOUT_BASE_MS`), doublé à chaque code brûlé
+  consécutif jusqu'à 60 min (`PAIRING_LOCKOUT_MAX_MS`), remis à zéro par un appairage réussi : au
+  pire environ 5 essais par heure (probabilité de succès de l'ordre de 4·10⁻⁵ par an). Ordre des
+  refus : `invalid_message`, `protocol_mismatch` (ces deux-là ne comptent pas), `too_many_attempts`,
+  `invalid_code`. Comparaison en temps constant (`PairingSecrets.matches`). Le token long (256 bits)
+  n'est pas limité.
+- **Frontières inchangées** : `Origin` vérifiée à l'upgrade (403) avant tout message, écoute sur
+  `127.0.0.1` seulement, délai de poignée de main, 4 Ko avant appairage, 8 connexions en attente :
+  tout s'applique à `app.pair` comme à `app.hello`.
+- **Terminal** : le code en premier (« valable 10 min, usage unique »), le token ensuite (« réglages
+  avancés ») ; rotations et verrouillages sur une ligne. Ni lien (le code resterait dans l'historique,
+  Origin cible ambiguë), ni rotation à la demande (l'entrée standard n'atteint pas toujours le bridge
+  sous `pnpm dev`) : issues de suivi si besoin.
+- **Web** : le guide accepte le code ou le token dans le même champ (`parsePairingInput`) ; les
+  réglages avancés gardent le token. `invalid_code` et `too_many_attempts` sont **fatals** (pas de
+  reconnexion automatique). Libellés : « Code refusé : recopiez le dernier code affiché par
+  l'assistant. » et « Trop d'essais : attendez le nouveau code affiché par l'assistant, puis
+  recopiez-le. »
+
+**Refus d'appairage (v5).** `RejectionReason` gagne `invalid_code` (fermeture 4005) et
+`too_many_attempts` (4006) ; `BRIDGE_CLOSE_CODES` est complété et `FATAL_CLOSE_CODES` (domaine web)
+doit l'être aussi (test d'égalité existant).
+
+**Liste des projets.** `projects.list` (sans champ, après authentification) → `projects.listed
+{ projects: ListedProject[], truncated }` à l'émetteur seul (instantané, pas de `requestId` : la
+dernière réponse l'emporte). Pas de `projects.changed` : le formulaire redemande à chaque ouverture
+(bouton « Actualiser »). Pas d'indicateur de dépôt git pour l'instant. Règles de sélection, pures,
+dans `domain/workspace/project-listing.ts` du bridge :
+
+1. entrées **directes** de la racine réelle (pas de récursion), au plus `MAX_SCANNED_ENTRIES` (5 000)
+   lues, sinon `truncated` ;
+2. dossiers, et liens symboliques dont le `realpath` est un dossier **strictement** dans la racine
+   (fichiers, liens pendants, hors racine ou vers la racine : exclus) ;
+3. noms **exclus** (et non neutralisés, sinon inutilisables comme `workingDirectory`) : commençant par
+   `.`, contenant un caractère de contrôle (U+0000–U+001F, U+007F–U+009F) ou de direction (U+200E,
+   U+200F, U+202A–U+202E, U+2066–U+2069) ou `\`, commençant ou finissant par une espace, plus longs
+   que `MAX_PROJECT_NAME_LENGTH` (255) ;
+4. tri insensible à la casse puis par valeur brute ;
+5. au plus `MAX_LISTED_PROJECTS` (200), `truncated` au-delà.
+
+Racine absente ou illisible : liste vide (cause journalisée dans le terminal) ; lister ne crée rien.
+Rien d'autre que des noms ne sort du bridge (ni chemin, ni taille, ni date, ni contenu). Côté web, la
+liste vit dans `organisation` (seul consommateur : « Construire une pièce »), à travers le canal et
+une couche anti-corruption comme pour #56, qui revalide chaque nom (`normalizeWorkingDirectory(name)`
+doit rendre `name`) ; liste indisponible ou vide : saisie libre en repli.
+
+**Ports et adapters (lots A à D).**
+
+| Port (app)                             | Signature                                                                                                                                                                                                                      | Adapter                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `PairingSecrets` (bridge)              | `+ generatePairingCode(): string` (tirage sans biais dans `PAIRING_CODE_ALPHABET`)                                                                                                                                             | `infrastructure/system/crypto-pairing-secrets.ts`         |
+| `PairingCodeDisplay` (bridge)          | `show(code: IssuedPairingCode): void` ; `showLocked(until: number): void` — distinct de `DomainEventPublisher` : le code ne part jamais vers une connexion                                                                     | `interface/cli/` (console)                                |
+| `WorkspaceFileSystem` (bridge)         | `+ listEntries(path: string, limit: number): { entries: DirectoryEntry[]; complete: boolean } \| null` (synchrone) ; `DirectoryEntry` = dossier \| lien (`realPath: string \| null`, `targetIsDirectory`) \| autre, par `name` | `infrastructure/fs/node-workspace-file-system.ts`         |
+| `ProjectCatalogue` (web, organisation) | `list(): Promise<ProjectList>` ; `ProjectList` = `{ status: "listed"; names: string[]; truncated: boolean }` \| `{ status: "unavailable" }` (délai 5 s, `unlinked`, `post` refusé)                                             | `organisation/infrastructure/bridge-project-catalogue.ts` |
+
+Côté bridge : agrégat `PairingDesk` (`issue(code, now)`, `redeem(matches, now)` →
+`PairingCodeVerdict`), `decideHandshake` gagne la variante `pair`, `AuthenticateConnection` accepte
+`{ kind: "pair"; protocolVersion; code }` (succès : `accept`, token, instantané, rejeu), cas d'usage
+`RotatePairingCode` et `ListProjects`. Côté web (`bridge-connection`) : `PairingCredential`
+(`token` \| `code`), `BridgeCommand` gagne `Pair { code }`, `ConnectionSignal` gagne
+`paired { token }` (token revalidé par l'adapter), `BridgeConnection.start(url, credential)` bascule
+sur le token à `paired` et le remet à un callback `onTokenIssued` ; `ConnectToBridge` enregistre le
+port tout de suite et le token à `paired`.
+
+**Langage ubiquitaire**
+
+| Terme (FR)               | Code                                                  | Contexte          | Définition                                                                                                                                    |
+| ------------------------ | ----------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code d'appairage         | `PairingCode`, `IssuedPairingCode` (objet-valeur)     | Connexion         | Code court (6 caractères Crockford base32), affiché dans le terminal, valable 10 min, à usage unique, échangé contre le token par `app.pair`. |
+| Guichet d'appairage      | `PairingDesk` (agrégat, bridge)                       | Connexion         | Détient le code en cours, compte les échecs, brûle le code et verrouille ; invariant : un seul code valable à la fois.                        |
+| Code brûlé               | `too_many_attempts`                                   | Connexion         | Code invalidé après `MAX_PAIRING_CODE_FAILURES` échecs ; ouvre un verrouillage.                                                               |
+| Verrouillage             | `lockedUntil`                                         | Connexion         | Période sans code accepté après un code brûlé : 1 min, doublée à chaque code brûlé consécutif, au plus 60 min, remise à zéro par un succès.   |
+| Identifiant de connexion | `PairingCredential` (web)                             | Connexion (web)   | Ce que l'app présente au bridge : token (`app.hello`) ou code (`app.pair`) ; devient le token dès `bridge.paired`.                            |
+| Projet de l'ordinateur   | `ListedProject` (contrats), `names` (web)             | Espace de travail | Sous-dossier direct de la racine des espaces de travail, désigné par son nom seul, utilisable comme `workingDirectory`.                       |
+| Liste des projets        | `projects.list` / `projects.listed`, `selectProjects` | Espace de travail | Instantané filtré, trié et borné des projets, demandé par l'app, adressé à l'émetteur seul.                                                   |
 
 ### Découpage
 

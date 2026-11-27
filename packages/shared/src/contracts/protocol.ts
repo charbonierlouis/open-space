@@ -6,14 +6,20 @@
  *  1. Le navigateur ouvre `ws://localhost:<port>`. Le bridge vérifie l'en-tête `Origin` lors de
  *     l'upgrade HTTP et répond `403` si elle n'est pas autorisée (aucun message WebSocket n'est
  *     alors échangé ; côté navigateur, la fermeture apparaît avec le code 1006).
- *  2. L'app envoie `app.hello` (version du protocole + token d'appairage) dans les
- *     `HANDSHAKE_TIMEOUT_MS` qui suivent l'ouverture.
+ *  2. L'app envoie, dans les `HANDSHAKE_TIMEOUT_MS` qui suivent l'ouverture, soit `app.hello`
+ *     (version du protocole + token d'appairage), soit `app.pair` (version du protocole + code
+ *     d'appairage court, à usage unique, affiché dans le terminal du bridge).
  *  3. Le bridge répond soit `bridge.hello` (succès, la session est authentifiée), soit
  *     `bridge.rejected` suivi de la fermeture avec le code `BRIDGE_CLOSE_CODES[reason]`.
+ *     Ordre des refus : `invalid_message`, `protocol_mismatch`, puis `invalid_token` (`app.hello`)
+ *     ou `too_many_attempts` puis `invalid_code` (`app.pair`).
  *  4. Une fois authentifié, le bridge émet `bridge.heartbeat` toutes les
  *     `HEARTBEAT_INTERVAL_MS` ; l'app considère la connexion morte au-delà de
  *     `HEARTBEAT_TIMEOUT_MS` sans message et se reconnecte.
  *  5. Juste après `bridge.hello`, le bridge envoie à cette seule connexion, dans cet ordre :
+ *     a0. `bridge.paired` (seulement si la connexion s'est appairée par `app.pair`) : le token
+ *        d'appairage, que l'app conserve et réutilise dans `app.hello` pour ses reconnexions (le
+ *        code, à usage unique, n'est jamais renvoyé) ;
  *     a. `bridge.snapshot` : sessions en cours, fins de tâche récentes (rejouées), capacité ; l'app
  *        réconcilie ainsi ce qui s'est passé pendant une coupure (aucun événement n'est mis en
  *        file pour une connexion absente) ;
@@ -25,6 +31,11 @@
  *
  * Avant `bridge.hello`, le bridge n'émet rien d'autre que `bridge.rejected` : aucune information
  * (version, agents…) ne fuit vers un client non authentifié.
+ *
+ * Le code court ne change rien aux protections de la connexion : vérification de l'`Origin` à
+ * l'upgrade (403, avant tout message), écoute sur `127.0.0.1` seulement, délai de poignée de main,
+ * taille des messages et nombre de connexions en attente s'appliquent à `app.pair` comme à
+ * `app.hello`. Le bridge limite les essais de code (voir `docs/architecture.md`, #47).
  */
 import type {
   Agent,
@@ -96,6 +107,18 @@ export const MAX_REPLAYED_FINISHES = 20;
  */
 export const FINISH_RETENTION_MS = 60 * 60_000;
 
+/**
+ * Nombre maximal de projets dans `projects.listed`. Au-delà, le bridge garde les premiers (après
+ * tri) et positionne `truncated: true`.
+ */
+export const MAX_LISTED_PROJECTS = 200;
+
+/**
+ * Longueur maximale (en `String.length`) d'un nom de projet listé. Un nom plus long est exclu de
+ * `projects.listed` (et non coupé : il ne servirait plus de `workingDirectory`).
+ */
+export const MAX_PROJECT_NAME_LENGTH = 255;
+
 /** Longueur maximale de `permission.request.title` (une seule ligne, coupée par le bridge). */
 export const MAX_PERMISSION_TITLE_LENGTH = 200;
 
@@ -129,14 +152,16 @@ export type AgentSessionConfig = Pick<
 
 /**
  * Codes de fermeture WebSocket (plage applicative 4000–4999) utilisés après `bridge.rejected`.
- * L'app ne doit PAS se reconnecter automatiquement sur `invalid_token` ni `protocol_mismatch`
- * (l'utilisateur doit agir) ; les autres fermetures déclenchent la reconnexion automatique.
+ * L'app ne doit PAS se reconnecter automatiquement sur `invalid_token`, `protocol_mismatch`,
+ * `invalid_code` ni `too_many_attempts` (l'utilisateur doit agir : le code est à usage unique) ; les autres fermetures déclenchent la reconnexion automatique.
  */
 export const BRIDGE_CLOSE_CODES = {
   invalid_token: 4001,
   protocol_mismatch: 4002,
   handshake_timeout: 4003,
   invalid_message: 4004,
+  invalid_code: 4005,
+  too_many_attempts: 4006,
 } as const satisfies Record<RejectionReason, number>;
 
 /**
@@ -183,10 +208,25 @@ export interface RunningTask {
   detail?: string;
 }
 
+/**
+ * Projet de l'ordinateur : sous-dossier direct de la racine des espaces de travail
+ * (`OPEN_SPACE_WORKSPACE_ROOT`), désigné par son nom seul (jamais un chemin).
+ */
+export interface ListedProject {
+  /** Nom du dossier, utilisable tel quel comme `task.assign.workingDirectory`. */
+  name: string;
+}
+
 /** Messages envoyés par le bridge vers l'app. */
 export type BridgeEvent =
   /** Réponse à un `app.hello` valide : la session est authentifiée. */
   | { type: "bridge.hello"; protocolVersion: number; bridgeVersion: string }
+  /**
+   * Envoyé à la seule connexion appairée par `app.pair`, juste après `bridge.hello` et avant
+   * `bridge.snapshot`. `token` : token d'appairage du bridge, que l'app conserve (comme un token
+   * saisi) et réutilise dans `app.hello` pour ses reconnexions. Jamais diffusé, jamais journalisé.
+   */
+  | { type: "bridge.paired"; token: string }
   /** Refus d'appairage, toujours suivi de la fermeture de la connexion. */
   | {
       type: "bridge.rejected";
@@ -328,6 +368,18 @@ export type BridgeEvent =
   | TaskCompletedEvent
   | TaskFailedEvent
   /**
+   * Réponse à `projects.list`, adressée à l'émetteur seul. Sous-dossiers directs de la racine des
+   * espaces de travail (pas de récursion), par leur nom seul : jamais de chemin, de taille, de date
+   * ni de contenu. Filtrage par le bridge : noms commençant par `.`, fichiers, liens symboliques
+   * pendants ou dont la cible réelle (`realpath`) n'est pas un dossier strictement à l'intérieur de
+   * la racine, noms contenant un caractère de contrôle ou de direction ou `\`, noms commençant ou
+   * finissant par une espace, noms de plus de `MAX_PROJECT_NAME_LENGTH` caractères : exclus. Tri
+   * insensible à la casse (puis par valeur brute), au plus `MAX_LISTED_PROJECTS` entrées ;
+   * `truncated: true` si des projets ont été omis (borne atteinte ou dossier trop grand pour être
+   * lu en entier). Racine absente ou illisible : liste vide.
+   */
+  | { type: "projects.listed"; projects: ListedProject[]; truncated: boolean }
+  /**
    * Erreur non rattachée au cycle de vie d'une tâche : commande invalide, commande non
    * applicable (ex. `agent.interrupt` sur un agent sans tâche, avec `agentId`)… `agentId` /
    * `taskId` sont renseignés lorsque la commande fautive permet de les identifier. `requestId` :
@@ -339,6 +391,14 @@ export type BridgeEvent =
 /** Commandes envoyées par l'app vers le bridge (non fiables côté bridge : toujours valider). */
 export type AppCommand =
   | { type: "app.hello"; protocolVersion: number; token: string }
+  /**
+   * Premier message possible à la place de `app.hello` : échange du code d'appairage court contre
+   * le token. `code` (valeur NON fiable) : forme canonique `PAIRING_CODE_PATTERN` exigée (sinon
+   * `invalid_message`). Code valable 10 min, à usage unique, essais limités côté
+   * bridge (`too_many_attempts`). Succès : `bridge.hello`, `bridge.paired`, puis la suite de la
+   * séquence. Après authentification : `error`.
+   */
+  | { type: "app.pair"; protocolVersion: number; code: string }
   /**
    * Confie une tâche à un agent. Réponse : `task.started` puis un flux d'événements terminé par
    * `task.completed` / `task.failed`, ou bien `task.rejected`. Une seule tâche par agent, pas de
@@ -380,7 +440,12 @@ export type AppCommand =
    * `allow: true`. L'accord ne vaut que pour cet appel d'outil (pas de « toujours autoriser »).
    * Identifiant inconnu ou déjà résolu : `error` avec `requestId`.
    */
-  | { type: "permission.response"; requestId: Id; allow: boolean; message?: string };
+  | { type: "permission.response"; requestId: Id; allow: boolean; message?: string }
+  /**
+   * Demande la liste des projets de l'ordinateur ; réponse `projects.listed` à l'émetteur seul
+   * (instantané : si plusieurs demandes se croisent, la dernière réponse l'emporte).
+   */
+  | { type: "projects.list" };
 
 export type BridgeEventType = BridgeEvent["type"];
 export type AppCommandType = AppCommand["type"];
@@ -395,12 +460,15 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "task.assign": true,
   "agent.interrupt": true,
   "permission.response": true,
+  "app.pair": true,
+  "projects.list": true,
 };
 export const APP_COMMAND_TYPES = Object.keys(APP_COMMAND_TYPE_RECORD) as readonly AppCommandType[];
 
 /** Liste exhaustive des types d'événements, vérifiée à la compilation. */
 const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "bridge.hello": true,
+  "bridge.paired": true,
   "bridge.rejected": true,
   "bridge.heartbeat": true,
   "bridge.snapshot": true,
@@ -414,6 +482,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "task.rejected": true,
   "task.completed": true,
   "task.failed": true,
+  "projects.listed": true,
   error: true,
 };
 export const BRIDGE_EVENT_TYPES = Object.keys(
