@@ -1,0 +1,100 @@
+import type { Id } from "@open-space/shared/domain";
+import type { Agent } from "../domain/agent";
+import type { Office } from "../domain/office";
+import { err, ok, type Result } from "../domain/result";
+import {
+  MAX_TASK_DESCRIPTION_LENGTH,
+  MAX_TASK_FEEDBACK_LENGTH,
+  MAX_TASK_TITLE_LENGTH,
+  validateTaskDraft,
+  type TaskView,
+} from "../domain/task";
+import { clockLabel } from "./task-board-view";
+
+export const TASK_TITLE_MAX = MAX_TASK_TITLE_LENGTH;
+export const TASK_DESCRIPTION_MAX = MAX_TASK_DESCRIPTION_LENGTH;
+export const TASK_FEEDBACK_MAX = MAX_TASK_FEEDBACK_LENGTH;
+
+export interface TaskFormValues {
+  readonly title: string;
+  readonly description: string;
+  readonly officeId: Id;
+}
+
+export interface TaskFormErrors {
+  title?: string;
+  description?: string;
+  officeId?: string;
+}
+
+/** Validation du formulaire « Nouvelle tâche » : les règles du domaine, messages compris. */
+export function checkTaskForm(values: TaskFormValues): Result<TaskFormValues, TaskFormErrors> {
+  const errors: TaskFormErrors = {};
+  const title = validateTaskDraft({ title: values.title });
+  if (!title.ok) errors.title = title.error.message;
+  const description = validateTaskDraft({ description: values.description });
+  if (!description.ok) errors.description = description.error.message;
+  if (values.officeId === "") errors.officeId = "Choisissez un bureau.";
+  if (!title.ok || !description.ok || Object.keys(errors).length > 0) return err(errors);
+  return ok({ ...values, ...title.value });
+}
+
+/** Bureau proposé à la création : celui du filtre du tableau, sinon le bureau ciblé, sinon le premier. */
+export function defaultOfficeId(
+  offices: readonly Pick<Office, "id">[],
+  filter: Id | null,
+  focused: Id | null,
+): Id {
+  const known = (id: Id | null): id is Id => id !== null && offices.some((o) => o.id === id);
+  if (known(filter)) return filter;
+  if (known(focused)) return focused;
+  return offices[0]?.id ?? "";
+}
+
+/** Compteur du commentaire (« 12 / 2000 ») ; `over` : au-delà de la limite du domaine. */
+export function feedbackCount(text: string): { text: string; over: boolean } {
+  const length = text.trim().length;
+  return { text: `${length} / ${TASK_FEEDBACK_MAX}`, over: length > TASK_FEEDBACK_MAX };
+}
+
+function durationLabel(durationMs: number): string {
+  const minutes = Math.floor(durationMs / 60_000);
+  if (minutes < 1) return "moins d'une minute";
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+}
+
+export interface TaskResultView {
+  readonly title: string;
+  /** « Rose a terminé à 11 h 05 · 12 min de travail ». */
+  readonly byline: string;
+  readonly agentName: string | null;
+  /** « Ce que Rose a fait ». */
+  readonly resultHeading: string;
+  /** Le résultat, en texte brut : jamais interprété comme HTML ou Markdown. */
+  readonly text: string;
+  readonly truncatedNote: string | null;
+  /** « Un commentaire pour Rose (si vous redemandez) ». */
+  readonly commentLabel: string;
+}
+
+/** Contenu de la fenêtre « Voir le résultat » d'une tâche à valider. */
+export function taskResultView(
+  task: Pick<TaskView, "title" | "result" | "resultTruncated" | "updatedAt" | "usage">,
+  agent: Pick<Agent, "name"> | null,
+): TaskResultView {
+  const who = agent?.name ?? "l'agent";
+  const finished = `à ${clockLabel(task.updatedAt)}`;
+  const work = task.usage ? ` · ${durationLabel(task.usage.durationMs)} de travail` : "";
+  return {
+    title: task.title,
+    byline: agent ? `${agent.name} a terminé ${finished}${work}` : `Terminé ${finished}${work}`,
+    agentName: agent?.name ?? null,
+    resultHeading: `Ce que ${who} a fait`,
+    text: task.result?.trim() ? task.result : "L'agent n'a pas laissé de compte rendu.",
+    truncatedNote: task.resultTruncated
+      ? "Le résultat était trop long : la fin a été coupée."
+      : null,
+    commentLabel: `Un commentaire pour ${who} (si vous redemandez)`,
+  };
+}

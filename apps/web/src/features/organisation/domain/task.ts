@@ -13,8 +13,11 @@ import { ok, type Result } from "./result";
 
 /** Plafond du résultat et du message d'échec ; égal à `MAX_EVENT_TEXT_LENGTH` du protocole. */
 export const MAX_TASK_RESULT_LENGTH = 8000;
-const MAX_TITLE_LENGTH = 200;
-const MAX_DESCRIPTION_LENGTH = 20_000;
+/** Bornes de la saisie d'une tâche (le formulaire du navigateur les reprend). */
+export const MAX_TASK_TITLE_LENGTH = 200;
+export const MAX_TASK_DESCRIPTION_LENGTH = 20_000;
+const MAX_TITLE_LENGTH = MAX_TASK_TITLE_LENGTH;
+const MAX_DESCRIPTION_LENGTH = MAX_TASK_DESCRIPTION_LENGTH;
 /** Plafond du retour de relecture (`reworkTask`) : refusé au-delà, jamais coupé en silence. */
 export const MAX_TASK_FEEDBACK_LENGTH = 2000;
 
@@ -129,6 +132,28 @@ function validateDescription(description: string): Result<string, OrganisationEr
         `La description ne doit pas dépasser ${MAX_DESCRIPTION_LENGTH} caractères.`,
       )
     : ok(description);
+}
+
+/**
+ * Saisie d'une tâche (création ou modification) : les mêmes règles que `createTask` / `updateTask`,
+ * pour que le navigateur refuse avant l'appel ce que le domaine refuserait. Seuls les champs présents
+ * sont vérifiés ; le titre est rogné, la description gardée telle quelle.
+ */
+export function validateTaskDraft<T extends Partial<TaskDraft>>(
+  draft: T,
+): Result<T, OrganisationError> {
+  const checked: { title?: string; description?: string } = {};
+  if (draft.title !== undefined) {
+    const title = validateTitle(draft.title);
+    if (!title.ok) return title;
+    checked.title = title.value;
+  }
+  if (draft.description !== undefined) {
+    const description = validateDescription(draft.description);
+    if (!description.ok) return description;
+    checked.description = description.value;
+  }
+  return ok({ ...draft, ...checked });
 }
 
 function ensureAgentInOffice(
@@ -456,7 +481,7 @@ export function approveTask(task: Task, now: number): Result<Task, OrganisationE
     : forbidden("approuver", task);
 }
 
-function validateFeedback(
+export function validateFeedback(
   raw: string | null | undefined,
 ): Result<string | null, OrganisationError> {
   const feedback = raw?.trim() ?? "";

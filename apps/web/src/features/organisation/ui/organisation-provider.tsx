@@ -20,7 +20,13 @@ import {
 import type { Agent } from "../domain/agent";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
-import type { AgentRevisionRequest } from "../application/organisation-api";
+import type {
+  AgentRevisionRequest,
+  TaskCreationRequest,
+  TaskStatusChange,
+} from "../application/organisation-api";
+import type { TaskChangeFailure } from "../application/task-commands-from-browser";
+import type { TaskDraft, TaskView } from "../domain/task";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
@@ -42,6 +48,9 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  *   `agentsByOffice[officeId]` sans rechargement.
  * - `updateAgent(id, revision)` (fiche : prénom, métier, couleur, façon de travailler, consignes, et
  *   bureau) et `dismissAgent(id)` (renvoi) : l'état est mis à jour sans rechargement.
+ * - `tasks` : toutes les tâches (rechargées après chaque événement de l'ordinateur) ; `createTask`,
+ *   `updateTask`, `assignTask`, `unassignTask`, `changeTaskStatus` et `deleteTask` les modifient
+ *   sans rechargement, le refus de l'API (message affichable) revenant dans le résultat.
  */
 export interface UseOrganisation extends OrganisationState {
   readonly focusedOffice: Office | null;
@@ -56,6 +65,15 @@ export interface UseOrganisation extends OrganisationState {
     revision: AgentRevisionRequest,
   ) => Promise<Result<Agent, AgentChangeFailure>>;
   dismissAgent: (id: Id) => Promise<Result<void, AgentChangeFailure>>;
+  createTask: (request: TaskCreationRequest) => Promise<Result<TaskView, TaskChangeFailure>>;
+  updateTask: (id: Id, changes: Partial<TaskDraft>) => Promise<Result<TaskView, TaskChangeFailure>>;
+  assignTask: (id: Id, agentId: Id) => Promise<Result<TaskView, TaskChangeFailure>>;
+  unassignTask: (id: Id) => Promise<Result<TaskView, TaskChangeFailure>>;
+  changeTaskStatus: (
+    id: Id,
+    change: TaskStatusChange,
+  ) => Promise<Result<TaskView, TaskChangeFailure>>;
+  deleteTask: (id: Id) => Promise<Result<void, TaskChangeFailure>>;
   reload: () => void;
 }
 
@@ -100,6 +118,24 @@ export function useOrganisation(): UseOrganisation {
     [session],
   );
   const dismissAgent = useCallback((id: Id) => session.dismissAgent(id), [session]);
+  const createTask = useCallback(
+    (request: TaskCreationRequest) => session.createTask(request),
+    [session],
+  );
+  const updateTask = useCallback(
+    (id: Id, changes: Partial<TaskDraft>) => session.updateTask(id, changes),
+    [session],
+  );
+  const assignTask = useCallback(
+    (id: Id, agentId: Id) => session.assignTask(id, agentId),
+    [session],
+  );
+  const unassignTask = useCallback((id: Id) => session.unassignTask(id), [session]);
+  const changeTaskStatus = useCallback(
+    (id: Id, change: TaskStatusChange) => session.changeTaskStatus(id, change),
+    [session],
+  );
+  const deleteTask = useCallback((id: Id) => session.deleteTask(id), [session]);
   const reload = useCallback(() => void session.load(), [session]);
 
   return useMemo(
@@ -114,6 +150,12 @@ export function useOrganisation(): UseOrganisation {
       hireAgent,
       updateAgent,
       dismissAgent,
+      createTask,
+      updateTask,
+      assignTask,
+      unassignTask,
+      changeTaskStatus,
+      deleteTask,
       reload,
     }),
     [
@@ -126,6 +168,12 @@ export function useOrganisation(): UseOrganisation {
       hireAgent,
       updateAgent,
       dismissAgent,
+      createTask,
+      updateTask,
+      assignTask,
+      unassignTask,
+      changeTaskStatus,
+      deleteTask,
       reload,
     ],
   );

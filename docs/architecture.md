@@ -1813,11 +1813,76 @@ tenté de plus : la réservation expirera côté serveur.
 
 - `BridgeConnection` n'« est » pas le canal : son `subscribe` existant porte l'état de connexion ; le
   canal est l'objet `connection.channel`.
-- `OrganisationSession` ne porte pas encore les tâches (#8) : son rechargement (`refresh()`, relecture
-  silencieuse des bureaux et agents) est le point d'accroche prévu ; `tasksOnDisconnectedComputer`
-  est prêt pour les cartes de tâches (aucune interface au-delà tant qu'elles n'existent pas).
+- `OrganisationSession` porte désormais les tâches (#10) : son rechargement (`refresh()`, relecture
+  silencieuse des bureaux, agents **et tâches**) met le tableau à jour en direct après chaque relais ;
+  `tasksOnDisconnectedComputer` alimente la ligne « Ordinateur déconnecté » des cartes.
 - Demandes expirées : l'état se relit à l'échéance (`nextExpiryAt`), sans minuterie
   dans l'application.
+
+### Tableau des tâches (#10)
+
+Le tableau Backlog → À faire → En cours → À valider → Terminé est la fenêtre « Tâches » de la coque
+(`PanelId` `tasks`, ouverte par le bouton flottant). Le serveur reste l'autorité (machine à états du
+domaine `task.ts`, #56 fait avancer les statuts) : le navigateur affiche, demande, et montre le
+message de l'API quand une transition est refusée.
+
+```
+ src/app/tasks-window.tsx  (composition : seul endroit qui voit plusieurs contextes)
+   ├─ useOrganisation()        tâches, bureaux, agents, actions d'écriture   (organisation)
+   ├─ useLiveWork()            activités, permissions, requestDispatch()      (agent-sessions)
+   ├─ tasksOnDisconnectedComputer(...)                                        (bridge-connection)
+   └─ requestingDispatch(actions, requestDispatch)   task-actions.ts
+        └─► <TaskBoard live={BoardLive} actions={BoardActions} …/>            (organisation/ui)
+```
+
+**Couches.**
+
+| Couche / lieu                                 | Contenu                                                                                                                                                                                                                                                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `organisation/domain/task.ts`                 | `validateTaskDraft` (mêmes bornes que `createTask`, exposées : `MAX_TASK_TITLE_LENGTH`, `MAX_TASK_DESCRIPTION_LENGTH`), `validateFeedback`.                                                                                                                                                            |
+| `organisation/application`                    | `LoadOrganisation` lit aussi les tâches (`OrganisationSnapshot.tasks`) ; `TaskCommandsFromBrowser` (créer, modifier, confier, retirer, valider / redemander, supprimer) vérifie la saisie puis transmet le refus de l'API tel quel (`TaskChangeFailure`).                                              |
+| `OrganisationSession`                         | `state.tasks`, rechargé par `load` / `refresh` ; chaque écriture réussie passe par `commitWrite` (une relecture partie avant ne l'écrase jamais) ; un refus qui révèle un état périmé relit en silence.                                                                                                |
+| `organisation/ui/*-view.ts` (fonctions pures) | `task-board-view` (colonnes, nombres, filtre, tri, libellés des cartes, motif d'échec, `dropDecision`, `boardLayout`), `task-assign-view` (libre / occupé, navigation au clavier), `task-form-view` (validation, résultat), `task-menu-view`, `task-board-state` (fenêtre ouverte, messages d'erreur). |
+| `organisation/ui/*.tsx`                       | `TaskBoard`, `TaskColumn`, `TaskCard`, `TaskAssignPanel`, `TaskMenu`, `TaskFormDialog`, `TaskResultDialog`, `TaskConfirmDialog` : rendu et événements seulement, aucune règle.                                                                                                                         |
+| `shared/ui`                                   | `SubDialog` (petite fenêtre modale posée sur une autre), `FloatingPanel` + `placePopover` (menu et choix près d'un point), `trapTabKey` (piège du focus partagé avec `ModalWindow`).                                                                                                                   |
+
+**Données structurelles, sans import entre contextes.** Le tableau reçoit `BoardLive` : activité par
+agent (forme de `LiveActivity`), demandes d'accord (`agentId`, `taskId`), tâches en cours dont
+l'ordinateur est déconnecté, et `linked`. La composition la construit ; aucune importation de
+`agent-sessions` ou de `bridge-connection` dans `organisation`.
+
+**Langage ubiquitaire.**
+
+| Terme (FR)       | Définition                                                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backlog          | Tâche notée, ni prête ni confiée : aucune session. Créée sans agent, ou après « Retirer l'agent ».                                                       |
+| Confier          | Backlog → À faire avec un agent du bureau de la tâche (`assignTask`) : la tâche démarre dès que l'agent est libre et que l'ordinateur est relié.         |
+| Libre / occupé   | Un agent est occupé s'il a une tâche en cours ou une tâche à faire devant celle-ci ; le choix dit « commencera après « … » » ou « attend votre accord ». |
+| Redemander       | À valider → À faire avec un commentaire facultatif (`rework`) ; **Valider** → Terminé (`approve`).                                                       |
+| Remettre à faire | Sortie de secours d'une tâche en cours bloquée (`reset`), avec confirmation.                                                                             |
+
+**Règles d'interface.**
+
+- Confier : glisser une carte du Backlog vers À faire (HTML5 natif, aucune dépendance ajoutée) ouvre
+  « À qui la confier ? » à l'endroit du dépôt ; le bouton « Confier à… » de la carte ouvre le même choix
+  et **est l'alternative au clavier** (focus sur le premier agent libre, flèches, Entrée, Échap). Glisser
+  de À faire vers le Backlog retire l'agent ; tout autre dépôt est refusé avec une explication. Le
+  dépôt sur un agent de la scène 3D est reporté à #8.
+- Après une affectation réussie (et une création directement À faire, un « Redemander », un
+  « Relancer », un « Remettre à faire »), `requestingDispatch` appelle `requestDispatch()` : pas
+  d'attente du passage de 30 s.
+- Le résultat d'une tâche est du **texte brut** (jamais interprété comme HTML ou Markdown), avec la
+  mention « tronqué » si `resultTruncated`.
+- Sous 820 px (`BOARD_TABS_BELOW`), les colonnes deviennent des onglets (`role="tablist"`, flèches)
+  avec leur nombre, et « + Nouvelle tâche » passe en bas. Chaque colonne est une `section` nommée
+  (« Backlog, 3 tâches ») ; erreurs et confirmations sont annoncées (`role="alert"` / `role="status"`) ;
+  toutes les cibles font au moins 44 px.
+- Une fenêtre ouverte sur une tâche se ferme seule quand la tâche change d'état ou disparaît
+  (`reconcileOverlay`).
+
+**Limites.** Le tableau se met à jour après chaque événement de l'ordinateur et après chaque action
+locale ; un changement fait dans un autre onglet n'apparaît qu'au prochain relais ou rechargement. Les
+tâches terminées affichent l'heure de dernière modification (pas d'heure de fin dédiée dans le modèle).
 
 ### Découpage
 

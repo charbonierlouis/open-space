@@ -4,14 +4,20 @@ import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
+import type { TaskDraft, TaskView } from "../domain/task";
 import type { ChangeOfficeFailure, ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import type { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import type { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
 import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
 import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
-import type { AgentRevisionRequest } from "./organisation-api";
+import type {
+  AgentRevisionRequest,
+  TaskCreationRequest,
+  TaskStatusChange,
+} from "./organisation-api";
 import type { AgentChangeFailure, ReviseAgentFromBrowser } from "./revise-agent-from-browser";
+import type { TaskChangeFailure, TaskCommandsFromBrowser } from "./task-commands-from-browser";
 
 export type OrganisationStatus = "loading" | "ready" | "unavailable";
 
@@ -25,6 +31,8 @@ export interface OrganisationState {
   readonly focusedOfficeId: Id | null;
   /** Un recrutement est en cours (ou en file) : la Boutique ne doit pas être fermée avant son résultat. */
   readonly hiring: boolean;
+  /** Toutes les tâches, dans l'ordre de création ; vide tant que `status !== "ready"`. */
+  readonly tasks: readonly TaskView[];
 }
 
 /**
@@ -115,12 +123,47 @@ function withAgent(current: OrganisationState, agent: Agent): OrganisationState 
   };
 }
 
+/**
+ * Action sur une tâche : l'API en sait plus que nous quand elle n'a pas répondu (l'action a pu
+ * aboutir) ou quand la tâche a changé d'état entre-temps (autre onglet, exécution de l'agent) ou
+ * disparu.
+ */
+const STALE_TASK_CODES: readonly string[] = [
+  "not_found",
+  "unknown_reference",
+  "agent_not_in_office",
+  "task_claimed",
+  "task_in_progress",
+  "task_not_editable",
+  "invalid_transition",
+];
+const isStaleTaskChange = (failure: TaskChangeFailure): boolean =>
+  failure.kind === "unavailable" ||
+  (failure.kind === "rejected" && STALE_TASK_CODES.includes(failure.code));
+
+/** L'état avec la tâche telle que le serveur la renvoie : remplacée sur place, ou ajoutée à la fin. */
+function withTask(current: OrganisationState, task: TaskView): OrganisationState {
+  const known = current.tasks.some((other) => other.id === task.id);
+  return {
+    ...current,
+    tasks: known
+      ? current.tasks.map((other) => (other.id === task.id ? task : other))
+      : [...current.tasks, task],
+  };
+}
+
+/** L'état sans la tâche supprimée. */
+function withoutTask(current: OrganisationState, taskId: Id): OrganisationState {
+  return { ...current, tasks: current.tasks.filter((task) => task.id !== taskId) };
+}
+
 export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   status: "loading",
   offices: [],
   agentsByOffice: {},
   focusedOfficeId: null,
   hiring: false,
+  tasks: [],
 };
 
 /**
@@ -166,6 +209,7 @@ export class OrganisationSession {
     private readonly hireFromCatalogue: HireFromCatalogue,
     private readonly reviseAgentFromBrowser: ReviseAgentFromBrowser,
     private readonly dismissAgentFromBrowser: DismissAgentFromBrowser,
+    private readonly taskCommands: TaskCommandsFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -240,7 +284,7 @@ export class OrganisationSession {
     }
   }
 
-  private apply({ offices, agentsByOffice }: OrganisationSnapshot): void {
+  private apply({ offices, agentsByOffice, tasks }: OrganisationSnapshot): void {
     const pending = this.pendingFocusId;
     this.pendingFocusId = null;
     const target =
@@ -254,6 +298,7 @@ export class OrganisationSession {
       hiring: this.state.hiring,
       offices,
       agentsByOffice,
+      tasks,
       focusedOfficeId: target,
     });
   }
@@ -427,6 +472,72 @@ export class OrganisationSession {
     }
     this.commitWrite((current) => withoutAgent(current, agentId));
     return dismissed;
+  }
+
+  /**
+   * Crée une tâche (Backlog sans agent, À faire avec un agent). Hors état « prêt » : `not_ready`, sans
+   * appel. Une écriture réussie passe par `commitWrite` : une relecture partie avant ne la fait pas
+   * disparaître.
+   */
+  createTask(request: TaskCreationRequest): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.create(request));
+  }
+
+  /** Modifie le titre et/ou la description (Backlog ou À faire). */
+  updateTask(
+    taskId: Id,
+    changes: Partial<TaskDraft>,
+  ): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.update(taskId, changes));
+  }
+
+  /** Confie la tâche à un agent de son bureau (Backlog → À faire). */
+  assignTask(taskId: Id, agentId: Id): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.assign(taskId, agentId));
+  }
+
+  /** Retire l'agent d'une tâche à faire : elle retourne dans le Backlog. */
+  unassignTask(taskId: Id): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.unassign(taskId));
+  }
+
+  /** Valide, redemande, remet à faire ou relance ; une transition interdite est refusée avec le message de l'API. */
+  changeTaskStatus(
+    taskId: Id,
+    change: TaskStatusChange,
+  ): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.changeStatus(taskId, change));
+  }
+
+  /** Supprime une tâche (pas en cours) : elle quitte l'état sans rechargement. */
+  async deleteTask(taskId: Id): Promise<Result<void, TaskChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const removed = await this.taskCommands.remove(taskId);
+    if (!removed.ok) {
+      await this.reconcileAfterRefusal(removed.error);
+      return removed;
+    }
+    this.commitWrite((current) => withoutTask(current, taskId));
+    return removed;
+  }
+
+  /** Écriture d'une tâche : refus hors état « prêt », relecture si l'état est périmé, sinon `commitWrite`. */
+  private async writeTask(
+    run: () => Promise<Result<TaskView, TaskChangeFailure>>,
+  ): Promise<Result<TaskView, TaskChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const written = await run();
+    if (!written.ok) {
+      await this.reconcileAfterRefusal(written.error);
+      return written;
+    }
+    const task = written.value;
+    this.commitWrite((current) => withTask(current, task));
+    return written;
+  }
+
+  private async reconcileAfterRefusal(failure: TaskChangeFailure): Promise<void> {
+    if (isStaleTaskChange(failure) && this.getState().status === "ready") await this.reconcile();
   }
 
   private setHiring(hiring: boolean): void {
