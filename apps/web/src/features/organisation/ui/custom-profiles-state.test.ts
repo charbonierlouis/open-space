@@ -38,7 +38,7 @@ describe("settleCreation : un échec « indisponible » peut cacher une créatio
   });
 
   it("indisponible et profil absent de la relecture : l'erreur reste, liste rafraîchie", () => {
-    const other = made("c");
+    const other = { ...made("c"), jobTitle: "Autre métier" };
     expect(settleCreation(err(unavailable), input, [], ok([other]))).toEqual({
       result: err(unavailable),
       profiles: [other],

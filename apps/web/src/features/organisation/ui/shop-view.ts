@@ -23,6 +23,8 @@ export interface ShopCard {
   readonly capabilitiesTitle: string;
   /** Ce qu'il sait faire, dérivé des outils du profil, avec ses libellés. */
   readonly capabilities: readonly ShopCapability[];
+  /** Ce qu'il fait sans demander, ce qu'il demandera avant de faire, et l'accord pour le reste. */
+  readonly permissions: PermissionSections;
   /** Mise en garde honnête (#12) sur les commandes, courte ; `null` si le profil n'en lance pas. */
   readonly commandsNote: string | null;
 }
@@ -35,6 +37,47 @@ export interface ShopCapability extends Capability {
 export function capabilitiesTitle(pronoun: RecruitmentProfile["pronoun"]): string {
   if (pronoun === "neutre") return "Ce qu'il ou elle sait faire";
   return `Ce qu'${pronoun === "elle" ? "elle" : "il"} sait faire`;
+}
+
+/** Une section de permissions : titre accordé et libellés des capacités. */
+export interface PermissionSection {
+  readonly title: string;
+  readonly labels: readonly string[];
+}
+
+export interface PermissionSections {
+  /** Ce qui est fait sans demander (la lecture) ; `null` si rien. */
+  readonly free: PermissionSection | null;
+  /** Ce qui sera demandé avant chaque usage ; `null` si rien. */
+  readonly ask: PermissionSection | null;
+  /** Promesse valable pour tout le reste : une capacité non cochée n'est jamais « interdite ». */
+  readonly closing: string;
+}
+
+/**
+ * Permissions honnêtes (#69 : le blocage technique reste à venir) : ce qui est fait sans demander,
+ * ce qui demande l'accord, et l'accord toujours demandé pour toute autre action.
+ */
+export function permissionSections(
+  capabilities: readonly ShopCapability[],
+  pronoun: RecruitmentProfile["pronoun"],
+): PermissionSections {
+  const who = pronoun === "neutre" ? "il ou elle" : pronoun;
+  const labelsOf = (asksFirst: boolean) =>
+    capabilities
+      .filter((capability) => capability.asksFirst === asksFirst)
+      .map(({ label }) => label);
+  const free = labelsOf(false);
+  const ask = labelsOf(true);
+  return {
+    free:
+      free.length === 0 ? null : { title: `Ce qu'${who} fait sans vous demander`, labels: free },
+    ask:
+      ask.length === 0
+        ? null
+        : { title: `Ce qu'${who} vous demandera avant de faire`, labels: ask },
+    closing: "Pour toute autre action, il ou elle vous demandera toujours votre accord.",
+  };
 }
 
 function capabilityLabel(kind: Capability["kind"], editsFiles: boolean): string {
@@ -86,6 +129,7 @@ export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
       createdByUser: profile.createdByUser === true,
       capabilitiesTitle: capabilitiesTitle(profile.pronoun),
       capabilities,
+      permissions: permissionSections(capabilities, profile.pronoun),
       commandsNote: capabilities.some((capability) => capability.kind === "commands")
         ? COMMANDS_NOTE
         : null,

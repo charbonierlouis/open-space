@@ -86,6 +86,8 @@ export function AgentShop({
           onFilterChange={setFilter}
           hireButtonId={buttonId}
           customProfiles={custom.profiles}
+          customError={custom.list.status === "error" ? custom.list : null}
+          onRetryCustom={custom.retry}
           createButtonId={createButtonId}
           onCreate={() => setCreating(true)}
           onHire={(profileId) => {

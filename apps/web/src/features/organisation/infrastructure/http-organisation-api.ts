@@ -351,7 +351,11 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   async listCatalogue(): Promise<Result<readonly RecruitmentProfile[], OrganisationApiFailure>> {
     const body = await this.read("/api/catalogue");
-    const profiles = isObject(body) ? mapAll(body.profiles, toProfile) : null;
+    // Un profil invalide est ignoré seul : il ne rend pas tout le catalogue indisponible.
+    const raw =
+      isObject(body) && Array.isArray(body.profiles) ? (body.profiles as unknown[]) : null;
+    const valid = raw?.filter((item) => toProfile(item) !== null);
+    const profiles = valid ? mapAll(valid, toProfile) : null;
     return profiles ? ok(profiles) : err(UNAVAILABLE);
   }
 

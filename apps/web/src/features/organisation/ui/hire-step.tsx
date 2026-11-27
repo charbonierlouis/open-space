@@ -134,10 +134,7 @@ export function HireStep({
 
         <div className="flex flex-col gap-2">
           <p className="text-sm text-[#3F3E4A] sm:hidden">{card.description}</p>
-          <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">
-            {card.capabilitiesTitle}
-          </p>
-          <CapabilityList capabilities={card.capabilities} label={card.capabilitiesTitle} />
+          <CapabilityList sections={card.permissions} />
         </div>
 
         <fieldset className="flex min-w-0 flex-col gap-3 border-0 p-0">

@@ -27,11 +27,16 @@ export function ShopCatalogue({
   onHire,
   hireButtonId,
   customProfiles,
+  customError,
+  onRetryCustom,
   onCreate,
   createButtonId,
 }: {
   /** Profils créés par l'utilisateur (« Mes agents »). */
   customProfiles: readonly RecruitmentProfile[];
+  /** Lecture de « Mes agents » en échec : message et « Réessayer » au lieu d'une liste vide muette. */
+  customError: { readonly message: string; readonly retryLabel: string } | null;
+  onRetryCustom: () => void;
   onCreate: () => void;
   /** Id de la tuile « Créer un agent » (le focus lui revient à la fermeture de la fenêtre). */
   createButtonId: string;
@@ -86,6 +91,18 @@ export function ShopCatalogue({
           <h3 id={`${uid}-mine`} className="text-base font-bold">
             Mes agents
           </h3>
+          {customError && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-amber-800">
+              <p>{customError.message}</p>
+              <button
+                type="button"
+                onClick={onRetryCustom}
+                className={`min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 ${FOCUS_RING}`}
+              >
+                {customError.retryLabel}
+              </button>
+            </div>
+          )}
           <ul className={GRID}>
             <li>
               <button
@@ -180,10 +197,7 @@ function ShopCardItem({
         </div>
         <p className="text-sm text-[#3F3E4A] max-sm:hidden">{card.description}</p>
         <div className="flex flex-1 flex-col gap-1 max-sm:hidden">
-          <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">
-            {card.capabilitiesTitle}
-          </p>
-          <CapabilityList capabilities={card.capabilities} label={card.capabilitiesTitle} />
+          <CapabilityList sections={card.permissions} />
         </div>
         <button
           type="button"

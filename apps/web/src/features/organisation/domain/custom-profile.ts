@@ -124,9 +124,11 @@ const DESCRIPTION_LENGTH = 140;
 /** Un profil personnel devient un profil de catalogue : mêmes cartes, même embauche. */
 export function customProfileToRecruitment(profile: CustomProfile): RecruitmentProfile {
   const { allowedTools, expectedApprovalTools, toolApproval } = toolPolicyFor(profile.capabilities);
+  // Par caractère (pas par unité UTF-16) : un emoji n'est jamais coupé en deux.
+  const characters = Array.from(profile.instructions);
   const description =
-    profile.instructions.length > DESCRIPTION_LENGTH
-      ? `${profile.instructions.slice(0, DESCRIPTION_LENGTH).trimEnd()}…`
+    characters.length > DESCRIPTION_LENGTH
+      ? `${characters.slice(0, DESCRIPTION_LENGTH).join("").trimEnd()}…`
       : profile.instructions;
   return {
     id: profile.id,

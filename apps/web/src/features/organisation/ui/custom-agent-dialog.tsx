@@ -147,7 +147,12 @@ export function CustomAgentDialog({
               aria-describedby={described("capabilities")}
               className="flex min-w-0 flex-col gap-2"
             >
-              <legend className="mb-1 text-sm font-bold">Ce qu&apos;il ou elle peut faire</legend>
+              <legend className="mb-1 text-sm font-bold">
+                Ce qu&apos;il ou elle fait, ou vous demandera avant de faire
+              </legend>
+              <p className="text-xs text-[#5B5A66]">
+                Pour toute autre action, il ou elle vous demandera toujours votre accord.
+              </p>
               {CAPABILITY_CHOICES.map((choice) => (
                 <label
                   key={choice.id}
@@ -226,7 +231,7 @@ export function CustomAgentDialog({
               <p className="text-[17px] font-bold break-words">{preview.name}</p>
               <p className="text-[13px] break-words text-[#5B5A66]">{preview.jobTitle}</p>
             </div>
-            <CapabilityList capabilities={preview.capabilities} label={preview.capabilitiesTitle} />
+            <CapabilityList sections={preview.permissions} />
             <p className="text-xs text-[#5B5A66]">Aperçu de sa carte dans la boutique</p>
           </aside>
         </div>
