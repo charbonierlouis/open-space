@@ -12,6 +12,7 @@ import {
   startConnecting,
   type BridgeState,
 } from "../domain/connection-state";
+import type { PairingInput } from "../domain/pairing";
 import type { ConnectionSignal } from "../domain/signals";
 import type { BridgeChannel, ChannelSignal } from "./bridge-channel";
 import type { BridgeTransport, Clock, Random, Scheduler, TransportHandle } from "./ports";
@@ -21,6 +22,12 @@ export interface BridgeConnectionDeps {
   scheduler: Scheduler;
   clock: Clock;
   random: Random;
+}
+
+/** Options d'ouverture. */
+export interface StartOptions {
+  /** Appelé une fois, avec le token émis par le bridge à la suite d'un appairage par code. */
+  onTokenIssued?: (token: string) => void;
 }
 
 /** Connexion en cours d'ouverture ou ouverte ; `handle` n'existe qu'après le retour de `open()`. */
@@ -42,7 +49,11 @@ export class BridgeConnection {
   private cancelReconnect: (() => void) | null = null;
   private cancelWatchdog: (() => void) | null = null;
   private url = "";
-  private token = "";
+  /** Ce avec quoi on s'authentifie : un token, ou un code jusqu'à ce que le bridge émette le token. */
+  private credential: PairingInput = { kind: "token", token: "" };
+  /** Le code a été envoyé : il est à usage unique, on ne le renvoie pas. */
+  private codeSent = false;
+  private onTokenIssued: ((token: string) => void) | null = null;
   private active = false;
   private readonly listeners = new Set<Listener>();
   private readonly channelListeners = new Set<ChannelListener>();
@@ -85,10 +96,17 @@ export class BridgeConnection {
     return this.active ? this.url : null;
   }
 
-  /** Ouvre la connexion (en remplaçant la précédente) ; repart d'un état neuf. */
-  start(url: string, token: string): void {
+  /**
+   * Ouvre la connexion (en remplaçant la précédente) ; repart d'un état neuf. Une chaîne est un
+   * token. Avec un code, `Pair` n'est envoyé qu'une fois : à la réception du token, les
+   * reconnexions passent par `Authenticate`.
+   */
+  start(url: string, credential: string | PairingInput, options: StartOptions = {}): void {
     this.url = url;
-    this.token = token;
+    this.credential =
+      typeof credential === "string" ? { kind: "token", token: credential } : credential;
+    this.codeSent = false;
+    this.onTokenIssued = options.onTokenIssued ?? null;
     this.active = true;
     this.clearTimers();
     this.release(undefined);
@@ -97,9 +115,9 @@ export class BridgeConnection {
     this.open();
   }
 
-  /** Rouvre la connexion avec le même code à une autre adresse (repart d'un état neuf). */
+  /** Rouvre la connexion avec le même identifiant à une autre adresse (repart d'un état neuf). */
   retarget(url: string): void {
-    this.start(url, this.token);
+    this.start(url, this.credential, { onTokenIssued: this.onTokenIssued ?? undefined });
   }
 
   /** Ferme définitivement la connexion (pas de reconnexion) et revient à l'état inactif. */
@@ -196,10 +214,23 @@ export class BridgeConnection {
 
   private authenticate(handle: TransportHandle): void {
     this.armWatchdog();
-    handle.send({ type: "Authenticate", token: this.token });
+    if (this.credential.kind === "code") {
+      this.codeSent = true;
+      handle.send({ type: "Pair", code: this.credential.code });
+    } else {
+      handle.send({ type: "Authenticate", token: this.credential.token });
+    }
   }
 
   private onSignal(signal: ConnectionSignal): void {
+    if (signal.type === "paired") {
+      // Seule une connexion qui a envoyé un code attend un token ; sinon le message est ignoré.
+      if (this.credential.kind === "code") {
+        this.credential = { kind: "token", token: signal.token };
+        this.onTokenIssued?.(signal.token);
+      }
+      return;
+    }
     const next = applySignal(this.current, signal, this.deps.clock.now());
     const abandoned = signal.type === "rejected" ? applyAttemptTimeout(next) : null;
     if (abandoned?.status === "rejected") {
@@ -227,6 +258,18 @@ export class BridgeConnection {
 
   /** Émet l'état « déconnecté » décidé par le domaine, puis programme la reconnexion. */
   private scheduleReconnect(next: BridgeState): void {
+    if (this.credential.kind === "code" && this.codeSent) {
+      // Le code (à usage unique) est parti sans qu'un token en revienne : peut-être consommé, on ne
+      // le renvoie pas. L'utilisateur doit recopier le dernier code affiché.
+      this.emit({
+        ...next,
+        status: "rejected",
+        rejection: "invalid_code",
+        bridgeVersion: null,
+        lastHeartbeat: null,
+      });
+      return;
+    }
     const delay = this.backoff();
     this.emit(next);
     this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());

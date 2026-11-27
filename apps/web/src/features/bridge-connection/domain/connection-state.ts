@@ -47,10 +47,15 @@ export const INITIAL_BRIDGE_STATE: BridgeState = {
 export const FATAL_CLOSE_CODES: Readonly<Record<number, RejectionReason>> = {
   4001: "invalid_token",
   4002: "protocol_mismatch",
+  4005: "invalid_code",
+  4006: "too_many_attempts",
 };
 
 const isFatal = (reason: RejectionReason | null): reason is RejectionReason =>
-  reason === "invalid_token" || reason === "protocol_mismatch";
+  reason === "invalid_token" ||
+  reason === "protocol_mismatch" ||
+  reason === "invalid_code" ||
+  reason === "too_many_attempts";
 
 /** Ouverture (ou réouverture) de la connexion : un refus précédent est oublié. */
 export function startConnecting(state: BridgeState): BridgeState {
@@ -77,6 +82,9 @@ export function applySignal(
       return { ...state, rejection: signal.reason, bridgeProtocolVersion: signal.protocolVersion };
     case "heartbeat":
       return { ...state, lastHeartbeat: now };
+    case "paired":
+      // Le token est affaire de la session (BridgeConnection), pas de l'état affiché.
+      return state;
   }
 }
 

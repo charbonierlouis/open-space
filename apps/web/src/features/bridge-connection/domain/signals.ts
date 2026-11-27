@@ -6,5 +6,7 @@ export type ConnectionSignal =
   | { type: "hello"; protocolVersion: number; bridgeVersion: string }
   /** Appairage refusé (la fermeture suit). */
   | { type: "rejected"; reason: RejectionReason; protocolVersion: number }
+  /** Appairage réussi : le token à conserver pour les reconnexions (jamais journalisé). */
+  | { type: "paired"; token: string }
   /** Preuve de vie périodique. */
   | { type: "heartbeat" };
