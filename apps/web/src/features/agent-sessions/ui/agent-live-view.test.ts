@@ -27,7 +27,6 @@ const view = (over: Partial<Parameters<typeof agentLiveView>[0]> = {}) =>
     officeName: "Studio Web",
     tasks: [task()],
     activity: { agentId: "a1", taskId: "t1", activity: "running_command", since: 0 },
-    journal: [],
     agentId: "a1",
     now: 5 * MIN,
     linked: true,

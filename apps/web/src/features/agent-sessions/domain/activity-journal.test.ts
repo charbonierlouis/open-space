@@ -77,7 +77,13 @@ describe("applyToJournals", () => {
           expiresAt: 5000,
         },
       },
-      { type: "permission_resolved", requestId: "r1", agentId: "a1", taskId: "t1", outcome: "allowed" },
+      {
+        type: "permission_resolved",
+        requestId: "r1",
+        agentId: "a1",
+        taskId: "t1",
+        outcome: "allowed",
+      },
     ]);
     expect(entries(board).map((e) => e.kind)).toEqual([
       "started",

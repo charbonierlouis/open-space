@@ -15,6 +15,7 @@ import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { AgentPanel } from "../agent-panel";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
 import type { Agent } from "@/features/organisation/domain/agent";
@@ -234,6 +235,13 @@ export function AppShell() {
     if (closesDrawerOnViewPost(drawerMode(viewportWidth))) request({ type: "close" });
   };
 
+  // « Voir dans les tâches » / « Lui confier une tâche » (tiroir Mon équipe) : la fenêtre Tâches remplace
+  // le tiroir ; à sa fermeture le focus revient au bouton qui avait ouvert le tiroir.
+  const openTasksFromTeam = () => {
+    if (!request({ type: "open", panel: "tasks" })) return;
+    setCreateAt(null);
+  };
+
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
   const goToOffice = () => {
     dispatch({ type: "close" });
@@ -365,6 +373,14 @@ export function AppShell() {
             onViewPost={viewPost}
             onPendingChange={setTeamPending}
             closeAttempt={closeAttempt}
+            wrapSheet={({ agent, sheet, hidden }) => (
+              <AgentPanel
+                agent={agent}
+                sheet={sheet}
+                hidden={hidden}
+                onOpenTasks={openTasksFromTeam}
+              />
+            )}
           />
         </SideDrawer>
       )}

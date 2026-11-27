@@ -47,6 +47,8 @@ export type SessionEvent =
       readonly taskId: Id;
       readonly toolUseId: string;
       readonly tool: string;
+      /** Entrée de l'outil (chaînes tronquées) : texte brut, jamais interprété. */
+      readonly input?: unknown;
     }
   | { readonly type: "message"; readonly agentId: Id; readonly taskId: Id; readonly text: string }
   | { readonly type: "permission_requested"; readonly request: PermissionRequest }

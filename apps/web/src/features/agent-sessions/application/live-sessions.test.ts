@@ -48,7 +48,7 @@ describe("LiveSessions", () => {
 
   it("garde la même référence d'état quand rien ne change", () => {
     const before = sessions.getState();
-    link.emit({ type: "tool", agentId: "a1", taskId: "t1", toolUseId: "u", tool: "Read" });
+    link.emit({ type: "status", agentId: "a1", activity: "idle" });
     expect(sessions.getState()).toBe(before);
     expect(notified).toBe(0);
   });
