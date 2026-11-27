@@ -9,7 +9,7 @@ const setup = async () => {
   await world.put({
     offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
     agents: [agentFixture(), agentFixture({ id: "foreign", officeId: "office-2" })],
-    tasks: [taskFixture({ agentId: null, title: "Avant" })],
+    tasks: [taskFixture({ status: "backlog", agentId: null, title: "Avant" })],
   });
   return world;
 };
@@ -21,7 +21,10 @@ describe("ReviseTask (titre, description + affectation dans une seule transactio
       changes: { title: "Après" },
       agentId: "agent-1",
     });
-    expect(result).toMatchObject({ ok: true, value: { title: "Après", agentId: "agent-1" } });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { title: "Après", agentId: "agent-1", status: "todo" },
+    });
     expect(world.uow.snapshot().activity.map((e) => e.kind)).toEqual(["task.assigned"]);
   });
 

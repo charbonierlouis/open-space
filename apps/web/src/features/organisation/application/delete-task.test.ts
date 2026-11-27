@@ -4,7 +4,7 @@ import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { DeleteTask } from "./delete-task";
 
 describe("DeleteTask", () => {
-  it.each(["todo", "review", "done"] as const)(
+  it.each(["backlog", "todo", "review", "done"] as const)(
     "supprime une tâche en %s et journalise",
     async (status) => {
       const world = createOrganisationWorld();

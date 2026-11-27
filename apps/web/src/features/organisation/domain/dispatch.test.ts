@@ -46,6 +46,14 @@ describe("selectDispatchable", () => {
     expect(select([todo("t1")], 10, [agentFixture({ id: "a1", officeId: null })])).toEqual([]);
   });
 
+  it("n'envoie jamais une tâche du backlog (même si un agent lui est resté attaché)", () => {
+    expect(select([todo("t1", { status: "backlog", agentId: null })])).toEqual([]);
+    expect(select([todo("t1", { status: "backlog" })])).toEqual([]);
+    expect(select([todo("t1", { status: "backlog" }), todo("t2", { agentId: "a2" })])).toEqual([
+      "t2",
+    ]);
+  });
+
   it("écarte la tâche d'un agent qui exécute déjà une tâche", () => {
     expect(select([todo("t1"), todo("t2", { status: "in_progress", attempt: claim(1) })])).toEqual(
       [],
@@ -181,6 +189,41 @@ describe("taskPrompt", () => {
   it("le titre, une ligne vide, puis la description", () => {
     expect(taskPrompt(todo("t", { title: "Écrire", description: "Un test." }))).toBe(
       "Écrire\n\nUn test.",
+    );
+  });
+});
+
+describe("taskPrompt avec un retour de relecture", () => {
+  it("ajoute la section « Retour de la relecture » puis le résultat précédent", () => {
+    const task = todo("t", {
+      title: "Écrire",
+      description: "Un test.",
+      feedback: "Ajoute un cas limite.",
+      result: "Premier jet.",
+    });
+    expect(taskPrompt(task)).toBe(
+      "Écrire\n\nUn test.\n\nRetour de la relecture :\nAjoute un cas limite.\n\nRésultat précédent :\nPremier jet.",
+    );
+  });
+  it("sans résultat conservé : le retour seul", () => {
+    expect(
+      taskPrompt(todo("t", { title: "Écrire", description: "", feedback: "Plus court." })),
+    ).toBe("Écrire\n\nRetour de la relecture :\nPlus court.");
+  });
+  it("sans retour : le prompt reste celui de la tâche, résultat conservé ou non", () => {
+    expect(taskPrompt(todo("t", { title: "Écrire", description: "d", result: "r" }))).toBe(
+      "Écrire\n\nd",
+    );
+  });
+  it("toTaskAssignment reprend ce prompt", () => {
+    const task = todo("t1", {
+      title: "Écrire",
+      description: "",
+      feedback: "Plus court.",
+      result: "r",
+    });
+    expect(toTaskAssignment(task, agentFixture(), officeFixture(), "a").prompt).toBe(
+      "Écrire\n\nRetour de la relecture :\nPlus court.\n\nRésultat précédent :\nr",
     );
   });
 });

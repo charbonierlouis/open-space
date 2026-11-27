@@ -228,6 +228,7 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
             resultTruncated: true,
             failure: { kind: "failed", reason: "max_turns", message: "trop long" },
             usage,
+            feedback: "Reprends avec des tests.",
           });
           await tasks.save(task);
           expect(await tasks.get(uid("task-1"))).toEqual(task);
@@ -235,13 +236,27 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           expect(await tasks.get(uid("absent"))).toBeNull();
           expect(await tasks.getForUpdate(uid("absent"))).toBeNull();
           await tasks.save(
-            taskFixture({ id: uid("task-2"), failure: null, usage: null, agentId: null }),
+            taskFixture({
+              id: uid("task-2"),
+              status: "backlog",
+              failure: null,
+              usage: null,
+              agentId: null,
+            }),
           );
           expect(await tasks.get(uid("task-2"))).toMatchObject({
+            status: "backlog",
             failure: null,
             usage: null,
             agentId: null,
+            feedback: null,
           });
+          expect((await tasks.list({ status: "backlog" })).map((t) => t.id)).toEqual([
+            uid("task-2"),
+          ]);
+          // Le retour s'efface avec null (validation).
+          await tasks.save({ ...task, feedback: null });
+          expect(await tasks.get(uid("task-1"))).toMatchObject({ feedback: null });
         });
       });
 

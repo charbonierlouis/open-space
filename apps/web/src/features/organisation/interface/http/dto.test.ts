@@ -59,8 +59,17 @@ describe("DTO JSON", () => {
       resultTruncated: false,
       failure,
       usage: null,
+      feedback: null,
       createdAt: 1,
       updatedAt: 1,
+    });
+  });
+
+  it("expose le retour de relecture et le statut backlog", () => {
+    expect(taskDto(taskFixture({ feedback: "Reprends" }))).toMatchObject({ feedback: "Reprends" });
+    expect(taskDto(taskFixture({ status: "backlog", agentId: null }))).toMatchObject({
+      status: "backlog",
+      agentId: null,
     });
   });
 
