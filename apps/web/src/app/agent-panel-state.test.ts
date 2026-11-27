@@ -17,7 +17,7 @@ describe("état du panneau d'un agent", () => {
   });
 
   it("le focus initial est le bouton retour, visible quel que soit l'onglet", () => {
-    expect(panelFocusTarget("live")).toBe("back");
-    expect(panelFocusTarget("sheet")).toBe("back");
+    expect(panelFocusTarget()).toBe("back");
+    expect(panelFocusTarget()).toBe("back");
   });
 });

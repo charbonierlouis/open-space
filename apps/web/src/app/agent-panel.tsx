@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeftIcon } from "@/shared/ui/icons";
+import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { AgentLivePanel } from "@/features/agent-sessions/ui/agent-live-panel";
 import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/agent-live-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
 import type { Agent } from "@/features/organisation/domain/agent";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
+import type { TeamFocusRegistry } from "@/features/organisation/ui/team-focus";
+import { INITIAL_PANEL_TAB, tabAfterCloseAttempt, type PanelTab } from "./agent-panel-state";
 import { useLiveWork } from "./live-work-provider";
 
 /**
@@ -17,18 +21,31 @@ export function AgentPanel({
   agent,
   sheet,
   hidden,
+  onBack,
+  registry,
+  closeAttempt,
   onOpenTasks,
 }: {
   agent: Agent;
   sheet: ReactNode;
   /** La confirmation du renvoi est affichée par-dessus. */
   hidden: boolean;
+  onBack: () => void;
+  /** Reçoit le bouton retour : c'est lui qui prend le focus à l'ouverture. */
+  registry: TeamFocusRegistry;
+  /** Tentatives de fermeture retenues par la garde : chacune ramène sur la « Fiche » (avertissement). */
+  closeAttempt: number;
   /** Ouvre la fenêtre Tâches (depuis « Voir dans les tâches » et « Lui confier une tâche »). */
   onOpenTasks: () => void;
 }) {
   const { tasks, offices } = useOrganisation();
   const { activities, journals, linked, interrupt } = useLiveWork();
-  const [tab, setTab] = useState("live");
+  const [tab, setTab] = useState<PanelTab>(INITIAL_PANEL_TAB);
+  const [seenAttempt, setSeenAttempt] = useState(closeAttempt);
+  if (seenAttempt !== closeAttempt) {
+    setSeenAttempt(closeAttempt);
+    setTab(tabAfterCloseAttempt(tab, seenAttempt, closeAttempt));
+  }
   // « depuis N min » se rafraîchit toutes les 30 s.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -59,12 +76,23 @@ export function AgentPanel({
     activity,
     linked,
     now: now,
-    startedAt: journal?.entries.find((entry) => entry.kind === "started")?.at,
+    ...(journal ? { journal } : {}),
   });
 
-  if (hidden) return <div hidden>{sheet}</div>;
+  // Une seule forme d'arbre : masquer l'enveloppe ne démonte rien (la saisie de la fiche survit).
   return (
-    <div className="pt-14">
+    <div hidden={hidden} className="pt-3">
+      <div className="mx-4 mb-2 pr-12">
+        <button
+          type="button"
+          ref={(element) => registry.sheetBack(element)}
+          onClick={onBack}
+          className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] ${FOCUS_RING}`}
+        >
+          <ArrowLeftIcon className="size-4" />
+          Mon équipe
+        </button>
+      </div>
       {tab === "live" && (
         <p className="mx-4 mb-3">
           <span className="block text-xl font-bold break-words">{agent.name}</span>
@@ -73,7 +101,7 @@ export function AgentPanel({
       )}
       <AgentTabs
         selected={tab}
-        onSelect={setTab}
+        onSelect={(id) => setTab(id === "sheet" ? "sheet" : "live")}
         tabs={[
           {
             id: "live",

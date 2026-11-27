@@ -373,11 +373,14 @@ export function AppShell() {
             onViewPost={viewPost}
             onPendingChange={setTeamPending}
             closeAttempt={closeAttempt}
-            wrapSheet={({ agent, sheet, hidden }) => (
+            wrapSheet={({ agent, sheet, hidden, onBack, registry, closeAttempt: attempt }) => (
               <AgentPanel
                 agent={agent}
                 sheet={sheet}
                 hidden={hidden}
+                onBack={onBack}
+                registry={registry}
+                closeAttempt={attempt}
                 onOpenTasks={openTasksFromTeam}
               />
             )}

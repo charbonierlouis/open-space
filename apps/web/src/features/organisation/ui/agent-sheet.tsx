@@ -54,9 +54,12 @@ export function AgentSheet({
   onViewPost,
   onPendingChange,
   closeAttempt,
+  embedded = false,
 }: {
   agent: Agent;
   hidden: boolean;
+  /** Le bouton « Mon équipe » est fourni par l'habillage (hors onglets) : pas de doublon ici. */
+  embedded?: boolean;
   registry: TeamFocusRegistry;
   onBack: () => void;
   onAskDismiss: () => void;
@@ -175,18 +178,20 @@ export function AgentSheet({
       onKeyDown={onKeyDown}
       className="flex flex-col gap-5 px-6 pt-3 pb-0 max-sm:px-5"
     >
-      <div className="pr-12">
-        <button
-          type="button"
-          ref={(element) => registry.sheetBack(element)}
-          aria-describedby={`${uid}-title`}
-          onClick={onBack}
-          className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] ${FOCUS_RING}`}
-        >
-          <ArrowLeftIcon className="size-4" />
-          Mon équipe
-        </button>
-      </div>
+      {!embedded && (
+        <div className="pr-12">
+          <button
+            type="button"
+            ref={(element) => registry.sheetBack(element)}
+            aria-describedby={`${uid}-title`}
+            onClick={onBack}
+            className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] ${FOCUS_RING}`}
+          >
+            <ArrowLeftIcon className="size-4" />
+            Mon équipe
+          </button>
+        </div>
+      )}
 
       <section aria-labelledby={`${uid}-title`} className="flex items-center gap-4">
         <span

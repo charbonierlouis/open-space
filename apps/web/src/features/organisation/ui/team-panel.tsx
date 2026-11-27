@@ -42,7 +42,15 @@ export function TeamPanel({
   /** Tentatives de fermeture retenues par la garde de la coque. */
   closeAttempt: number;
   /** Habille la fiche d'un agent (onglets « En direct » / « Fiche ») : branché par la composition. */
-  wrapSheet?: (parts: { agent: Agent; sheet: ReactNode; hidden: boolean }) => ReactNode;
+  wrapSheet?: (parts: {
+    agent: Agent;
+    sheet: ReactNode;
+    hidden: boolean;
+    onBack: () => void;
+    /** Pour enregistrer le bouton retour que l'habillage affiche à la place de la fiche. */
+    registry: TeamFocusRegistry;
+    closeAttempt: number;
+  }) => ReactNode;
 }) {
   const { status, offices, agentsByOffice, dismissAgent } = useOrganisation();
   const [screen, dispatch] = useReducer(teamScreenReducer, INITIAL_TEAM_SCREEN);
@@ -168,9 +176,19 @@ export function TeamPanel({
               onViewPost={onViewPost}
               onPendingChange={onPendingChange}
               closeAttempt={closeAttempt}
+              embedded={wrapSheet !== undefined}
             />
           );
-          return wrapSheet ? wrapSheet({ agent, sheet, hidden }) : sheet;
+          return wrapSheet
+            ? wrapSheet({
+                agent,
+                sheet,
+                hidden,
+                onBack: () => dispatch({ type: "back" }),
+                registry,
+                closeAttempt,
+              })
+            : sheet;
         })()}
       {screen.screen === "dismiss" && dismissal && (
         <DismissConfirmation

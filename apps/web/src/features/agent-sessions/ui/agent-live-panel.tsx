@@ -2,10 +2,12 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { trapTabKey } from "@/shared/ui/trap-focus";
 import {
   INTERRUPT_CANCEL_LABEL,
   INTERRUPT_CONFIRM_LABEL,
   clockTime,
+  interruptFocusTarget,
   interruptQuestion,
   interruptWarning,
   journalLine,
@@ -46,6 +48,9 @@ export function AgentLivePanel({
   const [error, setError] = useState<string | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const journalHeading = useRef<HTMLHeadingElement>(null);
+  // Une interruption vient d'être confirmée : si la carte disparaît ensuite, le focus va au titre.
+  const restoreFocus = useRef(false);
   const { current } = view;
 
   useEffect(() => {
@@ -55,12 +60,18 @@ export function AgentLivePanel({
   // La tâche s'est arrêtée entre-temps : plus rien à confirmer.
   const stillRunning = current !== null;
   if (!stillRunning && confirming) setConfirming(false);
+  useEffect(() => {
+    if (stillRunning || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    journalHeading.current?.focus();
+  }, [stillRunning]);
 
   const close = () => {
     setConfirming(false);
     queueMicrotask(() => trigger.current?.focus());
   };
-  const onKeyDown = (event: KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    trapTabKey(event);
     if (event.key !== "Escape") return;
     event.stopPropagation();
     close();
@@ -68,6 +79,9 @@ export function AgentLivePanel({
   const confirm = () => {
     setError(onInterrupt());
     setConfirming(false);
+    const target = interruptFocusTarget(trigger.current !== null);
+    restoreFocus.current = true;
+    queueMicrotask(() => (target === "trigger" ? trigger : journalHeading).current?.focus());
   };
 
   return (
@@ -161,7 +175,12 @@ export function AgentLivePanel({
       )}
 
       <section aria-labelledby={`${uid}-journal`} className="mx-4 mb-4">
-        <h3 id={`${uid}-journal`} className="mb-2 text-sm font-bold">
+        <h3
+          id={`${uid}-journal`}
+          ref={journalHeading}
+          tabIndex={-1}
+          className="mb-2 text-sm font-bold outline-none"
+        >
           Ce que fait {name}
         </h3>
         {entries.length === 0 && <p className="text-sm text-[#55546A]">Rien pour l’instant.</p>}

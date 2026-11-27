@@ -26,6 +26,10 @@ export interface JournalEntry {
 /** Journal de la tâche en cours (ou de la dernière) d'un agent, de la plus ancienne à la plus récente entrée. */
 export interface AgentJournal {
   readonly taskId: Id;
+  /** Instant (ms epoch) du démarrage de la tâche : gardé ici, la borne des entrées ne le fait pas tomber. */
+  readonly startedAt: number;
+  /** La fin de la tâche est notée : un nouvel événement de ce `taskId` est une relance. */
+  readonly finished: boolean;
   readonly nextId: number;
   readonly entries: readonly JournalEntry[];
 }
@@ -93,9 +97,39 @@ function append(
   entry: Omit<JournalEntry, "id">,
 ): JournalBoard {
   const known = board[agentId];
-  const base: AgentJournal = known?.taskId === taskId ? known : { taskId, nextId: 1, entries: [] };
+  const relaunched = known?.taskId === taskId && known.finished;
+  const reuse = known?.taskId === taskId && !known.finished ? known : undefined;
+  // Relance après la fin : nouveau journal, qui s'ouvre sur sa propre entrée de démarrage.
+  const seed: AgentJournal = {
+    taskId,
+    startedAt: entry.at,
+    finished: false,
+    nextId: 1,
+    entries: [],
+  };
+  const base =
+    reuse ??
+    (relaunched && entry.kind !== "started"
+      ? { ...seed, nextId: 2, entries: [{ id: 1, at: entry.at, kind: "started" as const }] }
+      : seed);
   const entries = [...base.entries, { ...entry, id: base.nextId }].slice(-JOURNAL_MAX_ENTRIES);
-  return { ...board, [agentId]: { taskId, nextId: base.nextId + 1, entries } };
+  return {
+    ...board,
+    [agentId]: {
+      ...base,
+      finished: entry.kind === "finished",
+      nextId: base.nextId + 1,
+      entries,
+    },
+  };
+}
+
+/** Démarrage de la tâche `taskId` d'après le journal, seulement s'il est bien celui de cette tâche. */
+export function journalStartedAt(
+  journal: Pick<AgentJournal, "taskId" | "startedAt"> | undefined,
+  taskId: Id,
+): number | undefined {
+  return journal?.taskId === taskId ? journal.startedAt : undefined;
 }
 
 /**
@@ -110,7 +144,14 @@ export function applyToJournals(
 ): JournalBoard {
   switch (event.type) {
     case "status":
-      if (event.taskId === undefined || board[event.agentId]?.taskId === event.taskId) return board;
+      if (event.taskId === undefined) return board;
+      {
+        const known = board[event.agentId];
+        // Même tâche : rien de neuf, sauf une relance après sa fin (un statut libre n'en est pas une).
+        if (known?.taskId === event.taskId && (!known.finished || event.activity === "idle")) {
+          return board;
+        }
+      }
       return append(board, event.agentId, event.taskId, { at: now, kind: "started" });
     case "tool": {
       const { kind, text } = describeTool(event.tool, event.input);

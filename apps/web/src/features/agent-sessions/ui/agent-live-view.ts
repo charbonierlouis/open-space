@@ -1,6 +1,11 @@
 import type { AgentActivity, Id } from "@open-space/shared/domain";
 import type { LiveActivity } from "../domain/live-activity";
-import type { JournalEntry, PermissionIssue, ToolKind } from "../domain/activity-journal";
+import {
+  journalStartedAt,
+  type JournalEntry,
+  type PermissionIssue,
+  type ToolKind,
+} from "../domain/activity-journal";
 
 /** Ce que le panneau sait d'une tâche (le composition root la tire des tâches de l'organisation). */
 export interface PanelTask {
@@ -23,8 +28,8 @@ export interface AgentLiveInput {
   readonly activity: LiveActivity | undefined;
   readonly now: number;
   readonly linked: boolean;
-  /** Instant de début de la tâche en cours, quand le journal le sait. */
-  readonly startedAt?: number;
+  /** Journal de l'agent (tâche et démarrage) : utilisé seulement s'il est celui de la tâche affichée. */
+  readonly journal?: { readonly taskId: Id; readonly startedAt: number };
 }
 
 export interface AgentLiveView {
@@ -111,13 +116,16 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
   const live = activity !== undefined && linked;
   const status = live
     ? { label: ACTIVITY_LABELS[activity.activity], live: activity.activity !== "idle" }
-    : { label: "Libre", live: false };
+    : { label: running ? (linked ? "En attente" : "Ordinateur déconnecté") : "Libre", live: false };
   const current = running
     ? {
         taskId: running.id,
         title: running.title,
         description: running.description,
-        since: since(input.startedAt ?? activity?.since ?? running.updatedAt, now),
+        since: since(
+          journalStartedAt(input.journal, running.id) ?? activity?.since ?? running.updatedAt,
+          now,
+        ),
       }
     : null;
   const free = current
@@ -197,6 +205,9 @@ export function journalLine(entry: JournalEntry): JournalLine {
   }
 }
 
+/** Où rendre le focus après la confirmation : le déclencheur, ou le titre du journal si la carte a disparu. */
+export const interruptFocusTarget = (cardVisible: boolean): "trigger" | "heading" =>
+  cardVisible ? "trigger" : "heading";
 export const INTERRUPT_CONFIRM_LABEL = "Interrompre";
 export const INTERRUPT_CANCEL_LABEL = "Laisser travailler";
 export const interruptQuestion = (name: string) => `Interrompre ${name} ?`;
