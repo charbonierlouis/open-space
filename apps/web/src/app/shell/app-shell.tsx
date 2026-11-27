@@ -18,6 +18,7 @@ import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
 import {
   BuildingIcon,
   ClipboardIcon,
@@ -30,6 +31,7 @@ import { ModalWindow } from "@/shared/ui/modal-window";
 import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
 import { SideDrawer } from "@/shared/ui/side-drawer";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
+import { useLiveWork } from "../live-work-provider";
 import { OfficeFloor } from "../office-floor";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
@@ -64,6 +66,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
 function PanelContent({
   panel,
   createAt,
+  projectCatalogue,
   onBuild,
   onBuilt,
   onBuildingChange,
@@ -77,6 +80,7 @@ function PanelContent({
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
+  projectCatalogue: ProjectCatalogue;
   onBuild: () => void;
   onBuilt: (office: Office) => void;
   onBuildingChange: (building: boolean) => void;
@@ -97,7 +101,12 @@ function PanelContent({
       );
     case "build":
       return (
-        <BuildRoomForm initialSlot={createAt} onBuilt={onBuilt} onBusyChange={onBuildingChange} />
+        <BuildRoomForm
+          initialSlot={createAt}
+          projectCatalogue={projectCatalogue}
+          onBuilt={onBuilt}
+          onBusyChange={onBuildingChange}
+        />
       );
     case "connection":
       return (
@@ -127,6 +136,7 @@ function PanelContent({
  */
 export function AppShell() {
   const organisation = useOrganisation();
+  const { projectCatalogue } = useLiveWork();
   const { showFloor, focusOffice, focusedOfficeId, hiring } = organisation;
   const start = startAction(organisation);
   const [commands] = useState(createCameraCommands);
@@ -367,6 +377,7 @@ export function AppShell() {
           <PanelContent
             panel={windowPanel}
             createAt={createAt}
+            projectCatalogue={projectCatalogue}
             onBuild={buildRoom}
             onBuilt={roomBuilt}
             onBuildingChange={setBuilding}

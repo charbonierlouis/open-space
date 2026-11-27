@@ -1,4 +1,4 @@
-import { isTokenTooLong, parsePairingInput } from "../domain/pairing";
+import { parsePairingInput } from "../domain/pairing";
 import type { BridgeState } from "../domain/connection-state";
 
 /**

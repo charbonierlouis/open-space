@@ -18,11 +18,13 @@ import {
   type ShownField,
   type OfficeForm,
 } from "./organisation-view";
+import { ProjectField, projectFieldIds } from "./project-field";
 import { SizePicker } from "./size-picker";
 import { SlotRadioGroup } from "./slot-radio-group";
 import { slotChoices } from "./slot-choice-view";
 import { latePreselection, preselectedSlot, selectedSlot } from "./slot-selection";
 import { selectFreeSlots } from "../application/organisation-session";
+import type { ProjectCatalogue } from "../application/project-catalogue";
 
 const input =
   "min-h-11 w-full rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
@@ -32,7 +34,10 @@ const errorText = "mt-1 text-sm text-red-700";
 
 /** Donne le focus au champ en erreur : le champ lui-même, ou le choix d'un groupe de radios. */
 function focusField(uid: string, field: ShownField): void {
-  const element = document.getElementById(`${uid}-${field}`);
+  // Le projet : la saisie libre si elle est visible, sinon la liste.
+  const element =
+    document.getElementById(`${uid}-${field}`) ??
+    (field === "workingDirectory" ? document.getElementById(projectFieldIds(uid).select) : null);
   if (element instanceof HTMLFieldSetElement) {
     element.querySelector<HTMLInputElement>("input:checked, input")?.focus();
   } else {
@@ -54,10 +59,13 @@ function Legend({ children }: { children: ReactNode }) {
  */
 export function BuildRoomForm({
   initialSlot = null,
+  projectCatalogue = null,
   onBuilt,
   onBusyChange,
 }: {
   initialSlot?: FloorSlot | null;
+  /** Projets de l'ordinateur proposés dans le champ « Projet » ; sans lui, saisie libre seulement. */
+  projectCatalogue?: ProjectCatalogue | null;
   onBuilt: (office: Office) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -187,34 +195,13 @@ export function BuildRoomForm({
               {nameError}
             </p>
           </div>
-          <div>
-            <label htmlFor={`${uid}-workingDirectory`} className={label}>
-              Projet
-            </label>
-            <input
-              id={`${uid}-workingDirectory`}
-              type="text"
-              required
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="mon-projet"
-              value={form.workingDirectory}
-              onChange={(e) => set("workingDirectory", e.target.value)}
-              aria-invalid={projectError !== undefined}
-              aria-describedby={`${uid}-workingDirectory-help${projectError ? ` ${uid}-workingDirectory-err` : ""}`}
-              className={`${input} font-mono`}
-            />
-            <p id={`${uid}-workingDirectory-help`} className="mt-1 text-xs text-[#5B5A66]">
-              Dossier du dépôt local, relatif à la racine des espaces de travail.
-            </p>
-            <p
-              id={`${uid}-workingDirectory-err`}
-              role="alert"
-              className={projectError ? errorText : "sr-only"}
-            >
-              {projectError}
-            </p>
-          </div>
+          <ProjectField
+            uid={uid}
+            value={form.workingDirectory}
+            onChange={(value) => set("workingDirectory", value)}
+            error={projectError}
+            catalogue={projectCatalogue}
+          />
           <fieldset
             id={`${uid}-seats`}
             aria-describedby={seatsError ? `${uid}-seats-err` : undefined}
