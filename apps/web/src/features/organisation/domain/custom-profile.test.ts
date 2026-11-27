@@ -126,3 +126,12 @@ describe("customProfileToRecruitment", () => {
     expect(assignment.agent.model).toBe("sonnet");
   });
 });
+
+describe("customProfileToRecruitment : description", () => {
+  it("coupe par caractère : jamais au milieu d'un emoji", () => {
+    const created = createCustomProfile(creation, { ...draft, instructions: "😀".repeat(141) });
+    if (!created.ok) throw new Error("profil attendu valide");
+    const { description } = customProfileToRecruitment(created.value);
+    expect(description).toBe(`${"😀".repeat(140)}…`);
+  });
+});

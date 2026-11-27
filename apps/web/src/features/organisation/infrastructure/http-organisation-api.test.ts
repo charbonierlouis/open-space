@@ -985,9 +985,19 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
     expect(result).toEqual({ ok: true, value: [profileDto] });
   });
 
-  it("est « indisponible » sur une réponse de mauvaise forme", async () => {
-    const { fetchFn } = fakeFetch(() => json(200, { profiles: [{ ...profileDto, draft: null }] }));
+  it("est « indisponible » si la réponse n'est pas une liste", async () => {
+    const { fetchFn } = fakeFetch(() => json(200, { profiles: "x" }));
     expect(await new HttpOrganisationApi(fetchFn).listCatalogue()).toEqual(unavailable);
+  });
+
+  it("ignore un profil invalide sans rendre tout le catalogue indisponible", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { profiles: [{ ...profileDto, draft: null }, profileDto] }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).listCatalogue()).toEqual({
+      ok: true,
+      value: [profileDto],
+    });
   });
 
   it("crée un profil (POST /api/catalogue) et renvoie son profil de catalogue", async () => {

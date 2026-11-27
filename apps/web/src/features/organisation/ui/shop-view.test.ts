@@ -6,6 +6,7 @@ import {
   SHOP_FILTERS,
   filterAnnouncement,
   capabilitiesTitle,
+  permissionSections,
   filterCards,
   shopCards,
   showCreateCard,
@@ -170,5 +171,60 @@ describe("légendes", () => {
     expect(SAFETY_FOOTNOTE).toContain("à chaque usage");
     expect(SAFETY_FOOTNOTE).toContain("vos droits");
     expect(SAFETY_FOOTNOTE).toContain("#33");
+  });
+});
+
+describe("permissionSections : ce qui est fait sans demander, ce qui demande l'accord", () => {
+  const card = (
+    capabilities: readonly ("read" | "edit" | "commands")[],
+    pronoun: "il" | "elle" | "neutre",
+  ) =>
+    permissionSections(
+      shopCards([
+        {
+          ...RECRUITMENT_CATALOGUE[0]!,
+          pronoun,
+          draft: {
+            ...RECRUITMENT_CATALOGUE[0]!.draft,
+            allowedTools: capabilities.includes("read") ? ["Read"] : [],
+          },
+          expectedApprovalTools: [
+            ...(capabilities.includes("edit") ? ["Edit"] : []),
+            ...(capabilities.includes("commands") ? ["Bash"] : []),
+          ],
+        },
+      ])[0]!.capabilities,
+      pronoun,
+    );
+
+  it("la lecture est faite sans demander, le reste est demandé avant", () => {
+    const sections = card(["read", "edit"], "neutre");
+    expect(sections.free).toEqual({
+      title: "Ce qu'il ou elle fait sans vous demander",
+      labels: ["Lit votre projet"],
+    });
+    expect(sections.ask).toEqual({
+      title: "Ce qu'il ou elle vous demandera avant de faire",
+      labels: ["Modifie vos fichiers"],
+    });
+  });
+
+  it("une capacité décochée n'apparaît nulle part, jamais comme interdite", () => {
+    const sections = card(["read"], "elle");
+    expect(sections.ask).toBeNull();
+    expect(sections.free?.title).toBe("Ce qu'elle fait sans vous demander");
+    expect(JSON.stringify(sections)).not.toMatch(/interdit|ne peut pas|ne fait pas/i);
+  });
+
+  it("sans lecture, seule la section « demandera avant » existe", () => {
+    const sections = card(["edit"], "il");
+    expect(sections.free).toBeNull();
+    expect(sections.ask?.title).toBe("Ce qu'il vous demandera avant de faire");
+  });
+
+  it("promet toujours l'accord pour toute autre action", () => {
+    expect(card(["read"], "il").closing).toBe(
+      "Pour toute autre action, il ou elle vous demandera toujours votre accord.",
+    );
   });
 });
