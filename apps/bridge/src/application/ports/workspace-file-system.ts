@@ -1,3 +1,5 @@
+import type { DirectoryEntry } from "../../domain/workspace/project-listing";
+
 /**
  * Accès au disque pour l'espace de travail. **Synchrone** volontairement : la vérification d'un
  * dossier de travail et la réservation du slot de session doivent rester atomiques.
@@ -15,4 +17,10 @@ export interface WorkspaceFileSystem {
   isDirectory(path: string): boolean;
   /** Crée le dossier (et ses parents) s'il n'existe pas ; lève une erreur en cas d'échec. */
   ensureDirectory(path: string): void;
+  /**
+   * Entrées **directes** d'un dossier (sans récursion), au plus `limit` ; `complete` est faux s'il
+   * en reste. Un lien est décrit par son chemin réel (`null` s'il est pendant) et la nature de sa
+   * cible. `null` si le dossier est absent ou illisible.
+   */
+  listEntries(path: string, limit: number): { entries: DirectoryEntry[]; complete: boolean } | null;
 }

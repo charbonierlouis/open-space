@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { DirectoryEntry } from "../domain/workspace/project-listing";
 import type { WorkspaceFileSystem } from "../application/ports/workspace-file-system";
 
 /**
@@ -80,5 +81,25 @@ export class InMemoryWorkspaceFileSystem implements WorkspaceFileSystem {
   ensureDirectory(p: string): void {
     this.created.push(p);
     this.addDir(p);
+  }
+
+  listEntries(p: string, limit: number): { entries: DirectoryEntry[]; complete: boolean } | null {
+    if (!this.dirs.has(p)) return null;
+    const children: DirectoryEntry[] = [];
+    for (const child of [...this.dirs, ...this.files, ...this.links.keys()]) {
+      if (child === p || path.posix.dirname(child) !== p) continue;
+      const name = path.posix.basename(child);
+      if (this.links.has(child)) {
+        const realPath = this.realPath(child);
+        children.push({
+          kind: "link",
+          name,
+          realPath,
+          targetIsDirectory: realPath !== null && this.dirs.has(realPath),
+        });
+      } else if (this.dirs.has(child)) children.push({ kind: "directory", name });
+      else children.push({ kind: "other", name });
+    }
+    return { entries: children.slice(0, limit), complete: children.length <= limit };
   }
 }

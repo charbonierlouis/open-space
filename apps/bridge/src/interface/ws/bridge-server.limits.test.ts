@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import type { Clock } from "../../application/ports/clock";
 import type { Logger } from "../../application/ports/logger";
+import { PAIRING_CODE_TTL_MS } from "../../domain/connection/pairing-desk";
 import type { Scheduler } from "../../application/ports/scheduler";
 import { loadConfig } from "../../infrastructure/config/load-config";
 import { createTestBridgeServer as createBridgeServer } from "./testing/test-bridge-server";
@@ -22,6 +23,8 @@ const KB = 1024;
 class FakeScheduler implements Scheduler {
   readonly tasks: { delayMs: number; task: () => void; cancelled: boolean }[] = [];
   schedule(delayMs: number, task: () => void): () => void {
+    // La minuterie de renouvellement du code d'appairage n'est pas une coupure de connexion.
+    if (delayMs === PAIRING_CODE_TTL_MS) return () => undefined;
     const entry = { delayMs, task, cancelled: false };
     this.tasks.push(entry);
     return () => {

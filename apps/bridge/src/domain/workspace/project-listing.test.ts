@@ -86,6 +86,7 @@ describe("selectProjects : noms exclus (jamais neutralisés)", () => {
     ["a\u2069b", "U+2069"],
     ["a\\b", "antislash"],
     [" a", "espace en tête"],
+    ["a\u00a0", "espace insécable en fin"],
     ["a ", "espace en fin"],
     ["x".repeat(MAX_PROJECT_NAME_LENGTH + 1), "trop long"],
   ])("exclut %j (%s)", (name) => {
@@ -98,7 +99,6 @@ describe("selectProjects : noms exclus (jamais neutralisés)", () => {
     ["a.b", "point au milieu"],
     ["日本語", "idéogrammes"],
     ["a\u00a0b", "espace insécable au milieu (U+00A0, hors contrôle)"],
-    ["a\u00a0", "espace insécable en fin (non classée comme espace ASCII)"],
     ["x".repeat(MAX_PROJECT_NAME_LENGTH), "exactement la longueur maximale"],
   ])("garde %j (%s)", (name) => {
     expect(names([dir(name)])).toEqual([name]);

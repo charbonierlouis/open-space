@@ -19,15 +19,18 @@ async function main(): Promise<void> {
       homedir(),
     ),
   };
-  const server = await composeBridge(config);
-
-  console.log(`Open Space bridge v${BRIDGE_VERSION} (protocole v${PROTOCOL_VERSION})`);
-  console.log(`Écoute sur ws://${config.host}:${server.port}`);
-  console.log(`Origins autorisées : ${config.allowedOrigins.join(", ")}`);
-  console.log(`Racine des espaces de travail : ${config.workspaceRoot}`);
-  console.log(`Agents simultanés max : ${config.maxConcurrentAgents}`);
-  console.log("");
-  console.log("Token d'appairage (à coller dans l'app) :");
+  const server = await composeBridge(config, {
+    // Bannière avant le premier code : le code (affiché par l'adapter du terminal) suit, puis le token.
+    onListening: (listening) => {
+      console.log(`Open Space bridge v${BRIDGE_VERSION} (protocole v${PROTOCOL_VERSION})`);
+      console.log(`Écoute sur ws://${config.host}:${listening.port}`);
+      console.log(`Origins autorisées : ${config.allowedOrigins.join(", ")}`);
+      console.log(`Racine des espaces de travail : ${config.workspaceRoot}`);
+      console.log(`Agents simultanés max : ${config.maxConcurrentAgents}`);
+      console.log("");
+    },
+  });
+  console.log("Token (réglages avancés) :");
   console.log(`  ${server.token}`);
   console.log("");
 
