@@ -86,7 +86,7 @@ describe("BridgeSessionLink", () => {
       expect(events).toEqual([{ type: "status", agentId: "a1", activity: "reading", detail }]);
     });
 
-    it("traduit agent.tool_use sans en garder l'entrée", () => {
+    it("traduit agent.tool_use avec son entrée", () => {
       channel.receive({
         type: "agent.tool_use",
         agentId: "a1",
@@ -97,7 +97,14 @@ describe("BridgeSessionLink", () => {
         truncated: false,
       });
       expect(events).toEqual([
-        { type: "tool", agentId: "a1", taskId: "t1", toolUseId: "u1", tool: "Read" },
+        {
+          type: "tool",
+          agentId: "a1",
+          taskId: "t1",
+          toolUseId: "u1",
+          tool: "Read",
+          input: { file_path: "a.ts" },
+        },
       ]);
     });
 

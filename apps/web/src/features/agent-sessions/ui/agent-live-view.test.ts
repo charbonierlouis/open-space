@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest";
+import type { JournalEntry } from "../domain/activity-journal";
+import {
+  INTERRUPT_CONFIRM_LABEL,
+  agentLiveView,
+  confirmInterrupt,
+  interruptQuestion,
+  interruptWarning,
+  journalLine,
+  nextTabIndex,
+  type PanelTask,
+} from "./agent-live-view";
+
+const MIN = 60_000;
+const task = (over: Partial<PanelTask> = {}): PanelTask => ({
+  id: "t1",
+  title: "Page d'accueil",
+  description: "Refais le haut",
+  status: "in_progress",
+  agentId: "a1",
+  updatedAt: 0,
+  ...over,
+});
+const view = (over: Partial<Parameters<typeof agentLiveView>[0]> = {}) =>
+  agentLiveView({
+    name: "Camille",
+    officeName: "Studio Web",
+    tasks: [task()],
+    activity: { agentId: "a1", taskId: "t1", activity: "running_command", since: 0 },
+    journal: [],
+    agentId: "a1",
+    now: 5 * MIN,
+    linked: true,
+    ...over,
+  });
+
+describe("agentLiveView", () => {
+  it("statut en direct et carte de la tâche en cours", () => {
+    const v = view();
+    expect(v.status).toEqual({ label: "Lance une commande…", live: true });
+    expect(v.current).toMatchObject({
+      title: "Page d'accueil",
+      description: "Refais le haut",
+      since: "depuis 5 min",
+    });
+    expect(v.free).toBeNull();
+  });
+
+  it("libre : aucune tâche en cours, dernières tâches triées avec durée connue", () => {
+    const v = view({
+      activity: undefined,
+      tasks: [
+        task({ id: "t1", status: "todo", updatedAt: 3 * MIN, title: "Interrompue" }),
+        task({ id: "t2", status: "done", updatedAt: 2 * MIN, durationMs: 12 * MIN }),
+        task({ id: "t3", status: "review", updatedAt: 1 * MIN }),
+        task({ id: "t4", agentId: "autre", updatedAt: 9 * MIN }),
+      ],
+    });
+    expect(v.status).toEqual({ label: "Libre", live: false });
+    expect(v.current).toBeNull();
+    expect(v.free?.message).toBe("Camille est disponible au Studio Web.");
+    expect(v.free?.recent.map((r) => r.id)).toEqual(["t1", "t2", "t3"]);
+    expect(v.free?.recent[1]).toMatchObject({ statusLabel: "terminée", duration: "12 min" });
+    expect(v.free?.recent[2]?.duration).toBeNull();
+  });
+
+  it("limite les dernières tâches à 5", () => {
+    const tasks = Array.from({ length: 8 }, (_, i) => task({ id: `x${i}`, status: "done" }));
+    expect(view({ activity: undefined, tasks }).free?.recent).toHaveLength(5);
+  });
+
+  it("pied : tâches finies aujourd'hui et minutes quand elles sont connues", () => {
+    const day = new Date(2026, 0, 10, 15).getTime();
+    const v = view({
+      now: day,
+      tasks: [
+        task({ id: "a", status: "done", updatedAt: day - MIN, durationMs: 41 * MIN }),
+        task({ id: "b", status: "review", updatedAt: day - 2 * MIN }),
+        task({ id: "c", status: "done", updatedAt: day - 3 * 24 * 60 * MIN }),
+      ],
+    });
+    expect(v.footer).toBe("Aujourd'hui : 2 tâches finies · 41 min de travail");
+  });
+
+  it("pied : seulement le nombre quand aucune durée n'est connue", () => {
+    const day = new Date(2026, 0, 10, 15).getTime();
+    const v = view({
+      now: day,
+      tasks: [task({ id: "a", status: "done", updatedAt: day - MIN })],
+    });
+    expect(v.footer).toBe("Aujourd'hui : 1 tâche finie");
+  });
+
+  it("hors connexion, un agent en cours reste affiché avec un statut prudent", () => {
+    expect(view({ linked: false }).status.live).toBe(false);
+  });
+});
+
+describe("journalLine", () => {
+  const e = (over: Partial<JournalEntry>): JournalEntry => ({
+    id: 1,
+    at: 0,
+    kind: "read",
+    ...over,
+  });
+  it("décrit chaque type en mots simples", () => {
+    expect(journalLine(e({ kind: "read", text: "a.ts" }))).toMatchObject({
+      title: "Lit un fichier",
+      detail: "a.ts",
+    });
+    expect(journalLine(e({ kind: "search", text: "x" })).title).toBe("Cherche dans le projet");
+    expect(journalLine(e({ kind: "edit" })).title).toBe("Modifie un fichier");
+    expect(journalLine(e({ kind: "command" })).title).toBe("Lance une commande");
+    expect(journalLine(e({ kind: "web" })).title).toBe("Consulte un site");
+    expect(journalLine(e({ kind: "message", text: "Salut" })).detail).toBe("« Salut »");
+    expect(journalLine(e({ kind: "started" })).title).toBe("Démarre la tâche");
+    expect(journalLine(e({ kind: "finished", outcome: "completed" })).title).toBe(
+      "Termine la tâche",
+    );
+    expect(journalLine(e({ kind: "finished", outcome: "failed" })).title).toBe(
+      "La tâche s'est arrêtée",
+    );
+  });
+  it("demande d'autorisation et son issue", () => {
+    const line = (outcome: "pending" | "allowed" | "denied" | "expired") =>
+      journalLine(e({ kind: "permission", permission: { tool: "command", outcome } }));
+    expect(line("allowed")).toMatchObject({
+      title: "A demandé l'autorisation de lancer une commande",
+      outcomeLabel: "autorisée",
+    });
+    expect(line("denied").outcomeLabel).toBe("refusée");
+    expect(line("expired").outcomeLabel).toBe("expirée");
+    expect(line("pending").outcomeLabel).toBe("en attente");
+  });
+});
+
+describe("confirmation d'interruption", () => {
+  it("textes", () => {
+    expect(interruptQuestion("Camille")).toBe("Interrompre Camille ?");
+    expect(interruptWarning("Camille", "Page d'accueil")).toContain(
+      "Elle arrête « Page d'accueil » tout de suite.",
+    );
+    expect(interruptWarning("Camille", "x")).toContain("La tâche revient dans « À faire »");
+    expect(INTERRUPT_CONFIRM_LABEL).toBe("Interrompre");
+  });
+
+  it("appelle interrupt avec l'agent et dit si l'ordinateur était relié", () => {
+    const calls: string[] = [];
+    const interrupt = (id: string) => (calls.push(id), true);
+    expect(confirmInterrupt("a1", interrupt)).toEqual({ sent: true });
+    expect(calls).toEqual(["a1"]);
+    expect(confirmInterrupt("a1", () => false)).toEqual({
+      sent: false,
+      message: "Impossible d'interrompre : l'ordinateur n'est pas relié.",
+    });
+  });
+});
+
+describe("nextTabIndex", () => {
+  it("flèches et boucle, Début/Fin", () => {
+    expect(nextTabIndex(0, "ArrowRight", 2)).toBe(1);
+    expect(nextTabIndex(1, "ArrowRight", 2)).toBe(0);
+    expect(nextTabIndex(0, "ArrowLeft", 2)).toBe(1);
+    expect(nextTabIndex(1, "Home", 2)).toBe(0);
+    expect(nextTabIndex(0, "End", 2)).toBe(1);
+    expect(nextTabIndex(0, "a", 2)).toBeNull();
+  });
+});
