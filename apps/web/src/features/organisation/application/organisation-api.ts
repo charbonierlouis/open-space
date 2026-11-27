@@ -4,6 +4,8 @@ import type { TaskAssignment } from "../domain/dispatch";
 import type { FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+import type { CustomProfileDraft } from "../domain/custom-profile";
+import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { AliveSession, TaskDraft, TaskView } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
@@ -73,6 +75,12 @@ export interface OrganisationApi {
   /** Bureaux, dans l'ordre de création. */
   listOffices(): Promise<Result<readonly Office[], OrganisationApiFailure>>;
   listAgents(): Promise<Result<readonly Agent[], OrganisationApiFailure>>;
+  /** Catalogue fusionné : le catalogue intégré, puis les profils créés par l'utilisateur. */
+  listCatalogue(): Promise<Result<readonly RecruitmentProfile[], OrganisationApiFailure>>;
+  /** Crée un profil personnel ; refus `invalid` (champ). Renvoie le profil de catalogue créé. */
+  createCustomProfile(
+    draft: CustomProfileDraft,
+  ): Promise<Result<RecruitmentProfile, OrganisationApiFailure>>;
   /** Emplacements où ouvrir un bureau (étage compact : distance à l'origine, puis y, puis x), calculés par le serveur. */
   listFreeSlots(): Promise<Result<readonly FloorSlot[], OrganisationApiFailure>>;
   /**

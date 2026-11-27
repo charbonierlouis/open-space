@@ -2,6 +2,7 @@ import type { AppCommand } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import type { TaskAssignment } from "../../domain/dispatch";
+import type { RecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
@@ -80,4 +81,24 @@ export const assignmentDto = (assignment: TaskAssignment): TaskAssignWire => ({
   },
   workingDirectory: assignment.workingDirectory,
   prompt: assignment.prompt,
+});
+
+/** Profil de catalogue (intégré ou personnel), tel que le navigateur le lit. */
+export const profileDto = (profile: RecruitmentProfile) => ({
+  id: profile.id,
+  category: profile.category,
+  createdByUser: profile.createdByUser === true,
+  jobTitle: profile.jobTitle,
+  pronoun: profile.pronoun,
+  description: profile.description,
+  expectedApprovalTools: [...profile.expectedApprovalTools],
+  draft: {
+    name: profile.draft.name,
+    role: profile.draft.role,
+    systemPrompt: profile.draft.systemPrompt,
+    allowedTools: [...profile.draft.allowedTools],
+    toolApproval: profile.draft.toolApproval,
+    model: profile.draft.model,
+    appearance: { color: profile.draft.appearance.color },
+  },
 });

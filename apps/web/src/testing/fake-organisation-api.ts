@@ -25,6 +25,14 @@ import {
 } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import { updateAgent as applyAgentChanges, type Agent } from "@/features/organisation/domain/agent";
+import {
+  createCustomProfile as buildCustomProfile,
+  customProfileToRecruitment,
+  mergeCatalogue,
+  type CustomProfile,
+  type CustomProfileDraft,
+} from "@/features/organisation/domain/custom-profile";
+import type { RecruitmentProfile } from "@/features/organisation/domain/recruitment-catalogue";
 import { DEFAULT_AMBIANCE, isAmbiance } from "@/features/organisation/domain/ambiance";
 import { chooseSlot, freeSlots, type FloorSlot } from "@/features/organisation/domain/floor-slot";
 import {
@@ -108,6 +116,8 @@ export class FakeOrganisationApi implements OrganisationApi {
   readonly dismissed: string[] = [];
   /** Agents qui ont des tâches à faire ou en cours côté serveur : déplacement et renvoi refusés. */
   busyAgentIds = new Set<string>();
+  /** Profils personnels côté serveur (`createCustomProfile` les ajoute). */
+  customProfiles: CustomProfile[] = [];
   listOfficesCalls = 0;
   /** Événements relayés (`relayLifecycleEvent`), dans l'ordre. */
   readonly relayed: TaskLifecycleEvent[] = [];
@@ -141,6 +151,22 @@ export class FakeOrganisationApi implements OrganisationApi {
 
   async listAgents(): Promise<Result<readonly Agent[], OrganisationApiFailure>> {
     return this.readFailure ? err(this.readFailure) : ok([...this.agents]);
+  }
+
+  async listCatalogue(): Promise<Result<readonly RecruitmentProfile[], OrganisationApiFailure>> {
+    return this.readFailure ? err(this.readFailure) : ok(mergeCatalogue(this.customProfiles));
+  }
+
+  async createCustomProfile(
+    draft: CustomProfileDraft,
+  ): Promise<Result<RecruitmentProfile, OrganisationApiFailure>> {
+    const created = buildCustomProfile(
+      { id: `profile-${this.customProfiles.length + 1}`, now: this.customProfiles.length + 1 },
+      draft,
+    );
+    if (!created.ok) return err(refusal(created.error));
+    this.customProfiles.push(created.value);
+    return ok(customProfileToRecruitment(created.value));
   }
 
   async listFreeSlots(): Promise<Result<readonly FloorSlot[], OrganisationApiFailure>> {

@@ -15,6 +15,8 @@ import type {
   TaskStatusChange,
 } from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
+import type { CustomProfileDraft } from "../domain/custom-profile";
+import { RECRUITMENT_CATEGORIES, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { TaskAssignment } from "../domain/dispatch";
 import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
@@ -90,6 +92,36 @@ function toAgent(raw: unknown): Agent | null {
     appearance: { color: appearance.color },
     createdAt,
     updatedAt,
+  };
+}
+
+/** Profil de catalogue (intégré ou personnel) : forme exacte, sinon `null`. */
+function toProfile(raw: unknown): RecruitmentProfile | null {
+  if (!isObject(raw)) return null;
+  const { id, category, createdByUser, jobTitle, pronoun, description, expectedApprovalTools } =
+    raw;
+  if (!isString(id) || !isString(jobTitle) || !isString(description)) return null;
+  if (!isString(category) || ![...RECRUITMENT_CATEGORIES, "custom"].includes(category)) return null;
+  if (pronoun !== "elle" && pronoun !== "il" && pronoun !== "neutre") return null;
+  if (!Array.isArray(expectedApprovalTools) || !expectedApprovalTools.every(isString)) return null;
+  const agent = toAgent({
+    id,
+    ...(isObject(raw.draft) ? raw.draft : {}),
+    officeId: null,
+    createdAt: 0,
+    updatedAt: 0,
+  });
+  if (!agent) return null;
+  const { name, role, systemPrompt, allowedTools, toolApproval, model, appearance } = agent;
+  return {
+    id,
+    category: category as RecruitmentProfile["category"],
+    ...(createdByUser === true ? { createdByUser: true } : {}),
+    jobTitle,
+    pronoun,
+    description,
+    expectedApprovalTools,
+    draft: { name, role, systemPrompt, allowedTools, toolApproval, model, appearance },
   };
 }
 
@@ -315,6 +347,21 @@ export class HttpOrganisationApi implements OrganisationApi {
       "la fermeture a été refusée",
     );
     return body.ok ? ok(undefined) : body;
+  }
+
+  async listCatalogue(): Promise<Result<readonly RecruitmentProfile[], OrganisationApiFailure>> {
+    const body = await this.read("/api/catalogue");
+    const profiles = isObject(body) ? mapAll(body.profiles, toProfile) : null;
+    return profiles ? ok(profiles) : err(UNAVAILABLE);
+  }
+
+  async createCustomProfile(
+    draft: CustomProfileDraft,
+  ): Promise<Result<RecruitmentProfile, OrganisationApiFailure>> {
+    const body = await this.send("POST", "/api/catalogue", draft, "la création a été refusée");
+    if (!body.ok) return body;
+    const profile = isObject(body.value) ? toProfile(body.value.profile) : null;
+    return profile ? ok(profile) : err(UNAVAILABLE);
   }
 
   async hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>> {

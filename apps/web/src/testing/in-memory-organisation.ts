@@ -1,5 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
+import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
@@ -7,6 +8,7 @@ import {
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
+  type CustomProfileRepository,
   type OfficeRepository,
   type OrganisationTransaction,
   type OrganisationUnitOfWork,
@@ -16,6 +18,7 @@ import {
 interface State {
   offices: Map<Id, Office>;
   agents: Map<Id, Agent>;
+  customProfiles: Map<Id, CustomProfile>;
   tasks: Map<Id, Task>;
   activity: ActivityEntry[];
 }
@@ -35,6 +38,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
   private committed: State = {
     offices: new Map(),
     agents: new Map(),
+    customProfiles: new Map(),
     tasks: new Map(),
     activity: [],
   };
@@ -58,10 +62,17 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
   }
 
   /** État validé (assertions de tests). */
-  snapshot(): { offices: Office[]; agents: Agent[]; tasks: Task[]; activity: ActivityEntry[] } {
+  snapshot(): {
+    offices: Office[];
+    agents: Agent[];
+    customProfiles: CustomProfile[];
+    tasks: Task[];
+    activity: ActivityEntry[];
+  } {
     return {
       offices: [...this.committed.offices.values()],
       agents: [...this.committed.agents.values()],
+      customProfiles: [...this.committed.customProfiles.values()],
       tasks: [...this.committed.tasks.values()],
       activity: [...this.committed.activity],
     };
@@ -96,6 +107,7 @@ class Session {
     this.transaction = {
       offices: this.officeRepository(),
       agents: this.agentRepository(),
+      customProfiles: this.customProfileRepository(),
       tasks: this.taskRepository(),
       activity: this.activityRepository(),
     };
@@ -190,6 +202,13 @@ class Session {
             if (task.agentId === id) s.tasks.set(task.id, { ...task, agentId: null });
           }
         }),
+    };
+  }
+
+  private customProfileRepository(): CustomProfileRepository {
+    return {
+      list: async () => byCreation(this.view().customProfiles.values()),
+      save: async (profile) => this.write((s) => void s.customProfiles.set(profile.id, profile)),
     };
   }
 

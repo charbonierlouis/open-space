@@ -56,6 +56,19 @@ export const agentsQuerySchema = z.strictObject({
   officeId: z.union([id, z.literal("none")]).optional(),
 });
 
+// --- Catalogue personnel -------------------------------------------------------------------------
+
+// Seulement la forme : valeurs autorisées, bornes et palette sont des règles du domaine. Aucun champ
+// d'outils : ils sont dérivés des capacités par le domaine (règle de sécurité).
+export const customProfileCreateSchema = z.strictObject({
+  name: z.string(),
+  jobTitle: z.string(),
+  instructions: z.string(),
+  capabilities: z.array(z.string()),
+  speed: z.string(),
+  color: z.string(),
+});
+
 // --- Tâches --------------------------------------------------------------------------------------
 
 export const taskCreateSchema = z.strictObject({

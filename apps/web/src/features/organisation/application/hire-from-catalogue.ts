@@ -1,7 +1,7 @@
 import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
-import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
+import { findRecruitmentProfile, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { ensureSeatAvailable } from "../domain/staffing";
 import type { OrganisationApi } from "./organisation-api";
 
@@ -34,12 +34,23 @@ export interface HireFromCatalogueInput {
 export class HireFromCatalogue {
   constructor(private readonly api: OrganisationApi) {}
 
+  /** Un profil créé par l'utilisateur se lit côté entreprise. */
+  private async findCustomProfile(
+    profileId: string,
+  ): Promise<RecruitmentProfile | undefined | "unavailable"> {
+    const catalogue = await this.api.listCatalogue();
+    if (!catalogue.ok) return "unavailable";
+    return catalogue.value.find((profile) => profile.id === profileId);
+  }
+
   async execute({
     profileId,
     office,
     agents,
   }: HireFromCatalogueInput): Promise<Result<Agent, HireFromCatalogueFailure>> {
-    const profile = findRecruitmentProfile(profileId);
+    // Catalogue intégré : lecture synchrone (aucun délai avant l'appel, l'ordre des courses est inchangé).
+    const profile = findRecruitmentProfile(profileId) ?? (await this.findCustomProfile(profileId));
+    if (profile === "unavailable") return err({ kind: "unavailable" });
     if (!profile) return err({ kind: "unknown_profile" });
     const colleagues = agents.filter((agent) => agent.officeId === office.id);
     const seat = ensureSeatAvailable(office, colleagues.length);

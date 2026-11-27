@@ -138,7 +138,13 @@ describe("filtres par métier", () => {
 
   it("sépare « Mes agents » (créés par vous) du catalogue", () => {
     const mine = shopCards([
-      { ...RECRUITMENT_CATALOGUE[0]!, id: "p1", category: "custom", createdByUser: true },
+      {
+        ...RECRUITMENT_CATALOGUE[0]!,
+        id: "p1",
+        category: "custom",
+        createdByUser: true,
+        pronoun: "neutre",
+      },
     ]);
     const all = [...mine, ...cards];
     expect(mine[0]).toMatchObject({

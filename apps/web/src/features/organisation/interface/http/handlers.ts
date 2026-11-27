@@ -1,8 +1,17 @@
 import type { Id } from "@open-space/shared/domain";
 import type { z } from "zod";
+import { customProfileToRecruitment, type CustomProfileDraft } from "../../domain/custom-profile";
 import type { OrganisationError } from "../../domain/errors";
 import type { Result } from "../../domain/result";
-import { activityDto, agentDto, assignmentDto, officeDto, slotDto, taskDto } from "./dto";
+import {
+  activityDto,
+  agentDto,
+  assignmentDto,
+  officeDto,
+  profileDto,
+  slotDto,
+  taskDto,
+} from "./dto";
 import type { OrganisationHttpDeps } from "./deps";
 import { apiError, jsonResponse, organisationErrorResponse } from "./errors";
 import { guardRequest } from "./guards";
@@ -18,6 +27,7 @@ import {
   activityQuerySchema,
   agentCreateSchema,
   agentUpdateSchema,
+  customProfileCreateSchema,
   agentsQuerySchema,
   dispatchSchema,
   officeCreateSchema,
@@ -157,6 +167,28 @@ export const deleteOffice = (
     const id = pathId(params.officeId);
     if (!id.ok) return id.response;
     return respond(await deps.closeOffice.execute(id.value), noContent);
+  });
+
+// --- Catalogue personnel -------------------------------------------------------------------------
+
+export const listCatalogue = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () =>
+    respond(await deps.listCatalogue.execute(), (profiles) =>
+      jsonResponse(200, { profiles: profiles.map(profileDto) }),
+    ),
+  );
+
+export const createCustomProfile = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () => {
+    const body = await validateBody(request, customProfileCreateSchema);
+    if (!body.ok) return body.response;
+    // Le schéma ne vérifie que la forme : le domaine refuse une capacité ou une rapidité inconnue.
+    const result = await deps.createCustomProfile.execute(body.value as CustomProfileDraft);
+    return respond(result, (profile) =>
+      created(`/api/catalogue/${profile.id}`, {
+        profile: profileDto(customProfileToRecruitment(profile)),
+      }),
+    );
   });
 
 // --- Agents --------------------------------------------------------------------------------------

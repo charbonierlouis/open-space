@@ -3,31 +3,38 @@
 import { useId } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { HandIcon, PlusIcon } from "@/shared/ui/icons";
-import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { RECRUITMENT_CATALOGUE, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { CapabilityList } from "./capability-list";
 import {
   PERMISSION_LEGEND,
   SAFETY_FOOTNOTE,
   SHOP_FILTERS,
   filterAnnouncement,
-  filterCards,
   shopCards,
   showCreateCard,
+  splitSections,
+  type ShopCard,
   type ShopFilter,
 } from "./shop-view";
 
-const CARDS = shopCards(RECRUITMENT_CATALOGUE);
-
 /**
- * Écran « 2 · Boutique » : filtres par métier, grille de cartes d'agents et carte « Créer mon agent »
- * (désactivée jusqu'à #13). « Embaucher » ouvre l'étape « Où va travailler X ? ».
+ * Écran « 2 · Boutique » : filtres par métier, section « Mes agents » (tuile « Créer un agent » et
+ * agents créés par vous) puis le catalogue. « Embaucher » ouvre l'étape « Où va travailler X ? ».
  */
 export function ShopCatalogue({
   filter,
   onFilterChange,
   onHire,
   hireButtonId,
+  customProfiles,
+  onCreate,
+  createButtonId,
 }: {
+  /** Profils créés par l'utilisateur (« Mes agents »). */
+  customProfiles: readonly RecruitmentProfile[];
+  onCreate: () => void;
+  /** Id de la tuile « Créer un agent » (le focus lui revient à la fermeture de la fenêtre). */
+  createButtonId: string;
   /** Filtre courant : remonté dans la boutique pour survivre à l'aller-retour vers l'étape 2. */
   filter: ShopFilter;
   onFilterChange: (filter: ShopFilter) => void;
@@ -36,7 +43,10 @@ export function ShopCatalogue({
   hireButtonId: (profileId: string) => string;
 }) {
   const uid = useId();
-  const shown = filterCards(CARDS, filter);
+  const cards = shopCards([...RECRUITMENT_CATALOGUE, ...customProfiles]);
+  const sections = splitSections(cards, filter);
+  const shownCount = sections.mine.length + sections.catalogue.length;
+  const showMine = showCreateCard(filter);
 
   return (
     <div className="flex flex-col gap-4 text-left">
@@ -68,68 +78,123 @@ export function ShopCatalogue({
         </p>
       </div>
       <p role="status" className="sr-only">
-        {filterAnnouncement(shown.length)}
+        {filterAnnouncement(shownCount)}
       </p>
 
-      <ul className="grid grid-cols-1 gap-4 max-sm:gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((card) => (
-          <li key={card.id}>
-            <article
-              aria-labelledby={`${uid}-${card.id}`}
-              className="flex h-full flex-col gap-3 rounded-[22px] bg-white p-5 shadow-[0_0_0_1px_#E4E4EB] max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:items-center max-sm:gap-x-3 max-sm:rounded-2xl max-sm:p-3"
-            >
-              <span
-                aria-hidden="true"
-                className="flex size-[52px] shrink-0 items-center justify-center rounded-full text-xl font-bold text-[#1C1B22] max-sm:size-11"
-                style={{ background: card.avatarBackground }}
-              >
-                {card.initial}
-              </span>
-              <div className="min-w-0 sm:-mt-1">
-                <h3 id={`${uid}-${card.id}`} className="text-[17px] font-bold">
-                  {card.name}
-                </h3>
-                <p className="text-[13px] text-[#5B5A66]">{card.jobTitle}</p>
-              </div>
-              <p className="text-sm text-[#3F3E4A] max-sm:hidden">{card.description}</p>
-              <div className="flex flex-1 flex-col gap-1 max-sm:hidden">
-                <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">
-                  {card.capabilitiesTitle}
-                </p>
-                <CapabilityList capabilities={card.capabilities} label={card.capabilitiesTitle} />
-              </div>
+      {showMine && (
+        <section aria-labelledby={`${uid}-mine`} className="flex flex-col gap-2">
+          <h3 id={`${uid}-mine`} className="text-base font-bold">
+            Mes agents
+          </h3>
+          <ul className={GRID}>
+            <li>
               <button
                 type="button"
-                id={hireButtonId(card.id)}
-                aria-label={`Embaucher ${card.name}`}
-                onClick={() => onHire(card.id)}
-                className={`min-h-11 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] ${FOCUS_RING}`}
+                id={createButtonId}
+                onClick={onCreate}
+                className={`flex h-full min-h-[18rem] w-full flex-col items-center justify-center gap-2 rounded-[22px] border-2 border-dashed border-[#818CF8] bg-[#F5F7FF] p-4 text-center text-[#3730A3] hover:bg-[#EEF2FF] max-sm:min-h-0 max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:rounded-2xl max-sm:p-3 max-sm:text-left ${FOCUS_RING}`}
               >
-                Embaucher<span className="max-sm:hidden"> {card.name}</span>
+                <span
+                  aria-hidden="true"
+                  className="flex size-12 items-center justify-center rounded-full bg-[#E0E7FF] max-sm:size-11"
+                >
+                  <PlusIcon />
+                </span>
+                <span className="text-lg font-bold">Créer un agent</span>
+                <span className="text-sm max-sm:hidden">Votre propre coéquipier</span>
               </button>
-            </article>
-          </li>
-        ))}
-        {showCreateCard(filter) && (
-          <li>
-            <button
-              type="button"
-              disabled
-              className="flex h-full min-h-[18rem] w-full flex-col items-center justify-center gap-2 rounded-[22px] border-2 border-dashed border-[#B8B8C6] p-4 text-center text-[#5B5A66] disabled:cursor-not-allowed max-sm:min-h-0 max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:rounded-2xl max-sm:p-3 max-sm:text-left"
-            >
-              <span
-                aria-hidden="true"
-                className="flex size-12 items-center justify-center rounded-2xl bg-zinc-100 max-sm:size-11"
-              >
-                <PlusIcon />
-              </span>
-              <span className="text-lg font-bold">Créer mon agent</span>
-              <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-bold">Bientôt</span>
-            </button>
-          </li>
-        )}
-      </ul>
+            </li>
+            {sections.mine.map((card) => (
+              <ShopCardItem
+                key={card.id}
+                card={card}
+                uid={uid}
+                hireButtonId={hireButtonId}
+                onHire={onHire}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+      {sections.catalogue.length > 0 && (
+        <section aria-labelledby={`${uid}-catalogue`} className="flex flex-col gap-2">
+          {showMine && (
+            <h3 id={`${uid}-catalogue`} className="text-base font-bold">
+              Le catalogue
+            </h3>
+          )}
+          <ul className={GRID} aria-label={showMine ? undefined : "Le catalogue"}>
+            {sections.catalogue.map((card) => (
+              <ShopCardItem
+                key={card.id}
+                card={card}
+                uid={uid}
+                hireButtonId={hireButtonId}
+                onHire={onHire}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="text-xs text-[#5B5A66]">{SAFETY_FOOTNOTE}</p>
     </div>
+  );
+}
+
+const GRID = "grid grid-cols-1 gap-4 max-sm:gap-2 sm:grid-cols-2 lg:grid-cols-3";
+
+function ShopCardItem({
+  card,
+  uid,
+  hireButtonId,
+  onHire,
+}: {
+  card: ShopCard;
+  uid: string;
+  hireButtonId: (profileId: string) => string;
+  onHire: (profileId: string) => void;
+}) {
+  return (
+    <li>
+      <article
+        aria-labelledby={`${uid}-${card.id}`}
+        className="flex h-full flex-col gap-3 rounded-[22px] bg-white p-5 shadow-[0_0_0_1px_#E4E4EB] max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:items-center max-sm:gap-x-3 max-sm:rounded-2xl max-sm:p-3"
+      >
+        <span
+          aria-hidden="true"
+          className="flex size-[52px] shrink-0 items-center justify-center rounded-full text-xl font-bold text-[#1C1B22] max-sm:size-11"
+          style={{ background: card.avatarBackground }}
+        >
+          {card.initial}
+        </span>
+        <div className="min-w-0 sm:-mt-1">
+          {card.createdByUser && (
+            <p className="mb-1 inline-block rounded-full bg-[#CCFBF1] px-2 py-0.5 text-[11px] font-bold text-[#115E59]">
+              Créé par vous
+            </p>
+          )}
+          <h3 id={`${uid}-${card.id}`} className="text-[17px] font-bold">
+            {card.name}
+          </h3>
+          <p className="text-[13px] text-[#5B5A66]">{card.jobTitle}</p>
+        </div>
+        <p className="text-sm text-[#3F3E4A] max-sm:hidden">{card.description}</p>
+        <div className="flex flex-1 flex-col gap-1 max-sm:hidden">
+          <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">
+            {card.capabilitiesTitle}
+          </p>
+          <CapabilityList capabilities={card.capabilities} label={card.capabilitiesTitle} />
+        </div>
+        <button
+          type="button"
+          id={hireButtonId(card.id)}
+          aria-label={`Embaucher ${card.name}`}
+          onClick={() => onHire(card.id)}
+          className={`min-h-11 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] ${FOCUS_RING}`}
+        >
+          Embaucher<span className="max-sm:hidden"> {card.name}</span>
+        </button>
+      </article>
+    </li>
   );
 }

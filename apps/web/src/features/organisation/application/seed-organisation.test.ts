@@ -118,7 +118,13 @@ describe("SeedOrganisation", () => {
       new HireAgent(...world.deps),
     );
     await expect(seed.execute()).rejects.toThrow("panne");
-    expect(world.uow.snapshot()).toEqual({ offices: [], agents: [], tasks: [], activity: [] });
+    expect(world.uow.snapshot()).toEqual({
+      offices: [],
+      agents: [],
+      customProfiles: [],
+      tasks: [],
+      activity: [],
+    });
     // Rejouable ensuite.
     saves = -10;
     expect(await seed.execute()).toEqual({ ok: true, value: { seeded: true } });

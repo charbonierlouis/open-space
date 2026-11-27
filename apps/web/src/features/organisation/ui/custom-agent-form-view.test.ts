@@ -115,6 +115,6 @@ describe("formulaire « Créer un agent »", () => {
         field: "name",
       }),
     ).toEqual({ fields: { name: "Nom trop long." }, general: null });
-    expect(describeCreationFailure({ kind: "unavailable" }).general).toMatch(/réessayer/i);
+    expect(describeCreationFailure({ kind: "unavailable" }).general).toMatch(/réessayez/i);
   });
 });
