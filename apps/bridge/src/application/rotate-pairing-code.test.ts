@@ -131,4 +131,19 @@ describe("RotatePairingCode", () => {
       1_000 + PAIRING_LOCKOUT_BASE_MS + 2 * PAIRING_LOCKOUT_BASE_MS,
     ]);
   });
+
+  it("stop annule la minuterie et n'émet plus rien, même si une rotation tardive arrive", () => {
+    const { clock, display, scheduler, desk, rotation } = setup();
+    rotation.start();
+    rotation.stop();
+    expect(scheduler.pendingDelays).toEqual([]);
+    clock.advance(PAIRING_CODE_TTL_MS);
+    scheduler.fireAll();
+    rotation.afterAttempt("paired");
+    fail(desk, clock.now());
+    rotation.afterAttempt("invalid_code");
+    expect(display.shown).toHaveLength(1);
+    expect(display.locked).toEqual([]);
+    expect(scheduler.pendingDelays).toEqual([]);
+  });
 });

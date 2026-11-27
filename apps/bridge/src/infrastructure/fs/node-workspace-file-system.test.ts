@@ -49,17 +49,13 @@ describe("NodeWorkspaceFileSystem", () => {
     const byName = (entries: ReturnType<typeof fs.listEntries>) =>
       Object.fromEntries((entries?.entries ?? []).map((e) => [e.name, e]));
 
-    it("décrit dossiers, fichiers et liens (cible réelle et nature de la cible)", () => {
-      const outside = path.join(base, "dehors");
-      mkdirSync(outside);
+    it("décrit dossiers, fichiers et liens sans résoudre ces derniers", () => {
       const root = path.join(base, "racine");
       mkdirSync(path.join(root, "projet", "src"), { recursive: true });
       mkdirSync(path.join(root, ".cache"));
       writeFileSync(path.join(root, "notes.txt"), "x");
       symlinkSync(path.join(root, "projet"), path.join(root, "interne"));
-      symlinkSync(outside, path.join(root, "externe"));
       symlinkSync(path.join(root, "absent"), path.join(root, "pendant"));
-      symlinkSync(path.join(root, "notes.txt"), path.join(root, "vers-fichier"));
 
       const result = fs.listEntries(root, 100);
 
@@ -68,20 +64,31 @@ describe("NodeWorkspaceFileSystem", () => {
         projet: { kind: "directory", name: "projet" },
         ".cache": { kind: "directory", name: ".cache" },
         "notes.txt": { kind: "other", name: "notes.txt" },
-        interne: {
-          kind: "link",
-          name: "interne",
-          realPath: path.join(root, "projet"),
-          targetIsDirectory: true,
-        },
-        externe: { kind: "link", name: "externe", realPath: outside, targetIsDirectory: true },
-        pendant: { kind: "link", name: "pendant", realPath: null, targetIsDirectory: false },
-        "vers-fichier": {
-          kind: "link",
-          name: "vers-fichier",
-          realPath: path.join(root, "notes.txt"),
-          targetIsDirectory: false,
-        },
+        interne: { kind: "link", name: "interne" },
+        pendant: { kind: "link", name: "pendant" },
+      });
+    });
+
+    it("resolveLink donne la cible réelle et sa nature, pendant si impossible", () => {
+      const outside = path.join(base, "dehors");
+      mkdirSync(outside);
+      const root = path.join(base, "racine");
+      mkdirSync(path.join(root, "projet"), { recursive: true });
+      writeFileSync(path.join(root, "notes.txt"), "x");
+      symlinkSync(path.join(root, "projet"), path.join(root, "interne"));
+      symlinkSync(outside, path.join(root, "externe"));
+      symlinkSync(path.join(root, "absent"), path.join(root, "pendant"));
+      symlinkSync(path.join(root, "notes.txt"), path.join(root, "vers-fichier"));
+
+      expect(fs.resolveLink(root, "interne")).toEqual({
+        realPath: path.join(root, "projet"),
+        targetIsDirectory: true,
+      });
+      expect(fs.resolveLink(root, "externe")).toEqual({ realPath: outside, targetIsDirectory: true });
+      expect(fs.resolveLink(root, "pendant")).toEqual({ realPath: null, targetIsDirectory: false });
+      expect(fs.resolveLink(root, "vers-fichier")).toEqual({
+        realPath: path.join(root, "notes.txt"),
+        targetIsDirectory: false,
       });
     });
 
