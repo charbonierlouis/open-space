@@ -290,6 +290,18 @@ describe("BridgeConnection", () => {
       },
     );
 
+    it("fermeture tardive de la socket après le refus par chien de garde : sans effet", () => {
+      connection.start(URL, "tok");
+      transport.last.open();
+      transport.last.receive({ type: "rejected", reason: "invalid_token", protocolVersion: 1 });
+      const first = transport.last;
+      scheduler.advance(HEARTBEAT_TIMEOUT_MS);
+      first.serverClose(4001);
+      scheduler.advance(10 * 60_000);
+      expect(current()).toMatchObject({ status: "rejected", rejection: "invalid_token" });
+      expect(transport.connections).toHaveLength(1);
+    });
+
     it("un refus fatal ne consomme pas l'aléa à l'expiration du chien de garde", () => {
       const draws: number[] = [];
       const c = new BridgeConnection({
@@ -344,6 +356,10 @@ describe("BridgeConnection", () => {
     it("le délai d'ouverture est annulé par stop()", () => {
       connection.start(URL, "tok");
       connection.stop();
+      expect(transport.last.closed).toBe(true);
+      expect(current().status).toBe("idle");
+      scheduler.advance(OPEN_TIMEOUT_MS * 10);
+      expect(transport.connections).toHaveLength(1);
       expect(scheduler.pendingDelays).toHaveLength(0);
     });
 
