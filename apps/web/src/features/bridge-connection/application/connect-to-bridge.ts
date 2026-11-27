@@ -14,6 +14,9 @@ export interface ConnectionRequest {
  * sinon à sa réception (`paired`). Le code, à usage unique, n'est jamais stocké.
  */
 export class ConnectToBridge {
+  /** Dernier code échangé contre un token : à usage unique, il ne repart plus (le token le remplace). */
+  private consumed: { code: string; token: string } | null = null;
+
   constructor(
     private readonly connection: BridgeConnection,
     private readonly store: PairingStore,
@@ -45,6 +48,9 @@ export class ConnectToBridge {
     const parsed = parsePairingInput(input);
     if (!parsed) return null;
     if (parsed.kind === "token") return this.withToken(parsed.token, port);
+    // Code déjà consommé (saisie restée dans le champ) : on se relie avec son token, on ne renvoie
+    // jamais le code (chaque envoi compterait un échec côté bridge).
+    if (this.consumed?.code === parsed.code) return this.withToken(this.consumed.token, port);
     if (!isValidPort(port)) return null;
     this.connection.stop();
     this.store.savePort(port);
@@ -53,6 +59,7 @@ export class ConnectToBridge {
         const pairing = createPairing(token, port);
         if (!pairing) return;
         this.store.save(pairing);
+        this.consumed = { code: parsed.code, token: pairing.token };
         onTokenIssued?.(pairing.token);
       },
     });

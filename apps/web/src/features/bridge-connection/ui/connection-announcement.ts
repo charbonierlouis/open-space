@@ -5,6 +5,8 @@ function rejectionAnnouncement(state: BridgeState): string {
     case "invalid_token":
     case "invalid_code":
       return "Code refusé";
+    case "pairing_interrupted":
+      return "Liaison perdue : code à recopier";
     case "too_many_attempts":
       return "Trop d'essais";
     case "protocol_mismatch":

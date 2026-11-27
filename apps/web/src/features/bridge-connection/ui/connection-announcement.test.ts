@@ -59,7 +59,7 @@ describe("connectionAnnouncement (annonce vocale des changements d'état)", () =
         "connecting",
         state({ status: "rejected", rejection: "pairing_interrupted" }),
       ),
-    ).toBe("Liaison perdue pendant l'appairage");
+    ).toBe("Liaison perdue : code à recopier");
   });
 
   it("n'emploie aucun mot technique dans les annonces vocales", () => {

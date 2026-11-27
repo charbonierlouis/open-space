@@ -60,12 +60,15 @@ function Legend({ children }: { children: ReactNode }) {
 export function BuildRoomForm({
   initialSlot = null,
   projectCatalogue = null,
+  linked = false,
   onBuilt,
   onBusyChange,
 }: {
   initialSlot?: FloorSlot | null;
   /** Projets de l'ordinateur proposés dans le champ « Projet » ; sans lui, saisie libre seulement. */
   projectCatalogue?: ProjectCatalogue | null;
+  /** L'ordinateur est relié : la liste indisponible est redemandée quand il le devient. */
+  linked?: boolean;
   onBuilt: (office: Office) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -201,6 +204,7 @@ export function BuildRoomForm({
             onChange={(value) => set("workingDirectory", value)}
             error={projectError}
             catalogue={projectCatalogue}
+            linked={linked}
           />
           <fieldset
             id={`${uid}-seats`}

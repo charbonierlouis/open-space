@@ -77,3 +77,15 @@ export function parsePairingInput(raw: string): PairingInput | null {
   if (!token || isTokenTooLong(token)) return null;
   return { kind: "token", token };
 }
+
+/**
+ * Appairage affiché après une demande de connexion. Un token saisi remplace l'ancien ; un
+ * appairage par code (`token` nul) garde l'ancien token, toujours enregistré tant qu'aucun `paired`
+ * ne le remplace : l'état affiché reflète le stockage.
+ */
+export function pairingAfterConnect(
+  previous: Pairing,
+  request: { port: number; token: string | null },
+): Pairing {
+  return { port: request.port, token: request.token ?? previous.token };
+}

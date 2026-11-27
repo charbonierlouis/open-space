@@ -124,3 +124,26 @@ export function chooseProject(
   const name = /^\d+$/.test(optionValue) ? names[Number(optionValue)] : undefined;
   return { workingDirectory: name ?? "", other: false };
 }
+
+/**
+ * « Autre… » après un changement de la valeur du formulaire. `known` : la dernière valeur que le
+ * champ a lui-même émise ou constatée. Une valeur différente est un changement venu de l'extérieur ;
+ * remise à zéro (vide), elle referme « Autre… ». Un champ vidé à la saisie reste ouvert.
+ */
+export function reconcileOther(input: { other: boolean; known: string; value: string }): {
+  other: boolean;
+  known: string;
+} {
+  const { other, known, value } = input;
+  if (value === known) return { other, known };
+  return { other: value === "" ? false : other, known: value };
+}
+
+/** La liste « indisponible » est redemandée quand l'ordinateur se relie (passage de non relié à relié). */
+export function shouldRefreshOnLink(
+  wasLinked: boolean,
+  linked: boolean,
+  list: ProjectListState,
+): boolean {
+  return !wasLinked && linked && list.status === "unavailable";
+}

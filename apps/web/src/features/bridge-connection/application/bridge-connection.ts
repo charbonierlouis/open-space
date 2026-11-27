@@ -137,9 +137,9 @@ export class BridgeConnection {
     return true;
   }
 
-  /** Dépose un message sur la session authentifiée ; `app.hello` reste réservé à la connexion. */
+  /** Dépose un message sur la session authentifiée ; `app.hello` et `app.pair` restent réservés à la connexion. */
   private post(message: OutboundBridgeMessage): boolean {
-    if (message.type === "app.hello") return false;
+    if (message.type === "app.hello" || message.type === "app.pair") return false;
     return this.send({ type: "Forward", message });
   }
 
@@ -260,11 +260,11 @@ export class BridgeConnection {
   private scheduleReconnect(next: BridgeState): void {
     if (this.credential.kind === "code" && this.codeSent) {
       // Le code (à usage unique) est parti sans qu'un token en revienne : peut-être consommé, on ne
-      // le renvoie pas. L'utilisateur doit recopier le dernier code affiché.
+      // le renvoie pas. Ce n'est pas un refus du bridge (saturation, silence…) : liaison interrompue.
       this.emit({
         ...next,
         status: "rejected",
-        rejection: "invalid_code",
+        rejection: "pairing_interrupted",
         bridgeVersion: null,
         lastHeartbeat: null,
       });

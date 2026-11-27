@@ -28,13 +28,27 @@ export const PROJECT_LIST_TIMEOUT_MS = 5_000;
 
 const UNAVAILABLE: ProjectListing = { status: "unavailable" };
 
+/** Caractère de contrôle (C0, DEL, C1) ou de direction (marques et isolats bidirectionnels). */
+function isForbiddenCharacter(code: number): boolean {
+  return (
+    code <= 0x1f ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0x200e ||
+    code === 0x200f ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
+
 /**
  * Un nom de projet est un dossier unique, utilisable tel quel comme dossier de travail : le
- * domaine (`normalizeWorkingDirectory`) doit le rendre inchangé, et il ne désigne pas un chemin.
+ * domaine (`normalizeWorkingDirectory`) doit le rendre inchangé, et il ne désigne pas un chemin. Même filtre que le bridge : ni caché (`.` initial), ni caractère de
+ * contrôle ou de direction.
  */
 function isProjectName(value: unknown): value is string {
   if (typeof value !== "string" || value.length > MAX_PROJECT_NAME_LENGTH) return false;
-  if (value.includes("/")) return false;
+  if (value.includes("/") || value.startsWith(".")) return false;
+  if ([...value].some((char) => isForbiddenCharacter(char.codePointAt(0)!))) return false;
   const normalized = normalizeWorkingDirectory(value);
   return normalized.ok && normalized.value === value;
 }

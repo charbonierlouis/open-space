@@ -100,6 +100,8 @@ function rejectionText(state: BridgeState): string {
       return "Code refusé : recopiez le code affiché par l'assistant.";
     case "invalid_code":
       return "Code refusé : recopiez le dernier code affiché par l'assistant.";
+    case "pairing_interrupted":
+      return "Liaison perdue pendant l'appairage : recopiez le dernier code affiché par l'assistant.";
     case "too_many_attempts":
       return "Trop d'essais : attendez le nouveau code affiché par l'assistant, puis recopiez-le.";
     case "protocol_mismatch":

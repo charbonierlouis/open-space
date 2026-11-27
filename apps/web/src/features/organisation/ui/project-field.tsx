@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ProjectCatalogue } from "../application/project-catalogue";
-import { PROJECT_TEXT, chooseProject, projectChoiceView } from "./project-choice-view";
+import {
+  PROJECT_TEXT,
+  chooseProject,
+  projectChoiceView,
+  reconcileOther,
+} from "./project-choice-view";
 import { useProjectList } from "./use-project-list";
 
 const control =
@@ -27,15 +32,30 @@ export function ProjectField({
   onChange,
   error,
   catalogue,
+  linked = false,
 }: {
   uid: string;
   value: string;
   onChange: (value: string) => void;
   error: string | undefined;
   catalogue: ProjectCatalogue | null;
+  /** L'ordinateur est relié (la liste indisponible est alors redemandée au retour de la liaison). */
+  linked?: boolean;
 }) {
-  const { list, refresh } = useProjectList(catalogue);
+  const { list, refresh } = useProjectList(catalogue, linked);
   const [other, setOther] = useState(false);
+  // Dernière valeur émise ou constatée : une remise à zéro venue du formulaire referme « Autre… ».
+  const [known, setKnown] = useState(value);
+  if (value !== known) {
+    const next = reconcileOther({ other, known, value });
+    setKnown(next.known);
+    setOther(next.other);
+  }
+  // Toute valeur émise par le champ est connue de lui : seule une valeur venue d'ailleurs le réinitialise.
+  const emit = (next: string) => {
+    setKnown(next);
+    onChange(next);
+  };
   const ids = projectFieldIds(uid);
   const view = projectChoiceView(list, value, other);
   const describedBy = [
@@ -74,7 +94,7 @@ export function ProjectField({
               list.status === "listed" ? list.names : [],
             );
             setOther(choice.other);
-            if (choice.workingDirectory !== null) onChange(choice.workingDirectory);
+            if (choice.workingDirectory !== null) emit(choice.workingDirectory);
           }}
           required
           aria-invalid={error !== undefined && !view.showInput}
@@ -98,7 +118,7 @@ export function ProjectField({
           placeholder="mon-projet"
           aria-label={view.select ? PROJECT_TEXT.freeLabel : undefined}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => emit(event.target.value)}
           aria-invalid={error !== undefined}
           aria-describedby={describedBy}
           className={`${control} font-mono ${view.select ? "mt-2" : ""}`}

@@ -2,13 +2,20 @@
 
 import { useEffect, useState } from "react";
 import type { ProjectCatalogue } from "../application/project-catalogue";
-import { projectListState, type ProjectListState } from "./project-choice-view";
+import {
+  projectListState,
+  shouldRefreshOnLink,
+  type ProjectListState,
+} from "./project-choice-view";
 
 /**
  * Liste des projets de l'ordinateur : demandée au montage, puis à chaque `refresh()`. Sans
  * catalogue, elle est indisponible. Une réponse périmée (nouvelle demande, démontage) est ignorée.
  */
-export function useProjectList(catalogue: ProjectCatalogue | null): {
+export function useProjectList(
+  catalogue: ProjectCatalogue | null,
+  linked = false,
+): {
   list: ProjectListState;
   refresh: () => void;
 } {
@@ -33,6 +40,14 @@ export function useProjectList(catalogue: ProjectCatalogue | null): {
     setList({ status: "loading" });
     setRound((n) => n + 1);
   };
+
+  // Retour de la liaison avec l'ordinateur : une liste « indisponible » est redemandée (ajustement
+  // d'état pendant le rendu, sur le changement de `linked`).
+  const [wasLinked, setWasLinked] = useState(linked);
+  if (wasLinked !== linked) {
+    setWasLinked(linked);
+    if (catalogue && shouldRefreshOnLink(wasLinked, linked, list)) refresh();
+  }
 
   return { list, refresh };
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { BridgeChannel } from "../application/bridge-channel";
 import { INITIAL_BRIDGE_STATE, type BridgeState } from "../domain/connection-state";
-import type { Pairing } from "../domain/pairing";
+import { pairingAfterConnect, type Pairing } from "../domain/pairing";
 import { composeBridgeConnection } from "./compose-bridge-connection";
 
 export interface UseBridgeConnection {
@@ -47,7 +47,7 @@ export function useBridgeConnection(): UseBridgeConnection {
       const next = services.connectToBridge.execute(input, port, (token) =>
         setPairing((p) => ({ ...p, token })),
       );
-      if (next) setPairing({ port: next.port, token: next.token ?? "" });
+      if (next) setPairing((p) => pairingAfterConnect(p, next));
     },
     [services],
   );

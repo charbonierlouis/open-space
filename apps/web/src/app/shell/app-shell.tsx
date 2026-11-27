@@ -67,6 +67,7 @@ function PanelContent({
   panel,
   createAt,
   projectCatalogue,
+  linked,
   onBuild,
   onBuilt,
   onBuildingChange,
@@ -81,6 +82,7 @@ function PanelContent({
   panel: PanelId;
   createAt: FloorSlot | null;
   projectCatalogue: ProjectCatalogue;
+  linked: boolean;
   onBuild: () => void;
   onBuilt: (office: Office) => void;
   onBuildingChange: (building: boolean) => void;
@@ -104,6 +106,7 @@ function PanelContent({
         <BuildRoomForm
           initialSlot={createAt}
           projectCatalogue={projectCatalogue}
+          linked={linked}
           onBuilt={onBuilt}
           onBusyChange={onBuildingChange}
         />
@@ -136,7 +139,7 @@ function PanelContent({
  */
 export function AppShell() {
   const organisation = useOrganisation();
-  const { projectCatalogue } = useLiveWork();
+  const { projectCatalogue, linked } = useLiveWork();
   const { showFloor, focusOffice, focusedOfficeId, hiring } = organisation;
   const start = startAction(organisation);
   const [commands] = useState(createCameraCommands);
@@ -378,6 +381,7 @@ export function AppShell() {
             panel={windowPanel}
             createAt={createAt}
             projectCatalogue={projectCatalogue}
+            linked={linked}
             onBuild={buildRoom}
             onBuilt={roomBuilt}
             onBuildingChange={setBuilding}

@@ -1964,6 +1964,22 @@ rien d'autre que `bridge.rejected` » tient toujours.
   reconnexion automatique). Libellés : « Code refusé : recopiez le dernier code affiché par
   l'assistant. » et « Trop d'essais : attendez le nouveau code affiché par l'assistant, puis
   recopiez-le. »
+- **Compromis du verrouillage** : l'`Origin` n'authentifie pas l'appelant (un process local peut la
+  forger). Un process local malveillant peut donc brûler le code (5 échecs) et **maintenir le
+  verrouillage** : c'est le prix de l'anti-force brute, assumé (déni de service local, jamais un accès).
+  **Repli** : coller le token (long code) depuis les réglages avancés, que le verrouillage ne limite pas.
+- **Choix du bridge** : le compteur d'échecs **persiste à la rotation par expiration** (un nouveau
+  code à 10 min ne remet pas les essais à zéro) ; seuls un appairage réussi ou la fin d'un
+  verrouillage le remettent à zéro. Sinon, un attaquant patient aurait 5 essais par code, soit
+  davantage par heure.
+- **Web, code consommé et liaison perdue** : le code est à usage unique, jamais renvoyé. Une fois
+  échangé contre un token, ressaisi tel quel (champ resté rempli, après « Déconnecter »), il est
+  remplacé par ce token (`ConnectToBridge`) : aucun `app.pair` superflu, donc aucun échec compté. Une
+  coupure après l'envoi du code sans réponse (saturation 1013, chien de garde, fermeture 1006) n'est
+  pas un refus : rejet **local** `pairing_interrupted` (hors protocole partagé), « Liaison perdue
+  pendant l'appairage : recopiez le dernier code affiché par l'assistant. » Le code peut être encore
+  valide (1013, fermeture avant lecture), mais il n'est pas renvoyé automatiquement. Un appairage par
+  code qui échoue ne supprime pas l'ancien token enregistré ; seul un `paired` le remplace.
 
 **Refus d'appairage (v5).** `RejectionReason` gagne `invalid_code` (fermeture 4005) et
 `too_many_attempts` (4006) ; `BRIDGE_CLOSE_CODES` est complété et `FATAL_CLOSE_CODES` (domaine web)

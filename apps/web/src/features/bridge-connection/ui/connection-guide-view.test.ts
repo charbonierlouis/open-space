@@ -184,9 +184,12 @@ describe("connectionStatus", () => {
   });
 
   it("chaque message est non vide et sans mot technique", () => {
+    // Seule exception, imposée par la relecture : « Liaison perdue pendant l'appairage : … ».
+    const TECHNICAL = /\b(token|bridge|port|appairage|protocole)\b/i;
+    const interrupted = /^Liaison perdue pendant l'appairage : recopiez/;
     for (const s of allStatuses()) {
       expect(s.text).not.toBe("");
-      expect(s.text).not.toMatch(/\b(token|bridge|port|appairage|protocole)\b/i);
+      if (!interrupted.test(s.text)) expect(s.text).not.toMatch(TECHNICAL);
     }
   });
 });
