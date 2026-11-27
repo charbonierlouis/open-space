@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PANEL_IDS,
+  permissionsBlocked,
   PANEL_VIEWS,
   SETTINGS_HELP,
   acceptsBuiltRoom,
@@ -251,5 +252,19 @@ describe("constat 1 : guardPanelAction protège la saisie de la fiche", () => {
   it("tiroir fermé ou autre fenêtre : jamais d'avertissement", () => {
     expect(guardPanelAction(null, { type: "open", panel: "shop" }, true)).toBe("apply");
     expect(guardPanelAction("shop", { type: "close" }, true)).toBe("apply");
+  });
+});
+
+describe("permissionsBlocked", () => {
+  it("rien d'ouvert : rien n'est bloqué", () => {
+    expect(permissionsBlocked(null, "side")).toBe(false);
+    expect(permissionsBlocked(null, "sheet")).toBe(false);
+  });
+  it("une fenêtre modale bloque", () => {
+    expect(permissionsBlocked("shop", "side")).toBe(true);
+  });
+  it("le tiroir latéral laisse la page utilisable, la feuille modale bloque", () => {
+    expect(permissionsBlocked("team", "side")).toBe(false);
+    expect(permissionsBlocked("team", "sheet")).toBe(true);
   });
 });

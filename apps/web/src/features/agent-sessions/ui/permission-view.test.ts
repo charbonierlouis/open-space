@@ -71,6 +71,51 @@ describe("permissionView", () => {
     expect(v.detail).toBe(detail);
   });
 
+  it("NotebookEdit : montre le nouveau code, la cellule et le mode", () => {
+    const v = view(
+      request({
+        tool: "NotebookEdit",
+        input: {
+          notebook_path: "n.ipynb",
+          new_source: "print(1)",
+          cell_id: "c3",
+          edit_mode: "replace",
+        },
+      }),
+    );
+    expect(v.detail).toBe("n.ipynb");
+    expect(v.after).toBe("print(1)");
+    expect(v.action).toBe("Modifier un fichier de votre projet");
+    expect(v.extra).toBe("Cellule c3 · mode replace");
+  });
+
+  it("MultiEdit : résume les modifications, bornées", () => {
+    const edits = Array.from({ length: 5 }, (_, i) => ({
+      old_string: `ancien ${i}`,
+      new_string: `nouveau ${i}`,
+    }));
+    const v = view(request({ tool: "MultiEdit", input: { file_path: "a.ts", edits } }));
+    expect(v.extra).toBe("5 modifications dans ce fichier (la première est montrée)");
+    expect(v.before).toBe("ancien 0");
+    expect(v.after).toBe("nouveau 0");
+    const long = view(
+      request({
+        tool: "MultiEdit",
+        input: { file_path: "a.ts", edits: [{ old_string: "x".repeat(5000), new_string: "y" }] },
+      }),
+    );
+    expect(long.before!.length).toBeLessThanOrEqual(600);
+    expect(long.extra).toBe("1 modification dans ce fichier");
+  });
+
+  it("outil de fichier sans champ connu : entrée brute en texte, bornée", () => {
+    const v = view(
+      request({ tool: "Write", input: { zorg: "x".repeat(5000) }, detail: undefined, title: "" }),
+    );
+    expect(v.detail.startsWith('{"zorg":"xxx')).toBe(true);
+    expect(v.detail.length).toBeLessThanOrEqual(600);
+  });
+
   it("outil inconnu : libellé générique, détail ou titre", () => {
     expect(view(request({ tool: "Zorg", input: null, detail: "d", title: "t" })).detail).toBe("d");
     const v = view(request({ tool: "Zorg", input: undefined, detail: undefined, title: "t" }));
