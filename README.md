@@ -114,6 +114,9 @@ pnpm --filter @open-space/web db:seed      # 1 bureau, 3 agents ; sans effet s'i
 pnpm dev
 ```
 
+`db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
+pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
+
 `pnpm dev` et `pnpm start` n'écoutent que sur `127.0.0.1`. Sans Clerk configuré (voir « Comptes »
 ci-dessous), l'API refuse tout hôte non local, toute écriture d'origine étrangère et répond 503 sur
 Vercel : ne l'exposez pas sur le réseau. Avec Clerk, l'authentification protège l'API (401 sans
@@ -138,11 +141,17 @@ connexion) et l'API répond 401.
 3. `pnpm dev`, puis ouvrez <http://localhost:3000> : la page de connexion s'affiche.
 
 À la première connexion, une entreprise vide est créée ; s'il existait des données d'avant les
-comptes, elles sont rattachées au premier compte qui se connecte.
+comptes, elles sont rattachées au premier compte Clerk qui se connecte. **Se connecter soi-même en
+premier** après le déploiement, sans quoi un autre compte récupérerait ces données.
 
 **Développement sans Clerk** : `OPEN_SPACE_DEV_USER_ID=dev pnpm dev` ouvre l'application avec un
 utilisateur fixe (aucune connexion ; le menu du compte l'indique). Ignoré en production et sur
-Vercel, et sans effet dès que `CLERK_SECRET_KEY` est définie.
+Vercel, et sans effet dès que les deux clés Clerk sont définies. Une seule des deux clés ne suffit
+pas : configuration incomplète, aucun accès (pas de repli sur l'utilisateur de développement).
+Ce mode **ne récupère pas les données existantes** : l'utilisateur de développement reçoit sa propre
+entreprise vide, et l'entreprise héritée reste disponible pour le premier vrai compte Clerk.
+**Ne pointez jamais `DATABASE_URL` vers la base de production en local** : le mode développement
+n'a aucune authentification et y créerait des données.
 
 **Sans clés ni utilisateur de développement** (CI, `pnpm build`), l'application ne montre aucune
 donnée : toute page renvoie vers une page « Configurez Clerk » qui explique quoi renseigner, et
@@ -155,6 +164,9 @@ et la fenêtre de première connexion le rappellent).
 
 Après un changement de `schema.ts` : `pnpm --filter @open-space/web db:generate` produit la migration
 SQL à commiter (jamais `drizzle-kit push`, jamais de modification manuelle d'une migration).
+Exception unique : la migration `0005_companies.sql` a été complétée à la main, car c'est une
+migration de données (rattachement des données existantes à l'entreprise héritée) ; son snapshot
+reste cohérent avec `schema.ts` (`db:generate` ne produit rien).
 
 Les tests (`pnpm test`) n'ont besoin d'aucune base : PGlite (Postgres en WASM) rejoue les migrations.
 PGlite sérialisant les transactions, les verrous `SELECT … FOR UPDATE` ne se prouvent que sur un
