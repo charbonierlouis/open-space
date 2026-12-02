@@ -13,7 +13,7 @@ import {
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
 
 describe("catalogue de recrutement", () => {
-  it("propose les 12 profils prévus, dans l'ordre", () => {
+  it("propose les 16 profils prévus, dans l'ordre", () => {
     expect(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.role)).toEqual([
       "Développeuse front-end",
       "Développeur back-end",
@@ -27,12 +27,16 @@ describe("catalogue de recrutement", () => {
       "Ingénieur DevOps (CI/CD)",
       "Architecte logiciel",
       "Experte bases de données",
+      "Head of Product",
+      "Product Manager",
+      "Product Owner",
+      "Designer UX/UI",
     ]);
   });
 
   it("donne à chaque profil un identifiant stable, unique et lisible", () => {
     const ids = RECRUITMENT_CATALOGUE.map((profile) => profile.id);
-    expect(new Set(ids).size).toBe(12);
+    expect(new Set(ids).size).toBe(16);
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 
@@ -64,9 +68,9 @@ describe("catalogue de recrutement", () => {
 
   it("donne des noms et des couleurs distincts, et différents de ceux du seed", () => {
     const colors = RECRUITMENT_CATALOGUE.map((profile) => profile.draft.appearance.color);
-    expect(new Set(colors).size).toBe(12);
+    expect(new Set(colors).size).toBe(16);
     for (const color of colors) expect(SEED_COLORS).not.toContain(color);
-    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(12);
+    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(16);
   });
 
   it("ne laisse aucun outil hors lecture seule en exécution automatique", () => {
@@ -146,6 +150,10 @@ describe("métier grand public et catégorie (#45)", () => {
       "development",
       "leadership",
       "development",
+      "product",
+      "product",
+      "product",
+      "product",
     ]);
   });
 
@@ -174,6 +182,10 @@ describe("métier grand public et catégorie (#45)", () => {
       "il",
       "il",
       "elle",
+      "elle",
+      "il",
+      "elle",
+      "il",
     ]);
   });
 
@@ -496,6 +508,77 @@ describe("agents tech (#93 à #102)", () => {
     for (const profile of RECRUITMENT_CATALOGUE) {
       expect(profile.draft.systemPrompt).not.toMatch(
         /relectrice sécurité|profil conseillé|confiable à un développeur/i,
+      );
+    }
+  });
+});
+
+describe("agents product (#103 à #106)", () => {
+  const cases = [
+    {
+      id: "head-of-product",
+      issue: 103,
+      jobTitle: "Directrice produit",
+      pronoun: "elle",
+      name: "Victoire",
+      role: "Head of Product",
+      color: "#be185d",
+    },
+    {
+      id: "product-manager",
+      issue: 104,
+      jobTitle: "Chef de produit",
+      pronoun: "il",
+      name: "Lucas",
+      role: "Product Manager",
+      color: "#db2777",
+    },
+    {
+      id: "product-owner",
+      issue: 105,
+      jobTitle: "Responsable du backlog",
+      pronoun: "elle",
+      name: "Chloé",
+      role: "Product Owner",
+      color: "#e11d48",
+    },
+    {
+      id: "ux-ui-designer",
+      issue: 106,
+      jobTitle: "Designer d'expérience et d'interface",
+      pronoun: "il",
+      name: "Maël",
+      role: "Designer UX/UI",
+      color: "#ca8a04",
+    },
+  ] as const;
+
+  it.each(cases)("$id (#$issue) a son identité, ses outils et son prompt complet", (expected) => {
+    const profile = findRecruitmentProfile(expected.id);
+    expect(profile).toBeDefined();
+    expect(profile).toMatchObject({
+      category: "product",
+      jobTitle: expected.jobTitle,
+      pronoun: expected.pronoun,
+    });
+    // Documents, maquettes et design tokens : écriture sur accord, jamais de commande.
+    expect([...profile!.expectedApprovalTools]).toEqual(["Write", "Edit"]);
+    expect(profile!.draft).toMatchObject({
+      name: expected.name,
+      role: expected.role,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: expected.color },
+    });
+    expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
+    expect(profile!.draft.systemPrompt.startsWith(`Tu es ${expected.name},`)).toBe(true);
+    expect(profile!.draft.systemPrompt.length).toBeGreaterThan(2500);
+  });
+
+  it("aucun prompt product ne répartit le travail entre rôles", () => {
+    for (const { id } of cases) {
+      expect(findRecruitmentProfile(id)!.draft.systemPrompt).not.toMatch(
+        /## Collaboration|profil conseillé|Les questions qui relèvent|Les choix de stratégie reviennent/,
       );
     }
   });

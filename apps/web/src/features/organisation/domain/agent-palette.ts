@@ -17,6 +17,10 @@ export const AGENT_COLORS: readonly string[] = [
   "#ea580c", // catalogue (DevOps)
   "#0e7490", // catalogue (architecte)
   "#059669", // catalogue (données)
+  "#be185d", // catalogue (Head of Product)
+  "#db2777", // catalogue (Product Manager)
+  "#e11d48", // catalogue (Product Owner)
+  "#ca8a04", // catalogue (Designer UX/UI)
   "#e76f51", // équipe de départ
   "#2a9d8f", // équipe de départ
   "#264653", // équipe de départ
