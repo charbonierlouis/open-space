@@ -5,11 +5,14 @@ import { SequentialIdGenerator } from "../../../testing/sequential-id-generator"
 import { DEFAULT_COMPANY_NAME, createLegacyCompany } from "../domain/company";
 import { ResolveCompany } from "./resolve-company";
 
-function setup() {
+function setup({ mayClaimLegacy = true } = {}) {
   const companies = new InMemoryCompanyUnitOfWork();
   const ids = new SequentialIdGenerator("company");
   const clock = new FakeClock(1_000);
-  return { companies, resolve: new ResolveCompany(companies, ids, clock) };
+  return {
+    companies,
+    resolve: new ResolveCompany(companies, ids, clock, { mayClaimLegacy }),
+  };
 }
 
 describe("ResolveCompany", () => {
@@ -113,5 +116,34 @@ describe("ResolveCompany", () => {
     expect(a.value.company.id).toBe(b.value.company.id);
     expect([a.value.outcome, b.value.outcome].sort()).toEqual(["created", "existing"]);
     expect(companies.snapshot()).toHaveLength(1);
+  });
+
+  describe("mayClaimLegacy désactivé (utilisateur de développement)", () => {
+    it("ne rattache pas l'entreprise héritée : le compte reçoit sa propre entreprise vide", async () => {
+      const { companies, resolve } = setup({ mayClaimLegacy: false });
+      companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
+      const result = await resolve.execute({ userId: "dev-user" });
+      expect(result).toMatchObject({
+        ok: true,
+        value: { outcome: "created", company: { ownerUserId: "dev-user", claimedLegacy: false } },
+      });
+      expect(companies.snapshot().find((c) => c.id === "legacy")?.ownerUserId).toBeNull();
+    });
+
+    it("l'entreprise héritée reste disponible pour le premier vrai compte", async () => {
+      const dev = setup({ mayClaimLegacy: false });
+      dev.companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
+      await dev.resolve.execute({ userId: "dev-user" });
+      const real = new ResolveCompany(
+        dev.companies,
+        new SequentialIdGenerator("other"),
+        new FakeClock(2_000),
+        { mayClaimLegacy: true },
+      );
+      expect(await real.execute({ userId: "user-clerk" })).toMatchObject({
+        ok: true,
+        value: { outcome: "claimed_legacy", company: { id: "legacy" } },
+      });
+    });
   });
 });

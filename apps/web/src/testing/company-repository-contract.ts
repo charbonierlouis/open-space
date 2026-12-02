@@ -61,6 +61,16 @@ export function describeCompanyRepositoryContract(
       });
     });
 
+    it("compte les entreprises (vide, héritée et possédées)", async () => {
+      const uow = await create();
+      expect(await uow.run(({ companies }) => companies.count())).toBe(0);
+      await uow.run(({ companies }) =>
+        companies.save(createLegacyCompany({ id: uuid(1), now: 1 })),
+      );
+      await uow.run(({ companies }) => companies.save(owned(2, "user-a")));
+      expect(await uow.run(({ companies }) => companies.count())).toBe(2);
+    });
+
     it("refuse une seconde entreprise pour le même propriétaire (filet d'unicité)", async () => {
       const uow = await create();
       await uow.run(({ companies }) => companies.save(owned(1, "user-a")));

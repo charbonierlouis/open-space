@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { chooseAuthMode } from "@/app/auth/auth-mode";
-import { chooseCurrentUserSource, guardOptionsFor } from "./current-user-source";
+import {
+  chooseCurrentUserSource,
+  guardOptionsFor,
+  mayClaimLegacyCompany,
+} from "./current-user-source";
 import { guardRequest } from "./guards";
 
 const SK = { CLERK_SECRET_KEY: "sk_test_x" };
@@ -36,9 +40,7 @@ describe("chooseCurrentUserSource", () => {
   });
 
   it("Clerk l'emporte sur l'utilisateur de développement", () => {
-    expect(
-      chooseCurrentUserSource({ ...SK, ...PK, OPEN_SPACE_DEV_USER_ID: "dev" }),
-    ).toBe("clerk");
+    expect(chooseCurrentUserSource({ ...SK, ...PK, OPEN_SPACE_DEV_USER_ID: "dev" })).toBe("clerk");
   });
 });
 
@@ -92,5 +94,14 @@ describe("accord entre la source d'identité et le mode de l'interface", () => {
                 source === "clerk",
               );
             }
+  });
+});
+
+describe("mayClaimLegacyCompany : qui peut récupérer les données existantes", () => {
+  it("les vrais comptes Clerk, jamais l'utilisateur de développement", () => {
+    expect(mayClaimLegacyCompany({ ...SK, ...PK })).toBe(true);
+    expect(mayClaimLegacyCompany({ OPEN_SPACE_DEV_USER_ID: "dev" })).toBe(false);
+    expect(mayClaimLegacyCompany({})).toBe(false);
+    expect(mayClaimLegacyCompany(SK)).toBe(false);
   });
 });
