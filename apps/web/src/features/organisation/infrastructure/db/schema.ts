@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -86,6 +87,8 @@ export const offices = pgTable(
     ),
     // Deux bureaux d'une même entreprise n'occupent jamais la même cellule, même en concurrence.
     unique("offices_slot_unique").on(table.companyId, table.slotX, table.slotY),
+    // Cible des clés étrangères composites des agents et des tâches (#123).
+    unique("offices_company_id_id_unique").on(table.companyId, table.id),
   ],
 );
 
@@ -101,11 +104,20 @@ export const agents = pgTable(
     toolApproval: text("tool_approval").notNull(),
     model: text("model").notNull(),
     appearance: jsonb("appearance").$type<{ color: string }>().notNull(),
-    officeId: uuid("office_id").references(() => offices.id, { onDelete: "restrict" }),
+    officeId: uuid("office_id"),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
   (table) => [
+    // Défense en profondeur (#123) : un agent ne peut être rangé que dans un bureau de SON entreprise
+    // (office_id nul = sans bureau, la clé n'est pas vérifiée).
+    foreignKey({
+      name: "agents_company_office_fk",
+      columns: [table.companyId, table.officeId],
+      foreignColumns: [offices.companyId, offices.id],
+    }).onDelete("restrict"),
+    // Cible de la clé étrangère composite des tâches.
+    unique("agents_company_id_id_unique").on(table.companyId, table.id),
     index("agents_company_id_idx").on(table.companyId),
     index("agents_office_id_idx").on(table.officeId),
     check(
@@ -146,10 +158,10 @@ export const tasks = pgTable(
     title: text("title").notNull(),
     description: text("description").notNull(),
     status: text("status").notNull(),
-    officeId: uuid("office_id")
-      .notNull()
-      .references(() => offices.id, { onDelete: "restrict" }),
-    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    officeId: uuid("office_id").notNull(),
+    // Vidé par `AgentRepository.delete` avant la suppression de l'agent (la clé composite ne peut pas
+    // faire « SET NULL » sans toucher à company_id).
+    agentId: uuid("agent_id"),
     result: text("result"),
     resultTruncated: boolean("result_truncated").notNull(),
     failure: jsonb("failure").$type<TaskFailure>(),
@@ -166,6 +178,17 @@ export const tasks = pgTable(
     updatedAt: instant("updated_at"),
   },
   (table) => [
+    // Défense en profondeur (#123) : le bureau et l'agent d'une tâche sont ceux de SON entreprise.
+    foreignKey({
+      name: "tasks_company_office_fk",
+      columns: [table.companyId, table.officeId],
+      foreignColumns: [offices.companyId, offices.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "tasks_company_agent_fk",
+      columns: [table.companyId, table.agentId],
+      foreignColumns: [agents.companyId, agents.id],
+    }).onDelete("restrict"),
     check(
       "tasks_attempt_check",
       sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,

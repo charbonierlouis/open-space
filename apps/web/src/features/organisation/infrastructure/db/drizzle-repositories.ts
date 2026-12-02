@@ -254,7 +254,12 @@ export class DrizzleAgentRepository implements AgentRepository {
   }
 
   async delete(id: Id): Promise<void> {
-    // Les tâches de l'agent survivent : la clé étrangère (ON DELETE SET NULL) vide leur agent_id.
+    // Les tâches de l'agent survivent : on vide leur agent_id AVANT (la clé étrangère composite
+    // company_id + agent_id refuse de supprimer un agent encore référencé).
+    await this.db
+      .update(tasks)
+      .set({ agentId: null })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.agentId, id)));
     await this.db.delete(agents).where(this.mine(id));
   }
 }

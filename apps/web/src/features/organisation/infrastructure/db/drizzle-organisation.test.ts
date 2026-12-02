@@ -605,7 +605,7 @@ describe("schéma : clés étrangères composites par entreprise (#123)", () => 
       /tasks_company_agent_fk/,
     );
     await expect(query(`DELETE FROM offices WHERE id = '${OFFICE_A}'`)).rejects.toThrow(
-      /violates foreign key/,
+      /agents_company_office_fk|tasks_company_office_fk/,
     );
   });
 
