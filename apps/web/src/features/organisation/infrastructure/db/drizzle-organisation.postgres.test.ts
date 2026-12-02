@@ -140,6 +140,81 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     });
   });
 
+  describe("migrations 0006 et 0007 sur des données existantes (#123)", () => {
+    const COMPANY = "00000000-0000-4000-8000-0000000000c1";
+    const OTHER = "00000000-0000-4000-8000-0000000000c2";
+    const OFFICE = "00000000-0000-4000-8000-000000000001";
+    const AGENT = "00000000-0000-4000-8000-0000000000a1";
+    const TASK = "00000000-0000-4000-8000-000000000102";
+
+    async function withScopedDatabase(
+      suffix: string,
+      body: (scoped: Pool, db: ReturnType<typeof drizzle>) => Promise<void>,
+    ) {
+      const name = `${new URL(url!).pathname.slice(1)}_${suffix}`;
+      await pool.query(`DROP DATABASE IF EXISTS ${name}`);
+      await pool.query(`CREATE DATABASE ${name}`);
+      const databaseUrl = new URL(url!);
+      databaseUrl.pathname = `/${name}`;
+      const scoped = new Pool({ connectionString: databaseUrl.toString(), max: 1 });
+      try {
+        const db = drizzle(scoped);
+        await migrate(db, { migrationsFolder: migrationsFolderUpTo(6) });
+        await scoped.query(
+          `INSERT INTO companies (id, name, owner_user_id, claimed_legacy, created_at, updated_at)
+           VALUES ('${COMPANY}', 'E', 'u1', false, now(), now()), ('${OTHER}', 'F', 'u2', false, now(), now())`,
+        );
+        await scoped.query(
+          `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+           VALUES ('${COMPANY}', '${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+        );
+        await scoped.query(
+          `INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
+           VALUES ('${COMPANY}', '${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#112233"}', '${OFFICE}', now(), now())`,
+        );
+        await body(scoped, db);
+      } finally {
+        await scoped.end();
+        await pool.query(`DROP DATABASE IF EXISTS ${name}`);
+      }
+    }
+
+    const insertTask = (scoped: Pool, company: string) =>
+      scoped.query(
+        `INSERT INTO tasks (company_id, id, title, description, status, office_id, agent_id, result_truncated, created_at, updated_at)
+         VALUES ('${company}', '${TASK}', 'T', '', 'todo', '${OFFICE}', NULL, false, now(), now())`,
+      );
+
+    it("conserve les données cohérentes, pose les clés composites et crée la table du limiteur", async () => {
+      await withScopedDatabase("migration_0006_ok", async (scoped, db) => {
+        await insertTask(scoped, COMPANY);
+        await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+        expect((await scoped.query("SELECT id FROM tasks")).rows).toEqual([{ id: TASK }]);
+        expect((await scoped.query("SELECT id FROM agents")).rows).toEqual([{ id: AGENT }]);
+        await expect(
+          scoped.query(`UPDATE agents SET company_id = '${OTHER}' WHERE id = '${AGENT}'`),
+        ).rejects.toThrow(/_fk/);
+        expect(
+          (await scoped.query("SELECT count(*)::int AS n FROM rate_limit_windows")).rows,
+        ).toEqual([{ n: 0 }]);
+      });
+    });
+
+    it("s'arrête sans rien modifier si une ligne croise deux entreprises", async () => {
+      await withScopedDatabase("migration_0006_croise", async (scoped, db) => {
+        await insertTask(scoped, OTHER);
+        await expect(migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })).rejects.toThrow();
+        expect((await scoped.query("SELECT id, company_id FROM tasks")).rows).toEqual([
+          { id: TASK, company_id: OTHER },
+        ]);
+        const { rows } = await scoped.query(
+          "SELECT conname FROM pg_constraint WHERE conname = 'tasks_company_office_fk'",
+        );
+        expect(rows).toEqual([]);
+      });
+    });
+  });
+
   describe("clés étrangères composites par entreprise (#123)", () => {
     it("Postgres refuse un agent rangé dans le bureau d'une autre entreprise", async () => {
       await resetTables(pool);
