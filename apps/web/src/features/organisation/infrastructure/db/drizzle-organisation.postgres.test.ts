@@ -2,7 +2,13 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { describeOrganisationRepositoryContract } from "../../../../testing/organisation-repository-contract";
+import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import {
+  describeCompanyIsolationContract,
+  describeOrganisationRepositoryContract,
+} from "../../../../testing/organisation-repository-contract";
+import { EnsureLegacyCompany } from "../../application/ensure-legacy-company";
+import { ResolveCompany } from "../../application/resolve-company";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { CreateTask } from "../../application/create-task";
 import { HireAgent } from "../../application/hire-agent";
@@ -19,10 +25,18 @@ import { openOffice } from "../../domain/office";
 import type { Result } from "../../domain/result";
 import { CryptoIdGenerator } from "../system/crypto-id-generator";
 import { SystemClock } from "../system/system-clock";
-import { DrizzleOrganisationUnitOfWork } from "./drizzle-unit-of-work";
+import {
+  DrizzleCompanyUnitOfWork,
+  DrizzleOrganisationStore,
+  DrizzleOrganisationUnitOfWork,
+} from "./drizzle-unit-of-work";
 import {
   MIGRATIONS_FOLDER,
+  TABLES,
+  TEST_COMPANY_A,
+  TEST_COMPANY_B,
   TEST_COMPANY_ID,
+  insertCompany,
   resetTables,
   migrationsFolderUpTo,
   removeTemporaryMigrationFolders,
@@ -125,6 +139,102 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
   describeOrganisationRepositoryContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     return new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+  });
+
+  describeCompanyRepositoryContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    return new DrizzleCompanyUnitOfWork(drizzle(pool));
+  });
+
+  describeCompanyIsolationContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    await insertCompany(pool, TEST_COMPANY_A);
+    await insertCompany(pool, TEST_COMPANY_B);
+    return {
+      store: new DrizzleOrganisationStore(drizzle(pool)),
+      companyA: TEST_COMPANY_A,
+      companyB: TEST_COMPANY_B,
+    };
+  });
+
+  describe("entreprises : concurrence (#76)", () => {
+    const ROUNDS = 10;
+
+    it("deux premières connexions simultanées : l'entreprise héritée n'est rattachée qu'une fois", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
+        const companies = new DrizzleCompanyUnitOfWork(drizzle(pool));
+        const ids = new CryptoIdGenerator();
+        const clock = new SystemClock();
+        await new EnsureLegacyCompany(companies, ids, clock).execute();
+        const resolve = new ResolveCompany(companies, ids, clock);
+        const results = await Promise.all(
+          ["user-a", "user-b", "user-c"].map((userId) => resolve.execute({ userId })),
+        );
+        const outcomes = results.map((r) => (r.ok ? r.value.outcome : "erreur")).sort();
+        expect(outcomes).toEqual(["claimed_legacy", "created", "created"]);
+        const { rows } = await pool.query(
+          "SELECT count(*)::int AS n, count(*) FILTER (WHERE claimed_legacy)::int AS legacy FROM companies",
+        );
+        expect(rows[0]).toEqual({ n: 3, legacy: 1 });
+      }
+    });
+
+    it("deux premières connexions simultanées du même compte : une seule entreprise", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
+        const resolve = new ResolveCompany(
+          new DrizzleCompanyUnitOfWork(drizzle(pool)),
+          new CryptoIdGenerator(),
+          new SystemClock(),
+        );
+        const [a, b] = await Promise.all([
+          resolve.execute({ userId: "user-a" }),
+          resolve.execute({ userId: "user-a" }),
+        ]);
+        expect(a.ok && b.ok && a.value.company.id === b.value.company.id).toBe(true);
+        const { rows } = await pool.query("SELECT count(*)::int AS n FROM companies");
+        expect(rows[0]).toEqual({ n: 1 });
+      }
+    });
+
+    it("les verrous de création et de répartition sont propres à l'entreprise", async () => {
+      await resetTables(pool);
+      await insertCompany(pool, TEST_COMPANY_A);
+      await insertCompany(pool, TEST_COMPANY_B);
+      const store = new DrizzleOrganisationStore(drizzle(pool));
+      let releaseA!: () => void;
+      const holdA = new Promise<void>((resolve) => {
+        releaseA = resolve;
+      });
+      let aLocked!: () => void;
+      const aHasLocks = new Promise<void>((resolve) => {
+        aLocked = resolve;
+      });
+      const a = store.forCompany(TEST_COMPANY_A).run(async (tx) => {
+        await tx.offices.lockCreation();
+        await tx.tasks.lockDispatch();
+        aLocked();
+        await holdA;
+      });
+      await aHasLocks;
+      // B n'attend pas A (sinon ce test ne se terminerait pas) ...
+      await store.forCompany(TEST_COMPANY_B).run(async (tx) => {
+        await tx.offices.lockCreation();
+        await tx.tasks.lockDispatch();
+      });
+      // ... alors qu'une seconde transaction de A attend la première.
+      const events: string[] = [];
+      const a2 = store
+        .forCompany(TEST_COMPANY_A)
+        .run((tx) => tx.offices.lockCreation())
+        .then(() => events.push("a2"));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(events).toEqual([]);
+      releaseA();
+      await Promise.all([a, a2]);
+      expect(events).toEqual(["a2"]);
+    });
   });
 
   describe("concurrence : les vrais cas d'usage en parallèle (verrous FOR UPDATE)", () => {
@@ -344,7 +454,9 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       const holder = await pool.connect();
       try {
         await holder.query("BEGIN");
-        await holder.query("select pg_advisory_xact_lock(hashtext('open-space:task-dispatch'))");
+        await holder.query(
+          `select pg_advisory_xact_lock(hashtext('open-space:task-dispatch:${TEST_COMPANY_ID}'))`,
+        );
         let settled = false;
         const claiming = new ClaimTasksForDispatch(...deps).execute(64).finally(() => {
           settled = true;
@@ -415,7 +527,9 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       const holder = await pool.connect();
       try {
         await holder.query("BEGIN");
-        await holder.query("select pg_advisory_xact_lock(hashtext('open-space:office-creation'))");
+        await holder.query(
+          `select pg_advisory_xact_lock(hashtext('open-space:office-creation:${TEST_COMPANY_ID}'))`,
+        );
         let settled = false;
         const closing = new CloseOffice(...deps).execute(first).finally(() => {
           settled = true;

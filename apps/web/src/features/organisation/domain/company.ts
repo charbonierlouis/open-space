@@ -1,0 +1,104 @@
+import type { Id } from "@open-space/shared/domain";
+import { MAX_NAME_LENGTH, type Creation } from "./entity";
+import { conflict, invalid, type OrganisationError } from "./errors";
+import { ok, type Result } from "./result";
+
+/** Nom d'une entreprise tant que son propriétaire ne l'a pas renommée. */
+export const DEFAULT_COMPANY_NAME = "Mon entreprise";
+
+/**
+ * Entreprise : racine de cloisonnement. Bureaux, agents, tâches, profils personnalisés et journal
+ * d'activité appartiennent chacun à une seule entreprise ; un utilisateur n'accède qu'à la sienne.
+ *
+ * `ownerUserId` est l'identifiant de l'utilisateur propriétaire (fourni par le port d'identité,
+ * opaque pour le domaine). `null` : entreprise « héritée » des données d'avant les comptes, en attente
+ * de son premier propriétaire (`claimLegacyCompany`).
+ *
+ * Évolution prévue, non implémentée : plusieurs membres. Elle ne touchera que `canAccess` (seul
+ * point qui décide « cet utilisateur peut-il agir pour cette entreprise ? ») et l'ajout d'une liste
+ * de membres ; aucun cas d'usage ni dépôt n'aura à changer.
+ */
+export interface Company {
+  readonly id: Id;
+  readonly name: string;
+  readonly ownerUserId: string | null;
+  /** Vrai si l'entreprise est née du rattachement des données d'avant les comptes. */
+  readonly claimedLegacy: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+function companyName(raw: string): Result<string, OrganisationError> {
+  const name = raw.trim();
+  if (name.length < 1 || name.length > MAX_NAME_LENGTH) {
+    return invalid("name", `Ce champ doit contenir de 1 à ${MAX_NAME_LENGTH} caractères.`);
+  }
+  return ok(name);
+}
+
+function userId(raw: string): Result<string, OrganisationError> {
+  return raw.trim() === "" ? invalid("ownerUserId", "Identifiant d'utilisateur requis.") : ok(raw);
+}
+
+/** Entreprise vide d'un nouvel utilisateur (nom par défaut, modifiable ensuite). */
+export function createCompany(
+  { id, now }: Creation,
+  input: { readonly ownerUserId: string; readonly name?: string },
+): Result<Company, OrganisationError> {
+  const owner = userId(input.ownerUserId);
+  if (!owner.ok) return owner;
+  const name = companyName(input.name ?? DEFAULT_COMPANY_NAME);
+  if (!name.ok) return name;
+  return ok({
+    id,
+    name: name.value,
+    ownerUserId: owner.value,
+    claimedLegacy: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+/** Entreprise héritée : sans propriétaire, elle attend le premier compte qui se connecte. */
+export function createLegacyCompany({ id, now }: Creation): Company {
+  return {
+    id,
+    name: DEFAULT_COMPANY_NAME,
+    ownerUserId: null,
+    claimedLegacy: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** Rattache l'entreprise héritée à un compte. Refusé si elle a déjà un propriétaire. */
+export function claimLegacyCompany(
+  company: Company,
+  ownerUserId: string,
+  now: number,
+): Result<Company, OrganisationError> {
+  if (company.ownerUserId !== null) {
+    return conflict("company_already_owned", "Cette entreprise a déjà un propriétaire.");
+  }
+  const owner = userId(ownerUserId);
+  if (!owner.ok) return owner;
+  return ok({ ...company, ownerUserId: owner.value, claimedLegacy: true, updatedAt: now });
+}
+
+export function renameCompany(
+  company: Company,
+  rawName: string,
+  now: number,
+): Result<Company, OrganisationError> {
+  const name = companyName(rawName);
+  if (!name.ok) return name;
+  return ok({ ...company, name: name.value, updatedAt: now });
+}
+
+/**
+ * Cet utilisateur peut-il agir pour cette entreprise ? Aujourd'hui : seulement son propriétaire
+ * (l'entreprise héritée n'est accessible à personne tant qu'elle n'est pas rattachée).
+ */
+export function canAccess(company: Company, userId: string): boolean {
+  return company.ownerUserId !== null && company.ownerUserId === userId;
+}

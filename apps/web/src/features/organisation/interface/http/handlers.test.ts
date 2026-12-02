@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Id } from "@open-space/shared/domain";
 import type { IdGenerator, OrganisationStore } from "../../application/ports";
 import { FakeClock } from "../../../../testing/fake-clock";
-import { createHttpWorld } from "../../../../testing/http-world";
+import { createHttpWorld } from "./testing/http-world";
 import {
   agentFixture,
   officeFixture,

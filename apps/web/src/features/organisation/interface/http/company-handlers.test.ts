@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import { createHttpWorld } from "../../../../testing/http-world";
+import { createHttpWorld } from "./testing/http-world";
 import { createLegacyCompany } from "../../domain/company";
 import * as handlers from "./handlers";
 

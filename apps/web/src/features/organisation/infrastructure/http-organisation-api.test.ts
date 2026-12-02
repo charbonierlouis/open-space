@@ -322,6 +322,16 @@ describe("HttpOrganisationApi — modification d'un bureau (#44)", () => {
     });
   });
 
+  it("session expirée (401) : refus `unauthenticated`, que l'UI traduit en retour à la connexion", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(401, { error: { code: "unauthenticated", message: "Authentification requise." } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).updateOffice("x", { name: "X" })).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "unauthenticated", message: "Authentification requise." },
+    });
+  });
+
   it("est « indisponible » sur erreur serveur, réseau ou réponse de mauvaise forme", async () => {
     const cases: Array<() => Response> = [
       () => json(500, {}),

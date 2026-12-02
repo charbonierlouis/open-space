@@ -5,15 +5,12 @@ import type {
   OrganisationStore,
 } from "@/features/organisation/application/ports";
 import { createCompany } from "@/features/organisation/domain/company";
-import {
-  createOrganisationHttpDeps,
-  type OrganisationHttpDeps,
-} from "@/features/organisation/interface/http/deps";
-import { FakeClock } from "./fake-clock";
-import { FakeCurrentUserProvider } from "./fake-current-user";
-import { InMemoryCompanyUnitOfWork } from "./in-memory-companies";
-import { InMemoryOrganisationStore } from "./in-memory-organisation";
-import { SequentialIdGenerator } from "./sequential-id-generator";
+import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "../deps";
+import { FakeClock } from "@/testing/fake-clock";
+import { FakeCurrentUserProvider } from "@/testing/fake-current-user";
+import { InMemoryCompanyUnitOfWork } from "@/testing/in-memory-companies";
+import { InMemoryOrganisationStore } from "@/testing/in-memory-organisation";
+import { SequentialIdGenerator } from "@/testing/sequential-id-generator";
 
 /** Utilisateur connecté par défaut dans le monde HTTP de test. */
 export const DEFAULT_TEST_USER = "user-test";

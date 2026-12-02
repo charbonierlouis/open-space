@@ -71,7 +71,7 @@ describe("verrous par entreprise (faux en mémoire)", () => {
       await tx.offices.lockCreation();
       order.push("second-locked");
     });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
     expect(order).toEqual(["first-locked"]);
     releaseFirst();
     await Promise.all([first, second]);

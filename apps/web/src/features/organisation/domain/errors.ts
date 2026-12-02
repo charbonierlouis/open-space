@@ -13,13 +13,15 @@ export type ConflictCode =
   | "agent_not_in_office"
   | "slot_taken"
   | "slot_not_adjacent"
-  | "floor_full";
+  | "floor_full"
+  | "company_already_owned";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
 export type OrganisationError =
   | { readonly code: "invalid"; readonly field: string; readonly message: string }
   | { readonly code: "unknown_reference"; readonly field: string; readonly message: string }
   | { readonly code: "not_found"; readonly message: string }
+  | { readonly code: "unauthenticated"; readonly message: string }
   | { readonly code: ConflictCode; readonly message: string };
 
 export const invalid = (field: string, message: string): Result<never, OrganisationError> =>
@@ -35,3 +37,7 @@ export const notFound = (message: string): Result<never, OrganisationError> =>
 
 export const conflict = (code: ConflictCode, message: string): Result<never, OrganisationError> =>
   err({ code, message });
+
+/** Aucun utilisateur connecté : l'interface répond 401 (jamais d'accès sans identité). */
+export const unauthenticated = (): Result<never, OrganisationError> =>
+  err({ code: "unauthenticated", message: "Authentification requise." });

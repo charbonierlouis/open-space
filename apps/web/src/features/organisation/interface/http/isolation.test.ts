@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import { createHttpWorld } from "../../../../testing/http-world";
+import { createHttpWorld } from "./testing/http-world";
 import type { IdGenerator } from "../../application/ports";
 import * as handlers from "./handlers";
 
@@ -37,6 +37,9 @@ const json = async (response: Response) => (await response.json()) as Record<str
 async function setup() {
   const world = createHttpWorld({ ids: new UuidSequence() });
   const { deps } = world;
+  // Entreprises des deux comptes enregistrées d'avance : les assertions les retrouvent par compte.
+  world.companyIdOf("user-a");
+  world.companyIdOf("user-b");
   world.currentUser.signIn("user-a");
   const office = (
     await json(
@@ -385,7 +388,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     const { world, deps } = await setup();
     const names = async () =>
       (await json(await handlers.listCatalogue(call("/api/catalogue"), deps))).profiles.map(
-        (p: { name: string }) => p.name,
+        (p: { draft: { name: string } }) => p.draft.name,
       );
     expect(await names()).not.toContain("Léa");
     const created = await handlers.createCustomProfile(

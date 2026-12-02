@@ -36,6 +36,13 @@
       "when": 1795808235381,
       "tag": "0004_custom_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796201039897,
+      "tag": "0005_companies",
+      "breakpoints": true
     }
   ]
 }

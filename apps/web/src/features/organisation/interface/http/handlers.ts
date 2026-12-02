@@ -1,5 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { z } from "zod";
+import type { CurrentUser } from "../../application/current-user";
+import type { ResolvedCompany } from "../../application/resolve-company";
 import { customProfileToRecruitment, type CustomProfileDraft } from "../../domain/custom-profile";
 import type { OrganisationError } from "../../domain/errors";
 import type { Result } from "../../domain/result";
@@ -7,12 +9,13 @@ import {
   activityDto,
   agentDto,
   assignmentDto,
+  companyDto,
   officeDto,
   profileDto,
   slotDto,
   taskDto,
 } from "./dto";
-import type { OrganisationHttpDeps } from "./deps";
+import type { OrganisationHttpDeps, OrganisationUseCases } from "./deps";
 import { apiError, jsonResponse, organisationErrorResponse } from "./errors";
 import { guardRequest } from "./guards";
 import {
@@ -27,6 +30,7 @@ import {
   activityQuerySchema,
   agentCreateSchema,
   agentUpdateSchema,
+  companyUpdateSchema,
   customProfileCreateSchema,
   agentsQuerySchema,
   dispatchSchema,
@@ -46,16 +50,33 @@ import {
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; response: Response };
 
-/** Enveloppe commune : garde d'accès, puis erreurs imprévues en 500 générique (journalisées). */
+/** Ce que `handle` établit avant d'appeler un handler : l'utilisateur et son entreprise. */
+interface Session {
+  readonly user: CurrentUser;
+  readonly resolved: ResolvedCompany;
+}
+
+/**
+ * Enveloppe commune : garde d'accès, puis identité (sans session : 401 avant toute lecture ou
+ * validation), résolution de l'entreprise de l'utilisateur, et cas d'usage liés à CETTE entreprise.
+ * Les erreurs imprévues deviennent un 500 générique (journalisées).
+ */
 export async function handle(
   request: Request,
   deps: OrganisationHttpDeps,
-  run: () => Promise<Response>,
+  run: (cases: OrganisationUseCases, session: Session) => Promise<Response>,
 ): Promise<Response> {
   const refused = guardRequest(request, deps.guard);
   if (refused) return refused;
   try {
-    return await run();
+    const user = await deps.currentUser.current();
+    const resolved = await deps.resolveCompany.execute(user);
+    if (!resolved.ok) return organisationErrorResponse(resolved.error);
+    // `user` n'est pas nul ici : `resolveCompany` refuse l'absence de session.
+    return await run(deps.forCompany(resolved.value.company.id), {
+      user: user as CurrentUser,
+      resolved: resolved.value,
+    });
   } catch (error) {
     console.error(
       "[organisation] erreur interne :",
@@ -104,28 +125,53 @@ const created = (location: string, body: unknown) =>
 const noContent = () =>
   new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 
+// --- Entreprise (#76) ----------------------------------------------------------------------------
+
+/**
+ * `GET /api/company` : l'entreprise de l'utilisateur courant (créée à la première connexion, ou
+ * héritée des données d'avant les comptes). `outcome` dit comment elle a été obtenue par CETTE
+ * requête (`existing`, `created`, `claimed_legacy`) ; `claimedLegacy` en est le raccourci booléen.
+ */
+export const getCompany = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (_cases, { resolved }) =>
+    jsonResponse(200, {
+      company: companyDto(resolved.company),
+      outcome: resolved.outcome,
+      claimedLegacy: resolved.outcome === "claimed_legacy",
+    }),
+  );
+
+/** `PATCH /api/company` : renomme l'entreprise courante (le propriétaire est celui de la session). */
+export const renameCompany = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (_cases, { user, resolved }) => {
+    const body = await validateBody(request, companyUpdateSchema);
+    if (!body.ok) return body.response;
+    const renamed = await deps.renameCompany.execute(user, resolved.company.id, body.value.name);
+    return respond(renamed, (company) => jsonResponse(200, { company: companyDto(company) }));
+  });
+
 // --- Bureaux -------------------------------------------------------------------------------------
 
 export const listOffices = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () =>
-    respond(await deps.listOffices.execute(), (offices) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listOffices.execute(), (offices) =>
       jsonResponse(200, { offices: offices.map(officeDto) }),
     ),
   );
 
 /** Emplacements où ouvrir un bureau (étage compact : distance à l'origine, puis y, puis x). Route statique, avant `[officeId]`. */
 export const listFreeSlots = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () =>
-    respond(await deps.listFreeSlots.execute(), (slots) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listFreeSlots.execute(), (slots) =>
       jsonResponse(200, { slots: slots.map(slotDto) }),
     ),
   );
 
 export const createOffice = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const body = await validateBody(request, officeCreateSchema);
     if (!body.ok) return body.response;
-    return respond(await deps.openOffice.execute(body.value), (office) =>
+    return respond(await cases.openOffice.execute(body.value), (office) =>
       created(`/api/offices/${office.id}`, { office: officeDto(office) }),
     );
   });
@@ -135,10 +181,10 @@ export const getOffice = (
   deps: OrganisationHttpDeps,
   params: { officeId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.officeId);
     if (!id.ok) return id.response;
-    return respond(await deps.getOffice.execute(id.value), (office) =>
+    return respond(await cases.getOffice.execute(id.value), (office) =>
       jsonResponse(200, { office: officeDto(office) }),
     );
   });
@@ -148,12 +194,12 @@ export const updateOffice = (
   deps: OrganisationHttpDeps,
   params: { officeId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.officeId);
     if (!id.ok) return id.response;
     const body = await validateBody(request, officeUpdateSchema);
     if (!body.ok) return body.response;
-    return respond(await deps.updateOffice.execute(id.value, body.value), (office) =>
+    return respond(await cases.updateOffice.execute(id.value, body.value), (office) =>
       jsonResponse(200, { office: officeDto(office) }),
     );
   });
@@ -163,27 +209,27 @@ export const deleteOffice = (
   deps: OrganisationHttpDeps,
   params: { officeId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.officeId);
     if (!id.ok) return id.response;
-    return respond(await deps.closeOffice.execute(id.value), noContent);
+    return respond(await cases.closeOffice.execute(id.value), noContent);
   });
 
 // --- Catalogue personnel -------------------------------------------------------------------------
 
 export const listCatalogue = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () =>
-    respond(await deps.listCatalogue.execute(), (profiles) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listCatalogue.execute(), (profiles) =>
       jsonResponse(200, { profiles: profiles.map(profileDto) }),
     ),
   );
 
 export const createCustomProfile = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const body = await validateBody(request, customProfileCreateSchema);
     if (!body.ok) return body.response;
     // Le schéma ne vérifie que la forme : le domaine refuse une capacité ou une rapidité inconnue.
-    const result = await deps.createCustomProfile.execute(body.value as CustomProfileDraft);
+    const result = await cases.createCustomProfile.execute(body.value as CustomProfileDraft);
     return respond(result, (profile) =>
       created(`/api/catalogue/${profile.id}`, {
         profile: profileDto(customProfileToRecruitment(profile)),
@@ -194,22 +240,22 @@ export const createCustomProfile = (request: Request, deps: OrganisationHttpDeps
 // --- Agents --------------------------------------------------------------------------------------
 
 export const listAgents = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const query = validateQuery(request, agentsQuerySchema);
     if (!query.ok) return query.response;
     const { officeId } = query.value;
     const filter =
       officeId === undefined ? undefined : { officeId: officeId === "none" ? null : officeId };
-    return respond(await deps.listAgents.execute(filter), (agents) =>
+    return respond(await cases.listAgents.execute(filter), (agents) =>
       jsonResponse(200, { agents: agents.map(agentDto) }),
     );
   });
 
 export const createAgent = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const body = await validateBody(request, agentCreateSchema);
     if (!body.ok) return body.response;
-    return respond(await deps.hireAgent.execute(body.value), (agent) =>
+    return respond(await cases.hireAgent.execute(body.value), (agent) =>
       created(`/api/agents/${agent.id}`, { agent: agentDto(agent) }),
     );
   });
@@ -219,10 +265,10 @@ export const getAgent = (
   deps: OrganisationHttpDeps,
   params: { agentId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.agentId);
     if (!id.ok) return id.response;
-    return respond(await deps.getAgent.execute(id.value), (agent) =>
+    return respond(await cases.getAgent.execute(id.value), (agent) =>
       jsonResponse(200, { agent: agentDto(agent) }),
     );
   });
@@ -236,13 +282,13 @@ export const updateAgent = (
   deps: OrganisationHttpDeps,
   params: { agentId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.agentId);
     if (!id.ok) return id.response;
     const body = await validateBody(request, agentUpdateSchema);
     if (!body.ok) return body.response;
     const { officeId, ...config } = body.value;
-    const result = await deps.reviseAgent.execute(id.value, { changes: config, officeId });
+    const result = await cases.reviseAgent.execute(id.value, { changes: config, officeId });
     return respond(result, (agent) => jsonResponse(200, { agent: agentDto(agent) }));
   });
 
@@ -251,37 +297,37 @@ export const deleteAgent = (
   deps: OrganisationHttpDeps,
   params: { agentId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.agentId);
     if (!id.ok) return id.response;
-    return respond(await deps.dismissAgent.execute(id.value), noContent);
+    return respond(await cases.dismissAgent.execute(id.value), noContent);
   });
 
 // --- Tâches --------------------------------------------------------------------------------------
 
 export const listTasks = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const query = validateQuery(request, tasksQuerySchema);
     if (!query.ok) return query.response;
-    return respond(await deps.listTasks.execute(query.value), (page) =>
+    return respond(await cases.listTasks.execute(query.value), (page) =>
       jsonResponse(200, { tasks: page.tasks.map(taskDto), nextOffset: page.nextOffset }),
     );
   });
 
 export const createTask = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const body = await validateBody(request, taskCreateSchema);
     if (!body.ok) return body.response;
-    return respond(await deps.createTask.execute(body.value), (task) =>
+    return respond(await cases.createTask.execute(body.value), (task) =>
       created(`/api/tasks/${task.id}`, { task: taskDto(task) }),
     );
   });
 
 export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { taskId: string }) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.taskId);
     if (!id.ok) return id.response;
-    return respond(await deps.getTask.execute(id.value), (task) =>
+    return respond(await cases.getTask.execute(id.value), (task) =>
       jsonResponse(200, { task: taskDto(task) }),
     );
   });
@@ -295,13 +341,13 @@ export const updateTask = (
   deps: OrganisationHttpDeps,
   params: { taskId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.taskId);
     if (!id.ok) return id.response;
     const body = await validateBody(request, taskUpdateSchema);
     if (!body.ok) return body.response;
     const { agentId, ...changes } = body.value;
-    const result = await deps.reviseTask.execute(id.value, { changes, agentId });
+    const result = await cases.reviseTask.execute(id.value, { changes, agentId });
     return respond(result, (task) => jsonResponse(200, { task: taskDto(task) }));
   });
 
@@ -310,10 +356,10 @@ export const deleteTask = (
   deps: OrganisationHttpDeps,
   params: { taskId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.taskId);
     if (!id.ok) return id.response;
-    return respond(await deps.deleteTask.execute(id.value), noContent);
+    return respond(await cases.deleteTask.execute(id.value), noContent);
   });
 
 export const transitionTask = (
@@ -321,14 +367,14 @@ export const transitionTask = (
   deps: OrganisationHttpDeps,
   params: { taskId: string },
 ) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const id = pathId(params.taskId);
     if (!id.ok) return id.response;
     const body = await validateBody(request, taskTransitionSchema);
     if (!body.ok) return body.response;
     const { action } = body.value;
     const feedback = body.value.action === "rework" ? body.value.feedback : undefined;
-    return respond(await deps.changeTaskStatus.execute(id.value, action, feedback), (task) =>
+    return respond(await cases.changeTaskStatus.execute(id.value, action, feedback), (task) =>
       jsonResponse(200, { task: taskDto(task) }),
     );
   });
@@ -340,10 +386,10 @@ export const transitionTask = (
  * et renvoie leurs affectations au format de `task.assign`. Route statique, avant `[taskId]`.
  */
 export const dispatchTasks = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const body = await validateBody(request, dispatchSchema);
     if (!body.ok) return body.response;
-    return respond(await deps.claimTasksForDispatch.execute(body.value.capacity), (assignments) =>
+    return respond(await cases.claimTasksForDispatch.execute(body.value.capacity), (assignments) =>
       jsonResponse(200, { assignments: assignments.map(assignmentDto) }),
     );
   });
@@ -353,10 +399,10 @@ export const dispatchTasks = (request: Request, deps: OrganisationHttpDeps) =>
  * en cours qui n'y figurent plus (délai de grâce passé) sont déclarées perdues.
  */
 export const reconcileTasks = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const body = await validateBody(request, reconcileSchema);
     if (!body.ok) return body.response;
-    return respond(await deps.reconcileRunningTasks.execute(body.value), ({ lost }) =>
+    return respond(await cases.reconcileRunningTasks.execute(body.value), ({ lost }) =>
       jsonResponse(200, { lost }),
     );
   });
@@ -364,12 +410,12 @@ export const reconcileTasks = (request: Request, deps: OrganisationHttpDeps) =>
 // --- Journal d'activité ---------------------------------------------------------------------------
 
 export const listActivity = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const query = validateQuery(request, activityQuerySchema);
     if (!query.ok) return query.response;
     const { limit, ...filters } = query.value;
     return respond(
-      await deps.listActivity.execute({ ...filters, limit: limit ?? DEFAULT_ACTIVITY_LIMIT }),
+      await cases.listActivity.execute({ ...filters, limit: limit ?? DEFAULT_ACTIVITY_LIMIT }),
       ({ entries, nextCursor }) =>
         jsonResponse(200, { entries: entries.map(activityDto), nextCursor }),
     );
@@ -383,7 +429,7 @@ export const listActivity = (request: Request, deps: OrganisationHttpDeps) =>
  * produisent qu'un changement et qu'une entrée de journal.
  */
 export const relayBridgeEvent = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async () => {
+  handle(request, deps, async (cases) => {
     const raw = await readJsonBody(request);
     if (!raw.ok) return raw.response;
     const type = eventType(raw.value);
@@ -397,7 +443,7 @@ export const relayBridgeEvent = (request: Request, deps: OrganisationHttpDeps) =
     const event = validate(bridgeEventSchema, raw.value);
     if (!event.ok) return event.response;
     return respond(
-      await deps.applyTaskLifecycleEvent.execute(toLifecycleEvent(event.value)),
+      await cases.applyTaskLifecycleEvent.execute(toLifecycleEvent(event.value)),
       ({ outcome }) => jsonResponse(200, { outcome }),
     );
   });
