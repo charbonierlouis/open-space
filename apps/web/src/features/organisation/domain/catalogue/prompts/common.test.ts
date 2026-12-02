@@ -8,7 +8,9 @@ const occurrences = (text: string, part: string) => text.split(part).length - 1;
 describe("socle commun des prompts", () => {
   it("contient les trois sections partagées, dont la règle sur l'enchaînement des agents", () => {
     expect(COMMON_PROMPT).toContain("## Fichiers, commandes et sécurité");
-    expect(COMMON_PROMPT).toContain("## Sobriété : chaque lecture et chaque mot coûtent des crédits");
+    expect(COMMON_PROMPT).toContain(
+      "## Sobriété : chaque lecture et chaque mot coûtent des crédits",
+    );
     expect(COMMON_PROMPT).toContain("## Format et ton");
     expect(COMMON_PROMPT).toContain("Tu ne désignes jamais qui doit prendre la suite");
   });
