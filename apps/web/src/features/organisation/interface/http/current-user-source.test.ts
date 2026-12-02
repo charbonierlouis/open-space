@@ -105,3 +105,28 @@ describe("mayClaimLegacyCompany : qui peut récupérer les données existantes",
     expect(mayClaimLegacyCompany(SK)).toBe(false);
   });
 });
+
+describe("guardOptionsFor : origines supplémentaires (OPEN_SPACE_ALLOWED_ORIGINS, #123)", () => {
+  it("lit une liste d'origines séparées par des virgules, normalisées", () => {
+    const options = guardOptionsFor({
+      OPEN_SPACE_ALLOWED_ORIGINS: " https://a.example , https://B.example/ ,http://localhost:3000",
+    });
+    expect(options.allowedOrigins).toEqual([
+      "https://a.example",
+      "https://b.example",
+      "http://localhost:3000",
+    ]);
+  });
+
+  it("ignore les valeurs qui ne sont pas des origines (jamais de joker)", () => {
+    const options = guardOptionsFor({
+      OPEN_SPACE_ALLOWED_ORIGINS:
+        "*, null, a.example, https://ok.example/chemin, ftp://x.example, ",
+    });
+    expect(options.allowedOrigins).toEqual(["https://ok.example"]);
+  });
+
+  it("est vide sans la variable", () => {
+    expect(guardOptionsFor({}).allowedOrigins).toEqual([]);
+  });
+});

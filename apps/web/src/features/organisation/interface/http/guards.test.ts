@@ -187,3 +187,114 @@ describe("guardRequest : authentification en place (Clerk configuré)", () => {
     expect(fine).toBeNull();
   });
 });
+
+describe("guardRequest : CSRF des écritures en mode Clerk sur un hôte distant (#123)", () => {
+  const authenticated = { vercel: true, authenticated: true };
+  const host = "open-space.example.com";
+  const write = (headers: Record<string, string>) =>
+    request(
+      "POST",
+      { host, "content-type": "application/json", ...headers },
+      `https://${host}/api/tasks`,
+    );
+
+  it("accepte l'origine de l'hôte de la requête, ou Sec-Fetch-Site: same-origin", () => {
+    expect(guardRequest(write({ origin: `https://${host}` }), authenticated)).toBeNull();
+    expect(guardRequest(write({ "sec-fetch-site": "same-origin" }), authenticated)).toBeNull();
+    expect(
+      guardRequest(
+        write({ origin: `https://${host}`, "sec-fetch-site": "same-origin" }),
+        authenticated,
+      ),
+    ).toBeNull();
+  });
+
+  it("refuse une écriture qui ne dit pas d'où elle vient (ni Origin ni Sec-Fetch-Site)", async () => {
+    const response = guardRequest(write({}), authenticated);
+    expect(response?.status).toBe(403);
+    expect(await codeOf(response)).toBe("forbidden_origin");
+  });
+
+  it.each([
+    { origin: "https://evil.example" },
+    { origin: `https://evil.${host}` },
+    { origin: `https://${host}.evil.example` },
+    { origin: "null" },
+    { origin: `https://${host}`, "sec-fetch-site": "cross-site" },
+    { origin: `https://${host}`, "sec-fetch-site": "same-site" },
+    { "sec-fetch-site": "none" },
+  ])("refuse %j", async (headers) => {
+    expect(await codeOf(guardRequest(write(headers), authenticated))).toBe("forbidden_origin");
+  });
+
+  it("les lectures ne demandent aucune origine", () => {
+    expect(
+      guardRequest(request("GET", { host }, `https://${host}/api/tasks`), authenticated),
+    ).toBeNull();
+  });
+
+  it("accepte une origine de la liste configurée, jamais « null » ni une origine hors liste", async () => {
+    const configured = { ...authenticated, allowedOrigins: ["https://app.example.org"] };
+    expect(guardRequest(write({ origin: "https://app.example.org" }), configured)).toBeNull();
+    expect(guardRequest(write({ origin: "https://APP.example.org" }), configured)).toBeNull();
+    expect(
+      await codeOf(guardRequest(write({ origin: "https://other.example.org" }), configured)),
+    ).toBe("forbidden_origin");
+    expect(await codeOf(guardRequest(write({ origin: "null" }), configured))).toBe(
+      "forbidden_origin",
+    );
+    // Une origine de la liste ne vaut pas pour un autre schéma ni un autre port.
+    expect(
+      await codeOf(guardRequest(write({ origin: "http://app.example.org" }), configured)),
+    ).toBe("forbidden_origin");
+  });
+
+  it("la liste configurée n'affaiblit pas Sec-Fetch-Site", async () => {
+    const configured = { ...authenticated, allowedOrigins: ["https://app.example.org"] };
+    const response = guardRequest(
+      write({ origin: "https://app.example.org", "sec-fetch-site": "cross-site" }),
+      configured,
+    );
+    expect(await codeOf(response)).toBe("forbidden_origin");
+  });
+});
+
+describe("guardRequest : mode développement, requêtes réellement locales (#123)", () => {
+  const get = (headers: Record<string, string>) =>
+    guardRequest(request("GET", { host: "localhost:3000", ...headers }), local);
+
+  it.each([
+    { "x-forwarded-for": "203.0.113.9" },
+    { "x-forwarded-for": "127.0.0.1, 203.0.113.9" },
+    { "x-forwarded-for": "192.168.1.20" },
+    { "x-real-ip": "192.168.1.5" },
+    { forwarded: "for=192.0.2.60;proto=http" },
+    { forwarded: 'for="[2001:db8::1]:4711"' },
+    { "x-forwarded-host": "abc.ngrok.app" },
+    { "x-forwarded-for": "pas-une-adresse" },
+  ])("refuse une requête relayée depuis ailleurs : %j", async (headers) => {
+    const response = get(headers);
+    expect(response?.status).toBe(403);
+    expect(await codeOf(response)).toBe("forbidden_host");
+  });
+
+  it.each([
+    { "x-forwarded-for": "127.0.0.1" },
+    { "x-forwarded-for": "::1" },
+    { "x-forwarded-for": "::ffff:127.0.0.1" },
+    { "x-forwarded-for": "127.0.0.1, ::1" },
+    { "x-real-ip": "127.0.0.1" },
+    { forwarded: 'for="[::1]:5000"' },
+    { "x-forwarded-host": "localhost:3000" },
+  ])("accepte un relais lui-même local : %j", (headers) => {
+    expect(get(headers)).toBeNull();
+  });
+
+  it("ne s'applique pas quand l'authentification protège l'API (Vercel pose ces en-têtes)", () => {
+    const response = guardRequest(
+      request("GET", { host: "app.example.com", "x-forwarded-for": "203.0.113.9" }),
+      { vercel: true, authenticated: true },
+    );
+    expect(response).toBeNull();
+  });
+});
