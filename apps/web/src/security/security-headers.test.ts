@@ -59,6 +59,8 @@ describe("buildSecurityHeaders", () => {
     for (const feature of ["camera", "microphone", "geolocation"]) {
       expect(permissions).toContain(`${feature}=()`);
     }
+    // `interest-cohort` est obsolète : Chrome répond « Unrecognized feature ».
+    expect(permissions).not.toContain("interest-cohort");
   });
 
   // Le contrôle anti-robot de Clerk (Cloudflare Turnstile) vérifie le domaine d'origine : avec
@@ -103,6 +105,28 @@ describe("applySecurityHeaders", () => {
     expect(result.status).toBe(201);
     expect(result.headers.get("x-a")).toBe("1");
     expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("reconstruit la réponse quand ses en-têtes sont immuables (redirection, fetch)", async () => {
+    const redirect = Response.redirect("https://exemple.test/connexion", 307);
+    expect(() => redirect.headers.set("x", "1")).toThrow();
+    const result = applySecurityHeaders(redirect, { isDev: false, production: true });
+    expect(result.status).toBe(307);
+    expect(result.headers.get("location")).toBe("https://exemple.test/connexion");
+    expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(result.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
+
+    const immutable = new Response("corps", { status: 202, statusText: "Accepted" });
+    Object.defineProperty(immutable, "headers", { value: new Headers() });
+    Object.defineProperty(immutable.headers, "set", {
+      value: () => {
+        throw new TypeError("immutable");
+      },
+    });
+    const copy = applySecurityHeaders(immutable, { isDev: false });
+    expect(copy.status).toBe(202);
+    expect(await copy.text()).toBe("corps");
+    expect(copy.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
   });
 });
 

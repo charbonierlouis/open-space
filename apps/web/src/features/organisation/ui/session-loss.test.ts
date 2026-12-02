@@ -5,7 +5,9 @@ import { companyReducer } from "./company-state";
 import {
   backgroundRecoveryAction,
   createSessionLossHandler,
+  isSessionRestored,
   SessionLossSignal,
+  SessionRestoredSignal,
 } from "./session-loss";
 
 const company = { id: "c1", name: "Studio", claimedLegacy: false };
@@ -67,5 +69,26 @@ describe("backgroundRecoveryAction : reprise après un 401 sur une autre route",
     const unavailable: RecoveredLoad = { kind: "done", result: err({ kind: "unavailable" }) };
     expect(backgroundRecoveryAction(loaded)).toBeNull();
     expect(backgroundRecoveryAction(unavailable)).toBeNull();
+  });
+});
+
+describe("session rétablie après un 401 en arrière-plan", () => {
+  it("seule une entreprise rechargée avec succès compte comme session rétablie", () => {
+    const loaded: RecoveredLoad = { kind: "done", result: ok({ company, welcome: "created" }) };
+    const unavailable: RecoveredLoad = { kind: "done", result: err({ kind: "unavailable" }) };
+    expect(isSessionRestored(loaded)).toBe(true);
+    expect(isSessionRestored(unavailable)).toBe(false);
+    expect(isSessionRestored({ kind: "redirect" })).toBe(false);
+    expect(isSessionRestored({ kind: "session-invalid" })).toBe(false);
+  });
+
+  it("le signal prévient les abonnés (rechargement de l'organisation), jusqu'à désabonnement", () => {
+    const signal = new SessionRestoredSignal();
+    const reload = vi.fn();
+    const unsubscribe = signal.subscribe(reload);
+    signal.notify();
+    unsubscribe();
+    signal.notify();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
