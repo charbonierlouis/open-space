@@ -9,9 +9,12 @@
 -- distance de Manhattan à l'origine, puis y, puis x ; l'origine (0, 0) si l'entreprise n'a aucun
 -- bureau. Il est libre (aucune collision avec `offices_slot_unique`), dans les bornes de l'étage
 -- (-50 à 50) et voisin d'une pièce (règle d'emplacement de #43) ; ensuite, la ligne du CEO occupe la
--- cellule : aucun autre bureau ne peut la prendre. Le bureau est « créé avec l'entreprise »
--- (`created_at` de l'entreprise), donc premier dans l'ordre de création ; sans projet (dossier vide),
--- 6 postes, ambiance `carpet` (fixe) ; l'agent CEO n'a aucun outil.
+-- cellule : aucun autre bureau ne peut la prendre. Le bureau est daté de l'entreprise
+-- (`created_at` de l'entreprise) : premier dans l'ordre de création pour une entreprise de compte,
+-- mais pas pour l'entreprise héritée (migration 0005), dont la date est celle de cette migration,
+-- postérieure à ses bureaux : son bureau du CEO vient alors après eux dans cet ordre (l'ordre de
+-- création n'a aucune incidence sur l'emplacement). Sans projet (dossier vide), 6 postes, ambiance
+-- `carpet` (fixe) ; l'agent CEO n'a aucun outil.
 ALTER TABLE "agents" ADD COLUMN "kind" text DEFAULT 'hired' NOT NULL;--> statement-breakpoint
 ALTER TABLE "offices" ADD COLUMN "kind" text DEFAULT 'standard' NOT NULL;--> statement-breakpoint
 ALTER TABLE "agents" ADD CONSTRAINT "agents_kind_check" CHECK ("agents"."kind" IN ('hired', 'ceo'));--> statement-breakpoint

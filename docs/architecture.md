@@ -2157,8 +2157,16 @@ des tâches par le CEO est #88, son bureau dans la scène #89).
   `kind` (+ CHECK), bureau du CEO et agent CEO ajoutés à chaque entreprise existante, **puis** index
   partiels `offices_single_ceo` et `agents_single_ceo` (au plus un par entreprise). L'emplacement est
   calculé en SQL avec la règle ci-dessus ; la migration s'arrête (sans rien modifier) si une
-  entreprise n'a plus aucune cellule libre. Le bureau est daté de la création de l'entreprise (donc
-  premier dans l'ordre de création).
+  entreprise n'a plus aucune cellule libre. Le bureau est daté de la création de l'entreprise : premier dans
+  l'ordre de création pour une entreprise de compte, mais **pas** pour l'entreprise héritée (sa date
+  est celle de la migration 0005, postérieure à ses bureaux) : le bureau du CEO y vient après eux.
+  Aucune règle ne dépend de cet ordre (l'emplacement est calculé à part).
+- **Invariants dans le domaine** : `hireAgent(creation, draft, office)` refuse le bureau du CEO,
+  `moveAgent(agent, office, now)` refuse le CEO et le bureau du CEO, `ensureOfficeMayClose` et
+  `ensureAgentMayBeDismissed` (`staffing`) refusent la fermeture du bureau du CEO et le renvoi du
+  CEO ; les cas d'usage n'ont aucune garde propre. Filet de concurrence : une violation de
+  `offices_single_ceo` devient `CeoOfficeExistsError` (port), traduite par `ResolveCompany` en
+  `ceo_office_exists` (409, transaction annulée).
 - **API** : `kind` est exposé dans `officeDto` et `agentDto` ; toute modification, tout déplacement,
   toute suppression du bureau ou du CEO, et toute embauche dans le bureau du CEO répondent 409 avec
   un message clair. Aucune nouvelle route : la matrice d'isolation et le garde-fou des routes (#123)
