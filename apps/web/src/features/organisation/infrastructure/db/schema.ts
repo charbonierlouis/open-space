@@ -1,6 +1,7 @@
 import type { TaskUsage } from "@open-space/shared/domain";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -8,6 +9,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -225,5 +227,25 @@ export const activityEntries = pgTable(
     index("activity_entries_office_id_idx").on(table.officeId),
     index("activity_entries_agent_id_idx").on(table.agentId),
     index("activity_entries_task_id_idx").on(table.taskId),
+  ],
+);
+
+/**
+ * Compteurs de la limitation du nombre de requêtes (#123) : une ligne par clé (classe + utilisateur)
+ * et par fenêtre fixe. Les fonctions serverless ne partagent pas leur mémoire : le compteur vit ici.
+ * Hors du cloisonnement par entreprise (pas de donnée métier) ; les fenêtres expirées sont
+ * supprimées au fil de l'eau par `DrizzleRateLimiter`.
+ */
+export const rateLimitWindows = pgTable(
+  "rate_limit_windows",
+  {
+    key: text("key").notNull(),
+    windowStart: bigint("window_start", { mode: "number" }).notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.key, table.windowStart] }),
+    index("rate_limit_windows_expires_at_idx").on(table.expiresAt),
   ],
 );

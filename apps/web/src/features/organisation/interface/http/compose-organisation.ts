@@ -1,5 +1,7 @@
 import "server-only";
+import type { RateLimiter } from "../../application/rate-limiter";
 import type {
+  Clock,
   CompanyTransaction,
   CompanyUnitOfWork,
   OrganisationStore,
@@ -16,6 +18,7 @@ import {
   DrizzleCompanyUnitOfWork,
   DrizzleOrganisationUnitOfWork,
 } from "../../infrastructure/db/drizzle-unit-of-work";
+import { DrizzleRateLimiter } from "../../infrastructure/db/drizzle-rate-limiter";
 import { CryptoIdGenerator } from "../../infrastructure/system/crypto-id-generator";
 import { SystemClock } from "../../infrastructure/system/system-clock";
 import {
@@ -34,13 +37,15 @@ import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "./deps";
 let deps: OrganisationHttpDeps | undefined;
 
 export function getOrganisationDeps(): OrganisationHttpDeps {
+  const clock = new SystemClock();
   deps ??= createOrganisationHttpDeps(
     {
       store: lazyStore(),
       companies: lazyCompanies(),
       currentUser: createCurrentUserProvider(process.env),
       ids: new CryptoIdGenerator(),
-      clock: new SystemClock(),
+      clock,
+      rateLimiter: lazyRateLimiter(clock),
     },
     // Sans Clerk (fail-closed) : API réservée au poste local, désactivée sur Vercel. Avec Clerk,
     // l'authentification protège les données : hôtes non locaux et Vercel sont admis (#76).
@@ -70,6 +75,11 @@ export function createCurrentUserProvider(
     case "none":
       return new NoSessionCurrentUserProvider();
   }
+}
+
+/** Limiteur dont la base n'est ouverte qu'à la première requête (le pool n'est pas touché à l'import). */
+function lazyRateLimiter(clock: Clock): RateLimiter {
+  return { hit: (key, rule) => new DrizzleRateLimiter(getDatabase(), clock).hit(key, rule) };
 }
 
 /** Stockage dont la base n'est ouverte qu'à la première transaction. */
