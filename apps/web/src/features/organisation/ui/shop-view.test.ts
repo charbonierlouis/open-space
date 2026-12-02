@@ -105,6 +105,7 @@ describe("filtres par métier", () => {
       ["development", "Développement"],
       ["quality", "Qualité"],
       ["writing", "Rédaction"],
+      ["leadership", "Direction"],
     ]);
   });
 

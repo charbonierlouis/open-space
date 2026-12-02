@@ -13,19 +13,20 @@ import {
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
 
 describe("catalogue de recrutement", () => {
-  it("propose les 5 profils prévus, dans l'ordre", () => {
+  it("propose les 6 profils prévus, dans l'ordre", () => {
     expect(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.role)).toEqual([
       "Développeur front",
       "Développeur back",
       "Reviewer",
       "Testeur QA",
       "Rédacteur doc",
+      "Head of Engineering",
     ]);
   });
 
   it("donne à chaque profil un identifiant stable, unique et lisible", () => {
     const ids = RECRUITMENT_CATALOGUE.map((profile) => profile.id);
-    expect(new Set(ids).size).toBe(5);
+    expect(new Set(ids).size).toBe(6);
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 
@@ -57,9 +58,9 @@ describe("catalogue de recrutement", () => {
 
   it("donne des noms et des couleurs distincts, et différents de ceux du seed", () => {
     const colors = RECRUITMENT_CATALOGUE.map((profile) => profile.draft.appearance.color);
-    expect(new Set(colors).size).toBe(5);
+    expect(new Set(colors).size).toBe(6);
     for (const color of colors) expect(SEED_COLORS).not.toContain(color);
-    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(5);
+    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(6);
   });
 
   it("ne laisse aucun outil hors lecture seule en exécution automatique", () => {
@@ -141,6 +142,7 @@ describe("métier grand public et catégorie (#45)", () => {
       "quality",
       "quality",
       "writing",
+      "leadership",
     ]);
   });
 
@@ -161,6 +163,7 @@ describe("métier grand public et catégorie (#45)", () => {
       "il",
       "elle",
       "il",
+      "elle",
       "elle",
     ]);
   });
@@ -254,5 +257,43 @@ describe("profileCapabilities : « ce qu'il sait faire » dérivé des outils (#
   it("ask_always sur un profil dont la lecture est dans allowedTools : la lecture ne demande pas (autorisée d'avance)", () => {
     const profile = custom({ draft: { toolApproval: "ask_always" } });
     expect(profileCapabilities(profile)).toEqual([read]);
+  });
+});
+
+describe("profil Head of Engineering (#90)", () => {
+  const profile = findRecruitmentProfile("head-of-engineering");
+
+  it("existe dans la catégorie Direction, avec son identité", () => {
+    expect(profile).toBeDefined();
+    expect(profile).toMatchObject({
+      category: "leadership",
+      jobTitle: "Directrice technique",
+      pronoun: "elle",
+      expectedApprovalTools: ["Write", "Edit", "Bash"],
+    });
+    expect(profile!.draft).toMatchObject({
+      name: "Margaux",
+      role: "Head of Engineering",
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#0f172a" },
+    });
+    expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
+  });
+
+  it("a un prompt de métier complet, sans désigner le prochain agent", () => {
+    const prompt = profile!.draft.systemPrompt;
+    expect(prompt.startsWith("Tu es Margaux, Head of Engineering")).toBe(true);
+    for (const section of [
+      "## Ce qu'on peut te demander",
+      "## Méthode",
+      "## Mode Plan",
+      "## Mode Revue",
+      "## Formats de réponse",
+    ]) {
+      expect(prompt).toContain(section);
+    }
+    expect(prompt).not.toMatch(/profil conseillé/i);
+    expect(prompt).not.toMatch(/autres agents/i);
   });
 });
