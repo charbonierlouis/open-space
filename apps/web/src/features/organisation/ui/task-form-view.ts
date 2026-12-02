@@ -39,16 +39,17 @@ export function checkTaskForm(values: TaskFormValues): Result<TaskFormValues, Ta
   return ok({ ...values, ...title.value });
 }
 
-/** Bureau proposé à la création : celui du filtre du tableau, sinon le bureau ciblé, sinon le premier. */
+/** Bureau proposé à la création : celui du filtre du tableau, sinon le bureau ciblé, sinon le premier bureau standard. */
 export function defaultOfficeId(
-  offices: readonly Pick<Office, "id">[],
+  offices: readonly Pick<Office, "id" | "kind">[],
   filter: Id | null,
   focused: Id | null,
 ): Id {
   const known = (id: Id | null): id is Id => id !== null && offices.some((o) => o.id === id);
   if (known(filter)) return filter;
   if (known(focused)) return focused;
-  return offices[0]?.id ?? "";
+  // Le bureau du CEO n'exécute aucune tâche (avant #88) : on propose d'abord un bureau standard.
+  return (offices.find((o) => o.kind === "standard") ?? offices[0])?.id ?? "";
 }
 
 /** Compteur du commentaire (« 12 / 2000 ») ; `over` : au-delà de la limite du domaine. */
