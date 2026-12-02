@@ -13,7 +13,7 @@ import {
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
 
 describe("catalogue de recrutement", () => {
-  it("propose les 6 profils prévus, dans l'ordre", () => {
+  it("propose les 7 profils prévus, dans l'ordre", () => {
     expect(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.role)).toEqual([
       "Développeur front",
       "Développeur back",
@@ -21,12 +21,13 @@ describe("catalogue de recrutement", () => {
       "Testeur QA",
       "Rédacteur doc",
       "Head of Engineering",
+      "Lead front-end",
     ]);
   });
 
   it("donne à chaque profil un identifiant stable, unique et lisible", () => {
     const ids = RECRUITMENT_CATALOGUE.map((profile) => profile.id);
-    expect(new Set(ids).size).toBe(6);
+    expect(new Set(ids).size).toBe(7);
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 
@@ -58,9 +59,9 @@ describe("catalogue de recrutement", () => {
 
   it("donne des noms et des couleurs distincts, et différents de ceux du seed", () => {
     const colors = RECRUITMENT_CATALOGUE.map((profile) => profile.draft.appearance.color);
-    expect(new Set(colors).size).toBe(6);
+    expect(new Set(colors).size).toBe(7);
     for (const color of colors) expect(SEED_COLORS).not.toContain(color);
-    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(6);
+    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(7);
   });
 
   it("ne laisse aucun outil hors lecture seule en exécution automatique", () => {
@@ -143,6 +144,7 @@ describe("métier grand public et catégorie (#45)", () => {
       "quality",
       "writing",
       "leadership",
+      "development",
     ]);
   });
 
@@ -165,6 +167,7 @@ describe("métier grand public et catégorie (#45)", () => {
       "il",
       "elle",
       "elle",
+      "il",
     ]);
   });
 
@@ -295,5 +298,44 @@ describe("profil Head of Engineering (#90)", () => {
     }
     expect(prompt).not.toMatch(/profil conseillé/i);
     expect(prompt).not.toMatch(/autres agents/i);
+  });
+});
+
+describe("profil Lead front-end (#91)", () => {
+  const profile = findRecruitmentProfile("frontend-lead");
+
+  it("existe dans la catégorie Développement, avec son identité", () => {
+    expect(profile).toBeDefined();
+    expect(profile).toMatchObject({
+      category: "development",
+      jobTitle: "Responsable des interfaces",
+      pronoun: "il",
+      expectedApprovalTools: ["Edit", "Write", "Bash"],
+    });
+    expect(profile!.draft).toMatchObject({
+      name: "Hugo",
+      role: "Lead front-end",
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#1d4ed8" },
+    });
+    expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
+  });
+
+  it("a un prompt de métier complet : modes, accessibilité, états, vérifications", () => {
+    const prompt = profile!.draft.systemPrompt;
+    expect(prompt.startsWith("Tu es Hugo, Lead front-end")).toBe(true);
+    for (const part of [
+      "## Ce qu'on peut te demander",
+      "## Avant d'écrire une ligne",
+      "## Principes de construction",
+      "## Façon de travailler",
+      "## En mode Relire",
+      "WCAG 2.2 AA",
+      "Core Web Vitals",
+    ]) {
+      expect(prompt).toContain(part);
+    }
+    expect(prompt).not.toMatch(/profil conseillé/i);
   });
 });
