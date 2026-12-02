@@ -33,7 +33,24 @@ export function guardOptionsFor(env: Readonly<Record<string, string | undefined>
   return {
     vercel: env.VERCEL !== undefined,
     authenticated: chooseCurrentUserSource(env) === "clerk",
+    allowedOrigins: parseAllowedOrigins(env.OPEN_SPACE_ALLOWED_ORIGINS),
   };
+}
+
+/**
+ * `OPEN_SPACE_ALLOWED_ORIGINS` : origines `http(s)://hôte[:port]` séparées par des virgules,
+ * ramenées à leur forme normalisée. Tout le reste (joker, « null », sans schéma, autre schéma) est
+ * ignoré : la liste ne peut que restreindre ce qu'on y met explicitement.
+ */
+function parseAllowedOrigins(value: string | undefined): string[] {
+  return (value ?? "").split(",").flatMap((entry) => {
+    try {
+      const url = new URL(entry.trim());
+      return url.protocol === "http:" || url.protocol === "https:" ? [url.origin] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**

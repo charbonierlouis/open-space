@@ -215,7 +215,7 @@ describe("guardRequest : CSRF des écritures en mode Clerk sur un hôte distant 
     expect(await codeOf(response)).toBe("forbidden_origin");
   });
 
-  it.each([
+  it.each<Record<string, string>>([
     { origin: "https://evil.example" },
     { origin: `https://evil.${host}` },
     { origin: `https://${host}.evil.example` },
@@ -263,7 +263,7 @@ describe("guardRequest : mode développement, requêtes réellement locales (#12
   const get = (headers: Record<string, string>) =>
     guardRequest(request("GET", { host: "localhost:3000", ...headers }), local);
 
-  it.each([
+  it.each<Record<string, string>>([
     { "x-forwarded-for": "203.0.113.9" },
     { "x-forwarded-for": "127.0.0.1, 203.0.113.9" },
     { "x-forwarded-for": "192.168.1.20" },
@@ -278,7 +278,7 @@ describe("guardRequest : mode développement, requêtes réellement locales (#12
     expect(await codeOf(response)).toBe("forbidden_host");
   });
 
-  it.each([
+  it.each<Record<string, string>>([
     { "x-forwarded-for": "127.0.0.1" },
     { "x-forwarded-for": "::1" },
     { "x-forwarded-for": "::ffff:127.0.0.1" },

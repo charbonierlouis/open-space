@@ -51,7 +51,7 @@ describe("guardOptionsFor : la garde d'API suit la même règle que la source d'
 
   it("clé secrète seule sur Vercel : garde fermée (API désactivée)", () => {
     const options = guardOptionsFor({ ...SK, VERCEL: "1" });
-    expect(options).toEqual({ vercel: true, authenticated: false });
+    expect(options).toMatchObject({ vercel: true, authenticated: false });
     expect(guardRequest(request, options)?.status).toBe(503);
   });
 
@@ -61,7 +61,7 @@ describe("guardOptionsFor : la garde d'API suit la même règle que la source d'
 
   it("les deux clés : garde ouverte, l'identité de la session fait foi", () => {
     const options = guardOptionsFor({ ...SK, ...PK, VERCEL: "1" });
-    expect(options).toEqual({ vercel: true, authenticated: true });
+    expect(options).toMatchObject({ vercel: true, authenticated: true });
     expect(guardRequest(request, options)).toBeNull();
   });
 });
