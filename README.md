@@ -114,6 +114,15 @@ pnpm --filter @open-space/web db:seed      # 1 bureau, 3 agents ; sans effet s'i
 pnpm dev
 ```
 
+**Ordre de déploiement des migrations 0006 et 0007.** Les migrations s'appliquent à la main
+(`db:migrate`), jamais au démarrage. Appliquez 0006 **et** 0007, puis déployez aussitôt le code :
+
+- code déployé avant 0007 : `DrizzleRateLimiter.hit` lève et, le limiteur étant fermé par défaut
+  (voulu : sans compteur, pas de requête non limitée), toutes les routes répondent 500 ;
+- 0006 appliquée avant le nouveau code : l'ancien `AgentRepository.delete` comptait sur
+  `ON DELETE SET NULL` et échoue pour un agent qui a des tâches. La fenêtre entre migration et
+  déploiement n'affecte donc que le renvoi d'un agent.
+
 `db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
 pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
 

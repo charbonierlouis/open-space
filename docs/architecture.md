@@ -320,7 +320,7 @@ WebSocket écoutant encore à ce moment-là.
 | `Random`          | `next(): number` (dans `[0, 1[`, jitter)                                                                                                                                                                                                          | `infrastructure/math-random.ts`                                                                                                                               |
 | `BridgeEndpoint`  | `defaultPort(): number` ; `urlFor(port: number): string` (`ws://127.0.0.1:<port>`)                                                                                                                                                                | `infrastructure/bridge-endpoint.ts` (`NEXT_PUBLIC_BRIDGE_PORT`)                                                                                               |
 
-`PairingStore` (#21) : le token vit en `sessionStorage` (l'ancien token de `localStorage` est supprimé). Limite : `sessionStorage` est propre à chaque **onglet** (un nouvel onglet demande de recoller le token ; seule la duplication d'onglet le recopie), et la restauration de session du navigateur (Chrome « Continuer là où vous vous étiez arrêté », Firefox) peut le restaurer : le token n'est donc pas garanti d'être oublié à la fermeture, le port en `localStorage` ; l'app impose une CSP et des en-têtes de sécurité via `next.config.ts` (`apps/web/src/security/security-headers.ts`).
+`PairingStore` (#21) : le token vit en `sessionStorage` (l'ancien token de `localStorage` est supprimé). Limite : `sessionStorage` est propre à chaque **onglet** (un nouvel onglet demande de recoller le token ; seule la duplication d'onglet le recopie), et la restauration de session du navigateur (Chrome « Continuer là où vous vous étiez arrêté », Firefox) peut le restaurer : le token n'est donc pas garanti d'être oublié à la fermeture, le port en `localStorage` ; l'app impose une CSP et des en-têtes de sécurité via `src/proxy.ts` (`apps/web/src/security/security-headers.ts`).
 
 Le port parle **uniquement en termes du domaine** ; l'adapter traduit dans les deux sens vers les DTO
 de `contracts/` (interdits en `application`) :
@@ -429,7 +429,7 @@ src/
     organisation/               voir « Organisation (#5) » : domain, application, infrastructure
                                 (db/, system/), interface/http (route handlers de src/app/api)
     agent-sessions/ permissions/   (à venir, même découpage)
-  security/                     en-têtes HTTP (CSP…) consommés par next.config.ts, fonctions pures
+  security/                     en-têtes HTTP (CSP…) consommés par le proxy (src/proxy.ts), fonctions pures
   shared/ui/                    composants génériques : icons.tsx, modal-window.tsx (<dialog>),
                                 focus-wrap.ts (piège à focus pur) — voir « Coque de la page (#41) »
   testing/                      doubles de ports (hors seuil) : FakeBridgeTransport, ManualScheduler (temps
@@ -2189,6 +2189,13 @@ modifié) ; avant #76 il n'y avait qu'une entreprise, donc aucune ligne incohér
 Écrite à la main pour l'ordre (cibles d'abord) et la vérification ; `db:generate` ne produit rien
 ensuite.
 
+**Ordre de déploiement des migrations 0006 et 0007.** Elles s'appliquent à la main (`db:migrate`).
+Procédure : appliquer 0006 et 0007, puis déployer aussitôt le code. Code avant 0007 :
+`DrizzleRateLimiter.hit` lève et toutes les routes répondent 500, car le limiteur est fermé par
+défaut (comportement voulu). 0006 avant le nouveau code : l'ancien `AgentRepository.delete`
+(qui comptait sur `ON DELETE SET NULL`) échoue pour un agent ayant des tâches ; la fenêtre
+n'affecte que le renvoi d'agent.
+
 **CSRF.** Défense en couches : cookies Clerk `SameSite` ; `Content-Type: application/json`
 obligatoire (415 : impose un preflight CORS à toute origine tierce, et aucun en-tête CORS n'est
 émis) ; `Sec-Fetch-Site` doit valoir `same-origin` s'il est présent ; `Origin`, s'il est présent,
@@ -2225,7 +2232,7 @@ cookies, et valeurs de l'environnement dont le nom indique un secret (`CLERK_SEC
 en-têtes ne sont journalisés. Les messages de validation ne citent jamais la valeur reçue.
 
 **Limites connues.** Les en-têtes de sécurité du navigateur (CSP, HSTS, `Permissions-Policy`) et la
-gestion du 401 côté UI relèvent de la couche présentation (`src/proxy.ts`, `next.config.ts`,
+gestion du 401 côté UI relèvent de la couche présentation (`src/proxy.ts`,
 `src/app/auth`). Les textes venant du bridge restent affichés en texte brut. La limitation est par
 utilisateur : un utilisateur légitime qui boucle sur ses propres requêtes se limite lui-même.
 Le contrôle d'origine ne remplace pas une authentification : un client non navigateur muni d'un
