@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applySecurityHeaders,
   buildContentSecurityPolicy,
   buildSecurityHeaders,
   clerkFrontendApiHost,
+  securityOptionsFromEnv,
 } from "./security-headers";
 
 const directives = (csp: string) =>
@@ -46,24 +48,61 @@ describe("buildContentSecurityPolicy", () => {
 });
 
 describe("buildSecurityHeaders", () => {
-  it("applique CSP, nosniff et no-referrer à toutes les routes", () => {
-    const [rule] = buildSecurityHeaders({ isDev: false });
-    expect(rule!.source).toBe("/:path*");
-    const byKey = Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]));
-    expect(byKey["Content-Security-Policy"]).toBe(buildContentSecurityPolicy({ isDev: false }));
-    expect(byKey["X-Content-Type-Options"]).toBe("nosniff");
-    expect(byKey["Referrer-Policy"]).toBe("no-referrer");
+  const clerkKey = `pk_test_${Buffer.from("exemple.clerk.accounts.dev$").toString("base64")}`;
+
+  it("pose CSP, nosniff, Referrer-Policy et Permissions-Policy", () => {
+    const headers = buildSecurityHeaders({ isDev: false, production: false });
+    expect(headers["Content-Security-Policy"]).toBe(buildContentSecurityPolicy({ isDev: false }));
+    expect(headers["X-Content-Type-Options"]).toBe("nosniff");
+    expect(headers["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+    const permissions = headers["Permissions-Policy"]!;
+    for (const feature of ["camera", "microphone", "geolocation"]) {
+      expect(permissions).toContain(`${feature}=()`);
+    }
+  });
+
+  // Le contrôle anti-robot de Clerk (Cloudflare Turnstile) vérifie le domaine d'origine : avec
+  // « no-referrer », l'inscription échoue. Une seule valeur, avec ou sans Clerk.
+  it("envoie la même Referrer-Policy avec ou sans Clerk", () => {
+    const withClerk = buildSecurityHeaders({
+      isDev: false,
+      production: true,
+      clerkPublishableKey: clerkKey,
+    });
+    expect(withClerk["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+  });
+
+  it("n'envoie Strict-Transport-Security qu'en production", () => {
+    expect(buildSecurityHeaders({ isDev: true, production: false })).not.toHaveProperty(
+      "Strict-Transport-Security",
+    );
+    expect(
+      buildSecurityHeaders({ isDev: false, production: true })["Strict-Transport-Security"],
+    ).toBe("max-age=63072000; includeSubDomains");
   });
 });
 
-describe("Referrer-Policy avec Clerk", () => {
-  // Le contrôle anti-robot de Clerk (Cloudflare Turnstile) vérifie le domaine d'origine : avec
-  // « no-referrer », l'inscription échoue (« For your security, this request could not be completed »).
-  it("envoie l'origine aux services tiers quand Clerk est configuré", () => {
-    const key = `pk_test_${Buffer.from("exemple.clerk.accounts.dev$").toString("base64")}`;
-    const [rule] = buildSecurityHeaders({ isDev: false, clerkPublishableKey: key });
-    const byKey = Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]));
-    expect(byKey["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+describe("securityOptionsFromEnv : lu à l'exécution, pas au build", () => {
+  it("lit la clé publique Clerk et le mode dans l'environnement fourni", () => {
+    expect(
+      securityOptionsFromEnv({ NODE_ENV: "production", NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_x" }),
+    ).toEqual({ isDev: false, production: true, clerkPublishableKey: "pk_x" });
+    expect(securityOptionsFromEnv({ NODE_ENV: "development" })).toEqual({
+      isDev: true,
+      production: false,
+      clerkPublishableKey: undefined,
+    });
+  });
+});
+
+describe("applySecurityHeaders", () => {
+  it("ajoute les en-têtes à une réponse existante, sans toucher au reste", () => {
+    const response = new Response("ok", { status: 201, headers: { "x-a": "1" } });
+    const result = applySecurityHeaders(response, { isDev: false, production: true });
+    expect(result).toBe(response);
+    expect(result.status).toBe(201);
+    expect(result.headers.get("x-a")).toBe("1");
+    expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 });
 
