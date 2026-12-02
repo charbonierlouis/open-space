@@ -112,6 +112,7 @@ describe("filtres par métier", () => {
       ["writing", "Rédaction"],
       ["leadership", "Direction"],
       ["product", "Produit"],
+      ["content-creation", "Création de contenu"],
     ]);
   });
 

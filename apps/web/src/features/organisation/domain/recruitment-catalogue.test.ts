@@ -13,7 +13,7 @@ import {
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
 
 describe("catalogue de recrutement", () => {
-  it("propose les 16 profils prévus, dans l'ordre", () => {
+  it("propose les 24 profils prévus, dans l'ordre", () => {
     expect(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.role)).toEqual([
       "Développeuse front-end",
       "Développeur back-end",
@@ -31,12 +31,20 @@ describe("catalogue de recrutement", () => {
       "Product Manager",
       "Product Owner",
       "Designer UX/UI",
+      "Head of Content",
+      "Veille et idées",
+      "Scénariste format long",
+      "Scénariste formats courts",
+      "Packaging et référencement",
+      "Community manager",
+      "Assistant de montage",
+      "Partenariats et sponsoring",
     ]);
   });
 
   it("donne à chaque profil un identifiant stable, unique et lisible", () => {
     const ids = RECRUITMENT_CATALOGUE.map((profile) => profile.id);
-    expect(new Set(ids).size).toBe(16);
+    expect(new Set(ids).size).toBe(24);
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 
@@ -68,9 +76,9 @@ describe("catalogue de recrutement", () => {
 
   it("donne des noms et des couleurs distincts, et différents de ceux du seed", () => {
     const colors = RECRUITMENT_CATALOGUE.map((profile) => profile.draft.appearance.color);
-    expect(new Set(colors).size).toBe(16);
+    expect(new Set(colors).size).toBe(24);
     for (const color of colors) expect(SEED_COLORS).not.toContain(color);
-    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(16);
+    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(24);
   });
 
   it("ne laisse aucun outil hors lecture seule en exécution automatique", () => {
@@ -154,6 +162,14 @@ describe("métier grand public et catégorie (#45)", () => {
       "product",
       "product",
       "product",
+      "content-creation",
+      "content-creation",
+      "content-creation",
+      "content-creation",
+      "content-creation",
+      "content-creation",
+      "content-creation",
+      "content-creation",
     ]);
   });
 
@@ -186,6 +202,14 @@ describe("métier grand public et catégorie (#45)", () => {
       "il",
       "elle",
       "il",
+      "elle",
+      "il",
+      "elle",
+      "il",
+      "elle",
+      "il",
+      "il",
+      "elle",
     ]);
   });
 
@@ -579,6 +603,120 @@ describe("agents product (#103 à #106)", () => {
     for (const { id } of cases) {
       expect(findRecruitmentProfile(id)!.draft.systemPrompt).not.toMatch(
         /## Collaboration|profil conseillé|Les questions qui relèvent|Les choix de stratégie reviennent/,
+      );
+    }
+  });
+});
+
+describe("agents création de contenu (#107 à #114)", () => {
+  const cases = [
+    {
+      id: "channel-strategist",
+      issue: 107,
+      jobTitle: "Stratège de chaîne",
+      pronoun: "elle",
+      name: "Jade",
+      role: "Head of Content",
+      color: "#9333ea",
+      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+    },
+    {
+      id: "trend-scout",
+      issue: 108,
+      jobTitle: "Chasseur de tendances",
+      pronoun: "il",
+      name: "Malik",
+      role: "Veille et idées",
+      color: "#14b8a6",
+      approval: ["WebSearch", "WebFetch", "Write", "Edit"],
+    },
+    {
+      id: "youtube-scriptwriter",
+      issue: 109,
+      jobTitle: "Scénariste YouTube",
+      pronoun: "elle",
+      name: "Clara",
+      role: "Scénariste format long",
+      color: "#ef4444",
+      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+    },
+    {
+      id: "short-form-scriptwriter",
+      issue: 110,
+      jobTitle: "Scénariste TikTok, Reels et Shorts",
+      pronoun: "il",
+      name: "Tom",
+      role: "Scénariste formats courts",
+      color: "#111827",
+      approval: ["Write", "Edit"],
+    },
+    {
+      id: "packaging-expert",
+      issue: 111,
+      jobTitle: "Experte titres et miniatures",
+      pronoun: "elle",
+      name: "Lina",
+      role: "Packaging et référencement",
+      color: "#facc15",
+      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+    },
+    {
+      id: "community-manager",
+      issue: 112,
+      jobTitle: "Community manager",
+      pronoun: "il",
+      name: "Sacha",
+      role: "Community manager",
+      color: "#0ea5e9",
+      approval: ["Write", "Edit"],
+    },
+    {
+      id: "editing-assistant",
+      issue: 113,
+      jobTitle: "Assistant de montage",
+      pronoun: "il",
+      name: "Noé",
+      role: "Assistant de montage",
+      color: "#64748b",
+      approval: ["Write", "Edit", "Bash"],
+    },
+    {
+      id: "partnerships-manager",
+      issue: 114,
+      jobTitle: "Chargée de partenariats",
+      pronoun: "elle",
+      name: "Eva",
+      role: "Partenariats et sponsoring",
+      color: "#16a34a",
+      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+    },
+  ] as const;
+
+  it.each(cases)("$id (#$issue) a son identité, ses outils et son prompt complet", (expected) => {
+    const profile = findRecruitmentProfile(expected.id);
+    expect(profile).toBeDefined();
+    expect(profile).toMatchObject({
+      category: "content-creation",
+      jobTitle: expected.jobTitle,
+      pronoun: expected.pronoun,
+    });
+    expect([...profile!.expectedApprovalTools]).toEqual([...expected.approval]);
+    expect(profile!.draft).toMatchObject({
+      name: expected.name,
+      role: expected.role,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: expected.color },
+    });
+    expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
+    expect(profile!.draft.systemPrompt.startsWith(`Tu es ${expected.name},`)).toBe(true);
+    expect(profile!.draft.systemPrompt.length).toBeGreaterThan(2500);
+  });
+
+  it("aucun agent de contenu ne publie : chaque prompt l'interdit", () => {
+    for (const { id } of cases) {
+      expect(findRecruitmentProfile(id)!.draft.systemPrompt).toMatch(
+        /ne publies jamais|n'envoies jamais|ne publies jamais rien/,
       );
     }
   });
