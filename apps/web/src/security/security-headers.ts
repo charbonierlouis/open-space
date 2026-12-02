@@ -83,7 +83,14 @@ export function buildSecurityHeaders(options: SecurityHeadersOptions): HeaderRul
       headers: [
         { key: "Content-Security-Policy", value: buildContentSecurityPolicy(options) },
         { key: "X-Content-Type-Options", value: "nosniff" },
-        { key: "Referrer-Policy", value: "no-referrer" },
+        // Avec Clerk, son contrôle anti-robot (Turnstile) vérifie le domaine d'origine : on envoie
+        // l'origine seule aux tiers (jamais le chemin). Sans Clerk : aucun référent.
+        {
+          key: "Referrer-Policy",
+          value: clerkFrontendApiHost(options.clerkPublishableKey)
+            ? "strict-origin-when-cross-origin"
+            : "no-referrer",
+        },
       ],
     },
   ];
