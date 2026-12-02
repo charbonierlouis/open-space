@@ -17,6 +17,13 @@ import { err, type Result } from "../domain/result";
 import { composeCompany } from "./compose-company";
 import { loadWithSessionRecovery } from "./session-recovery";
 import {
+  backgroundRecoveryAction,
+  createSessionLossHandler,
+  isSessionRestored,
+  sessionLossSignal,
+  sessionRestoredSignal,
+} from "./session-loss";
+import {
   companyReducer,
   INITIAL_COMPANY_STATE,
   rendersApp,
@@ -76,6 +83,27 @@ export function CompanyProvider({
     return () => {
       current = false;
     };
+  }, [services, clerk]);
+
+  // Un 401 sur une autre route (bureaux, agents, tâches…) alors que l'application est affichée :
+  // même parcours de reprise que le chargement (nouvel essai, marqueur anti-boucle).
+  const status = useRef(state.status);
+  useEffect(() => {
+    status.current = state.status;
+  }, [state.status]);
+  useEffect(() => {
+    const handle = createSessionLossHandler(async () => {
+      if (status.current !== "ready") return;
+      const recovered = await loadWithSessionRecovery(() => services.load.execute(), {
+        clerk,
+        marker: services.marker,
+        wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      const action = backgroundRecoveryAction(recovered);
+      if (action) dispatch(action);
+      else if (isSessionRestored(recovered)) sessionRestoredSignal.notify();
+    });
+    return sessionLossSignal.subscribe(handle);
   }, [services, clerk]);
 
   useEffect(() => {

@@ -8,6 +8,7 @@ type TransportErrorCode =
   | "payload_too_large"
   | "unsupported_media_type"
   | "internal_error"
+  | "rate_limited"
   | "api_disabled";
 
 export type ApiErrorCode = OrganisationError["code"] | TransportErrorCode;
@@ -37,6 +38,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   unknown_reference: 422,
   agent_not_in_office: 422,
   internal_error: 500,
+  rate_limited: 429,
   api_disabled: 503,
 };
 
@@ -50,6 +52,15 @@ export function apiError(code: ApiErrorCode, message: string, field?: string): R
   return jsonResponse(API_ERROR_STATUS[code], {
     error: { code, message, ...(field === undefined ? {} : { field }) },
   });
+}
+
+/** 429 `rate_limited` avec `Retry-After` (secondes) : la limite du nombre de requêtes est atteinte. */
+export function rateLimitedResponse(retryAfterSeconds: number): Response {
+  return jsonResponse(
+    API_ERROR_STATUS.rate_limited,
+    { error: { code: "rate_limited", message: "Trop de requêtes : réessayez dans un instant." } },
+    { "Retry-After": String(retryAfterSeconds) },
+  );
 }
 
 export function organisationErrorResponse(error: OrganisationError): Response {

@@ -26,8 +26,8 @@ function stream(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
 }
 
 describe("readJsonBody", () => {
-  it("fixe le plafond à 128 Kio", () => {
-    expect(MAX_REQUEST_BODY_BYTES).toBe(128 * 1024);
+  it("fixe le plafond à 64 Kio", () => {
+    expect(MAX_REQUEST_BODY_BYTES).toBe(64 * 1024);
   });
 
   it("lit un corps JSON", async () => {
@@ -37,7 +37,7 @@ describe("readJsonBody", () => {
     });
   });
 
-  it("accepte un corps d'exactement 128 Kio", async () => {
+  it("accepte un corps d'exactement 64 Kio", async () => {
     const padding = " ".repeat(MAX_REQUEST_BODY_BYTES - 2);
     expect(await readJsonBody(post(`{}${padding}`))).toEqual({ ok: true, value: {} });
   });

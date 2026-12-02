@@ -51,7 +51,7 @@ describe("guardOptionsFor : la garde d'API suit la même règle que la source d'
 
   it("clé secrète seule sur Vercel : garde fermée (API désactivée)", () => {
     const options = guardOptionsFor({ ...SK, VERCEL: "1" });
-    expect(options).toEqual({ vercel: true, authenticated: false });
+    expect(options).toMatchObject({ vercel: true, authenticated: false });
     expect(guardRequest(request, options)?.status).toBe(503);
   });
 
@@ -61,7 +61,7 @@ describe("guardOptionsFor : la garde d'API suit la même règle que la source d'
 
   it("les deux clés : garde ouverte, l'identité de la session fait foi", () => {
     const options = guardOptionsFor({ ...SK, ...PK, VERCEL: "1" });
-    expect(options).toEqual({ vercel: true, authenticated: true });
+    expect(options).toMatchObject({ vercel: true, authenticated: true });
     expect(guardRequest(request, options)).toBeNull();
   });
 });
@@ -103,5 +103,30 @@ describe("mayClaimLegacyCompany : qui peut récupérer les données existantes",
     expect(mayClaimLegacyCompany({ OPEN_SPACE_DEV_USER_ID: "dev" })).toBe(false);
     expect(mayClaimLegacyCompany({})).toBe(false);
     expect(mayClaimLegacyCompany(SK)).toBe(false);
+  });
+});
+
+describe("guardOptionsFor : origines supplémentaires (OPEN_SPACE_ALLOWED_ORIGINS, #123)", () => {
+  it("lit une liste d'origines séparées par des virgules, normalisées", () => {
+    const options = guardOptionsFor({
+      OPEN_SPACE_ALLOWED_ORIGINS: " https://a.example , https://B.example/ ,http://localhost:3000",
+    });
+    expect(options.allowedOrigins).toEqual([
+      "https://a.example",
+      "https://b.example",
+      "http://localhost:3000",
+    ]);
+  });
+
+  it("ignore les valeurs qui ne sont pas des origines (jamais de joker)", () => {
+    const options = guardOptionsFor({
+      OPEN_SPACE_ALLOWED_ORIGINS:
+        "*, null, a.example, https://ok.example/chemin, ftp://x.example, ",
+    });
+    expect(options.allowedOrigins).toEqual(["https://ok.example"]);
+  });
+
+  it("est vide sans la variable", () => {
+    expect(guardOptionsFor({}).allowedOrigins).toEqual([]);
   });
 });

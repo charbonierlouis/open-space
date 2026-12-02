@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applySecurityHeaders,
   buildContentSecurityPolicy,
   buildSecurityHeaders,
   clerkFrontendApiHost,
+  securityOptionsFromEnv,
 } from "./security-headers";
 
 const directives = (csp: string) =>
@@ -46,24 +48,85 @@ describe("buildContentSecurityPolicy", () => {
 });
 
 describe("buildSecurityHeaders", () => {
-  it("applique CSP, nosniff et no-referrer à toutes les routes", () => {
-    const [rule] = buildSecurityHeaders({ isDev: false });
-    expect(rule!.source).toBe("/:path*");
-    const byKey = Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]));
-    expect(byKey["Content-Security-Policy"]).toBe(buildContentSecurityPolicy({ isDev: false }));
-    expect(byKey["X-Content-Type-Options"]).toBe("nosniff");
-    expect(byKey["Referrer-Policy"]).toBe("no-referrer");
+  const clerkKey = `pk_test_${Buffer.from("exemple.clerk.accounts.dev$").toString("base64")}`;
+
+  it("pose CSP, nosniff, Referrer-Policy et Permissions-Policy", () => {
+    const headers = buildSecurityHeaders({ isDev: false, production: false });
+    expect(headers["Content-Security-Policy"]).toBe(buildContentSecurityPolicy({ isDev: false }));
+    expect(headers["X-Content-Type-Options"]).toBe("nosniff");
+    expect(headers["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+    const permissions = headers["Permissions-Policy"]!;
+    for (const feature of ["camera", "microphone", "geolocation"]) {
+      expect(permissions).toContain(`${feature}=()`);
+    }
+    // `interest-cohort` est obsolète : Chrome répond « Unrecognized feature ».
+    expect(permissions).not.toContain("interest-cohort");
+  });
+
+  // Le contrôle anti-robot de Clerk (Cloudflare Turnstile) vérifie le domaine d'origine : avec
+  // « no-referrer », l'inscription échoue. Une seule valeur, avec ou sans Clerk.
+  it("envoie la même Referrer-Policy avec ou sans Clerk", () => {
+    const withClerk = buildSecurityHeaders({
+      isDev: false,
+      production: true,
+      clerkPublishableKey: clerkKey,
+    });
+    expect(withClerk["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+  });
+
+  it("n'envoie Strict-Transport-Security qu'en production", () => {
+    expect(buildSecurityHeaders({ isDev: true, production: false })).not.toHaveProperty(
+      "Strict-Transport-Security",
+    );
+    expect(
+      buildSecurityHeaders({ isDev: false, production: true })["Strict-Transport-Security"],
+    ).toBe("max-age=63072000; includeSubDomains");
   });
 });
 
-describe("Referrer-Policy avec Clerk", () => {
-  // Le contrôle anti-robot de Clerk (Cloudflare Turnstile) vérifie le domaine d'origine : avec
-  // « no-referrer », l'inscription échoue (« For your security, this request could not be completed »).
-  it("envoie l'origine aux services tiers quand Clerk est configuré", () => {
-    const key = `pk_test_${Buffer.from("exemple.clerk.accounts.dev$").toString("base64")}`;
-    const [rule] = buildSecurityHeaders({ isDev: false, clerkPublishableKey: key });
-    const byKey = Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]));
-    expect(byKey["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+describe("securityOptionsFromEnv : lu à l'exécution, pas au build", () => {
+  it("lit la clé publique Clerk et le mode dans l'environnement fourni", () => {
+    expect(
+      securityOptionsFromEnv({ NODE_ENV: "production", NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_x" }),
+    ).toEqual({ isDev: false, production: true, clerkPublishableKey: "pk_x" });
+    expect(securityOptionsFromEnv({ NODE_ENV: "development" })).toEqual({
+      isDev: true,
+      production: false,
+      clerkPublishableKey: undefined,
+    });
+  });
+});
+
+describe("applySecurityHeaders", () => {
+  it("ajoute les en-têtes à une réponse existante, sans toucher au reste", () => {
+    const response = new Response("ok", { status: 201, headers: { "x-a": "1" } });
+    const result = applySecurityHeaders(response, { isDev: false, production: true });
+    expect(result).toBe(response);
+    expect(result.status).toBe(201);
+    expect(result.headers.get("x-a")).toBe("1");
+    expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("reconstruit la réponse quand ses en-têtes sont immuables (redirection, fetch)", async () => {
+    const redirect = Response.redirect("https://exemple.test/connexion", 307);
+    expect(() => redirect.headers.set("x", "1")).toThrow();
+    const result = applySecurityHeaders(redirect, { isDev: false, production: true });
+    expect(result.status).toBe(307);
+    expect(result.headers.get("location")).toBe("https://exemple.test/connexion");
+    expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(result.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
+
+    const immutable = new Response("corps", { status: 202, statusText: "Accepted" });
+    Object.defineProperty(immutable, "headers", { value: new Headers() });
+    Object.defineProperty(immutable.headers, "set", {
+      value: () => {
+        throw new TypeError("immutable");
+      },
+    });
+    const copy = applySecurityHeaders(immutable, { isDev: false });
+    expect(copy.status).toBe(202);
+    expect(await copy.text()).toBe("corps");
+    expect(copy.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
   });
 });
 

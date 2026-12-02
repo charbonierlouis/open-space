@@ -1,5 +1,6 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { decideAccess } from "./access-decision";
+import { applySecurityHeaders, securityOptionsFromEnv } from "@/security/security-headers";
 import { chooseAuthMode } from "./auth-mode";
 
 /** Session lue par le gestionnaire : seul l'identifiant de l'utilisateur compte ici. */
@@ -42,7 +43,7 @@ export function createProxy(deps: {
         : undefined;
     };
 
-  return async (request: NextRequest, event: NextFetchEvent): Promise<Response> => {
+  const route = async (request: NextRequest, event: NextFetchEvent): Promise<Response> => {
     const mode = chooseAuthMode(deps.env);
     if (mode === "clerk") {
       return (await deps.withClerk(decide(mode))(request, event)) ?? NextResponse.next();
@@ -50,4 +51,8 @@ export function createProxy(deps: {
     const response = await decide(mode)(async () => ({ userId: null }), request);
     return response ?? NextResponse.next();
   };
+
+  /** Chaque réponse (page, redirection, API) reçoit les en-têtes de sécurité, lus à l'exécution. */
+  return async (request: NextRequest, event: NextFetchEvent): Promise<Response> =>
+    applySecurityHeaders(await route(request, event), securityOptionsFromEnv(deps.env));
 }

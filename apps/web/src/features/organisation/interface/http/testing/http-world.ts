@@ -10,6 +10,8 @@ import { FakeClock } from "@/testing/fake-clock";
 import { FakeCurrentUserProvider } from "@/testing/fake-current-user";
 import { InMemoryCompanyUnitOfWork } from "@/testing/in-memory-companies";
 import { InMemoryOrganisationStore } from "@/testing/in-memory-organisation";
+import { InMemoryRateLimiter } from "@/testing/in-memory-rate-limiter";
+import type { RateLimiter } from "../../../application/rate-limiter";
 import { SequentialIdGenerator } from "@/testing/sequential-id-generator";
 
 /** Utilisateur connecté par défaut dans le monde HTTP de test. */
@@ -27,18 +29,22 @@ export function createHttpWorld(
     vercel?: boolean;
     /** Remplace le stockage (injection de pannes). */
     store?: OrganisationStore;
+    /** Remplace le limiteur de débit (par défaut : faux en mémoire sur l'horloge du monde). */
+    rateLimiter?: RateLimiter;
   } = {},
 ) {
   const memory = new InMemoryOrganisationStore();
   const companies = new InMemoryCompanyUnitOfWork();
   const currentUser = new FakeCurrentUserProvider(DEFAULT_TEST_USER);
+  const clock = options.clock ?? new FakeClock(1_000);
   const deps: OrganisationHttpDeps = createOrganisationHttpDeps(
     {
       store: options.store ?? memory,
       companies,
       currentUser,
       ids: options.ids ?? new SequentialIdGenerator("http"),
-      clock: options.clock ?? new FakeClock(1_000),
+      clock,
+      rateLimiter: options.rateLimiter ?? new InMemoryRateLimiter(clock),
     },
     { vercel: options.vercel ?? false },
     { mayClaimLegacy: true },

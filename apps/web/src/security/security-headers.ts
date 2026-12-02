@@ -1,24 +1,27 @@
 /**
- * En-têtes de sécurité de l'app (branchés dans `next.config.ts`). Fonctions pures, testées à part.
+ * En-têtes de sécurité de l'app, posés par le proxy (`createProxy`) à chaque réponse. Fonctions
+ * pures, testées à part.
  *
- * Choix : CSP statique via `headers()` plutôt que nonce via `proxy`. Un nonce impose le rendu
- * dynamique de toutes les pages et est incompatible avec `cacheComponents` / le prérendu partiel
- * utilisés ici (doc Next 16, « Content Security Policy »). La page reste donc statique.
+ * Choix 1 : CSP statique plutôt que nonce. Un nonce impose le rendu dynamique de toutes les pages
+ * et est incompatible avec `cacheComponents` / le prérendu partiel utilisés ici (doc Next 16,
+ * « Content Security Policy »). La page reste donc statique.
+ *
+ * Choix 2 : posée par le proxy (à l'exécution) et non par `headers()` de `next.config.ts` (figé au
+ * build). Le proxy s'exécute avant le cache : le prérendu n'est pas touché, et une clé publique
+ * Clerk fournie seulement au démarrage ouvre bien la CSP à Clerk. Le proxy couvre les pages, les
+ * redirections et `/api/*` (voir son `matcher`) ; les fichiers statiques n'ont pas besoin de CSP.
  */
 
 export interface SecurityHeadersOptions {
   /** Mode développement (`next dev`). */
   isDev: boolean;
+  /** Production (`NODE_ENV=production`) : seul cas où HSTS est envoyé. */
+  production?: boolean;
   /**
    * Clé publique Clerk (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`) : quand elle est lisible, la CSP
    * s'ouvre à l'API frontale de Clerk et au contrôle anti-robot, et à rien d'autre.
    */
   clerkPublishableKey?: string;
-}
-
-export interface HeaderRule {
-  source: string;
-  headers: { key: string; value: string }[];
 }
 
 /**
@@ -76,22 +79,61 @@ export function buildContentSecurityPolicy({
     .join("; ");
 }
 
-export function buildSecurityHeaders(options: SecurityHeadersOptions): HeaderRule[] {
-  return [
-    {
-      source: "/:path*",
-      headers: [
-        { key: "Content-Security-Policy", value: buildContentSecurityPolicy(options) },
-        { key: "X-Content-Type-Options", value: "nosniff" },
-        // Avec Clerk, son contrôle anti-robot (Turnstile) vérifie le domaine d'origine : on envoie
-        // l'origine seule aux tiers (jamais le chemin). Sans Clerk : aucun référent.
-        {
-          key: "Referrer-Policy",
-          value: clerkFrontendApiHost(options.clerkPublishableKey)
-            ? "strict-origin-when-cross-origin"
-            : "no-referrer",
-        },
-      ],
-    },
-  ];
+/** Désactive les fonctionnalités du navigateur dont l'application n'a pas besoin. */
+const PERMISSIONS_POLICY = [
+  "camera=()",
+  "microphone=()",
+  "geolocation=()",
+  "payment=()",
+  "usb=()",
+].join(", ");
+
+/** Deux ans, sous-domaines compris : n'a d'effet que sur https, donc inoffensif en `next dev` http. */
+const HSTS = "max-age=63072000; includeSubDomains";
+
+export function buildSecurityHeaders(options: SecurityHeadersOptions): Record<string, string> {
+  return {
+    "Content-Security-Policy": buildContentSecurityPolicy(options),
+    "X-Content-Type-Options": "nosniff",
+    // Une seule valeur : le contrôle anti-robot de Clerk (Turnstile) vérifie le domaine d'origine
+    // (« no-referrer » casse l'inscription) ; aucun chemin n'est jamais envoyé à un tiers.
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": PERMISSIONS_POLICY,
+    ...(options.production ? { "Strict-Transport-Security": HSTS } : {}),
+  };
+}
+
+/** Options lues dans l'environnement d'exécution (pas au build : la clé Clerk peut n'arriver qu'au démarrage). */
+export function securityOptionsFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): SecurityHeadersOptions {
+  return {
+    isDev: env.NODE_ENV === "development",
+    production: env.NODE_ENV === "production",
+    clerkPublishableKey: env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+  };
+}
+
+/**
+ * Pose les en-têtes sur une réponse (page, redirection ou API) et la renvoie. Si ses en-têtes sont
+ * immuables (`Response.redirect()`, réponse issue de `fetch`), `set` lève : la réponse est alors
+ * reconstruite avec les mêmes statut, corps et en-têtes, plus ceux de sécurité.
+ */
+export function applySecurityHeaders<T extends Response>(
+  response: T,
+  options: SecurityHeadersOptions,
+): T {
+  const security = Object.entries(buildSecurityHeaders(options));
+  try {
+    for (const [name, value] of security) response.headers.set(name, value);
+    return response;
+  } catch {
+    const headers = new Headers(response.headers);
+    for (const [name, value] of security) headers.set(name, value);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    }) as T;
+  }
 }

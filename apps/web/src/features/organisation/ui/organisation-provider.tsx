@@ -31,6 +31,7 @@ import type { AgentChangeFailure } from "../application/revise-agent-from-browse
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
+import { sessionRestoredSignal } from "./session-loss";
 import { composeOrganisationSession } from "./compose-organisation-session";
 
 /**
@@ -86,6 +87,9 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void session.load();
   }, [session]);
+
+  // Session rétablie après un 401 : les lectures qui avaient échoué sont relancées, au même endroit.
+  useEffect(() => sessionRestoredSignal.subscribe(() => void session.load()), [session]);
 
   return <SessionContext value={session}>{children}</SessionContext>;
 }

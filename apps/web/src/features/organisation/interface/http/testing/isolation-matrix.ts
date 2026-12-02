@@ -1,0 +1,40 @@
+/**
+ * Matrice d'isolation (#76, #123) : chaque route de `src/app/api` et le handler qui la sert. Le
+ * test d'isolation (`isolation.test.ts`) exécute un test par ligne (401 sans session, 404 pour les
+ * données d'une autre entreprise) ; le garde-fou (`route-guard.test.ts`) exige qu'aucune route ne
+ * soit absente de cette liste. Ajouter une route = ajouter sa ligne ET son test.
+ */
+export interface IsolationMatrixEntry {
+  /** `MÉTHODE /chemin`, segments dynamiques notés `:id`. */
+  readonly route: string;
+  /** Nom du handler exporté par `handlers.ts` que la route appelle. */
+  readonly handler: string;
+}
+
+export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
+  { route: "GET /api/offices", handler: "listOffices" },
+  { route: "GET /api/offices/free-slots", handler: "listFreeSlots" },
+  { route: "POST /api/offices", handler: "createOffice" },
+  { route: "GET /api/offices/:id", handler: "getOffice" },
+  { route: "PATCH /api/offices/:id", handler: "updateOffice" },
+  { route: "DELETE /api/offices/:id", handler: "deleteOffice" },
+  { route: "GET /api/catalogue", handler: "listCatalogue" },
+  { route: "POST /api/catalogue", handler: "createCustomProfile" },
+  { route: "GET /api/agents", handler: "listAgents" },
+  { route: "POST /api/agents", handler: "createAgent" },
+  { route: "GET /api/agents/:id", handler: "getAgent" },
+  { route: "PATCH /api/agents/:id", handler: "updateAgent" },
+  { route: "DELETE /api/agents/:id", handler: "deleteAgent" },
+  { route: "GET /api/tasks", handler: "listTasks" },
+  { route: "POST /api/tasks", handler: "createTask" },
+  { route: "GET /api/tasks/:id", handler: "getTask" },
+  { route: "PATCH /api/tasks/:id", handler: "updateTask" },
+  { route: "DELETE /api/tasks/:id", handler: "deleteTask" },
+  { route: "POST /api/tasks/:id/transitions", handler: "transitionTask" },
+  { route: "POST /api/tasks/dispatch", handler: "dispatchTasks" },
+  { route: "POST /api/tasks/reconcile", handler: "reconcileTasks" },
+  { route: "GET /api/activity", handler: "listActivity" },
+  { route: "POST /api/bridge-events", handler: "relayBridgeEvent" },
+  { route: "GET /api/company", handler: "getCompany" },
+  { route: "PATCH /api/company", handler: "renameCompany" },
+];

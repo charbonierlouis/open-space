@@ -114,6 +114,15 @@ pnpm --filter @open-space/web db:seed      # 1 bureau, 3 agents ; sans effet s'i
 pnpm dev
 ```
 
+**Ordre de déploiement des migrations 0006 et 0007.** Les migrations s'appliquent à la main
+(`db:migrate`), jamais au démarrage. Appliquez 0006 **et** 0007, puis déployez aussitôt le code :
+
+- code déployé avant 0007 : `DrizzleRateLimiter.hit` lève et, le limiteur étant fermé par défaut
+  (voulu : sans compteur, pas de requête non limitée), toutes les routes répondent 500 ;
+- 0006 appliquée avant le nouveau code : l'ancien `AgentRepository.delete` comptait sur
+  `ON DELETE SET NULL` et échoue pour un agent qui a des tâches. La fenêtre entre migration et
+  déploiement n'affecte donc que le renvoi d'un agent.
+
 `db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
 pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
 
@@ -153,6 +162,13 @@ entreprise vide, et l'entreprise héritée reste disponible pour le premier vrai
 **Ne pointez jamais `DATABASE_URL` vers la base de production en local** : le mode développement
 n'a aucune authentification et y créerait des données.
 
+**Sécurité de l'API** : limitation à 120 requêtes par minute et par utilisateur (compteur dans
+Postgres, 429 avec `Retry-After`), corps limité à 64 Kio, origine des écritures vérifiée.
+`OPEN_SPACE_ALLOWED_ORIGINS` (facultative, origines `https://hôte` séparées par des virgules)
+ajoute des origines admises pour les écritures, pour un domaine personnalisé derrière un proxy qui
+réécrit `Host`. En mode `OPEN_SPACE_DEV_USER_ID`, ne jamais exposer le serveur (pas de
+`-H 0.0.0.0`, pas de tunnel). Détail : `docs/architecture.md`, « Sécurité de l'API ».
+
 **Sans clés ni utilisateur de développement** (CI, `pnpm build`), l'application ne montre aucune
 donnée : toute page renvoie vers une page « Configurez Clerk » qui explique quoi renseigner, et
 l'API répond 401. Les tests et la CI n'ont besoin d'aucune clé Clerk.
@@ -164,9 +180,10 @@ et la fenêtre de première connexion le rappellent).
 
 Après un changement de `schema.ts` : `pnpm --filter @open-space/web db:generate` produit la migration
 SQL à commiter (jamais `drizzle-kit push`, jamais de modification manuelle d'une migration).
-Exception unique : la migration `0005_companies.sql` a été complétée à la main, car c'est une
-migration de données (rattachement des données existantes à l'entreprise héritée) ; son snapshot
-reste cohérent avec `schema.ts` (`db:generate` ne produit rien).
+Exceptions : `0005_companies.sql` (migration de données : rattachement des données existantes à
+l'entreprise héritée) et `0006_composite_company_foreign_keys.sql` (ordre des contraintes et
+vérification préalable des données) ont été complétées à la main ; leurs snapshots restent
+cohérents avec `schema.ts` (`db:generate` ne produit rien).
 
 Les tests (`pnpm test`) n'ont besoin d'aucune base : PGlite (Postgres en WASM) rejoue les migrations.
 PGlite sérialisant les transactions, les verrous `SELECT … FOR UPDATE` ne se prouvent que sur un

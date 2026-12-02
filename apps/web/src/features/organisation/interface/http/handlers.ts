@@ -16,8 +16,9 @@ import {
   taskDto,
 } from "./dto";
 import type { OrganisationHttpDeps, OrganisationUseCases } from "./deps";
-import { apiError, jsonResponse, organisationErrorResponse } from "./errors";
+import { apiError, jsonResponse, organisationErrorResponse, rateLimitedResponse } from "./errors";
 import { guardRequest } from "./guards";
+import type { RateLimitClass } from "./rate-limit-policy";
 import {
   RELAYED_EVENT_TYPES,
   bridgeEventSchema,
@@ -25,6 +26,7 @@ import {
   toLifecycleEvent,
 } from "./lifecycle-event";
 import { readJsonBody } from "./read-json-body";
+import { redactSecrets, requestSecrets } from "./redact";
 import {
   DEFAULT_ACTIVITY_LIMIT,
   activityQuerySchema,
@@ -58,18 +60,28 @@ interface Session {
 
 /**
  * Enveloppe commune : garde d'accès, puis identité (sans session : 401 avant toute lecture ou
- * validation), résolution de l'entreprise de l'utilisateur, et cas d'usage liés à CETTE entreprise.
- * Les erreurs imprévues deviennent un 500 générique (journalisées).
+ * validation), limitation du nombre de requêtes de l'utilisateur (429 + `Retry-After`, avant tout
+ * accès aux données), résolution de l'entreprise, et cas d'usage liés à CETTE entreprise.
+ * `rateLimit` choisit la classe de limite (`standard` par défaut). Les erreurs imprévues deviennent
+ * un 500 générique (journalisées).
  */
 export async function handle(
   request: Request,
   deps: OrganisationHttpDeps,
   run: (cases: OrganisationUseCases, session: Session) => Promise<Response>,
+  rateLimit: RateLimitClass = "standard",
 ): Promise<Response> {
   const refused = guardRequest(request, deps.guard);
   if (refused) return refused;
   try {
     const user = await deps.currentUser.current();
+    if (user) {
+      const decision = await deps.rateLimiter.hit(
+        `${rateLimit}:${user.userId}`,
+        deps.rateLimits[rateLimit],
+      );
+      if (!decision.allowed) return rateLimitedResponse(decision.retryAfterSeconds);
+    }
     const resolved = await deps.resolveCompany.execute(user);
     if (!resolved.ok) return organisationErrorResponse(resolved.error);
     // `user` n'est pas nul ici : `resolveCompany` refuse l'absence de session.
@@ -78,9 +90,11 @@ export async function handle(
       resolved: resolved.value,
     });
   } catch (error) {
+    // Un seul texte, masqué : ni objet d'erreur (trace), ni requête, ni en-têtes.
+    const detail = error instanceof Error ? error.message : String(error);
     console.error(
       "[organisation] erreur interne :",
-      error instanceof Error ? error.message : error,
+      redactSecrets(detail, [...requestSecrets(request), ...deps.secrets]),
     );
     return apiError("internal_error", "Erreur interne du serveur.");
   }
@@ -168,13 +182,18 @@ export const listFreeSlots = (request: Request, deps: OrganisationHttpDeps) =>
   );
 
 export const createOffice = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async (cases) => {
-    const body = await validateBody(request, officeCreateSchema);
-    if (!body.ok) return body.response;
-    return respond(await cases.openOffice.execute(body.value), (office) =>
-      created(`/api/offices/${office.id}`, { office: officeDto(office) }),
-    );
-  });
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, officeCreateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.openOffice.execute(body.value), (office) =>
+        created(`/api/offices/${office.id}`, { office: officeDto(office) }),
+      );
+    },
+    "creation",
+  );
 
 export const getOffice = (
   request: Request,
@@ -225,17 +244,22 @@ export const listCatalogue = (request: Request, deps: OrganisationHttpDeps) =>
   );
 
 export const createCustomProfile = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async (cases) => {
-    const body = await validateBody(request, customProfileCreateSchema);
-    if (!body.ok) return body.response;
-    // Le schéma ne vérifie que la forme : le domaine refuse une capacité ou une rapidité inconnue.
-    const result = await cases.createCustomProfile.execute(body.value as CustomProfileDraft);
-    return respond(result, (profile) =>
-      created(`/api/catalogue/${profile.id}`, {
-        profile: profileDto(customProfileToRecruitment(profile)),
-      }),
-    );
-  });
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, customProfileCreateSchema);
+      if (!body.ok) return body.response;
+      // Le schéma ne vérifie que la forme : le domaine refuse une capacité ou une rapidité inconnue.
+      const result = await cases.createCustomProfile.execute(body.value as CustomProfileDraft);
+      return respond(result, (profile) =>
+        created(`/api/catalogue/${profile.id}`, {
+          profile: profileDto(customProfileToRecruitment(profile)),
+        }),
+      );
+    },
+    "creation",
+  );
 
 // --- Agents --------------------------------------------------------------------------------------
 
@@ -252,13 +276,18 @@ export const listAgents = (request: Request, deps: OrganisationHttpDeps) =>
   });
 
 export const createAgent = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async (cases) => {
-    const body = await validateBody(request, agentCreateSchema);
-    if (!body.ok) return body.response;
-    return respond(await cases.hireAgent.execute(body.value), (agent) =>
-      created(`/api/agents/${agent.id}`, { agent: agentDto(agent) }),
-    );
-  });
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, agentCreateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.hireAgent.execute(body.value), (agent) =>
+        created(`/api/agents/${agent.id}`, { agent: agentDto(agent) }),
+      );
+    },
+    "creation",
+  );
 
 export const getAgent = (
   request: Request,
@@ -315,13 +344,18 @@ export const listTasks = (request: Request, deps: OrganisationHttpDeps) =>
   });
 
 export const createTask = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async (cases) => {
-    const body = await validateBody(request, taskCreateSchema);
-    if (!body.ok) return body.response;
-    return respond(await cases.createTask.execute(body.value), (task) =>
-      created(`/api/tasks/${task.id}`, { task: taskDto(task) }),
-    );
-  });
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, taskCreateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.createTask.execute(body.value), (task) =>
+        created(`/api/tasks/${task.id}`, { task: taskDto(task) }),
+      );
+    },
+    "creation",
+  );
 
 export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { taskId: string }) =>
   handle(request, deps, async (cases) => {
@@ -386,26 +420,37 @@ export const transitionTask = (
  * et renvoie leurs affectations au format de `task.assign`. Route statique, avant `[taskId]`.
  */
 export const dispatchTasks = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async (cases) => {
-    const body = await validateBody(request, dispatchSchema);
-    if (!body.ok) return body.response;
-    return respond(await cases.claimTasksForDispatch.execute(body.value.capacity), (assignments) =>
-      jsonResponse(200, { assignments: assignments.map(assignmentDto) }),
-    );
-  });
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, dispatchSchema);
+      if (!body.ok) return body.response;
+      return respond(
+        await cases.claimTasksForDispatch.execute(body.value.capacity),
+        (assignments) => jsonResponse(200, { assignments: assignments.map(assignmentDto) }),
+      );
+    },
+    "polling",
+  );
 
 /**
  * `POST /api/tasks/reconcile` : le navigateur rapporte les sessions vivantes du bridge ; les tâches
  * en cours qui n'y figurent plus (délai de grâce passé) sont déclarées perdues.
  */
 export const reconcileTasks = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async (cases) => {
-    const body = await validateBody(request, reconcileSchema);
-    if (!body.ok) return body.response;
-    return respond(await cases.reconcileRunningTasks.execute(body.value), ({ lost }) =>
-      jsonResponse(200, { lost }),
-    );
-  });
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, reconcileSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.reconcileRunningTasks.execute(body.value), ({ lost }) =>
+        jsonResponse(200, { lost }),
+      );
+    },
+    "polling",
+  );
 
 // --- Journal d'activité ---------------------------------------------------------------------------
 
@@ -429,21 +474,26 @@ export const listActivity = (request: Request, deps: OrganisationHttpDeps) =>
  * produisent qu'un changement et qu'une entrée de journal.
  */
 export const relayBridgeEvent = (request: Request, deps: OrganisationHttpDeps) =>
-  handle(request, deps, async (cases) => {
-    const raw = await readJsonBody(request);
-    if (!raw.ok) return raw.response;
-    const type = eventType(raw.value);
-    if (type !== null && !RELAYED_EVENT_TYPES.has(type)) {
-      return apiError(
-        "invalid",
-        "Seuls les événements task.started, task.completed, task.failed et task.rejected sont relayés.",
-        "type",
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const raw = await readJsonBody(request);
+      if (!raw.ok) return raw.response;
+      const type = eventType(raw.value);
+      if (type !== null && !RELAYED_EVENT_TYPES.has(type)) {
+        return apiError(
+          "invalid",
+          "Seuls les événements task.started, task.completed, task.failed et task.rejected sont relayés.",
+          "type",
+        );
+      }
+      const event = validate(bridgeEventSchema, raw.value);
+      if (!event.ok) return event.response;
+      return respond(
+        await cases.applyTaskLifecycleEvent.execute(toLifecycleEvent(event.value)),
+        ({ outcome }) => jsonResponse(200, { outcome }),
       );
-    }
-    const event = validate(bridgeEventSchema, raw.value);
-    if (!event.ok) return event.response;
-    return respond(
-      await cases.applyTaskLifecycleEvent.execute(toLifecycleEvent(event.value)),
-      ({ outcome }) => jsonResponse(200, { outcome }),
-    );
-  });
+    },
+    "polling",
+  );

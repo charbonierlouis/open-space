@@ -16,6 +16,7 @@ export const TABLES = [
   "custom_profiles",
   "offices",
   "companies",
+  "rate_limit_windows",
 ] as const;
 
 /** Entreprise des tests mono-entreprise (insérée par `resetTables`, FK de toutes les données). */

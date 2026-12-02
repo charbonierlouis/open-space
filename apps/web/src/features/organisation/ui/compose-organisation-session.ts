@@ -8,13 +8,14 @@ import { ReviseAgentFromBrowser } from "../application/revise-agent-from-browser
 import { TaskCommandsFromBrowser } from "../application/task-commands-from-browser";
 import { OrganisationSession } from "../application/organisation-session";
 import { HttpOrganisationApi } from "../infrastructure/http-organisation-api";
+import { browserFetch } from "./browser-fetch";
 
 /**
  * Racine de composition côté navigateur : l'API locale par `fetch` (même origine), les cas d'usage
  * et la session. Rien n'est appelé à la construction (le rendu serveur reste possible).
  */
 export function composeOrganisationSession(): OrganisationSession {
-  const api = new HttpOrganisationApi((url, init) => fetch(url, init));
+  const api = new HttpOrganisationApi(browserFetch);
   return new OrganisationSession(
     new LoadOrganisation(api),
     new OpenOfficeFromBrowser(api),

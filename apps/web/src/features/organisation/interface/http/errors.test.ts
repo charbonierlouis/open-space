@@ -27,6 +27,7 @@ describe("table code d'erreur → statut HTTP", () => {
       unknown_reference: 422,
       agent_not_in_office: 422,
       internal_error: 500,
+      rate_limited: 429,
       api_disabled: 503,
     };
     expect(API_ERROR_STATUS).toEqual(expected);

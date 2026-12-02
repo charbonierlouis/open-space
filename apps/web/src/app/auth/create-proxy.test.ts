@@ -66,3 +66,43 @@ describe("proxy avec Clerk", () => {
     expect(response.headers.get("x-clerk-passed")).toBe("1");
   });
 });
+
+describe("en-têtes de sécurité posés par le proxy, à l'exécution", () => {
+  const clerkKey = `pk_test_${Buffer.from("exemple.clerk.accounts.dev$").toString("base64")}`;
+  const env = {
+    NODE_ENV: "production",
+    CLERK_SECRET_KEY: "sk_test_x",
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: clerkKey,
+  };
+
+  it.each([
+    ["une page", "/"],
+    ["une route d'API", "/api/company"],
+  ])("%s : CSP, nosniff, Referrer-Policy, Permissions-Policy et HSTS", async (_name, path) => {
+    const response = await createProxy({ env, withClerk: fakeClerk("user_1") })(at(path), event);
+    expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    expect(response.headers.get("Permissions-Policy")).toContain("camera=()");
+    expect(response.headers.get("Strict-Transport-Security")).toContain("max-age=");
+  });
+
+  it("la CSP suit la clé Clerk de l'environnement d'exécution", async () => {
+    const withKey = await createProxy({ env, withClerk: fakeClerk("user_1") })(at("/"), event);
+    expect(withKey.headers.get("Content-Security-Policy")).toContain(
+      "https://exemple.clerk.accounts.dev",
+    );
+    const noKey = await createProxy({ env: { NODE_ENV: "production" }, withClerk: neverClerk })(
+      at("/api/company"),
+      event,
+    );
+    expect(noKey.headers.get("Content-Security-Policy")).not.toContain("clerk");
+  });
+
+  it("les redirections portent aussi les en-têtes, et pas de HSTS hors production", async () => {
+    const redirect = await createProxy({ env: {}, withClerk: neverClerk })(at("/"), event);
+    expect(redirect.status).toBe(307);
+    expect(redirect.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(redirect.headers.get("Strict-Transport-Security")).toBeNull();
+  });
+});

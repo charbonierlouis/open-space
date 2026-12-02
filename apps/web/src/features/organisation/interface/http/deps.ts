@@ -36,7 +36,9 @@ import { ReviseTask } from "../../application/revise-task";
 import { UpdateAgent } from "../../application/update-agent";
 import { UpdateOffice } from "../../application/update-office";
 import { UpdateTask } from "../../application/update-task";
+import type { RateLimiter } from "../../application/rate-limiter";
 import type { GuardOptions } from "./guards";
+import { RATE_LIMITS, type RateLimits } from "./rate-limit-policy";
 
 /** Ports dont dépendent les cas d'usage (adapters Drizzle et Clerk en production, faux en test). */
 export interface OrganisationPorts {
@@ -47,6 +49,8 @@ export interface OrganisationPorts {
   readonly currentUser: CurrentUserProvider;
   readonly ids: IdGenerator;
   readonly clock: Clock;
+  /** Compteur de requêtes partagé entre instances (Postgres en production). */
+  readonly rateLimiter: RateLimiter;
 }
 
 /**
@@ -56,6 +60,11 @@ export interface OrganisationPorts {
 export interface OrganisationHttpDeps {
   readonly guard: GuardOptions;
   readonly currentUser: CurrentUserProvider;
+  readonly rateLimiter: RateLimiter;
+  /** Limites par classe de route (`RATE_LIMITS` par défaut). */
+  readonly rateLimits: RateLimits;
+  /** Valeurs secrètes de l'environnement, masquées des journaux (voir `redact.ts`). */
+  readonly secrets: readonly string[];
   readonly resolveCompany: ResolveCompany;
   readonly renameCompany: RenameCompany;
   /** Cas d'usage liés à l'entreprise : tout ce qu'ils lisent ou écrivent lui appartient. */
@@ -99,13 +108,17 @@ export interface OrganisationUseCases {
 }
 
 export function createOrganisationHttpDeps(
-  { store, companies, currentUser, ids, clock }: OrganisationPorts,
+  { store, companies, currentUser, ids, clock, rateLimiter }: OrganisationPorts,
   guard: GuardOptions,
   policy: ResolveCompanyPolicy,
+  options: { rateLimits?: RateLimits; secrets?: readonly string[] } = {},
 ): OrganisationHttpDeps {
   return {
     guard,
     currentUser,
+    rateLimiter,
+    rateLimits: options.rateLimits ?? RATE_LIMITS,
+    secrets: options.secrets ?? [],
     resolveCompany: new ResolveCompany(companies, ids, clock, policy),
     renameCompany: new RenameCompany(companies, clock),
     forCompany: (companyId) => createUseCases(store.forCompany(companyId), ids, clock),
