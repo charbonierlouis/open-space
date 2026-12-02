@@ -131,7 +131,7 @@ export class DrizzleOfficeRepository implements OfficeRepository {
     try {
       // SAVEPOINT : une violation d'unicité n'avorte que l'insertion, la transaction de l'appelant
       // reste utilisable (le cas d'usage traduit SlotTakenError en erreur métier et continue).
-      await this.db.transaction((nested) =>
+      const written = await this.db.transaction((nested) =>
         nested
           .insert(offices)
           .values(row)
@@ -140,8 +140,10 @@ export class DrizzleOfficeRepository implements OfficeRepository {
             set: withoutIdentity(row),
             // Jamais d'écrasement d'une ligne d'une autre entreprise.
             setWhere: eq(offices.companyId, this.companyId),
-          }),
+          })
+          .returning({ id: offices.id }),
       );
+      assertWritten(written, "bureau", office.id);
     } catch (error) {
       if (isSlotViolation(error)) throw new SlotTakenError();
       throw error;
@@ -150,6 +152,16 @@ export class DrizzleOfficeRepository implements OfficeRepository {
 
   async delete(id: Id): Promise<void> {
     await this.db.delete(offices).where(this.mine(id));
+  }
+}
+
+/**
+ * Un upsert dont la clause `setWhere` écarte la ligne (identifiant déjà pris par une autre
+ * entreprise) n'écrit rien : on le signale au lieu de l'ignorer en silence.
+ */
+function assertWritten(written: readonly unknown[], what: string, id: Id): void {
+  if (written.length === 0) {
+    throw new Error(`Écriture refusée : le ${what} ${id} appartient à une autre entreprise.`);
   }
 }
 
@@ -170,14 +182,16 @@ export class DrizzleCustomProfileRepository implements CustomProfileRepository {
 
   async save(profile: CustomProfile): Promise<void> {
     const row = { ...fromCustomProfile(profile), companyId: this.companyId };
-    await this.db
+    const written = await this.db
       .insert(customProfiles)
       .values(row)
       .onConflictDoUpdate({
         target: customProfiles.id,
         set: withoutIdentity(row),
         setWhere: eq(customProfiles.companyId, this.companyId),
-      });
+      })
+      .returning({ id: customProfiles.id });
+    assertWritten(written, "profil", profile.id);
   }
 }
 
@@ -227,14 +241,16 @@ export class DrizzleAgentRepository implements AgentRepository {
 
   async save(agent: Agent): Promise<void> {
     const row = { ...fromAgent(agent), companyId: this.companyId };
-    await this.db
+    const written = await this.db
       .insert(agents)
       .values(row)
       .onConflictDoUpdate({
         target: agents.id,
         set: withoutIdentity(row),
         setWhere: eq(agents.companyId, this.companyId),
-      });
+      })
+      .returning({ id: agents.id });
+    assertWritten(written, "agent", agent.id);
   }
 
   async delete(id: Id): Promise<void> {
@@ -324,14 +340,16 @@ export class DrizzleTaskRepository implements TaskRepository {
 
   async save(task: Task): Promise<void> {
     const row = { ...fromTask(task), companyId: this.companyId };
-    await this.db
+    const written = await this.db
       .insert(tasks)
       .values(row)
       .onConflictDoUpdate({
         target: tasks.id,
         set: withoutIdentity(row),
         setWhere: eq(tasks.companyId, this.companyId),
-      });
+      })
+      .returning({ id: tasks.id });
+    assertWritten(written, "tâche", task.id);
   }
 
   async delete(id: Id): Promise<void> {
