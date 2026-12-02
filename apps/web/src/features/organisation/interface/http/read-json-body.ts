@@ -1,11 +1,11 @@
 import { apiError } from "./errors";
 
-/** Plafond du corps : les route handlers n'ont pas la limite d'1 Mo des Server Actions. */
-export const MAX_REQUEST_BODY_BYTES = 128 * 1024;
+/** Plafond du corps (64 Kio, #123) : un prompt de 20 000 caractères y tient, même à 3 octets chacun. */
+export const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 
 export type JsonBody = { ok: true; value: unknown } | { ok: false; response: Response };
 
-const tooLarge = () => apiError("payload_too_large", "Le corps de la requête dépasse 128 Kio.");
+const tooLarge = () => apiError("payload_too_large", "Le corps de la requête dépasse 64 Kio.");
 const malformed = () => apiError("bad_request", "Corps JSON invalide.");
 
 /**
