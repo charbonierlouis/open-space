@@ -86,7 +86,6 @@ const PERMISSIONS_POLICY = [
   "geolocation=()",
   "payment=()",
   "usb=()",
-  "interest-cohort=()",
 ].join(", ");
 
 /** Deux ans, sous-domaines compris : n'a d'effet que sur https, donc inoffensif en `next dev` http. */
@@ -115,13 +114,26 @@ export function securityOptionsFromEnv(
   };
 }
 
-/** Pose les en-têtes sur une réponse (page, redirection ou API) et la renvoie. */
+/**
+ * Pose les en-têtes sur une réponse (page, redirection ou API) et la renvoie. Si ses en-têtes sont
+ * immuables (`Response.redirect()`, réponse issue de `fetch`), `set` lève : la réponse est alors
+ * reconstruite avec les mêmes statut, corps et en-têtes, plus ceux de sécurité.
+ */
 export function applySecurityHeaders<T extends Response>(
   response: T,
   options: SecurityHeadersOptions,
 ): T {
-  for (const [name, value] of Object.entries(buildSecurityHeaders(options))) {
-    response.headers.set(name, value);
+  const security = Object.entries(buildSecurityHeaders(options));
+  try {
+    for (const [name, value] of security) response.headers.set(name, value);
+    return response;
+  } catch {
+    const headers = new Headers(response.headers);
+    for (const [name, value] of security) headers.set(name, value);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    }) as T;
   }
-  return response;
 }

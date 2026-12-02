@@ -19,7 +19,9 @@ import { loadWithSessionRecovery } from "./session-recovery";
 import {
   backgroundRecoveryAction,
   createSessionLossHandler,
+  isSessionRestored,
   sessionLossSignal,
+  sessionRestoredSignal,
 } from "./session-loss";
 import {
   companyReducer,
@@ -99,6 +101,7 @@ export function CompanyProvider({
       });
       const action = backgroundRecoveryAction(recovered);
       if (action) dispatch(action);
+      else if (isSessionRestored(recovered)) sessionRestoredSignal.notify();
     });
     return sessionLossSignal.subscribe(handle);
   }, [services, clerk]);
