@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CeoOfficeExistsError,
   SlotTakenError,
   type OrganisationStore,
   type OrganisationUnitOfWork,
@@ -153,6 +154,19 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         ).rejects.toBeInstanceOf(SlotTakenError);
         await uow.run(async ({ offices }) => {
           expect(await offices.count()).toBe(1);
+        });
+      });
+
+      it("refuse un second bureau du CEO (CeoOfficeExistsError, filet d'unicité), transaction utilisable", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          await offices.save(officeFixture({ kind: "ceo" }));
+          await expect(
+            offices.save(officeFixture({ id: uid("office-2"), kind: "ceo", slot: { x: 1, y: 0 } })),
+          ).rejects.toBeInstanceOf(CeoOfficeExistsError);
+          expect(await offices.count()).toBe(1);
+          await offices.save(officeFixture({ id: uid("office-3"), slot: { x: 2, y: 0 } }));
+          expect(await offices.count()).toBe(2);
         });
       });
 

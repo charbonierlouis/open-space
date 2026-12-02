@@ -4,6 +4,7 @@ import { InMemoryCompanyUnitOfWork } from "../../../testing/in-memory-companies"
 import { InMemoryOrganisationStore } from "../../../testing/in-memory-organisation";
 import { SequentialIdGenerator } from "../../../testing/sequential-id-generator";
 import { DEFAULT_COMPANY_NAME, createLegacyCompany } from "../domain/company";
+import { CeoOfficeExistsError, type CompanyUnitOfWork } from "./ports";
 import { ResolveCompany } from "./resolve-company";
 
 function setup({ mayClaimLegacy = true } = {}) {
@@ -173,5 +174,37 @@ describe("ResolveCompany : bureau du CEO (#87)", () => {
     companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
     await resolve.execute({ userId: "user-a" });
     expect(store.forCompany("legacy").snapshot().offices).toEqual([]);
+  });
+
+  it("traduit un second bureau du CEO refusé par le dépôt (course) en conflit ceo_office_exists, sans rien écrire", async () => {
+    const { companies } = setup();
+    const failing: CompanyUnitOfWork = {
+      run: (work) =>
+        companies.run((tx) =>
+          work({
+            ...tx,
+            inCompany: (companyId) => ({
+              ...tx.inCompany(companyId),
+              offices: {
+                ...tx.inCompany(companyId).offices,
+                save: async () => {
+                  throw new CeoOfficeExistsError();
+                },
+              },
+            }),
+          }),
+        ),
+    };
+    const resolve = new ResolveCompany(
+      failing,
+      new SequentialIdGenerator("company"),
+      new FakeClock(1_000),
+      { mayClaimLegacy: true },
+    );
+    expect(await resolve.execute({ userId: "user-a" })).toMatchObject({
+      ok: false,
+      error: { code: "ceo_office_exists" },
+    });
+    expect(companies.snapshot()).toEqual([]);
   });
 });
