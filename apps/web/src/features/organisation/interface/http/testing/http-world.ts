@@ -35,7 +35,7 @@ export function createHttpWorld(
   } = {},
 ) {
   const memory = new InMemoryOrganisationStore();
-  const companies = new InMemoryCompanyUnitOfWork();
+  const companies = new InMemoryCompanyUnitOfWork(memory);
   const currentUser = new FakeCurrentUserProvider(DEFAULT_TEST_USER);
   const clock = options.clock ?? new FakeClock(1_000);
   const deps: OrganisationHttpDeps = createOrganisationHttpDeps(
