@@ -1,7 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import { agentActivity } from "../domain/activity";
 import { uniqueAgentName } from "../domain/agent-naming";
-import { ensureOfficeAcceptsHires } from "../domain/ceo";
 import { hireAgent, type Agent, type AgentDraft } from "../domain/agent";
 import { unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
@@ -36,14 +35,13 @@ export class HireAgent {
     input: HireAgentInput,
   ): Promise<Result<Agent, OrganisationError>> {
     const now = this.clock.now();
-    const hired = hireAgent({ id: this.ids.newId(), now }, input);
+    const { officeId, ...draft } = input;
+    const office = officeId === null ? null : await tx.offices.getForUpdate(officeId);
+    if (officeId !== null && !office) return unknownReference("officeId", "Bureau introuvable.");
+    const hired = hireAgent({ id: this.ids.newId(), now }, draft, office);
     if (!hired.ok) return hired;
     let agent = hired.value;
-    if (input.officeId !== null) {
-      const office = await tx.offices.getForUpdate(input.officeId);
-      if (!office) return unknownReference("officeId", "Bureau introuvable.");
-      const open = ensureOfficeAcceptsHires(office);
-      if (!open.ok) return open;
+    if (office) {
       const colleagues = await tx.agents.list({ officeId: office.id });
       const seat = ensureSeatAvailable(office, colleagues.length);
       if (!seat.ok) return seat;

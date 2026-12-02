@@ -1,9 +1,8 @@
 import type { Id } from "@open-space/shared/domain";
 import { agentActivity } from "../domain/activity";
-import { ensureAgentNotCeo } from "../domain/ceo";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
-import { ensureAgentIdle } from "../domain/staffing";
+import { ensureAgentMayBeDismissed } from "../domain/staffing";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
@@ -22,10 +21,11 @@ export class DismissAgent {
     return this.uow.run(async (tx) => {
       const agent = await tx.agents.getForUpdate(agentId);
       if (!agent) return notFound("Agent introuvable.");
-      const dismissable = ensureAgentNotCeo(agent);
+      const dismissable = ensureAgentMayBeDismissed(
+        agent,
+        await tx.tasks.countOpenByAgent(agentId),
+      );
       if (!dismissable.ok) return dismissable;
-      const idle = ensureAgentIdle(await tx.tasks.countOpenByAgent(agentId));
-      if (!idle.ok) return idle;
       await tx.agents.delete(agentId);
       await recordActivity(tx, this.ids, agentActivity("agent.dismissed", agent, this.clock.now()));
       return ok(undefined);

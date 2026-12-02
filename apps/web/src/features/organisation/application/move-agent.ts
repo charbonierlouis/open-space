@@ -1,6 +1,5 @@
 import type { Id } from "@open-space/shared/domain";
 import { agentActivity } from "../domain/activity";
-import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "../domain/ceo";
 import { moveAgent, type Agent } from "../domain/agent";
 import { notFound, unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
@@ -38,22 +37,17 @@ export class MoveAgent {
     const agent = await tx.agents.getForUpdate(agentId);
     if (!agent) return notFound("Agent introuvable.");
     if (agent.officeId === officeId) return ok(agent);
-    const movable = ensureAgentNotCeo(agent);
-    if (!movable.ok) return movable;
-    if (office) {
-      const open = ensureOfficeAcceptsHires(office);
-      if (!open.ok) return open;
-    }
+    const now = this.clock.now();
+    const moved = moveAgent(agent, office, now);
+    if (!moved.ok) return moved;
     const idle = ensureAgentIdle(await tx.tasks.countOpenByAgent(agentId));
     if (!idle.ok) return idle;
     if (office) {
       const seat = ensureSeatAvailable(office, await tx.agents.countByOffice(office.id));
       if (!seat.ok) return seat;
     }
-    const now = this.clock.now();
     const source = agent.officeId === null ? null : await tx.offices.get(agent.officeId);
-    const moved = moveAgent(agent, officeId, now);
-    await tx.agents.save(moved);
+    await tx.agents.save(moved.value);
     if (source) {
       const to = office ? `vers « ${office.name} »` : "vers aucun bureau";
       await recordActivity(tx, this.ids, agentActivity("agent.moved", agent, now, to));
@@ -61,8 +55,8 @@ export class MoveAgent {
     if (office) {
       const from = source ? `depuis « ${source.name} »` : "depuis aucun bureau";
       const at = source ? now + 1 : now;
-      await recordActivity(tx, this.ids, agentActivity("agent.moved", moved, at, from));
+      await recordActivity(tx, this.ids, agentActivity("agent.moved", moved.value, at, from));
     }
-    return ok(moved);
+    return ok(moved.value);
   }
 }

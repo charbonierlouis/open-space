@@ -2,12 +2,12 @@ import {
   MODEL_ID_PATTERN,
   TOOL_NAME_PATTERN,
   type Agent as SharedAgent,
-  type Id,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
-import { ensureAgentNotCeo } from "./ceo";
+import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
+import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
 
 export const MAX_PROMPT_LENGTH = 20_000;
@@ -208,14 +208,19 @@ export function checkAgentChanges(
 }
 
 /**
- * Recrute un agent. Tous les champs sont requis (`toolApproval` absent est refusé) ; la règle
- * d'effectif du bureau relève de `staffing`.
+ * Recrute un agent dans `office` (ou dans aucun). Tous les champs sont requis (`toolApproval`
+ * absent est refusé) ; le bureau du CEO n'accepte aucune embauche ; la règle d'effectif du bureau
+ * relève de `staffing`.
  */
 export function hireAgent(
   { id, now }: Creation,
-  input: AgentDraft & { readonly officeId: Id | null },
+  draft: AgentDraft,
+  office: Pick<Office, "id" | "kind"> | null,
 ): Result<Agent, OrganisationError> {
-  const { officeId, ...draft } = input;
+  if (office) {
+    const open = ensureOfficeAcceptsHires(office);
+    if (!open.ok) return open;
+  }
   const missing = REQUIRED_FIELDS.find((field) => draft[field] === undefined);
   if (missing) return invalid(missing, "Ce champ est requis.");
   const config = validateConfig(draft);
@@ -224,7 +229,7 @@ export function hireAgent(
     id,
     kind: "hired",
     ...(config.value as Config),
-    officeId,
+    officeId: office?.id ?? null,
     createdAt: now,
     updatedAt: now,
   });
@@ -243,7 +248,20 @@ export function updateAgent(
   return ok({ ...agent, ...config.value, updatedAt: now });
 }
 
-/** Affecte l'agent à un bureau (ou à aucun) ; effectif et tâches ouvertes : `staffing`. */
-export function moveAgent(agent: Agent, officeId: Id | null, now: number): Agent {
-  return { ...agent, officeId, updatedAt: now };
+/**
+ * Affecte l'agent à un bureau (ou à aucun) ; effectif et tâches ouvertes : `staffing`. Le CEO ne
+ * bouge pas et personne n'entre dans le bureau du CEO.
+ */
+export function moveAgent(
+  agent: Agent,
+  office: Pick<Office, "id" | "kind"> | null,
+  now: number,
+): Result<Agent, OrganisationError> {
+  const movable = ensureAgentNotCeo(agent);
+  if (!movable.ok) return movable;
+  if (office) {
+    const open = ensureOfficeAcceptsHires(office);
+    if (!open.ok) return open;
+  }
+  return ok({ ...agent, officeId: office?.id ?? null, updatedAt: now });
 }
