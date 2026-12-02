@@ -226,6 +226,24 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       });
     });
 
+    it("migration 0008 : étage plein, la migration échoue (RAISE EXCEPTION) et rien n'est modifié (#87)", async () => {
+      await withScopedDatabase("migration_0008_plein", async (scoped, db) => {
+        await scoped.query(
+          `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+           SELECT '${COMPANY}', gen_random_uuid(), 'P' || x || '_' || y, 'p', 3, x, y, 'gaming', now(), now()
+           FROM generate_series(-50, 50) AS x, generate_series(-50, 50) AS y WHERE NOT (x = 0 AND y = 0)`,
+        );
+        await expect(migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })).rejects.toThrow();
+        await expect(scoped.query("SELECT kind FROM offices")).rejects.toThrow(/kind/);
+        expect((await scoped.query("SELECT count(*)::int AS n FROM offices")).rows).toEqual([
+          { n: 10_201 },
+        ]);
+        expect((await scoped.query("SELECT count(*)::int AS n FROM agents")).rows).toEqual([
+          { n: 1 },
+        ]);
+      });
+    });
+
     it("s'arrête sans rien modifier si une ligne croise deux entreprises", async () => {
       await withScopedDatabase("migration_0006_croise", async (scoped, db) => {
         await insertTask(scoped, OTHER);

@@ -10,6 +10,7 @@ import {
 import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
 import { FakeClock } from "../../../../testing/fake-clock";
 import { describeRateLimiterContract } from "../../../../testing/rate-limiter-contract";
+import { engageCeo, openCeoOffice } from "../../domain/ceo";
 import { DrizzleRateLimiter } from "./drizzle-rate-limiter";
 import {
   DrizzleCompanyUnitOfWork,
@@ -842,6 +843,60 @@ describe("migration 0008 : bureau et agent du CEO dans chaque entreprise (#87)",
     await client.close();
   });
 
+  it("la ligne CEO migrée est celle que fonde le domaine (engageCeo, openCeoOffice) : pas de divergence", async () => {
+    const { client, db } = await before();
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const officeRow = (
+      await client.query<{
+        id: string;
+        name: string;
+        working_directory: string;
+        seats: number;
+        ambiance: string;
+      }>(
+        "SELECT id, name, working_directory, seats, ambiance FROM offices WHERE kind = 'ceo' AND company_id = $1",
+        [COMPANY_B],
+      )
+    ).rows[0]!;
+    const agentRow = (
+      await client.query<{
+        name: string;
+        role: string;
+        system_prompt: string;
+        allowed_tools: string[];
+        tool_approval: string;
+        model: string;
+        appearance: { color: string };
+        office_id: string;
+      }>(
+        "SELECT name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id FROM agents WHERE kind = 'ceo' AND company_id = $1",
+        [COMPANY_B],
+      )
+    ).rows[0]!;
+
+    const founded = openCeoOffice({ id: officeRow.id, now: 0 }, []);
+    if (!founded.ok) throw new Error(founded.error.message);
+    const ceo = engageCeo({ id: "ceo", now: 0 }, founded.value);
+    expect(officeRow).toEqual({
+      id: founded.value.id,
+      name: founded.value.name,
+      working_directory: founded.value.workingDirectory,
+      seats: founded.value.seats,
+      ambiance: founded.value.ambiance,
+    });
+    expect(agentRow).toEqual({
+      name: ceo.name,
+      role: ceo.role,
+      system_prompt: ceo.systemPrompt,
+      allowed_tools: ceo.allowedTools,
+      tool_approval: ceo.toolApproval,
+      model: ceo.model,
+      appearance: ceo.appearance,
+      office_id: founded.value.id,
+    });
+    await client.close();
+  });
+
   it("ne crée qu'un bureau et qu'un agent du CEO par entreprise (quatre entreprises, quatre bureaux)", async () => {
     const { client, db } = await before();
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
@@ -849,6 +904,33 @@ describe("migration 0008 : bureau et agent du CEO dans chaque entreprise (#87)",
     expect(
       (await client.query("SELECT count(*)::int AS n FROM agents WHERE kind = 'ceo'")).rows,
     ).toEqual([{ n: 4 }]);
+    await client.close();
+  });
+
+  it("étage plein : la migration échoue avec un message clair et rien n'est modifié (RAISE EXCEPTION)", async () => {
+    const { client, db } = await before();
+    // Entreprise D : les 10 201 cellules de l'étage (101 × 101) sont occupées, aucun emplacement libre.
+    const FULL = "00000000-0000-4000-8000-0000000000d1";
+    await client.exec(`
+      INSERT INTO companies (id, name, owner_user_id, claimed_legacy, created_at, updated_at)
+        VALUES ('${FULL}', 'D', 'u9', false, now(), now());
+      INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+      SELECT '${FULL}', gen_random_uuid(), 'P' || x || '_' || y, 'p', 3, x, y, 'gaming', now(), now()
+      FROM generate_series(-50, 50) AS x, generate_series(-50, 50) AS y;
+    `);
+    const failure = await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }).catch(
+      (error: Error & { cause?: Error }) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error & { cause?: Error }).cause?.message).toMatch(/étage plein/);
+    // Transaction annulée : ni colonne `kind`, ni bureau du CEO, ni CEO, données d'origine intactes.
+    await expect(client.query("SELECT kind FROM offices")).rejects.toThrow(/kind/);
+    await expect(client.query("SELECT kind FROM agents")).rejects.toThrow(/kind/);
+    expect((await client.query("SELECT count(*)::int AS n FROM offices")).rows).toEqual([
+      { n: 2 + 1 + 10_201 },
+    ]);
+    expect((await client.query("SELECT count(*)::int AS n FROM agents")).rows).toEqual([{ n: 1 }]);
+    expect((await client.query("SELECT id FROM tasks")).rows).toEqual([{ id: TASK }]);
     await client.close();
   });
 
