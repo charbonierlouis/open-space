@@ -71,3 +71,25 @@ describe("CreateTask", () => {
     });
   });
 });
+
+describe("CreateTask : tâche confiée au CEO (#87)", () => {
+  it("accepte une tâche attribuée au CEO dans son bureau : à faire, en attente de répartition", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-ceo", kind: "ceo", workingDirectory: "", seats: 6 })],
+      agents: [
+        agentFixture({ id: "agent-ceo", kind: "ceo", officeId: "office-ceo", allowedTools: [] }),
+      ],
+    });
+    const result = await new CreateTask(...world.deps).execute({
+      officeId: "office-ceo",
+      agentId: "agent-ceo",
+      title: "À répartir",
+      description: "",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { status: "todo", officeId: "office-ceo", agentId: "agent-ceo" },
+    });
+  });
+});

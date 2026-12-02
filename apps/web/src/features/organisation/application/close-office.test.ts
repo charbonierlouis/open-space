@@ -51,3 +51,21 @@ describe("CloseOffice", () => {
     expect(locks).toEqual(["creation", "office:office-1"]);
   });
 });
+
+describe("CloseOffice : bureau du CEO (#87)", () => {
+  it("refuse de fermer le bureau du CEO (même vide de tâches), sans rien écrire", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-ceo", kind: "ceo", workingDirectory: "", seats: 6 })],
+      agents: [
+        agentFixture({ id: "agent-ceo", kind: "ceo", officeId: "office-ceo", allowedTools: [] }),
+      ],
+    });
+    expect(await new CloseOffice(...world.deps).execute("office-ceo")).toMatchObject({
+      ok: false,
+      error: { code: "ceo_office_locked" },
+    });
+    expect(world.uow.snapshot().offices).toHaveLength(1);
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+});

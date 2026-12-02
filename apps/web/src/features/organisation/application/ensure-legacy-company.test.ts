@@ -2,16 +2,19 @@ import { describe, expect, it } from "vitest";
 import { createLegacyCompany } from "../domain/company";
 import { FakeClock } from "../../../testing/fake-clock";
 import { InMemoryCompanyUnitOfWork } from "../../../testing/in-memory-companies";
+import { InMemoryOrganisationStore } from "../../../testing/in-memory-organisation";
 import { SequentialIdGenerator } from "../../../testing/sequential-id-generator";
 import { EnsureLegacyCompany } from "./ensure-legacy-company";
 import { ResolveCompany } from "./resolve-company";
 
 function setup() {
-  const companies = new InMemoryCompanyUnitOfWork();
+  const store = new InMemoryOrganisationStore();
+  const companies = new InMemoryCompanyUnitOfWork(store);
   const ids = new SequentialIdGenerator("company");
   const clock = new FakeClock(1_000);
   return {
     companies,
+    store,
     ensure: new EnsureLegacyCompany(companies, ids, clock),
     resolve: new ResolveCompany(companies, ids, clock, { mayClaimLegacy: true }),
   };
@@ -76,5 +79,23 @@ describe("EnsureLegacyCompany", () => {
       value: { outcome: "reused", company: { id: "legacy-2" } },
     });
     expect(companies.snapshot()).toHaveLength(2);
+  });
+});
+
+describe("EnsureLegacyCompany : bureau du CEO (#87)", () => {
+  it("l'entreprise héritée créée a son bureau du CEO et son agent CEO", async () => {
+    const { store, ensure } = setup();
+    const result = await ensure.execute();
+    expect(result).toMatchObject({ ok: true, value: { outcome: "created" } });
+    const snapshot = store.forCompany("company-1").snapshot();
+    expect(snapshot.offices).toMatchObject([{ kind: "ceo" }]);
+    expect(snapshot.agents).toMatchObject([{ kind: "ceo" }]);
+  });
+
+  it("rejoué, ne crée pas un second bureau du CEO", async () => {
+    const { store, ensure } = setup();
+    await ensure.execute();
+    await ensure.execute();
+    expect(store.forCompany("company-1").snapshot().offices).toHaveLength(1);
   });
 });

@@ -149,3 +149,24 @@ describe("SeedOrganisation", () => {
     }
   });
 });
+
+describe("SeedOrganisation : bureau du CEO (#87)", () => {
+  it("sème malgré le bureau du CEO, et place « Open Space » sans toucher à son emplacement", async () => {
+    const { world, seed } = seeder();
+    await world.put({
+      offices: [
+        officeFixture({
+          id: "office-ceo",
+          kind: "ceo",
+          workingDirectory: "",
+          seats: 6,
+          slot: { x: 0, y: 0 },
+        }),
+      ],
+    });
+    expect(await seed.execute()).toEqual({ ok: true, value: { seeded: true } });
+    const { offices } = world.uow.snapshot();
+    expect(offices.map((office) => office.kind)).toEqual(["ceo", "standard"]);
+    expect(offices[1]?.slot).not.toEqual({ x: 0, y: 0 });
+  });
+});

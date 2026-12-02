@@ -129,3 +129,22 @@ describe("UpdateOffice", () => {
     });
   });
 });
+
+describe("UpdateOffice : bureau du CEO (#87)", () => {
+  it("refuse toute modification du bureau du CEO, sans rien écrire", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-ceo", kind: "ceo", workingDirectory: "", seats: 6 })],
+    });
+    for (const changes of [{ name: "Autre" }, { ambiance: "gaming" }, { seats: 4 }] as const) {
+      expect(await new UpdateOffice(...world.deps).execute("office-ceo", changes)).toMatchObject({
+        ok: false,
+        error: { code: "ceo_office_locked" },
+      });
+    }
+    expect(world.uow.snapshot().offices[0]).toMatchObject({
+      name: "Open Space",
+      ambiance: "light_wood",
+    });
+  });
+});

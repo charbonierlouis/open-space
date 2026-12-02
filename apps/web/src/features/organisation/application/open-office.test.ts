@@ -234,3 +234,34 @@ describe("OpenOffice", () => {
     });
   });
 });
+
+describe("OpenOffice : bureau du CEO (#87)", () => {
+  it("ouvre un bureau standard voisin du bureau du CEO (l'emplacement du CEO reste réservé)", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [
+        officeFixture({
+          id: "office-ceo",
+          kind: "ceo",
+          workingDirectory: "",
+          seats: 6,
+          slot: { x: 0, y: 0 },
+        }),
+      ],
+    });
+    const result = await new OpenOffice(...world.deps).execute({
+      name: "Annexe",
+      workingDirectory: "annexe",
+      seats: 4,
+    });
+    expect(result).toMatchObject({ ok: true, value: { kind: "standard", slot: { x: 0, y: -1 } } });
+    expect(
+      await new OpenOffice(...world.deps).execute({
+        name: "Autre",
+        workingDirectory: "autre",
+        seats: 4,
+        slot: { x: 0, y: 0 },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "slot_taken" } });
+  });
+});

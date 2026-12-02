@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { FakeClock } from "../../../testing/fake-clock";
 import { InMemoryCompanyUnitOfWork } from "../../../testing/in-memory-companies";
+import { InMemoryOrganisationStore } from "../../../testing/in-memory-organisation";
 import { SequentialIdGenerator } from "../../../testing/sequential-id-generator";
 import { DEFAULT_COMPANY_NAME, createLegacyCompany } from "../domain/company";
 import { ResolveCompany } from "./resolve-company";
 
 function setup({ mayClaimLegacy = true } = {}) {
-  const companies = new InMemoryCompanyUnitOfWork();
+  const store = new InMemoryOrganisationStore();
+  const companies = new InMemoryCompanyUnitOfWork(store);
   const ids = new SequentialIdGenerator("company");
   const clock = new FakeClock(1_000);
   return {
     companies,
+    store,
     resolve: new ResolveCompany(companies, ids, clock, { mayClaimLegacy }),
   };
 }
@@ -145,5 +148,30 @@ describe("ResolveCompany", () => {
         value: { outcome: "claimed_legacy", company: { id: "legacy" } },
       });
     });
+  });
+});
+
+describe("ResolveCompany : bureau du CEO (#87)", () => {
+  it("une entreprise créée a son bureau du CEO et son agent CEO", async () => {
+    const { store, resolve } = setup();
+    const result = await resolve.execute({ userId: "user-a" });
+    expect(result).toMatchObject({ ok: true, value: { outcome: "created" } });
+    const snapshot = store.forCompany("company-1").snapshot();
+    expect(snapshot.offices).toMatchObject([{ kind: "ceo" }]);
+    expect(snapshot.agents).toMatchObject([{ kind: "ceo", officeId: snapshot.offices[0]?.id }]);
+  });
+
+  it("une reconnexion n'ajoute pas un second bureau du CEO", async () => {
+    const { store, resolve } = setup();
+    await resolve.execute({ userId: "user-a" });
+    await resolve.execute({ userId: "user-a" });
+    expect(store.forCompany("company-1").snapshot().offices).toHaveLength(1);
+  });
+
+  it("le rattachement de l'entreprise héritée n'ajoute rien (elle a déjà son CEO)", async () => {
+    const { companies, store, resolve } = setup();
+    companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
+    await resolve.execute({ userId: "user-a" });
+    expect(store.forCompany("legacy").snapshot().offices).toEqual([]);
   });
 });

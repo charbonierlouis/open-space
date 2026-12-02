@@ -143,3 +143,47 @@ describe("MoveAgent", () => {
     expect(results.filter((r) => r.ok)).toHaveLength(1);
   });
 });
+
+describe("MoveAgent : CEO (#87)", () => {
+  const setupCeo = async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [
+        officeFixture(),
+        officeFixture({
+          id: "office-ceo",
+          kind: "ceo",
+          workingDirectory: "",
+          seats: 6,
+          slot: { x: 1, y: 0 },
+        }),
+      ],
+      agents: [
+        agentFixture(),
+        agentFixture({ id: "agent-ceo", kind: "ceo", officeId: "office-ceo", allowedTools: [] }),
+      ],
+    });
+    return world;
+  };
+
+  it("refuse d'envoyer un agent dans le bureau du CEO", async () => {
+    const world = await setupCeo();
+    expect(await new MoveAgent(...world.deps).execute("agent-1", "office-ceo")).toMatchObject({
+      ok: false,
+      error: { code: "ceo_office_no_hiring" },
+    });
+    expect(world.uow.snapshot().agents[0]).toMatchObject({ officeId: "office-1" });
+  });
+
+  it("refuse de déplacer le CEO, même vers aucun bureau", async () => {
+    const world = await setupCeo();
+    expect(await new MoveAgent(...world.deps).execute("agent-ceo", "office-1")).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+    expect(await new MoveAgent(...world.deps).execute("agent-ceo", null)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+  });
+});
