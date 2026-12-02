@@ -1,5 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import { agentActivity } from "../domain/activity";
+import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "../domain/ceo";
 import { moveAgent, type Agent } from "../domain/agent";
 import { notFound, unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
@@ -37,6 +38,12 @@ export class MoveAgent {
     const agent = await tx.agents.getForUpdate(agentId);
     if (!agent) return notFound("Agent introuvable.");
     if (agent.officeId === officeId) return ok(agent);
+    const movable = ensureAgentNotCeo(agent);
+    if (!movable.ok) return movable;
+    if (office) {
+      const open = ensureOfficeAcceptsHires(office);
+      if (!open.ok) return open;
+    }
     const idle = ensureAgentIdle(await tx.tasks.countOpenByAgent(agentId));
     if (!idle.ok) return idle;
     if (office) {

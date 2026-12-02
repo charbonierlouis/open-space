@@ -63,6 +63,15 @@ export class InMemoryOrganisationStore implements OrganisationStore {
     return state;
   }
 
+  /** Session de transaction sur une entreprise, validée par l'appelant (`commit`) puis libérée (`release`). */
+  begin(companyId: Id) {
+    return new Session(
+      () => this.state(companyId),
+      (next) => this.replace(companyId, next),
+      (key) => this.acquire(`${companyId}/${key}`),
+    );
+  }
+
   replace(companyId: Id, next: State): void {
     this.committed.set(companyId, next);
   }
@@ -96,12 +105,8 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
   ) {}
 
   async run<T>(work: (tx: OrganisationTransaction) => Promise<T>): Promise<T> {
-    const session = new Session(
-      () => this.store.state(this.companyId),
-      (next) => this.store.replace(this.companyId, next),
-      // Clés de verrou préfixées par l'entreprise : deux entreprises ne se bloquent jamais.
-      (key) => this.store.acquire(`${this.companyId}/${key}`),
-    );
+    // Clés de verrou préfixées par l'entreprise : deux entreprises ne se bloquent jamais.
+    const session = this.store.begin(this.companyId);
     try {
       const value = await work(session.transaction);
       session.commit();
@@ -198,6 +203,11 @@ class Session {
               other.slot.y === office.slot.y,
           );
           if (clash) throw new SlotTakenError();
+          // Comme l'index partiel `offices_single_ceo`.
+          const secondCeo =
+            office.kind === "ceo" &&
+            [...s.offices.values()].some((other) => other.id !== office.id && other.kind === "ceo");
+          if (secondCeo) throw new Error("Contrainte d'unicité : un seul bureau du CEO.");
           s.offices.set(office.id, office);
         }),
       delete: async (id) =>
@@ -229,6 +239,11 @@ class Session {
           if (agent.officeId !== null && !s.offices.has(agent.officeId)) {
             throw new Error("Clé étrangère : bureau inexistant.");
           }
+          // Comme l'index partiel `agents_single_ceo`.
+          const secondCeo =
+            agent.kind === "ceo" &&
+            [...s.agents.values()].some((other) => other.id !== agent.id && other.kind === "ceo");
+          if (secondCeo) throw new Error("Contrainte d'unicité : un seul agent CEO.");
           s.agents.set(agent.id, agent);
         }),
       delete: async (id) =>

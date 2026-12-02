@@ -2,6 +2,7 @@ import { claimLegacyCompany, createCompany, type Company } from "../domain/compa
 import { unauthenticated, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { CurrentUser } from "./current-user";
+import { FoundCompany } from "./found-company";
 import type { Clock, CompanyUnitOfWork, IdGenerator } from "./ports";
 
 /** Comment l'entreprise a été obtenue : retrouvée, créée vide, ou héritée des données d'avant les comptes. */
@@ -32,12 +33,16 @@ export interface ResolveCompanyPolicy {
  *   l'obtient, jamais deux), sinon on crée une entreprise vide.
  */
 export class ResolveCompany {
+  private readonly found: FoundCompany;
+
   constructor(
     private readonly companies: CompanyUnitOfWork,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
     private readonly policy: ResolveCompanyPolicy,
-  ) {}
+  ) {
+    this.found = new FoundCompany(ids, clock);
+  }
 
   async execute(user: CurrentUser | null): Promise<Result<ResolvedCompany, OrganisationError>> {
     if (user === null || user.userId.trim() === "") return unauthenticated();
@@ -45,25 +50,26 @@ export class ResolveCompany {
     const known = await this.companies.run(({ companies }) => companies.findByOwner(userId));
     if (known) return ok({ company: known, outcome: "existing" });
 
-    return this.companies.run(
-      async ({ companies }): Promise<Result<ResolvedCompany, OrganisationError>> => {
-        await companies.lockResolution();
-        const raced = await companies.findByOwner(userId);
-        if (raced) return ok({ company: raced, outcome: "existing" });
+    return this.companies.run(async (tx): Promise<Result<ResolvedCompany, OrganisationError>> => {
+      const { companies } = tx;
+      await companies.lockResolution();
+      const raced = await companies.findByOwner(userId);
+      if (raced) return ok({ company: raced, outcome: "existing" });
 
-        const now = this.clock.now();
-        const legacy = this.policy.mayClaimLegacy ? await companies.findUnowned() : null;
-        if (legacy) {
-          const claimed = claimLegacyCompany(legacy, userId, now);
-          if (!claimed.ok) return claimed;
-          await companies.save(claimed.value);
-          return ok({ company: claimed.value, outcome: "claimed_legacy" });
-        }
-        const created = createCompany({ id: this.ids.newId(), now }, { ownerUserId: userId });
-        if (!created.ok) return created;
-        await companies.save(created.value);
-        return ok({ company: created.value, outcome: "created" });
-      },
-    );
+      const now = this.clock.now();
+      const legacy = this.policy.mayClaimLegacy ? await companies.findUnowned() : null;
+      if (legacy) {
+        const claimed = claimLegacyCompany(legacy, userId, now);
+        if (!claimed.ok) return claimed;
+        await companies.save(claimed.value);
+        return ok({ company: claimed.value, outcome: "claimed_legacy" });
+      }
+      const created = createCompany({ id: this.ids.newId(), now }, { ownerUserId: userId });
+      if (!created.ok) return created;
+      // Entreprise, bureau du CEO et CEO : une seule transaction.
+      const founded = await this.found.executeIn(tx, created.value);
+      if (!founded.ok) return founded;
+      return ok({ company: created.value, outcome: "created" });
+    });
   }
 }

@@ -23,6 +23,11 @@ export interface CompanyUnitOfWork {
 
 export interface CompanyTransaction {
   companies: CompanyRepository;
+  /**
+   * Dépôts de bureaux et d'agents d'UNE entreprise, dans cette même transaction : la fondation d'une
+   * entreprise (`FoundCompany`) écrit l'entreprise, le bureau du CEO et le CEO tout ou rien.
+   */
+  inCompany(companyId: Id): Pick<OrganisationTransaction, "offices" | "agents">;
 }
 
 export interface CompanyRepository {

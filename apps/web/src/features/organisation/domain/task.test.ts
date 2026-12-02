@@ -40,7 +40,7 @@ const usage: TaskUsage = {
   durationMs: 100,
   numTurns: 1,
 };
-const ada = { id: "a1", officeId: "o1" };
+const ada = { id: "a1", officeId: "o1", kind: "hired" as const };
 
 const base = (override: Partial<Task> = {}): Task => ({
   id: "t1",
@@ -238,7 +238,7 @@ describe("assignTask", () => {
   });
 
   describe("l'échec de l'ancien agent ne suit pas la tâche vers un nouvel agent", () => {
-    const bob = { id: "a2", officeId: "o1" };
+    const bob = { id: "a2", officeId: "o1", kind: "hired" as const };
     const failures: Task["failure"][] = [
       { kind: "failed", reason: "max_turns", message: "trop long" },
       { kind: "lost", message: "perdue", attemptId: "att-old" },

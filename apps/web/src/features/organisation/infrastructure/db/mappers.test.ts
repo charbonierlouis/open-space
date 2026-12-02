@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fromTask, toOffice, toTask } from "./mappers";
+import { fromOffice, fromTask, toOffice, toTask } from "./mappers";
 
 const row = {
   id: "11111111-1111-4111-8111-111111111111",
+  kind: "standard",
   name: "Studio",
   workingDirectory: "apps/web",
   seats: 4,
@@ -20,6 +21,19 @@ describe("toOffice (ligne → entité)", () => {
 
   it("échoue explicitement sur une ambiance inconnue en base (pas de cast silencieux)", () => {
     expect(() => toOffice({ ...row, ambiance: "marbre" })).toThrow(/ambiance.*marbre/i);
+  });
+});
+
+describe("type du bureau (ligne ⇄ entité)", () => {
+  it("lit le type et l'écrit tel quel", () => {
+    expect(toOffice(row).kind).toBe("standard");
+    const ceo = toOffice({ ...row, kind: "ceo" });
+    expect(ceo.kind).toBe("ceo");
+    expect(fromOffice(ceo).kind).toBe("ceo");
+  });
+
+  it("échoue explicitement sur un type inconnu en base", () => {
+    expect(() => toOffice({ ...row, kind: "chef" })).toThrow(/bureau.*chef/i);
   });
 });
 

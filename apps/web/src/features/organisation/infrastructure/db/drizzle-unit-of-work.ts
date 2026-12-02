@@ -54,6 +54,15 @@ export class DrizzleCompanyUnitOfWork implements CompanyUnitOfWork {
   constructor(private readonly db: Database) {}
 
   run<T>(work: (tx: CompanyTransaction) => Promise<T>): Promise<T> {
-    return this.db.transaction((tx) => work({ companies: new DrizzleCompanyRepository(tx) }));
+    return this.db.transaction((tx) =>
+      work({
+        companies: new DrizzleCompanyRepository(tx),
+        // Même transaction : la fondation d'une entreprise écrit aussi son bureau du CEO et le CEO.
+        inCompany: (companyId) => ({
+          offices: new DrizzleOfficeRepository(tx, companyId),
+          agents: new DrizzleAgentRepository(tx, companyId),
+        }),
+      }),
+    );
   }
 }

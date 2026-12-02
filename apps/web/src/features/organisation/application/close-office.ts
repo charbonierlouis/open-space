@@ -1,5 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import { officeActivity } from "../domain/activity";
+import { ensureOfficeNotCeo } from "../domain/ceo";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { ensureOfficeCanClose } from "../domain/staffing";
@@ -24,6 +25,8 @@ export class CloseOffice {
       await tx.offices.lockCreation();
       const office = await tx.offices.getForUpdate(officeId);
       if (!office) return notFound("Bureau introuvable.");
+      const editable = ensureOfficeNotCeo(office);
+      if (!editable.ok) return editable;
       const closable = ensureOfficeCanClose({
         agents: await tx.agents.countByOffice(officeId),
         tasks: await tx.tasks.countByOffice(officeId),

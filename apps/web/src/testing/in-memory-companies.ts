@@ -1,5 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Company } from "@/features/organisation/domain/company";
+import { InMemoryOrganisationStore } from "./in-memory-organisation";
 import type {
   CompanyRepository,
   CompanyTransaction,
@@ -13,6 +14,9 @@ import type {
  * propriétaire.
  */
 export class InMemoryCompanyUnitOfWork implements CompanyUnitOfWork {
+  /** `store` : le stockage Organisation où `inCompany` écrit (bureau du CEO et CEO), validé avec l'entreprise. */
+  constructor(private readonly store = new InMemoryOrganisationStore()) {}
+
   private committed = new Map<Id, Company>();
   private resolutionTail: Promise<void> = Promise.resolve();
   /** Nombre de verrous de résolution pris (la voie rapide d'une reconnexion n'en prend aucun). */
@@ -48,11 +52,19 @@ export class InMemoryCompanyUnitOfWork implements CompanyUnitOfWork {
         draft.set(company.id, company);
       },
     };
+    const sessions: ReturnType<InMemoryOrganisationStore["begin"]>[] = [];
+    const inCompany = (companyId: Id) => {
+      const session = this.store.begin(companyId);
+      sessions.push(session);
+      return session.transaction;
+    };
     try {
-      const value = await work({ companies });
+      const value = await work({ companies, inCompany });
+      for (const session of sessions) session.commit();
       this.committed = draft;
       return value;
     } finally {
+      for (const session of sessions) session.release();
       release?.();
     }
   }

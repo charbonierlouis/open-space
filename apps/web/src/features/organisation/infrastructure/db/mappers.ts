@@ -21,8 +21,16 @@ function toAmbiance(raw: string): Ambiance {
   return raw;
 }
 
+/** Type lu en base : la contrainte CHECK le garantit ; une autre valeur est un défaut de données. */
+function toKind<T extends string>(raw: string, allowed: readonly T[], what: string): T {
+  const kind = allowed.find((candidate) => candidate === raw);
+  if (kind === undefined) throw new Error(`Type de ${what} inconnu en base : « ${raw} ».`);
+  return kind;
+}
+
 export const toOffice = (row: Row<typeof offices>): Office => ({
   id: row.id,
+  kind: toKind(row.kind, ["standard", "ceo"], "bureau"),
   name: row.name,
   workingDirectory: row.workingDirectory,
   seats: row.seats,
@@ -34,6 +42,7 @@ export const toOffice = (row: Row<typeof offices>): Office => ({
 
 export const fromOffice = (office: Office): Row<typeof offices> => ({
   id: office.id,
+  kind: office.kind,
   name: office.name,
   workingDirectory: office.workingDirectory,
   seats: office.seats,
@@ -46,6 +55,7 @@ export const fromOffice = (office: Office): Row<typeof offices> => ({
 
 export const toAgent = (row: Row<typeof agents>): Agent => ({
   id: row.id,
+  kind: toKind(row.kind, ["hired", "ceo"], "agent"),
   name: row.name,
   role: row.role,
   systemPrompt: row.systemPrompt,
