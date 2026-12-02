@@ -1,6 +1,7 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
 import { composePrompt } from "./catalogue/prompts/common";
+import { FRONTEND_LEAD_PROMPT } from "./catalogue/prompts/frontend-lead";
 import { HEAD_OF_ENGINEERING_PROMPT } from "./catalogue/prompts/head-of-engineering";
 
 export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing", "leadership"] as const;
@@ -158,6 +159,24 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
       toolApproval: "ask_always",
       model: "",
       appearance: { color: "#0f172a" },
+    },
+  },
+  {
+    id: "frontend-lead",
+    category: "development",
+    jobTitle: "Responsable des interfaces",
+    pronoun: "il",
+    description:
+      "Conçoit et construit vos interfaces : rapides, accessibles et cohérentes sur mobile comme sur ordinateur. Il suit les conventions de votre projet, vérifie son travail par des tests et explique ses choix.",
+    expectedApprovalTools: ["Edit", "Write", "Bash"],
+    draft: {
+      name: "Hugo",
+      role: "Lead front-end",
+      systemPrompt: FRONTEND_LEAD_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#1d4ed8" },
     },
   },
 ];

@@ -121,6 +121,7 @@ describe("filtres par métier", () => {
     expect(filterCards(cards, "development").map((card) => card.name)).toEqual([
       "Camille",
       "Basile",
+      "Hugo",
     ]);
     expect(filterCards(cards, "quality").map((card) => card.name)).toEqual(["Rose", "Quentin"]);
     expect(filterCards(cards, "writing").map((card) => card.name)).toEqual(["Dorothée"]);
