@@ -147,6 +147,7 @@ export const SHOP_FILTERS: readonly { readonly id: ShopFilter; readonly label: s
   { id: "writing", label: "Rédaction" },
   { id: "leadership", label: "Direction" },
   { id: "product", label: "Produit" },
+  { id: "content-creation", label: "Création de contenu" },
 ];
 
 export function filterCards(cards: readonly ShopCard[], filter: ShopFilter): ShopCard[] {
