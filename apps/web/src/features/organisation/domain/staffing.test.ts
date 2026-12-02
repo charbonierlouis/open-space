@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import {
   ensureAgentIdle,
+  ensureAgentMayBeDismissed,
+  ensureOfficeMayClose,
   ensureNoTaskEngaged,
   ensureOfficeCanClose,
   ensureSeatAvailable,
@@ -90,5 +93,43 @@ describe("freeSeats", () => {
   });
   it("ne descend jamais sous zéro (effectif excédentaire lu en base)", () => {
     expect(freeSeats({ seats: 3 }, 5)).toBe(0);
+  });
+});
+
+describe("ensureOfficeMayClose : fermer un bureau", () => {
+  const empty = { agents: 0, tasks: 0 };
+
+  it("accepte un bureau standard vide", () => {
+    expect(ensureOfficeMayClose(officeFixture(), empty).ok).toBe(true);
+  });
+  it("refuse un bureau standard qui n'est pas vide", () => {
+    expect(ensureOfficeMayClose(officeFixture(), { agents: 1, tasks: 0 })).toMatchObject({
+      ok: false,
+      error: { code: "office_not_empty" },
+    });
+  });
+  it("refuse toujours le bureau du CEO, même vide", () => {
+    expect(ensureOfficeMayClose(officeFixture({ kind: "ceo" }), empty)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_office_locked" },
+    });
+  });
+});
+
+describe("ensureAgentMayBeDismissed : renvoyer un agent", () => {
+  it("accepte un agent embauché sans tâche ouverte", () => {
+    expect(ensureAgentMayBeDismissed(agentFixture(), 0).ok).toBe(true);
+  });
+  it("refuse un agent ayant des tâches ouvertes", () => {
+    expect(ensureAgentMayBeDismissed(agentFixture(), 1)).toMatchObject({
+      ok: false,
+      error: { code: "agent_has_open_tasks" },
+    });
+  });
+  it("refuse toujours le CEO", () => {
+    expect(ensureAgentMayBeDismissed(agentFixture({ kind: "ceo" }), 0)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
   });
 });

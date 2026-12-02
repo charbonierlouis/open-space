@@ -51,7 +51,7 @@ describe("catalogue de recrutement", () => {
   it.each(RECRUITMENT_CATALOGUE.map((profile) => [profile.id, profile] as const))(
     "le profil %s passe la validation du domaine, sans rien normaliser",
     (_id, profile) => {
-      const hired = hireAgent({ id: "agent-1", now: 1 }, { ...profile.draft, officeId: null });
+      const hired = hireAgent({ id: "agent-1", now: 1 }, profile.draft, null);
       expect(hired.ok).toBe(true);
       if (!hired.ok) return;
       expect(hired.value).toMatchObject(profile.draft);
