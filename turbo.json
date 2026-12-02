@@ -10,7 +10,7 @@
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["NEXT_PUBLIC_*", "DATABASE_URL"]
+      "passThroughEnv": ["NEXT_PUBLIC_*", "DATABASE_URL", "CLERK_*", "OPEN_SPACE_DEV_USER_ID"]
     },
     "lint": {},
     "typecheck": {

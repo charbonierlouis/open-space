@@ -1,4 +1,4 @@
-import type { WelcomeMemory } from "@/features/organisation/application/welcome-memory";
+import type { WelcomeMemory } from "../features/organisation/application/welcome-memory";
 
 /** Double du port `WelcomeMemory` : identifiants d'entreprise dont l'annonce est faite. */
 export class InMemoryWelcomeMemory implements WelcomeMemory {

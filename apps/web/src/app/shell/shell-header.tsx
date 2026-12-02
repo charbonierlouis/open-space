@@ -1,11 +1,13 @@
 "use client";
 
 import { ConnectionPill } from "@/features/bridge-connection/ui/connection-pill";
+import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
+import { AccountMenuSlot } from "../auth/account-menu-slot";
 import { BuildingIcon, GearIcon } from "@/shared/ui/icons";
 import { countAgents, headerSummary, teamButtonView } from "./header-summary";
 import { TEAM_DRAWER_ID } from "./open-panel";
-import type { MouseEventHandler, Ref } from "react";
+import type { MouseEventHandler, Ref, RefObject } from "react";
 
 const surface = "bg-white shadow-[0_2px_12px_rgba(28,27,34,0.2)]";
 
@@ -21,9 +23,15 @@ export function ShellHeader({
   onOpenTeam,
   teamOpen,
   pillRef,
+  accountRef,
+  onOpenComputerSettings,
   announceConnection = true,
 }: {
   pillRef?: Ref<HTMLButtonElement>;
+  /** Bouton du menu du compte (le focus lui revient quand une fenêtre ouverte depuis le menu se ferme). */
+  accountRef: RefObject<HTMLButtonElement | null>;
+  /** « Ordinateur relié sur cet appareil : réglages » (menu du compte). */
+  onOpenComputerSettings: () => void;
   /** Le résumé « N agents » est le bouton qui ouvre le tiroir « Mon équipe ». */
   onOpenTeam: MouseEventHandler<HTMLButtonElement>;
   teamOpen: boolean;
@@ -33,6 +41,8 @@ export function ShellHeader({
   onOpenSettings: MouseEventHandler<HTMLButtonElement>;
 }) {
   const { status, agentsByOffice } = useOrganisation();
+  const { state: company } = useCompany();
+  const companyName = company.status === "ready" ? company.company.name : "Mon entreprise";
   const teamButton = teamButtonView(
     headerSummary({
       ready: status === "ready",
@@ -53,7 +63,7 @@ export function ShellHeader({
         </span>
         <span className="truncate">
           <span className="sr-only">Open Space : </span>
-          Mon entreprise
+          {companyName}
         </span>
       </h1>
 
@@ -83,6 +93,7 @@ export function ShellHeader({
         >
           <GearIcon />
         </button>
+        <AccountMenuSlot onOpenComputerSettings={onOpenComputerSettings} triggerRef={accountRef} />
       </div>
     </header>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FakeCompanyApi } from "@/testing/fake-company-api";
-import { InMemoryWelcomeMemory } from "@/testing/in-memory-welcome-memory";
+import { FakeCompanyApi } from "../../../testing/fake-company-api";
+import { InMemoryWelcomeMemory } from "../../../testing/in-memory-welcome-memory";
 import { err, ok } from "../domain/result";
 import type { CompanyOutcome } from "./company-api";
 import { LoadCompany } from "./load-company";

@@ -28,7 +28,7 @@ export interface Company {
   readonly updatedAt: number;
 }
 
-function companyName(raw: string): Result<string, OrganisationError> {
+export function companyName(raw: string): Result<string, OrganisationError> {
   const name = raw.trim();
   if (name.length < 1 || name.length > MAX_NAME_LENGTH) {
     return invalid("name", `Ce champ doit contenir de 1 à ${MAX_NAME_LENGTH} caractères.`);

@@ -3,8 +3,8 @@ import type {
   CompanyApi,
   CompanyApiFailure,
   CompanyView,
-} from "@/features/organisation/application/company-api";
-import { err, ok, type Result } from "@/features/organisation/domain/result";
+} from "../features/organisation/application/company-api";
+import { err, ok, type Result } from "../features/organisation/domain/result";
 
 /** Double du port `CompanyApi` : réponses choisies à la main, appels enregistrés dans l'ordre. */
 export class FakeCompanyApi implements CompanyApi {

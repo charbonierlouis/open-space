@@ -2099,6 +2099,27 @@ port tout de suite et le token à `paired`.
 - **Hors périmètre (#123)** : garde automatique de toutes les routes, RLS Postgres, limitation de
   débit, en-têtes ; la garde minimale (hôte local, `VERCEL`) reste en place devant l'identité.
 
+- **Garde d'API** : `guardRequest` reçoit `authenticated` (Clerk configuré, `CLERK_SECRET_KEY`) ;
+  dans ce cas l'hôte local et l'absence de Vercel ne sont plus exigés (l'identité protège ; 401 sans
+  session), les contrôles d'origine et de type de contenu des écritures restent. Sans Clerk : mode
+  développement local inchangé (403 hors hôte local, 503 sur Vercel).
+- **Interface** (`src/app/auth`, `src/proxy.ts`) : Clerk n'existe que dans cette couche de
+  présentation. `chooseAuthMode(env)` donne `clerk` (deux clés), `dev-user` (`OPEN_SPACE_DEV_USER_ID`,
+  hors production et Vercel) ou `unconfigured` ; `decideAccess` (pure) dit qui voit quelle page et
+  `createProxy` l'applique : `/api/*` n'est jamais redirigée (401 JSON par les handlers, le proxy
+  initialise seulement Clerk pour `auth()`), toute page sans session mène à `/connexion`. Choix de
+  dégradation sans clés : **page « Configurez Clerk »** (servie par `/connexion`) plutôt qu'un accès
+  ouvert, car « sans connexion on ne voit aucune donnée » doit tenir même mal configuré ; `next
+build` et la CI n'ont besoin d'aucune clé (`ClerkProvider` n'est monté que si les deux clés
+  existent, le mode est relu à chaque requête). La CSP s'ouvre à l'API frontale de Clerk (hôte lu
+  dans la clé publique) seulement quand cette clé est présente.
+- **Chargement côté navigateur** : `CompanyProvider` appelle `GET /api/company` EN PREMIER (cas
+  d'usage `LoadCompany`, port `CompanyApi`, mémoire `WelcomeMemory` sur `localStorage` par
+  entreprise) et ne monte l'application qu'ensuite ; 401 : retour à `/connexion`. `outcome`
+  `created` / `claimed_legacy` ouvre la fenêtre « Votre entreprise est prête » (renommage par
+  `RenameMyCompany`, mention que l'appairage reste propre à l'appareil). Le menu du compte
+  (`AccountMenu`, modèle de vue `accountMenuView`) est alimenté par Clerk (`ClerkAccountMenu`).
+
 ### Découpage
 
 #5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant

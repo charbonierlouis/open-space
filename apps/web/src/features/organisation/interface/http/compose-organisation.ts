@@ -38,8 +38,12 @@ export function getOrganisationDeps(): OrganisationHttpDeps {
       ids: new CryptoIdGenerator(),
       clock: new SystemClock(),
     },
-    // Fail-closed : tout déploiement Vercel désactive l'API tant que la garde n'est pas remplacée (#123).
-    { vercel: process.env.VERCEL !== undefined },
+    // Sans Clerk (fail-closed) : API réservée au poste local, désactivée sur Vercel. Avec Clerk,
+    // l'authentification protège les données : hôtes non locaux et Vercel sont admis (#76).
+    {
+      vercel: process.env.VERCEL !== undefined,
+      authenticated: chooseCurrentUserSource(process.env) === "clerk",
+    },
   );
   return deps;
 }

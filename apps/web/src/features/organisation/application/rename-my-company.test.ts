@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeCompanyApi } from "@/testing/fake-company-api";
+import { FakeCompanyApi } from "../../../testing/fake-company-api";
 import { err } from "../domain/result";
 import { RenameMyCompany } from "./rename-my-company";
 
