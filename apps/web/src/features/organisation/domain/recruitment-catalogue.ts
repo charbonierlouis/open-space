@@ -1,8 +1,9 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
 import { composePrompt } from "./catalogue/prompts/common";
+import { HEAD_OF_ENGINEERING_PROMPT } from "./catalogue/prompts/head-of-engineering";
 
-export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing"] as const;
+export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing", "leadership"] as const;
 export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
 
 /**
@@ -13,7 +14,7 @@ export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
 export interface RecruitmentProfile {
   /** Identifiant stable du profil (données versionnées : ne jamais le renommer). */
   readonly id: string;
-  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction ». */
+  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction », « Direction ». */
   readonly category: RecruitmentCategory | "custom";
   /** Profil créé par l'utilisateur (« Créé par vous »), absent du catalogue intégré. */
   readonly createdByUser?: boolean;
@@ -139,6 +140,24 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
       toolApproval: "ask_always",
       model: "",
       appearance: { color: "#84cc16" },
+    },
+  },
+  {
+    id: "head-of-engineering",
+    category: "leadership",
+    jobTitle: "Directrice technique",
+    pronoun: "elle",
+    description:
+      "Pilote la technique de votre projet : fait l'état des lieux, découpe le travail pour l'équipe, relit les changements et tranche les choix d'architecture, en expliquant toujours pourquoi.",
+    expectedApprovalTools: ["Write", "Edit", "Bash"],
+    draft: {
+      name: "Margaux",
+      role: "Head of Engineering",
+      systemPrompt: HEAD_OF_ENGINEERING_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#0f172a" },
     },
   },
 ];

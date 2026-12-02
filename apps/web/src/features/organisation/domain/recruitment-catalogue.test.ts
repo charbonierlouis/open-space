@@ -142,6 +142,7 @@ describe("métier grand public et catégorie (#45)", () => {
       "quality",
       "quality",
       "writing",
+      "leadership",
     ]);
   });
 
@@ -162,6 +163,7 @@ describe("métier grand public et catégorie (#45)", () => {
       "il",
       "elle",
       "il",
+      "elle",
       "elle",
     ]);
   });
@@ -282,7 +284,13 @@ describe("profil Head of Engineering (#90)", () => {
   it("a un prompt de métier complet, sans désigner le prochain agent", () => {
     const prompt = profile!.draft.systemPrompt;
     expect(prompt.startsWith("Tu es Margaux, Head of Engineering")).toBe(true);
-    for (const section of ["## Ce qu'on peut te demander", "## Méthode", "## Mode Plan", "## Mode Revue", "## Formats de réponse"]) {
+    for (const section of [
+      "## Ce qu'on peut te demander",
+      "## Méthode",
+      "## Mode Plan",
+      "## Mode Revue",
+      "## Formats de réponse",
+    ]) {
       expect(prompt).toContain(section);
     }
     expect(prompt).not.toMatch(/profil conseillé/i);
