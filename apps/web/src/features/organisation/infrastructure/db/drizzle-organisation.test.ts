@@ -541,3 +541,141 @@ describe("migration 0005 : entreprises, données existantes rattachées à l'ent
     await client.close();
   });
 });
+
+describe("schéma : clés étrangères composites par entreprise (#123)", () => {
+  const OFFICE_A = "00000000-0000-4000-8000-0000000000a0";
+  const OFFICE_B = "00000000-0000-4000-8000-0000000000b0";
+  const AGENT_A = "00000000-0000-4000-8000-0000000000a1";
+  const AGENT_B = "00000000-0000-4000-8000-0000000000b1";
+  const TASK = "00000000-0000-4000-8000-000000000102";
+  const query = (sql: string) => database.db.$client.query(sql);
+
+  const office = (company: string, id: string, x: number) =>
+    query(
+      `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+       VALUES ('${company}', '${id}', 'B', 'b', 3, ${x}, 0, 'light_wood', now(), now())`,
+    );
+  const agent = (company: string, id: string, officeId: string | null) =>
+    query(
+      `INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
+       VALUES ('${company}', '${id}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#112233"}', ${officeId === null ? "NULL" : `'${officeId}'`}, now(), now())`,
+    );
+  const task = (company: string, officeId: string, agentId: string | null) =>
+    query(
+      `INSERT INTO tasks (company_id, id, title, description, status, office_id, agent_id, result_truncated, created_at, updated_at)
+       VALUES ('${company}', '${TASK}', 'T', '', 'todo', '${officeId}', ${agentId === null ? "NULL" : `'${agentId}'`}, false, now(), now())`,
+    );
+
+  async function twoCompanies() {
+    await database.reset();
+    await insertCompany(database.db.$client, TEST_COMPANY_A);
+    await insertCompany(database.db.$client, TEST_COMPANY_B);
+    await office(TEST_COMPANY_A, OFFICE_A, 0);
+    await office(TEST_COMPANY_B, OFFICE_B, 0);
+    await agent(TEST_COMPANY_A, AGENT_A, OFFICE_A);
+    await agent(TEST_COMPANY_B, AGENT_B, OFFICE_B);
+  }
+
+  it("refuse un agent d'une entreprise rangé dans le bureau d'une autre", async () => {
+    await twoCompanies();
+    await expect(
+      agent(TEST_COMPANY_A, "00000000-0000-4000-8000-0000000000a2", OFFICE_B),
+    ).rejects.toThrow(/agents_company_office_fk/);
+    await expect(
+      query(`UPDATE agents SET office_id = '${OFFICE_B}' WHERE id = '${AGENT_A}'`),
+    ).rejects.toThrow(/agents_company_office_fk/);
+  });
+
+  it("refuse une tâche dont le bureau ou l'agent appartient à une autre entreprise", async () => {
+    await twoCompanies();
+    await expect(task(TEST_COMPANY_A, OFFICE_B, null)).rejects.toThrow(/tasks_company_office_fk/);
+    await expect(task(TEST_COMPANY_A, OFFICE_A, AGENT_B)).rejects.toThrow(/tasks_company_agent_fk/);
+  });
+
+  it("accepte les références de la même entreprise, et un agent ou un bureau absent (nul)", async () => {
+    await twoCompanies();
+    await agent(TEST_COMPANY_A, "00000000-0000-4000-8000-0000000000a2", null);
+    await expect(task(TEST_COMPANY_A, OFFICE_A, AGENT_A)).resolves.toBeDefined();
+  });
+
+  it("refuse de supprimer un bureau ou un agent encore référencé (restrict)", async () => {
+    await twoCompanies();
+    await task(TEST_COMPANY_A, OFFICE_A, AGENT_A);
+    await expect(query(`DELETE FROM agents WHERE id = '${AGENT_A}'`)).rejects.toThrow(
+      /tasks_company_agent_fk/,
+    );
+    await expect(query(`DELETE FROM offices WHERE id = '${OFFICE_A}'`)).rejects.toThrow(
+      /violates foreign key/,
+    );
+  });
+
+  it("congédier un agent par le dépôt vide toujours l'agent de ses tâches (elles survivent)", async () => {
+    await twoCompanies();
+    await task(TEST_COMPANY_A, OFFICE_A, AGENT_A);
+    const uow = new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_A);
+    await uow.run((tx) => tx.agents.delete(AGENT_A));
+    const { rows } = await query(`SELECT agent_id FROM tasks WHERE id = '${TASK}'`);
+    expect(rows).toEqual([{ agent_id: null }]);
+  });
+});
+
+describe("migration 0006 : clés étrangères composites sur des données existantes (#123)", () => {
+  const COMPANY = "00000000-0000-4000-8000-0000000000c1";
+  const OTHER = "00000000-0000-4000-8000-0000000000c2";
+  const OFFICE = "00000000-0000-4000-8000-000000000001";
+  const AGENT = "00000000-0000-4000-8000-0000000000a1";
+  const TASK = "00000000-0000-4000-8000-000000000102";
+
+  async function before() {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(6) });
+    await client.exec(`
+      INSERT INTO companies (id, name, owner_user_id, claimed_legacy, created_at, updated_at)
+        VALUES ('${COMPANY}', 'E', 'u1', false, now(), now()), ('${OTHER}', 'F', 'u2', false, now(), now());
+      INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+        VALUES ('${COMPANY}', '${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now());
+      INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
+        VALUES ('${COMPANY}', '${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#112233"}', '${OFFICE}', now(), now());
+    `);
+    return { client, db };
+  }
+
+  it("conserve les données cohérentes et pose les contraintes", async () => {
+    const { client, db } = await before();
+    await client.exec(`
+      INSERT INTO tasks (company_id, id, title, description, status, office_id, agent_id, result_truncated, created_at, updated_at)
+        VALUES ('${COMPANY}', '${TASK}', 'T', '', 'todo', '${OFFICE}', '${AGENT}', false, now(), now());
+    `);
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    expect((await client.query("SELECT id FROM tasks")).rows).toEqual([{ id: TASK }]);
+    expect((await client.query("SELECT id FROM agents")).rows).toEqual([{ id: AGENT }]);
+    const names = (
+      await client.query<{ conname: string }>(
+        "SELECT conname FROM pg_constraint WHERE conname IN ('agents_company_office_fk', 'tasks_company_office_fk', 'tasks_company_agent_fk', 'offices_company_id_id_unique', 'agents_company_id_id_unique')",
+      )
+    ).rows.map((row) => row.conname);
+    expect(names.sort()).toEqual([
+      "agents_company_id_id_unique",
+      "agents_company_office_fk",
+      "offices_company_id_id_unique",
+      "tasks_company_agent_fk",
+      "tasks_company_office_fk",
+    ]);
+    await client.close();
+  });
+
+  it("s'arrête avec un message clair, sans rien modifier, si une ligne croise deux entreprises", async () => {
+    const { client, db } = await before();
+    // Ligne incohérente : tâche de l'entreprise OTHER rattachée au bureau de COMPANY (autorisé avant 0006).
+    await client.exec(`
+      INSERT INTO tasks (company_id, id, title, description, status, office_id, agent_id, result_truncated, created_at, updated_at)
+        VALUES ('${OTHER}', '${TASK}', 'T', '', 'todo', '${OFFICE}', NULL, false, now(), now());
+    `);
+    await expect(migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })).rejects.toThrow(
+      /entreprises/,
+    );
+    expect((await client.query("SELECT id FROM tasks")).rows).toEqual([{ id: TASK }]);
+    await client.close();
+  });
+});

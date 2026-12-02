@@ -137,6 +137,24 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     });
   });
 
+  describe("clés étrangères composites par entreprise (#123)", () => {
+    it("Postgres refuse un agent rangé dans le bureau d'une autre entreprise", async () => {
+      await resetTables(pool);
+      await insertCompany(pool, TEST_COMPANY_A);
+      const officeB = "00000000-0000-4000-8000-0000000000b0";
+      await pool.query(
+        `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+         VALUES ('${TEST_COMPANY_ID}', '${officeB}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+      );
+      await expect(
+        pool.query(
+          `INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
+           VALUES ('${TEST_COMPANY_A}', '00000000-0000-4000-8000-0000000000a1', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#112233"}', '${officeB}', now(), now())`,
+        ),
+      ).rejects.toThrow(/agents_company_office_fk/);
+    });
+  });
+
   describeOrganisationRepositoryContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     return new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
