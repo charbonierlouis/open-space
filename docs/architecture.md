@@ -823,8 +823,9 @@ type TaskLifecycleEvent =
   ; clés `uuid` (générées par l'app, pas par la base) ; horodatages `timestamptz` (convertis en ms
   par `mappers.ts`) ; `tasks.status` en `text` + contrainte `CHECK` (`tasks_status_check`) sur les cinq
   statuts (`backlog` ajouté par la migration 0003) ; `tasks.feedback` en `text` nullable (retour de relecture) ; `agents.allowed_tools` en `text[]` ; `agents.appearance`, `tasks.failure`, `tasks.usage`
-  en `jsonb` ; clés étrangères `agents.office_id → offices` (`ON DELETE RESTRICT`),
-  `tasks.office_id → offices` (`RESTRICT`), `tasks.agent_id → agents` (`ON DELETE SET NULL`) ;
+  en `jsonb` ; clés étrangères **composites par entreprise** depuis la migration 0006 (#123) :
+  `(company_id, office_id) → offices(company_id, id)` pour `agents` et `tasks`, `(company_id, agent_id) →
+agents(company_id, id)` pour `tasks`, toutes `RESTRICT` (voir « Sécurité de l'API ») ;
   aucune clé étrangère sur `activity_entries` ; index `agents(office_id)`, `tasks(office_id,
 status)`, `tasks(agent_id)`, `activity_entries(at DESC, id DESC)` et par `office_id` / `task_id`.
   Les contraintes SQL sont un filet ; les invariants vivent dans le domaine.
@@ -923,7 +924,7 @@ d'usage si un formulaire en profite.
   d'erreur de cast), 409 `office_full` | `seats_below_headcount` | `office_not_empty` |
   `agent_has_open_tasks` | `invalid_transition` | `task_not_editable` | `task_in_progress` | `task_claimed` |
   `slot_taken`,
-  413 `payload_too_large`, 415 `unsupported_media_type`, 422 `invalid` (+ `field`) |
+  413 `payload_too_large`, 429 `rate_limited` (+ `Retry-After`), 415 `unsupported_media_type`, 422 `invalid` (+ `field`) |
   `unknown_reference` (+ `field`) | `agent_not_in_office` | `slot_not_adjacent`, 500 `internal_error` (journalisé côté
   serveur), 503 `api_disabled`. La correspondance `OrganisationError` → statut est une table
   exhaustive (`Record<OrganisationError["code"], number>`) testée.
@@ -994,7 +995,7 @@ bridge ──task.completed──▶ onglet A ──POST /api/bridge-events─�
      `Sec-Fetch-Site`, si présent, égal à `same-origin` (403 `forbidden_origin`) ;
      `Content-Type: application/json` obligatoire (415), ce qui impose un preflight CORS à toute
      origine tierce (aucun en-tête CORS n'est émis) ;
-  4. corps plafonné à `MAX_REQUEST_BODY_BYTES` = 128 Kio, lu en flux avec compteur (413 dès le
+  4. corps plafonné à `MAX_REQUEST_BODY_BYTES` = 64 Kio (#123), lu en flux avec compteur (413 dès le
      dépassement, `Content-Length` vérifié d'abord) : les route handlers n'ont pas la limite d'1 Mo
      des Server Actions.
 - **Écoute locale** : `next dev` et `next start` écoutent par défaut sur `0.0.0.0` (doc Next 16,
@@ -2096,8 +2097,8 @@ port tout de suite et le token à `paired`.
   de `@clerk/nextjs/server` est injectée par `compose-organisation.ts`), `StaticCurrentUserProvider`
   (`OPEN_SPACE_DEV_USER_ID`, hors production et hors Vercel) et `NoSessionCurrentUserProvider`
   (défaut sans `CLERK_SECRET_KEY` : tout répond 401, la CI n'a besoin d'aucune clé).
-- **Hors périmètre (#123)** : garde automatique de toutes les routes, RLS Postgres, limitation de
-  débit, en-têtes ; la garde minimale (hôte local, `VERCEL`) reste en place devant l'identité.
+- **Traité par #123** : garde automatique des routes, composites par entreprise, RLS (décision),
+  limitation de débit, CSRF, en-têtes : voir « Sécurité de l'API (#123) ».
 
 - **Garde d'API** : `guardRequest` reçoit `authenticated` (Clerk configuré, `CLERK_SECRET_KEY`) ;
   dans ce cas l'hôte local et l'absence de Vercel ne sont plus exigés (l'identité protège ; 401 sans
@@ -2119,6 +2120,116 @@ build` et la CI n'ont besoin d'aucune clé (`ClerkProvider` n'est monté que si 
   `created` / `claimed_legacy` ouvre la fenêtre « Votre entreprise est prête » (renommage par
   `RenameMyCompany`, mention que l'appairage reste propre à l'appareil). Le menu du compte
   (`AccountMenu`, modèle de vue `accountMenuView`) est alimenté par Clerk (`ClerkAccountMenu`).
+
+### Sécurité de l'API (#123)
+
+**Modèle de menace.** Plusieurs personnes (l'utilisateur et ses proches, MVP privé) partagent la
+même base et le même déploiement Vercel. Adversaires pris en compte : (1) un utilisateur connecté
+qui devine ou fournit à la main l'identifiant d'une ressource d'une autre entreprise ; (2) un site
+tiers qui fait émettre une requête par le navigateur d'un utilisateur connecté (CSRF) ; (3) un client
+authentifié ou non qui sature l'API ; (4) une fuite de secret par les erreurs renvoyées ou les
+journaux ; (5) un poste du réseau local qui se fait passer pour `localhost` en mode développement.
+Hors périmètre : un opérateur de la base ou du déploiement (il lit tout), un compte Clerk compromis,
+la sécurité du poste de l'utilisateur et du bridge (voir ses propres règles).
+
+**Garanties (et ce qui les prouve).**
+
+| Garantie                                                                                                                 | Où elle vit                                                                             | Preuve                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aucune route sans identité, garde d'accès, limitation et entreprise : tout passe par `handle()`                          | `handlers.ts`                                                                           | `route-guard.test.ts` parcourt `app/api/**/route.ts` ; échoue sur une route non protégée ou absente de la matrice (démontré sur de fausses routes) |
+| Une ressource d'une autre entreprise est introuvable (404, jamais 403) ; sans session, 401                               | dépôts filtrés par `company_id` (un seul endroit), `ResolveCompany`                     | `isolation.test.ts` (une ligne par route, matrice dans `testing/isolation-matrix.ts`) + contrats des dépôts sur PGlite et Postgres                 |
+| Une ligne ne peut pas croiser deux entreprises, même par un bug applicatif                                               | clés composites `(company_id, office_id)` et `(company_id, agent_id)`, migration `0006` | `drizzle-organisation.test.ts` (agent ou tâche d'une entreprise vers le bureau ou l'agent d'une autre refusés par Postgres)                        |
+| Au plus 120 requêtes par minute et par utilisateur ; dispatch, reconcile et relais plus larges ; créations plus strictes | `RateLimiter` (port), `DrizzleRateLimiter`, `rate-limit-policy.ts`                      | `rate-limit.test.ts`, contrat du limiteur (faux, PGlite, Postgres réel)                                                                            |
+| Corps plafonné à 64 Kio (413), JSON strict (clé inconnue : 400), `application/json` exigé (415)                          | `read-json-body.ts`, `schemas.ts`, `guards.ts`                                          | `write-routes.test.ts` : chaque route d'écriture                                                                                                   |
+| Écritures : origine vérifiée (CSRF)                                                                                      | `guards.ts`                                                                             | `guards.test.ts`                                                                                                                                   |
+| Pas de secret dans les erreurs renvoyées ni les journaux                                                                 | `handle()` (500 générique), `redact.ts`                                                 | `secrets.test.ts`                                                                                                                                  |
+
+**Limitation de débit.** Les fonctions Vercel ne partagent pas leur mémoire : le compteur est dans
+Postgres (table `rate_limit_windows`, migration `0007`), en **fenêtre fixe** d'une minute (un
+`INSERT … ON CONFLICT DO UPDATE … WHERE count < limite RETURNING` : un seul aller-retour, exact sous
+concurrence, et un refus n'écrit plus). Compromis assumé : une fenêtre fixe tolère jusqu'à 2 × la
+limite autour d'un changement de fenêtre ; la fenêtre glissante n'apporterait rien à un MVP privé.
+Le nettoyage des fenêtres expirées est borné (50 lignes, `FOR UPDATE SKIP LOCKED`) et déclenché par
+la création d'une fenêtre, c'est-à-dire une fois par clé et par minute au plus. Un compteur par
+**classe de route** et par utilisateur (`standard:<userId>`, `polling:<userId>`, `creation:<userId>`) :
+`standard` 120/min (tout le reste), `polling` 600/min (`dispatch`, `reconcile`, relais des
+événements du bridge : un onglet appelle toutes les 30 s et à chaque événement), `creation` 30/min
+(bureau, agent, tâche, profil). 429 `rate_limited` avec `Retry-After` (secondes jusqu'à la fenêtre
+suivante, au moins 1), même forme d'erreur `{ error: { code, message } }`. La limitation passe
+APRÈS l'identité (pas de DB pour un 401) et AVANT la résolution de l'entreprise. **Pas de limite par
+adresse IP** : il n'existe aucune route publique (tout est 401 sans session, avant tout accès à la
+base) ; en ajouter une imposerait une clé IP (`x-forwarded-for` est posé par Vercel mais falsifiable
+ailleurs). Si le limiteur tombe en panne, la requête échoue en 500 (fermé par défaut ; la base est de
+toute façon indispensable).
+
+**RLS Postgres : décision, ne pas l'implémenter pour le MVP privé.** Étudié : `set_config(
+'app.company_id', …, true)` dans chaque transaction (déjà centralisées dans
+`DrizzleOrganisationUnitOfWork`) et une politique `company_id = current_setting('app.company_id')`
+par table. Raisons du refus : (1) une politique ne protège que si le rôle de l'application n'est ni
+propriétaire des tables ni `BYPASSRLS` (ou si `FORCE ROW LEVEL SECURITY`) ; sur les bases hébergées (Neon, Vercel Postgres) le rôle
+par défaut est propriétaire des tables et, selon l'hébergeur, contourne la RLS, et un rôle restreint
+demande une configuration hors migrations (rôles, mots de passe, deux chaînes de connexion), donc
+non prouvable par les tests ni par la CI (PGlite tourne en superutilisateur) : ce serait une fausse
+assurance ; (2) la résolution du compte (`companies` par `owner_user_id`, entreprise héritée) lit
+hors de toute entreprise et exigerait des exceptions ; (3) la défense en profondeur est déjà
+assurée à deux niveaux vérifiés : filtrage dans l'unique couche des dépôts, prouvé par la matrice
+d'isolation et par les contrats sur Postgres, et clés composites qui interdisent à une ligne de
+référencer une autre entreprise. **À rouvrir** si l'accès s'ouvre à des inconnus (inscription
+publique) ou si une requête SQL brute apparaît hors des dépôts. Mise en oeuvre alors : rôle
+applicatif dédié sans `BYPASSRLS`, `FORCE ROW LEVEL SECURITY`, `set_config(…, true)` en première
+instruction de chaque `run`, et un test d'intégration Postgres qui échoue sans `set_config`.
+
+**Clés composites.** `agents(company_id, id)` et `offices(company_id, id)` sont uniques (cibles des
+clés) ; `agents.office_id`, `tasks.office_id` et `tasks.agent_id` référencent désormais
+`(company_id, …)`. `ON DELETE SET NULL` ne peut pas s'appliquer à une clé composite (il vide aussi
+`company_id`, `NOT NULL`) : `RESTRICT` partout, et `AgentRepository.delete` vide d'abord
+`tasks.agent_id` (les tâches survivent). Migration `0006` sûre sur données existantes : elle compte
+d'abord les lignes qui croisent deux entreprises et s'arrête avec un message clair (rien n'est
+modifié) ; avant #76 il n'y avait qu'une entreprise, donc aucune ligne incohérente n'est attendue.
+Écrite à la main pour l'ordre (cibles d'abord) et la vérification ; `db:generate` ne produit rien
+ensuite.
+
+**CSRF.** Défense en couches : cookies Clerk `SameSite` ; `Content-Type: application/json`
+obligatoire (415 : impose un preflight CORS à toute origine tierce, et aucun en-tête CORS n'est
+émis) ; `Sec-Fetch-Site` doit valoir `same-origin` s'il est présent ; `Origin`, s'il est présent,
+doit avoir l'hôte de la requête (`Host`) ou figurer dans `OPEN_SPACE_ALLOWED_ORIGINS` (liste
+d'origines `https://hôte[:port]`, pour un domaine personnalisé derrière un proxy qui réécrit
+`Host` ; jamais de joker). En mode Clerk (cookie), une écriture sans `Origin` ni `Sec-Fetch-Site` est
+refusée : un navigateur envoie toujours l'un des deux. Le schéma (http/https) n'est pas comparé :
+derrière un proxy TLS, l'URL vue par Next peut être en `http`.
+
+**Mode développement et en-tête `Host`.** Sans Clerk (`OPEN_SPACE_DEV_USER_ID`), l'API n'est admise
+que si `Host` est local. Limite : côté route handler, l'adresse du client n'est pas connue (pas de
+`request.ip` dans Next 16) et les en-têtes `X-Forwarded-For`, `X-Real-IP`, `Forwarded` et
+`X-Forwarded-Host` sont falsifiables. Ils servent donc uniquement de durcissement : sans Clerk, une
+requête qui annonce par eux un client ou un hôte non local est refusée (tunnel ou proxy local qui
+réécrit `Host`). La vraie protection est l'écoute en boucle locale (`next dev -H localhost`,
+`next start -H 127.0.0.1`) : un poste du réseau ne peut pas joindre le serveur. Ne pas lancer
+`next dev` avec `-H 0.0.0.0` ni exposer le port par un tunnel avec ce mode. Ce mode n'existe ni en
+production ni sur Vercel, et ces en-têtes ne sont pas examinés en mode Clerk (Vercel les pose
+lui-même ; l'identité fait foi).
+
+**Effets de bord des `GET`.** Tout `GET` authentifié passe par `handle()`, donc résout l'entreprise
+de l'utilisateur : la première requête d'un compte crée (ou rattache, pour l'entreprise héritée)
+son entreprise, même si elle vient d'une navigation depuis un autre site. Conservé : l'entreprise
+est toujours celle de la session de la victime, vide, sans donnée ni identifiant contrôlé par
+l'attaquant (aucun gain), et séparer « lecture » de « création » compliquerait le chargement
+initial (`GET /api/company` en premier). Le rattachement de l'entreprise héritée au premier compte
+reste, lui, protégé par la consigne de se connecter soi-même en premier (README).
+
+**Secrets.** Les erreurs imprévues renvoient toujours le même 500 `internal_error` (« Erreur interne
+du serveur. »), jamais le message de l'exception. Le journal reçoit le seul message, masqué
+(`redact.ts`) : valeur et jeton des en-têtes `Authorization`, `Proxy-Authorization`, `X-Api-Key`,
+cookies, et valeurs de l'environnement dont le nom indique un secret (`CLERK_SECRET_KEY`,
+`DATABASE_URL` et son mot de passe, `*_TOKEN`…). Ni l'objet d'erreur (trace), ni la requête, ni les
+en-têtes ne sont journalisés. Les messages de validation ne citent jamais la valeur reçue.
+
+**Limites connues.** Les en-têtes de sécurité du navigateur (CSP, HSTS, `Permissions-Policy`) et la
+gestion du 401 côté UI relèvent de la couche présentation (`src/proxy.ts`, `next.config.ts`,
+`src/app/auth`). Les textes venant du bridge restent affichés en texte brut. La limitation est par
+utilisateur : un utilisateur légitime qui boucle sur ses propres requêtes se limite lui-même.
+Le contrôle d'origine ne remplace pas une authentification : un client non navigateur muni d'un
+cookie valide peut écrire (il est alors l'utilisateur).
 
 ### Découpage
 
