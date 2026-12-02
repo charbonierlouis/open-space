@@ -15,6 +15,7 @@ describe("DTO JSON", () => {
   it("expose un bureau avec horodatages en ms", () => {
     expect(officeDto(officeFixture({ createdAt: 5, updatedAt: 9 }))).toEqual({
       id: "office-1",
+      kind: "standard",
       name: "Open Space",
       workingDirectory: "open-space",
       seats: 3,
@@ -33,6 +34,7 @@ describe("DTO JSON", () => {
   it("expose un agent (outils copiés, apparence)", () => {
     expect(agentDto(agentFixture())).toEqual({
       id: "agent-1",
+      kind: "hired",
       name: "Ada",
       role: "Développeuse",
       systemPrompt: "Tu es Ada.",

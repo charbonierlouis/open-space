@@ -4,6 +4,7 @@ import type {
   IdGenerator,
   OrganisationStore,
 } from "@/features/organisation/application/ports";
+import { engageCeo, openCeoOffice } from "@/features/organisation/domain/ceo";
 import { createCompany } from "@/features/organisation/domain/company";
 import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "../deps";
 import { FakeClock } from "@/testing/fake-clock";
@@ -66,6 +67,27 @@ export function createHttpWorld(
         companyIds.set(userId, id);
       }
       return id;
+    },
+    /**
+     * Installe le bureau du CEO et le CEO dans l'entreprise d'un utilisateur (ce que fait `FoundCompany`
+     * à la création : le monde HTTP n'y passe pas pour garder les compteurs d'identifiants).
+     */
+    async seedCeo(
+      userId: string = DEFAULT_TEST_USER,
+      ids: { office: Id; agent: Id } = {
+        office: "30000000-0000-4000-8000-000000000001",
+        agent: "30000000-0000-4000-8000-000000000002",
+      },
+    ) {
+      const uow = memory.forCompany(this.companyIdOf(userId));
+      return uow.run(async (tx) => {
+        const office = openCeoOffice({ id: ids.office, now: 1 }, await tx.offices.list());
+        if (!office.ok) throw new Error(office.error.message);
+        await tx.offices.save(office.value);
+        const agent = engageCeo({ id: ids.agent, now: 1 }, office.value);
+        await tx.agents.save(agent);
+        return { office: office.value, agent };
+      });
     },
     /** Unité de travail de l'entreprise d'un utilisateur : semis et assertions directs. */
     uowFor(userId: string = DEFAULT_TEST_USER) {
