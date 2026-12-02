@@ -13,21 +13,26 @@ import {
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
 
 describe("catalogue de recrutement", () => {
-  it("propose les 7 profils prévus, dans l'ordre", () => {
+  it("propose les 12 profils prévus, dans l'ordre", () => {
     expect(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.role)).toEqual([
-      "Développeur front",
-      "Développeur back",
-      "Reviewer",
+      "Développeuse front-end",
+      "Développeur back-end",
+      "Code reviewer",
       "Testeur QA",
-      "Rédacteur doc",
+      "Rédactrice technique",
       "Head of Engineering",
       "Lead front-end",
+      "Lead back-end",
+      "Security code reviewer",
+      "Ingénieur DevOps (CI/CD)",
+      "Architecte logiciel",
+      "Experte bases de données",
     ]);
   });
 
   it("donne à chaque profil un identifiant stable, unique et lisible", () => {
     const ids = RECRUITMENT_CATALOGUE.map((profile) => profile.id);
-    expect(new Set(ids).size).toBe(7);
+    expect(new Set(ids).size).toBe(12);
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 
@@ -59,9 +64,9 @@ describe("catalogue de recrutement", () => {
 
   it("donne des noms et des couleurs distincts, et différents de ceux du seed", () => {
     const colors = RECRUITMENT_CATALOGUE.map((profile) => profile.draft.appearance.color);
-    expect(new Set(colors).size).toBe(7);
+    expect(new Set(colors).size).toBe(12);
     for (const color of colors) expect(SEED_COLORS).not.toContain(color);
-    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(7);
+    expect(new Set(RECRUITMENT_CATALOGUE.map((profile) => profile.draft.name)).size).toBe(12);
   });
 
   it("ne laisse aucun outil hors lecture seule en exécution automatique", () => {
@@ -145,6 +150,11 @@ describe("métier grand public et catégorie (#45)", () => {
       "writing",
       "leadership",
       "development",
+      "development",
+      "quality",
+      "development",
+      "leadership",
+      "development",
     ]);
   });
 
@@ -152,8 +162,8 @@ describe("métier grand public et catégorie (#45)", () => {
     expect(byId("frontend-developer").jobTitle).toBe("Développeuse de sites et d'applis");
     expect(byId("backend-developer").jobTitle).toBe("Développeur des coulisses");
     expect(byId("reviewer").jobTitle).toBe("Relectrice de code");
-    expect(byId("qa-tester").jobTitle).toBe("Testeur d'applis");
-    expect(byId("documentation-writer").jobTitle).toBe("Rédactrice de documentation");
+    expect(byId("qa-tester").jobTitle).toBe("Testeur qualité");
+    expect(byId("documentation-writer").jobTitle).toBe("Rédactrice technique");
     for (const profile of RECRUITMENT_CATALOGUE) {
       expect(profile.jobTitle).not.toMatch(/\b(front|back|QA|reviewer|doc)\b/i);
     }
@@ -168,6 +178,11 @@ describe("métier grand public et catégorie (#45)", () => {
       "elle",
       "elle",
       "il",
+      "elle",
+      "elle",
+      "il",
+      "il",
+      "elle",
     ]);
   });
 
@@ -337,5 +352,54 @@ describe("profil Lead front-end (#91)", () => {
       expect(prompt).toContain(part);
     }
     expect(prompt).not.toMatch(/profil conseillé/i);
+  });
+});
+
+describe("agents tech (#93 à #102)", () => {
+  const cases = [
+    { id: "backend-lead", issue: 93, category: "development", jobTitle: "Responsable des coulisses", pronoun: "elle", name: "Nadia", role: "Lead back-end", color: "#7c3aed", approval: ["Edit", "Write", "Bash"] },
+    { id: "frontend-developer", issue: 94, category: "development", jobTitle: "Développeuse de sites et d'applis", pronoun: "elle", name: "Camille", role: "Développeuse front-end", color: "#3b82f6", approval: ["Edit", "Write", "Bash"] },
+    { id: "backend-developer", issue: 95, category: "development", jobTitle: "Développeur des coulisses", pronoun: "il", name: "Basile", role: "Développeur back-end", color: "#8b5cf6", approval: ["Edit", "Write", "Bash"] },
+    { id: "reviewer", issue: 96, category: "quality", jobTitle: "Relectrice de code", pronoun: "elle", name: "Rose", role: "Code reviewer", color: "#f59e0b", approval: ["Bash"] },
+    { id: "security-reviewer", issue: 97, category: "quality", jobTitle: "Experte en sécurité du code", pronoun: "elle", name: "Sofia", role: "Security code reviewer", color: "#dc2626", approval: ["Bash"] },
+    { id: "devops-engineer", issue: 98, category: "development", jobTitle: "Expert mise en ligne et automatisation", pronoun: "il", name: "Diego", role: "Ingénieur DevOps (CI/CD)", color: "#ea580c", approval: ["Edit", "Write", "Bash"] },
+    { id: "qa-tester", issue: 99, category: "quality", jobTitle: "Testeur qualité", pronoun: "il", name: "Quentin", role: "Testeur QA", color: "#ec4899", approval: ["Bash", "Write", "Edit"] },
+    { id: "software-architect", issue: 100, category: "leadership", jobTitle: "Architecte de vos logiciels", pronoun: "il", name: "Arthur", role: "Architecte logiciel", color: "#0e7490", approval: ["Write", "Edit", "Bash"] },
+    { id: "database-expert", issue: 101, category: "development", jobTitle: "Experte de vos données", pronoun: "elle", name: "Inès", role: "Experte bases de données", color: "#059669", approval: ["Edit", "Write", "Bash"] },
+    { id: "documentation-writer", issue: 102, category: "writing", jobTitle: "Rédactrice technique", pronoun: "elle", name: "Dorothée", role: "Rédactrice technique", color: "#84cc16", approval: ["Write", "Edit", "Bash"] },
+  ] as const;
+
+  it.each(cases)("$id (#$issue) a son identité, ses outils et son prompt complet", (expected) => {
+    const profile = findRecruitmentProfile(expected.id);
+    expect(profile).toBeDefined();
+    expect(profile).toMatchObject({
+      category: expected.category,
+      jobTitle: expected.jobTitle,
+      pronoun: expected.pronoun,
+    });
+    expect([...profile!.expectedApprovalTools]).toEqual([...expected.approval]);
+    expect(profile!.draft).toMatchObject({
+      name: expected.name,
+      role: expected.role,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: expected.color },
+    });
+    expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
+    expect(profile!.draft.systemPrompt.startsWith(`Tu es ${expected.name},`)).toBe(true);
+    expect(profile!.draft.systemPrompt.length).toBeGreaterThan(2500);
+  });
+
+  it("les relecteurs ne prévoient aucun outil d'écriture", () => {
+    for (const id of ["reviewer", "security-reviewer"]) {
+      expect(findRecruitmentProfile(id)!.expectedApprovalTools).not.toContain("Edit");
+      expect(findRecruitmentProfile(id)!.expectedApprovalTools).not.toContain("Write");
+    }
+  });
+
+  it("aucun prompt ne désigne un autre agent", () => {
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      expect(profile.draft.systemPrompt).not.toMatch(/relectrice sécurité|profil conseillé|confiable à un développeur/i);
+    }
   });
 });
