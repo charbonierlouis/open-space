@@ -9,7 +9,9 @@ import { ResolveCompany } from "./resolve-company";
 async function setup() {
   const companies = new InMemoryCompanyUnitOfWork();
   const clock = new FakeClock(1_000);
-  const resolve = new ResolveCompany(companies, new SequentialIdGenerator("company"), clock);
+  const resolve = new ResolveCompany(companies, new SequentialIdGenerator("company"), clock, {
+    mayClaimLegacy: true,
+  });
   const first = await resolve.execute({ userId: "user-a" });
   if (!first.ok) throw new Error("résolution refusée");
   clock.advance(500);

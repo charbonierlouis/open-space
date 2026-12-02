@@ -12,6 +12,16 @@ export interface ResolvedCompany {
   readonly outcome: CompanyOutcome;
 }
 
+/** Politique de résolution, fournie par la racine de composition selon la source d'identité. */
+export interface ResolveCompanyPolicy {
+  /**
+   * L'entreprise héritée (données d'avant les comptes) peut-elle être rattachée à ce compte ?
+   * Vrai pour les vrais comptes Clerk ; faux pour l'utilisateur de développement, qui reçoit sa
+   * propre entreprise et laisse l'héritage au premier vrai compte.
+   */
+  readonly mayClaimLegacy: boolean;
+}
+
 /**
  * Cas d'usage : l'entreprise de l'utilisateur courant. Reçoit l'identité (`null` : pas de session,
  * `unauthenticated`).
@@ -26,6 +36,7 @@ export class ResolveCompany {
     private readonly companies: CompanyUnitOfWork,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
+    private readonly policy: ResolveCompanyPolicy,
   ) {}
 
   async execute(user: CurrentUser | null): Promise<Result<ResolvedCompany, OrganisationError>> {
@@ -41,7 +52,7 @@ export class ResolveCompany {
         if (raced) return ok({ company: raced, outcome: "existing" });
 
         const now = this.clock.now();
-        const legacy = await companies.findUnowned();
+        const legacy = this.policy.mayClaimLegacy ? await companies.findUnowned() : null;
         if (legacy) {
           const claimed = claimLegacyCompany(legacy, userId, now);
           if (!claimed.ok) return claimed;

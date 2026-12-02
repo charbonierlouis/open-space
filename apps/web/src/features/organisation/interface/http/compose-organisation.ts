@@ -18,7 +18,11 @@ import {
 } from "../../infrastructure/db/drizzle-unit-of-work";
 import { CryptoIdGenerator } from "../../infrastructure/system/crypto-id-generator";
 import { SystemClock } from "../../infrastructure/system/system-clock";
-import { chooseCurrentUserSource, guardOptionsFor } from "./current-user-source";
+import {
+  chooseCurrentUserSource,
+  guardOptionsFor,
+  mayClaimLegacyCompany,
+} from "./current-user-source";
 import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "./deps";
 
 /**
@@ -41,6 +45,8 @@ export function getOrganisationDeps(): OrganisationHttpDeps {
     // Sans Clerk (fail-closed) : API réservée au poste local, désactivée sur Vercel. Avec Clerk,
     // l'authentification protège les données : hôtes non locaux et Vercel sont admis (#76).
     guardOptionsFor(process.env),
+    // L'utilisateur de développement ne capte pas les données existantes (réservées au premier compte Clerk).
+    { mayClaimLegacy: mayClaimLegacyCompany(process.env) },
   );
   return deps;
 }

@@ -35,3 +35,11 @@ export function guardOptionsFor(env: Readonly<Record<string, string | undefined>
     authenticated: chooseCurrentUserSource(env) === "clerk",
   };
 }
+
+/**
+ * Les données existantes (entreprise héritée) ne vont qu'à un vrai compte Clerk : l'utilisateur de
+ * développement reçoit sa propre entreprise (voir `ResolveCompanyPolicy`).
+ */
+export function mayClaimLegacyCompany(env: Readonly<Record<string, string | undefined>>): boolean {
+  return chooseCurrentUserSource(env) === "clerk";
+}

@@ -29,7 +29,7 @@ import type {
   OrganisationUnitOfWork,
 } from "../../application/ports";
 import { RenameCompany } from "../../application/rename-company";
-import { ResolveCompany } from "../../application/resolve-company";
+import { ResolveCompany, type ResolveCompanyPolicy } from "../../application/resolve-company";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { ReviseAgent } from "../../application/revise-agent";
 import { ReviseTask } from "../../application/revise-task";
@@ -101,11 +101,12 @@ export interface OrganisationUseCases {
 export function createOrganisationHttpDeps(
   { store, companies, currentUser, ids, clock }: OrganisationPorts,
   guard: GuardOptions,
+  policy: ResolveCompanyPolicy,
 ): OrganisationHttpDeps {
   return {
     guard,
     currentUser,
-    resolveCompany: new ResolveCompany(companies, ids, clock),
+    resolveCompany: new ResolveCompany(companies, ids, clock, policy),
     renameCompany: new RenameCompany(companies, clock),
     forCompany: (companyId) => createUseCases(store.forCompany(companyId), ids, clock),
   };

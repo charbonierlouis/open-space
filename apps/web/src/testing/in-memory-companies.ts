@@ -25,6 +25,7 @@ export class InMemoryCompanyUnitOfWork implements CompanyUnitOfWork {
       get: async (id) => draft.get(id) ?? null,
       findByOwner: async (userId) =>
         [...draft.values()].find((c) => c.ownerUserId === userId) ?? null,
+      count: async () => draft.size,
       findUnowned: async () => [...draft.values()].find((c) => c.ownerUserId === null) ?? null,
       lockResolution: async () => {
         if (release) return;

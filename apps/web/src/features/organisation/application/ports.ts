@@ -29,6 +29,8 @@ export interface CompanyRepository {
   get(id: Id): Promise<Company | null>;
   /** L'entreprise d'un utilisateur (au plus une : contrainte d'unicité). */
   findByOwner(userId: string): Promise<Company | null>;
+  /** Nombre total d'entreprises (héritée comprise). */
+  count(): Promise<number>;
   /** L'entreprise héritée, sans propriétaire (au plus une : contrainte d'unicité). */
   findUnowned(): Promise<Company | null>;
   /**

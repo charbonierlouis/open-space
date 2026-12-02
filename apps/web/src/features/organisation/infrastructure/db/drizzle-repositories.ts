@@ -418,6 +418,11 @@ export class DrizzleCompanyRepository implements CompanyRepository {
     return row ? toCompany(row) : null;
   }
 
+  async count(): Promise<number> {
+    const [row] = await this.db.select({ value: count() }).from(companies);
+    return row?.value ?? 0;
+  }
+
   async findUnowned(): Promise<Company | null> {
     const [row] = await this.db.select().from(companies).where(isNull(companies.ownerUserId));
     return row ? toCompany(row) : null;

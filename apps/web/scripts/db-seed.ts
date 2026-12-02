@@ -37,7 +37,15 @@ async function main(): Promise<number> {
       console.error(`db:seed : échec (${legacy.error.code}) : ${legacy.error.message}`);
       return 1;
     }
-    const uow = new DrizzleOrganisationUnitOfWork(db, legacy.value.company.id);
+    const legacyCompany = legacy.value.company;
+    if (legacyCompany === null) {
+      console.log(
+        "db:seed : toutes les entreprises ont déjà un propriétaire, aucune entreprise héritée créée " +
+          "et rien à semer (les nouveaux comptes démarrent avec une entreprise vide).",
+      );
+      return 0;
+    }
+    const uow = new DrizzleOrganisationUnitOfWork(db, legacyCompany.id);
     const seed = new SeedOrganisation(
       uow,
       new OpenOffice(uow, ids, clock),

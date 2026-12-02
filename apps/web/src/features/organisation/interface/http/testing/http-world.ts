@@ -41,6 +41,7 @@ export function createHttpWorld(
       clock: options.clock ?? new FakeClock(1_000),
     },
     { vercel: options.vercel ?? false },
+    { mayClaimLegacy: true },
   );
   const companyIds = new Map<string, Id>();
   return {

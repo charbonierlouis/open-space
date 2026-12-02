@@ -179,7 +179,7 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         const ids = new CryptoIdGenerator();
         const clock = new SystemClock();
         await new EnsureLegacyCompany(companies, ids, clock).execute();
-        const resolve = new ResolveCompany(companies, ids, clock);
+        const resolve = new ResolveCompany(companies, ids, clock, { mayClaimLegacy: true });
         const results = await Promise.all(
           ["user-a", "user-b", "user-c"].map((userId) => resolve.execute({ userId })),
         );
@@ -199,6 +199,7 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
           new DrizzleCompanyUnitOfWork(drizzle(pool)),
           new CryptoIdGenerator(),
           new SystemClock(),
+          { mayClaimLegacy: true },
         );
         const [a, b] = await Promise.all([
           resolve.execute({ userId: "user-a" }),
