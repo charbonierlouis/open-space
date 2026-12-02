@@ -1,6 +1,10 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
 import { FRONTEND_LEAD_PROMPT } from "./catalogue/prompts/frontend-lead";
+import { HEAD_OF_PRODUCT_PROMPT } from "./catalogue/prompts/head-of-product";
+import { PRODUCT_MANAGER_PROMPT } from "./catalogue/prompts/product-manager";
+import { PRODUCT_OWNER_PROMPT } from "./catalogue/prompts/product-owner";
+import { UX_UI_DESIGNER_PROMPT } from "./catalogue/prompts/ux-ui-designer";
 import { BACKEND_DEVELOPER_PROMPT } from "./catalogue/prompts/backend-developer";
 import { BACKEND_LEAD_PROMPT } from "./catalogue/prompts/backend-lead";
 import { DATABASE_EXPERT_PROMPT } from "./catalogue/prompts/database-expert";
@@ -13,7 +17,13 @@ import { SECURITY_REVIEWER_PROMPT } from "./catalogue/prompts/security-reviewer"
 import { SOFTWARE_ARCHITECT_PROMPT } from "./catalogue/prompts/software-architect";
 import { HEAD_OF_ENGINEERING_PROMPT } from "./catalogue/prompts/head-of-engineering";
 
-export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing", "leadership"] as const;
+export const RECRUITMENT_CATEGORIES = [
+  "development",
+  "quality",
+  "writing",
+  "leadership",
+  "product",
+] as const;
 export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
 
 /**
@@ -24,7 +34,7 @@ export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
 export interface RecruitmentProfile {
   /** Identifiant stable du profil (données versionnées : ne jamais le renommer). */
   readonly id: string;
-  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction », « Direction ». */
+  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction », « Direction », « Produit ». */
   readonly category: RecruitmentCategory | "custom";
   /** Profil créé par l'utilisateur (« Créé par vous »), absent du catalogue intégré. */
   readonly createdByUser?: boolean;
@@ -266,6 +276,78 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
       toolApproval: "ask_always",
       model: "",
       appearance: { color: "#059669" },
+    },
+  },
+  {
+    id: "head-of-product",
+    category: "product",
+    jobTitle: "Directrice produit",
+    pronoun: "elle",
+    description:
+      "Donne un cap à votre produit : pour qui, quel problème, quelles priorités. Elle construit la roadmap, choisit les bons indicateurs et tranche quand tout semble urgent, en expliquant toujours pourquoi.",
+    expectedApprovalTools: ["Write", "Edit"],
+    draft: {
+      name: "Victoire",
+      role: "Head of Product",
+      systemPrompt: HEAD_OF_PRODUCT_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#be185d" },
+    },
+  },
+  {
+    id: "product-manager",
+    category: "product",
+    jobTitle: "Chef de produit",
+    pronoun: "il",
+    description:
+      "Transforme une idée floue en un projet clair : il comprend le vrai problème, compare les solutions, définit ce qu'est un succès et écrit une spécification que l'équipe peut construire sans deviner.",
+    expectedApprovalTools: ["Write", "Edit"],
+    draft: {
+      name: "Lucas",
+      role: "Product Manager",
+      systemPrompt: PRODUCT_MANAGER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#db2777" },
+    },
+  },
+  {
+    id: "product-owner",
+    category: "product",
+    jobTitle: "Responsable du backlog",
+    pronoun: "elle",
+    description:
+      "Découpe vos projets en petites tâches claires, prêtes à confier à l'équipe, avec pour chacune ce qui prouvera qu'elle est terminée. Elle ordonne le travail et vérifie que ce qui est livré correspond à ce qui était demandé.",
+    expectedApprovalTools: ["Write", "Edit"],
+    draft: {
+      name: "Chloé",
+      role: "Product Owner",
+      systemPrompt: PRODUCT_OWNER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#e11d48" },
+    },
+  },
+  {
+    id: "ux-ui-designer",
+    category: "product",
+    jobTitle: "Designer d'expérience et d'interface",
+    pronoun: "il",
+    description:
+      "Rend votre produit simple et agréable : il dessine les parcours, crée des maquettes cliquables, harmonise votre design et repère ce qui fait trébucher vos utilisateurs, accessibilité comprise.",
+    expectedApprovalTools: ["Write", "Edit"],
+    draft: {
+      name: "Maël",
+      role: "Designer UX/UI",
+      systemPrompt: UX_UI_DESIGNER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#ca8a04" },
     },
   },
 ];
