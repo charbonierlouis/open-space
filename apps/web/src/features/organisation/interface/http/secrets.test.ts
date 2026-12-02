@@ -64,7 +64,7 @@ describe("erreur interne : réponse au client", () => {
 });
 
 describe("erreur interne : journal", () => {
-  const logged = (spy: ReturnType<typeof vi.spyOn>) =>
+  const logged = (spy: { mock: { calls: unknown[][] } }) =>
     JSON.stringify(spy.mock.calls.map((call) => call.map((arg) => String(arg))));
 
   it("journalise l'incident (utile au diagnostic) mais masque en-têtes d'authentification, cookies et clés", async () => {

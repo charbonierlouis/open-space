@@ -63,6 +63,8 @@ export interface OrganisationHttpDeps {
   readonly rateLimiter: RateLimiter;
   /** Limites par classe de route (`RATE_LIMITS` par défaut). */
   readonly rateLimits: RateLimits;
+  /** Valeurs secrètes de l'environnement, masquées des journaux (voir `redact.ts`). */
+  readonly secrets: readonly string[];
   readonly resolveCompany: ResolveCompany;
   readonly renameCompany: RenameCompany;
   /** Cas d'usage liés à l'entreprise : tout ce qu'ils lisent ou écrivent lui appartient. */
@@ -109,13 +111,14 @@ export function createOrganisationHttpDeps(
   { store, companies, currentUser, ids, clock, rateLimiter }: OrganisationPorts,
   guard: GuardOptions,
   policy: ResolveCompanyPolicy,
-  rateLimits: RateLimits = RATE_LIMITS,
+  options: { rateLimits?: RateLimits; secrets?: readonly string[] } = {},
 ): OrganisationHttpDeps {
   return {
     guard,
     currentUser,
     rateLimiter,
-    rateLimits,
+    rateLimits: options.rateLimits ?? RATE_LIMITS,
+    secrets: options.secrets ?? [],
     resolveCompany: new ResolveCompany(companies, ids, clock, policy),
     renameCompany: new RenameCompany(companies, clock),
     forCompany: (companyId) => createUseCases(store.forCompany(companyId), ids, clock),

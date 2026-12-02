@@ -26,6 +26,7 @@ import {
   guardOptionsFor,
   mayClaimLegacyCompany,
 } from "./current-user-source";
+import { sensitiveEnvValues } from "./redact";
 import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "./deps";
 
 /**
@@ -52,6 +53,7 @@ export function getOrganisationDeps(): OrganisationHttpDeps {
     guardOptionsFor(process.env),
     // L'utilisateur de développement ne capte pas les données existantes (réservées au premier compte Clerk).
     { mayClaimLegacy: mayClaimLegacyCompany(process.env) },
+    { secrets: sensitiveEnvValues(process.env) },
   );
   return deps;
 }

@@ -26,6 +26,7 @@ import {
   toLifecycleEvent,
 } from "./lifecycle-event";
 import { readJsonBody } from "./read-json-body";
+import { redactSecrets, requestSecrets } from "./redact";
 import {
   DEFAULT_ACTIVITY_LIMIT,
   activityQuerySchema,
@@ -89,9 +90,11 @@ export async function handle(
       resolved: resolved.value,
     });
   } catch (error) {
+    // Un seul texte, masqué : ni objet d'erreur (trace), ni requête, ni en-têtes.
+    const detail = error instanceof Error ? error.message : String(error);
     console.error(
       "[organisation] erreur interne :",
-      error instanceof Error ? error.message : error,
+      redactSecrets(detail, [...requestSecrets(request), ...deps.secrets]),
     );
     return apiError("internal_error", "Erreur interne du serveur.");
   }
