@@ -121,6 +121,7 @@ export const COLOR_NAMES: Readonly<Record<string, string>> = {
   "#6366f1": "Indigo",
   "#78716c": "Pierre",
   "#0f172a": "Nuit",
+  "#1d4ed8": "Outremer",
 };
 
 export interface ColorChoice {
