@@ -203,6 +203,7 @@ export class FakeOrganisationApi implements OrganisationApi {
     void _requested;
     const office: Office = {
       id: `office-${this.offices.length + 1}`,
+      kind: "standard",
       ...fields,
       slot: slot.value,
       ambiance: ambiance !== undefined && isAmbiance(ambiance) ? ambiance : DEFAULT_AMBIANCE,
@@ -281,6 +282,7 @@ export class FakeOrganisationApi implements OrganisationApi {
       name,
       allowedTools: [...request.allowedTools],
       id: `agent-${this.agents.length + 1}`,
+      kind: "hired",
       createdAt: 1,
       updatedAt: 1,
     };
