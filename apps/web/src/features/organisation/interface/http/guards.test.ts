@@ -133,3 +133,57 @@ describe("guardRequest : type de contenu", () => {
     expect(response?.headers.get("cache-control")).toBe("no-store");
   });
 });
+
+describe("guardRequest : authentification en place (Clerk configuré)", () => {
+  const authenticated = { vercel: false, authenticated: true };
+
+  it("laisse passer un hôte non local : l'authentification protège l'API", () => {
+    const response = guardRequest(
+      request("GET", { host: "open-space.example.com" }, "https://open-space.example.com/api/x"),
+      authenticated,
+    );
+    expect(response).toBeNull();
+  });
+
+  it("laisse passer un déploiement Vercel : l'API n'y est plus désactivée", () => {
+    const response = guardRequest(request("GET", { host: "app.vercel.app" }), {
+      vercel: true,
+      authenticated: true,
+    });
+    expect(response).toBeNull();
+  });
+
+  it("sans Clerk, hôte non local et Vercel restent refusés (mode développement local)", () => {
+    expect(
+      guardRequest(request("GET", { host: "open-space.example.com" }), {
+        vercel: false,
+        authenticated: false,
+      })?.status,
+    ).toBe(403);
+    expect(
+      guardRequest(request("GET", { host: "localhost:3000" }), {
+        vercel: true,
+        authenticated: false,
+      })?.status,
+    ).toBe(503);
+  });
+
+  it("garde la protection des écritures : origine étrangère et type de contenu", async () => {
+    const host = "open-space.example.com";
+    const crossSite = guardRequest(
+      request("POST", { host, origin: "https://evil.example", "content-type": "application/json" }),
+      authenticated,
+    );
+    expect(await codeOf(crossSite)).toBe("forbidden_origin");
+    const notJson = guardRequest(
+      request("POST", { host, origin: `https://${host}`, "content-type": "text/plain" }),
+      authenticated,
+    );
+    expect(await codeOf(notJson)).toBe("unsupported_media_type");
+    const fine = guardRequest(
+      request("POST", { host, origin: `https://${host}`, "content-type": "application/json" }),
+      authenticated,
+    );
+    expect(fine).toBeNull();
+  });
+});
