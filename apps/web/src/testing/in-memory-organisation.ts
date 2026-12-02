@@ -5,6 +5,7 @@ import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
 import {
+  CeoOfficeExistsError,
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
@@ -207,7 +208,7 @@ class Session {
           const secondCeo =
             office.kind === "ceo" &&
             [...s.offices.values()].some((other) => other.id !== office.id && other.kind === "ceo");
-          if (secondCeo) throw new Error("Contrainte d'unicité : un seul bureau du CEO.");
+          if (secondCeo) throw new CeoOfficeExistsError();
           s.offices.set(office.id, office);
         }),
       delete: async (id) =>
