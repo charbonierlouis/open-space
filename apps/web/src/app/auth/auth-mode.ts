@@ -17,7 +17,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 export function chooseAuthMode(env: Env): AuthMode {
   const source = chooseCurrentUserSource(env);
   if (source === "dev-user") return "dev-user";
-  if (source === "clerk" && env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) return "clerk";
+  if (source === "clerk") return "clerk";
   return "unconfigured";
 }
 
