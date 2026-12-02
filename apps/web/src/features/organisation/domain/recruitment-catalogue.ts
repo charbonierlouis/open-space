@@ -5,6 +5,14 @@ import { HEAD_OF_PRODUCT_PROMPT } from "./catalogue/prompts/head-of-product";
 import { PRODUCT_MANAGER_PROMPT } from "./catalogue/prompts/product-manager";
 import { PRODUCT_OWNER_PROMPT } from "./catalogue/prompts/product-owner";
 import { UX_UI_DESIGNER_PROMPT } from "./catalogue/prompts/ux-ui-designer";
+import { CHANNEL_STRATEGIST_PROMPT } from "./catalogue/prompts/channel-strategist";
+import { TREND_SCOUT_PROMPT } from "./catalogue/prompts/trend-scout";
+import { YOUTUBE_SCRIPTWRITER_PROMPT } from "./catalogue/prompts/youtube-scriptwriter";
+import { SHORT_FORM_SCRIPTWRITER_PROMPT } from "./catalogue/prompts/short-form-scriptwriter";
+import { PACKAGING_EXPERT_PROMPT } from "./catalogue/prompts/packaging-expert";
+import { COMMUNITY_MANAGER_PROMPT } from "./catalogue/prompts/community-manager";
+import { EDITING_ASSISTANT_PROMPT } from "./catalogue/prompts/editing-assistant";
+import { PARTNERSHIPS_MANAGER_PROMPT } from "./catalogue/prompts/partnerships-manager";
 import { BACKEND_DEVELOPER_PROMPT } from "./catalogue/prompts/backend-developer";
 import { BACKEND_LEAD_PROMPT } from "./catalogue/prompts/backend-lead";
 import { DATABASE_EXPERT_PROMPT } from "./catalogue/prompts/database-expert";
@@ -23,6 +31,7 @@ export const RECRUITMENT_CATEGORIES = [
   "writing",
   "leadership",
   "product",
+  "content-creation",
 ] as const;
 export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
 
@@ -34,7 +43,8 @@ export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
 export interface RecruitmentProfile {
   /** Identifiant stable du profil (données versionnées : ne jamais le renommer). */
   readonly id: string;
-  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction », « Direction », « Produit ». */
+  /** Métier de la boutique (filtres) : « Développement », « Qualité », « Rédaction », « Direction », « Produit »,
+   * « Création de contenu ». */
   readonly category: RecruitmentCategory | "custom";
   /** Profil créé par l'utilisateur (« Créé par vous »), absent du catalogue intégré. */
   readonly createdByUser?: boolean;
@@ -348,6 +358,150 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
       toolApproval: "ask_always",
       model: "",
       appearance: { color: "#ca8a04" },
+    },
+  },
+  {
+    id: "channel-strategist",
+    category: "content-creation",
+    jobTitle: "Stratège de chaîne",
+    pronoun: "elle",
+    description:
+      "Donne une direction claire à votre chaîne : pour qui vous créez, quels formats, à quel rythme. Elle lit vos statistiques et vous dit ce qui marche, ce qu'il faut arrêter et quoi tester ensuite.",
+    expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    draft: {
+      name: "Jade",
+      role: "Head of Content",
+      systemPrompt: CHANNEL_STRATEGIST_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#9333ea" },
+    },
+  },
+  {
+    id: "trend-scout",
+    category: "content-creation",
+    jobTitle: "Chasseur de tendances",
+    pronoun: "il",
+    description:
+      "Repère ce qui monte avant tout le monde : sujets, formats, sons et tendances de votre niche. Il vous apporte des idées de vidéos prêtes à tourner, avec l'angle et la raison pour laquelle elles peuvent marcher.",
+    expectedApprovalTools: ["WebSearch", "WebFetch", "Write", "Edit"],
+    draft: {
+      name: "Malik",
+      role: "Veille et idées",
+      systemPrompt: TREND_SCOUT_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#14b8a6" },
+    },
+  },
+  {
+    id: "youtube-scriptwriter",
+    category: "content-creation",
+    jobTitle: "Scénariste YouTube",
+    pronoun: "elle",
+    description:
+      "Écrit des scripts qui accrochent dès les premières secondes et qu'on regarde jusqu'au bout : structure, rythme, relances et appel à l'action, avec les indications de plans pour le tournage et le montage.",
+    expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    draft: {
+      name: "Clara",
+      role: "Scénariste format long",
+      systemPrompt: YOUTUBE_SCRIPTWRITER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#ef4444" },
+    },
+  },
+  {
+    id: "short-form-scriptwriter",
+    category: "content-creation",
+    jobTitle: "Scénariste TikTok, Reels et Shorts",
+    pronoun: "il",
+    description:
+      "Écrit des vidéos courtes qui stoppent le défilement dès la première seconde. Il transforme aussi vos vidéos longues en une série d'extraits prêts à publier sur TikTok, Reels et Shorts.",
+    expectedApprovalTools: ["Write", "Edit"],
+    draft: {
+      name: "Tom",
+      role: "Scénariste formats courts",
+      systemPrompt: SHORT_FORM_SCRIPTWRITER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#111827" },
+    },
+  },
+  {
+    id: "packaging-expert",
+    category: "content-creation",
+    jobTitle: "Experte titres et miniatures",
+    pronoun: "elle",
+    description:
+      "Donne envie de cliquer sans tromper personne : titres percutants à tester, idées de miniatures précises pour votre graphiste, et descriptions, chapitres et mots-clés pour être trouvé.",
+    expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    draft: {
+      name: "Lina",
+      role: "Packaging et référencement",
+      systemPrompt: PACKAGING_EXPERT_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#facc15" },
+    },
+  },
+  {
+    id: "community-manager",
+    category: "content-creation",
+    jobTitle: "Community manager",
+    pronoun: "il",
+    description:
+      "Fait vivre votre communauté : réponses aux commentaires dans votre ton, posts pour chaque réseau, et repérage des questions de votre public qui feront vos prochaines vidéos.",
+    expectedApprovalTools: ["Write", "Edit"],
+    draft: {
+      name: "Sacha",
+      role: "Community manager",
+      systemPrompt: COMMUNITY_MANAGER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#0ea5e9" },
+    },
+  },
+  {
+    id: "editing-assistant",
+    category: "content-creation",
+    jobTitle: "Assistant de montage",
+    pronoun: "il",
+    description:
+      "Vous fait gagner des heures au montage : il repère les passages à garder ou à couper, prépare vos sous-titres et vos chapitres et, si vous le souhaitez, découpe les extraits et les met au format vertical.",
+    expectedApprovalTools: ["Write", "Edit", "Bash"],
+    draft: {
+      name: "Noé",
+      role: "Assistant de montage",
+      systemPrompt: EDITING_ASSISTANT_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#64748b" },
+    },
+  },
+  {
+    id: "partnerships-manager",
+    category: "content-creation",
+    jobTitle: "Chargée de partenariats",
+    pronoun: "elle",
+    description:
+      "Vous aide à vivre de votre contenu : media kit, prospection des marques, tarifs, lecture attentive des propositions, et intégration des sponsors sans perdre la confiance de votre public.",
+    expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    draft: {
+      name: "Eva",
+      role: "Partenariats et sponsoring",
+      systemPrompt: PARTNERSHIPS_MANAGER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#16a34a" },
     },
   },
 ];

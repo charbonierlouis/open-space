@@ -131,6 +131,13 @@ export const COLOR_NAMES: Readonly<Record<string, string>> = {
   "#db2777": "Fuchsia",
   "#e11d48": "Cerise",
   "#ca8a04": "Moutarde",
+  "#9333ea": "Pourpre",
+  "#14b8a6": "Lagon",
+  "#111827": "Encre",
+  "#facc15": "Soleil",
+  "#0ea5e9": "Ciel",
+  "#64748b": "Ardoise claire",
+  "#16a34a": "Vert",
 };
 
 export interface ColorChoice {
