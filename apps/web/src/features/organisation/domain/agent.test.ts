@@ -33,6 +33,7 @@ describe("hireAgent", () => {
   it("crée un agent normalisé", () => {
     expect(hired()).toEqual({
       id: "agent-1",
+      kind: "hired",
       name: "Ada",
       role: "Développeuse",
       systemPrompt: "Tu es Ada.",

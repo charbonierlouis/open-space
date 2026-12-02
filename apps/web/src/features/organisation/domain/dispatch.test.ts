@@ -359,4 +359,3 @@ describe("selectDispatchable : le CEO ne lance pas de session (#87)", () => {
     ]);
   });
 });
-

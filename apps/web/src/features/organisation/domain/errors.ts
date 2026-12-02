@@ -14,7 +14,11 @@ export type ConflictCode =
   | "slot_taken"
   | "slot_not_adjacent"
   | "floor_full"
-  | "company_already_owned";
+  | "company_already_owned"
+  | "ceo_office_locked"
+  | "ceo_office_no_hiring"
+  | "ceo_office_exists"
+  | "ceo_locked";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
 export type OrganisationError =

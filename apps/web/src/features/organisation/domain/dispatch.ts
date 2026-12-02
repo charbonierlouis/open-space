@@ -1,5 +1,6 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import { isCeoAgent } from "./ceo";
 import type { Office } from "./office";
 import { isBlockingFailure, isClaimLive, isRunningElsewhere, type Task } from "./task";
 
@@ -19,7 +20,7 @@ const byAge = (a: Task, b: Task): number =>
  */
 export function selectDispatchable(
   tasks: readonly Task[],
-  agents: readonly Pick<Agent, "id" | "officeId">[],
+  agents: readonly Pick<Agent, "id" | "officeId" | "kind">[],
   offices: readonly Pick<Office, "id">[],
   capacity: number,
   now: number,
@@ -36,12 +37,15 @@ export function selectDispatchable(
   }
   const officeIds = new Set(offices.map((office) => office.id));
   const agentOffice = new Map(agents.map((agent) => [agent.id, agent.officeId]));
+  // Le CEO ne lance aucune session de travail : sa tâche attend la répartition (#88), jamais envoyée.
+  const ceoIds = new Set(agents.filter(isCeoAgent).map((agent) => agent.id));
 
   const eligible = tasks
     .filter(
       (task) =>
         task.status === "todo" &&
         task.agentId !== null &&
+        !ceoIds.has(task.agentId) &&
         !busyAgents.has(task.agentId) &&
         !isClaimLive(task, now) &&
         officeIds.has(task.officeId) &&

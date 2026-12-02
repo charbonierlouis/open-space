@@ -5,6 +5,7 @@ import {
   type Id,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
+import { ensureAgentNotCeo } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { err, ok, type Result } from "./result";
@@ -15,8 +16,12 @@ const MAX_MODEL_LENGTH = 100;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const POLICIES: readonly ToolApprovalPolicy[] = ["ask_always", "auto_read_only"];
 
+/** Type d'agent : embauché, ou le CEO (agent système unique par entreprise, voir `ceo.ts`). */
+export type AgentKind = "hired" | "ceo";
+
 export type Agent = Readonly<Omit<SharedAgent, "allowedTools">> & {
   readonly allowedTools: readonly string[];
+  readonly kind: AgentKind;
 } & Timestamps;
 
 /** Configuration d'un agent (tout sauf l'identité et le bureau). */
@@ -215,7 +220,14 @@ export function hireAgent(
   if (missing) return invalid(missing, "Ce champ est requis.");
   const config = validateConfig(draft);
   if (!config.ok) return config;
-  return ok({ id, ...(config.value as Config), officeId, createdAt: now, updatedAt: now });
+  return ok({
+    id,
+    kind: "hired",
+    ...(config.value as Config),
+    officeId,
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 /** Modifie les champs de configuration fournis (le bureau change par `moveAgent`). */
@@ -224,6 +236,8 @@ export function updateAgent(
   changes: Partial<AgentDraft>,
   now: number,
 ): Result<Agent, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
   const config = validateConfig(changes);
   if (!config.ok) return err(config.error);
   return ok({ ...agent, ...config.value, updatedAt: now });
