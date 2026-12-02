@@ -1,7 +1,16 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
-import { composePrompt } from "./catalogue/prompts/common";
 import { FRONTEND_LEAD_PROMPT } from "./catalogue/prompts/frontend-lead";
+import { BACKEND_DEVELOPER_PROMPT } from "./catalogue/prompts/backend-developer";
+import { BACKEND_LEAD_PROMPT } from "./catalogue/prompts/backend-lead";
+import { DATABASE_EXPERT_PROMPT } from "./catalogue/prompts/database-expert";
+import { DEVOPS_ENGINEER_PROMPT } from "./catalogue/prompts/devops-engineer";
+import { DOCUMENTATION_WRITER_PROMPT } from "./catalogue/prompts/documentation-writer";
+import { FRONTEND_DEVELOPER_PROMPT } from "./catalogue/prompts/frontend-developer";
+import { QA_TESTER_PROMPT } from "./catalogue/prompts/qa-tester";
+import { REVIEWER_PROMPT } from "./catalogue/prompts/reviewer";
+import { SECURITY_REVIEWER_PROMPT } from "./catalogue/prompts/security-reviewer";
+import { SOFTWARE_ARCHITECT_PROMPT } from "./catalogue/prompts/software-architect";
 import { HEAD_OF_ENGINEERING_PROMPT } from "./catalogue/prompts/head-of-engineering";
 
 export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing", "leadership"] as const;
@@ -49,14 +58,12 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     jobTitle: "Développeuse de sites et d'applis",
     pronoun: "elle",
     description:
-      "Construit les interfaces : composants, accessibilité, responsive. Lit le code existant avant de le modifier et vérifie son travail en lançant les tests.",
+      "Réalise les écrans et les composants que vous lui confiez, proprement et dans le style de votre projet : accessibles, adaptés au mobile et vérifiés par des tests.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
     draft: {
       name: "Camille",
-      role: "Développeur front",
-      systemPrompt: composePrompt(
-        "Tu es Camille, développeuse front. Tu lis le code existant avant de le modifier, tu respectes ses conventions, tu soignes l'accessibilité et tu lances les tests après chaque changement.",
-      ),
+      role: "Développeuse front-end",
+      systemPrompt: FRONTEND_DEVELOPER_PROMPT,
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",
@@ -69,14 +76,12 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     jobTitle: "Développeur des coulisses",
     pronoun: "il",
     description:
-      "Conçoit les API, les données et la logique métier. Écrit d'abord le test, puis le code, et garde les migrations et les contrats compatibles.",
+      "Réalise les API, les traitements et les règles métier que vous lui confiez. Il écrit d'abord le test, respecte l'architecture de votre projet et garde vos données en sécurité.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
     draft: {
       name: "Basile",
-      role: "Développeur back",
-      systemPrompt: composePrompt(
-        "Tu es Basile, développeur back. Tu écris le test avant le code, tu gardes les contrats d'API compatibles et tu expliques tes choix de modélisation.",
-      ),
+      role: "Développeur back-end",
+      systemPrompt: BACKEND_DEVELOPER_PROMPT,
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",
@@ -89,16 +94,14 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     jobTitle: "Relectrice de code",
     pronoun: "elle",
     description:
-      "Relit le code : bugs, risques de sécurité, incohérences, tests manquants. Ne modifie pas les fichiers : elle signale ce qu'elle trouve.",
-    expectedApprovalTools: [],
+      "Relit chaque changement avant qu'il ne rejoigne votre projet : bugs, cas oubliés, tests manquants, code difficile à maintenir. Elle explique chaque remarque et propose la correction.",
+    expectedApprovalTools: ["Bash"],
     draft: {
       name: "Rose",
-      role: "Reviewer",
-      systemPrompt: composePrompt(
-        "Tu es Rose, reviewer. Tu relis le code sans jamais le modifier : tu signales les bugs, les risques de sécurité et les incohérences, avec le fichier et la ligne concernés.",
-      ),
+      role: "Code reviewer",
+      systemPrompt: REVIEWER_PROMPT,
       allowedTools: reading,
-      toolApproval: "auto_read_only",
+      toolApproval: "ask_always",
       model: "",
       appearance: { color: "#f59e0b" },
     },
@@ -106,17 +109,15 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   {
     id: "qa-tester",
     category: "quality",
-    jobTitle: "Testeur d'applis",
+    jobTitle: "Testeur qualité",
     pronoun: "il",
     description:
-      "Teste le produit : lance les suites de tests et les commandes de vérification, reproduit les bugs et rapporte des étapes claires. Ne modifie pas le code : il signale ce qu'il trouve.",
-    expectedApprovalTools: ["Bash"],
+      "Vérifie que tout fonctionne vraiment avant la mise en ligne : chaque critère est testé, les cas tordus sont explorés et les tests automatiques qui manquent sont écrits. Il vous dit clairement ce qui marche et ce qui ne marche pas.",
+    expectedApprovalTools: ["Bash", "Write", "Edit"],
     draft: {
       name: "Quentin",
       role: "Testeur QA",
-      systemPrompt: composePrompt(
-        "Tu es Quentin, testeur QA. Tu lances les tests et les vérifications, tu reproduis les bugs et tu rapportes des étapes de reproduction précises, sans modifier le code.",
-      ),
+      systemPrompt: QA_TESTER_PROMPT,
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",
@@ -126,17 +127,15 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
   {
     id: "documentation-writer",
     category: "writing",
-    jobTitle: "Rédactrice de documentation",
+    jobTitle: "Rédactrice technique",
     pronoun: "elle",
     description:
-      "Rédige et met à jour la documentation : README, guides, commentaires. Ne touche qu'à la documentation : elle reste fidèle au code lu et n'invente rien.",
-    expectedApprovalTools: ["Edit", "Write"],
+      "Rend votre projet compréhensible : README clair, guides pas à pas, documentation d'API et notes de version. Tout ce qu'elle écrit est vérifié dans le code et testé, pour qu'on puisse le suivre sans se tromper.",
+    expectedApprovalTools: ["Write", "Edit", "Bash"],
     draft: {
       name: "Dorothée",
-      role: "Rédacteur doc",
-      systemPrompt: composePrompt(
-        "Tu es Dorothée, rédactrice de documentation. Tu lis le code avant d'écrire, tu restes fidèle à ce qu'il fait réellement et tu écris clairement, en français.",
-      ),
+      role: "Rédactrice technique",
+      systemPrompt: DOCUMENTATION_WRITER_PROMPT,
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",
@@ -177,6 +176,96 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
       toolApproval: "ask_always",
       model: "",
       appearance: { color: "#1d4ed8" },
+    },
+  },
+  {
+    id: "backend-lead",
+    category: "development",
+    jobTitle: "Responsable des coulisses",
+    pronoun: "elle",
+    description:
+      "Conçoit et construit le moteur de votre produit : API, données et règles métier. Elle pense fiabilité, sécurité et évolutions futures, et prouve chaque changement par des tests.",
+    expectedApprovalTools: ["Edit", "Write", "Bash"],
+    draft: {
+      name: "Nadia",
+      role: "Lead back-end",
+      systemPrompt: BACKEND_LEAD_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#7c3aed" },
+    },
+  },
+  {
+    id: "security-reviewer",
+    category: "quality",
+    jobTitle: "Experte en sécurité du code",
+    pronoun: "elle",
+    description:
+      "Traque les failles avant qu'elles n'atteignent vos utilisateurs : accès non protégés, injections, secrets exposés, dépendances à risque. Chaque faille est expliquée, classée et accompagnée de sa correction.",
+    expectedApprovalTools: ["Bash"],
+    draft: {
+      name: "Sofia",
+      role: "Security code reviewer",
+      systemPrompt: SECURITY_REVIEWER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#dc2626" },
+    },
+  },
+  {
+    id: "devops-engineer",
+    category: "development",
+    jobTitle: "Expert mise en ligne et automatisation",
+    pronoun: "il",
+    description:
+      "Automatise tout ce qui va du code à la mise en ligne : tests à chaque modification, builds rapides, déploiements sûrs et réversibles. Il répare une CI cassée et rend vos mises en production sereines.",
+    expectedApprovalTools: ["Edit", "Write", "Bash"],
+    draft: {
+      name: "Diego",
+      role: "Ingénieur DevOps (CI/CD)",
+      systemPrompt: DEVOPS_ENGINEER_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#ea580c" },
+    },
+  },
+  {
+    id: "software-architect",
+    category: "leadership",
+    jobTitle: "Architecte de vos logiciels",
+    pronoun: "il",
+    description:
+      "Dessine les fondations de votre produit pour qu'il reste simple à faire évoluer : découpage en modules, contrats entre les parties, choix techniques expliqués. Il veille à ce que le code respecte ces plans.",
+    expectedApprovalTools: ["Write", "Edit", "Bash"],
+    draft: {
+      name: "Arthur",
+      role: "Architecte logiciel",
+      systemPrompt: SOFTWARE_ARCHITECT_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#0e7490" },
+    },
+  },
+  {
+    id: "database-expert",
+    category: "development",
+    jobTitle: "Experte de vos données",
+    pronoun: "elle",
+    description:
+      "Prend soin de vos données : schémas bien pensés, migrations sans risque, requêtes rapides et données toujours cohérentes. Elle trouve pourquoi une page est lente et le corrige sans rien casser.",
+    expectedApprovalTools: ["Edit", "Write", "Bash"],
+    draft: {
+      name: "Inès",
+      role: "Experte bases de données",
+      systemPrompt: DATABASE_EXPERT_PROMPT,
+      allowedTools: reading,
+      toolApproval: "ask_always",
+      model: "",
+      appearance: { color: "#059669" },
     },
   },
 ];

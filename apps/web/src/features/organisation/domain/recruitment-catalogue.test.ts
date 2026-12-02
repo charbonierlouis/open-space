@@ -92,31 +92,22 @@ describe("catalogue de recrutement", () => {
     for (const profile of RECRUITMENT_CATALOGUE) {
       expect(profile.description).not.toMatch(/jamais|impossible|ne peut pas|lecture seule/i);
     }
-    const description = (role: string) =>
-      RECRUITMENT_CATALOGUE.find((candidate) => candidate.draft.role === role)!.description;
     // Tournure naturelle, sans « Consigne : » : une demande faite à l'agent, pas une restriction.
     for (const profile of RECRUITMENT_CATALOGUE)
       expect(profile.description).not.toMatch(/Consigne/);
-    expect(description("Reviewer")).toContain(
-      "Ne modifie pas les fichiers : elle signale ce qu'elle trouve.",
-    );
-    expect(description("Testeur QA")).toContain(
-      "Ne modifie pas le code : il signale ce qu'il trouve.",
-    );
-    expect(description("Rédacteur doc")).toContain("Ne touche qu'à la documentation");
   });
 
   it("attribue les outils prévus à chaque profil", () => {
-    const tools = (role: string) =>
-      profileTools(RECRUITMENT_CATALOGUE.find((profile) => profile.draft.role === role)!);
-    expect(tools("Reviewer")).toEqual([...READ_ONLY_TOOLS]);
-    for (const role of ["Développeur front", "Développeur back"]) {
-      expect(tools(role)).toEqual(expect.arrayContaining(["Edit", "Write", "Bash"]));
+    const tools = (id: string) => profileTools(findRecruitmentProfile(id)!);
+    expect(tools("reviewer")).toEqual([...READ_ONLY_TOOLS, "Bash"]);
+    for (const id of ["frontend-developer", "backend-developer"]) {
+      expect(tools(id)).toEqual(expect.arrayContaining(["Edit", "Write", "Bash"]));
     }
-    expect(tools("Testeur QA")).toContain("Bash");
-    expect(tools("Testeur QA")).not.toContain("Write");
-    expect(tools("Rédacteur doc")).toEqual(expect.arrayContaining(["Edit", "Write"]));
-    expect(tools("Rédacteur doc")).not.toContain("Bash");
+    // Le testeur écrit des tests (fichiers de test) et les lance.
+    expect(tools("qa-tester")).toEqual(expect.arrayContaining(["Bash", "Write", "Edit"]));
+    expect(tools("documentation-writer")).toEqual(
+      expect.arrayContaining(["Edit", "Write", "Bash"]),
+    );
     // Tout le monde peut lire le code.
     for (const profile of RECRUITMENT_CATALOGUE) {
       expect(profileTools(profile)).toEqual(expect.arrayContaining([...READ_ONLY_TOOLS]));
@@ -187,7 +178,7 @@ describe("métier grand public et catégorie (#45)", () => {
   });
 
   it("ne change ni le rôle enregistré ni les règles de sécurité des profils", () => {
-    expect(byId("frontend-developer").draft.role).toBe("Développeur front");
+    expect(byId("frontend-developer").draft.role).toBe("Développeuse front-end");
     for (const profile of RECRUITMENT_CATALOGUE) {
       for (const tool of profile.draft.allowedTools) expect(READ_ONLY_TOOLS).toContain(tool);
     }
@@ -199,7 +190,10 @@ describe("profileCapabilities : « ce qu'il sait faire » dérivé des outils (#
   const edit = { kind: "edit", asksFirst: true };
   const commands = { kind: "commands", asksFirst: true };
   const byId = (id: string) => profileCapabilities(findRecruitmentProfile(id)!);
-  const base = findRecruitmentProfile("reviewer")!;
+  const base: RecruitmentProfile = {
+    ...findRecruitmentProfile("reviewer")!,
+    expectedApprovalTools: [],
+  };
   const custom = (
     overrides: Partial<Omit<RecruitmentProfile, "draft">> & {
       draft?: Partial<RecruitmentProfile["draft"]>;
@@ -211,17 +205,18 @@ describe("profileCapabilities : « ce qu'il sait faire » dérivé des outils (#
   });
 
   it("lecture seule : seulement la lecture, sans demande", () => {
-    expect(byId("reviewer")).toEqual([read]);
+    expect(profileCapabilities(base)).toEqual([read]);
+    expect(byId("reviewer")).toEqual([read, commands]);
   });
 
   it("Edit ou Write prévus : modifier, sur demande", () => {
-    expect(byId("documentation-writer")).toEqual([read, edit]);
+    expect(byId("documentation-writer")).toEqual([read, edit, commands]);
   });
 
   it("Bash prévu : commandes, sur demande", () => {
     expect(byId("frontend-developer")).toEqual([read, edit, commands]);
     expect(byId("backend-developer")).toEqual([read, edit, commands]);
-    expect(byId("qa-tester")).toEqual([read, commands]);
+    expect(byId("qa-tester")).toEqual([read, edit, commands]);
   });
 
   it("ne donne le domaine aucun libellé d'interface", () => {
@@ -357,16 +352,116 @@ describe("profil Lead front-end (#91)", () => {
 
 describe("agents tech (#93 à #102)", () => {
   const cases = [
-    { id: "backend-lead", issue: 93, category: "development", jobTitle: "Responsable des coulisses", pronoun: "elle", name: "Nadia", role: "Lead back-end", color: "#7c3aed", approval: ["Edit", "Write", "Bash"] },
-    { id: "frontend-developer", issue: 94, category: "development", jobTitle: "Développeuse de sites et d'applis", pronoun: "elle", name: "Camille", role: "Développeuse front-end", color: "#3b82f6", approval: ["Edit", "Write", "Bash"] },
-    { id: "backend-developer", issue: 95, category: "development", jobTitle: "Développeur des coulisses", pronoun: "il", name: "Basile", role: "Développeur back-end", color: "#8b5cf6", approval: ["Edit", "Write", "Bash"] },
-    { id: "reviewer", issue: 96, category: "quality", jobTitle: "Relectrice de code", pronoun: "elle", name: "Rose", role: "Code reviewer", color: "#f59e0b", approval: ["Bash"] },
-    { id: "security-reviewer", issue: 97, category: "quality", jobTitle: "Experte en sécurité du code", pronoun: "elle", name: "Sofia", role: "Security code reviewer", color: "#dc2626", approval: ["Bash"] },
-    { id: "devops-engineer", issue: 98, category: "development", jobTitle: "Expert mise en ligne et automatisation", pronoun: "il", name: "Diego", role: "Ingénieur DevOps (CI/CD)", color: "#ea580c", approval: ["Edit", "Write", "Bash"] },
-    { id: "qa-tester", issue: 99, category: "quality", jobTitle: "Testeur qualité", pronoun: "il", name: "Quentin", role: "Testeur QA", color: "#ec4899", approval: ["Bash", "Write", "Edit"] },
-    { id: "software-architect", issue: 100, category: "leadership", jobTitle: "Architecte de vos logiciels", pronoun: "il", name: "Arthur", role: "Architecte logiciel", color: "#0e7490", approval: ["Write", "Edit", "Bash"] },
-    { id: "database-expert", issue: 101, category: "development", jobTitle: "Experte de vos données", pronoun: "elle", name: "Inès", role: "Experte bases de données", color: "#059669", approval: ["Edit", "Write", "Bash"] },
-    { id: "documentation-writer", issue: 102, category: "writing", jobTitle: "Rédactrice technique", pronoun: "elle", name: "Dorothée", role: "Rédactrice technique", color: "#84cc16", approval: ["Write", "Edit", "Bash"] },
+    {
+      id: "backend-lead",
+      issue: 93,
+      category: "development",
+      jobTitle: "Responsable des coulisses",
+      pronoun: "elle",
+      name: "Nadia",
+      role: "Lead back-end",
+      color: "#7c3aed",
+      approval: ["Edit", "Write", "Bash"],
+    },
+    {
+      id: "frontend-developer",
+      issue: 94,
+      category: "development",
+      jobTitle: "Développeuse de sites et d'applis",
+      pronoun: "elle",
+      name: "Camille",
+      role: "Développeuse front-end",
+      color: "#3b82f6",
+      approval: ["Edit", "Write", "Bash"],
+    },
+    {
+      id: "backend-developer",
+      issue: 95,
+      category: "development",
+      jobTitle: "Développeur des coulisses",
+      pronoun: "il",
+      name: "Basile",
+      role: "Développeur back-end",
+      color: "#8b5cf6",
+      approval: ["Edit", "Write", "Bash"],
+    },
+    {
+      id: "reviewer",
+      issue: 96,
+      category: "quality",
+      jobTitle: "Relectrice de code",
+      pronoun: "elle",
+      name: "Rose",
+      role: "Code reviewer",
+      color: "#f59e0b",
+      approval: ["Bash"],
+    },
+    {
+      id: "security-reviewer",
+      issue: 97,
+      category: "quality",
+      jobTitle: "Experte en sécurité du code",
+      pronoun: "elle",
+      name: "Sofia",
+      role: "Security code reviewer",
+      color: "#dc2626",
+      approval: ["Bash"],
+    },
+    {
+      id: "devops-engineer",
+      issue: 98,
+      category: "development",
+      jobTitle: "Expert mise en ligne et automatisation",
+      pronoun: "il",
+      name: "Diego",
+      role: "Ingénieur DevOps (CI/CD)",
+      color: "#ea580c",
+      approval: ["Edit", "Write", "Bash"],
+    },
+    {
+      id: "qa-tester",
+      issue: 99,
+      category: "quality",
+      jobTitle: "Testeur qualité",
+      pronoun: "il",
+      name: "Quentin",
+      role: "Testeur QA",
+      color: "#ec4899",
+      approval: ["Bash", "Write", "Edit"],
+    },
+    {
+      id: "software-architect",
+      issue: 100,
+      category: "leadership",
+      jobTitle: "Architecte de vos logiciels",
+      pronoun: "il",
+      name: "Arthur",
+      role: "Architecte logiciel",
+      color: "#0e7490",
+      approval: ["Write", "Edit", "Bash"],
+    },
+    {
+      id: "database-expert",
+      issue: 101,
+      category: "development",
+      jobTitle: "Experte de vos données",
+      pronoun: "elle",
+      name: "Inès",
+      role: "Experte bases de données",
+      color: "#059669",
+      approval: ["Edit", "Write", "Bash"],
+    },
+    {
+      id: "documentation-writer",
+      issue: 102,
+      category: "writing",
+      jobTitle: "Rédactrice technique",
+      pronoun: "elle",
+      name: "Dorothée",
+      role: "Rédactrice technique",
+      color: "#84cc16",
+      approval: ["Write", "Edit", "Bash"],
+    },
   ] as const;
 
   it.each(cases)("$id (#$issue) a son identité, ses outils et son prompt complet", (expected) => {
@@ -399,7 +494,9 @@ describe("agents tech (#93 à #102)", () => {
 
   it("aucun prompt ne désigne un autre agent", () => {
     for (const profile of RECRUITMENT_CATALOGUE) {
-      expect(profile.draft.systemPrompt).not.toMatch(/relectrice sécurité|profil conseillé|confiable à un développeur/i);
+      expect(profile.draft.systemPrompt).not.toMatch(
+        /relectrice sécurité|profil conseillé|confiable à un développeur/i,
+      );
     }
   });
 });

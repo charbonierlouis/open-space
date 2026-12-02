@@ -122,6 +122,11 @@ export const COLOR_NAMES: Readonly<Record<string, string>> = {
   "#78716c": "Pierre",
   "#0f172a": "Nuit",
   "#1d4ed8": "Outremer",
+  "#7c3aed": "Améthyste",
+  "#dc2626": "Rubis",
+  "#ea580c": "Brique",
+  "#0e7490": "Pétrole",
+  "#059669": "Émeraude",
 };
 
 export interface ColorChoice {
