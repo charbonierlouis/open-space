@@ -1,0 +1,445 @@
+import { describe, expect, it } from "vitest";
+import type { Id } from "@open-space/shared/domain";
+import { createHttpWorld } from "./testing/http-world";
+import type { IdGenerator } from "../../application/ports";
+import * as handlers from "./handlers";
+
+// Isolation des entreprises (#76), route par route : l'utilisateur B ne lit, ne modifie ni ne
+// supprime rien de ce qui appartient à A, même en connaissant les identifiants (404, jamais 403),
+// et sans session toute route répond 401. Un test couvre CHAQUE handler exporté.
+
+class UuidSequence implements IdGenerator {
+  private counter = 0;
+  newId(): Id {
+    this.counter += 1;
+    return `00000000-0000-4000-8000-${String(this.counter).padStart(12, "0")}`;
+  }
+}
+
+const UNKNOWN = "20000000-0000-4000-8000-000000000000";
+const ATTEMPT = "30000000-0000-4000-8000-000000000001";
+
+function call(path: string, method = "GET", body?: unknown) {
+  return new Request(`http://localhost:3000${path}`, {
+    method,
+    headers: {
+      host: "localhost:3000",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = async (response: Response) => (await response.json()) as Record<string, any>;
+
+/** A possède un bureau, un agent, une tâche à faire affectée et un profil personnalisé. */
+async function setup() {
+  const world = createHttpWorld({ ids: new UuidSequence() });
+  const { deps } = world;
+  // Entreprises des deux comptes enregistrées d'avance : les assertions les retrouvent par compte.
+  world.companyIdOf("user-a");
+  world.companyIdOf("user-b");
+  world.currentUser.signIn("user-a");
+  const office = (
+    await json(
+      await handlers.createOffice(
+        call("/api/offices", "POST", { name: "Siège A", workingDirectory: "siege-a", seats: 3 }),
+        deps,
+      ),
+    )
+  ).office.id as Id;
+  const agent = (
+    await json(
+      await handlers.createAgent(
+        call("/api/agents", "POST", {
+          name: "Ada",
+          role: "Dev",
+          systemPrompt: "",
+          allowedTools: ["Read"],
+          toolApproval: "ask_always",
+          model: "",
+          appearance: { color: "#112233" },
+          officeId: office,
+        }),
+        deps,
+      ),
+    )
+  ).agent.id as Id;
+  const task = (
+    await json(
+      await handlers.createTask(
+        call("/api/tasks", "POST", {
+          title: "Tâche A",
+          description: "d",
+          officeId: office,
+          agentId: agent,
+        }),
+        deps,
+      ),
+    )
+  ).task.id as Id;
+  await handlers.createCustomProfile(
+    call("/api/catalogue", "POST", {
+      name: "Léa",
+      jobTitle: "Relectrice",
+      instructions: "Tu relis.",
+      capabilities: ["read"],
+      speed: "fast",
+      color: "#3b82f6",
+    }),
+    deps,
+  );
+  const activity = (await json(await handlers.listActivity(call("/api/activity"), deps))).entries;
+  world.currentUser.signIn("user-b");
+  return {
+    world,
+    deps,
+    office,
+    agent,
+    task,
+    activityIds: activity.map((e: { id: Id }) => e.id) as Id[],
+  };
+}
+
+describe("sans session : chaque route répond 401 et n'écrit rien", () => {
+  const request = (path: string, method: string, body?: unknown) => call(path, method, body);
+  const routes: [
+    string,
+    (deps: Parameters<typeof handlers.listOffices>[1]) => Promise<Response>,
+  ][] = [
+    ["GET /api/offices", (d) => handlers.listOffices(request("/api/offices", "GET"), d)],
+    [
+      "GET /api/offices/free-slots",
+      (d) => handlers.listFreeSlots(request("/api/offices/free-slots", "GET"), d),
+    ],
+    [
+      "POST /api/offices",
+      (d) =>
+        handlers.createOffice(
+          request("/api/offices", "POST", { name: "X", workingDirectory: "x", seats: 3 }),
+          d,
+        ),
+    ],
+    [
+      "GET /api/offices/:id",
+      (d) =>
+        handlers.getOffice(request(`/api/offices/${UNKNOWN}`, "GET"), d, { officeId: UNKNOWN }),
+    ],
+    [
+      "PATCH /api/offices/:id",
+      (d) =>
+        handlers.updateOffice(request(`/api/offices/${UNKNOWN}`, "PATCH", { name: "X" }), d, {
+          officeId: UNKNOWN,
+        }),
+    ],
+    [
+      "DELETE /api/offices/:id",
+      (d) =>
+        handlers.deleteOffice(request(`/api/offices/${UNKNOWN}`, "DELETE"), d, {
+          officeId: UNKNOWN,
+        }),
+    ],
+    ["GET /api/catalogue", (d) => handlers.listCatalogue(request("/api/catalogue", "GET"), d)],
+    [
+      "POST /api/catalogue",
+      (d) => handlers.createCustomProfile(request("/api/catalogue", "POST", {}), d),
+    ],
+    ["GET /api/agents", (d) => handlers.listAgents(request("/api/agents", "GET"), d)],
+    ["POST /api/agents", (d) => handlers.createAgent(request("/api/agents", "POST", {}), d)],
+    [
+      "GET /api/agents/:id",
+      (d) => handlers.getAgent(request(`/api/agents/${UNKNOWN}`, "GET"), d, { agentId: UNKNOWN }),
+    ],
+    [
+      "PATCH /api/agents/:id",
+      (d) =>
+        handlers.updateAgent(request(`/api/agents/${UNKNOWN}`, "PATCH", { name: "X" }), d, {
+          agentId: UNKNOWN,
+        }),
+    ],
+    [
+      "DELETE /api/agents/:id",
+      (d) =>
+        handlers.deleteAgent(request(`/api/agents/${UNKNOWN}`, "DELETE"), d, { agentId: UNKNOWN }),
+    ],
+    ["GET /api/tasks", (d) => handlers.listTasks(request("/api/tasks", "GET"), d)],
+    ["POST /api/tasks", (d) => handlers.createTask(request("/api/tasks", "POST", {}), d)],
+    [
+      "GET /api/tasks/:id",
+      (d) => handlers.getTask(request(`/api/tasks/${UNKNOWN}`, "GET"), d, { taskId: UNKNOWN }),
+    ],
+    [
+      "PATCH /api/tasks/:id",
+      (d) =>
+        handlers.updateTask(request(`/api/tasks/${UNKNOWN}`, "PATCH", { title: "X" }), d, {
+          taskId: UNKNOWN,
+        }),
+    ],
+    [
+      "DELETE /api/tasks/:id",
+      (d) =>
+        handlers.deleteTask(request(`/api/tasks/${UNKNOWN}`, "DELETE"), d, { taskId: UNKNOWN }),
+    ],
+    [
+      "POST /api/tasks/:id/transitions",
+      (d) =>
+        handlers.transitionTask(
+          request(`/api/tasks/${UNKNOWN}/transitions`, "POST", { action: "approve" }),
+          d,
+          { taskId: UNKNOWN },
+        ),
+    ],
+    [
+      "POST /api/tasks/dispatch",
+      (d) => handlers.dispatchTasks(request("/api/tasks/dispatch", "POST", { capacity: 1 }), d),
+    ],
+    [
+      "POST /api/tasks/reconcile",
+      (d) => handlers.reconcileTasks(request("/api/tasks/reconcile", "POST", { alive: [] }), d),
+    ],
+    ["GET /api/activity", (d) => handlers.listActivity(request("/api/activity", "GET"), d)],
+    [
+      "POST /api/bridge-events",
+      (d) =>
+        handlers.relayBridgeEvent(
+          request("/api/bridge-events", "POST", { type: "task.started" }),
+          d,
+        ),
+    ],
+    ["GET /api/company", (d) => handlers.getCompany(request("/api/company", "GET"), d)],
+    [
+      "PATCH /api/company",
+      (d) => handlers.renameCompany(request("/api/company", "PATCH", { name: "X" }), d),
+    ],
+  ];
+
+  it.each(routes)("%s", async (_name, run) => {
+    const world = createHttpWorld({ ids: new UuidSequence() });
+    world.currentUser.signOut();
+    const response = await run(world.deps);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect((await json(response)).error).toMatchObject({ code: "unauthenticated" });
+    expect(world.companies.snapshot()).toEqual([]);
+  });
+
+  it("couvre tous les handlers exportés (un nouveau handler sans test d'isolation fait échouer)", () => {
+    const covered = routes.length;
+    const exported = Object.entries(handlers).filter(
+      ([name, value]) => typeof value === "function" && name !== "handle",
+    );
+    expect(exported.length).toBe(covered);
+  });
+});
+
+describe("B face aux données de A : jamais de lecture, de modification ni de suppression", () => {
+  it("bureaux : liste vide, 404 en lecture, modification et suppression, étage vierge", async () => {
+    const { deps, office } = await setup();
+    expect((await json(await handlers.listOffices(call("/api/offices"), deps))).offices).toEqual(
+      [],
+    );
+    const path = `/api/offices/${office}`;
+    for (const response of [
+      await handlers.getOffice(call(path), deps, { officeId: office }),
+      await handlers.updateOffice(call(path, "PATCH", { name: "Piraté" }), deps, {
+        officeId: office,
+      }),
+      await handlers.deleteOffice(call(path, "DELETE"), deps, { officeId: office }),
+    ]) {
+      expect(response.status).toBe(404);
+      expect((await json(response)).error.code).toBe("not_found");
+    }
+    // Étage de B vierge : l'origine est libre, même si A l'occupe.
+    expect(
+      (await json(await handlers.listFreeSlots(call("/api/offices/free-slots"), deps))).slots,
+    ).toEqual([{ x: 0, y: 0 }]);
+    const own = await handlers.createOffice(
+      call("/api/offices", "POST", { name: "Siège B", workingDirectory: "siege-b", seats: 3 }),
+      deps,
+    );
+    expect(own.status).toBe(201);
+    expect((await json(own)).office.slot).toEqual({ x: 0, y: 0 });
+  });
+
+  it("agents : liste vide, 404 en lecture, modification, suppression ; recruter dans le bureau de A : 422", async () => {
+    const { deps, office, agent } = await setup();
+    expect((await json(await handlers.listAgents(call("/api/agents"), deps))).agents).toEqual([]);
+    expect(
+      (await json(await handlers.listAgents(call(`/api/agents?officeId=${office}`), deps))).agents,
+    ).toEqual([]);
+    const path = `/api/agents/${agent}`;
+    for (const response of [
+      await handlers.getAgent(call(path), deps, { agentId: agent }),
+      await handlers.updateAgent(call(path, "PATCH", { name: "Piraté" }), deps, { agentId: agent }),
+      await handlers.updateAgent(call(path, "PATCH", { officeId: null }), deps, { agentId: agent }),
+      await handlers.deleteAgent(call(path, "DELETE"), deps, { agentId: agent }),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    const hire = await handlers.createAgent(
+      call("/api/agents", "POST", {
+        name: "Intrus",
+        role: "Dev",
+        systemPrompt: "",
+        allowedTools: ["Read"],
+        toolApproval: "ask_always",
+        model: "",
+        appearance: { color: "#112233" },
+        officeId: office,
+      }),
+      deps,
+    );
+    expect(hire.status).toBe(422);
+    expect((await json(hire)).error.code).toBe("unknown_reference");
+  });
+
+  it("tâches : liste vide, 404 en lecture, modification, suppression, transition ; créer dans le bureau de A : 422", async () => {
+    const { deps, office, agent, task } = await setup();
+    expect((await json(await handlers.listTasks(call("/api/tasks"), deps))).tasks).toEqual([]);
+    expect(
+      (await json(await handlers.listTasks(call(`/api/tasks?officeId=${office}`), deps))).tasks,
+    ).toEqual([]);
+    const path = `/api/tasks/${task}`;
+    for (const response of [
+      await handlers.getTask(call(path), deps, { taskId: task }),
+      await handlers.updateTask(call(path, "PATCH", { title: "Piratée" }), deps, { taskId: task }),
+      await handlers.updateTask(call(path, "PATCH", { agentId: null }), deps, { taskId: task }),
+      await handlers.deleteTask(call(path, "DELETE"), deps, { taskId: task }),
+      await handlers.transitionTask(
+        call(`${path}/transitions`, "POST", { action: "retry" }),
+        deps,
+        { taskId: task },
+      ),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    for (const body of [
+      { title: "Intruse", description: "", officeId: office },
+      { title: "Intruse", description: "", officeId: office, agentId: agent },
+    ]) {
+      const created = await handlers.createTask(call("/api/tasks", "POST", body), deps);
+      expect(created.status).toBe(422);
+      expect((await json(created)).error.code).toBe("unknown_reference");
+    }
+  });
+
+  it("répartition et réconciliation : B ne réserve ni ne perd jamais les tâches de A", async () => {
+    const { world, deps, task } = await setup();
+    const dispatched = await handlers.dispatchTasks(
+      call("/api/tasks/dispatch", "POST", { capacity: 10 }),
+      deps,
+    );
+    expect(dispatched.status).toBe(200);
+    expect((await json(dispatched)).assignments).toEqual([]);
+    const reconciled = await handlers.reconcileTasks(
+      call("/api/tasks/reconcile", "POST", { alive: [{ taskId: task, attemptId: ATTEMPT }] }),
+      deps,
+    );
+    expect((await json(reconciled)).lost).toEqual([]);
+    // La tâche de A est restée à faire, non réservée.
+    const stored = (await world.uowFor("user-a").run((tx) => tx.tasks.get(task)))!;
+    expect(stored.status).toBe("todo");
+    expect(stored.attempt ?? null).toBeNull();
+  });
+
+  it("A, lui, réserve sa propre tâche (la répartition fonctionne toujours par entreprise)", async () => {
+    const { world, deps, task } = await setup();
+    world.currentUser.signIn("user-a");
+    const dispatched = await json(
+      await handlers.dispatchTasks(call("/api/tasks/dispatch", "POST", { capacity: 10 }), deps),
+    );
+    expect(dispatched.assignments.map((a: { taskId: Id }) => a.taskId)).toEqual([task]);
+  });
+
+  it("journal : B ne voit aucune entrée de A, même avec ses filtres ou son curseur", async () => {
+    const { deps, office, task, activityIds } = await setup();
+    expect(activityIds.length).toBeGreaterThan(0);
+    for (const query of [
+      "",
+      `?officeId=${office}`,
+      `?taskId=${task}`,
+      `?before=${activityIds[0]}`,
+    ]) {
+      const response = await handlers.listActivity(call(`/api/activity${query}`), deps);
+      expect((await json(response)).entries, query).toEqual([]);
+    }
+  });
+
+  it("événements du bridge : B ne peut pas faire avancer la tâche de A (ignoré, sans écriture)", async () => {
+    const { world, deps, agent, task } = await setup();
+    const before = world.memory.state(world.companyIdOf("user-a")).activity.length;
+    const response = await handlers.relayBridgeEvent(
+      call("/api/bridge-events", "POST", {
+        type: "task.started",
+        taskId: task,
+        agentId: agent,
+        attemptId: ATTEMPT,
+      }),
+      deps,
+    );
+    expect((await json(response)).outcome).toBe("ignored");
+    const stored = (await world.uowFor("user-a").run((tx) => tx.tasks.get(task)))!;
+    expect(stored.status).toBe("todo");
+    expect(world.memory.state(world.companyIdOf("user-a")).activity.length).toBe(before);
+  });
+
+  it("catalogue : B ne voit pas le profil de A, et son propre profil reste à lui", async () => {
+    const { world, deps } = await setup();
+    const names = async () =>
+      (await json(await handlers.listCatalogue(call("/api/catalogue"), deps))).profiles.map(
+        (p: { draft: { name: string } }) => p.draft.name,
+      );
+    expect(await names()).not.toContain("Léa");
+    const created = await handlers.createCustomProfile(
+      call("/api/catalogue", "POST", {
+        name: "Max",
+        jobTitle: "Testeur",
+        instructions: "Tu testes.",
+        capabilities: ["read"],
+        speed: "fast",
+        color: "#3b82f6",
+      }),
+      deps,
+    );
+    expect(created.status).toBe(201);
+    expect(await names()).toContain("Max");
+    world.currentUser.signIn("user-a");
+    const aNames = await names();
+    expect(aNames).toContain("Léa");
+    expect(aNames).not.toContain("Max");
+  });
+
+  it("entreprise : chacun a la sienne ; B ne renomme pas celle de A", async () => {
+    const { world, deps } = await setup();
+    await handlers.renameCompany(call("/api/company", "PATCH", { name: "Entreprise B" }), deps);
+    world.currentUser.signIn("user-a");
+    const a = await json(await handlers.getCompany(call("/api/company"), deps));
+    expect(a.company.name).toBe("Mon entreprise");
+  });
+
+  it("A retrouve ses données intactes après toutes les tentatives de B", async () => {
+    const { world, deps, office, agent, task } = await setup();
+    // Tentatives de B.
+    await handlers.updateOffice(call(`/api/offices/${office}`, "PATCH", { name: "Piraté" }), deps, {
+      officeId: office,
+    });
+    await handlers.deleteAgent(call(`/api/agents/${agent}`, "DELETE"), deps, { agentId: agent });
+    await handlers.deleteTask(call(`/api/tasks/${task}`, "DELETE"), deps, { taskId: task });
+    world.currentUser.signIn("user-a");
+    expect(
+      (
+        await json(
+          await handlers.getOffice(call(`/api/offices/${office}`), deps, { officeId: office }),
+        )
+      ).office.name,
+    ).toBe("Siège A");
+    expect(
+      (await handlers.getAgent(call(`/api/agents/${agent}`), deps, { agentId: agent })).status,
+    ).toBe(200);
+    expect(
+      (await json(await handlers.getTask(call(`/api/tasks/${task}`), deps, { taskId: task }))).task
+        .title,
+    ).toBe("Tâche A");
+  });
+});

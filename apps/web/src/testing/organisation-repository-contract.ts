@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SlotTakenError,
+  type OrganisationStore,
   type OrganisationUnitOfWork,
 } from "@/features/organisation/application/ports";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
@@ -529,6 +530,232 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         expect(outcomes.filter(Boolean)).toHaveLength(1);
         expect(await uow.run(({ agents }) => agents.countByOffice(uid("office-1")))).toBe(3);
       });
+    });
+  });
+}
+
+/** Deux entreprises existantes dans un stockage vide (les adapters SQL les insèrent d'abord). */
+export interface TwoCompanies {
+  readonly store: OrganisationStore;
+  readonly companyA: string;
+  readonly companyB: string;
+}
+
+/**
+ * Suite d'isolation des dépôts (#76) : tout ce qui appartient à l'entreprise A est invisible et
+ * intouchable pour l'entreprise B, même avec les identifiants de A. Jouée contre le faux en
+ * mémoire, Drizzle/PGlite et Postgres réel.
+ */
+export function describeCompanyIsolationContract(
+  name: string,
+  create: () => TwoCompanies | Promise<TwoCompanies>,
+): void {
+  describe(`isolation des entreprises : ${name}`, () => {
+    /** A possède un jeu complet de données ; renvoie les unités de travail de A et de B. */
+    async function populated() {
+      const { store, companyA, companyB } = await create();
+      const a = store.forCompany(companyA);
+      const b = store.forCompany(companyB);
+      await a.run(async (tx) => {
+        await tx.offices.save(officeFixture());
+        await tx.agents.save(agentFixture());
+        await tx.tasks.save(taskFixture());
+        await tx.customProfiles.save({
+          id: uid("profile-1"),
+          name: "Léa",
+          jobTitle: "Relectrice",
+          instructions: "Tu relis.",
+          capabilities: ["read"],
+          speed: "fast",
+          color: "#3b82f6",
+          createdAt: 1,
+        });
+        await tx.activity.append(
+          activityFixture({ officeId: uid("office-1"), taskId: uid("task-1") }),
+        );
+      });
+      return { a, b };
+    }
+
+    it("B ne voit aucun bureau de A (get, getForUpdate, list, count)", async () => {
+      const { b } = await populated();
+      await b.run(async ({ offices }) => {
+        expect(await offices.get(uid("office-1"))).toBeNull();
+        expect(await offices.getForUpdate(uid("office-1"))).toBeNull();
+        expect(await offices.list()).toEqual([]);
+        expect(await offices.count()).toBe(0);
+      });
+    });
+
+    it("B ne voit aucun agent de A (get, getForUpdate, list, countByOffice)", async () => {
+      const { b } = await populated();
+      await b.run(async ({ agents }) => {
+        expect(await agents.get(uid("agent-1"))).toBeNull();
+        expect(await agents.getForUpdate(uid("agent-1"))).toBeNull();
+        expect(await agents.list()).toEqual([]);
+        expect(await agents.list({ officeId: uid("office-1") })).toEqual([]);
+        expect(await agents.countByOffice(uid("office-1"))).toBe(0);
+      });
+    });
+
+    it("B ne voit aucune tâche de A (get, list, compteurs)", async () => {
+      const { b } = await populated();
+      await b.run(async ({ tasks }) => {
+        expect(await tasks.get(uid("task-1"))).toBeNull();
+        expect(await tasks.getForUpdate(uid("task-1"))).toBeNull();
+        expect(await tasks.list()).toEqual([]);
+        expect(await tasks.list({ officeId: uid("office-1") })).toEqual([]);
+        expect(await tasks.countOpenByAgent(uid("agent-1"))).toBe(0);
+        expect(await tasks.countByOffice(uid("office-1"))).toBe(0);
+        expect(await tasks.countEngagedByOffice(uid("office-1"))).toBe(0);
+      });
+    });
+
+    it("B ne voit ni les profils personnalisés ni le journal de A (même avec un curseur de A)", async () => {
+      const { b } = await populated();
+      await b.run(async ({ customProfiles, activity }) => {
+        expect(await customProfiles.list()).toEqual([]);
+        expect(await activity.list({ limit: 10 })).toEqual([]);
+        expect(await activity.list({ taskId: uid("task-1"), limit: 10 })).toEqual([]);
+        expect(await activity.list({ before: uid("entry-1"), limit: 10 })).toEqual([]);
+      });
+    });
+
+    it("B ne peut ni supprimer ni écraser les données de A", async () => {
+      const { a, b } = await populated();
+      await b.run(async (tx) => {
+        await tx.tasks.delete(uid("task-1"));
+        await tx.agents.delete(uid("agent-1"));
+        await tx.offices.delete(uid("office-1"));
+      });
+      // Écriture sous l'identifiant de A : sans effet sur la ligne de A (erreur ou non).
+      await b
+        .run(async (tx) => {
+          await tx.offices.save(officeFixture({ name: "Piraté" }));
+          await tx.tasks.save(taskFixture({ title: "Piratée" }));
+        })
+        .catch(() => undefined);
+      await a.run(async (tx) => {
+        expect((await tx.offices.get(uid("office-1")))?.name).toBe("Open Space");
+        expect(await tx.agents.get(uid("agent-1"))).not.toBeNull();
+        expect((await tx.tasks.get(uid("task-1")))?.title).not.toBe("Piratée");
+        expect(await tx.tasks.get(uid("task-1"))).not.toBeNull();
+        expect(await tx.activity.list({ limit: 10 })).toHaveLength(1);
+      });
+    });
+
+    it("A retrouve ses données intactes", async () => {
+      const { a } = await populated();
+      await a.run(async (tx) => {
+        expect(await tx.offices.list()).toEqual([officeFixture()]);
+        expect(await tx.agents.list()).toEqual([agentFixture()]);
+        expect(await tx.tasks.list()).toEqual([taskFixture()]);
+        expect(await tx.customProfiles.list()).toHaveLength(1);
+        expect(await tx.activity.list({ limit: 10 })).toHaveLength(1);
+      });
+    });
+
+    it("deux entreprises peuvent occuper la même cellule de l'étage (unicité par entreprise)", async () => {
+      const { store, companyA, companyB } = await create();
+      await store.forCompany(companyA).run((tx) => tx.offices.save(officeFixture()));
+      await expect(
+        store
+          .forCompany(companyB)
+          .run((tx) => tx.offices.save(officeFixture({ id: uid("office-b") }))),
+      ).resolves.toBeUndefined();
+      // Au sein d'une même entreprise, l'unicité reste imposée.
+      await expect(
+        store
+          .forCompany(companyA)
+          .run((tx) => tx.offices.save(officeFixture({ id: uid("office-2") }))),
+      ).rejects.toBeInstanceOf(SlotTakenError);
+    });
+
+    it("chaque écriture est rattachée à l'entreprise de l'unité de travail", async () => {
+      const { store, companyA, companyB } = await create();
+      await store.forCompany(companyB).run(async (tx) => {
+        await tx.offices.save(officeFixture({ id: uid("office-b") }));
+      });
+      await store.forCompany(companyA).run(async (tx) => {
+        expect(await tx.offices.list()).toEqual([]);
+      });
+      await store.forCompany(companyB).run(async (tx) => {
+        expect((await tx.offices.list()).map((o) => o.id)).toEqual([uid("office-b")]);
+      });
+    });
+  });
+}
+
+/**
+ * Collision d'identifiant entre entreprises : un identifiant déjà pris par une autre entreprise
+ * ne doit jamais être écrasé EN SILENCE. Spécifique aux adapters SQL (clé primaire globale) : le
+ * faux en mémoire, partitionné par entreprise, n'a pas de collision possible.
+ */
+export function describeCrossCompanyIdCollisionContract(
+  name: string,
+  create: () => TwoCompanies | Promise<TwoCompanies>,
+): void {
+  describe(`collision d'identifiant entre entreprises : ${name}`, () => {
+    async function populated() {
+      const { store, companyA, companyB } = await create();
+      const a = store.forCompany(companyA);
+      const b = store.forCompany(companyB);
+      await a.run(async (tx) => {
+        await tx.offices.save(officeFixture());
+        await tx.agents.save(agentFixture());
+        await tx.tasks.save(taskFixture());
+        await tx.customProfiles.save(profileFixture());
+      });
+      return { a, b };
+    }
+
+    const profileFixture = () => ({
+      id: uid("profile-1"),
+      name: "Léa",
+      jobTitle: "Relectrice",
+      instructions: "Tu relis.",
+      capabilities: ["read" as const],
+      speed: "fast" as const,
+      color: "#3b82f6",
+      createdAt: 1,
+    });
+
+    it("lève une erreur explicite pour un bureau d'une autre entreprise, sans modifier la ligne", async () => {
+      const { a, b } = await populated();
+      await expect(
+        b.run((tx) => tx.offices.save(officeFixture({ name: "Piraté" }))),
+      ).rejects.toThrow(/autre entreprise/);
+      await a.run(async (tx) =>
+        expect((await tx.offices.get(uid("office-1")))?.name).toBe("Open Space"),
+      );
+    });
+
+    it("lève une erreur explicite pour un agent d'une autre entreprise", async () => {
+      const { b } = await populated();
+      await expect(b.run((tx) => tx.agents.save(agentFixture()))).rejects.toThrow(
+        /autre entreprise/,
+      );
+    });
+
+    it("lève une erreur explicite pour une tâche d'une autre entreprise", async () => {
+      const { b } = await populated();
+      await expect(b.run((tx) => tx.tasks.save(taskFixture({ title: "Piratée" })))).rejects.toThrow(
+        /autre entreprise/,
+      );
+    });
+
+    it("lève une erreur explicite pour un profil d'une autre entreprise", async () => {
+      const { b } = await populated();
+      await expect(b.run((tx) => tx.customProfiles.save(profileFixture()))).rejects.toThrow(
+        /autre entreprise/,
+      );
+    });
+
+    it("la mise à jour d'une ligne de sa propre entreprise reste possible", async () => {
+      const { a } = await populated();
+      await expect(
+        a.run((tx) => tx.tasks.save(taskFixture({ title: "Renommée" }))),
+      ).resolves.toBeUndefined();
     });
   });
 }

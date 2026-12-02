@@ -3,10 +3,14 @@
 // mêmes adapters et cas d'usage que l'API.
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { EnsureLegacyCompany } from "../src/features/organisation/application/ensure-legacy-company";
 import { HireAgent } from "../src/features/organisation/application/hire-agent";
 import { OpenOffice } from "../src/features/organisation/application/open-office";
 import { SeedOrganisation } from "../src/features/organisation/application/seed-organisation";
-import { DrizzleOrganisationUnitOfWork } from "../src/features/organisation/infrastructure/db/drizzle-unit-of-work";
+import {
+  DrizzleCompanyUnitOfWork,
+  DrizzleOrganisationUnitOfWork,
+} from "../src/features/organisation/infrastructure/db/drizzle-unit-of-work";
 import { CryptoIdGenerator } from "../src/features/organisation/infrastructure/system/crypto-id-generator";
 import { SystemClock } from "../src/features/organisation/infrastructure/system/system-clock";
 
@@ -19,9 +23,29 @@ async function main(): Promise<number> {
   }
   const pool = new Pool({ connectionString, max: 1 });
   try {
-    const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool));
+    const db = drizzle(pool);
     const ids = new CryptoIdGenerator();
     const clock = new SystemClock();
+    // Les données de départ vont dans l'entreprise « héritée » (sans propriétaire) : le premier
+    // compte qui se connecte en hérite (voir ResolveCompany).
+    const legacy = await new EnsureLegacyCompany(
+      new DrizzleCompanyUnitOfWork(db),
+      ids,
+      clock,
+    ).execute();
+    if (!legacy.ok) {
+      console.error(`db:seed : échec (${legacy.error.code}) : ${legacy.error.message}`);
+      return 1;
+    }
+    const legacyCompany = legacy.value.company;
+    if (legacyCompany === null) {
+      console.log(
+        "db:seed : toutes les entreprises ont déjà un propriétaire, aucune entreprise héritée créée " +
+          "et rien à semer (les nouveaux comptes démarrent avec une entreprise vide).",
+      );
+      return 0;
+    }
+    const uow = new DrizzleOrganisationUnitOfWork(db, legacyCompany.id);
     const seed = new SeedOrganisation(
       uow,
       new OpenOffice(uow, ids, clock),

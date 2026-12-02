@@ -10,6 +10,7 @@ import {
   type AgentRepository,
   type CustomProfileRepository,
   type OfficeRepository,
+  type OrganisationStore,
   type OrganisationTransaction,
   type OrganisationUnitOfWork,
   type TaskRepository,
@@ -29,57 +30,45 @@ type Write = (state: State) => void;
 const byCreation = <T extends { createdAt: number }>(items: Iterable<T>): T[] =>
   [...items].sort((a, b) => a.createdAt - b.createdAt);
 
+const emptyState = (): State => ({
+  offices: new Map(),
+  agents: new Map(),
+  customProfiles: new Map(),
+  tasks: new Map(),
+  activity: [],
+});
+
+/** Entreprise utilisée quand un test n'en précise aucune (une seule entreprise). */
+export const DEFAULT_TEST_COMPANY_ID = "company-test";
+
 /**
- * Faux en mémoire de l'unité de travail Organisation. Il imite Postgres en `READ COMMITTED` :
- * lectures sur l'état validé + écritures de la transaction, verrous par ligne (`getForUpdate`)
- * tenus jusqu'à la fin, clés étrangères (RESTRICT, SET NULL) ; une erreur annule tout.
+ * Faux en mémoire du stockage Organisation, cloisonné par entreprise : chaque entreprise a son
+ * propre état et ses propres verrous (comme `company_id` et les verrous par entreprise en base).
  */
-export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
-  private committed: State = {
-    offices: new Map(),
-    agents: new Map(),
-    customProfiles: new Map(),
-    tasks: new Map(),
-    activity: [],
-  };
+export class InMemoryOrganisationStore implements OrganisationStore {
+  private readonly committed = new Map<Id, State>();
   private readonly lockTails = new Map<string, Promise<void>>();
 
-  async run<T>(work: (tx: OrganisationTransaction) => Promise<T>): Promise<T> {
-    const session = new Session(
-      () => this.committed,
-      (next) => {
-        this.committed = next;
-      },
-      (key) => this.acquire(key),
-    );
-    try {
-      const value = await work(session.transaction);
-      session.commit();
-      return value;
-    } finally {
-      session.release();
-    }
+  forCompany(companyId: Id): InMemoryOrganisationUnitOfWork {
+    return new InMemoryOrganisationUnitOfWork(this, companyId);
   }
 
-  /** État validé (assertions de tests). */
-  snapshot(): {
-    offices: Office[];
-    agents: Agent[];
-    customProfiles: CustomProfile[];
-    tasks: Task[];
-    activity: ActivityEntry[];
-  } {
-    return {
-      offices: [...this.committed.offices.values()],
-      agents: [...this.committed.agents.values()],
-      customProfiles: [...this.committed.customProfiles.values()],
-      tasks: [...this.committed.tasks.values()],
-      activity: [...this.committed.activity],
-    };
+  /** État validé d'une entreprise (assertions de tests). */
+  state(companyId: Id): State {
+    let state = this.committed.get(companyId);
+    if (!state) {
+      state = emptyState();
+      this.committed.set(companyId, state);
+    }
+    return state;
+  }
+
+  replace(companyId: Id, next: State): void {
+    this.committed.set(companyId, next);
   }
 
   /** Verrou exclusif sur une clé ; renvoie sa libération. */
-  private async acquire(key: string): Promise<() => void> {
+  async acquire(key: string): Promise<() => void> {
     const previous = this.lockTails.get(key) ?? Promise.resolve();
     let release!: () => void;
     const mine = new Promise<void>((resolve) => {
@@ -91,6 +80,53 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     );
     await previous;
     return release;
+  }
+}
+
+/**
+ * Faux en mémoire de l'unité de travail Organisation d'UNE entreprise. Il imite Postgres en
+ * `READ COMMITTED` : lectures sur l'état validé + écritures de la transaction, verrous par ligne
+ * (`getForUpdate`) tenus jusqu'à la fin, clés étrangères (RESTRICT, SET NULL) ; une erreur annule
+ * tout. Sans argument : un stockage neuf et l'entreprise `DEFAULT_TEST_COMPANY_ID`.
+ */
+export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
+  constructor(
+    private readonly store: InMemoryOrganisationStore = new InMemoryOrganisationStore(),
+    private readonly companyId: Id = DEFAULT_TEST_COMPANY_ID,
+  ) {}
+
+  async run<T>(work: (tx: OrganisationTransaction) => Promise<T>): Promise<T> {
+    const session = new Session(
+      () => this.store.state(this.companyId),
+      (next) => this.store.replace(this.companyId, next),
+      // Clés de verrou préfixées par l'entreprise : deux entreprises ne se bloquent jamais.
+      (key) => this.store.acquire(`${this.companyId}/${key}`),
+    );
+    try {
+      const value = await work(session.transaction);
+      session.commit();
+      return value;
+    } finally {
+      session.release();
+    }
+  }
+
+  /** État validé de l'entreprise (assertions de tests). */
+  snapshot(): {
+    offices: Office[];
+    agents: Agent[];
+    customProfiles: CustomProfile[];
+    tasks: Task[];
+    activity: ActivityEntry[];
+  } {
+    const committed = this.store.state(this.companyId);
+    return {
+      offices: [...committed.offices.values()],
+      agents: [...committed.agents.values()],
+      customProfiles: [...committed.customProfiles.values()],
+      tasks: [...committed.tasks.values()],
+      activity: [...committed.activity],
+    };
   }
 }
 

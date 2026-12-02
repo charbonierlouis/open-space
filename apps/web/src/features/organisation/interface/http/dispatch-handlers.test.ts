@@ -2,13 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
 import type { IdGenerator } from "../../application/ports";
 import { FakeClock } from "../../../../testing/fake-clock";
-import { InMemoryOrganisationUnitOfWork } from "../../../../testing/in-memory-organisation";
+import { createHttpWorld } from "./testing/http-world";
 import {
   agentFixture,
   officeFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
-import { createOrganisationHttpDeps } from "./deps";
 import { dispatchTasks, reconcileTasks } from "./handlers";
 import { dispatchSchema, reconcileSchema } from "./schemas";
 
@@ -27,16 +26,14 @@ const ATTEMPT = "30000000-0000-4000-8000-000000000001";
 const NOW = 100_000;
 
 async function setup(task: Parameters<typeof taskFixture>[0] = {}) {
-  const uow = new InMemoryOrganisationUnitOfWork();
+  const world = createHttpWorld({ ids: new UuidSequence(), clock: new FakeClock(NOW) });
+  const uow = world.uowFor();
+  const deps = world.deps;
   await uow.run(async (tx) => {
     await tx.offices.save(officeFixture({ id: OFFICE, workingDirectory: "open-space" }));
     await tx.agents.save(agentFixture({ id: AGENT, officeId: OFFICE }));
     await tx.tasks.save(taskFixture({ id: TASK, officeId: OFFICE, agentId: AGENT, ...task }));
   });
-  const deps = createOrganisationHttpDeps(
-    { uow, ids: new UuidSequence(), clock: new FakeClock(NOW) },
-    { vercel: false },
-  );
   const post = (
     handler: typeof dispatchTasks,
     path: string,

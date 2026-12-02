@@ -15,7 +15,37 @@ export const TABLES = [
   "agents",
   "custom_profiles",
   "offices",
+  "companies",
 ] as const;
+
+/** Entreprise des tests mono-entreprise (insérée par `resetTables`, FK de toutes les données). */
+export const TEST_COMPANY_ID = "00000000-0000-4000-8000-0000000000c0";
+export const TEST_COMPANY_A = "00000000-0000-4000-8000-0000000000ca";
+export const TEST_COMPANY_B = "00000000-0000-4000-8000-0000000000cb";
+
+/** Exécuteur SQL minimal (PGlite, `pg.Pool`) : `query(sql)`. */
+interface SqlExecutor {
+  query(sql: string): Promise<unknown>;
+}
+
+/** Insère une entreprise (propriétaire facultatif : sans lui, c'est l'entreprise héritée). */
+export function insertCompany(
+  executor: SqlExecutor,
+  id: string,
+  ownerUserId: string | null = `owner-${id}`,
+): Promise<unknown> {
+  const owner = ownerUserId === null ? "NULL" : `'${ownerUserId}'`;
+  return executor.query(
+    `INSERT INTO companies (id, name, owner_user_id, claimed_legacy, created_at, updated_at)
+     VALUES ('${id}', 'Entreprise', ${owner}, false, now(), now())`,
+  );
+}
+
+/** Vide toutes les tables puis recrée l'entreprise des tests mono-entreprise. */
+export async function resetTables(executor: SqlExecutor): Promise<void> {
+  await executor.query(`TRUNCATE ${TABLES.join(", ")}`);
+  await insertCompany(executor, TEST_COMPANY_ID);
+}
 
 /** Postgres en WASM dans le process, schéma créé par les **vraies migrations**. */
 export async function createPgliteDatabase() {
@@ -26,7 +56,7 @@ export async function createPgliteDatabase() {
     db,
     /** Vide les tables : chaque test repart d'une base vide. */
     async reset(): Promise<void> {
-      await client.exec(`TRUNCATE ${TABLES.join(", ")}`);
+      await resetTables(client);
     },
     close: () => client.close(),
   };

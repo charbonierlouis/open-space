@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { AMBIANCES } from "../../domain/ambiance";
@@ -23,10 +24,45 @@ import type { TaskFailure } from "../../domain/task";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" }).notNull();
 
+/**
+ * Entreprise : racine de cloisonnement (#76). Toutes les tables métier y sont rattachées par
+ * `company_id`. `owner_user_id` = identifiant du compte propriétaire (texte opaque du fournisseur
+ * d'identité) ; nul = entreprise héritée des données d'avant les comptes, en attente de son premier
+ * propriétaire.
+ */
+export const companies = pgTable(
+  "companies",
+  {
+    id: uuid("id").primaryKey(),
+    name: text("name").notNull(),
+    ownerUserId: text("owner_user_id"),
+    claimedLegacy: boolean("claimed_legacy").notNull().default(false),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    // Un compte, une entreprise (filet : le verrou de résolution l'impose déjà côté application).
+    uniqueIndex("companies_owner_user_id_unique")
+      .on(table.ownerUserId)
+      .where(sql`${table.ownerUserId} IS NOT NULL`),
+    // Au plus une entreprise héritée à la fois : jamais deux rattachements possibles.
+    uniqueIndex("companies_single_legacy")
+      .on(sql`(${table.ownerUserId} IS NULL)`)
+      .where(sql`${table.ownerUserId} IS NULL`),
+  ],
+);
+
+/** Rattachement obligatoire à une entreprise (clé étrangère, jamais supprimée en cascade). */
+const companyId = () =>
+  uuid("company_id")
+    .notNull()
+    .references(() => companies.id, { onDelete: "restrict" });
+
 export const offices = pgTable(
   "offices",
   {
     id: uuid("id").primaryKey(),
+    companyId: companyId(),
     name: text("name").notNull(),
     workingDirectory: text("working_directory").notNull(),
     seats: integer("seats").notNull(),
@@ -48,8 +84,8 @@ export const offices = pgTable(
       "offices_ambiance_check",
       sql`${table.ambiance} IN (${sql.raw(AMBIANCES.map((ambiance) => `'${ambiance}'`).join(", "))})`,
     ),
-    // Deux bureaux n'occupent jamais la même cellule, même en concurrence.
-    unique("offices_slot_unique").on(table.slotX, table.slotY),
+    // Deux bureaux d'une même entreprise n'occupent jamais la même cellule, même en concurrence.
+    unique("offices_slot_unique").on(table.companyId, table.slotX, table.slotY),
   ],
 );
 
@@ -57,6 +93,7 @@ export const agents = pgTable(
   "agents",
   {
     id: uuid("id").primaryKey(),
+    companyId: companyId(),
     name: text("name").notNull(),
     role: text("role").notNull(),
     systemPrompt: text("system_prompt").notNull(),
@@ -69,6 +106,7 @@ export const agents = pgTable(
     updatedAt: instant("updated_at"),
   },
   (table) => [
+    index("agents_company_id_idx").on(table.companyId),
     index("agents_office_id_idx").on(table.officeId),
     check(
       "agents_tool_approval_check",
@@ -82,6 +120,7 @@ export const customProfiles = pgTable(
   "custom_profiles",
   {
     id: uuid("id").primaryKey(),
+    companyId: companyId(),
     name: text("name").notNull(),
     jobTitle: text("job_title").notNull(),
     instructions: text("instructions").notNull(),
@@ -91,6 +130,7 @@ export const customProfiles = pgTable(
     createdAt: instant("created_at"),
   },
   (table) => [
+    index("custom_profiles_company_id_idx").on(table.companyId),
     check(
       "custom_profiles_speed_check",
       sql`${table.speed} IN (${sql.raw(SPEEDS.map((speed) => `'${speed}'`).join(", "))})`,
@@ -102,6 +142,7 @@ export const tasks = pgTable(
   "tasks",
   {
     id: uuid("id").primaryKey(),
+    companyId: companyId(),
     title: text("title").notNull(),
     description: text("description").notNull(),
     status: text("status").notNull(),
@@ -129,6 +170,7 @@ export const tasks = pgTable(
       "tasks_attempt_check",
       sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,
     ),
+    index("tasks_company_id_idx").on(table.companyId),
     index("tasks_office_id_status_idx").on(table.officeId, table.status),
     index("tasks_agent_id_idx").on(table.agentId),
     check(
@@ -143,6 +185,7 @@ export const activityEntries = pgTable(
   "activity_entries",
   {
     id: uuid("id").primaryKey(),
+    companyId: companyId(),
     at: instant("at"),
     kind: text("kind").notNull(),
     officeId: uuid("office_id"),
@@ -151,6 +194,7 @@ export const activityEntries = pgTable(
     message: text("message").notNull(),
   },
   (table) => [
+    index("activity_entries_company_id_idx").on(table.companyId),
     index("activity_entries_at_id_idx").on(
       table.at.desc().nullsFirst(),
       table.id.desc().nullsFirst(),

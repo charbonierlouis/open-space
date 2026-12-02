@@ -1,9 +1,48 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import type { Company } from "../domain/company";
 import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
 import type { Task, TaskStatus } from "../domain/task";
+
+/**
+ * Stockage cloisonné par entreprise : `forCompany` renvoie l'unité de travail d'UNE entreprise.
+ * Tous ses dépôts ne lisent et n'écrivent que les données de cette entreprise (filtre
+ * `company_id` en base) : un identifiant d'une autre entreprise est simplement introuvable. Les cas
+ * d'usage reçoivent cette unité de travail déjà liée à l'entreprise de l'utilisateur courant.
+ */
+export interface OrganisationStore {
+  forCompany(companyId: Id): OrganisationUnitOfWork;
+}
+
+/** Unité de travail des entreprises (hors cloisonnement : on y retrouve l'entreprise d'un compte). */
+export interface CompanyUnitOfWork {
+  run<T>(work: (tx: CompanyTransaction) => Promise<T>): Promise<T>;
+}
+
+export interface CompanyTransaction {
+  companies: CompanyRepository;
+}
+
+export interface CompanyRepository {
+  get(id: Id): Promise<Company | null>;
+  /** L'entreprise d'un utilisateur (au plus une : contrainte d'unicité). */
+  findByOwner(userId: string): Promise<Company | null>;
+  /** Nombre total d'entreprises (héritée comprise). */
+  count(): Promise<number>;
+  /** L'entreprise héritée, sans propriétaire (au plus une : contrainte d'unicité). */
+  findUnowned(): Promise<Company | null>;
+  /**
+   * Sérialise les résolutions de compte concurrentes : verrou exclusif (global) tenu jusqu'à la fin
+   * de la transaction. « Premier compte à se connecter » et « une seule entreprise par compte » se
+   * lisent sur plusieurs lignes : sans verrou, deux premières connexions simultanées pourraient
+   * rattacher deux fois l'entreprise héritée.
+   */
+  lockResolution(): Promise<void>;
+  /** Insertion ou mise à jour. */
+  save(company: Company): Promise<void>;
+}
 
 /** Unité de travail : tout est validé, ou rien. Les adapters (Drizzle, mémoire) l'implémentent. */
 export interface OrganisationUnitOfWork {
@@ -36,8 +75,8 @@ export interface OfficeRepository {
   /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
   getForUpdate(id: Id): Promise<Office | null>;
   /**
-   * Sérialise les créations de bureau concurrentes : verrou exclusif (global) tenu jusqu'à la fin de
-   * la transaction. Une contrainte ne peut pas exprimer « au plus un bureau » (il y en a plusieurs
+   * Sérialise les créations de bureau concurrentes d'UNE entreprise : verrou exclusif tenu jusqu'à
+   * la fin de la transaction (clé propre à l'entreprise : deux entreprises ne se bloquent jamais). Une contrainte ne peut pas exprimer « au plus un bureau » (il y en a plusieurs
    * légitimement) : le seed s'en sert pour que « aucun bureau n'existe » reste vrai jusqu'à son
    * commit.
    */
@@ -83,8 +122,9 @@ export interface TaskRepository {
   get(id: Id): Promise<Task | null>;
   getForUpdate(id: Id): Promise<Task | null>;
   /**
-   * Sérialise les répartitions concurrentes : verrou exclusif (global, clé distincte de celui de
-   * `OfficeRepository.lockCreation`) tenu jusqu'à la fin de la transaction. « Cette tâche n'est pas
+   * Sérialise les répartitions concurrentes d'UNE entreprise : verrou exclusif (clé propre à
+   * l'entreprise, distincte de celui de `OfficeRepository.lockCreation`) tenu jusqu'à la fin de la
+   * transaction. « Cette tâche n'est pas
    * réservée » se lit sur plusieurs lignes (tâches de l'agent, capacité) : un verrou de ligne ne
    * suffit pas, deux réservations simultanées pourraient chacune voir l'agent libre. Ordre des
    * verrous : répartition, puis lignes (tâche).
@@ -128,4 +168,11 @@ export interface IdGenerator {
 /** Instant courant en ms epoch. */
 export interface Clock {
   now(): number;
+}
+
+/** Marqueur « on a déjà renvoyé vers la connexion » (anti-boucle de redirection, par onglet). */
+export interface RedirectMarker {
+  has(): boolean;
+  set(): void;
+  clear(): void;
 }

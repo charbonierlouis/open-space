@@ -149,6 +149,9 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Événement de cycle de vie        | `TaskLifecycleEvent`, `ApplyTaskLifecycleEvent`                                                | Organisation      | Traduction domaine de `task.started` / `task.completed` / `task.failed` / `task.rejected`, relayée par le navigateur ; appliquée de façon idempotente (`applied` / `ignored`)                                                                                                                                                                                                                                                                                                                                                         |
 | Journal d'activité / entrée      | `ActivityLog`, `ActivityEntry`, `ActivityKind`                                                 | Organisation      | Historique append-only des faits métier de l'Organisation (recrutement, création, démarrage, fin…). Distinct de l'activité temps réel d'un agent (`AgentActivity`, Sessions), qui n'est pas stockée                                                                                                                                                                                                                                                                                                                                   |
 | Unité de travail                 | `OrganisationUnitOfWork`                                                                       | Organisation      | Transaction applicative : toutes les lectures verrouillées et écritures d'un cas d'usage sont validées ensemble ou pas du tout                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Entreprise / propriétaire        | `Company`, `ownerUserId`, `canAccess`                                                          | Organisation      | Racine de cloisonnement (#76) : bureaux, agents, tâches, profils personnalisés et journal appartiennent chacun à UNE entreprise ; un utilisateur n'accède qu'à la sienne (`canAccess`, seul point à faire évoluer pour plusieurs membres)                                                                                                                                                                                                                                                                                             |
+| Entreprise héritée               | `createLegacyCompany`, `claimLegacyCompany`, `claimedLegacy`                                   | Organisation      | Entreprise sans propriétaire qui reçoit les données d'avant les comptes (migration 0005) ; le premier compte qui se connecte en hérite, une seule fois                                                                                                                                                                                                                                                                                                                                                                                |
+| Utilisateur courant              | `CurrentUser`, `CurrentUserProvider`                                                           | Organisation      | Port d'identité (`{ userId }` ou `null`) ; Clerk en production, faux en test ; jamais importé par le domaine ni l'application                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Poste                            | `Workstation`                                                                                  | Scène du bureau   | Bureau, chaise et écran d'un agent dans la scène ; un poste par place (`Office.seats`), borné à 3–6                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Disposition du bureau            | `OfficeLayout`, `computeOfficeLayout`                                                          | Scène du bureau   | Postes placés en grille et pièce qui les contient, calculés depuis `Office.seats` (fonction pure)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Pièce                            | `RoomDimensions`                                                                               | Scène du bureau   | Largeur, profondeur et hauteur de mur de la pièce, dérivées de la grille de postes                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -2059,6 +2062,63 @@ port tout de suite et le token à `paired`.
 | Identifiant de connexion | `PairingCredential` (web)                             | Connexion (web)   | Ce que l'app présente au bridge : token (`app.hello`) ou code (`app.pair`) ; devient le token dès `bridge.paired`.                            |
 | Projet de l'ordinateur   | `ListedProject` (contrats), `names` (web)             | Espace de travail | Sous-dossier direct de la racine des espaces de travail, désigné par son nom seul, utilisable comme `workingDirectory`.                       |
 | Liste des projets        | `projects.list` / `projects.listed`, `selectProjects` | Espace de travail | Instantané filtré, trié et borné des projets, demandé par l'app, adressé à l'émetteur seul.                                                   |
+
+### Comptes et entreprises (#76)
+
+- **Modèle** : agrégat `Company` (`domain/company.ts`, `ownerUserId`, nom modifiable, `claimedLegacy`).
+  Migration `0005` : table `companies` + `company_id NOT NULL` (clé étrangère) sur `offices`, `agents`,
+  `custom_profiles`, `tasks`, `activity_entries` ; l'unicité des emplacements devient par entreprise
+  (`company_id, slot_x, slot_y`) ; un compte = une entreprise et au plus une entreprise héritée
+  (index uniques partiels). Données existantes → une entreprise « héritée » sans propriétaire (aucune
+  si la base est vide).
+- **Cloisonnement** : `OrganisationStore.forCompany(companyId)` renvoie l'unité de travail d'UNE
+  entreprise ; ses dépôts filtrent chaque lecture et écriture par `company_id` (un identifiant d'une
+  autre entreprise est introuvable : 404, jamais 403 ; les upserts ne peuvent écraser aucune ligne
+  d'une autre entreprise). Les cas d'usage existants reçoivent cette unité de travail déjà liée à
+  l'entreprise de l'utilisateur : le filtre vit à un seul endroit (les dépôts), pas dans chaque cas
+  d'usage.
+- **Verrous** : `lockCreation` et `lockDispatch` deviennent propres à l'entreprise (clé de verrou
+  consultatif `open-space:<ressource>:<companyId>`) : deux entreprises n'ont aucune raison de se
+  sérialiser, et la répartition raisonne sur les agents et capacités d'une seule entreprise. Le
+  verrou de résolution des comptes (`CompanyRepository.lockResolution`) reste global : « premier
+  compte » et « une seule entreprise héritée » sont des propriétés globales.
+- **Identité** : `ResolveCompany.execute(user | null)` (`unauthenticated` sans session). Reconnexion :
+  une lecture, sans verrou. Première connexion : sous le verrou, relecture, rattachement de
+  l'entreprise héritée au premier compte (atomique : deux connexions simultanées ne la rattachent
+  qu'une fois), sinon création d'une entreprise vide (« Mon entreprise », `RenameCompany` pour la
+  renommer). `outcome` : `existing`, `created` ou `claimed_legacy`.
+- **HTTP** : `handle()` applique la garde, lit l'identité (`CurrentUserProvider`), résout
+  l'entreprise puis appelle le handler avec les cas d'usage de CETTE entreprise
+  (`deps.forCompany`). Sans session : 401 `{ error: { code: "unauthenticated", message } }`.
+  `GET /api/company` renvoie `{ company, outcome, claimedLegacy }` et `PATCH /api/company`
+  (`{ name }`) renvoie `{ company }`. L'identifiant du propriétaire n'est jamais exposé.
+- **Adapters d'identité** (`infrastructure/auth`) : `ClerkCurrentUserProvider` (la fonction `auth()`
+  de `@clerk/nextjs/server` est injectée par `compose-organisation.ts`), `StaticCurrentUserProvider`
+  (`OPEN_SPACE_DEV_USER_ID`, hors production et hors Vercel) et `NoSessionCurrentUserProvider`
+  (défaut sans `CLERK_SECRET_KEY` : tout répond 401, la CI n'a besoin d'aucune clé).
+- **Hors périmètre (#123)** : garde automatique de toutes les routes, RLS Postgres, limitation de
+  débit, en-têtes ; la garde minimale (hôte local, `VERCEL`) reste en place devant l'identité.
+
+- **Garde d'API** : `guardRequest` reçoit `authenticated` (Clerk configuré, `CLERK_SECRET_KEY`) ;
+  dans ce cas l'hôte local et l'absence de Vercel ne sont plus exigés (l'identité protège ; 401 sans
+  session), les contrôles d'origine et de type de contenu des écritures restent. Sans Clerk : mode
+  développement local inchangé (403 hors hôte local, 503 sur Vercel).
+- **Interface** (`src/app/auth`, `src/proxy.ts`) : Clerk n'existe que dans cette couche de
+  présentation. `chooseAuthMode(env)` donne `clerk` (deux clés), `dev-user` (`OPEN_SPACE_DEV_USER_ID`,
+  hors production et Vercel) ou `unconfigured` ; `decideAccess` (pure) dit qui voit quelle page et
+  `createProxy` l'applique : `/api/*` n'est jamais redirigée (401 JSON par les handlers, le proxy
+  initialise seulement Clerk pour `auth()`), toute page sans session mène à `/connexion`. Choix de
+  dégradation sans clés : **page « Configurez Clerk »** (servie par `/connexion`) plutôt qu'un accès
+  ouvert, car « sans connexion on ne voit aucune donnée » doit tenir même mal configuré ; `next
+build` et la CI n'ont besoin d'aucune clé (`ClerkProvider` n'est monté que si les deux clés
+  existent, le mode est relu à chaque requête). La CSP s'ouvre à l'API frontale de Clerk (hôte lu
+  dans la clé publique) seulement quand cette clé est présente.
+- **Chargement côté navigateur** : `CompanyProvider` appelle `GET /api/company` EN PREMIER (cas
+  d'usage `LoadCompany`, port `CompanyApi`, mémoire `WelcomeMemory` sur `localStorage` par
+  entreprise) et ne monte l'application qu'ensuite ; 401 : retour à `/connexion`. `outcome`
+  `created` / `claimed_legacy` ouvre la fenêtre « Votre entreprise est prête » (renommage par
+  `RenameMyCompany`, mention que l'appairage reste propre à l'appareil). Le menu du compte
+  (`AccountMenu`, modèle de vue `accountMenuView`) est alimenté par Clerk (`ClerkAccountMenu`).
 
 ### Découpage
 

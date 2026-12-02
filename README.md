@@ -52,7 +52,8 @@ Variables d'environnement du bridge :
 
 Ces variables fonctionnent aussi avec `pnpm dev` : `apps/bridge/turbo.json` transmet au bridge
 seul les variables `OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`,
-`CLAUDE_*`), et `turbo.json` transmet au web `NEXT_PUBLIC_*` et `DATABASE_URL` (Turborepo filtre
+`CLAUDE_*`), et `turbo.json` transmet au web `NEXT_PUBLIC_*`, `DATABASE_URL`, `CLERK_*` et
+`OPEN_SPACE_DEV_USER_ID` (Turborepo filtre
 sinon toute variable non déclarée ; `pnpm check:env` le vérifie). Pour fixer durablement la racine des projets, par exemple sur le
 dossier Documents, ajoutez à `~/.zshrc` :
 
@@ -113,12 +114,59 @@ pnpm --filter @open-space/web db:seed      # 1 bureau, 3 agents ; sans effet s'i
 pnpm dev
 ```
 
-`pnpm dev` et `pnpm start` n'écoutent que sur `127.0.0.1`. Sans authentification (issue #6),
-l'API refuse tout hôte non local, toute écriture d'origine étrangère et répond 503 sur Vercel :
-ne l'exposez pas sur le réseau.
+`db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
+pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
+
+`pnpm dev` et `pnpm start` n'écoutent que sur `127.0.0.1`. Sans Clerk configuré (voir « Comptes »
+ci-dessous), l'API refuse tout hôte non local, toute écriture d'origine étrangère et répond 503 sur
+Vercel : ne l'exposez pas sur le réseau. Avec Clerk, l'authentification protège l'API (401 sans
+session) et les hôtes non locaux sont admis.
+
+## Comptes (Clerk)
+
+Chaque compte a sa propre entreprise (bureaux, agents, tâches) : on la retrouve en se reconnectant,
+depuis n'importe quel navigateur. Sans session, aucune page ne s'affiche (redirection vers la
+connexion) et l'API répond 401.
+
+1. Créez une application Clerk (gratuite) sur [clerk.com](https://clerk.com) ; activez les
+   connexions voulues (Google, GitHub, e-mail).
+2. Dans _API keys_, copiez les deux clés et mettez-les dans `apps/web/.env.local` (ignoré par git,
+   ne les commitez jamais ; `apps/web/.env.example` liste les noms) :
+
+   ```bash
+   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
+   CLERK_SECRET_KEY=sk_test_...
+   ```
+
+3. `pnpm dev`, puis ouvrez <http://localhost:3000> : la page de connexion s'affiche.
+
+À la première connexion, une entreprise vide est créée ; s'il existait des données d'avant les
+comptes, elles sont rattachées au premier compte Clerk qui se connecte. **Se connecter soi-même en
+premier** après le déploiement, sans quoi un autre compte récupérerait ces données.
+
+**Développement sans Clerk** : `OPEN_SPACE_DEV_USER_ID=dev pnpm dev` ouvre l'application avec un
+utilisateur fixe (aucune connexion ; le menu du compte l'indique). Ignoré en production et sur
+Vercel, et sans effet dès que les deux clés Clerk sont définies. Une seule des deux clés ne suffit
+pas : configuration incomplète, aucun accès (pas de repli sur l'utilisateur de développement).
+Ce mode **ne récupère pas les données existantes** : l'utilisateur de développement reçoit sa propre
+entreprise vide, et l'entreprise héritée reste disponible pour le premier vrai compte Clerk.
+**Ne pointez jamais `DATABASE_URL` vers la base de production en local** : le mode développement
+n'a aucune authentification et y créerait des données.
+
+**Sans clés ni utilisateur de développement** (CI, `pnpm build`), l'application ne montre aucune
+donnée : toute page renvoie vers une page « Configurez Clerk » qui explique quoi renseigner, et
+l'API répond 401. Les tests et la CI n'ont besoin d'aucune clé Clerk.
+
+**Ce qui reste propre à l'appareil** : l'appairage avec votre ordinateur (token du bridge) est
+enregistré dans le navigateur, pas dans le compte. Se connecter sur un autre navigateur ou
+appareil restitue l'entreprise, mais le lien avec l'ordinateur est à refaire (le menu du compte
+et la fenêtre de première connexion le rappellent).
 
 Après un changement de `schema.ts` : `pnpm --filter @open-space/web db:generate` produit la migration
 SQL à commiter (jamais `drizzle-kit push`, jamais de modification manuelle d'une migration).
+Exception unique : la migration `0005_companies.sql` a été complétée à la main, car c'est une
+migration de données (rattachement des données existantes à l'entreprise héritée) ; son snapshot
+reste cohérent avec `schema.ts` (`db:generate` ne produit rien).
 
 Les tests (`pnpm test`) n'ont besoin d'aucune base : PGlite (Postgres en WASM) rejoue les migrations.
 PGlite sérialisant les transactions, les verrous `SELECT … FOR UPDATE` ne se prouvent que sur un

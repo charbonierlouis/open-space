@@ -1,5 +1,6 @@
 import type { AppCommand } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
+import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
 import type { TaskAssignment } from "../../domain/dispatch";
 import type { RecruitmentProfile } from "../../domain/recruitment-catalogue";
@@ -21,6 +22,15 @@ export const officeDto = (office: Office) => ({
   ambiance: office.ambiance,
   createdAt: office.createdAt,
   updatedAt: office.updatedAt,
+});
+
+/** L'identifiant du propriétaire (compte Clerk) n'est jamais exposé. */
+export const companyDto = (company: Company) => ({
+  id: company.id,
+  name: company.name,
+  claimedLegacy: company.claimedLegacy,
+  createdAt: company.createdAt,
+  updatedAt: company.updatedAt,
 });
 
 export const agentDto = (agent: Agent) => ({

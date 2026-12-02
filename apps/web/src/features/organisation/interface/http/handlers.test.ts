@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import type { IdGenerator, OrganisationUnitOfWork } from "../../application/ports";
+import type { IdGenerator, OrganisationStore } from "../../application/ports";
 import { FakeClock } from "../../../../testing/fake-clock";
-import { InMemoryOrganisationUnitOfWork } from "../../../../testing/in-memory-organisation";
+import { createHttpWorld } from "./testing/http-world";
 import {
   agentFixture,
   officeFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
-import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "./deps";
+import type { OrganisationHttpDeps } from "./deps";
 import * as handlers from "./handlers";
 
 /** UUID séquentiels : les identifiants de chemin doivent être de vrais UUID. */
@@ -23,13 +23,15 @@ class UuidSequence implements IdGenerator {
 const uuid = (n: number): Id => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const UNKNOWN = "20000000-0000-4000-8000-000000000000";
 
-function setup(options: { vercel?: boolean; uow?: OrganisationUnitOfWork } = {}) {
-  const uow = new InMemoryOrganisationUnitOfWork();
-  const deps: OrganisationHttpDeps = createOrganisationHttpDeps(
-    { uow: options.uow ?? uow, ids: new UuidSequence(), clock: new FakeClock(1_000) },
-    { vercel: options.vercel ?? false },
-  );
-  return { uow, deps };
+function setup(options: { vercel?: boolean; store?: OrganisationStore } = {}) {
+  const world = createHttpWorld({
+    ids: new UuidSequence(),
+    clock: new FakeClock(1_000),
+    vercel: options.vercel,
+    store: options.store,
+  });
+  const deps: OrganisationHttpDeps = world.deps;
+  return { uow: world.uowFor(), deps };
 }
 
 function call(
@@ -144,10 +146,12 @@ describe("garde appliquée à chaque handler", () => {
   });
 
   it("répond 500 générique et journalise sans divulguer l'erreur interne", async () => {
-    const failing: OrganisationUnitOfWork = {
-      run: () => Promise.reject(new Error("connexion refusée postgres://secret@hote")),
+    const failing: OrganisationStore = {
+      forCompany: () => ({
+        run: () => Promise.reject(new Error("connexion refusée postgres://secret@hote")),
+      }),
     };
-    const { deps } = setup({ uow: failing });
+    const { deps } = setup({ store: failing });
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const response = await handlers.listOffices(call("/api/offices"), deps);
     expect(response.status).toBe(500);

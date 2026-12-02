@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Suspense } from "react";
+import { AuthRoot } from "./auth/auth-root";
 import "./globals.css";
 
 // Police auto-hébergée par next/font (aucun lien externe : la CSP n'a pas de `font-src` : les polices sont couvertes par `default-src 'self'`).
@@ -21,7 +23,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="fr" className={`${jakarta.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col bg-[#2E2A45] text-[#1C1B22]">{children}</body>
+      <body className="flex min-h-full flex-col bg-[#2E2A45] text-[#1C1B22]">
+        <Suspense fallback={null}>
+          <AuthRoot>{children}</AuthRoot>
+        </Suspense>
+      </body>
     </html>
   );
 }

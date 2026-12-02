@@ -1,14 +1,16 @@
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import { isAmbiance, type Ambiance } from "../../domain/ambiance";
+import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
-import type { activityEntries, agents, customProfiles, offices, tasks } from "./schema";
+import type { activityEntries, agents, companies, customProfiles, offices, tasks } from "./schema";
 
 // Ligne ⇄ entité : les horodatages passent de `Date` (timestamptz) aux ms epoch du domaine.
 
-type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
+/** Ligne sans `company_id` : le rattachement est l'affaire des dépôts, pas des entités du domaine. */
+type Row<T extends { $inferSelect: unknown }> = Omit<T["$inferSelect"], "companyId">;
 
 const ms = (date: Date): number => date.getTime();
 const date = (instant: number): Date => new Date(instant);
@@ -129,4 +131,19 @@ export const fromCustomProfile = (profile: CustomProfile): Row<typeof customProf
   ...profile,
   capabilities: [...profile.capabilities],
   createdAt: date(profile.createdAt),
+});
+
+export const toCompany = (row: Row<typeof companies> & { companyId?: never }): Company => ({
+  id: row.id,
+  name: row.name,
+  ownerUserId: row.ownerUserId,
+  claimedLegacy: row.claimedLegacy,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromCompany = (company: Company): Row<typeof companies> => ({
+  ...company,
+  createdAt: date(company.createdAt),
+  updatedAt: date(company.updatedAt),
 });

@@ -111,9 +111,11 @@ check() { # tâche variable...
 check "open-space-bridge#dev" OPEN_SPACE_WORKSPACE_ROOT OPEN_SPACE_BRIDGE_TOKEN \
   OPEN_SPACE_ALLOWED_ORIGINS OPEN_SPACE_MAX_CONCURRENT_AGENTS ANTHROPIC_API_KEY \
   CLAUDE_CODE_OAUTH_TOKEN
-# Web : port du bridge exposé au navigateur, base de données.
-check "@open-space/web#dev" NEXT_PUBLIC_BRIDGE_PORT DATABASE_URL
-check "@open-space/web#build" NEXT_PUBLIC_BRIDGE_PORT
+# Web : port du bridge exposé au navigateur, base de données, comptes (Clerk, #76) et utilisateur
+# de développement sans Clerk.
+check "@open-space/web#dev" NEXT_PUBLIC_BRIDGE_PORT DATABASE_URL CLERK_SECRET_KEY \
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY OPEN_SPACE_DEV_USER_ID
+check "@open-space/web#build" NEXT_PUBLIC_BRIDGE_PORT NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 # Tests Postgres opt-in : la variable doit faire partie de la clé de cache (sinon un résultat
 # obtenu sans base est rejoué et les tests Postgres sont sautés en silence).
 check "@open-space/web#test" TEST_DATABASE_URL
@@ -121,5 +123,7 @@ in_hash "@open-space/web#test" TEST_DATABASE_URL
 # Les identifiants Claude ne concernent que le bridge : jamais transmis au serveur web.
 absent "@open-space/web#dev" ANTHROPIC_API_KEY
 absent "@open-space/web#dev" CLAUDE_CODE_OAUTH_TOKEN
+# La clé secrète Clerk ne concerne que le web : jamais transmise au bridge.
+absent "open-space-bridge#dev" CLERK_SECRET_KEY
 
 echo "OK : turbo transmet les variables d'environnement attendues (racine, port, SDK, web, tests)."

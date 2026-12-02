@@ -1,29 +1,59 @@
-import type { OrganisationTransaction, OrganisationUnitOfWork } from "../../application/ports";
+import type { Id } from "@open-space/shared/domain";
+import type {
+  CompanyTransaction,
+  CompanyUnitOfWork,
+  OrganisationStore,
+  OrganisationTransaction,
+  OrganisationUnitOfWork,
+} from "../../application/ports";
 import type { Database } from "./database";
 import {
   DrizzleActivityLogRepository,
   DrizzleAgentRepository,
+  DrizzleCompanyRepository,
   DrizzleCustomProfileRepository,
   DrizzleOfficeRepository,
   DrizzleTaskRepository,
 } from "./drizzle-repositories";
 
 /**
- * Unité de travail Postgres : une transaction interactive (`READ COMMITTED`) par `run`. Une erreur
- * levée l'annule ; `getForUpdate` pose un verrou de ligne tenu jusqu'à la fin de la transaction.
+ * Unité de travail Postgres d'UNE entreprise : une transaction interactive (`READ COMMITTED`) par
+ * `run`, dont tous les dépôts filtrent et écrivent `company_id`. Une erreur levée l'annule ;
+ * `getForUpdate` pose un verrou de ligne tenu jusqu'à la fin de la transaction.
  */
 export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
 
   run<T>(work: (tx: OrganisationTransaction) => Promise<T>): Promise<T> {
     return this.db.transaction((tx) =>
       work({
-        offices: new DrizzleOfficeRepository(tx),
-        agents: new DrizzleAgentRepository(tx),
-        customProfiles: new DrizzleCustomProfileRepository(tx),
-        tasks: new DrizzleTaskRepository(tx),
-        activity: new DrizzleActivityLogRepository(tx),
+        offices: new DrizzleOfficeRepository(tx, this.companyId),
+        agents: new DrizzleAgentRepository(tx, this.companyId),
+        customProfiles: new DrizzleCustomProfileRepository(tx, this.companyId),
+        tasks: new DrizzleTaskRepository(tx, this.companyId),
+        activity: new DrizzleActivityLogRepository(tx, this.companyId),
       }),
     );
+  }
+}
+
+/** Stockage Postgres cloisonné : une unité de travail par entreprise. */
+export class DrizzleOrganisationStore implements OrganisationStore {
+  constructor(private readonly db: Database) {}
+
+  forCompany(companyId: Id): OrganisationUnitOfWork {
+    return new DrizzleOrganisationUnitOfWork(this.db, companyId);
+  }
+}
+
+/** Unité de travail des entreprises (résolution du compte, renommage). */
+export class DrizzleCompanyUnitOfWork implements CompanyUnitOfWork {
+  constructor(private readonly db: Database) {}
+
+  run<T>(work: (tx: CompanyTransaction) => Promise<T>): Promise<T> {
+    return this.db.transaction((tx) => work({ companies: new DrizzleCompanyRepository(tx) }));
   }
 }

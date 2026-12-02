@@ -1,36 +1,90 @@
 import "server-only";
-import type { OrganisationTransaction, OrganisationUnitOfWork } from "../../application/ports";
+import type {
+  CompanyTransaction,
+  CompanyUnitOfWork,
+  OrganisationStore,
+  OrganisationTransaction,
+} from "../../application/ports";
+import type { CurrentUserProvider } from "../../application/current-user";
+import {
+  ClerkCurrentUserProvider,
+  NoSessionCurrentUserProvider,
+  StaticCurrentUserProvider,
+} from "../../infrastructure/auth/current-user-providers";
 import { getDatabase } from "../../infrastructure/db/client";
-import { DrizzleOrganisationUnitOfWork } from "../../infrastructure/db/drizzle-unit-of-work";
+import {
+  DrizzleCompanyUnitOfWork,
+  DrizzleOrganisationUnitOfWork,
+} from "../../infrastructure/db/drizzle-unit-of-work";
 import { CryptoIdGenerator } from "../../infrastructure/system/crypto-id-generator";
 import { SystemClock } from "../../infrastructure/system/system-clock";
+import {
+  chooseCurrentUserSource,
+  guardOptionsFor,
+  mayClaimLegacyCompany,
+} from "./current-user-source";
 import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "./deps";
 
 /**
  * Racine de composition serveur du contexte Organisation : branche les adapters (Postgres via
- * Drizzle, UUID, horloge système) sur les cas d'usage. `server-only` : l'importer depuis un
- * composant client casse le build. Création paresseuse : ni le pool ni `DATABASE_URL` ne sont
- * touchés avant la première requête (`next build` n'a besoin d'aucune variable).
+ * Drizzle, identité Clerk, UUID, horloge système) sur les cas d'usage. `server-only` : l'importer
+ * depuis un composant client casse le build. Création paresseuse : ni le pool ni `DATABASE_URL` ni
+ * Clerk ne sont touchés avant la première requête (`next build` n'a besoin d'aucune variable).
  */
 let deps: OrganisationHttpDeps | undefined;
 
 export function getOrganisationDeps(): OrganisationHttpDeps {
   deps ??= createOrganisationHttpDeps(
     {
-      uow: lazyUnitOfWork(),
+      store: lazyStore(),
+      companies: lazyCompanies(),
+      currentUser: createCurrentUserProvider(process.env),
       ids: new CryptoIdGenerator(),
       clock: new SystemClock(),
     },
-    // Fail-closed : tout déploiement Vercel désactive l'API tant qu'il n'y a pas d'authentification (#6).
-    { vercel: process.env.VERCEL !== undefined },
+    // Sans Clerk (fail-closed) : API réservée au poste local, désactivée sur Vercel. Avec Clerk,
+    // l'authentification protège les données : hôtes non locaux et Vercel sont admis (#76).
+    guardOptionsFor(process.env),
+    // L'utilisateur de développement ne capte pas les données existantes (réservées au premier compte Clerk).
+    { mayClaimLegacy: mayClaimLegacyCompany(process.env) },
   );
   return deps;
 }
 
-/** Unité de travail dont la base n'est ouverte qu'à la première transaction. */
-function lazyUnitOfWork(): OrganisationUnitOfWork {
+/**
+ * Source d'identité selon l'environnement (voir `chooseCurrentUserSource`) : Clerk si
+ * `CLERK_SECRET_KEY` est définie ; utilisateur fixe `OPEN_SPACE_DEV_USER_ID` en développement ;
+ * sinon personne (401). Clerk est chargé à la première requête, jamais à l'import.
+ */
+export function createCurrentUserProvider(
+  env: Readonly<Record<string, string | undefined>>,
+): CurrentUserProvider {
+  switch (chooseCurrentUserSource(env)) {
+    case "clerk":
+      return new ClerkCurrentUserProvider(async () => {
+        const { auth } = await import("@clerk/nextjs/server");
+        return auth();
+      });
+    case "dev-user":
+      return new StaticCurrentUserProvider(env.OPEN_SPACE_DEV_USER_ID as string);
+    case "none":
+      return new NoSessionCurrentUserProvider();
+  }
+}
+
+/** Stockage dont la base n'est ouverte qu'à la première transaction. */
+function lazyStore(): OrganisationStore {
   return {
-    run: <T>(work: (tx: OrganisationTransaction) => Promise<T>) =>
-      new DrizzleOrganisationUnitOfWork(getDatabase()).run(work),
+    forCompany: (companyId) => ({
+      run: <T>(work: (tx: OrganisationTransaction) => Promise<T>) =>
+        new DrizzleOrganisationUnitOfWork(getDatabase(), companyId).run(work),
+    }),
+  };
+}
+
+function lazyCompanies(): CompanyUnitOfWork {
+  return {
+    run: <T>(work: (tx: CompanyTransaction) => Promise<T>) =>
+      new DrizzleCompanyUnitOfWork(getDatabase()).run(work),
   };
 }

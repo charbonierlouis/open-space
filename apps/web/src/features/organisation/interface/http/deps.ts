@@ -19,7 +19,17 @@ import { ListOffices } from "../../application/list-offices";
 import { ListTasks } from "../../application/list-tasks";
 import { MoveAgent } from "../../application/move-agent";
 import { OpenOffice } from "../../application/open-office";
-import type { Clock, IdGenerator, OrganisationUnitOfWork } from "../../application/ports";
+import type { Id } from "@open-space/shared/domain";
+import type { CurrentUserProvider } from "../../application/current-user";
+import type {
+  Clock,
+  CompanyUnitOfWork,
+  IdGenerator,
+  OrganisationStore,
+  OrganisationUnitOfWork,
+} from "../../application/ports";
+import { RenameCompany } from "../../application/rename-company";
+import { ResolveCompany, type ResolveCompanyPolicy } from "../../application/resolve-company";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { ReviseAgent } from "../../application/revise-agent";
 import { ReviseTask } from "../../application/revise-task";
@@ -28,16 +38,32 @@ import { UpdateOffice } from "../../application/update-office";
 import { UpdateTask } from "../../application/update-task";
 import type { GuardOptions } from "./guards";
 
-/** Ports dont dépendent les cas d'usage (adapters Drizzle en production, faux en test). */
+/** Ports dont dépendent les cas d'usage (adapters Drizzle et Clerk en production, faux en test). */
 export interface OrganisationPorts {
-  readonly uow: OrganisationUnitOfWork;
+  /** Stockage cloisonné : une unité de travail par entreprise. */
+  readonly store: OrganisationStore;
+  readonly companies: CompanyUnitOfWork;
+  /** Identité de la requête en cours (Clerk en production). */
+  readonly currentUser: CurrentUserProvider;
   readonly ids: IdGenerator;
   readonly clock: Clock;
 }
 
-/** Dépendances des handlers HTTP : la garde et les cas d'usage du contexte. */
+/**
+ * Dépendances des handlers HTTP : la garde, l'identité, la résolution de l'entreprise et, pour une
+ * entreprise donnée, les cas d'usage du contexte (`forCompany`).
+ */
 export interface OrganisationHttpDeps {
   readonly guard: GuardOptions;
+  readonly currentUser: CurrentUserProvider;
+  readonly resolveCompany: ResolveCompany;
+  readonly renameCompany: RenameCompany;
+  /** Cas d'usage liés à l'entreprise : tout ce qu'ils lisent ou écrivent lui appartient. */
+  forCompany(companyId: Id): OrganisationUseCases;
+}
+
+/** Les cas d'usage du contexte, tous liés à une même entreprise. */
+export interface OrganisationUseCases {
   readonly openOffice: OpenOffice;
   readonly listOffices: ListOffices;
   readonly listFreeSlots: ListFreeSlots;
@@ -73,11 +99,25 @@ export interface OrganisationHttpDeps {
 }
 
 export function createOrganisationHttpDeps(
-  { uow, ids, clock }: OrganisationPorts,
+  { store, companies, currentUser, ids, clock }: OrganisationPorts,
   guard: GuardOptions,
+  policy: ResolveCompanyPolicy,
 ): OrganisationHttpDeps {
   return {
     guard,
+    currentUser,
+    resolveCompany: new ResolveCompany(companies, ids, clock, policy),
+    renameCompany: new RenameCompany(companies, clock),
+    forCompany: (companyId) => createUseCases(store.forCompany(companyId), ids, clock),
+  };
+}
+
+function createUseCases(
+  uow: OrganisationUnitOfWork,
+  ids: IdGenerator,
+  clock: Clock,
+): OrganisationUseCases {
+  return {
     openOffice: new OpenOffice(uow, ids, clock),
     listOffices: new ListOffices(uow),
     listFreeSlots: new ListFreeSlots(uow),

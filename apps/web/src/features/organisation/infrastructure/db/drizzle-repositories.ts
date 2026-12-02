@@ -17,6 +17,7 @@ import {
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
+  type CompanyRepository,
   type CustomProfileRepository,
   type OfficeRepository,
   type TaskFilter,
@@ -24,6 +25,7 @@ import {
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
@@ -31,23 +33,41 @@ import type { Database } from "./database";
 import {
   fromActivityEntry,
   fromAgent,
+  fromCompany,
   fromCustomProfile,
   fromOffice,
   fromTask,
   toActivityEntry,
   toAgent,
+  toCompany,
   toCustomProfile,
   toOffice,
   toTask,
 } from "./mappers";
-import { activityEntries, agents, customProfiles, offices, tasks } from "./schema";
+import { activityEntries, agents, companies, customProfiles, offices, tasks } from "./schema";
 
-/** Mise à jour d'un upsert : tout sauf l'identifiant et la date de création. */
-function withoutIdentity<T extends { id: string; createdAt: Date }>(row: T) {
-  const { id: _id, createdAt: _createdAt, ...changes } = row;
+/**
+ * Mise à jour d'un upsert : tout sauf l'identifiant, la date de création et l'entreprise (une ligne
+ * ne change jamais d'entreprise).
+ */
+function withoutIdentity<T extends { id: string; createdAt: Date; companyId: string }>(row: T) {
+  const { id: _id, createdAt: _createdAt, companyId: _companyId, ...changes } = row;
   void _id;
   void _createdAt;
+  void _companyId;
   return changes;
+}
+
+/**
+ * Verrou consultatif de transaction (`pg_advisory_xact_lock`) propre à une entreprise : libéré au
+ * commit ou rollback, sans table ni migration. La clé est un hachage stable de « ressource +
+ * entreprise » : deux entreprises ne se bloquent jamais (une collision de hachage ne ferait que
+ * les sérialiser, sans erreur).
+ */
+function lockForCompany(db: Database, resource: string, companyId: Id): Promise<unknown> {
+  return db.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`open-space:${resource}:${companyId}`}))`,
+  );
 }
 
 const SLOT_UNIQUE_CONSTRAINT = "offices_slot_unique";
@@ -65,52 +85,65 @@ function isSlotViolation(error: unknown): boolean {
 }
 
 export class DrizzleOfficeRepository implements OfficeRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  /** Une ligne n'est visible que dans son entreprise : l'identifiant d'une autre est introuvable. */
+  private mine(id: Id): SQL | undefined {
+    return and(eq(offices.id, id), eq(offices.companyId, this.companyId));
+  }
 
   async get(id: Id): Promise<Office | null> {
-    const [row] = await this.db.select().from(offices).where(eq(offices.id, id));
+    const [row] = await this.db.select().from(offices).where(this.mine(id));
     return row ? toOffice(row) : null;
   }
 
   async getForUpdate(id: Id): Promise<Office | null> {
-    const [row] = await this.db.select().from(offices).where(eq(offices.id, id)).for("update");
+    const [row] = await this.db.select().from(offices).where(this.mine(id)).for("update");
     return row ? toOffice(row) : null;
   }
 
-  /**
-   * Verrou consultatif de transaction (`pg_advisory_xact_lock`) : libéré au commit ou rollback, sans
-   * table ni migration. La clé est un hachage stable du nom de la ressource.
-   */
   async lockCreation(): Promise<void> {
-    await this.db.execute(
-      sql`select pg_advisory_xact_lock(hashtext('open-space:office-creation'))`,
-    );
+    await lockForCompany(this.db, "office-creation", this.companyId);
   }
 
   async list(): Promise<Office[]> {
     const rows = await this.db
       .select()
       .from(offices)
+      .where(eq(offices.companyId, this.companyId))
       .orderBy(asc(offices.createdAt), asc(offices.id));
     return rows.map(toOffice);
   }
 
   async count(): Promise<number> {
-    const [row] = await this.db.select({ value: count() }).from(offices);
+    const [row] = await this.db
+      .select({ value: count() })
+      .from(offices)
+      .where(eq(offices.companyId, this.companyId));
     return row?.value ?? 0;
   }
 
   async save(office: Office): Promise<void> {
-    const row = fromOffice(office);
+    const row = { ...fromOffice(office), companyId: this.companyId };
     try {
       // SAVEPOINT : une violation d'unicité n'avorte que l'insertion, la transaction de l'appelant
       // reste utilisable (le cas d'usage traduit SlotTakenError en erreur métier et continue).
-      await this.db.transaction((nested) =>
+      const written = await this.db.transaction((nested) =>
         nested
           .insert(offices)
           .values(row)
-          .onConflictDoUpdate({ target: offices.id, set: withoutIdentity(row) }),
+          .onConflictDoUpdate({
+            target: offices.id,
+            set: withoutIdentity(row),
+            // Jamais d'écrasement d'une ligne d'une autre entreprise.
+            setWhere: eq(offices.companyId, this.companyId),
+          })
+          .returning({ id: offices.id }),
       );
+      assertWritten(written, "bureau", office.id);
     } catch (error) {
       if (isSlotViolation(error)) throw new SlotTakenError();
       throw error;
@@ -118,50 +151,78 @@ export class DrizzleOfficeRepository implements OfficeRepository {
   }
 
   async delete(id: Id): Promise<void> {
-    await this.db.delete(offices).where(eq(offices.id, id));
+    await this.db.delete(offices).where(this.mine(id));
+  }
+}
+
+/**
+ * Un upsert dont la clause `setWhere` écarte la ligne (identifiant déjà pris par une autre
+ * entreprise) n'écrit rien : on le signale au lieu de l'ignorer en silence.
+ */
+function assertWritten(written: readonly unknown[], what: string, id: Id): void {
+  if (written.length === 0) {
+    throw new Error(`Écriture refusée : le ${what} ${id} appartient à une autre entreprise.`);
   }
 }
 
 export class DrizzleCustomProfileRepository implements CustomProfileRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
 
   async list(): Promise<CustomProfile[]> {
     const rows = await this.db
       .select()
       .from(customProfiles)
+      .where(eq(customProfiles.companyId, this.companyId))
       .orderBy(asc(customProfiles.createdAt), asc(customProfiles.id));
     return rows.map(toCustomProfile);
   }
 
   async save(profile: CustomProfile): Promise<void> {
-    const row = fromCustomProfile(profile);
-    await this.db
+    const row = { ...fromCustomProfile(profile), companyId: this.companyId };
+    const written = await this.db
       .insert(customProfiles)
       .values(row)
-      .onConflictDoUpdate({ target: customProfiles.id, set: withoutIdentity(row) });
+      .onConflictDoUpdate({
+        target: customProfiles.id,
+        set: withoutIdentity(row),
+        setWhere: eq(customProfiles.companyId, this.companyId),
+      })
+      .returning({ id: customProfiles.id });
+    assertWritten(written, "profil", profile.id);
   }
 }
 
 export class DrizzleAgentRepository implements AgentRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  private mine(id: Id): SQL | undefined {
+    return and(eq(agents.id, id), eq(agents.companyId, this.companyId));
+  }
 
   async get(id: Id): Promise<Agent | null> {
-    const [row] = await this.db.select().from(agents).where(eq(agents.id, id));
+    const [row] = await this.db.select().from(agents).where(this.mine(id));
     return row ? toAgent(row) : null;
   }
 
   async getForUpdate(id: Id): Promise<Agent | null> {
-    const [row] = await this.db.select().from(agents).where(eq(agents.id, id)).for("update");
+    const [row] = await this.db.select().from(agents).where(this.mine(id)).for("update");
     return row ? toAgent(row) : null;
   }
 
   async list(filter?: { officeId?: Id | null }): Promise<Agent[]> {
-    const where =
+    const inOffice =
       filter?.officeId === undefined
         ? undefined
         : filter.officeId === null
           ? isNull(agents.officeId)
           : eq(agents.officeId, filter.officeId);
+    const where = and(eq(agents.companyId, this.companyId), inOffice);
     const rows = await this.db
       .select()
       .from(agents)
@@ -174,44 +235,57 @@ export class DrizzleAgentRepository implements AgentRepository {
     const [row] = await this.db
       .select({ value: count() })
       .from(agents)
-      .where(eq(agents.officeId, officeId));
+      .where(and(eq(agents.officeId, officeId), eq(agents.companyId, this.companyId)));
     return row?.value ?? 0;
   }
 
   async save(agent: Agent): Promise<void> {
-    const row = fromAgent(agent);
-    await this.db
+    const row = { ...fromAgent(agent), companyId: this.companyId };
+    const written = await this.db
       .insert(agents)
       .values(row)
-      .onConflictDoUpdate({ target: agents.id, set: withoutIdentity(row) });
+      .onConflictDoUpdate({
+        target: agents.id,
+        set: withoutIdentity(row),
+        setWhere: eq(agents.companyId, this.companyId),
+      })
+      .returning({ id: agents.id });
+    assertWritten(written, "agent", agent.id);
   }
 
   async delete(id: Id): Promise<void> {
     // Les tâches de l'agent survivent : la clé étrangère (ON DELETE SET NULL) vide leur agent_id.
-    await this.db.delete(agents).where(eq(agents.id, id));
+    await this.db.delete(agents).where(this.mine(id));
   }
 }
 
 export class DrizzleTaskRepository implements TaskRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  private mine(id: Id): SQL | undefined {
+    return and(eq(tasks.id, id), eq(tasks.companyId, this.companyId));
+  }
 
   async get(id: Id): Promise<Task | null> {
-    const [row] = await this.db.select().from(tasks).where(eq(tasks.id, id));
+    const [row] = await this.db.select().from(tasks).where(this.mine(id));
     return row ? toTask(row) : null;
   }
 
   async getForUpdate(id: Id): Promise<Task | null> {
-    const [row] = await this.db.select().from(tasks).where(eq(tasks.id, id)).for("update");
+    const [row] = await this.db.select().from(tasks).where(this.mine(id)).for("update");
     return row ? toTask(row) : null;
   }
 
-  /** Verrou consultatif de transaction, clé distincte de celui de la création de bureau. */
+  /** Verrou consultatif de transaction de l'entreprise, clé distincte de celui de la création de bureau. */
   async lockDispatch(): Promise<void> {
-    await this.db.execute(sql`select pg_advisory_xact_lock(hashtext('open-space:task-dispatch'))`);
+    await lockForCompany(this.db, "task-dispatch", this.companyId);
   }
 
   async list(filter?: TaskFilter): Promise<Task[]> {
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [eq(tasks.companyId, this.companyId)];
     if (filter?.officeId !== undefined) conditions.push(eq(tasks.officeId, filter.officeId));
     if (filter?.agentId !== undefined) conditions.push(eq(tasks.agentId, filter.agentId));
     if (filter?.status !== undefined) conditions.push(eq(tasks.status, filter.status));
@@ -229,7 +303,13 @@ export class DrizzleTaskRepository implements TaskRepository {
     const [row] = await this.db
       .select({ value: count() })
       .from(tasks)
-      .where(and(eq(tasks.agentId, agentId), inArray(tasks.status, ["todo", "in_progress"])));
+      .where(
+        and(
+          eq(tasks.companyId, this.companyId),
+          eq(tasks.agentId, agentId),
+          inArray(tasks.status, ["todo", "in_progress"]),
+        ),
+      );
     return row?.value ?? 0;
   }
 
@@ -237,7 +317,7 @@ export class DrizzleTaskRepository implements TaskRepository {
     const [row] = await this.db
       .select({ value: count() })
       .from(tasks)
-      .where(eq(tasks.officeId, officeId));
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.officeId, officeId)));
     return row?.value ?? 0;
   }
 
@@ -247,6 +327,7 @@ export class DrizzleTaskRepository implements TaskRepository {
       .from(tasks)
       .where(
         and(
+          eq(tasks.companyId, this.companyId),
           eq(tasks.officeId, officeId),
           or(
             eq(tasks.status, "in_progress"),
@@ -258,23 +339,34 @@ export class DrizzleTaskRepository implements TaskRepository {
   }
 
   async save(task: Task): Promise<void> {
-    const row = fromTask(task);
-    await this.db
+    const row = { ...fromTask(task), companyId: this.companyId };
+    const written = await this.db
       .insert(tasks)
       .values(row)
-      .onConflictDoUpdate({ target: tasks.id, set: withoutIdentity(row) });
+      .onConflictDoUpdate({
+        target: tasks.id,
+        set: withoutIdentity(row),
+        setWhere: eq(tasks.companyId, this.companyId),
+      })
+      .returning({ id: tasks.id });
+    assertWritten(written, "tâche", task.id);
   }
 
   async delete(id: Id): Promise<void> {
-    await this.db.delete(tasks).where(eq(tasks.id, id));
+    await this.db.delete(tasks).where(this.mine(id));
   }
 }
 
 export class DrizzleActivityLogRepository implements ActivityLogRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
 
   async append(entry: ActivityEntry): Promise<void> {
-    await this.db.insert(activityEntries).values(fromActivityEntry(entry));
+    await this.db
+      .insert(activityEntries)
+      .values({ ...fromActivityEntry(entry), companyId: this.companyId });
   }
 
   async list(query: {
@@ -284,7 +376,7 @@ export class DrizzleActivityLogRepository implements ActivityLogRepository {
     before?: Id;
     limit: number;
   }): Promise<ActivityEntry[]> {
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [eq(activityEntries.companyId, this.companyId)];
     if (query.officeId !== undefined) conditions.push(eq(activityEntries.officeId, query.officeId));
     if (query.agentId !== undefined) conditions.push(eq(activityEntries.agentId, query.agentId));
     if (query.taskId !== undefined) conditions.push(eq(activityEntries.taskId, query.taskId));
@@ -292,7 +384,9 @@ export class DrizzleActivityLogRepository implements ActivityLogRepository {
       const [cursor] = await this.db
         .select({ at: activityEntries.at, id: activityEntries.id })
         .from(activityEntries)
-        .where(eq(activityEntries.id, query.before));
+        .where(
+          and(eq(activityEntries.id, query.before), eq(activityEntries.companyId, this.companyId)),
+        );
       if (!cursor) return [];
       // Strictement plus ancienne dans l'ordre (at, id) décroissant.
       const older = or(
@@ -308,5 +402,47 @@ export class DrizzleActivityLogRepository implements ActivityLogRepository {
       .orderBy(desc(activityEntries.at), desc(activityEntries.id))
       .limit(query.limit);
     return rows.map(toActivityEntry);
+  }
+}
+
+export class DrizzleCompanyRepository implements CompanyRepository {
+  constructor(private readonly db: Database) {}
+
+  async get(id: Id): Promise<Company | null> {
+    const [row] = await this.db.select().from(companies).where(eq(companies.id, id));
+    return row ? toCompany(row) : null;
+  }
+
+  async findByOwner(userId: string): Promise<Company | null> {
+    const [row] = await this.db.select().from(companies).where(eq(companies.ownerUserId, userId));
+    return row ? toCompany(row) : null;
+  }
+
+  async count(): Promise<number> {
+    const [row] = await this.db.select({ value: count() }).from(companies);
+    return row?.value ?? 0;
+  }
+
+  async findUnowned(): Promise<Company | null> {
+    const [row] = await this.db.select().from(companies).where(isNull(companies.ownerUserId));
+    return row ? toCompany(row) : null;
+  }
+
+  /** Verrou consultatif global : la résolution d'un compte lit « le premier » et « l'unique ». */
+  async lockResolution(): Promise<void> {
+    await this.db.execute(
+      sql`select pg_advisory_xact_lock(hashtext('open-space:company-resolution'))`,
+    );
+  }
+
+  async save(company: Company): Promise<void> {
+    const row = fromCompany(company);
+    const { id: _id, createdAt: _createdAt, ...changes } = row;
+    void _id;
+    void _createdAt;
+    await this.db
+      .insert(companies)
+      .values(row)
+      .onConflictDoUpdate({ target: companies.id, set: changes });
   }
 }

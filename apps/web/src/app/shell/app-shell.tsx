@@ -13,6 +13,8 @@ import type { Office } from "@/features/organisation/domain/office";
 import { FocusedOfficePill } from "@/features/organisation/ui/focused-office-pill";
 import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
+import { useCompany } from "@/features/organisation/ui/company-provider";
+import { WelcomeDialog } from "@/features/organisation/ui/welcome-dialog";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { AgentPanel } from "../agent-panel";
@@ -162,7 +164,11 @@ export function AppShell() {
   // couvre le reste de la page : un message écrit avant ne serait pas annoncé).
   const [arrived, updateArrived] = useReducer(toastAfterPanelChange, null as JoinedToast | null);
   const { ready, pairing } = useSharedBridgeConnection();
+  // Première connexion : la fenêtre « Votre entreprise est prête » passe avant la proposition de lien.
+  const { state: company } = useCompany();
+  const welcomePending = company.status === "ready" && company.welcome !== null;
   const pillRef = useRef<HTMLButtonElement>(null);
+  const accountRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
   const tasksRef = useRef<HTMLButtonElement>(null);
 
@@ -242,6 +248,13 @@ export function AppShell() {
     setCreateAt(null);
   };
 
+  // Menu du compte : « Ordinateur relié sur cet appareil : réglages » ; le focus revient au bouton du compte.
+  const openComputerSettings = () => {
+    if (!request({ type: "open", panel: "settings" })) return;
+    setTrigger(accountRef.current);
+    setCreateAt(null);
+  };
+
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
   const goToOffice = () => {
     dispatch({ type: "close" });
@@ -253,7 +266,7 @@ export function AppShell() {
     const store = createConnectionPromptStore();
     if (
       !shouldPromptConnection({
-        ready,
+        ready: ready && !welcomePending,
         hasToken: pairing.token !== "",
         alreadyPrompted: store.wasPrompted(),
       })
@@ -263,7 +276,7 @@ export function AppShell() {
     store.markPrompted();
     setTrigger(pillRef.current);
     dispatch({ type: "open", panel: "connection" });
-  }, [ready, pairing.token]);
+  }, [ready, pairing.token, welcomePending]);
 
   // Après la fermeture (fenêtre démontée), le focus retourne au déclencheur ; s'il a disparu du
   // document, à un repli (bouton Bureaux, sinon la page).
@@ -307,6 +320,8 @@ export function AppShell() {
       <OfficeFloor cameraCommands={commands} onCreateAt={createOfficeAt} />
       <ShellHeader
         pillRef={pillRef}
+        accountRef={accountRef}
+        onOpenComputerSettings={openComputerSettings}
         announceConnection={announcementHost(openPanel) === "header"}
         onOpenConnection={open("connection")}
         onOpenSettings={open("settings")}
@@ -357,6 +372,7 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
+      <WelcomeDialog />
       <PermissionsLayer
         blocked={permissionsBlocked(openPanel, drawerMode(viewportWidth))}
         tasksRef={tasksRef}

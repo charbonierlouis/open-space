@@ -6,7 +6,11 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@open-space/shared"],
   cacheComponents: true,
   partialPrefetching: true,
-  headers: async () => buildSecurityHeaders({ isDev: process.env.NODE_ENV === "development" }),
+  headers: async () =>
+    buildSecurityHeaders({
+      isDev: process.env.NODE_ENV === "development",
+      clerkPublishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+    }),
   turbopack: {
     rules: {
       "*.css": {

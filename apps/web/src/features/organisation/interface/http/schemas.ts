@@ -35,6 +35,11 @@ export const officeUpdateSchema = z
   .partial()
   .refine(nonEmpty, NON_EMPTY);
 
+// --- Entreprise ----------------------------------------------------------------------------------
+
+/** Longueur et contenu du nom : règles du domaine (`renameCompany`). */
+export const companyUpdateSchema = z.strictObject({ name: z.string() });
+
 // --- Agents --------------------------------------------------------------------------------------
 
 const agentConfig = {
