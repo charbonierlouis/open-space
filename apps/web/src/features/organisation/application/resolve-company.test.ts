@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { FakeClock } from "../../../testing/fake-clock";
+import { InMemoryCompanyUnitOfWork } from "../../../testing/in-memory-companies";
+import { SequentialIdGenerator } from "../../../testing/sequential-id-generator";
+import { DEFAULT_COMPANY_NAME, createLegacyCompany } from "../domain/company";
+import { ResolveCompany } from "./resolve-company";
+
+function setup() {
+  const companies = new InMemoryCompanyUnitOfWork();
+  const ids = new SequentialIdGenerator("company");
+  const clock = new FakeClock(1_000);
+  return { companies, resolve: new ResolveCompany(companies, ids, clock) };
+}
+
+describe("ResolveCompany", () => {
+  it("refuse une requête sans utilisateur (unauthenticated) et n'écrit rien", async () => {
+    const { companies, resolve } = setup();
+    expect(await resolve.execute(null)).toMatchObject({
+      ok: false,
+      error: { code: "unauthenticated" },
+    });
+    expect(await resolve.execute({ userId: "  " })).toMatchObject({
+      ok: false,
+      error: { code: "unauthenticated" },
+    });
+    expect(companies.snapshot()).toEqual([]);
+  });
+
+  it("à la première connexion, crée une entreprise vide rattachée à l'utilisateur", async () => {
+    const { companies, resolve } = setup();
+    const result = await resolve.execute({ userId: "user-a" });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        outcome: "created",
+        company: {
+          id: "company-1",
+          name: DEFAULT_COMPANY_NAME,
+          ownerUserId: "user-a",
+          claimedLegacy: false,
+          createdAt: 1_000,
+        },
+      },
+    });
+    expect(companies.snapshot()).toHaveLength(1);
+  });
+
+  it("aux connexions suivantes, retrouve la même entreprise sans en créer ni prendre de verrou", async () => {
+    const { companies, resolve } = setup();
+    await resolve.execute({ userId: "user-a" });
+    const locks = companies.locksTaken;
+    const again = await resolve.execute({ userId: "user-a" });
+    expect(again).toMatchObject({
+      ok: true,
+      value: { outcome: "existing", company: { id: "company-1", ownerUserId: "user-a" } },
+    });
+    expect(companies.snapshot()).toHaveLength(1);
+    expect(companies.locksTaken).toBe(locks);
+  });
+
+  it("rattache l'entreprise héritée au premier compte qui se connecte", async () => {
+    const { companies, resolve } = setup();
+    companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
+    const result = await resolve.execute({ userId: "user-a" });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        outcome: "claimed_legacy",
+        company: { id: "legacy", ownerUserId: "user-a", claimedLegacy: true },
+      },
+    });
+    expect(companies.snapshot()).toHaveLength(1);
+  });
+
+  it("les comptes suivants reçoivent une nouvelle entreprise vide, l'héritage reste au premier", async () => {
+    const { companies, resolve } = setup();
+    companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
+    await resolve.execute({ userId: "user-a" });
+    const second = await resolve.execute({ userId: "user-b" });
+    expect(second).toMatchObject({
+      ok: true,
+      value: { outcome: "created", company: { ownerUserId: "user-b", claimedLegacy: false } },
+    });
+    const retrouve = await resolve.execute({ userId: "user-a" });
+    expect(retrouve).toMatchObject({
+      ok: true,
+      value: { outcome: "existing", company: { id: "legacy" } },
+    });
+  });
+
+  it("deux premières connexions simultanées : l'héritage n'est rattaché qu'une fois", async () => {
+    const { companies, resolve } = setup();
+    companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
+    const [a, b] = await Promise.all([
+      resolve.execute({ userId: "user-a" }),
+      resolve.execute({ userId: "user-b" }),
+    ]);
+    if (!a.ok || !b.ok) throw new Error("résolution refusée");
+    const outcomes = [a.value.outcome, b.value.outcome].sort();
+    expect(outcomes).toEqual(["claimed_legacy", "created"]);
+    const owners = companies.snapshot().map((c) => c.ownerUserId);
+    expect(owners.sort()).toEqual(["user-a", "user-b"]);
+    expect(companies.snapshot().filter((c) => c.claimedLegacy)).toHaveLength(1);
+  });
+
+  it("deux premières connexions simultanées du même compte : une seule entreprise", async () => {
+    const { companies, resolve } = setup();
+    const [a, b] = await Promise.all([
+      resolve.execute({ userId: "user-a" }),
+      resolve.execute({ userId: "user-a" }),
+    ]);
+    if (!a.ok || !b.ok) throw new Error("résolution refusée");
+    expect(a.value.company.id).toBe(b.value.company.id);
+    expect([a.value.outcome, b.value.outcome].sort()).toEqual(["created", "existing"]);
+    expect(companies.snapshot()).toHaveLength(1);
+  });
+});

@@ -22,7 +22,8 @@ import { SystemClock } from "../system/system-clock";
 import { DrizzleOrganisationUnitOfWork } from "./drizzle-unit-of-work";
 import {
   MIGRATIONS_FOLDER,
-  TABLES,
+  TEST_COMPANY_ID,
+  resetTables,
   migrationsFolderUpTo,
   removeTemporaryMigrationFolders,
 } from "./testing/test-database";
@@ -122,8 +123,8 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
   });
 
   describeOrganisationRepositoryContract("Drizzle/Postgres réel", async () => {
-    await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
-    return new DrizzleOrganisationUnitOfWork(drizzle(pool));
+    await resetTables(pool);
+    return new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
   });
 
   describe("concurrence : les vrais cas d'usage en parallèle (verrous FOR UPDATE)", () => {
@@ -139,8 +140,8 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     };
 
     const setup = async () => {
-      await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
-      const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool));
+      await resetTables(pool);
+      const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
       const deps = [uow, new CryptoIdGenerator(), new SystemClock()] as const;
       const hire = new HireAgent(...deps);
       const open = async (seats: number, filled: number) => {
@@ -391,7 +392,7 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     it("sans verrou ni contrôle, la contrainte d'unicité refuse encore le doublon (filet)", async () => {
       const { open } = await setup();
       await open(3, 0);
-      const repository = new DrizzleOrganisationUnitOfWork(drizzle(pool));
+      const repository = new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
       const clash = openOffice(
         { id: crypto.randomUUID(), now: 1 },
         {
@@ -431,7 +432,7 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     it("ouverture voisine de (1,0) contre fermeture de (1,0) : l'issue est toujours celle d'un ordre série", async () => {
       const { deps } = await setup();
       for (let round = 0; round < ROUNDS; round += 1) {
-        await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
+        await resetTables(pool);
         const create = new OpenOffice(...deps);
         const draft = { name: "Bureau", workingDirectory: "dossier", seats: 3 };
         const origin = await create.execute({ ...draft, slot: { x: 0, y: 0 } });
@@ -460,12 +461,12 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       const { deps } = await setup();
       const seed = () =>
         new SeedOrganisation(
-          new DrizzleOrganisationUnitOfWork(drizzle(pool)),
+          new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID),
           new OpenOffice(...deps),
           new HireAgent(...deps),
         );
       for (let round = 0; round < ROUNDS; round += 1) {
-        await pool.query(`TRUNCATE ${TABLES.join(", ")}`);
+        await resetTables(pool);
         const results = await Promise.all([seed().execute(), seed().execute()]);
         expect(codes(results)).toEqual(["ok", "ok"]);
         expect(results.map((r) => r.ok && r.value.seeded).sort()).toEqual([false, true]);
@@ -486,7 +487,7 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         return original(tx, input);
       };
       const seed = new SeedOrganisation(
-        new DrizzleOrganisationUnitOfWork(drizzle(pool)),
+        new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID),
         new OpenOffice(...deps),
         failingHire,
       );

@@ -2,11 +2,23 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { describeOrganisationRepositoryContract } from "../../../../testing/organisation-repository-contract";
-import { DrizzleOrganisationUnitOfWork } from "./drizzle-unit-of-work";
+import {
+  describeCompanyIsolationContract,
+  describeOrganisationRepositoryContract,
+} from "../../../../testing/organisation-repository-contract";
+import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import {
+  DrizzleCompanyUnitOfWork,
+  DrizzleOrganisationStore,
+  DrizzleOrganisationUnitOfWork,
+} from "./drizzle-unit-of-work";
 import {
   MIGRATIONS_FOLDER,
+  TEST_COMPANY_A,
+  TEST_COMPANY_B,
+  TEST_COMPANY_ID,
   createPgliteDatabase,
+  insertCompany,
   migrationsFolderUpTo,
   removeTemporaryMigrationFolders,
 } from "./testing/test-database";
@@ -30,7 +42,23 @@ afterAll(async () => {
  */
 describeOrganisationRepositoryContract("Drizzle/PGlite", async () => {
   await database.reset();
-  return new DrizzleOrganisationUnitOfWork(database.db);
+  return new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
+});
+
+describeCompanyRepositoryContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  return new DrizzleCompanyUnitOfWork(database.db);
+});
+
+describeCompanyIsolationContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  await insertCompany(database.db.$client, TEST_COMPANY_A);
+  await insertCompany(database.db.$client, TEST_COMPANY_B);
+  return {
+    store: new DrizzleOrganisationStore(database.db),
+    companyA: TEST_COMPANY_A,
+    companyB: TEST_COMPANY_B,
+  };
 });
 
 describe("schéma (filets SQL)", () => {
@@ -38,14 +66,14 @@ describe("schéma (filets SQL)", () => {
     await database.reset();
     await expect(
       database.db.$client.query(
-        `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
-         VALUES ('00000000-0000-4000-8000-000000000001', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+        `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+         VALUES ('${TEST_COMPANY_ID}', '00000000-0000-4000-8000-000000000001', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
       ),
     ).resolves.toBeDefined();
     await expect(
       database.db.$client.query(
-        `INSERT INTO tasks (id, title, description, status, office_id, result_truncated, created_at, updated_at)
-         VALUES ('00000000-0000-4000-8000-000000000002', 'T', '', 'bizarre',
+        `INSERT INTO tasks (company_id, id, title, description, status, office_id, result_truncated, created_at, updated_at)
+         VALUES ('${TEST_COMPANY_ID}', '00000000-0000-4000-8000-000000000002', 'T', '', 'bizarre',
                  '00000000-0000-4000-8000-000000000001', false, now(), now())`,
       ),
     ).rejects.toThrow();
@@ -55,8 +83,8 @@ describe("schéma (filets SQL)", () => {
     await database.reset();
     await expect(
       database.db.$client.query(
-        `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
-         VALUES ('00000000-0000-4000-8000-000000000001', 'B', 'b', 9, 0, 0, 'light_wood', now(), now())`,
+        `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+         VALUES ('${TEST_COMPANY_ID}', '00000000-0000-4000-8000-000000000001', 'B', 'b', 9, 0, 0, 'light_wood', now(), now())`,
       ),
     ).rejects.toThrow();
   });
@@ -68,8 +96,8 @@ const insertOffice = (
   id = "00000000-0000-4000-8000-000000000001",
 ) =>
   database.db.$client.query(
-    `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
-     VALUES ('${id}', 'B', 'b', 3, ${slot}, '${ambiance}', now(), now())`,
+    `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+     VALUES ('${TEST_COMPANY_ID}', '${id}', 'B', 'b', 3, ${slot}, '${ambiance}', now(), now())`,
   );
 
 describe("schéma : emplacement et ambiance (filets SQL)", () => {
@@ -292,12 +320,12 @@ describe("migration 0003 : backlog et retour de relecture (#10)", () => {
     await database.reset();
     const query = (status: string, feedback: string) =>
       database.db.$client.query(
-        `INSERT INTO tasks (id, title, description, status, office_id, feedback, result_truncated, created_at, updated_at)
-         VALUES (gen_random_uuid(), 'T', '', '${status}', '${OFFICE}', ${feedback}, false, now(), now())`,
+        `INSERT INTO tasks (company_id, id, title, description, status, office_id, feedback, result_truncated, created_at, updated_at)
+         VALUES ('${TEST_COMPANY_ID}', gen_random_uuid(), 'T', '', '${status}', '${OFFICE}', ${feedback}, false, now(), now())`,
       );
     await database.db.$client.query(
-      `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
-       VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+      `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+       VALUES ('${TEST_COMPANY_ID}', '${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
     );
     await expect(query("backlog", "NULL")).resolves.toBeDefined();
     await expect(query("backlog", "'Reprends'")).resolves.toBeDefined();
@@ -335,13 +363,13 @@ describe("migration 0002 : tentative d'une tâche (#56)", () => {
   it("refuse une tentative à moitié renseignée (contrainte CHECK)", async () => {
     await database.reset();
     await database.db.$client.query(
-      `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
-       VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+      `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+       VALUES ('${TEST_COMPANY_ID}', '${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
     );
     const insert = (attempt: string) =>
       database.db.$client.query(
-        `INSERT INTO tasks (id, title, description, status, office_id, result_truncated, ${attempt.split("|")[0]}, created_at, updated_at)
-         VALUES ('${TASK}', 'T', '', 'todo', '${OFFICE}', false, ${attempt.split("|")[1]}, now(), now())`,
+        `INSERT INTO tasks (company_id, id, title, description, status, office_id, result_truncated, ${attempt.split("|")[0]}, created_at, updated_at)
+         VALUES ('${TEST_COMPANY_ID}', '${TASK}', 'T', '', 'todo', '${OFFICE}', false, ${attempt.split("|")[1]}, now(), now())`,
       );
     await expect(insert(`attempt_id|'00000000-0000-4000-8000-0000000000aa'`)).rejects.toThrow(
       /tasks_attempt_check/,
@@ -363,7 +391,7 @@ describe("migration 0004 : catalogue personnel (#13)", () => {
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
     expect((await client.query("SELECT count(*)::int AS n FROM offices")).rows).toEqual([{ n: 1 }]);
     await client.exec(
-      `INSERT INTO custom_profiles (id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ('${PROFILE}', 'Léa', 'Relectrice', 'Tu relis.', '{read}', 'fast', '#3b82f6', now())`,
+      `INSERT INTO custom_profiles (company_id, id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ((SELECT id FROM companies LIMIT 1), '${PROFILE}', 'Léa', 'Relectrice', 'Tu relis.', '{read}', 'fast', '#3b82f6', now())`,
     );
     expect((await client.query("SELECT name FROM custom_profiles")).rows).toEqual([
       { name: "Léa" },
@@ -375,14 +403,14 @@ describe("migration 0004 : catalogue personnel (#13)", () => {
     await database.reset();
     await expect(
       database.db.$client.query(
-        `INSERT INTO custom_profiles (id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ('${PROFILE}', 'L', 'R', 'x', '{read}', 'turbo', '#3b82f6', now())`,
+        `INSERT INTO custom_profiles (company_id, id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ('${TEST_COMPANY_ID}', '${PROFILE}', 'L', 'R', 'x', '{read}', 'turbo', '#3b82f6', now())`,
       ),
     ).rejects.toThrow();
   });
 
   it("enregistre et relit un profil par le dépôt, dans l'ordre de création", async () => {
     await database.reset();
-    const uow = new DrizzleOrganisationUnitOfWork(database.db);
+    const uow = new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
     const profile = (id: string, createdAt: number) => ({
       id,
       name: "Léa",
@@ -400,5 +428,104 @@ describe("migration 0004 : catalogue personnel (#13)", () => {
     const listed = await uow.run((tx) => tx.customProfiles.list());
     expect(listed.map((p) => p.id)).toEqual([PROFILE, "00000000-0000-4000-8000-0000000000b2"]);
     expect(listed[0]).toMatchObject({ capabilities: ["read", "edit"], createdAt: 1 });
+  });
+});
+
+describe("schéma : entreprises (#76)", () => {
+  const OFFICE = "00000000-0000-4000-8000-000000000001";
+  const query = (sql: string) => database.db.$client.query(sql);
+  const office = (company: string, slot: string, id = OFFICE) =>
+    query(
+      `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+       VALUES ('${company}', '${id}', 'B', 'b', 3, ${slot}, 'light_wood', now(), now())`,
+    );
+
+  it("refuse une donnée sans entreprise ou rattachée à une entreprise inconnue", async () => {
+    await database.reset();
+    await expect(
+      query(
+        `INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+         VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now())`,
+      ),
+    ).rejects.toThrow(/company_id/);
+    await expect(office("00000000-0000-4000-8000-0000000000ff", "0, 0")).rejects.toThrow(
+      /foreign key|violates/i,
+    );
+  });
+
+  it("l'unicité des emplacements est par entreprise", async () => {
+    await database.reset();
+    await insertCompany(database.db.$client, TEST_COMPANY_A);
+    await office(TEST_COMPANY_ID, "0, 0");
+    await expect(
+      office(TEST_COMPANY_A, "0, 0", "00000000-0000-4000-8000-000000000002"),
+    ).resolves.toBeDefined();
+    await expect(
+      office(TEST_COMPANY_A, "0, 0", "00000000-0000-4000-8000-000000000003"),
+    ).rejects.toThrow(/offices_slot_unique/);
+  });
+
+  it("un compte n'a qu'une entreprise, et il n'y a qu'une seule entreprise héritée", async () => {
+    await database.reset();
+    await expect(
+      insertCompany(database.db.$client, TEST_COMPANY_A, "owner-" + TEST_COMPANY_ID),
+    ).rejects.toThrow(/companies_owner_user_id_unique/);
+    await insertCompany(database.db.$client, TEST_COMPANY_A, null);
+    await expect(insertCompany(database.db.$client, TEST_COMPANY_B, null)).rejects.toThrow(
+      /companies_single_legacy/,
+    );
+  });
+});
+
+describe("migration 0005 : entreprises, données existantes rattachées à l'entreprise héritée (#76)", () => {
+  const OFFICE = "00000000-0000-4000-8000-000000000001";
+  const AGENT = "00000000-0000-4000-8000-0000000000a1";
+  const TASK = "00000000-0000-4000-8000-000000000102";
+  const PROFILE = "00000000-0000-4000-8000-0000000000b1";
+  const ENTRY = "00000000-0000-4000-8000-0000000000e1";
+
+  it("rattache bureaux, agents, tâches, profils et journal à UNE entreprise héritée sans propriétaire", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(5) });
+    await client.exec(`
+      INSERT INTO offices (id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+        VALUES ('${OFFICE}', 'B', 'b', 3, 0, 0, 'light_wood', now(), now());
+      INSERT INTO agents (id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
+        VALUES ('${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#112233"}', '${OFFICE}', now(), now());
+      INSERT INTO tasks (id, title, description, status, office_id, agent_id, result_truncated, created_at, updated_at)
+        VALUES ('${TASK}', 'T', '', 'todo', '${OFFICE}', '${AGENT}', false, now(), now());
+      INSERT INTO custom_profiles (id, name, job_title, instructions, capabilities, speed, color, created_at)
+        VALUES ('${PROFILE}', 'Léa', 'Relectrice', 'x', '{read}', 'fast', '#3b82f6', now());
+      INSERT INTO activity_entries (id, at, kind, message) VALUES ('${ENTRY}', now(), 'office.opened', 'm');
+    `);
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+
+    const companies = (
+      await client.query<{ id: string; owner_user_id: string | null; claimed_legacy: boolean }>(
+        "SELECT id, owner_user_id, claimed_legacy FROM companies",
+      )
+    ).rows;
+    expect(companies).toHaveLength(1);
+    expect(companies[0]).toMatchObject({ owner_user_id: null, claimed_legacy: false });
+    const legacy = companies[0]!.id;
+    for (const table of ["offices", "agents", "tasks", "custom_profiles", "activity_entries"]) {
+      const { rows } = await client.query<{ company_id: string }>(
+        `SELECT company_id FROM ${table}`,
+      );
+      expect(rows, table).toEqual([{ company_id: legacy }]);
+    }
+    await client.close();
+  });
+
+  it("sans donnée existante, ne crée aucune entreprise (la première connexion en crée une vide)", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(5) });
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    expect((await client.query("SELECT count(*)::int AS n FROM companies")).rows).toEqual([
+      { n: 0 },
+    ]);
+    await client.close();
   });
 });

@@ -2,14 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
 import type { IdGenerator } from "../../application/ports";
 import { FakeClock } from "../../../../testing/fake-clock";
-import { InMemoryOrganisationUnitOfWork } from "../../../../testing/in-memory-organisation";
+import { createHttpWorld } from "../../../../testing/http-world";
 import {
   agentFixture,
   officeFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
 import type { Task } from "../../domain/task";
-import { createOrganisationHttpDeps } from "./deps";
 import { relayBridgeEvent } from "./handlers";
 
 class UuidSequence implements IdGenerator {
@@ -42,17 +41,15 @@ const usage = {
 const claimed = { attempt: { id: ATTEMPT, claimedAt: 4_000 } };
 
 async function setup(task: Partial<Task> = {}) {
-  const uow = new InMemoryOrganisationUnitOfWork();
+  const world = createHttpWorld({ ids: new UuidSequence(), clock: new FakeClock(5_000) });
+  const uow = world.uowFor();
+  const deps = world.deps;
   await uow.run(async (tx) => {
     await tx.offices.save(officeFixture({ id: OFFICE, seats: 6 }));
     await tx.agents.save(agentFixture({ id: AGENT, officeId: OFFICE }));
     await tx.agents.save(agentFixture({ id: OTHER_AGENT, officeId: OFFICE }));
     await tx.tasks.save(taskFixture({ id: TASK, officeId: OFFICE, agentId: AGENT, ...task }));
   });
-  const deps = createOrganisationHttpDeps(
-    { uow, ids: new UuidSequence(), clock: new FakeClock(5_000) },
-    { vercel: false },
-  );
   const relay = (body: unknown, headers: Record<string, string> = {}) =>
     relayBridgeEvent(
       new Request("http://localhost:3000/api/bridge-events", {
