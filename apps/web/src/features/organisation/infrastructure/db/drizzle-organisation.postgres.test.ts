@@ -3,6 +3,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import { FakeClock } from "../../../../testing/fake-clock";
+import { describeRateLimiterContract } from "../../../../testing/rate-limiter-contract";
+import { DrizzleRateLimiter } from "./drizzle-rate-limiter";
 import {
   describeCompanyIsolationContract,
   describeCrossCompanyIdCollisionContract,
@@ -158,6 +161,17 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
   describeOrganisationRepositoryContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     return new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+  });
+
+  describeRateLimiterContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    const clock = new FakeClock(125_000);
+    return {
+      limiter: new DrizzleRateLimiter(drizzle(pool), clock),
+      clock,
+      windowCount: async () =>
+        Number((await pool.query("SELECT count(*) FROM rate_limit_windows")).rows[0].count),
+    };
   });
 
   describeCompanyRepositoryContract("Drizzle/Postgres réel", async () => {

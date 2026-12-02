@@ -8,6 +8,9 @@ import {
   describeOrganisationRepositoryContract,
 } from "../../../../testing/organisation-repository-contract";
 import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import { FakeClock } from "../../../../testing/fake-clock";
+import { describeRateLimiterContract } from "../../../../testing/rate-limiter-contract";
+import { DrizzleRateLimiter } from "./drizzle-rate-limiter";
 import {
   DrizzleCompanyUnitOfWork,
   DrizzleOrganisationStore,
@@ -44,6 +47,21 @@ afterAll(async () => {
 describeOrganisationRepositoryContract("Drizzle/PGlite", async () => {
   await database.reset();
   return new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
+});
+
+describeRateLimiterContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  const clock = new FakeClock(125_000);
+  return {
+    limiter: new DrizzleRateLimiter(database.db, clock),
+    clock,
+    windowCount: async () => {
+      const { rows } = await database.db.$client.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM rate_limit_windows",
+      );
+      return rows[0]!.n;
+    },
+  };
 });
 
 describeCompanyRepositoryContract("Drizzle/PGlite", async () => {
