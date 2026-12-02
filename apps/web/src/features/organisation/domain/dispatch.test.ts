@@ -341,3 +341,22 @@ describe("toTaskAssignment", () => {
     expect(assignment.agent.allowedTools).not.toBe(agent.allowedTools);
   });
 });
+
+describe("selectDispatchable : le CEO ne lance pas de session (#87)", () => {
+  it("une tâche attribuée au CEO reste en attente de répartition", () => {
+    const ceoOffice = officeFixture({ id: "oc", kind: "ceo" });
+    const ceo = agentFixture({ id: "ceo", officeId: "oc", kind: "ceo" });
+    const task = todo("t1", { officeId: "oc", agentId: "ceo" });
+    expect(select([task], 10, [ceo, ...agents], [ceoOffice, ...offices])).toEqual([]);
+  });
+
+  it("n'empêche pas les tâches des autres agents", () => {
+    const ceoOffice = officeFixture({ id: "oc", kind: "ceo" });
+    const ceo = agentFixture({ id: "ceo", officeId: "oc", kind: "ceo" });
+    const forCeo = todo("t0", { officeId: "oc", agentId: "ceo", createdAt: 0 });
+    expect(select([forCeo, todo("t1")], 1, [ceo, ...agents], [ceoOffice, ...offices])).toEqual([
+      "t1",
+    ]);
+  });
+});
+

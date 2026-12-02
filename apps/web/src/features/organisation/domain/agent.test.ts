@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { agentFixture } from "../../../testing/organisation-fixtures";
 import {
   agentChangesFrom,
   checkAgentChanges,
@@ -273,5 +274,32 @@ describe("agentChangesFrom (ce qu'une saisie change vraiment)", () => {
 
   it("un prénom vidé est une modification (le domaine la refusera)", () => {
     expect(agentChangesFrom(hired(), { ...edit(), name: "   " })).toEqual({ name: "   " });
+  });
+});
+
+describe("agent CEO (#87)", () => {
+  it("un agent embauché est de type hired", () => {
+    const hired = hireAgent(
+      { id: "a", now: 1 },
+      {
+        name: "Ada",
+        role: "Dev",
+        systemPrompt: "",
+        allowedTools: [],
+        toolApproval: "ask_always",
+        model: "",
+        appearance: { color: "#aabbcc" },
+        officeId: null,
+      },
+    );
+    expect(hired).toMatchObject({ ok: true, value: { kind: "hired" } });
+  });
+
+  it("refuse de modifier le CEO", () => {
+    const ceo = { ...agentFixture(), kind: "ceo" as const };
+    expect(updateAgent(ceo, { name: "Autre" }, 2)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
   });
 });

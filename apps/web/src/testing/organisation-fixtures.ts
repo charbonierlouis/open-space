@@ -6,6 +6,7 @@ import type { Task } from "@/features/organisation/domain/task";
 /** Entités de test valides (littéraux : les tests de dépôts ne passent pas par les fabriques). */
 export const officeFixture = (override: Partial<Office> = {}): Office => ({
   id: "office-1",
+  kind: "standard",
   name: "Open Space",
   workingDirectory: "open-space",
   seats: 3,
@@ -18,6 +19,7 @@ export const officeFixture = (override: Partial<Office> = {}): Office => ({
 
 export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   id: "agent-1",
+  kind: "hired",
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "Tu es Ada.",

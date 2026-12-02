@@ -28,6 +28,7 @@ describe("openOffice", () => {
   it("crée un bureau avec identifiant et horodatages fournis", () => {
     expect(opened()).toEqual({
       id: "office-1",
+      kind: "standard",
       name: "Open Space",
       workingDirectory: "open-space",
       seats: 4,
@@ -248,6 +249,26 @@ describe("checkOfficeChanges (modification depuis un formulaire)", () => {
     expect(checkOfficeChanges({})).toEqual({
       ok: false,
       error: { changes: "Aucune modification à enregistrer." },
+    });
+  });
+});
+
+describe("bureau du CEO (#87)", () => {
+  const ceo = (): Office => ({ ...opened(), kind: "ceo" });
+
+  it("un bureau ouvert par openOffice est toujours standard", () => {
+    expect(opened().kind).toBe("standard");
+  });
+
+  it.each([
+    { name: "Autre nom" },
+    { ambiance: "gaming" },
+    { seats: 4 },
+    { workingDirectory: "autre" },
+  ])("refuse de modifier le bureau du CEO : %o", (changes) => {
+    expect(updateOffice(ceo(), changes, 2000)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_office_locked" },
     });
   });
 });
