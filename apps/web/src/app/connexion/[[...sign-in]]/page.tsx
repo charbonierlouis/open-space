@@ -7,6 +7,9 @@ import { AuthPage } from "../../auth/auth-page";
 import { chooseAuthMode, missingClerkKeys } from "../../auth/auth-mode";
 import { SetupClerk } from "../../auth/setup-clerk";
 
+/** Page dynamique (lit la configuration à chaque requête) : rendu bloquant assumé, pas de pré-rendu. */
+export const instant = false;
+
 export const metadata: Metadata = { title: "Connexion · Open Space" };
 
 /** Connexion Clerk ; sans clés, « Configurez Clerk » ; en développement sans Clerk, retour à l'accueil. */
