@@ -10,6 +10,7 @@ import {
   type ChannelLike,
 } from "../infrastructure/bridge-task-execution-link";
 import { BrowserScheduler } from "../infrastructure/system/browser-scheduler";
+import { browserFetch } from "./browser-fetch";
 
 /**
  * Racine de composition de l'exécution des tâches côté navigateur : le lien vers l'ordinateur
@@ -20,7 +21,7 @@ export function composeTaskExecution(
   channel: ChannelLike,
   session: Pick<OrganisationSession, "refresh">,
 ): RunTaskExecution {
-  const api = new HttpOrganisationApi((url, init) => fetch(url, init));
+  const api = new HttpOrganisationApi(browserFetch);
   const link = new BridgeTaskExecutionLink(channel);
   const queue = new SerialQueue();
   const reload = () => session.refresh();
