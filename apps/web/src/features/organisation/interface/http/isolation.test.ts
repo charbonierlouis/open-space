@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
 import { createHttpWorld } from "./testing/http-world";
+import { ISOLATION_MATRIX } from "./testing/isolation-matrix";
 import type { IdGenerator } from "../../application/ports";
 import * as handlers from "./handlers";
 
@@ -222,6 +223,12 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect((await json(response)).error).toMatchObject({ code: "unauthenticated" });
     expect(world.companies.snapshot()).toEqual([]);
+  });
+
+  it("la matrice partagée avec le garde-fou des routes décrit exactement ces tests", () => {
+    expect(routes.map(([name]) => name).sort()).toEqual(
+      ISOLATION_MATRIX.map((entry) => entry.route).sort(),
+    );
   });
 
   it("couvre tous les handlers exportés (un nouveau handler sans test d'isolation fait échouer)", () => {
