@@ -126,6 +126,12 @@ describe("textes de l'étape « Où va travailler X ? »", () => {
 describe("permissionReminder : honnête sur ce qui demande l'accord, sans promettre ce que le profil ne fait pas", () => {
   const reminder = (id: string, name: string) =>
     permissionReminder(name, profileCapabilities(findRecruitmentProfile(id)!));
+  // Profils de test : les outils prévus du catalogue évoluent, la règle d'affichage non.
+  const withTools = (name: string, expectedApprovalTools: readonly string[]) =>
+    permissionReminder(
+      name,
+      profileCapabilities({ ...findRecruitmentProfile("reviewer")!, expectedApprovalTools }),
+    );
 
   it("modifier et commandes", () => {
     expect(reminder("frontend-developer", "Camille")).toBe(
@@ -133,12 +139,12 @@ describe("permissionReminder : honnête sur ce qui demande l'accord, sans promet
     );
   });
   it("modifier seulement", () => {
-    expect(reminder("documentation-writer", "Dorothée")).toBe(
+    expect(withTools("Dorothée", ["Edit", "Write"])).toBe(
       "Dorothée lèvera la main avant de modifier un fichier : vous gardez la main sur ces actions.",
     );
   });
   it("commandes seulement", () => {
-    expect(reminder("qa-tester", "Quentin")).toBe(
+    expect(withTools("Quentin", ["Bash"])).toBe(
       "Quentin lèvera la main avant de lancer une commande : vous gardez la main sur ces actions.",
     );
   });
@@ -148,7 +154,7 @@ describe("permissionReminder : honnête sur ce qui demande l'accord, sans promet
     }
   });
   it("lecture seule : ne promet pas de modifier", () => {
-    const text = reminder("reviewer", "Rose");
+    const text = withTools("Rose", []);
     expect(text).toBe(
       "Rose a pour consigne de lire sans rien modifier : toute autre action demande d'abord votre accord.",
     );

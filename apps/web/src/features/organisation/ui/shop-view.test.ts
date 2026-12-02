@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { RECRUITMENT_CATALOGUE, RECRUITMENT_CATEGORIES } from "../domain/recruitment-catalogue";
+import {
+  RECRUITMENT_CATALOGUE,
+  RECRUITMENT_CATEGORIES,
+  findRecruitmentProfile,
+} from "../domain/recruitment-catalogue";
 import {
   PERMISSION_LEGEND,
   SAFETY_FOOTNOTE,
@@ -41,11 +45,12 @@ describe("shopCards", () => {
       { kind: "edit", label: "Modifie vos fichiers", asksFirst: true },
       { kind: "commands", label: "Lance des commandes", asksFirst: true },
     ]);
-    expect(cards[2]!.capabilities.every((capability) => !capability.asksFirst)).toBe(true);
+    const readOnly = shopCards([{ ...RECRUITMENT_CATALOGUE[2]!, expectedApprovalTools: [] }])[0]!;
+    expect(readOnly.capabilities.every((capability) => !capability.asksFirst)).toBe(true);
   });
 
   it("libellés d'interface pour un profil qui demande avant : lire, modifier, lancer des commandes", () => {
-    const profile = RECRUITMENT_CATALOGUE[3]!;
+    const profile = { ...findRecruitmentProfile("qa-tester")!, expectedApprovalTools: ["Bash"] };
     expect(shopCards([profile])[0]!.capabilities).toEqual([
       { kind: "read", label: "Lit votre projet", asksFirst: false },
       { kind: "commands", label: "Lance les tests", asksFirst: true },
@@ -122,8 +127,19 @@ describe("filtres par métier", () => {
       "Camille",
       "Basile",
       "Hugo",
+      "Nadia",
+      "Diego",
+      "Inès",
     ]);
-    expect(filterCards(cards, "quality").map((card) => card.name)).toEqual(["Rose", "Quentin"]);
+    expect(filterCards(cards, "quality").map((card) => card.name)).toEqual([
+      "Rose",
+      "Quentin",
+      "Sofia",
+    ]);
+    expect(filterCards(cards, "leadership").map((card) => card.name)).toEqual([
+      "Margaux",
+      "Arthur",
+    ]);
     expect(filterCards(cards, "writing").map((card) => card.name)).toEqual(["Dorothée"]);
   });
 
