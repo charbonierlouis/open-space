@@ -685,3 +685,77 @@ export function describeCompanyIsolationContract(
     });
   });
 }
+
+/**
+ * Collision d'identifiant entre entreprises : un identifiant déjà pris par une autre entreprise
+ * ne doit jamais être écrasé EN SILENCE. Spécifique aux adapters SQL (clé primaire globale) : le
+ * faux en mémoire, partitionné par entreprise, n'a pas de collision possible.
+ */
+export function describeCrossCompanyIdCollisionContract(
+  name: string,
+  create: () => TwoCompanies | Promise<TwoCompanies>,
+): void {
+  describe(`collision d'identifiant entre entreprises : ${name}`, () => {
+    async function populated() {
+      const { store, companyA, companyB } = await create();
+      const a = store.forCompany(companyA);
+      const b = store.forCompany(companyB);
+      await a.run(async (tx) => {
+        await tx.offices.save(officeFixture());
+        await tx.agents.save(agentFixture());
+        await tx.tasks.save(taskFixture());
+        await tx.customProfiles.save(profileFixture());
+      });
+      return { a, b };
+    }
+
+    const profileFixture = () => ({
+      id: uid("profile-1"),
+      name: "Léa",
+      jobTitle: "Relectrice",
+      instructions: "Tu relis.",
+      capabilities: ["read" as const],
+      speed: "fast" as const,
+      color: "#3b82f6",
+      createdAt: 1,
+    });
+
+    it("lève une erreur explicite pour un bureau d'une autre entreprise, sans modifier la ligne", async () => {
+      const { a, b } = await populated();
+      await expect(
+        b.run((tx) => tx.offices.save(officeFixture({ name: "Piraté" }))),
+      ).rejects.toThrow(/autre entreprise/);
+      await a.run(async (tx) =>
+        expect((await tx.offices.get(uid("office-1")))?.name).toBe("Open Space"),
+      );
+    });
+
+    it("lève une erreur explicite pour un agent d'une autre entreprise", async () => {
+      const { b } = await populated();
+      await expect(b.run((tx) => tx.agents.save(agentFixture()))).rejects.toThrow(
+        /autre entreprise/,
+      );
+    });
+
+    it("lève une erreur explicite pour une tâche d'une autre entreprise", async () => {
+      const { b } = await populated();
+      await expect(b.run((tx) => tx.tasks.save(taskFixture({ title: "Piratée" })))).rejects.toThrow(
+        /autre entreprise/,
+      );
+    });
+
+    it("lève une erreur explicite pour un profil d'une autre entreprise", async () => {
+      const { b } = await populated();
+      await expect(b.run((tx) => tx.customProfiles.save(profileFixture()))).rejects.toThrow(
+        /autre entreprise/,
+      );
+    });
+
+    it("la mise à jour d'une ligne de sa propre entreprise reste possible", async () => {
+      const { a } = await populated();
+      await expect(
+        a.run((tx) => tx.tasks.save(taskFixture({ title: "Renommée" }))),
+      ).resolves.toBeUndefined();
+    });
+  });
+}

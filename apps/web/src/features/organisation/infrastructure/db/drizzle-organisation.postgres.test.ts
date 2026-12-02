@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
 import {
   describeCompanyIsolationContract,
+  describeCrossCompanyIdCollisionContract,
   describeOrganisationRepositoryContract,
 } from "../../../../testing/organisation-repository-contract";
 import { EnsureLegacyCompany } from "../../application/ensure-legacy-company";
@@ -147,6 +148,17 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
   });
 
   describeCompanyIsolationContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    await insertCompany(pool, TEST_COMPANY_A);
+    await insertCompany(pool, TEST_COMPANY_B);
+    return {
+      store: new DrizzleOrganisationStore(drizzle(pool)),
+      companyA: TEST_COMPANY_A,
+      companyB: TEST_COMPANY_B,
+    };
+  });
+
+  describeCrossCompanyIdCollisionContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     await insertCompany(pool, TEST_COMPANY_A);
     await insertCompany(pool, TEST_COMPANY_B);
