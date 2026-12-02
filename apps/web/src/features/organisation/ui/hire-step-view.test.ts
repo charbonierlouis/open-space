@@ -251,3 +251,10 @@ describe("hireStepEscape : Échap dans l'étape « Où va travailler X ? »", ()
     expect(hireStepEscape({ pending: true })).toBe("ignore");
   });
 });
+
+describe("seatChoices : bureau du CEO (#87)", () => {
+  it("n'offre jamais le bureau du CEO : on n'y embauche pas", () => {
+    const ceo = officeFixture({ id: "ceo", kind: "ceo", workingDirectory: "", seats: 6 });
+    expect(seatChoices([ceo, ...offices], {}).map((choice) => choice.id)).toEqual(["a", "b", "c"]);
+  });
+});

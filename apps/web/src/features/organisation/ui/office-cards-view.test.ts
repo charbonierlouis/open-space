@@ -89,3 +89,16 @@ describe("toOfficeCards : un résumé par bureau", () => {
     expect(card).toMatchObject({ avatars: [], seatsLabel: "0 / 4 postes", canClose: true });
   });
 });
+
+describe("toOfficeCards : bureau du CEO (#87)", () => {
+  const ceo = officeFixture({ id: "ceo", kind: "ceo", workingDirectory: "", seats: 6 });
+  const ceoAgent = agentFixture({ id: "c", kind: "ceo", officeId: "ceo" });
+
+  it("le bureau du CEO n'est ni modifiable ni fermable, un bureau standard l'est", () => {
+    const [card, standard] = toOfficeCards([ceo, officeFixture({ id: "s" })], {
+      ceo: [ceoAgent],
+    });
+    expect(card).toMatchObject({ kind: "ceo", editable: false, canClose: false });
+    expect(standard).toMatchObject({ kind: "standard", editable: true });
+  });
+});
