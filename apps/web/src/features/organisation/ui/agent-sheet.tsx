@@ -12,6 +12,7 @@ import {
   failureAfterEdit,
   firstInvalidAgentField,
   formFromAgent,
+  isSheetEditable,
   officeChoices,
   officeSelectValue,
   pendingChanges,
@@ -72,6 +73,8 @@ export function AgentSheet({
 }) {
   const { offices, agentsByOffice, focusOffice, updateAgent } = useOrganisation();
   const uid = useId();
+  // Le CEO (agent système) n'a pas de fiche modifiable ; son bureau ne se choisit pas.
+  const editable = isSheetEditable(agent);
   const [form, setForm] = useState<AgentForm>(() => formFromAgent(agent));
   // L'agent sur lequel `form` est basé : une relecture (autre onglet, enregistrement) en apporte un nouveau.
   const [base, setBase] = useState(agent);
@@ -246,7 +249,10 @@ export function AgentSheet({
       </div>
 
       <form onSubmit={(event) => void save(event)} className="flex flex-col gap-5" noValidate>
-        <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5 border-0 p-0">
+        <fieldset
+          disabled={pending || !editable}
+          className="flex min-w-0 flex-col gap-5 border-0 p-0"
+        >
           <div>
             <label htmlFor={`${uid}-name`} className={label}>
               Prénom
@@ -412,28 +418,37 @@ export function AgentSheet({
           >
             {unsaved ?? (saved ? "Modifications enregistrées." : "")}
           </p>
-          <button
-            ref={saveButton}
-            type="submit"
-            disabled={pending || changes.count === 0}
-            className={`min-h-12 w-full rounded-2xl bg-[#4F46E5] px-5 py-3 text-base font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-          >
-            {pending ? "Enregistrement…" : saveLabel(changes.count)}
-          </button>
+          {editable ? (
+            <button
+              ref={saveButton}
+              type="submit"
+              disabled={pending || changes.count === 0}
+              className={`min-h-12 w-full rounded-2xl bg-[#4F46E5] px-5 py-3 text-base font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            >
+              {pending ? "Enregistrement…" : saveLabel(changes.count)}
+            </button>
+          ) : (
+            <p className="text-sm text-[#5B5A66]">
+              Le CEO est un agent système : sa fiche n&apos;est pas modifiable et il ne peut pas
+              être renvoyé.
+            </p>
+          )}
         </div>
       </form>
 
-      <div className="border-t border-[#E4E4EB] pt-4 pb-6">
-        <button
-          type="button"
-          ref={(element) => registry.dismissButton(element)}
-          disabled={pending}
-          onClick={onAskDismiss}
-          className={`min-h-11 w-full rounded-2xl border border-red-700 px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-        >
-          Renvoyer {agent.name}
-        </button>
-      </div>
+      {editable && (
+        <div className="border-t border-[#E4E4EB] pt-4 pb-6">
+          <button
+            type="button"
+            ref={(element) => registry.dismissButton(element)}
+            disabled={pending}
+            onClick={onAskDismiss}
+            className={`min-h-11 w-full rounded-2xl border border-red-700 px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          >
+            Renvoyer {agent.name}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

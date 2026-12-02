@@ -248,12 +248,16 @@ export function OfficeCard({
         <h3 id={`${uid}-title`} className="truncate text-lg font-bold">
           {card.name}
         </h3>
-        <p className="flex min-w-0 items-center gap-1.5 text-sm text-[#5B5A66]">
-          <FolderIcon className="size-4 shrink-0" />
-          <span className="min-w-0 truncate">
-            Projet : <span className="font-mono">{card.project}</span>
-          </span>
-        </p>
+        {card.project !== "" ? (
+          <p className="flex min-w-0 items-center gap-1.5 text-sm text-[#5B5A66]">
+            <FolderIcon className="size-4 shrink-0" />
+            <span className="min-w-0 truncate">
+              Projet : <span className="font-mono">{card.project}</span>
+            </span>
+          </p>
+        ) : (
+          <p className="text-sm text-[#5B5A66]">Bureau du CEO : aucun projet</p>
+        )}
         <div className="flex items-center justify-between gap-2">
           {card.avatars.length > 0 ? (
             <ul aria-label="Équipe" className="flex -space-x-2">
@@ -293,66 +297,68 @@ export function OfficeCard({
           >
             Y aller
           </button>
-          <div className="relative">
-            <button
-              ref={menuButton}
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-controls={menuOpen ? `${uid}-menu` : undefined}
-              aria-label={`Actions du bureau ${card.name}`}
-              disabled={pending}
-              onClick={() => setMenuOpen((open) => !open)}
-              className={`flex size-11 items-center justify-center rounded-xl text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
-            >
-              <MoreIcon />
-            </button>
-            {menuOpen && (
-              <div
-                className={`absolute right-0 z-10 w-60 rounded-2xl bg-white p-1.5 shadow-[0_0_0_1px_#E4E4EB,0_8px_24px_rgba(28,27,34,0.2)] ${placement === "below" ? "top-full mt-2" : "bottom-full mb-2"}`}
+          {card.editable && (
+            <div className="relative">
+              <button
+                ref={menuButton}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                aria-controls={menuOpen ? `${uid}-menu` : undefined}
+                aria-label={`Actions du bureau ${card.name}`}
+                disabled={pending}
+                onClick={() => setMenuOpen((open) => !open)}
+                className={`flex size-11 items-center justify-center rounded-xl text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
               >
+                <MoreIcon />
+              </button>
+              {menuOpen && (
                 <div
-                  ref={menu}
-                  id={`${uid}-menu`}
-                  role="menu"
-                  aria-label={`Actions du bureau ${card.name}`}
-                  onKeyDown={onMenuKey}
+                  className={`absolute right-0 z-10 w-60 rounded-2xl bg-white p-1.5 shadow-[0_0_0_1px_#E4E4EB,0_8px_24px_rgba(28,27,34,0.2)] ${placement === "below" ? "top-full mt-2" : "bottom-full mb-2"}`}
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => openMode("rename")}
-                    className={menuItem}
+                  <div
+                    ref={menu}
+                    id={`${uid}-menu`}
+                    role="menu"
+                    aria-label={`Actions du bureau ${card.name}`}
+                    onKeyDown={onMenuKey}
                   >
-                    Renommer
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => openMode("ambiance")}
-                    className={menuItem}
-                  >
-                    Changer d&apos;ambiance
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-disabled={!card.canClose}
-                    aria-describedby={card.canClose ? undefined : `${uid}-close-help`}
-                    onClick={() => card.canClose && openMode("close")}
-                    className={menuItem}
-                  >
-                    Fermer le bureau
-                  </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openMode("rename")}
+                      className={menuItem}
+                    >
+                      Renommer
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openMode("ambiance")}
+                      className={menuItem}
+                    >
+                      Changer d&apos;ambiance
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-disabled={!card.canClose}
+                      aria-describedby={card.canClose ? undefined : `${uid}-close-help`}
+                      onClick={() => card.canClose && openMode("close")}
+                      className={menuItem}
+                    >
+                      Fermer le bureau
+                    </button>
+                  </div>
+                  {!card.canClose && (
+                    <p id={`${uid}-close-help`} className="px-3 pb-2 text-xs text-[#5B5A66]">
+                      Un bureau ne se ferme que vide : renvoyez d&apos;abord ses agents.
+                    </p>
+                  )}
                 </div>
-                {!card.canClose && (
-                  <p id={`${uid}-close-help`} className="px-3 pb-2 text-xs text-[#5B5A66]">
-                    Un bureau ne se ferme que vide : renvoyez d&apos;abord ses agents.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </div>
         {mode !== null && (
           <div

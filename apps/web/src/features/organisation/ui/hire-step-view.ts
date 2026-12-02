@@ -1,5 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Capability, RecruitmentProfile } from "../domain/recruitment-catalogue";
+import { ensureOfficeAcceptsHires } from "../domain/ceo";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
 import { freeSeats } from "../domain/staffing";
@@ -19,9 +20,12 @@ export interface SeatChoice {
   readonly freeLabel: string;
 }
 
+const isHirable = (office: Office): boolean => ensureOfficeAcceptsHires(office).ok;
+
 /** Bureaux, pastilles de postes et postes libres (places − agents), dans l'ordre des bureaux. */
 export function seatChoices(offices: readonly Office[], roster: Roster): SeatChoice[] {
-  return offices.map((office) => {
+  // Le bureau du CEO n'accueille aucune embauche : il n'est jamais proposé.
+  return offices.filter(isHirable).map((office) => {
     const agents = roster[office.id] ?? [];
     const free = freeSeats(office, agents.length);
     const taken: SeatDot[] = agents
