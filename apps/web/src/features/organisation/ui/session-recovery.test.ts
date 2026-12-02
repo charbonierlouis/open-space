@@ -3,7 +3,8 @@ import type { CompanyApiFailure } from "../application/company-api";
 import type { LoadedCompany } from "../application/load-company";
 import { err, ok, type Result } from "../domain/result";
 import { companyReducer, INITIAL_COMPANY_STATE, rendersApp } from "./company-state";
-import { loadWithSessionRecovery, type RedirectMarker } from "./session-recovery";
+import type { RedirectMarker } from "../application/ports";
+import { loadWithSessionRecovery } from "./session-recovery";
 
 const company = { id: "c1", name: "Studio", claimedLegacy: false };
 const loaded: Result<LoadedCompany, CompanyApiFailure> = ok({ company, welcome: null });

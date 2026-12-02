@@ -13,9 +13,9 @@ import {
   type ReactNode,
 } from "react";
 import type { CompanyApiFailure, CompanyView } from "../application/company-api";
-import type { LoadedCompany } from "../application/load-company";
-import type { Result } from "../domain/result";
+import { err, type Result } from "../domain/result";
 import { composeCompany } from "./compose-company";
+import { loadWithSessionRecovery } from "./session-recovery";
 import {
   companyReducer,
   INITIAL_COMPANY_STATE,
@@ -41,24 +41,42 @@ const CompanyContext = createContext<UseCompany | null>(null);
  * session. L'application (scène, bureaux, agents, tâches) ne se monte qu'ensuite : sans session
  * (401) aucune donnée n'est montrée et la page de connexion s'ouvre.
  */
-export function CompanyProvider({ children }: { children: ReactNode }) {
+export function CompanyProvider({
+  children,
+  clerk = false,
+  renderInvalidSession,
+}: {
+  children: ReactNode;
+  /** Vrai quand la connexion passe par Clerk : un 401 est réessayé une fois (voir `loadWithSessionRecovery`). */
+  clerk?: boolean;
+  /** Action proposée quand la session est invalide (déconnexion) ; `reset` efface le marqueur anti-boucle. */
+  renderInvalidSession?: (reset: () => void) => ReactNode;
+}) {
   const router = useRouter();
   const [services] = useState(composeCompany);
   const [state, dispatch] = useReducer(companyReducer, INITIAL_COMPANY_STATE);
   // Une seule lecture par chargement, même si l'effet est rejoué (développement) : une seconde lecture
   // ne verrait plus « created » et l'accueil serait perdu.
-  const loading = useRef<Promise<Result<LoadedCompany, CompanyApiFailure>> | null>(null);
+  const loading = useRef<ReturnType<typeof loadWithSessionRecovery> | null>(null);
 
   useEffect(() => {
     let current = true;
-    loading.current ??= services.load.execute();
-    void loading.current.then((result) => {
-      if (current) dispatch({ type: "loaded", result });
+    loading.current ??= loadWithSessionRecovery(() => services.load.execute(), {
+      clerk,
+      marker: services.marker,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+    void loading.current.then((recovered) => {
+      if (!current) return;
+      if (recovered.kind === "done") dispatch({ type: "loaded", result: recovered.result });
+      else if (recovered.kind === "redirect") {
+        dispatch({ type: "loaded", result: err({ kind: "unauthenticated" }) });
+      } else dispatch({ type: "session-invalid" });
     });
     return () => {
       current = false;
     };
-  }, [services]);
+  }, [services, clerk]);
 
   useEffect(() => {
     if (state.status === "signed-out") router.replace(SIGN_IN_URL);
@@ -88,6 +106,13 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
     <CompanyContext value={value}>
       {rendersApp(state) ? (
         children
+      ) : state.status === "session-invalid" ? (
+        <div role="alert" className="m-auto flex flex-col items-center gap-3 text-center">
+          <p className="text-sm font-semibold text-white/90">
+            Session invalide — se déconnecter pour vous reconnecter.
+          </p>
+          {renderInvalidSession?.(() => services.marker.clear())}
+        </div>
       ) : (
         <p role="status" className="m-auto text-sm font-semibold text-white/80">
           {state.status === "signed-out"

@@ -169,3 +169,10 @@ export interface IdGenerator {
 export interface Clock {
   now(): number;
 }
+
+/** Marqueur « on a déjà renvoyé vers la connexion » (anti-boucle de redirection, par onglet). */
+export interface RedirectMarker {
+  has(): boolean;
+  set(): void;
+  clear(): void;
+}

@@ -34,7 +34,8 @@ export function SetupClerk({ missing }: { missing: readonly string[] }) {
       <p className="text-sm text-[#3F3E4A]">
         En développement local, sans compte Clerk, vous pouvez définir{" "}
         <code className="font-mono text-xs">OPEN_SPACE_DEV_USER_ID=dev</code> (jamais en
-        production).
+        production). Ce mode ne récupère pas les données existantes. Ne pointez jamais{" "}
+        <code className="font-mono text-xs">DATABASE_URL</code> vers la base de production en local.
       </p>
     </section>
   );

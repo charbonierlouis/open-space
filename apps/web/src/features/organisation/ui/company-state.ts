@@ -7,16 +7,20 @@ import type { LoadedCompany, Welcome } from "../application/load-company";
  * - `loading` : `GET /api/company` en cours (premier appel) ;
  * - `ready` : entreprise retrouvée, avec l'annonce à faire éventuelle ;
  * - `signed-out` : 401, retour à la page de connexion ;
+ * - `session-invalid` : 401 persistant malgré une session Clerk active (déjà renvoyé vers la
+ *   connexion une fois) : message et déconnexion, sans nouvelle redirection ;
  * - `unavailable` : API indisponible (l'application montre son propre état « indisponible »).
  */
 export type CompanyState =
   | { readonly status: "loading" }
   | { readonly status: "ready"; readonly company: CompanyView; readonly welcome: Welcome | null }
   | { readonly status: "signed-out" }
+  | { readonly status: "session-invalid" }
   | { readonly status: "unavailable" };
 
 export type CompanyAction =
   | { readonly type: "loaded"; readonly result: Result<LoadedCompany, CompanyApiFailure> }
+  | { readonly type: "session-invalid" }
   | { readonly type: "renamed"; readonly company: CompanyView }
   | { readonly type: "welcome-acknowledged" };
 
@@ -31,6 +35,8 @@ export function companyReducer(state: CompanyState, action: CompanyAction): Comp
         ? { status: "signed-out" }
         : { status: "unavailable" };
     }
+    case "session-invalid":
+      return { status: "session-invalid" };
     case "renamed":
       return state.status === "ready" ? { ...state, company: action.company } : state;
     case "welcome-acknowledged":
