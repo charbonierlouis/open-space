@@ -1,5 +1,6 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
+import { composePrompt } from "./catalogue/prompts/common";
 
 export const RECRUITMENT_CATEGORIES = ["development", "quality", "writing"] as const;
 export type RecruitmentCategory = (typeof RECRUITMENT_CATEGORIES)[number];
@@ -51,8 +52,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     draft: {
       name: "Camille",
       role: "Développeur front",
-      systemPrompt:
+      systemPrompt: composePrompt(
         "Tu es Camille, développeuse front. Tu lis le code existant avant de le modifier, tu respectes ses conventions, tu soignes l'accessibilité et tu lances les tests après chaque changement.",
+      ),
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",
@@ -70,8 +72,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     draft: {
       name: "Basile",
       role: "Développeur back",
-      systemPrompt:
+      systemPrompt: composePrompt(
         "Tu es Basile, développeur back. Tu écris le test avant le code, tu gardes les contrats d'API compatibles et tu expliques tes choix de modélisation.",
+      ),
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",
@@ -89,8 +92,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     draft: {
       name: "Rose",
       role: "Reviewer",
-      systemPrompt:
+      systemPrompt: composePrompt(
         "Tu es Rose, reviewer. Tu relis le code sans jamais le modifier : tu signales les bugs, les risques de sécurité et les incohérences, avec le fichier et la ligne concernés.",
+      ),
       allowedTools: reading,
       toolApproval: "auto_read_only",
       model: "",
@@ -108,8 +112,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     draft: {
       name: "Quentin",
       role: "Testeur QA",
-      systemPrompt:
+      systemPrompt: composePrompt(
         "Tu es Quentin, testeur QA. Tu lances les tests et les vérifications, tu reproduis les bugs et tu rapportes des étapes de reproduction précises, sans modifier le code.",
+      ),
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",
@@ -127,8 +132,9 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     draft: {
       name: "Dorothée",
       role: "Rédacteur doc",
-      systemPrompt:
+      systemPrompt: composePrompt(
         "Tu es Dorothée, rédactrice de documentation. Tu lis le code avant d'écrire, tu restes fidèle à ce qu'il fait réellement et tu écris clairement, en français.",
+      ),
       allowedTools: reading,
       toolApproval: "ask_always",
       model: "",

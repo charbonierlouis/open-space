@@ -9,7 +9,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { err, ok, type Result } from "./result";
 
-const MAX_PROMPT_LENGTH = 20_000;
+export const MAX_PROMPT_LENGTH = 20_000;
 const MAX_TOOLS = 64;
 const MAX_MODEL_LENGTH = 100;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
