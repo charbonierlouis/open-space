@@ -64,6 +64,24 @@ describe("defaultOfficeId : bureau proposé à la création", () => {
   });
 });
 
+describe("defaultOfficeId : le bureau du CEO n'est pas proposé par défaut", () => {
+  const ceo = officeFixture({ id: "ceo", kind: "ceo", slot: { x: 0, y: 1 } });
+
+  it("sans filtre ni bureau ciblé : le premier bureau standard, même si le CEO est en tête", () => {
+    expect(defaultOfficeId([ceo, a, b], null, null)).toBe("a");
+    expect(defaultOfficeId([ceo, a, b], "zzz", "yyy")).toBe("a");
+  });
+
+  it("le bureau du CEO reste sélectionnable : filtre ou bureau ciblé", () => {
+    expect(defaultOfficeId([ceo, a], "ceo", null)).toBe("ceo");
+    expect(defaultOfficeId([ceo, a], null, "ceo")).toBe("ceo");
+  });
+
+  it("sans bureau standard : repli sur le premier bureau", () => {
+    expect(defaultOfficeId([ceo], null, null)).toBe("ceo");
+  });
+});
+
 describe("taskResultView : fenêtre « Voir le résultat »", () => {
   const rose = agentFixture({ id: "rose", name: "Rose", officeId: "a" });
   const at = new Date(2026, 0, 5, 11, 5).getTime();
