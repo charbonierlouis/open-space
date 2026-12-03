@@ -1,9 +1,11 @@
-import type {
-  Id,
-  TaskFailureReason,
-  TaskRejectionReason,
-  TaskUsage,
-  ToolApprovalPolicy,
+import {
+  STEP_KINDS,
+  type Id,
+  type StepKind,
+  type TaskFailureReason,
+  type TaskRejectionReason,
+  type TaskUsage,
+  type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import type {
   AgentRevisionRequest,
@@ -140,7 +142,7 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
 /** Affectation `task.assign` (sans `type`) : forme exacte, sinon `null`. */
 function toAssignment(raw: unknown): TaskAssignment | null {
   if (!isObject(raw)) return null;
-  const { taskId, attemptId, agent, workingDirectory, prompt } = raw;
+  const { taskId, attemptId, agent, workingDirectory, prompt, stepKind } = raw;
   if (!isString(taskId) || !isString(attemptId)) return null;
   if (!isString(workingDirectory) || !isString(prompt)) return null;
   if (!isObject(agent)) return null;
@@ -148,12 +150,14 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   if (!isString(id) || !isString(name) || !isString(systemPrompt) || !isString(model)) return null;
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
   if (!isToolApproval(toolApproval)) return null;
+  if (stepKind !== undefined && !STEP_KINDS.includes(stepKind as StepKind)) return null;
   return {
     taskId,
     attemptId,
     agent: { id, name, systemPrompt, allowedTools: [...allowedTools], toolApproval, model },
     workingDirectory,
     prompt,
+    ...(stepKind !== undefined && { stepKind: stepKind as StepKind }),
   };
 }
 
@@ -271,6 +275,7 @@ function toBridgeEvent(event: TaskLifecycleEvent): Json {
         result: event.result,
         truncated: event.resultTruncated,
         usage: event.usage,
+        ...(event.verdict === undefined ? {} : { verdict: { ...event.verdict } }),
       };
     case "failed":
       return {

@@ -113,6 +113,7 @@ export const assignmentDto = (assignment: TaskAssignment): TaskAssignWire => ({
   },
   workingDirectory: assignment.workingDirectory,
   prompt: assignment.prompt,
+  ...(assignment.stepKind !== undefined && { stepKind: assignment.stepKind }),
 });
 
 /** Profil de catalogue (intégré ou personnel), tel que le navigateur le lit. */

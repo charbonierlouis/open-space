@@ -8,6 +8,7 @@ import {
   type TaskExecutionLink,
 } from "../application/task-execution";
 import type { TaskAssignment } from "../domain/dispatch";
+import { readStepVerdict } from "../domain/step-verdict";
 
 /** Message du canal : enveloppe seulement, le contenu est revalidé ici (jamais supposé conforme). */
 export interface ChannelMessage {
@@ -86,12 +87,14 @@ function toCompleted(m: Record<string, unknown>): FinishedEvent | null {
     return null;
   }
   const tooLong = m.result.length > MAX_EVENT_TEXT_LENGTH;
+  const verdict = readStepVerdict(m.verdict);
   return {
     type: "completed",
     ...ref,
     result: tooLong ? m.result.slice(0, MAX_EVENT_TEXT_LENGTH) : m.result,
     resultTruncated: m.truncated || tooLong,
     usage,
+    ...(verdict && { verdict }),
   };
 }
 
