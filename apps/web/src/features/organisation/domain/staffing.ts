@@ -1,4 +1,7 @@
+import type { Agent } from "./agent";
+import { ensureAgentNotCeo, ensureOfficeNotCeo } from "./ceo";
 import { conflict, type OrganisationError } from "./errors";
+import type { Office } from "./office";
 import { ok, type Result } from "./result";
 
 const OK = ok(undefined);
@@ -36,6 +39,24 @@ export function ensureOfficeCanClose(content: {
   return content.agents > 0 || content.tasks > 0
     ? conflict("office_not_empty", "Le bureau a encore des agents ou des tâches.")
     : OK;
+}
+
+/** Fermer un bureau : jamais celui du CEO, puis `ensureOfficeCanClose`. */
+export function ensureOfficeMayClose(
+  office: Pick<Office, "kind">,
+  content: { readonly agents: number; readonly tasks: number },
+): Result<void, OrganisationError> {
+  const editable = ensureOfficeNotCeo(office);
+  return editable.ok ? ensureOfficeCanClose(content) : editable;
+}
+
+/** Renvoyer un agent : jamais le CEO, puis `ensureAgentIdle`. */
+export function ensureAgentMayBeDismissed(
+  agent: Pick<Agent, "kind">,
+  openTasks: number,
+): Result<void, OrganisationError> {
+  const dismissable = ensureAgentNotCeo(agent);
+  return dismissable.ok ? ensureAgentIdle(openTasks) : dismissable;
 }
 
 /** Déplacer ou congédier un agent : refusé s'il a des tâches à faire ou en cours. */

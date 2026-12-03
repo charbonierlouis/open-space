@@ -3,6 +3,8 @@ import type { Agent } from "../domain/agent";
 import type { Ambiance } from "../domain/ambiance";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
+import { ensureOfficeNotCeo, isCeoOffice } from "../domain/ceo";
+import type { OfficeKind } from "../domain/office";
 import { ensureOfficeCanClose } from "../domain/staffing";
 
 /** Avatar d'un agent dans la pile de la carte : initiale sur fond pastel de sa couleur. */
@@ -16,13 +18,16 @@ export interface AvatarView {
 /** Ce que la carte d'un bureau affiche (« Mes bureaux »). Aucune activité : l'app ne la connaît pas encore. */
 export interface OfficeCardView {
   readonly id: Id;
+  readonly kind: OfficeKind;
   readonly name: string;
-  /** Le projet : le dossier du dépôt, relatif à la racine des espaces de travail. */
+  /** Le projet : le dossier du dépôt, relatif à la racine des espaces de travail (vide : bureau du CEO). */
   readonly project: string;
   readonly ambiance: Ambiance;
   readonly seats: number;
   readonly seatsLabel: string;
   readonly avatars: readonly AvatarView[];
+  /** Renommer, changer d'ambiance, fermer : jamais pour le bureau du CEO (non personnalisable). */
+  readonly editable: boolean;
   /** Fermer est possible côté navigateur : aucun agent (les tâches ne sont connues que du serveur). */
   readonly canClose: boolean;
 }
@@ -63,6 +68,7 @@ export function toOfficeCards(
     const agents = agentsByOffice[office.id] ?? [];
     return {
       id: office.id,
+      kind: office.kind,
       name: office.name,
       project: office.workingDirectory,
       ambiance: office.ambiance,
@@ -70,7 +76,10 @@ export function toOfficeCards(
       seatsLabel: seatsLabel(agents.length, office.seats),
       avatars: agents.map(toAvatar),
       // Règle du domaine ; les tâches ne sont connues que du serveur, qui reste l'autorité.
-      canClose: ensureOfficeCanClose({ agents: agents.length, tasks: 0 }).ok,
+      editable: !isCeoOffice(office),
+      canClose:
+        ensureOfficeNotCeo(office).ok &&
+        ensureOfficeCanClose({ agents: agents.length, tasks: 0 }).ok,
     };
   });
 }

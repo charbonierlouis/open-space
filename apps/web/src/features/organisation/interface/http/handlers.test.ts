@@ -31,7 +31,7 @@ function setup(options: { vercel?: boolean; store?: OrganisationStore } = {}) {
     store: options.store,
   });
   const deps: OrganisationHttpDeps = world.deps;
-  return { uow: world.uowFor(), deps };
+  return { uow: world.uowFor(), deps, world };
 }
 
 function call(
@@ -1115,5 +1115,119 @@ describe("catalogue personnel (#13)", () => {
       deps,
     );
     expect(response.status).toBe(400);
+  });
+});
+
+describe("bureau et agent du CEO (#87)", () => {
+  const ceoSetup = async () => {
+    const context = setup();
+    const ceo = await context.world.seedCeo();
+    return { ...context, ceoOfficeId: ceo.office.id, ceoId: ceo.agent.id };
+  };
+  const patch = (path: string, body: object) => call(path, { method: "PATCH", body });
+
+  it("expose le type kind dans les bureaux et les agents", async () => {
+    const { deps, ceoOfficeId } = await ceoSetup();
+    const officeId = await createOffice(deps);
+    const offices = (await json(await handlers.listOffices(call("/api/offices"), deps))).offices;
+    expect(offices.map((o: { kind: string }) => o.kind).sort()).toEqual(["ceo", "standard"]);
+    expect(offices.find((o: { id: string }) => o.id === ceoOfficeId)).toMatchObject({
+      kind: "ceo",
+      workingDirectory: "",
+    });
+    await createAgent(deps, officeId);
+    const agents = (await json(await handlers.listAgents(call("/api/agents"), deps))).agents;
+    expect(agents.map((a: { kind: string }) => a.kind).sort()).toEqual(["ceo", "hired"]);
+  });
+
+  it.each([{ name: "Autre" }, { ambiance: "gaming" }, { seats: 4 }])(
+    "refuse en 409 de modifier le bureau du CEO : %o",
+    async (body) => {
+      const { deps, ceoOfficeId } = await ceoSetup();
+      const response = await handlers.updateOffice(
+        patch(`/api/offices/${ceoOfficeId}`, body),
+        deps,
+        { officeId: ceoOfficeId },
+      );
+      expect(response.status).toBe(409);
+      const { error } = await json(response);
+      expect(error).toMatchObject({ code: "ceo_office_locked" });
+      expect(error.message).toMatch(/CEO/);
+    },
+  );
+
+  it("refuse en 409 de supprimer le bureau du CEO", async () => {
+    const { deps, ceoOfficeId } = await ceoSetup();
+    const response = await handlers.deleteOffice(
+      call(`/api/offices/${ceoOfficeId}`, { method: "DELETE" }),
+      deps,
+      { officeId: ceoOfficeId },
+    );
+    expect(response.status).toBe(409);
+    expect((await json(response)).error.code).toBe("ceo_office_locked");
+  });
+
+  it("refuse en 409 d'embaucher dans le bureau du CEO, ou d'y envoyer un agent", async () => {
+    const { deps, ceoOfficeId } = await ceoSetup();
+    const hire = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, officeId: ceoOfficeId } }),
+      deps,
+    );
+    expect(hire.status).toBe(409);
+    expect((await json(hire)).error.code).toBe("ceo_office_no_hiring");
+
+    const officeId = await createOffice(deps);
+    const agentId = await createAgent(deps, officeId);
+    const move = await handlers.updateAgent(
+      patch(`/api/agents/${agentId}`, { officeId: ceoOfficeId }),
+      deps,
+      { agentId },
+    );
+    expect(move.status).toBe(409);
+    expect((await json(move)).error.code).toBe("ceo_office_no_hiring");
+  });
+
+  it("refuse en 409 de modifier, déplacer ou renvoyer le CEO", async () => {
+    const { deps, ceoId } = await ceoSetup();
+    const officeId = await createOffice(deps);
+    for (const body of [{ name: "Autre" }, { officeId }, { officeId: null }]) {
+      const response = await handlers.updateAgent(patch(`/api/agents/${ceoId}`, body), deps, {
+        agentId: ceoId,
+      });
+      expect(response.status).toBe(409);
+      const { error } = await json(response);
+      expect(error.code).toBe("ceo_locked");
+      expect(error.message).toMatch(/CEO/);
+    }
+    const dismissed = await handlers.deleteAgent(
+      call(`/api/agents/${ceoId}`, { method: "DELETE" }),
+      deps,
+      { agentId: ceoId },
+    );
+    expect(dismissed.status).toBe(409);
+    expect((await json(dismissed)).error.code).toBe("ceo_locked");
+  });
+
+  it("accepte une tâche attribuée au CEO, qui reste en attente : la répartition ne la réserve pas", async () => {
+    const { deps, uow, ceoOfficeId, ceoId } = await ceoSetup();
+    const created = await handlers.createTask(
+      call("/api/tasks", {
+        method: "POST",
+        body: { officeId: ceoOfficeId, agentId: ceoId, title: "À répartir", description: "" },
+      }),
+      deps,
+    );
+    expect(created.status).toBe(201);
+    expect((await json(created)).task).toMatchObject({
+      status: "todo",
+      agentId: ceoId,
+      officeId: ceoOfficeId,
+    });
+    const dispatched = await handlers.dispatchTasks(
+      call("/api/tasks/dispatch", { method: "POST", body: { capacity: 4 } }),
+      deps,
+    );
+    expect((await json(dispatched)).assignments).toEqual([]);
+    expect(uow.snapshot().tasks[0]).toMatchObject({ status: "todo", attempt: null });
   });
 });

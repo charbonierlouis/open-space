@@ -48,3 +48,21 @@ describe("DismissAgent", () => {
     }
   });
 });
+
+describe("DismissAgent : CEO (#87)", () => {
+  it("refuse de renvoyer le CEO", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-ceo", kind: "ceo", workingDirectory: "", seats: 6 })],
+      agents: [
+        agentFixture({ id: "agent-ceo", kind: "ceo", officeId: "office-ceo", allowedTools: [] }),
+      ],
+    });
+    expect(await new DismissAgent(...world.deps).execute("agent-ceo")).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+    expect(world.uow.snapshot().agents).toHaveLength(1);
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+});

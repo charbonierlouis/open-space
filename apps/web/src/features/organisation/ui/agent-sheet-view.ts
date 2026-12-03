@@ -8,6 +8,7 @@ import {
   type AgentChanges,
 } from "../domain/agent";
 import { AGENT_COLORS } from "../domain/agent-palette";
+import { ensureOfficeAcceptsHires, isCeoAgent } from "../domain/ceo";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
 import { ensureSeatAvailable } from "../domain/staffing";
@@ -195,6 +196,9 @@ export function officeSelectValue(officeId: Id | null, offices: readonly Office[
   return officeId !== null && offices.some((office) => office.id === officeId) ? officeId : "";
 }
 
+/** La fiche d'un agent embauché se modifie et se renvoie ; celle du CEO (agent système) est en lecture seule. */
+export const isSheetEditable = (agent: Pick<Agent, "kind">): boolean => !isCeoAgent(agent);
+
 /**
  * Bureaux où déplacer l'agent (il prend le premier poste libre). Un bureau complet est désactivé,
  * sauf celui où l'agent est déjà (il y a sa place). La règle est celle du domaine (`staffing`).
@@ -204,7 +208,11 @@ export function officeChoices(
   agentsByOffice: Roster,
   agent: Agent,
 ): OfficeChoice[] {
-  return offices.map((office) => {
+  // Le bureau du CEO n'accueille personne : jamais proposé (sauf si l'agent y est, c'est le CEO).
+  const reachable = offices.filter(
+    (office) => office.id === agent.officeId || ensureOfficeAcceptsHires(office).ok,
+  );
+  return reachable.map((office) => {
     const headcount = agentsByOffice[office.id]?.length ?? 0;
     const current = office.id === agent.officeId;
     const full = !ensureSeatAvailable(office, headcount).ok;

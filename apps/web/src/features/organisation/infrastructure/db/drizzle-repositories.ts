@@ -14,6 +14,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import {
+  CeoOfficeExistsError,
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
@@ -71,15 +72,16 @@ function lockForCompany(db: Database, resource: string, companyId: Id): Promise<
 }
 
 const SLOT_UNIQUE_CONSTRAINT = "offices_slot_unique";
+const SINGLE_CEO_OFFICE_INDEX = "offices_single_ceo";
 
 /**
- * Violation de la contrainte d'unicité des emplacements (SQLSTATE 23505). Drizzle enveloppe l'erreur
- * du driver (`cause`) ; PGlite et `pg` exposent tous deux `code` et `constraint`.
+ * Violation d'une contrainte d'unicité (SQLSTATE 23505) nommée. Drizzle enveloppe l'erreur du
+ * driver (`cause`) ; PGlite et `pg` exposent tous deux `code` et `constraint`.
  */
-function isSlotViolation(error: unknown): boolean {
+function isUniqueViolation(error: unknown, constraintName: string): boolean {
   for (let current: unknown = error; current instanceof Error; current = current.cause) {
     const { code, constraint } = current as { code?: unknown; constraint?: unknown };
-    if (code === "23505" && constraint === SLOT_UNIQUE_CONSTRAINT) return true;
+    if (code === "23505" && constraint === constraintName) return true;
   }
   return false;
 }
@@ -145,7 +147,8 @@ export class DrizzleOfficeRepository implements OfficeRepository {
       );
       assertWritten(written, "bureau", office.id);
     } catch (error) {
-      if (isSlotViolation(error)) throw new SlotTakenError();
+      if (isUniqueViolation(error, SLOT_UNIQUE_CONSTRAINT)) throw new SlotTakenError();
+      if (isUniqueViolation(error, SINGLE_CEO_OFFICE_INDEX)) throw new CeoOfficeExistsError();
       throw error;
     }
   }

@@ -57,20 +57,21 @@ function toSlot(raw: unknown): FloorSlot | null {
 
 function toOffice(raw: unknown): Office | null {
   if (!isObject(raw)) return null;
-  const { id, name, workingDirectory, seats, ambiance, createdAt, updatedAt } = raw;
+  const { id, kind, name, workingDirectory, seats, ambiance, createdAt, updatedAt } = raw;
+  if (kind !== "standard" && kind !== "ceo") return null;
   if (!isString(id) || !isString(name) || !isString(workingDirectory)) return null;
   if (!isInteger(seats) || !isNumber(createdAt) || !isNumber(updatedAt)) return null;
   if (!isString(ambiance) || !isAmbiance(ambiance)) return null;
   const slot = toSlot(raw.slot);
   if (!slot) return null;
-  return { id, name, workingDirectory, seats, slot, ambiance, createdAt, updatedAt };
+  return { id, kind, name, workingDirectory, seats, slot, ambiance, createdAt, updatedAt };
 }
 
 function toAgent(raw: unknown): Agent | null {
   if (!isObject(raw)) return null;
-  const { id, name, role, systemPrompt, allowedTools, toolApproval, model, officeId, appearance } =
-    raw;
-  const { createdAt, updatedAt } = raw;
+  const { id, kind, name, role, systemPrompt, allowedTools, toolApproval, model } = raw;
+  const { officeId, appearance, createdAt, updatedAt } = raw;
+  if (kind !== "hired" && kind !== "ceo") return null;
   if (!isString(id) || !isString(name) || !isString(role)) return null;
   if (!isString(systemPrompt) || !isString(model)) return null;
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
@@ -82,6 +83,7 @@ function toAgent(raw: unknown): Agent | null {
   if (!isNumber(createdAt) || !isNumber(updatedAt)) return null;
   return {
     id,
+    kind,
     name,
     role,
     systemPrompt,
@@ -107,6 +109,7 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
   const agent = toAgent({
     id,
     ...(isObject(raw.draft) ? raw.draft : {}),
+    kind: "hired",
     officeId: null,
     createdAt: 0,
     updatedAt: 0,

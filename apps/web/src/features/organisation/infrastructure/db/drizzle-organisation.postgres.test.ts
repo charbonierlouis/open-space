@@ -190,13 +190,57 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         await insertTask(scoped, COMPANY);
         await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
         expect((await scoped.query("SELECT id FROM tasks")).rows).toEqual([{ id: TASK }]);
-        expect((await scoped.query("SELECT id FROM agents")).rows).toEqual([{ id: AGENT }]);
+        expect((await scoped.query("SELECT id FROM agents WHERE kind = 'hired'")).rows).toEqual([
+          { id: AGENT },
+        ]);
         await expect(
           scoped.query(`UPDATE agents SET company_id = '${OTHER}' WHERE id = '${AGENT}'`),
         ).rejects.toThrow(/_fk/);
         expect(
           (await scoped.query("SELECT count(*)::int AS n FROM rate_limit_windows")).rows,
         ).toEqual([{ n: 0 }]);
+      });
+    });
+
+    it("migration 0008 : un bureau du CEO et un CEO par entreprise existante, sans collision d'emplacement (#87)", async () => {
+      await withScopedDatabase("migration_0008_ceo", async (scoped, db) => {
+        await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+        const offices = await scoped.query(
+          "SELECT company_id, slot_x, slot_y FROM offices WHERE kind = 'ceo' ORDER BY company_id",
+        );
+        expect(offices.rows).toEqual([
+          { company_id: COMPANY, slot_x: 0, slot_y: -1 },
+          { company_id: OTHER, slot_x: 0, slot_y: 0 },
+        ]);
+        const ceos = await scoped.query(
+          `SELECT a.company_id FROM agents a JOIN offices o ON o.id = a.office_id AND o.company_id = a.company_id
+            WHERE a.kind = 'ceo' AND o.kind = 'ceo' ORDER BY a.company_id`,
+        );
+        expect(ceos.rows).toEqual([{ company_id: COMPANY }, { company_id: OTHER }]);
+        await expect(
+          scoped.query(
+            `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at, kind)
+             VALUES ('${COMPANY}', '00000000-0000-4000-8000-000000000009', 'X', '', 6, 9, 9, 'carpet', now(), now(), 'ceo')`,
+          ),
+        ).rejects.toThrow(/offices_single_ceo/);
+      });
+    });
+
+    it("migration 0008 : étage plein, la migration échoue (RAISE EXCEPTION) et rien n'est modifié (#87)", async () => {
+      await withScopedDatabase("migration_0008_plein", async (scoped, db) => {
+        await scoped.query(
+          `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+           SELECT '${COMPANY}', gen_random_uuid(), 'P' || x || '_' || y, 'p', 3, x, y, 'gaming', now(), now()
+           FROM generate_series(-50, 50) AS x, generate_series(-50, 50) AS y WHERE NOT (x = 0 AND y = 0)`,
+        );
+        await expect(migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })).rejects.toThrow();
+        await expect(scoped.query("SELECT kind FROM offices")).rejects.toThrow(/kind/);
+        expect((await scoped.query("SELECT count(*)::int AS n FROM offices")).rows).toEqual([
+          { n: 10_201 },
+        ]);
+        expect((await scoped.query("SELECT count(*)::int AS n FROM agents")).rows).toEqual([
+          { n: 1 },
+        ]);
       });
     });
 

@@ -66,6 +66,8 @@ export const offices = pgTable(
   {
     id: uuid("id").primaryKey(),
     companyId: companyId(),
+    // `standard` ou `ceo` (bureau du CEO, un seul par entreprise, voir `domain/ceo.ts`).
+    kind: text("kind").notNull().default("standard"),
     name: text("name").notNull(),
     workingDirectory: text("working_directory").notNull(),
     seats: integer("seats").notNull(),
@@ -87,6 +89,12 @@ export const offices = pgTable(
       "offices_ambiance_check",
       sql`${table.ambiance} IN (${sql.raw(AMBIANCES.map((ambiance) => `'${ambiance}'`).join(", "))})`,
     ),
+    check("offices_kind_check", sql`${table.kind} IN ('standard', 'ceo')`),
+    // Exactement un bureau du CEO au plus par entreprise (#87) : l'index partiel est le filet de
+    // l'invariant du domaine (la migration 0008 et `FoundCompany` le créent avec l'entreprise).
+    uniqueIndex("offices_single_ceo")
+      .on(table.companyId)
+      .where(sql`${table.kind} = 'ceo'`),
     // Deux bureaux d'une même entreprise n'occupent jamais la même cellule, même en concurrence.
     unique("offices_slot_unique").on(table.companyId, table.slotX, table.slotY),
     // Cible des clés étrangères composites des agents et des tâches (#123).
@@ -99,6 +107,8 @@ export const agents = pgTable(
   {
     id: uuid("id").primaryKey(),
     companyId: companyId(),
+    // `hired` (embauché) ou `ceo` (agent système, un seul par entreprise, voir `domain/ceo.ts`).
+    kind: text("kind").notNull().default("hired"),
     name: text("name").notNull(),
     role: text("role").notNull(),
     systemPrompt: text("system_prompt").notNull(),
@@ -120,6 +130,11 @@ export const agents = pgTable(
     }).onDelete("restrict"),
     // Cible de la clé étrangère composite des tâches.
     unique("agents_company_id_id_unique").on(table.companyId, table.id),
+    check("agents_kind_check", sql`${table.kind} IN ('hired', 'ceo')`),
+    // Un seul CEO par entreprise (#87).
+    uniqueIndex("agents_single_ceo")
+      .on(table.companyId)
+      .where(sql`${table.kind} = 'ceo'`),
     index("agents_company_id_idx").on(table.companyId),
     index("agents_office_id_idx").on(table.officeId),
     check(

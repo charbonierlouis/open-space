@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { agentFixture } from "../../../testing/organisation-fixtures";
 import {
   agentChangesFrom,
   checkAgentChanges,
@@ -19,19 +20,22 @@ const draft: AgentDraft = {
   appearance: { color: "#AABBCC" },
 };
 
+const standardOffice = (id: string) => ({ id, kind: "standard" as const });
+
 const hired = (): Agent => {
-  const result = hireAgent({ id: "agent-1", now: 10 }, { ...draft, officeId: "office-1" });
+  const result = hireAgent({ id: "agent-1", now: 10 }, draft, standardOffice("office-1"));
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
 };
 
 const refused = (override: Partial<AgentDraft>) =>
-  hireAgent({ id: "a", now: 1 }, { ...draft, ...override, officeId: null });
+  hireAgent({ id: "a", now: 1 }, { ...draft, ...override }, null);
 
 describe("hireAgent", () => {
   it("crée un agent normalisé", () => {
     expect(hired()).toEqual({
       id: "agent-1",
+      kind: "hired",
       name: "Ada",
       role: "Développeuse",
       systemPrompt: "Tu es Ada.",
@@ -46,7 +50,7 @@ describe("hireAgent", () => {
   });
 
   it("accepte un agent sans bureau", () => {
-    expect(hireAgent({ id: "a", now: 1 }, { ...draft, officeId: null })).toMatchObject({
+    expect(hireAgent({ id: "a", now: 1 }, draft, null)).toMatchObject({
       ok: true,
       value: { officeId: null },
     });
@@ -152,11 +156,27 @@ describe("updateAgent", () => {
 
 describe("moveAgent", () => {
   it("change de bureau et met à jour updatedAt", () => {
-    expect(moveAgent(hired(), "office-2", 50)).toMatchObject({
-      officeId: "office-2",
-      updatedAt: 50,
+    expect(moveAgent(hired(), standardOffice("office-2"), 50)).toMatchObject({
+      ok: true,
+      value: { officeId: "office-2", updatedAt: 50 },
     });
-    expect(moveAgent(hired(), null, 50).officeId).toBeNull();
+    expect(moveAgent(hired(), null, 50)).toMatchObject({ ok: true, value: { officeId: null } });
+  });
+
+  it("refuse de déplacer le CEO, vers un bureau ou vers aucun", () => {
+    const ceo = { ...agentFixture(), kind: "ceo" as const };
+    expect(moveAgent(ceo, standardOffice("office-2"), 50)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+    expect(moveAgent(ceo, null, 50)).toMatchObject({ ok: false, error: { code: "ceo_locked" } });
+  });
+
+  it("refuse d'envoyer un agent dans le bureau du CEO", () => {
+    expect(moveAgent(hired(), { id: "ceo-office", kind: "ceo" }, 50)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_office_no_hiring" },
+    });
   });
 });
 
@@ -273,5 +293,39 @@ describe("agentChangesFrom (ce qu'une saisie change vraiment)", () => {
 
   it("un prénom vidé est une modification (le domaine la refusera)", () => {
     expect(agentChangesFrom(hired(), { ...edit(), name: "   " })).toEqual({ name: "   " });
+  });
+});
+
+describe("agent CEO (#87)", () => {
+  it("un agent embauché est de type hired", () => {
+    const hired = hireAgent(
+      { id: "a", now: 1 },
+      {
+        name: "Ada",
+        role: "Dev",
+        systemPrompt: "",
+        allowedTools: [],
+        toolApproval: "ask_always",
+        model: "",
+        appearance: { color: "#aabbcc" },
+      },
+      null,
+    );
+    expect(hired).toMatchObject({ ok: true, value: { kind: "hired" } });
+  });
+
+  it("refuse d'embaucher dans le bureau du CEO", () => {
+    expect(hireAgent({ id: "a", now: 1 }, draft, { id: "ceo-office", kind: "ceo" })).toMatchObject({
+      ok: false,
+      error: { code: "ceo_office_no_hiring" },
+    });
+  });
+
+  it("refuse de modifier le CEO", () => {
+    const ceo = { ...agentFixture(), kind: "ceo" as const };
+    expect(updateAgent(ceo, { name: "Autre" }, 2)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
   });
 });

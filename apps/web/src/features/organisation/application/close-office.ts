@@ -2,7 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import { officeActivity } from "../domain/activity";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
-import { ensureOfficeCanClose } from "../domain/staffing";
+import { ensureOfficeMayClose } from "../domain/staffing";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
@@ -24,7 +24,7 @@ export class CloseOffice {
       await tx.offices.lockCreation();
       const office = await tx.offices.getForUpdate(officeId);
       if (!office) return notFound("Bureau introuvable.");
-      const closable = ensureOfficeCanClose({
+      const closable = ensureOfficeMayClose(office, {
         agents: await tx.agents.countByOffice(officeId),
         tasks: await tx.tasks.countByOffice(officeId),
       });

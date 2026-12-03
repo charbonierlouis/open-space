@@ -4,6 +4,7 @@ import {
   type Office as SharedOffice,
 } from "@open-space/shared/domain";
 import { DEFAULT_AMBIANCE, parseAmbiance, type Ambiance } from "./ambiance";
+import { ensureOfficeNotCeo } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { chooseSlot, floorSlot, type FloorSlot } from "./floor-slot";
@@ -14,12 +15,16 @@ import { normalizeWorkingDirectory } from "./working-directory";
 export const MIN_SEATS = MIN_OFFICE_SEATS;
 export const MAX_SEATS = MAX_OFFICE_SEATS;
 
+/** Type de bureau : le bureau du CEO (unique par entreprise, voir `ceo.ts`) ou un bureau standard. */
+export type OfficeKind = "standard" | "ceo";
+
 /**
  * Bureau : les champs du shared kernel, plus son emplacement sur l'étage et son ambiance (propres à
  * l'app web : le bridge ne les connaît pas). Deux bureaux n'occupent jamais le même emplacement.
  */
 export type Office = Readonly<SharedOffice> &
   Timestamps & {
+    readonly kind: OfficeKind;
     readonly slot: FloorSlot;
     readonly ambiance: Ambiance;
   };
@@ -178,6 +183,7 @@ export function openOffice(
   const { ambiance = DEFAULT_AMBIANCE, ...required } = fields.value;
   return ok({
     id,
+    kind: "standard",
     ...(required as Omit<Fields, "ambiance">),
     slot: slot.value,
     ambiance,
@@ -192,6 +198,8 @@ export function updateOffice(
   changes: OfficeChanges,
   now: number,
 ): Result<Office, OrganisationError> {
+  const editable = ensureOfficeNotCeo(office);
+  if (!editable.ok) return editable;
   const fields = validateFields(changes);
   if (!fields.ok) return err(fields.error);
   return ok({ ...office, ...fields.value, updatedAt: now });

@@ -2,11 +2,12 @@ import {
   MODEL_ID_PATTERN,
   TOOL_NAME_PATTERN,
   type Agent as SharedAgent,
-  type Id,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
+import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
+import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
 
 export const MAX_PROMPT_LENGTH = 20_000;
@@ -15,8 +16,12 @@ const MAX_MODEL_LENGTH = 100;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const POLICIES: readonly ToolApprovalPolicy[] = ["ask_always", "auto_read_only"];
 
+/** Type d'agent : embauché, ou le CEO (agent système unique par entreprise, voir `ceo.ts`). */
+export type AgentKind = "hired" | "ceo";
+
 export type Agent = Readonly<Omit<SharedAgent, "allowedTools">> & {
   readonly allowedTools: readonly string[];
+  readonly kind: AgentKind;
 } & Timestamps;
 
 /** Configuration d'un agent (tout sauf l'identité et le bureau). */
@@ -203,19 +208,31 @@ export function checkAgentChanges(
 }
 
 /**
- * Recrute un agent. Tous les champs sont requis (`toolApproval` absent est refusé) ; la règle
- * d'effectif du bureau relève de `staffing`.
+ * Recrute un agent dans `office` (ou dans aucun). Tous les champs sont requis (`toolApproval`
+ * absent est refusé) ; le bureau du CEO n'accepte aucune embauche ; la règle d'effectif du bureau
+ * relève de `staffing`.
  */
 export function hireAgent(
   { id, now }: Creation,
-  input: AgentDraft & { readonly officeId: Id | null },
+  draft: AgentDraft,
+  office: Pick<Office, "id" | "kind"> | null,
 ): Result<Agent, OrganisationError> {
-  const { officeId, ...draft } = input;
+  if (office) {
+    const open = ensureOfficeAcceptsHires(office);
+    if (!open.ok) return open;
+  }
   const missing = REQUIRED_FIELDS.find((field) => draft[field] === undefined);
   if (missing) return invalid(missing, "Ce champ est requis.");
   const config = validateConfig(draft);
   if (!config.ok) return config;
-  return ok({ id, ...(config.value as Config), officeId, createdAt: now, updatedAt: now });
+  return ok({
+    id,
+    kind: "hired",
+    ...(config.value as Config),
+    officeId: office?.id ?? null,
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 /** Modifie les champs de configuration fournis (le bureau change par `moveAgent`). */
@@ -224,12 +241,27 @@ export function updateAgent(
   changes: Partial<AgentDraft>,
   now: number,
 ): Result<Agent, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
   const config = validateConfig(changes);
   if (!config.ok) return err(config.error);
   return ok({ ...agent, ...config.value, updatedAt: now });
 }
 
-/** Affecte l'agent à un bureau (ou à aucun) ; effectif et tâches ouvertes : `staffing`. */
-export function moveAgent(agent: Agent, officeId: Id | null, now: number): Agent {
-  return { ...agent, officeId, updatedAt: now };
+/**
+ * Affecte l'agent à un bureau (ou à aucun) ; effectif et tâches ouvertes : `staffing`. Le CEO ne
+ * bouge pas et personne n'entre dans le bureau du CEO.
+ */
+export function moveAgent(
+  agent: Agent,
+  office: Pick<Office, "id" | "kind"> | null,
+  now: number,
+): Result<Agent, OrganisationError> {
+  const movable = ensureAgentNotCeo(agent);
+  if (!movable.ok) return movable;
+  if (office) {
+    const open = ensureOfficeAcceptsHires(office);
+    if (!open.ok) return open;
+  }
+  return ok({ ...agent, officeId: office?.id ?? null, updatedAt: now });
 }

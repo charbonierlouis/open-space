@@ -119,3 +119,15 @@ describe("HireAgent", () => {
     });
   });
 });
+
+describe("HireAgent : bureau du CEO (#87)", () => {
+  it("refuse d'embaucher dans le bureau du CEO, sans rien écrire", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-ceo", kind: "ceo", workingDirectory: "", seats: 6 })],
+    });
+    const result = await new HireAgent(...world.deps).execute({ ...draft, officeId: "office-ceo" });
+    expect(result).toMatchObject({ ok: false, error: { code: "ceo_office_no_hiring" } });
+    expect(world.uow.snapshot()).toMatchObject({ agents: [], activity: [] });
+  });
+});

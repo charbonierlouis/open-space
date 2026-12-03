@@ -15,6 +15,7 @@ export const slotDto = (slot: FloorSlot) => ({ x: slot.x, y: slot.y });
 
 export const officeDto = (office: Office) => ({
   id: office.id,
+  kind: office.kind,
   name: office.name,
   workingDirectory: office.workingDirectory,
   seats: office.seats,
@@ -35,6 +36,7 @@ export const companyDto = (company: Company) => ({
 
 export const agentDto = (agent: Agent) => ({
   id: agent.id,
+  kind: agent.kind,
   name: agent.name,
   role: agent.role,
   systemPrompt: agent.systemPrompt,

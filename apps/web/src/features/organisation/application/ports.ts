@@ -23,6 +23,11 @@ export interface CompanyUnitOfWork {
 
 export interface CompanyTransaction {
   companies: CompanyRepository;
+  /**
+   * Dépôts de bureaux et d'agents d'UNE entreprise, dans cette même transaction : la fondation d'une
+   * entreprise (`FoundCompany`) écrit l'entreprise, le bureau du CEO et le CEO tout ou rien.
+   */
+  inCompany(companyId: Id): Pick<OrganisationTransaction, "offices" | "agents">;
 }
 
 export interface CompanyRepository {
@@ -70,6 +75,18 @@ export class SlotTakenError extends Error {
   }
 }
 
+/**
+ * Levée par `OfficeRepository.save` quand une entreprise recevrait un second bureau du CEO (index
+ * unique partiel). Filet : le domaine (`openCeoOffice`) le refuse déjà ; seule une fondation
+ * concurrente peut l'atteindre. Traduite en erreur métier `ceo_office_exists`.
+ */
+export class CeoOfficeExistsError extends Error {
+  constructor() {
+    super("Cette entreprise a déjà un bureau du CEO.");
+    this.name = "CeoOfficeExistsError";
+  }
+}
+
 export interface OfficeRepository {
   get(id: Id): Promise<Office | null>;
   /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
@@ -85,7 +102,8 @@ export interface OfficeRepository {
   list(): Promise<Office[]>;
   count(): Promise<number>;
   /**
-   * Insertion ou mise à jour ; lève `SlotTakenError` si l'emplacement est pris par un autre bureau.
+   * Insertion ou mise à jour ; lève `SlotTakenError` si l'emplacement est pris par un autre bureau,
+   * `CeoOfficeExistsError` si l'entreprise a déjà un autre bureau du CEO.
    * La transaction de l'appelant reste utilisable après cette erreur (l'écriture est isolée).
    */
   save(office: Office): Promise<void>;

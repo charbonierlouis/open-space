@@ -151,6 +151,8 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Unité de travail                 | `OrganisationUnitOfWork`                                                                       | Organisation      | Transaction applicative : toutes les lectures verrouillées et écritures d'un cas d'usage sont validées ensemble ou pas du tout                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Entreprise / propriétaire        | `Company`, `ownerUserId`, `canAccess`                                                          | Organisation      | Racine de cloisonnement (#76) : bureaux, agents, tâches, profils personnalisés et journal appartiennent chacun à UNE entreprise ; un utilisateur n'accède qu'à la sienne (`canAccess`, seul point à faire évoluer pour plusieurs membres)                                                                                                                                                                                                                                                                                             |
 | Entreprise héritée               | `createLegacyCompany`, `claimLegacyCompany`, `claimedLegacy`                                   | Organisation      | Entreprise sans propriétaire qui reçoit les données d'avant les comptes (migration 0005) ; le premier compte qui se connecte en hérite, une seule fois                                                                                                                                                                                                                                                                                                                                                                                |
+| Bureau du CEO                    | `Office.kind === "ceo"`, `openCeoOffice`, `ensureOfficeNotCeo`, `ensureOfficeAcceptsHires`     | Organisation      | Pièce d'honneur unique de chaque entreprise, créée avec elle : sans projet, non personnalisable (ni renommer, ni ambiance, ni déplacer, ni supprimer) et fermée à l'embauche. Les autres bureaux sont `standard`.                                                                                                                                                                                                                                                                                                                     |
+| Agent CEO                        | `Agent.kind === "ceo"`, `engageCeo`, `ensureAgentNotCeo`                                       | Organisation      | Agent système unique de chaque entreprise, dans son bureau du CEO : sans outil ni projet, ni modifiable, ni déplaçable, ni renvoyable. Il ne lance aucune session de travail (il répartira les tâches, #88). Les autres agents sont `hired`.                                                                                                                                                                                                                                                                                          |
 | Utilisateur courant              | `CurrentUser`, `CurrentUserProvider`                                                           | Organisation      | Port d'identité (`{ userId }` ou `null`) ; Clerk en production, faux en test ; jamais importé par le domaine ni l'application                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Poste                            | `Workstation`                                                                                  | Scène du bureau   | Bureau, chaise et écran d'un agent dans la scène ; un poste par place (`Office.seats`), borné à 3–6                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Disposition du bureau            | `OfficeLayout`, `computeOfficeLayout`                                                          | Scène du bureau   | Postes placés en grille et pièce qui les contient, calculés depuis `Office.seats` (fonction pure)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -2120,6 +2122,62 @@ build` et la CI n'ont besoin d'aucune clé (`ClerkProvider` n'est monté que si 
   `created` / `claimed_legacy` ouvre la fenêtre « Votre entreprise est prête » (renommage par
   `RenameMyCompany`, mention que l'appairage reste propre à l'appareil). Le menu du compte
   (`AccountMenu`, modèle de vue `accountMenuView`) est alimenté par Clerk (`ClerkAccountMenu`).
+
+### Bureau et agent CEO (#87)
+
+Chaque entreprise a **exactement un bureau du CEO** et un **agent CEO** (épopée #86 ; la répartition
+des tâches par le CEO est #88, son bureau dans la scène #89).
+
+- **Domaine** (`domain/ceo.ts`) : `Office.kind` (`standard` | `ceo`) et `Agent.kind` (`hired` | `ceo`)
+  sont des champs propres au web (le shared kernel et le bridge ne les connaissent pas). Les
+  invariants sont des fonctions pures : `openCeoOffice` refuse un second bureau du CEO
+  (`ceo_office_exists`) et choisit l'emplacement réservé ; `updateOffice` et `updateAgent` refusent de
+  toucher au CEO ; `ensureOfficeNotCeo`, `ensureOfficeAcceptsHires` et `ensureAgentNotCeo` gardent
+  fermeture, embauche, arrivée, déplacement et renvoi. Codes d'erreur (tous 409) :
+  `ceo_office_locked` (modifier, déplacer ou supprimer le bureau du CEO), `ceo_office_no_hiring`
+  (embaucher ou envoyer un agent dans ce bureau), `ceo_locked` (modifier, déplacer ou renvoyer le
+  CEO), `ceo_office_exists` (second bureau du CEO).
+- **Valeurs du CEO** : bureau « Bureau du CEO », `workingDirectory` vide (pas de projet), 6 postes (la
+  taille de la pièce, plus grande que celle des autres bureaux, relève de la scène : une cellule
+  d'étage est identique pour tous), ambiance fixe `carpet` ; agent « CEO », `allowedTools: []`
+  (aucun outil de fichiers), `ask_always`.
+- **Emplacement réservé** : le premier emplacement libre de l'étage (règle de `chooseSlot`, #43) :
+  l'origine (0, 0) pour une entreprise neuve (puis les autres bureaux se placent autour), sinon la
+  cellule libre voisine d'un bureau la plus proche de l'origine (distance de Manhattan, puis y, puis
+  x). La ligne du CEO occupe la cellule : `offices_slot_unique` empêche tout autre bureau de la
+  prendre, et les bureaux standards ne la voient jamais libre.
+- **Création** : `FoundCompany.executeIn(tx: CompanyTransaction, company)` écrit l'entreprise, son
+  bureau du CEO et le CEO dans la même transaction (`CompanyTransaction.inCompany(companyId)` donne
+  les dépôts de bureaux et d'agents). Appelé par `ResolveCompany` (entreprise vide) et
+  `EnsureLegacyCompany` (seed). **Point d'extension de `createCompanyFromTemplate` (#84)** : appeler
+  `FoundCompany` puis ajouter les bureaux et agents du modèle dans la MÊME transaction ; aucun modèle
+  ne décrit le bureau du CEO. Le rattachement de l'entreprise héritée n'ajoute rien (la migration lui
+  a donné son CEO). `SeedOrganisation` ignore le bureau du CEO pour décider « un bureau existe déjà ».
+- **Migration `0008`** (drizzle-kit, retouchée à la main pour la reprise de données) : colonnes
+  `kind` (+ CHECK), bureau du CEO et agent CEO ajoutés à chaque entreprise existante, **puis** index
+  partiels `offices_single_ceo` et `agents_single_ceo` (au plus un par entreprise). L'emplacement est
+  calculé en SQL avec la règle ci-dessus ; la migration s'arrête (sans rien modifier) si une
+  entreprise n'a plus aucune cellule libre. Le bureau est daté de la création de l'entreprise : premier dans
+  l'ordre de création pour une entreprise de compte, mais **pas** pour l'entreprise héritée (sa date
+  est celle de la migration 0005, postérieure à ses bureaux) : le bureau du CEO y vient après eux.
+  Aucune règle ne dépend de cet ordre (l'emplacement est calculé à part).
+- **Invariants dans le domaine** : `hireAgent(creation, draft, office)` refuse le bureau du CEO,
+  `moveAgent(agent, office, now)` refuse le CEO et le bureau du CEO, `ensureOfficeMayClose` et
+  `ensureAgentMayBeDismissed` (`staffing`) refusent la fermeture du bureau du CEO et le renvoi du
+  CEO ; les cas d'usage n'ont aucune garde propre. Filet de concurrence : une violation de
+  `offices_single_ceo` devient `CeoOfficeExistsError` (port), traduite par `ResolveCompany` en
+  `ceo_office_exists` (409, transaction annulée).
+- **API** : `kind` est exposé dans `officeDto` et `agentDto` ; toute modification, tout déplacement,
+  toute suppression du bureau ou du CEO, et toute embauche dans le bureau du CEO répondent 409 avec
+  un message clair. Aucune nouvelle route : la matrice d'isolation et le garde-fou des routes (#123)
+  sont inchangés.
+- **Tâche attribuée au CEO** : `assignee = agent CEO` (tâche dans le bureau du CEO, statut `todo`).
+  `selectDispatchable` l'écarte : le CEO ne lance pas de session de travail, `claimTasksForDispatch`
+  ne la réserve donc jamais (pas de tentative) ; elle reste à faire, en attente de répartition par
+  le CEO (#88), et ne bloque ni la capacité ni les autres tâches.
+- **Interface existante** (minimale ; la vraie UI relève de #88 et #89) : la carte du bureau du CEO
+  n'a pas de menu d'actions et ne montre aucun projet, la boutique et le déplacement ne proposent pas
+  ce bureau, la fiche du CEO est en lecture seule, sans « Renvoyer ».
 
 ### Sécurité de l'API (#123)
 

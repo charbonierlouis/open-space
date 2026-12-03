@@ -1,5 +1,6 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "../domain/agent";
+import { isCeoOffice } from "../domain/ceo";
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { runAtomically } from "./atomic";
@@ -57,7 +58,9 @@ export class SeedOrganisation {
   execute(): Promise<Result<{ seeded: boolean }, OrganisationError>> {
     return runAtomically<{ seeded: boolean }, OrganisationError>(this.uow, async (tx) => {
       await tx.offices.lockCreation();
-      if ((await tx.offices.count()) > 0) return ok({ seeded: false });
+      // Le bureau du CEO existe dans toute entreprise : seuls les bureaux standards comptent.
+      const offices = await tx.offices.list();
+      if (offices.some((office) => !isCeoOffice(office))) return ok({ seeded: false });
       const office = await this.openOffice.executeIn(tx, {
         name: "Open Space",
         workingDirectory: "open-space",

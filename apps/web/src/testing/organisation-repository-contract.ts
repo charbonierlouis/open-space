@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CeoOfficeExistsError,
   SlotTakenError,
   type OrganisationStore,
   type OrganisationUnitOfWork,
@@ -85,6 +86,33 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("conserve le type du bureau (aller-retour) : standard par défaut, ceo", async () => {
+        const uow = await create();
+        await uow.run(async (tx) => {
+          await tx.offices.save(officeFixture());
+          await tx.offices.save(
+            officeFixture({
+              id: uid("office-ceo"),
+              kind: "ceo",
+              workingDirectory: "",
+              seats: 6,
+              slot: { x: 1, y: 0 },
+            }),
+          );
+        });
+        const offices = await uow.run((tx) => tx.offices.list());
+        expect(offices.map((office) => office.kind)).toEqual(["standard", "ceo"]);
+      });
+
+      it("refuse un second bureau du CEO dans la même entreprise (filet d'unicité)", async () => {
+        const uow = await create();
+        const ceo = (n: string, x: number) =>
+          officeFixture({ id: uid(n), kind: "ceo", slot: { x, y: 0 }, seats: 6 });
+        await uow.run((tx) => tx.offices.save(ceo("ceo-1", 0)));
+        await expect(uow.run((tx) => tx.offices.save(ceo("ceo-2", 1)))).rejects.toThrow();
+        expect(await uow.run((tx) => tx.offices.count())).toBe(1);
+      });
+
       it("liste dans l'ordre de création", async () => {
         const uow = await create();
         await uow.run(async ({ offices }) => {
@@ -126,6 +154,19 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         ).rejects.toBeInstanceOf(SlotTakenError);
         await uow.run(async ({ offices }) => {
           expect(await offices.count()).toBe(1);
+        });
+      });
+
+      it("refuse un second bureau du CEO (CeoOfficeExistsError, filet d'unicité), transaction utilisable", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          await offices.save(officeFixture({ kind: "ceo" }));
+          await expect(
+            offices.save(officeFixture({ id: uid("office-2"), kind: "ceo", slot: { x: 1, y: 0 } })),
+          ).rejects.toBeInstanceOf(CeoOfficeExistsError);
+          expect(await offices.count()).toBe(1);
+          await offices.save(officeFixture({ id: uid("office-3"), slot: { x: 2, y: 0 } }));
+          expect(await offices.count()).toBe(2);
         });
       });
 
@@ -185,6 +226,30 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           expect(await agents.get(uid("absent"))).toBeNull();
           expect(await agents.getForUpdate(uid("absent"))).toBeNull();
         });
+      });
+
+      it("conserve le type de l'agent (aller-retour) : embauché par défaut, ceo", async () => {
+        const uow = await create();
+        await uow.run(async (tx) => {
+          await tx.offices.save(officeFixture());
+          await tx.agents.save(agentFixture());
+          await tx.agents.save(
+            agentFixture({ id: uid("agent-ceo"), kind: "ceo", allowedTools: [] }),
+          );
+        });
+        const agents = await uow.run((tx) => tx.agents.list());
+        expect(agents.map((agent) => agent.kind).sort()).toEqual(["ceo", "hired"]);
+      });
+
+      it("refuse un second agent CEO dans la même entreprise (filet d'unicité)", async () => {
+        const uow = await create();
+        await uow.run(async (tx) => {
+          await tx.offices.save(officeFixture());
+          await tx.agents.save(agentFixture({ id: uid("ceo-1"), kind: "ceo" }));
+        });
+        await expect(
+          uow.run((tx) => tx.agents.save(agentFixture({ id: uid("ceo-2"), kind: "ceo" }))),
+        ).rejects.toThrow();
       });
 
       it("liste et compte par bureau, avec ou sans bureau", async () => {

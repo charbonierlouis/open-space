@@ -3,6 +3,7 @@ import { HttpOrganisationApi, type FetchLike } from "./http-organisation-api";
 
 const officeDto = {
   id: "11111111-1111-4111-8111-111111111111",
+  kind: "standard",
   name: "Studio",
   workingDirectory: "apps/web",
   seats: 4,
@@ -14,6 +15,7 @@ const officeDto = {
 };
 const agentDto = {
   id: "22222222-2222-4222-8222-222222222222",
+  kind: "hired",
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "Tu es Ada.",
@@ -58,6 +60,7 @@ describe("HttpOrganisationApi — lectures", () => {
       value: [
         {
           id: officeDto.id,
+          kind: "standard",
           name: "Studio",
           workingDirectory: "apps/web",
           seats: 4,
@@ -125,6 +128,8 @@ describe("HttpOrganisationApi — lectures", () => {
       { offices: [{ ...officeDto, slot: { x: "1", y: 0 } }] },
       { offices: [{ ...officeDto, ambiance: "marbre" }] },
       { offices: [{ ...officeDto, ambiance: undefined }] },
+      { offices: [{ ...officeDto, kind: "chef" }] },
+      { offices: [{ ...officeDto, kind: undefined }] },
       { offices: [officeDto, { ...officeDto, id: "autre-id" }] },
       {
         offices: [
@@ -1027,5 +1032,25 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
       ok: false,
       error: { kind: "rejected", code: "invalid", message: "Nom invalide.", field: "name" },
     });
+  });
+});
+
+describe("HttpOrganisationApi : type du bureau et de l'agent (#87)", () => {
+  it("lit le bureau du CEO et l'agent CEO", async () => {
+    const office = await new HttpOrganisationApi(
+      fakeFetch(() => json(200, { offices: [{ ...officeDto, kind: "ceo" }] })).fetchFn,
+    ).listOffices();
+    expect(office.ok && office.value[0]?.kind).toBe("ceo");
+    const agents = await new HttpOrganisationApi(
+      fakeFetch(() => json(200, { agents: [{ ...agentDto, kind: "ceo" }] })).fetchFn,
+    ).listAgents();
+    expect(agents.ok && agents.value[0]?.kind).toBe("ceo");
+  });
+
+  it("est « indisponible » sur un type d'agent inconnu ou absent", async () => {
+    for (const kind of ["chef", undefined]) {
+      const { fetchFn } = fakeFetch(() => json(200, { agents: [{ ...agentDto, kind }] }));
+      expect(await new HttpOrganisationApi(fetchFn).listAgents()).toEqual(unavailable);
+    }
   });
 });

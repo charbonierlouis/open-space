@@ -49,6 +49,18 @@ describe("GET /api/company", () => {
     });
   });
 
+  it("le CEO fondé avec l'entreprise est visible des handlers (même stockage que le monde HTTP)", async () => {
+    const world = createHttpWorld();
+    world.currentUser.signIn("user-a");
+    await handlers.getCompany(call("GET"), world.deps);
+    const response = await handlers.listOffices(
+      new Request("http://localhost:3000/api/offices", { headers: { host: "localhost:3000" } }),
+      world.deps,
+    );
+    const offices = (await json(response)).offices as { kind: string }[];
+    expect(offices.map((office) => office.kind)).toEqual(["ceo"]);
+  });
+
   it("n'expose ni le propriétaire ni l'identifiant Clerk", async () => {
     const world = createHttpWorld();
     world.currentUser.signIn("user-secret-id");

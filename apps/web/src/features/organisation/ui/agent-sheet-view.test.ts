@@ -15,6 +15,7 @@ import {
   failureAfterEdit,
   firstInvalidAgentField,
   formFromAgent,
+  isSheetEditable,
   officeChoices,
   pendingChanges,
   rebaseForm,
@@ -442,5 +443,20 @@ describe("constat 7 : renvoi d'un agent sans bureau connu", () => {
     expect(dismissCopy(ada, null).body).toBe(
       "Son poste sera libéré. L'historique de son travail reste dans le journal.",
     );
+  });
+});
+
+describe("fiche du CEO (#87)", () => {
+  const ceoOffice = officeFixture({ id: "ceo", kind: "ceo", workingDirectory: "", seats: 6 });
+  const ceo = agentFixture({ id: "c", kind: "ceo", officeId: "ceo", name: "CEO" });
+
+  it("on ne déplace pas un agent vers le bureau du CEO", () => {
+    const choices = officeChoices([studio, ceoOffice], { a: [ada] }, ada);
+    expect(choices.map((choice) => choice.id)).toEqual(["a"]);
+  });
+
+  it("le CEO n'est ni modifiable ni renvoyable ; un agent embauché l'est", () => {
+    expect(isSheetEditable(ceo)).toBe(false);
+    expect(isSheetEditable(ada)).toBe(true);
   });
 });

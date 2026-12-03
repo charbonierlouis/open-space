@@ -136,3 +136,40 @@ describe("ClaimTasksForDispatch", () => {
     });
   });
 });
+
+describe("ClaimTasksForDispatch : le CEO ne travaille pas (#87)", () => {
+  it("ne réserve pas une tâche attribuée au CEO : elle reste à faire, sans tentative", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-ceo", kind: "ceo", workingDirectory: "", seats: 6 })],
+      agents: [
+        agentFixture({ id: "agent-ceo", kind: "ceo", officeId: "office-ceo", allowedTools: [] }),
+      ],
+      tasks: [taskFixture({ id: "t-ceo", officeId: "office-ceo", agentId: "agent-ceo" })],
+    });
+    expect(await assignments(world)).toEqual([]);
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "todo", attempt: null });
+  });
+
+  it("réserve toujours les tâches des autres agents", async () => {
+    const world = await setup([taskFixture()]);
+    await world.put({
+      offices: [
+        officeFixture({
+          id: "office-ceo",
+          kind: "ceo",
+          workingDirectory: "",
+          seats: 6,
+          slot: { x: 1, y: 0 },
+        }),
+      ],
+      agents: [
+        agentFixture({ id: "agent-ceo", kind: "ceo", officeId: "office-ceo", allowedTools: [] }),
+      ],
+      tasks: [
+        taskFixture({ id: "t-ceo", officeId: "office-ceo", agentId: "agent-ceo", createdAt: 0 }),
+      ],
+    });
+    expect((await assignments(world)).map((a) => a.taskId)).toEqual(["task-1"]);
+  });
+});
