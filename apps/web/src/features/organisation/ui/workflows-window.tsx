@@ -1,10 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import type { Workflow } from "../domain/workflow";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
+import { useOrganisation } from "./organisation-provider";
+import { WorkflowLaunchDialog } from "./workflow-launch-dialog";
+import { launchableTasks, workflowFailureMessage } from "./workflow-launch-view";
+import { useWorkflowRuns } from "./workflow-runs-provider";
+import { WorkflowSchema } from "./workflow-schema";
 import { useWorkflows } from "./use-workflows";
 import { WorkflowEditorDialog } from "./workflow-editor-dialog";
 import { duplicateEditor, type EditorForm } from "./workflow-editor-view";
@@ -16,16 +21,21 @@ import {
   type WorkflowCard,
 } from "./workflows-view";
 
+const EMPTY_SCHEMA = { name: "", steps: [], startStepId: "" } as const;
+
 const outlined = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 text-sm font-bold text-[#1C1B22] enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
 
 type Dialog =
   | { kind: "editor"; editing: Workflow | null; initial: EditorForm | null }
   | { kind: "delete"; card: WorkflowCard }
+  | { kind: "launch"; workflowId: string }
   | null;
 
 /**
- * Contenu de la fenêtre « Workflows » : « Par défaut » (à dupliquer) et « Mes workflows » (à modifier ou
- * supprimer, avec confirmation), et le bouton « Créer un workflow ». L'éditeur s'ouvre par-dessus.
+ * Contenu de la fenêtre « Workflows » (aussi l'onglet « Workflows » de la boutique, #75) : « Mes workflows »
+ * (utiliser, modifier, dupliquer, supprimer avec confirmation) et « Par défaut » (utiliser = ouvrir sa copie
+ * dans l'éditeur, dupliquer), chacun avec son mini-schéma, et le bouton « Créer un workflow ». L'éditeur et
+ * le choix d'une tâche à confier s'ouvrent par-dessus.
  */
 export function WorkflowsWindow() {
   const { state, agentChoices, isAgent, agentsReady, save, remove, retry } = useWorkflows();
@@ -33,6 +43,12 @@ export function WorkflowsWindow() {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const runs = useWorkflowRuns();
+  const { tasks, agentsByOffice } = useOrganisation();
+  const agents = useMemo(() => Object.values(agentsByOffice).flat(), [agentsByOffice]);
+  const taskChoices = useMemo(() => launchableTasks(tasks), [tasks]);
   const createButton = useRef<HTMLButtonElement>(null);
   // Le bouton qui a ouvert la fenêtre secondaire reçoit le focus à sa fermeture.
   const opener = useRef<HTMLElement | null>(null);
@@ -41,6 +57,7 @@ export function WorkflowsWindow() {
     opener.current = trigger;
     setFailure(null);
     setDeleteError(null);
+    setLaunchError(null);
     setDialog(next);
   };
   const close = () => {
@@ -63,6 +80,26 @@ export function WorkflowsWindow() {
     if (source) open({ kind: "editor", editing: null, initial: duplicateEditor(source) }, trigger);
   };
 
+  // « Utiliser » : un workflow par défaut s'ouvre en copie à compléter ; un des miens se confie à une tâche.
+  const chooseWorkflow = (card: WorkflowCard, trigger: HTMLElement) => {
+    setInfo(null);
+    if (card.use.mode === "duplicate") duplicateAndEdit(card, trigger);
+    else open({ kind: "launch", workflowId: card.id }, trigger);
+  };
+
+  const launch = async (taskId: string, workflow: Workflow) => {
+    setBusy(true);
+    setLaunchError(null);
+    const result = await runs.launch(taskId, workflow.id);
+    setBusy(false);
+    if (!result.ok) return setLaunchError(workflowFailureMessage(result.error, workflow.steps));
+    const title = tasks.find((task) => task.id === taskId)?.title ?? "La tâche";
+    close();
+    setInfo(
+      `« ${title} » est confiée au workflow « ${workflow.name} ». Suivez-la dans le tableau des tâches.`,
+    );
+  };
+
   const confirmDelete = async (card: WorkflowCard) => {
     setBusy(true);
     const removed = await remove(card.id);
@@ -76,7 +113,7 @@ export function WorkflowsWindow() {
       key={card.id}
       className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3"
     >
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-col gap-2">
         <h4 className="text-base font-extrabold break-words">
           {card.name}
           {card.needsRepair && (
@@ -96,7 +133,23 @@ export function WorkflowsWindow() {
           <p className="mt-1 text-sm break-words text-[#34333D]">{card.description}</p>
         )}
       </div>
+      <WorkflowSchema workflow={find(card.id) ?? EMPTY_SCHEMA} />
+      {card.use.hint && (
+        <p id={`use-hint-${card.id}`} className="text-sm text-amber-900">
+          {card.use.hint}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={busy || !agentsReady || card.use.disabled}
+          aria-label={`Utiliser « ${card.name} »`}
+          aria-describedby={card.use.hint ? `use-hint-${card.id}` : undefined}
+          onClick={(event) => chooseWorkflow(card, event.currentTarget)}
+          className={`min-h-11 rounded-xl bg-[#4F46E5] px-3 text-sm font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+        >
+          Utiliser
+        </button>
         {card.editable && (
           <button
             type="button"
@@ -150,6 +203,10 @@ export function WorkflowsWindow() {
           Créer un workflow
         </button>
       </div>
+
+      <p role="status" className={info ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+        {info}
+      </p>
 
       {failure && (
         <p role="alert" className="text-sm font-medium text-red-800">
@@ -210,6 +267,19 @@ export function WorkflowsWindow() {
             if (saved.ok) close();
             return saved;
           }}
+          onClose={close}
+        />
+      )}
+      {dialog?.kind === "launch" && (
+        <WorkflowLaunchDialog
+          task={null}
+          tasks={taskChoices}
+          workflowId={dialog.workflowId}
+          agents={agents}
+          listWorkflows={runs.listWorkflows}
+          pending={busy}
+          error={launchError}
+          onLaunch={(taskId, workflow) => void launch(taskId, workflow)}
           onClose={close}
         />
       )}

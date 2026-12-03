@@ -1,0 +1,213 @@
+import type { Id } from "@open-space/shared/domain";
+import type { RunHistoryEntry, WorkflowRunView } from "../application/workflow-run-api";
+import type { WorkflowStep } from "../domain/workflow";
+import { clockLabel } from "./clock-label";
+
+// Modèle de vue du suivi d'un workflow (#75) : résumé de carte, ligne du panneau agent, historique des
+// étapes, actions disponibles et libellés de la validation. Fonctions pures sur l'exécution telle que
+// l'API la renvoie ; les règles d'état (quand arrêter, relancer) reprennent celles du serveur.
+
+type AgentName = { readonly id: Id; readonly name: string };
+
+export type RunTone = "live" | "waiting" | "info" | "warning" | "alert";
+
+const REMOVED_AGENT = "un agent retiré";
+
+const agentName = (agents: readonly AgentName[], id: Id | null): string =>
+  agents.find((agent) => agent.id === id)?.name ?? REMOVED_AGENT;
+
+const stepOf = (run: WorkflowRunView, stepId: string): WorkflowStep | undefined =>
+  run.steps.find((step) => step.id === stepId);
+
+/** « Étape 2 sur 3 : Relire » : la position suit l'ordre du workflow, pas le parcours (les boucles reviennent). */
+function stepPosition(run: WorkflowRunView, stepId: string): string {
+  const index = run.steps.findIndex((step) => step.id === stepId);
+  const title = stepOf(run, stepId)?.title ?? stepId;
+  return `étape ${index + 1} sur ${run.steps.length} : ${title}`;
+}
+
+const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase("fr") + text.slice(1);
+
+/** « Tour de correction 1/3 » dès qu'un contrôle a renvoyé le travail en arrière ; nul avant. */
+export const loopLabel = (run: Pick<WorkflowRunView, "loops" | "maxLoops">): string | null =>
+  run.loops > 0 ? `Tour de correction ${run.loops}/${run.maxLoops}` : null;
+
+const isActive = (run: WorkflowRunView) => run.status === "running" || run.status === "paused";
+
+/** Une session tourne (ou vient d'être réservée) pour l'étape courante. */
+const hasLiveSession = (run: WorkflowRunView) => run.status === "running" && !run.awaitingDispatch;
+
+const currentAgent = (run: WorkflowRunView, agents: readonly AgentName[]) =>
+  agentName(agents, stepOf(run, run.currentStepId)?.agentId ?? null);
+
+/** Ligne de suivi de la carte « En cours » : l'étape, son agent et le tour de correction ; nulle hors exécution. */
+export function runCardLine(
+  run: WorkflowRunView,
+  agents: readonly AgentName[],
+): { tone: RunTone; text: string } | null {
+  if (!isActive(run)) return null;
+  const position = stepPosition(run, run.currentStepId);
+  const agent = currentAgent(run, agents);
+  if (run.status === "paused") {
+    const reason = run.pauseMessage ? ` ${run.pauseMessage}` : "";
+    return { tone: "alert", text: `En pause à l'${position} (${agent}).${reason}` };
+  }
+  const parts = [capitalize(position), agent];
+  if (run.awaitingDispatch) parts.push("attend d'être lancée");
+  const loop = loopLabel(run);
+  if (loop) parts.push(loop);
+  return { tone: run.awaitingDispatch ? "info" : "live", text: parts.join(" · ") };
+}
+
+/** Ligne de l'onglet « En direct » du panneau de l'agent : l'étape de workflow en cours ; nulle hors exécution. */
+export function panelStepLine(run: WorkflowRunView): string | null {
+  if (!isActive(run)) return null;
+  const head = run.status === "paused" ? "Workflow en pause" : "Workflow";
+  const loop = loopLabel(run);
+  return `${head} · ${stepPosition(run, run.currentStepId)}${loop ? ` · ${loop}` : ""}`;
+}
+
+// --- Historique ---------------------------------------------------------------------------------
+
+export type HistoryTone = "ok" | "ko" | "failed" | "running" | "pending";
+
+export interface HistoryItem {
+  readonly key: string;
+  readonly title: string;
+  readonly kind: "Travail" | "Contrôle";
+  readonly agent: string;
+  /** Heure de début (« 10 h 05 ») ; vide pour une étape pas encore partie. */
+  readonly time: string;
+  readonly outcome: string;
+  readonly tone: HistoryTone;
+  /** Résultat de l'étape en texte brut (tronqué par le serveur) ; nul tant qu'elle n'est pas finie. */
+  readonly result: string | null;
+  readonly resultTruncated: boolean;
+  /** Avis ou remarques du relecteur, en entier ; nul sans verdict (ou verdict manquant). */
+  readonly commentLabel: string | null;
+  readonly comment: string | null;
+  /** Le relecteur n'a pas conclu : explication à la place du texte technique du verdict. */
+  readonly missingNote: string | null;
+  readonly failure: string | null;
+}
+
+export const MISSING_VERDICT_NOTE =
+  "Le relecteur n'a pas rendu de verdict : c'est traité comme « ce n'est pas bon ».";
+
+function outcomeOf(
+  record: RunHistoryEntry,
+  kind: HistoryItem["kind"],
+): Pick<HistoryItem, "outcome" | "tone"> {
+  switch (record.issue) {
+    case "running":
+      return { outcome: "En cours", tone: "running" };
+    case "ok":
+      return kind === "Contrôle"
+        ? { outcome: "C'est bon", tone: "ok" }
+        : { outcome: "Terminé", tone: "ok" };
+    case "ko":
+      return { outcome: "Ce n'est pas bon", tone: "ko" };
+    case "failed":
+      return { outcome: "Échec", tone: "failed" };
+  }
+}
+
+function toItem(
+  run: WorkflowRunView,
+  record: RunHistoryEntry,
+  agents: readonly AgentName[],
+): HistoryItem {
+  const step = stepOf(run, record.stepId);
+  const kind = step?.type === "check" ? "Contrôle" : "Travail";
+  const { verdict } = record;
+  const readable = verdict !== null && !verdict.missing;
+  return {
+    key: record.attemptId,
+    title: step?.title ?? record.stepId,
+    kind,
+    agent: agentName(agents, record.agentId),
+    time: clockLabel(record.startedAt),
+    ...outcomeOf(record, kind),
+    result: record.result,
+    resultTruncated: record.resultTruncated,
+    commentLabel: readable
+      ? verdict.outcome === "ok"
+        ? "Avis du relecteur"
+        : "Remarques du relecteur"
+      : null,
+    comment: readable ? verdict.comment : null,
+    missingNote: verdict?.missing ? MISSING_VERDICT_NOTE : null,
+    failure: record.failure,
+  };
+}
+
+/** Les étapes dans l'ordre où elles ont eu lieu, puis l'étape en attente de départ s'il y en a une. */
+export function runHistory(run: WorkflowRunView, agents: readonly AgentName[]): HistoryItem[] {
+  const items = run.history.map((record) => toItem(run, record, agents));
+  if (run.status === "running" && run.awaitingDispatch) {
+    const step = stepOf(run, run.currentStepId);
+    items.push({
+      key: `pending-${run.currentStepId}`,
+      title: step?.title ?? run.currentStepId,
+      kind: step?.type === "check" ? "Contrôle" : "Travail",
+      agent: currentAgent(run, agents),
+      time: "",
+      outcome: "En attente de départ",
+      tone: "pending",
+      result: null,
+      resultTruncated: false,
+      commentLabel: null,
+      comment: null,
+      missingNote: null,
+      failure: null,
+    });
+  }
+  return items;
+}
+
+// --- Actions ------------------------------------------------------------------------------------
+
+export const STOP_BLOCKED_HINT =
+  "Une étape est en cours : attendez sa fin pour arrêter le workflow.";
+
+export interface RunActions {
+  /** « Relancer l'étape » (depuis la pause seulement). */
+  readonly retry: boolean;
+  /** « Arrêter le workflow » : masqué hors exécution, désactivé (avec `stopHint`) pendant une session. */
+  readonly stop: "hidden" | "enabled" | "disabled";
+  readonly stopHint: string | null;
+  /** Arrêt pour trop de corrections : « Valider quand même » ou « Redemander » sur la tâche à valider. */
+  readonly decision: boolean;
+}
+
+/** Ce que l'écran propose, selon les mêmes règles que le serveur (qui reste l'autorité). */
+export function runActions(run: WorkflowRunView): RunActions {
+  if (run.status === "paused") {
+    return { retry: true, stop: "enabled", stopHint: null, decision: false };
+  }
+  if (run.status === "running") {
+    return hasLiveSession(run)
+      ? { retry: false, stop: "disabled", stopHint: STOP_BLOCKED_HINT, decision: false }
+      : { retry: false, stop: "enabled", stopHint: null, decision: false };
+  }
+  return {
+    retry: false,
+    stop: "hidden",
+    stopHint: null,
+    decision: run.status === "stopped" && run.stopReason === "too_many_loops",
+  };
+}
+
+/** Libellés de la validation : « Valider quand même » quand le workflow s'est arrêté pour trop de corrections. */
+export function reviewLabels(run: WorkflowRunView | null): {
+  approveLabel: string;
+  reworkLabel: string;
+  note: string | null;
+} {
+  const tooMany = run !== null && run.status === "stopped" && run.stopReason === "too_many_loops";
+  return {
+    approveLabel: tooMany ? "Valider quand même" : "Valider",
+    reworkLabel: "Redemander",
+    note: tooMany ? (run.stopMessage ?? "Trop de corrections : à vous de décider") : null,
+  };
+}

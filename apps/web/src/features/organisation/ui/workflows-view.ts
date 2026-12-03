@@ -14,7 +14,15 @@ export interface WorkflowCard {
   readonly deletable: boolean;
   /** Une étape a perdu son agent (renvoyé) ou n'en a pas : à réparer, le lancement est refusé. */
   readonly needsRepair: boolean;
+  /** « Utiliser » (#75) : copie à compléter pour un workflow par défaut, choix d'une tâche pour un des miens. */
+  readonly use: {
+    readonly mode: "duplicate" | "launch";
+    readonly disabled: boolean;
+    readonly hint: string | null;
+  };
 }
+
+export const USE_REPAIR_HINT = "À réparer : modifiez-le pour choisir les agents de ses étapes.";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
 
@@ -23,18 +31,27 @@ export function stepCountSummary(steps: number, checks: number): string {
   return checks > 0 ? `${base} dont ${plural(checks, "contrôle", "contrôles")}` : base;
 }
 
-const toCard = (workflow: Workflow, isAgent: AgentCheck): WorkflowCard => ({
-  id: workflow.id,
-  name: workflow.name,
-  description: workflow.description,
-  summary: stepCountSummary(
-    workflow.steps.length,
-    workflow.steps.filter((step) => step.type === "check").length,
-  ),
-  editable: workflow.origin === "custom",
-  deletable: workflow.origin === "custom",
-  needsRepair: stepsToRepair(workflow, isAgent).length > 0,
-});
+const toCard = (workflow: Workflow, isAgent: AgentCheck): WorkflowCard => {
+  const needsRepair = stepsToRepair(workflow, isAgent).length > 0;
+  return {
+    id: workflow.id,
+    name: workflow.name,
+    description: workflow.description,
+    summary: stepCountSummary(
+      workflow.steps.length,
+      workflow.steps.filter((step) => step.type === "check").length,
+    ),
+    editable: workflow.origin === "custom",
+    deletable: workflow.origin === "custom",
+    needsRepair,
+    use:
+      workflow.origin === "builtin"
+        ? { mode: "duplicate", disabled: false, hint: null }
+        : needsRepair
+          ? { mode: "launch", disabled: true, hint: USE_REPAIR_HINT }
+          : { mode: "launch", disabled: false, hint: null },
+  };
+};
 
 /** « Par défaut » (du code) et « Mes workflows » (de l'entreprise), chacun dans l'ordre reçu. */
 export function workflowSections(

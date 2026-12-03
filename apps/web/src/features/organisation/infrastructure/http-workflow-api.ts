@@ -4,13 +4,7 @@ import type { WorkflowApi } from "../application/workflow-api";
 import { err, ok, type Result } from "../domain/result";
 import type { Continuation, Workflow, WorkflowDraft, WorkflowStep } from "../domain/workflow";
 import type { FetchLike } from "./http-company-api";
-
-const TIMEOUT_MS = 10_000;
-const UNAVAILABLE: CompanyApiFailure = { kind: "unavailable" };
-
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
-const isString = (value: unknown): value is string => typeof value === "string";
+import { isObject, isString, JSON_HEADERS, sendJson, UNAVAILABLE } from "./http-json";
 
 function toContinuation(raw: unknown): Continuation | null {
   if (!isObject(raw)) return null;
@@ -19,7 +13,7 @@ function toContinuation(raw: unknown): Continuation | null {
   return null;
 }
 
-function toStep(raw: unknown): WorkflowStep | null {
+export function toStep(raw: unknown): WorkflowStep | null {
   if (!isObject(raw)) return null;
   const { id, title, instructions, agentId } = raw;
   if (![id, title, instructions].every(isString)) return null;
@@ -63,8 +57,6 @@ function toWorkflow(raw: unknown): Workflow | null {
     updatedAt,
   } as Workflow;
 }
-
-const JSON_HEADERS = { "Content-Type": "application/json" };
 
 /** Adapter du port `WorkflowApi` par `fetch` (même origine). */
 export class HttpWorkflowApi implements WorkflowApi {
@@ -134,26 +126,7 @@ export class HttpWorkflowApi implements WorkflowApi {
     return reply.value.body === null ? err(UNAVAILABLE) : ok(reply.value.body);
   }
 
-  /** 401 = pas de session, 400/404/409/422 = refus affichable, le reste = indisponible. */
-  private async send(
-    url: string,
-    init: RequestInit,
-  ): Promise<Result<{ body: unknown }, CompanyApiFailure>> {
-    let response: Response;
-    try {
-      response = await this.fetchFn(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    } catch {
-      return err(UNAVAILABLE);
-    }
-    const body: unknown = await response.json().catch(() => null);
-    if (response.ok) return ok({ body });
-    if (response.status === 401) return err({ kind: "unauthenticated" });
-    if ([400, 404, 409, 422].includes(response.status) && isObject(body) && isObject(body.error)) {
-      const { code, message, field } = body.error;
-      if (isString(code) && isString(message)) {
-        return err({ kind: "rejected", code, message, ...(isString(field) ? { field } : {}) });
-      }
-    }
-    return err(UNAVAILABLE);
+  private send(url: string, init: RequestInit) {
+    return sendJson(this.fetchFn, url, init);
   }
 }

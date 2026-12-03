@@ -10,6 +10,7 @@ import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskChangeFailure } from "../application/task-commands-from-browser";
 import type { Result } from "../domain/result";
 import type { TaskDraft, TaskView } from "../domain/task";
+import type { WorkflowRuns } from "./workflow-runs-provider";
 
 type Outcome<T = TaskView> = Promise<Result<T, TaskChangeFailure>>;
 
@@ -39,3 +40,6 @@ export interface BoardCeo {
   /** Règle le réglage ; `false` : le serveur l'a refusé. */
   setAutoAssign: (enabled: boolean) => Promise<boolean>;
 }
+
+/** Le suivi des workflows que le tableau utilise (#75) : exécutions connues, lancement, relance, arrêt. */
+export type BoardWorkflows = WorkflowRuns;
