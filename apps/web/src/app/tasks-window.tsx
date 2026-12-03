@@ -2,8 +2,10 @@
 
 import { useMemo } from "react";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
+import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { TaskBoard } from "@/features/organisation/ui/task-board";
+import type { BoardCeo } from "@/features/organisation/ui/task-board-actions";
 import type { BoardLive } from "@/features/organisation/ui/task-board-view";
 import { tasksOnDisconnectedComputer } from "./disconnected-computer";
 import { useLiveWork } from "./live-work-provider";
@@ -14,9 +16,10 @@ import { requestingDispatch } from "./task-actions";
  * (`agent-sessions`) et à l'état de la liaison (`bridge-connection`). Le tableau reçoit des données
  * structurelles, et chaque travail confié demande aussitôt une répartition.
  */
-export function TasksWindow() {
+export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
   const organisation = useOrganisation();
-  const { linked, activities, permissions, requestDispatch } = useLiveWork();
+  const { linked, activities, permissions, requestDispatch, ceo: liveCeo } = useLiveWork();
+  const { state: company, setCeoAutoAssign } = useCompany();
   const { state } = useSharedBridgeConnection();
   const { tasks } = organisation;
 
@@ -49,6 +52,16 @@ export function TasksWindow() {
     ],
   );
 
+  const autoAssign = company.status === "ready" && company.company.ceoAutoAssign;
+  const ceo = useMemo<BoardCeo>(
+    () => ({
+      ...liveCeo,
+      autoAssign,
+      setAutoAssign: async (enabled) => (await setCeoAutoAssign(enabled)).ok,
+    }),
+    [liveCeo, autoAssign, setCeoAutoAssign],
+  );
+
   return (
     <TaskBoard
       status={organisation.status}
@@ -60,6 +73,8 @@ export function TasksWindow() {
       live={live}
       focusedOfficeId={organisation.focusedOfficeId}
       actions={actions}
+      ceo={ceo}
+      onOpenShop={onOpenShop}
       onReload={organisation.reload}
     />
   );

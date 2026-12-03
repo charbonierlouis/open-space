@@ -33,6 +33,7 @@ export function TaskCard({
   onUnassign,
   onRetry,
   onViewResult,
+  onCeo,
   onOpenMenu,
 }: {
   card: CardView;
@@ -44,6 +45,7 @@ export function TaskCard({
   onUnassign: () => void;
   onRetry: () => void;
   onViewResult: () => void;
+  onCeo: () => void;
   onOpenMenu: (button: HTMLElement) => void;
 }) {
   const titleId = useId();
@@ -95,6 +97,38 @@ export function TaskCard({
           )}
           <span className="min-w-0 break-words">{card.line.text}</span>
         </p>
+      )}
+
+      {card.ceo.action && (
+        <button
+          type="button"
+          data-focus-key={`ceo:${card.id}`}
+          aria-haspopup="dialog"
+          aria-label={`${card.ceo.action.label} (« ${card.title} »)`}
+          disabled={busy}
+          onClick={onCeo}
+          className={`${button} border border-[#C7D2FE] bg-[#EEF2FF] text-[#3730A3] enabled:hover:bg-[#E0E7FF]`}
+        >
+          <span aria-hidden="true">★ </span>
+          {card.ceo.action.label}
+        </button>
+      )}
+
+      {card.decision && (
+        <details className="rounded-[10px] bg-[#F5F3EF] px-2 py-1 text-xs text-[#34333D]">
+          <summary className={`min-h-6 cursor-pointer font-bold ${FOCUS_RING}`}>
+            {card.decision.headline}
+          </summary>
+          {card.decision.reason && (
+            <p className="mt-1 break-words whitespace-pre-wrap">{card.decision.reason}</p>
+          )}
+          {card.decision.prompt && (
+            <p className="mt-1 break-words whitespace-pre-wrap">
+              <span className="font-bold">Consigne reformulée : </span>
+              {card.decision.prompt}
+            </p>
+          )}
+        </details>
       )}
 
       {actions.viewResult && (

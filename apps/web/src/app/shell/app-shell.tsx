@@ -81,6 +81,7 @@ function PanelContent({
   onHired,
   onClose,
   onOpenSettings,
+  onOpenShop,
   start,
   onStart,
 }: {
@@ -96,6 +97,7 @@ function PanelContent({
   onHired: (agent: Agent, officeId: string) => void;
   onClose: () => void;
   onOpenSettings: () => void;
+  onOpenShop: () => void;
   start: StartAction;
   onStart: () => void;
 }) {
@@ -126,7 +128,7 @@ function PanelContent({
         />
       );
     case "tasks":
-      return <TasksWindow />;
+      return <TasksWindow onOpenShop={onOpenShop} />;
     case "settings":
       return (
         <>
@@ -433,6 +435,7 @@ export function AppShell() {
             onHired={agentHired}
             onClose={() => dispatch({ type: "close" })}
             onOpenSettings={() => dispatch({ type: "open", panel: "settings" })}
+            onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
             start={start}
             onStart={() => dispatch(start.action)}
           />

@@ -231,3 +231,21 @@ export function decisionTrace(decision: TaskCeoDecision, agentName: string | nul
     prompt: decision.reformulatedPrompt,
   };
 }
+
+/**
+ * Ce qu'on annonce (région vocale du tableau) quand le CEO répond alors que sa fenêtre est fermée :
+ * la proposition, la suggestion d'embauche ou l'échec. Le reste ne s'annonce pas.
+ */
+export function ceoAnnouncement(entry: CeoRequestEntry): string | null {
+  const title = `« ${entry.brief.title} »`;
+  switch (entry.phase) {
+    case "proposal":
+      return `Le CEO a une proposition pour ${title}.`;
+    case "hire":
+      return `Le CEO suggère d'embaucher un(e) ${entry.suggestedRole} pour ${title}.`;
+    case "failed":
+      return `Le CEO n'a pas pu décider : ${ceoFailureMessage(entry.failure)}`;
+    default:
+      return null;
+  }
+}

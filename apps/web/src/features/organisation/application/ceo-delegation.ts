@@ -64,6 +64,14 @@ export type CeoRequestEntry =
       readonly auto: boolean;
     };
 
+/** Une demande vient d'aboutir : la réponse du CEO (ou son échec), ou la tâche confiée. */
+export type CeoOutcome =
+  | {
+      readonly type: "answered";
+      readonly entry: Extract<CeoRequestEntry, { phase: "proposal" | "hire" | "failed" }>;
+    }
+  | { readonly type: "assigned"; readonly entry: Extract<CeoRequestEntry, { phase: "assigned" }> };
+
 export interface CeoDelegationState {
   readonly requests: Readonly<Record<Id, CeoRequestEntry>>;
 }
@@ -89,6 +97,7 @@ function describe(failure: OrganisationApiFailure): string {
 export class CeoDelegation {
   private state: CeoDelegationState = { requests: {} };
   private readonly listeners = new Set<() => void>();
+  private readonly outcomeListeners = new Set<(outcome: CeoOutcome) => void>();
   private readonly queue: Id[] = [];
   /** Équipe envoyée avec chaque demande en cours : la proposition la garde (nom, rôle, bureau). */
   private readonly teams = new Map<string, readonly CeoTeamMember[]>();
@@ -122,6 +131,14 @@ export class CeoDelegation {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  /** Écoute les résultats (réponse du CEO, échec, tâche confiée) : pour les annoncer à l'utilisateur. */
+  onOutcome(listener: (outcome: CeoOutcome) => void): () => void {
+    this.outcomeListeners.add(listener);
+    return () => {
+      this.outcomeListeners.delete(listener);
     };
   }
 
@@ -160,7 +177,9 @@ export class CeoDelegation {
       reason: USER_CHOICE_REASON,
     });
     if (!result.ok) return err({ message: describe(result.error) });
-    if (before) this.set({ phase: "assigned", taskId, brief: before.brief, agentId, auto: false });
+    if (before) {
+      this.assigned({ phase: "assigned", taskId, brief: before.brief, agentId, auto: false });
+    }
     this.deps.onAssigned(result.value);
     return result;
   }
@@ -208,7 +227,7 @@ export class CeoDelegation {
       ...(prompt === "" ? {} : { reformulatedPrompt: prompt }),
     });
     if (!result.ok) return this.refuse(entry, describe(result.error));
-    this.set({
+    this.assigned({
       phase: "assigned",
       taskId,
       brief: entry.brief,
@@ -266,7 +285,7 @@ export class CeoDelegation {
   }
 
   private fail(brief: CeoTaskBrief, failure: CeoFailureKind): void {
-    this.set({ phase: "failed", taskId: brief.id, brief, failure });
+    this.answer({ phase: "failed", taskId: brief.id, brief, failure });
     this.release();
   }
 
@@ -286,14 +305,14 @@ export class CeoDelegation {
     this.teams.delete(notice.requestId);
     if (entry?.phase === "thinking") {
       if (notice.type === "failed") {
-        this.set({
+        this.answer({
           phase: "failed",
           taskId: entry.taskId,
           brief: entry.brief,
           failure: notice.reason,
         });
       } else if (notice.decision.kind === "hire") {
-        this.set({
+        this.answer({
           phase: "hire",
           taskId: entry.taskId,
           brief: entry.brief,
@@ -301,7 +320,7 @@ export class CeoDelegation {
           reason: notice.decision.reason,
         });
       } else {
-        this.set({
+        this.answer({
           phase: "proposal",
           taskId: entry.taskId,
           brief: entry.brief,
@@ -322,7 +341,7 @@ export class CeoDelegation {
     this.teams.clear();
     for (const entry of Object.values(this.state.requests)) {
       if (entry.phase === "queued" || entry.phase === "thinking") {
-        this.set({
+        this.answer({
           phase: "failed",
           taskId: entry.taskId,
           brief: entry.brief,
@@ -330,6 +349,16 @@ export class CeoDelegation {
         });
       }
     }
+  }
+
+  private answer(entry: Extract<CeoOutcome, { type: "answered" }>["entry"]): void {
+    this.set(entry);
+    for (const listener of [...this.outcomeListeners]) listener({ type: "answered", entry });
+  }
+
+  private assigned(entry: Extract<CeoOutcome, { type: "assigned" }>["entry"]): void {
+    this.set(entry);
+    for (const listener of [...this.outcomeListeners]) listener({ type: "assigned", entry });
   }
 
   private set(entry: CeoRequestEntry): void {
