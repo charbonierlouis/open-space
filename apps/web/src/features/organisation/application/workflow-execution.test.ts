@@ -378,6 +378,36 @@ describe("enchaînement bout en bout (workflow d'exemple)", () => {
     expect(s.world.uow.snapshot().activity.map((e) => e.kind)).toContain("workflow.stopped");
   });
 
+  it("« Valider quand même » et « Redemander » (#75) fonctionnent sur une tâche sortie d'un workflow arrêté pour trop de corrections", async () => {
+    const stopOnLoops = async () => {
+      const s = await setup();
+      await s.world.uow.run((tx) => tx.workflows.save(mine({ id: "wf-1", maxLoops: 1 })));
+      await s.start("task-1", "wf-1");
+      const { run } = await goThrough(s);
+      await run(undefined, "Code v1");
+      await run(KO("Premier défaut."));
+      await run(undefined, "Code v2");
+      await run(KO("Encore faux."));
+      expect(s.run().stopReason).toBe("too_many_loops");
+      return s;
+    };
+    const approved = await stopOnLoops();
+    expect(
+      await new ChangeTaskStatus(...approved.world.deps).execute("task-1", "approve"),
+    ).toMatchObject({
+      ok: true,
+      value: { status: "done" },
+    });
+    const reworked = await stopOnLoops();
+    expect(
+      await new ChangeTaskStatus(...reworked.world.deps).execute(
+        "task-1",
+        "rework",
+        "Reprends le test.",
+      ),
+    ).toMatchObject({ ok: true, value: { status: "todo", feedback: "Reprends le test." } });
+  });
+
   it("un contrôle terminé sans verdict est traité comme un KO", async () => {
     const s = await setup();
     await s.start();

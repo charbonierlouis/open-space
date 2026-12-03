@@ -5,6 +5,10 @@ import type { CustomProfile } from "@/features/organisation/domain/custom-profil
 import type { Task } from "@/features/organisation/domain/task";
 import type { Workflow } from "@/features/organisation/domain/workflow";
 import type { WorkflowRun } from "@/features/organisation/domain/workflow-run";
+import type {
+  RunHistoryEntry,
+  WorkflowRunView,
+} from "@/features/organisation/application/workflow-run-api";
 
 /** Entités de test valides (littéraux : les tests de dépôts ne passent pas par les fabriques). */
 export const officeFixture = (override: Partial<Office> = {}): Office => ({
@@ -190,5 +194,42 @@ export const workflowRunFixture = (override: Partial<WorkflowRun> = {}): Workflo
   history: [],
   createdAt: 1,
   updatedAt: 1,
+  ...override,
+});
+
+/** Exécution telle que l'API la renvoie (`workflowRunDto`) : étape « write » en cours de session. */
+export const workflowRunViewFixture = (
+  override: Partial<WorkflowRunView> = {},
+): WorkflowRunView => ({
+  id: "run-1",
+  taskId: "task-1",
+  workflowId: "workflow-1",
+  status: "running",
+  stopReason: null,
+  stopMessage: null,
+  pauseMessage: null,
+  currentStepId: "write",
+  awaitingDispatch: false,
+  loops: 0,
+  maxLoops: 3,
+  steps: workflowFixture().steps,
+  history: [],
+  createdAt: 1,
+  updatedAt: 1,
+  ...override,
+});
+
+/** Une étape de l'historique d'une exécution (par défaut : « write » en cours). */
+export const runHistoryFixture = (override: Partial<RunHistoryEntry> = {}): RunHistoryEntry => ({
+  stepId: "write",
+  agentId: "agent-1",
+  attemptId: "attempt-1",
+  startedAt: 1,
+  finishedAt: null,
+  issue: "running",
+  result: null,
+  resultTruncated: false,
+  verdict: null,
+  failure: null,
   ...override,
 });

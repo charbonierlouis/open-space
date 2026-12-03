@@ -9,6 +9,8 @@ const none = {
   reset: false,
   edit: false,
   remove: false,
+  useWorkflow: false,
+  viewWorkflow: false,
 };
 
 describe("menuItems : le menu « plus d'actions » d'une carte", () => {

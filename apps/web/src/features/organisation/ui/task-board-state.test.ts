@@ -160,3 +160,38 @@ describe("fenêtre « Le CEO » (#88)", () => {
     expect(reconcileOverlay(overlay, [])).toEqual(initialOverlay);
   });
 });
+
+describe("fenêtres de workflow du tableau (#75)", () => {
+  it("ouvre le choix du workflow (carte du Backlog ou À faire) et le suivi (carte En cours)", () => {
+    expect(overlayReducer(initialOverlay, { type: "workflow-launch", taskId: "t" })).toEqual({
+      kind: "workflow-launch",
+      taskId: "t",
+    });
+    expect(overlayReducer(initialOverlay, { type: "workflow-run", taskId: "t" })).toEqual({
+      kind: "workflow-run",
+      taskId: "t",
+    });
+  });
+
+  it("le choix du workflow se ferme quand la tâche n'est plus au Backlog ni à faire (lancée, supprimée)", () => {
+    const open: Overlay = { kind: "workflow-launch", taskId: "t" };
+    for (const status of ["backlog", "todo"] as const) {
+      expect(reconcileOverlay(open, [taskFixture({ id: "t", status })])).toBe(open);
+    }
+    expect(reconcileOverlay(open, [taskFixture({ id: "t", status: "in_progress" })])).toEqual(
+      initialOverlay,
+    );
+    expect(reconcileOverlay(open, [])).toEqual(initialOverlay);
+  });
+
+  it("le suivi reste ouvert tant que la tâche est en cours ou à valider, se ferme sinon", () => {
+    const open: Overlay = { kind: "workflow-run", taskId: "t" };
+    for (const status of ["in_progress", "review"] as const) {
+      expect(reconcileOverlay(open, [taskFixture({ id: "t", status })])).toBe(open);
+    }
+    expect(reconcileOverlay(open, [taskFixture({ id: "t", status: "done" })])).toEqual(
+      initialOverlay,
+    );
+    expect(reconcileOverlay(open, [])).toEqual(initialOverlay);
+  });
+});
