@@ -11,7 +11,8 @@ import { recordActivity } from "./record-activity";
  * Cas d'usage : applique la décision du CEO (#88, acceptée par l'utilisateur ou directe) : la tâche
  * quitte le bureau du CEO pour celui de l'agent choisi et lui est attribuée (`delegateCeoTask`).
  * Idempotent : rejouer la même décision ne change rien et ne journalise pas deux fois.
- * Verrous dans l'ordre : bureau du CEO (celui de la tâche), bureau puis agent cibles, puis tâche.
+ * Verrous dans l'ordre : bureau du CEO (celui de la tâche), bureau puis agent cibles (puis le bureau
+ * courant de l'agent s'il a changé entre-temps), puis tâche.
  */
 export class AssignTaskFromCeo {
   constructor(
@@ -27,7 +28,14 @@ export class AssignTaskFromCeo {
       await tx.offices.getForUpdate(known.officeId);
       const target = await tx.agents.get(decision.agentId);
       if (target?.officeId) await tx.offices.getForUpdate(target.officeId);
-      if (target) await tx.agents.getForUpdate(target.id);
+      if (target) {
+        // Relu après son verrou : l'agent a pu changer de bureau pendant l'attente ; on verrouille
+        // alors le bureau où il est vraiment (celui où la tâche va arriver).
+        const locked = await tx.agents.getForUpdate(target.id);
+        if (locked?.officeId && locked.officeId !== target.officeId) {
+          await tx.offices.getForUpdate(locked.officeId);
+        }
+      }
       const task = await tx.tasks.getForUpdate(taskId);
       if (!task) return notFound("Tâche introuvable.");
       const now = this.clock.now();
