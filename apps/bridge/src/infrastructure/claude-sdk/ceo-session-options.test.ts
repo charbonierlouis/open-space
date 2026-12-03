@@ -3,6 +3,7 @@ import type { CeoRequest } from "../../domain/ceo/ceo-request";
 import {
   CEO_OUTPUT_SCHEMA,
   CEO_SYSTEM_PROMPT,
+  STRUCTURED_OUTPUT_TOOL,
   buildCeoOptions,
   buildCeoPrompt,
 } from "./ceo-session-options";
@@ -51,6 +52,43 @@ describe("buildCeoOptions : la session du CEO n'a aucun outil", () => {
       { signal: new AbortController().signal },
     );
     expect(out).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  });
+
+  it("fige le nom exact de l'outil interne de sortie structurée du SDK", () => {
+    expect(STRUCTURED_OUTPUT_TOOL).toBe("StructuredOutput");
+  });
+
+  it("canUseTool autorise uniquement l'outil de sortie structurée, sans modifier son entrée", async () => {
+    const { canUseTool } = options();
+    const input = { kind: "hire", reason: "r", suggestedRole: "Designer" };
+    const verdict = await canUseTool!(STRUCTURED_OUTPUT_TOOL, input, {
+      signal: new AbortController().signal,
+      toolUseID: "u1",
+      requestId: "q1",
+    });
+    expect(verdict).toMatchObject({ behavior: "allow" });
+    for (const tool of ["structuredoutput", "StructuredOutput2", "mcp__x__StructuredOutput", " "]) {
+      const other = await canUseTool!(tool, input, {
+        signal: new AbortController().signal,
+        toolUseID: "u1",
+        requestId: "q1",
+      });
+      expect(other?.behavior).toBe("deny");
+    }
+  });
+
+  it("le hook PreToolUse laisse passer l'outil de sortie structurée et refuse les autres", async () => {
+    const hook = options().hooks?.PreToolUse?.[0]?.hooks[0]!;
+    const call = (tool_name: string) =>
+      hook({ hook_event_name: "PreToolUse", tool_name, tool_input: {} } as never, "u1", {
+        signal: new AbortController().signal,
+      });
+    expect(await call(STRUCTURED_OUTPUT_TOOL)).not.toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
+    expect(await call("structuredoutput")).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
   });
 
   it("travaille dans le dossier neutre donné, avec le signal d'arrêt", () => {
