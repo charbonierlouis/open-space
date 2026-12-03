@@ -106,6 +106,12 @@ describe("POST /api/bridge-events : événements de cycle de vie", () => {
     expect(entries().map((entry) => entry.kind)).toEqual(["task.completed"]);
   });
 
+  it("task.completed avec verdict : accepté (la forme est revalidée, rien n'est persisté ici)", async () => {
+    const { relay } = await setup({ status: "in_progress", ...claimed });
+    const verdict = { outcome: "ko", comment: "À corriger.", missing: false };
+    expect(await body(await relay({ ...completed, verdict }))).toEqual({ outcome: "applied" });
+  });
+
   it("task.completed tronqué : resultTruncated est positionné", async () => {
     const { relay, task$ } = await setup({ status: "in_progress", ...claimed });
     await relay({ ...completed, truncated: true });

@@ -590,6 +590,25 @@ describe("HttpOrganisationApi — relais des événements du cycle de vie (#56)"
       { type: "task.completed", ...ref, result: "ok", truncated: true, usage },
     ],
     [
+      "completed avec verdict (transmis tel quel)",
+      {
+        type: "completed",
+        ...ref,
+        result: "ok",
+        resultTruncated: false,
+        usage,
+        verdict: { outcome: "ko", comment: "À corriger.", missing: false },
+      } as const,
+      {
+        type: "task.completed",
+        ...ref,
+        result: "ok",
+        truncated: false,
+        usage,
+        verdict: { outcome: "ko", comment: "À corriger.", missing: false },
+      },
+    ],
+    [
       "failed avec consommation",
       { type: "failed", ...ref, reason: "max_turns", message: "m", usage } as const,
       { type: "task.failed", ...ref, reason: "max_turns", message: "m", usage },
@@ -648,6 +667,21 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
     expect(calls[0]?.init.method).toBe("POST");
     expect(bodyOf(calls[0])).toEqual({ capacity: 3 });
     expect(result).toEqual({ ok: true, value: [assignmentDto] });
+  });
+
+  it("conserve la sorte d'étape d'une affectation", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { assignments: [{ ...assignmentDto, stepKind: "check" }] }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).claimTasks(1);
+    expect(result).toEqual({ ok: true, value: [{ ...assignmentDto, stepKind: "check" }] });
+  });
+
+  it("une sorte d'étape inconnue rend la réponse suspecte (indisponible)", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { assignments: [{ ...assignmentDto, stepKind: "review" }] }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).claimTasks(1)).toEqual(unavailable);
   });
 
   it("accepte une liste vide", async () => {

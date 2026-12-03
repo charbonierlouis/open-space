@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   activityFixture,
   agentFixture,
+  assignmentFixture,
   officeFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
@@ -134,5 +135,11 @@ describe("DTO JSON", () => {
     expect(Object.keys(wire).sort()).toEqual(
       ["agent", "attemptId", "prompt", "taskId", "workingDirectory"].sort(),
     );
+  });
+
+  it("transmet la sorte d'étape ; absente, elle n'apparaît pas (étape de travail)", () => {
+    const assignment: TaskAssignment = { ...assignmentFixture("t1"), stepKind: "check" };
+    expect(assignmentDto(assignment).stepKind).toBe("check");
+    expect(assignmentDto(assignmentFixture("t1"))).not.toHaveProperty("stepKind");
   });
 });

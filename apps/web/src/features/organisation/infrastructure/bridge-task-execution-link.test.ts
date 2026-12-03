@@ -1,4 +1,5 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
+import { MISSING_VERDICT_COMMENT } from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import { assignmentFixture } from "../../../testing/organisation-fixtures";
 import { MAX_DISPATCH_CAPACITY, type ExecutionNotice } from "../application/task-execution";
@@ -55,6 +56,12 @@ describe("BridgeTaskExecutionLink", () => {
   });
 
   describe("lancement", () => {
+    it("transmet la sorte d'étape dans task.assign", () => {
+      const assignment = { ...assignmentFixture("t1"), stepKind: "check" as const };
+      link.launch(assignment);
+      expect(channel.posted).toEqual([{ type: "task.assign", ...assignment }]);
+    });
+
     it("traduit l'affectation en task.assign", () => {
       const assignment = assignmentFixture("t1");
       expect(link.launch(assignment)).toBe(true);
@@ -101,6 +108,47 @@ describe("BridgeTaskExecutionLink", () => {
           usage: USAGE,
         },
       ]);
+    });
+
+    describe("verdict d'étape", () => {
+      const completed = { type: "task.completed", taskId: "t1", agentId: "a1", attemptId: "x1" };
+      const receive = (extra: Record<string, unknown>) =>
+        channel.receive({ ...completed, result: "r", truncated: false, usage: USAGE, ...extra });
+      const verdictOf = () => (notices[0] as { verdict?: unknown }).verdict;
+
+      it("sans verdict : pas de champ verdict (étape de travail)", () => {
+        receive({});
+        expect(notices[0]).not.toHaveProperty("verdict");
+      });
+
+      it("transmet un verdict bien formé", () => {
+        receive({ verdict: { outcome: "ok", comment: "Bon.", missing: false } });
+        expect(verdictOf()).toEqual({ outcome: "ok", comment: "Bon.", missing: false });
+      });
+
+      it("un verdict mal formé devient un KO manquant, jamais un OK", () => {
+        receive({ verdict: { outcome: "ok", comment: "Bon.", missing: true } });
+        expect(verdictOf()).toEqual({
+          outcome: "ko",
+          comment: MISSING_VERDICT_COMMENT,
+          missing: true,
+        });
+      });
+
+      it("le verdict d'un snapshot rejoué est lu de la même façon", () => {
+        channel.receive({
+          type: "bridge.snapshot",
+          capacity: 1,
+          running: [],
+          finished: [{ ...completed, result: "r", truncated: false, usage: USAGE, verdict: "oui" }],
+        });
+        const [snapshot] = notices as unknown as { finished: { verdict?: unknown }[] }[];
+        expect(snapshot!.finished[0]!.verdict).toEqual({
+          outcome: "ko",
+          comment: MISSING_VERDICT_COMMENT,
+          missing: true,
+        });
+      });
     });
 
     it("coupe un résultat démesuré et le marque tronqué", () => {
