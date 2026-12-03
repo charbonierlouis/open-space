@@ -155,7 +155,7 @@ export function ceoDialogView(
     case "hire":
       return {
         kind: "hire",
-        heading: "Personne n'a ce profil",
+        heading: "Le CEO suggère une embauche",
         message: `Personne n'a ce profil : embaucher un(e) ${entry.suggestedRole} ?`,
         reason: `Pourquoi : ${entry.reason}`,
         role: entry.suggestedRole,

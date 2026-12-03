@@ -2248,6 +2248,43 @@ decidedAt }`. La description de l'utilisateur n'est jamais écrasée : une consi
     `tasks.ceo_decision jsonb` (nul) : sans effet sur les données existantes.
   - _Navigateur_ : `OrganisationApi.assignTaskFromCeo` et `listCeoTeam`, `CompanyApi.setCeoAutoAssign`
     (`CompanyView.ceoAutoAssign`).
+- **Côté navigateur (web, `features/organisation`, interface #88)** :
+  - _Port et anti-corruption_ : `CeoDecisionLink` (`subscribe` de `CeoNotice` : `thinking`,
+    `decided`, `failed`, `unlinked` ; `decide` renvoie `false` si l'ordinateur n'est pas relié).
+    L'adapter `BridgeCeoDecisionLink` (sur le canal du bridge) revalide tout : identifiants
+    (`CEO_REQUEST_ID_PATTERN`), bornes des textes, forme de la décision ; une décision hors schéma
+    devient `failed` / `invalid_decision` (jamais d'exception), une raison inconnue `execution_error`,
+    un message rejoué est ignoré.
+  - _Cas d'usage_ `CeoDelegation` (état observable par tâche : `queued`, `thinking`, `proposal`,
+    `assigning`, `hire`, `failed`, `assigned`) : **une demande à la fois** (file côté navigateur, le
+    bridge répondrait `ceo_busy`) ; équipe lue par `listCeoTeam` à chaque demande ; événements
+    **idempotents par `requestId`** (diffusés à tous les onglets : seul le `requestId` de la demande
+    en cours compte, un doublon ou la demande d'un autre onglet est ignoré) ; liaison perdue =
+    demande en cours et file en `failed` / `not_linked` (le bridge n'en garde rien) ; `accept(taskId,
+consigne?)` (« Modifier » : consigne éditée, vide = sans reformulation) → `assignTaskFromCeo`,
+    refus du serveur gardé dans la proposition ; réglage « Laisser le CEO confier directement »
+    (`CeoAutoAssignSetting`, lu à chaque décision) : la proposition est acceptée seule, **le serveur
+    la valide quand même** (refus : elle reste à confirmer) ; `onOutcome` annonce réponses et
+    affectations à l'interface. `SetCeoAutoAssign` règle le réglage (`PATCH /api/company`).
+  - _« Choisir quelqu'un d'autre »_ et repli manuel : `chooseOther(taskId, agentId)` utilise le seul
+    cas d'usage serveur qui sorte une tâche du bureau du CEO (`assignTaskFromCeo`), avec la
+    justification fixe `USER_CHOICE_REASON` ; le détail de la tâche la reconnaît (`decisionTrace` :
+    « Confiée par vous à … », sans « Pourquoi »). **À faire plus tard** : un champ `source` côté
+    serveur plutôt qu'un texte reconnu.
+  - _Interface_ (`ui/`) : `ceo-view` (fonctions pures : option « Laisser le CEO décider », messages
+    d'échec, ligne d'état de la carte, contenu de la fenêtre, choix manuel, trace de la décision,
+    annonce vocale), `CeoDialog` (fenêtre « Le CEO propose » : maquette 47, focus sur l'étape
+    affichée, région `role="status"` toujours montée, échec en `role="alert"`), carte du tableau
+    (ligne « Le CEO réfléchit… », bouton « Confier au CEO » / « Voir la proposition » / « Que
+    faire ? », décision dans un `<details>`). Une tâche du bureau du CEO n'a ni « Retirer l'agent »
+    ni glisser-déposer. L'option « Laisser le CEO décider » est la première du choix « À qui la
+    confier ? » (elle crée la tâche dans le bureau du CEO, attribuée au CEO). La composition
+    (`src/app/live-work-provider.tsx`, `tasks-window.tsx`) relie canal, session et entreprise ;
+    `app-shell` passe `onOpenShop` pour la suggestion d'embauche.
+  - _Limites_ : l'état des décisions vit dans l'onglet (rechargement : la tâche reste au CEO,
+    « Confier au CEO » redemande) ; une tâche déjà dans un bureau standard ne peut pas être confiée
+    au CEO (le serveur n'a pas de cas d'usage pour la déplacer dans son bureau) ; pas de badge dans
+    la scène (relève de #89) ; la boutique s'ouvre sans filtre sur le rôle suggéré.
 - **Tests du shared kernel** : `pnpm --filter @open-space/shared test` lance `tsc --noEmit` sur les
   tests de types (`*.typetest.ts`, `Expect<Equal<…>>` et `@ts-expect-error`) : `shared` n'a ni
   fonction ni dépendance de test.

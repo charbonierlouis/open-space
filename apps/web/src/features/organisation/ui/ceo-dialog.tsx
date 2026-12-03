@@ -30,10 +30,10 @@ function announcement(view: CeoDialogView): string {
       return `Le CEO propose de confier « ${view.taskTitle} » à ${view.agent?.name ?? "un agent"}. ${view.reason}`;
     case "hire":
       return `${view.message} ${view.reason}`;
-    case "failed":
-      return `Le CEO n'a pas pu décider. ${view.message}`;
     case "assigned":
       return view.message;
+    // L'échec est déjà annoncé par son `role="alert"`.
+    case "failed":
     case "idle":
       return "";
   }
@@ -375,8 +375,10 @@ export function CeoDialog({
     }
   };
 
+  const heading = mode === "pick" && view.kind !== "assigned" ? "Choisir un agent" : view.heading;
+
   return (
-    <SubDialog title={view.heading} onClose={onClose} closeBlocked={pending} width="34rem">
+    <SubDialog title={heading} onClose={onClose} closeBlocked={pending} width="34rem">
       {/* Région vocale toujours montée : l'annonce est lue au changement d'étape. */}
       <p role="status" className="sr-only">
         {announcement(view)}
