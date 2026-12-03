@@ -21,9 +21,10 @@ const isString = (value: unknown): value is string => typeof value === "string";
 
 function toCompany(raw: unknown): CompanyView | null {
   if (!isObject(raw)) return null;
-  const { id, name, claimedLegacy } = raw;
+  const { id, name, claimedLegacy, ceoAutoAssign } = raw;
   if (!isString(id) || !isString(name) || typeof claimedLegacy !== "boolean") return null;
-  return { id, name, claimedLegacy };
+  if (typeof ceoAutoAssign !== "boolean") return null;
+  return { id, name, claimedLegacy, ceoAutoAssign };
 }
 
 /** Adapter du port `CompanyApi` : `GET` / `PATCH /api/company` par `fetch` (même origine). */
@@ -40,12 +41,20 @@ export class HttpCompanyApi implements CompanyApi {
     return ok({ company, outcome: outcome as CompanyOutcome });
   }
 
-  async rename(name: string): Promise<Result<CompanyView, CompanyApiFailure>> {
+  rename(name: string): Promise<Result<CompanyView, CompanyApiFailure>> {
+    return this.patch({ name });
+  }
+
+  setCeoAutoAssign(enabled: boolean): Promise<Result<CompanyView, CompanyApiFailure>> {
+    return this.patch({ ceoAutoAssign: enabled });
+  }
+
+  private async patch(changes: Json): Promise<Result<CompanyView, CompanyApiFailure>> {
     const body = await this.call({
       method: "PATCH",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(changes),
     });
     if (!body.ok) return body;
     const company = isObject(body.value) ? toCompany(body.value.company) : null;
@@ -66,7 +75,7 @@ export class HttpCompanyApi implements CompanyApi {
     const body: unknown = await response.json().catch(() => null);
     if (response.ok) return body === null ? err(UNAVAILABLE) : ok(body);
     if (response.status === 401) return err(UNAUTHENTICATED);
-    if (response.status === 400 || response.status === 404 || response.status === 409) {
+    if ([400, 404, 409, 422].includes(response.status)) {
       const rejection = toRejection(body);
       if (rejection) return err(rejection);
     }

@@ -1,16 +1,17 @@
 import type { Id } from "@open-space/shared/domain";
-import { canAccess, renameCompany, type Company } from "../domain/company";
+import { canAccess, updateCompany, type Company, type CompanyChanges } from "../domain/company";
 import { notFound, unauthenticated, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { CurrentUser } from "./current-user";
 import type { Clock, CompanyUnitOfWork } from "./ports";
 
 /**
- * Cas d'usage : renomme une entreprise (utilisé dès la première connexion pour remplacer le nom par
- * défaut). L'entreprise d'un autre utilisateur est introuvable (`not_found`, jamais un refus : on ne
- * révèle pas qu'elle existe).
+ * Cas d'usage : renomme une entreprise (dès la première connexion, pour remplacer le nom par défaut)
+ * et/ou règle « Laisser le CEO confier directement » (#88), en une seule transaction. L'entreprise
+ * d'un autre utilisateur est introuvable (`not_found`, jamais un refus : on ne révèle pas qu'elle
+ * existe).
  */
-export class RenameCompany {
+export class UpdateCompany {
   constructor(
     private readonly companies: CompanyUnitOfWork,
     private readonly clock: Clock,
@@ -19,7 +20,7 @@ export class RenameCompany {
   execute(
     user: CurrentUser | null,
     companyId: Id,
-    name: string,
+    changes: CompanyChanges,
   ): Promise<Result<Company, OrganisationError>> {
     if (user === null) return Promise.resolve(unauthenticated());
     return this.companies.run(async ({ companies }) => {
@@ -27,10 +28,10 @@ export class RenameCompany {
       if (!company || !canAccess(company, user.userId)) {
         return notFound("Entreprise introuvable.");
       }
-      const renamed = renameCompany(company, name, this.clock.now());
-      if (!renamed.ok) return renamed;
-      await companies.save(renamed.value);
-      return ok(renamed.value);
+      const updated = updateCompany(company, changes, this.clock.now());
+      if (!updated.ok) return updated;
+      await companies.save(updated.value);
+      return ok(updated.value);
     });
   }
 }

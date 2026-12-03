@@ -59,7 +59,7 @@ describe("UpdateCompany : renommer", () => {
     const { companies, rename } = await setup();
     companies.put(createLegacyCompany({ id: "legacy", now: 1 }));
     for (const id of ["inconnue", "legacy"]) {
-      expect(await rename.execute({ userId: "user-a" }, id, "X")).toMatchObject({
+      expect(await rename.execute({ userId: "user-a" }, id, { name: "X" })).toMatchObject({
         ok: false,
         error: { code: "not_found" },
       });
@@ -68,7 +68,7 @@ describe("UpdateCompany : renommer", () => {
 
   it("refuse une requête sans utilisateur", async () => {
     const { companyId, rename } = await setup();
-    expect(await rename.execute(null, companyId, "X")).toMatchObject({
+    expect(await rename.execute(null, companyId, { name: "X" })).toMatchObject({
       ok: false,
       error: { code: "unauthenticated" },
     });

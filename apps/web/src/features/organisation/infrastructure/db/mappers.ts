@@ -99,6 +99,7 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   feedback: row.feedback,
   reviewedResult: row.reviewedResult,
   reviewedResultTruncated: row.reviewedResultTruncated,
+  ceoDecision: row.ceoDecision,
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -148,6 +149,7 @@ export const toCompany = (row: Row<typeof companies> & { companyId?: never }): C
   name: row.name,
   ownerUserId: row.ownerUserId,
   claimedLegacy: row.claimedLegacy,
+  ceoAutoAssign: row.ceoAutoAssign,
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });

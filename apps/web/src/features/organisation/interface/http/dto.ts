@@ -30,6 +30,7 @@ export const companyDto = (company: Company) => ({
   id: company.id,
   name: company.name,
   claimedLegacy: company.claimedLegacy,
+  ceoAutoAssign: company.ceoAutoAssign,
   createdAt: company.createdAt,
   updatedAt: company.updatedAt,
 });
@@ -63,6 +64,7 @@ export const taskDto = (task: Task) => ({
   feedback: task.feedback,
   reviewedResult: task.reviewedResult,
   reviewedResultTruncated: task.reviewedResultTruncated,
+  ceoDecision: task.ceoDecision,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });

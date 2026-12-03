@@ -28,11 +28,11 @@ import type {
   OrganisationStore,
   OrganisationUnitOfWork,
 } from "../../application/ports";
-import { RenameCompany } from "../../application/rename-company";
 import { ResolveCompany, type ResolveCompanyPolicy } from "../../application/resolve-company";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { ReviseAgent } from "../../application/revise-agent";
 import { ReviseTask } from "../../application/revise-task";
+import { UpdateCompany } from "../../application/update-company";
 import { UpdateAgent } from "../../application/update-agent";
 import { UpdateOffice } from "../../application/update-office";
 import { UpdateTask } from "../../application/update-task";
@@ -66,7 +66,7 @@ export interface OrganisationHttpDeps {
   /** Valeurs secrètes de l'environnement, masquées des journaux (voir `redact.ts`). */
   readonly secrets: readonly string[];
   readonly resolveCompany: ResolveCompany;
-  readonly renameCompany: RenameCompany;
+  readonly updateCompany: UpdateCompany;
   /** Cas d'usage liés à l'entreprise : tout ce qu'ils lisent ou écrivent lui appartient. */
   forCompany(companyId: Id): OrganisationUseCases;
 }
@@ -120,7 +120,7 @@ export function createOrganisationHttpDeps(
     rateLimits: options.rateLimits ?? RATE_LIMITS,
     secrets: options.secrets ?? [],
     resolveCompany: new ResolveCompany(companies, ids, clock, policy),
-    renameCompany: new RenameCompany(companies, clock),
+    updateCompany: new UpdateCompany(companies, clock),
     forCompany: (companyId) => createUseCases(store.forCompany(companyId), ids, clock),
   };
 }

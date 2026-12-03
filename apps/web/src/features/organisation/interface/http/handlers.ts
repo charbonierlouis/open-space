@@ -155,13 +155,17 @@ export const getCompany = (request: Request, deps: OrganisationHttpDeps) =>
     }),
   );
 
-/** `PATCH /api/company` : renomme l'entreprise courante (le propriétaire est celui de la session). */
-export const renameCompany = (request: Request, deps: OrganisationHttpDeps) =>
+/**
+ * `PATCH /api/company` : renomme l'entreprise courante (`name`) et/ou règle « Laisser le CEO
+ * confier directement » (`ceoAutoAssign`, #88), au moins un champ. Le propriétaire est celui de la
+ * session ; tout ou rien.
+ */
+export const updateCompany = (request: Request, deps: OrganisationHttpDeps) =>
   handle(request, deps, async (_cases, { user, resolved }) => {
     const body = await validateBody(request, companyUpdateSchema);
     if (!body.ok) return body.response;
-    const renamed = await deps.renameCompany.execute(user, resolved.company.id, body.value.name);
-    return respond(renamed, (company) => jsonResponse(200, { company: companyDto(company) }));
+    const updated = await deps.updateCompany.execute(user, resolved.company.id, body.value);
+    return respond(updated, (company) => jsonResponse(200, { company: companyDto(company) }));
   });
 
 // --- Bureaux -------------------------------------------------------------------------------------

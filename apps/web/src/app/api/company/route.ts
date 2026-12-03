@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { getOrganisationDeps } from "@/features/organisation/interface/http/compose-organisation";
-import { getCompany, renameCompany } from "@/features/organisation/interface/http/handlers";
+import { getCompany, updateCompany } from "@/features/organisation/interface/http/handlers";
 
 export async function GET(request: Request) {
   await connection();
@@ -8,5 +8,5 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  return renameCompany(request, getOrganisationDeps());
+  return updateCompany(request, getOrganisationDeps());
 }

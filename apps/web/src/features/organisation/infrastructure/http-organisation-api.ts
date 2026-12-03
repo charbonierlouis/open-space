@@ -22,7 +22,14 @@ import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
-import type { AliveSession, TaskDraft, TaskFailure, TaskStatus, TaskView } from "../domain/task";
+import type {
+  AliveSession,
+  TaskCeoDecision,
+  TaskDraft,
+  TaskFailure,
+  TaskStatus,
+  TaskView,
+} from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Sous-ensemble de `fetch` utilisé ici (injectable dans les tests). */
@@ -187,6 +194,15 @@ function toFailure(raw: unknown): TaskFailure | undefined {
   return undefined;
 }
 
+/** Décision du CEO d'une tâche (#88) ; `undefined` si la forme est invalide. */
+function toCeoDecision(raw: unknown): TaskCeoDecision | undefined {
+  if (!isObject(raw)) return undefined;
+  const { agentId, reason, reformulatedPrompt, decidedAt } = raw;
+  if (!isString(agentId) || !isString(reason) || !isNumber(decidedAt)) return undefined;
+  if (reformulatedPrompt !== null && !isString(reformulatedPrompt)) return undefined;
+  return { agentId, reason, reformulatedPrompt, decidedAt };
+}
+
 /** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
 function toTask(raw: unknown): TaskView | null {
   if (!isObject(raw)) return null;
@@ -202,6 +218,8 @@ function toTask(raw: unknown): TaskView | null {
   if (typeof raw.resultTruncated !== "boolean") return null;
   if (typeof raw.reviewedResultTruncated !== "boolean") return null;
   if (!isNumber(raw.createdAt) || !isNumber(raw.updatedAt)) return null;
+  const ceoDecision = raw.ceoDecision === null ? null : toCeoDecision(raw.ceoDecision);
+  if (ceoDecision === undefined) return null;
   const failure = raw.failure === null ? null : toFailure(raw.failure);
   const usage = raw.usage === null ? null : toUsage(raw.usage);
   if (failure === undefined || (raw.usage !== null && usage === null)) return null;
@@ -219,6 +237,7 @@ function toTask(raw: unknown): TaskView | null {
     feedback,
     reviewedResult,
     reviewedResultTruncated: raw.reviewedResultTruncated,
+    ceoDecision,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };

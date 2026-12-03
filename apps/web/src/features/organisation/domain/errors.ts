@@ -18,7 +18,8 @@ export type ConflictCode =
   | "ceo_office_locked"
   | "ceo_office_no_hiring"
   | "ceo_office_exists"
-  | "ceo_locked";
+  | "ceo_locked"
+  | "task_not_with_ceo";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
 export type OrganisationError =

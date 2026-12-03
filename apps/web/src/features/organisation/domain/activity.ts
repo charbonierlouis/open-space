@@ -11,6 +11,7 @@ export type ActivityKind =
   | "task.created"
   | "task.assigned"
   | "task.unassigned"
+  | "task.delegated"
   | "task.started"
   | "task.completed"
   | "task.failed"
@@ -45,6 +46,7 @@ const LABELS: Record<ActivityKind, string> = {
   "task.created": "Tâche créée",
   "task.assigned": "Tâche affectée",
   "task.unassigned": "Tâche désaffectée",
+  "task.delegated": "Tâche confiée par le CEO",
   "task.started": "Tâche démarrée",
   "task.completed": "Tâche terminée",
   "task.failed": "Tâche en échec",

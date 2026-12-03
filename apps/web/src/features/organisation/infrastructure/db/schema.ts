@@ -19,7 +19,7 @@ import {
 import { AMBIANCES } from "../../domain/ambiance";
 import { SPEEDS } from "../../domain/custom-profile";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
-import type { TaskFailure } from "../../domain/task";
+import type { TaskCeoDecision, TaskFailure } from "../../domain/task";
 
 // Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
 // contraintes SQL ne sont qu'un filet : les invariants vivent dans le domaine. Clés `uuid` fournies
@@ -40,6 +40,8 @@ export const companies = pgTable(
     name: text("name").notNull(),
     ownerUserId: text("owner_user_id"),
     claimedLegacy: boolean("claimed_legacy").notNull().default(false),
+    // « Laisser le CEO confier directement » (#88) : désactivé par défaut.
+    ceoAutoAssign: boolean("ceo_auto_assign").notNull().default(false),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -191,6 +193,8 @@ export const tasks = pgTable(
     // Résultat que ce retour commente (copié au rework, car `result` est effacé au démarrage) ; nul sans retour.
     reviewedResult: text("reviewed_result"),
     reviewedResultTruncated: boolean("reviewed_result_truncated").notNull().default(false),
+    // Décision du CEO qui a confié la tâche à son agent (#88) ; nul si elle n'est pas passée par lui.
+    ceoDecision: jsonb("ceo_decision").$type<TaskCeoDecision>(),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },

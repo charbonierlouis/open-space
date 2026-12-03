@@ -64,6 +64,13 @@
       "when": 1796252680489,
       "tag": "0008_ceo_office_and_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796287786752,
+      "tag": "0009_ceo_decision_and_auto_assign",
+      "breakpoints": true
     }
   ]
 }

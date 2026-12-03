@@ -37,8 +37,14 @@ export const officeUpdateSchema = z
 
 // --- Entreprise ----------------------------------------------------------------------------------
 
-/** Longueur et contenu du nom : règles du domaine (`renameCompany`). */
-export const companyUpdateSchema = z.strictObject({ name: z.string() });
+/**
+ * Longueur et contenu du nom : règles du domaine (`updateCompany`). `ceoAutoAssign` : « Laisser le
+ * CEO confier directement » (#88).
+ */
+export const companyUpdateSchema = z
+  .strictObject({ name: z.string(), ceoAutoAssign: z.boolean() })
+  .partial()
+  .refine(nonEmpty, NON_EMPTY);
 
 // --- Agents --------------------------------------------------------------------------------------
 
