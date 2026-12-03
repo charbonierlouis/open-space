@@ -379,6 +379,70 @@ describe("CeoDelegation (décision du CEO côté navigateur)", () => {
     });
   });
 
+  describe("résultats annoncés à l'interface (onOutcome)", () => {
+    it("annonce une réponse : proposition, embauche, échec", async () => {
+      const outcomes: string[] = [];
+      delegation.onOutcome((outcome) => outcomes.push(`${outcome.type}:${outcome.entry.phase}`));
+      delegation.request(brief("t1"));
+      delegation.request(brief("t2"));
+      await flush();
+      decided(1, "t1");
+      await flush();
+      link.emit({
+        type: "failed",
+        requestId: "req-2",
+        taskId: "t2",
+        reason: "timeout",
+        message: "",
+      });
+      expect(outcomes).toEqual(["answered:proposal", "answered:failed"]);
+    });
+
+    it("annonce la liaison perdue pour chaque demande abandonnée", async () => {
+      const outcomes: string[] = [];
+      delegation.onOutcome((outcome) =>
+        outcomes.push(`${outcome.entry.taskId}:${outcome.entry.phase}`),
+      );
+      delegation.request(brief("t1"));
+      delegation.request(brief("t2"));
+      await flush();
+      link.emit({ type: "unlinked" });
+      expect(outcomes).toEqual(["t1:failed", "t2:failed"]);
+    });
+
+    it("annonce une tâche confiée, avec ou sans confirmation", async () => {
+      const outcomes: string[] = [];
+      delegation.onOutcome((outcome) =>
+        outcomes.push(
+          outcome.type === "assigned" ? `assigned:${outcome.entry.auto}` : outcome.type,
+        ),
+      );
+      delegation.request(brief("t1"));
+      await flush();
+      decided(1, "t1");
+      await delegation.accept("t1");
+      await delegation.chooseOther("t2", "boris");
+      auto = true;
+      delegation.request(brief("t1"));
+      await flush();
+      decided(2, "t1");
+      await flush();
+      expect(outcomes).toEqual(["answered", "assigned:false", "answered", "assigned:true"]);
+    });
+
+    it("ne signale rien pour un événement ignoré, et l'arrêt d'écoute fonctionne", async () => {
+      const outcomes: unknown[] = [];
+      const off = delegation.onOutcome((outcome) => outcomes.push(outcome));
+      decided(9, "t1");
+      expect(outcomes).toEqual([]);
+      off();
+      delegation.request(brief("t1"));
+      await flush();
+      decided(1, "t1");
+      expect(outcomes).toEqual([]);
+    });
+  });
+
   describe("fermer, observer", () => {
     it("« Fermer » retire l'entrée ; une réponse tardive d'une demande abandonnée libère la file", async () => {
       delegation.request(brief("t1"));

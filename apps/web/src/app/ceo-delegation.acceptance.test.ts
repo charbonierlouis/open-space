@@ -63,7 +63,7 @@ describe("répartition par le CEO : du clic à l'affectation (faux transport, fa
       model: "",
       team: [{ agentId: "camille", name: "Camille", officeName: "Studio Web" }],
     });
-    const requestId = (sent[0] as { requestId: string }).requestId;
+    const requestId = (sent[0] as unknown as { requestId: string }).requestId;
 
     pc.transport.last.receiveMessage({ type: "ceo.thinking", requestId, taskId: "t1" });
     expect(pc.delegation.getState().requests.t1?.phase).toBe("thinking");
@@ -85,8 +85,9 @@ describe("répartition par le CEO : du clic à l'affectation (faux transport, fa
     const pc = setup(true);
     pc.delegation.request(brief);
     await flush();
-    const requestId = (pc.forwarded().find((m) => m.type === "ceo.decide") as { requestId: string })
-      .requestId;
+    const requestId = (
+      pc.forwarded().find((m) => m.type === "ceo.decide") as unknown as { requestId: string }
+    ).requestId;
     pc.transport.last.receiveMessage({
       type: "ceo.decided",
       requestId,
@@ -102,8 +103,9 @@ describe("répartition par le CEO : du clic à l'affectation (faux transport, fa
     const pc = setup();
     pc.delegation.request(brief);
     await flush();
-    const requestId = (pc.forwarded().find((m) => m.type === "ceo.decide") as { requestId: string })
-      .requestId;
+    const requestId = (
+      pc.forwarded().find((m) => m.type === "ceo.decide") as unknown as { requestId: string }
+    ).requestId;
     pc.transport.last.receiveMessage({
       type: "ceo.decided",
       requestId,
