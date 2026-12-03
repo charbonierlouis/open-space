@@ -9,6 +9,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
+import { INHERIT_TOOL_ACCESS, type ToolAccess } from "./tool-access";
 
 export const MAX_PROMPT_LENGTH = 20_000;
 const MAX_TOOLS = 64;
@@ -22,6 +23,8 @@ export type AgentKind = "hired" | "ceo";
 export type Agent = Readonly<Omit<SharedAgent, "allowedTools">> & {
   readonly allowedTools: readonly string[];
   readonly kind: AgentKind;
+  /** Outils de l'agent (#116) : tous ceux de son bureau (`inherit`) ou une sélection incluse. */
+  readonly toolAccess: ToolAccess;
 } & Timestamps;
 
 /** Configuration d'un agent (tout sauf l'identité et le bureau). */
@@ -230,6 +233,7 @@ export function hireAgent(
     kind: "hired",
     ...(config.value as Config),
     officeId: office?.id ?? null,
+    toolAccess: INHERIT_TOOL_ACCESS,
     createdAt: now,
     updatedAt: now,
   });
@@ -264,4 +268,18 @@ export function moveAgent(
     if (!open.ok) return open;
   }
   return ok({ ...agent, officeId: office?.id ?? null, updatedAt: now });
+}
+
+/**
+ * Définit l'accès aux outils de l'agent (#116). L'inclusion dans les outils de son bureau est
+ * vérifiée par le cas d'usage ; le CEO n'a aucun outil.
+ */
+export function setAgentToolAccess(
+  agent: Agent,
+  toolAccess: ToolAccess,
+  now: number,
+): Result<Agent, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
+  return ok({ ...agent, toolAccess, updatedAt: now });
 }

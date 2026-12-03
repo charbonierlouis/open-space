@@ -6,11 +6,13 @@ import { isRunActive, type WorkflowRun } from "@/features/organisation/domain/wo
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
+import type { ToolRef } from "@/features/organisation/domain/tool";
 import {
   CeoOfficeExistsError,
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
+  type CompanyToolRepository,
   type CustomProfileRepository,
   type WorkflowRepository,
   type WorkflowRunRepository,
@@ -28,6 +30,7 @@ interface State {
   workflows: Map<Id, Workflow>;
   workflowRuns: Map<Id, WorkflowRun>;
   tasks: Map<Id, Task>;
+  tools: Map<string, ToolRef>;
   activity: ActivityEntry[];
 }
 
@@ -37,6 +40,9 @@ type Write = (state: State) => void;
 const byCreation = <T extends { createdAt: number }>(items: Iterable<T>): T[] =>
   [...items].sort((a, b) => a.createdAt - b.createdAt);
 
+const byId = (tools: Iterable<ToolRef>): ToolRef[] =>
+  [...tools].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
 const emptyState = (): State => ({
   offices: new Map(),
   agents: new Map(),
@@ -44,6 +50,7 @@ const emptyState = (): State => ({
   workflows: new Map(),
   workflowRuns: new Map(),
   tasks: new Map(),
+  tools: new Map(),
   activity: [],
 });
 
@@ -133,6 +140,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     workflows: Workflow[];
     workflowRuns: WorkflowRun[];
     tasks: Task[];
+    tools: ToolRef[];
     activity: ActivityEntry[];
   } {
     const committed = this.store.state(this.companyId);
@@ -143,6 +151,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
       workflows: byCreation(committed.workflows.values()),
       workflowRuns: byCreation(committed.workflowRuns.values()),
       tasks: [...committed.tasks.values()],
+      tools: byId(committed.tools.values()),
       activity: [...committed.activity],
     };
   }
@@ -166,6 +175,7 @@ class Session {
       workflowRuns: this.workflowRunRepository(),
       tasks: this.taskRepository(),
       activity: this.activityRepository(),
+      tools: this.toolRepository(),
     };
   }
 
@@ -367,6 +377,16 @@ class Session {
             if (run.taskId === id) s.workflowRuns.delete(run.id);
           }
         }),
+    };
+  }
+
+  private toolRepository(): CompanyToolRepository {
+    return {
+      get: async (id) => this.view().tools.get(id) ?? null,
+      list: async () => byId(this.view().tools.values()),
+      save: async (tool) => this.write((s) => void s.tools.set(tool.id, tool)),
+      delete: async (id) => this.write((s) => void s.tools.delete(id)),
+      lockChanges: () => this.lock("tool-changes", "*"),
     };
   }
 

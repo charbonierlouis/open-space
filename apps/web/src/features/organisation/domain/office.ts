@@ -9,6 +9,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { chooseSlot, floorSlot, type FloorSlot } from "./floor-slot";
 import { err, ok, type Result } from "./result";
+import { INHERIT_TOOL_ACCESS, type ToolAccess } from "./tool-access";
 import { normalizeWorkingDirectory } from "./working-directory";
 
 /** Places d'un bureau : alias des bornes du shared kernel (aussi importées par `office-scene`). */
@@ -27,6 +28,8 @@ export type Office = Readonly<SharedOffice> &
     readonly kind: OfficeKind;
     readonly slot: FloorSlot;
     readonly ambiance: Ambiance;
+    /** Outils du bureau (#116) : tous ceux de l'entreprise (`inherit`) ou une sélection incluse. */
+    readonly toolAccess: ToolAccess;
   };
 
 /**
@@ -187,6 +190,7 @@ export function openOffice(
     ...(required as Omit<Fields, "ambiance">),
     slot: slot.value,
     ambiance,
+    toolAccess: INHERIT_TOOL_ACCESS,
     createdAt: now,
     updatedAt: now,
   });
@@ -203,4 +207,18 @@ export function updateOffice(
   const fields = validateFields(changes);
   if (!fields.ok) return err(fields.error);
   return ok({ ...office, ...fields.value, updatedAt: now });
+}
+
+/**
+ * Définit l'accès aux outils du bureau (#116). L'inclusion dans les outils de l'entreprise et la
+ * cascade vers les agents sont vérifiées par le cas d'usage ; le bureau du CEO n'a aucun outil.
+ */
+export function setOfficeToolAccess(
+  office: Office,
+  toolAccess: ToolAccess,
+  now: number,
+): Result<Office, OrganisationError> {
+  const editable = ensureOfficeNotCeo(office);
+  if (!editable.ok) return editable;
+  return ok({ ...office, toolAccess, updatedAt: now });
 }

@@ -179,7 +179,28 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     });
   }
 
+  /**
+   * Envoie `task.assign`, champ par champ : le message du protocole ne change pas (#117). Les outils
+   * effectifs de l'affectation (`assignment.tools`) servent au navigateur et ne partent PAS vers le
+   * bridge (un spread de l'affectation les y ferait fuiter, avec tout futur champ).
+   */
   launch(assignment: TaskAssignment): boolean {
-    return this.channel.post({ type: "task.assign", ...assignment });
+    const { taskId, attemptId, agent, workingDirectory, prompt, stepKind } = assignment;
+    return this.channel.post({
+      type: "task.assign",
+      taskId,
+      attemptId,
+      agent: {
+        id: agent.id,
+        name: agent.name,
+        systemPrompt: agent.systemPrompt,
+        allowedTools: [...agent.allowedTools],
+        toolApproval: agent.toolApproval,
+        model: agent.model,
+      },
+      workingDirectory,
+      prompt,
+      ...(stepKind !== undefined && { stepKind }),
+    });
   }
 }

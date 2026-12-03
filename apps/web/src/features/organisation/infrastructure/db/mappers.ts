@@ -6,10 +6,13 @@ import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
+import { TOOL_KINDS, TOOL_TRANSPORTS, type ToolRef } from "../../domain/tool";
+import type { ToolAccess } from "../../domain/tool-access";
 import type {
   activityEntries,
   agents,
   companies,
+  companyTools,
   customProfiles,
   offices,
   tasks,
@@ -40,6 +43,30 @@ function toKind<T extends string>(raw: string, allowed: readonly T[], what: stri
   return kind;
 }
 
+/** Accès lu en base (jsonb) : une autre forme est un défaut de données, jamais un accès « par défaut ». */
+function toToolAccess(raw: unknown): ToolAccess {
+  const value = raw as { mode?: unknown; toolIds?: unknown } | null;
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (value.mode === "inherit" && keys.length === 1) return { mode: "inherit" };
+    if (
+      value.mode === "explicit" &&
+      keys.length === 2 &&
+      Array.isArray(value.toolIds) &&
+      value.toolIds.every((id): id is string => typeof id === "string")
+    ) {
+      return { mode: "explicit", toolIds: [...value.toolIds] };
+    }
+  }
+  throw new Error(`Accès aux outils illisible en base : ${JSON.stringify(raw)}.`);
+}
+
+/** Copie d'écriture : la ligne ne partage pas la liste d'identifiants de l'entité. */
+const fromToolAccess = (access: ToolAccess): ToolAccess =>
+  access.mode === "inherit"
+    ? { mode: "inherit" }
+    : { mode: "explicit", toolIds: [...access.toolIds] };
+
 export const toOffice = (row: Row<typeof offices>): Office => ({
   id: row.id,
   kind: toKind(row.kind, ["standard", "ceo"], "bureau"),
@@ -48,6 +75,7 @@ export const toOffice = (row: Row<typeof offices>): Office => ({
   seats: row.seats,
   slot: { x: row.slotX, y: row.slotY },
   ambiance: toAmbiance(row.ambiance),
+  toolAccess: toToolAccess(row.toolAccess),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -61,6 +89,7 @@ export const fromOffice = (office: Office): Row<typeof offices> => ({
   slotX: office.slot.x,
   slotY: office.slot.y,
   ambiance: office.ambiance,
+  toolAccess: fromToolAccess(office.toolAccess),
   createdAt: date(office.createdAt),
   updatedAt: date(office.updatedAt),
 });
@@ -76,6 +105,7 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
   model: row.model,
   officeId: row.officeId,
   appearance: row.appearance,
+  toolAccess: toToolAccess(row.toolAccess),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -83,6 +113,7 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
 export const fromAgent = (agent: Agent): Row<typeof agents> => ({
   ...agent,
   allowedTools: [...agent.allowedTools],
+  toolAccess: fromToolAccess(agent.toolAccess),
   createdAt: date(agent.createdAt),
   updatedAt: date(agent.updatedAt),
 });
@@ -238,4 +269,27 @@ export const fromCompany = (company: Company): Row<typeof companies> => ({
   ...company,
   createdAt: date(company.createdAt),
   updatedAt: date(company.updatedAt),
+});
+
+/** Ligne d'outil sans `company_id` : colonnes vides = champ absent (jamais `null` dans l'entité). */
+export const toTool = (row: Row<typeof companyTools>): ToolRef => ({
+  id: row.id,
+  kind: toKind(row.kind, TOOL_KINDS, "outil"),
+  name: row.name,
+  ...(row.transport !== null && {
+    transport: toKind(row.transport, TOOL_TRANSPORTS, "transport d'outil"),
+  }),
+  ...(row.url !== null && { url: row.url }),
+  ...(row.command !== null && { command: row.command }),
+  ...(row.path !== null && { path: row.path }),
+});
+
+export const fromTool = (tool: ToolRef): Row<typeof companyTools> => ({
+  id: tool.id,
+  kind: tool.kind,
+  name: tool.name,
+  transport: tool.transport ?? null,
+  url: tool.url ?? null,
+  command: tool.command ?? null,
+  path: tool.path ?? null,
 });

@@ -5,6 +5,7 @@ import type { OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
 import { stepPrompt } from "./step-prompt";
+import { copyTool, type ToolRef } from "./tool";
 import { MAX_TASK_FEEDBACK_LENGTH, validateUsage, type Task } from "./task";
 import type { TaskLifecycleEvent } from "./task-lifecycle";
 import {
@@ -170,6 +171,7 @@ export function stepAssignment(
   office: Pick<Office, "workingDirectory">,
   attemptId: string,
   run: WorkflowRun,
+  tools: readonly ToolRef[],
 ): TaskAssignment {
   const step = currentStep(run);
   return {
@@ -191,5 +193,6 @@ export function stepAssignment(
       koComment: run.pendingKoComment,
     }),
     stepKind: step.type,
+    tools: tools.map(copyTool),
   };
 }

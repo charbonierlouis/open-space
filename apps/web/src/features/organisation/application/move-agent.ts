@@ -4,11 +4,14 @@ import { moveAgent, type Agent } from "../domain/agent";
 import { notFound, unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { ensureAgentIdle, ensureSeatAvailable } from "../domain/staffing";
+import { narrowToolAccess, resolveToolIds } from "../domain/tool-access";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
 /**
  * Cas d'usage : déplacer un agent vers un bureau (ou aucun). Verrous : bureau cible, puis agent.
+ *
+ * Accès aux outils : la sélection explicite de l'agent est intersectée avec celle du nouveau bureau.
  *
  * Journal : une entrée `agent.moved` par bureau concerné, pour que le déplacement apparaisse dans
  * l'historique des deux : le départ (rattaché au bureau source, avec la destination en détail) à
@@ -47,7 +50,13 @@ export class MoveAgent {
       if (!seat.ok) return seat;
     }
     const source = agent.officeId === null ? null : await tx.offices.get(agent.officeId);
-    await tx.agents.save(moved.value);
+    // Accès aux outils (#116) : une sélection explicite est intersectée avec ce que permet le nouveau
+    // bureau (l'entreprise, sans bureau) : l'inclusion reste vraie, et le déplacement n'est jamais
+    // refusé pour cette raison. Un agent en `inherit` suit son nouveau bureau.
+    const companyIds = (await tx.tools.list()).map((tool) => tool.id);
+    const permitted = office ? resolveToolIds(office.toolAccess, companyIds) : companyIds;
+    const toolAccess = narrowToolAccess(moved.value.toolAccess, permitted);
+    await tx.agents.save({ ...moved.value, toolAccess });
     if (source) {
       const to = office ? `vers « ${office.name} »` : "vers aucun bureau";
       await recordActivity(tx, this.ids, agentActivity("agent.moved", agent, now, to));
@@ -57,6 +66,6 @@ export class MoveAgent {
       const at = source ? now + 1 : now;
       await recordActivity(tx, this.ids, agentActivity("agent.moved", moved.value, at, from));
     }
-    return ok(moved.value);
+    return ok({ ...moved.value, toolAccess });
   }
 }

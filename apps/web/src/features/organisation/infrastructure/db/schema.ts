@@ -19,6 +19,8 @@ import {
 import { AMBIANCES } from "../../domain/ambiance";
 import { SPEEDS } from "../../domain/custom-profile";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
+import { TOOL_KINDS, TOOL_TRANSPORTS } from "../../domain/tool";
+import type { ToolAccess } from "../../domain/tool-access";
 import type { WorkflowStep } from "../../domain/workflow";
 import type { StepRecord } from "../../domain/workflow-run";
 import type { CeoDecisionSource, TaskCeoDecision, TaskFailure } from "../../domain/task";
@@ -68,6 +70,13 @@ const companyId = () =>
     .notNull()
     .references(() => companies.id, { onDelete: "restrict" });
 
+/**
+ * Accès aux outils (#116) : `{ "mode": "inherit" }` ou `{ "mode": "explicit", "toolIds": [...] }`.
+ * Par défaut `inherit` : les lignes existantes héritent de tout, ce qui ne change rien.
+ */
+const toolAccess = () =>
+  jsonb("tool_access").$type<ToolAccess>().notNull().default({ mode: "inherit" });
+
 export const offices = pgTable(
   "offices",
   {
@@ -82,6 +91,8 @@ export const offices = pgTable(
     slotX: integer("slot_x").notNull(),
     slotY: integer("slot_y").notNull(),
     ambiance: text("ambiance").notNull(),
+    // Accès aux outils de l'entreprise (#116) : identifiants seulement, jamais de copie d'outil.
+    toolAccess: toolAccess(),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -124,6 +135,7 @@ export const agents = pgTable(
     model: text("model").notNull(),
     appearance: jsonb("appearance").$type<{ color: string }>().notNull(),
     officeId: uuid("office_id"),
+    toolAccess: toolAccess(),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -147,6 +159,39 @@ export const agents = pgTable(
     check(
       "agents_tool_approval_check",
       sql`${table.toolApproval} IN ('ask_always', 'auto_read_only')`,
+    ),
+  ],
+);
+
+/**
+ * Outils de l'entreprise (#116) : connecteurs (serveurs MCP), plugins locaux et navigateur. AUCUN champ
+ * secret (ni jeton, ni clé, ni en-tête, ni variable d'environnement) : un connecteur ne porte que sa
+ * commande (`stdio`), son URL (`http` / `sse`) ou le chemin du plugin ; les secrets restent sur
+ * l'ordinateur de l'utilisateur. Identifiant : slug, unique par entreprise (clé composite). Les
+ * accès des bureaux et des agents citent ces identifiants dans leur colonne `tool_access` (sans clé
+ * étrangère : `RemoveCompanyTool` les retire dans la même transaction).
+ */
+export const companyTools = pgTable(
+  "company_tools",
+  {
+    companyId: companyId(),
+    id: text("id").notNull(),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    transport: text("transport"),
+    url: text("url"),
+    command: text("command"),
+    path: text("path"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.companyId, table.id] }),
+    check(
+      "company_tools_kind_check",
+      sql`${table.kind} IN (${sql.raw(TOOL_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "company_tools_transport_check",
+      sql`${table.transport} IS NULL OR ${table.transport} IN (${sql.raw(TOOL_TRANSPORTS.map((transport) => `'${transport}'`).join(", "))})`,
     ),
   ],
 );

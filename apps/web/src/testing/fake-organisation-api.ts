@@ -1,3 +1,4 @@
+import { INHERIT_TOOL_ACCESS } from "@/features/organisation/domain/tool-access";
 import { toTaskView } from "./to-task-view";
 import type {
   AgentRevisionRequest,
@@ -210,6 +211,7 @@ export class FakeOrganisationApi implements OrganisationApi {
       ...fields,
       slot: slot.value,
       ambiance: ambiance !== undefined && isAmbiance(ambiance) ? ambiance : DEFAULT_AMBIANCE,
+      toolAccess: INHERIT_TOOL_ACCESS,
       createdAt: 1,
       updatedAt: 1,
     };
@@ -286,6 +288,7 @@ export class FakeOrganisationApi implements OrganisationApi {
       allowedTools: [...request.allowedTools],
       id: `agent-${this.agents.length + 1}`,
       kind: "hired",
+      toolAccess: INHERIT_TOOL_ACCESS,
       createdAt: 1,
       updatedAt: 1,
     };

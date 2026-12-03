@@ -18,6 +18,7 @@ import {
   profileDto,
   slotDto,
   taskDto,
+  toolDto,
   workflowDto,
   workflowRunDto,
 } from "./dto";
@@ -47,12 +48,15 @@ import {
   officeCreateSchema,
   officeUpdateSchema,
   parseId,
+  parseToolId,
   parseWorkflowId,
   reconcileSchema,
   taskCreateSchema,
   taskTransitionSchema,
   taskUpdateSchema,
   tasksQuerySchema,
+  toolAccessSchema,
+  toolCreateSchema,
   workflowCreateSchema,
   workflowDuplicateSchema,
   workflowRunCommandSchema,
@@ -141,6 +145,12 @@ const pathId = (value: string): Outcome<Id> => {
   return id ? { ok: true, value: id } : { ok: false, response: notFound() };
 };
 
+/** Identifiant d'un outil : un slug, sinon 404. */
+const toolPathId = (value: string): Outcome<string> => {
+  const id = parseToolId(value);
+  return id ? { ok: true, value: id } : { ok: false, response: notFound() };
+};
+
 /** Identifiant d'un workflow : UUID de l'entreprise ou identifiant d'un workflow par défaut. */
 const workflowPathId = (value: string): Outcome<Id> => {
   const id = parseWorkflowId(value);
@@ -215,6 +225,97 @@ export const applyCompanyTemplate = (request: Request, deps: OrganisationHttpDep
     },
     "creation",
   );
+
+// --- Outils de l'entreprise (#116) ----------------------------------------------------------------
+
+/** `GET /api/company/tools` : les outils de l'entreprise (connecteurs, plugins, navigateur), sans secret. */
+export const listCompanyTools = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listCompanyTools.execute(), (tools) =>
+      jsonResponse(200, { tools: tools.map(toolDto) }),
+    ),
+  );
+
+/**
+ * `POST /api/company/tools` : ajoute un outil (201). 400 si le corps porte un champ en trop (aucun
+ * champ secret n'existe), 422 si une règle est violée (URL avec identifiants, commande avec jeton…),
+ * 409 si l'identifiant existe déjà.
+ */
+export const addCompanyTool = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, toolCreateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.addCompanyTool.execute(body.value), (tool) =>
+        created(`/api/company/tools/${tool.id}`, { tool: toolDto(tool) }),
+      );
+    },
+    "creation",
+  );
+
+/** `DELETE /api/company/tools/:id` : retire l'outil, et de la sélection des bureaux et agents (204). */
+export const removeCompanyTool = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { toolId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = toolPathId(params.toolId);
+    if (!id.ok) return id.response;
+    return respond(await cases.removeCompanyTool.execute(id.value), noContent);
+  });
+
+/**
+ * `PUT /api/offices/:id/tools` `{ mode: "inherit" }` ou `{ mode: "explicit", toolIds }` : accès du
+ * bureau. 422 si la sélection n'est pas incluse dans les outils de l'entreprise ; la réduire retire
+ * les outils perdus des agents `explicit` du bureau.
+ */
+export const setOfficeToolAccess = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.officeId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, toolAccessSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.setOfficeToolAccess.execute(id.value, body.value), (office) =>
+      jsonResponse(200, { office: officeDto(office) }),
+    );
+  });
+
+/** `PUT /api/agents/:id/tools` : accès de l'agent ; 422 si la sélection n'est pas incluse dans celle de son bureau. */
+export const setAgentToolAccess = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, toolAccessSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.setAgentToolAccess.execute(id.value, body.value), (agent) =>
+      jsonResponse(200, { agent: agentDto(agent) }),
+    );
+  });
+
+/** `GET /api/agents/:id/tools/effective` : entreprise ∩ bureau ∩ agent (aucun pour le CEO). */
+export const getEffectiveTools = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    return respond(await cases.getEffectiveTools.execute(id.value), (tools) =>
+      jsonResponse(200, { tools: tools.map(toolDto) }),
+    );
+  });
 
 // --- Bureaux -------------------------------------------------------------------------------------
 

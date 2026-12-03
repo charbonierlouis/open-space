@@ -3,6 +3,7 @@ import type { Agent } from "./agent";
 import { isCeoAgent } from "./ceo";
 import type { Office } from "./office";
 import { composeTaskText, neutralizeMarkers } from "./task-prompt";
+import { copyTool, type ToolRef } from "./tool";
 import { isBlockingFailure, isClaimLive, isRunningElsewhere, type Task } from "./task";
 
 // Règles de répartition (pures) : quelles tâches à faire partent vers le bridge, dans quelle limite.
@@ -111,6 +112,12 @@ export interface TaskAssignment {
   readonly prompt: string;
   /** Sorte de l'étape (#72) ; absente : étape de travail (tâche hors workflow). */
   readonly stepKind?: StepKind;
+  /**
+   * Outils effectifs de l'agent (#116) : entreprise ∩ bureau ∩ agent, sans secret. Destinés au
+   * navigateur, pour démarrer la session ; ils ne font PAS partie du message `task.assign` du
+   * protocole (#117), que le lien vers le bridge compose champ par champ.
+   */
+  readonly tools: readonly ToolRef[];
 }
 
 export function toTaskAssignment(
@@ -118,6 +125,7 @@ export function toTaskAssignment(
   agent: Agent,
   office: Pick<Office, "workingDirectory">,
   attemptId: Id,
+  tools: readonly ToolRef[],
 ): TaskAssignment {
   return {
     taskId: task.id,
@@ -132,5 +140,6 @@ export function toTaskAssignment(
     },
     workingDirectory: office.workingDirectory,
     prompt: taskPrompt(task),
+    tools: tools.map(copyTool),
   };
 }
