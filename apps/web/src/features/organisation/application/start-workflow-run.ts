@@ -15,8 +15,9 @@ import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
 /**
- * Cas d'usage : confie une tâche à un workflow (#73). `assignments` associe chaque rôle du workflow
- * à un agent de l'entreprise. La tâche (backlog ou à faire) passe « En cours » chez l'agent de la
+ * Cas d'usage : confie une tâche à un workflow de l'entreprise (#73). L'affectation se déduit des
+ * étapes (chacune désigne son agent) ; un workflow par défaut ou une étape dont l'agent a été renvoyé,
+ * est sans bureau ou à choisir est refusé. La tâche (backlog ou à faire) passe « En cours » chez l'agent de la
  * première étape ; l'étape attend la répartition, qui la réserve et l'envoie au bridge. La tâche
  * est verrouillée : deux lancements simultanés se sérialisent, le second est refusé (une seule
  * exécution active par tâche ; l'index unique partiel est le filet).
@@ -30,7 +31,7 @@ export class StartWorkflowRun {
 
   execute(
     taskId: Id,
-    input: { workflowId: string; assignments: Readonly<Record<string, Id>> },
+    input: { workflowId: string },
   ): Promise<Result<WorkflowRun, OrganisationError>> {
     return this.uow.run(async (tx) => {
       if (!(await tx.tasks.get(taskId))) return notFound("Tâche introuvable.");
@@ -48,7 +49,6 @@ export class StartWorkflowRun {
         {
           taskId,
           workflow,
-          assignments: input.assignments,
           agents: await tx.agents.list(),
         },
       );

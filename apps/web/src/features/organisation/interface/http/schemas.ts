@@ -1,7 +1,6 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import { z } from "zod";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
-import { MAX_WORKFLOW_STEPS } from "../../domain/workflow";
 
 // Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
 // métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.
@@ -147,15 +146,12 @@ export const reconcileSchema = z.strictObject({
 // --- Exécution d'un workflow (#73) ---------------------------------------------------------------
 
 /**
- * Lancer un workflow sur une tâche : le workflow (UUID ou identifiant d'un workflow par défaut) et,
- * pour chaque rôle, l'agent choisi. Couverture des rôles et appartenance des agents à l'entreprise :
- * règles du domaine (422).
+ * Lancer un workflow sur une tâche : le workflow seul (UUID ou identifiant d'un workflow par défaut,
+ * refusé ensuite par le domaine). L'affectation se déduit des étapes : agent de chaque étape
+ * existant et rangé dans un bureau, règles du domaine (409 / 422).
  */
 export const workflowRunStartSchema = z.strictObject({
   workflowId: z.string().refine((value) => parseWorkflowId(value) !== null),
-  assignments: z
-    .record(z.string().min(1).max(64), z.uuid())
-    .refine((roles) => Object.keys(roles).length <= MAX_WORKFLOW_STEPS),
 });
 
 /** « Relancer » et « Arrêter » ne portent aucune donnée : un objet vide (toute clé est refusée). */
@@ -182,7 +178,7 @@ export const companyTemplateApplySchema = z.strictObject({
 
 // --- Workflows (#71) -----------------------------------------------------------------------------
 
-// Seulement la forme : suites existantes, accessibilité, boucles, longueurs, rôles et limite de
+// Seulement la forme : suites existantes, accessibilité, boucles, longueurs, agents et limite de
 // tours sont des règles du domaine. Une étape de travail n'a qu'une `next`, un contrôle `onOk` et
 // `onKo` (clé en trop : 400).
 const continuation = z.discriminatedUnion("kind", [
@@ -193,7 +189,7 @@ const stepFields = {
   id: z.string(),
   title: z.string(),
   instructions: z.string(),
-  role: z.string(),
+  agentId: z.string().nullable(),
 };
 const workflowStep = z.discriminatedUnion("type", [
   z.strictObject({ ...stepFields, type: z.literal("work"), next: continuation }),

@@ -105,7 +105,7 @@ async function setup() {
               type: "work",
               title: "Écrire",
               instructions: "Écris.",
-              role: "developer",
+              agentId: agent,
               next: { kind: "end" },
             },
           ],
@@ -447,12 +447,11 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
   });
 
   it("workflow d'une tâche : B ne lance, ne lit, ne relance ni n'arrête celui de A (404) ; A le garde", async () => {
-    const { world, deps, agent, task, workflow } = await setup();
+    const { world, deps, task, workflow } = await setup();
     world.currentUser.signIn("user-a");
     const started = await handlers.startWorkflowRun(
       call(`/api/tasks/${task}/workflow`, "POST", {
         workflowId: workflow,
-        assignments: { developer: agent },
       }),
       deps,
       { taskId: task },
@@ -464,7 +463,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     for (const response of [
       await handlers.getWorkflowRun(call(path), deps, params),
       await handlers.startWorkflowRun(
-        call(path, "POST", { workflowId: "dev-reviewed", assignments: { developer: agent } }),
+        call(path, "POST", { workflowId: "dev-reviewed" }),
         deps,
         params,
       ),

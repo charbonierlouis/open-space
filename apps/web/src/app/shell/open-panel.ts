@@ -4,7 +4,15 @@
  */
 import type { DrawerMode } from "@/shared/ui/drawer-layout";
 
-export const PANEL_IDS = ["shop", "offices", "build", "connection", "settings", "tasks"] as const;
+export const PANEL_IDS = [
+  "shop",
+  "offices",
+  "build",
+  "connection",
+  "settings",
+  "tasks",
+  "workflows",
+] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 /** Le tiroir « Mon équipe » : un panneau à droite, qui laisse la scène visible et utilisable. */
 export type DrawerId = "team";
@@ -74,6 +82,11 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   connection: {
     title: "Reliez votre ordinateur",
     subtitle: "Trois étapes, une seule fois.",
+    wide: true,
+  },
+  workflows: {
+    title: "Workflows",
+    subtitle: "Des enchaînements d'étapes confiées à vos agents, avec des contrôles.",
     wide: true,
   },
   settings: { title: "Réglages", subtitle: "Personnalisez Open Space", wide: false },

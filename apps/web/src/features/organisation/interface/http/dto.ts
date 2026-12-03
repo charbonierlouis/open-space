@@ -177,7 +177,7 @@ const workflowStepDto = (step: WorkflowStep) => {
     type: step.type,
     title: step.title,
     instructions: step.instructions,
-    role: step.role,
+    agentId: step.agentId,
   };
   return step.type === "work"
     ? { ...base, next: continuationDto(step.next) }
@@ -221,7 +221,6 @@ export const workflowRunDto = (run: WorkflowRun) => ({
   awaitingDispatch: isAwaitingDispatch(run),
   loops: run.loops,
   maxLoops: run.maxLoops,
-  assignments: { ...run.assignments },
   steps: run.steps.map(workflowStepDto),
   history: run.history.map((record) => ({
     stepId: record.stepId,

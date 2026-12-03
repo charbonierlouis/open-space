@@ -35,6 +35,21 @@ describe("HttpWorkflowApi.list : GET /api/workflows", () => {
     expect(result).toEqual({ ok: true, value: [builtin, workflow] });
   });
 
+  it("l'agent d'une étape est une chaîne, ou nul pour un workflow par défaut ; sans le champ : illisible", async () => {
+    const generic = { ...workflow, steps: workflow.steps.map((s) => ({ ...s, agentId: null })) };
+    const ok = fakeFetch(() => json(200, { workflows: [generic] }));
+    expect(await new HttpWorkflowApi(ok.fetchFn).list()).toEqual({ ok: true, value: [generic] });
+    const { agentId: _agent, ...legacy } = workflow.steps[0] as unknown as Record<string, unknown>;
+    void _agent;
+    const old = fakeFetch(() =>
+      json(200, { workflows: [{ ...workflow, steps: [{ ...legacy, role: "developer" }] }] }),
+    );
+    expect(await new HttpWorkflowApi(old.fetchFn).list()).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+
   it("401 : unauthenticated", async () => {
     const { fetchFn } = fakeFetch(() =>
       json(401, { error: { code: "unauthenticated", message: "x" } }),

@@ -21,13 +21,15 @@ function toContinuation(raw: unknown): Continuation | null {
 
 function toStep(raw: unknown): WorkflowStep | null {
   if (!isObject(raw)) return null;
-  const { id, title, instructions, role } = raw;
-  if (![id, title, instructions, role].every(isString)) return null;
-  const base = { id, title, instructions, role } as {
+  const { id, title, instructions, agentId } = raw;
+  if (![id, title, instructions].every(isString)) return null;
+  // L'agent est nul pour un workflow par défaut (générique) ou une étape à réparer ; le champ est obligatoire.
+  if (agentId !== null && !isString(agentId)) return null;
+  const base = { id, title, instructions, agentId } as {
     id: string;
     title: string;
     instructions: string;
-    role: string;
+    agentId: string | null;
   };
   if (raw.type === "work") {
     const next = toContinuation(raw.next);

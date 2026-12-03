@@ -16,6 +16,7 @@ describe("accountMenuView : menu du compte", () => {
     expect(view.companyLine).toBe("Mon entreprise · « Studio Louis »");
     expect(view.items.map((item) => [item.key, item.label, item.danger])).toEqual([
       ["manage", "Gérer mon compte", false],
+      ["workflows", "Mes workflows", false],
       ["computer", "Ordinateur relié sur cet appareil : réglages", false],
       ["signOut", "Se déconnecter", true],
     ]);
@@ -30,7 +31,7 @@ describe("accountMenuView : menu du compte", () => {
     });
     expect(view.header.name).toBe("Mode développement");
     expect(view.header.detail).toBe("Sans Clerk (OPEN_SPACE_DEV_USER_ID)");
-    expect(view.items.map((item) => item.key)).toEqual(["computer"]);
+    expect(view.items.map((item) => item.key)).toEqual(["workflows", "computer"]);
   });
 
   it("sans nom d'entreprise connu, le menu n'invente rien", () => {

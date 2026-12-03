@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
-import { customProfileFixture, workflowFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, workflowFixture } from "../../../testing/organisation-fixtures";
 import { DEFAULT_WORKFLOWS } from "../domain/default-workflows";
 import type { WorkflowDraft } from "../domain/workflow";
 import { CreateWorkflow } from "./create-workflow";
@@ -19,8 +19,15 @@ const draftOf = ({ name, description, steps, startStepId, maxLoops }: WorkflowDr
 });
 const draft = draftOf(workflowFixture());
 
-async function withStored(...workflows: ReturnType<typeof workflowFixture>[]) {
+/** Un monde avec l'agent « agent-1 », qui tient les étapes de la fixture. */
+async function worldWithAgent() {
   const world = createOrganisationWorld();
+  await world.put({ agents: [agentFixture({ id: "agent-1", officeId: null })] });
+  return world;
+}
+
+async function withStored(...workflows: ReturnType<typeof workflowFixture>[]) {
+  const world = await worldWithAgent();
   await world.uow.run(async (tx) => {
     for (const workflow of workflows) await tx.workflows.save(workflow);
   });
@@ -29,7 +36,7 @@ async function withStored(...workflows: ReturnType<typeof workflowFixture>[]) {
 
 describe("CreateWorkflow", () => {
   it("enregistre un workflow personnel dans l'entreprise", async () => {
-    const world = createOrganisationWorld();
+    const world = await worldWithAgent();
     const result = await new CreateWorkflow(...world.deps).execute(draft);
     expect(result).toMatchObject({
       ok: true,
@@ -39,26 +46,28 @@ describe("CreateWorkflow", () => {
   });
 
   it("refuse un workflow incohérent sans rien enregistrer", async () => {
-    const world = createOrganisationWorld();
+    const world = await worldWithAgent();
     const broken = { ...draft, startStepId: "fantome" };
     const result = await new CreateWorkflow(...world.deps).execute(broken);
     expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "startStepId" } });
     expect(world.uow.snapshot().workflows).toHaveLength(0);
   });
 
-  it("accepte le rôle d'un profil personnel de l'entreprise, refuse un profil inconnu", async () => {
-    const world = createOrganisationWorld();
-    await world.uow.run((tx) => tx.customProfiles.save(customProfileFixture({ id: "perso" })));
-    const withRole = (role: string) => ({
+  it("chaque étape désigne un agent de l'entreprise : un agent inconnu ou le CEO est refusé, étape désignée", async () => {
+    const world = await worldWithAgent();
+    await world.put({ agents: [agentFixture({ id: "chef", kind: "ceo", officeId: null })] });
+    const withAgent = (agentId: string | null) => ({
       ...draft,
-      steps: draft.steps.map((step, i) => (i === 0 ? { ...step, role } : step)),
+      steps: draft.steps.map((step, i) => (i === 1 ? { ...step, agentId } : step)),
     });
     const create = new CreateWorkflow(...world.deps);
-    expect((await create.execute(withRole("perso"))).ok).toBe(true);
-    expect(await create.execute(withRole("autre-profil"))).toMatchObject({
-      ok: false,
-      error: { code: "invalid", field: "steps.0.role" },
-    });
+    for (const agentId of ["parti", "chef", null]) {
+      expect(await create.execute(withAgent(agentId))).toMatchObject({
+        ok: false,
+        error: { code: "invalid", field: "steps.1.agentId" },
+      });
+    }
+    expect(world.uow.snapshot().workflows).toHaveLength(0);
   });
 });
 
@@ -130,6 +139,20 @@ describe("UpdateWorkflow", () => {
     expect(world.uow.snapshot().workflows[0]).toMatchObject({ startStepId: "write" });
   });
 
+  it("refuse de modifier un workflow dont une étape garde un agent renvoyé, sans le corriger", async () => {
+    const world = await withStored(workflowFixture());
+    await world.uow.run((tx) => tx.agents.delete("agent-1"));
+    const result = await new UpdateWorkflow(world.uow, world.clock).execute("workflow-1", {
+      name: "Renommé",
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "steps.0.agentId" },
+    });
+    // Le workflow est conservé tel quel (« à réparer »), jamais supprimé avec l'agent.
+    expect(world.uow.snapshot().workflows[0]).toMatchObject({ name: "Mon workflow" });
+  });
+
   it("refuse un workflow par défaut (workflow_builtin) et un inconnu (not_found)", async () => {
     const world = createOrganisationWorld();
     const update = new UpdateWorkflow(world.uow, world.clock);
@@ -176,10 +199,12 @@ describe("DuplicateWorkflow", () => {
     });
     const stored = world.uow.snapshot().workflows;
     expect(stored).toHaveLength(1);
+    // La copie est « à compléter » : aucun agent n'est choisi, l'enregistrer exige d'en désigner un par étape.
+    expect(stored[0]?.steps.every((step) => step.agentId === null)).toBe(true);
     const edited = await new UpdateWorkflow(world.uow, world.clock).execute("id-1", {
       name: "Mon développement",
     });
-    expect(edited.ok).toBe(true);
+    expect(edited).toMatchObject({ ok: false, error: { field: "steps.0.agentId" } });
   });
 
   it("duplique un workflow personnel, avec un nom choisi", async () => {

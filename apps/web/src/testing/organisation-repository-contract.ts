@@ -51,7 +51,6 @@ const runFixture = (override: Partial<WorkflowRun> = {}): WorkflowRun =>
   baseWorkflowRunFixture({
     id: uid("run-1"),
     taskId: uid("task-1"),
-    assignments: { developer: uid("agent-1"), reviewer: uid("agent-1") },
     ...override,
   });
 const activityFixture = (override: Partial<ActivityEntry> = {}): ActivityEntry =>

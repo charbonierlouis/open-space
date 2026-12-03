@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_WORKFLOWS, findDefaultWorkflow, isDefaultWorkflowId } from "./default-workflows";
-import { checkWorkflowDraft, duplicateWorkflow, reviseWorkflow } from "./workflow";
-import { workflowRoleChecker } from "./workflow-role";
+import {
+  checkWorkflowDraft,
+  duplicateWorkflow,
+  reviseWorkflow,
+  type WorkflowStep,
+} from "./workflow";
 
-const isRole = workflowRoleChecker([]);
+/** Un workflow par défaut n'a pas d'agent : pour vérifier sa structure, on en désigne un par étape. */
+const isAgent = () => true;
+const withAgents = <T extends { steps: readonly WorkflowStep[] }>(workflow: T): T => ({
+  ...workflow,
+  steps: workflow.steps.map((step) => ({ ...step, agentId: "agent-1" })),
+});
 
 describe("workflows par défaut", () => {
   it("sont au nombre de trois, dans l'ordre de la boutique", () => {
@@ -23,9 +32,10 @@ describe("workflows par défaut", () => {
   });
 
   it.each(DEFAULT_WORKFLOWS.map((workflow) => [workflow.name, workflow] as const))(
-    "« %s » est valide (invariants du domaine, rôles connus de la boutique)",
+    "« %s » est valide (invariants du domaine) et générique : aucune étape n'a d'agent",
     (_name, workflow) => {
-      expect(checkWorkflowDraft(workflow, isRole)).toMatchObject({ ok: true });
+      expect(checkWorkflowDraft(withAgents(workflow), isAgent)).toMatchObject({ ok: true });
+      expect(workflow.steps.every((step) => step.agentId === null)).toBe(true);
       expect(workflow.origin).toBe("builtin");
       expect(workflow.description.length).toBeGreaterThan(0);
     },
@@ -33,13 +43,18 @@ describe("workflows par défaut", () => {
 
   it("ne sont pas modifiables mais se dupliquent en workflow personnel valide", () => {
     for (const workflow of DEFAULT_WORKFLOWS) {
-      expect(reviseWorkflow(workflow, { name: "X" }, 1, isRole)).toMatchObject({
+      expect(reviseWorkflow(workflow, { name: "X" }, 1, isAgent)).toMatchObject({
         ok: false,
         error: { code: "workflow_builtin" },
       });
       const copy = duplicateWorkflow(workflow, { id: "copie", now: 2 });
       expect(copy.origin).toBe("custom");
-      expect(checkWorkflowDraft(copy, isRole).ok).toBe(true);
+      // La copie est à compléter : il faut choisir un agent pour chaque étape avant de l'enregistrer.
+      expect(checkWorkflowDraft(copy, isAgent)).toMatchObject({
+        ok: false,
+        error: { field: "steps.0.agentId" },
+      });
+      expect(checkWorkflowDraft(withAgents(copy), isAgent).ok).toBe(true);
     }
   });
 
@@ -62,20 +77,20 @@ describe("« Développement relu et testé » (exemple de #16)", () => {
 
   it("enchaîne développeur, relecture, sécurité, QA ; chaque contrôle renvoie vers une correction", () => {
     expect(workflow.startStepId).toBe("develop");
-    expect(byId.get("develop")).toMatchObject({ type: "work", role: "developer" });
+    expect(byId.get("develop")).toMatchObject({ type: "work" });
     expect(target("develop", "next")).toBe("review");
-    expect(byId.get("review")).toMatchObject({ type: "check", role: "reviewer" });
+    expect(byId.get("review")).toMatchObject({ type: "check" });
     expect(target("review", "onOk")).toBe("security");
-    expect(byId.get("security")).toMatchObject({ type: "check", role: "security-reviewer" });
+    expect(byId.get("security")).toMatchObject({ type: "check" });
     expect(target("security", "onOk")).toBe("qa");
-    expect(byId.get("qa")).toMatchObject({ type: "check", role: "qa-tester" });
+    expect(byId.get("qa")).toMatchObject({ type: "check" });
     expect(target("qa", "onOk")).toBe("end");
   });
 
   it("une relecture, une sécurité ou une QA qui échoue mène à une correction (développeur) puis à la relecture", () => {
     for (const check of ["review", "security", "qa"]) {
       const fix = target(check, "onKo")!;
-      expect(byId.get(fix)).toMatchObject({ type: "work", role: "developer" });
+      expect(byId.get(fix)).toMatchObject({ type: "work" });
       expect(target(fix, "next")).toBe("review");
     }
   });
@@ -84,20 +99,20 @@ describe("« Développement relu et testé » (exemple de #16)", () => {
 describe("« Développement relu » et « Rédaction relue »", () => {
   it("dev : développer, relire ; si ce n'est pas bon corriger puis relire, sinon terminer", () => {
     const workflow = findDefaultWorkflow("dev-reviewed")!;
-    expect(workflow.steps.map((s) => [s.id, s.type, s.role])).toEqual([
-      ["develop", "work", "developer"],
-      ["review", "check", "reviewer"],
-      ["fix", "work", "developer"],
+    expect(workflow.steps.map((s) => [s.id, s.type])).toEqual([
+      ["develop", "work"],
+      ["review", "check"],
+      ["fix", "work"],
     ]);
   });
 
   it("rédaction : rédiger, relire ; si ce n'est pas bon réécrire puis relire, sinon terminer", () => {
     const workflow = findDefaultWorkflow("writing-reviewed")!;
     expect(workflow.startStepId).toBe("write");
-    expect(workflow.steps.map((s) => [s.id, s.type, s.role])).toEqual([
-      ["write", "work", "writer"],
-      ["review", "check", "reviewer"],
-      ["rewrite", "work", "writer"],
+    expect(workflow.steps.map((s) => [s.id, s.type])).toEqual([
+      ["write", "work"],
+      ["review", "check"],
+      ["rewrite", "work"],
     ]);
   });
 });

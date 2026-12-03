@@ -11,6 +11,8 @@ import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { TaskAssignment } from "../domain/dispatch";
 import { DISPATCH_LEASE_MS, LOST_SESSION_MESSAGE, RECONCILE_GRACE_MS } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
+import { findDefaultWorkflow } from "../domain/default-workflows";
+import type { Workflow } from "../domain/workflow";
 import { TOO_MANY_LOOPS_MESSAGE } from "../domain/workflow-run";
 import { ApplyTaskLifecycleEvent } from "./apply-task-lifecycle-event";
 import { ChangeTaskStatus } from "./change-task-status";
@@ -33,12 +35,24 @@ const USAGE = {
 const OK: StepVerdict = { outcome: "ok", comment: "Bon.", missing: false };
 const KO = (comment: string): StepVerdict => ({ outcome: "ko", comment, missing: false });
 
-const ASSIGNMENTS = {
-  developer: "agent-dev",
-  reviewer: "agent-rev",
-  "security-reviewer": "agent-sec",
-  "qa-tester": "agent-qa",
+/** Agent de chaque étape (le contrôle des workflows par défaut est tenu par les relecteurs). */
+const AGENT_OF: Record<string, string> = {
+  review: "agent-rev",
+  security: "agent-sec",
+  qa: "agent-qa",
 };
+const withAgents = (workflow: Workflow): Workflow => ({
+  ...workflow,
+  origin: "custom",
+  steps: workflow.steps.map((step) => ({ ...step, agentId: AGENT_OF[step.id] ?? "agent-dev" })),
+});
+/** Le workflow d'exemple de #16, recopié en workflow de l'entreprise avec un agent par étape. */
+const EXAMPLE_ID = "wf-example";
+const example = (): Workflow =>
+  withAgents({ ...(findDefaultWorkflow("dev-reviewed-tested") as Workflow), id: EXAMPLE_ID });
+/** Workflow à deux étapes de la fixture : le développeur écrit et corrige, le relecteur contrôle. */
+const mine = (override: Partial<Workflow> = {}): Workflow =>
+  override.steps ? workflowFixture(override) : withAgents(workflowFixture(override));
 
 const setup = async (extraTasks = [] as ReturnType<typeof taskFixture>[]) => {
   const world = createOrganisationWorld();
@@ -64,11 +78,9 @@ const setup = async (extraTasks = [] as ReturnType<typeof taskFixture>[]) => {
       ...extraTasks,
     ],
   });
-  const start = (
-    taskId = "task-1",
-    workflowId = "dev-reviewed-tested",
-    assignments: Record<string, string> = ASSIGNMENTS,
-  ) => new StartWorkflowRun(...world.deps).execute(taskId, { workflowId, assignments });
+  await world.uow.run((tx) => tx.workflows.save(example()));
+  const start = (taskId = "task-1", workflowId = EXAMPLE_ID) =>
+    new StartWorkflowRun(...world.deps).execute(taskId, { workflowId });
   const claim = async (capacity = 5): Promise<TaskAssignment[]> => {
     const claimed = await new ClaimTasksForDispatch(...world.deps).execute(capacity);
     if (!claimed.ok) throw new Error(claimed.error.message);
@@ -119,7 +131,7 @@ describe("StartWorkflowRun", () => {
       ok: true,
       value: {
         taskId: "task-1",
-        workflowId: "dev-reviewed-tested",
+        workflowId: EXAMPLE_ID,
         status: "running",
         currentStepId: "develop",
         currentAttemptId: null,
@@ -136,11 +148,8 @@ describe("StartWorkflowRun", () => {
 
   it("accepte un workflow personnel de l'entreprise", async () => {
     const s = await setup();
-    await s.world.uow.run((tx) => tx.workflows.save(workflowFixture({ id: "wf-mine" })));
-    const started = await s.start("task-1", "wf-mine", {
-      developer: "agent-dev",
-      reviewer: "agent-rev",
-    });
+    await s.world.uow.run((tx) => tx.workflows.save(mine({ id: "wf-mine" })));
+    const started = await s.start("task-1", "wf-mine");
     expect(started).toMatchObject({ ok: true, value: { workflowId: "wf-mine" } });
   });
 
@@ -153,12 +162,37 @@ describe("StartWorkflowRun", () => {
     });
   });
 
-  it("refuse une affectation incomplète sans rien écrire", async () => {
+  it("refuse un workflow par défaut (non lançable tel quel) sans rien écrire", async () => {
     const s = await setup();
     const before = s.world.uow.snapshot();
-    const result = await s.start("task-1", "dev-reviewed-tested", { developer: "agent-dev" });
-    expect(result).toMatchObject({ ok: false, error: { code: "invalid" } });
+    const result = await s.start("task-1", "dev-reviewed-tested");
+    expect(result).toMatchObject({ ok: false, error: { code: "workflow_not_launchable" } });
     expect(s.world.uow.snapshot()).toEqual(before);
+  });
+
+  it("refuse une étape dont l'agent a été renvoyé, sans bureau ou absente, sans rien écrire", async () => {
+    const s = await setup();
+    const broken = (agentId: string | null) =>
+      mine({ id: "wf-broken" }).steps.map((step) =>
+        step.id === "review" ? { ...step, agentId } : step,
+      );
+    const reviewIndex = 1;
+    for (const [agentId, pattern] of [
+      ["agent-renvoye", /Agent renvoyé/],
+      [null, /choisissez un agent/i],
+    ] as const) {
+      await s.world.uow.run((tx) =>
+        tx.workflows.save(mine({ id: "wf-broken", steps: broken(agentId) })),
+      );
+      const before = s.world.uow.snapshot();
+      const result = await s.start("task-1", "wf-broken");
+      expect(result).toMatchObject({
+        ok: false,
+        error: { field: `steps.${reviewIndex}.agentId` },
+      });
+      if (!result.ok) expect(result.error.message).toMatch(pattern);
+      expect(s.world.uow.snapshot()).toEqual(before);
+    }
   });
 
   it("un seul workflow actif par tâche", async () => {
@@ -186,7 +220,7 @@ describe("StartWorkflowRun", () => {
     const locks: string[] = [];
     await new StartWorkflowRun(recordLocks(s.world.uow, locks), s.world.ids, s.world.clock).execute(
       "task-1",
-      { workflowId: "dev-reviewed-tested", assignments: ASSIGNMENTS },
+      { workflowId: EXAMPLE_ID },
     );
     expect(locks).toEqual(["task:task-1"]);
   });
@@ -330,15 +364,8 @@ describe("enchaînement bout en bout (workflow d'exemple)", () => {
 
   it("la limite de tours de correction est respectée : arrêt, « À valider », motif", async () => {
     const s = await setup();
-    await s.world.uow.run((tx) =>
-      tx.workflows.save(
-        workflowFixture({
-          id: "wf-1",
-          maxLoops: 1,
-        }),
-      ),
-    );
-    await s.start("task-1", "wf-1", { developer: "agent-dev", reviewer: "agent-rev" });
+    await s.world.uow.run((tx) => tx.workflows.save(mine({ id: "wf-1", maxLoops: 1 })));
+    await s.start("task-1", "wf-1");
     const { run } = await goThrough(s);
     await run(undefined, "Code v1");
     await run(KO("Premier défaut."));

@@ -273,7 +273,6 @@ export const workflowRuns = pgTable(
     workflowId: text("workflow_id").notNull(),
     steps: jsonb("steps").$type<WorkflowStep[]>().notNull(),
     maxLoops: integer("max_loops").notNull(),
-    assignments: jsonb("assignments").$type<Record<string, string>>().notNull(),
     currentStepId: text("current_step_id").notNull(),
     currentAttemptId: uuid("current_attempt_id"),
     loops: integer("loops").notNull(),

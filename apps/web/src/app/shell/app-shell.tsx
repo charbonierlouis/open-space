@@ -17,6 +17,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
 import { WelcomeDialog } from "@/features/organisation/ui/welcome-dialog";
 import { CompanyTemplateDialog } from "@/features/organisation/ui/company-template-dialog";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
+import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { AgentPanel } from "../agent-panel";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
@@ -30,6 +31,7 @@ import {
   GearIcon,
   LinkIcon,
   ShopIcon,
+  WorkflowIcon,
 } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
@@ -67,6 +69,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   connection: { icon: <LinkIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
   tasks: { icon: <ClipboardIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
+  workflows: { icon: <WorkflowIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
 };
 
 function PanelContent({
@@ -130,6 +133,8 @@ function PanelContent({
       );
     case "tasks":
       return <TasksWindow onOpenShop={onOpenShop} />;
+    case "workflows":
+      return <WorkflowsWindow />;
     case "settings":
       return (
         <>
@@ -258,6 +263,13 @@ export function AppShell() {
     setCreateAt(null);
   };
 
+  // Menu du compte : « Mes workflows » ; le focus revient au bouton du compte.
+  const openWorkflowsFromAccount = () => {
+    if (!request({ type: "open", panel: "workflows" })) return;
+    setTrigger(accountRef.current);
+    setCreateAt(null);
+  };
+
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
   const goToOffice = () => {
     dispatch({ type: "close" });
@@ -325,6 +337,7 @@ export function AppShell() {
         pillRef={pillRef}
         accountRef={accountRef}
         onOpenComputerSettings={openComputerSettings}
+        onOpenWorkflows={openWorkflowsFromAccount}
         announceConnection={announcementHost(openPanel) === "header"}
         onOpenConnection={open("connection")}
         onOpenSettings={open("settings")}
@@ -359,6 +372,7 @@ export function AppShell() {
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
         onOpenTasks={open("tasks")}
+        onOpenWorkflows={open("workflows")}
         onOpenTeam={open("team")}
         teamOpen={drawerOpen}
         centerX={layout?.barCenterX}

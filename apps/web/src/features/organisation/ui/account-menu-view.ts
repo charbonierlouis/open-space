@@ -7,7 +7,7 @@ export interface AccountIdentity {
   readonly imageUrl: string | null;
 }
 
-export type AccountMenuKey = "manage" | "computer" | "signOut";
+export type AccountMenuKey = "manage" | "workflows" | "computer" | "signOut";
 
 export interface AccountMenuItem {
   readonly key: AccountMenuKey;
@@ -49,6 +49,7 @@ export function accountMenuView(input: {
     label: "Ordinateur relié sur cet appareil : réglages",
     danger: false,
   };
+  const workflows: AccountMenuItem = { key: "workflows", label: "Mes workflows", danger: false };
   const base = {
     triggerLabel: "Mon compte",
     companyLine: companyName === null ? "Mon entreprise" : `Mon entreprise · « ${companyName} »`,
@@ -62,7 +63,7 @@ export function accountMenuView(input: {
         detail: "Sans Clerk (OPEN_SPACE_DEV_USER_ID)",
         initials: "DEV",
       },
-      items: [computer],
+      items: [workflows, computer],
     };
   }
   const name = identity.name.trim() === "" ? identity.email : identity.name;
@@ -71,6 +72,7 @@ export function accountMenuView(input: {
     header: { name, detail: identity.email, initials: initialsOf(name) },
     items: [
       { key: "manage", label: "Gérer mon compte", danger: false },
+      workflows,
       computer,
       { key: "signOut", label: "Se déconnecter", danger: true },
     ],

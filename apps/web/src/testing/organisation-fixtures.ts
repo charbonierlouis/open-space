@@ -83,7 +83,7 @@ export const workflowFixture = (override: Partial<Workflow> = {}): Workflow => (
       type: "work",
       title: "Écrire",
       instructions: "Écris la fonctionnalité.",
-      role: "developer",
+      agentId: "agent-1",
       next: { kind: "step", stepId: "review" },
     },
     {
@@ -91,7 +91,7 @@ export const workflowFixture = (override: Partial<Workflow> = {}): Workflow => (
       type: "check",
       title: "Relire",
       instructions: "Relis le code.",
-      role: "reviewer",
+      agentId: "agent-1",
       onOk: { kind: "end" },
       onKo: { kind: "step", stepId: "fix" },
     },
@@ -100,7 +100,7 @@ export const workflowFixture = (override: Partial<Workflow> = {}): Workflow => (
       type: "work",
       title: "Corriger",
       instructions: "Corrige selon la relecture.",
-      role: "developer",
+      agentId: "agent-1",
       next: { kind: "step", stepId: "review" },
     },
   ],
@@ -172,14 +172,13 @@ export const failedFixture = (taskId: string, agentId = "agent-1") =>
 export const startedFixture = (taskId: string, agentId = "agent-1") =>
   ({ type: "started", taskId, agentId, attemptId: `attempt-${taskId}` }) as const;
 
-/** Exécution de workflow valide (étape « write » en attente de répartition, rôles `developer` et `reviewer`). */
+/** Exécution de workflow valide (étape « write » en attente de répartition, chaque étape tenue par `agent-1`). */
 export const workflowRunFixture = (override: Partial<WorkflowRun> = {}): WorkflowRun => ({
   id: "run-1",
   taskId: "task-1",
   workflowId: "workflow-1",
   steps: workflowFixture().steps,
   maxLoops: 3,
-  assignments: { developer: "agent-1", reviewer: "agent-1" },
   currentStepId: "write",
   currentAttemptId: null,
   loops: 0,

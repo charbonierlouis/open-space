@@ -163,3 +163,12 @@ export const GripIcon = (p: IconProps) => (
     <circle cx="9" cy="13" r="1.5" />
   </svg>
 );
+
+export const WorkflowIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="6" height="5" rx="1.5" />
+    <rect x="15" y="4" width="6" height="5" rx="1.5" />
+    <rect x="9" y="15" width="6" height="5" rx="1.5" />
+    <path d="M6 9v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9M12 13v2" />
+  </Icon>
+);

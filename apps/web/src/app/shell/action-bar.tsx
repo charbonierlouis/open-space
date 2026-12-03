@@ -2,7 +2,7 @@
 
 import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { TEAM_DRAWER_ID } from "./open-panel";
-import { ClipboardIcon, DeskIcon, ShopIcon, TeamIcon } from "@/shared/ui/icons";
+import { ClipboardIcon, DeskIcon, ShopIcon, TeamIcon, WorkflowIcon } from "@/shared/ui/icons";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] focus-visible:ring-2 focus-visible:ring-white";
@@ -48,12 +48,13 @@ function ActionButton({
 
 /**
  * Barre d'actions flottante : Boutique, Bureaux, Équipe (sous 640 px seulement : en haut de l'écran le
- * résumé « N agents » n'a plus la place), Tâches.
+ * résumé « N agents » n'a plus la place), Tâches, Workflows (dès 640 px).
  */
 export function ActionBar({
   onOpenShop,
   onOpenOffices,
   onOpenTasks,
+  onOpenWorkflows,
   onOpenTeam,
   teamOpen,
   officesRef,
@@ -72,6 +73,8 @@ export function ActionBar({
   onOpenShop: MouseEventHandler<HTMLButtonElement>;
   onOpenOffices: MouseEventHandler<HTMLButtonElement>;
   onOpenTasks: MouseEventHandler<HTMLButtonElement>;
+  /** Bouton « Workflows » (dès 640 px) ; en dessous, la barre est pleine : « Mes workflows » est dans le menu du compte. */
+  onOpenWorkflows: MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
     <nav
@@ -106,6 +109,13 @@ export function ActionBar({
         iconClassName="bg-[#CCFBF1] text-[#0F766E]"
         icon={<ClipboardIcon className="size-7" />}
         onClick={onOpenTasks}
+      />
+      <ActionButton
+        label="Workflows"
+        iconClassName="bg-[#EDE9FE] text-[#6D28D9]"
+        icon={<WorkflowIcon className="size-7" />}
+        onClick={onOpenWorkflows}
+        className="max-sm:hidden"
       />
     </nav>
   );

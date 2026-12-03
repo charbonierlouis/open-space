@@ -1,21 +1,21 @@
 import { DEFAULT_MAX_LOOPS, END, thenStep, type Workflow, type WorkflowStep } from "./workflow";
 
 // Workflows par défaut (#71) : catalogue intégré au code, non modifiable (`origin: "builtin"`,
-// dates à 0), duplicable en workflow personnel. Les rôles sont des rôles génériques ou des profils
-// de la boutique (`recruitment-catalogue.ts`). Identifiants stables : ne jamais les renommer.
+// dates à 0), duplicable en workflow personnel. Les étapes sont génériques : aucun agent
+// (`agentId` nul). Ces workflows ne se lancent pas tels quels, ils se dupliquent puis on choisit un agent par étape. Identifiants stables : ne jamais les renommer.
 
-const work = (
-  id: string,
-  title: string,
-  role: string,
-  instructions: string,
-  next: string,
-): WorkflowStep => ({ id, type: "work", title, role, instructions, next: thenStep(next) });
+const work = (id: string, title: string, instructions: string, next: string): WorkflowStep => ({
+  id,
+  type: "work",
+  title,
+  agentId: null,
+  instructions,
+  next: thenStep(next),
+});
 
 const check = (
   id: string,
   title: string,
-  role: string,
   instructions: string,
   onOk: string | null,
   onKo: string,
@@ -23,7 +23,7 @@ const check = (
   id,
   type: "check",
   title,
-  role,
+  agentId: null,
   instructions,
   onOk: onOk === null ? END : thenStep(onOk),
   onKo: thenStep(onKo),
@@ -60,23 +60,20 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [
       work(
         "develop",
         "Écrire le code de la fonctionnalité",
-        "developer",
         "Écris le code de la fonctionnalité demandée par la tâche, simplement et proprement.",
         "review",
       ),
       check(
         "review",
         "Relecture du code",
-        "reviewer",
         "Relis le code produit : lisibilité, simplicité, erreurs. Dis si c'est bon ou non, et pourquoi.",
         "security",
         "fix-review",
       ),
-      work("fix-review", "Corriger le code", "developer", FIX_AFTER_REVIEW, "review"),
+      work("fix-review", "Corriger le code", FIX_AFTER_REVIEW, "review"),
       check(
         "security",
         "Relecture de sécurité",
-        "security-reviewer",
         "Cherche les failles de sécurité du code produit. Dis si c'est bon ou non, et pourquoi.",
         "qa",
         "fix-security",
@@ -84,14 +81,12 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [
       work(
         "fix-security",
         "Corriger les failles",
-        "developer",
         "Corrige les failles de sécurité signalées, sans rien ajouter d'autre.",
         "review",
       ),
       check(
         "qa",
         "Tests QA",
-        "qa-tester",
         "Teste la fonctionnalité comme le ferait un utilisateur et vérifie qu'elle répond à la tâche. Dis si c'est bon ou non, et pourquoi.",
         null,
         "fix-qa",
@@ -99,7 +94,6 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [
       work(
         "fix-qa",
         "Corriger les défauts",
-        "developer",
         "Corrige les défauts trouvés par les tests, sans rien ajouter d'autre.",
         "review",
       ),
@@ -114,19 +108,17 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [
       work(
         "develop",
         "Écrire le code",
-        "developer",
         "Écris le code demandé par la tâche, simplement et proprement.",
         "review",
       ),
       check(
         "review",
         "Relecture du code",
-        "reviewer",
         "Relis le code produit : lisibilité, simplicité, erreurs. Dis si c'est bon ou non, et pourquoi.",
         null,
         "fix",
       ),
-      work("fix", "Corriger le code", "developer", FIX_AFTER_REVIEW, "review"),
+      work("fix", "Corriger le code", FIX_AFTER_REVIEW, "review"),
     ],
   ),
   builtin(
@@ -138,14 +130,12 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [
       work(
         "write",
         "Rédiger le texte",
-        "writer",
         "Rédige le texte demandé par la tâche, clair et adapté à son public.",
         "review",
       ),
       check(
         "review",
         "Relecture du texte",
-        "reviewer",
         "Relis le texte : clarté, ton, fautes. Dis si c'est bon ou non, et pourquoi.",
         null,
         "rewrite",
@@ -153,7 +143,6 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [
       work(
         "rewrite",
         "Reprendre le texte",
-        "writer",
         "Reprends le texte en tenant compte des remarques de la relecture, sans rien ajouter d'autre.",
         "review",
       ),
