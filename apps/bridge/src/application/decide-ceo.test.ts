@@ -5,7 +5,7 @@ import { FakeCeoDecider } from "../testing/fake-ceo-decider";
 import { FakeLogger } from "../testing/fake-logger";
 import { ManualScheduler } from "../testing/manual-scheduler";
 import { RecordingEventPublisher } from "../testing/recording-event-publisher";
-import { DecideCeo } from "./decide-ceo";
+import { CEO_ABANDON_GRACE_MS, DecideCeo } from "./decide-ceo";
 
 const member = (agentId: string) => ({
   agentId,
@@ -127,6 +127,46 @@ describe("DecideCeo", () => {
     await flush();
     expect(publisher.labels()).toEqual(["CeoThinking", "CeoFailed"]);
     expect(publisher.ofKind("CeoFailed")[0]!.reason).toBe("timeout");
+  });
+
+  it("après un timeout, garde le verrou tant que la session abandonnée n'est pas terminée", async () => {
+    const { decider, publisher, scheduler, decide } = setup();
+    const done = decide.execute(request("r1"));
+    scheduler.fireAll();
+    await done;
+    await decide.execute(request("r2"));
+    expect(decider.calls).toHaveLength(1);
+    expect(publisher.ofKind("CeoFailed").map((e) => e.reason)).toEqual(["timeout", "ceo_busy"]);
+    decider.calls[0]!.reject(new Error("fermée"));
+    await flush();
+    void decide.execute(request("r3"));
+    expect(decider.calls).toHaveLength(2);
+  });
+
+  it("après un timeout, libère le verrou au plus tard CEO_ABANDON_GRACE_MS après l'abandon", async () => {
+    const { decider, scheduler, decide } = setup();
+    const done = decide.execute(request("r1"));
+    scheduler.fireAll();
+    await done;
+    expect(scheduler.pendingDelays).toEqual([CEO_ABANDON_GRACE_MS]);
+    expect(CEO_ABANDON_GRACE_MS).toBe(10_000);
+    scheduler.fireAll();
+    void decide.execute(request("r2"));
+    expect(decider.calls).toHaveLength(2);
+  });
+
+  it("la fin de la session abandonnée annule le plafond et ne libère pas le verrou d'une décision suivante", async () => {
+    const { decider, scheduler, decide } = setup();
+    const done = decide.execute(request("r1"));
+    scheduler.fireAll();
+    await done;
+    decider.calls[0]!.resolve({ raw: {} });
+    await flush();
+    expect(scheduler.pendingDelays).toEqual([]);
+    void decide.execute(request("r2"));
+    scheduler.fireAll();
+    void decide.execute(request("r3"));
+    expect(decider.calls).toHaveLength(2);
   });
 
   it("annule la minuterie quand la décision aboutit", async () => {
