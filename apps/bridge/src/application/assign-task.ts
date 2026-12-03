@@ -1,4 +1,4 @@
-import type { Id, TaskRejectionReason } from "@open-space/shared/domain";
+import type { Id, StepKind, TaskRejectionReason } from "@open-space/shared/domain";
 import { errorMessage } from "../domain/errors";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
@@ -20,6 +20,8 @@ export interface AssignTaskCommand {
   attemptId: Id;
   spec: SessionSpec;
   prompt: string;
+  /** Sorte d'étape ; absente = `work`. */
+  stepKind?: StepKind;
 }
 
 export interface AssignTaskDeps {
@@ -42,7 +44,7 @@ export interface AssignTaskDeps {
 export class AssignTask {
   constructor(private readonly deps: AssignTaskDeps) {}
 
-  execute({ taskId, attemptId, spec, prompt }: AssignTaskCommand): void {
+  execute({ taskId, attemptId, spec, prompt, stepKind = "work" }: AssignTaskCommand): void {
     const { pool, fs, publisher, runs } = this.deps;
     const agentId = spec.agentId;
     const reject = (reason: TaskRejectionReason, message: string) =>
@@ -53,7 +55,7 @@ export class AssignTask {
     const cwd = resolveWorkingDirectory(fs, this.deps.workspaceRoot, spec.workingDirectory);
     if (!cwd.ok) return reject("invalid_working_directory", cwd.message);
 
-    const session = pool.start(taskId, attemptId, spec);
+    const session = pool.start(taskId, attemptId, spec, stepKind);
     const signal = runs.open(session);
     publisher.publish({ kind: "TaskStarted", taskId, agentId, attemptId });
     announceActivity(publisher, session, "thinking");
@@ -70,7 +72,7 @@ export class AssignTask {
     const { launcher, finish, handleMessage } = this.deps;
     try {
       const messages = launcher.launch(
-        { spec: session.spec, prompt, cwd },
+        { spec: session.spec, prompt, stepKind: session.stepKind, cwd },
         this.callbacks(session, cwd),
         signal,
       );
@@ -91,10 +93,11 @@ export class AssignTask {
   private callbacks(session: AgentSession, cwd: string): SessionCallbacks {
     const { fs, requestPermission } = this.deps;
     const { allowedTools, toolApproval } = session.spec;
-    const guardOptions = { cwd, allowedTools, toolApproval };
+    const guardOptions = { cwd, allowedTools, toolApproval, stepKind: session.stepKind };
     return {
       guard: async (call) => guardToolUse(fs, guardOptions, call.tool, call.input),
       askPermission: (ask, signal) => requestPermission.execute(session, ask, signal),
+      recordVerdict: (input) => session.recordVerdict(input),
     };
   }
 }

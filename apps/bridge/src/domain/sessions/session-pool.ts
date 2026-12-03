@@ -1,4 +1,4 @@
-import type { Id, TaskRejectionReason } from "@open-space/shared/domain";
+import type { Id, StepKind, TaskRejectionReason } from "@open-space/shared/domain";
 import { AgentSession } from "./agent-session";
 import type { SessionSpec } from "./session-spec";
 
@@ -91,10 +91,10 @@ export class SessionPool {
    * l'affectation serait refusée : le pool ne peut jamais dépasser sa capacité ni héberger deux
    * sessions pour un agent ou une tâche.
    */
-  start(taskId: Id, attemptId: Id, spec: SessionSpec): AgentSession {
+  start(taskId: Id, attemptId: Id, spec: SessionSpec, stepKind?: StepKind): AgentSession {
     const rejection = this.admit(taskId, spec.agentId);
     if (rejection) throw new Error(rejection.message);
-    const { session, end } = AgentSession.open(taskId, attemptId, spec);
+    const { session, end } = AgentSession.open(taskId, attemptId, spec, stepKind);
     this.ends.set(session, end);
     this.active.set(session.agentId, session);
     return session;
