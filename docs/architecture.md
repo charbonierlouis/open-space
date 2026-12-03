@@ -2224,7 +2224,10 @@ reformulatedPrompt? }` | `hire { suggestedRole, reason }` (personne ne convient 
     consigne vide retirée) et `delegateCeoTask(task, agents, decision, now)` : la tâche **change de
     bureau** (celui de l'agent), lui est attribuée, reste `todo` (la répartition la réserve ensuite
     comme toute tâche), et garde la trace `Task.ceoDecision = { agentId, reason, reformulatedPrompt,
-decidedAt }`. La description de l'utilisateur n'est jamais écrasée : une consigne reformulée la
+source, decidedAt }` (`source: "ceo" | "user"` : qui a choisi l'agent ; `delegateCeoTask` refuse une
+    `reformulatedPrompt` quand `source === "user"`, seul le CEO reformule ; la colonne `ceo_decision` est
+    un jsonb : pas de migration, `readCeoDecisionSource` lit une trace sans `source` comme « ceo », sauf
+    la justification `USER_CHOICE_REASON` sans consigne reformulée, lue « user »). La description de l'utilisateur n'est jamais écrasée : une consigne reformulée la
     **remplace seulement dans le prompt** de l'agent (`taskPrompt`). Refus : `task_not_with_ceo`
     (409, la tâche n'est pas confiée au CEO), `task_not_editable` (409, plus en attente),
     `unknown_reference` / `invalid` / `agent_not_in_office` (422, agent inconnu, CEO, sans bureau).
@@ -2235,7 +2238,8 @@ decidedAt }`. La description de l'utilisateur n'est jamais écrasée : une consi
     ailleurs ou réservée).
   - _Cas d'usage_ : `AssignTaskFromCeo` (verrous : bureau du CEO, bureau puis agent cibles, tâche ;
     journal `task.delegated`) et `ListCeoTeam`.
-  - _API_ : `POST /api/tasks/{id}/ceo-assignment` `{ agentId, reason, reformulatedPrompt? }` → 200
+  - _API_ : `POST /api/tasks/{id}/ceo-assignment` `{ agentId, reason, reformulatedPrompt?, source? }` (`source` : `"ceo"` par défaut ; `"user"` +
+    consigne reformulée → 422) → 200
     `{ task }` ; `GET /api/ceo/team` → 200 `{ team: CeoTeamMember[] }`. Les deux sont dans la matrice
     d'isolation (404 pour l'entreprise d'un autre, 401 sans session), limitées en classe `standard`.
     `taskDto` expose `ceoDecision` (ou `null`), visible dans le détail de la tâche.
@@ -2268,9 +2272,12 @@ consigne?)` (« Modifier » : consigne éditée, vide = sans reformulation) → 
     affectations à l'interface. `SetCeoAutoAssign` règle le réglage (`PATCH /api/company`).
   - _« Choisir quelqu'un d'autre »_ et repli manuel : `chooseOther(taskId, agentId)` utilise le seul
     cas d'usage serveur qui sorte une tâche du bureau du CEO (`assignTaskFromCeo`), avec la
-    justification fixe `USER_CHOICE_REASON` ; le détail de la tâche la reconnaît (`decisionTrace` :
-    « Confiée par vous à … », sans « Pourquoi »). **À faire plus tard** : un champ `source` côté
-    serveur plutôt qu'un texte reconnu.
+    `source: "user"` et la justification par défaut `USER_CHOICE_REASON` ; le détail de la tâche
+    s'appuie sur `source` et non sur le texte (`decisionTrace` : « Confiée par vous à … », sans
+    « Pourquoi », mais **la consigne reformulée est toujours montrée** si elle existe, et la trace
+    n'est affichée que si `ceoDecision.agentId === task.agentId`, pas après une réaffectation).
+    `CeoDelegation` ne libère la file (`release`) que pour la demande active (jeton), et
+    `AssignTaskFromCeo` relit l'agent après son verrou pour verrouiller son bureau courant.
   - _Interface_ (`ui/`) : `ceo-view` (fonctions pures : option « Laisser le CEO décider », messages
     d'échec, ligne d'état de la carte, contenu de la fenêtre, choix manuel, trace de la décision,
     annonce vocale), `CeoDialog` (fenêtre « Le CEO propose » : maquette 47, focus sur l'étape
