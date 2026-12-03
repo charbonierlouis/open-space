@@ -56,7 +56,13 @@ describe("parseAppCommand", () => {
         },
         {
           kind: "assign",
-          command: { taskId: "t1", attemptId: "9f1c-A_b", prompt: "fais ceci", spec: SPEC },
+          command: {
+            taskId: "t1",
+            attemptId: "9f1c-A_b",
+            prompt: "fais ceci",
+            spec: SPEC,
+            stepKind: "work",
+          },
         },
       ],
       [
@@ -86,6 +92,7 @@ describe("parseAppCommand", () => {
             taskId: "t2",
             attemptId: "b",
             prompt: "x",
+            stepKind: "work",
             spec: { ...SPEC, toolApproval: "ask_always", workingDirectory: "p" },
           },
         },
@@ -109,7 +116,7 @@ describe("parseAppCommand", () => {
       ok: true,
       command: {
         kind: "assign",
-        command: { taskId: "t", attemptId: "at-1", prompt: "p", spec: SPEC },
+        command: { taskId: "t", attemptId: "at-1", prompt: "p", spec: SPEC, stepKind: "work" },
       },
     });
   });
@@ -168,6 +175,31 @@ describe("parseAppCommand", () => {
       taskId: "t",
     });
   });
+
+  it("task.assign : stepKind absent vaut work, work et check sont transmis", () => {
+    for (const [wire, expected] of [
+      [undefined, "work"],
+      ["work", "work"],
+      ["check", "check"],
+    ] as const) {
+      const result = parseAppCommand(JSON.stringify({ ...ASSIGN, stepKind: wire }));
+      expect(result).toMatchObject({
+        ok: true,
+        command: { kind: "assign", command: { stepKind: expected } },
+      });
+    }
+  });
+
+  it.each(["review", "", "CHECK", 1, null, {}, ["check"]])(
+    "task.assign : stepKind %j hors STEP_KINDS → erreur nommant la tâche",
+    (stepKind) => {
+      expect(parseAppCommand(JSON.stringify({ ...ASSIGN, stepKind }))).toEqual({
+        ok: false,
+        error: expect.stringContaining("stepKind"),
+        taskId: "t",
+      });
+    },
+  );
 
   it("refuse un JSON cassé", () => {
     expect(parseAppCommand("{pas du json")).toEqual({ ok: false, error: "JSON invalide" });

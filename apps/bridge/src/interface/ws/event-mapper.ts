@@ -64,6 +64,7 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         result: result.value,
         truncated: result.truncated,
         usage: event.usage,
+        ...(event.verdict ? { verdict: event.verdict } : {}),
       };
     }
     case "TaskFailed":

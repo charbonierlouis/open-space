@@ -1,3 +1,5 @@
+import type { StepKind } from "@open-space/shared/domain";
+import type { VerdictRecording } from "../../domain/sessions/agent-session";
 import type { PermissionVerdict } from "../../domain/permissions/permission-request";
 import type { ToolDecision } from "../../domain/permissions/tool-guard";
 import type { SessionMessage } from "../../domain/sessions/session-message";
@@ -25,11 +27,18 @@ export interface SessionCallbacks {
   guard(call: ToolCall): Promise<ToolDecision>;
   /** Demande à l'utilisateur ; ne jamais auto-approuver. `signal` : annulation par le moteur. */
   askPermission(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionVerdict>;
+  /**
+   * Outil de verdict (étape `check`) : entrée NON fiable de l'agent, validée par le domaine. Le
+   * dernier verdict valide est gardé ; un refus porte un message à renvoyer à l'agent.
+   */
+  recordVerdict(input: unknown): VerdictRecording;
 }
 
 export interface LaunchRequest {
   spec: SessionSpec;
   prompt: string;
+  /** Sorte d'étape : seul un contrôle (`check`) dispose de l'outil de verdict. */
+  stepKind: StepKind;
   /** Dossier de travail réel (déjà résolu et confiné à la racine). */
   cwd: string;
 }

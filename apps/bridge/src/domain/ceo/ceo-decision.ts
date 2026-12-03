@@ -1,4 +1,3 @@
-/* eslint-disable no-control-regex -- les expressions ciblent précisément les caractères de contrôle */
 import {
   MAX_CEO_REASON_LENGTH,
   MAX_CEO_REFORMULATED_PROMPT_LENGTH,
@@ -6,21 +5,11 @@ import {
   type CeoDecision,
   type Id,
 } from "@open-space/shared/domain";
-
-/**
- * Caractères de contrôle (C0, DEL, C1, dont les retours à la ligne), de direction bidirectionnelle,
- * invisibles et séparateurs de ligne : ils permettraient de masquer ou d'inverser le texte du modèle
- * affiché à l'utilisateur.
- */
-const CONTROL_OR_BIDI =
-  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
-
-const marker = (char: string): string =>
-  `[U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`;
+import { neutralizeControlCharacters } from "../text/neutralize";
 
 /** Remplace les caractères de contrôle et de direction par un marqueur visible `[U+XXXX]`. */
 export function neutralizeCeoText(text: string): string {
-  return text.replace(CONTROL_OR_BIDI, marker);
+  return neutralizeControlCharacters(text);
 }
 
 export type CeoDecisionValidation =

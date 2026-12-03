@@ -1,5 +1,9 @@
-import type { AgentActivity, Id } from "@open-space/shared/domain";
+import type { AgentActivity, Id, StepKind, StepVerdict } from "@open-space/shared/domain";
 import type { SessionSpec } from "./session-spec";
+import { missingVerdict, validateStepVerdict } from "./step-verdict";
+
+/** Réponse à l'outil de verdict : accepté, ou refusé avec un message pour l'agent. */
+export type VerdictRecording = { accepted: true } | { accepted: false; message: string };
 
 /** Une session créée avec la capacité de la terminer, détenue par le seul `SessionPool`. */
 export interface OpenedSession {
@@ -16,16 +20,23 @@ export class AgentSession {
   private done = false;
   private lastActivity: AgentActivity = "thinking";
   private lastDetail: string | undefined;
+  private lastVerdict: StepVerdict | undefined;
 
   private constructor(
     readonly taskId: Id,
     readonly attemptId: Id,
     readonly spec: SessionSpec,
+    readonly stepKind: StepKind,
   ) {}
 
   /** Réservé au pool : crée la session et la capacité de la terminer (aucune méthode publique). */
-  static open(taskId: Id, attemptId: Id, spec: SessionSpec): OpenedSession {
-    const session = new AgentSession(taskId, attemptId, spec);
+  static open(
+    taskId: Id,
+    attemptId: Id,
+    spec: SessionSpec,
+    stepKind: StepKind = "work",
+  ): OpenedSession {
+    const session = new AgentSession(taskId, attemptId, spec, stepKind);
     const end = () => {
       if (session.done) return false;
       session.done = true;
@@ -52,6 +63,36 @@ export class AgentSession {
   noteActivity(activity: AgentActivity, detail?: string): void {
     this.lastActivity = activity;
     this.lastDetail = detail;
+  }
+
+  /**
+   * Enregistre un verdict soumis par l'agent (entrée non fiable). Le dernier verdict VALIDE est
+   * gardé : une entrée invalide ne remplace jamais un verdict valide. Refusé hors étape `check` ou
+   * une fois la session terminée.
+   */
+  recordVerdict(raw: unknown): VerdictRecording {
+    if (this.stepKind !== "check") {
+      return { accepted: false, message: "Cette étape n'attend aucun verdict." };
+    }
+    if (this.done) {
+      return {
+        accepted: false,
+        message: "La session est terminée : le verdict n'est plus pris en compte.",
+      };
+    }
+    const validation = validateStepVerdict(raw);
+    if (!validation.ok) return { accepted: false, message: validation.message };
+    this.lastVerdict = validation.verdict;
+    return { accepted: true };
+  }
+
+  /**
+   * Verdict de fin d'une étape réussie : celui de l'agent, ou KO « manquant » pour un contrôle qui
+   * n'en a pas rendu ; `undefined` pour une étape de travail (jamais de verdict).
+   */
+  finalVerdict(): StepVerdict | undefined {
+    if (this.stepKind !== "check") return undefined;
+    return this.lastVerdict ?? missingVerdict();
   }
 
   get finished(): boolean {

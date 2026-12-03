@@ -34,8 +34,17 @@ export class FinishSession {
 
   complete(session: AgentSession, result: string, usage: TaskUsage): void {
     const { agentId, taskId, attemptId } = session;
+    const verdict = session.finalVerdict();
     this.execute(session, [
-      { kind: "TaskCompleted", taskId, agentId, attemptId, result, usage },
+      {
+        kind: "TaskCompleted",
+        taskId,
+        agentId,
+        attemptId,
+        result,
+        usage,
+        ...(verdict ? { verdict } : {}),
+      },
       activityChanged(session, "done"),
     ]);
   }

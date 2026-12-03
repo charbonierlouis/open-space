@@ -40,8 +40,9 @@ type CeoDecided = Extract<BridgeEvent, { type: "ceo.decided" }>;
 type CeoFailed = Extract<BridgeEvent, { type: "ceo.failed" }>;
 
 export type CeoContractTypeTests = [
-  // Protocole v6 : la décision du CEO est un ajout que l'app exige du bridge.
-  Expect<Equal<typeof PROTOCOL_VERSION, 6>>,
+  // Protocole v6 et suivants : la décision du CEO est un ajout que l'app exige du bridge (la
+  // version exacte est vérifiée par le dernier changement de protocole, `step-verdict.typetest.ts`).
+  Expect<Equal<Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5>, typeof PROTOCOL_VERSION>>,
   Expect<Equal<Extract<AppCommandType, `ceo.${string}`>, "ceo.decide">>,
   Expect<
     Equal<Extract<BridgeEventType, `ceo.${string}`>, "ceo.thinking" | "ceo.decided" | "ceo.failed">

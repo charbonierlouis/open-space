@@ -1,5 +1,6 @@
 import type {
   Id,
+  StepVerdict,
   TaskFailureReason,
   TaskRejectionReason,
   TaskUsage,
@@ -26,6 +27,8 @@ export type TaskLifecycleEvent =
       readonly result: string;
       readonly resultTruncated: boolean;
       readonly usage: TaskUsage;
+      /** Verdict d'une étape de contrôle (#72) ; absent pour une étape de travail. */
+      readonly verdict?: StepVerdict;
     }
   | {
       readonly type: "failed";

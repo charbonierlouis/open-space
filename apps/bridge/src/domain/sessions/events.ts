@@ -2,6 +2,7 @@ import type {
   AgentActivity,
   Id,
   TaskFailureReason,
+  StepVerdict,
   TaskRejectionReason,
   TaskUsage,
 } from "@open-space/shared/domain";
@@ -34,6 +35,8 @@ export interface TaskCompleted {
   attemptId: Id;
   result: string;
   usage: TaskUsage;
+  /** Présent si et seulement si l'étape est un contrôle (`check`). */
+  verdict?: StepVerdict;
 }
 
 export interface TaskFailed {

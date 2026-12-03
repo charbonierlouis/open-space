@@ -11,6 +11,9 @@ import {
   CEO_REQUEST_ID_PATTERN,
   MODEL_ID_PATTERN,
   PAIRING_CODE_PATTERN,
+  DEFAULT_STEP_KIND,
+  STEP_KINDS,
+  type StepKind,
   TOOL_NAME_PATTERN,
   type Id,
   type ToolApprovalPolicy,
@@ -89,6 +92,10 @@ function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec
     toolApproval,
     workingDirectory,
   };
+}
+
+function isStepKind(value: unknown): value is StepKind {
+  return typeof value === "string" && (STEP_KINDS as readonly string[]).includes(value);
 }
 
 /** Texte d'un membre ou d'une tâche : chaîne d'au plus `max` caractères, non vide si `required`. */
@@ -208,6 +215,18 @@ export function parseAppCommand(raw: string): ParseResult {
           taskId: data.taskId,
         };
       }
+      // `stepKind` absent = étape de travail ; présent mais inconnu : refus, aucune session.
+      if (
+        isNonEmptyString(data.taskId) &&
+        data.stepKind !== undefined &&
+        !isStepKind(data.stepKind)
+      ) {
+        return {
+          ok: false,
+          error: `task.assign : stepKind invalide (attendu : ${STEP_KINDS.join(" ou ")})`,
+          taskId: data.taskId,
+        };
+      }
       if (
         !isNonEmptyString(data.taskId) ||
         !isAttemptId(data.attemptId) ||
@@ -223,7 +242,13 @@ export function parseAppCommand(raw: string): ParseResult {
         ok: true,
         command: {
           kind: "assign",
-          command: { taskId: data.taskId, attemptId: data.attemptId, prompt: data.prompt, spec },
+          command: {
+            taskId: data.taskId,
+            attemptId: data.attemptId,
+            prompt: data.prompt,
+            spec,
+            stepKind: isStepKind(data.stepKind) ? data.stepKind : DEFAULT_STEP_KIND,
+          },
         },
       };
     }

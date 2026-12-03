@@ -8,8 +8,14 @@ import { errorMessage } from "../../domain/errors";
 import { autoApprovedTools } from "../../domain/permissions/approval-policy";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
+import {
+  VERDICT_INSTRUCTIONS,
+  VERDICT_SERVER_NAME,
+  VERDICT_TOOL_NAME,
+} from "../../domain/sessions/step-verdict";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage } from "./sdk-message-mapper";
+import { createVerdictServer } from "./verdict-server";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
@@ -44,12 +50,17 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   }
 
   private buildOptions(
-    { spec, cwd }: LaunchRequest,
+    { spec, cwd, stepKind }: LaunchRequest,
     callbacks: SessionCallbacks,
     abortController: AbortController,
   ): Options {
     const model = modelOf(spec);
-    const append = systemPromptAddition(spec);
+    const isCheck = stepKind === "check";
+    // Consigne de verdict ajoutée APRÈS le prompt de l'agent, pour un contrôle seulement.
+    const append =
+      [systemPromptAddition(spec), isCheck ? VERDICT_INSTRUCTIONS : undefined]
+        .filter((part) => part !== undefined)
+        .join("\n\n") || undefined;
     // `canUseTool` n'est atteint que pour un outil que le hook a renvoyé en `ask` (jamais `allow`).
     const canUseTool: CanUseTool = async (tool, input, { signal, toolUseID, decisionReason }) => {
       const verdict = await callbacks.askPermission(
@@ -79,7 +90,14 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         ...(append === undefined ? {} : { append }),
       },
       // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
-      allowedTools: autoApprovedTools(spec.allowedTools, spec.toolApproval),
+      // L'outil de verdict (contrôle seulement) n'a aucun effet de bord : auto-approuvé, et lui seul.
+      allowedTools: [
+        ...autoApprovedTools(spec.allowedTools, spec.toolApproval),
+        ...(isCheck ? [VERDICT_TOOL_NAME] : []),
+      ],
+      ...(isCheck
+        ? { mcpServers: { [VERDICT_SERVER_NAME]: createVerdictServer(callbacks.recordVerdict) } }
+        : {}),
       // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
       // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
       permissionMode: "default",

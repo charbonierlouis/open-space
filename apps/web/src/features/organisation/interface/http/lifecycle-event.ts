@@ -1,5 +1,6 @@
 import type { TaskFailureReason, TaskRejectionReason } from "@open-space/shared/domain";
 import { z } from "zod";
+import { readStepVerdict } from "../../domain/step-verdict";
 import type { TaskLifecycleEvent } from "../../domain/task-lifecycle";
 
 // Relais des fins de session : le navigateur reçoit les `BridgeEvent` du bridge et renvoie ceux du
@@ -40,6 +41,8 @@ export const bridgeEventSchema = z.discriminatedUnion("type", [
     result: z.string(),
     truncated: z.boolean(),
     usage,
+    // Forme revalidée par le domaine (`readStepVerdict`) : un verdict illisible devient un KO manquant.
+    verdict: z.unknown().optional(),
   }),
   z.strictObject({
     type: z.literal("task.failed"),
@@ -80,7 +83,8 @@ export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent 
         agentId: event.agentId,
         attemptId: event.attemptId,
       };
-    case "task.completed":
+    case "task.completed": {
+      const verdict = readStepVerdict(event.verdict);
       return {
         type: "completed",
         taskId: event.taskId,
@@ -89,7 +93,9 @@ export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent 
         result: event.result,
         resultTruncated: event.truncated,
         usage: event.usage,
+        ...(verdict && { verdict }),
       };
+    }
     case "task.failed":
       return {
         type: "failed",

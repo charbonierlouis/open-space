@@ -1,4 +1,5 @@
-import type { ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
+import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
 import { autoApprovedTools } from "./approval-policy";
 import { isInteractiveTool } from "./tool-catalog";
 
@@ -16,6 +17,8 @@ export interface ToolPolicy {
   allowedTools: readonly string[];
   /** Sort des autres outils : demande à l'utilisateur, sauf lecture seule en `auto_read_only`. */
   toolApproval: ToolApprovalPolicy;
+  /** Sorte d'étape ; absente = `work`. Seul un contrôle dispose de l'outil de verdict. */
+  stepKind?: StepKind;
 }
 
 /** Faits sur le système de fichiers, établis par la couche application avant la décision. */
@@ -55,6 +58,8 @@ export function decideToolUse(
   if (facts.confinementDenial) return facts.confinementDenial;
   if (facts.writesAutoExecutedFile) return { decision: "ask" };
   if (isInteractiveTool(toolName)) return interactiveToolDenial(toolName);
+  // Outil de verdict : enregistre une valeur validée, sans aucun effet de bord ; contrôle seulement.
+  if (policy.stepKind === "check" && toolName === VERDICT_TOOL_NAME) return { decision: "none" };
   if (autoApprovedTools(policy.allowedTools, policy.toolApproval).includes(toolName)) {
     return { decision: "none" };
   }

@@ -79,6 +79,33 @@ function fakeQuery(messages: unknown[], hang = false): QueryFn {
   };
 }
 
+/**
+ * Faux SDK d'une étape de contrôle : appelle l'outil `submit_verdict` du serveur MCP en processus
+ * reçu dans les options (comme le ferait le moteur), puis termine par `success`. Le gestionnaire est
+ * lu dans le registre interne du serveur MCP : pas de transport MCP à monter dans ce test.
+ */
+function fakeCheckQuery(calls: unknown[], results: unknown[] = []): QueryFn {
+  return (params) => {
+    async function* gen() {
+      const server = params.options?.mcpServers?.open_space as
+        | {
+            instance: {
+              _registeredTools: Record<
+                string,
+                { handler: (a: unknown, e: unknown) => Promise<unknown> }
+              >;
+            };
+          }
+        | undefined;
+      for (const args of calls) {
+        results.push(await server?.instance._registeredTools.submit_verdict?.handler(args, {}));
+      }
+      yield success as SDKMessage;
+    }
+    return Object.assign(gen(), { close: () => {} }) as unknown as Query;
+  };
+}
+
 async function start(queryFn: QueryFn): Promise<BridgeServer> {
   server = await createBridgeServer(
     { ...loadConfig({}), port: 0, token: TOKEN, workspaceRoot: root },
@@ -128,6 +155,67 @@ const assign = (over: Record<string, unknown> = {}) =>
   });
 
 const types = (events: BridgeEvent[]) => events.map((e) => e.type);
+
+describe("task.assign : verdict d'étape de contrôle", () => {
+  const finish = async (queryFn: QueryFn, over: Record<string, unknown>) => {
+    const s = await start(queryFn);
+    const c = await authed(s.port);
+    c.ws.send(assign(over));
+    await vi.waitFor(() => expect(types(c.messages)).toContain("task.completed"));
+    return c.messages.find((m) => m.type === "task.completed")!;
+  };
+
+  it("check : le task.completed porte le dernier verdict valide soumis par l'outil", async () => {
+    const results: unknown[] = [];
+    const done = await finish(
+      fakeCheckQuery(
+        [
+          { verdict: "ko", comment: "Premier avis" },
+          { verdict: "ok", comment: "" },
+          { verdict: "ok", comment: "Après correction, c'est bon.\r\nMerci" },
+        ],
+        results,
+      ),
+      { stepKind: "check" },
+    );
+    expect(done).toMatchObject({
+      type: "task.completed",
+      result: "OK",
+      verdict: { outcome: "ok", comment: "Après correction, c'est bon.\nMerci", missing: false },
+    });
+    // Le deuxième appel (invalide) est renvoyé à l'agent comme erreur d'outil.
+    expect(results[1]).toMatchObject({ isError: true });
+    expect(results[2]).not.toMatchObject({ isError: true });
+  });
+
+  it("check sans appel à l'outil : KO « manquant »", async () => {
+    const done = await finish(fakeCheckQuery([]), { stepKind: "check" });
+    expect(done).toMatchObject({
+      type: "task.completed",
+      verdict: { outcome: "ko", missing: true },
+    });
+  });
+
+  it("work (par défaut) : pas de serveur MCP, pas de verdict", async () => {
+    let options: unknown;
+    const queryFn: QueryFn = (params) => {
+      options = params.options;
+      return fakeQuery([success])(params);
+    };
+    const done = await finish(queryFn, {});
+    expect(done).not.toHaveProperty("verdict");
+    expect(options).not.toHaveProperty("mcpServers");
+  });
+
+  it("stepKind inconnu : error avec taskId, aucune session", async () => {
+    const s = await start(fakeQuery([success]));
+    const c = await authed(s.port);
+    c.ws.send(assign({ stepKind: "review" }));
+    await vi.waitFor(() => expect(types(c.messages)).toContain("error"));
+    expect(c.messages[0]).toMatchObject({ type: "error", taskId: "t1" });
+    expect(types(c.messages)).not.toContain("task.started");
+  });
+});
 
 describe("task.assign via WebSocket", () => {
   it("diffuse task.started → … → task.completed à toutes les sessions authentifiées", async () => {
