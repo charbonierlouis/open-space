@@ -1079,3 +1079,88 @@ describe("HttpOrganisationApi : type du bureau et de l'agent (#87)", () => {
     }
   });
 });
+
+describe("HttpOrganisationApi — répartition par le CEO (#88)", () => {
+  const request = { agentId: agentDto.id, reason: "Elle fait le front." };
+  const ceoDecision = {
+    agentId: agentDto.id,
+    reason: "Elle fait le front.",
+    reformulatedPrompt: "Corrige.",
+    decidedAt: 9,
+  };
+
+  it("confie une tâche : POST /api/tasks/:id/ceo-assignment avec la décision, renvoie la tâche", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: { ...taskDto, ceoDecision } }));
+    const result = await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, {
+      ...request,
+      reformulatedPrompt: "Corrige.",
+    });
+    expect(calls[0]?.url).toBe(`/api/tasks/${TASK}/ceo-assignment`);
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(bodyOf(calls[0])).toEqual({ ...request, reformulatedPrompt: "Corrige." });
+    expect(result).toMatchObject({ ok: true, value: { id: TASK, ceoDecision } });
+  });
+
+  it("sans consigne reformulée, la clé n'est pas envoyée", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: taskDto }));
+    await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, request);
+    expect(bodyOf(calls[0])).toEqual(request);
+  });
+
+  it("rend le refus de l'API (409 task_not_with_ceo) avec son message", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(409, { error: { code: "task_not_with_ceo", message: "Pas au CEO." } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, request)).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "task_not_with_ceo", message: "Pas au CEO." },
+    });
+  });
+
+  it("réponse sans tâche, 5xx ou panne réseau : indisponible", async () => {
+    const empty = fakeFetch(() => json(200, {}));
+    expect(await new HttpOrganisationApi(empty.fetchFn).assignTaskFromCeo(TASK, request)).toEqual(
+      unavailable,
+    );
+    const server = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(server.fetchFn).assignTaskFromCeo(TASK, request)).toEqual(
+      unavailable,
+    );
+  });
+
+  const member = {
+    agentId: agentDto.id,
+    name: "Camille",
+    role: "Dev front",
+    officeId: officeDto.id,
+    officeName: "Studio Web",
+    project: "site",
+    busy: false,
+    extra: "ignoré",
+  };
+  const { extra: _extra, ...memberEntity } = member;
+  void _extra;
+
+  it("lit l'équipe : GET /api/ceo/team sans cache", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { team: [member] }));
+    const result = await new HttpOrganisationApi(fetchFn).listCeoTeam();
+    expect(calls[0]?.url).toBe("/api/ceo/team");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(result).toEqual({ ok: true, value: [memberEntity] });
+  });
+
+  it("équipe vide acceptée", async () => {
+    const { fetchFn } = fakeFetch(() => json(200, { team: [] }));
+    expect(await new HttpOrganisationApi(fetchFn).listCeoTeam()).toEqual({ ok: true, value: [] });
+  });
+
+  it.each([
+    ["sans liste", {}],
+    ["busy absent", { team: [{ ...member, busy: undefined }] }],
+    ["nom d'un mauvais type", { team: [{ ...member, name: 3 }] }],
+    ["agent en double", { team: [member, member] }],
+  ])("équipe mal formée (%s) : indisponible", async (_name, body) => {
+    const { fetchFn } = fakeFetch(() => json(200, body));
+    expect(await new HttpOrganisationApi(fetchFn).listCeoTeam()).toEqual(unavailable);
+  });
+});

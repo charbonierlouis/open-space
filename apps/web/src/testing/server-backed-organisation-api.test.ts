@@ -123,3 +123,40 @@ describe("ServerBackedOrganisationApi : tâches (#10, vrais cas d'usage serveur)
     expect(value(await api.listTasks())).toEqual({ tasks: [], truncated: false });
   });
 });
+
+describe("ServerBackedOrganisationApi : répartition par le CEO (#88)", () => {
+  it("la tâche du CEO, confiée, est réservée puis envoyée à l'agent choisi", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [
+        officeFixture({ id: "ceo-office", kind: "ceo", slot: { x: 1, y: 0 } }),
+        officeFixture(),
+      ],
+      agents: [agentFixture({ id: "ceo", kind: "ceo", officeId: "ceo-office" }), agentFixture()],
+    });
+    const api = new ServerBackedOrganisationApi(world);
+    expect(value(await api.listCeoTeam())).toMatchObject([{ agentId: "agent-1", busy: false }]);
+    const task = value(
+      await api.createTask({
+        officeId: "ceo-office",
+        title: "Corriger",
+        description: "",
+        agentId: "ceo",
+      }),
+    );
+    expect(value(await api.claimTasks(4))).toEqual([]);
+    const confie = value(
+      await api.assignTaskFromCeo(task.id, {
+        agentId: "agent-1",
+        reason: "Front.",
+        reformulatedPrompt: "Corrige le bouton.",
+      }),
+    );
+    expect(confie).toMatchObject({ officeId: "office-1", agentId: "agent-1" });
+    const [assignment] = value(await api.claimTasks(4));
+    expect(assignment).toMatchObject({
+      taskId: task.id,
+      prompt: "Corriger\n\nCorrige le bouton.",
+    });
+  });
+});

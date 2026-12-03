@@ -44,6 +44,12 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.transitionTask(r, d, { taskId: ID }),
   ],
   [
+    "POST /api/tasks/:id/ceo-assignment",
+    "POST",
+    `/api/tasks/${ID}/ceo-assignment`,
+    (d, r) => handlers.assignTaskFromCeo(r, d, { taskId: ID }),
+  ],
+  [
     "POST /api/tasks/dispatch",
     "POST",
     "/api/tasks/dispatch",

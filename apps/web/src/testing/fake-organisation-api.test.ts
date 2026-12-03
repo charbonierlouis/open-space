@@ -366,3 +366,39 @@ describe("ControllableOrganisationApi : tâches (#10)", () => {
     ]);
   });
 });
+
+describe("FakeOrganisationApi : répartition par le CEO (#88)", () => {
+  const ceoOffice = officeFixture({ id: "ceo-office", kind: "ceo", slot: { x: 1, y: 0 } });
+  const ceo = agentFixture({ id: "ceo", kind: "ceo", officeId: "ceo-office" });
+  const world = () =>
+    new FakeOrganisationApi({
+      offices: [ceoOffice, officeFixture({ id: "web", name: "Web" })],
+      agents: [ceo, agentFixture({ id: "camille", officeId: "web" })],
+      tasks: [taskFixture({ id: "t", officeId: "ceo-office", agentId: "ceo", status: "todo" })],
+    });
+
+  it("liste l'équipe sans le CEO", async () => {
+    const result = await world().listCeoTeam();
+    expect(result).toMatchObject({ ok: true, value: [{ agentId: "camille", officeName: "Web" }] });
+  });
+
+  it("confie la tâche (bureau de l'agent, trace) et refuse un second choix", async () => {
+    const api = world();
+    const decision = { agentId: "camille", reason: "Front." };
+    expect(await api.assignTaskFromCeo("t", decision)).toMatchObject({
+      ok: true,
+      value: { officeId: "web", agentId: "camille", ceoDecision: { reason: "Front." } },
+    });
+    expect(await api.assignTaskFromCeo("t", decision)).toMatchObject({ ok: true });
+    expect(await api.assignTaskFromCeo("absent", decision)).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+  });
+
+  it("le faux contrôlable enregistre l'appel", async () => {
+    const api = new ControllableOrganisationApi();
+    void api.assignTaskFromCeo("t", { agentId: "a", reason: "r" });
+    expect(api.taskCallCount).toBe(1);
+  });
+});
