@@ -50,6 +50,20 @@ describe("companyReducer", () => {
     });
   });
 
+  it("réglage modifié : l'entreprise est remplacée, l'annonce reste", () => {
+    const ready = { status: "ready", company, welcome: "created" } as const;
+    expect(
+      companyReducer(ready, { type: "updated", company: { ...company, ceoAutoAssign: true } }),
+    ).toEqual({
+      status: "ready",
+      company: { ...company, ceoAutoAssign: true },
+      welcome: "created",
+    });
+    expect(companyReducer({ status: "unavailable" }, { type: "updated", company })).toEqual({
+      status: "unavailable",
+    });
+  });
+
   it("annonce acquittée : la fenêtre disparaît", () => {
     const ready = { status: "ready", company, welcome: "claimed_legacy" } as const;
     expect(companyReducer(ready, { type: "welcome-acknowledged" })).toEqual({

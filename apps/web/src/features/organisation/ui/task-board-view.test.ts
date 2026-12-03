@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import type { CeoRequestEntry } from "../application/ceo-delegation";
 import type { TaskFailure } from "../domain/task";
 import {
   BOARD_TABS_BELOW,
@@ -467,5 +468,114 @@ describe("boardAvailability : état du tableau selon l'Organisation et les tâch
 
   it("Organisation et tâches prêtes : le tableau s'affiche", () => {
     expect(boardAvailability("ready", "ready")).toBe("ready");
+  });
+});
+
+describe("tâches confiées au CEO (#88)", () => {
+  const ceoOffice = officeFixture({
+    id: "co",
+    kind: "ceo",
+    name: "Bureau du CEO",
+    slot: { x: 2, y: 0 },
+  });
+  const ceo = agentFixture({ id: "ceo", kind: "ceo", name: "CEO", officeId: "co" });
+  const brief = { id: "t1", title: "Corriger", description: "" };
+  const ceoInfo = (requests: Record<string, CeoRequestEntry> = {}) => ({
+    officeId: "co",
+    agentId: "ceo",
+    requests,
+  });
+  const ceoView = (tasks: Parameters<typeof view>[0], requests?: Record<string, CeoRequestEntry>) =>
+    taskBoardView({
+      tasks,
+      offices: [studio, data, ceoOffice],
+      agents: [...agents, ceo],
+      officeFilter: null,
+      live: offline,
+      ceo: ceoInfo(requests),
+    })
+      .columns.flatMap((column) => column.cards)
+      .find((candidate) => candidate.id === "t1") as CardView;
+  const withCeo = taskFixture({ id: "t1", status: "todo", officeId: "co", agentId: "ceo" });
+
+  it("en attente de la décision : ni « Démarre dans un instant », ni retrait de l'agent, ni glisser", () => {
+    const c = ceoView([withCeo]);
+    expect(c.line).toEqual({ tone: "info", text: "En attente de la décision du CEO" });
+    expect(c.actions.unassign).toBe(false);
+    expect(c.draggable).toBe(false);
+    expect(c.ceo.action).toEqual({ kind: "ask", label: "Confier au CEO" });
+  });
+
+  it("une tâche du Backlog du bureau du CEO se confie au CEO, pas à un agent", () => {
+    const c = ceoView([
+      taskFixture({ id: "t1", status: "backlog", officeId: "co", agentId: null }),
+    ]);
+    expect(c.actions.assign).toBe(false);
+    expect(c.ceo.action).toEqual({ kind: "ask", label: "Confier au CEO" });
+  });
+
+  it("le CEO réfléchit : la ligne le dit, aucun bouton", () => {
+    const c = ceoView([withCeo], { t1: { phase: "thinking", taskId: "t1", brief } });
+    expect(c.line).toEqual({ tone: "live", text: "Le CEO réfléchit…" });
+    expect(c.ceo.action).toBeNull();
+  });
+
+  it("proposition : ouvre la proposition", () => {
+    const c = ceoView([withCeo], {
+      t1: {
+        phase: "proposal",
+        taskId: "t1",
+        brief,
+        decision: { kind: "assign", agentId: "camille", reason: "ok" },
+        team: [],
+        error: null,
+      },
+    });
+    expect(c.ceo.action).toEqual({ kind: "open", label: "Voir la proposition du CEO" });
+  });
+
+  it("échec : la ligne dit le problème, le bouton ouvre le repli", () => {
+    const c = ceoView([withCeo], {
+      t1: { phase: "failed", taskId: "t1", brief, failure: "timeout" },
+    });
+    expect(c.line?.tone).toBe("alert");
+    expect(c.ceo.action).toEqual({ kind: "open", label: "Que faire ?" });
+  });
+
+  it("une tâche confiée garde la décision du CEO dans son détail", () => {
+    const c = ceoView([
+      taskFixture({
+        id: "t1",
+        status: "todo",
+        officeId: "a",
+        agentId: "camille",
+        ceoDecision: {
+          agentId: "camille",
+          reason: "Front.",
+          reformulatedPrompt: "Corrige.",
+          decidedAt: 1,
+        },
+      }),
+    ]);
+    expect(c.decision).toEqual({
+      headline: "Confiée par le CEO à Camille",
+      reason: "Pourquoi : Front.",
+      prompt: "Corrige.",
+    });
+    expect(c.ceo.action).toBeNull();
+    expect(c.line?.text).not.toContain("CEO");
+  });
+
+  it("une tâche ordinaire n'est pas touchée", () => {
+    const c = ceoView([
+      taskFixture({ id: "t1", status: "todo", officeId: "a", agentId: "camille" }),
+    ]);
+    expect(c.decision).toBeNull();
+    expect(c.ceo.action).toBeNull();
+    expect(c.actions.unassign).toBe(true);
+  });
+
+  it("sans information sur le CEO, le tableau reste celui d'avant", () => {
+    expect(card([withCeo], "t1").ceo).toEqual({ action: null });
   });
 });

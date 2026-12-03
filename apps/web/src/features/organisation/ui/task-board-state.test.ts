@@ -151,3 +151,12 @@ describe("reviewOutcomeMessage : ce que l'on annonce après la relecture", () =>
     );
   });
 });
+
+describe("fenêtre « Le CEO » (#88)", () => {
+  it("se garde tant que la tâche existe, se ferme si elle disparaît", () => {
+    const overlay = overlayReducer(initialOverlay, { type: "ceo", taskId: "t1" });
+    expect(overlay).toEqual({ kind: "ceo", taskId: "t1" });
+    expect(reconcileOverlay(overlay, [taskFixture({ id: "t1", status: "todo" })])).toBe(overlay);
+    expect(reconcileOverlay(overlay, [])).toEqual(initialOverlay);
+  });
+});
