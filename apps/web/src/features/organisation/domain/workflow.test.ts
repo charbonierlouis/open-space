@@ -146,11 +146,11 @@ describe("createWorkflow : refus avec un message clair", () => {
 
   it("boucle sans contrôle (deux étapes de travail qui se renvoient la main)", () => {
     const steps = [step("a", "b"), step("b", "a")];
-    refused({ steps, startStepId: "a" }, "steps", /boucle.*contrôle/i);
+    refused({ steps, startStepId: "a" }, "steps.0", /boucle.*contrôle/i);
   });
 
   it("boucle sans contrôle (une étape qui se rappelle elle-même)", () => {
-    refused({ steps: [step("a", "a")], startStepId: "a" }, "steps", /boucle.*contrôle/i);
+    refused({ steps: [step("a", "a")], startStepId: "a" }, "steps.0", /boucle.*contrôle/i);
   });
 
   it("boucle sans contrôle même si un contrôle existe ailleurs", () => {
@@ -160,7 +160,8 @@ describe("createWorkflow : refus avec un message clair", () => {
       onKo: { kind: "end" },
     });
     const steps = [check, step("a", "b"), step("b", "a")];
-    refused({ steps, startStepId: "c" }, "steps", /boucle.*contrôle/i);
+    // L'erreur désigne une étape de la boucle (ici « a », la deuxième), pas le workflow entier.
+    refused({ steps, startStepId: "c" }, "steps.1", /boucle.*contrôle/i);
   });
 
   it("identifiants d'étape en double ou invalides", () => {
