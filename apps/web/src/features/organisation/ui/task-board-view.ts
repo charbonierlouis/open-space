@@ -341,9 +341,11 @@ function toCard(
       !isWithCeo(task, input.ceo) &&
       (task.status === "backlog" || (task.status === "todo" && !isRunningElsewhere(task))),
     actions: actionsFor(task, isWithCeo(task, input.ceo)),
-    decision: task.ceoDecision
-      ? decisionTrace(task.ceoDecision, assigneeName(task.ceoDecision.agentId))
-      : null,
+    // La trace n'a de sens que tant que la tâche est chez l'agent désigné (pas après réaffectation).
+    decision:
+      task.ceoDecision && task.ceoDecision.agentId === task.agentId
+        ? decisionTrace(task.ceoDecision, assigneeName(task.ceoDecision.agentId))
+        : null,
     ceo: { action: ceoActionFor(task, input.ceo, entry) },
   };
 }
