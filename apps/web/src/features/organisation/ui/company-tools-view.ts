@@ -138,3 +138,60 @@ export function describeToolsFailure(failure: CompanyApiFailure): string {
       return "Les outils ne sont pas disponibles pour le moment. Réessayez.";
   }
 }
+
+/** Refus affichable : message, et champ du formulaire visé quand le serveur l'indique. */
+export interface ToolFailureView {
+  readonly message: string;
+  readonly field?: string;
+}
+
+export function toolFailureView(failure: CompanyApiFailure): ToolFailureView {
+  const message = describeToolsFailure(failure);
+  return failure.kind === "rejected" && failure.field
+    ? { message, field: failure.field }
+    : { message };
+}
+
+/** Message rendu sur le champ visé s'il est connu du formulaire, sinon sur le formulaire. */
+export function formErrorsOfFailure(
+  failure: ToolFailureView,
+  knownFields: readonly string[],
+): Record<string, string> {
+  return failure.field && knownFields.includes(failure.field)
+    ? { [failure.field]: failure.message }
+    : { form: failure.message };
+}
+
+/** Confirmation en ligne avant de retirer un outil déjà enregistré. */
+export function removalPrompt(name: string): string {
+  return `Retirer ${name} ? Les bureaux et agents qui le choisissaient le perdront.`;
+}
+
+export type AccessSaveOutcome =
+  { readonly status: "saved" } | { readonly status: "failed"; readonly message: string };
+
+/**
+ * Issue de l'enregistrement des outils d'un bureau (construit) ou d'un agent (embauché) : en cas
+ * d'échec, le message précise que l'élément existe quand même et où régler ses outils. Sert aussi au
+ * réessai : un nouvel échec redonne le même message.
+ */
+export function accessSaveOutcome(
+  level: "office" | "agent",
+  subjectName: string,
+  result: { readonly ok: true } | { readonly ok: false; readonly error: CompanyApiFailure },
+): AccessSaveOutcome {
+  if (result.ok) return { status: "saved" };
+  const reason = describeToolsFailure(result.error);
+  const message =
+    level === "office"
+      ? `Le bureau est construit, mais ses outils n'ont pas été enregistrés : ${reason} Réglez-les dans « Mes bureaux ».`
+      : `${subjectName} est embauché(e), mais ses outils n'ont pas été enregistrés : ${reason} Réglez-les dans sa fiche.`;
+  return { status: "failed", message };
+}
+
+/** Section outils remplacée par cette note quand les outils de l'entreprise n'ont pas pu être chargés. */
+export function toolsUnavailableNote(level: "office" | "agent"): string {
+  return level === "office"
+    ? "Outils indisponibles : le bureau aura tous ceux de l'entreprise."
+    : "Outils indisponibles : l'agent aura tous ceux de son bureau.";
+}

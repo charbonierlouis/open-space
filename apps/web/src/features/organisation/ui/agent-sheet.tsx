@@ -43,8 +43,7 @@ type Target = AgentShownField | "heading" | "save";
  * Fiche d'un agent, dans le tiroir : en-tête (avatar, bureau, arrivée, « Voir son poste »), champs
  * modifiables (prénom, métier, couleur, bureau, façon de travailler, personnalité et consignes),
  * « Enregistrer · N modifications » (actif seulement s'il y a un changement) et « Renvoyer X ».
- * « Enregistrer » envoie tout en
- * un seul appel (configuration et bureau). `hidden` : la confirmation du renvoi est affichée par-dessus ;
+ * « Enregistrer » envoie tout en un seul appel (configuration et bureau). `hidden` : la confirmation du renvoi est affichée par-dessus ;
  * la fiche reste montée pour garder la saisie si l'on renonce.
  */
 export function AgentSheet({

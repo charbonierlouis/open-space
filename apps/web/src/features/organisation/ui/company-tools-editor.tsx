@@ -1,14 +1,17 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import { BROWSER_TOOL_ID, type ToolDraft, type ToolRef } from "../domain/tool";
 import {
   TOOLS_TEXT,
   companyToolsView,
+  formErrorsOfFailure,
+  removalPrompt,
   type ConnectionStates,
   type ConnectorSuggestion,
+  type ToolFailureView,
 } from "./company-tools-view";
 import {
   CONNECTION_MODES,
@@ -23,6 +26,15 @@ import {
 } from "./connector-form-view";
 import { ToolBadge, ToolSwitch } from "./tool-switch";
 
+const CONNECTOR_FIELDS = ["name", "url", "command", "args"] as const;
+const PLUGIN_FIELDS = ["name", "path"] as const;
+
+/** Met le focus sur le premier champ en erreur (dans l'ordre du formulaire). */
+function focusFirst(uid: string, fields: readonly string[], errors: object) {
+  const first = fields.find((field) => (errors as Record<string, string | undefined>)[field]);
+  if (first) document.getElementById(`${uid}-${first}`)?.focus();
+}
+
 const input =
   "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
   FOCUS_RING;
@@ -32,8 +44,8 @@ const secondary = `min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold 
 const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
 
-/** Écrit l'outil (API, ou liste locale de la création) ; rend le message d'un refus, `null` si c'est fait. */
-export type AddTool = (draft: ToolDraft, tool: ToolRef) => Promise<string | null>;
+/** Écrit l'outil (API, ou liste locale de la création) ; rend le refus (message, champ visé), `null` si c'est fait. */
+export type AddTool = (draft: ToolDraft, tool: ToolRef) => Promise<ToolFailureView | null>;
 /** Retire l'outil ; rend le message d'un refus, `null` si c'est fait. */
 export type RemoveTool = (toolId: string) => Promise<string | null>;
 
@@ -83,7 +95,7 @@ function ConnectorFormPanel({
   const uid = useId();
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<
-    Partial<Record<"name" | "url" | "command" | "form", string>>
+    Partial<Record<"name" | "url" | "command" | "args" | "form", string>>
   >({});
   const [pending, setPending] = useState(false);
   const fields = connectorFieldsFor(form.mode);
@@ -96,15 +108,19 @@ function ConnectorFormPanel({
     const result = validateConnectorForm(existing, form);
     if (!result.ok) {
       setErrors(result.errors);
-      const first = (["name", "url", "command"] as const).find((field) => result.errors[field]);
-      if (first) document.getElementById(`${uid}-${first}`)?.focus();
+      focusFirst(uid, CONNECTOR_FIELDS, result.errors);
       return;
     }
     setErrors({});
     setPending(true);
     const failure = await onAdd(result.draft, result.tool);
     setPending(false);
-    if (failure) setErrors({ form: failure });
+    if (failure) {
+      const refused = formErrorsOfFailure(failure, CONNECTOR_FIELDS);
+      setErrors(refused);
+      // Le fieldset vient d'être réactivé : le champ visé peut recevoir le focus au prochain rendu.
+      queueMicrotask(() => focusFirst(uid, CONNECTOR_FIELDS, refused));
+    }
   };
 
   return (
@@ -195,7 +211,7 @@ function ConnectorFormPanel({
                 />
               )}
             </Field>
-            <Field id={`${uid}-args`} text="Arguments (facultatif)">
+            <Field id={`${uid}-args`} text="Arguments (facultatif)" error={errors.args}>
               {(props) => (
                 <input
                   {...props}
@@ -249,15 +265,18 @@ function PluginFormPanel({
     const result = validatePluginForm(existing, form);
     if (!result.ok) {
       setErrors(result.errors);
-      const first = (["name", "path"] as const).find((field) => result.errors[field]);
-      if (first) document.getElementById(`${uid}-${first}`)?.focus();
+      focusFirst(uid, PLUGIN_FIELDS, result.errors);
       return;
     }
     setErrors({});
     setPending(true);
     const failure = await onAdd(result.draft, result.tool);
     setPending(false);
-    if (failure) setErrors({ form: failure });
+    if (failure) {
+      const refused = formErrorsOfFailure(failure, PLUGIN_FIELDS);
+      setErrors(refused);
+      queueMicrotask(() => focusFirst(uid, PLUGIN_FIELDS, refused));
+    }
   };
 
   return (
@@ -330,6 +349,7 @@ function Row({
   switchLabel,
   disabled,
   onChange,
+  confirmation,
 }: {
   initial: string;
   name: string;
@@ -340,37 +360,48 @@ function Row({
   switchLabel: string;
   disabled: boolean;
   onChange: (next: boolean) => void;
+  /** Confirmation en ligne affichée sous la ligne (retrait). */
+  confirmation?: ReactNode;
 }) {
   const uid = useId();
   return (
-    <li className="flex items-center gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-2">
-      <ToolBadge initial={initial} />
-      <div className="min-w-0 flex-1">
-        <p id={`${uid}-name`} className="truncate text-sm font-bold">
-          {name}
-        </p>
-        {detail && <p className="truncate font-mono text-xs text-[#5B5A66]">{detail}</p>}
-        {status && (
-          <p
-            id={`${uid}-status`}
-            className={`text-xs font-semibold ${statusLinked ? "text-[#065F46]" : "text-[#78350F]"}`}
-          >
-            {status}
+    <li className="flex flex-col gap-2 rounded-2xl border border-[#D4D4DE] bg-white p-2">
+      <div className="flex items-center gap-3">
+        <ToolBadge initial={initial} />
+        <div className="min-w-0 flex-1">
+          <p id={`${uid}-name`} className="truncate text-sm font-bold">
+            {name}
           </p>
-        )}
+          {detail && <p className="truncate font-mono text-xs text-[#5B5A66]">{detail}</p>}
+          {status && (
+            <p
+              id={`${uid}-status`}
+              className={`text-xs font-semibold ${statusLinked ? "text-[#065F46]" : "text-[#78350F]"}`}
+            >
+              {status}
+            </p>
+          )}
+        </div>
+        <ToolSwitch
+          checked={on}
+          label={switchLabel}
+          onChange={onChange}
+          disabled={disabled}
+          describedBy={status ? `${uid}-status` : undefined}
+        />
       </div>
-      <ToolSwitch
-        checked={on}
-        label={switchLabel}
-        onChange={onChange}
-        disabled={disabled}
-        describedBy={status ? `${uid}-status` : undefined}
-      />
+      {confirmation}
     </li>
   );
 }
 
-type Adding = { kind: "connector"; initial: ConnectorForm } | { kind: "plugin" } | null;
+/** `key` change à chaque ouverture : le formulaire est remonté, il ne garde pas le préremplissage précédent. */
+type Section = "connectors" | "plugins" | "browser";
+
+type Adding =
+  | { kind: "connector"; initial: ConnectorForm; key: number }
+  | { kind: "plugin"; key: number }
+  | null;
 
 /**
  * Outils de l'entreprise (#118), partagés par les réglages de l'entreprise (écritures par l'API) et
@@ -383,11 +414,14 @@ export function CompanyToolsEditor({
   states,
   onAdd,
   onRemove,
+  confirmRemoval = false,
 }: {
   tools: readonly ToolRef[];
   states?: ConnectionStates;
   onAdd: AddTool;
   onRemove: RemoveTool;
+  /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
+  confirmRemoval?: boolean;
 }) {
   const uid = useId();
   const view = companyToolsView({ tools, states });
@@ -396,6 +430,8 @@ export function CompanyToolsEditor({
   const [error, setError] = useState<string | null>(null);
   const connectorButton = useRef<HTMLButtonElement>(null);
   const pluginButton = useRef<HTMLButtonElement>(null);
+  const openings = useRef(0);
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   const closeForm = (to: "connector" | "plugin") => {
     setAdding(null);
@@ -412,14 +448,64 @@ export function CompanyToolsEditor({
     return failure === null;
   };
 
+  /** Retire l'outil puis ramène le focus sur le titre de sa section (la ligne a disparu). */
+  const remove = async (toolId: string, section: Section) => {
+    const done = await run(() => onRemove(toolId));
+    if (done) {
+      setConfirming(null);
+      queueMicrotask(() => document.getElementById(`${uid}-${section}`)?.focus());
+    }
+  };
+
+  const askRemoval = (toolId: string, name: string, section: Section): ReactNode =>
+    confirming === toolId ? (
+      <div
+        role="group"
+        aria-label={`Retirer ${name}`}
+        className="flex flex-col gap-2 rounded-xl bg-[#FEF3C7] p-3"
+      >
+        <p className="text-sm font-semibold text-[#78350F]">{removalPrompt(name)}</p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            autoFocus
+            disabled={pending}
+            onClick={() => void remove(toolId, section)}
+            className={`${primary} bg-[#B91C1C] hover:bg-[#991B1B]`}
+          >
+            Retirer
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setConfirming(null);
+              queueMicrotask(() => document.getElementById(`${uid}-${section}`)?.focus());
+            }}
+            className={quiet}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+  /** Interrupteur coupé : confirmation d'abord (réglages), retrait direct sinon. */
+  const requestRemoval = (toolId: string, section: Section) =>
+    confirmRemoval ? setConfirming(toolId) : void remove(toolId, section);
+
   const add: AddTool = async (draft, tool) => {
     const failure = await onAdd(draft, tool);
     if (failure === null) closeForm(draft.kind === "plugin" ? "plugin" : "connector");
     return failure;
   };
 
+  const open = (next: { kind: "connector"; initial: ConnectorForm } | { kind: "plugin" }) => {
+    openings.current += 1;
+    setAdding({ ...next, key: openings.current });
+  };
   const openSuggestion = (suggestion: ConnectorSuggestion) =>
-    setAdding({ kind: "connector", initial: formFromSuggestion(suggestion) });
+    open({ kind: "connector", initial: formFromSuggestion(suggestion) });
 
   return (
     <div className="flex flex-col gap-6 text-left">
@@ -431,7 +517,12 @@ export function CompanyToolsEditor({
       )}
 
       <section aria-labelledby={`${uid}-connectors`} className="flex flex-col gap-3">
-        <h3 id={`${uid}-connectors`} className="text-lg font-bold">
+        <h3
+          id={`${uid}-connectors`}
+
+          tabIndex={-1}
+          className="text-lg font-bold"
+        >
           Connecteurs
         </h3>
         <ul className="flex flex-col gap-2">
@@ -446,7 +537,8 @@ export function CompanyToolsEditor({
               on
               switchLabel={`${connector.name} : activé, désactiver retire le connecteur`}
               disabled={pending}
-              onChange={() => void run(() => onRemove(connector.id))}
+              onChange={() => requestRemoval(connector.id, "connectors")}
+              confirmation={askRemoval(connector.id, connector.name, "connectors")}
             />
           ))}
           {view.suggestions.map((suggestion) => (
@@ -457,13 +549,14 @@ export function CompanyToolsEditor({
               detail={null}
               on={false}
               switchLabel={`${suggestion.name} : désactivé, activer ouvre l'ajout`}
-              disabled={pending}
+              disabled={pending || adding?.kind === "connector"}
               onChange={() => openSuggestion(suggestion)}
             />
           ))}
         </ul>
         {adding?.kind === "connector" ? (
           <ConnectorFormPanel
+            key={adding.key}
             existing={tools}
             initial={adding.initial}
             onAdd={add}
@@ -475,7 +568,7 @@ export function CompanyToolsEditor({
               ref={connectorButton}
               type="button"
               disabled={pending}
-              onClick={() => setAdding({ kind: "connector", initial: EMPTY_CONNECTOR_FORM })}
+              onClick={() => open({ kind: "connector", initial: EMPTY_CONNECTOR_FORM })}
               className={`${secondary} flex items-center gap-2`}
             >
               <PlusIcon className="size-4" />
@@ -486,7 +579,7 @@ export function CompanyToolsEditor({
       </section>
 
       <section aria-labelledby={`${uid}-plugins`} className="flex flex-col gap-3">
-        <h3 id={`${uid}-plugins`} className="text-lg font-bold">
+        <h3 id={`${uid}-plugins`} tabIndex={-1} className="text-lg font-bold">
           Plugins
         </h3>
         {view.plugins.length === 0 && adding?.kind !== "plugin" && (
@@ -502,19 +595,25 @@ export function CompanyToolsEditor({
               on
               switchLabel={`${plugin.name} : activé, désactiver retire le plugin`}
               disabled={pending}
-              onChange={() => void run(() => onRemove(plugin.id))}
+              onChange={() => requestRemoval(plugin.id, "plugins")}
+              confirmation={askRemoval(plugin.id, plugin.name, "plugins")}
             />
           ))}
         </ul>
         {adding?.kind === "plugin" ? (
-          <PluginFormPanel existing={tools} onAdd={add} onCancel={() => closeForm("plugin")} />
+          <PluginFormPanel
+            key={adding.key}
+            existing={tools}
+            onAdd={add}
+            onCancel={() => closeForm("plugin")}
+          />
         ) : (
           <div>
             <button
               ref={pluginButton}
               type="button"
               disabled={pending}
-              onClick={() => setAdding({ kind: "plugin" })}
+              onClick={() => open({ kind: "plugin" })}
               className={`${secondary} flex items-center gap-2`}
             >
               <PlusIcon className="size-4" />
@@ -525,7 +624,7 @@ export function CompanyToolsEditor({
       </section>
 
       <section aria-labelledby={`${uid}-browser`} className="flex flex-col gap-3">
-        <h3 id={`${uid}-browser`} className="text-lg font-bold">
+        <h3 id={`${uid}-browser`} tabIndex={-1} className="text-lg font-bold">
           Navigateur web
         </h3>
         <ul>
@@ -538,15 +637,17 @@ export function CompanyToolsEditor({
             switchLabel={`Navigateur : ${view.browser.on ? "activé" : "désactivé"}`}
             disabled={pending}
             onChange={(next) =>
-              void run(() =>
-                next
-                  ? onAdd(
+              next
+                ? void run(async () => {
+                    const failure = await onAdd(
                       { kind: "browser", name: "Navigateur" },
                       { id: BROWSER_TOOL_ID, kind: "browser", name: "Navigateur" },
-                    )
-                  : onRemove(BROWSER_TOOL_ID),
-              )
+                    );
+                    return failure?.message ?? null;
+                  })
+                : requestRemoval(BROWSER_TOOL_ID, "browser")
             }
+            confirmation={askRemoval(BROWSER_TOOL_ID, "Navigateur", "browser")}
           />
         </ul>
       </section>

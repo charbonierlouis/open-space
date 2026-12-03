@@ -14,7 +14,7 @@ export type CompanyToolsState =
 export function useCompanyTools(): {
   state: CompanyToolsState;
   api: ToolsApi;
-  setTools: (tools: readonly ToolRef[]) => void;
+  setTools: (update: (current: readonly ToolRef[]) => readonly ToolRef[]) => void;
   retry: () => void;
 } {
   const [api] = useState(composeTools);
@@ -33,7 +33,10 @@ export function useCompanyTools(): {
   }, [api, attempt]);
 
   const setTools = useCallback(
-    (tools: readonly ToolRef[]) => setState({ status: "ready", tools }),
+    (update: (current: readonly ToolRef[]) => readonly ToolRef[]) =>
+      setState((previous) =>
+        previous.status === "ready" ? { status: "ready", tools: update(previous.tools) } : previous,
+      ),
     [],
   );
   const retry = useCallback(() => {

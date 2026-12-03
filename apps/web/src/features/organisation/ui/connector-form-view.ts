@@ -85,6 +85,7 @@ export interface ConnectorFormErrors {
   readonly name?: string;
   readonly url?: string;
   readonly command?: string;
+  readonly args?: string;
   /** Refus qui ne tient à aucun champ (trop d'outils…). */
   readonly form?: string;
 }
@@ -141,6 +142,15 @@ export function validateConnectorForm(
   const added = addTool(existing, draft);
   if (added.ok) return { ok: true, draft, tool: added.value };
   const { field, message } = fieldOf(added.error, form.name);
+  // Les arguments sont collés à la commande dans le brouillon : si la commande seule passe, le refus vient d'eux.
+  if (
+    field === "command" &&
+    form.mode === "local-command" &&
+    form.args.trim() !== "" &&
+    addTool(existing, connectorDraft({ ...form, args: "" })).ok
+  ) {
+    return { ok: false, errors: { args: message } };
+  }
   const known = ["name", "url", "command"].includes(field) ? field : "form";
   return { ok: false, errors: { [known]: message } };
 }

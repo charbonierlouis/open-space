@@ -30,6 +30,7 @@ import {
   ClipboardIcon,
   DeskIcon,
   GearIcon,
+  ToolsIcon,
   LinkIcon,
   ShopIcon,
   WorkflowIcon,
@@ -71,7 +72,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
   tasks: { icon: <ClipboardIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   workflows: { icon: <WorkflowIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
-  tools: { icon: <GearIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
+  tools: { icon: <ToolsIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
 };
 
 function PanelContent({

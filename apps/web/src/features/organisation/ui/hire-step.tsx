@@ -22,7 +22,7 @@ import {
   seatNotice,
   selectedOffice,
 } from "./hire-step-view";
-import { describeToolsFailure } from "./company-tools-view";
+import { accessSaveOutcome, toolsUnavailableNote } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
 import { ToolAccessField } from "./tool-access-field";
 import { submittableAccess } from "./tool-access-view";
@@ -59,7 +59,12 @@ export function HireStep({
   const companyTools = useCompanyTools();
   const [toolAccess, setToolAccess] = useState<ToolAccess>(INHERIT_TOOL_ACCESS);
   // Embauché, mais ses outils n'ont pas pu être enregistrés : il garde ceux du bureau jusqu'à correction.
-  const [hired, setHired] = useState<{ agent: Agent; officeId: Id } | null>(null);
+  const [hired, setHired] = useState<{
+    agent: Agent;
+    officeId: Id;
+    access: ToolAccess;
+  } | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const uid = useId();
   const [picked, setPicked] = useState<Id | null>(null);
   const [pending, setPending] = useState(false);
@@ -116,16 +121,15 @@ export function HireStep({
       }
       const saved = await companyTools.api.setAgentAccess(result.value.id, access);
       reload();
-      if (saved.ok) {
+      const outcome = accessSaveOutcome("agent", name, saved);
+      if (outcome.status === "saved") {
         onHired(result.value, selected);
         return;
       }
       flushSync(() => {
         setPending(false);
-        setHired({ agent: result.value, officeId: selected });
-        setError(
-          `${name} est embauché(e), mais ses outils n'ont pas été enregistrés : ${describeToolsFailure(saved.error)} Réglez-les dans sa fiche.`,
-        );
+        setHired({ agent: result.value, officeId: selected, access });
+        setError(outcome.message);
       });
       errorRef.current?.focus();
       return;
@@ -133,6 +137,25 @@ export function HireStep({
     flushSync(() => {
       setPending(false);
       setError(describeHireFailure(result.error));
+    });
+    errorRef.current?.focus();
+  };
+
+  // Réessai de l'enregistrement des outils de l'agent déjà embauché, avec le même accès.
+  const retryAccess = async () => {
+    if (!hired || retrying) return;
+    setRetrying(true);
+    setError(null);
+    const saved = await companyTools.api.setAgentAccess(hired.agent.id, hired.access);
+    reload();
+    const outcome = accessSaveOutcome("agent", name, saved);
+    if (outcome.status === "saved") {
+      onHired(hired.agent, hired.officeId);
+      return;
+    }
+    flushSync(() => {
+      setRetrying(false);
+      setError(outcome.message);
     });
     errorRef.current?.focus();
   };
@@ -191,7 +214,11 @@ export function HireStep({
                     value={choice.id}
                     checked={selected === choice.id}
                     disabled={choice.full}
-                    onChange={() => setPicked(choice.id)}
+                    onChange={() => {
+                      setPicked(choice.id);
+                      // Le bureau change : ses outils aussi, la sélection précédente ne vaut plus.
+                      setToolAccess(INHERIT_TOOL_ACCESS);
+                    }}
                     className="peer sr-only"
                   />
                   <span
@@ -253,6 +280,11 @@ export function HireStep({
           )}
         </fieldset>
 
+        {!tools && companyTools.state.status === "unavailable" && (
+          <p role="note" className="text-sm text-[#5B5A66]">
+            {toolsUnavailableNote("agent")}
+          </p>
+        )}
         {tools && selectedOfficeEntity && (
           <ToolAccessField
             level="agent"
@@ -286,7 +318,7 @@ export function HireStep({
           {error}
         </p>
 
-        <div className="flex justify-end max-sm:sticky max-sm:bottom-0 max-sm:-mx-5 max-sm:border-t max-sm:border-[#E4E4EB] max-sm:bg-white max-sm:px-5 max-sm:py-3">
+        <div className="flex flex-wrap justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-5 max-sm:border-t max-sm:border-[#E4E4EB] max-sm:bg-white max-sm:px-5 max-sm:py-3">
           <button
             type="submit"
             disabled={selected === null}
@@ -306,6 +338,16 @@ export function HireStep({
               </>
             )}
           </button>
+          {hired && (
+            <button
+              type="button"
+              onClick={() => void retryAccess()}
+              disabled={retrying}
+              className={`min-h-11 rounded-2xl bg-[#EEF2FF] px-5 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
+            >
+              {retrying ? "Enregistrement…" : "Réessayer d'enregistrer les outils"}
+            </button>
+          )}
         </div>
       </fieldset>
     </form>

@@ -9,7 +9,7 @@ import type { Office, OfficeDraftErrors } from "../domain/office";
 import { INHERIT_TOOL_ACCESS, type ToolAccess } from "../domain/tool-access";
 import { AmbiancePicker } from "./ambiance-picker";
 import { FloorPlanMap } from "./floor-plan-map";
-import { describeToolsFailure } from "./company-tools-view";
+import { accessSaveOutcome, toolsUnavailableNote } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
 import { ToolAccessField } from "./tool-access-field";
 import { submittableAccess } from "./tool-access-view";
@@ -82,7 +82,8 @@ export function BuildRoomForm({
   const companyTools = useCompanyTools();
   const [toolAccess, setToolAccess] = useState<ToolAccess>(INHERIT_TOOL_ACCESS);
   // Bureau construit, mais ses outils n'ont pas pu être enregistrés : il a ceux de l'entreprise jusqu'à correction.
-  const [built, setBuilt] = useState<Office | null>(null);
+  const [built, setBuilt] = useState<{ office: Office; access: ToolAccess } | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const tools = companyTools.state.status === "ready" ? companyTools.state.tools : null;
   const companyToolIds = tools ? tools.map((tool) => tool.id) : [];
   const uid = useId();
@@ -139,13 +140,28 @@ export function BuildRoomForm({
 
   // Fenêtre fermée de force (démontage) : plus de construction à attendre.
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
+  // Réessai de l'enregistrement des outils du bureau déjà construit, avec le même accès.
+  const retryAccess = async () => {
+    if (!built || retrying) return;
+    setRetrying(true);
+    setFormError(null);
+    const saved = await companyTools.api.setOfficeAccess(built.office.id, built.access);
+    reload();
+    const outcome = accessSaveOutcome("office", built.office.name, saved);
+    if (outcome.status === "saved") {
+      onBuilt(built.office);
+      return;
+    }
+    setRetrying(false);
+    setFormError(outcome.message);
+  };
   const set = <K extends keyof OfficeForm>(field: K, value: OfficeForm[K]) =>
     setForm((current) => ({ ...current, [field]: value }));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (built) {
-      onBuilt(built);
+      onBuilt(built.office);
       return;
     }
     if (submitting.current) return;
@@ -166,15 +182,14 @@ export function BuildRoomForm({
       }
       const saved = await companyTools.api.setOfficeAccess(result.value.id, access);
       reload();
-      if (saved.ok) {
+      const outcome = accessSaveOutcome("office", result.value.name, saved);
+      if (outcome.status === "saved") {
         onBuilt(result.value);
         return;
       }
-      setBuilt(result.value);
+      setBuilt({ office: result.value, access });
       setPending(false);
-      setFormError(
-        `Le bureau est construit, mais ses outils n'ont pas été enregistrés : ${describeToolsFailure(saved.error)} Réglez-les dans « Mes bureaux ».`,
-      );
+      setFormError(outcome.message);
       return;
     }
     setChosen(slot);
@@ -270,6 +285,11 @@ export function BuildRoomForm({
               {ambianceError}
             </p>
           </fieldset>
+          {!tools && companyTools.state.status === "unavailable" && (
+            <p role="note" className="text-sm text-[#5B5A66]">
+              {toolsUnavailableNote("office")}
+            </p>
+          )}
           {tools && (
             <ToolAccessField
               level="office"
@@ -298,6 +318,16 @@ export function BuildRoomForm({
           >
             {pending ? "Construction…" : built ? "Continuer" : submitLabel}
           </button>
+          {built && (
+            <button
+              type="button"
+              onClick={() => void retryAccess()}
+              disabled={retrying}
+              className={`min-h-12 w-full rounded-2xl bg-[#EEF2FF] px-5 py-3 text-base font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            >
+              {retrying ? "Enregistrement…" : "Réessayer d'enregistrer les outils"}
+            </button>
+          )}
         </div>
       </div>
 

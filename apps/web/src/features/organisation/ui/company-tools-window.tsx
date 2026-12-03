@@ -1,7 +1,7 @@
 "use client";
 
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { describeToolsFailure } from "./company-tools-view";
+import { toolFailureView } from "./company-tools-view";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
@@ -39,18 +39,19 @@ export function CompanyToolsWindow() {
   }
 
   const { tools } = state;
+  // Forme fonctionnelle : des opérations concurrentes ne repartent pas d'une liste périmée.
   const onAdd: AddTool = async (draft) => {
     const result = await api.add(draft);
-    if (!result.ok) return describeToolsFailure(result.error);
-    setTools([...tools, result.value]);
+    if (!result.ok) return toolFailureView(result.error);
+    setTools((current) => [...current, result.value]);
     return null;
   };
   const onRemove: RemoveTool = async (toolId) => {
     const result = await api.remove(toolId);
-    if (!result.ok) return describeToolsFailure(result.error);
-    setTools(tools.filter((tool) => tool.id !== toolId));
+    if (!result.ok) return toolFailureView(result.error).message;
+    setTools((current) => current.filter((tool) => tool.id !== toolId));
     reload();
     return null;
   };
-  return <CompanyToolsEditor tools={tools} onAdd={onAdd} onRemove={onRemove} />;
+  return <CompanyToolsEditor tools={tools} onAdd={onAdd} onRemove={onRemove} confirmRemoval />;
 }
