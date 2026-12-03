@@ -3,6 +3,7 @@ import { agentFixture, officeFixture, taskFixture } from "../../../testing/organ
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { AssignTaskFromCeo } from "./assign-task-from-ceo";
+import type { OrganisationUnitOfWork } from "./ports";
 
 const setup = async () => {
   const world = createOrganisationWorld();
@@ -130,5 +131,41 @@ describe("AssignTaskFromCeo", () => {
     expect(world.uow.snapshot().tasks.find((t) => t.id === "t1")).toMatchObject({
       officeId: "ceo-office",
     });
+  });
+
+  it("l'agent a changé de bureau pendant l'attente de son verrou : verrouille son bureau courant", async () => {
+    const world = await setup();
+    await world.put({ offices: [officeFixture({ id: "api", name: "API", slot: { x: 2, y: 0 } })] });
+    // Un déplacement concurrent est validé pendant que `getForUpdate` attend le verrou de l'agent.
+    const moving: OrganisationUnitOfWork = {
+      run: (work) =>
+        world.uow.run((tx) =>
+          work({
+            ...tx,
+            agents: {
+              ...tx.agents,
+              getForUpdate: async (id) => {
+                const current = await tx.agents.get(id);
+                if (current) await tx.agents.save({ ...current, officeId: "api" });
+                return tx.agents.getForUpdate(id);
+              },
+            },
+          }),
+        ),
+    };
+    const locks: string[] = [];
+    const result = await new AssignTaskFromCeo(
+      recordLocks(moving, locks),
+      world.ids,
+      world.clock,
+    ).execute("t1", decision);
+    expect(result).toMatchObject({ ok: true, value: { officeId: "api" } });
+    expect(locks).toEqual([
+      "office:ceo-office",
+      "office:web",
+      "agent:camille",
+      "office:api",
+      "task:t1",
+    ]);
   });
 });
