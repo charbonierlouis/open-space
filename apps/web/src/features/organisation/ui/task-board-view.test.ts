@@ -676,6 +676,17 @@ describe("workflows sur le tableau (#75)", () => {
     });
   });
 
+  it("une tâche en cours dont la dernière exécution est finie (redemandée puis refaite hors workflow) : pas de suivi", () => {
+    const finished = runFor("run", {
+      status: "stopped",
+      stopReason: "too_many_loops",
+      current: false,
+    });
+    const c = withRuns([running()], { run: finished });
+    expect(c.actions.viewWorkflow).toBe(false);
+    expect(c.workflow).toBeNull();
+  });
+
   it("à valider après un workflow : le suivi est dans la fenêtre du résultat, pas un second bouton", () => {
     const review = taskFixture({ id: "v", status: "review", agentId: "camille", officeId: "a" });
     const c = withRuns([review], {

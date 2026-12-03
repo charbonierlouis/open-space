@@ -64,4 +64,14 @@ describe("« Utiliser » sur une carte de la boutique (#75)", () => {
       hint: "À réparer : modifiez-le pour choisir les agents de ses étapes.",
     });
   });
+
+  it("la carte et le dialogue de lancement disent la même chose : un agent sans bureau désactive « Utiliser »", () => {
+    const { mine } = workflowSections([workflowFixture()], knows, ["agent-1"]);
+    expect(mine[0]!.use).toEqual({
+      mode: "launch",
+      disabled: true,
+      hint: "Agent sans bureau : placez-le dans un bureau pour lancer ce workflow.",
+    });
+    expect(mine[0]!.needsRepair).toBe(false);
+  });
 });

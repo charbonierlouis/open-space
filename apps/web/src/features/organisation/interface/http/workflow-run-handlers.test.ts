@@ -132,6 +132,7 @@ describe("POST /api/tasks/:id/workflow", () => {
     expect(Object.keys(run).sort()).toEqual(
       [
         "awaitingDispatch",
+        "current",
         "createdAt",
         "currentStepId",
         "history",
@@ -392,6 +393,29 @@ describe("exécution de bout en bout par l'API (répartition, relais, pause, rep
       await handlers.getTask(call("GET", `/api/tasks/${TASK}`), s.world.deps, { taskId: TASK }),
     );
     expect(task.task.status).toBe("review");
+  });
+
+  it("le DTO dit si l'exécution est la courante : non après « Redemander » et un travail hors workflow", async () => {
+    const s = await setup();
+    await s.start();
+    const [a] = await s.dispatch();
+    await s.relay({
+      type: "task.failed",
+      taskId: TASK,
+      agentId: DEV,
+      attemptId: a?.attemptId,
+      reason: "interrupted",
+      message: "Interrompue.",
+    });
+    expect((await json(await s.get())).run.current).toBe(true);
+    const stopped = await s.stop();
+    expect((await json(stopped)).run.current).toBe(true);
+    expect((await json(await s.get())).run.current).toBe(true);
+    await s.world.uowFor().run(async (tx) => {
+      const task = await tx.tasks.get(TASK);
+      await tx.tasks.save({ ...task!, status: "review", updatedAt: task!.updatedAt + 5_000 });
+    });
+    expect((await json(await s.get())).run.current).toBe(false);
   });
 
   it("retry et stop sur une tâche sans workflow : 404", async () => {

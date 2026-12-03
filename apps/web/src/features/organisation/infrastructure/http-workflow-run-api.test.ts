@@ -112,6 +112,19 @@ describe("HttpWorkflowRunApi.get : GET /api/tasks/:id/workflow", () => {
     }
   });
 
+  it("garde `current` (l'exécution explique-t-elle encore la tâche ?) ; absent : illisible", async () => {
+    const stale = workflowRunViewFixture({ status: "stopped", stopReason: "user", current: false });
+    const { fetchFn } = fakeFetch(() => json(200, { run: stale }));
+    expect(await new HttpWorkflowRunApi(fetchFn).get("task-1")).toEqual({ ok: true, value: stale });
+    const { current: _current, ...legacy } = stale;
+    void _current;
+    const old = fakeFetch(() => json(200, { run: legacy }));
+    expect(await new HttpWorkflowRunApi(old.fetchFn).get("task-1")).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+
   it("un verdict mal formé ou une étape illisible : unavailable", async () => {
     const badVerdict = workflowRunViewFixture({
       history: [runHistoryFixture({ verdict: { outcome: "peut-être" } as never })],

@@ -3,6 +3,7 @@ import { runHistoryFixture, workflowRunViewFixture } from "../../../testing/orga
 import {
   loopLabel,
   panelStepLine,
+  resultRun,
   reviewLabels,
   runActions,
   runCardLine,
@@ -125,6 +126,7 @@ describe("historique des étapes", () => {
   it("chaque étape : titre, sorte, agent, heure et issue", () => {
     const [first] = runHistory(koRun, agents);
     expect(first).toMatchObject({
+      position: 1,
       key: "a1",
       title: "Écrire",
       kind: "Travail",
@@ -135,6 +137,18 @@ describe("historique des étapes", () => {
       result: "Code v1",
       comment: null,
     });
+  });
+
+  it("le numéro d'une étape est sa place dans le workflow (les boucles reviennent sur le même numéro)", () => {
+    const looped = workflowRunViewFixture({
+      history: [
+        runHistoryFixture({ attemptId: "a1", stepId: "write", issue: "ok" }),
+        runHistoryFixture({ attemptId: "a2", stepId: "review", issue: "ko" }),
+        runHistoryFixture({ attemptId: "a3", stepId: "fix", issue: "ok" }),
+        runHistoryFixture({ attemptId: "a4", stepId: "review", issue: "ok" }),
+      ],
+    });
+    expect(runHistory(looped, agents).map((item) => item.position)).toEqual([1, 2, 3, 2]);
   });
 
   it("un contrôle KO : les remarques du relecteur sont lisibles, en entier", () => {
@@ -228,7 +242,6 @@ describe("actions disponibles selon l'état (règles du serveur)", () => {
       retry: false,
       stop: "disabled",
       stopHint: "Une étape est en cours : attendez sa fin pour arrêter le workflow.",
-      decision: false,
     });
   });
 
@@ -237,7 +250,6 @@ describe("actions disponibles selon l'état (règles du serveur)", () => {
       retry: false,
       stop: "enabled",
       stopHint: null,
-      decision: false,
     });
   });
 
@@ -246,14 +258,13 @@ describe("actions disponibles selon l'état (règles du serveur)", () => {
       retry: true,
       stop: "enabled",
       stopHint: null,
-      decision: false,
     });
   });
 
-  it("arrêtée pour trop de corrections : décision (valider quand même ou redemander)", () => {
+  it("arrêtée pour trop de corrections : aucune action de workflow (la décision se prend sur la tâche à valider)", () => {
     expect(
       runActions(workflowRunViewFixture({ status: "stopped", stopReason: "too_many_loops" })),
-    ).toEqual({ retry: false, stop: "hidden", stopHint: null, decision: true });
+    ).toEqual({ retry: false, stop: "hidden", stopHint: null });
   });
 
   it("terminée ou arrêtée par vous : aucune action de workflow", () => {
@@ -265,9 +276,32 @@ describe("actions disponibles selon l'état (règles du serveur)", () => {
         retry: false,
         stop: "hidden",
         stopHint: null,
-        decision: false,
       });
     }
+  });
+});
+
+describe("l'exécution n'explique plus la tâche (redemandée puis refaite sans workflow)", () => {
+  const stale = workflowRunViewFixture({
+    status: "stopped",
+    stopReason: "too_many_loops",
+    stopMessage: "Trop de corrections : à vous de décider",
+    current: false,
+  });
+
+  it("« Valider quand même » et la note ne s'appliquent pas à une exécution périmée", () => {
+    expect(reviewLabels(stale)).toEqual({
+      approveLabel: "Valider",
+      reworkLabel: "Redemander",
+      note: null,
+    });
+  });
+
+  it("resultRun : l'exécution n'est montrée avec le résultat que si c'est elle qui l'a produit", () => {
+    expect(resultRun(stale)).toBeNull();
+    expect(resultRun(undefined)).toBeNull();
+    const fresh = workflowRunViewFixture({ status: "stopped", stopReason: "user" });
+    expect(resultRun(fresh)).toBe(fresh);
   });
 });
 

@@ -32,14 +32,72 @@ describe("mini-schéma des étapes", () => {
     ]);
   });
 
-  it("l'ordre suit le parcours depuis le départ, pas l'ordre du tableau", () => {
+  it("l'ordre est celui de l'éditeur (celui des numéros du lancement et du suivi) ; le départ est signalé", () => {
     const base = workflowFixture();
-    const shuffled = workflowFixture({ steps: [base.steps[2]!, base.steps[1]!, base.steps[0]!] });
-    expect(workflowSchema(shuffled).map((step) => step.title)).toEqual([
-      "Écrire",
-      "Relire",
-      "Corriger",
+    const reordered = workflowFixture({
+      startStepId: "write",
+      steps: [base.steps[2]!, base.steps[1]!, base.steps[0]!],
+    });
+    const schema = workflowSchema(reordered);
+    expect(schema.map((step) => [step.position, step.title, step.start])).toEqual([
+      [1, "Corriger", false],
+      [2, "Relire", false],
+      [3, "Écrire", true],
     ]);
+    // Écrire (3) mène à Relire (2) : vers l'avant dans le parcours, donc pas une boucle.
+    expect(schema[2]!.branches[0]).toMatchObject({ target: { position: 2 }, loop: false });
+  });
+
+  it("une boucle est un retour vers une étape déjà parcourue, pas un simple numéro plus petit", () => {
+    // A (contrôle) : si bon B, sinon C ; C mène à B ; B termine. C -> B rejoint B : aucune boucle.
+    const join = workflowFixture({
+      startStepId: "a",
+      steps: [
+        {
+          id: "a",
+          type: "check",
+          title: "A",
+          instructions: "i",
+          agentId: "agent-1",
+          onOk: { kind: "step", stepId: "b" },
+          onKo: { kind: "step", stepId: "c" },
+        },
+        {
+          id: "b",
+          type: "work",
+          title: "B",
+          instructions: "i",
+          agentId: "agent-1",
+          next: { kind: "end" },
+        },
+        {
+          id: "c",
+          type: "work",
+          title: "C",
+          instructions: "i",
+          agentId: "agent-1",
+          next: { kind: "step", stepId: "b" },
+        },
+      ],
+    });
+    const schema = workflowSchema(join);
+    expect(schema.flatMap((step) => step.branches.filter((b) => b.loop))).toEqual([]);
+    // Et une vraie boucle reste détectée, même sur soi-même.
+    const self = workflowFixture({
+      startStepId: "a",
+      steps: [
+        {
+          id: "a",
+          type: "check",
+          title: "A",
+          instructions: "i",
+          agentId: "agent-1",
+          onOk: { kind: "end" },
+          onKo: { kind: "step", stepId: "a" },
+        },
+      ],
+    });
+    expect(workflowSchema(self)[0]!.branches[1]!.loop).toBe(true);
   });
 
   it("le workflow par défaut « Développement relu et testé » : toutes les branches sont décrites", () => {
@@ -61,7 +119,7 @@ describe("mini-schéma des étapes", () => {
   it("description accessible : tout le schéma en une phrase par étape", () => {
     expect(schemaAriaLabel(workflowFixture())).toBe(
       "Schéma de « Mon workflow » : " +
-        "1. Écrire (travail), ensuite 2. Relire ; " +
+        "1. Écrire (travail, départ), ensuite 2. Relire ; " +
         "2. Relire (contrôle), si c'est bon fin, si ce n'est pas bon 3. Corriger ; " +
         "3. Corriger (travail), ensuite retour à 2. Relire.",
     );

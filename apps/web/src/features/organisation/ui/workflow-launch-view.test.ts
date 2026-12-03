@@ -57,9 +57,35 @@ describe("workflows lançables", () => {
     expect(launchChoices([withCeo], [ada, ceo])[0]).toMatchObject({ reason: "À réparer" });
   });
 
+  it("un agent sans bureau : motif explicite, le moteur refuserait le lancement", () => {
+    const homeless = agentFixture({ id: "agent-1", name: "Ada", officeId: null });
+    expect(launchChoices([mine], [homeless])[0]).toMatchObject({
+      launchable: false,
+      reason: "Agent sans bureau : placez-le dans un bureau pour lancer ce workflow.",
+    });
+  });
+
   it("les lançables passent d'abord, l'ordre reçu est gardé ensuite", () => {
     const ids = launchChoices([builtin, broken, mine], [ada]).map((choice) => choice.id);
     expect(ids).toEqual(["mine", builtin.id, "broken"]);
+  });
+});
+
+describe("récapitulatif de lancement : numéros de l'éditeur", () => {
+  it("le départ n'est pas la première étape du tableau : les numéros restent ceux du tableau", () => {
+    const base = workflowFixture();
+    const recap = launchRecap(
+      workflowFixture({
+        startStepId: "write",
+        steps: [base.steps[2]!, base.steps[1]!, base.steps[0]!],
+      }),
+      [ada],
+    );
+    expect(recap.steps.map((step) => [step.position, step.title])).toEqual([
+      [1, "Corriger"],
+      [2, "Relire"],
+      [3, "Écrire"],
+    ]);
   });
 });
 

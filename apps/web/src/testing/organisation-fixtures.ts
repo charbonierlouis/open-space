@@ -210,6 +210,7 @@ export const workflowRunViewFixture = (
   pauseMessage: null,
   currentStepId: "write",
   awaitingDispatch: false,
+  current: true,
   loops: 0,
   maxLoops: 3,
   steps: workflowFixture().steps,

@@ -26,6 +26,7 @@ describe("FakeWorkflowRunApi : se comporte comme le serveur", () => {
         workflowId: "mine",
         status: "running",
         awaitingDispatch: true,
+        current: true,
         currentStepId: "write",
         loops: 0,
         maxLoops: 3,
