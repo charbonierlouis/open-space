@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import { toolFixture } from "../../../testing/organisation-fixtures";
 import {
   CONNECTOR_SUGGESTIONS,
+  accessSaveOutcome,
+  toolsUnavailableNote,
   TOOLS_TEXT,
   companyToolsView,
   connectorStatus,
   describeToolsFailure,
+  formErrorsOfFailure,
+  removalPrompt,
+  toolFailureView,
 } from "./company-tools-view";
 
 const github = toolFixture({ id: "github", name: "GitHub", url: "https://example.com/mcp" });
@@ -134,6 +139,89 @@ describe("describeToolsFailure : refus de l'API en français", () => {
   it("session perdue : on le dit", () => {
     expect(describeToolsFailure({ kind: "unauthenticated" })).toBe(
       "Votre session a expiré : reconnectez-vous.",
+    );
+  });
+});
+
+describe("removalPrompt : confirmation avant de retirer un outil", () => {
+  it("nomme l'outil et prévient de la perte pour les bureaux et agents", () => {
+    expect(removalPrompt("GitHub")).toBe(
+      "Retirer GitHub ? Les bureaux et agents qui le choisissaient le perdront.",
+    );
+  });
+});
+
+describe("toolFailureView : message et champ d'un refus serveur", () => {
+  it("un refus garde son champ", () => {
+    expect(
+      toolFailureView({
+        kind: "rejected",
+        code: "invalid",
+        message: "URL invalide.",
+        field: "url",
+      }),
+    ).toEqual({ message: "URL invalide.", field: "url" });
+  });
+
+  it("indisponible : pas de champ", () => {
+    expect(toolFailureView({ kind: "unavailable" }).field).toBeUndefined();
+  });
+});
+
+describe("formErrorsOfFailure : champ concerné du formulaire", () => {
+  const known = ["name", "url"];
+
+  it("un champ connu reçoit le message", () => {
+    expect(formErrorsOfFailure({ message: "URL invalide.", field: "url" }, known)).toEqual({
+      url: "URL invalide.",
+    });
+  });
+
+  it("un champ inconnu ou absent : message du formulaire", () => {
+    expect(formErrorsOfFailure({ message: "Non.", field: "x" }, known)).toEqual({ form: "Non." });
+    expect(formErrorsOfFailure({ message: "Non." }, known)).toEqual({ form: "Non." });
+  });
+});
+
+describe("accessSaveOutcome : enregistrement des outils après construction ou embauche", () => {
+  it("succès : enregistré", () => {
+    expect(accessSaveOutcome("office", "Salle", { ok: true })).toEqual({ status: "saved" });
+    expect(accessSaveOutcome("agent", "Léa", { ok: true })).toEqual({ status: "saved" });
+  });
+
+  it("échec d'un bureau : le message dit qu'il est construit et où régler les outils", () => {
+    expect(
+      accessSaveOutcome("office", "Salle", { ok: false, error: { kind: "unavailable" } }),
+    ).toEqual({
+      status: "failed",
+      message:
+        "Le bureau est construit, mais ses outils n'ont pas été enregistrés : Les outils ne sont pas disponibles pour le moment. Réessayez. Réglez-les dans « Mes bureaux ».",
+    });
+  });
+
+  it("échec d'un agent : le message nomme l'agent et renvoie à sa fiche", () => {
+    const outcome = accessSaveOutcome("agent", "Léa", {
+      ok: false,
+      error: { kind: "unauthenticated" },
+    });
+    expect(outcome).toEqual({
+      status: "failed",
+      message:
+        "Léa est embauché(e), mais ses outils n'ont pas été enregistrés : Votre session a expiré : reconnectez-vous. Réglez-les dans sa fiche.",
+    });
+  });
+});
+
+describe("toolsUnavailableNote : outils de l'entreprise indisponibles", () => {
+  it("bureau : il aura tous les outils de l'entreprise", () => {
+    expect(toolsUnavailableNote("office")).toBe(
+      "Outils indisponibles : le bureau aura tous ceux de l'entreprise.",
+    );
+  });
+
+  it("agent : il aura tous ceux de l'entreprise (ou du bureau)", () => {
+    expect(toolsUnavailableNote("agent")).toBe(
+      "Outils indisponibles : l'agent aura tous ceux de son bureau.",
     );
   });
 });

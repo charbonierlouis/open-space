@@ -173,16 +173,26 @@ describe("validateConnectorForm : commande locale (avancé)", () => {
     });
   });
 
-  it("un jeton dans les arguments est refusé sur le champ « commande »", () => {
+  it("un jeton dans les arguments est refusé sur le champ « arguments »", () => {
     const result = validateConnectorForm([], { ...local, args: "--token abc123" });
     expect(result).toMatchObject({
       ok: false,
-      errors: { command: expect.stringContaining("secret") },
+      errors: { args: expect.stringContaining("secret") },
     });
+    expect(result.ok || result.errors.command).toBeUndefined();
   });
 
-  it("un métacaractère de shell est refusé sur le champ « commande »", () => {
+  it("un métacaractère de shell dans les arguments est refusé sur le champ « arguments »", () => {
     const result = validateConnectorForm([], { ...local, args: "x; rm -rf /" });
+    expect(result).toMatchObject({
+      ok: false,
+      errors: { args: expect.stringContaining("caractère de shell") },
+    });
+    expect(result.ok || result.errors.command).toBeUndefined();
+  });
+
+  it("un métacaractère dans la commande elle-même reste refusé sur « commande »", () => {
+    const result = validateConnectorForm([], { ...local, command: "npx; rm", args: "" });
     expect(result).toMatchObject({
       ok: false,
       errors: { command: expect.stringContaining("caractère de shell") },
