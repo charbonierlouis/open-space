@@ -1,4 +1,5 @@
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { StepKind } from "@open-space/shared/domain";
 import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
 import type {
@@ -8,6 +9,8 @@ import type {
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
 import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
+import { verdictToolHandler } from "./verdict-server";
+import { VERDICT_TOOL_NAME } from "../../domain/sessions/step-verdict";
 
 const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
   agentId: "a1",
@@ -42,6 +45,7 @@ function fakeQuery(messages: unknown[], failure?: unknown, closeFails = false) {
 const callbacks = (over: Partial<SessionCallbacks> = {}): SessionCallbacks => ({
   guard: async () => ({ decision: "none" }),
   askPermission: async () => ({ behavior: "allow" }),
+  recordVerdict: () => ({ accepted: true }),
   ...over,
 });
 
@@ -56,9 +60,10 @@ const launch = (
   s: SessionSpec = spec(),
   cb: SessionCallbacks = callbacks(),
   signal: AbortSignal = new AbortController().signal,
+  stepKind: StepKind = "work",
 ) => {
   const stream = new ClaudeAgentSessionLauncher(q.queryFn).launch(
-    { spec: s, prompt: "go", cwd: "/ws/projet" },
+    { spec: s, prompt: "go", stepKind, cwd: "/ws/projet" },
     cb,
     signal,
   );
@@ -237,11 +242,91 @@ describe("ClaudeAgentSessionLauncher — échec synchrone de query()", () => {
     };
     expect(() =>
       new ClaudeAgentSessionLauncher(queryFn).launch(
-        { spec: spec(), prompt: "go", cwd: "/ws/projet" },
+        { spec: spec(), prompt: "go", stepKind: "work", cwd: "/ws/projet" },
         callbacks(),
         controller.signal,
       ),
     ).toThrow("query() a échoué");
     expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+});
+
+describe("ClaudeAgentSessionLauncher — outil de verdict", () => {
+  const check = (s: SessionSpec = spec(), cb: SessionCallbacks = callbacks()) =>
+    launch(fakeQuery([]), s, cb, new AbortController().signal, "check").options;
+
+  it("étape de travail : ni serveur MCP, ni outil de verdict, ni consigne", () => {
+    const { options } = launch(fakeQuery([]));
+    expect(options).not.toHaveProperty("mcpServers");
+    expect(options.allowedTools).not.toContain(VERDICT_TOOL_NAME);
+    expect(JSON.stringify(options.systemPrompt)).not.toContain("submit_verdict");
+  });
+
+  it("étape de contrôle : serveur MCP en processus open_space", () => {
+    const options = check();
+    expect(Object.keys(options.mcpServers ?? {})).toEqual(["open_space"]);
+    expect(options.mcpServers?.open_space).toMatchObject({ type: "sdk", name: "open_space" });
+  });
+
+  it("étape de contrôle : outil auto-approuvé en plus des outils de l'agent, sans rien élargir d'autre", () => {
+    const options = check(spec({ allowedTools: ["Read"] }));
+    expect(options.allowedTools).toEqual(["Read", VERDICT_TOOL_NAME]);
+    expect(options.permissionMode).toBe("default");
+    expect(options.settingSources).toEqual([]);
+  });
+
+  it("étape de contrôle : la consigne est ajoutée au prompt système, après celui de l'agent", () => {
+    const { systemPrompt } = check();
+    expect(systemPrompt).toMatchObject({ type: "preset", preset: "claude_code" });
+    const append = (systemPrompt as { append: string }).append;
+    expect(append.startsWith("Sois bref")).toBe(true);
+    expect(append).toContain("submit_verdict");
+    expect(append).toMatch(/rappel|nouveau/i);
+    // Prompt de l'agent blanc : la consigne reste présente.
+    const blank = check(spec({ systemPrompt: " " })).systemPrompt as { append: string };
+    expect(blank.append).toContain("submit_verdict");
+  });
+
+  it("le hook PreToolUse laisse passer l'outil de verdict (jamais ask ni deny) via la garde du cœur", async () => {
+    const options = check(
+      spec(),
+      callbacks({
+        guard: async (c) =>
+          c.tool === VERDICT_TOOL_NAME ? { decision: "none" } : { decision: "ask" },
+      }),
+    );
+    const hook = options.hooks!.PreToolUse![0]!.hooks[0]!;
+    const run = (tool_name: string) =>
+      hook({ hook_event_name: "PreToolUse", tool_name, tool_input: {} } as never, undefined, {
+        signal: new AbortController().signal,
+      });
+    expect(await run(VERDICT_TOOL_NAME)).toEqual({});
+    expect(await run("Bash")).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "ask" },
+    });
+  });
+});
+
+describe("verdictToolHandler", () => {
+  it("verdict accepté : confirmation, pas d'erreur", async () => {
+    const seen: unknown[] = [];
+    const handler = verdictToolHandler((input) => {
+      seen.push(input);
+      return { accepted: true };
+    });
+    const result = await handler({ verdict: "ko", comment: "Corrige" });
+    expect(seen).toEqual([{ verdict: "ko", comment: "Corrige" }]);
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]).toMatchObject({
+      type: "text",
+      text: expect.stringContaining("enregistré"),
+    });
+  });
+
+  it("verdict refusé : isError avec le message du cœur", async () => {
+    const handler = verdictToolHandler(() => ({ accepted: false, message: "Commentaire vide." }));
+    const result = await handler({ verdict: "ok", comment: "" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({ type: "text", text: "Commentaire vide." });
   });
 });

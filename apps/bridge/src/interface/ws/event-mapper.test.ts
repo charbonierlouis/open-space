@@ -81,6 +81,20 @@ describe("toBridgeEvent — sessions", () => {
     expect(long.type === "task.completed" && long.result).toHaveLength(MAX_EVENT_TEXT_LENGTH);
   });
 
+  it("TaskCompleted → task.completed : verdict transmis tel quel, absent pour une étape de travail", () => {
+    const base = {
+      kind: "TaskCompleted",
+      taskId: "t1",
+      agentId: "a1",
+      attemptId: "at1",
+      result: "ok",
+      usage,
+    } as const;
+    const verdict = { outcome: "ko", comment: "À corriger", missing: false } as const;
+    expect(one({ ...base, verdict })).toMatchObject({ type: "task.completed", verdict });
+    expect(one(base)).not.toHaveProperty("verdict");
+  });
+
   it("TaskFailed → task.failed ; message tronqué, consommation seulement si présente", () => {
     const without = one({
       kind: "TaskFailed",
@@ -374,6 +388,17 @@ describe("toBridgeEvent — instantané", () => {
       finished: [one(completed), one(failed)],
     });
     expect(snapshot.type === "bridge.snapshot" && snapshot.running[1]).not.toHaveProperty("detail");
+  });
+
+  it("les fins rejouées gardent leur verdict", () => {
+    const verdict = { outcome: "ok", comment: "RAS", missing: false } as const;
+    const snapshot = one({
+      kind: "SessionsSnapshot",
+      capacity: 1,
+      running: [],
+      finished: [{ ...completed, verdict }],
+    });
+    expect(snapshot.type === "bridge.snapshot" && snapshot.finished[0]).toMatchObject({ verdict });
   });
 
   it("le détail d'une session en cours est coupé à MAX_ACTIVITY_DETAIL_LENGTH", () => {
