@@ -10,7 +10,7 @@ import {
   SessionRestoredSignal,
 } from "./session-loss";
 
-const company = { id: "c1", name: "Studio", claimedLegacy: false };
+const company = { id: "c1", name: "Studio", claimedLegacy: false, ceoAutoAssign: false };
 
 describe("SessionLossSignal", () => {
   it("prévient les abonnés, jusqu'à désabonnement", () => {

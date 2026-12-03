@@ -211,7 +211,7 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
     ["GET /api/company", (d) => handlers.getCompany(request("/api/company", "GET"), d)],
     [
       "PATCH /api/company",
-      (d) => handlers.renameCompany(request("/api/company", "PATCH", { name: "X" }), d),
+      (d) => handlers.updateCompany(request("/api/company", "PATCH", { name: "X" }), d),
     ],
   ];
 
@@ -419,7 +419,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
 
   it("entreprise : chacun a la sienne ; B ne renomme pas celle de A", async () => {
     const { world, deps } = await setup();
-    await handlers.renameCompany(call("/api/company", "PATCH", { name: "Entreprise B" }), deps);
+    await handlers.updateCompany(call("/api/company", "PATCH", { name: "Entreprise B" }), deps);
     world.currentUser.signIn("user-a");
     const a = await json(await handlers.getCompany(call("/api/company"), deps));
     expect(a.company.name).toBe("Mon entreprise");

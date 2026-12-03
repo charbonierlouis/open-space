@@ -61,7 +61,7 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     "/api/bridge-events",
     (d, r) => handlers.relayBridgeEvent(r, d),
   ],
-  ["PATCH /api/company", "PATCH", "/api/company", (d, r) => handlers.renameCompany(r, d)],
+  ["PATCH /api/company", "PATCH", "/api/company", (d, r) => handlers.updateCompany(r, d)],
 ];
 
 function request(

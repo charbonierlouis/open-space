@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { err, ok } from "../domain/result";
 import { companyReducer, INITIAL_COMPANY_STATE, rendersApp } from "./company-state";
 
-const company = { id: "c1", name: "Studio Louis", claimedLegacy: false };
+const company = { id: "c1", name: "Studio Louis", claimedLegacy: false, ceoAutoAssign: false };
 
 describe("companyReducer", () => {
   it("démarre en chargement : l'application n'est pas encore montrée", () => {

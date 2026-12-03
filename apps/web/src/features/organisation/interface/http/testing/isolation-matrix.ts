@@ -36,5 +36,5 @@ export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
   { route: "GET /api/activity", handler: "listActivity" },
   { route: "POST /api/bridge-events", handler: "relayBridgeEvent" },
   { route: "GET /api/company", handler: "getCompany" },
-  { route: "PATCH /api/company", handler: "renameCompany" },
+  { route: "PATCH /api/company", handler: "updateCompany" },
 ];

@@ -17,6 +17,7 @@ const dto = {
   id: "c1",
   name: "Studio Louis",
   claimedLegacy: true,
+  ceoAutoAssign: false,
   createdAt: 1,
   updatedAt: 2,
 };
@@ -32,7 +33,7 @@ describe("HttpCompanyApi.current : GET /api/company", () => {
     expect(result).toEqual({
       ok: true,
       value: {
-        company: { id: "c1", name: "Studio Louis", claimedLegacy: true },
+        company: { id: "c1", name: "Studio Louis", claimedLegacy: true, ceoAutoAssign: false },
         outcome: "claimed_legacy",
       },
     });
@@ -55,6 +56,7 @@ describe("HttpCompanyApi.current : GET /api/company", () => {
       () => json(403, { error: { code: "forbidden_host", message: "x" } }),
       () => json(200, { company: dto, outcome: "inconnue" }),
       () => json(200, { company: { id: "c1" }, outcome: "existing" }),
+      () => json(200, { company: { ...dto, ceoAutoAssign: undefined }, outcome: "existing" }),
       () => json(200, "pas un objet"),
       () => new Response("<html>", { status: 200 }),
     ];
@@ -82,7 +84,7 @@ describe("HttpCompanyApi.rename : PATCH /api/company", () => {
     expect(new Headers(calls[0]!.init?.headers).get("content-type")).toBe("application/json");
     expect(result).toEqual({
       ok: true,
-      value: { id: "c1", name: "Nouveau", claimedLegacy: true },
+      value: { id: "c1", name: "Nouveau", claimedLegacy: true, ceoAutoAssign: false },
     });
   });
 
@@ -106,6 +108,44 @@ describe("HttpCompanyApi.rename : PATCH /api/company", () => {
     });
     const broken = fakeFetch(() => json(500, {}));
     expect(await new HttpCompanyApi(broken.fetchFn).rename("A")).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+});
+
+describe("HttpCompanyApi.setCeoAutoAssign : PATCH /api/company (#88)", () => {
+  it("envoie { ceoAutoAssign } en JSON et renvoie l'entreprise à jour", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, { company: { ...dto, ceoAutoAssign: true } }),
+    );
+    const result = await new HttpCompanyApi(fetchFn).setCeoAutoAssign(true);
+    expect(calls[0]!.url).toBe("/api/company");
+    expect(calls[0]!.init?.method).toBe("PATCH");
+    expect(calls[0]!.init?.body).toBe(JSON.stringify({ ceoAutoAssign: true }));
+    expect(result).toEqual({
+      ok: true,
+      value: { id: "c1", name: "Studio Louis", claimedLegacy: true, ceoAutoAssign: true },
+    });
+  });
+
+  it("rend le refus 422 de l'API, traduit le 401 et le reste en « indisponible »", async () => {
+    const refused = fakeFetch(() =>
+      json(422, { error: { code: "invalid", message: "Refusé.", field: "name" } }),
+    );
+    expect(await new HttpCompanyApi(refused.fetchFn).setCeoAutoAssign(false)).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "invalid", message: "Refusé.", field: "name" },
+    });
+    const unauthenticated = fakeFetch(() =>
+      json(401, { error: { code: "unauthenticated", message: "x" } }),
+    );
+    expect(await new HttpCompanyApi(unauthenticated.fetchFn).setCeoAutoAssign(true)).toEqual({
+      ok: false,
+      error: { kind: "unauthenticated" },
+    });
+    const broken = fakeFetch(() => json(500, {}));
+    expect(await new HttpCompanyApi(broken.fetchFn).setCeoAutoAssign(true)).toEqual({
       ok: false,
       error: { kind: "unavailable" },
     });
