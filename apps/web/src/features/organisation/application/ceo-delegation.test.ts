@@ -8,6 +8,9 @@ import { SequentialIdGenerator } from "../../../testing/sequential-id-generator"
 import { USER_CHOICE_REASON } from "../domain/ceo-decision";
 import type { TaskView } from "../domain/task";
 import { CeoDelegation } from "./ceo-delegation";
+import type { OrganisationApi } from "./organisation-api";
+
+type CeoDelegationApi = Pick<OrganisationApi, "listCeoTeam" | "assignTaskFromCeo">;
 
 const ceoOffice = officeFixture({ id: "ceo-office", kind: "ceo", name: "Bureau du CEO" });
 const studio = officeFixture({ id: "studio", name: "Studio Web", slot: { x: 1, y: 0 } });
@@ -474,6 +477,48 @@ describe("CeoDelegation (décision du CEO côté navigateur)", () => {
       expect(calls).toBeGreaterThanOrEqual(2);
       stop();
       expect(link.listenerCount).toBe(0);
+    });
+  });
+
+  describe("libération tardive de la file", () => {
+    it("la lecture de l'équipe d'une demande abandonnée ne libère pas la demande en vol d'une autre", async () => {
+      // La lecture de l'équipe de t1 traîne ; la liaison tombe (t1 échoue), t2 part, puis la
+      // lecture de t1 se termine : t2 reste la demande active, t3 attend son tour.
+      let finishFirstRead: () => void = () => {};
+      let reads = 0;
+      const slowTeam: CeoDelegationApi = {
+        assignTaskFromCeo: (taskId, request) => server.assignTaskFromCeo(taskId, request),
+        listCeoTeam: async () => {
+          reads += 1;
+          if (reads === 1) await new Promise<void>((resolve) => (finishFirstRead = resolve));
+          return server.listCeoTeam();
+        },
+      };
+      stop();
+      delegation = new CeoDelegation({
+        api: slowTeam,
+        link,
+        ids: new SequentialIdGenerator("req"),
+        autoAssign: () => false,
+        onAssigned: (task) => assigned.push(task),
+      });
+      stop = delegation.start();
+      delegation.request(brief("t1"));
+      link.emit({ type: "unlinked" });
+      delegation.request(brief("t2"));
+      await flush();
+      expect(link.sent.map((request) => request.task.id)).toEqual(["t2"]);
+
+      finishFirstRead();
+      await flush();
+      delegation.request(brief("t3"));
+      await flush();
+
+      expect(link.sent.map((request) => request.task.id)).toEqual(["t2"]);
+      expect(entry("t3")?.phase).toBe("queued");
+      decided(1, "t2");
+      await flush();
+      expect(link.sent.map((request) => request.task.id)).toEqual(["t2", "t3"]);
     });
   });
 });
