@@ -1,0 +1,97 @@
+import { findCompanyTemplate, templateSeats } from "../domain/company-template";
+import { conflict, invalid, type OrganisationError } from "../domain/errors";
+import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
+import { err, ok, type Result } from "../domain/result";
+import { HireAgent } from "./hire-agent";
+import { OpenOffice } from "./open-office";
+import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
+
+export interface ApplyCompanyTemplateInput {
+  readonly templateId: string;
+  /** Projet (dossier relatif du bridge) de chaque bureau du modèle, par clé de bureau. */
+  readonly projects: Readonly<Record<string, string>>;
+}
+
+export interface AppliedTemplate {
+  readonly offices: number;
+  readonly agents: number;
+}
+
+/** Refus levé pour annuler la transaction : l'unité de travail n'annule que sur une exception. */
+class TemplateRefused extends Error {
+  constructor(readonly error: OrganisationError) {
+    super(error.message);
+  }
+}
+
+/**
+ * Cas d'usage (#84) : appliquer un modèle d'entreprise à l'entreprise courante — ses bureaux
+ * (placés sur l'étage par les règles de #43, autour du bureau du CEO) et ses agents, en **une seule
+ * transaction** : tout est créé, ou rien. Réservé à une entreprise sans bureau standard (le bureau
+ * du CEO ne compte pas), donc juste après sa création. Chaque bureau reçoit un projet : le domaine
+ * n'admet pas encore de bureau standard « sans projet » (choix du projet plus tard : #85).
+ */
+export class ApplyCompanyTemplate {
+  private readonly openOffice: OpenOffice;
+  private readonly hireAgent: HireAgent;
+
+  constructor(
+    private readonly uow: OrganisationUnitOfWork,
+    ids: IdGenerator,
+    clock: Clock,
+  ) {
+    this.openOffice = new OpenOffice(uow, ids, clock);
+    this.hireAgent = new HireAgent(uow, ids, clock);
+  }
+
+  async execute(
+    input: ApplyCompanyTemplateInput,
+  ): Promise<Result<AppliedTemplate, OrganisationError>> {
+    const template = findCompanyTemplate(input.templateId);
+    if (!template) {
+      return err({
+        code: "unknown_reference",
+        field: "templateId",
+        message: "Modèle d'entreprise inconnu.",
+      });
+    }
+    const missing = template.offices.find((office) => !input.projects[office.key]?.trim());
+    if (missing) return invalid("projects", `Choisissez un projet pour « ${missing.name} ».`);
+    try {
+      return await this.uow.run(async (tx) => {
+        const existing = await tx.offices.list();
+        if (existing.some((office) => office.kind === "standard")) {
+          return conflict(
+            "company_not_empty",
+            "Un modèle s'applique à une entreprise sans bureau.",
+          );
+        }
+        let agents = 0;
+        for (const office of template.offices) {
+          const opened = await this.openOffice.executeIn(tx, {
+            name: office.name,
+            workingDirectory: input.projects[office.key] ?? "",
+            seats: templateSeats(office.profileIds.length),
+            ambiance: office.ambiance,
+          });
+          if (!opened.ok) throw new TemplateRefused(opened.error);
+          for (const profileId of office.profileIds) {
+            // Les profils du catalogue sont vérifiés par ses tests : un profil absent serait un bug.
+            const profile = findRecruitmentProfile(profileId);
+            if (!profile) throw new Error(`Profil inconnu dans le modèle : ${profileId}`);
+            const hired = await this.hireAgent.executeIn(tx, {
+              ...profile.draft,
+              officeId: opened.value.id,
+            });
+            if (!hired.ok) throw new TemplateRefused(hired.error);
+            agents += 1;
+          }
+        }
+        return ok({ offices: template.offices.length, agents });
+      });
+    } catch (error) {
+      if (error instanceof TemplateRefused) return err(error.error);
+      throw error;
+    }
+  }
+}
