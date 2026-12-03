@@ -14,6 +14,15 @@ import type { Task } from "./task";
 // agent ». Le texte vient du modèle (via le bridge et le navigateur) : non fiable, borné ici avec
 // les constantes du shared kernel, affiché en texte brut.
 
+/**
+ * Justification enregistrée quand l'utilisateur choisit lui-même l'agent à la place du CEO : le
+ * serveur n'a qu'un cas d'usage pour sortir une tâche du bureau du CEO (`delegateCeoTask`), la
+ * trace le dit donc avec ce texte, que le détail de la tâche reconnaît (`isUserChoice`).
+ */
+export const USER_CHOICE_REASON = "Choix de l'utilisateur, à la place de la proposition du CEO.";
+
+export const isUserChoice = (reason: string): boolean => reason === USER_CHOICE_REASON;
+
 export type CeoAssignDecision = Extract<CeoDecision, { kind: "assign" }>;
 
 type AgentRef = Pick<Agent, "id" | "kind" | "officeId">;
