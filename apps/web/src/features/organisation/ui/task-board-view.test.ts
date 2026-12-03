@@ -567,6 +567,25 @@ describe("tâches confiées au CEO (#88)", () => {
     expect(c.line?.text).not.toContain("CEO");
   });
 
+  it("après une réaffectation à un autre agent, la trace ne dit plus « Confiée à » l'ancien", () => {
+    const c = ceoView([
+      taskFixture({
+        id: "t1",
+        status: "todo",
+        officeId: "a",
+        agentId: "boris",
+        ceoDecision: {
+          agentId: "camille",
+          reason: "Front.",
+          reformulatedPrompt: "Corrige.",
+          source: "ceo",
+          decidedAt: 1,
+        },
+      }),
+    ]);
+    expect(c.decision).toBeNull();
+  });
+
   it("une tâche ordinaire n'est pas touchée", () => {
     const c = ceoView([
       taskFixture({ id: "t1", status: "todo", officeId: "a", agentId: "camille" }),
