@@ -19,6 +19,7 @@ import {
   slotDto,
   taskDto,
   workflowDto,
+  workflowRunDto,
 } from "./dto";
 import type { OrganisationHttpDeps, OrganisationUseCases } from "./deps";
 import { apiError, jsonResponse, organisationErrorResponse, rateLimitedResponse } from "./errors";
@@ -54,6 +55,8 @@ import {
   tasksQuerySchema,
   workflowCreateSchema,
   workflowDuplicateSchema,
+  workflowRunCommandSchema,
+  workflowRunStartSchema,
   workflowUpdateSchema,
 } from "./schemas";
 
@@ -551,6 +554,74 @@ export const transitionTask = (
     const feedback = body.value.action === "rework" ? body.value.feedback : undefined;
     return respond(await cases.changeTaskStatus.execute(id.value, action, feedback), (task) =>
       jsonResponse(200, { task: taskDto(task) }),
+    );
+  });
+
+// --- Exécution d'un workflow sur une tâche (#73) ---------------------------------------------------
+
+/**
+ * `POST /api/tasks/:id/workflow` `{ workflowId, assignments }` : confie la tâche à un workflow (201,
+ * l'exécution). 409 si elle a déjà un workflow actif ou n'est pas lançable ; 422 si l'affectation des
+ * rôles est incomplète ou désigne un agent inconnu.
+ */
+export const startWorkflowRun = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, workflowRunStartSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.startWorkflowRun.execute(id.value, body.value), (run) =>
+      created(`/api/tasks/${id.value}/workflow`, { run: workflowRunDto(run) }),
+    );
+  });
+
+/** `GET /api/tasks/:id/workflow` : l'exécution active de la tâche, à défaut la dernière (404 sinon). */
+export const getWorkflowRun = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    return respond(await cases.getWorkflowRun.execute(id.value), (run) =>
+      jsonResponse(200, { run: workflowRunDto(run) }),
+    );
+  });
+
+/** `POST /api/tasks/:id/workflow/retry` : « Relancer l'étape » d'un workflow en pause (409 sinon). */
+export const retryWorkflowRun = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, workflowRunCommandSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.retryWorkflowRun.execute(id.value), (run) =>
+      jsonResponse(200, { run: workflowRunDto(run) }),
+    );
+  });
+
+/** `POST /api/tasks/:id/workflow/stop` : « Arrêter le workflow » (tâche « À valider » ; 409 si une étape tourne). */
+export const stopWorkflowRun = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, workflowRunCommandSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.stopWorkflowRun.execute(id.value), (run) =>
+      jsonResponse(200, { run: workflowRunDto(run) }),
     );
   });
 

@@ -10,12 +10,14 @@ import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
 import type { Workflow } from "@/features/organisation/domain/workflow";
+import type { WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import {
   activityFixture as baseActivityFixture,
   agentFixture as baseAgentFixture,
   officeFixture as baseOfficeFixture,
   taskFixture as baseTaskFixture,
   workflowFixture as baseWorkflowFixture,
+  workflowRunFixture as baseWorkflowRunFixture,
 } from "./organisation-fixtures";
 
 /**
@@ -45,6 +47,13 @@ const taskFixture = (override: Partial<Task> = {}): Task =>
   });
 const workflowFixture = (override: Partial<Workflow> = {}): Workflow =>
   baseWorkflowFixture({ id: uid("workflow-1"), ...override });
+const runFixture = (override: Partial<WorkflowRun> = {}): WorkflowRun =>
+  baseWorkflowRunFixture({
+    id: uid("run-1"),
+    taskId: uid("task-1"),
+    assignments: { developer: uid("agent-1"), reviewer: uid("agent-1") },
+    ...override,
+  });
 const activityFixture = (override: Partial<ActivityEntry> = {}): ActivityEntry =>
   baseActivityFixture({ id: uid("entry-1"), ...override });
 
@@ -538,6 +547,149 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
       });
     });
 
+    describe("exécutions de workflow (#73)", () => {
+      const seed = async (uow: OrganisationUnitOfWork) =>
+        uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          await tasks.save(taskFixture());
+        });
+      const finished = {
+        stepId: "write",
+        agentId: uid("agent-1"),
+        attemptId: uid("attempt-1"),
+        startedAt: 2,
+        finishedAt: 3,
+        issue: "ko" as const,
+        result: "Compte rendu",
+        resultTruncated: true,
+        verdict: { outcome: "ko" as const, comment: "À revoir", missing: false },
+        failure: null,
+        launchedAt: 2,
+      };
+
+      it("enregistre et relit une exécution (étapes, affectation, historique, dernier travail)", async () => {
+        const uow = await create();
+        await seed(uow);
+        const run = runFixture({
+          status: "paused",
+          pauseMessage: "Interrompue",
+          currentAttemptId: null,
+          pendingKoComment: "À revoir",
+          lastWork: { result: "Code", truncated: false },
+          history: [finished],
+          loops: 2,
+          stopReason: null,
+        });
+        await uow.run((tx) => tx.workflowRuns.save(run));
+        expect(await uow.run((tx) => tx.workflowRuns.get(uid("run-1")))).toEqual(run);
+        expect(await uow.run((tx) => tx.workflowRuns.get(uid("run-x")))).toBeNull();
+      });
+
+      it("met à jour une exécution existante (même identifiant)", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run((tx) => tx.workflowRuns.save(runFixture()));
+        const next = runFixture({
+          status: "stopped",
+          stopReason: "too_many_loops",
+          loops: 4,
+          updatedAt: 9,
+        });
+        await uow.run((tx) => tx.workflowRuns.save(next));
+        expect(await uow.run((tx) => tx.workflowRuns.get(uid("run-1")))).toEqual(next);
+      });
+
+      it("retrouve l'exécution active d'une tâche (en cours ou en pause), pas une terminée", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(async (tx) => {
+          await tx.workflowRuns.save(
+            runFixture({ id: uid("run-old"), status: "completed", createdAt: 1 }),
+          );
+          await tx.workflowRuns.save(
+            runFixture({ id: uid("run-new"), status: "paused", createdAt: 2 }),
+          );
+        });
+        const active = await uow.run((tx) => tx.workflowRuns.getActiveByTask(uid("task-1")));
+        expect(active?.id).toBe(uid("run-new"));
+        await uow.run((tx) =>
+          tx.workflowRuns.save(
+            runFixture({ id: uid("run-new"), status: "completed", createdAt: 2 }),
+          ),
+        );
+        expect(await uow.run((tx) => tx.workflowRuns.getActiveByTask(uid("task-1")))).toBeNull();
+      });
+
+      it("renvoie la dernière exécution d'une tâche, terminée ou non", async () => {
+        const uow = await create();
+        await seed(uow);
+        expect(await uow.run((tx) => tx.workflowRuns.latestByTask(uid("task-1")))).toBeNull();
+        await uow.run(async (tx) => {
+          await tx.workflowRuns.save(
+            runFixture({ id: uid("run-a"), status: "stopped", createdAt: 1 }),
+          );
+          await tx.workflowRuns.save(
+            runFixture({ id: uid("run-b"), status: "completed", createdAt: 2 }),
+          );
+        });
+        expect((await uow.run((tx) => tx.workflowRuns.latestByTask(uid("task-1"))))?.id).toBe(
+          uid("run-b"),
+        );
+      });
+
+      it("liste les exécutions actives de l'entreprise", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          await tasks.save(taskFixture());
+          await tasks.save(taskFixture({ id: uid("task-2") }));
+          await tasks.save(taskFixture({ id: uid("task-3") }));
+        });
+        await uow.run(async (tx) => {
+          await tx.workflowRuns.save(
+            runFixture({ id: uid("run-1"), taskId: uid("task-1"), status: "running" }),
+          );
+          await tx.workflowRuns.save(
+            runFixture({ id: uid("run-2"), taskId: uid("task-2"), status: "paused" }),
+          );
+          await tx.workflowRuns.save(
+            runFixture({ id: uid("run-3"), taskId: uid("task-3"), status: "completed" }),
+          );
+        });
+        const active = await uow.run((tx) => tx.workflowRuns.listActive());
+        expect(active.map((r) => r.id).sort()).toEqual([uid("run-1"), uid("run-2")]);
+      });
+
+      it("refuse une seconde exécution active pour la même tâche (index unique partiel)", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run((tx) => tx.workflowRuns.save(runFixture()));
+        await expect(
+          uow.run((tx) => tx.workflowRuns.save(runFixture({ id: uid("run-2"), status: "paused" }))),
+        ).rejects.toThrow();
+        // Une exécution terminée ne bloque pas la suivante.
+        await uow.run((tx) => tx.workflowRuns.save(runFixture({ status: "completed" })));
+        await expect(
+          uow.run((tx) => tx.workflowRuns.save(runFixture({ id: uid("run-2") }))),
+        ).resolves.toBeUndefined();
+      });
+
+      it("refuse une exécution sur une tâche inexistante (clé étrangère)", async () => {
+        const uow = await create();
+        await expect(uow.run((tx) => tx.workflowRuns.save(runFixture()))).rejects.toThrow();
+      });
+
+      it("supprimer la tâche supprime ses exécutions", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run((tx) => tx.workflowRuns.save(runFixture({ status: "completed" })));
+        await uow.run((tx) => tx.tasks.delete(uid("task-1")));
+        expect(await uow.run((tx) => tx.workflowRuns.get(uid("run-1")))).toBeNull();
+      });
+    });
+
     describe("suppressions et clés étrangères", () => {
       it("supprimer un agent met à null l'agentId de ses tâches (elles survivent)", async () => {
         const uow = await create();
@@ -709,6 +861,7 @@ export function describeCompanyIsolationContract(
           createdAt: 1,
         });
         await tx.workflows.save(workflowFixture());
+        await tx.workflowRuns.save(runFixture());
         await tx.activity.append(
           activityFixture({ officeId: uid("office-1"), taskId: uid("task-1") }),
         );
@@ -769,6 +922,16 @@ export function describeCompanyIsolationContract(
       });
     });
 
+    it("B ne voit aucune exécution de workflow de A", async () => {
+      const { b } = await populated();
+      await b.run(async ({ workflowRuns }) => {
+        expect(await workflowRuns.get(uid("run-1"))).toBeNull();
+        expect(await workflowRuns.getActiveByTask(uid("task-1"))).toBeNull();
+        expect(await workflowRuns.latestByTask(uid("task-1"))).toBeNull();
+        expect(await workflowRuns.listActive()).toEqual([]);
+      });
+    });
+
     it("B ne peut ni supprimer ni écraser les données de A", async () => {
       const { a, b } = await populated();
       await b.run(async (tx) => {
@@ -782,6 +945,7 @@ export function describeCompanyIsolationContract(
         .run(async (tx) => {
           await tx.offices.save(officeFixture({ name: "Piraté" }));
           await tx.tasks.save(taskFixture({ title: "Piratée" }));
+          await tx.workflowRuns.save(runFixture({ status: "stopped" }));
         })
         .catch(() => undefined);
       await a.run(async (tx) => {
@@ -790,6 +954,7 @@ export function describeCompanyIsolationContract(
         expect((await tx.tasks.get(uid("task-1")))?.title).not.toBe("Piratée");
         expect(await tx.tasks.get(uid("task-1"))).not.toBeNull();
         expect(await tx.workflows.get(uid("workflow-1"))).toEqual(workflowFixture());
+        expect(await tx.workflowRuns.get(uid("run-1"))).toEqual(runFixture());
         expect(await tx.activity.list({ limit: 10 })).toHaveLength(1);
       });
     });
@@ -802,6 +967,7 @@ export function describeCompanyIsolationContract(
         expect(await tx.tasks.list()).toEqual([taskFixture()]);
         expect(await tx.customProfiles.list()).toHaveLength(1);
         expect(await tx.workflows.list()).toEqual([workflowFixture()]);
+        expect(await tx.workflowRuns.listActive()).toEqual([runFixture()]);
         expect(await tx.activity.list({ limit: 10 })).toHaveLength(1);
       });
     });

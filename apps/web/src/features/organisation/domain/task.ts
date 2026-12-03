@@ -359,7 +359,9 @@ const forbidden = (action: string, task: Pick<Task, "status">): Result<never, Or
 
 const truncate = (text: string): string => text.slice(0, MAX_TASK_RESULT_LENGTH);
 
-function validateUsage(usage: TaskUsage | null): Result<TaskUsage | null, OrganisationError> {
+export function validateUsage(
+  usage: TaskUsage | null,
+): Result<TaskUsage | null, OrganisationError> {
   if (usage === null) return ok(null);
   const valid = Object.values(usage).every((n) => Number.isFinite(n) && n >= 0);
   return valid

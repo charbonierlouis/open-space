@@ -1,0 +1,396 @@
+import type { Id, StepVerdict } from "@open-space/shared/domain";
+import type { Agent } from "./agent";
+import { isCeoAgent } from "./ceo";
+import type { Creation } from "./entity";
+import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
+import { ok, type Result } from "./result";
+import { checkOutcome } from "./step-verdict";
+import type { Workflow, WorkflowStep } from "./workflow";
+
+// Exécution d'un workflow sur une tâche (#73) : agrégat pur. Il porte l'étape courante, l'affectation
+// rôle → agent choisie au lancement, un instantané des étapes (modifier le workflow ensuite ne touche
+// pas une exécution en cours), le compteur de tours de correction et l'historique. L'enchaînement
+// (quelle étape ensuite, quand s'arrêter) vit ici ; les adapters ne décident de rien.
+//
+// Cycle de vie d'une étape : « en attente de répartition » (`currentAttemptId` nul, statut
+// `running`) → lancée (`stepStarted`, tentative réservée) → terminée (`stepCompleted`) ou en échec
+// (`stepFailed`, workflow en pause). Toute fin n'est acceptée que pour la tentative en cours : un
+// événement rejoué ou tardif est ignoré, jamais appliqué deux fois.
+
+/** Motif affiché quand les corrections dépassent la limite de tours. */
+export const TOO_MANY_LOOPS_MESSAGE = "Trop de corrections : à vous de décider";
+/** Motif affiché sur la tâche quand l'utilisateur arrête le workflow avant la fin. */
+export const STOPPED_BY_USER_MESSAGE = "Workflow arrêté avant la fin : à vous de décider.";
+/** Plafond du résultat gardé dans l'historique (le dernier travail, lui, est conservé en entier). */
+export const MAX_HISTORY_RESULT_LENGTH = 2000;
+
+export type WorkflowRunStatus = "running" | "paused" | "completed" | "stopped";
+export type StopReason = "too_many_loops" | "user";
+/** Issue d'une étape : en cours, bonne, pas bonne (contrôle KO), ou en échec (session). */
+export type StepIssue = "running" | "ok" | "ko" | "failed";
+
+export interface StepRecord {
+  readonly stepId: string;
+  readonly agentId: Id;
+  readonly attemptId: Id;
+  readonly startedAt: number;
+  readonly finishedAt: number | null;
+  readonly issue: StepIssue;
+  /** Résultat de l'étape, tronqué à `MAX_HISTORY_RESULT_LENGTH` ; nul tant qu'elle n'est pas finie. */
+  readonly result: string | null;
+  readonly resultTruncated: boolean;
+  readonly verdict: StepVerdict | null;
+  /** Message de l'échec, pour une étape en échec. */
+  readonly failure: string | null;
+  /** Instant où le bridge a confirmé le démarrage (`task.started`) ; nul tant que la session n'a pas démarré. */
+  readonly launchedAt: number | null;
+}
+
+export interface WorkflowRun {
+  readonly id: Id;
+  readonly taskId: Id;
+  readonly workflowId: string;
+  /** Instantané des étapes au lancement. */
+  readonly steps: readonly WorkflowStep[];
+  readonly maxLoops: number;
+  /** Rôle → agent, choisi au lancement. */
+  readonly assignments: Readonly<Record<string, Id>>;
+  /** Étape à exécuter (ou en cours) ; l'exécution terminée garde la dernière. */
+  readonly currentStepId: string;
+  /** Tentative de l'étape lancée ; nulle tant qu'elle attend la répartition (ou en pause). */
+  readonly currentAttemptId: Id | null;
+  /** Tours de correction (KO suivi d'une étape). */
+  readonly loops: number;
+  readonly status: WorkflowRunStatus;
+  readonly stopReason: StopReason | null;
+  /** Motif de la pause (échec d'étape, agent indisponible). */
+  readonly pauseMessage: string | null;
+  /** Remarques du dernier KO, pour l'étape atteinte par `onKo` (nul sinon). */
+  readonly pendingKoComment: string | null;
+  /** Résultat de la dernière étape de travail : contexte de l'étape suivante. */
+  readonly lastWork: { readonly result: string; readonly truncated: boolean } | null;
+  readonly history: readonly StepRecord[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Suite décidée à la fin d'une étape. */
+export type StepDecision =
+  | { readonly kind: "next"; readonly stepId: string; readonly viaKo: boolean }
+  | { readonly kind: "finished" }
+  | { readonly kind: "too_many_loops" };
+
+type AgentRef = Pick<Agent, "id" | "officeId" | "kind">;
+
+export const isRunActive = (run: Pick<WorkflowRun, "status">): boolean =>
+  run.status === "running" || run.status === "paused";
+
+/** Étape à lancer, pas encore réservée par la répartition. */
+export const isAwaitingDispatch = (run: WorkflowRun): boolean =>
+  run.status === "running" && run.currentAttemptId === null;
+
+/** Une session tourne (ou vient d'être réservée) pour l'étape courante. */
+export const hasLiveAttempt = (run: WorkflowRun): boolean =>
+  run.status === "running" && run.currentAttemptId !== null;
+
+export function currentStep(run: WorkflowRun): WorkflowStep {
+  const step = run.steps.find((candidate) => candidate.id === run.currentStepId);
+  if (!step) throw new Error(`Étape inconnue dans l'exécution : « ${run.currentStepId} ».`);
+  return step;
+}
+
+/** Agent du rôle d'une étape (l'affectation couvre tous les rôles dès le lancement). */
+export const agentOfStep = (run: WorkflowRun, step: Pick<WorkflowStep, "role">): Id =>
+  run.assignments[step.role] as Id;
+
+/** Un agent peut tenir une étape : embauché (pas le CEO) et rangé dans un bureau. */
+export function checkStepAgent(
+  agent: AgentRef | undefined,
+  field: string,
+): Result<AgentRef, OrganisationError> {
+  if (!agent) return unknownReference(field, "Cet agent n'existe pas dans l'entreprise.");
+  if (isCeoAgent(agent)) return invalid(field, "Le CEO ne peut pas tenir une étape de workflow.");
+  if (agent.officeId === null) {
+    return invalid(field, "Cet agent n'a pas de bureau : placez-le dans un bureau d'abord.");
+  }
+  return ok(agent);
+}
+
+/**
+ * L'étape en attente peut-elle être lancée ? Motif en français si son agent n'existe plus, n'a plus de
+ * bureau, ou n'est plus dans le bureau de la tâche (il a changé de bureau) ; `null` sinon.
+ */
+export function stepAgentProblem(
+  run: WorkflowRun,
+  task: { readonly officeId: Id },
+  agents: readonly AgentRef[],
+): string | null {
+  const agentId = agentOfStep(run, currentStep(run));
+  const checked = checkStepAgent(
+    agents.find((agent) => agent.id === agentId),
+    "assignments",
+  );
+  if (!checked.ok) return checked.error.message;
+  return checked.value.officeId === task.officeId
+    ? null
+    : "L'agent de l'étape a changé de bureau : relancez l'étape pour le suivre, ou arrêtez le workflow.";
+}
+
+/**
+ * Lance une exécution : tous les rôles du workflow ont un agent de l'entreprise (embauché, dans un
+ * bureau), et aucun rôle étranger au workflow n'est affecté.
+ */
+export function startWorkflowRun(
+  { id, now }: Creation,
+  input: {
+    taskId: Id;
+    workflow: Pick<Workflow, "id" | "steps" | "startStepId" | "maxLoops">;
+    assignments: Readonly<Record<string, Id>>;
+    agents: readonly AgentRef[];
+  },
+): Result<WorkflowRun, OrganisationError> {
+  const roles = new Set(input.workflow.steps.map((step) => step.role));
+  for (const role of Object.keys(input.assignments)) {
+    if (!roles.has(role)) {
+      return invalid(`assignments.${role}`, "Ce rôle n'est utilisé par aucune étape du workflow.");
+    }
+  }
+  const assignments: Record<string, Id> = {};
+  for (const role of roles) {
+    const field = `assignments.${role}`;
+    const agentId = input.assignments[role];
+    if (agentId === undefined) return invalid(field, "Choisissez un agent pour ce rôle.");
+    const checked = checkStepAgent(
+      input.agents.find((agent) => agent.id === agentId),
+      field,
+    );
+    if (!checked.ok) return checked;
+    assignments[role] = agentId;
+  }
+  return ok({
+    id,
+    taskId: input.taskId,
+    workflowId: input.workflow.id,
+    steps: structuredClone(input.workflow.steps) as WorkflowStep[],
+    maxLoops: input.workflow.maxLoops,
+    assignments,
+    currentStepId: input.workflow.startStepId,
+    currentAttemptId: null,
+    loops: 0,
+    status: "running",
+    stopReason: null,
+    pauseMessage: null,
+    pendingKoComment: null,
+    lastWork: null,
+    history: [],
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+const refused = (message: string): Result<never, OrganisationError> =>
+  conflict("invalid_transition", message);
+
+/** L'étape en attente est lancée sous une tentative neuve (réservée par la répartition). */
+export function stepStarted(
+  run: WorkflowRun,
+  attemptId: Id,
+  now: number,
+): Result<WorkflowRun, OrganisationError> {
+  if (!isAwaitingDispatch(run)) return refused("Aucune étape n'attend d'être lancée.");
+  const step = currentStep(run);
+  const record: StepRecord = {
+    stepId: step.id,
+    agentId: agentOfStep(run, step),
+    attemptId,
+    startedAt: now,
+    finishedAt: null,
+    issue: "running",
+    result: null,
+    resultTruncated: false,
+    verdict: null,
+    failure: null,
+    launchedAt: null,
+  };
+  return ok({
+    ...run,
+    currentAttemptId: attemptId,
+    history: [...run.history, record],
+    updatedAt: now,
+  });
+}
+
+/** La fin ou l'échec concerne-t-il bien l'étape en cours (tentative et agent) ? */
+function ownsCurrentStep(run: WorkflowRun, attemptId: Id, agentId: Id): boolean {
+  return (
+    hasLiveAttempt(run) &&
+    run.currentAttemptId === attemptId &&
+    run.history.at(-1)?.attemptId === attemptId &&
+    run.history.at(-1)?.agentId === agentId
+  );
+}
+
+/**
+ * Le bridge confirme le démarrage de la tentative courante (`task.started`). `null` si l'événement ne
+ * la concerne pas ou a déjà été noté (rejeu).
+ */
+export function stepLaunched(
+  run: WorkflowRun,
+  input: { attemptId: Id; agentId: Id },
+  now: number,
+): WorkflowRun | null {
+  if (!ownsCurrentStep(run, input.attemptId, input.agentId)) return null;
+  if (run.history.at(-1)?.launchedAt != null) return null;
+  return { ...run, history: withLastRecord(run, { launchedAt: now }), updatedAt: now };
+}
+
+/**
+ * Une réservation que le bridge n'a jamais démarrée (expirée) : l'étape n'a pas eu lieu, elle retourne
+ * en attente de répartition et sa tentative disparaît de l'historique.
+ */
+export function stepAbandoned(run: WorkflowRun, now: number): WorkflowRun {
+  return {
+    ...run,
+    currentAttemptId: null,
+    history: run.history.slice(0, -1),
+    updatedAt: now,
+  };
+}
+
+const withLastRecord = (run: WorkflowRun, change: Partial<StepRecord>): StepRecord[] =>
+  run.history.map((record, index) =>
+    index === run.history.length - 1 ? { ...record, ...change } : record,
+  );
+
+/**
+ * Fin d'une étape : choisit la suite selon son type et son verdict. Étape de travail → sa suite.
+ * Contrôle : OK → `onOk` ; pas bon (ou sans verdict) → `onKo`, un tour de correction de plus, et au-delà
+ * de `maxLoops` l'exécution s'arrête (« trop de corrections »). Ignorée si la tentative n'est pas
+ * celle de l'étape en cours (rejeu, fin tardive).
+ */
+export function stepCompleted(
+  run: WorkflowRun,
+  input: {
+    attemptId: Id;
+    agentId: Id;
+    result: string;
+    resultTruncated: boolean;
+    verdict?: StepVerdict;
+  },
+  now: number,
+):
+  | { readonly outcome: "ignored" }
+  | { readonly outcome: "applied"; readonly run: WorkflowRun; readonly decision: StepDecision } {
+  if (!ownsCurrentStep(run, input.attemptId, input.agentId)) return { outcome: "ignored" };
+  const step = currentStep(run);
+  const verdict = checkOutcome(step.type, input.verdict) ?? null;
+  const isKo = verdict?.outcome === "ko";
+  const stored = input.result.slice(0, MAX_HISTORY_RESULT_LENGTH);
+  const history = withLastRecord(run, {
+    finishedAt: now,
+    issue: isKo ? "ko" : "ok",
+    result: stored,
+    resultTruncated: input.resultTruncated || stored.length < input.result.length,
+    verdict,
+  });
+  const lastWork =
+    step.type === "work"
+      ? { result: input.result, truncated: input.resultTruncated }
+      : run.lastWork;
+  const base = { ...run, history, lastWork, updatedAt: now };
+  const continuation = step.type === "work" ? step.next : isKo ? step.onKo : step.onOk;
+
+  if (continuation.kind === "end") {
+    return {
+      outcome: "applied",
+      run: { ...base, status: "completed", currentAttemptId: null, pendingKoComment: null },
+      decision: { kind: "finished" },
+    };
+  }
+  const loops = isKo ? run.loops + 1 : run.loops;
+  if (loops > run.maxLoops) {
+    return {
+      outcome: "applied",
+      run: {
+        ...base,
+        loops,
+        status: "stopped",
+        stopReason: "too_many_loops",
+        currentAttemptId: null,
+        pendingKoComment: verdict?.comment ?? null,
+      },
+      decision: { kind: "too_many_loops" },
+    };
+  }
+  return {
+    outcome: "applied",
+    run: {
+      ...base,
+      loops,
+      currentStepId: continuation.stepId,
+      currentAttemptId: null,
+      pendingKoComment: isKo ? (verdict?.comment ?? null) : null,
+    },
+    decision: { kind: "next", stepId: continuation.stepId, viaKo: isKo },
+  };
+}
+
+/** Échec de la session de l'étape (interrompue, perdue, refusée) : le workflow se met en pause. */
+export function stepFailed(
+  run: WorkflowRun,
+  input: { attemptId: Id; agentId: Id; message: string },
+  now: number,
+): { readonly outcome: "ignored" } | { readonly outcome: "applied"; readonly run: WorkflowRun } {
+  if (!ownsCurrentStep(run, input.attemptId, input.agentId)) return { outcome: "ignored" };
+  return {
+    outcome: "applied",
+    run: {
+      ...run,
+      status: "paused",
+      currentAttemptId: null,
+      pauseMessage: input.message,
+      history: withLastRecord(run, { finishedAt: now, issue: "failed", failure: input.message }),
+      updatedAt: now,
+    },
+  };
+}
+
+/** L'étape en attente ne peut pas être lancée (agent introuvable…) : pause avec le motif. */
+export function stepUnavailable(run: WorkflowRun, message: string, now: number): WorkflowRun {
+  return {
+    ...run,
+    status: "paused",
+    currentAttemptId: null,
+    pauseMessage: message,
+    updatedAt: now,
+  };
+}
+
+/** « Relancer l'étape » : depuis la pause, la même étape repart sous une nouvelle tentative. */
+export function retryRun(run: WorkflowRun, now: number): Result<WorkflowRun, OrganisationError> {
+  if (run.status !== "paused") return refused("Seul un workflow en pause peut être relancé.");
+  return ok({
+    ...run,
+    status: "running",
+    currentAttemptId: null,
+    pauseMessage: null,
+    updatedAt: now,
+  });
+}
+
+/**
+ * « Arrêter le workflow » : refusé pendant qu'une session tourne (sa fin serait perdue) ou une fois
+ * l'exécution terminée.
+ */
+export function stopRun(run: WorkflowRun, now: number): Result<WorkflowRun, OrganisationError> {
+  if (!isRunActive(run)) return refused("Ce workflow est déjà terminé.");
+  if (hasLiveAttempt(run)) return refused("Une étape est en cours : attendez sa fin ou sa pause.");
+  return ok({
+    ...run,
+    status: "stopped",
+    stopReason: "user",
+    currentAttemptId: null,
+    pauseMessage: null,
+    updatedAt: now,
+  });
+}

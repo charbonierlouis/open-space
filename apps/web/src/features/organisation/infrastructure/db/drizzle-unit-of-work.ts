@@ -15,6 +15,7 @@ import {
   DrizzleOfficeRepository,
   DrizzleTaskRepository,
   DrizzleWorkflowRepository,
+  DrizzleWorkflowRunRepository,
 } from "./drizzle-repositories";
 
 /**
@@ -35,6 +36,7 @@ export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
         agents: new DrizzleAgentRepository(tx, this.companyId),
         customProfiles: new DrizzleCustomProfileRepository(tx, this.companyId),
         workflows: new DrizzleWorkflowRepository(tx, this.companyId),
+        workflowRuns: new DrizzleWorkflowRunRepository(tx, this.companyId),
         tasks: new DrizzleTaskRepository(tx, this.companyId),
         activity: new DrizzleActivityLogRepository(tx, this.companyId),
       }),

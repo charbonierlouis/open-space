@@ -11,6 +11,12 @@ import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
 import type { Continuation, Workflow, WorkflowStep } from "../../domain/workflow";
+import {
+  STOPPED_BY_USER_MESSAGE,
+  TOO_MANY_LOOPS_MESSAGE,
+  isAwaitingDispatch,
+  type WorkflowRun,
+} from "../../domain/workflow-run";
 
 // Entité → JSON camelCase, horodatages en ms epoch (comme le protocole). Chaque champ est listé :
 // un champ ajouté plus tard à une entité n'est jamais exposé par accident.
@@ -189,4 +195,53 @@ export const workflowDto = (workflow: Workflow) => ({
   steps: workflow.steps.map(workflowStepDto),
   createdAt: workflow.createdAt,
   updatedAt: workflow.updatedAt,
+});
+
+const stopMessages = {
+  too_many_loops: TOO_MANY_LOOPS_MESSAGE,
+  user: STOPPED_BY_USER_MESSAGE,
+} as const;
+
+/**
+ * Exécution d'un workflow (#73) telle que l'interface la suit : état, étape courante, tours de
+ * correction, affectation, étapes (instantané) et historique. Ni le contexte transmis à l'étape
+ * suivante ni les remarques en attente (détails du moteur).
+ */
+export const workflowRunDto = (run: WorkflowRun) => ({
+  id: run.id,
+  taskId: run.taskId,
+  workflowId: run.workflowId,
+  status: run.status,
+  stopReason: run.stopReason,
+  /** Motif lisible de l'arrêt (« Trop de corrections : à vous de décider »), `null` sinon. */
+  stopMessage: run.stopReason === null ? null : stopMessages[run.stopReason],
+  pauseMessage: run.pauseMessage,
+  currentStepId: run.currentStepId,
+  /** L'étape courante attend d'être envoyée à l'ordinateur. */
+  awaitingDispatch: isAwaitingDispatch(run),
+  loops: run.loops,
+  maxLoops: run.maxLoops,
+  assignments: { ...run.assignments },
+  steps: run.steps.map(workflowStepDto),
+  history: run.history.map((record) => ({
+    stepId: record.stepId,
+    agentId: record.agentId,
+    attemptId: record.attemptId,
+    startedAt: record.startedAt,
+    finishedAt: record.finishedAt,
+    issue: record.issue,
+    result: record.result,
+    resultTruncated: record.resultTruncated,
+    verdict:
+      record.verdict === null
+        ? null
+        : {
+            outcome: record.verdict.outcome,
+            comment: record.verdict.comment,
+            missing: record.verdict.missing,
+          },
+    failure: record.failure,
+  })),
+  createdAt: run.createdAt,
+  updatedAt: run.updatedAt,
 });

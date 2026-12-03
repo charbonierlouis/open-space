@@ -6,6 +6,7 @@ import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
 import type { Task, TaskStatus } from "../domain/task";
 import type { Workflow } from "../domain/workflow";
+import type { WorkflowRun } from "../domain/workflow-run";
 
 /**
  * Stockage cloisonné par entreprise : `forCompany` renvoie l'unité de travail d'UNE entreprise.
@@ -61,6 +62,7 @@ export interface OrganisationTransaction {
   agents: AgentRepository;
   customProfiles: CustomProfileRepository;
   workflows: WorkflowRepository;
+  workflowRuns: WorkflowRunRepository;
   tasks: TaskRepository;
   activity: ActivityLogRepository;
 }
@@ -143,6 +145,23 @@ export interface WorkflowRepository {
   /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
   save(workflow: Workflow): Promise<void>;
   delete(id: Id): Promise<void>;
+}
+
+/**
+ * Exécutions de workflow (#73). Au plus une exécution active (`running` ou `paused`) par tâche :
+ * `save` d'une seconde lève une erreur (index unique partiel en base). Supprimer la tâche supprime
+ * ses exécutions.
+ */
+export interface WorkflowRunRepository {
+  get(id: Id): Promise<WorkflowRun | null>;
+  /** L'exécution `running` ou `paused` de la tâche, s'il y en a une. */
+  getActiveByTask(taskId: Id): Promise<WorkflowRun | null>;
+  /** La plus récente (terminée ou non). */
+  latestByTask(taskId: Id): Promise<WorkflowRun | null>;
+  /** Toutes les exécutions actives de l'entreprise. */
+  listActive(): Promise<WorkflowRun[]>;
+  /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
+  save(run: WorkflowRun): Promise<void>;
 }
 
 export interface TaskFilter {

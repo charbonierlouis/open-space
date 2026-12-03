@@ -227,6 +227,39 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
           { taskId: UNKNOWN },
         ),
     ],
+    [
+      "POST /api/tasks/:id/workflow",
+      (d) =>
+        handlers.startWorkflowRun(
+          request(`/api/tasks/${UNKNOWN}/workflow`, "POST", {
+            workflowId: "dev-reviewed",
+            assignments: {},
+          }),
+          d,
+          { taskId: UNKNOWN },
+        ),
+    ],
+    [
+      "GET /api/tasks/:id/workflow",
+      (d) =>
+        handlers.getWorkflowRun(request(`/api/tasks/${UNKNOWN}/workflow`, "GET"), d, {
+          taskId: UNKNOWN,
+        }),
+    ],
+    [
+      "POST /api/tasks/:id/workflow/retry",
+      (d) =>
+        handlers.retryWorkflowRun(request(`/api/tasks/${UNKNOWN}/workflow/retry`, "POST", {}), d, {
+          taskId: UNKNOWN,
+        }),
+    ],
+    [
+      "POST /api/tasks/:id/workflow/stop",
+      (d) =>
+        handlers.stopWorkflowRun(request(`/api/tasks/${UNKNOWN}/workflow/stop`, "POST", {}), d, {
+          taskId: UNKNOWN,
+        }),
+    ],
     ["GET /api/ceo/team", (d) => handlers.getCeoTeam(request("/api/ceo/team", "GET"), d)],
     [
       "POST /api/tasks/dispatch",
@@ -411,6 +444,38 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
       expect(created.status).toBe(422);
       expect((await json(created)).error.code).toBe("unknown_reference");
     }
+  });
+
+  it("workflow d'une tâche : B ne lance, ne lit, ne relance ni n'arrête celui de A (404) ; A le garde", async () => {
+    const { world, deps, agent, task, workflow } = await setup();
+    world.currentUser.signIn("user-a");
+    const started = await handlers.startWorkflowRun(
+      call(`/api/tasks/${task}/workflow`, "POST", {
+        workflowId: workflow,
+        assignments: { developer: agent },
+      }),
+      deps,
+      { taskId: task },
+    );
+    expect(started.status).toBe(201);
+    world.currentUser.signIn("user-b");
+    const path = `/api/tasks/${task}/workflow`;
+    const params = { taskId: task };
+    for (const response of [
+      await handlers.getWorkflowRun(call(path), deps, params),
+      await handlers.startWorkflowRun(
+        call(path, "POST", { workflowId: "dev-reviewed", assignments: { developer: agent } }),
+        deps,
+        params,
+      ),
+      await handlers.retryWorkflowRun(call(`${path}/retry`, "POST", {}), deps, params),
+      await handlers.stopWorkflowRun(call(`${path}/stop`, "POST", {}), deps, params),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    world.currentUser.signIn("user-a");
+    const run = (await json(await handlers.getWorkflowRun(call(path), deps, params))).run;
+    expect(run).toMatchObject({ status: "running", workflowId: workflow });
   });
 
   it("CEO : B ne confie pas la tâche de A (404) et voit l'équipe de sa propre entreprise (vide)", async () => {

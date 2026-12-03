@@ -20,6 +20,7 @@ import { AMBIANCES } from "../../domain/ambiance";
 import { SPEEDS } from "../../domain/custom-profile";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
 import type { WorkflowStep } from "../../domain/workflow";
+import type { StepRecord } from "../../domain/workflow-run";
 import type { CeoDecisionSource, TaskCeoDecision, TaskFailure } from "../../domain/task";
 
 // Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
@@ -238,6 +239,8 @@ export const tasks = pgTable(
       columns: [table.companyId, table.agentId],
       foreignColumns: [agents.companyId, agents.id],
     }).onDelete("restrict"),
+    // Cible de la clé étrangère composite des exécutions de workflow (#73).
+    unique("tasks_company_id_id_unique").on(table.companyId, table.id),
     check(
       "tasks_attempt_check",
       sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,
@@ -249,6 +252,59 @@ export const tasks = pgTable(
       "tasks_status_check",
       sql`${table.status} IN ('backlog', 'todo', 'in_progress', 'review', 'done')`,
     ),
+  ],
+);
+
+/**
+ * Exécutions de workflow (#73) : une ligne par exécution, rattachée à une tâche de la MÊME entreprise
+ * (clé composite) et supprimée avec elle. Étapes (instantané), affectation rôle → agent, historique
+ * et dernier travail en `jsonb` : lus et écrits d'un bloc par l'agrégat, jamais interrogés une
+ * ligne à la fois ; l'historique gagne une entrée par tentative (résultats tronqués à 2 000 caractères) : les tours de
+ * correction sont bornés par `maxLoops`, les relances après une pause sont à la main de l'utilisateur. L'index
+ * unique partiel impose « une seule exécution active (running, paused) par tâche ».
+ */
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id").notNull(),
+    // Identifiant d'un workflow par défaut (texte stable) ou UUID d'un workflow de l'entreprise.
+    workflowId: text("workflow_id").notNull(),
+    steps: jsonb("steps").$type<WorkflowStep[]>().notNull(),
+    maxLoops: integer("max_loops").notNull(),
+    assignments: jsonb("assignments").$type<Record<string, string>>().notNull(),
+    currentStepId: text("current_step_id").notNull(),
+    currentAttemptId: uuid("current_attempt_id"),
+    loops: integer("loops").notNull(),
+    status: text("status").notNull(),
+    stopReason: text("stop_reason"),
+    pauseMessage: text("pause_message"),
+    pendingKoComment: text("pending_ko_comment"),
+    lastWork: jsonb("last_work").$type<{ result: string; truncated: boolean }>(),
+    history: jsonb("history").$type<StepRecord[]>().notNull(),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "workflow_runs_company_task_fk",
+      columns: [table.companyId, table.taskId],
+      foreignColumns: [tasks.companyId, tasks.id],
+    }).onDelete("cascade"),
+    check(
+      "workflow_runs_status_check",
+      sql`${table.status} IN ('running', 'paused', 'completed', 'stopped')`,
+    ),
+    check(
+      "workflow_runs_stop_reason_check",
+      sql`${table.stopReason} IS NULL OR ${table.stopReason} IN ('too_many_loops', 'user')`,
+    ),
+    index("workflow_runs_company_id_idx").on(table.companyId),
+    index("workflow_runs_task_id_idx").on(table.taskId),
+    uniqueIndex("workflow_runs_one_active_per_task")
+      .on(table.taskId)
+      .where(sql`${table.status} IN ('running', 'paused')`),
   ],
 );
 
