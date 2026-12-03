@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  officeFixture,
+  taskFixture,
+  toolFixture,
+} from "../../../testing/organisation-fixtures";
 import { selectDispatchable, taskPrompt, toTaskAssignment } from "./dispatch";
 import { DISPATCH_LEASE_MS, isClaimLive, type Task } from "./task";
 
@@ -268,7 +273,7 @@ describe("taskPrompt avec un retour de relecture", () => {
       feedback: "Plus court.",
       reviewedResult: "r",
     });
-    expect(toTaskAssignment(task, agentFixture(), officeFixture(), "a").prompt).toBe(
+    expect(toTaskAssignment(task, agentFixture(), officeFixture(), "a", []).prompt).toBe(
       [
         "Écrire",
         "--- Retour de la relecture ---\nPlus court.\n--- Fin du retour de la relecture ---",
@@ -349,7 +354,7 @@ describe("toTaskAssignment", () => {
     });
     const office = officeFixture({ id: "o1", workingDirectory: "open-space" });
     const task = todo("t1", { title: "Écrire", description: "Détails" });
-    expect(toTaskAssignment(task, agent, office, "att-9")).toEqual({
+    expect(toTaskAssignment(task, agent, office, "att-9", [])).toEqual({
       taskId: "t1",
       attemptId: "att-9",
       agent: {
@@ -362,12 +367,33 @@ describe("toTaskAssignment", () => {
       },
       workingDirectory: "open-space",
       prompt: "Écrire\n\nDétails",
+      tools: [],
     });
   });
   it("copie la liste d'outils (aucun partage avec l'entité)", () => {
     const agent = agentFixture({ allowedTools: ["Read"] });
-    const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a");
+    const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []);
     expect(assignment.agent.allowedTools).not.toBe(agent.allowedTools);
+  });
+});
+
+describe("toTaskAssignment : outils effectifs (#116)", () => {
+  const docs = toolFixture();
+  const browser = toolFixture({ id: "browser", kind: "browser", name: "Navigateur" });
+
+  it("porte les outils effectifs de l'agent, sans secret", () => {
+    const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", [
+      docs,
+      browser,
+    ]);
+    expect(assignment.tools).toEqual([docs, browser]);
+  });
+
+  it("copie la liste et chaque outil (aucun partage avec le catalogue)", () => {
+    const tools = [docs];
+    const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", tools);
+    expect(assignment.tools).not.toBe(tools);
+    expect(assignment.tools[0]).not.toBe(docs);
   });
 });
 

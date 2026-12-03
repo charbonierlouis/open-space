@@ -119,7 +119,7 @@ describe("customProfileToRecruitment", () => {
     const { draft: agentDraft } = profile(["read", "commands"]);
     const hired = hireAgent({ id: "a1", now: 1 }, agentDraft, officeFixture());
     if (!hired.ok) throw new Error("embauche attendue");
-    const assignment = toTaskAssignment(taskFixture(), hired.value, officeFixture(), "att");
+    const assignment = toTaskAssignment(taskFixture(), hired.value, officeFixture(), "att", []);
     expect(assignment.agent.systemPrompt).toBe(draft.instructions);
     expect(assignment.agent.allowedTools).toEqual([...READ_ONLY_TOOLS]);
     expect(assignment.agent.toolApproval).toBe("ask_always");

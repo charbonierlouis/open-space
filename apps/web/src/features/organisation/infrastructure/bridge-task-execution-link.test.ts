@@ -56,16 +56,56 @@ describe("BridgeTaskExecutionLink", () => {
   });
 
   describe("lancement", () => {
+    /** L'affectation sans ce que le navigateur seul utilise (`tools`) : le contenu de `task.assign`. */
+    const wireOf = (assignment: ReturnType<typeof assignmentFixture>) => {
+      const { tools, ...wire } = assignment;
+      void tools;
+      return wire;
+    };
+
     it("transmet la sorte d'étape dans task.assign", () => {
       const assignment = { ...assignmentFixture("t1"), stepKind: "check" as const };
       link.launch(assignment);
-      expect(channel.posted).toEqual([{ type: "task.assign", ...assignment }]);
+      expect(channel.posted).toEqual([{ type: "task.assign", ...wireOf(assignment) }]);
     });
 
     it("traduit l'affectation en task.assign", () => {
       const assignment = assignmentFixture("t1");
       expect(link.launch(assignment)).toBe(true);
-      expect(channel.posted).toEqual([{ type: "task.assign", ...assignment }]);
+      expect(channel.posted).toEqual([{ type: "task.assign", ...wireOf(assignment) }]);
+    });
+
+    it("ne laisse pas fuir les outils effectifs dans task.assign (le type de fil ne change pas : #117)", () => {
+      const assignment = assignmentFixture("t1", {
+        tools: [
+          {
+            id: "docs",
+            kind: "connector",
+            name: "Documentation",
+            transport: "http",
+            url: "https://docs.example.com/mcp",
+          },
+        ],
+      });
+      link.launch(assignment);
+      const [message] = channel.posted;
+      expect(Object.keys(message ?? {}).sort()).toEqual(
+        ["agent", "attemptId", "prompt", "taskId", "type", "workingDirectory"].sort(),
+      );
+      expect(JSON.stringify(message)).not.toContain("docs.example.com");
+    });
+
+    it("ne laisse fuir aucun champ inconnu de l'affectation", () => {
+      const assignment = { ...assignmentFixture("t1"), futur: "x" } as never;
+      link.launch(assignment);
+      expect(channel.posted[0]).not.toHaveProperty("futur");
+    });
+
+    it("garde la sorte d'étape quand elle existe, et n'en invente pas sinon", () => {
+      link.launch(assignmentFixture("t1"));
+      link.launch({ ...assignmentFixture("t2"), stepKind: "work" });
+      expect(channel.posted[0]).not.toHaveProperty("stepKind");
+      expect(channel.posted[1]).toMatchObject({ stepKind: "work" });
     });
 
     it("renvoie false quand le canal refuse (déconnecté)", () => {

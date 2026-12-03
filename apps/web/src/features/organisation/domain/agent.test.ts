@@ -5,6 +5,7 @@ import {
   checkAgentChanges,
   hireAgent,
   moveAgent,
+  setAgentToolAccess,
   updateAgent,
   type Agent,
   type AgentDraft,
@@ -44,6 +45,7 @@ describe("hireAgent", () => {
       model: "",
       officeId: "office-1",
       appearance: { color: "#aabbcc" },
+      toolAccess: { mode: "inherit" },
       createdAt: 10,
       updatedAt: 10,
     });
@@ -324,6 +326,28 @@ describe("agent CEO (#87)", () => {
   it("refuse de modifier le CEO", () => {
     const ceo = { ...agentFixture(), kind: "ceo" as const };
     expect(updateAgent(ceo, { name: "Autre" }, 2)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+  });
+});
+
+describe("accès aux outils d'un agent (#116)", () => {
+  it("un agent embauché hérite de tous les outils de son bureau", () => {
+    expect(hired().toolAccess).toEqual({ mode: "inherit" });
+  });
+
+  it("définit l'accès, et seul l'accès (horodatage mis à jour)", () => {
+    const agent = hired();
+    expect(setAgentToolAccess(agent, { mode: "explicit", toolIds: ["a"] }, 20)).toEqual({
+      ok: true,
+      value: { ...agent, toolAccess: { mode: "explicit", toolIds: ["a"] }, updatedAt: 20 },
+    });
+  });
+
+  it("le CEO n'a aucun outil : accès verrouillé", () => {
+    const ceo = { ...agentFixture(), kind: "ceo" as const };
+    expect(setAgentToolAccess(ceo, { mode: "inherit" }, 2)).toMatchObject({
       ok: false,
       error: { code: "ceo_locked" },
     });

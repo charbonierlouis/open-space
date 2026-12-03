@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  officeFixture,
+  taskFixture,
+  toolFixture,
+} from "../../../testing/organisation-fixtures";
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { DISPATCH_LEASE_MS } from "../domain/task";
@@ -171,5 +176,60 @@ describe("ClaimTasksForDispatch : le CEO ne travaille pas (#87)", () => {
       ],
     });
     expect((await assignments(world)).map((a) => a.taskId)).toEqual(["task-1"]);
+  });
+});
+
+describe("ClaimTasksForDispatch : outils effectifs (#116)", () => {
+  const docs = toolFixture({ id: "docs" });
+  const browser = toolFixture({ id: "browser", kind: "browser", name: "Navigateur" });
+  const explicit = (...toolIds: string[]) => ({ mode: "explicit" as const, toolIds });
+
+  it("ajoute à l'affectation les outils effectifs de l'agent (entreprise ∩ bureau ∩ agent)", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      tools: [docs, browser, toolFixture({ id: "autre" })],
+      offices: [officeFixture({ toolAccess: explicit("docs", "browser") })],
+      agents: [agentFixture({ toolAccess: explicit("browser", "autre") })],
+      tasks: [taskFixture()],
+    });
+    const [assignment] = await assignments(world);
+    expect(assignment?.tools).toEqual([browser]);
+  });
+
+  it("tout en inherit : tous les outils de l'entreprise, chaque agent selon son accès", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      tools: [docs, browser],
+      offices: [officeFixture()],
+      agents: [
+        agentFixture({ id: "agent-1" }),
+        agentFixture({ id: "agent-2", name: "Bob", toolAccess: explicit("docs") }),
+      ],
+      tasks: [
+        taskFixture({ id: "t1", agentId: "agent-1" }),
+        taskFixture({ id: "t2", agentId: "agent-2", createdAt: 2 }),
+      ],
+    });
+    const byTask = new Map((await assignments(world)).map((a) => [a.taskId, a.tools]));
+    expect(byTask.get("t1")).toEqual([docs, browser].sort((x, y) => (x.id < y.id ? -1 : 1)));
+    expect(byTask.get("t2")).toEqual([docs]);
+  });
+
+  it("sans outil dans l'entreprise : liste vide", async () => {
+    const world = await setup();
+    const [assignment] = await assignments(world);
+    expect(assignment?.tools).toEqual([]);
+  });
+
+  it("ne porte que des champs d'outil : aucun secret n'existe dans l'affectation", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      tools: [docs],
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      tasks: [taskFixture()],
+    });
+    const [assignment] = await assignments(world);
+    expect(JSON.stringify(assignment?.tools)).not.toMatch(/token|secret|password|header|env/i);
   });
 });

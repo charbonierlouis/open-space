@@ -3,6 +3,7 @@ import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { Office } from "@/features/organisation/domain/office";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Task } from "@/features/organisation/domain/task";
+import type { ToolRef } from "@/features/organisation/domain/tool";
 import type { Workflow } from "@/features/organisation/domain/workflow";
 import type { WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import type {
@@ -19,6 +20,7 @@ export const officeFixture = (override: Partial<Office> = {}): Office => ({
   seats: 3,
   slot: { x: 0, y: 0 },
   ambiance: "light_wood",
+  toolAccess: { mode: "inherit" },
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -35,8 +37,19 @@ export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   model: "",
   officeId: "office-1",
   appearance: { color: "#aabbcc" },
+  toolAccess: { mode: "inherit" },
   createdAt: 1,
   updatedAt: 1,
+  ...override,
+});
+
+/** Connecteur http valide (sans secret) : un outil de l'entreprise. */
+export const toolFixture = (override: Partial<ToolRef> = {}): ToolRef => ({
+  id: "docs",
+  kind: "connector",
+  name: "Documentation",
+  transport: "http",
+  url: "https://docs.example.com/mcp",
   ...override,
 });
 
@@ -141,6 +154,7 @@ export const assignmentFixture = (
   },
   workingDirectory: "open-space",
   prompt: "Écrire",
+  tools: [],
   ...override,
 });
 

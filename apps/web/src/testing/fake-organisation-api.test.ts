@@ -101,6 +101,7 @@ describe("FakeOrganisationApi : relais, réservation et réconciliation (#56)", 
     },
     workingDirectory: "d",
     prompt: taskId,
+    tools: [],
   });
   const started = { type: "started", taskId: "t1", agentId: "a1", attemptId: "att" } as const;
 

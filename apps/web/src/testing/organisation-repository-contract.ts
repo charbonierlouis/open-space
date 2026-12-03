@@ -9,6 +9,7 @@ import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
+import type { ToolRef } from "@/features/organisation/domain/tool";
 import type { Workflow } from "@/features/organisation/domain/workflow";
 import type { WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import {
@@ -16,6 +17,7 @@ import {
   agentFixture as baseAgentFixture,
   officeFixture as baseOfficeFixture,
   taskFixture as baseTaskFixture,
+  toolFixture,
   workflowFixture as baseWorkflowFixture,
   workflowRunFixture as baseWorkflowRunFixture,
 } from "./organisation-fixtures";
@@ -132,6 +134,19 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           await offices.save(officeFixture({ id: uid("a"), createdAt: 1, slot: { x: 0, y: 0 } }));
           await offices.save(officeFixture({ id: uid("c"), createdAt: 3, slot: { x: 2, y: 0 } }));
           expect((await offices.list()).map((o) => o.id)).toEqual([uid("a"), uid("b"), uid("c")]);
+        });
+      });
+
+      it("conserve l'accès aux outils (inherit par défaut, explicit avec ses identifiants)", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices }) => {
+          await offices.save(officeFixture());
+          expect((await offices.get(uid("office-1")))?.toolAccess).toEqual({ mode: "inherit" });
+          const explicit = { mode: "explicit", toolIds: ["docs", "browser"] } as const;
+          await offices.save(officeFixture({ toolAccess: explicit }));
+          expect((await offices.get(uid("office-1")))?.toolAccess).toEqual(explicit);
+          await offices.save(officeFixture({ toolAccess: { mode: "explicit", toolIds: [] } }));
+          expect((await offices.list())[0]?.toolAccess).toEqual({ mode: "explicit", toolIds: [] });
         });
       });
 
@@ -291,6 +306,115 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         await expect(
           uow.run(({ agents }) => agents.save(agentFixture({ officeId: uid("absent") }))),
         ).rejects.toThrow();
+      });
+    });
+
+    describe("accès aux outils d'un agent (#116)", () => {
+      it("conserve l'accès (inherit par défaut, explicit avec ses identifiants)", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          expect((await agents.get(uid("agent-1")))?.toolAccess).toEqual({ mode: "inherit" });
+          const explicit = { mode: "explicit", toolIds: ["docs"] } as const;
+          await agents.save(agentFixture({ toolAccess: explicit }));
+          expect((await agents.get(uid("agent-1")))?.toolAccess).toEqual(explicit);
+          expect((await agents.list())[0]?.toolAccess).toEqual(explicit);
+        });
+      });
+    });
+
+    describe("outils de l'entreprise (#116)", () => {
+      const connector = (id: string, name = id): ToolRef => toolFixture({ id, name });
+
+      it("enregistre, relit, met à jour et supprime", async () => {
+        const uow = await create();
+        await uow.run(async ({ tools }) => {
+          await tools.save(toolFixture());
+          expect(await tools.get("docs")).toEqual(toolFixture());
+          await tools.save(toolFixture({ name: "Docs renommée" }));
+          expect((await tools.get("docs"))?.name).toBe("Docs renommée");
+          expect(await tools.list()).toHaveLength(1);
+          await tools.delete("docs");
+          expect(await tools.get("docs")).toBeNull();
+          expect(await tools.list()).toEqual([]);
+        });
+      });
+
+      it("renvoie null pour un outil inconnu et supprimer un inconnu est sans effet", async () => {
+        const uow = await create();
+        await uow.run(async ({ tools }) => {
+          expect(await tools.get("inconnu")).toBeNull();
+          await expect(tools.delete("inconnu")).resolves.toBeUndefined();
+        });
+      });
+
+      it("liste par identifiant", async () => {
+        const uow = await create();
+        await uow.run(async ({ tools }) => {
+          await tools.save(connector("c"));
+          await tools.save(connector("a"));
+          await tools.save(connector("b"));
+          expect((await tools.list()).map((t) => t.id)).toEqual(["a", "b", "c"]);
+        });
+      });
+
+      it("aller-retour de chaque type d'outil, sans champ en trop", async () => {
+        const uow = await create();
+        const stdio: ToolRef = {
+          id: "gh",
+          kind: "connector",
+          name: "GitHub",
+          transport: "stdio",
+          command: "npx -y @modelcontextprotocol/server-github",
+        };
+        const sse: ToolRef = { ...toolFixture({ id: "live" }), transport: "sse" };
+        const plugin: ToolRef = { id: "plug", kind: "plugin", name: "Plugin", path: "plugins/x" };
+        const browser: ToolRef = { id: "browser", kind: "browser", name: "Navigateur" };
+        await uow.run(async ({ tools }) => {
+          for (const tool of [stdio, sse, plugin, browser]) await tools.save(tool);
+          const stored = await tools.list();
+          expect(stored).toEqual(
+            [browser, stdio, plugin, sse].sort((x, y) => (x.id < y.id ? -1 : 1)),
+          );
+          // Aucune clé hors de la liste fermée, aucune valeur nulle déguisée en champ.
+          for (const tool of stored) {
+            expect(
+              Object.values(tool).every((value) => value !== null && value !== undefined),
+            ).toBe(true);
+          }
+        });
+      });
+
+      it("lockChanges se résout (verrou tenu jusqu'à la fin de la transaction)", async () => {
+        const uow = await create();
+        await expect(uow.run(({ tools }) => tools.lockChanges())).resolves.toBeUndefined();
+      });
+
+      it("deux transactions sous lockChanges s'exécutent l'une après l'autre", async () => {
+        const uow = await create();
+        const add = (id: string) =>
+          uow.run(async ({ tools }) => {
+            await tools.lockChanges();
+            const before = await tools.list();
+            for (let turn = 0; turn < 60; turn += 1) await tools.list();
+            if (before.length > 0) return false;
+            await tools.save(connector(id));
+            return true;
+          });
+        const outcomes = await Promise.all([add("a"), add("b")]);
+        expect(outcomes.filter(Boolean)).toHaveLength(1);
+      });
+
+      it("annulé avec la transaction", async () => {
+        const uow = await create();
+        await expect(
+          uow.run(async ({ tools }) => {
+            await tools.save(toolFixture());
+            throw new Error("échec volontaire");
+          }),
+        ).rejects.toThrow("échec volontaire");
+        expect(await uow.run(({ tools }) => tools.list())).toEqual([]);
       });
     });
 
@@ -928,6 +1052,26 @@ export function describeCompanyIsolationContract(
         expect(await workflowRuns.getActiveByTask(uid("task-1"))).toBeNull();
         expect(await workflowRuns.latestByTask(uid("task-1"))).toBeNull();
         expect(await workflowRuns.listActive()).toEqual([]);
+      });
+    });
+
+    it("B ne voit aucun outil de A, et chacun a les siens même sous le même identifiant (#116)", async () => {
+      const { store, companyA, companyB } = await create();
+      const a = store.forCompany(companyA);
+      const b = store.forCompany(companyB);
+      await a.run((tx) => tx.tools.save(toolFixture()));
+      await b.run(async ({ tools }) => {
+        expect(await tools.get("docs")).toBeNull();
+        expect(await tools.list()).toEqual([]);
+        await tools.delete("docs");
+        await tools.save(toolFixture({ name: "Docs de B" }));
+      });
+      await a.run(async ({ tools }) => {
+        expect(await tools.get("docs")).toEqual(toolFixture());
+        expect(await tools.list()).toHaveLength(1);
+      });
+      await b.run(async ({ tools }) => {
+        expect((await tools.get("docs"))?.name).toBe("Docs de B");
       });
     });
 

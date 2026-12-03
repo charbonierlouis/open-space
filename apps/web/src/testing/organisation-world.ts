@@ -1,6 +1,7 @@
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
+import type { ToolRef } from "@/features/organisation/domain/tool";
 import { FakeClock } from "./fake-clock";
 import { InMemoryOrganisationUnitOfWork } from "./in-memory-organisation";
 import { SequentialIdGenerator } from "./sequential-id-generator";
@@ -17,8 +18,14 @@ export function createOrganisationWorld() {
     /** Arguments communs des cas d'usage qui écrivent : `new HireAgent(...world.deps)`. */
     deps: [uow, ids, clock] as const,
     /** Enregistre directement des entités (hors cas d'usage), dans l'ordre des dépendances. */
-    async put(entities: { offices?: Office[]; agents?: Agent[]; tasks?: Task[] }): Promise<void> {
+    async put(entities: {
+      offices?: Office[];
+      agents?: Agent[];
+      tasks?: Task[];
+      tools?: ToolRef[];
+    }): Promise<void> {
       await uow.run(async (tx) => {
+        for (const tool of entities.tools ?? []) await tx.tools.save(tool);
         for (const office of entities.offices ?? []) await tx.offices.save(office);
         for (const agent of entities.agents ?? []) await tx.agents.save(agent);
         for (const task of entities.tasks ?? []) await tx.tasks.save(task);

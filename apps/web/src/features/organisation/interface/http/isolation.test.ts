@@ -323,6 +323,50 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
           workflowId: UNKNOWN,
         }),
     ],
+    [
+      "GET /api/company/tools",
+      (d) => handlers.listCompanyTools(request("/api/company/tools", "GET"), d),
+    ],
+    [
+      "POST /api/company/tools",
+      (d) =>
+        handlers.addCompanyTool(
+          request("/api/company/tools", "POST", { kind: "browser", name: "Navigateur" }),
+          d,
+        ),
+    ],
+    [
+      "DELETE /api/company/tools/:id",
+      (d) =>
+        handlers.removeCompanyTool(request("/api/company/tools/docs", "DELETE"), d, {
+          toolId: "docs",
+        }),
+    ],
+    [
+      "PUT /api/offices/:id/tools",
+      (d) =>
+        handlers.setOfficeToolAccess(
+          request(`/api/offices/${UNKNOWN}/tools`, "PUT", { mode: "inherit" }),
+          d,
+          { officeId: UNKNOWN },
+        ),
+    ],
+    [
+      "PUT /api/agents/:id/tools",
+      (d) =>
+        handlers.setAgentToolAccess(
+          request(`/api/agents/${UNKNOWN}/tools`, "PUT", { mode: "inherit" }),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
+      "GET /api/agents/:id/tools/effective",
+      (d) =>
+        handlers.getEffectiveTools(request(`/api/agents/${UNKNOWN}/tools/effective`, "GET"), d, {
+          agentId: UNKNOWN,
+        }),
+    ],
     ["GET /api/company", (d) => handlers.getCompany(request("/api/company", "GET"), d)],
     [
       "PATCH /api/company",
@@ -606,6 +650,63 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     expect(await names()).toEqual(["Développement relu (copie)"]);
     world.currentUser.signIn("user-a");
     expect(await names()).toEqual(["Workflow A"]);
+  });
+
+  it("outils : B ne voit, ne retire ni ne règle rien de A (404) ; chacun a son catalogue, même sous le même identifiant", async () => {
+    const { world, deps, office, agent } = await setup();
+    const docs = {
+      kind: "connector",
+      name: "Docs",
+      transport: "http",
+      url: "https://a.example.com",
+    };
+    world.currentUser.signIn("user-a");
+    expect(
+      (await handlers.addCompanyTool(call("/api/company/tools", "POST", docs), deps)).status,
+    ).toBe(201);
+    world.currentUser.signIn("user-b");
+    const tools = async () =>
+      (await json(await handlers.listCompanyTools(call("/api/company/tools"), deps))).tools;
+    expect(await tools()).toEqual([]);
+    const removal = await handlers.removeCompanyTool(
+      call("/api/company/tools/docs", "DELETE"),
+      deps,
+      {
+        toolId: "docs",
+      },
+    );
+    expect(removal.status).toBe(404);
+    for (const response of [
+      await handlers.setOfficeToolAccess(
+        call(`/api/offices/${office}/tools`, "PUT", { mode: "explicit", toolIds: ["docs"] }),
+        deps,
+        { officeId: office },
+      ),
+      await handlers.setAgentToolAccess(
+        call(`/api/agents/${agent}/tools`, "PUT", { mode: "inherit" }),
+        deps,
+        { agentId: agent },
+      ),
+      await handlers.getEffectiveTools(call(`/api/agents/${agent}/tools/effective`), deps, {
+        agentId: agent,
+      }),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    // B ajoute « docs » chez lui : pas de conflit avec A, et A garde le sien.
+    const own = await handlers.addCompanyTool(
+      call("/api/company/tools", "POST", { ...docs, url: "https://b.example.com" }),
+      deps,
+    );
+    expect(own.status).toBe(201);
+    expect((await tools())[0].url).toBe("https://b.example.com");
+    world.currentUser.signIn("user-a");
+    expect((await tools())[0].url).toBe("https://a.example.com");
+    // Le bureau de A n'a pas bougé.
+    const read = await handlers.getOffice(call(`/api/offices/${office}`), deps, {
+      officeId: office,
+    });
+    expect((await json(read)).office.toolAccess).toEqual({ mode: "inherit" });
   });
 
   it("entreprise : chacun a la sienne ; B ne renomme pas celle de A", async () => {

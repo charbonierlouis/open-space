@@ -32,6 +32,7 @@ describe("OpenOffice", () => {
       customProfiles: [],
       workflows: [],
       workflowRuns: [],
+      tools: [],
       tasks: [],
       activity: [],
     });
