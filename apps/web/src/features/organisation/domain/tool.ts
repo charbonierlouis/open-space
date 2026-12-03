@@ -10,8 +10,8 @@ import { ok, type Result } from "./result";
 export type ToolKind = "connector" | "plugin" | "browser";
 export type ToolTransport = "stdio" | "http" | "sse";
 
-export const TOOL_KINDS: readonly ToolKind[] = ["connector", "plugin", "browser"];
-export const TOOL_TRANSPORTS: readonly ToolTransport[] = ["stdio", "http", "sse"];
+export const TOOL_KINDS = ["connector", "plugin", "browser"] as const satisfies readonly ToolKind[];
+export const TOOL_TRANSPORTS = ["stdio", "http", "sse"] as const satisfies readonly ToolTransport[];
 
 /** Identifiant (et unique instance) de l'outil « navigateur » (#119). */
 export const BROWSER_TOOL_ID = "browser";
@@ -67,11 +67,34 @@ export function slugifyToolName(name: string): string {
     .replace(/-+$/g, "");
 }
 
+/**
+ * Limite assumée : un secret placé dans le CHEMIN de l'URL (`/mcp/abc123`) est indétectable (rien ne
+ * le distingue d'un segment ordinaire) ; seuls les identifiants, la query et le fragment sont vérifiés.
+ */
+
 /** Nom de paramètre ou d'option qui désigne un secret (jeton, clé, mot de passe, signature…). */
 const SECRET_NAME = /token|key|secret|passw|pwd|auth|bearer|credential|sig(?:nature)?$/i;
-/** Option ou affectation de secret dans une ligne de commande : `--token x`, `API_KEY=x`. */
-const SECRET_IN_COMMAND =
-  /(?:^|[\s;])(?:--?)?[\w.-]*(?:token|api[_-]?key|secret|passw(?:or)?d|pwd|bearer|credential)[\w.-]*(?:=|\s+\S)/i;
+/**
+ * Secret dans une ligne de commande, détection par mots entiers (« tokenizer-mcp » n'en est pas un) :
+ * - option dont un mot est un nom de secret : `--token x`, `--api-key=x`, `-password x` ;
+ * - affectation d'environnement : `GITHUB_TOKEN=x`, `token=x` ;
+ * - jeton connu en argument positionnel (GitHub, OpenAI/Anthropic `sk-`, Slack, AWS, GitLab) ;
+ * - en-tête d'autorisation : `Authorization:`, `Bearer x`, `Basic x`.
+ * C'est un filet, pas une garantie : un secret sans forme reconnaissable passerait.
+ */
+const SECRET_WORD = "(?:token|api[_-]?key|apikey|secret|passw(?:or)?d|pwd|credential|bearer)";
+const SECRET_IN_COMMAND = new RegExp(
+  [
+    `(?:^|\\s)--?(?:[\\w]+[-_])*${SECRET_WORD}(?:[-_][\\w]+)*(?=[=\\s]|$)`,
+    `(?:^|\\s)(?:[A-Za-z0-9]+_)*${SECRET_WORD}(?:_[A-Za-z0-9]+)*=`,
+    "(?:^|[\\s=:])(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|glpat-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{6,}|AKIA[0-9A-Z]{12,})",
+    "(?:^|[\\s])authorization\\s*:",
+    "(?:^|[\\s=:])(?:bearer|basic)\\s+\\S",
+  ].join("|"),
+  "i",
+);
+/** Métacaractères de shell : refusés, la commande est lancée par le bridge, jamais interprétée par un shell. */
+const SHELL_METACHARACTERS = /[;|&$`<>\n\r]/;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -84,6 +107,10 @@ function validateId(draft: ToolDraft): Result<string, OrganisationError> {
       : field("id", `L'identifiant du navigateur est toujours « ${BROWSER_TOOL_ID} ».`);
   }
   const id = draft.id ?? slugifyToolName(draft.name);
+  // Le slug du navigateur lui est réservé : un connecteur ou un plugin ne le prend pas.
+  if (id === BROWSER_TOOL_ID) {
+    return field("id", `L'identifiant « ${BROWSER_TOOL_ID} » est réservé au navigateur.`);
+  }
   if (id.length > MAX_TOOL_ID_LENGTH || !TOOL_ID_PATTERN.test(id)) {
     return field(
       "id",
@@ -108,6 +135,12 @@ function validateCommand(raw: string): Result<string, OrganisationError> {
       `La commande doit tenir sur une ligne, de 1 à ${MAX_COMMAND_LENGTH} caractères.`,
     );
   }
+  if (SHELL_METACHARACTERS.test(command)) {
+    return field(
+      "command",
+      "La commande ne doit contenir aucun caractère de shell (; | & $ ` < >) : c'est un programme et ses arguments.",
+    );
+  }
   if (SECRET_IN_COMMAND.test(command)) {
     return field(
       "command",
@@ -117,11 +150,25 @@ function validateCommand(raw: string): Result<string, OrganisationError> {
   return ok(command);
 }
 
+/**
+ * Chemin d'un plugin local : RELATIF et sans segment `..`. Le bridge confine déjà tout chemin sous sa
+ * racine d'espaces de travail ; un chemin absolu (ou `~`, lecteur Windows, UNC) permettrait à l'app
+ * web de désigner n'importe quel dossier de l'ordinateur, et `..` d'en sortir. Un nom de dossier qui
+ * contient deux points (`mon..plugin`) reste permis : seul le segment `..` entier est refusé.
+ */
 function validatePath(raw: string): Result<string, OrganisationError> {
   const path = raw.trim();
-  return path === "" || path.length > MAX_PATH_LENGTH || CONTROL_CHARACTERS.test(path)
-    ? field("path", `Le chemin doit tenir sur une ligne, de 1 à ${MAX_PATH_LENGTH} caractères.`)
-    : ok(path);
+  if (path === "" || path.length > MAX_PATH_LENGTH || CONTROL_CHARACTERS.test(path)) {
+    return field(
+      "path",
+      `Le chemin doit tenir sur une ligne, de 1 à ${MAX_PATH_LENGTH} caractères.`,
+    );
+  }
+  const absolute = /^(?:[\\/~]|[A-Za-z]:)/.test(path);
+  if (absolute || path.split(/[\\/]/).includes("..")) {
+    return field("path", "Le chemin doit être relatif au dossier des plugins, sans « .. ».");
+  }
+  return ok(path);
 }
 
 function validateUrl(raw: string): Result<string, OrganisationError> {
@@ -141,6 +188,8 @@ function validateUrl(raw: string): Result<string, OrganisationError> {
   if (!secure && !local) {
     return refusal("L'URL doit être en https (ou en http vers 127.0.0.1 ou localhost).");
   }
+  // Un fragment n'est jamais envoyé au serveur : il ne sert qu'à porter un jeton (`#access_token=…`).
+  if (url.hash !== "") return refusal("L'URL ne doit pas contenir de fragment (#…).");
   if (url.username !== "" || url.password !== "") {
     return refusal("L'URL ne doit contenir aucun identifiant.");
   }

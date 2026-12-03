@@ -9,7 +9,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
-import { INHERIT_TOOL_ACCESS, type ToolAccess } from "./tool-access";
+import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
 
 export const MAX_PROMPT_LENGTH = 20_000;
 const MAX_TOOLS = 64;
@@ -271,15 +271,19 @@ export function moveAgent(
 }
 
 /**
- * Définit l'accès aux outils de l'agent (#116). L'inclusion dans les outils de son bureau est
- * vérifiée par le cas d'usage ; le CEO n'a aucun outil.
+ * Définit l'accès aux outils de l'agent (#116). Le CEO n'a aucun outil (409, avant tout) ; la
+ * sélection doit être incluse dans celle de son bureau (`parentToolIds` : les outils du bureau, ou
+ * ceux de l'entreprise s'il n'en a pas), sinon refus explicite (422).
  */
 export function setAgentToolAccess(
   agent: Agent,
   toolAccess: ToolAccess,
+  parentToolIds: readonly string[],
   now: number,
 ): Result<Agent, OrganisationError> {
   const editable = ensureAgentNotCeo(agent);
   if (!editable.ok) return editable;
-  return ok({ ...agent, toolAccess, updatedAt: now });
+  const within = ensureAccessWithin(toolAccess, parentToolIds);
+  if (!within.ok) return within;
+  return ok({ ...agent, toolAccess: within.value, updatedAt: now });
 }

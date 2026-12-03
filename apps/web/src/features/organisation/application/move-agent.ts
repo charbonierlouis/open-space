@@ -53,6 +53,10 @@ export class MoveAgent {
     // Accès aux outils (#116) : une sélection explicite est intersectée avec ce que permet le nouveau
     // bureau (l'entreprise, sans bureau) : l'inclusion reste vraie, et le déplacement n'est jamais
     // refusé pour cette raison. Un agent en `inherit` suit son nouveau bureau.
+    // Lecture des outils sans verrou : un retrait concurrent (`RemoveCompanyTool`, qui verrouille les
+    // outils puis réécrit la ligne de cet agent, donc attend notre verrou d'agent) est sans effet ici.
+    // Au pire nous gardons un identifiant en cours de retrait ; il disparaît de l'agent au commit du
+    // retrait, qui relit la ligne sous verrou. Aucun accès ne survit vers un outil supprimé.
     const companyIds = (await tx.tools.list()).map((tool) => tool.id);
     const permitted = office ? resolveToolIds(office.toolAccess, companyIds) : companyIds;
     const toolAccess = narrowToolAccess(moved.value.toolAccess, permitted);

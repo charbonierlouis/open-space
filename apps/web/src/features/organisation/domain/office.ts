@@ -9,7 +9,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { chooseSlot, floorSlot, type FloorSlot } from "./floor-slot";
 import { err, ok, type Result } from "./result";
-import { INHERIT_TOOL_ACCESS, type ToolAccess } from "./tool-access";
+import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
 import { normalizeWorkingDirectory } from "./working-directory";
 
 /** Places d'un bureau : alias des bornes du shared kernel (aussi importées par `office-scene`). */
@@ -210,15 +210,19 @@ export function updateOffice(
 }
 
 /**
- * Définit l'accès aux outils du bureau (#116). L'inclusion dans les outils de l'entreprise et la
- * cascade vers les agents sont vérifiées par le cas d'usage ; le bureau du CEO n'a aucun outil.
+ * Définit l'accès aux outils du bureau (#116). Le bureau du CEO n'a aucun outil (409, avant tout) ;
+ * la sélection doit être incluse dans les outils de l'entreprise (`companyToolIds`), sinon refus
+ * explicite (422). La cascade vers les agents relève du cas d'usage.
  */
 export function setOfficeToolAccess(
   office: Office,
   toolAccess: ToolAccess,
+  companyToolIds: readonly string[],
   now: number,
 ): Result<Office, OrganisationError> {
   const editable = ensureOfficeNotCeo(office);
   if (!editable.ok) return editable;
-  return ok({ ...office, toolAccess, updatedAt: now });
+  const within = ensureAccessWithin(toolAccess, companyToolIds);
+  if (!within.ok) return within;
+  return ok({ ...office, toolAccess: within.value, updatedAt: now });
 }

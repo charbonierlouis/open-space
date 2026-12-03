@@ -1,7 +1,12 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import { z } from "zod";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
-import { MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN, type ToolDraft } from "../../domain/tool";
+import {
+  MAX_TOOL_ID_LENGTH,
+  TOOL_ID_PATTERN,
+  TOOL_KINDS,
+  TOOL_TRANSPORTS,
+} from "../../domain/tool";
 
 // Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
 // métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.
@@ -33,18 +38,18 @@ export function parseToolId(value: string): string | null {
 
 /**
  * Forme d'un outil : exactement les champs d'un outil, AUCUN champ de secret (jeton, clé, en-tête,
- * variable d'environnement…) : un champ en plus est refusé (400), sans écho. Types, transport,
- * URL, commande et chemin sont validés par le domaine (`createTool`).
+ * variable d'environnement…) : un champ en plus est refusé (400), sans écho. Type et transport sont des
+ * listes fermées (400 sinon) ; URL, commande et chemin sont validés par le domaine (`createTool`).
  */
 export const toolCreateSchema = z.strictObject({
   id: z.string().optional(),
-  kind: z.string(),
+  kind: z.enum(TOOL_KINDS),
   name: z.string(),
-  transport: z.string().optional(),
+  transport: z.enum(TOOL_TRANSPORTS).optional(),
   url: z.string().optional(),
   command: z.string().optional(),
   path: z.string().optional(),
-}) as z.ZodType<ToolDraft>;
+});
 
 /** Accès d'un bureau ou d'un agent : `inherit`, ou `explicit` avec ses identifiants (validés par le domaine). */
 export const toolAccessSchema = z.discriminatedUnion("mode", [

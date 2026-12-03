@@ -4,7 +4,6 @@ import { setOfficeToolAccess, type Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import {
   checkToolAccess,
-  ensureAccessWithin,
   narrowToolAccess,
   resolveToolIds,
   type ToolAccessDraft,
@@ -31,17 +30,16 @@ export class SetOfficeToolAccess {
       const office = await tx.offices.getForUpdate(officeId);
       if (!office) return notFound("Bureau introuvable.");
       const companyIds = (await tx.tools.list()).map((tool) => tool.id);
-      const within = ensureAccessWithin(access.value, companyIds);
-      if (!within.ok) return within;
       const now = this.clock.now();
-      const updated = setOfficeToolAccess(office, within.value, now);
+      const updated = setOfficeToolAccess(office, access.value, companyIds, now);
       if (!updated.ok) return updated;
       await tx.offices.save(updated.value);
-      const officeIds = resolveToolIds(within.value, companyIds);
+      const officeIds = resolveToolIds(updated.value.toolAccess, companyIds);
       for (const { id, toolAccess } of await tx.agents.list({ officeId })) {
         if (narrowToolAccess(toolAccess, officeIds) === toolAccess) continue;
         const agent = await tx.agents.getForUpdate(id);
-        if (!agent) continue;
+        // Parti du bureau entre la lecture et le verrou (déplacement concurrent) : plus concerné.
+        if (!agent || agent.officeId !== officeId) continue;
         const narrowed = narrowToolAccess(agent.toolAccess, officeIds);
         if (narrowed !== agent.toolAccess) {
           await tx.agents.save({ ...agent, toolAccess: narrowed, updatedAt: now });

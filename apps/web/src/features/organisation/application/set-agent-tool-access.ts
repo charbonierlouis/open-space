@@ -2,12 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import { setAgentToolAccess, type Agent } from "../domain/agent";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
-import {
-  checkToolAccess,
-  ensureAccessWithin,
-  resolveToolIds,
-  type ToolAccessDraft,
-} from "../domain/tool-access";
+import { checkToolAccess, resolveToolIds, type ToolAccessDraft } from "../domain/tool-access";
 import type { Clock, OrganisationUnitOfWork } from "./ports";
 
 /**
@@ -32,9 +27,7 @@ export class SetAgentToolAccess {
       const companyIds = (await tx.tools.list()).map((tool) => tool.id);
       const office = agent.officeId === null ? null : await tx.offices.get(agent.officeId);
       const officeIds = office ? resolveToolIds(office.toolAccess, companyIds) : companyIds;
-      const within = ensureAccessWithin(access.value, officeIds);
-      if (!within.ok) return within;
-      const updated = setAgentToolAccess(agent, within.value, this.clock.now());
+      const updated = setAgentToolAccess(agent, access.value, officeIds, this.clock.now());
       if (!updated.ok) return updated;
       await tx.agents.save(updated.value);
       return ok(updated.value);
