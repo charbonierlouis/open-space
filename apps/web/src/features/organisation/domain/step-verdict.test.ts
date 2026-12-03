@@ -3,7 +3,7 @@ import {
   MISSING_VERDICT_COMMENT,
 } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { readStepVerdict } from "./step-verdict";
+import { checkOutcome, readStepVerdict } from "./step-verdict";
 
 const MISSING = { outcome: "ko", comment: MISSING_VERDICT_COMMENT, missing: true };
 
@@ -67,5 +67,21 @@ describe("readStepVerdict", () => {
       comment,
       missing: false,
     });
+  });
+});
+
+describe("checkOutcome", () => {
+  it("contrôle sans verdict : KO manquant, jamais un OK", () => {
+    expect(checkOutcome("check", undefined)).toEqual(MISSING);
+  });
+
+  it("contrôle avec verdict : le verdict reçu", () => {
+    const ok = { outcome: "ok", comment: "Bon.", missing: false } as const;
+    expect(checkOutcome("check", ok)).toEqual(ok);
+  });
+
+  it("étape de travail : aucun verdict, même si le bridge en envoie un", () => {
+    expect(checkOutcome("work", undefined)).toBeUndefined();
+    expect(checkOutcome("work", { outcome: "ok", comment: "Bon.", missing: false })).toBeUndefined();
   });
 });
