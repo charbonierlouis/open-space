@@ -2,7 +2,8 @@ import type { Id } from "@open-space/shared/domain";
 import { taskActivity } from "../domain/activity";
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
-import { isSessionLost, loseTask, type AliveSession } from "../domain/task";
+import { LOST_SESSION_MESSAGE, isSessionLost, loseTask, type AliveSession } from "../domain/task";
+import { stepFailed, hasLiveAttempt } from "../domain/workflow-run";
 import { runAtomically } from "./atomic";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
@@ -37,6 +38,28 @@ export class ReconcileRunningTasks {
         if (!isSessionLost(candidate, input.alive, now)) continue;
         const task = await tx.tasks.getForUpdate(candidate.id);
         if (!task || !isSessionLost(task, input.alive, now)) continue;
+        const run = await tx.workflowRuns.getActiveByTask(task.id);
+        if (run) {
+          // Tâche d'un workflow (#73) : en attente de son étape ou en pause, il n'y a aucune session
+          // à perdre. Une session réservée mais disparue met le workflow en pause : la tâche reste
+          // « En cours », jamais remise à faire, et l'étape n'est ni sautée ni rejouée d'office.
+          if (!hasLiveAttempt(run) || task.attempt === null) continue;
+          const failed = stepFailed(
+            run,
+            {
+              attemptId: task.attempt.id,
+              agentId: task.agentId as Id,
+              message: LOST_SESSION_MESSAGE,
+            },
+            now,
+          );
+          if (failed.outcome === "ignored") continue;
+          await tx.workflowRuns.save(failed.run);
+          await tx.tasks.save({ ...task, attempt: null, updatedAt: now });
+          await recordActivity(tx, this.ids, taskActivity("task.lost", task, now));
+          lost.push(task.id);
+          continue;
+        }
         const next = loseTask(task, now);
         if (!next.ok) return next;
         await tx.tasks.save(next.value);

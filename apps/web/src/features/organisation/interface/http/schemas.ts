@@ -1,6 +1,7 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import { z } from "zod";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
+import { MAX_WORKFLOW_STEPS } from "../../domain/workflow";
 
 // Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
 // métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.
@@ -142,6 +143,23 @@ export const dispatchSchema = z.strictObject({
 export const reconcileSchema = z.strictObject({
   alive: z.array(z.strictObject({ taskId: id, attemptId: id })).max(MAX_DISPATCH_CAPACITY),
 });
+
+// --- Exécution d'un workflow (#73) ---------------------------------------------------------------
+
+/**
+ * Lancer un workflow sur une tâche : le workflow (UUID ou identifiant d'un workflow par défaut) et,
+ * pour chaque rôle, l'agent choisi. Couverture des rôles et appartenance des agents à l'entreprise :
+ * règles du domaine (422).
+ */
+export const workflowRunStartSchema = z.strictObject({
+  workflowId: z.string().refine((value) => parseWorkflowId(value) !== null),
+  assignments: z
+    .record(z.string().min(1).max(64), z.uuid())
+    .refine((roles) => Object.keys(roles).length <= MAX_WORKFLOW_STEPS),
+});
+
+/** « Relancer » et « Arrêter » ne portent aucune donnée : un objet vide (toute clé est refusée). */
+export const workflowRunCommandSchema = z.strictObject({});
 
 // --- Journal -------------------------------------------------------------------------------------
 

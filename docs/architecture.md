@@ -2421,8 +2421,8 @@ cookie valide peut écrire (il est alors l'utilisateur).
 
 ### Workflows (#71)
 
-- **Statut** : accepté (issue #71, sous-issue de #16). Pas de moteur d'exécution (#73), pas de verdict
-  d'étape (#72), pas d'éditeur (#74) : modèle, persistance, cas d'usage et API seulement.
+- **Statut** : accepté (issue #71, sous-issue de #16). Pas de moteur d'exécution (fait en #73), pas de verdict
+  d'étape (fait en #72), pas d'éditeur (#74) : modèle, persistance, cas d'usage et API seulement.
 - **Décision de contexte : `organisation`, pas un nouveau contexte `workflows`.** Les bounded
   contexts sont étanches (le lint interdit tout import entre `features/<contexte>/`) ; or le workflow
   a besoin de ce qui vit dans `organisation` : (1) la **boutique** (un rôle d'étape est un profil du
@@ -2536,6 +2536,82 @@ les règles métier restent au domaine (422 avec `field`, par exemple `steps.2.n
      `verdict.comment` du KO, seulement si l'étape est atteinte par une suite `onKo`.
      Marqueurs **fixes** (jamais le titre d'une étape dedans), contenus passés par `neutralizeMarkers`
      (#10, `domain/dispatch.ts`) : une ligne `--- … ---` d'un contenu ne peut ni fermer ni ouvrir un bloc.
+
+### Exécution d'un workflow (#73)
+
+- **Statut** : accepté (issue #73, sous-issue de #16). Côté serveur seulement (contexte `organisation`,
+  comme #71 : l'exécution a besoin des tâches, des agents et de la répartition d'`organisation` ; le
+  contexte `workflow-runs` envisagé en #71 reste à rouvrir si l'exécution grossit). Pas de changement de
+  protocole (v7). L'interface (« Confier à un workflow… », suivi, boutons) est #75.
+- **Agrégat `WorkflowRun`** (`domain/workflow-run.ts`, pur) : `taskId`, `workflowId`, **instantané des
+  étapes** et de `maxLoops` au lancement, `assignments` rôle → agent (tous les rôles couverts, agents
+  embauchés rangés dans un bureau, jamais le CEO), `currentStepId`, `currentAttemptId`, `loops`,
+  `status` (`running | paused | completed | stopped`), `stopReason` (`too_many_loops | user`),
+  `pauseMessage`, `history[]` (agent, tentative, dates, issue `running | ok | ko | failed`, résultat
+  tronqué à 2 000 caractères, verdict, échec), `lastWork` (dernier résultat d'étape de **travail**,
+  entier, c'est le contexte de l'étape suivante) et `pendingKoComment` (remarques du KO pour l'étape
+  atteinte par `onKo`). « Étape en attente de répartition » = `running` sans `currentAttemptId`.
+  Fonctions : `startWorkflowRun`, `stepStarted`, `stepCompleted` (décision `next | finished |
+too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
+- **Enchaînement** : travail → sa suite ; contrôle → `checkOutcome` (sans verdict = KO manquant) ; OK →
+  `onOk` ou fin ; KO → `onKo` et `loops + 1`, un KO dont la suite est « Terminer » termine ;
+  `loops > maxLoops` → `stopped(too_many_loops)`. Le moteur pur est `domain/workflow-engine.ts`
+  (`applyWorkflowEvent`, `stepAssignment`) ; l'effet sur la tâche est dans `domain/workflow-task.ts`.
+- **La tâche pendant le workflow** : lancement (`StartWorkflowRun`) = backlog ou à faire, non
+  engagée → `in_progress` chez l'agent de la première étape (et dans son bureau). Elle **reste « En
+  cours »** ; à chaque étape son agent, son bureau et sa tentative changent. Fin (terminé ou trop de
+  corrections) → `review` ; le résultat est le **dernier travail** (pas le rapport du dernier contrôle) ;
+  « trop de corrections » met « Trop de corrections : à vous de décider » + les dernières remarques en
+  `feedback`. « Remettre à faire » (`reset`) est refusé tant que le workflow est actif
+  (`workflow_run_active`, 409).
+- **Étape suivante = nouvelle tentative, via la répartition #56 existante.** `ClaimTasksForDispatch`
+  présente une tâche d'exécution `running` en attente comme une tâche « à faire »
+  (`workflowDispatchView`) : mêmes règles (agent libre, bureau, capacité, une tâche par agent), puis la
+  réserve sous un `attemptId` neuf (`stepStarted` + `claimWorkflowStep`, dans la transaction) et renvoie
+  une affectation dont le **prompt est composé côté serveur** (`stepPrompt`, `previousWork`,
+  `koComment`) avec `stepKind`. Une exécution en pause n'occupe ni agent ni capacité. La réservation
+  vaut démarrage : un `task.started` est ignoré.
+- **Fin d'étape** : `ApplyTaskLifecycleEvent` détecte l'exécution active de la tâche (sous le verrou de
+  la tâche) et la fait avancer **dans la même transaction** que la tâche et le journal. Idempotence :
+  une fin n'est acceptée que pour la tentative courante **et** l'agent de l'étape (rejeu, autre
+  tentative, exécution en pause ou finie : `ignored`).
+- **Échec** (`task.failed`, interrompue, perdue, `task.rejected`) → `paused`, la tâche garde « En
+  cours » (tentative effacée). Choix : un refus passager (`agent_busy`) met aussi en pause, plutôt
+  qu'une relance automatique non bornée. « Relancer l'étape » (`RetryWorkflowRun`) relance la **même
+  étape** sous une nouvelle tentative (l'agent du rôle doit exister, sinon 422 et la pause demeure).
+  « Arrêter » (`StopWorkflowRun`) : `stopped(user)` et tâche **« À valider »** (pas « À faire ») avec le
+  dernier travail en résultat : « Valider quand même » ou reprendre, sans rien perdre ; refusé
+  pendant qu'une session tourne (sa fin serait perdue).
+- **Coupure (#56)** : à la reconnexion le bridge rejoue ses fins : une fin déjà appliquée est ignorée
+  (aucun saut), une fin non encore vue avance une seule fois, et la réconciliation traite les relais
+  avant `reconcile`. `ReconcileRunningTasks` : une session réservée et disparue met l'exécution en
+  pause (jamais « remise à faire » ni rejouée d'office) ; une étape en attente de répartition ou une
+  exécution en pause n'est jamais déclarée perdue.
+- **Persistance** : migration `0011_workflow_runs` : table `workflow_runs`, clé étrangère composite
+  `(company_id, task_id)` → `tasks` (cible : `UNIQUE (company_id, id)` ajoutée à `tasks`) avec
+  **`ON DELETE CASCADE`** (l'exécution appartient à la vie de la tâche), `CHECK` sur statut et motif,
+  **index unique partiel `workflow_runs_one_active_per_task`** (`running`, `paused`). Étapes,
+  affectation, historique et dernier travail en `jsonb` : lus et écrits d'un bloc par l'agrégat, jamais
+  interrogés ligne à ligne, historique borné (au plus `maxLoops` tours, résultats tronqués) ;
+  une table fille ne servirait qu'à des requêtes que personne ne fait. Port `WorkflowRunRepository`
+  (`get`, `getActiveByTask`, `latestByTask`, `listActive`, `save`), dans `OrganisationTransaction`.
+- **HTTP** (via `handle()`, dans la matrice d'isolation ; `retry` et `stop` prennent `{}`) :
+
+| Méthode et chemin                     | Corps                         | Succès                                         |
+| ------------------------------------- | ----------------------------- | ---------------------------------------------- |
+| `POST /api/tasks/{id}/workflow`       | `{ workflowId, assignments }` | 201 `{ run }` + `Location` ; 409 si déjà actif |
+| `GET /api/tasks/{id}/workflow`        | —                             | 200 `{ run }` (active, sinon dernière) ; 404   |
+| `POST /api/tasks/{id}/workflow/retry` | `{}`                          | 200 `{ run }` ; 409 hors pause                 |
+| `POST /api/tasks/{id}/workflow/stop`  | `{}`                          | 200 `{ run }` ; 409 si une session tourne      |
+
+`run` (`workflowRunDto`) : `status`, `stopReason`, `stopMessage` (« Trop de corrections : à vous de
+décider »), `pauseMessage`, `currentStepId`, `awaitingDispatch`, `loops`, `maxLoops`, `assignments`,
+`steps` (instantané), `history`. Reste à faire pour #75 : l'interface, et, côté navigateur, rien de plus
+que la répartition existante (elle envoie déjà `stepKind` et le prompt d'étape).
+
+- **Limites connues** : une étape en attente d'un agent occupé attend (relance au passage périodique
+  de 30 s) ; un agent supprimé ou déplacé hors d'un bureau pendant l'exécution met en pause, sans
+  réaffectation possible (arrêter le workflow) ; l'affectation n'est pas modifiable après le lancement.
 
 ### Découpage
 

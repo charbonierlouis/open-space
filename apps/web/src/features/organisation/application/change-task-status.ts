@@ -1,6 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import { taskActivity, type ActivityKind } from "../domain/activity";
-import { notFound, type OrganisationError } from "../domain/errors";
+import { conflict, notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { Agent } from "../domain/agent";
 import { approveTask, resetTask, retryTask, reworkTask, type Task } from "../domain/task";
@@ -55,6 +55,14 @@ export class ChangeTaskStatus {
       const agent = reworkAgentId !== null ? await tx.agents.getForUpdate(reworkAgentId) : null;
       const task = await tx.tasks.getForUpdate(taskId);
       if (!task) return notFound("Tâche introuvable.");
+      // La tâche d'un workflow actif (#73) est pilotée par lui : « remettre à faire » la couperait de son
+      // exécution (il faut « Arrêter le workflow »).
+      if (action === "reset" && (await tx.workflowRuns.getActiveByTask(taskId))) {
+        return conflict(
+          "workflow_run_active",
+          "Cette tâche suit un workflow : arrêtez le workflow pour la reprendre.",
+        );
+      }
       const now = this.clock.now();
       const { transition, kind } = ACTIONS[action];
       const changed = transition(task, agent, now, feedback);

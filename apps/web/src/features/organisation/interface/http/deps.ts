@@ -45,6 +45,10 @@ import { DuplicateWorkflow } from "../../application/duplicate-workflow";
 import { GetWorkflow } from "../../application/get-workflow";
 import { ListWorkflows } from "../../application/list-workflows";
 import { UpdateWorkflow } from "../../application/update-workflow";
+import { GetWorkflowRun } from "../../application/get-workflow-run";
+import { RetryWorkflowRun } from "../../application/retry-workflow-run";
+import { StartWorkflowRun } from "../../application/start-workflow-run";
+import { StopWorkflowRun } from "../../application/stop-workflow-run";
 import type { RateLimiter } from "../../application/rate-limiter";
 import type { GuardOptions } from "./guards";
 import { RATE_LIMITS, type RateLimits } from "./rate-limit-policy";
@@ -127,6 +131,11 @@ export interface OrganisationUseCases {
   readonly updateWorkflow: UpdateWorkflow;
   readonly deleteWorkflow: DeleteWorkflow;
   readonly duplicateWorkflow: DuplicateWorkflow;
+  /** Exécution d'un workflow sur une tâche (`/api/tasks/:id/workflow`, #73). */
+  readonly startWorkflowRun: StartWorkflowRun;
+  readonly getWorkflowRun: GetWorkflowRun;
+  readonly retryWorkflowRun: RetryWorkflowRun;
+  readonly stopWorkflowRun: StopWorkflowRun;
 }
 
 export function createOrganisationHttpDeps(
@@ -189,5 +198,9 @@ function createUseCases(
     updateWorkflow: new UpdateWorkflow(uow, clock),
     deleteWorkflow: new DeleteWorkflow(uow),
     duplicateWorkflow: new DuplicateWorkflow(uow, ids, clock),
+    startWorkflowRun: new StartWorkflowRun(uow, ids, clock),
+    getWorkflowRun: new GetWorkflowRun(uow),
+    retryWorkflowRun: new RetryWorkflowRun(uow, ids, clock),
+    stopWorkflowRun: new StopWorkflowRun(uow, ids, clock),
   };
 }

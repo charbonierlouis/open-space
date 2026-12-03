@@ -21,7 +21,12 @@ export type ActivityKind =
   | "task.retried"
   | "task.approved"
   | "task.reworked"
-  | "task.deleted";
+  | "task.deleted"
+  | "workflow.started"
+  | "workflow.paused"
+  | "workflow.resumed"
+  | "workflow.completed"
+  | "workflow.stopped";
 
 /** Entrée du journal (append-only) : texte brut, jamais interprété. */
 export interface ActivityEntry {
@@ -57,6 +62,11 @@ const LABELS: Record<ActivityKind, string> = {
   "task.approved": "Tâche approuvée",
   "task.reworked": "Tâche à reprendre",
   "task.deleted": "Tâche supprimée",
+  "workflow.started": "Workflow lancé",
+  "workflow.paused": "Workflow en pause",
+  "workflow.resumed": "Workflow relancé",
+  "workflow.completed": "Workflow terminé",
+  "workflow.stopped": "Workflow arrêté",
 };
 
 /**

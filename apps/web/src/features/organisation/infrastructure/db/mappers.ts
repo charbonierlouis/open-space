@@ -13,9 +13,11 @@ import type {
   customProfiles,
   offices,
   tasks,
+  workflowRuns,
   workflows,
 } from "./schema";
 import type { Workflow } from "../../domain/workflow";
+import type { WorkflowRun, WorkflowRunStatus, StopReason } from "../../domain/workflow-run";
 
 // Ligne ⇄ entité : les horodatages passent de `Date` (timestamptz) aux ms epoch du domaine.
 
@@ -178,6 +180,50 @@ export const fromWorkflow = (workflow: Workflow): Row<typeof workflows> => ({
   steps: structuredClone(workflow.steps) as Row<typeof workflows>["steps"],
   createdAt: date(workflow.createdAt),
   updatedAt: date(workflow.updatedAt),
+});
+
+const RUN_STATUSES: readonly WorkflowRunStatus[] = ["running", "paused", "completed", "stopped"];
+const STOP_REASONS: readonly StopReason[] = ["too_many_loops", "user"];
+
+export const toWorkflowRun = (row: Row<typeof workflowRuns>): WorkflowRun => ({
+  id: row.id,
+  taskId: row.taskId,
+  workflowId: row.workflowId,
+  steps: row.steps,
+  maxLoops: row.maxLoops,
+  assignments: row.assignments,
+  currentStepId: row.currentStepId,
+  currentAttemptId: row.currentAttemptId,
+  loops: row.loops,
+  status: toKind(row.status, RUN_STATUSES, "exécution de workflow"),
+  stopReason:
+    row.stopReason === null ? null : toKind(row.stopReason, STOP_REASONS, "motif d'arrêt"),
+  pauseMessage: row.pauseMessage,
+  pendingKoComment: row.pendingKoComment,
+  lastWork: row.lastWork,
+  history: row.history,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromWorkflowRun = (run: WorkflowRun): Row<typeof workflowRuns> => ({
+  id: run.id,
+  taskId: run.taskId,
+  workflowId: run.workflowId,
+  steps: structuredClone(run.steps) as Row<typeof workflowRuns>["steps"],
+  maxLoops: run.maxLoops,
+  assignments: { ...run.assignments },
+  currentStepId: run.currentStepId,
+  currentAttemptId: run.currentAttemptId,
+  loops: run.loops,
+  status: run.status,
+  stopReason: run.stopReason,
+  pauseMessage: run.pauseMessage,
+  pendingKoComment: run.pendingKoComment,
+  lastWork: run.lastWork === null ? null : { ...run.lastWork },
+  history: structuredClone(run.history) as Row<typeof workflowRuns>["history"],
+  createdAt: date(run.createdAt),
+  updatedAt: date(run.updatedAt),
 });
 
 export const toCompany = (row: Row<typeof companies> & { companyId?: never }): Company => ({

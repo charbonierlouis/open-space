@@ -21,6 +21,7 @@ import {
   type CompanyRepository,
   type CustomProfileRepository,
   type WorkflowRepository,
+  type WorkflowRunRepository,
   type OfficeRepository,
   type TaskFilter,
   type TaskRepository,
@@ -32,6 +33,7 @@ import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
 import type { Workflow } from "../../domain/workflow";
+import type { WorkflowRun } from "../../domain/workflow-run";
 import type { Database } from "./database";
 import {
   fromActivityEntry,
@@ -39,6 +41,7 @@ import {
   fromCompany,
   fromCustomProfile,
   fromWorkflow,
+  fromWorkflowRun,
   fromOffice,
   fromTask,
   toActivityEntry,
@@ -46,6 +49,7 @@ import {
   toCompany,
   toCustomProfile,
   toWorkflow,
+  toWorkflowRun,
   toOffice,
   toTask,
 } from "./mappers";
@@ -56,6 +60,7 @@ import {
   customProfiles,
   offices,
   tasks,
+  workflowRuns,
   workflows,
 } from "./schema";
 
@@ -256,6 +261,71 @@ export class DrizzleWorkflowRepository implements WorkflowRepository {
 
   async delete(id: Id): Promise<void> {
     await this.db.delete(workflows).where(this.mine(id));
+  }
+}
+
+export class DrizzleWorkflowRunRepository implements WorkflowRunRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  private mine(...conditions: (SQL | undefined)[]): SQL | undefined {
+    return and(eq(workflowRuns.companyId, this.companyId), ...conditions);
+  }
+
+  async get(id: Id): Promise<WorkflowRun | null> {
+    const [row] = await this.db
+      .select()
+      .from(workflowRuns)
+      .where(this.mine(eq(workflowRuns.id, id)));
+    return row ? toWorkflowRun(row) : null;
+  }
+
+  async getActiveByTask(taskId: Id): Promise<WorkflowRun | null> {
+    const [row] = await this.db
+      .select()
+      .from(workflowRuns)
+      .where(
+        this.mine(
+          eq(workflowRuns.taskId, taskId),
+          inArray(workflowRuns.status, ["running", "paused"]),
+        ),
+      );
+    return row ? toWorkflowRun(row) : null;
+  }
+
+  async latestByTask(taskId: Id): Promise<WorkflowRun | null> {
+    const [row] = await this.db
+      .select()
+      .from(workflowRuns)
+      .where(this.mine(eq(workflowRuns.taskId, taskId)))
+      .orderBy(desc(workflowRuns.createdAt), desc(workflowRuns.id))
+      .limit(1);
+    return row ? toWorkflowRun(row) : null;
+  }
+
+  async listActive(): Promise<WorkflowRun[]> {
+    const rows = await this.db
+      .select()
+      .from(workflowRuns)
+      .where(this.mine(inArray(workflowRuns.status, ["running", "paused"])))
+      .orderBy(asc(workflowRuns.createdAt), asc(workflowRuns.id));
+    return rows.map(toWorkflowRun);
+  }
+
+  async save(run: WorkflowRun): Promise<void> {
+    const row = { ...fromWorkflowRun(run), companyId: this.companyId };
+    const written = await this.db
+      .insert(workflowRuns)
+      .values(row)
+      .onConflictDoUpdate({
+        target: workflowRuns.id,
+        set: withoutIdentity(row),
+        setWhere: eq(workflowRuns.companyId, this.companyId),
+      })
+      .returning({ id: workflowRuns.id });
+    assertWritten(written, "exécution de workflow", run.id);
   }
 }
 
