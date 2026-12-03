@@ -1,6 +1,7 @@
 import {
   DEFAULT_MAX_LOOPS,
   END,
+  MAX_WORKFLOW_STEPS,
   checkWorkflowDraft,
   thenStep,
   type Continuation,
@@ -145,6 +146,32 @@ export function setContinuation(
       i === index ? ({ ...other, [key]: value } as WorkflowStep) : other,
     ),
   };
+}
+
+export const canRemoveStep = (form: EditorForm): boolean => form.steps.length > 1;
+export const canAddStep = (form: EditorForm): boolean => form.steps.length < MAX_WORKFLOW_STEPS;
+
+/** Après une suppression : l'étape qui prend la place (sinon la précédente), ou « Ajouter » s'il n'en reste plus. */
+export function focusAfterRemove(
+  countBefore: number,
+  index: number,
+): { kind: "step"; index: number } | { kind: "add" } {
+  const remaining = countBefore - 1;
+  return remaining === 0
+    ? { kind: "add" }
+    : { kind: "step", index: Math.min(index, remaining - 1) };
+}
+
+/** Après Monter / Descendre : l'étape déplacée garde le focus ; à une extrémité, le bouton opposé (l'autre est désactivé). */
+export function focusAfterMove(
+  count: number,
+  index: number,
+  direction: "up" | "down",
+): { index: number; control: "up" | "down" } {
+  const target = direction === "up" ? index - 1 : index + 1;
+  const atEdge = target === 0 || target === count - 1;
+  const opposite = direction === "up" ? "down" : "up";
+  return { index: target, control: atEdge ? opposite : direction };
 }
 
 export const setMaxLoops = (form: EditorForm, maxLoops: number): EditorForm => ({
@@ -319,6 +346,8 @@ export type EditorError =
       readonly summary: string;
     };
 
+/** Champs d'étape que l'éditeur affiche : les autres (identifiant, type) retombent sur l'étape. */
+const SHOWN_STEP_FIELDS = new Set(["title", "instructions", "role", "next", "onOk", "onKo"]);
 const STEP_FIELD = /^steps\.(\d+)(?:\.(\w+))?$/;
 
 /** Place une erreur (`field` du domaine ou de l'API : `steps.2.title`, `name`…) sur l'étape ou le champ. */
@@ -335,7 +364,7 @@ export function locateError(
       scope: "step",
       index,
       stepId: step.id,
-      field: match[2] ?? null,
+      field: match[2] !== undefined && SHOWN_STEP_FIELDS.has(match[2]) ? match[2] : null,
       message,
       summary: `Étape ${index + 1} : ${message}`,
     };

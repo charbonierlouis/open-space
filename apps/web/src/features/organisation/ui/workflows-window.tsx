@@ -25,7 +25,7 @@ type Dialog =
  * supprimer, avec confirmation), et le bouton « Créer un workflow ». L'éditeur s'ouvre par-dessus.
  */
 export function WorkflowsWindow() {
-  const { state, agents, isRole, save, duplicate, remove, retry } = useWorkflows();
+  const { state, agents, isRole, rolesReady, save, duplicate, remove, retry } = useWorkflows();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,7 +87,7 @@ export function WorkflowsWindow() {
         {card.editable && (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !rolesReady}
             aria-label={`Modifier « ${card.name} »`}
             onClick={(event) =>
               open({ kind: "editor", editing: find(card.id) }, event.currentTarget)
@@ -99,7 +99,7 @@ export function WorkflowsWindow() {
         )}
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || !rolesReady}
           aria-label={`Dupliquer « ${card.name} »`}
           onClick={(event) => void duplicateAndEdit(card, event.currentTarget)}
           className={outlined}
@@ -127,7 +127,7 @@ export function WorkflowsWindow() {
         <button
           ref={createButton}
           type="button"
-          disabled={state.status !== "ready"}
+          disabled={state.status !== "ready" || !rolesReady}
           onClick={(event) => open({ kind: "editor", editing: null }, event.currentTarget)}
           className={`flex min-h-11 items-center gap-2 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >

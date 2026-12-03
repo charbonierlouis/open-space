@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import {
@@ -15,6 +15,10 @@ import { MAX_NAME_LENGTH } from "../domain/entity";
 import type { Result } from "../domain/result";
 import {
   addStep,
+  canAddStep,
+  canRemoveStep,
+  focusAfterMove,
+  focusAfterRemove,
   applyTemplate,
   continuationChoice,
   continuationFields,
@@ -78,6 +82,16 @@ export function WorkflowEditorDialog({
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<EditorError | null>(null);
   const roles = roleOptions(agents);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Focus à rendre après le prochain rendu (l'élément visé n'existe parfois qu'une fois le formulaire changé).
+  const pendingFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (pendingFocus.current === null) return;
+    formRef.current?.querySelector<HTMLElement>(pendingFocus.current)?.focus();
+    pendingFocus.current = null;
+  }, [form]);
+  const control = (stepId: string, name: string) =>
+    `[data-step="${stepId}"][data-control="${name}"]`;
 
   const validation = validateEditor(form, isRole);
   const shown = refusal ?? (touched ? validation.error : null);
@@ -113,282 +127,333 @@ export function WorkflowEditorDialog({
       closeBlocked={pending}
       width="56rem"
     >
-      <form onSubmit={submit} noValidate className="flex flex-col gap-5">
-        <p className="text-sm text-[#4B4A55]">
-          Un workflow enchaîne des étapes confiées à vos agents. Une étape de contrôle décide de la
-          suite : si c&apos;est bon, on continue ; sinon, on revient en arrière.
-        </p>
-
-        <div className="grid grid-cols-1 gap-3">
-          <div>
-            <label htmlFor={`${uid}-name`} className="mb-1 block text-sm font-bold">
-              Nom du workflow
-            </label>
-            <input
-              id={`${uid}-name`}
-              value={form.name}
-              maxLength={MAX_NAME_LENGTH}
-              aria-invalid={workflowError("name") ? true : undefined}
-              aria-describedby={workflowError("name") ? `${uid}-name-error` : undefined}
-              onChange={(event) => edit({ ...form, name: event.target.value })}
-              placeholder="Ex. : Développement relu et testé"
-              className={field}
-            />
-            <FieldError id={`${uid}-name-error`} message={workflowError("name")} />
-          </div>
-          <div>
-            <label htmlFor={`${uid}-description`} className="mb-1 block text-sm font-bold">
-              Description <span className="font-normal text-[#5B5A66]">(facultative)</span>
-            </label>
-            <textarea
-              id={`${uid}-description`}
-              value={form.description}
-              rows={2}
-              maxLength={MAX_WORKFLOW_DESCRIPTION_LENGTH}
-              aria-invalid={workflowError("description") ? true : undefined}
-              aria-describedby={
-                workflowError("description") ? `${uid}-description-error` : undefined
-              }
-              onChange={(event) => edit({ ...form, description: event.target.value })}
-              className={`${field} resize-y`}
-            />
-            <FieldError id={`${uid}-description-error`} message={workflowError("description")} />
-          </div>
-        </div>
-
-        <section aria-labelledby={`${uid}-steps`} className="flex flex-col gap-3">
-          <h3 id={`${uid}-steps`} className="text-base font-bold">
-            Étapes
-          </h3>
-          <p className="text-sm text-[#5B5A66]">
-            Le workflow commence par la première étape. Réordonnez avec « Monter » et « Descendre ».
+      <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-5">
+        <fieldset disabled={pending} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
+          <p className="text-sm text-[#4B4A55]">
+            Un workflow enchaîne des étapes confiées à vos agents. Une étape de contrôle décide de
+            la suite : si c&apos;est bon, on continue ; sinon, on revient en arrière.
           </p>
-          <FieldError id={`${uid}-steps-error`} message={workflowError("steps")} />
-          <ol className="flex flex-col gap-3">
-            {form.steps.map((step, index) => {
-              const sid = `${uid}-${step.id}`;
-              const own = stepError(step.id, null);
-              return (
-                <li
-                  key={step.id}
-                  aria-label={`Étape ${index + 1}`}
-                  className={`flex min-w-0 flex-col gap-3 rounded-2xl border p-4 max-sm:p-3 ${
-                    shown?.scope === "step" && shown.stepId === step.id
-                      ? "border-[#B91C1C] bg-red-50/40"
-                      : "border-[#D4D4DE] bg-[#FAFAFC]"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="min-w-0 flex-1 text-sm font-extrabold">
-                      {stepHeading(form, index)}
-                    </h4>
-                    <button
-                      type="button"
-                      disabled={index === 0}
-                      aria-label={`Monter l'étape ${index + 1}`}
-                      onClick={() => edit(moveStep(form, index, "up"))}
-                      className={smallButton}
-                    >
-                      Monter
-                    </button>
-                    <button
-                      type="button"
-                      disabled={index === form.steps.length - 1}
-                      aria-label={`Descendre l'étape ${index + 1}`}
-                      onClick={() => edit(moveStep(form, index, "down"))}
-                      className={smallButton}
-                    >
-                      Descendre
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Supprimer l'étape ${index + 1}`}
-                      onClick={() => edit(removeStep(form, index))}
-                      className={`${smallButton} text-[#991B1B]`}
-                    >
-                      Supprimer
-                    </button>
-                  </div>
-                  {own && (
-                    <p id={`${sid}-error`} className="text-sm font-medium text-red-800">
-                      {own}
-                    </p>
-                  )}
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3">
+            <div>
+              <label htmlFor={`${uid}-name`} className="mb-1 block text-sm font-bold">
+                Nom du workflow
+              </label>
+              <input
+                id={`${uid}-name`}
+                value={form.name}
+                maxLength={MAX_NAME_LENGTH}
+                aria-invalid={workflowError("name") ? true : undefined}
+                aria-describedby={workflowError("name") ? `${uid}-name-error` : undefined}
+                onChange={(event) => edit({ ...form, name: event.target.value })}
+                placeholder="Ex. : Développement relu et testé"
+                className={field}
+              />
+              <FieldError id={`${uid}-name-error`} message={workflowError("name")} />
+            </div>
+            <div>
+              <label htmlFor={`${uid}-description`} className="mb-1 block text-sm font-bold">
+                Description <span className="font-normal text-[#5B5A66]">(facultative)</span>
+              </label>
+              <textarea
+                id={`${uid}-description`}
+                value={form.description}
+                rows={2}
+                maxLength={MAX_WORKFLOW_DESCRIPTION_LENGTH}
+                aria-invalid={workflowError("description") ? true : undefined}
+                aria-describedby={
+                  workflowError("description") ? `${uid}-description-error` : undefined
+                }
+                onChange={(event) => edit({ ...form, description: event.target.value })}
+                className={`${field} resize-y`}
+              />
+              <FieldError id={`${uid}-description-error`} message={workflowError("description")} />
+            </div>
+          </div>
+
+          <section aria-labelledby={`${uid}-steps`} className="flex flex-col gap-3">
+            <h3 id={`${uid}-steps`} className="text-base font-bold">
+              Étapes
+            </h3>
+            <p className="text-sm text-[#5B5A66]">
+              Le workflow commence par la première étape. Réordonnez avec « Monter » et « Descendre
+              ».
+            </p>
+            <FieldError id={`${uid}-steps-error`} message={workflowError("steps")} />
+            <ol className="flex flex-col gap-3">
+              {form.steps.map((step, index) => {
+                const sid = `${uid}-${step.id}`;
+                const own = stepError(step.id, null);
+                return (
+                  <li
+                    key={step.id}
+                    aria-label={`Étape ${index + 1}`}
+                    className={`flex min-w-0 flex-col gap-3 rounded-2xl border p-4 max-sm:p-3 ${
+                      shown?.scope === "step" && shown.stepId === step.id
+                        ? "border-[#B91C1C] bg-red-50/40"
+                        : "border-[#D4D4DE] bg-[#FAFAFC]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="min-w-0 flex-1 text-sm font-extrabold">
+                        {stepHeading(form, index)}
+                      </h4>
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        aria-label={`Monter l'étape ${index + 1}`}
+                        data-step={step.id}
+                        data-control="up"
+                        onClick={() => {
+                          pendingFocus.current = control(
+                            step.id,
+                            focusAfterMove(form.steps.length, index, "up").control,
+                          );
+                          edit(moveStep(form, index, "up"));
+                        }}
+                        className={smallButton}
+                      >
+                        Monter
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === form.steps.length - 1}
+                        aria-label={`Descendre l'étape ${index + 1}`}
+                        data-step={step.id}
+                        data-control="down"
+                        onClick={() => {
+                          pendingFocus.current = control(
+                            step.id,
+                            focusAfterMove(form.steps.length, index, "down").control,
+                          );
+                          edit(moveStep(form, index, "down"));
+                        }}
+                        className={smallButton}
+                      >
+                        Descendre
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canRemoveStep(form)}
+                        aria-label={`Supprimer l'étape ${index + 1}`}
+                        onClick={() => {
+                          const next = removeStep(form, index);
+                          const target = focusAfterRemove(form.steps.length, index);
+                          const neighbour =
+                            target.kind === "step" ? next.steps[target.index] : undefined;
+                          pendingFocus.current = neighbour
+                            ? control(neighbour.id, "title")
+                            : "[data-add]";
+                          edit(next);
+                        }}
+                        className={`${smallButton} text-[#991B1B]`}
+                      >
+                        Supprimer
+                      </button>
+                    </div>
+                    {own && (
+                      <p id={`${sid}-error`} className="text-sm font-medium text-red-800">
+                        {own}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor={`${sid}-title`} className="mb-1 block text-sm font-bold">
+                          Titre de l&apos;étape {index + 1}
+                        </label>
+                        <input
+                          id={`${sid}-title`}
+                          value={step.title}
+                          maxLength={MAX_STEP_TITLE_LENGTH}
+                          data-step={step.id}
+                          data-control="title"
+                          aria-invalid={own || stepError(step.id, "title") ? true : undefined}
+                          aria-describedby={
+                            [
+                              own ? `${sid}-error` : "",
+                              stepError(step.id, "title") ? `${sid}-title-error` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" ") || undefined
+                          }
+                          onChange={(event) =>
+                            edit(updateStep(form, index, { title: event.target.value }))
+                          }
+                          placeholder="Ex. : Relecture du code"
+                          className={field}
+                        />
+                        <FieldError
+                          id={`${sid}-title-error`}
+                          message={stepError(step.id, "title")}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={`${sid}-role`} className="mb-1 block text-sm font-bold">
+                          Rôle de l&apos;agent (étape {index + 1})
+                        </label>
+                        <RoleSelect
+                          id={`${sid}-role`}
+                          groups={roles}
+                          value={step.role}
+                          invalid={stepError(step.id, "role") !== null}
+                          describedBy={stepError(step.id, "role") ? `${sid}-role-error` : undefined}
+                          onChange={(role) => edit(updateStep(form, index, { role }))}
+                        />
+                        <FieldError id={`${sid}-role-error`} message={stepError(step.id, "role")} />
+                      </div>
+                    </div>
+
                     <div>
-                      <label htmlFor={`${sid}-title`} className="mb-1 block text-sm font-bold">
-                        Titre de l&apos;étape {index + 1}
+                      <label
+                        htmlFor={`${sid}-instructions`}
+                        className="mb-1 block text-sm font-bold"
+                      >
+                        Consignes de l&apos;étape {index + 1}
                       </label>
-                      <input
-                        id={`${sid}-title`}
-                        value={step.title}
-                        maxLength={MAX_STEP_TITLE_LENGTH}
-                        aria-invalid={stepError(step.id, "title") ? true : undefined}
+                      <div
+                        role="group"
+                        aria-label={`Modèles de consignes de l'étape ${index + 1}`}
+                        className="mb-2 flex flex-wrap items-center gap-2"
+                      >
+                        <span className="text-sm text-[#5B5A66]">Insérer un modèle :</span>
+                        {templatesFor(step.type).map((template) => (
+                          <button
+                            key={template.id}
+                            type="button"
+                            onClick={() => edit(applyTemplate(form, index, template.id))}
+                            className={`min-h-11 rounded-full border border-[#D4D4DE] bg-white px-4 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
+                          >
+                            {template.label}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        id={`${sid}-instructions`}
+                        value={step.instructions}
+                        rows={3}
+                        maxLength={MAX_STEP_INSTRUCTIONS_LENGTH}
+                        aria-invalid={stepError(step.id, "instructions") ? true : undefined}
                         aria-describedby={
-                          stepError(step.id, "title") ? `${sid}-title-error` : undefined
+                          stepError(step.id, "instructions")
+                            ? `${sid}-instructions-error`
+                            : undefined
                         }
                         onChange={(event) =>
-                          edit(updateStep(form, index, { title: event.target.value }))
+                          edit(updateStep(form, index, { instructions: event.target.value }))
                         }
-                        placeholder="Ex. : Relecture du code"
-                        className={field}
+                        placeholder="Ce que l'agent doit faire à cette étape."
+                        className={`${field} resize-y`}
                       />
-                      <FieldError id={`${sid}-title-error`} message={stepError(step.id, "title")} />
-                    </div>
-                    <div>
-                      <label htmlFor={`${sid}-role`} className="mb-1 block text-sm font-bold">
-                        Rôle de l&apos;agent (étape {index + 1})
-                      </label>
-                      <RoleSelect
-                        id={`${sid}-role`}
-                        groups={roles}
-                        value={step.role}
-                        invalid={stepError(step.id, "role") !== null}
-                        describedBy={stepError(step.id, "role") ? `${sid}-role-error` : undefined}
-                        onChange={(role) => edit(updateStep(form, index, { role }))}
+                      <FieldError
+                        id={`${sid}-instructions-error`}
+                        message={stepError(step.id, "instructions")}
                       />
-                      <FieldError id={`${sid}-role-error`} message={stepError(step.id, "role")} />
                     </div>
-                  </div>
 
-                  <div>
-                    <label htmlFor={`${sid}-instructions`} className="mb-1 block text-sm font-bold">
-                      Consignes de l&apos;étape {index + 1}
-                    </label>
-                    <div
-                      role="group"
-                      aria-label={`Modèles de consignes de l'étape ${index + 1}`}
-                      className="mb-2 flex flex-wrap items-center gap-2"
-                    >
-                      <span className="text-sm text-[#5B5A66]">Insérer un modèle :</span>
-                      {templatesFor(step.type).map((template) => (
-                        <button
-                          key={template.id}
-                          type="button"
-                          onClick={() => edit(applyTemplate(form, index, template.id))}
-                          className={`min-h-11 rounded-full border border-[#D4D4DE] bg-white px-4 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
-                        >
-                          {template.label}
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {continuationFields(step).map(({ key, label }) => {
+                        const message = stepError(step.id, key);
+                        return (
+                          <div key={key}>
+                            <label
+                              htmlFor={`${sid}-${key}`}
+                              className="mb-1 block text-sm font-bold"
+                            >
+                              {label} <span className="sr-only">(étape {index + 1})</span>
+                            </label>
+                            <select
+                              id={`${sid}-${key}`}
+                              value={continuationChoice(step, key)}
+                              aria-invalid={message ? true : undefined}
+                              aria-describedby={message ? `${sid}-${key}-error` : undefined}
+                              onChange={(event) =>
+                                edit(setContinuation(form, index, key, event.target.value))
+                              }
+                              className={field}
+                            >
+                              {continuationOptions(form, index).map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                            <FieldError id={`${sid}-${key}-error`} message={message} />
+                          </div>
+                        );
+                      })}
                     </div>
-                    <textarea
-                      id={`${sid}-instructions`}
-                      value={step.instructions}
-                      rows={3}
-                      maxLength={MAX_STEP_INSTRUCTIONS_LENGTH}
-                      aria-invalid={stepError(step.id, "instructions") ? true : undefined}
-                      aria-describedby={
-                        stepError(step.id, "instructions") ? `${sid}-instructions-error` : undefined
-                      }
-                      onChange={(event) =>
-                        edit(updateStep(form, index, { instructions: event.target.value }))
-                      }
-                      placeholder="Ce que l'agent doit faire à cette étape."
-                      className={`${field} resize-y`}
-                    />
-                    <FieldError
-                      id={`${sid}-instructions-error`}
-                      message={stepError(step.id, "instructions")}
-                    />
-                  </div>
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-add=""
+                disabled={pending || !canAddStep(form)}
+                onClick={() => edit(addStep(form, "work"))}
+                className={smallButton}
+              >
+                Ajouter une étape de travail
+              </button>
+              <button
+                type="button"
+                disabled={pending || !canAddStep(form)}
+                onClick={() => edit(addStep(form, "check"))}
+                className={smallButton}
+              >
+                Ajouter une étape de contrôle
+              </button>
+            </div>
+          </section>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {continuationFields(step).map(({ key, label }) => {
-                      const message = stepError(step.id, key);
-                      return (
-                        <div key={key}>
-                          <label htmlFor={`${sid}-${key}`} className="mb-1 block text-sm font-bold">
-                            {label} <span className="sr-only">(étape {index + 1})</span>
-                          </label>
-                          <select
-                            id={`${sid}-${key}`}
-                            value={continuationChoice(step, key)}
-                            aria-invalid={message ? true : undefined}
-                            aria-describedby={message ? `${sid}-${key}-error` : undefined}
-                            onChange={(event) =>
-                              edit(setContinuation(form, index, key, event.target.value))
-                            }
-                            className={field}
-                          >
-                            {continuationOptions(form, index).map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                          <FieldError id={`${sid}-${key}-error`} message={message} />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => edit(addStep(form, "work"))}
-              className={smallButton}
-            >
-              Ajouter une étape de travail
-            </button>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => edit(addStep(form, "check"))}
-              className={smallButton}
-            >
-              Ajouter une étape de contrôle
-            </button>
+          <div>
+            <label htmlFor={`${uid}-loops`} className="mb-1 block text-sm font-bold">
+              Nombre maximal de tours de correction
+            </label>
+            <input
+              id={`${uid}-loops`}
+              type="number"
+              inputMode="numeric"
+              min={MIN_MAX_LOOPS}
+              max={MAX_MAX_LOOPS}
+              value={Number.isNaN(form.maxLoops) ? "" : form.maxLoops}
+              aria-invalid={workflowError("maxLoops") ? true : undefined}
+              aria-describedby={`${uid}-loops-hint${workflowError("maxLoops") ? ` ${uid}-loops-error` : ""}`}
+              onChange={(event) =>
+                edit(
+                  setMaxLoops(
+                    form,
+                    event.target.value === "" ? Number.NaN : Number(event.target.value),
+                  ),
+                )
+              }
+              className={`${field} sm:max-w-40`}
+            />
+            <p id={`${uid}-loops-hint`} className="mt-1 text-sm text-[#5B5A66]">
+              De {MIN_MAX_LOOPS} à {MAX_MAX_LOOPS}. Passé ce nombre de retours en arrière,
+              c&apos;est à vous de décider.
+            </p>
+            <FieldError id={`${uid}-loops-error`} message={workflowError("maxLoops")} />
           </div>
-        </section>
-
-        <div>
-          <label htmlFor={`${uid}-loops`} className="mb-1 block text-sm font-bold">
-            Nombre maximal de tours de correction
-          </label>
-          <input
-            id={`${uid}-loops`}
-            type="number"
-            inputMode="numeric"
-            min={MIN_MAX_LOOPS}
-            max={MAX_MAX_LOOPS}
-            value={Number.isNaN(form.maxLoops) ? "" : form.maxLoops}
-            aria-invalid={workflowError("maxLoops") ? true : undefined}
-            aria-describedby={`${uid}-loops-hint${workflowError("maxLoops") ? ` ${uid}-loops-error` : ""}`}
-            onChange={(event) =>
-              edit(
-                setMaxLoops(
-                  form,
-                  event.target.value === "" ? Number.NaN : Number(event.target.value),
-                ),
-              )
-            }
-            className={`${field} sm:max-w-40`}
-          />
-          <p id={`${uid}-loops-hint`} className="mt-1 text-sm text-[#5B5A66]">
-            De {MIN_MAX_LOOPS} à {MAX_MAX_LOOPS}. Passé ce nombre de retours en arrière, c&apos;est
-            à vous de décider.
-          </p>
-          <FieldError id={`${uid}-loops-error`} message={workflowError("maxLoops")} />
-        </div>
+        </fieldset>
 
         <div className="sticky bottom-0 -mx-6 flex flex-col gap-2 border-t border-[#E4E4EC] bg-white px-6 pt-3 pb-1 max-sm:-mx-5 max-sm:px-5">
+          {/* Texte visible sans région vocale (il changerait à chaque frappe) ; seul le refus après « Enregistrer » est annoncé. */}
           <p
             id={`${uid}-summary`}
-            role="status"
             className={`text-sm font-medium ${shown ? "text-red-800" : "text-[#5B5A66]"}`}
           >
             {validation.error
-              ? `Pour enregistrer : ${(shown ?? validation.error).summary}`
-              : refusal
-                ? refusal.summary
-                : "Le workflow est cohérent : vous pouvez l'enregistrer."}
+              ? `Pour enregistrer : ${validation.error.summary}`
+              : "Le workflow est cohérent : vous pouvez l'enregistrer."}
           </p>
+          {refusal && (
+            <p role="alert" className="text-sm font-bold text-red-800">
+              {refusal.summary}
+            </p>
+          )}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" disabled={pending} onClick={onClose} className={smallButton}>
               Annuler

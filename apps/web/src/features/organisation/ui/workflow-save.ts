@@ -24,6 +24,10 @@ export async function saveWorkflow({
   editing: Workflow | null;
   isRole: RoleCheck;
 }): Promise<Result<Workflow, EditorError>> {
+  if (editing?.origin === "builtin") {
+    const message = "Un workflow par défaut ne se modifie pas : dupliquez-le pour l'adapter.";
+    return err({ scope: "workflow", field: null, message, summary: message });
+  }
   const checked = validateEditor(form, isRole);
   if (checked.error) return err(checked.error);
   const sent = editing

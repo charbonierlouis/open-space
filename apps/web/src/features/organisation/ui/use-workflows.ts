@@ -19,7 +19,7 @@ export type WorkflowsState =
 /** Les workflows (par défaut et de l'entreprise) et leurs actions : enregistrer, dupliquer, supprimer. */
 export function useWorkflows() {
   const [api] = useState(composeWorkflows);
-  const { profiles } = useCustomProfiles();
+  const { profiles, loaded: rolesReady } = useCustomProfiles();
   const [state, setState] = useState<WorkflowsState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const isRole = useMemo(() => workflowRoleChecker(profiles), [profiles]);
@@ -83,5 +83,5 @@ export function useWorkflows() {
     setAttempt((count) => count + 1);
   }, []);
 
-  return { state, agents, isRole, save, duplicate, remove, retry };
+  return { state, agents, isRole, rolesReady, save, duplicate, remove, retry };
 }
