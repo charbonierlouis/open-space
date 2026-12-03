@@ -218,6 +218,9 @@ packages/shared/src/
     permissions.ts   ToolApprovalPolicy, READ_ONLY_TOOLS, TOOL_NAME_PATTERN (#5), PermissionOutcome,
                      PERMISSION_TIMEOUT_MS
     organisation.ts  Office, Agent, Task, TaskStatus
+    ceo.ts           CeoDecision, CeoDecisionKind, CeoFailureReason, CEO_DECISION_KINDS,
+                     CEO_FAILURE_REASONS, CEO_REQUEST_ID_PATTERN, MAX_CEO_*_LENGTH,
+                     CEO_DECISION_TIMEOUT_MS (#88)
     connection.ts    RejectionReason, PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
                      HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS
     index.ts
@@ -2178,6 +2181,46 @@ des tâches par le CEO est #88, son bureau dans la scène #89).
 - **Interface existante** (minimale ; la vraie UI relève de #88 et #89) : la carte du bureau du CEO
   n'a pas de menu d'actions et ne montre aucun projet, la boutique et le déplacement ne proposent pas
   ce bureau, la fiche du CEO est en lecture seule, sans « Renvoyer ».
+
+### Décision du CEO (#88)
+
+Une tâche attribuée au CEO (#87) est confiée au bon agent. Protocole v6.
+
+```
+ navigateur                                   bridge (127.0.0.1)
+ ── ceo.decide { requestId, task, team, model } ──►  session Claude du CEO, AUCUN outil,
+ ◄── ceo.thinking { requestId, taskId }               sortie structurée validée
+ ◄── ceo.decided { requestId, taskId, decision, usage? }  |  ceo.failed { requestId, taskId, reason, message }
+ puis, après confirmation : cas d'usage serveur « confier la tâche » (change aussi son bureau)
+```
+
+- **Où** : sur le bridge (seul à pouvoir exécuter Claude, abonnement de l'utilisateur). Le bridge
+  n'a pas accès au serveur : le **navigateur** envoie le contexte (tâche, équipe : agent, nom, rôle,
+  bureau, projet, occupé). Déclenchement **explicite** par une action de l'utilisateur, jamais par
+  la répartition (qui ne réserve pas les tâches du CEO). Le bridge ne décide rien d'autre que la
+  proposition ; l'affectation reste au serveur, après confirmation (réglage « Laisser le CEO confier
+  directement », désactivé par défaut).
+- **Shared kernel** (`domain/ceo.ts`) : objet-valeur `CeoDecision` = `assign { agentId, reason,
+reformulatedPrompt? }` | `hire { suggestedRole, reason }` (personne ne convient : ce n'est pas un
+  échec), `CeoFailureReason` (`invalid_request`, `ceo_busy`, `invalid_decision`, `timeout`,
+  `execution_error`) et leurs bornes, que web et bridge valident à l'identique (fonctions pures
+  dans le domaine de chacun). **Contrats** : `CeoTaskBrief`, `CeoTeamMember`, `MAX_CEO_TEAM_SIZE`,
+  `MAX_CEO_BRIEF_*`. Sous-tâches (`subtasks`) **reportées** (hors MVP).
+- **Règles** : une décision à la fois par bridge (`ceo_busy`, le navigateur sérialise), hors capacité
+  des sessions d'agents et hors snapshot (une décision en cours lors d'une coupure est perdue :
+  l'utilisateur redemande). Événements diffusés à tous les onglets, traités de façon idempotente par
+  `requestId`. Délai `CEO_DECISION_TIMEOUT_MS`.
+- **Sécurité** : commande acceptée seulement d'une connexion authentifiée (comme toutes) ; tout est
+  validé (forme, bornes, `agentId` uniques, `MODEL_ID_PATTERN`) ; session sans aucun outil (vérifié
+  par un test sur sa configuration), sans dossier de projet ; la réponse du modèle est validée
+  (schéma, bornes, `agentId` ∈ `team`) avant émission, sinon `invalid_decision` ; textes du modèle
+  affichés en texte brut. Tâche et équipe sont des données non fiables : une injection ne peut que
+  fausser la proposition, bornée à l'équipe ou à une embauche, et confirmée par l'utilisateur.
+- **Version** : v6 bien que l'ajout soit pur : l'app v6 dépend de `ceo.decide`, un bridge v5 est
+  refusé proprement (`protocol_mismatch`).
+- **Tests du shared kernel** : `pnpm --filter @open-space/shared test` lance `tsc --noEmit` sur les
+  tests de types (`*.typetest.ts`, `Expect<Equal<…>>` et `@ts-expect-error`) : `shared` n'a ni
+  fonction ni dépendance de test.
 
 ### Sécurité de l'API (#123)
 

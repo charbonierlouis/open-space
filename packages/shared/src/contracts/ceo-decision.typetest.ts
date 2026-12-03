@@ -126,6 +126,9 @@ export const ceoContractValues = {
     MAX_CEO_BRIEF_FIELD_LENGTH,
   ] satisfies number[],
   requestIdPattern: CEO_REQUEST_ID_PATTERN satisfies RegExp,
+  kinds: CEO_DECISION_KINDS satisfies readonly CeoDecisionKind[],
+  failureReasons: CEO_FAILURE_REASONS satisfies readonly CeoFailureReason[],
+  protocolVersion: PROTOCOL_VERSION satisfies number,
 };
 
 export const ceoContractRejections: CeoDecision[] = [

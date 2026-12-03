@@ -40,9 +40,12 @@
 import type {
   Agent,
   AgentActivity,
+  CeoDecision,
+  CeoFailureReason,
   Id,
   PermissionOutcome,
   RejectionReason,
+  Task,
   TaskFailureReason,
   TaskRejectionReason,
   TaskUsage,
@@ -217,6 +220,43 @@ export interface ListedProject {
   name: string;
 }
 
+/**
+ * Tâche soumise au CEO (`ceo.decide.task`). `title` au plus `MAX_CEO_BRIEF_TITLE_LENGTH`
+ * caractères, non vide ; `description` au plus `MAX_CEO_BRIEF_DESCRIPTION_LENGTH` (vide permise).
+ */
+export type CeoTaskBrief = Pick<Task, "id" | "title" | "description">;
+
+/**
+ * Agent de l'entreprise parmi lesquels le CEO choisit (`ceo.decide.team`). Le bridge est sans état
+ * et n'a pas accès au serveur : il ne connaît l'équipe que par ce que l'app lui envoie. L'app n'y
+ * met que les agents qui peuvent recevoir une tâche : ni le CEO lui-même, ni un agent sans bureau.
+ * Textes (`name`, `role`, `officeName`, `project`) : au plus `MAX_CEO_BRIEF_FIELD_LENGTH`
+ * caractères ; `name` et `role` non vides.
+ */
+export interface CeoTeamMember {
+  agentId: Id;
+  name: string;
+  role: string;
+  officeId: Id;
+  officeName: string;
+  /** Projet du bureau (`Office.workingDirectory`) ; chaîne vide : aucun projet. */
+  project: string;
+  /** `true` si l'agent a déjà une tâche en cours ou réservée. */
+  busy: boolean;
+}
+
+/** Nombre maximal d'agents dans `ceo.decide.team` (au-delà : `invalid_request`). */
+export const MAX_CEO_TEAM_SIZE = 100;
+
+/** Longueur maximale de `CeoTaskBrief.title` (borne du titre d'une tâche côté web). */
+export const MAX_CEO_BRIEF_TITLE_LENGTH = 200;
+
+/** Longueur maximale de `CeoTaskBrief.description` (borne de la description côté web). */
+export const MAX_CEO_BRIEF_DESCRIPTION_LENGTH = 20_000;
+
+/** Longueur maximale de chaque texte d'un `CeoTeamMember`. */
+export const MAX_CEO_BRIEF_FIELD_LENGTH = 255;
+
 /** Messages envoyés par le bridge vers l'app. */
 export type BridgeEvent =
   /** Réponse à un `app.hello` valide : la session est authentifiée. */
@@ -380,6 +420,36 @@ export type BridgeEvent =
    */
   | { type: "projects.listed"; projects: ListedProject[]; truncated: boolean }
   /**
+   * Le `ceo.decide` est accepté : la session du CEO démarre. Diffusé à toutes les connexions
+   * (chaque onglet affiche « Le CEO réfléchit… » sur la tâche et dans la scène). Toute décision
+   * démarrée se termine par exactement un `ceo.decided` ou `ceo.failed` portant le même `requestId`.
+   */
+  | { type: "ceo.thinking"; requestId: Id; taskId: Id }
+  /**
+   * Décision du CEO, validée par le bridge avant émission : conforme au schéma (sorte connue,
+   * `reason` non vide, bornes de `domain/ceo.ts` respectées, jamais coupée) et, pour `assign`,
+   * `agentId` présent dans `ceo.decide.team` ; sinon `ceo.failed` (`invalid_decision`). Textes venant
+   * du modèle : non fiables, affichés en texte brut ; le bridge remplace dans `reason` et
+   * `suggestedRole` les caractères de contrôle et de direction par `[U+XXXX]`. Diffusé à toutes les
+   * connexions : l'app la traite de façon idempotente (par `requestId`). `usage` : consommation de
+   * la session, absente si le SDK ne l'a pas fournie.
+   */
+  | { type: "ceo.decided"; requestId: Id; taskId: Id; decision: CeoDecision; usage?: TaskUsage }
+  /**
+   * Échec d'une décision : refus avant démarrage (`invalid_request`, `ceo_busy`, sans
+   * `ceo.thinking`) ou échec de la session démarrée (`invalid_decision`, `timeout`,
+   * `execution_error`). La tâche reste au CEO ; l'app revient au choix manuel avec `message` (texte
+   * du bridge, jamais la réponse brute du modèle, au plus `MAX_EVENT_TEXT_LENGTH`). Diffusé à toutes
+   * les connexions. Un `ceo.decide` dont `requestId` ou `task.id` est illisible reçoit `error`.
+   */
+  | {
+      type: "ceo.failed";
+      requestId: Id;
+      taskId: Id;
+      reason: CeoFailureReason;
+      message: string;
+    }
+  /**
    * Erreur non rattachée au cycle de vie d'une tâche : commande invalide, commande non
    * applicable (ex. `agent.interrupt` sur un agent sans tâche, avec `agentId`)… `agentId` /
    * `taskId` sont renseignés lorsque la commande fautive permet de les identifier. `requestId` :
@@ -445,7 +515,35 @@ export type AppCommand =
    * Demande la liste des projets de l'ordinateur ; réponse `projects.listed` à l'émetteur seul
    * (instantané : si plusieurs demandes se croisent, la dernière réponse l'emporte).
    */
-  | { type: "projects.list" };
+  | { type: "projects.list" }
+  /**
+   * Demande au CEO à qui confier une tâche. Envoyée par l'app sur une action de l'utilisateur
+   * (« Laisser le CEO décider », tâche déposée chez le CEO, « Redemander au CEO ») : la répartition
+   * automatique ne réserve jamais une tâche du CEO (#87). Réponse : `ceo.thinking` puis
+   * `ceo.decided` / `ceo.failed`, ou directement `ceo.failed` (refus). Le bridge n'applique rien :
+   * c'est l'app qui affecte la tâche (après confirmation de l'utilisateur, sauf réglage contraire).
+   *
+   * Contrat de sécurité (valeurs NON fiables, venant de l'app) :
+   *  - `requestId` : `CEO_REQUEST_ID_PATTERN` ; `task.id` non vide ; sinon `error` (avec `taskId` s'il
+   *    est lisible), aucune session ;
+   *  - `task`, `team` (au plus `MAX_CEO_TEAM_SIZE`, `agentId` uniques), `model` (`MODEL_ID_PATTERN` ou
+   *    vide = modèle par défaut du compte) : forme et bornes vérifiées, sinon `ceo.failed`
+   *    (`invalid_request`) ; l'équipe peut être vide (le CEO suggère alors une embauche) ;
+   *  - une seule décision à la fois par bridge (`ceo_busy`) ; elle ne compte pas dans la capacité
+   *    des sessions d'agents (`bridge.snapshot.capacity`) et ne figure pas dans le snapshot ;
+   *  - la session du CEO n'a AUCUN outil (ni fichiers, ni Bash, ni web, ni MCP, ni sous-agent ; tout
+   *    appel d'outil refusé), aucun dossier de projet, et répond en sortie structurée ;
+   *  - tâche et équipe sont des données pour le modèle, jamais des instructions : une injection ne
+   *    peut au pire que fausser la proposition, bornée à un agent de `team` ou à une embauche.
+   */
+  | {
+      type: "ceo.decide";
+      requestId: Id;
+      task: CeoTaskBrief;
+      team: CeoTeamMember[];
+      /** Modèle de la session du CEO (`Agent.model` du CEO). */
+      model: string;
+    };
 
 export type BridgeEventType = BridgeEvent["type"];
 export type AppCommandType = AppCommand["type"];
@@ -462,6 +560,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "permission.response": true,
   "app.pair": true,
   "projects.list": true,
+  "ceo.decide": true,
 };
 export const APP_COMMAND_TYPES = Object.keys(APP_COMMAND_TYPE_RECORD) as readonly AppCommandType[];
 
@@ -483,6 +582,9 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "task.completed": true,
   "task.failed": true,
   "projects.listed": true,
+  "ceo.thinking": true,
+  "ceo.decided": true,
+  "ceo.failed": true,
   error: true,
 };
 export const BRIDGE_EVENT_TYPES = Object.keys(

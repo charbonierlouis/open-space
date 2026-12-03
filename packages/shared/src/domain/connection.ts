@@ -23,8 +23,11 @@
  *  - v5 (#47) : appairage par code court (`app.pair`, `bridge.paired`, refus `invalid_code` et
  *    `too_many_attempts`, codes 4005 et 4006) ; liste des projets (`projects.list`,
  *    `projects.listed`).
+ *  - v6 (#88) : décision du CEO (`ceo.decide`, `ceo.thinking`, `ceo.decided`, `ceo.failed`).
+ *    Ajout pur, mais l'app v6 en dépend : un bridge v5 est refusé proprement (`protocol_mismatch`)
+ *    plutôt que de répondre `error` à une commande inconnue.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
