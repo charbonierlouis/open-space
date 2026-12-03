@@ -78,7 +78,7 @@ describe("buildCeoOptions : la session du CEO n'a aucun outil", () => {
   });
 
   it("le hook PreToolUse laisse passer l'outil de sortie structurée et refuse les autres", async () => {
-    const hook = options().hooks?.PreToolUse?.[0]?.hooks[0]!;
+    const hook = (options().hooks?.PreToolUse ?? [])[0]!.hooks[0]!;
     const call = (tool_name: string) =>
       hook({ hook_event_name: "PreToolUse", tool_name, tool_input: {} } as never, "u1", {
         signal: new AbortController().signal,
