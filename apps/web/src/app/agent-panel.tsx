@@ -8,6 +8,8 @@ import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/ag
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
 import type { Agent } from "@/features/organisation/domain/agent";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
+import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
+import { panelStepLine } from "@/features/organisation/ui/workflow-run-view";
 import type { TeamFocusRegistry } from "@/features/organisation/ui/team-focus";
 import { INITIAL_PANEL_TAB, tabAfterCloseAttempt, type PanelTab } from "./agent-panel-state";
 import { useLiveWork } from "./live-work-provider";
@@ -39,6 +41,7 @@ export function AgentPanel({
   onOpenTasks: () => void;
 }) {
   const { tasks, offices } = useOrganisation();
+  const { runs } = useWorkflowRuns();
   const { activities, journals, linked, interrupt } = useLiveWork();
   const [tab, setTab] = useState<PanelTab>(INITIAL_PANEL_TAB);
   const [seenAttempt, setSeenAttempt] = useState(closeAttempt);
@@ -53,9 +56,11 @@ export function AgentPanel({
     return () => clearInterval(timer);
   }, []);
 
-  const panelTasks = useMemo(
-    () =>
-      tasks.map((task) => ({
+  const panelTasks = useMemo(() => {
+    return tasks.map((task) => {
+      const run = runs[task.id];
+      const workflowStep = run && task.status === "in_progress" ? panelStepLine(run) : null;
+      return {
         id: task.id,
         title: task.title,
         description: task.description,
@@ -63,9 +68,10 @@ export function AgentPanel({
         agentId: task.agentId,
         updatedAt: task.updatedAt,
         ...(task.usage ? { durationMs: task.usage.durationMs } : {}),
-      })),
-    [tasks],
-  );
+        ...(workflowStep ? { workflowStep } : {}),
+      };
+    });
+  }, [tasks, runs]);
   const journal = journals[agent.id];
   const activity = activities[agent.id];
   const view = agentLiveView({

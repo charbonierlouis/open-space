@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
@@ -11,14 +12,16 @@ import { useOrganisation } from "./organisation-provider";
 import { agencyAvailability, shopScreen } from "./recruitment-view";
 import { ShopCatalogue } from "./shop-catalogue";
 import { useCustomProfiles } from "./use-custom-profiles";
-import type { ShopFilter } from "./shop-view";
+import { INITIAL_SHOP_TAB, SHOP_TABS, type ShopFilter, type ShopTab } from "./shop-view";
+import { moveChoice } from "./task-assign-view";
+import { WorkflowsWindow } from "./workflows-window";
 
 /**
  * Contenu de la fenêtre « Boutique d'agents » : catalogue puis étape « Où va travailler X ? ».
  * Désactivé avec un message tant que les bureaux ne sont pas chargés (base arrêtée : pas d'embauche
  * possible, sans erreur bloquante).
  */
-export function AgentShop({
+function AgentsTab({
   onBuild,
   onHired,
 }: {
@@ -116,6 +119,86 @@ export function AgentShop({
             document.getElementById(createButtonId)?.focus();
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Contenu de la fenêtre « Boutique » (#75) : l'onglet « Agents » (catalogue et embauche) et l'onglet
+ * « Workflows » (par défaut et les miens, avec leur mini-schéma). Les flèches, Début et Fin passent d'un
+ * onglet à l'autre ; l'onglet des agents reste monté (une embauche en cours n'est pas perdue).
+ */
+export function AgentShop(props: {
+  onBuild: () => void;
+  onHired: (agent: Agent, officeId: Id) => void;
+}) {
+  const uid = useId();
+  const [tab, setTab] = useState<ShopTab>(INITIAL_SHOP_TAB);
+  // L'onglet des workflows se monte à la première visite puis reste monté (saisie et fenêtres conservées).
+  const [visitedWorkflows, setVisitedWorkflows] = useState(false);
+  const show = (next: ShopTab) => {
+    if (next === "workflows") setVisitedWorkflows(true);
+    setTab(next);
+  };
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = SHOP_TABS.findIndex((candidate) => candidate.id === tab);
+    const next = moveChoice({ index, count: SHOP_TABS.length, key: event.key });
+    if (next === null || event.key === "ArrowDown" || event.key === "ArrowUp") return;
+    event.preventDefault();
+    show(SHOP_TABS[next]!.id);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <div
+        role="tablist"
+        aria-label="Boutique"
+        onKeyDown={onKeyDown}
+        className="flex gap-2 overflow-x-auto"
+      >
+        {SHOP_TABS.map((candidate, index) => {
+          const selected = candidate.id === tab;
+          return (
+            <button
+              key={candidate.id}
+              ref={(element) => {
+                refs.current[index] = element;
+              }}
+              type="button"
+              role="tab"
+              id={`${uid}-tab-${candidate.id}`}
+              aria-selected={selected}
+              aria-controls={`${uid}-panel-${candidate.id}`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => show(candidate.id)}
+              className={`min-h-11 shrink-0 rounded-full px-5 text-sm font-bold whitespace-nowrap ${FOCUS_RING} ${
+                selected ? "bg-[#1C1B22] text-white" : "bg-[#F5F3EF] text-[#1C1B22]"
+              }`}
+            >
+              {candidate.label}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        role="tabpanel"
+        id={`${uid}-panel-agents`}
+        aria-labelledby={`${uid}-tab-agents`}
+        hidden={tab !== "agents"}
+      >
+        <AgentsTab {...props} />
+      </div>
+      {visitedWorkflows && (
+        <div
+          role="tabpanel"
+          id={`${uid}-panel-workflows`}
+          aria-labelledby={`${uid}-tab-workflows`}
+          hidden={tab !== "workflows"}
+        >
+          <WorkflowsWindow />
+        </div>
       )}
     </div>
   );

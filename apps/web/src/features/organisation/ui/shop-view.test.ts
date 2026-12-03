@@ -248,3 +248,14 @@ describe("permissionSections : ce qui est fait sans demander, ce qui demande l'a
     );
   });
 });
+
+describe("onglets de la boutique (#75)", () => {
+  it("Agents puis Workflows, Agents d'abord", async () => {
+    const { SHOP_TABS, INITIAL_SHOP_TAB } = await import("./shop-view");
+    expect(SHOP_TABS).toEqual([
+      { id: "agents", label: "Agents" },
+      { id: "workflows", label: "Workflows" },
+    ]);
+    expect(INITIAL_SHOP_TAB).toBe("agents");
+  });
+});

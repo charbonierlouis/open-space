@@ -112,6 +112,11 @@ export function AgentLivePanel({
           <h3 id={`${uid}-current`} className="mt-1 text-base font-bold break-words">
             {current.title}
           </h3>
+          {current.workflowStep && (
+            <p className="mt-1 rounded-lg bg-[#EEF2FF] px-2.5 py-1.5 text-sm font-bold break-words text-[#3730A3]">
+              {current.workflowStep}
+            </p>
+          )}
           <p className="mt-1 text-sm break-words whitespace-pre-line text-[#3F3E52]">
             {current.description}
           </p>

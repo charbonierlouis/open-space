@@ -18,6 +18,11 @@ export interface PanelTask {
   readonly updatedAt: number;
   /** Durée de travail de la dernière session, quand elle est connue. */
   readonly durationMs?: number;
+  /**
+   * Étape de workflow en cours pour cette tâche (« Workflow · étape 2 sur 3 : Relire »), formulée par la
+   * composition à partir de l'exécution (`organisation`) : ce contexte n'importe pas `organisation`.
+   */
+  readonly workflowStep?: string;
 }
 
 export interface AgentLiveInput {
@@ -39,6 +44,8 @@ export interface AgentLiveView {
     readonly title: string;
     readonly description: string;
     readonly since: string;
+    /** Étape de workflow en cours (#75) ; nulle hors workflow. */
+    readonly workflowStep: string | null;
   } | null;
   readonly free: {
     readonly message: string;
@@ -122,6 +129,7 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
         taskId: running.id,
         title: running.title,
         description: running.description,
+        workflowStep: running.workflowStep ?? null,
         since: since(
           journalStartedAt(input.journal, running.id) ?? activity?.since ?? running.updatedAt,
           now,

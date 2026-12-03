@@ -25,7 +25,7 @@ import { CeoDialog } from "./ceo-dialog";
 import { ceoAnnouncement, findCeo } from "./ceo-view";
 import { TaskAssignPanel } from "./task-assign-panel";
 import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
-import type { BoardActions, BoardCeo } from "./task-board-actions";
+import type { BoardActions, BoardCeo, BoardWorkflows } from "./task-board-actions";
 import { planCardFocus, readyToFocus, type PendingFocus } from "./task-board-focus";
 import {
   describeTaskFailure,
@@ -58,6 +58,12 @@ import { defaultOfficeId, taskResultView } from "./task-form-view";
 import { TaskMenu } from "./task-menu";
 import { menuItems, type MenuKey } from "./task-menu-view";
 import { TaskResultDialog } from "./task-result-dialog";
+import { WorkflowHistory } from "./workflow-history";
+import { WorkflowLaunchDialog } from "./workflow-launch-dialog";
+import { workflowFailureMessage } from "./workflow-launch-view";
+import { WorkflowRunDialog } from "./workflow-run-dialog";
+import { resultRun, reviewLabels, runHistory } from "./workflow-run-view";
+import type { Workflow } from "../domain/workflow";
 
 /** Durée d'affichage de la confirmation d'une action (ms). */
 const INFO_MS = 6000;
@@ -70,6 +76,8 @@ const NO_ACTIONS: CardActions = {
   reset: false,
   edit: false,
   remove: false,
+  useWorkflow: false,
+  viewWorkflow: false,
 };
 
 const toAnchor = (element: HTMLElement): Anchor => {
@@ -94,6 +102,7 @@ export function TaskBoard({
   focusedOfficeId,
   actions,
   ceo,
+  workflows,
   onOpenShop,
   onReload,
 }: {
@@ -108,6 +117,8 @@ export function TaskBoard({
   actions: BoardActions;
   /** La répartition par le CEO (#88). */
   ceo: BoardCeo;
+  /** Le suivi des workflows (#75) : exécutions connues, lancement, relance, arrêt. */
+  workflows: BoardWorkflows;
   /** Ouvre la Boutique (suggestion d'embauche du CEO). */
   onOpenShop: () => void;
   onReload: () => void;
@@ -148,8 +159,17 @@ export function TaskBoard({
     [ceoRef, ceo.requests],
   );
   const view = useMemo(
-    () => taskBoardView({ tasks, offices, agents, officeFilter, live, ceo: ceoInfo }),
-    [tasks, offices, agents, officeFilter, live, ceoInfo],
+    () =>
+      taskBoardView({
+        tasks,
+        offices,
+        agents,
+        officeFilter,
+        live,
+        ceo: ceoInfo,
+        runs: workflows.runs,
+      }),
+    [tasks, offices, agents, officeFilter, live, ceoInfo, workflows.runs],
   );
   const cards = view.columns.flatMap((column) => column.cards);
 
@@ -223,6 +243,13 @@ export function TaskBoard({
     [onOutcome, dismissCeoRequest],
   );
 
+  // Le résultat d'une tâche à valider montre les étapes du workflow qui l'a produit : on lit son exécution.
+  const { load: loadRun } = workflows;
+  const resultTaskId = overlay.kind === "result" ? overlay.taskId : null;
+  useEffect(() => {
+    if (resultTaskId !== null) void loadRun(resultTaskId);
+  }, [resultTaskId, loadRun]);
+
   // La confirmation s'efface seule : elle a été annoncée, elle n'a pas à rester.
   useEffect(() => {
     if (info === null) return;
@@ -293,6 +320,35 @@ export function TaskBoard({
     followCard(taskId, done.ok ? done.value.status : null);
     if (done.ok) setInfo(`« ${done.value.title} » va être relancée.`);
     else setNotice(done.message);
+  };
+
+  /** Confie la tâche à un workflow : le serveur la passe « En cours » chez l'agent de la première étape. */
+  const launchWorkflow = async (taskId: Id, workflow: Workflow) => {
+    const task = taskById(taskId);
+    pendingFocus.current = null;
+    setBusy(true);
+    setDialogError(null);
+    const result = await workflows.launch(taskId, workflow.id);
+    setBusy(false);
+    if (!result.ok) return setDialogError(workflowFailureMessage(result.error, workflow.steps));
+    close();
+    followCard(taskId, "in_progress");
+    setInfo(`« ${task?.title ?? "La tâche"} » est confiée au workflow « ${workflow.name} ».`);
+  };
+
+  /** « Relancer l'étape » ou « Arrêter le workflow » ; un arrêt envoie la tâche « À valider ». */
+  const driveWorkflow = async (what: "retry" | "stop", taskId: Id) => {
+    const steps = workflows.runs[taskId]?.steps ?? [];
+    setBusy(true);
+    setDialogError(null);
+    const result = await workflows[what](taskId);
+    setBusy(false);
+    if (!result.ok) return setDialogError(workflowFailureMessage(result.error, steps));
+    if (what === "stop") {
+      close();
+      followCard(taskId, "review");
+      setInfo("Le workflow est arrêté : le résultat est à valider.");
+    } else setInfo("L'étape est relancée.");
   };
 
   /** Confie une tâche au CEO : elle lui est attribuée si besoin, puis il décide (une demande à la fois). */
@@ -435,6 +491,12 @@ export function TaskBoard({
       onUnassign={() => void unassign(card.id)}
       onRetry={() => void retry(card.id)}
       onViewResult={() => show({ type: "result", taskId: card.id }, `result:${card.id}`)}
+      onUseWorkflow={() =>
+        show({ type: "workflow-launch", taskId: card.id }, `workflow-launch:${card.id}`)
+      }
+      onViewWorkflow={() =>
+        show({ type: "workflow-run", taskId: card.id }, `workflow-run:${card.id}`)
+      }
       onCeo={() =>
         card.ceo.action?.kind === "open"
           ? show({ type: "ceo", taskId: card.id }, `ceo:${card.id}`)
@@ -505,6 +567,9 @@ export function TaskBoard({
   const overlayAgent = overlayTask?.agentId
     ? (agents.find((agent) => agent.id === overlayTask.agentId) ?? null)
     : null;
+  const overlayRun = overlayTask ? (workflows.runs[overlayTask.id] ?? null) : null;
+  // Le résultat ne montre que l'exécution qui l'a produit, jamais une ancienne.
+  const resultOf = resultRun(overlayRun ?? undefined);
   const choicesFor = (officeId: Id) =>
     agentChoices({
       task: { id: "", officeId, agentId: null },
@@ -681,6 +746,32 @@ export function TaskBoard({
         />
       )}
 
+      {overlay.kind === "workflow-launch" && overlayTask && (
+        <WorkflowLaunchDialog
+          task={{ id: overlayTask.id, title: overlayTask.title }}
+          tasks={[]}
+          workflowId={null}
+          loadCatalogue={workflows.loadCatalogue}
+          pending={busy}
+          error={dialogError}
+          onLaunch={(taskId, workflow) => void launchWorkflow(taskId, workflow)}
+          onClose={close}
+        />
+      )}
+
+      {overlay.kind === "workflow-run" && overlayTask && overlayRun && (
+        <WorkflowRunDialog
+          title={overlayTask.title}
+          run={overlayRun}
+          agents={agents}
+          pending={busy}
+          error={dialogError}
+          onRetry={() => driveWorkflow("retry", overlayTask.id)}
+          onStop={() => void driveWorkflow("stop", overlayTask.id)}
+          onClose={close}
+        />
+      )}
+
       {overlay.kind === "create" && (
         <TaskFormDialog
           mode="create"
@@ -740,6 +831,20 @@ export function TaskBoard({
           agent={overlayCard?.agent ?? null}
           pending={busy}
           error={dialogError}
+          labels={reviewLabels(resultOf)}
+          history={
+            resultOf ? (
+              <section aria-labelledby={`${uid}-result-history`} className="flex flex-col gap-2">
+                <h3 id={`${uid}-result-history`} className="text-sm font-bold">
+                  Étapes du workflow
+                </h3>
+                <WorkflowHistory
+                  items={runHistory(resultOf, agents)}
+                  labelledBy={`${uid}-result-history`}
+                />
+              </section>
+            ) : null
+          }
           onApprove={() => void finishReview(overlayTask.id, { action: "approve" })}
           onRework={(feedback) => void finishReview(overlayTask.id, { action: "rework", feedback })}
           onClose={close}

@@ -10,7 +10,10 @@ import {
 } from "../domain/task";
 import type { CeoRequestEntry } from "../application/ceo-delegation";
 import { ASK_CEO_LABEL, ceoEntryLine, decisionTrace, type DecisionTrace } from "./ceo-view";
+import type { WorkflowRunView } from "../application/workflow-run-api";
 import { avatarBackground } from "./office-cards-view";
+import { clockLabel } from "./clock-label";
+import { runCardLine } from "./workflow-run-view";
 
 /**
  * Modèle de vue du tableau des tâches : fonctions pures, sans React ni navigateur. Le tableau a
@@ -53,6 +56,7 @@ export interface BoardCeoInfo {
 }
 
 const NO_CEO: BoardCeoInfo = { officeId: null, agentId: null, requests: {} };
+const NO_RUNS: Readonly<Record<Id, WorkflowRunView>> = {};
 
 /** Action de la carte envers le CEO : lui confier la tâche, ou rouvrir sa proposition / son repli. */
 export type CeoCardAction =
@@ -89,6 +93,10 @@ export interface CardActions {
   readonly reset: boolean;
   readonly edit: boolean;
   readonly remove: boolean;
+  /** « Confier à un workflow… » (Backlog et À faire, #75). */
+  readonly useWorkflow: boolean;
+  /** « Suivre le workflow » : une exécution est connue pour cette tâche en cours (À valider : le suivi est dans le résultat). */
+  readonly viewWorkflow: boolean;
 }
 
 export interface CardView {
@@ -110,6 +118,8 @@ export interface CardView {
   readonly actions: CardActions;
   /** Décision du CEO, gardée dans le détail de la tâche. */
   readonly decision: DecisionTrace | null;
+  /** Étape de workflow en cours, son agent et le tour de correction (#75) ; nul hors exécution active. */
+  readonly workflow: LineView | null;
   readonly ceo: { readonly action: CeoCardAction | null };
 }
 
@@ -146,11 +156,7 @@ export const COLUMNS: readonly {
   { status: "done", title: "Terminé", subtitle: "Validé" },
 ];
 
-/** « 10 h 05 » : heure locale, minutes sur deux chiffres. */
-export function clockLabel(timestamp: number): string {
-  const date = new Date(timestamp);
-  return `${date.getHours()} h ${String(date.getMinutes()).padStart(2, "0")}`;
-}
+export { clockLabel };
 
 const ACTIVITY_LINES: Record<AgentActivity, LineView> = {
   idle: { tone: "live", text: "Au travail…" },
@@ -246,9 +252,16 @@ function lineFor(
   tasks: readonly TaskView[],
   agentName: string,
   live: BoardLive,
+  run: WorkflowRunView | undefined,
 ): LineView | null {
   if (task.status === "todo") return todoLine(task, tasks, agentName, live);
-  if (task.status === "in_progress") return runningLine(task, live);
+  if (task.status === "in_progress") {
+    // Workflow en pause ou en attente de départ : aucune session ne tourne, « Au travail… » serait faux.
+    const idle =
+      run !== undefined &&
+      (run.status === "paused" || (run.status === "running" && run.awaitingDispatch));
+    return idle && !live.disconnectedTaskIds.includes(task.id) ? null : runningLine(task, live);
+  }
   return null;
 }
 
@@ -288,8 +301,13 @@ function ceoActionFor(
   }
 }
 
-function actionsFor(task: TaskView, withCeo: boolean): CardActions {
+function actionsFor(
+  task: TaskView,
+  withCeo: boolean,
+  run: WorkflowRunView | undefined,
+): CardActions {
   const { status } = task;
+  const runActive = run !== undefined && (run.status === "running" || run.status === "paused");
   return {
     // Une tâche du bureau du CEO se confie au CEO (ou se range), pas à un agent du bureau.
     assign: status === "backlog" && !withCeo,
@@ -301,10 +319,14 @@ function actionsFor(task: TaskView, withCeo: boolean): CardActions {
       task.failure !== null &&
       isBlockingFailure(task.failure) &&
       !isRunningElsewhere(task),
-    reset: status === "in_progress",
+    // Le workflow actif pilote la tâche : « Remettre à faire » serait refusé (il faut l'arrêter).
+    reset: status === "in_progress" && !runActive,
     edit: status === "backlog" || status === "todo",
     // Comme « Retirer l'agent » : une tâche qui tourne ailleurs n'est pas supprimable (le serveur refuserait).
     remove: status !== "in_progress" && !isRunningElsewhere(task),
+    useWorkflow:
+      (status === "backlog" || status === "todo") && !withCeo && !isRunningElsewhere(task),
+    viewWorkflow: runActive && status === "in_progress",
   };
 }
 
@@ -316,8 +338,12 @@ function toCard(
     agents: readonly Agent[];
     live: BoardLive;
     ceo: BoardCeoInfo;
+    runs: Readonly<Record<Id, WorkflowRunView>>;
   },
 ): CardView {
+  const run = input.runs[task.id];
+  const workflowLine =
+    task.status === "in_progress" && run !== undefined ? runCardLine(run, input.agents) : null;
   const agent = input.agents.find((candidate) => candidate.id === task.agentId);
   const withCeo = isWithCeo(task, input.ceo) && task.status !== "backlog";
   const entry = input.ceo.requests[task.id];
@@ -334,13 +360,14 @@ function toCard(
     agent: agent ? toChip(agent) : null,
     line: withCeo
       ? ceoEntryLine(entry)
-      : lineFor(task, input.tasks, agent?.name ?? "l'agent", input.live),
+      : lineFor(task, input.tasks, agent?.name ?? "l'agent", input.live, run),
+    workflow: workflowLine,
     doneAt: task.status === "done" ? clockLabel(task.updatedAt) : null,
     dimmed: task.status === "done",
     draggable:
       !isWithCeo(task, input.ceo) &&
       (task.status === "backlog" || (task.status === "todo" && !isRunningElsewhere(task))),
-    actions: actionsFor(task, isWithCeo(task, input.ceo)),
+    actions: actionsFor(task, isWithCeo(task, input.ceo), run),
     // La trace n'a de sens que tant que la tâche est chez l'agent désigné (pas après réaffectation).
     decision:
       task.ceoDecision && task.ceoDecision.agentId === task.agentId
@@ -366,9 +393,12 @@ export function taskBoardView(input: {
   live: BoardLive;
   /** Le CEO et ses décisions (#88) ; absent : aucune tâche n'est traitée comme celle du CEO. */
   ceo?: BoardCeoInfo;
+  /** Les exécutions de workflow connues, par tâche (#75). */
+  runs?: Readonly<Record<Id, WorkflowRunView>>;
 }): BoardView {
   const { tasks, offices, officeFilter } = input;
   const ceo = input.ceo ?? NO_CEO;
+  const runs = input.runs ?? NO_RUNS;
   const shown = tasks.filter((task) => officeFilter === null || task.officeId === officeFilter);
   return {
     filters:
@@ -387,7 +417,7 @@ export function taskBoardView(input: {
       const cards = shown
         .filter((task) => task.status === status)
         .sort(order(status))
-        .map((task) => toCard(task, { ...input, tasks, ceo }));
+        .map((task) => toCard(task, { ...input, tasks, ceo, runs }));
       return {
         status,
         title,

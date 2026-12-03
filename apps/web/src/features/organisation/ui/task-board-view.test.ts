@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  officeFixture,
+  runHistoryFixture,
+  taskFixture,
+  workflowRunViewFixture,
+} from "../../../testing/organisation-fixtures";
 import type { CeoRequestEntry } from "../application/ceo-delegation";
 import type { TaskFailure } from "../domain/task";
 import {
@@ -597,5 +603,96 @@ describe("tâches confiées au CEO (#88)", () => {
 
   it("sans information sur le CEO, le tableau reste celui d'avant", () => {
     expect(card([withCeo], "t1").ceo).toEqual({ action: null });
+  });
+});
+
+describe("workflows sur le tableau (#75)", () => {
+  const runFor = (taskId: string, override = {}) =>
+    workflowRunViewFixture({
+      taskId,
+      steps: workflowRunViewFixture().steps.map((step) => ({ ...step, agentId: "camille" })),
+      history: [runHistoryFixture({ agentId: "camille" })],
+      ...override,
+    });
+  const withRuns = (tasks: Parameters<typeof view>[0], runs: Record<string, unknown>) =>
+    taskBoardView({
+      tasks,
+      offices: [studio, data],
+      agents,
+      officeFilter: null,
+      live: offline,
+      runs: runs as never,
+    })
+      .columns.flatMap((column) => column.cards)
+      .find((candidate) => candidate.id === tasks[0]!.id) as CardView;
+
+  it("« Confier à un workflow… » sur le Backlog et À faire, pas ailleurs", () => {
+    expect(card([idea], "idea").actions.useWorkflow).toBe(true);
+    expect(card([todo()], "todo").actions.useWorkflow).toBe(true);
+    expect(card([running()], "run").actions.useWorkflow).toBe(false);
+    expect(card([taskFixture({ id: "v", status: "review" })], "v").actions.useWorkflow).toBe(false);
+  });
+
+  it("pas de workflow pour une tâche qui tourne déjà ailleurs", () => {
+    const elsewhere = todo({ failure: { kind: "running_elsewhere", message: "x", since: 1 } });
+    expect(card([elsewhere], "todo").actions.useWorkflow).toBe(false);
+  });
+
+  it("une tâche en cours dans un workflow : l'étape, son agent, le tour n/N sur la carte", () => {
+    const c = withRuns([running()], { run: runFor("run", { loops: 1 }) });
+    expect(c.workflow).toEqual({
+      tone: "live",
+      text: "Étape 1 sur 3 : Écrire · Camille · Tour de correction 1/3",
+    });
+    expect(c.actions.viewWorkflow).toBe(true);
+  });
+
+  it("sans exécution connue : rien de plus sur la carte", () => {
+    const c = card([running()], "run");
+    expect(c.workflow).toBeNull();
+    expect(c.actions.viewWorkflow).toBe(false);
+  });
+
+  it("« Remettre à faire » disparaît tant que le workflow est actif (le serveur le refuse)", () => {
+    expect(card([running()], "run").actions.reset).toBe(true);
+    expect(withRuns([running()], { run: runFor("run") }).actions.reset).toBe(false);
+    const stopped = runFor("run", { status: "stopped", stopReason: "user" });
+    expect(withRuns([running()], { run: stopped }).actions.reset).toBe(true);
+  });
+
+  it("en pause ou en attente de départ : la ligne d'activité (« Au travail… ») n'est plus affichée", () => {
+    const paused = withRuns([running()], {
+      run: runFor("run", { status: "paused", pauseMessage: "Interrompue." }),
+    });
+    expect(paused.line).toBeNull();
+    expect(paused.workflow?.tone).toBe("alert");
+    const awaiting = withRuns([running()], { run: runFor("run", { awaitingDispatch: true }) });
+    expect(awaiting.line).toBeNull();
+    expect(awaiting.workflow?.tone).toBe("info");
+    // Session en cours : l'activité reste visible (attente d'accord comprise).
+    expect(withRuns([running()], { run: runFor("run") }).line).toEqual({
+      tone: "live",
+      text: "Au travail…",
+    });
+  });
+
+  it("une tâche en cours dont la dernière exécution est finie (redemandée puis refaite hors workflow) : pas de suivi", () => {
+    const finished = runFor("run", {
+      status: "stopped",
+      stopReason: "too_many_loops",
+      current: false,
+    });
+    const c = withRuns([running()], { run: finished });
+    expect(c.actions.viewWorkflow).toBe(false);
+    expect(c.workflow).toBeNull();
+  });
+
+  it("à valider après un workflow : le suivi est dans la fenêtre du résultat, pas un second bouton", () => {
+    const review = taskFixture({ id: "v", status: "review", agentId: "camille", officeId: "a" });
+    const c = withRuns([review], {
+      v: runFor("v", { status: "stopped", stopReason: "too_many_loops" }),
+    });
+    expect(c.actions.viewWorkflow).toBe(false);
+    expect(c.workflow).toBeNull();
   });
 });

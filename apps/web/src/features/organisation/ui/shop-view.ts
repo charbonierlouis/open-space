@@ -178,3 +178,13 @@ export function filterAnnouncement(count: number): string {
 export function showCreateCard(filter: ShopFilter): boolean {
   return filter === "all" || filter === "mine";
 }
+
+/** Onglets de la boutique (#75) : les agents à embaucher, puis les workflows (par défaut et les miens). */
+export type ShopTab = "agents" | "workflows";
+
+export const SHOP_TABS: readonly { readonly id: ShopTab; readonly label: string }[] = [
+  { id: "agents", label: "Agents" },
+  { id: "workflows", label: "Workflows" },
+];
+
+export const INITIAL_SHOP_TAB: ShopTab = "agents";

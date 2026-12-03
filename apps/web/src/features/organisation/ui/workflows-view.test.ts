@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { workflowFixture } from "../../../testing/organisation-fixtures";
 import { DEFAULT_WORKFLOWS } from "../domain/default-workflows";
-import { deleteCopy, emptyMineMessage, failureMessage, stepCountSummary } from "./workflows-view";
+import {
+  deleteCopy,
+  emptyMineMessage,
+  failureMessage,
+  stepCountSummary,
+  workflowSections,
+} from "./workflows-view";
 
 describe("stepCountSummary", () => {
   it("accorde étape(s) et contrôle(s)", () => {
@@ -30,5 +37,41 @@ describe("textes de la fenêtre Workflows", () => {
     expect(failureMessage({ kind: "rejected", code: "conflict", message: "Refusé." })).toBe(
       "Refusé.",
     );
+  });
+});
+
+describe("« Utiliser » sur une carte de la boutique (#75)", () => {
+  const knows = (id: string) => id === "agent-1";
+
+  it("un workflow par défaut : « Utiliser » ouvre sa copie dans l'éditeur (comme Dupliquer)", () => {
+    const { defaults } = workflowSections([DEFAULT_WORKFLOWS[0]!], knows);
+    expect(defaults[0]!.use).toEqual({ mode: "duplicate", disabled: false, hint: null });
+  });
+
+  it("un des miens : « Utiliser » ouvre le choix d'une tâche à lui confier", () => {
+    const { mine } = workflowSections([workflowFixture()], knows);
+    expect(mine[0]!.use).toEqual({ mode: "launch", disabled: false, hint: null });
+  });
+
+  it("un des miens à réparer : « Utiliser » est désactivé, avec la raison", () => {
+    const broken = workflowFixture({
+      steps: workflowFixture().steps.map((step) => ({ ...step, agentId: null })),
+    });
+    const { mine } = workflowSections([broken], knows);
+    expect(mine[0]!.use).toEqual({
+      mode: "launch",
+      disabled: true,
+      hint: "À réparer : modifiez-le pour choisir les agents de ses étapes.",
+    });
+  });
+
+  it("la carte et le dialogue de lancement disent la même chose : un agent sans bureau désactive « Utiliser »", () => {
+    const { mine } = workflowSections([workflowFixture()], knows, ["agent-1"]);
+    expect(mine[0]!.use).toEqual({
+      mode: "launch",
+      disabled: true,
+      hint: "Agent sans bureau : placez-le dans un bureau pour lancer ce workflow.",
+    });
+    expect(mine[0]!.needsRepair).toBe(false);
   });
 });

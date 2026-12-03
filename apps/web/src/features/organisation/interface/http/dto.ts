@@ -207,7 +207,7 @@ const stopMessages = {
  * correction, affectation, étapes (instantané) et historique. Ni le contexte transmis à l'étape
  * suivante ni les remarques en attente (détails du moteur).
  */
-export const workflowRunDto = (run: WorkflowRun) => ({
+export const workflowRunDto = (run: WorkflowRun, current = true) => ({
   id: run.id,
   taskId: run.taskId,
   workflowId: run.workflowId,
@@ -219,6 +219,8 @@ export const workflowRunDto = (run: WorkflowRun) => ({
   currentStepId: run.currentStepId,
   /** L'étape courante attend d'être envoyée à l'ordinateur. */
   awaitingDispatch: isAwaitingDispatch(run),
+  /** L'exécution explique encore la tâche (`isCurrentRun`) ; faux : une ancienne exécution. */
+  current,
   loops: run.loops,
   maxLoops: run.maxLoops,
   steps: run.steps.map(workflowStepDto),

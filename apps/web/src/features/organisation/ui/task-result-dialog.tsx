@@ -1,11 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import { AgentDot } from "./agent-dot";
 import type { AgentChip } from "./task-board-view";
 import { reviewDecision, TASK_FEEDBACK_MAX, type TaskResultView } from "./task-form-view";
+
+const DEFAULT_LABELS = { approveLabel: "Valider", reworkLabel: "Redemander", note: null };
 
 /**
  * Résultat d'une tâche à valider : qui l'a fait et quand, « Ce que X a fait » en texte brut (jamais
@@ -17,6 +19,8 @@ export function TaskResultDialog({
   agent,
   pending,
   error,
+  labels = DEFAULT_LABELS,
+  history = null,
   onApprove,
   onRework,
   onClose,
@@ -25,6 +29,10 @@ export function TaskResultDialog({
   agent: AgentChip | null;
   pending: boolean;
   error: string | null;
+  /** « Valider quand même » et le motif quand le workflow s'est arrêté pour trop de corrections (#75). */
+  labels?: { approveLabel: string; reworkLabel: string; note: string | null };
+  /** Étapes du workflow qui a produit ce résultat, verdicts et remarques des relecteurs compris. */
+  history?: ReactNode;
   onApprove: () => void;
   onRework: (feedback: string) => void;
   onClose: () => void;
@@ -59,6 +67,15 @@ export function TaskResultDialog({
           </span>
         </div>
 
+        {labels.note && (
+          <p
+            role="note"
+            className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-bold text-[#78350F]"
+          >
+            {labels.note}
+          </p>
+        )}
+
         <h3 id={`${uid}-result`} className="text-sm font-bold">
           {view.resultHeading}
         </h3>
@@ -75,6 +92,8 @@ export function TaskResultDialog({
         {view.truncatedNote && (
           <p className="text-sm font-medium text-[#92400E]">{view.truncatedNote}</p>
         )}
+
+        {history}
 
         <div>
           <label htmlFor={`${uid}-feedback`} className="mb-1 block text-sm font-bold">
@@ -120,7 +139,7 @@ export function TaskResultDialog({
             onClick={() => onRework(feedback)}
             className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-5 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
           >
-            Redemander
+            {labels.reworkLabel}
           </button>
           <button
             type="button"
@@ -129,7 +148,7 @@ export function TaskResultDialog({
             onClick={onApprove}
             className={`min-h-11 rounded-xl bg-[#15803D] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#166534] disabled:opacity-50 ${FOCUS_RING}`}
           >
-            Valider
+            {labels.approveLabel}
           </button>
         </div>
       </div>

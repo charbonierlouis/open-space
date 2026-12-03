@@ -34,6 +34,8 @@ export function TaskCard({
   onRetry,
   onViewResult,
   onCeo,
+  onUseWorkflow,
+  onViewWorkflow,
   onOpenMenu,
 }: {
   card: CardView;
@@ -46,6 +48,8 @@ export function TaskCard({
   onRetry: () => void;
   onViewResult: () => void;
   onCeo: () => void;
+  onUseWorkflow: (button: HTMLElement) => void;
+  onViewWorkflow: (button: HTMLElement) => void;
   onOpenMenu: (button: HTMLElement) => void;
 }) {
   const titleId = useId();
@@ -97,6 +101,29 @@ export function TaskCard({
           )}
           <span className="min-w-0 break-words">{card.line.text}</span>
         </p>
+      )}
+
+      {card.workflow && (
+        <p
+          className={`flex items-start gap-1.5 rounded-[10px] px-2 py-1.5 text-xs ${LINE_STYLES[card.workflow.tone]}`}
+        >
+          <span aria-hidden="true">⛓</span>
+          <span className="min-w-0 break-words">{card.workflow.text}</span>
+        </p>
+      )}
+
+      {actions.viewWorkflow && (
+        <button
+          type="button"
+          data-focus-key={`workflow-run:${card.id}`}
+          aria-haspopup="dialog"
+          aria-label={`Suivre le workflow de « ${card.title} »`}
+          disabled={busy}
+          onClick={(event) => onViewWorkflow(event.currentTarget)}
+          className={`${button} border border-[#C7D2FE] bg-white text-[#3730A3] enabled:hover:bg-[#EEF2FF]`}
+        >
+          Suivre le workflow
+        </button>
       )}
 
       {card.ceo.action && (
@@ -194,6 +221,20 @@ export function TaskCard({
           </span>
         )}
       </div>
+
+      {actions.useWorkflow && (
+        <button
+          type="button"
+          data-focus-key={`workflow-launch:${card.id}`}
+          aria-haspopup="dialog"
+          aria-label={`Confier à un workflow… (« ${card.title} »)`}
+          disabled={busy}
+          onClick={(event) => onUseWorkflow(event.currentTarget)}
+          className={`${button} self-start bg-transparent px-1 text-[#4338CA] underline enabled:hover:bg-[#EEF2FF]`}
+        >
+          Confier à un workflow…
+        </button>
+      )}
 
       {actions.unassign && (
         <button

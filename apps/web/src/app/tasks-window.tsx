@@ -5,6 +5,7 @@ import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridg
 import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { TaskBoard } from "@/features/organisation/ui/task-board";
+import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
 import type { BoardCeo } from "@/features/organisation/ui/task-board-actions";
 import type { BoardLive } from "@/features/organisation/ui/task-board-view";
 import { tasksOnDisconnectedComputer } from "./disconnected-computer";
@@ -21,6 +22,7 @@ export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
   const { linked, activities, permissions, requestDispatch, ceo: liveCeo } = useLiveWork();
   const { state: company, setCeoAutoAssign } = useCompany();
   const { state } = useSharedBridgeConnection();
+  const workflows = useWorkflowRuns();
   const { tasks } = organisation;
 
   const live = useMemo<BoardLive>(
@@ -74,6 +76,7 @@ export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
       focusedOfficeId={organisation.focusedOfficeId}
       actions={actions}
       ceo={ceo}
+      workflows={workflows}
       onOpenShop={onOpenShop}
       onReload={organisation.reload}
     />

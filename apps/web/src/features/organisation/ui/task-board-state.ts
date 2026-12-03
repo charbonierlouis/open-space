@@ -28,7 +28,11 @@ export type Overlay =
     }
   | { readonly kind: "menu"; readonly taskId: Id; readonly anchor: Anchor }
   /** « Le CEO » : réflexion, proposition, embauche suggérée ou repli en cas d'échec (#88). */
-  | { readonly kind: "ceo"; readonly taskId: Id };
+  | { readonly kind: "ceo"; readonly taskId: Id }
+  /** « Confier à un workflow… » : choix du workflow, récapitulatif, confirmation (#75). */
+  | { readonly kind: "workflow-launch"; readonly taskId: Id }
+  /** Suivi d'un workflow : historique des étapes et actions (#75). */
+  | { readonly kind: "workflow-run"; readonly taskId: Id };
 
 export const initialOverlay: Overlay = { kind: "none" };
 
@@ -40,6 +44,8 @@ export type OverlayAction =
   | { type: "assign"; taskId: Id; from: "button" | "drop"; anchor: Anchor }
   | { type: "menu"; taskId: Id; anchor: Anchor }
   | { type: "ceo"; taskId: Id }
+  | { type: "workflow-launch"; taskId: Id }
+  | { type: "workflow-run"; taskId: Id }
   | { type: "close" };
 
 export function overlayReducer(_current: Overlay, action: OverlayAction): Overlay {
@@ -62,6 +68,7 @@ export function reconcileOverlay(overlay: Overlay, tasks: readonly TaskView[]): 
     case "result":
       return find(tasks, overlay.taskId)?.status === "review" ? overlay : initialOverlay;
     case "assign":
+    case "workflow-launch":
     case "edit": {
       const status = find(tasks, overlay.taskId)?.status;
       return status === "backlog" || status === "todo" ? overlay : initialOverlay;
@@ -70,6 +77,10 @@ export function reconcileOverlay(overlay: Overlay, tasks: readonly TaskView[]): 
       const task = find(tasks, overlay.taskId);
       if (!task) return initialOverlay;
       return overlay.what === "reset" && task.status !== "in_progress" ? initialOverlay : overlay;
+    }
+    case "workflow-run": {
+      const status = find(tasks, overlay.taskId)?.status;
+      return status === "in_progress" || status === "review" ? overlay : initialOverlay;
     }
     case "menu":
     case "ceo":

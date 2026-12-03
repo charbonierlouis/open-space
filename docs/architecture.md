@@ -2560,9 +2560,8 @@ les règles métier restent au domaine (422 avec `field`, par exemple `steps.2.n
   (ajouter, supprimer, réordonner, choisir les suites), `validateEditor` (le domaine rejoué côté client,
   erreur placée sur l'étape par `locateError`), `agentOptions` (nom, métier, bureau, hors CEO ; un agent sans
   bureau est signalé et non choisissable, car le lancement #73 le refuse), `agentProblem` (« Agent renvoyé :
-  choisissez-en un autre »), `duplicateEditor`. Pas de modèles de consignes. Non traité ici (#75) : onglet
-  Boutique avec mini-schéma, lancement sur une tâche (« Utiliser » un workflow par défaut = le dupliquer
-  puis choisir les agents).
+  choisissez-en un autre »), `duplicateEditor`. Pas de modèles de consignes. Boutique, lancement et suivi :
+  voir « Workflows dans la boutique, lancement et suivi (#75) » plus bas.
 
 ### Exécution d'un workflow (#73)
 
@@ -2649,6 +2648,60 @@ que la répartition existante (elle envoie déjà `stepKind` et le prompt d'éta
 - **Limites connues** : une étape en attente d'un agent occupé attend (relance au passage périodique
   de 30 s) ; un agent supprimé ou déplacé hors d'un bureau pendant l'exécution met en pause, sans
   réaffectation possible (arrêter le workflow) ; l'affectation (les agents des étapes) est figée au lancement.
+
+### Workflows dans la boutique, lancement et suivi (#75)
+
+- **Statut** : accepté (issue #75, sous-issue de #16). Interface seulement, aucun changement serveur ni de
+  protocole. Le lancement ne demande plus d'agent par rôle (#74 : chaque étape désigne le sien) : il montre
+  le récapitulatif des étapes et de leurs agents, puis confirme (`POST /api/tasks/{id}/workflow`, corps
+  `{ workflowId }`).
+- **Port** `WorkflowRunApi` (`application/workflow-run-api.ts` : `launch`, `get`, `retry`, `stop`, type
+  `WorkflowRunView` = `workflowRunDto`), adapter `HttpWorkflowRunApi` (404 de `get` = `null`, pas une
+  erreur), faux `FakeWorkflowRunApi` (le lancement rejoue `startWorkflowRun`). La plomberie `fetch` JSON est
+  partagée avec `HttpWorkflowApi` (`infrastructure/http-json.ts`).
+- **Boutique** : onglets « Agents » / « Workflows » (`shop-view.ts`, `agent-shop.tsx`). L'onglet réutilise
+  `WorkflowsWindow` : chaque carte porte un **mini-schéma** (`workflow-schema-view.ts`, étapes dans l'ordre du
+  parcours, suites « Ensuite » / « Si c'est bon » / « Si ce n'est pas bon », « retour à » pour une boucle ;
+  `role="img"` + phrase pour les lecteurs d'écran) et « Utiliser », « Dupliquer », « Modifier » (les siens).
+  **« Utiliser »** : un workflow **par défaut** ouvre sa copie dans l'éditeur (`duplicateEditor`, comme
+  « Dupliquer ») ; un des **siens** ouvre le choix d'une **tâche** du Backlog ou de « À faire » (liste dans la
+  fenêtre, message si aucune), puis le récapitulatif et la confirmation. Choix du plus simple : aller au tableau
+  imposerait un lien entre fenêtres de la coque et laisserait le workflow choisi sans mémoire ; le dialogue de
+  lancement est le même que celui du tableau (`WorkflowLaunchDialog`). Désactivé avec la raison : « À réparer »
+  (« À réparer : modifiez-le… » sur la carte).
+- **Lancer depuis le tableau** : « Confier à un workflow… » sur les cartes du Backlog et de « À faire »
+  (`actions.useWorkflow`), pas pour une tâche qui tourne déjà ailleurs ni celle du CEO. Le choix
+  (`workflow-launch-view.ts`) désactive un workflow par défaut (« Dupliquez-le pour choisir ses agents ») et
+  un workflow à réparer (« À réparer ») ; les refus du serveur (`workflow_not_launchable`,
+  `workflow_run_active`, `steps.N.agentId` avec l'étape nommée…) sont traduits par `workflowFailureMessage`.
+- **Suivi sans recharger** : `WorkflowRunsProvider` lit l'exécution des **seules tâches « En cours »** (une par
+  agent au plus, jamais une requête par carte) et la relit quand la tâche change (`taskKey` = statut, agent,
+  `updatedAt` : chaque fin d'étape réécrit la tâche, et le travail en direct relit déjà les tâches à chaque
+  fin). Aucun nouveau canal ni intervalle. Une tâche « À valider » est lue à l'ouverture de son résultat.
+  `onChanged` (branché par `src/app/workflow-runs-host.tsx`) relit les tâches et demande une répartition
+  après lancement, relance ou arrêt.
+- **Carte** : étape en cours, position, agent et « Tour de correction n/N », ou « En pause » (motif) ou « attend
+  d'être lancée » ; en pause ou en attente de départ la ligne « Au travail… » disparaît (elle serait fausse).
+  « Remettre à faire » disparaît tant que le workflow est actif (le serveur le refuse). « Suivre le workflow »
+  ouvre la fenêtre de la tâche (`WorkflowRunDialog`) : historique des étapes avec verdicts et **remarques des
+  relecteurs en entier** (« Ce n'est pas bon » + commentaire, verdict manquant expliqué), « Relancer l'étape »
+  (en pause) et « Arrêter le workflow » (**désactivé avec la raison tant qu'une session tourne**, règle du
+  serveur `invalid_transition`).
+- **Trop de corrections** : la tâche est « À valider » ; la fenêtre du résultat montre le motif et l'historique
+  et renomme « Valider » en **« Valider quand même »** (`reviewLabels`) ; « Redemander » est inchangé. Ce sont les
+  actions `approve` / `rework` existantes de #10 (`ChangeTaskStatus`), vérifiées sur une tâche sortie d'un
+  workflow arrêté (test `workflow-execution.test.ts`).
+- **Exécution courante (`current`)** : `GET /api/tasks/{id}/workflow` rend la dernière exécution à défaut
+  d'une active ; le DTO porte `current` (`isCurrentRun`, domaine) : vrai si l'exécution est active, ou si la
+  tâche est « À valider » et n'a pas été réécrite depuis la fin de l'exécution. Redemandée puis refaite sans
+  workflow, la tâche n'est plus expliquée par l'ancienne exécution : ni « Valider quand même », ni historique,
+  ni « Suivre le workflow » (réservé aux exécutions actives).
+- **Numérotation** : une seule règle (`workflow-step-order.ts`), la place dans le tableau, celle de l'éditeur,
+  pour le schéma, le lancement, le suivi et l'historique ; le départ est signalé. Une boucle du schéma est un
+  retour vers une étape encore ouverte (parcours en profondeur). La carte « Utiliser » et le dialogue de
+  lancement partagent `launchProblem` (par défaut, à réparer, agent sans bureau) et la même liste d'agents.
+- **Panneau agent (#9)** : `PanelTask.workflowStep` (chaîne formulée par la composition, `agent-sessions`
+  n'importe pas `organisation`) s'affiche dans « En direct », sous le titre de la tâche en cours.
 
 ### Découpage
 

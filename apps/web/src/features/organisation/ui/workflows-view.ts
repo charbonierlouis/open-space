@@ -1,5 +1,6 @@
 import type { CompanyApiFailure } from "../application/company-api";
 import { stepsToRepair, type AgentCheck, type Workflow } from "../domain/workflow";
+import { launchProblem } from "./workflow-agents";
 
 // Modèle de vue de la fenêtre « Workflows » (#74) : sections, résumés et textes, purs.
 
@@ -14,7 +15,15 @@ export interface WorkflowCard {
   readonly deletable: boolean;
   /** Une étape a perdu son agent (renvoyé) ou n'en a pas : à réparer, le lancement est refusé. */
   readonly needsRepair: boolean;
+  /** « Utiliser » (#75) : copie à compléter pour un workflow par défaut, choix d'une tâche pour un des miens. */
+  readonly use: {
+    readonly mode: "duplicate" | "launch";
+    readonly disabled: boolean;
+    readonly hint: string | null;
+  };
 }
+
+export const USE_REPAIR_HINT = "À réparer : modifiez-le pour choisir les agents de ses étapes.";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
 
@@ -23,30 +32,60 @@ export function stepCountSummary(steps: number, checks: number): string {
   return checks > 0 ? `${base} dont ${plural(checks, "contrôle", "contrôles")}` : base;
 }
 
-const toCard = (workflow: Workflow, isAgent: AgentCheck): WorkflowCard => ({
-  id: workflow.id,
-  name: workflow.name,
-  description: workflow.description,
-  summary: stepCountSummary(
-    workflow.steps.length,
-    workflow.steps.filter((step) => step.type === "check").length,
-  ),
-  editable: workflow.origin === "custom",
-  deletable: workflow.origin === "custom",
-  needsRepair: stepsToRepair(workflow, isAgent).length > 0,
-});
+/** « Utiliser » : la même règle que le dialogue de lancement (`launchProblem`), jamais proposé s'il sera refusé. */
+function usageOf(
+  workflow: Workflow,
+  isAgent: AgentCheck,
+  withoutOffice: readonly string[],
+): WorkflowCard["use"] {
+  if (workflow.origin === "builtin") return { mode: "duplicate", disabled: false, hint: null };
+  const problem = launchProblem(workflow, isAgent, withoutOffice);
+  if (problem === null) return { mode: "launch", disabled: false, hint: null };
+  return {
+    mode: "launch",
+    disabled: true,
+    hint: problem.kind === "repair" ? USE_REPAIR_HINT : problem.reason,
+  };
+}
+
+const toCard = (
+  workflow: Workflow,
+  isAgent: AgentCheck,
+  withoutOffice: readonly string[],
+): WorkflowCard => {
+  const needsRepair = stepsToRepair(workflow, isAgent).length > 0;
+  return {
+    id: workflow.id,
+    name: workflow.name,
+    description: workflow.description,
+    summary: stepCountSummary(
+      workflow.steps.length,
+      workflow.steps.filter((step) => step.type === "check").length,
+    ),
+    editable: workflow.origin === "custom",
+    deletable: workflow.origin === "custom",
+    needsRepair,
+    use: usageOf(workflow, isAgent, withoutOffice),
+  };
+};
 
 /** « Par défaut » (du code) et « Mes workflows » (de l'entreprise), chacun dans l'ordre reçu. */
 export function workflowSections(
   workflows: readonly Workflow[],
   isAgent: AgentCheck,
+  /** Identifiants des agents qui ne sont dans aucun bureau (le lancement les refuse). */
+  withoutOffice: readonly string[] = [],
 ): {
   defaults: WorkflowCard[];
   mine: WorkflowCard[];
 } {
   return {
-    defaults: workflows.filter((w) => w.origin === "builtin").map((w) => toCard(w, isAgent)),
-    mine: workflows.filter((w) => w.origin === "custom").map((w) => toCard(w, isAgent)),
+    defaults: workflows
+      .filter((w) => w.origin === "builtin")
+      .map((w) => toCard(w, isAgent, withoutOffice)),
+    mine: workflows
+      .filter((w) => w.origin === "custom")
+      .map((w) => toCard(w, isAgent, withoutOffice)),
   };
 }
 

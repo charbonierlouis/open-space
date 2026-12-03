@@ -378,6 +378,36 @@ describe("enchaînement bout en bout (workflow d'exemple)", () => {
     expect(s.world.uow.snapshot().activity.map((e) => e.kind)).toContain("workflow.stopped");
   });
 
+  it("« Valider quand même » et « Redemander » (#75) fonctionnent sur une tâche sortie d'un workflow arrêté pour trop de corrections", async () => {
+    const stopOnLoops = async () => {
+      const s = await setup();
+      await s.world.uow.run((tx) => tx.workflows.save(mine({ id: "wf-1", maxLoops: 1 })));
+      await s.start("task-1", "wf-1");
+      const { run } = await goThrough(s);
+      await run(undefined, "Code v1");
+      await run(KO("Premier défaut."));
+      await run(undefined, "Code v2");
+      await run(KO("Encore faux."));
+      expect(s.run().stopReason).toBe("too_many_loops");
+      return s;
+    };
+    const approved = await stopOnLoops();
+    expect(
+      await new ChangeTaskStatus(...approved.world.deps).execute("task-1", "approve"),
+    ).toMatchObject({
+      ok: true,
+      value: { status: "done" },
+    });
+    const reworked = await stopOnLoops();
+    expect(
+      await new ChangeTaskStatus(...reworked.world.deps).execute(
+        "task-1",
+        "rework",
+        "Reprends le test.",
+      ),
+    ).toMatchObject({ ok: true, value: { status: "todo", feedback: "Reprends le test." } });
+  });
+
   it("un contrôle terminé sans verdict est traité comme un KO", async () => {
     const s = await setup();
     await s.start();
@@ -747,7 +777,10 @@ describe("GetWorkflowRun", () => {
     const get = () => new GetWorkflowRun(s.world.uow).execute("task-1");
     expect(await get()).toMatchObject({ ok: false, error: { code: "not_found" } });
     await s.start();
-    expect(await get()).toMatchObject({ ok: true, value: { status: "running" } });
+    expect(await get()).toMatchObject({
+      ok: true,
+      value: { current: true, run: { status: "running" } },
+    });
     const [assignment] = await s.claim();
     await s.apply({
       type: "failed",
@@ -759,10 +792,40 @@ describe("GetWorkflowRun", () => {
       usage: null,
     });
     await new StopWorkflowRun(...s.world.deps).execute("task-1");
-    expect(await get()).toMatchObject({ ok: true, value: { status: "stopped" } });
+    expect(await get()).toMatchObject({
+      ok: true,
+      value: { current: true, run: { status: "stopped" } },
+    });
     expect(await new GetWorkflowRun(s.world.uow).execute("task-x")).toMatchObject({
       ok: false,
       error: { code: "not_found" },
     });
+  });
+
+  it("après « Redemander » puis un travail sans workflow, l'ancienne exécution n'est plus la courante", async () => {
+    const s = await setup();
+    await s.start();
+    const [assignment] = await s.claim();
+    await s.apply({
+      type: "failed",
+      taskId: "task-1",
+      agentId: "agent-dev",
+      attemptId: assignment?.attemptId as string,
+      reason: "interrupted",
+      message: "x",
+      usage: null,
+    });
+    await new StopWorkflowRun(...s.world.deps).execute("task-1");
+    const get = () => new GetWorkflowRun(s.world.uow).execute("task-1");
+    expect(await get()).toMatchObject({ ok: true, value: { current: true } });
+    s.world.clock.advance(1_000);
+    await new ChangeTaskStatus(...s.world.deps).execute("task-1", "rework", "Reprends.");
+    expect(await get()).toMatchObject({ ok: true, value: { current: false } });
+    // Un agent la refait hors workflow : la tâche est de nouveau « À valider », écrite après la fin du workflow.
+    s.world.clock.advance(1_000);
+    await s.world.uow.run((tx) =>
+      tx.tasks.save({ ...s.task(), status: "review", updatedAt: s.world.clock.now() }),
+    );
+    expect(await get()).toMatchObject({ ok: true, value: { current: false } });
   });
 });

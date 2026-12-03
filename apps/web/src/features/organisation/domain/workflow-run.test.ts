@@ -1,6 +1,10 @@
 import { MISSING_VERDICT_COMMENT, type StepVerdict } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { agentFixture, workflowFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  workflowFixture,
+  workflowRunFixture,
+} from "../../../testing/organisation-fixtures";
 import { DEFAULT_WORKFLOWS, findDefaultWorkflow } from "./default-workflows";
 import {
   MAX_HISTORY_RESULT_LENGTH,
@@ -8,6 +12,7 @@ import {
   agentOfStep,
   currentStep,
   isAwaitingDispatch,
+  isCurrentRun,
   retryRun,
   startWorkflowRun,
   stepCompleted,
@@ -545,5 +550,44 @@ describe("résultats bornés", () => {
     if (applied.outcome !== "applied") throw new Error("attendu");
     expect(applied.run.lastWork).toEqual({ result: "court", truncated: true });
     expect(applied.run.history[0]?.resultTruncated).toBe(true);
+  });
+});
+
+describe("isCurrentRun : l'exécution est-elle celle qui explique la tâche aujourd'hui ?", () => {
+  const run = (override: Partial<WorkflowRun> = {}): WorkflowRun => ({
+    ...(workflowRunFixture() as WorkflowRun),
+    status: "stopped",
+    stopReason: "too_many_loops",
+    updatedAt: 50,
+    ...override,
+  });
+
+  it("une exécution active l'est toujours", () => {
+    expect(isCurrentRun(run({ status: "running" }), { status: "in_progress", updatedAt: 99 })).toBe(
+      true,
+    );
+    expect(isCurrentRun(run({ status: "paused" }), { status: "in_progress", updatedAt: 99 })).toBe(
+      true,
+    );
+  });
+
+  it("terminée ou arrêtée : oui tant que la tâche « À valider » n'a pas été touchée depuis", () => {
+    expect(isCurrentRun(run(), { status: "review", updatedAt: 50 })).toBe(true);
+    expect(
+      isCurrentRun(run({ status: "completed", stopReason: null }), {
+        status: "review",
+        updatedAt: 50,
+      }),
+    ).toBe(true);
+  });
+
+  it("la tâche a été redemandée puis refaite sans workflow (réécrite après la fin) : non", () => {
+    expect(isCurrentRun(run(), { status: "review", updatedAt: 80 })).toBe(false);
+  });
+
+  it("la tâche n'est plus « À valider » (redemandée, validée, en cours) : non", () => {
+    for (const status of ["backlog", "todo", "in_progress", "done"] as const) {
+      expect(isCurrentRun(run(), { status, updatedAt: 50 })).toBe(false);
+    }
   });
 });

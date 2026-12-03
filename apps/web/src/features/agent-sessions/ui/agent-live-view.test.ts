@@ -114,6 +114,17 @@ describe("agentLiveView", () => {
   });
 });
 
+describe("étape de workflow dans « En direct » (#75)", () => {
+  it("la tâche en cours affiche l'étape du workflow que la composition lui donne", () => {
+    const v = view({ tasks: [task({ workflowStep: "Workflow · étape 2 sur 3 : Relire" })] });
+    expect(v.current?.workflowStep).toBe("Workflow · étape 2 sur 3 : Relire");
+  });
+
+  it("sans workflow : aucune étape", () => {
+    expect(view().current?.workflowStep).toBeNull();
+  });
+});
+
 describe("journalLine", () => {
   const e = (over: Partial<JournalEntry>): JournalEntry => ({
     id: 1,
