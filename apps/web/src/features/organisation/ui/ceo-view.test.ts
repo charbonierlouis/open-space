@@ -5,6 +5,7 @@ import { USER_CHOICE_REASON } from "../domain/ceo-decision";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import {
   CEO_OPTION,
+  ceoAnnouncement,
   ceoDialogView,
   ceoEntryLine,
   ceoFailureMessage,
@@ -304,5 +305,29 @@ describe("décision dans le détail de la tâche", () => {
       reason: null,
       prompt: null,
     });
+  });
+});
+
+describe("annonce vocale quand la fenêtre du CEO est fermée", () => {
+  it("proposition, embauche suggérée et échec sont annoncés ; le reste non", () => {
+    expect(ceoAnnouncement(proposal())).toBe(
+      "Le CEO a une proposition pour « Corriger le bouton de paiement ».",
+    );
+    expect(
+      ceoAnnouncement({
+        phase: "hire",
+        taskId: "t1",
+        brief,
+        suggestedRole: "Designer UI",
+        reason: "x",
+      }),
+    ).toBe("Le CEO suggère d'embaucher un(e) Designer UI pour « Corriger le bouton de paiement ».");
+    expect(ceoAnnouncement({ phase: "failed", taskId: "t1", brief, failure: "timeout" })).toBe(
+      `Le CEO n'a pas pu décider : ${ceoFailureMessage("timeout")}`,
+    );
+    expect(ceoAnnouncement(thinking)).toBeNull();
+    expect(
+      ceoAnnouncement({ phase: "assigned", taskId: "t1", brief, agentId: "camille", auto: true }),
+    ).toBeNull();
   });
 });
