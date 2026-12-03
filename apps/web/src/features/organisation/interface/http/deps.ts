@@ -1,3 +1,4 @@
+import { ApplyCompanyTemplate } from "../../application/apply-company-template";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { AssignTask } from "../../application/assign-task";
 import { AssignTaskFromCeo } from "../../application/assign-task-from-ceo";
@@ -75,6 +76,8 @@ export interface OrganisationHttpDeps {
 
 /** Les cas d'usage du contexte, tous liés à une même entreprise. */
 export interface OrganisationUseCases {
+  /** Applique un modèle d'entreprise à l'entreprise vide (`POST /api/company/template`, #85). */
+  readonly applyCompanyTemplate: ApplyCompanyTemplate;
   readonly openOffice: OpenOffice;
   readonly listOffices: ListOffices;
   readonly listFreeSlots: ListFreeSlots;
@@ -137,6 +140,7 @@ function createUseCases(
   clock: Clock,
 ): OrganisationUseCases {
   return {
+    applyCompanyTemplate: new ApplyCompanyTemplate(uow, ids, clock),
     openOffice: new OpenOffice(uow, ids, clock),
     listOffices: new ListOffices(uow),
     listFreeSlots: new ListFreeSlots(uow),

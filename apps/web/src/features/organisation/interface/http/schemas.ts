@@ -144,3 +144,11 @@ export const activityQuerySchema = z.strictObject({
   before: id.optional(),
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
+
+// --- Modèles d'entreprise (#85) ------------------------------------------------------------------
+
+/** Forme seulement : modèle inconnu, projet manquant ou invalide sont des règles du cas d'usage. */
+export const companyTemplateApplySchema = z.strictObject({
+  templateId: z.string(),
+  projects: z.record(z.string(), z.string()),
+});

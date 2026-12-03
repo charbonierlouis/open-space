@@ -5,6 +5,8 @@ import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
 import type { TaskAssignment } from "../../domain/dispatch";
 import type { RecruitmentProfile } from "../../domain/recruitment-catalogue";
+import type { CompanyTemplate } from "../../domain/company-template";
+import { findRecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
@@ -130,4 +132,30 @@ export const profileDto = (profile: RecruitmentProfile) => ({
     model: profile.draft.model,
     appearance: { color: profile.draft.appearance.color },
   },
+});
+
+/** Modèle d'entreprise (#85) : agents résolus depuis la boutique (nom, rôle, couleur), sans prompt. */
+export const companyTemplateDto = (template: CompanyTemplate) => ({
+  id: template.id,
+  name: template.name,
+  description: template.description,
+  icon: template.icon,
+  offices: template.offices.map((office) => ({
+    key: office.key,
+    name: office.name,
+    ambiance: office.ambiance,
+    agents: office.profileIds.flatMap((profileId) => {
+      const profile = findRecruitmentProfile(profileId);
+      return profile
+        ? [
+            {
+              profileId,
+              name: profile.draft.name,
+              role: profile.draft.role,
+              color: profile.draft.appearance.color,
+            },
+          ]
+        : [];
+    }),
+  })),
 });

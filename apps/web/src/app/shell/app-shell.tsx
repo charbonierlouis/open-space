@@ -15,6 +15,7 @@ import { BuildRoomForm } from "@/features/organisation/ui/build-room-form";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { useCompany } from "@/features/organisation/ui/company-provider";
 import { WelcomeDialog } from "@/features/organisation/ui/welcome-dialog";
+import { CompanyTemplateDialog } from "@/features/organisation/ui/company-template-dialog";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { AgentPanel } from "../agent-panel";
@@ -375,6 +376,7 @@ export function AppShell() {
         </p>
       </div>
       <WelcomeDialog />
+      <CompanyTemplateDialog catalogue={projectCatalogue} linked={linked} />
       <PermissionsLayer
         blocked={permissionsBlocked(openPanel, drawerMode(viewportWidth))}
         tasksRef={tasksRef}
