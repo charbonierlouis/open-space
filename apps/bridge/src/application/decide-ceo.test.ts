@@ -33,7 +33,10 @@ function setup() {
   return { decider, publisher, scheduler, logger, decide };
 }
 
-const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** Laisse passer les micro-tâches en attente (promesses chaînées). */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
 
 describe("DecideCeo", () => {
   it("émet ceo.thinking puis exactement un CeoDecided, avec l'usage", async () => {
@@ -67,7 +70,9 @@ describe("DecideCeo", () => {
   it("omet l'usage quand le SDK n'en fournit pas", async () => {
     const { decider, publisher, decide } = setup();
     const done = decide.execute(request());
-    decider.calls[0]!.resolve({ raw: { kind: "hire", suggestedRole: "Designer", reason: "Aucun" } });
+    decider.calls[0]!.resolve({
+      raw: { kind: "hire", suggestedRole: "Designer", reason: "Aucun" },
+    });
     await done;
     expect(publisher.events[1]).not.toHaveProperty("usage");
   });

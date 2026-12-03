@@ -10,7 +10,9 @@ const team = ["a1", "a2"];
 
 describe("validateCeoDecision : assign", () => {
   it("accepte un agent de l'équipe avec sa justification", () => {
-    expect(validateCeoDecision({ kind: "assign", agentId: "a1", reason: " Front. " }, team)).toEqual({
+    expect(
+      validateCeoDecision({ kind: "assign", agentId: "a1", reason: " Front. " }, team),
+    ).toEqual({
       ok: true,
       decision: { kind: "assign", agentId: "a1", reason: "Front." },
     });
@@ -41,7 +43,9 @@ describe("validateCeoDecision : assign", () => {
   });
 
   it("refuse un agent absent de l'équipe (jamais inventé)", () => {
-    expect(validateCeoDecision({ kind: "assign", agentId: "zz", reason: "ok" }, team).ok).toBe(false);
+    expect(validateCeoDecision({ kind: "assign", agentId: "zz", reason: "ok" }, team).ok).toBe(
+      false,
+    );
     expect(validateCeoDecision({ kind: "assign", agentId: "a1", reason: "ok" }, []).ok).toBe(false);
   });
 
@@ -64,7 +68,10 @@ describe("validateCeoDecision : assign", () => {
 describe("validateCeoDecision : hire", () => {
   it("accepte un rôle à embaucher, même avec une équipe vide", () => {
     expect(
-      validateCeoDecision({ kind: "hire", suggestedRole: "Designer UI", reason: "Aucun profil" }, []),
+      validateCeoDecision(
+        { kind: "hire", suggestedRole: "Designer UI", reason: "Aucun profil" },
+        [],
+      ),
     ).toEqual({
       ok: true,
       decision: { kind: "hire", suggestedRole: "Designer UI", reason: "Aucun profil" },
@@ -73,14 +80,18 @@ describe("validateCeoDecision : hire", () => {
 
   it("refuse un rôle vide, blanc, non textuel ou trop long", () => {
     for (const suggestedRole of [undefined, "", "   ", 4]) {
-      expect(validateCeoDecision({ kind: "hire", suggestedRole, reason: "ok" }, team).ok).toBe(false);
+      expect(validateCeoDecision({ kind: "hire", suggestedRole, reason: "ok" }, team).ok).toBe(
+        false,
+      );
     }
     const tooLong = "r".repeat(MAX_CEO_SUGGESTED_ROLE_LENGTH + 1);
-    expect(validateCeoDecision({ kind: "hire", suggestedRole: tooLong, reason: "ok" }, team).ok).toBe(
-      false,
-    );
+    expect(
+      validateCeoDecision({ kind: "hire", suggestedRole: tooLong, reason: "ok" }, team).ok,
+    ).toBe(false);
     const max = "r".repeat(MAX_CEO_SUGGESTED_ROLE_LENGTH);
-    expect(validateCeoDecision({ kind: "hire", suggestedRole: max, reason: "ok" }, team).ok).toBe(true);
+    expect(validateCeoDecision({ kind: "hire", suggestedRole: max, reason: "ok" }, team).ok).toBe(
+      true,
+    );
   });
 });
 

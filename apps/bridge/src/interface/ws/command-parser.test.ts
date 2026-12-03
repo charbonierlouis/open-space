@@ -325,7 +325,11 @@ describe("parseAppCommand : ceo.decide", () => {
     parseAppCommand(JSON.stringify({ ...DECIDE, ...patch }));
 
   it("traduit une demande valide en langage du domaine (champs superflus retirés)", () => {
-    const result = parse({ extra: 1, task: { ...DECIDE.task, extra: 2 }, model: "claude-sonnet-5" });
+    const result = parse({
+      extra: 1,
+      task: { ...DECIDE.task, extra: 2 },
+      model: "claude-sonnet-5",
+    });
     expect(result).toEqual({
       ok: true,
       command: {
@@ -355,7 +359,13 @@ describe("parseAppCommand : ceo.decide", () => {
   });
 
   it("task.id illisible : error sans taskId", () => {
-    for (const task of [undefined, null, "t1", { ...DECIDE.task, id: "" }, { ...DECIDE.task, id: 3 }]) {
+    for (const task of [
+      undefined,
+      null,
+      "t1",
+      { ...DECIDE.task, id: "" },
+      { ...DECIDE.task, id: 3 },
+    ]) {
       const result = parse({ task });
       expect(result).toMatchObject({ ok: false, error: expect.stringContaining("task.id") });
       expect(result).not.toHaveProperty("taskId");
@@ -379,7 +389,12 @@ describe("parseAppCommand : ceo.decide", () => {
     invalid({ task: { ...DECIDE.task, description: 3 } });
     invalid({ team: "a1" });
     invalid({ team: [null] });
-    invalid({ team: Array.from({ length: MAX_CEO_TEAM_SIZE + 1 }, (_, i) => ({ ...MEMBER, agentId: `a${i}` })) });
+    invalid({
+      team: Array.from({ length: MAX_CEO_TEAM_SIZE + 1 }, (_, i) => ({
+        ...MEMBER,
+        agentId: `a${i}`,
+      })),
+    });
     invalid({ team: [{ ...MEMBER, agentId: "" }] });
     invalid({ team: [{ ...MEMBER, name: "" }] });
     invalid({ team: [{ ...MEMBER, role: "" }] });

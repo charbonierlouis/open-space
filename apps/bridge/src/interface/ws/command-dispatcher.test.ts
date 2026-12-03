@@ -173,7 +173,12 @@ describe("CommandDispatcher", () => {
 
   it("refuse une demande de décision mal formée via DecideCeo.reject", () => {
     const { calls, replies, dispatch } = setup();
-    dispatch({ kind: "decideCeoInvalid", requestId: "r1", taskId: "t1", message: "équipe trop grande" });
+    dispatch({
+      kind: "decideCeoInvalid",
+      requestId: "r1",
+      taskId: "t1",
+      message: "équipe trop grande",
+    });
     expect(calls).toEqual([["rejectCeo", "r1", "t1", "équipe trop grande"]]);
     expect(replies).toEqual([]);
   });

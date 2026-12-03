@@ -36,9 +36,9 @@ describe("buildCeoOptions : la session du CEO n'a aucun outil", () => {
       const verdict = await canUseTool!(
         tool,
         { command: "ls" },
-        { signal: new AbortController().signal, toolUseID: "u1" },
+        { signal: new AbortController().signal, toolUseID: "u1", requestId: "q1" },
       );
-      expect(verdict.behavior).toBe("deny");
+      expect(verdict?.behavior).toBe("deny");
     }
   });
 
@@ -124,6 +124,10 @@ describe("buildCeoPrompt", () => {
   });
 
   it("indique une équipe vide", () => {
-    expect(JSON.parse(buildCeoPrompt({ ...request, team: [] }).slice(buildCeoPrompt(request).indexOf("{"))).team).toEqual([]);
+    expect(
+      JSON.parse(
+        buildCeoPrompt({ ...request, team: [] }).slice(buildCeoPrompt(request).indexOf("{")),
+      ).team,
+    ).toEqual([]);
   });
 });

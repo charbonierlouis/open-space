@@ -69,7 +69,11 @@ describe("ClaudeCeoDecider", () => {
     const json = '{"kind":"hire","suggestedRole":"Designer","reason":"Aucun profil"}';
     for (const result of [json, `\`\`\`json\n${json}\n\`\`\``]) {
       const answer = await decide(fakeQuery([success({ result })]));
-      expect(answer.raw).toEqual({ kind: "hire", suggestedRole: "Designer", reason: "Aucun profil" });
+      expect(answer.raw).toEqual({
+        kind: "hire",
+        suggestedRole: "Designer",
+        reason: "Aucun profil",
+      });
     }
   });
 

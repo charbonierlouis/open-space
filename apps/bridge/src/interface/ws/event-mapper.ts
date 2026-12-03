@@ -154,5 +154,23 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         taskId: event.taskId,
         outcome: event.outcome,
       };
+    case "CeoThinking":
+      return { type: "ceo.thinking", requestId: event.requestId, taskId: event.taskId };
+    case "CeoDecided":
+      return {
+        type: "ceo.decided",
+        requestId: event.requestId,
+        taskId: event.taskId,
+        decision: event.decision,
+        ...(event.usage ? { usage: event.usage } : {}),
+      };
+    case "CeoFailed":
+      return {
+        type: "ceo.failed",
+        requestId: event.requestId,
+        taskId: event.taskId,
+        reason: event.reason,
+        message: truncate(event.message).value,
+      };
   }
 }

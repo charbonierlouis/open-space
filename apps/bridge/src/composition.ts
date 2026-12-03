@@ -2,6 +2,7 @@
 // l'horloge, les minuteries, les secrets, le journal, le SDK Claude, le cœur (cas d'usage), le
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
+import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
 import { RotatePairingCode } from "./application/rotate-pairing-code";
@@ -14,6 +15,7 @@ import type { Logger } from "./application/ports/logger";
 import type { PairingSecrets } from "./application/ports/pairing-secrets";
 import type { Scheduler } from "./application/ports/scheduler";
 import { createSessionCore } from "./application/session-core";
+import { ClaudeCeoDecider } from "./infrastructure/claude-sdk/claude-ceo-decider";
 import {
   ClaudeAgentSessionLauncher,
   type QueryFn,
@@ -75,17 +77,25 @@ export async function composeBridge(
   });
 
   const fs = new NodeWorkspaceFileSystem();
+  const publisher = new BridgeEventPublisher((event) => {
+    const line = formatEventLog(event);
+    if (line) log(line);
+    live.server?.broadcast(event);
+  }, logger);
+  // Décision du CEO : hors du pool de sessions (ne consomme pas de capacité, absente du snapshot).
+  const decideCeo = new DecideCeo({
+    decider: new ClaudeCeoDecider(options.queryFn),
+    publisher,
+    scheduler,
+    logger,
+  });
   const core = createSessionCore({
     launcher: new ClaudeAgentSessionLauncher(options.queryFn),
     fs,
     clock,
     scheduler,
     ids: new CryptoIdGenerator(),
-    publisher: new BridgeEventPublisher((event) => {
-      const line = formatEventLog(event);
-      if (line) log(line);
-      live.server?.broadcast(event);
-    }, logger),
+    publisher,
     workspaceRoot: config.workspaceRoot,
     maxConcurrentAgents: config.maxConcurrentAgents,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
@@ -100,6 +110,7 @@ export async function composeBridge(
     dispatcher: new CommandDispatcher({
       ...core,
       listProjects: new ListProjects(fs, config.workspaceRoot, logger),
+      decideCeo,
     }),
     pairingSecrets,
     logger,
@@ -107,6 +118,7 @@ export async function composeBridge(
     clock,
     shutdown: () => {
       rotation.stop();
+      decideCeo.abort();
       return core.shutdown.execute();
     },
   });

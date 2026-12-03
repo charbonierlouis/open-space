@@ -100,7 +100,12 @@ export class DecideCeo {
         const teamIds = request.team.map((member) => member.agentId);
         const verdict = validateCeoDecision(outcome.answer.raw, teamIds);
         if (!verdict.ok) {
-          this.fail(requestId, taskId, "invalid_decision", `réponse du CEO invalide : ${verdict.message}`);
+          this.fail(
+            requestId,
+            taskId,
+            "invalid_decision",
+            `réponse du CEO invalide : ${verdict.message}`,
+          );
           return;
         }
         this.deps.publisher.publish({

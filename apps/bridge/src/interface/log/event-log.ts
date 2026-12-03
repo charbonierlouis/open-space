@@ -31,6 +31,13 @@ export function formatEventLog(event: BridgeEvent): string | null {
       return `[${event.agentId}] task.completed ${event.taskId} (${event.usage.numTurns} tours, ${event.usage.costUsd.toFixed(4)} $)`;
     case "task.failed":
       return `[${event.agentId}] task.failed ${event.taskId} ${event.reason} : ${short(event.message)}`;
+    // Jamais le texte du modèle (justification, rôle) : seulement la sorte et l'agent choisi.
+    case "ceo.thinking":
+      return `[ceo] thinking ${event.taskId} (${event.requestId})`;
+    case "ceo.decided":
+      return `[ceo] decided ${event.taskId} ${event.decision.kind}${event.decision.kind === "assign" ? ` ${event.decision.agentId}` : ""}`;
+    case "ceo.failed":
+      return `[ceo] failed ${event.taskId} ${event.reason} : ${short(event.message)}`;
     case "error":
       return `[${event.agentId ?? "bridge"}] error ${short(event.message)}`;
     default:
