@@ -193,6 +193,34 @@ describe("taskPrompt", () => {
   });
 });
 
+describe("taskPrompt après une décision du CEO", () => {
+  const decision = (reformulatedPrompt: string | null) => ({
+    agentId: "a1",
+    reason: "Elle connaît le front.",
+    reformulatedPrompt,
+    decidedAt: 5,
+  });
+
+  it("la consigne reformulée remplace la description (sans l'écraser dans la tâche)", () => {
+    const task = todo("t", {
+      title: "Écrire",
+      description: "Texte d'origine.",
+      ceoDecision: decision("Consigne du CEO."),
+    });
+    expect(taskPrompt(task)).toBe("Écrire\n\nConsigne du CEO.");
+    expect(task.description).toBe("Texte d'origine.");
+  });
+
+  it("sans consigne reformulée, la description d'origine est conservée", () => {
+    const task = todo("t", {
+      title: "Écrire",
+      description: "Texte d'origine.",
+      ceoDecision: decision(null),
+    });
+    expect(taskPrompt(task)).toBe("Écrire\n\nTexte d'origine.");
+  });
+});
+
 describe("taskPrompt avec un retour de relecture", () => {
   it("ajoute la section « Retour de la relecture » puis le résultat précédent", () => {
     const task = todo("t", {
