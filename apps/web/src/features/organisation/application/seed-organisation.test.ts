@@ -122,6 +122,7 @@ describe("SeedOrganisation", () => {
       offices: [],
       agents: [],
       customProfiles: [],
+      workflows: [],
       tasks: [],
       activity: [],
     });

@@ -943,3 +943,50 @@ describe("migration 0008 : bureau et agent du CEO dans chaque entreprise (#87)",
     await client.close();
   });
 });
+
+describe("schéma : workflows (#71)", () => {
+  const WORKFLOW = "00000000-0000-4000-8000-0000000000f1";
+  const query = (sql: string) => database.db.$client.query(sql);
+  const insert = (company: string, maxLoops: number, steps = "[]") =>
+    query(
+      `INSERT INTO workflows (id, company_id, name, description, start_step_id, max_loops, steps, created_at, updated_at) VALUES ('${WORKFLOW}', '${company}', 'W', '', 'a', ${maxLoops}, '${steps}'::jsonb, now(), now())`,
+    );
+
+  it("accepte une limite de tours de 1 à 10 et refuse le reste (filet SQL)", async () => {
+    await database.reset();
+    await expect(insert(TEST_COMPANY_ID, 1)).resolves.toBeDefined();
+    await query(`DELETE FROM workflows`);
+    await expect(insert(TEST_COMPANY_ID, 10)).resolves.toBeDefined();
+    await query(`DELETE FROM workflows`);
+    await expect(insert(TEST_COMPANY_ID, 0)).rejects.toThrow();
+    await expect(insert(TEST_COMPANY_ID, 11)).rejects.toThrow();
+  });
+
+  it("exige une entreprise existante (clé étrangère)", async () => {
+    await database.reset();
+    await expect(insert("00000000-0000-4000-8000-0000000000ee", 3)).rejects.toThrow();
+  });
+
+  it("refuse de supprimer une entreprise qui a des workflows (RESTRICT)", async () => {
+    await database.reset();
+    await insert(TEST_COMPANY_ID, 3);
+    await expect(query(`DELETE FROM companies WHERE id = '${TEST_COMPANY_ID}'`)).rejects.toThrow();
+  });
+
+  it("applique la migration sur une base existante sans toucher aux données", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsFolderUpTo(9) });
+    await client.exec(
+      `INSERT INTO companies (id, name, owner_user_id, claimed_legacy, created_at, updated_at) VALUES ('${TEST_COMPANY_ID}', 'E', 'u', false, now(), now())`,
+    );
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    expect((await client.query("SELECT count(*)::int AS n FROM companies")).rows).toEqual([
+      { n: 1 },
+    ]);
+    expect((await client.query("SELECT count(*)::int AS n FROM workflows")).rows).toEqual([
+      { n: 0 },
+    ]);
+    await client.close();
+  });
+});

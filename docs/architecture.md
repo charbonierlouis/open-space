@@ -115,15 +115,15 @@ contrats) : le cœur importe `@open-space/shared/domain`.
 
 ## Bounded contexts
 
-| Contexte                    | Responsabilité                                                                                                                                                   | Où                                  |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| **Sessions d'agents**       | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation                            | bridge (cœur), web (affichage)      |
-| **Permissions**             | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande                                      | bridge (cœur), web (modale à venir) |
-| **Espace de travail**       | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                                                        | bridge                              |
-| **Connexion app ↔ bridge**  | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                                                       | bridge et web                       |
-| **Organisation**            | Bureaux, agents, tâches côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — section « Organisation (#5) »                          | web (`features/organisation`)       |
-| **Scène du bureau**         | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                                                   | web (`features/office-scene`)       |
-| **Sessions d'agents (web)** | Travail en direct vu du navigateur : activité de chaque agent, demandes d'autorisation en attente, réponse et interruption — section « Travail en direct (#56) » | web (`features/agent-sessions`)     |
+| Contexte                    | Responsabilité                                                                                                                                                               | Où                                  |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| **Sessions d'agents**       | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation                                        | bridge (cœur), web (affichage)      |
+| **Permissions**             | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande                                                  | bridge (cœur), web (modale à venir) |
+| **Espace de travail**       | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                                                                    | bridge                              |
+| **Connexion app ↔ bridge**  | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                                                                   | bridge et web                       |
+| **Organisation**            | Bureaux, agents, tâches et workflows côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — sections « Organisation (#5) » et « Workflows (#71) » | web (`features/organisation`)       |
+| **Scène du bureau**         | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                                                               | web (`features/office-scene`)       |
+| **Sessions d'agents (web)** | Travail en direct vu du navigateur : activité de chaque agent, demandes d'autorisation en attente, réponse et interruption — section « Travail en direct (#56) »             | web (`features/agent-sessions`)     |
 
 Les contextes communiquent par des **événements de domaine** à l'intérieur d'une app, et par le
 **protocole** (contrats) entre apps.
@@ -2329,7 +2329,7 @@ la création d'une fenêtre, c'est-à-dire une fois par clé et par minute au pl
 **classe de route** et par utilisateur (`standard:<userId>`, `polling:<userId>`, `creation:<userId>`) :
 `standard` 120/min (tout le reste), `polling` 600/min (`dispatch`, `reconcile`, relais des
 événements du bridge : un onglet appelle toutes les 30 s et à chaque événement), `creation` 30/min
-(bureau, agent, tâche, profil). 429 `rate_limited` avec `Retry-After` (secondes jusqu'à la fenêtre
+(bureau, agent, tâche, profil, workflow créé ou dupliqué). 429 `rate_limited` avec `Retry-After` (secondes jusqu'à la fenêtre
 suivante, au moins 1), même forme d'erreur `{ error: { code, message } }`. La limitation passe
 APRÈS l'identité (pas de DB pour un 401) et AVANT la résolution de l'entreprise. **Pas de limite par
 adresse IP** : il n'existe aucune route publique (tout est 401 sans session, avant tout accès à la
@@ -2412,6 +2412,69 @@ gestion du 401 côté UI relèvent de la couche présentation (`src/proxy.ts`,
 utilisateur : un utilisateur légitime qui boucle sur ses propres requêtes se limite lui-même.
 Le contrôle d'origine ne remplace pas une authentification : un client non navigateur muni d'un
 cookie valide peut écrire (il est alors l'utilisateur).
+
+### Workflows (#71)
+
+- **Statut** : accepté (issue #71, sous-issue de #16). Pas de moteur d'exécution (#73), pas de verdict
+  d'étape (#72), pas d'éditeur (#74) : modèle, persistance, cas d'usage et API seulement.
+- **Décision de contexte : `organisation`, pas un nouveau contexte `workflows`.** Les bounded
+  contexts sont étanches (le lint interdit tout import entre `features/<contexte>/`) ; or le workflow
+  a besoin de ce qui vit dans `organisation` : (1) la **boutique** (un rôle d'étape est un profil du
+  catalogue ou un profil personnel de l'entreprise, donc validé contre `recruitment-catalogue.ts` et
+  `custom_profiles`) ; (2) le **cloisonnement par entreprise** (`OrganisationStore.forCompany`, dépôts
+  filtrés, matrice d'isolation) ; (3) `handle()`, la limitation de débit et le garde-fou des routes
+  (#123). Un contexte séparé aurait dupliqué ou ouvert un canal vers tout cela pour une valeur
+  nulle : le workflow décrit **qui** (agents) travaille **dans quel ordre** sur les tâches de
+  l'entreprise, il n'a pas de vocabulaire ni d'invariants indépendants de l'Organisation. À rouvrir
+  quand #73 introduira l'exécution (état d'un workflow en cours, reprise) : l'**exécution** pourra alors
+  devenir son propre contexte (`workflow-runs`), qui consommera le `Workflow` d'`organisation`.
+- **Domaine** (`domain/workflow.ts`, `workflow-role.ts`, `default-workflows.ts`) : `Workflow` (`id`,
+  `name`, `description`, `steps`, `startStepId`, `maxLoops` 1 à 10, `origin` `builtin | custom`, dates),
+  `WorkflowStep` = `WorkStep` (`next`) ou `CheckStep` (`onOk`, `onKo`) avec `id`, `title`, `instructions`,
+  `role` ; une suite (`Continuation`) est `{ kind: "step", stepId }` ou `{ kind: "end" }`. Vocabulaire
+  grand public (« étape », « si c'est bon / si ce n'est pas bon ») ; jamais « graphe », « nœud »,
+  « transition ». Invariants (`checkWorkflowDraft`, messages en français, `field` précis) : au moins une
+  étape et au plus 20, titre 1 à 80 caractères, consignes 1 à 4000, description au plus 500, identifiants
+  d'étape uniques (1 à 40 caractères `[A-Za-z0-9_-]`), rôle connu, départ défini et existant, toutes les
+  suites existent, **aucune étape inaccessible** depuis le départ, **toute boucle passe par un contrôle**
+  (un cycle composé uniquement d'étapes de travail est refusé), `maxLoops` entier de 1 à 10. Le rôle est un
+  **rôle générique** (`developer`, `writer`, reliés à des profils du catalogue, aucun identifiant ne
+  recoupe celui d'un profil) ou l'identifiant d'un **profil** (boutique ou personnel de l'entreprise,
+  `workflowRoleChecker`). Un workflow par défaut n'est ni modifiable ni supprimable
+  (`workflow_builtin`, 409) mais se duplique (`duplicateWorkflow` : copie personnelle « <nom> (copie) »).
+- **Workflows par défaut** (`DEFAULT_WORKFLOWS`, dans le code, jamais en base, dates à 0, identifiants
+  stables) : `dev-reviewed-tested` « Développement relu et testé » (écrire → relecture → sécurité → QA ;
+  chaque contrôle KO mène à une correction du développeur puis retour à la relecture), `dev-reviewed`
+  « Développement relu » et `writing-reviewed` « Rédaction relue ». Limite de tours par défaut : 3.
+  `CompanyTemplate.defaultWorkflowId` reste `null` (relier un modèle d'entreprise à un workflow
+  relève de #75).
+- **Persistance** : migration `0010_workflows` (table `workflows`, `company_id NOT NULL` en clé
+  étrangère `RESTRICT`, index sur `company_id`, `CHECK (max_loops BETWEEN 1 AND 10)`). **Étapes en
+  `jsonb`** plutôt qu'une table d'étapes : elles ne sont jamais lues ni écrites une à une, les invariants
+  (suites, accessibilité, boucles) portent sur l'ensemble et sont vérifiés par le domaine, et une
+  table d'étapes imposerait de réécrire toutes les lignes et les références de suites à chaque
+  modification. `WorkflowRepository` (`get`, `getForUpdate`, `list`, `save`, `delete`) fait partie de
+  `OrganisationTransaction` : filtré par `company_id`, upsert qui n'écrase jamais la ligne d'une autre
+  entreprise (contrats mémoire, PGlite, Postgres).
+- **Cas d'usage** : `ListWorkflows` (défauts puis personnels), `GetWorkflow`, `CreateWorkflow`,
+  `UpdateWorkflow` (champs partiels, ensemble revalidé), `DeleteWorkflow`, `DuplicateWorkflow`.
+- **HTTP** (tous via `handle()`, dans la matrice d'isolation) :
+
+| Méthode et chemin                                 | Corps                                                                                  | Succès                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------- |
+| `GET /api/workflows`                              | —                                                                                      | 200 `{ workflows }`             |
+| `POST /api/workflows` (classe `creation`)         | `{ name, steps, startStepId, description?, maxLoops? }` (422 si incohérent)            | 201 `{ workflow }` + `Location` |
+| `GET /api/workflows/{id}`                         | —                                                                                      | 200 `{ workflow }`              |
+| `PATCH /api/workflows/{id}`                       | sous-ensemble de `{ name, description, steps, startStepId, maxLoops }` ; 409 si défaut | 200 `{ workflow }`              |
+| `DELETE /api/workflows/{id}`                      | — ; 409 `workflow_builtin` si défaut                                                   | 204                             |
+| `POST /api/workflows/{id}/duplicate` (`creation`) | `{ name? }`                                                                            | 201 `{ workflow }` + `Location` |
+
+`{id}` est un UUID ou l'identifiant d'un workflow par défaut ; autre chose : 404. Le schéma zod ne
+vérifie que la **forme** (étape `work` avec `next`, `check` avec `onOk` et `onKo`, clé en trop : 400) ;
+les règles métier restent au domaine (422 avec `field`, par exemple `steps.2.next`).
+
+- **Navigateur** : port `WorkflowApi` (`application/workflow-api.ts`), adapter `HttpWorkflowApi` et faux
+  `FakeWorkflowApi` (mêmes règles que le serveur) ; aucune interface (l'éditeur est #74).
 
 ### Découpage
 

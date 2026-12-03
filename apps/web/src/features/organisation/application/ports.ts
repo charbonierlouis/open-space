@@ -5,6 +5,7 @@ import type { Company } from "../domain/company";
 import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
 import type { Task, TaskStatus } from "../domain/task";
+import type { Workflow } from "../domain/workflow";
 
 /**
  * Stockage cloisonné par entreprise : `forCompany` renvoie l'unité de travail d'UNE entreprise.
@@ -59,6 +60,7 @@ export interface OrganisationTransaction {
   offices: OfficeRepository;
   agents: AgentRepository;
   customProfiles: CustomProfileRepository;
+  workflows: WorkflowRepository;
   tasks: TaskRepository;
   activity: ActivityLogRepository;
 }
@@ -126,6 +128,21 @@ export interface CustomProfileRepository {
   /** Ordre de création. */
   list(): Promise<CustomProfile[]>;
   save(profile: CustomProfile): Promise<void>;
+}
+
+/**
+ * Workflows personnels de l'entreprise (#71). Les workflows par défaut vivent dans le code
+ * (`default-workflows.ts`), jamais en base.
+ */
+export interface WorkflowRepository {
+  get(id: Id): Promise<Workflow | null>;
+  /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
+  getForUpdate(id: Id): Promise<Workflow | null>;
+  /** Ordre de création. */
+  list(): Promise<Workflow[]>;
+  /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
+  save(workflow: Workflow): Promise<void>;
+  delete(id: Id): Promise<void>;
 }
 
 export interface TaskFilter {

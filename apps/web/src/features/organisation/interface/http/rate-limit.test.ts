@@ -134,6 +134,75 @@ describe("429 au-delà de la limite", () => {
   });
 });
 
+describe("créer ou dupliquer un workflow consomme le budget des créations", () => {
+  const workflowBody = {
+    name: "W",
+    description: "",
+    startStepId: "a",
+    maxLoops: 3,
+    steps: [
+      {
+        id: "a",
+        type: "work",
+        title: "Écrire",
+        instructions: "Écris.",
+        role: "developer",
+        next: { kind: "end" },
+      },
+    ],
+  };
+
+  it("la clé du compteur est « creation » pour la création et la duplication, « standard » pour le reste", async () => {
+    const hits: string[] = [];
+    const limiter: RateLimiter = {
+      hit: async (key) => {
+        hits.push(key);
+        return { allowed: true, remaining: 1 };
+      },
+    };
+    const world = createHttpWorld({ rateLimiter: limiter });
+    world.currentUser.signIn("user-x");
+    await handlers.createWorkflow(call("/api/workflows", "POST", workflowBody), world.deps);
+    await handlers.duplicateWorkflow(
+      call("/api/workflows/dev-reviewed/duplicate", "POST", {}),
+      world.deps,
+      { workflowId: "dev-reviewed" },
+    );
+    await handlers.listWorkflows(call("/api/workflows"), world.deps);
+    await handlers.updateWorkflow(call("/api/workflows/x", "PATCH", { name: "X" }), world.deps, {
+      workflowId: "dev-reviewed",
+    });
+    await handlers.deleteWorkflow(call("/api/workflows/x", "DELETE"), world.deps, {
+      workflowId: "dev-reviewed",
+    });
+    expect(hits).toEqual([
+      "creation:user-x",
+      "creation:user-x",
+      "standard:user-x",
+      "standard:user-x",
+      "standard:user-x",
+    ]);
+  });
+
+  it("429 au-delà de la limite des créations, lectures épargnées", async () => {
+    const world = createHttpWorld({ clock: new FakeClock(125_000) });
+    for (let i = 0; i < RATE_LIMITS.creation.limit; i += 1) {
+      const response = await handlers.duplicateWorkflow(
+        call("/api/workflows/dev-reviewed/duplicate", "POST", {}),
+        world.deps,
+        { workflowId: "dev-reviewed" },
+      );
+      expect(response.status, `duplication ${i}`).toBe(201);
+    }
+    const refused = await handlers.createWorkflow(
+      call("/api/workflows", "POST", workflowBody),
+      world.deps,
+    );
+    expect(refused.status).toBe(429);
+    expect((await handlers.listWorkflows(call("/api/workflows"), world.deps)).status).toBe(200);
+  });
+});
+
 describe("ce qui ne consomme pas de budget", () => {
   it("une requête sans session répond 401 sans toucher au limiteur", async () => {
     const hits: string[] = [];

@@ -1,7 +1,9 @@
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { Office } from "@/features/organisation/domain/office";
+import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Task } from "@/features/organisation/domain/task";
+import type { Workflow } from "@/features/organisation/domain/workflow";
 
 /** Entités de test valides (littéraux : les tests de dépôts ne passent pas par les fabriques). */
 export const officeFixture = (override: Partial<Office> = {}): Office => ({
@@ -49,6 +51,58 @@ export const taskFixture = (override: Partial<Task> = {}): Task => ({
   reviewedResult: null,
   reviewedResultTruncated: false,
   ceoDecision: null,
+  createdAt: 1,
+  updatedAt: 1,
+  ...override,
+});
+
+export const customProfileFixture = (override: Partial<CustomProfile> = {}): CustomProfile => ({
+  id: "profile-1",
+  name: "Léa",
+  jobTitle: "Relectrice",
+  instructions: "Tu relis.",
+  capabilities: ["read"],
+  speed: "fast",
+  color: "#3b82f6",
+  createdAt: 1,
+  ...override,
+});
+
+/** Workflow personnel valide : écrire, puis relire (si ce n'est pas bon, corriger puis relire). */
+export const workflowFixture = (override: Partial<Workflow> = {}): Workflow => ({
+  id: "workflow-1",
+  origin: "custom",
+  name: "Mon workflow",
+  description: "Écrire puis relire.",
+  startStepId: "write",
+  maxLoops: 3,
+  steps: [
+    {
+      id: "write",
+      type: "work",
+      title: "Écrire",
+      instructions: "Écris la fonctionnalité.",
+      role: "developer",
+      next: { kind: "step", stepId: "review" },
+    },
+    {
+      id: "review",
+      type: "check",
+      title: "Relire",
+      instructions: "Relis le code.",
+      role: "reviewer",
+      onOk: { kind: "end" },
+      onKo: { kind: "step", stepId: "fix" },
+    },
+    {
+      id: "fix",
+      type: "work",
+      title: "Corriger",
+      instructions: "Corrige selon la relecture.",
+      role: "developer",
+      next: { kind: "step", stepId: "review" },
+    },
+  ],
   createdAt: 1,
   updatedAt: 1,
   ...override,

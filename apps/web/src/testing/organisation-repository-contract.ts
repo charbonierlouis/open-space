@@ -9,11 +9,13 @@ import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
+import type { Workflow } from "@/features/organisation/domain/workflow";
 import {
   activityFixture as baseActivityFixture,
   agentFixture as baseAgentFixture,
   officeFixture as baseOfficeFixture,
   taskFixture as baseTaskFixture,
+  workflowFixture as baseWorkflowFixture,
 } from "./organisation-fixtures";
 
 /**
@@ -41,6 +43,8 @@ const taskFixture = (override: Partial<Task> = {}): Task =>
     agentId: uid("agent-1"),
     ...override,
   });
+const workflowFixture = (override: Partial<Workflow> = {}): Workflow =>
+  baseWorkflowFixture({ id: uid("workflow-1"), ...override });
 const activityFixture = (override: Partial<ActivityEntry> = {}): ActivityEntry =>
   baseActivityFixture({ id: uid("entry-1"), ...override });
 
@@ -489,6 +493,51 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
       });
     });
 
+    describe("workflows (#71)", () => {
+      it("enregistre et relit un workflow (étapes, suites et limite de tours compris)", async () => {
+        const uow = await create();
+        await uow.run((tx) => tx.workflows.save(workflowFixture()));
+        const stored = await uow.run((tx) => tx.workflows.get(uid("workflow-1")));
+        expect(stored).toEqual(workflowFixture());
+        expect(await uow.run((tx) => tx.workflows.getForUpdate(uid("workflow-1")))).toEqual(
+          workflowFixture(),
+        );
+      });
+
+      it("renvoie null pour un workflow inconnu", async () => {
+        const uow = await create();
+        expect(await uow.run((tx) => tx.workflows.get(uid("workflow-x")))).toBeNull();
+        expect(await uow.run((tx) => tx.workflows.getForUpdate(uid("workflow-x")))).toBeNull();
+      });
+
+      it("met à jour un workflow existant (même identifiant)", async () => {
+        const uow = await create();
+        await uow.run((tx) => tx.workflows.save(workflowFixture()));
+        await uow.run((tx) =>
+          tx.workflows.save(workflowFixture({ name: "Renommé", maxLoops: 7, updatedAt: 9 })),
+        );
+        const listed = await uow.run((tx) => tx.workflows.list());
+        expect(listed).toHaveLength(1);
+        expect(listed[0]).toMatchObject({ name: "Renommé", maxLoops: 7, updatedAt: 9 });
+      });
+
+      it("liste dans l'ordre de création, puis supprime", async () => {
+        const uow = await create();
+        await uow.run(async (tx) => {
+          await tx.workflows.save(workflowFixture({ id: uid("workflow-b"), createdAt: 2 }));
+          await tx.workflows.save(workflowFixture({ id: uid("workflow-a"), createdAt: 1 }));
+        });
+        expect((await uow.run((tx) => tx.workflows.list())).map((w) => w.id)).toEqual([
+          uid("workflow-a"),
+          uid("workflow-b"),
+        ]);
+        await uow.run((tx) => tx.workflows.delete(uid("workflow-a")));
+        expect((await uow.run((tx) => tx.workflows.list())).map((w) => w.id)).toEqual([
+          uid("workflow-b"),
+        ]);
+      });
+    });
+
     describe("suppressions et clés étrangères", () => {
       it("supprimer un agent met à null l'agentId de ses tâches (elles survivent)", async () => {
         const uow = await create();
@@ -659,6 +708,7 @@ export function describeCompanyIsolationContract(
           color: "#3b82f6",
           createdAt: 1,
         });
+        await tx.workflows.save(workflowFixture());
         await tx.activity.append(
           activityFixture({ officeId: uid("office-1"), taskId: uid("task-1") }),
         );
@@ -710,9 +760,19 @@ export function describeCompanyIsolationContract(
       });
     });
 
+    it("B ne voit aucun workflow de A (get, getForUpdate, list)", async () => {
+      const { b } = await populated();
+      await b.run(async ({ workflows }) => {
+        expect(await workflows.get(uid("workflow-1"))).toBeNull();
+        expect(await workflows.getForUpdate(uid("workflow-1"))).toBeNull();
+        expect(await workflows.list()).toEqual([]);
+      });
+    });
+
     it("B ne peut ni supprimer ni écraser les données de A", async () => {
       const { a, b } = await populated();
       await b.run(async (tx) => {
+        await tx.workflows.delete(uid("workflow-1"));
         await tx.tasks.delete(uid("task-1"));
         await tx.agents.delete(uid("agent-1"));
         await tx.offices.delete(uid("office-1"));
@@ -729,6 +789,7 @@ export function describeCompanyIsolationContract(
         expect(await tx.agents.get(uid("agent-1"))).not.toBeNull();
         expect((await tx.tasks.get(uid("task-1")))?.title).not.toBe("Piratée");
         expect(await tx.tasks.get(uid("task-1"))).not.toBeNull();
+        expect(await tx.workflows.get(uid("workflow-1"))).toEqual(workflowFixture());
         expect(await tx.activity.list({ limit: 10 })).toHaveLength(1);
       });
     });
@@ -740,6 +801,7 @@ export function describeCompanyIsolationContract(
         expect(await tx.agents.list()).toEqual([agentFixture()]);
         expect(await tx.tasks.list()).toEqual([taskFixture()]);
         expect(await tx.customProfiles.list()).toHaveLength(1);
+        expect(await tx.workflows.list()).toEqual([workflowFixture()]);
         expect(await tx.activity.list({ limit: 10 })).toHaveLength(1);
       });
     });
@@ -794,6 +856,7 @@ export function describeCrossCompanyIdCollisionContract(
         await tx.agents.save(agentFixture());
         await tx.tasks.save(taskFixture());
         await tx.customProfiles.save(profileFixture());
+        await tx.workflows.save(workflowFixture());
       });
       return { a, b };
     }
@@ -836,6 +899,13 @@ export function describeCrossCompanyIdCollisionContract(
     it("lève une erreur explicite pour un profil d'une autre entreprise", async () => {
       const { b } = await populated();
       await expect(b.run((tx) => tx.customProfiles.save(profileFixture()))).rejects.toThrow(
+        /autre entreprise/,
+      );
+    });
+
+    it("lève une erreur explicite pour un workflow d'une autre entreprise", async () => {
+      const { b } = await populated();
+      await expect(b.run((tx) => tx.workflows.save(workflowFixture()))).rejects.toThrow(
         /autre entreprise/,
       );
     });

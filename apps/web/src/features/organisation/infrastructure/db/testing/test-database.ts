@@ -14,6 +14,7 @@ export const TABLES = [
   "tasks",
   "agents",
   "custom_profiles",
+  "workflows",
   "offices",
   "companies",
   "rate_limit_windows",

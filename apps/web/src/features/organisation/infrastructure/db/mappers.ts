@@ -6,7 +6,16 @@ import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
-import type { activityEntries, agents, companies, customProfiles, offices, tasks } from "./schema";
+import type {
+  activityEntries,
+  agents,
+  companies,
+  customProfiles,
+  offices,
+  tasks,
+  workflows,
+} from "./schema";
+import type { Workflow } from "../../domain/workflow";
 
 // Ligne ⇄ entité : les horodatages passent de `Date` (timestamptz) aux ms epoch du domaine.
 
@@ -145,6 +154,30 @@ export const fromCustomProfile = (profile: CustomProfile): Row<typeof customProf
   ...profile,
   capabilities: [...profile.capabilities],
   createdAt: date(profile.createdAt),
+});
+
+export const toWorkflow = (row: Row<typeof workflows>): Workflow => ({
+  id: row.id,
+  origin: "custom",
+  name: row.name,
+  description: row.description,
+  startStepId: row.startStepId,
+  maxLoops: row.maxLoops,
+  steps: row.steps,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+/** Seuls les workflows personnels sont stockés : `origin` n'a pas de colonne. */
+export const fromWorkflow = (workflow: Workflow): Row<typeof workflows> => ({
+  id: workflow.id,
+  name: workflow.name,
+  description: workflow.description,
+  startStepId: workflow.startStepId,
+  maxLoops: workflow.maxLoops,
+  steps: structuredClone(workflow.steps) as Row<typeof workflows>["steps"],
+  createdAt: date(workflow.createdAt),
+  updatedAt: date(workflow.updatedAt),
 });
 
 export const toCompany = (row: Row<typeof companies> & { companyId?: never }): Company => ({
