@@ -339,15 +339,40 @@ describe("accès aux outils d'un agent (#116)", () => {
 
   it("définit l'accès, et seul l'accès (horodatage mis à jour)", () => {
     const agent = hired();
-    expect(setAgentToolAccess(agent, { mode: "explicit", toolIds: ["a"] }, 20)).toEqual({
-      ok: true,
-      value: { ...agent, toolAccess: { mode: "explicit", toolIds: ["a"] }, updatedAt: 20 },
-    });
+    expect(setAgentToolAccess(agent, { mode: "explicit", toolIds: ["a"] }, ["a", "b"], 20)).toEqual(
+      {
+        ok: true,
+        value: { ...agent, toolAccess: { mode: "explicit", toolIds: ["a"] }, updatedAt: 20 },
+      },
+    );
   });
 
   it("le CEO n'a aucun outil : accès verrouillé", () => {
     const ceo = { ...agentFixture(), kind: "ceo" as const };
-    expect(setAgentToolAccess(ceo, { mode: "inherit" }, 2)).toMatchObject({
+    expect(setAgentToolAccess(ceo, { mode: "inherit" }, [], 2)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+  });
+
+  it("refuse une sélection hors de celle du bureau (422), nommant l'outil", () => {
+    const result = setAgentToolAccess(
+      hired(),
+      { mode: "explicit", toolIds: ["a", "c"] },
+      ["a"],
+      20,
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "toolIds" } });
+    expect(!result.ok && result.error.message).toContain("c");
+  });
+
+  it("inherit passe toujours, même si le niveau supérieur est vide", () => {
+    expect(setAgentToolAccess(hired(), { mode: "inherit" }, [], 20)).toMatchObject({ ok: true });
+  });
+
+  it("le refus du CEO (409) passe avant l'inclusion (422)", () => {
+    const ceo = { ...agentFixture(), kind: "ceo" as const };
+    expect(setAgentToolAccess(ceo, { mode: "explicit", toolIds: ["x"] }, [], 2)).toMatchObject({
       ok: false,
       error: { code: "ceo_locked" },
     });

@@ -166,7 +166,6 @@ describe("GET et POST /api/company/tools", () => {
     [{ ...docs, url: "http://docs.example.com/mcp" }, "url"],
     [{ ...github, command: "server --token=abc" }, "command"],
     [{ ...docs, name: "" }, "name"],
-    [{ ...docs, transport: "ws" }, "transport"],
     [{ ...docs, id: "Pas Un Slug" }, "id"],
   ])("422 avec le champ fautif : %j", async (body, field) => {
     const s = setup();
@@ -193,8 +192,10 @@ describe("GET et POST /api/company/tools", () => {
     expect(await s.listTools()).toEqual([]);
   });
 
-  it("400 si le corps n'est pas un objet valide (type inconnu, corps vide)", async () => {
+  it("400 si le corps n'est pas un objet valide (type ou transport inconnu, corps vide)", async () => {
     const s = setup();
+    expect((await s.addTool({ ...docs, transport: "ws" })).status).toBe(400);
+    expect((await s.addTool({ ...docs, kind: "skill" })).status).toBe(400);
     expect((await s.addTool({})).status).toBe(400);
     expect((await s.addTool({ ...docs, kind: 3 })).status).toBe(400);
   });

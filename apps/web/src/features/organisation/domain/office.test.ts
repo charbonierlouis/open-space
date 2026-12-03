@@ -282,7 +282,12 @@ describe("accès aux outils d'un bureau (#116)", () => {
 
   it("définit l'accès, et seul l'accès (horodatage mis à jour)", () => {
     const office = opened();
-    const result = setOfficeToolAccess(office, { mode: "explicit", toolIds: ["a"] }, 2000);
+    const result = setOfficeToolAccess(
+      office,
+      { mode: "explicit", toolIds: ["a"] },
+      ["a", "b"],
+      2000,
+    );
     expect(result).toEqual({
       ok: true,
       value: { ...office, toolAccess: { mode: "explicit", toolIds: ["a"] }, updatedAt: 2000 },
@@ -294,7 +299,7 @@ describe("accès aux outils d'un bureau (#116)", () => {
       ...opened(),
       toolAccess: { mode: "explicit", toolIds: ["a"] } as const,
     };
-    expect(setOfficeToolAccess(office, { mode: "inherit" }, 2000)).toMatchObject({
+    expect(setOfficeToolAccess(office, { mode: "inherit" }, [], 2000)).toMatchObject({
       ok: true,
       value: { toolAccess: { mode: "inherit" } },
     });
@@ -302,7 +307,29 @@ describe("accès aux outils d'un bureau (#116)", () => {
 
   it("le bureau du CEO n'a pas d'outils : accès verrouillé", () => {
     expect(
-      setOfficeToolAccess({ ...opened(), kind: "ceo" }, { mode: "inherit" }, 2000),
+      setOfficeToolAccess({ ...opened(), kind: "ceo" }, { mode: "inherit" }, [], 2000),
+    ).toMatchObject({ ok: false, error: { code: "ceo_office_locked" } });
+  });
+
+  it("refuse une sélection qui sort des outils de l'entreprise (422), nommant l'outil", () => {
+    const result = setOfficeToolAccess(
+      opened(),
+      { mode: "explicit", toolIds: ["a", "x"] },
+      ["a"],
+      2000,
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "toolIds" } });
+    expect(!result.ok && result.error.message).toContain("x");
+  });
+
+  it("le refus du CEO (409) passe avant l'inclusion (422)", () => {
+    expect(
+      setOfficeToolAccess(
+        { ...opened(), kind: "ceo" },
+        { mode: "explicit", toolIds: ["x"] },
+        [],
+        2000,
+      ),
     ).toMatchObject({ ok: false, error: { code: "ceo_office_locked" } });
   });
 });

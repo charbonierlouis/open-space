@@ -55,6 +55,14 @@ describe("identifiant stable d'un outil", () => {
     },
   );
 
+  it("réserve le slug « browser » au navigateur : un connecteur ou un plugin nommé « Browser » est refusé", () => {
+    expect(refusal({ ...stdio, name: "Browser" })).toMatchObject({ code: "invalid", field: "id" });
+    expect(refusal({ ...stdio, id: "browser" })).toMatchObject({ field: "id" });
+    expect(refusal({ kind: "plugin", name: "Browser", path: "plugins/b" })).toMatchObject({
+      field: "id",
+    });
+  });
+
   it("refuse un nom dont le slug est vide", () => {
     expect(refusal({ ...stdio, name: "???" })).toMatchObject({ code: "invalid", field: "id" });
   });
@@ -93,6 +101,45 @@ describe("connecteur stdio", () => {
   it("borne la longueur de la commande et refuse les retours à la ligne", () => {
     expect(refusal({ ...stdio, command: "x".repeat(301) })).toMatchObject({ field: "command" });
     expect(refusal({ ...stdio, command: "npx a\nrm -rf /" })).toMatchObject({ field: "command" });
+  });
+
+  it.each([
+    "npx server; rm -rf x",
+    "npx server | tee x",
+    "npx server & x",
+    "npx server && x",
+    "npx $HOME/server",
+    "npx `id`",
+    "npx server > out",
+    "npx server < in",
+    "npx server\nrm x",
+  ])("refuse un métacaractère de shell : %j", (command) => {
+    expect(refusal({ ...stdio, command })).toMatchObject({ code: "invalid", field: "command" });
+  });
+
+  it.each([
+    "npx -y tokenizer-mcp",
+    "npx -y @scope/server --tokenizer fast",
+    "uvx desk-tools --verbose",
+    "npx -y @modelcontextprotocol/server-github",
+  ])("accepte une commande sans secret (pas de faux positif) : %s", (command) => {
+    expect(created({ ...stdio, command }).command).toBe(command);
+  });
+
+  it.each([
+    "npx server ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+    "npx server gho_abcdefghijklmnopqrstuvwxyz0123456789",
+    "npx server github_pat_11ABCDEFG0abcdefghijkl",
+    "npx server sk-abcdefghijklmnop1234",
+    "npx server xoxb-1234-5678-abcdef",
+    "npx server xoxp-1234-5678-abcdef",
+    "npx server AKIAABCDEFGHIJKLMNOP",
+    "curl -H Authorization:xyz",
+    "server Authorization: abc",
+    "server Bearer abc123",
+    "server Basic dXNlcjpwYXNz",
+  ])("refuse un jeton connu ou un en-tête d'autorisation en argument : %s", (command) => {
+    expect(refusal({ ...stdio, command })).toMatchObject({ code: "invalid", field: "command" });
   });
 
   it.each([
@@ -155,6 +202,21 @@ describe("connecteur http ou sse", () => {
     },
   );
 
+  it.each(["#access_token=abc", "#section", "#x"])(
+    "refuse un fragment non vide %s (jeton de redirection OAuth)",
+    (fragment) => {
+      expect(refusal({ ...http, url: `https://docs.example.com/mcp${fragment}` })).toMatchObject({
+        field: "url",
+      });
+    },
+  );
+
+  it("accepte une URL sans fragment ; un secret dans le chemin reste indétectable (limite assumée)", () => {
+    expect(created({ ...http, url: "https://docs.example.com/mcp" }).url).toBe(
+      "https://docs.example.com/mcp",
+    );
+  });
+
   it("accepte une query string anodine", () => {
     expect(created({ ...http, url: "https://docs.example.com/mcp?lang=fr" }).url).toBe(
       "https://docs.example.com/mcp?lang=fr",
@@ -189,6 +251,25 @@ describe("plugin local", () => {
     expect(refusal({ ...plugin, path: " " })).toMatchObject({ field: "path" });
     expect(refusal({ ...plugin, path: "x".repeat(301) })).toMatchObject({ field: "path" });
     expect(refusal({ ...plugin, path: "a\nb" })).toMatchObject({ field: "path" });
+  });
+
+  it.each([
+    "../hors",
+    "plugins/../../hors",
+    "a/..",
+    "..",
+    "/usr/lib/plugin",
+    "\\\\srv\\p",
+    "C:\\p",
+    "~/p",
+  ])("refuse un chemin qui sort du dossier des plugins ou n'est pas relatif : %s", (path) => {
+    expect(refusal({ ...plugin, path })).toMatchObject({ code: "invalid", field: "path" });
+  });
+
+  it("accepte un chemin relatif sans « .. » (un nom de dossier contenant deux points reste permis)", () => {
+    expect(created({ ...plugin, path: "plugins/mon..plugin/v1" }).path).toBe(
+      "plugins/mon..plugin/v1",
+    );
   });
 
   it("refuse transport, URL et commande", () => {

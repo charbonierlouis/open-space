@@ -250,6 +250,36 @@ describe("SetOfficeToolAccess", () => {
     expect(world.uow.snapshot().agents[0]?.toolAccess).toEqual(explicit("a"));
   });
 
+  it("ignore un agent parti du bureau entre la lecture et son verrou", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      tools: [A, B],
+      offices: [officeFixture(), second()],
+      agents: [agentFixture({ toolAccess: explicit("a", "b") })],
+    });
+    // Le déplacement s'intercale : la liste initiale voit l'agent dans office-1, le verrou le voit dans office-2.
+    const racing: OrganisationUnitOfWork = {
+      run: (work) =>
+        world.uow.run((tx) =>
+          work({
+            ...tx,
+            agents: {
+              ...tx.agents,
+              getForUpdate: async (id) => {
+                const agent = await tx.agents.getForUpdate(id);
+                return agent && { ...agent, officeId: "office-2" };
+              },
+            },
+          }),
+        ),
+    };
+    await new SetOfficeToolAccess(racing, world.clock).execute("office-1", {
+      mode: "explicit",
+      toolIds: ["a"],
+    });
+    expect(world.uow.snapshot().agents[0]?.toolAccess).toEqual(explicit("a", "b"));
+  });
+
   it("pose les verrous dans l'ordre : outils, bureau, agents touchés", async () => {
     const world = createOrganisationWorld();
     await world.put({
