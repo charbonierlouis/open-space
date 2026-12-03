@@ -745,6 +745,7 @@ const taskDto = {
   feedback: "Plus court.",
   reviewedResult: "avant",
   reviewedResultTruncated: true,
+  ceoDecision: null,
   createdAt: 10,
   updatedAt: 20,
   extra: "ignoré",
@@ -763,6 +764,7 @@ const taskEntity = {
   feedback: "Plus court.",
   reviewedResult: "avant",
   reviewedResultTruncated: true,
+  ceoDecision: null,
   createdAt: 10,
   updatedAt: 20,
 };
@@ -814,8 +816,31 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
     expect(result.ok && result.value.tasks.map((task) => task.failure)).toEqual(failures);
   });
 
+  it("lit la décision du CEO d'une tâche (consigne reformulée absente = null)", async () => {
+    const ceoDecision = {
+      agentId: agentDto.id,
+      reason: "Elle connaît le front.",
+      reformulatedPrompt: "Corrige.",
+      decidedAt: 7,
+    };
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        tasks: [{ ...taskDto, ceoDecision }],
+        nextOffset: null,
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(result.ok && result.value.tasks[0]?.ceoDecision).toEqual(ceoDecision);
+  });
+
   it.each([
     ["statut inconnu", { ...taskDto, status: "bizarre" }],
+    ["décision du CEO absente", { ...taskDto, ceoDecision: undefined }],
+    ["décision du CEO malformée", { ...taskDto, ceoDecision: { agentId: 3 } }],
+    [
+      "décision du CEO sans justification",
+      { ...taskDto, ceoDecision: { agentId: "a", reformulatedPrompt: null, decidedAt: 1 } },
+    ],
     ["retour absent", { ...taskDto, feedback: undefined }],
     ["résultat relu absent", { ...taskDto, reviewedResult: undefined }],
     ["résultat relu d'un mauvais type", { ...taskDto, reviewedResult: 3 }],

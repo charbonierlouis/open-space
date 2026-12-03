@@ -64,9 +64,20 @@ describe("DTO JSON", () => {
       feedback: null,
       reviewedResult: null,
       reviewedResultTruncated: false,
+      ceoDecision: null,
       createdAt: 1,
       updatedAt: 1,
     });
+  });
+
+  it("expose la décision du CEO (justification, consigne reformulée, date)", () => {
+    const ceoDecision = {
+      agentId: "agent-1",
+      reason: "Elle connaît le front.",
+      reformulatedPrompt: null,
+      decidedAt: 5,
+    };
+    expect(taskDto(taskFixture({ ceoDecision }))).toMatchObject({ ceoDecision });
   });
 
   it("expose le résultat relu et sa troncature", () => {

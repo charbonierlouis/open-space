@@ -339,6 +339,29 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("conserve la décision du CEO (justification, consigne, date), l'efface avec null", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          const ceoDecision = {
+            agentId: uid("agent-1"),
+            reason: "Elle connaît le front.",
+            reformulatedPrompt: "Corrige le bouton.",
+            decidedAt: 42,
+          };
+          const task = taskFixture({ ceoDecision });
+          await tasks.save(task);
+          expect(await tasks.get(uid("task-1"))).toEqual(task);
+          await tasks.save({ ...task, ceoDecision: { ...ceoDecision, reformulatedPrompt: null } });
+          expect(await tasks.get(uid("task-1"))).toMatchObject({
+            ceoDecision: { reformulatedPrompt: null },
+          });
+          await tasks.save({ ...task, ceoDecision: null });
+          expect(await tasks.get(uid("task-1"))).toMatchObject({ ceoDecision: null });
+        });
+      });
+
       it("conserve la tentative (identifiant et date), l'efface avec null", async () => {
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {

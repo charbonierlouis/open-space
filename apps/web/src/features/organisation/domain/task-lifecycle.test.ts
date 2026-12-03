@@ -30,6 +30,7 @@ const task = (override: Partial<Task> = {}): Task => ({
   feedback: null,
   reviewedResult: null,
   reviewedResultTruncated: false,
+  ceoDecision: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,
