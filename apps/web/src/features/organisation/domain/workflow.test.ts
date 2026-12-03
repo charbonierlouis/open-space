@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workflowFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture } from "../../../testing/organisation-fixtures";
 import {
   MAX_STEP_INSTRUCTIONS_LENGTH,
   MAX_STEP_TITLE_LENGTH,
@@ -8,13 +9,15 @@ import {
   createWorkflow,
   duplicateWorkflow,
   ensureWorkflowDeletable,
+  stepsToRepair,
+  workflowAgentChecker,
   reviseWorkflow,
   type WorkflowDraft,
   type WorkflowStep,
 } from "./workflow";
 
 const creation = { id: "w1", now: 5 };
-const isRole = (role: string) => ["developer", "reviewer", "qa"].includes(role);
+const isAgent = (agentId: string) => ["agent-1", "agent-2"].includes(agentId);
 
 const draftOf = ({ name, description, steps, startStepId, maxLoops }: WorkflowDraft) => ({
   name,
@@ -31,13 +34,13 @@ const step = (id: string, next: string | null, over: Partial<WorkflowStep> = {})
     type: "work",
     title: `Étape ${id}`,
     instructions: "Fais le travail.",
-    role: "developer",
+    agentId: "agent-1",
     next: next === null ? { kind: "end" } : { kind: "step", stepId: next },
     ...over,
   }) as WorkflowStep;
 
 const create = (change: Partial<WorkflowDraft>) =>
-  createWorkflow(creation, { ...valid, ...change }, isRole);
+  createWorkflow(creation, { ...valid, ...change }, isAgent);
 
 describe("createWorkflow : un workflow cohérent", () => {
   it("crée un workflow personnel avec identifiant et dates, textes rognés", () => {
@@ -185,9 +188,20 @@ describe("createWorkflow : refus avec un message clair", () => {
     );
   });
 
-  it("rôle inconnu", () => {
-    const steps = [step("a", null, { role: "magicien" })];
-    refused({ steps, startStepId: "a" }, "steps.0.role", /rôle/i);
+  it("étape sans agent : à choisir, sur l'étape", () => {
+    refused(
+      { steps: [step("a", null, { agentId: null })], startStepId: "a" },
+      "steps.0.agentId",
+      /choisissez l'agent/i,
+    );
+  });
+
+  it("agent renvoyé (inconnu de l'entreprise) : sur l'étape", () => {
+    refused(
+      { steps: [step("a", null, { agentId: "parti" })], startStepId: "a" },
+      "steps.0.agentId",
+      /Agent renvoyé : choisissez-en un autre/,
+    );
   });
 
   it("type d'étape inconnu", () => {
@@ -213,7 +227,7 @@ describe("reviseWorkflow", () => {
   const stored = workflowFixture();
 
   it("applique les changements, garde l'identité et la date de création", () => {
-    const result = reviseWorkflow(stored, { name: "Renommé", maxLoops: 5 }, 9, isRole);
+    const result = reviseWorkflow(stored, { name: "Renommé", maxLoops: 5 }, 9, isAgent);
     expect(result).toMatchObject({
       ok: true,
       value: { id: "workflow-1", name: "Renommé", maxLoops: 5, createdAt: 1, updatedAt: 9 },
@@ -223,13 +237,13 @@ describe("reviseWorkflow", () => {
 
   it("revalide l'ensemble : une suite cassée est refusée", () => {
     const steps = [step("a", "fantome")];
-    const result = reviseWorkflow(stored, { steps, startStepId: "a" }, 9, isRole);
+    const result = reviseWorkflow(stored, { steps, startStepId: "a" }, 9, isAgent);
     expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "steps.0.next" } });
   });
 
   it("refuse de modifier un workflow par défaut (409 workflow_builtin)", () => {
     const builtin = workflowFixture({ origin: "builtin" });
-    expect(reviseWorkflow(builtin, { name: "X" }, 9, isRole)).toMatchObject({
+    expect(reviseWorkflow(builtin, { name: "X" }, 9, isAgent)).toMatchObject({
       ok: false,
       error: { code: "workflow_builtin", message: expect.stringMatching(/dupliquez/i) },
     });
@@ -264,7 +278,7 @@ describe("duplicateWorkflow", () => {
     });
     expect(copy.steps).toEqual(builtin.steps);
     expect(copy.steps).not.toBe(builtin.steps);
-    expect(reviseWorkflow(copy, { name: "Mien" }, 8, isRole).ok).toBe(true);
+    expect(reviseWorkflow(copy, { name: "Mien" }, 8, isAgent).ok).toBe(true);
   });
 
   it("accepte un nom choisi (rogné) et tronque le nom par défaut à 80 caractères", () => {
@@ -272,5 +286,43 @@ describe("duplicateWorkflow", () => {
     expect(duplicateWorkflow(source, { id: "w2", now: 7 }, "  Mien ").name).toBe("Mien");
     const long = workflowFixture({ name: "x".repeat(80) });
     expect(duplicateWorkflow(long, { id: "w2", now: 7 }).name).toHaveLength(80);
+  });
+});
+
+describe("workflowAgentChecker : l'agent existe dans l'entreprise", () => {
+  const agents = [agentFixture({ id: "dev" }), agentFixture({ id: "boss", kind: "ceo" })];
+  const check = workflowAgentChecker(agents);
+
+  it("accepte un agent embauché", () => {
+    expect(check("dev")).toBe(true);
+  });
+
+  it("refuse un agent inconnu et le CEO (il ne tient pas d'étape)", () => {
+    expect(check("parti")).toBe(false);
+    expect(check("boss")).toBe(false);
+  });
+});
+
+describe("stepsToRepair : les étapes dont l'agent est renvoyé ou à choisir (calcul, rien de stocké)", () => {
+  const stored = workflowFixture();
+
+  it("aucune quand chaque étape a un agent de l'entreprise", () => {
+    expect(stepsToRepair(stored, () => true)).toEqual([]);
+  });
+
+  it("l'étape dont l'agent n'existe plus est à réparer (workflow conservé)", () => {
+    const only = (id: string) => id === "agent-1";
+    const steps = stored.steps.map((s, i) => (i === 1 ? { ...s, agentId: "parti" } : s));
+    expect(stepsToRepair({ ...stored, steps }, only)).toEqual([1]);
+  });
+
+  it("une étape sans agent (ancien workflow à rôle) est à réparer", () => {
+    const steps = stored.steps.map((s) => ({ ...s, agentId: null }));
+    expect(stepsToRepair({ ...stored, steps }, () => true)).toEqual([0, 1, 2]);
+  });
+
+  it("un workflow par défaut est générique : jamais « à réparer »", () => {
+    const steps = stored.steps.map((s) => ({ ...s, agentId: null }));
+    expect(stepsToRepair({ ...stored, origin: "builtin", steps }, () => true)).toEqual([]);
   });
 });

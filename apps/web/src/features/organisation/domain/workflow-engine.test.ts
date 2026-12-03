@@ -22,12 +22,18 @@ const agents = [
   agentFixture({ id: "agent-sec", officeId: "office-rev" }),
   agentFixture({ id: "agent-qa", officeId: "office-qa" }),
 ];
-const ASSIGNMENTS = {
-  developer: "agent-dev",
-  reviewer: "agent-rev",
-  "security-reviewer": "agent-sec",
-  "qa-tester": "agent-qa",
+/** Agent de chaque étape des workflows par défaut (les autres étapes sont tenues par le développeur). */
+const AGENT_OF: Record<string, string> = {
+  review: "agent-rev",
+  security: "agent-sec",
+  qa: "agent-qa",
 };
+/** Workflow de l'entreprise bâti sur un workflow par défaut : chaque étape désigne un agent. */
+const assigned = (workflow: Workflow): Workflow => ({
+  ...workflow,
+  origin: "custom",
+  steps: workflow.steps.map((step) => ({ ...step, agentId: AGENT_OF[step.id] ?? "agent-dev" })),
+});
 const USAGE = {
   inputTokens: 1,
   outputTokens: 1,
@@ -47,13 +53,7 @@ function world(workflow: Workflow = findDefaultWorkflow("dev-reviewed-tested") a
     { id: "run-1", now: 1 },
     {
       taskId: base.id,
-      workflow,
-      assignments: Object.fromEntries(
-        [...new Set(workflow.steps.map((s) => s.role))].map((role) => [
-          role,
-          ASSIGNMENTS[role as keyof typeof ASSIGNMENTS],
-        ]),
-      ),
+      workflow: assigned(workflow),
       agents,
     },
   );

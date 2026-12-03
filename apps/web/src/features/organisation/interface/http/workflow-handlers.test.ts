@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import { workflowFixture } from "../../../../testing/organisation-fixtures";
+import { agentFixture, workflowFixture } from "../../../../testing/organisation-fixtures";
 import type { IdGenerator } from "../../application/ports";
 import { DEFAULT_WORKFLOWS } from "../../domain/default-workflows";
 import * as handlers from "./handlers";
@@ -29,12 +29,23 @@ const call = (method: string, path: string, body?: unknown) =>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 
-const { name, description, steps, startStepId, maxLoops } = workflowFixture();
+const AGENT = "10000000-0000-4000-8000-000000000101";
+const { name, description, steps: fixtureSteps, startStepId, maxLoops } = workflowFixture();
+// Chaque étape désigne un agent de l'entreprise (un UUID : celui de l'agent embauché).
+const steps = fixtureSteps.map((step) => ({ ...step, agentId: AGENT }));
 const body = { name, description, steps, startStepId, maxLoops };
 
 const world = () => createHttpWorld({ ids: new UuidSequence() });
 
+const seeded = new WeakSet<object>();
+async function seedAgent(w: ReturnType<typeof world>) {
+  if (seeded.has(w)) return;
+  seeded.add(w);
+  await w.uowFor().run((tx) => tx.agents.save(agentFixture({ id: AGENT, officeId: null })));
+}
+
 async function created(w: ReturnType<typeof world>, over: object = {}) {
+  await seedAgent(w);
   const response = await handlers.createWorkflow(
     call("POST", "/api/workflows", { ...body, ...over }),
     w.deps,
@@ -75,7 +86,7 @@ describe("GET /api/workflows", () => {
     );
   });
 
-  it("décrit chaque étape : titre, consignes, rôle, type et suites", async () => {
+  it("décrit chaque étape : titre, consignes, agent (nul pour un workflow par défaut), type et suites", async () => {
     const w = world();
     const { workflows } = await json(
       await handlers.listWorkflows(call("GET", "/api/workflows"), w.deps),
@@ -86,7 +97,7 @@ describe("GET /api/workflows", () => {
       type: "check",
       title: "Relecture du code",
       instructions: expect.any(String),
-      role: "reviewer",
+      agentId: null,
       onOk: { kind: "end" },
       onKo: { kind: "step", stepId: "fix" },
     });
@@ -107,6 +118,7 @@ describe("POST /api/workflows", () => {
 
   it("description et limite de tours facultatives (valeurs par défaut)", async () => {
     const w = world();
+    await seedAgent(w);
     const { description: _d, maxLoops: _m, ...minimal } = body;
     void _d;
     void _m;
@@ -130,7 +142,7 @@ describe("POST /api/workflows", () => {
       type: "work",
       title: `Étape ${id}`,
       instructions: "Travaille.",
-      role: "developer",
+      agentId: AGENT,
       next: next === null ? { kind: "end" } : { kind: "step", stepId: next },
     });
     for (const [steps, start, pattern] of [
@@ -276,10 +288,13 @@ describe("POST /api/workflows/:id/duplicate", () => {
       name: "Développement relu et testé (copie)",
       startStepId: "develop",
     });
+    // La copie est à compléter : aucun agent n'est choisi, l'enregistrer exige un agent par étape.
+    expect(workflow.steps.every((step: { agentId: unknown }) => step.agentId === null)).toBe(true);
     const edited = await handlers.updateWorkflow(call("PATCH", "/x", { name: "Mien" }), w.deps, {
       workflowId: workflow.id,
     });
-    expect(edited.status).toBe(200);
+    expect(edited.status).toBe(422);
+    expect((await json(edited)).error).toMatchObject({ field: "steps.0.agentId" });
   });
 
   it("accepte un nom choisi ; refuse un nom vide (422) et un inconnu (404)", async () => {

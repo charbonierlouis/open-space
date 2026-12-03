@@ -26,6 +26,14 @@ describe("FakeWorkflowApi : se comporte comme le serveur", () => {
     });
   });
 
+  it("refuse une étape dont l'agent n'existe pas dans l'entreprise (rejected, étape désignée)", async () => {
+    const api = new FakeWorkflowApi(null, ["agent-2"]);
+    expect(await api.create(draft)).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "invalid", field: "steps.0.agentId" },
+    });
+  });
+
   it("modifie et supprime un workflow personnel, refuse un workflow par défaut (workflow_builtin)", async () => {
     const api = new FakeWorkflowApi();
     const created = await api.create(draft);

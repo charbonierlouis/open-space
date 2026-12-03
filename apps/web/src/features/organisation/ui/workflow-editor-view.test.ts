@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import {
+  agentFixture,
+  officeFixture,
+  workflowFixture,
+} from "../../../testing/organisation-fixtures";
 import { findDefaultWorkflow } from "../domain/default-workflows";
 import {
   DEFAULT_MAX_LOOPS,
@@ -8,14 +13,16 @@ import {
   thenStep,
   type WorkflowStep,
 } from "../domain/workflow";
-import { workflowRoleChecker } from "../domain/workflow-role";
 import {
   addStep,
   canAddStep,
   canRemoveStep,
   focusAfterMove,
   focusAfterRemove,
-  applyTemplate,
+  agentChoices,
+  agentOptions,
+  agentProblem,
+  duplicateEditor,
   continuationChoice,
   continuationFields,
   continuationOptions,
@@ -24,21 +31,19 @@ import {
   locateError,
   moveStep,
   removeStep,
-  roleOptions,
   setContinuation,
   setMaxLoops,
   stepHeading,
-  templatesFor,
   toDraft,
   updateStep,
   validateEditor,
   type EditorForm,
 } from "./workflow-editor-view";
 
-const isRole = workflowRoleChecker([]);
+const isAgent = (agentId: string) => ["agent-1", "agent-2", "dev", "rev"].includes(agentId);
 
 const filled = (form: EditorForm, index: number, title: string): EditorForm =>
-  updateStep(form, index, { title, instructions: `Consignes de ${title}.` });
+  updateStep(form, index, { title, instructions: `Consignes de ${title}.`, agentId: "agent-1" });
 
 /** Un workflow valide à deux étapes : écrire, puis relire (si ce n'est pas bon, on réécrit). */
 function twoSteps(): EditorForm {
@@ -49,6 +54,7 @@ function twoSteps(): EditorForm {
   return setContinuation(form, 1, "onKo", "step-1");
 }
 
+const workflowFixtureOf = () => workflowFixture();
 const defaultWorkflow = (id: string) =>
   findDefaultWorkflow(id) as NonNullable<ReturnType<typeof findDefaultWorkflow>>;
 
@@ -71,12 +77,12 @@ describe("addStep : ajouter une étape de travail ou de contrôle", () => {
   it("ajoute une étape de travail (rôle développeur) à la fin, avec un identifiant libre", () => {
     const form = addStep(emptyEditor(), "work");
     expect(form.steps.map((step) => step.id)).toEqual(["step-1", "step-2"]);
-    expect(form.steps[1]).toMatchObject({ type: "work", role: "developer", next: END });
+    expect(form.steps[1]).toMatchObject({ type: "work", agentId: null, next: END });
   });
 
   it("ajoute une étape de contrôle (rôle relecteur) dont les deux suites sont « Terminer »", () => {
     const form = addStep(emptyEditor(), "check");
-    expect(form.steps[1]).toMatchObject({ type: "check", role: "reviewer", onOk: END, onKo: END });
+    expect(form.steps[1]).toMatchObject({ type: "check", agentId: null, onOk: END, onKo: END });
   });
 
   it("enchaîne : la suite « Terminer » de la dernière étape pointe sur la nouvelle", () => {
@@ -170,10 +176,14 @@ describe("moveStep : réordonner (Monter / Descendre)", () => {
 describe("updateStep, setContinuation, setMaxLoops", () => {
   it("change le titre, les consignes et le rôle d'une étape sans toucher aux autres", () => {
     const form = addStep(emptyEditor(), "work");
-    const after = updateStep(form, 0, { title: "Écrire", role: "writer", instructions: "Rédige." });
+    const after = updateStep(form, 0, {
+      title: "Écrire",
+      agentId: "agent-2",
+      instructions: "Rédige.",
+    });
     expect(after.steps[0]).toMatchObject({
       title: "Écrire",
-      role: "writer",
+      agentId: "agent-2",
       instructions: "Rédige.",
     });
     expect(after.steps[1]).toBe(form.steps[1]);
@@ -234,102 +244,110 @@ describe("libellés et choix des suites", () => {
   });
 });
 
-describe("modèles de consignes", () => {
-  it("propose des modèles par sorte d'étape", () => {
-    expect(templatesFor("work").map((template) => template.label)).toEqual([
-      "Développer",
-      "Rédiger",
-      "Corriger",
-    ]);
-    expect(templatesFor("check").map((template) => template.label)).toEqual([
-      "Relire le code",
-      "Tester",
-      "Relire le texte",
-      "Vérifier la sécurité",
-    ]);
-  });
+describe("agentOptions : les agents de l'entreprise proposés pour une étape", () => {
+  const agents = [
+    {
+      id: "dev",
+      name: "Ada",
+      jobTitle: "Développeuse",
+      officeName: "Siège",
+      kind: "agent" as const,
+    },
+    { id: "rev", name: "Léa", jobTitle: "Relectrice", officeName: null, kind: "agent" as const },
+    { id: "boss", name: "Cléo", jobTitle: "CEO", officeName: "Siège", kind: "ceo" as const },
+  ];
 
-  it("chaque modèle donne une étape acceptée par le domaine (rôle connu, textes dans les limites)", () => {
-    for (const type of ["work", "check"] as const) {
-      // Un workflow d'une seule étape du type voulu : on retire la première, de travail.
-      const single = removeStep(addStep(emptyEditor(), type), 0);
-      for (const template of templatesFor(type)) {
-        const form = { ...applyTemplate(single, 0, template.id), name: "Test" };
-        expect(validateEditor(form, isRole).error, template.id).toBeNull();
-      }
-    }
-  });
-
-  it("sur une étape vierge : remplit le titre, le rôle et les consignes", () => {
-    const form = applyTemplate(emptyEditor(), 0, "develop");
-    expect(form.steps[0]).toMatchObject({
-      title: "Développer",
-      role: "developer",
-      instructions: expect.stringContaining("code"),
+  it("liste nom, métier et bureau ; le CEO n'en tient pas", () => {
+    const options = agentOptions(agents);
+    expect(options.map((option) => option.value)).toEqual(["dev", "rev"]);
+    expect(options[0]).toEqual({
+      value: "dev",
+      label: "Ada · Développeuse · Siège",
+      disabled: false,
     });
   });
 
-  it("garde le titre déjà écrit", () => {
-    const form = applyTemplate(updateStep(emptyEditor(), 0, { title: "Mon titre" }), 0, "write");
-    expect(form.steps[0]).toMatchObject({ title: "Mon titre", role: "writer" });
-  });
-
-  it("ajoute au texte existant au lieu de l'écraser", () => {
-    const base = updateStep(emptyEditor(), 0, { instructions: "Mes consignes." });
-    const step = applyTemplate(base, 0, "develop").steps[0] as WorkflowStep;
-    expect(step.instructions.startsWith("Mes consignes.\n\n")).toBe(true);
-  });
-
-  it("un modèle de contrôle n'est pas appliqué à une étape de travail", () => {
-    const form = emptyEditor();
-    expect(applyTemplate(form, 0, "review-code")).toBe(form);
+  it("un agent sans bureau est signalé et non choisissable (le moteur le refuserait)", () => {
+    expect(agentOptions(agents)[1]).toEqual({
+      value: "rev",
+      label: "Léa · Relectrice · sans bureau (placez-la dans un bureau pour la choisir)",
+      disabled: true,
+    });
   });
 });
 
-describe("roleOptions : les rôles d'agent proposés", () => {
-  it("groupe les rôles courants, les métiers de la boutique et mes agents", () => {
-    const groups = roleOptions([{ id: "custom-1", label: "Marie, relectrice" }]);
-    expect(groups.map((group) => group.label)).toEqual([
-      "Rôles courants",
-      "Métiers de la boutique",
-      "Mes agents",
+describe("agentChoices : les agents de l'entreprise avec le nom de leur bureau", () => {
+  it("associe chaque agent à son bureau (nul sans bureau) et garde le CEO pour que la liste le filtre", () => {
+    const choices = agentChoices(
+      [
+        agentFixture({ id: "a", name: "Ada", role: "Développeuse", officeId: "o1" }),
+        agentFixture({ id: "b", name: "Léa", role: "Relectrice", officeId: null }),
+        agentFixture({ id: "c", name: "Cléo", role: "CEO", kind: "ceo", officeId: "o1" }),
+      ],
+      [officeFixture({ id: "o1", name: "Siège" })],
+    );
+    expect(choices).toEqual([
+      { id: "a", name: "Ada", jobTitle: "Développeuse", officeName: "Siège", kind: "agent" },
+      { id: "b", name: "Léa", jobTitle: "Relectrice", officeName: null, kind: "agent" },
+      { id: "c", name: "Cléo", jobTitle: "CEO", officeName: "Siège", kind: "ceo" },
     ]);
-    expect(groups[0]?.options).toEqual([
-      { value: "developer", label: "Développeur" },
-      { value: "writer", label: "Rédacteur" },
-    ]);
-    expect(groups[2]?.options).toEqual([{ value: "custom-1", label: "Marie, relectrice" }]);
+  });
+});
+
+describe("agentProblem : l'état de l'agent d'une étape, étape par étape", () => {
+  const step = (agentId: string | null) => ({ ...twoSteps().steps[0], agentId }) as WorkflowStep;
+
+  it("aucun problème quand l'agent existe", () => {
+    expect(agentProblem(step("agent-1"), isAgent)).toBeNull();
   });
 
-  it("sans agent personnel, pas de groupe « Mes agents »", () => {
-    expect(roleOptions([]).map((group) => group.label)).not.toContain("Mes agents");
+  it("agent renvoyé : « Agent renvoyé : choisissez-en un autre »", () => {
+    expect(agentProblem(step("parti"), isAgent)).toBe("Agent renvoyé : choisissez-en un autre");
   });
 
-  it("chaque rôle proposé est accepté par le domaine", () => {
-    const custom = [{ id: "custom-1", label: "Marie" }];
-    const accepts = workflowRoleChecker(custom);
-    const values = roleOptions(custom).flatMap((group) => group.options.map((o) => o.value));
-    expect(values.length).toBeGreaterThan(5);
-    expect(values.every(accepts)).toBe(true);
+  it("sans agent (copie d'un workflow par défaut) : à choisir, le titre de l'étape sert d'indication", () => {
+    expect(agentProblem(step(null), isAgent)).toBe("Choisissez l'agent de cette étape");
+  });
+});
+
+describe("duplicateEditor : « Dupliquer » ouvre une copie à compléter", () => {
+  it("copie d'un workflow par défaut : nom « (copie) », titres gardés, aucun agent, pas enregistrable", () => {
+    const form = duplicateEditor(defaultWorkflow("dev-reviewed"));
+    expect(form.name).toBe("Développement relu (copie)");
+    expect(form.steps.map((step) => step.title)).toEqual(
+      defaultWorkflow("dev-reviewed").steps.map((step) => step.title),
+    );
+    expect(form.steps.every((step) => step.agentId === null)).toBe(true);
+    expect(validateEditor(form, isAgent).error).toMatchObject({
+      scope: "step",
+      index: 0,
+      field: "agentId",
+    });
+  });
+
+  it("copie d'un workflow de l'entreprise : garde les agents", () => {
+    const form = duplicateEditor(workflowFixtureOf());
+    expect(form.steps.every((step) => step.agentId === "agent-1")).toBe(true);
+    expect(validateEditor(form, isAgent).error).toBeNull();
   });
 });
 
 describe("validateEditor : mêmes règles que le domaine, par étape", () => {
   it("un workflow cohérent donne le brouillon du domaine (textes rognés, départ = première étape)", () => {
-    const result = validateEditor({ ...twoSteps(), name: "  Mon workflow  " }, isRole);
+    const result = validateEditor({ ...twoSteps(), name: "  Mon workflow  " }, isAgent);
     expect(result.error).toBeNull();
     expect(result.draft).toMatchObject({ name: "Mon workflow", startStepId: "step-1" });
   });
 
   it("nom manquant : erreur du workflow, sur le champ nom", () => {
-    const result = validateEditor({ ...twoSteps(), name: " " }, isRole);
+    const result = validateEditor({ ...twoSteps(), name: " " }, isAgent);
     expect(result.draft).toBeNull();
     expect(result.error).toMatchObject({ scope: "workflow", field: "name" });
   });
 
   it("titre manquant : erreur sur l'étape concernée (numéro, identifiant, champ)", () => {
     const form = updateStep(twoSteps(), 1, { title: "" });
-    expect(validateEditor(form, isRole).error).toMatchObject({
+    expect(validateEditor(form, isAgent).error).toMatchObject({
       scope: "step",
       index: 1,
       stepId: "step-2",
@@ -340,27 +358,29 @@ describe("validateEditor : mêmes règles que le domaine, par étape", () => {
 
   it("consignes manquantes : sur l'étape, champ consignes", () => {
     const form = updateStep(twoSteps(), 0, { instructions: "  " });
-    expect(validateEditor(form, isRole).error).toMatchObject({
+    expect(validateEditor(form, isAgent).error).toMatchObject({
       scope: "step",
       index: 0,
       field: "instructions",
     });
   });
 
-  it("rôle inconnu : sur l'étape, champ rôle", () => {
-    const form = updateStep(twoSteps(), 1, { role: "inconnu" });
-    expect(validateEditor(form, isRole).error).toMatchObject({
-      scope: "step",
-      index: 1,
-      field: "role",
-    });
+  it("agent renvoyé ou à choisir : sur l'étape, champ agent", () => {
+    for (const agentId of ["parti", null]) {
+      const form = updateStep(twoSteps(), 1, { agentId });
+      expect(validateEditor(form, isAgent).error).toMatchObject({
+        scope: "step",
+        index: 1,
+        field: "agentId",
+      });
+    }
   });
 
   it("étape jamais atteinte : sur cette étape", () => {
     // L'ajout enchaîne depuis le contrôle (« Si c'est bon » était « Terminer ») : on le défait.
     const added = filled(addStep(twoSteps(), "work"), 2, "Perdue");
     const lost = setContinuation(added, 1, "onOk", "end");
-    const result = validateEditor(lost, isRole);
+    const result = validateEditor(lost, isAgent);
     expect(result.error).toMatchObject({ scope: "step", index: 2, stepId: "step-3" });
     expect(result.error?.summary).toMatch(/Étape 3 : .*jamais atteinte/);
   });
@@ -369,7 +389,7 @@ describe("validateEditor : mêmes règles que le domaine, par étape", () => {
     let form = filled(addStep(emptyEditor(), "work"), 0, "A");
     form = filled(form, 1, "B");
     form = setContinuation(form, 1, "next", "step-1"); // A -> B -> A, sans contrôle
-    const result = validateEditor({ ...form, name: "Boucle" }, isRole);
+    const result = validateEditor({ ...form, name: "Boucle" }, isAgent);
     expect(result.error).toMatchObject({ scope: "step", index: 0 });
     expect(result.error?.summary).toMatch(/boucle sans contrôle/i);
   });
@@ -377,20 +397,23 @@ describe("validateEditor : mêmes règles que le domaine, par étape", () => {
   it("supprimer l'étape visée renvoie la branche à « Terminer » : le workflow reste cohérent", () => {
     const form = removeStep(twoSteps(), 0); // « Relire » seule ; sa branche « pas bon » pointait sur l'étape 1
     expect(form.steps[0]).toMatchObject({ onKo: END });
-    expect(validateEditor(form, isRole).error).toBeNull();
+    expect(validateEditor(form, isAgent).error).toBeNull();
   });
 
   it("nombre de tours hors de 1 à 10 : erreur du workflow, champ nombre de tours", () => {
     for (const value of [0, MAX_MAX_LOOPS + 1, 2.5, Number.NaN]) {
-      const result = validateEditor(setMaxLoops(twoSteps(), value), isRole);
+      const result = validateEditor(setMaxLoops(twoSteps(), value), isAgent);
       expect(result.error).toMatchObject({ scope: "workflow", field: "maxLoops" });
     }
-    expect(validateEditor(setMaxLoops(twoSteps(), MAX_MAX_LOOPS), isRole).error).toBeNull();
+    expect(validateEditor(setMaxLoops(twoSteps(), MAX_MAX_LOOPS), isAgent).error).toBeNull();
   });
 
   it("aucune étape : erreur du workflow, champ étapes", () => {
     const none = removeStep(removeStep(twoSteps(), 1), 0);
-    expect(validateEditor(none, isRole).error).toMatchObject({ scope: "workflow", field: "steps" });
+    expect(validateEditor(none, isAgent).error).toMatchObject({
+      scope: "workflow",
+      field: "steps",
+    });
   });
 });
 
@@ -455,7 +478,6 @@ describe("editorFromWorkflow : modifier un workflow existant", () => {
       maxLoops: source.maxLoops,
     });
     expect(form.steps).toEqual(source.steps);
-    expect(validateEditor(form, isRole).error).toBeNull();
   });
 
   it("met l'étape de départ en premier (le départ est toujours la première étape)", () => {
@@ -468,20 +490,26 @@ describe("editorFromWorkflow : modifier un workflow existant", () => {
 describe("recréer le workflow d'exemple (#16) de zéro", () => {
   it("produit un brouillon valide, de même structure que « Développement relu et testé »", () => {
     // Écrire -> Relecture -> Sécurité -> Tests ; chaque « pas bon » renvoie à un développeur, puis à la relecture.
+    const agent = (i: number) => (i % 2 === 0 ? "dev" : "rev");
     let form: EditorForm = { ...emptyEditor(), name: "Mon développement relu et testé" };
-    form = applyTemplate(form, 0, "develop"); // step-1 : écrire
-    form = addStep(form, "check"); // step-2 : relecture
-    form = applyTemplate(form, 1, "review-code");
-    form = addStep(form, "work"); // step-3 : corriger
-    form = applyTemplate(form, 2, "fix");
-    form = addStep(form, "check"); // step-4 : sécurité
-    form = applyTemplate(form, 3, "security");
-    form = addStep(form, "work"); // step-5 : corriger les failles
-    form = applyTemplate(form, 4, "fix");
-    form = addStep(form, "check"); // step-6 : tests
-    form = applyTemplate(form, 5, "test");
-    form = addStep(form, "work"); // step-7 : corriger les défauts
-    form = applyTemplate(form, 6, "fix");
+    const kinds = ["work", "check", "work", "check", "work", "check", "work"] as const;
+    for (const kind of kinds.slice(1)) form = addStep(form, kind);
+    // step-1 : écrire ; 2 : relecture ; 3 : corriger ; 4 : sécurité ; 5 : corriger ; 6 : tests ; 7 : corriger.
+    for (const [i, title] of [
+      "Écrire",
+      "Relecture",
+      "Corriger",
+      "Sécurité",
+      "Corriger les failles",
+      "Tests",
+      "Corriger les défauts",
+    ].entries()) {
+      form = updateStep(form, i, {
+        title,
+        instructions: `Consignes : ${title}.`,
+        agentId: agent(i),
+      });
+    }
 
     form = setContinuation(form, 0, "next", "step-2");
     form = setContinuation(form, 1, "onOk", "step-4");
@@ -494,22 +522,14 @@ describe("recréer le workflow d'exemple (#16) de zéro", () => {
     form = setContinuation(form, 5, "onKo", "step-7");
     form = setContinuation(form, 6, "next", "step-2");
 
-    const result = validateEditor(form, isRole);
+    const result = validateEditor(form, isAgent);
     expect(result.error).toBeNull();
 
     const example = defaultWorkflow("dev-reviewed-tested");
-    const outline = (steps: readonly WorkflowStep[]) =>
-      steps.map((step) => `${step.type}:${step.role}`);
-    // Mêmes sortes d'étapes et mêmes rôles, dans le même ordre (les identifiants sont ceux de l'éditeur).
-    expect(outline(result.draft?.steps ?? [])).toEqual([
-      "work:developer",
-      "check:reviewer",
-      "work:developer",
-      "check:security-reviewer",
-      "work:developer",
-      "check:qa-tester",
-      "work:developer",
-    ]);
+    const outline = (steps: readonly WorkflowStep[]) => steps.map((step) => step.type);
+    // Mêmes sortes d'étapes que l'exemple, dans le même ordre ; chaque étape désigne un agent.
+    expect(outline(result.draft?.steps ?? [])).toEqual(outline(example.steps));
+    expect(result.draft?.steps.every((step) => step.agentId !== null)).toBe(true);
     expect(result.draft?.steps.filter((step) => step.type === "check")).toHaveLength(
       example.steps.filter((step) => step.type === "check").length,
     );

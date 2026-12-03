@@ -5,6 +5,7 @@ import { DEFAULT_WORKFLOWS, findDefaultWorkflow } from "./default-workflows";
 import {
   MAX_HISTORY_RESULT_LENGTH,
   TOO_MANY_LOOPS_MESSAGE,
+  agentOfStep,
   currentStep,
   isAwaitingDispatch,
   retryRun,
@@ -28,24 +29,30 @@ const reviewer = agentFixture({ id: "agent-rev" });
 const security = agentFixture({ id: "agent-sec" });
 const qa = agentFixture({ id: "agent-qa" });
 const AGENTS = [dev, reviewer, security, qa];
-const ASSIGNMENTS = {
-  developer: "agent-dev",
-  reviewer: "agent-rev",
-  "security-reviewer": "agent-sec",
-  "qa-tester": "agent-qa",
+/** Agent de chaque étape des workflows par défaut (les autres étapes sont tenues par le développeur). */
+const AGENT_OF: Record<string, string> = {
+  review: "agent-rev",
+  security: "agent-sec",
+  qa: "agent-qa",
 };
+
+/** Workflow de l'entreprise bâti sur un workflow par défaut : chaque étape désigne un agent. */
+const assigned = (workflow: Workflow, over: Record<string, string | null> = {}): Workflow => ({
+  ...workflow,
+  origin: "custom",
+  steps: workflow.steps.map((step) => ({
+    ...step,
+    agentId:
+      step.id in over ? (over[step.id] as string | null) : (AGENT_OF[step.id] ?? "agent-dev"),
+  })),
+});
 
 const example = findDefaultWorkflow("dev-reviewed-tested") as Workflow;
 
-const start = (workflow: Workflow = example, assignments: Record<string, string> = ASSIGNMENTS) => {
+const start = (workflow: Workflow = assigned(example)) => {
   const started = startWorkflowRun(
     { id: "run-1", now: 10 },
-    {
-      taskId: "task-1",
-      workflow,
-      assignments,
-      agents: AGENTS,
-    },
+    { taskId: "task-1", workflow, agents: AGENTS },
   );
   if (!started.ok) throw new Error(started.error.message);
   return started.value;
@@ -101,7 +108,6 @@ describe("startWorkflowRun", () => {
       maxLoops: 3,
       history: [],
       lastWork: null,
-      assignments: ASSIGNMENTS,
       createdAt: 10,
       updatedAt: 10,
     });
@@ -110,9 +116,10 @@ describe("startWorkflowRun", () => {
   });
 
   it("garde un instantané des étapes : modifier le workflow ensuite ne change pas l'exécution", () => {
-    const workflow = workflowFixture({ id: "w", steps: structuredClone(workflowFixture().steps) });
-    const roles = Object.fromEntries(workflow.steps.map((step) => [step.role, "agent-dev"]));
-    const run = start(workflow, roles);
+    const workflow = assigned(
+      workflowFixture({ id: "w", steps: structuredClone(workflowFixture().steps) }),
+    );
+    const run = start(workflow);
     const edited = { ...workflow, steps: [], startStepId: "x", maxLoops: 9 };
     expect(edited.steps).toHaveLength(0);
     expect(run.steps).toEqual(workflow.steps);
@@ -120,62 +127,52 @@ describe("startWorkflowRun", () => {
     expect(run.maxLoops).toBe(workflow.maxLoops);
   });
 
-  it("refuse un rôle sans agent", () => {
-    const { reviewer: _omitted, ...incomplete } = ASSIGNMENTS;
-    void _omitted;
+  it("l'affectation se déduit des étapes : chaque étape de l'exécution garde son agent", () => {
+    const run = start();
+    expect(run.steps.map((step) => [step.id, step.agentId])).toEqual(
+      assigned(example).steps.map((step) => [step.id, step.agentId]),
+    );
+    expect(agentOfStep(run, currentStep(run))).toBe("agent-dev");
+    expect(agentOfStep(run, run.steps.find((step) => step.id === "qa") as never)).toBe("agent-qa");
+  });
+
+  it("refuse un workflow par défaut : il se duplique d'abord, avec un agent par étape", () => {
     const result = startWorkflowRun(
       { id: "r", now: 1 },
-      {
-        taskId: "t",
-        workflow: example,
-        assignments: incomplete,
-        agents: AGENTS,
-      },
+      { taskId: "t", workflow: example, agents: AGENTS },
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "workflow_not_launchable" } });
+    if (!result.ok) expect(result.error.message).toMatch(/dupliquez/i);
+  });
+
+  it("refuse une étape sans agent, en désignant l'étape", () => {
+    const index = example.steps.findIndex((step) => step.id === "qa");
+    const result = startWorkflowRun(
+      { id: "r", now: 1 },
+      { taskId: "t", workflow: assigned(example, { qa: null }), agents: AGENTS },
     );
     expect(result).toMatchObject({
       ok: false,
-      error: { code: "invalid", field: "assignments.reviewer" },
+      error: { code: "invalid", field: `steps.${index}.agentId` },
     });
+    if (!result.ok) expect(result.error.message).toMatch(/choisissez un agent/i);
   });
 
-  it("refuse un rôle qui n'est pas dans le workflow", () => {
-    const result = startWorkflowRun(
-      { id: "r", now: 1 },
-      {
-        taskId: "t",
-        workflow: example,
-        assignments: { ...ASSIGNMENTS, writer: "agent-dev" },
-        agents: AGENTS,
-      },
-    );
-    expect(result).toMatchObject({
-      ok: false,
-      error: { code: "invalid", field: "assignments.writer" },
-    });
-  });
-
-  it("refuse un agent inconnu, le CEO et un agent sans bureau", () => {
+  it("refuse un agent renvoyé, le CEO et un agent sans bureau (étape désignée)", () => {
+    const index = example.steps.findIndex((step) => step.id === "qa");
+    const field = `steps.${index}.agentId`;
     const attempt = (agents: typeof AGENTS) =>
-      startWorkflowRun(
-        { id: "r", now: 1 },
-        {
-          taskId: "t",
-          workflow: example,
-          assignments: ASSIGNMENTS,
-          agents,
-        },
-      );
-    expect(attempt([dev, reviewer, security])).toMatchObject({
-      ok: false,
-      error: { code: "unknown_reference", field: "assignments.qa-tester" },
-    });
+      startWorkflowRun({ id: "r", now: 1 }, { taskId: "t", workflow: assigned(example), agents });
+    const gone = attempt([dev, reviewer, security]);
+    expect(gone).toMatchObject({ ok: false, error: { code: "unknown_reference", field } });
+    if (!gone.ok) expect(gone.error.message).toMatch(/Agent renvoyé/);
     expect(attempt([dev, reviewer, security, { ...qa, kind: "ceo" }])).toMatchObject({
       ok: false,
-      error: { code: "invalid", field: "assignments.qa-tester" },
+      error: { code: "invalid", field },
     });
     expect(attempt([dev, reviewer, security, { ...qa, officeId: null }])).toMatchObject({
       ok: false,
-      error: { code: "invalid", field: "assignments.qa-tester" },
+      error: { code: "invalid", field },
     });
   });
 });
@@ -342,7 +339,7 @@ describe("enchaînement du workflow d'exemple (dev-reviewed-tested)", () => {
         step.type === "check" ? { ...step, onKo: { kind: "end" } } : step,
       ),
     };
-    const d = driver(start(ending, { developer: "agent-dev", reviewer: "agent-rev" }));
+    const d = driver(start(assigned(ending)));
     d.finish();
     expect(d.finish(KO())).toMatchObject({ decision: { kind: "finished" } });
     expect(d.run.status).toBe("completed");
@@ -353,9 +350,7 @@ describe("enchaînement du workflow d'exemple (dev-reviewed-tested)", () => {
 describe("boucles bornées", () => {
   const limited = (maxLoops: number) => {
     const workflow = DEFAULT_WORKFLOWS.find((w) => w.id === "dev-reviewed") as Workflow;
-    return driver(
-      start({ ...workflow, maxLoops }, { developer: "agent-dev", reviewer: "agent-rev" }),
-    );
+    return driver(start(assigned({ ...workflow, maxLoops })));
   };
 
   it("accepte autant de tours de correction que la limite, puis s'arrête au suivant", () => {

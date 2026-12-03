@@ -19,6 +19,7 @@ describe("table code d'erreur → statut HTTP", () => {
       task_claimed: 409,
       company_not_empty: 409,
       workflow_builtin: 409,
+      workflow_not_launchable: 409,
       workflow_run_active: 409,
       slot_taken: 409,
       company_already_owned: 409,

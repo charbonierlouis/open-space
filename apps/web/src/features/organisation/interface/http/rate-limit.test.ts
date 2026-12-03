@@ -146,7 +146,7 @@ describe("créer ou dupliquer un workflow consomme le budget des créations", ()
         type: "work",
         title: "Écrire",
         instructions: "Écris.",
-        role: "developer",
+        agentId: "10000000-0000-4000-8000-000000000101",
         next: { kind: "end" },
       },
     ],

@@ -7,6 +7,8 @@ import {
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
 import type { IdGenerator } from "../../application/ports";
+import { findDefaultWorkflow } from "../../domain/default-workflows";
+import type { Workflow } from "../../domain/workflow";
 import { TOO_MANY_LOOPS_MESSAGE } from "../../domain/workflow-run";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";
@@ -25,12 +27,18 @@ const TASK = "10000000-0000-4000-8000-000000000003";
 const UNKNOWN = "20000000-0000-4000-8000-000000000000";
 const agentId = (n: number) => `10000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`;
 const [DEV, REV, SEC, QA] = [1, 2, 3, 4].map(agentId) as [Id, Id, Id, Id];
-const ASSIGNMENTS = {
-  developer: DEV,
-  reviewer: REV,
-  "security-reviewer": SEC,
-  "qa-tester": QA,
-};
+/** Le workflow d'exemple de #16 recopié en workflow de l'entreprise : chaque étape désigne un agent. */
+const EXAMPLE = "30000000-0000-4000-8000-0000000000ee";
+const AGENT_OF: Record<string, Id> = { review: REV, security: SEC, qa: QA };
+const exampleWorkflow = (): Workflow => ({
+  ...(findDefaultWorkflow("dev-reviewed-tested") as Workflow),
+  id: EXAMPLE,
+  origin: "custom",
+  steps: (findDefaultWorkflow("dev-reviewed-tested") as Workflow).steps.map((step) => ({
+    ...step,
+    agentId: AGENT_OF[step.id] ?? DEV,
+  })),
+});
 
 const call = (method: string, path: string, body?: unknown) =>
   new Request(`http://localhost:3000${path}`, {
@@ -52,6 +60,7 @@ async function setup() {
     for (const [index, id] of [DEV, REV, SEC, QA].entries()) {
       await tx.agents.save(agentFixture({ id, name: `Agent ${index}`, officeId: OFFICE }));
     }
+    await tx.workflows.save(exampleWorkflow());
     await tx.tasks.save(
       taskFixture({
         id: TASK,
@@ -64,7 +73,7 @@ async function setup() {
   });
   const path = `/api/tasks/${TASK}/workflow`;
   const params = { taskId: TASK };
-  const start = (body: unknown = { workflowId: "dev-reviewed-tested", assignments: ASSIGNMENTS }) =>
+  const start = (body: unknown = { workflowId: EXAMPLE }) =>
     handlers.startWorkflowRun(call("POST", path, body), world.deps, params);
   const get = () => handlers.getWorkflowRun(call("GET", path), world.deps, params);
   const retry = () =>
@@ -108,7 +117,7 @@ describe("POST /api/tasks/:id/workflow", () => {
     const { run } = await json(response);
     expect(run).toMatchObject({
       taskId: TASK,
-      workflowId: "dev-reviewed-tested",
+      workflowId: EXAMPLE,
       status: "running",
       stopReason: null,
       stopMessage: null,
@@ -117,13 +126,11 @@ describe("POST /api/tasks/:id/workflow", () => {
       awaitingDispatch: true,
       loops: 0,
       maxLoops: 3,
-      assignments: ASSIGNMENTS,
       history: [],
     });
     expect(run.steps).toHaveLength(7);
     expect(Object.keys(run).sort()).toEqual(
       [
-        "assignments",
         "awaitingDispatch",
         "createdAt",
         "currentStepId",
@@ -155,36 +162,37 @@ describe("POST /api/tasks/:id/workflow", () => {
     expect((await json(again)).error.code).toBe("workflow_run_active");
   });
 
-  it("affectation incomplète ou inconnue : 422 avec le champ ; workflow inconnu : 422", async () => {
+  it("workflow par défaut : 409 explicite (il se duplique d'abord) ; workflow inconnu : 422", async () => {
     const s = await setup();
-    const incomplete = await s.start({
-      workflowId: "dev-reviewed-tested",
-      assignments: { developer: DEV },
-    });
-    expect(incomplete.status).toBe(422);
-    expect((await json(incomplete)).error).toMatchObject({ code: "invalid" });
-    const unknownAgent = await s.start({
-      workflowId: "dev-reviewed-tested",
-      assignments: { ...ASSIGNMENTS, developer: UNKNOWN },
-    });
-    expect(unknownAgent.status).toBe(422);
-    expect((await json(unknownAgent)).error).toMatchObject({
-      code: "unknown_reference",
-      field: "assignments.developer",
-    });
-    const unknownWorkflow = await s.start({ workflowId: UNKNOWN, assignments: ASSIGNMENTS });
+    const builtin = await s.start({ workflowId: "dev-reviewed-tested" });
+    expect(builtin.status).toBe(409);
+    const body = await json(builtin);
+    expect(body.error.code).toBe("workflow_not_launchable");
+    expect(body.error.message).toMatch(/dupliquez/i);
+    const unknownWorkflow = await s.start({ workflowId: UNKNOWN });
     expect(unknownWorkflow.status).toBe(422);
     expect((await json(unknownWorkflow)).error).toMatchObject({ field: "workflowId" });
+  });
+
+  it("étape dont l'agent a été renvoyé : 422 avec l'étape désignée, rien n'est lancé", async () => {
+    const s = await setup();
+    await s.world.uowFor().run((tx) => tx.agents.delete(QA));
+    const refused = await s.start();
+    expect(refused.status).toBe(422);
+    const { error } = await json(refused);
+    expect(error).toMatchObject({ code: "unknown_reference", field: "steps.5.agentId" });
+    expect(error.message).toMatch(/Agent renvoyé/);
+    expect((await s.get()).status).toBe(404);
   });
 
   it("forme invalide : 400 (clé en trop, identifiants mal formés, corps absent)", async () => {
     const s = await setup();
     for (const body of [
-      { workflowId: "dev-reviewed-tested", assignments: ASSIGNMENTS, extra: 1 },
-      { workflowId: "dev-reviewed-tested", assignments: { developer: "pas-un-uuid" } },
-      { workflowId: "pas un identifiant", assignments: ASSIGNMENTS },
-      { assignments: ASSIGNMENTS },
-      { workflowId: "dev-reviewed-tested" },
+      { workflowId: EXAMPLE, extra: 1 },
+      // L'affectation ne se choisit plus au lancement : elle se déduit des étapes.
+      { workflowId: EXAMPLE, assignments: { developer: DEV } },
+      { workflowId: "pas un identifiant" },
+      {},
       [],
     ]) {
       expect((await s.start(body)).status, JSON.stringify(body)).toBe(400);
@@ -193,7 +201,7 @@ describe("POST /api/tasks/:id/workflow", () => {
 
   it("tâche inconnue ou identifiant mal formé : 404", async () => {
     const s = await setup();
-    const body = { workflowId: "dev-reviewed-tested", assignments: ASSIGNMENTS };
+    const body = { workflowId: EXAMPLE };
     expect(
       (
         await handlers.startWorkflowRun(call("POST", "/x", body), s.world.deps, {
@@ -224,16 +232,10 @@ describe("retry et stop : corps", () => {
 });
 
 describe("schéma de lancement", () => {
-  it("borne le nombre de rôles et la longueur des noms de rôle", () => {
-    const roles = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`r${i}`, DEV]));
-    expect(workflowRunStartSchema.safeParse({ workflowId: "x", assignments: roles }).success).toBe(
-      false,
-    );
+  it("n'accepte que l'identifiant du workflow", () => {
+    expect(workflowRunStartSchema.safeParse({ workflowId: "dev-reviewed" }).success).toBe(true);
     expect(
-      workflowRunStartSchema.safeParse({
-        workflowId: "dev-reviewed",
-        assignments: { ["r".repeat(65)]: DEV },
-      }).success,
+      workflowRunStartSchema.safeParse({ workflowId: "dev-reviewed", assignments: {} }).success,
     ).toBe(false);
   });
 });
@@ -308,7 +310,7 @@ describe("exécution de bout en bout par l'API (répartition, relais, pause, rep
             type: "work",
             title: "Écrire",
             instructions: "i",
-            role: "developer",
+            agentId: DEV,
             next: { kind: "step", stepId: "check" },
           },
           {
@@ -316,7 +318,7 @@ describe("exécution de bout en bout par l'API (répartition, relais, pause, rep
             type: "check",
             title: "Relire",
             instructions: "i",
-            role: "reviewer",
+            agentId: REV,
             onOk: { kind: "end" },
             onKo: { kind: "step", stepId: "write" },
           },
@@ -325,7 +327,6 @@ describe("exécution de bout en bout par l'API (répartition, relais, pause, rep
     );
     await s.start({
       workflowId: "30000000-0000-4000-8000-0000000000aa",
-      assignments: { developer: DEV, reviewer: REV },
     });
     const finish = async () => {
       const [a] = await s.dispatch();

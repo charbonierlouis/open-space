@@ -14,6 +14,8 @@ import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
 import { StartWorkflowRun } from "../../application/start-workflow-run";
 import type { TaskAssignment } from "../../domain/dispatch";
+import { findDefaultWorkflow } from "../../domain/default-workflows";
+import type { Workflow } from "../../domain/workflow";
 import { DrizzleOrganisationUnitOfWork } from "./drizzle-unit-of-work";
 import {
   MIGRATIONS_FOLDER,
@@ -56,6 +58,25 @@ const AGENTS = {
   "qa-tester": uid("agent-qa"),
 };
 const TASK = uid("task-1");
+const EXAMPLE = uid("wf-example");
+const AGENT_OF: Record<string, string> = {
+  review: AGENTS.reviewer,
+  security: AGENTS["security-reviewer"],
+  qa: AGENTS["qa-tester"],
+};
+/** Le workflow d'exemple de #16, recopié en workflow de l'entreprise avec un agent par étape. */
+const exampleWorkflow = (): Workflow => {
+  const source = findDefaultWorkflow("dev-reviewed-tested") as Workflow;
+  return {
+    ...source,
+    id: EXAMPLE,
+    origin: "custom",
+    steps: source.steps.map((step) => ({
+      ...step,
+      agentId: AGENT_OF[step.id] ?? AGENTS.developer,
+    })),
+  };
+};
 
 async function setup() {
   await database.reset();
@@ -73,6 +94,7 @@ async function setup() {
     await tx.agents.save(
       agentFixture({ id: AGENTS["qa-tester"], name: "Qa", officeId: OFFICE_DEV }),
     );
+    await tx.workflows.save(exampleWorkflow());
     await tx.tasks.save(
       taskFixture({ id: TASK, officeId: OFFICE_DEV, agentId: null, status: "backlog" }),
     );
@@ -91,8 +113,7 @@ describe("workflow d'exemple sur PGlite (vraies migrations, transactions)", () =
   it("de bout en bout : KO à la relecture, retour au Développeur, QA OK, tâche « À valider »", async () => {
     const { uow, deps } = await setup();
     const started = await new StartWorkflowRun(...deps).execute(TASK, {
-      workflowId: "dev-reviewed-tested",
-      assignments: AGENTS,
+      workflowId: EXAMPLE,
     });
     expect(started.ok).toBe(true);
 
@@ -156,12 +177,10 @@ describe("workflow d'exemple sur PGlite (vraies migrations, transactions)", () =
   it("un seul workflow actif par tâche, même contre l'index unique de la base", async () => {
     const { uow, deps } = await setup();
     await new StartWorkflowRun(...deps).execute(TASK, {
-      workflowId: "dev-reviewed-tested",
-      assignments: AGENTS,
+      workflowId: EXAMPLE,
     });
     const second = await new StartWorkflowRun(...deps).execute(TASK, {
-      workflowId: "dev-reviewed-tested",
-      assignments: AGENTS,
+      workflowId: EXAMPLE,
     });
     expect(second).toMatchObject({ ok: false, error: { code: "workflow_run_active" } });
     expect(await uow.run((tx) => tx.workflowRuns.listActive())).toHaveLength(1);
