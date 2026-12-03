@@ -1,6 +1,11 @@
 import type { StepVerdict } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  officeFixture,
+  taskFixture,
+  toolFixture,
+} from "../../../testing/organisation-fixtures";
 import { findDefaultWorkflow } from "./default-workflows";
 import { stepPrompt } from "./step-prompt";
 import type { TaskLifecycleEvent } from "./task-lifecycle";
@@ -377,7 +382,7 @@ describe("stepAssignment : l'affectation envoyée au bridge", () => {
     const agent = agents[0] as (typeof agents)[0];
     const office = officeFixture({ id: "office-dev", workingDirectory: "dev-dir" });
     const attemptId = "att-9";
-    const assignment = stepAssignment(w.task, agent, office, attemptId, w.run);
+    const assignment = stepAssignment(w.task, agent, office, attemptId, w.run, []);
     expect(assignment).toMatchObject({
       taskId: "task-1",
       attemptId: "att-9",
@@ -397,6 +402,14 @@ describe("stepAssignment : l'affectation envoyée au bridge", () => {
     expect(assignment.prompt).toContain("Code v1");
   });
 
+  it("porte les outils effectifs de l'agent de l'étape (#116)", () => {
+    const w = world();
+    const agent = agents[0] as (typeof agents)[0];
+    const docs = toolFixture();
+    const assignment = stepAssignment(w.task, agent, officeFixture(), "att-1", w.run, [docs]);
+    expect(assignment.tools).toEqual([docs]);
+  });
+
   it("un contrôle reçoit le travail à vérifier et la sorte « check »", () => {
     const w = world();
     w.complete(undefined, "Code v1");
@@ -407,6 +420,7 @@ describe("stepAssignment : l'affectation envoyée au bridge", () => {
       officeFixture({ id: "office-rev" }),
       "att-5",
       w.run,
+      [],
     );
     expect(assignment.stepKind).toBe("check");
     expect(assignment.prompt).toContain("Code v1");

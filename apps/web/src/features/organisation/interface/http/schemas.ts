@@ -1,6 +1,12 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import { z } from "zod";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
+import {
+  MAX_TOOL_ID_LENGTH,
+  TOOL_ID_PATTERN,
+  TOOL_KINDS,
+  TOOL_TRANSPORTS,
+} from "../../domain/tool";
 
 // Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
 // métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.
@@ -22,6 +28,34 @@ export function parseId(value: string): Id | null {
   const parsed = id.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
+
+/** Identifiant d'un outil dans un chemin : un slug ; tout le reste ne peut pas exister (404). */
+export function parseToolId(value: string): string | null {
+  return value.length <= MAX_TOOL_ID_LENGTH && TOOL_ID_PATTERN.test(value) ? value : null;
+}
+
+// --- Outils de l'entreprise (#116) -----------------------------------------------------------------
+
+/**
+ * Forme d'un outil : exactement les champs d'un outil, AUCUN champ de secret (jeton, clé, en-tête,
+ * variable d'environnement…) : un champ en plus est refusé (400), sans écho. Type et transport sont des
+ * listes fermées (400 sinon) ; URL, commande et chemin sont validés par le domaine (`createTool`).
+ */
+export const toolCreateSchema = z.strictObject({
+  id: z.string().optional(),
+  kind: z.enum(TOOL_KINDS),
+  name: z.string(),
+  transport: z.enum(TOOL_TRANSPORTS).optional(),
+  url: z.string().optional(),
+  command: z.string().optional(),
+  path: z.string().optional(),
+});
+
+/** Accès d'un bureau ou d'un agent : `inherit`, ou `explicit` avec ses identifiants (validés par le domaine). */
+export const toolAccessSchema = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("inherit") }),
+  z.strictObject({ mode: z.literal("explicit"), toolIds: z.array(z.string()) }),
+]);
 
 // --- Bureaux -------------------------------------------------------------------------------------
 
@@ -174,6 +208,8 @@ export const activityQuerySchema = z.strictObject({
 export const companyTemplateApplySchema = z.strictObject({
   templateId: z.string(),
   projects: z.record(z.string(), z.string()),
+  /** Outils choisis à l'étape 3 (#116), facultatifs : ajoutés à l'entreprise dans la même transaction. */
+  tools: z.array(toolCreateSchema).optional(),
 });
 
 // --- Workflows (#71) -----------------------------------------------------------------------------

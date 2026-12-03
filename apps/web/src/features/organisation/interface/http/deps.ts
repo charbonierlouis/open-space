@@ -1,3 +1,4 @@
+import { AddCompanyTool } from "../../application/add-company-tool";
 import { ApplyCompanyTemplate } from "../../application/apply-company-template";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { AssignTask } from "../../application/assign-task";
@@ -11,12 +12,14 @@ import { CreateTask } from "../../application/create-task";
 import { DeleteTask } from "../../application/delete-task";
 import { DismissAgent } from "../../application/dismiss-agent";
 import { GetAgent } from "../../application/get-agent";
+import { GetEffectiveTools } from "../../application/get-effective-tools";
 import { GetOffice } from "../../application/get-office";
 import { GetTask } from "../../application/get-task";
 import { HireAgent } from "../../application/hire-agent";
 import { ListActivity } from "../../application/list-activity";
 import { ListAgents } from "../../application/list-agents";
 import { ListCatalogue } from "../../application/list-catalogue";
+import { ListCompanyTools } from "../../application/list-company-tools";
 import { ListFreeSlots } from "../../application/list-free-slots";
 import { ListOffices } from "../../application/list-offices";
 import { ListTasks } from "../../application/list-tasks";
@@ -33,7 +36,10 @@ import type {
 } from "../../application/ports";
 import { ResolveCompany, type ResolveCompanyPolicy } from "../../application/resolve-company";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
+import { RemoveCompanyTool } from "../../application/remove-company-tool";
 import { ReviseAgent } from "../../application/revise-agent";
+import { SetAgentToolAccess } from "../../application/set-agent-tool-access";
+import { SetOfficeToolAccess } from "../../application/set-office-tool-access";
 import { ReviseTask } from "../../application/revise-task";
 import { UpdateCompany } from "../../application/update-company";
 import { UpdateAgent } from "../../application/update-agent";
@@ -88,6 +94,13 @@ export interface OrganisationHttpDeps {
 export interface OrganisationUseCases {
   /** Applique un modèle d'entreprise à l'entreprise vide (`POST /api/company/template`, #85). */
   readonly applyCompanyTemplate: ApplyCompanyTemplate;
+  /** Outils de l'entreprise et accès en cascade (`/api/company/tools`, `/api/offices/:id/tools`, `/api/agents/:id/tools`, #116). */
+  readonly listCompanyTools: ListCompanyTools;
+  readonly addCompanyTool: AddCompanyTool;
+  readonly removeCompanyTool: RemoveCompanyTool;
+  readonly setOfficeToolAccess: SetOfficeToolAccess;
+  readonly setAgentToolAccess: SetAgentToolAccess;
+  readonly getEffectiveTools: GetEffectiveTools;
   readonly openOffice: OpenOffice;
   readonly listOffices: ListOffices;
   readonly listFreeSlots: ListFreeSlots;
@@ -163,6 +176,12 @@ function createUseCases(
 ): OrganisationUseCases {
   return {
     applyCompanyTemplate: new ApplyCompanyTemplate(uow, ids, clock),
+    listCompanyTools: new ListCompanyTools(uow),
+    addCompanyTool: new AddCompanyTool(uow),
+    removeCompanyTool: new RemoveCompanyTool(uow, clock),
+    setOfficeToolAccess: new SetOfficeToolAccess(uow, clock),
+    setAgentToolAccess: new SetAgentToolAccess(uow, clock),
+    getEffectiveTools: new GetEffectiveTools(uow),
     openOffice: new OpenOffice(uow, ids, clock),
     listOffices: new ListOffices(uow),
     listFreeSlots: new ListFreeSlots(uow),

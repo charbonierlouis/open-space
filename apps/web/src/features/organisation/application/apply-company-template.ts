@@ -2,6 +2,8 @@ import { findCompanyTemplate, templateSeats } from "../domain/company-template";
 import { conflict, invalid, type OrganisationError } from "../domain/errors";
 import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
 import { err, ok, type Result } from "../domain/result";
+import type { ToolDraft } from "../domain/tool";
+import { AddCompanyTool } from "./add-company-tool";
 import { HireAgent } from "./hire-agent";
 import { OpenOffice } from "./open-office";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
@@ -10,6 +12,11 @@ export interface ApplyCompanyTemplateInput {
   readonly templateId: string;
   /** Projet (dossier relatif du bridge) de chaque bureau du modèle, par clé de bureau. */
   readonly projects: Readonly<Record<string, string>>;
+  /**
+   * Outils choisis à l'étape 3 (#116), facultatifs : ajoutés à l'entreprise dans la même transaction.
+   * Les bureaux et agents du modèle sont en `inherit` : ils reçoivent tous ces outils.
+   */
+  readonly tools?: readonly ToolDraft[];
 }
 
 export interface AppliedTemplate {
@@ -34,6 +41,7 @@ class TemplateRefused extends Error {
 export class ApplyCompanyTemplate {
   private readonly openOffice: OpenOffice;
   private readonly hireAgent: HireAgent;
+  private readonly addTool: AddCompanyTool;
 
   constructor(
     private readonly uow: OrganisationUnitOfWork,
@@ -42,6 +50,7 @@ export class ApplyCompanyTemplate {
   ) {
     this.openOffice = new OpenOffice(uow, ids, clock);
     this.hireAgent = new HireAgent(uow, ids, clock);
+    this.addTool = new AddCompanyTool(uow);
   }
 
   async execute(
@@ -65,6 +74,10 @@ export class ApplyCompanyTemplate {
             "company_not_empty",
             "Un modèle s'applique à une entreprise sans bureau.",
           );
+        }
+        for (const draft of input.tools ?? []) {
+          const added = await this.addTool.executeIn(tx, draft);
+          if (!added.ok) throw new TemplateRefused(added.error);
         }
         let agents = 0;
         for (const office of template.offices) {

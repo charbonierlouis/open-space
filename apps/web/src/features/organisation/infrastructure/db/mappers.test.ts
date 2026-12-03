@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { USER_CHOICE_REASON } from "../../domain/ceo-decision";
-import { fromOffice, fromTask, toOffice, toTask } from "./mappers";
+import {
+  fromAgent,
+  fromOffice,
+  fromTask,
+  fromTool,
+  toAgent,
+  toOffice,
+  toTask,
+  toTool,
+} from "./mappers";
 
 const row = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -11,6 +20,7 @@ const row = {
   slotX: 1,
   slotY: -2,
   ambiance: "garden",
+  toolAccess: { mode: "inherit" } as const,
   createdAt: new Date(10),
   updatedAt: new Date(20),
 };
@@ -148,5 +158,91 @@ describe("tâche : tentative (ligne ⇄ entité)", () => {
   it("échoue explicitement si seule l'une des deux colonnes est renseignée", () => {
     expect(() => toTask({ ...taskRow, attemptId: "att" })).toThrow(/tentative/i);
     expect(() => toTask({ ...taskRow, attemptClaimedAt: new Date(1) })).toThrow(/tentative/i);
+  });
+});
+
+describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
+  const explicit = { mode: "explicit", toolIds: ["docs", "browser"] } as const;
+  const agentRow = {
+    id: "44444444-4444-4444-8444-444444444444",
+    kind: "hired",
+    name: "Ada",
+    role: "Dev",
+    systemPrompt: "",
+    allowedTools: ["Read"],
+    toolApproval: "ask_always",
+    model: "",
+    appearance: { color: "#112233" },
+    officeId: row.id,
+    toolAccess: { mode: "inherit" } as const,
+    createdAt: new Date(10),
+    updatedAt: new Date(20),
+  };
+
+  it("bureau : lit et écrit l'accès, sans partager la liste d'identifiants", () => {
+    const office = toOffice({ ...row, toolAccess: explicit });
+    expect(office.toolAccess).toEqual(explicit);
+    const written = fromOffice(office);
+    expect(written.toolAccess).toEqual(explicit);
+    expect(written.toolAccess).not.toBe(office.toolAccess);
+    expect(fromOffice(toOffice(row)).toolAccess).toEqual({ mode: "inherit" });
+  });
+
+  it("agent : lit et écrit l'accès", () => {
+    const agent = toAgent({ ...agentRow, toolAccess: explicit });
+    expect(agent.toolAccess).toEqual(explicit);
+    expect(fromAgent(agent).toolAccess).toEqual(explicit);
+  });
+
+  it.each([
+    null,
+    {},
+    { mode: "all" },
+    { mode: "explicit" },
+    { mode: "explicit", toolIds: "docs" },
+    { mode: "explicit", toolIds: [1] },
+    { mode: "inherit", toolIds: ["docs"] },
+  ])("échoue explicitement sur un accès illisible en base : %j", (toolAccess) => {
+    expect(() => toOffice({ ...row, toolAccess: toolAccess as never })).toThrow(
+      /accès aux outils/i,
+    );
+    expect(() => toAgent({ ...agentRow, toolAccess: toolAccess as never })).toThrow(
+      /accès aux outils/i,
+    );
+  });
+
+  it("outil : ligne ⇄ entité, les colonnes vides ne deviennent pas des champs", () => {
+    const stdioRow = {
+      id: "gh",
+      kind: "connector",
+      name: "GitHub",
+      transport: "stdio",
+      url: null,
+      command: "npx server",
+      path: null,
+    };
+    const tool = toTool(stdioRow);
+    expect(tool).toEqual({
+      id: "gh",
+      kind: "connector",
+      name: "GitHub",
+      transport: "stdio",
+      command: "npx server",
+    });
+    expect(fromTool(tool)).toEqual(stdioRow);
+  });
+
+  it("outil : échoue explicitement sur un type ou un transport inconnu", () => {
+    const base = {
+      id: "x",
+      kind: "plugin",
+      name: "X",
+      transport: null,
+      url: null,
+      command: null,
+      path: "p",
+    };
+    expect(() => toTool({ ...base, kind: "skill" })).toThrow(/outil.*skill/i);
+    expect(() => toTool({ ...base, kind: "connector", transport: "ws" })).toThrow(/transport.*ws/i);
   });
 });

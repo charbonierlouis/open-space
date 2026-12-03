@@ -5,10 +5,11 @@ import {
   assignmentFixture,
   officeFixture,
   taskFixture,
+  toolFixture,
 } from "../../../../testing/organisation-fixtures";
 import type { AppCommand } from "@open-space/shared/contracts";
 import type { TaskAssignment } from "../../domain/dispatch";
-import { activityDto, agentDto, assignmentDto, officeDto, slotDto, taskDto } from "./dto";
+import { activityDto, agentDto, assignmentDto, officeDto, slotDto, taskDto, toolDto } from "./dto";
 
 type AssignCommand = Extract<AppCommand, { type: "task.assign" }>;
 
@@ -22,8 +23,40 @@ describe("DTO JSON", () => {
       seats: 3,
       slot: { x: 0, y: 0 },
       ambiance: "light_wood",
+      toolAccess: { mode: "inherit" },
       createdAt: 5,
       updatedAt: 9,
+    });
+  });
+
+  it("expose l'accès aux outils d'un bureau et d'un agent (copie des identifiants)", () => {
+    const access = { mode: "explicit", toolIds: ["a", "b"] } as const;
+    const office = officeDto(officeFixture({ toolAccess: access }));
+    expect(office.toolAccess).toEqual(access);
+    expect(office.toolAccess).not.toBe(access);
+    const agent = agentDto(agentFixture({ toolAccess: access }));
+    expect(agent.toolAccess).toEqual(access);
+    expect(agent.toolAccess).not.toBe(access);
+  });
+
+  it("expose un outil : seulement les champs renseignés, jamais de null", () => {
+    expect(toolDto(toolFixture())).toEqual({
+      id: "docs",
+      kind: "connector",
+      name: "Documentation",
+      transport: "http",
+      url: "https://docs.example.com/mcp",
+    });
+    expect(toolDto({ id: "browser", kind: "browser", name: "Navigateur" })).toEqual({
+      id: "browser",
+      kind: "browser",
+      name: "Navigateur",
+    });
+    expect(toolDto({ id: "p", kind: "plugin", name: "P", path: "plugins/p" })).toEqual({
+      id: "p",
+      kind: "plugin",
+      name: "P",
+      path: "plugins/p",
     });
   });
 
@@ -44,6 +77,7 @@ describe("DTO JSON", () => {
       model: "",
       officeId: "office-1",
       appearance: { color: "#aabbcc" },
+      toolAccess: { mode: "inherit" },
       createdAt: 1,
       updatedAt: 1,
     });
@@ -127,14 +161,25 @@ describe("DTO JSON", () => {
       },
       workingDirectory: "open-space",
       prompt: "Écrire",
+      tools: [],
     };
-    const wire: Omit<AssignCommand, "type"> = assignmentDto(assignment);
-    // Même forme dans les deux sens : un champ ajouté d'un côté seulement ne compile plus.
-    const back: TaskAssignment = wire;
+    const dto = assignmentDto(assignment);
+    // La partie « fil » reste exactement celle de task.assign ; `tools` s'y ajoute pour le navigateur.
+    const { tools, ...rest } = dto;
+    const wire: Omit<AssignCommand, "type"> = rest;
+    const back: TaskAssignment = { ...wire, tools };
     expect(back).toEqual(assignment);
-    expect(Object.keys(wire).sort()).toEqual(
-      ["agent", "attemptId", "prompt", "taskId", "workingDirectory"].sort(),
+    expect(Object.keys(dto).sort()).toEqual(
+      ["agent", "attemptId", "prompt", "taskId", "tools", "workingDirectory"].sort(),
     );
+  });
+
+  it("expose les outils effectifs de l'affectation (copiés, sans champ inconnu)", () => {
+    const docs = toolFixture();
+    const tainted = { ...toolFixture({ id: "gh" }), token: "ghp_x" } as never;
+    const dto = assignmentDto(assignmentFixture("t1", { tools: [docs, tainted] }));
+    expect(dto.tools).toEqual([toolDto(docs), toolDto(toolFixture({ id: "gh" }))]);
+    expect(JSON.stringify(dto)).not.toContain("ghp_x");
   });
 
   it("transmet la sorte d'étape ; absente, elle n'apparaît pas (étape de travail)", () => {

@@ -19,6 +19,7 @@ import {
   type ActivityLogRepository,
   type AgentRepository,
   type CompanyRepository,
+  type CompanyToolRepository,
   type CustomProfileRepository,
   type WorkflowRepository,
   type WorkflowRunRepository,
@@ -32,6 +33,7 @@ import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
+import type { ToolRef } from "../../domain/tool";
 import type { Workflow } from "../../domain/workflow";
 import type { WorkflowRun } from "../../domain/workflow-run";
 import type { Database } from "./database";
@@ -40,6 +42,7 @@ import {
   fromAgent,
   fromCompany,
   fromCustomProfile,
+  fromTool,
   fromWorkflow,
   fromWorkflowRun,
   fromOffice,
@@ -48,6 +51,7 @@ import {
   toAgent,
   toCompany,
   toCustomProfile,
+  toTool,
   toWorkflow,
   toWorkflowRun,
   toOffice,
@@ -57,6 +61,7 @@ import {
   activityEntries,
   agents,
   companies,
+  companyTools,
   customProfiles,
   offices,
   tasks,
@@ -212,6 +217,52 @@ export class DrizzleCustomProfileRepository implements CustomProfileRepository {
       })
       .returning({ id: customProfiles.id });
     assertWritten(written, "profil", profile.id);
+  }
+}
+
+/** Outils de l'entreprise (#116) : clé (entreprise, identifiant), donc aucune collision entre entreprises. */
+export class DrizzleCompanyToolRepository implements CompanyToolRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  async get(id: string): Promise<ToolRef | null> {
+    const [row] = await this.db
+      .select()
+      .from(companyTools)
+      .where(and(eq(companyTools.companyId, this.companyId), eq(companyTools.id, id)));
+    return row ? toTool(row) : null;
+  }
+
+  async list(): Promise<ToolRef[]> {
+    const rows = await this.db
+      .select()
+      .from(companyTools)
+      .where(eq(companyTools.companyId, this.companyId))
+      .orderBy(asc(companyTools.id));
+    return rows.map(toTool);
+  }
+
+  async save(tool: ToolRef): Promise<void> {
+    const row = { ...fromTool(tool), companyId: this.companyId };
+    const { id: _id, companyId: _companyId, ...changes } = row;
+    void _id;
+    void _companyId;
+    await this.db
+      .insert(companyTools)
+      .values(row)
+      .onConflictDoUpdate({ target: [companyTools.companyId, companyTools.id], set: changes });
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.db
+      .delete(companyTools)
+      .where(and(eq(companyTools.companyId, this.companyId), eq(companyTools.id, id)));
+  }
+
+  async lockChanges(): Promise<void> {
+    await lockForCompany(this.db, "tool-changes", this.companyId);
   }
 }
 

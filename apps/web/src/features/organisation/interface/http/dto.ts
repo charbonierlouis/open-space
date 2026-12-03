@@ -9,6 +9,8 @@ import type { CompanyTemplate } from "../../domain/company-template";
 import { findRecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
+import type { ToolRef } from "../../domain/tool";
+import type { ToolAccess } from "../../domain/tool-access";
 import type { Task } from "../../domain/task";
 import type { Continuation, Workflow, WorkflowStep } from "../../domain/workflow";
 import {
@@ -23,6 +25,23 @@ import {
 
 export const slotDto = (slot: FloorSlot) => ({ x: slot.x, y: slot.y });
 
+/** Accès aux outils (#116) : identifiants seulement, copiés. */
+const toolAccessDto = (access: ToolAccess) =>
+  access.mode === "inherit"
+    ? { mode: "inherit" as const }
+    : { mode: "explicit" as const, toolIds: [...access.toolIds] };
+
+/** Outil (#116) : seulement les champs renseignés, jamais de secret ni de `null`. */
+export const toolDto = (tool: ToolRef) => ({
+  id: tool.id,
+  kind: tool.kind,
+  name: tool.name,
+  ...(tool.transport !== undefined && { transport: tool.transport }),
+  ...(tool.url !== undefined && { url: tool.url }),
+  ...(tool.command !== undefined && { command: tool.command }),
+  ...(tool.path !== undefined && { path: tool.path }),
+});
+
 export const officeDto = (office: Office) => ({
   id: office.id,
   kind: office.kind,
@@ -31,6 +50,7 @@ export const officeDto = (office: Office) => ({
   seats: office.seats,
   slot: slotDto(office.slot),
   ambiance: office.ambiance,
+  toolAccess: toolAccessDto(office.toolAccess),
   createdAt: office.createdAt,
   updatedAt: office.updatedAt,
 });
@@ -56,6 +76,7 @@ export const agentDto = (agent: Agent) => ({
   model: agent.model,
   officeId: agent.officeId,
   appearance: { color: agent.appearance.color },
+  toolAccess: toolAccessDto(agent.toolAccess),
   createdAt: agent.createdAt,
   updatedAt: agent.updatedAt,
 });
@@ -106,7 +127,14 @@ export const activityDto = (entry: ActivityEntry) => ({
 /** Forme exacte attendue par le bridge : `task.assign` sans son `type` (vérifié à la compilation). */
 type TaskAssignWire = Omit<Extract<AppCommand, { type: "task.assign" }>, "type">;
 
-export const assignmentDto = (assignment: TaskAssignment): TaskAssignWire => ({
+/**
+ * Affectation renvoyée au navigateur : la forme de `task.assign` (inchangée) PLUS les outils
+ * effectifs de l'agent (#116), que le navigateur utilise pour démarrer la session et ne transmet pas
+ * encore au bridge (#117).
+ */
+export const assignmentDto = (
+  assignment: TaskAssignment,
+): TaskAssignWire & { readonly tools: ReturnType<typeof toolDto>[] } => ({
   taskId: assignment.taskId,
   attemptId: assignment.attemptId,
   agent: {
@@ -120,6 +148,7 @@ export const assignmentDto = (assignment: TaskAssignment): TaskAssignWire => ({
   workingDirectory: assignment.workingDirectory,
   prompt: assignment.prompt,
   ...(assignment.stepKind !== undefined && { stepKind: assignment.stepKind }),
+  tools: assignment.tools.map(toolDto),
 });
 
 /** Profil de catalogue (intégré ou personnel), tel que le navigateur le lit. */

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  officeFixture,
+  taskFixture,
+  toolFixture,
+} from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { MoveAgent } from "./move-agent";
 
@@ -185,5 +190,53 @@ describe("MoveAgent : CEO (#87)", () => {
       ok: false,
       error: { code: "ceo_locked" },
     });
+  });
+});
+
+describe("MoveAgent : accès aux outils (#116)", () => {
+  const A = toolFixture({ id: "a" });
+  const B = toolFixture({ id: "b" });
+  const C = toolFixture({ id: "c" });
+  const explicit = (...toolIds: string[]) => ({ mode: "explicit" as const, toolIds });
+  const moved = async (
+    agentAccess: ReturnType<typeof explicit> | { mode: "inherit" },
+    target: ReturnType<typeof officeFixture>,
+    to: string | null = "office-2",
+  ) => {
+    const world = createOrganisationWorld();
+    await world.put({
+      tools: [A, B, C],
+      offices: [officeFixture(), target],
+      agents: [agentFixture({ toolAccess: agentAccess })],
+    });
+    const result = await new MoveAgent(...world.deps).execute("agent-1", to);
+    expect(result.ok).toBe(true);
+    return world.uow.snapshot().agents[0]?.toolAccess;
+  };
+  const target = (toolAccess: ReturnType<typeof explicit> | { mode: "inherit" }) =>
+    officeFixture({ id: "office-2", slot: { x: 1, y: 0 }, toolAccess });
+
+  it("une sélection explicite est intersectée avec celle du nouveau bureau (jamais refusée)", async () => {
+    expect(await moved(explicit("a", "b"), target(explicit("b", "c")))).toEqual(explicit("b"));
+  });
+
+  it("une sélection explicite déjà incluse reste telle quelle", async () => {
+    expect(await moved(explicit("a"), target(explicit("a", "b")))).toEqual(explicit("a"));
+  });
+
+  it("un bureau en inherit autorise toute l'entreprise : la sélection reste", async () => {
+    expect(await moved(explicit("a", "c"), target({ mode: "inherit" }))).toEqual(
+      explicit("a", "c"),
+    );
+  });
+
+  it("un agent en inherit reste en inherit (il suit son nouveau bureau)", async () => {
+    expect(await moved({ mode: "inherit" }, target(explicit("a")))).toEqual({ mode: "inherit" });
+  });
+
+  it("sans bureau, la sélection n'est limitée que par l'entreprise", async () => {
+    expect(await moved(explicit("a", "z"), target({ mode: "inherit" }), null)).toEqual(
+      explicit("a"),
+    );
   });
 });

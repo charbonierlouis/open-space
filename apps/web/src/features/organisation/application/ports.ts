@@ -5,6 +5,7 @@ import type { Company } from "../domain/company";
 import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
 import type { Task, TaskStatus } from "../domain/task";
+import type { ToolRef } from "../domain/tool";
 import type { Workflow } from "../domain/workflow";
 import type { WorkflowRun } from "../domain/workflow-run";
 
@@ -65,6 +66,7 @@ export interface OrganisationTransaction {
   workflowRuns: WorkflowRunRepository;
   tasks: TaskRepository;
   activity: ActivityLogRepository;
+  tools: CompanyToolRepository;
 }
 
 /**
@@ -123,6 +125,29 @@ export interface AgentRepository {
   save(agent: Agent): Promise<void>;
   /** Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null`. */
   delete(id: Id): Promise<void>;
+}
+
+/**
+ * Outils de l'entreprise (#116) : connecteurs, plugins et navigateur, sans aucun secret. Les accès
+ * des bureaux et des agents ne stockent que des identifiants : retirer un outil retire ces
+ * identifiants dans la même transaction (cas d'usage `RemoveCompanyTool`).
+ */
+export interface CompanyToolRepository {
+  get(id: string): Promise<ToolRef | null>;
+  /** Par identifiant. */
+  list(): Promise<ToolRef[]>;
+  /** Insertion ou mise à jour. */
+  save(tool: ToolRef): Promise<void>;
+  /** Sans effet si l'outil n'existe pas. */
+  delete(id: string): Promise<void>;
+  /**
+   * Sérialise les changements d'outils et d'accès d'UNE entreprise : verrou exclusif tenu jusqu'à la
+   * fin de la transaction (clé propre à l'entreprise). « Cette sélection est incluse dans celle du
+   * niveau supérieur » se lit sur plusieurs lignes : sans verrou, un ajout d'accès et un retrait
+   * d'outil simultanés laisseraient un accès vers un outil disparu. Ordre des verrous : outils,
+   * puis lignes (bureau, agent).
+   */
+  lockChanges(): Promise<void>;
 }
 
 /** Catalogue personnel de l'entreprise : les profils créés par l'utilisateur. */

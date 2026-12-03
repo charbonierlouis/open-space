@@ -30,6 +30,7 @@ describe("openCeoOffice", () => {
       seats: MAX_SEATS,
       slot: { x: 0, y: 0 },
       ambiance: "carpet",
+      toolAccess: { mode: "inherit" },
       createdAt: 5_000,
       updatedAt: 5_000,
     });
@@ -64,6 +65,7 @@ describe("engageCeo", () => {
       kind: "ceo",
       officeId: "office-ceo",
       allowedTools: [],
+      toolAccess: { mode: "inherit" },
       toolApproval: "ask_always",
       createdAt: 5_000,
       updatedAt: 5_000,

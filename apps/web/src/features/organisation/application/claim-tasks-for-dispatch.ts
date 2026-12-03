@@ -4,6 +4,7 @@ import { selectDispatchable, toTaskAssignment, type TaskAssignment } from "../do
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { claimTask, type Task } from "../domain/task";
+import { effectiveTools } from "../domain/tool-access";
 import { stepAssignment } from "../domain/workflow-engine";
 import {
   isAwaitingDispatch,
@@ -57,6 +58,7 @@ export class ClaimTasksForDispatch {
       );
       const chosen = selectDispatchable(tasks, agents, await tx.offices.list(), capacity, now);
       const assignments: TaskAssignment[] = [];
+      const companyTools = chosen.length === 0 ? [] : await tx.tools.list();
       for (const candidate of chosen) {
         const task = await tx.tasks.getForUpdate(candidate.id);
         if (!task || task.agentId === null) continue;
@@ -74,13 +76,17 @@ export class ClaimTasksForDispatch {
           const claimedTask = claimWorkflowStep(task, attemptId, now);
           await tx.tasks.save(claimedTask);
           await tx.workflowRuns.save(started.value);
-          assignments.push(stepAssignment(claimedTask, agent, office, attemptId, started.value));
+          const tools = effectiveTools(companyTools, office, agent);
+          assignments.push(
+            stepAssignment(claimedTask, agent, office, attemptId, started.value, tools),
+          );
           continue;
         }
         const claimed = claimTask(task, attemptId, now);
         if (!claimed.ok) continue;
         await tx.tasks.save(claimed.value);
-        assignments.push(toTaskAssignment(claimed.value, agent, office, attemptId));
+        const tools = effectiveTools(companyTools, office, agent);
+        assignments.push(toTaskAssignment(claimed.value, agent, office, attemptId, tools));
       }
       return ok(assignments);
     });

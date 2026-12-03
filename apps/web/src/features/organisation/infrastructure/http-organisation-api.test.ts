@@ -9,6 +9,7 @@ const officeDto = {
   seats: 4,
   slot: { x: 1, y: -2 },
   ambiance: "garden",
+  toolAccess: { mode: "explicit", toolIds: ["docs"] },
   createdAt: 10,
   updatedAt: 20,
   extra: "ignoré",
@@ -24,6 +25,7 @@ const agentDto = {
   model: "",
   officeId: officeDto.id,
   appearance: { color: "#aabbcc" },
+  toolAccess: { mode: "inherit" },
   createdAt: 1,
   updatedAt: 2,
 };
@@ -66,10 +68,50 @@ describe("HttpOrganisationApi — lectures", () => {
           seats: 4,
           slot: { x: 1, y: -2 },
           ambiance: "garden",
+          toolAccess: { mode: "explicit", toolIds: ["docs"] },
           createdAt: 10,
           updatedAt: 20,
         },
       ],
+    });
+  });
+
+  describe("accès aux outils d'un bureau et d'un agent (#116)", () => {
+    const reads = async (dto: object, kind: "office" | "agent") => {
+      const { fetchFn } = fakeFetch(() =>
+        json(200, kind === "office" ? { offices: [dto] } : { agents: [dto] }),
+      );
+      const api = new HttpOrganisationApi(fetchFn);
+      return kind === "office" ? api.listOffices() : api.listAgents();
+    };
+
+    it.each(["office", "agent"] as const)(
+      "%s : un accès absent (serveur plus ancien) vaut inherit",
+      async (kind) => {
+        const base = kind === "office" ? officeDto : agentDto;
+        const { toolAccess: _omitted, ...without } = base;
+        void _omitted;
+        const result = await reads(without, kind);
+        expect(result.ok && result.value[0]?.toolAccess).toEqual({ mode: "inherit" });
+      },
+    );
+
+    it.each(["office", "agent"] as const)("%s : lit un accès explicite, en copie", async (kind) => {
+      const access = { mode: "explicit", toolIds: ["a", "b"] };
+      const base = kind === "office" ? officeDto : agentDto;
+      const result = await reads({ ...base, toolAccess: access }, kind);
+      expect(result.ok && result.value[0]?.toolAccess).toEqual(access);
+    });
+
+    it.each([
+      ["mode inconnu", { mode: "all" }],
+      ["explicit sans liste", { mode: "explicit" }],
+      ["liste non textuelle", { mode: "explicit", toolIds: [1] }],
+      ["inherit avec liste", { mode: "inherit", toolIds: [] }],
+      ["non objet", "inherit"],
+    ])("est « indisponible » si l'accès est mal formé : %s", async (_label, toolAccess) => {
+      expect(await reads({ ...officeDto, toolAccess }, "office")).toEqual(unavailable);
+      expect(await reads({ ...agentDto, toolAccess }, "agent")).toEqual(unavailable);
     });
   });
 
@@ -566,6 +608,7 @@ const assignmentDto = {
   },
   workingDirectory: "apps/web",
   prompt: "Écrire",
+  tools: [],
 };
 const usage = {
   inputTokens: 1,
@@ -682,6 +725,60 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
       json(200, { assignments: [{ ...assignmentDto, stepKind: "review" }] }),
     );
     expect(await new HttpOrganisationApi(fetchFn).claimTasks(1)).toEqual(unavailable);
+  });
+
+  describe("outils effectifs (#116)", () => {
+    const docs = {
+      id: "docs",
+      kind: "connector",
+      name: "Documentation",
+      transport: "http",
+      url: "https://docs.example.com/mcp",
+    };
+    const claim = (tools: unknown) => {
+      const { fetchFn } = fakeFetch(() =>
+        json(200, { assignments: [{ ...assignmentDto, tools }] }),
+      );
+      return new HttpOrganisationApi(fetchFn).claimTasks(1);
+    };
+
+    it("conserve les outils de chaque type d'outil", async () => {
+      const tools = [
+        docs,
+        { id: "gh", kind: "connector", name: "GitHub", transport: "stdio", command: "npx server" },
+        { id: "p", kind: "plugin", name: "P", path: "plugins/p" },
+        { id: "browser", kind: "browser", name: "Navigateur" },
+      ];
+      expect(await claim(tools)).toEqual({ ok: true, value: [{ ...assignmentDto, tools }] });
+    });
+
+    it("absents (serveur plus ancien) : liste vide", async () => {
+      const { fetchFn } = fakeFetch(() =>
+        json(200, { assignments: [{ ...assignmentDto, tools: undefined }] }),
+      );
+      expect(await new HttpOrganisationApi(fetchFn).claimTasks(1)).toEqual({
+        ok: true,
+        value: [assignmentDto],
+      });
+    });
+
+    it("ne garde que les champs d'un outil : un champ en trop (secret) n'est jamais conservé", async () => {
+      const result = await claim([{ ...docs, token: "ghp_x", headers: { A: "b" } }]);
+      expect(result).toEqual({ ok: true, value: [{ ...assignmentDto, tools: [docs] }] });
+      expect(JSON.stringify(result)).not.toContain("ghp_x");
+    });
+
+    it.each([
+      ["non liste", "docs"],
+      ["outil non objet", [3]],
+      ["identifiant manquant", [{ ...docs, id: 1 }]],
+      ["type inconnu", [{ ...docs, kind: "skill" }]],
+      ["nom manquant", [{ ...docs, name: undefined }]],
+      ["transport inconnu", [{ ...docs, transport: "ws" }]],
+      ["url non textuelle", [{ ...docs, url: 4 }]],
+    ])("est « indisponible » si les outils sont mal formés : %s", async (_label, tools) => {
+      expect(await claim(tools)).toEqual(unavailable);
+    });
   });
 
   it("accepte une liste vide", async () => {

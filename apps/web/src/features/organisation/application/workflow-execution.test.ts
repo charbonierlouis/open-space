@@ -4,6 +4,7 @@ import {
   agentFixture,
   officeFixture,
   taskFixture,
+  toolFixture,
   workflowFixture,
 } from "../../../testing/organisation-fixtures";
 import { recordLocks } from "../../../testing/lock-recorder";
@@ -244,6 +245,22 @@ describe("répartition d'une étape (ClaimTasksForDispatch)", () => {
     expect(s.task().status).toBe("in_progress");
     expect(s.run().currentAttemptId).toBe(assignment?.attemptId);
     expect(s.run().history).toHaveLength(1);
+  });
+
+  it("l'affectation d'une étape porte les outils effectifs de l'agent de l'étape (#116)", async () => {
+    const s = await setup();
+    const docs = toolFixture({ id: "docs" });
+    const browser = toolFixture({ id: "browser", kind: "browser", name: "Navigateur" });
+    await s.world.uow.run(async (tx) => {
+      await tx.tools.save(docs);
+      await tx.tools.save(browser);
+      const dev = await tx.agents.get("agent-dev");
+      await tx.agents.save({ ...dev!, toolAccess: { mode: "explicit", toolIds: ["docs"] } });
+    });
+    await s.start();
+    const [assignment] = await s.claim();
+    expect(assignment?.agent.id).toBe("agent-dev");
+    expect(assignment?.tools).toEqual([docs]);
   });
 
   it("ne renvoie rien tant que la session de l'étape tourne (pas de double envoi)", async () => {

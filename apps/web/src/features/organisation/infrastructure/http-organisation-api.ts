@@ -35,6 +35,14 @@ import type {
   TaskView,
 } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
+import { INHERIT_TOOL_ACCESS, type ToolAccess } from "../domain/tool-access";
+import {
+  TOOL_KINDS,
+  TOOL_TRANSPORTS,
+  type ToolKind,
+  type ToolRef,
+  type ToolTransport,
+} from "../domain/tool";
 
 /** Sous-ensemble de `fetch` utilisé ici (injectable dans les tests). */
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -66,6 +74,19 @@ function toSlot(raw: unknown): FloorSlot | null {
   return slot.ok ? slot.value : null;
 }
 
+/** Accès aux outils (#116) : absent (serveur plus ancien) = `inherit` ; une autre forme = `null`. */
+function toToolAccess(raw: unknown): ToolAccess | null {
+  if (raw === undefined) return INHERIT_TOOL_ACCESS;
+  if (!isObject(raw)) return null;
+  const keys = Object.keys(raw);
+  if (raw.mode === "inherit" && keys.length === 1) return INHERIT_TOOL_ACCESS;
+  const { toolIds } = raw;
+  if (raw.mode === "explicit" && keys.length === 2 && Array.isArray(toolIds)) {
+    return toolIds.every(isString) ? { mode: "explicit", toolIds: [...toolIds] } : null;
+  }
+  return null;
+}
+
 function toOffice(raw: unknown): Office | null {
   if (!isObject(raw)) return null;
   const { id, kind, name, workingDirectory, seats, ambiance, createdAt, updatedAt } = raw;
@@ -74,8 +95,20 @@ function toOffice(raw: unknown): Office | null {
   if (!isInteger(seats) || !isNumber(createdAt) || !isNumber(updatedAt)) return null;
   if (!isString(ambiance) || !isAmbiance(ambiance)) return null;
   const slot = toSlot(raw.slot);
-  if (!slot) return null;
-  return { id, kind, name, workingDirectory, seats, slot, ambiance, createdAt, updatedAt };
+  const toolAccess = toToolAccess(raw.toolAccess);
+  if (!slot || !toolAccess) return null;
+  return {
+    id,
+    kind,
+    name,
+    workingDirectory,
+    seats,
+    slot,
+    ambiance,
+    toolAccess,
+    createdAt,
+    updatedAt,
+  };
 }
 
 function toAgent(raw: unknown): Agent | null {
@@ -92,6 +125,8 @@ function toAgent(raw: unknown): Agent | null {
     return null;
   }
   if (!isNumber(createdAt) || !isNumber(updatedAt)) return null;
+  const toolAccess = toToolAccess(raw.toolAccess);
+  if (!toolAccess) return null;
   return {
     id,
     kind,
@@ -103,6 +138,7 @@ function toAgent(raw: unknown): Agent | null {
     model,
     officeId,
     appearance: { color: appearance.color },
+    toolAccess,
     createdAt,
     updatedAt,
   };
@@ -139,10 +175,41 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
   };
 }
 
-/** Affectation `task.assign` (sans `type`) : forme exacte, sinon `null`. */
+/** Outil effectif (#116) : les seuls champs d'un outil, sinon `null` ; un champ en trop n'est jamais conservé. */
+function toTool(raw: unknown): ToolRef | null {
+  if (!isObject(raw)) return null;
+  const { id, kind, name, transport, url, command, path } = raw;
+  if (!isString(id) || !isString(name)) return null;
+  if (!TOOL_KINDS.includes(kind as ToolKind)) return null;
+  if (transport !== undefined && !TOOL_TRANSPORTS.includes(transport as ToolTransport)) return null;
+  for (const text of [url, command, path]) {
+    if (text !== undefined && !isString(text)) return null;
+  }
+  return {
+    id,
+    kind: kind as ToolKind,
+    name,
+    ...(transport !== undefined && { transport: transport as ToolTransport }),
+    ...(url !== undefined && { url: url as string }),
+    ...(command !== undefined && { command: command as string }),
+    ...(path !== undefined && { path: path as string }),
+  };
+}
+
+/** Outils d'une affectation : absents (serveur plus ancien) = aucun ; mal formés = `null`. */
+function toTools(raw: unknown): ToolRef[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return null;
+  const tools = raw.map(toTool);
+  return tools.every((tool) => tool !== null) ? tools : null;
+}
+
+/** Affectation `task.assign` (sans `type`) plus les outils effectifs : forme exacte, sinon `null`. */
 function toAssignment(raw: unknown): TaskAssignment | null {
   if (!isObject(raw)) return null;
   const { taskId, attemptId, agent, workingDirectory, prompt, stepKind } = raw;
+  const tools = toTools(raw.tools);
+  if (tools === null) return null;
   if (!isString(taskId) || !isString(attemptId)) return null;
   if (!isString(workingDirectory) || !isString(prompt)) return null;
   if (!isObject(agent)) return null;
@@ -158,6 +225,7 @@ function toAssignment(raw: unknown): TaskAssignment | null {
     workingDirectory,
     prompt,
     ...(stepKind !== undefined && { stepKind: stepKind as StepKind }),
+    tools,
   };
 }
 

@@ -7,6 +7,7 @@ import {
   agentFixture,
   officeFixture,
   taskFixture,
+  toolFixture,
 } from "../../../../testing/organisation-fixtures";
 import { dispatchTasks, reconcileTasks } from "./handlers";
 import { dispatchSchema, reconcileSchema } from "./schemas";
@@ -106,12 +107,42 @@ describe("POST /api/tasks/dispatch", () => {
         },
         workingDirectory: "open-space",
         prompt: "Écrire\n\nDétails",
+        tools: [],
       },
     ]);
     expect(uow.snapshot().tasks[0]?.attempt).toEqual({
       id: "00000000-0000-4000-8000-000000000001",
       claimedAt: NOW,
     });
+  });
+
+  it("transmet au navigateur les outils effectifs de l'agent, sans secret (#116)", async () => {
+    const { dispatch, uow } = await setup();
+    await uow.run(async (tx) => {
+      await tx.tools.save(toolFixture({ id: "docs" }));
+      await tx.tools.save(toolFixture({ id: "autre", name: "Autre" }));
+      await tx.tools.save({ id: "browser", kind: "browser", name: "Navigateur" });
+      const agent = await tx.agents.get(AGENT);
+      await tx.agents.save({
+        ...agent!,
+        toolAccess: { mode: "explicit", toolIds: ["docs", "browser"] },
+      });
+    });
+    const { assignments } = await json(await dispatch({ capacity: 4 }));
+    expect(assignments).toEqual([
+      expect.objectContaining({
+        tools: [
+          { id: "browser", kind: "browser", name: "Navigateur" },
+          {
+            id: "docs",
+            kind: "connector",
+            name: "Documentation",
+            transport: "http",
+            url: "https://docs.example.com/mcp",
+          },
+        ],
+      }),
+    ]);
   });
 
   it("renvoie une liste vide quand rien n'est répartissable", async () => {

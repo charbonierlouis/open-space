@@ -6,6 +6,7 @@ import { conflict, type OrganisationError } from "./errors";
 import { chooseSlot } from "./floor-slot";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
+import { INHERIT_TOOL_ACCESS } from "./tool-access";
 
 // Le CEO (#87) : chaque entreprise a exactement un bureau du CEO (`Office.kind === "ceo"`) et un
 // agent CEO (`Agent.kind === "ceo"`), créés avec l'entreprise (`FoundCompany`). Ils ne sont pas
@@ -53,6 +54,7 @@ export function openCeoOffice(
     seats: MAX_OFFICE_SEATS,
     slot: slot.value,
     ambiance: CEO_AMBIANCE,
+    toolAccess: INHERIT_TOOL_ACCESS,
     createdAt: now,
     updatedAt: now,
   });
@@ -71,6 +73,7 @@ export function engageCeo({ id, now }: Creation, office: Pick<Office, "id">): Ag
     model: "",
     officeId: office.id,
     appearance: { color: "#c9a227" },
+    toolAccess: INHERIT_TOOL_ACCESS,
     createdAt: now,
     updatedAt: now,
   };

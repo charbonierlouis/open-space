@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { officeFixture } from "../../../testing/organisation-fixtures";
+import { officeFixture, toolFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { ApplyCompanyTemplate } from "./apply-company-template";
 
@@ -72,5 +72,89 @@ describe("ApplyCompanyTemplate", () => {
     });
     expect(result).toMatchObject({ ok: true });
     expect(world.uow.snapshot().offices).toEqual([]);
+  });
+});
+
+describe("ApplyCompanyTemplate : outils choisis à l'étape 3 (#116)", () => {
+  const docs = {
+    kind: "connector" as const,
+    name: "Documentation",
+    transport: "http" as const,
+    url: "https://docs.example.com/mcp",
+  };
+
+  it("ajoute les outils choisis à l'entreprise, avec les bureaux et les agents", async () => {
+    const world = createOrganisationWorld();
+    const result = await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "fullstack",
+      projects: fullstackProjects,
+      tools: [docs, { kind: "browser", name: "Navigateur" }],
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(
+      world.uow
+        .snapshot()
+        .tools.map((tool) => tool.id)
+        .sort(),
+    ).toEqual(["browser", "documentation"]);
+    // Bureaux et agents créés en inherit : ils reçoivent tous les outils de l'entreprise.
+    for (const entity of [...world.uow.snapshot().offices, ...world.uow.snapshot().agents]) {
+      expect(entity.toolAccess).toEqual({ mode: "inherit" });
+    }
+  });
+
+  it("la liste est facultative : sans elle, aucun outil", async () => {
+    const world = createOrganisationWorld();
+    await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "fullstack",
+      projects: fullstackProjects,
+    });
+    expect(world.uow.snapshot().tools).toEqual([]);
+  });
+
+  it("tout ou rien : un outil invalide n'écrit ni outil, ni bureau, ni agent", async () => {
+    const world = createOrganisationWorld();
+    const result = await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "fullstack",
+      projects: fullstackProjects,
+      tools: [docs, { ...docs, name: "Piégé", url: "https://u:p@docs.example.com" }],
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "url" } });
+    const state = world.uow.snapshot();
+    expect([state.tools, state.offices, state.agents]).toEqual([[], [], []]);
+  });
+
+  it("refuse deux outils de même identifiant (conflit), sans rien écrire", async () => {
+    const world = createOrganisationWorld();
+    const result = await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "fullstack",
+      projects: fullstackProjects,
+      tools: [docs, docs],
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "tool_exists" } });
+    expect(world.uow.snapshot().tools).toEqual([]);
+    expect(world.uow.snapshot().offices).toEqual([]);
+  });
+
+  it("l'entreprise vide accepte aussi des outils", async () => {
+    const world = createOrganisationWorld();
+    const result = await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "empty",
+      projects: {},
+      tools: [docs],
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(world.uow.snapshot().tools).toEqual([expect.objectContaining({ id: "documentation" })]);
+  });
+
+  it("les outils déjà présents comptent pour l'unicité (conflit)", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ tools: [toolFixture({ id: "documentation" })] });
+    const result = await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "fullstack",
+      projects: fullstackProjects,
+      tools: [docs],
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "tool_exists" } });
   });
 });

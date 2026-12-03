@@ -6,6 +6,7 @@ import {
   checkOfficeChanges,
   checkOfficeDraft,
   openOffice,
+  setOfficeToolAccess,
   updateOffice,
   type Office,
 } from "./office";
@@ -34,6 +35,7 @@ describe("openOffice", () => {
       seats: 4,
       slot: { x: 0, y: 0 },
       ambiance: "light_wood",
+      toolAccess: { mode: "inherit" },
       createdAt: 1000,
       updatedAt: 1000,
     });
@@ -270,5 +272,64 @@ describe("bureau du CEO (#87)", () => {
       ok: false,
       error: { code: "ceo_office_locked" },
     });
+  });
+});
+
+describe("accès aux outils d'un bureau (#116)", () => {
+  it("un bureau ouvert hérite de tous les outils de l'entreprise", () => {
+    expect(opened().toolAccess).toEqual({ mode: "inherit" });
+  });
+
+  it("définit l'accès, et seul l'accès (horodatage mis à jour)", () => {
+    const office = opened();
+    const result = setOfficeToolAccess(
+      office,
+      { mode: "explicit", toolIds: ["a"] },
+      ["a", "b"],
+      2000,
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: { ...office, toolAccess: { mode: "explicit", toolIds: ["a"] }, updatedAt: 2000 },
+    });
+  });
+
+  it("repasser en inherit", () => {
+    const office = {
+      ...opened(),
+      toolAccess: { mode: "explicit", toolIds: ["a"] } as const,
+    };
+    expect(setOfficeToolAccess(office, { mode: "inherit" }, [], 2000)).toMatchObject({
+      ok: true,
+      value: { toolAccess: { mode: "inherit" } },
+    });
+  });
+
+  it("le bureau du CEO n'a pas d'outils : accès verrouillé", () => {
+    expect(
+      setOfficeToolAccess({ ...opened(), kind: "ceo" }, { mode: "inherit" }, [], 2000),
+    ).toMatchObject({ ok: false, error: { code: "ceo_office_locked" } });
+  });
+
+  it("refuse une sélection qui sort des outils de l'entreprise (422), nommant l'outil", () => {
+    const result = setOfficeToolAccess(
+      opened(),
+      { mode: "explicit", toolIds: ["a", "x"] },
+      ["a"],
+      2000,
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "toolIds" } });
+    expect(!result.ok && result.error.message).toContain("x");
+  });
+
+  it("le refus du CEO (409) passe avant l'inclusion (422)", () => {
+    expect(
+      setOfficeToolAccess(
+        { ...opened(), kind: "ceo" },
+        { mode: "explicit", toolIds: ["x"] },
+        [],
+        2000,
+      ),
+    ).toMatchObject({ ok: false, error: { code: "ceo_office_locked" } });
   });
 });

@@ -30,6 +30,24 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     `/api/agents/${ID}`,
     (d, r) => handlers.updateAgent(r, d, { agentId: ID }),
   ],
+  [
+    "POST /api/company/tools",
+    "POST",
+    "/api/company/tools",
+    (d, r) => handlers.addCompanyTool(r, d),
+  ],
+  [
+    "PUT /api/offices/:id/tools",
+    "PUT",
+    `/api/offices/${ID}/tools`,
+    (d, r) => handlers.setOfficeToolAccess(r, d, { officeId: ID }),
+  ],
+  [
+    "PUT /api/agents/:id/tools",
+    "PUT",
+    `/api/agents/${ID}/tools`,
+    (d, r) => handlers.setAgentToolAccess(r, d, { agentId: ID }),
+  ],
   ["POST /api/tasks", "POST", "/api/tasks", (d, r) => handlers.createTask(r, d)],
   [
     "PATCH /api/tasks/:id",
