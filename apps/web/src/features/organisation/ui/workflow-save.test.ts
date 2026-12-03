@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CompanyApiFailure } from "../application/company-api";
 import type { WorkflowApi } from "../application/workflow-api";
 import { FakeWorkflowApi } from "../infrastructure/fake-workflow-api";
+import { findDefaultWorkflow } from "../domain/default-workflows";
 import { err } from "../domain/result";
 import { workflowRoleChecker } from "../domain/workflow-role";
 import {
@@ -17,6 +18,8 @@ import { saveWorkflow } from "./workflow-save";
 import { removeWorkflow, upsertWorkflow, workflowSections } from "./workflows-view";
 
 const isRole = workflowRoleChecker([]);
+const defaultWorkflow = (id: string) =>
+  findDefaultWorkflow(id) as NonNullable<ReturnType<typeof findDefaultWorkflow>>;
 
 /** Écrire -> relire ; si ce n'est pas bon, on réécrit. Bâti uniquement avec les gestes de l'éditeur. */
 function recreated(): EditorForm {
@@ -111,6 +114,21 @@ describe("saveWorkflow : enregistrer depuis l'éditeur", () => {
     api.create = async () => err({ kind: "unavailable" });
     const saved = await saveWorkflow({ api, form: recreated(), editing: null, isRole });
     expect(saved.ok).toBe(false);
+  });
+});
+
+describe("saveWorkflow : un workflow par défaut ne s'enregistre pas", () => {
+  it("refuse sans rien envoyer et le dit sur le workflow", async () => {
+    const { api, calls } = spyApi(new FakeWorkflowApi());
+    const builtin = defaultWorkflow("dev-reviewed");
+    const form = editorFromWorkflow(builtin);
+    const saved = await saveWorkflow({ api, form, editing: builtin, isRole });
+    expect(calls).toEqual([]);
+    expect(saved.ok).toBe(false);
+    if (!saved.ok) {
+      expect(saved.error.scope).toBe("workflow");
+      expect(saved.error.summary).toMatch(/dupliquez/i);
+    }
   });
 });
 

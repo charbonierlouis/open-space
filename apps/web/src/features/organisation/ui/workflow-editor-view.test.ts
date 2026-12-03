@@ -4,12 +4,17 @@ import {
   DEFAULT_MAX_LOOPS,
   END,
   MAX_MAX_LOOPS,
+  MAX_WORKFLOW_STEPS,
   thenStep,
   type WorkflowStep,
 } from "../domain/workflow";
 import { workflowRoleChecker } from "../domain/workflow-role";
 import {
   addStep,
+  canAddStep,
+  canRemoveStep,
+  focusAfterMove,
+  focusAfterRemove,
   applyTemplate,
   continuationChoice,
   continuationFields,
@@ -509,5 +514,55 @@ describe("recréer le workflow d'exemple (#16) de zéro", () => {
       example.steps.filter((step) => step.type === "check").length,
     );
     expect(result.draft?.maxLoops).toBe(example.maxLoops);
+  });
+});
+
+describe("focusAfterRemove : où va le focus quand une étape disparaît", () => {
+  it("sur l'étape qui prend sa place (même numéro), sinon la précédente", () => {
+    expect(focusAfterRemove(3, 0)).toEqual({ kind: "step", index: 0 });
+    expect(focusAfterRemove(3, 1)).toEqual({ kind: "step", index: 1 });
+    expect(focusAfterRemove(3, 2)).toEqual({ kind: "step", index: 1 });
+  });
+
+  it("sur « Ajouter une étape de travail » s'il ne reste aucune étape", () => {
+    expect(focusAfterRemove(1, 0)).toEqual({ kind: "add" });
+  });
+});
+
+describe("focusAfterMove : où va le focus après Monter / Descendre", () => {
+  it("l'étape déplacée garde le focus sur le même bouton", () => {
+    expect(focusAfterMove(5, 2, "up")).toEqual({ index: 1, control: "up" });
+    expect(focusAfterMove(5, 2, "down")).toEqual({ index: 3, control: "down" });
+  });
+
+  it("arrivée à une extrémité (bouton désactivé) : le focus passe au bouton opposé", () => {
+    expect(focusAfterMove(5, 1, "up")).toEqual({ index: 0, control: "down" });
+    expect(focusAfterMove(5, 3, "down")).toEqual({ index: 4, control: "up" });
+  });
+});
+
+describe("limites du nombre d'étapes", () => {
+  it("on ne supprime pas la dernière étape", () => {
+    expect(canRemoveStep(emptyEditor())).toBe(false);
+    expect(canRemoveStep(addStep(emptyEditor(), "work"))).toBe(true);
+  });
+
+  it("on n'ajoute plus d'étape au maximum du domaine", () => {
+    let form = emptyEditor();
+    while (form.steps.length < MAX_WORKFLOW_STEPS) form = addStep(form, "work");
+    expect(canAddStep(form)).toBe(false);
+    expect(canAddStep(removeStep(form, 0))).toBe(true);
+  });
+});
+
+describe("locateError : champ que l'éditeur n'affiche pas", () => {
+  it("steps.N.id ou steps.N.type retombent sur le message de l'étape (sans champ)", () => {
+    for (const bad of ["steps.1.id", "steps.1.type"]) {
+      expect(locateError(twoSteps(), { field: bad, message: "Non." })).toMatchObject({
+        scope: "step",
+        index: 1,
+        field: null,
+      });
+    }
   });
 });
