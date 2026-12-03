@@ -135,13 +135,19 @@ export function AgentShop(props: {
 }) {
   const uid = useId();
   const [tab, setTab] = useState<ShopTab>(INITIAL_SHOP_TAB);
+  // L'onglet des workflows se monte à la première visite puis reste monté (saisie et fenêtres conservées).
+  const [visitedWorkflows, setVisitedWorkflows] = useState(false);
+  const show = (next: ShopTab) => {
+    if (next === "workflows") setVisitedWorkflows(true);
+    setTab(next);
+  };
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = SHOP_TABS.findIndex((candidate) => candidate.id === tab);
     const next = moveChoice({ index, count: SHOP_TABS.length, key: event.key });
     if (next === null || event.key === "ArrowDown" || event.key === "ArrowUp") return;
     event.preventDefault();
-    setTab(SHOP_TABS[next]!.id);
+    show(SHOP_TABS[next]!.id);
     refs.current[next]?.focus();
   };
   return (
@@ -166,7 +172,7 @@ export function AgentShop(props: {
               aria-selected={selected}
               aria-controls={`${uid}-panel-${candidate.id}`}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setTab(candidate.id)}
+              onClick={() => show(candidate.id)}
               className={`min-h-11 shrink-0 rounded-full px-5 text-sm font-bold whitespace-nowrap ${FOCUS_RING} ${
                 selected ? "bg-[#1C1B22] text-white" : "bg-[#F5F3EF] text-[#1C1B22]"
               }`}
@@ -184,8 +190,13 @@ export function AgentShop(props: {
       >
         <AgentsTab {...props} />
       </div>
-      {tab === "workflows" && (
-        <div role="tabpanel" id={`${uid}-panel-workflows`} aria-labelledby={`${uid}-tab-workflows`}>
+      {visitedWorkflows && (
+        <div
+          role="tabpanel"
+          id={`${uid}-panel-workflows`}
+          aria-labelledby={`${uid}-tab-workflows`}
+          hidden={tab !== "workflows"}
+        >
           <WorkflowsWindow />
         </div>
       )}

@@ -83,6 +83,20 @@ type AgentRef = Pick<Agent, "id" | "officeId" | "kind">;
 export const isRunActive = (run: Pick<WorkflowRun, "status">): boolean =>
   run.status === "running" || run.status === "paused";
 
+/**
+ * L'exécution explique-t-elle la tâche aujourd'hui ? Oui tant qu'elle est active ; une fois finie ou
+ * arrêtée, seulement si la tâche est « À valider » et n'a pas été réécrite depuis (la fin d'exécution et la
+ * mise « À valider » partagent le même instant). Redemandée puis refaite sans workflow, la tâche est réécrite
+ * après la fin : l'ancienne exécution n'a plus rien à dire de son résultat.
+ */
+export const isCurrentRun = (
+  run: Pick<WorkflowRun, "status" | "updatedAt">,
+  task: { readonly status: string; readonly updatedAt: number },
+): boolean =>
+  run.status === "running" ||
+  run.status === "paused" ||
+  (task.status === "review" && task.updatedAt <= run.updatedAt);
+
 /** Étape à lancer, pas encore réservée par la répartition. */
 export const isAwaitingDispatch = (run: WorkflowRun): boolean =>
   run.status === "running" && run.currentAttemptId === null;

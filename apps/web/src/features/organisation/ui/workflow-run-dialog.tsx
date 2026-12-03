@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { WorkflowRunView } from "../application/workflow-run-api";
@@ -28,11 +28,17 @@ export function WorkflowRunDialog({
   agents: readonly { readonly id: string; readonly name: string }[];
   pending: boolean;
   error: string | null;
-  onRetry: () => void;
+  /** Résolu quand la relance est finie : le focus revient alors sur l'état (le bouton était désactivé). */
+  onRetry: () => Promise<void>;
   onStop: () => void;
   onClose: () => void;
 }) {
   const uid = useId();
+  const status = useRef<HTMLParagraphElement>(null);
+  const retry = async () => {
+    await onRetry();
+    status.current?.focus();
+  };
   const line = runCardLine(run, agents);
   const actions = runActions(run);
 
@@ -47,6 +53,7 @@ export function WorkflowRunDialog({
       <div className="flex flex-col gap-3">
         {/* Annonce chaque changement d'étape, sans recharger la page. */}
         <p
+          ref={status}
           role="status"
           data-autofocus=""
           tabIndex={-1}
@@ -68,7 +75,12 @@ export function WorkflowRunDialog({
         <h3 id={`${uid}-history`} className="text-sm font-bold">
           Étapes du workflow
         </h3>
-        <div className="max-h-[50vh] overflow-y-auto pr-1">
+        <div
+          role="region"
+          aria-labelledby={`${uid}-history`}
+          tabIndex={0}
+          className={`max-h-[50vh] overflow-y-auto rounded-xl pr-1 ${FOCUS_RING}`}
+        >
           <WorkflowHistory items={runHistory(run, agents)} labelledBy={`${uid}-history`} />
         </div>
 
@@ -92,7 +104,7 @@ export function WorkflowRunDialog({
               <button
                 type="button"
                 disabled={pending}
-                onClick={onRetry}
+                onClick={() => void retry()}
                 className={`min-h-11 rounded-xl bg-[#4F46E5] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
               >
                 Relancer l&apos;étape

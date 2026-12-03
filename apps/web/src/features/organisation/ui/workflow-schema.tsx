@@ -1,10 +1,5 @@
 import type { Workflow } from "../domain/workflow";
-import { schemaAriaLabel, workflowSchema, type SchemaBranch } from "./workflow-schema-view";
-
-const branchText = (branch: SchemaBranch): string =>
-  branch.target.kind === "end"
-    ? "fin"
-    : `${branch.loop ? "retour à " : ""}${branch.target.position}. ${branch.target.title}`;
+import { describeTarget, schemaAriaLabel, workflowSchema } from "./workflow-schema-view";
 
 /**
  * Mini-schéma des étapes : une pastille numérotée par étape (travail ou contrôle), et sous chaque étape ses
@@ -40,13 +35,14 @@ export function WorkflowSchema({
             <span className="min-w-0 break-words">{step.title}</span>
             <span className="shrink-0 text-xs font-medium text-[#4B4A55]">
               {step.type === "check" ? "contrôle" : "travail"}
+              {step.start ? " · départ" : ""}
             </span>
           </span>
           <ul className="ml-8 flex flex-col text-xs text-[#4B4A55]">
             {step.branches.map((branch) => (
               <li key={branch.label} className="break-words">
                 <span aria-hidden="true">{branch.loop ? "↺ " : "→ "}</span>
-                {branch.label} : {branchText(branch)}
+                {branch.label} : {describeTarget(branch)}
               </li>
             ))}
           </ul>

@@ -2,6 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { RunHistoryEntry, WorkflowRunView } from "../application/workflow-run-api";
 import type { WorkflowStep } from "../domain/workflow";
 import { clockLabel } from "./clock-label";
+import { stepNumber } from "./workflow-step-order";
 
 // Modèle de vue du suivi d'un workflow (#75) : résumé de carte, ligne du panneau agent, historique des
 // étapes, actions disponibles et libellés de la validation. Fonctions pures sur l'exécution telle que
@@ -21,9 +22,8 @@ const stepOf = (run: WorkflowRunView, stepId: string): WorkflowStep | undefined 
 
 /** « Étape 2 sur 3 : Relire » : la position suit l'ordre du workflow, pas le parcours (les boucles reviennent). */
 function stepPosition(run: WorkflowRunView, stepId: string): string {
-  const index = run.steps.findIndex((step) => step.id === stepId);
   const title = stepOf(run, stepId)?.title ?? stepId;
-  return `étape ${index + 1} sur ${run.steps.length} : ${title}`;
+  return `étape ${stepNumber(run.steps, stepId)} sur ${run.steps.length} : ${title}`;
 }
 
 const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase("fr") + text.slice(1);
@@ -73,6 +73,8 @@ export type HistoryTone = "ok" | "ko" | "failed" | "running" | "pending";
 
 export interface HistoryItem {
   readonly key: string;
+  /** Numéro de l'étape dans le workflow (celui de l'éditeur) ; une boucle revient sur le même. */
+  readonly position: number;
   readonly title: string;
   readonly kind: "Travail" | "Contrôle";
   readonly agent: string;
@@ -123,6 +125,7 @@ function toItem(
   const readable = verdict !== null && !verdict.missing;
   return {
     key: record.attemptId,
+    position: stepNumber(run.steps, record.stepId),
     title: step?.title ?? record.stepId,
     kind,
     agent: agentName(agents, record.agentId),
@@ -148,6 +151,7 @@ export function runHistory(run: WorkflowRunView, agents: readonly AgentName[]): 
     const step = stepOf(run, run.currentStepId);
     items.push({
       key: `pending-${run.currentStepId}`,
+      position: stepNumber(run.steps, run.currentStepId),
       title: step?.title ?? run.currentStepId,
       kind: step?.type === "check" ? "Contrôle" : "Travail",
       agent: currentAgent(run, agents),
@@ -176,26 +180,19 @@ export interface RunActions {
   /** « Arrêter le workflow » : masqué hors exécution, désactivé (avec `stopHint`) pendant une session. */
   readonly stop: "hidden" | "enabled" | "disabled";
   readonly stopHint: string | null;
-  /** Arrêt pour trop de corrections : « Valider quand même » ou « Redemander » sur la tâche à valider. */
-  readonly decision: boolean;
 }
 
 /** Ce que l'écran propose, selon les mêmes règles que le serveur (qui reste l'autorité). */
 export function runActions(run: WorkflowRunView): RunActions {
   if (run.status === "paused") {
-    return { retry: true, stop: "enabled", stopHint: null, decision: false };
+    return { retry: true, stop: "enabled", stopHint: null };
   }
   if (run.status === "running") {
     return hasLiveSession(run)
-      ? { retry: false, stop: "disabled", stopHint: STOP_BLOCKED_HINT, decision: false }
-      : { retry: false, stop: "enabled", stopHint: null, decision: false };
+      ? { retry: false, stop: "disabled", stopHint: STOP_BLOCKED_HINT }
+      : { retry: false, stop: "enabled", stopHint: null };
   }
-  return {
-    retry: false,
-    stop: "hidden",
-    stopHint: null,
-    decision: run.status === "stopped" && run.stopReason === "too_many_loops",
-  };
+  return { retry: false, stop: "hidden", stopHint: null };
 }
 
 /** Libellés de la validation : « Valider quand même » quand le workflow s'est arrêté pour trop de corrections. */
@@ -204,10 +201,15 @@ export function reviewLabels(run: WorkflowRunView | null): {
   reworkLabel: string;
   note: string | null;
 } {
-  const tooMany = run !== null && run.status === "stopped" && run.stopReason === "too_many_loops";
+  const tooMany =
+    run !== null && run.current && run.status === "stopped" && run.stopReason === "too_many_loops";
   return {
     approveLabel: tooMany ? "Valider quand même" : "Valider",
     reworkLabel: "Redemander",
     note: tooMany ? (run.stopMessage ?? "Trop de corrections : à vous de décider") : null,
   };
 }
+
+/** L'exécution à montrer avec le résultat d'une tâche à valider : seulement celle qui l'a produit. */
+export const resultRun = (run: WorkflowRunView | undefined): WorkflowRunView | null =>
+  run !== undefined && run.current ? run : null;

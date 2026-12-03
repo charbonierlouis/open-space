@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import type { Workflow } from "../domain/workflow";
@@ -38,7 +38,9 @@ type Dialog =
  * le choix d'une tâche à confier s'ouvrent par-dessus.
  */
 export function WorkflowsWindow() {
-  const { state, agentChoices, isAgent, agentsReady, save, remove, retry } = useWorkflows();
+  const { state, agentChoices, isAgent, withoutOffice, agentsReady, save, remove, retry } =
+    useWorkflows();
+  const uid = useId();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,8 +48,7 @@ export function WorkflowsWindow() {
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const runs = useWorkflowRuns();
-  const { tasks, agentsByOffice } = useOrganisation();
-  const agents = useMemo(() => Object.values(agentsByOffice).flat(), [agentsByOffice]);
+  const { tasks } = useOrganisation();
   const taskChoices = useMemo(() => launchableTasks(tasks), [tasks]);
   const createButton = useRef<HTMLButtonElement>(null);
   // Le bouton qui a ouvert la fenêtre secondaire reçoit le focus à sa fermeture.
@@ -70,7 +71,7 @@ export function WorkflowsWindow() {
   };
 
   const workflows = state.status === "ready" ? state.workflows : [];
-  const sections = workflowSections(workflows, isAgent);
+  const sections = workflowSections(workflows, isAgent, withoutOffice);
   const find = (id: string) => workflows.find((workflow) => workflow.id === id) ?? null;
 
   // « Dupliquer » ne crée rien : la copie s'ouvre dans l'éditeur, à compléter (un agent par étape pour
@@ -135,7 +136,7 @@ export function WorkflowsWindow() {
       </div>
       <WorkflowSchema workflow={find(card.id) ?? EMPTY_SCHEMA} />
       {card.use.hint && (
-        <p id={`use-hint-${card.id}`} className="text-sm text-amber-900">
+        <p id={`${uid}-use-hint-${card.id}`} className="text-sm text-amber-900">
           {card.use.hint}
         </p>
       )}
@@ -144,7 +145,7 @@ export function WorkflowsWindow() {
           type="button"
           disabled={busy || !agentsReady || card.use.disabled}
           aria-label={`Utiliser « ${card.name} »`}
-          aria-describedby={card.use.hint ? `use-hint-${card.id}` : undefined}
+          aria-describedby={card.use.hint ? `${uid}-use-hint-${card.id}` : undefined}
           onClick={(event) => chooseWorkflow(card, event.currentTarget)}
           className={`min-h-11 rounded-xl bg-[#4F46E5] px-3 text-sm font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
         >
@@ -233,8 +234,8 @@ export function WorkflowsWindow() {
 
       {state.status === "ready" && (
         <>
-          <section aria-labelledby="workflows-mine" className="flex flex-col gap-3">
-            <h3 id="workflows-mine" className="text-lg font-bold">
+          <section aria-labelledby={`${uid}-mine`} className="flex flex-col gap-3">
+            <h3 id={`${uid}-mine`} className="text-lg font-bold">
               Mes workflows
             </h3>
             {sections.mine.length === 0 ? (
@@ -245,8 +246,8 @@ export function WorkflowsWindow() {
               </ul>
             )}
           </section>
-          <section aria-labelledby="workflows-default" className="flex flex-col gap-3">
-            <h3 id="workflows-default" className="text-lg font-bold">
+          <section aria-labelledby={`${uid}-default`} className="flex flex-col gap-3">
+            <h3 id={`${uid}-default`} className="text-lg font-bold">
               Par défaut
             </h3>
             <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -275,8 +276,7 @@ export function WorkflowsWindow() {
           task={null}
           tasks={taskChoices}
           workflowId={dialog.workflowId}
-          agents={agents}
-          listWorkflows={runs.listWorkflows}
+          loadCatalogue={runs.loadCatalogue}
           pending={busy}
           error={launchError}
           onLaunch={(taskId, workflow) => void launch(taskId, workflow)}

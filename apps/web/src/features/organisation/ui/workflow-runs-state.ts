@@ -12,6 +12,8 @@ export interface RunEntry {
   readonly key: string;
   /** Nul : la tâche n'a pas de workflow (404), c'est mémorisé pour ne pas redemander. */
   readonly run: WorkflowRunView | null;
+  /** Rang de la réponse (croissant) : une réponse plus ancienne que celle notée est ignorée. */
+  readonly seq: number;
 }
 
 export type RunsState = Readonly<Record<Id, RunEntry>>;
@@ -37,12 +39,18 @@ export function idsToLoad(tasks: readonly TaskLike[], state: RunsState): Id[] {
     .map((task) => task.id);
 }
 
-export const recordRun = (
+/** Note une réponse ; rend le même objet si une réponse plus récente (`seq`) est déjà là. */
+export function recordRun(
   state: RunsState,
   taskId: Id,
   key: string,
   run: WorkflowRunView | null,
-): RunsState => ({ ...state, [taskId]: { key, run } });
+  seq: number,
+): RunsState {
+  const known = state[taskId];
+  if (known && known.seq > seq) return state;
+  return { ...state, [taskId]: { key, run, seq } };
+}
 
 /** Oublie les tâches disparues ; rend le même objet quand il n'y a rien à retirer. */
 export function pruneRuns(state: RunsState, tasks: readonly Pick<TaskView, "id">[]): RunsState {

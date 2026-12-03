@@ -13,10 +13,11 @@ import {
 import type { Id } from "@open-space/shared/domain";
 import type { CompanyApiFailure } from "../application/company-api";
 import type { WorkflowRunView } from "../application/workflow-run-api";
-import type { Result } from "../domain/result";
+import type { Agent } from "../domain/agent";
+import { err, ok, type Result } from "../domain/result";
 import type { Workflow } from "../domain/workflow";
 import { composeWorkflowRuns } from "./compose-workflow-runs";
-import { composeWorkflows } from "./compose-workflows";
+import { composeAgentsReader, composeWorkflows } from "./compose-workflows";
 import { useOrganisation } from "./organisation-provider";
 import {
   activeRuns,
@@ -29,14 +30,20 @@ import {
 
 type Outcome<T> = Promise<Result<T, CompanyApiFailure>>;
 
+/** Ce que le choix au lancement a besoin de savoir. */
+export interface LaunchCatalogue {
+  readonly workflows: readonly Workflow[];
+  readonly agents: readonly Agent[];
+}
+
 /** Le suivi des workflows, pour le tableau, la boutique et le panneau de l'agent (#75). */
 export interface WorkflowRuns {
   /** Les exécutions connues, par tâche (les tâches « En cours » sont lues d'office). */
   readonly runs: Readonly<Record<Id, WorkflowRunView>>;
   /** Lit l'exécution d'une tâche (à valider : à l'ouverture de son résultat). */
   load: (taskId: Id) => Promise<void>;
-  /** Les workflows (par défaut et de l'entreprise), pour le choix au lancement. */
-  listWorkflows: () => Outcome<Workflow[]>;
+  /** Les workflows (par défaut et de l'entreprise) et les agents de l'entreprise, pour le choix au lancement. */
+  loadCatalogue: () => Outcome<LaunchCatalogue>;
   launch: (taskId: Id, workflowId: string) => Outcome<WorkflowRunView>;
   retry: (taskId: Id) => Outcome<WorkflowRunView>;
   stop: (taskId: Id) => Outcome<WorkflowRunView>;
@@ -60,8 +67,11 @@ export function WorkflowRunsProvider({
   const { tasks } = useOrganisation();
   const [api] = useState(composeWorkflowRuns);
   const [workflowApi] = useState(composeWorkflows);
+  const [agentsReader] = useState(composeAgentsReader);
   const [state, setState] = useState<RunsState>({});
   const inFlight = useRef(new Set<string>());
+  // Rang des réponses : une lecture partie avant une autre (ou avant une écriture) ne l'écrase jamais.
+  const sequence = useRef(0);
   const latest = useRef({ tasks, state, onChanged });
   useEffect(() => {
     latest.current = { tasks, state, onChanged };
@@ -72,9 +82,15 @@ export function WorkflowRunsProvider({
       const flight = `${taskId}:${key}`;
       if (inFlight.current.has(flight)) return;
       inFlight.current.add(flight);
+      const seq = ++sequence.current;
       try {
         const result = await api.get(taskId);
-        if (result.ok) setState((current) => recordRun(current, taskId, key, result.value));
+        // La réponse note l'exécution et oublie au passage les tâches supprimées.
+        if (result.ok) {
+          setState((current) =>
+            pruneRuns(recordRun(current, taskId, key, result.value, seq), latest.current.tasks),
+          );
+        }
       } finally {
         inFlight.current.delete(flight);
       }
@@ -104,7 +120,8 @@ export function WorkflowRunsProvider({
     async (outcome: Outcome<WorkflowRunView>, taskId: Id): Outcome<WorkflowRunView> => {
       const result = await outcome;
       if (result.ok) {
-        setState((current) => recordRun(current, taskId, "écrit", result.value));
+        const seq = ++sequence.current;
+        setState((current) => recordRun(current, taskId, "écrit", result.value, seq));
         latest.current.onChanged();
       }
       return result;
@@ -112,18 +129,24 @@ export function WorkflowRunsProvider({
     [],
   );
 
-  const listWorkflows = useCallback(() => workflowApi.list(), [workflowApi]);
+  const loadCatalogue = useCallback(async (): Outcome<LaunchCatalogue> => {
+    const [workflows, agents] = await Promise.all([workflowApi.list(), agentsReader.listAgents()]);
+    if (!workflows.ok) return workflows;
+    // Les mêmes agents pour la carte de la boutique et le dialogue : sans eux, aucun verdict fiable.
+    if (!agents.ok) return err({ kind: "unavailable" });
+    return ok({ workflows: workflows.value, agents: agents.value });
+  }, [workflowApi, agentsReader]);
 
   const value = useMemo<WorkflowRuns>(
     () => ({
       runs: activeRuns(pruneRuns(state, tasks)),
       load,
-      listWorkflows,
+      loadCatalogue,
       launch: (taskId, workflowId) => changed(api.launch(taskId, workflowId), taskId),
       retry: (taskId) => changed(api.retry(taskId), taskId),
       stop: (taskId) => changed(api.stop(taskId), taskId),
     }),
-    [state, tasks, load, listWorkflows, api, changed],
+    [state, tasks, load, loadCatalogue, api, changed],
   );
 
   return <WorkflowRunsContext value={value}>{children}</WorkflowRunsContext>;

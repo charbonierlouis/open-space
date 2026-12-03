@@ -67,7 +67,7 @@ function toRun(raw: unknown): WorkflowRunView | null {
   if (!STATUSES.includes(status as WorkflowRunStatus)) return null;
   if (!(stopReason === null || STOP_REASONS.includes(stopReason as StopReason))) return null;
   if (!nullableString(raw.stopMessage) || !nullableString(raw.pauseMessage)) return null;
-  if (typeof raw.awaitingDispatch !== "boolean") return null;
+  if (typeof raw.awaitingDispatch !== "boolean" || typeof raw.current !== "boolean") return null;
   if (![raw.loops, raw.maxLoops, raw.createdAt, raw.updatedAt].every(isNumber)) return null;
   const steps = raw.steps.map(toStep);
   const history = raw.history.map(toRecord);
@@ -82,6 +82,7 @@ function toRun(raw: unknown): WorkflowRunView | null {
     stopMessage: raw.stopMessage,
     pauseMessage: raw.pauseMessage,
     awaitingDispatch: raw.awaitingDispatch,
+    current: raw.current,
     loops: raw.loops as number,
     maxLoops: raw.maxLoops as number,
     steps: steps as WorkflowStep[],

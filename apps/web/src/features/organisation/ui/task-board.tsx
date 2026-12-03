@@ -62,7 +62,7 @@ import { WorkflowHistory } from "./workflow-history";
 import { WorkflowLaunchDialog } from "./workflow-launch-dialog";
 import { workflowFailureMessage } from "./workflow-launch-view";
 import { WorkflowRunDialog } from "./workflow-run-dialog";
-import { reviewLabels, runHistory } from "./workflow-run-view";
+import { resultRun, reviewLabels, runHistory } from "./workflow-run-view";
 import type { Workflow } from "../domain/workflow";
 
 /** Durée d'affichage de la confirmation d'une action (ms). */
@@ -568,6 +568,8 @@ export function TaskBoard({
     ? (agents.find((agent) => agent.id === overlayTask.agentId) ?? null)
     : null;
   const overlayRun = overlayTask ? (workflows.runs[overlayTask.id] ?? null) : null;
+  // Le résultat ne montre que l'exécution qui l'a produit, jamais une ancienne.
+  const resultOf = resultRun(overlayRun ?? undefined);
   const choicesFor = (officeId: Id) =>
     agentChoices({
       task: { id: "", officeId, agentId: null },
@@ -749,8 +751,7 @@ export function TaskBoard({
           task={{ id: overlayTask.id, title: overlayTask.title }}
           tasks={[]}
           workflowId={null}
-          agents={agents}
-          listWorkflows={workflows.listWorkflows}
+          loadCatalogue={workflows.loadCatalogue}
           pending={busy}
           error={dialogError}
           onLaunch={(taskId, workflow) => void launchWorkflow(taskId, workflow)}
@@ -765,7 +766,7 @@ export function TaskBoard({
           agents={agents}
           pending={busy}
           error={dialogError}
-          onRetry={() => void driveWorkflow("retry", overlayTask.id)}
+          onRetry={() => driveWorkflow("retry", overlayTask.id)}
           onStop={() => void driveWorkflow("stop", overlayTask.id)}
           onClose={close}
         />
@@ -830,15 +831,15 @@ export function TaskBoard({
           agent={overlayCard?.agent ?? null}
           pending={busy}
           error={dialogError}
-          labels={reviewLabels(overlayRun)}
+          labels={reviewLabels(resultOf)}
           history={
-            overlayRun ? (
+            resultOf ? (
               <section aria-labelledby={`${uid}-result-history`} className="flex flex-col gap-2">
                 <h3 id={`${uid}-result-history`} className="text-sm font-bold">
                   Étapes du workflow
                 </h3>
                 <WorkflowHistory
-                  items={runHistory(overlayRun, agents)}
+                  items={runHistory(resultOf, agents)}
                   labelledBy={`${uid}-result-history`}
                 />
               </section>

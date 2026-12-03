@@ -29,6 +29,10 @@ export function useWorkflows() {
   const [agents, setAgents] = useState<readonly Agent[] | null>(null);
   const [attempt, setAttempt] = useState(0);
   const isAgent = useMemo(() => workflowAgentChecker(agents ?? []), [agents]);
+  const withoutOffice = useMemo(
+    () => (agents ?? []).filter((agent) => agent.officeId === null).map((agent) => agent.id),
+    [agents],
+  );
   const choices = useMemo(() => agentChoices(agents ?? [], offices), [agents, offices]);
 
   useEffect(() => {
@@ -85,6 +89,7 @@ export function useWorkflows() {
     state,
     agentChoices: choices,
     isAgent,
+    withoutOffice,
     agentsReady: agents !== null,
     save,
     remove,

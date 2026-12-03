@@ -2691,6 +2691,15 @@ que la répartition existante (elle envoie déjà `stepKind` et le prompt d'éta
   et renomme « Valider » en **« Valider quand même »** (`reviewLabels`) ; « Redemander » est inchangé. Ce sont les
   actions `approve` / `rework` existantes de #10 (`ChangeTaskStatus`), vérifiées sur une tâche sortie d'un
   workflow arrêté (test `workflow-execution.test.ts`).
+- **Exécution courante (`current`)** : `GET /api/tasks/{id}/workflow` rend la dernière exécution à défaut
+  d'une active ; le DTO porte `current` (`isCurrentRun`, domaine) : vrai si l'exécution est active, ou si la
+  tâche est « À valider » et n'a pas été réécrite depuis la fin de l'exécution. Redemandée puis refaite sans
+  workflow, la tâche n'est plus expliquée par l'ancienne exécution : ni « Valider quand même », ni historique,
+  ni « Suivre le workflow » (réservé aux exécutions actives).
+- **Numérotation** : une seule règle (`workflow-step-order.ts`), la place dans le tableau, celle de l'éditeur,
+  pour le schéma, le lancement, le suivi et l'historique ; le départ est signalé. Une boucle du schéma est un
+  retour vers une étape encore ouverte (parcours en profondeur). La carte « Utiliser » et le dialogue de
+  lancement partagent `launchProblem` (par défaut, à réparer, agent sans bureau) et la même liste d'agents.
 - **Panneau agent (#9)** : `PanelTask.workflowStep` (chaîne formulée par la composition, `agent-sessions`
   n'importe pas `organisation`) s'affiche dans « En direct », sous le titre de la tâche en cours.
 

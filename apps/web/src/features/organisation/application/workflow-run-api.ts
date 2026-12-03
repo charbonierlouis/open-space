@@ -43,6 +43,11 @@ export interface WorkflowRunView extends Pick<
   readonly stopMessage: string | null;
   /** L'étape courante attend d'être envoyée à l'ordinateur (aucune session ne tourne). */
   readonly awaitingDispatch: boolean;
+  /**
+   * L'exécution explique encore la tâche (active, ou celle qui a mis la tâche « À valider » sans que la
+   * tâche ait été retravaillée depuis). Faux : une ancienne exécution, à ne pas montrer avec le résultat.
+   */
+  readonly current: boolean;
   /** Instantané des étapes au lancement, chacune avec son agent. */
   readonly steps: readonly WorkflowStep[];
   readonly history: readonly RunHistoryEntry[];

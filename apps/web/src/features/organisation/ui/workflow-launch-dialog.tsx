@@ -5,9 +5,9 @@ import type { Id } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { CompanyApiFailure } from "../application/company-api";
-import type { Agent } from "../domain/agent";
 import type { Result } from "../domain/result";
 import type { Workflow } from "../domain/workflow";
+import type { LaunchCatalogue } from "./workflow-runs-provider";
 import {
   LAUNCH_EMPTY_TASKS,
   launchChoices,
@@ -19,7 +19,7 @@ import {
 type Catalogue =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly message: string }
-  | { readonly status: "ready"; readonly workflows: readonly Workflow[] };
+  | ({ readonly status: "ready" } & LaunchCatalogue);
 
 const radioRow =
   "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm has-[:checked]:border-[#4F46E5] has-[:checked]:bg-[#EEF2FF] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70";
@@ -33,8 +33,7 @@ export function WorkflowLaunchDialog({
   task,
   tasks,
   workflowId,
-  agents,
-  listWorkflows,
+  loadCatalogue,
   pending,
   error,
   onLaunch,
@@ -45,8 +44,8 @@ export function WorkflowLaunchDialog({
   tasks: readonly TaskChoice[];
   /** Le workflow déjà choisi (depuis la boutique) ; absent : on le choisit. */
   workflowId: string | null;
-  agents: readonly Agent[];
-  listWorkflows: () => Promise<Result<Workflow[], CompanyApiFailure>>;
+  /** Les workflows et les agents de l'entreprise (même source que la carte de la boutique). */
+  loadCatalogue: () => Promise<Result<LaunchCatalogue, CompanyApiFailure>>;
   pending: boolean;
   error: string | null;
   onLaunch: (taskId: Id, workflow: Workflow) => void;
@@ -59,23 +58,24 @@ export function WorkflowLaunchDialog({
 
   useEffect(() => {
     let active = true;
-    void listWorkflows().then((result) => {
+    void loadCatalogue().then((result) => {
       if (!active) return;
       setCatalogue(
         result.ok
-          ? { status: "ready", workflows: result.value }
+          ? { status: "ready", ...result.value }
           : { status: "error", message: workflowFailureMessage(result.error) },
       );
     });
     return () => {
       active = false;
     };
-  }, [listWorkflows]);
+  }, [loadCatalogue]);
 
   const workflows = useMemo(
     () => (catalogue.status === "ready" ? catalogue.workflows : []),
     [catalogue],
   );
+  const agents = useMemo(() => (catalogue.status === "ready" ? catalogue.agents : []), [catalogue]);
   const choices = useMemo(() => launchChoices(workflows, agents), [workflows, agents]);
   const selected = workflows.find((workflow) => workflow.id === chosenWorkflow) ?? null;
   const selectedChoice = choices.find((choice) => choice.id === chosenWorkflow) ?? null;

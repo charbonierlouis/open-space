@@ -588,8 +588,8 @@ export const getWorkflowRun = (
   handle(request, deps, async (cases) => {
     const id = pathId(params.taskId);
     if (!id.ok) return id.response;
-    return respond(await cases.getWorkflowRun.execute(id.value), (run) =>
-      jsonResponse(200, { run: workflowRunDto(run) }),
+    return respond(await cases.getWorkflowRun.execute(id.value), ({ run, current }) =>
+      jsonResponse(200, { run: workflowRunDto(run, current) }),
     );
   });
 

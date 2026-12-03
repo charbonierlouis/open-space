@@ -326,7 +326,7 @@ function actionsFor(
     remove: status !== "in_progress" && !isRunningElsewhere(task),
     useWorkflow:
       (status === "backlog" || status === "todo") && !withCeo && !isRunningElsewhere(task),
-    viewWorkflow: run !== undefined && status === "in_progress",
+    viewWorkflow: runActive && status === "in_progress",
   };
 }
 

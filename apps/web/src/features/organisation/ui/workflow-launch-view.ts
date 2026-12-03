@@ -2,12 +2,9 @@ import type { Id } from "@open-space/shared/domain";
 import type { CompanyApiFailure } from "../application/company-api";
 import type { Agent } from "../domain/agent";
 import { isRunningElsewhere, type TaskView } from "../domain/task";
-import {
-  stepsToRepair,
-  workflowAgentChecker,
-  type Workflow,
-  type WorkflowStep,
-} from "../domain/workflow";
+import type { Workflow, WorkflowStep } from "../domain/workflow";
+import { launchAgentsOf, launchProblem } from "./workflow-agents";
+import { stepNumbers } from "./workflow-step-order";
 import { failureMessage, stepCountSummary } from "./workflows-view";
 
 // Modèle de vue du lancement d'un workflow sur une tâche (#75) : quels workflows sont lançables, le
@@ -24,16 +21,8 @@ export interface LaunchChoice {
   readonly reason: string | null;
 }
 
-export const BUILTIN_REASON = "Dupliquez-le pour choisir ses agents";
-export const REPAIR_REASON = "À réparer";
-
-function toChoice(workflow: Workflow, isAgent: (id: string) => boolean): LaunchChoice {
-  const reason =
-    workflow.origin === "builtin"
-      ? BUILTIN_REASON
-      : stepsToRepair(workflow, isAgent).length > 0
-        ? REPAIR_REASON
-        : null;
+function toChoice(workflow: Workflow, agents: ReturnType<typeof launchAgentsOf>): LaunchChoice {
+  const reason = launchProblem(workflow, agents.isAgent, agents.withoutOffice)?.reason ?? null;
   return {
     id: workflow.id,
     name: workflow.name,
@@ -50,10 +39,10 @@ function toChoice(workflow: Workflow, isAgent: (id: string) => boolean): LaunchC
 /** Les workflows proposés au lancement : les lançables d'abord, les autres désactivés avec leur raison. */
 export function launchChoices(
   workflows: readonly Workflow[],
-  agents: readonly Pick<Agent, "id" | "kind">[],
+  agents: readonly Pick<Agent, "id" | "kind" | "officeId">[],
 ): LaunchChoice[] {
-  const isAgent = workflowAgentChecker(agents);
-  const choices = workflows.map((workflow) => toChoice(workflow, isAgent));
+  const known = launchAgentsOf(agents);
+  const choices = workflows.map((workflow) => toChoice(workflow, known));
   return [...choices.filter((c) => c.launchable), ...choices.filter((c) => !c.launchable)];
 }
 
@@ -75,10 +64,11 @@ export function launchRecap(
   workflow: Pick<Workflow, "name" | "steps" | "maxLoops">,
   agents: readonly Pick<Agent, "id" | "name">[],
 ): LaunchRecap {
+  const numbers = stepNumbers(workflow.steps);
   return {
     name: workflow.name,
-    steps: workflow.steps.map((step, index) => ({
-      position: index + 1,
+    steps: workflow.steps.map((step) => ({
+      position: numbers[step.id] ?? 0,
       title: step.title,
       kind: step.type === "check" ? "Contrôle" : "Travail",
       agent: agents.find((agent) => agent.id === step.agentId)?.name ?? "un agent retiré",
