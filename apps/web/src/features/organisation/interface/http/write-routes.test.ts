@@ -67,6 +67,19 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     "/api/bridge-events",
     (d, r) => handlers.relayBridgeEvent(r, d),
   ],
+  ["POST /api/workflows", "POST", "/api/workflows", (d, r) => handlers.createWorkflow(r, d)],
+  [
+    "PATCH /api/workflows/:id",
+    "PATCH",
+    `/api/workflows/${ID}`,
+    (d, r) => handlers.updateWorkflow(r, d, { workflowId: ID }),
+  ],
+  [
+    "POST /api/workflows/:id/duplicate",
+    "POST",
+    `/api/workflows/${ID}/duplicate`,
+    (d, r) => handlers.duplicateWorkflow(r, d, { workflowId: ID }),
+  ],
   ["PATCH /api/company", "PATCH", "/api/company", (d, r) => handlers.updateCompany(r, d)],
   [
     "POST /api/company/template",
@@ -164,8 +177,10 @@ describe.each(WRITE_ROUTES)("%s", (_route, method, path, run) => {
     const world = createHttpWorld();
     await run(world.deps, request(method, path, JSON.stringify({ inconnue: 1 })));
     const state = world.uowFor("user-test").snapshot();
-    expect([state.offices, state.agents, state.tasks, state.activity].map((l) => l.length)).toEqual(
-      [0, 0, 0, 0],
-    );
+    expect(
+      [state.offices, state.agents, state.tasks, state.activity, state.workflows].map(
+        (l) => l.length,
+      ),
+    ).toEqual([0, 0, 0, 0, 0]);
   });
 });

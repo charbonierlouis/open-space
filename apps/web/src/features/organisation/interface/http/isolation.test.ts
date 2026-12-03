@@ -91,6 +91,29 @@ async function setup() {
     }),
     deps,
   );
+  const workflow = (
+    await json(
+      await handlers.createWorkflow(
+        call("/api/workflows", "POST", {
+          name: "Workflow A",
+          description: "",
+          startStepId: "a",
+          maxLoops: 3,
+          steps: [
+            {
+              id: "a",
+              type: "work",
+              title: "Écrire",
+              instructions: "Écris.",
+              role: "developer",
+              next: { kind: "end" },
+            },
+          ],
+        }),
+        deps,
+      ),
+    )
+  ).workflow.id as Id;
   const activity = (await json(await handlers.listActivity(call("/api/activity"), deps))).entries;
   world.currentUser.signIn("user-b");
   return {
@@ -99,6 +122,7 @@ async function setup() {
     office,
     agent,
     task,
+    workflow,
     activityIds: activity.map((e: { id: Id }) => e.id) as Id[],
   };
 }
@@ -232,6 +256,39 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
           request("/api/company/template", "POST", { templateId: "content", projects: {} }),
           d,
         ),
+    ],
+    ["GET /api/workflows", (d) => handlers.listWorkflows(request("/api/workflows", "GET"), d)],
+    [
+      "POST /api/workflows",
+      (d) => handlers.createWorkflow(request("/api/workflows", "POST", {}), d),
+    ],
+    [
+      "GET /api/workflows/:id",
+      (d) =>
+        handlers.getWorkflow(request(`/api/workflows/${UNKNOWN}`, "GET"), d, {
+          workflowId: UNKNOWN,
+        }),
+    ],
+    [
+      "PATCH /api/workflows/:id",
+      (d) =>
+        handlers.updateWorkflow(request(`/api/workflows/${UNKNOWN}`, "PATCH", { name: "X" }), d, {
+          workflowId: UNKNOWN,
+        }),
+    ],
+    [
+      "DELETE /api/workflows/:id",
+      (d) =>
+        handlers.deleteWorkflow(request(`/api/workflows/${UNKNOWN}`, "DELETE"), d, {
+          workflowId: UNKNOWN,
+        }),
+    ],
+    [
+      "POST /api/workflows/:id/duplicate",
+      (d) =>
+        handlers.duplicateWorkflow(request(`/api/workflows/${UNKNOWN}/duplicate`, "POST", {}), d, {
+          workflowId: UNKNOWN,
+        }),
     ],
     ["GET /api/company", (d) => handlers.getCompany(request("/api/company", "GET"), d)],
     [
@@ -452,6 +509,39 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     const aNames = await names();
     expect(aNames).toContain("Léa");
     expect(aNames).not.toContain("Max");
+  });
+
+  it("workflows : B ne voit ni ne modifie, supprime ou duplique celui de A (404) ; chacun a ses copies", async () => {
+    const { world, deps, workflow } = await setup();
+    const names = async () =>
+      (await json(await handlers.listWorkflows(call("/api/workflows"), deps))).workflows
+        .filter((w: { origin: string }) => w.origin === "custom")
+        .map((w: { name: string }) => w.name);
+    expect(await names()).toEqual([]);
+    const path = `/api/workflows/${workflow}`;
+    for (const response of [
+      await handlers.getWorkflow(call(path), deps, { workflowId: workflow }),
+      await handlers.updateWorkflow(call(path, "PATCH", { name: "Piraté" }), deps, {
+        workflowId: workflow,
+      }),
+      await handlers.deleteWorkflow(call(path, "DELETE"), deps, { workflowId: workflow }),
+      await handlers.duplicateWorkflow(call(`${path}/duplicate`, "POST", {}), deps, {
+        workflowId: workflow,
+      }),
+    ]) {
+      expect(response.status).toBe(404);
+      expect((await json(response)).error.code).toBe("not_found");
+    }
+    // B duplique un workflow par défaut : la copie est à lui seul.
+    const copy = await handlers.duplicateWorkflow(
+      call("/api/workflows/dev-reviewed/duplicate", "POST", {}),
+      deps,
+      { workflowId: "dev-reviewed" },
+    );
+    expect(copy.status).toBe(201);
+    expect(await names()).toEqual(["Développement relu (copie)"]);
+    world.currentUser.signIn("user-a");
+    expect(await names()).toEqual(["Workflow A"]);
   });
 
   it("entreprise : chacun a la sienne ; B ne renomme pas celle de A", async () => {
