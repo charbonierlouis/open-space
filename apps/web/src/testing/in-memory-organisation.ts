@@ -2,6 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Workflow } from "@/features/organisation/domain/workflow";
+import { isRunActive, type WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
@@ -12,6 +13,7 @@ import {
   type AgentRepository,
   type CustomProfileRepository,
   type WorkflowRepository,
+  type WorkflowRunRepository,
   type OfficeRepository,
   type OrganisationStore,
   type OrganisationTransaction,
@@ -24,6 +26,7 @@ interface State {
   agents: Map<Id, Agent>;
   customProfiles: Map<Id, CustomProfile>;
   workflows: Map<Id, Workflow>;
+  workflowRuns: Map<Id, WorkflowRun>;
   tasks: Map<Id, Task>;
   activity: ActivityEntry[];
 }
@@ -39,6 +42,7 @@ const emptyState = (): State => ({
   agents: new Map(),
   customProfiles: new Map(),
   workflows: new Map(),
+  workflowRuns: new Map(),
   tasks: new Map(),
   activity: [],
 });
@@ -127,6 +131,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     agents: Agent[];
     customProfiles: CustomProfile[];
     workflows: Workflow[];
+    workflowRuns: WorkflowRun[];
     tasks: Task[];
     activity: ActivityEntry[];
   } {
@@ -136,6 +141,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
       agents: [...committed.agents.values()],
       customProfiles: [...committed.customProfiles.values()],
       workflows: byCreation(committed.workflows.values()),
+      workflowRuns: byCreation(committed.workflowRuns.values()),
       tasks: [...committed.tasks.values()],
       activity: [...committed.activity],
     };
@@ -157,6 +163,7 @@ class Session {
       agents: this.agentRepository(),
       customProfiles: this.customProfileRepository(),
       workflows: this.workflowRepository(),
+      workflowRuns: this.workflowRunRepository(),
       tasks: this.taskRepository(),
       activity: this.activityRepository(),
     };
@@ -284,6 +291,34 @@ class Session {
     };
   }
 
+  private workflowRunRepository(): WorkflowRunRepository {
+    const mostRecent = (runs: Iterable<WorkflowRun>) =>
+      [...runs].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))[0] ?? null;
+    return {
+      get: async (id) => this.view().workflowRuns.get(id) ?? null,
+      getActiveByTask: async (taskId) =>
+        [...this.view().workflowRuns.values()].find(
+          (run) => run.taskId === taskId && isRunActive(run),
+        ) ?? null,
+      latestByTask: async (taskId) =>
+        mostRecent([...this.view().workflowRuns.values()].filter((run) => run.taskId === taskId)),
+      listActive: async () => byCreation(this.view().workflowRuns.values()).filter(isRunActive),
+      save: async (run) =>
+        this.write((s) => {
+          if (!s.tasks.has(run.taskId)) throw new Error("Clé étrangère : tâche inexistante.");
+          // Comme l'index unique partiel « une seule exécution active par tâche ».
+          const second =
+            isRunActive(run) &&
+            [...s.workflowRuns.values()].some(
+              (other) => other.id !== run.id && other.taskId === run.taskId && isRunActive(other),
+            );
+          if (second)
+            throw new Error("Contrainte d'unicité : une seule exécution active par tâche.");
+          s.workflowRuns.set(run.id, run);
+        }),
+    };
+  }
+
   private taskRepository(): TaskRepository {
     return {
       get: async (id) => this.view().tasks.get(id) ?? null,
@@ -324,7 +359,14 @@ class Session {
           }
           s.tasks.set(task.id, task);
         }),
-      delete: async (id) => this.write((s) => void s.tasks.delete(id)),
+      delete: async (id) =>
+        this.write((s) => {
+          s.tasks.delete(id);
+          // Comme ON DELETE CASCADE des exécutions de workflow.
+          for (const run of [...s.workflowRuns.values()]) {
+            if (run.taskId === id) s.workflowRuns.delete(run.id);
+          }
+        }),
     };
   }
 

@@ -11,6 +11,7 @@ export const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, "../../../../
 /** Tables à vider entre deux tests (enfants avant parents, sans dépendre des clés étrangères). */
 export const TABLES = [
   "activity_entries",
+  "workflow_runs",
   "tasks",
   "agents",
   "custom_profiles",

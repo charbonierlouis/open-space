@@ -4,6 +4,7 @@ import type { Office } from "@/features/organisation/domain/office";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Task } from "@/features/organisation/domain/task";
 import type { Workflow } from "@/features/organisation/domain/workflow";
+import type { WorkflowRun } from "@/features/organisation/domain/workflow-run";
 
 /** Entités de test valides (littéraux : les tests de dépôts ne passent pas par les fabriques). */
 export const officeFixture = (override: Partial<Office> = {}): Office => ({
@@ -170,3 +171,25 @@ export const failedFixture = (taskId: string, agentId = "agent-1") =>
   }) as const;
 export const startedFixture = (taskId: string, agentId = "agent-1") =>
   ({ type: "started", taskId, agentId, attemptId: `attempt-${taskId}` }) as const;
+
+/** Exécution de workflow valide (étape « write » en attente de répartition, rôles `developer` et `reviewer`). */
+export const workflowRunFixture = (override: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  id: "run-1",
+  taskId: "task-1",
+  workflowId: "workflow-1",
+  steps: workflowFixture().steps,
+  maxLoops: 3,
+  assignments: { developer: "agent-1", reviewer: "agent-1" },
+  currentStepId: "write",
+  currentAttemptId: null,
+  loops: 0,
+  status: "running",
+  stopReason: null,
+  pauseMessage: null,
+  pendingKoComment: null,
+  lastWork: null,
+  history: [],
+  createdAt: 1,
+  updatedAt: 1,
+  ...override,
+});

@@ -1,0 +1,518 @@
+import { MISSING_VERDICT_COMMENT, type StepVerdict } from "@open-space/shared/domain";
+import { describe, expect, it } from "vitest";
+import { agentFixture, workflowFixture } from "../../../testing/organisation-fixtures";
+import { DEFAULT_WORKFLOWS, findDefaultWorkflow } from "./default-workflows";
+import {
+  MAX_HISTORY_RESULT_LENGTH,
+  TOO_MANY_LOOPS_MESSAGE,
+  currentStep,
+  isAwaitingDispatch,
+  retryRun,
+  startWorkflowRun,
+  stepCompleted,
+  stepFailed,
+  stepStarted,
+  stepUnavailable,
+  stopRun,
+  type WorkflowRun,
+} from "./workflow-run";
+import type { Workflow } from "./workflow";
+
+const OK: StepVerdict = { outcome: "ok", comment: "Bon.", missing: false };
+const KO = (comment = "À corriger."): StepVerdict => ({ outcome: "ko", comment, missing: false });
+
+const dev = agentFixture({ id: "agent-dev" });
+const reviewer = agentFixture({ id: "agent-rev" });
+const security = agentFixture({ id: "agent-sec" });
+const qa = agentFixture({ id: "agent-qa" });
+const AGENTS = [dev, reviewer, security, qa];
+const ASSIGNMENTS = {
+  developer: "agent-dev",
+  reviewer: "agent-rev",
+  "security-reviewer": "agent-sec",
+  "qa-tester": "agent-qa",
+};
+
+const example = findDefaultWorkflow("dev-reviewed-tested") as Workflow;
+
+const start = (workflow: Workflow = example, assignments: Record<string, string> = ASSIGNMENTS) => {
+  const started = startWorkflowRun(
+    { id: "run-1", now: 10 },
+    {
+      taskId: "task-1",
+      workflow,
+      assignments,
+      agents: AGENTS,
+    },
+  );
+  if (!started.ok) throw new Error(started.error.message);
+  return started.value;
+};
+
+/** Compteur d'étapes : chaque étape lancée prend une tentative neuve. */
+function driver(initial: WorkflowRun) {
+  let run = initial;
+  let counter = 0;
+  let now = 100;
+  return {
+    get run() {
+      return run;
+    },
+    /** Lance l'étape courante (réservation) et renvoie sa tentative. */
+    launch(): { attemptId: string; agentId: string } {
+      counter += 1;
+      const attemptId = `attempt-${counter}`;
+      const started = stepStarted(run, attemptId, (now += 1));
+      if (!started.ok) throw new Error(started.error.message);
+      run = started.value;
+      const record = run.history.at(-1);
+      return { attemptId, agentId: record?.agentId as string };
+    },
+    finish(verdict?: StepVerdict, result = "Résultat") {
+      const { attemptId, agentId } = this.launch();
+      return this.complete(attemptId, agentId, verdict, result);
+    },
+    complete(attemptId: string, agentId: string, verdict?: StepVerdict, result = "Résultat") {
+      const applied = stepCompleted(
+        run,
+        { attemptId, agentId, result, resultTruncated: false, ...(verdict && { verdict }) },
+        (now += 1),
+      );
+      if (applied.outcome === "applied") run = applied.run;
+      return applied;
+    },
+  };
+}
+
+describe("startWorkflowRun", () => {
+  it("démarre sur l'étape de départ, en attente de répartition, sans tour de correction", () => {
+    const run = start();
+    expect(run).toMatchObject({
+      id: "run-1",
+      taskId: "task-1",
+      workflowId: "dev-reviewed-tested",
+      currentStepId: "develop",
+      currentAttemptId: null,
+      status: "running",
+      stopReason: null,
+      loops: 0,
+      maxLoops: 3,
+      history: [],
+      lastWork: null,
+      assignments: ASSIGNMENTS,
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    expect(isAwaitingDispatch(run)).toBe(true);
+    expect(currentStep(run).id).toBe("develop");
+  });
+
+  it("garde un instantané des étapes : modifier le workflow ensuite ne change pas l'exécution", () => {
+    const workflow = workflowFixture({ id: "w", steps: structuredClone(workflowFixture().steps) });
+    const roles = Object.fromEntries(workflow.steps.map((step) => [step.role, "agent-dev"]));
+    const run = start(workflow, roles);
+    const edited = { ...workflow, steps: [], startStepId: "x", maxLoops: 9 };
+    expect(edited.steps).toHaveLength(0);
+    expect(run.steps).toEqual(workflow.steps);
+    expect(run.steps).not.toBe(workflow.steps);
+    expect(run.maxLoops).toBe(workflow.maxLoops);
+  });
+
+  it("refuse un rôle sans agent", () => {
+    const { reviewer: _omitted, ...incomplete } = ASSIGNMENTS;
+    void _omitted;
+    const result = startWorkflowRun(
+      { id: "r", now: 1 },
+      {
+        taskId: "t",
+        workflow: example,
+        assignments: incomplete,
+        agents: AGENTS,
+      },
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "assignments.reviewer" },
+    });
+  });
+
+  it("refuse un rôle qui n'est pas dans le workflow", () => {
+    const result = startWorkflowRun(
+      { id: "r", now: 1 },
+      {
+        taskId: "t",
+        workflow: example,
+        assignments: { ...ASSIGNMENTS, writer: "agent-dev" },
+        agents: AGENTS,
+      },
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "assignments.writer" },
+    });
+  });
+
+  it("refuse un agent inconnu, le CEO et un agent sans bureau", () => {
+    const attempt = (agents: typeof AGENTS) =>
+      startWorkflowRun(
+        { id: "r", now: 1 },
+        {
+          taskId: "t",
+          workflow: example,
+          assignments: ASSIGNMENTS,
+          agents,
+        },
+      );
+    expect(attempt([dev, reviewer, security])).toMatchObject({
+      ok: false,
+      error: { code: "unknown_reference", field: "assignments.qa-tester" },
+    });
+    expect(attempt([dev, reviewer, security, { ...qa, kind: "ceo" }])).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "assignments.qa-tester" },
+    });
+    expect(attempt([dev, reviewer, security, { ...qa, officeId: null }])).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "assignments.qa-tester" },
+    });
+  });
+});
+
+describe("stepStarted", () => {
+  it("enregistre la tentative et l'agent du rôle dans l'historique", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    expect(agentId).toBe("agent-dev");
+    expect(d.run.currentAttemptId).toBe(attemptId);
+    expect(isAwaitingDispatch(d.run)).toBe(false);
+    expect(d.run.history).toEqual([
+      {
+        stepId: "develop",
+        agentId: "agent-dev",
+        attemptId,
+        startedAt: 101,
+        finishedAt: null,
+        issue: "running",
+        result: null,
+        resultTruncated: false,
+        verdict: null,
+        failure: null,
+      },
+    ]);
+  });
+
+  it("refuse de relancer une étape déjà lancée", () => {
+    const d = driver(start());
+    d.launch();
+    expect(stepStarted(d.run, "autre", 200)).toMatchObject({
+      ok: false,
+      error: { code: "invalid_transition" },
+    });
+  });
+});
+
+describe("enchaînement du workflow d'exemple (dev-reviewed-tested)", () => {
+  it("KO à la relecture : retour au développeur, puis relecture, sécurité, QA, fin", () => {
+    const d = driver(start());
+    const visited: string[] = [];
+    const step = (verdict?: StepVerdict, result?: string) => {
+      visited.push(d.run.currentStepId as string);
+      return d.finish(verdict, result);
+    };
+
+    expect(step(undefined, "Code v1")).toMatchObject({
+      decision: { kind: "next", stepId: "review", viaKo: false },
+    });
+    expect(step(KO("Nommer mieux."), "Compte rendu 1")).toMatchObject({
+      decision: { kind: "next", stepId: "fix-review", viaKo: true },
+    });
+    expect(d.run.loops).toBe(1);
+    expect(step(undefined, "Code v2")).toMatchObject({
+      decision: { kind: "next", stepId: "review", viaKo: false },
+    });
+    expect(step(OK)).toMatchObject({ decision: { kind: "next", stepId: "security" } });
+    expect(step(OK)).toMatchObject({ decision: { kind: "next", stepId: "qa" } });
+    expect(step(OK)).toMatchObject({ decision: { kind: "finished" } });
+
+    expect(visited).toEqual(["develop", "review", "fix-review", "review", "security", "qa"]);
+    expect(d.run).toMatchObject({ status: "completed", stopReason: null, loops: 1 });
+    expect(d.run.history.map((record) => [record.stepId, record.issue])).toEqual([
+      ["develop", "ok"],
+      ["review", "ko"],
+      ["fix-review", "ok"],
+      ["review", "ok"],
+      ["security", "ok"],
+      ["qa", "ok"],
+    ]);
+    // Les agents suivent les rôles.
+    expect(d.run.history.map((record) => record.agentId)).toEqual([
+      "agent-dev",
+      "agent-rev",
+      "agent-dev",
+      "agent-rev",
+      "agent-sec",
+      "agent-qa",
+    ]);
+  });
+
+  it("KO à la QA : retour au développeur puis relecture complète", () => {
+    const d = driver(start());
+    d.finish();
+    d.finish(OK);
+    d.finish(OK);
+    expect(d.finish(KO("Le bouton plante."))).toMatchObject({
+      decision: { kind: "next", stepId: "fix-qa", viaKo: true },
+    });
+    expect(d.run.pendingKoComment).toBe("Le bouton plante.");
+    expect(d.finish()).toMatchObject({ decision: { kind: "next", stepId: "review" } });
+    expect(d.run.pendingKoComment).toBeNull();
+  });
+
+  it("transmet le dernier travail (pas les comptes rendus de contrôle) et les remarques du KO", () => {
+    const d = driver(start());
+    d.finish(undefined, "Code v1");
+    expect(d.run.lastWork).toEqual({ result: "Code v1", truncated: false });
+    d.finish(KO("Remarque"), "Compte rendu de relecture");
+    expect(d.run.lastWork).toEqual({ result: "Code v1", truncated: false });
+    expect(d.run.pendingKoComment).toBe("Remarque");
+    expect(currentStep(d.run).id).toBe("fix-review");
+  });
+
+  it("un contrôle sans verdict est un KO manquant (jamais un OK)", () => {
+    const d = driver(start());
+    d.finish();
+    expect(d.finish(undefined, "Rien")).toMatchObject({
+      decision: { kind: "next", stepId: "fix-review", viaKo: true },
+    });
+    expect(d.run.pendingKoComment).toBe(MISSING_VERDICT_COMMENT);
+    expect(d.run.history.at(-1)?.verdict).toEqual({
+      outcome: "ko",
+      comment: MISSING_VERDICT_COMMENT,
+      missing: true,
+    });
+  });
+
+  it("une étape de travail ignore un verdict reçu", () => {
+    const d = driver(start());
+    expect(d.finish(KO())).toMatchObject({ decision: { kind: "next", stepId: "review" } });
+    expect(d.run.history[0]?.verdict).toBeNull();
+    expect(d.run.loops).toBe(0);
+  });
+
+  it("un KO dont la suite est « Terminer » termine le workflow", () => {
+    const workflow = DEFAULT_WORKFLOWS.find((w) => w.id === "dev-reviewed") as Workflow;
+    const ending: Workflow = {
+      ...workflow,
+      steps: workflow.steps.map((step) =>
+        step.type === "check" ? { ...step, onKo: { kind: "end" } } : step,
+      ),
+    };
+    const d = driver(start(ending, { developer: "agent-dev", reviewer: "agent-rev" }));
+    d.finish();
+    expect(d.finish(KO())).toMatchObject({ decision: { kind: "finished" } });
+    expect(d.run.status).toBe("completed");
+  });
+});
+
+describe("boucles bornées", () => {
+  const limited = (maxLoops: number) => {
+    const workflow = DEFAULT_WORKFLOWS.find((w) => w.id === "dev-reviewed") as Workflow;
+    return driver(
+      start({ ...workflow, maxLoops }, { developer: "agent-dev", reviewer: "agent-rev" }),
+    );
+  };
+
+  it("accepte autant de tours de correction que la limite, puis s'arrête au suivant", () => {
+    const d = limited(2);
+    d.finish();
+    expect(d.finish(KO("un"))).toMatchObject({ decision: { kind: "next", stepId: "fix" } });
+    d.finish();
+    expect(d.finish(KO("deux"))).toMatchObject({ decision: { kind: "next", stepId: "fix" } });
+    d.finish();
+    const last = d.finish(KO("trois"));
+    expect(last).toMatchObject({ outcome: "applied", decision: { kind: "too_many_loops" } });
+    expect(d.run).toMatchObject({ status: "stopped", stopReason: "too_many_loops", loops: 3 });
+    expect(TOO_MANY_LOOPS_MESSAGE).toBe("Trop de corrections : à vous de décider");
+    expect(d.run.history.at(-1)).toMatchObject({ stepId: "review", issue: "ko" });
+  });
+
+  it("un workflow arrêté n'accepte plus de fin", () => {
+    const d = limited(1);
+    d.finish();
+    d.finish(KO());
+    d.finish();
+    d.finish(KO());
+    expect(d.run.status).toBe("stopped");
+    expect(d.complete("attempt-x", "agent-rev", OK)).toEqual({ outcome: "ignored" });
+  });
+});
+
+describe("idempotence", () => {
+  it("une fin rejouée pour une tentative déjà traitée ne fait pas avancer deux fois", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    expect(d.complete(attemptId, agentId)).toMatchObject({ outcome: "applied" });
+    const after = d.run;
+    expect(d.complete(attemptId, agentId)).toEqual({ outcome: "ignored" });
+    expect(d.run).toBe(after);
+  });
+
+  it("ignore la fin d'une autre tentative que l'étape en cours", () => {
+    const d = driver(start());
+    const { agentId } = d.launch();
+    expect(d.complete("une-ancienne-tentative", agentId)).toEqual({ outcome: "ignored" });
+  });
+
+  it("ignore la fin envoyée par un autre agent que celui de l'étape", () => {
+    const d = driver(start());
+    const { attemptId } = d.launch();
+    expect(d.complete(attemptId, "agent-rev")).toEqual({ outcome: "ignored" });
+  });
+
+  it("ignore une fin tant que l'étape n'a pas été lancée", () => {
+    const d = driver(start());
+    expect(d.complete("attempt-1", "agent-dev")).toEqual({ outcome: "ignored" });
+  });
+});
+
+describe("échec d'une étape, reprise et arrêt", () => {
+  const fail = (d: ReturnType<typeof driver>, attemptId: string, agentId: string) =>
+    stepFailed(d.run, { attemptId, agentId, message: "Interrompue." }, 500);
+
+  it("met le workflow en pause et note l'échec dans l'historique", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    const failed = fail(d, attemptId, agentId);
+    expect(failed.outcome).toBe("applied");
+    if (failed.outcome !== "applied") return;
+    expect(failed.run).toMatchObject({
+      status: "paused",
+      currentStepId: "develop",
+      currentAttemptId: null,
+      pauseMessage: "Interrompue.",
+    });
+    expect(failed.run.history[0]).toMatchObject({
+      issue: "failed",
+      failure: "Interrompue.",
+      finishedAt: 500,
+    });
+  });
+
+  it("ignore l'échec d'une autre tentative ou déjà traité", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    expect(fail(d, "autre", agentId)).toEqual({ outcome: "ignored" });
+    const failed = fail(d, attemptId, agentId);
+    if (failed.outcome !== "applied") throw new Error("attendu");
+    expect(stepFailed(failed.run, { attemptId, agentId, message: "x" }, 600)).toEqual({
+      outcome: "ignored",
+    });
+  });
+
+  it("une fin tardive d'une étape déjà en pause est ignorée (aucun saut d'étape)", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    const failed = fail(d, attemptId, agentId);
+    if (failed.outcome !== "applied") throw new Error("attendu");
+    const late = stepCompleted(
+      failed.run,
+      { attemptId, agentId, result: "tard", resultTruncated: false },
+      700,
+    );
+    expect(late).toEqual({ outcome: "ignored" });
+  });
+
+  it("« Relancer l'étape » reprend la même étape sous une nouvelle tentative", () => {
+    const d = driver(start());
+    d.finish();
+    d.finish(KO("Remarque"));
+    const { attemptId, agentId } = d.launch();
+    const failed = fail(d, attemptId, agentId);
+    if (failed.outcome !== "applied") throw new Error("attendu");
+    const retried = retryRun(failed.run, 800);
+    expect(retried.ok).toBe(true);
+    if (!retried.ok) return;
+    expect(retried.value).toMatchObject({
+      status: "running",
+      currentStepId: "fix-review",
+      currentAttemptId: null,
+      pauseMessage: null,
+      pendingKoComment: "Remarque",
+      loops: 1,
+    });
+    expect(isAwaitingDispatch(retried.value)).toBe(true);
+    // L'ancienne tentative ne peut plus rien terminer.
+    expect(
+      stepCompleted(
+        retried.value,
+        { attemptId, agentId, result: "x", resultTruncated: false },
+        900,
+      ),
+    ).toEqual({ outcome: "ignored" });
+  });
+
+  it("ne relance que depuis la pause", () => {
+    const run = start();
+    expect(retryRun(run, 2)).toMatchObject({ ok: false, error: { code: "invalid_transition" } });
+  });
+
+  it("« Arrêter le workflow » : arrêté par l'utilisateur, plus rien ne s'applique", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    const failed = fail(d, attemptId, agentId);
+    if (failed.outcome !== "applied") throw new Error("attendu");
+    const stopped = stopRun(failed.run, 900);
+    expect(stopped.ok).toBe(true);
+    if (!stopped.ok) return;
+    expect(stopped.value).toMatchObject({ status: "stopped", stopReason: "user", updatedAt: 900 });
+    expect(retryRun(stopped.value, 901)).toMatchObject({ ok: false });
+    expect(stopRun(stopped.value, 902)).toMatchObject({
+      ok: false,
+      error: { code: "invalid_transition" },
+    });
+  });
+
+  it("refuse d'arrêter pendant qu'une session tourne (la fin serait perdue)", () => {
+    const d = driver(start());
+    d.launch();
+    expect(stopRun(d.run, 5)).toMatchObject({ ok: false, error: { code: "invalid_transition" } });
+  });
+
+  it("autorise l'arrêt d'une étape en attente de répartition", () => {
+    expect(stopRun(start(), 5)).toMatchObject({ ok: true, value: { status: "stopped" } });
+  });
+
+  it("agent indisponible au moment de lancer l'étape : pause avec le motif", () => {
+    const paused = stepUnavailable(start(), "L'agent n'est plus disponible.", 50);
+    expect(paused).toMatchObject({
+      status: "paused",
+      pauseMessage: "L'agent n'est plus disponible.",
+      currentAttemptId: null,
+    });
+  });
+});
+
+describe("résultats bornés", () => {
+  it("tronque le résultat gardé dans l'historique, pas le dernier travail", () => {
+    const d = driver(start());
+    const long = "x".repeat(MAX_HISTORY_RESULT_LENGTH + 50);
+    d.finish(undefined, long);
+    const record = d.run.history[0];
+    expect(record?.result).toHaveLength(MAX_HISTORY_RESULT_LENGTH);
+    expect(record?.resultTruncated).toBe(true);
+    expect(d.run.lastWork).toEqual({ result: long, truncated: false });
+  });
+
+  it("garde l'indicateur de troncature reçu du bridge", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    const applied = stepCompleted(
+      d.run,
+      { attemptId, agentId, result: "court", resultTruncated: true },
+      300,
+    );
+    if (applied.outcome !== "applied") throw new Error("attendu");
+    expect(applied.run.lastWork).toEqual({ result: "court", truncated: true });
+    expect(applied.run.history[0]?.resultTruncated).toBe(true);
+  });
+});
