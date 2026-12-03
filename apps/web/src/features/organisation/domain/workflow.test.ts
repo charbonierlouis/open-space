@@ -202,7 +202,7 @@ describe("createWorkflow : refus avec un message clair", () => {
   });
 
   it("n'expose que les champs connus d'une étape (les champs en trop sont écartés)", () => {
-    const sneaky = { ...step("a", null), extra: "x" } as WorkflowStep;
+    const sneaky = { ...step("a", null), extra: "x" } as unknown as WorkflowStep;
     const result = create({ steps: [sneaky], startStepId: "a" });
     expect(result.ok && result.value.steps[0]).toEqual(step("a", null));
   });

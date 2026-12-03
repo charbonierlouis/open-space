@@ -29,6 +29,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   task_in_progress: 409,
   task_claimed: 409,
   company_not_empty: 409,
+  workflow_builtin: 409,
   slot_taken: 409,
   company_already_owned: 409,
   ceo_office_locked: 409,
