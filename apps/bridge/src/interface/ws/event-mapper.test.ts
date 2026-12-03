@@ -396,3 +396,43 @@ describe("toBridgeEvent — instantané", () => {
     );
   });
 });
+
+describe("toBridgeEvent : décision du CEO", () => {
+  it("CeoThinking → ceo.thinking", () => {
+    expect(one({ kind: "CeoThinking", requestId: "r1", taskId: "t1" })).toEqual({
+      type: "ceo.thinking",
+      requestId: "r1",
+      taskId: "t1",
+    });
+  });
+
+  it("CeoDecided → ceo.decided, avec ou sans usage", () => {
+    const decision = { kind: "assign", agentId: "a1", reason: "Front" } as const;
+    expect(one({ kind: "CeoDecided", requestId: "r1", taskId: "t1", decision, usage })).toEqual({
+      type: "ceo.decided",
+      requestId: "r1",
+      taskId: "t1",
+      decision,
+      usage,
+    });
+    const without = one({ kind: "CeoDecided", requestId: "r1", taskId: "t1", decision });
+    expect(without).not.toHaveProperty("usage");
+  });
+
+  it("CeoFailed → ceo.failed, message coupé à MAX_EVENT_TEXT_LENGTH", () => {
+    const failed = one({
+      kind: "CeoFailed",
+      requestId: "r1",
+      taskId: "t1",
+      reason: "timeout",
+      message: "m".repeat(MAX_EVENT_TEXT_LENGTH + 5),
+    });
+    expect(failed).toEqual({
+      type: "ceo.failed",
+      requestId: "r1",
+      taskId: "t1",
+      reason: "timeout",
+      message: "m".repeat(MAX_EVENT_TEXT_LENGTH),
+    });
+  });
+});
