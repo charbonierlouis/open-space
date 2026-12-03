@@ -45,6 +45,8 @@ import type {
   Id,
   PermissionOutcome,
   RejectionReason,
+  StepKind,
+  StepVerdict,
   Task,
   TaskFailureReason,
   TaskRejectionReason,
@@ -170,6 +172,13 @@ export const BRIDGE_CLOSE_CODES = {
 /**
  * Fin réussie d'une tentative : `result` est la réponse finale de l'agent (coupée à
  * `MAX_EVENT_TEXT_LENGTH`, `truncated`). Émise en direct ou rejouée dans `bridge.snapshot.finished`.
+ *
+ * `verdict` (#72) : présent si et seulement si le `task.assign` de cette tentative portait
+ * `stepKind: "check"`. C'est le dernier verdict valide rendu par l'agent via l'outil de verdict ;
+ * sans verdict valide, `{ outcome: "ko", comment: MISSING_VERDICT_COMMENT, missing: true }`. Jamais
+ * coupé (`truncated` ne concerne que `result`). Une étape de contrôle qui échoue (`task.failed`) n'a
+ * pas de verdict : c'est un échec d'exécution, pas un KO. L'app traite la fin d'une étape de
+ * contrôle reçue sans `verdict` comme `missing` (jamais comme un OK).
  */
 export interface TaskCompletedEvent {
   type: "task.completed";
@@ -180,6 +189,7 @@ export interface TaskCompletedEvent {
   result: string;
   truncated: boolean;
   usage: TaskUsage;
+  verdict?: StepVerdict;
 }
 
 /**
@@ -489,6 +499,13 @@ export type AppCommand =
    * démarrer de session) et le renvoie tel quel dans `task.started` / `task.rejected` /
    * `task.completed` / `task.failed`. Il ne sert pas à l'admission : l'unicité reste par `taskId`
    * (`task_already_running`) et par agent (`agent_busy`).
+   *
+   * `stepKind` (#72, valeur NON fiable) : sorte d'étape, absente = `DEFAULT_STEP_KIND` (`work`).
+   * Valeur présente hors `STEP_KINDS` : `error` avec `taskId`, aucune session. Pour `check`, et
+   * seulement pour `check`, le bridge propose à la session un outil de verdict (outil MCP en
+   * processus, exécuté sans demande de permission, sans autre effet que d'enregistrer le verdict)
+   * et ajoute au prompt système la consigne de l'appeler ; la fin réussie porte alors `verdict`.
+   * Le prompt (contexte de l'étape) est composé par l'app ; le bridge ne l'interprète pas.
    */
   | {
       type: "task.assign";
@@ -498,6 +515,7 @@ export type AppCommand =
       /** Dossier de travail de la session (`cwd`), typiquement `Office.workingDirectory`. */
       workingDirectory: string;
       prompt: string;
+      stepKind?: StepKind;
     }
   /**
    * Interrompt la tâche en cours de l'agent ; elle se termine par `task.failed` avec

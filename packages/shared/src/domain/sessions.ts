@@ -72,3 +72,54 @@ export type TaskFailureReason =
   | "max_turns"
   /** Toute autre erreur pendant l'exécution (SDK, réseau, authentification Claude…). */
   | "execution_error";
+
+/**
+ * Sorte d'étape confiée par `task.assign` (#72), même vocabulaire que `WorkflowStep["type"]` côté
+ * web : `work` (étape de travail, se termine par un résultat libre) ou `check` (étape de contrôle :
+ * relecture, sécurité, tests…, se termine en plus par un verdict `StepVerdict`). Jamais « review » :
+ * ce terme désigne la relecture humaine d'une tâche (statut `review`, `approve` / `rework`).
+ */
+export type StepKind = "work" | "check";
+
+/** Sorte d'étape d'une affectation qui n'en précise pas (tâche hors workflow). */
+export const DEFAULT_STEP_KIND = "work" satisfies StepKind;
+
+/** Liste exhaustive des sortes d'étape, vérifiée à la compilation. */
+const STEP_KIND_RECORD: Record<StepKind, true> = { work: true, check: true };
+export const STEP_KINDS = Object.keys(STEP_KIND_RECORD) as readonly StepKind[];
+
+/** Issue d'une étape de contrôle : `ok` (« c'est bon ») ou `ko` (« ce n'est pas bon »). */
+export type StepOutcome = "ok" | "ko";
+
+/** Liste exhaustive des issues d'un contrôle, vérifiée à la compilation. */
+const STEP_OUTCOME_RECORD: Record<StepOutcome, true> = { ok: true, ko: true };
+export const STEP_OUTCOMES = Object.keys(STEP_OUTCOME_RECORD) as readonly StepOutcome[];
+
+/**
+ * Verdict d'une étape de contrôle (objet-valeur, #72), rendu par l'agent via l'outil de verdict
+ * que le bridge ne lui propose que pour une étape `check`, puis validé par le bridge.
+ *  - `outcome` : `ok` ou `ko`.
+ *  - `comment` : justification ou remarques à corriger. Non vide, rogné, au plus
+ *    `MAX_STEP_VERDICT_COMMENT_LENGTH` caractères (jamais coupé : un commentaire trop long est
+ *    refusé à l'agent, qui doit le raccourcir). Retours à la ligne `\n` conservés ; les autres
+ *    caractères de contrôle et de direction sont remplacés par `[U+XXXX]`. Texte venant du modèle :
+ *    non fiable, affiché en texte brut, et neutralisé (marqueurs de bloc) avant d'entrer dans un
+ *    prompt.
+ *  - `missing` : `true` si l'agent n'a rendu aucun verdict valide avant la fin de sa session ; le
+ *    bridge produit alors `{ outcome: "ko", comment: MISSING_VERDICT_COMMENT, missing: true }`.
+ *    Un verdict manquant n'est JAMAIS un OK (invariant porté par le type).
+ */
+export type StepVerdict =
+  | { outcome: "ok"; comment: string; missing: false }
+  | { outcome: "ko"; comment: string; missing: boolean };
+
+/** Longueur maximale (`String.length`, après neutralisation) de `StepVerdict.comment`. */
+export const MAX_STEP_VERDICT_COMMENT_LENGTH = 4_000;
+
+/**
+ * Commentaire du verdict produit par le bridge quand une étape de contrôle se termine sans verdict
+ * valide (`missing: true`). Le web l'utilise aussi s'il reçoit la fin d'une étape de contrôle sans
+ * verdict (bridge défaillant) : même texte des deux côtés.
+ */
+export const MISSING_VERDICT_COMMENT =
+  "Verdict manquant : l'étape de contrôle s'est terminée sans rendre de verdict valide.";

@@ -26,8 +26,13 @@
  *  - v6 (#88) : décision du CEO (`ceo.decide`, `ceo.thinking`, `ceo.decided`, `ceo.failed`).
  *    Ajout pur, mais l'app v6 en dépend : un bridge v5 est refusé proprement (`protocol_mismatch`)
  *    plutôt que de répondre `error` à une commande inconnue.
+ *  - v7 (#72) : verdict d'étape. `task.assign.stepKind` facultatif (`work` | `check`, absent =
+ *    `work`) ; `task.completed.verdict` (`StepVerdict`) présent pour une étape `check`. Champs
+ *    facultatifs, mais l'app v7 en dépend : un bridge v6 ignorerait `stepKind` et ne rendrait jamais
+ *    de verdict (chaque contrôle finirait « verdict manquant ») ; il est refusé proprement
+ *    (`protocol_mismatch`).
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
