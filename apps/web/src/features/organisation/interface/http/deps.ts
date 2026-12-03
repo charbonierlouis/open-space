@@ -39,6 +39,12 @@ import { UpdateCompany } from "../../application/update-company";
 import { UpdateAgent } from "../../application/update-agent";
 import { UpdateOffice } from "../../application/update-office";
 import { UpdateTask } from "../../application/update-task";
+import { CreateWorkflow } from "../../application/create-workflow";
+import { DeleteWorkflow } from "../../application/delete-workflow";
+import { DuplicateWorkflow } from "../../application/duplicate-workflow";
+import { GetWorkflow } from "../../application/get-workflow";
+import { ListWorkflows } from "../../application/list-workflows";
+import { UpdateWorkflow } from "../../application/update-workflow";
 import type { RateLimiter } from "../../application/rate-limiter";
 import type { GuardOptions } from "./guards";
 import { RATE_LIMITS, type RateLimits } from "./rate-limit-policy";
@@ -114,6 +120,13 @@ export interface OrganisationUseCases {
   /** Catalogue fusionné et création d'un profil personnel (`/api/catalogue`). */
   readonly listCatalogue: ListCatalogue;
   readonly createCustomProfile: CreateCustomProfile;
+  /** Workflows par défaut et personnels (`/api/workflows`, #71). */
+  readonly listWorkflows: ListWorkflows;
+  readonly getWorkflow: GetWorkflow;
+  readonly createWorkflow: CreateWorkflow;
+  readonly updateWorkflow: UpdateWorkflow;
+  readonly deleteWorkflow: DeleteWorkflow;
+  readonly duplicateWorkflow: DuplicateWorkflow;
 }
 
 export function createOrganisationHttpDeps(
@@ -170,5 +183,11 @@ function createUseCases(
     listActivity: new ListActivity(uow),
     listCatalogue: new ListCatalogue(uow),
     createCustomProfile: new CreateCustomProfile(uow, ids, clock),
+    listWorkflows: new ListWorkflows(uow),
+    getWorkflow: new GetWorkflow(uow),
+    createWorkflow: new CreateWorkflow(uow, ids, clock),
+    updateWorkflow: new UpdateWorkflow(uow, clock),
+    deleteWorkflow: new DeleteWorkflow(uow),
+    duplicateWorkflow: new DuplicateWorkflow(uow, ids, clock),
   };
 }

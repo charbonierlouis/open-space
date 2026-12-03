@@ -10,6 +10,7 @@ import { findRecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
+import type { Continuation, Workflow, WorkflowStep } from "../../domain/workflow";
 
 // Entité → JSON camelCase, horodatages en ms epoch (comme le protocole). Chaque champ est listé :
 // un champ ajouté plus tard à une entité n'est jamais exposé par accident.
@@ -158,4 +159,33 @@ export const companyTemplateDto = (template: CompanyTemplate) => ({
         : [];
     }),
   })),
+});
+
+const continuationDto = (next: Continuation) =>
+  next.kind === "end" ? { kind: "end" as const } : { kind: "step" as const, stepId: next.stepId };
+
+const workflowStepDto = (step: WorkflowStep) => {
+  const base = {
+    id: step.id,
+    type: step.type,
+    title: step.title,
+    instructions: step.instructions,
+    role: step.role,
+  };
+  return step.type === "work"
+    ? { ...base, next: continuationDto(step.next) }
+    : { ...base, onOk: continuationDto(step.onOk), onKo: continuationDto(step.onKo) };
+};
+
+/** Workflow (#71) : `origin` dit s'il est par défaut (`builtin`, dates à 0) ou à l'entreprise. */
+export const workflowDto = (workflow: Workflow) => ({
+  id: workflow.id,
+  origin: workflow.origin,
+  name: workflow.name,
+  description: workflow.description,
+  startStepId: workflow.startStepId,
+  maxLoops: workflow.maxLoops,
+  steps: workflow.steps.map(workflowStepDto),
+  createdAt: workflow.createdAt,
+  updatedAt: workflow.updatedAt,
 });

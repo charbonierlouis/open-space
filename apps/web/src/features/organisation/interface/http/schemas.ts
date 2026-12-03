@@ -1,10 +1,19 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import { z } from "zod";
+import { isDefaultWorkflowId } from "../../domain/default-workflows";
 
 // Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
 // métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.
 
 const id = z.uuid();
+
+/**
+ * Identifiant d'un workflow dans un chemin : un UUID (workflow de l'entreprise) ou l'identifiant
+ * stable d'un workflow par défaut (#71) ; tout le reste ne peut pas exister (404).
+ */
+export function parseWorkflowId(value: string): Id | null {
+  return parseId(value) ?? (isDefaultWorkflowId(value) ? value : null);
+}
 const nonEmpty = (value: object) => Object.keys(value).length > 0;
 const NON_EMPTY = "Au moins un champ à modifier est requis.";
 
@@ -152,3 +161,47 @@ export const companyTemplateApplySchema = z.strictObject({
   templateId: z.string(),
   projects: z.record(z.string(), z.string()),
 });
+
+// --- Workflows (#71) -----------------------------------------------------------------------------
+
+// Seulement la forme : suites existantes, accessibilité, boucles, longueurs, rôles et limite de
+// tours sont des règles du domaine. Une étape de travail n'a qu'une `next`, un contrôle `onOk` et
+// `onKo` (clé en trop : 400).
+const continuation = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("end") }),
+  z.strictObject({ kind: z.literal("step"), stepId: z.string() }),
+]);
+const stepFields = {
+  id: z.string(),
+  title: z.string(),
+  instructions: z.string(),
+  role: z.string(),
+};
+const workflowStep = z.discriminatedUnion("type", [
+  z.strictObject({ ...stepFields, type: z.literal("work"), next: continuation }),
+  z.strictObject({
+    ...stepFields,
+    type: z.literal("check"),
+    onOk: continuation,
+    onKo: continuation,
+  }),
+]);
+const workflowFields = {
+  name: z.string(),
+  description: z.string(),
+  steps: z.array(workflowStep),
+  startStepId: z.string(),
+  maxLoops: z.number(),
+};
+/** `description` (vide) et `maxLoops` (3) ont une valeur par défaut, appliquée par le handler. */
+export const workflowCreateSchema = z.strictObject({
+  ...workflowFields,
+  description: workflowFields.description.optional(),
+  maxLoops: workflowFields.maxLoops.optional(),
+});
+export const workflowUpdateSchema = z
+  .strictObject(workflowFields)
+  .partial()
+  .refine(nonEmpty, NON_EMPTY);
+/** Nom de la copie (facultatif) : longueur validée par le domaine. */
+export const workflowDuplicateSchema = z.strictObject({ name: z.string().optional() });

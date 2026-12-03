@@ -6,6 +6,7 @@ import { customProfileToRecruitment, type CustomProfileDraft } from "../../domai
 import type { OrganisationError } from "../../domain/errors";
 import { COMPANY_TEMPLATES, EMPTY_TEMPLATE_ID } from "../../domain/company-template";
 import type { Result } from "../../domain/result";
+import { DEFAULT_MAX_LOOPS, type WorkflowDraft } from "../../domain/workflow";
 import {
   activityDto,
   agentDto,
@@ -17,6 +18,7 @@ import {
   profileDto,
   slotDto,
   taskDto,
+  workflowDto,
 } from "./dto";
 import type { OrganisationHttpDeps, OrganisationUseCases } from "./deps";
 import { apiError, jsonResponse, organisationErrorResponse, rateLimitedResponse } from "./errors";
@@ -44,11 +46,15 @@ import {
   officeCreateSchema,
   officeUpdateSchema,
   parseId,
+  parseWorkflowId,
   reconcileSchema,
   taskCreateSchema,
   taskTransitionSchema,
   taskUpdateSchema,
   tasksQuerySchema,
+  workflowCreateSchema,
+  workflowDuplicateSchema,
+  workflowUpdateSchema,
 } from "./schemas";
 
 // Un handler = `(request, deps, params?) => Promise<Response>`, testable sans Next : les route
@@ -129,6 +135,12 @@ const validateQuery = <S extends z.ZodType>(request: Request, schema: S) =>
 /** Un identifiant de chemin qui n'est pas un UUID ne peut pas exister : 404. */
 const pathId = (value: string): Outcome<Id> => {
   const id = parseId(value);
+  return id ? { ok: true, value: id } : { ok: false, response: notFound() };
+};
+
+/** Identifiant d'un workflow : UUID de l'entreprise ou identifiant d'un workflow par défaut. */
+const workflowPathId = (value: string): Outcome<Id> => {
+  const id = parseWorkflowId(value);
   return id ? { ok: true, value: id } : { ok: false, response: notFound() };
 };
 
@@ -293,6 +305,98 @@ export const createCustomProfile = (request: Request, deps: OrganisationHttpDeps
         created(`/api/catalogue/${profile.id}`, {
           profile: profileDto(customProfileToRecruitment(profile)),
         }),
+      );
+    },
+    "creation",
+  );
+
+// --- Workflows (#71) -----------------------------------------------------------------------------
+
+/** `GET /api/workflows` : les workflows par défaut (`origin: "builtin"`), puis ceux de l'entreprise. */
+export const listWorkflows = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listWorkflows.execute(), (workflows) =>
+      jsonResponse(200, { workflows: workflows.map(workflowDto) }),
+    ),
+  );
+
+/** `POST /api/workflows` : crée un workflow personnel (422 si incohérent : suite inexistante…). */
+export const createWorkflow = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, workflowCreateSchema);
+      if (!body.ok) return body.response;
+      const draft = {
+        ...body.value,
+        description: body.value.description ?? "",
+        maxLoops: body.value.maxLoops ?? DEFAULT_MAX_LOOPS,
+      } satisfies WorkflowDraft;
+      return respond(await cases.createWorkflow.execute(draft), (workflow) =>
+        created(`/api/workflows/${workflow.id}`, { workflow: workflowDto(workflow) }),
+      );
+    },
+    "creation",
+  );
+
+export const getWorkflow = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { workflowId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = workflowPathId(params.workflowId);
+    if (!id.ok) return id.response;
+    return respond(await cases.getWorkflow.execute(id.value), (workflow) =>
+      jsonResponse(200, { workflow: workflowDto(workflow) }),
+    );
+  });
+
+/** `PATCH /api/workflows/:id` : champs partiels, ensemble revalidé ; 409 pour un workflow par défaut. */
+export const updateWorkflow = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { workflowId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = workflowPathId(params.workflowId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, workflowUpdateSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.updateWorkflow.execute(id.value, body.value), (workflow) =>
+      jsonResponse(200, { workflow: workflowDto(workflow) }),
+    );
+  });
+
+/** `DELETE /api/workflows/:id` : 204 ; 409 pour un workflow par défaut. */
+export const deleteWorkflow = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { workflowId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = workflowPathId(params.workflowId);
+    if (!id.ok) return id.response;
+    return respond(await cases.deleteWorkflow.execute(id.value), noContent);
+  });
+
+/** `POST /api/workflows/:id/duplicate` : copie personnelle d'un workflow (par défaut ou non), `{ name? }`. */
+export const duplicateWorkflow = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { workflowId: string },
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const id = workflowPathId(params.workflowId);
+      if (!id.ok) return id.response;
+      const body = await validateBody(request, workflowDuplicateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.duplicateWorkflow.execute(id.value, body.value.name), (workflow) =>
+        created(`/api/workflows/${workflow.id}`, { workflow: workflowDto(workflow) }),
       );
     },
     "creation",
