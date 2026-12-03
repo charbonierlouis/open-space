@@ -46,18 +46,30 @@ export function buildCeoPrompt(request: CeoRequest): string {
   return `À qui confier cette tâche ? Données (JSON) :\n${JSON.stringify(data)}`;
 }
 
-const deny: CanUseTool = async (tool) => ({
-  behavior: "deny",
-  message: `le CEO n'a accès à aucun outil (${tool})`,
-});
+/**
+ * Nom exact de l'outil interne par lequel le SDK fait rendre la sortie structurée (`outputFormat:
+ * json_schema`). Preuve (binaire du SDK 0.3.330) : `ga="StructuredOutput"` ; l'outil est un outil
+ * ordinaire (`name: ga`, description « Return structured output in the requested format ») sans
+ * contrôle de permission propre : il passe donc par les hooks `PreToolUse` et `canUseTool`. Les
+ * refuser ferait échouer chaque décision ; c'est le seul outil autorisé.
+ */
+export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 
-const denyHook: HookCallback = async () => ({
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: "le CEO n'a accès à aucun outil",
-  },
-});
+const deny: CanUseTool = async (tool, input) =>
+  tool === STRUCTURED_OUTPUT_TOOL
+    ? { behavior: "allow", updatedInput: input }
+    : { behavior: "deny", message: `le CEO n'a accès à aucun outil (${tool})` };
+
+const denyHook: HookCallback = async (input) =>
+  "tool_name" in input && input.tool_name === STRUCTURED_OUTPUT_TOOL
+    ? {}
+    : {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: "le CEO n'a accès à aucun outil",
+        },
+      };
 
 export interface CeoSessionParams {
   /** Identifiant de modèle ; vide = modèle par défaut du compte. */
@@ -69,7 +81,7 @@ export interface CeoSessionParams {
 
 /**
  * Configuration de la session du CEO : AUCUN outil (ni intégré, ni MCP, ni sous-agent), tout appel
- * refusé, aucun réglage de fichier, aucune session persistée, sortie structurée.
+ * refusé sauf l'outil interne de sortie structurée, aucun réglage de fichier, aucune session persistée, sortie structurée.
  */
 export function buildCeoOptions({ model, cwd, abortController }: CeoSessionParams): Options {
   const chosenModel = model.trim();
@@ -86,7 +98,7 @@ export function buildCeoOptions({ model, cwd, abortController }: CeoSessionParam
     strictMcpConfig: true,
     agents: {},
     permissionMode: "default",
-    // Ceinture et bretelles : si un outil apparaissait malgré tout, il serait refusé (hook + canUseTool).
+    // Tout outil autre que StructuredOutput est refusé (hook + canUseTool).
     hooks: { PreToolUse: [{ hooks: [denyHook] }] },
     canUseTool: deny,
     settingSources: [],
