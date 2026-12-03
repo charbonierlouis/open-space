@@ -106,3 +106,18 @@ export function finishWorkflowTask(
     updatedAt: now,
   };
 }
+
+/** Somme de deux consommations (étapes successives) ; une consommation absente ne compte pas. */
+export function addUsage(current: TaskUsage | null, extra: TaskUsage | null): TaskUsage | null {
+  if (current === null) return extra;
+  if (extra === null) return current;
+  return {
+    inputTokens: current.inputTokens + extra.inputTokens,
+    outputTokens: current.outputTokens + extra.outputTokens,
+    cacheReadInputTokens: current.cacheReadInputTokens + extra.cacheReadInputTokens,
+    cacheCreationInputTokens: current.cacheCreationInputTokens + extra.cacheCreationInputTokens,
+    costUsd: current.costUsd + extra.costUsd,
+    durationMs: current.durationMs + extra.durationMs,
+    numTurns: current.numTurns + extra.numTurns,
+  };
+}

@@ -259,7 +259,8 @@ export const tasks = pgTable(
  * Exécutions de workflow (#73) : une ligne par exécution, rattachée à une tâche de la MÊME entreprise
  * (clé composite) et supprimée avec elle. Étapes (instantané), affectation rôle → agent, historique
  * et dernier travail en `jsonb` : lus et écrits d'un bloc par l'agrégat, jamais interrogés une
- * ligne à la fois ; l'historique est borné (au plus `maxLoops` tours, résultats tronqués). L'index
+ * ligne à la fois ; l'historique gagne une entrée par tentative (résultats tronqués à 2 000 caractères) : les tours de
+ * correction sont bornés par `maxLoops`, les relances après une pause sont à la main de l'utilisateur. L'index
  * unique partiel impose « une seule exécution active (running, paused) par tâche ».
  */
 export const workflowRuns = pgTable(

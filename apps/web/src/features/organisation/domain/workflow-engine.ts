@@ -1,4 +1,3 @@
-import type { TaskUsage } from "@open-space/shared/domain";
 import { taskActivity, type ActivityDraft } from "./activity";
 import type { Agent } from "./agent";
 import type { TaskAssignment } from "./dispatch";
@@ -15,10 +14,11 @@ import {
   currentStep,
   stepCompleted,
   stepFailed,
+  stepLaunched,
   stepUnavailable,
   type WorkflowRun,
 } from "./workflow-run";
-import { advanceWorkflowTask, finishWorkflowTask } from "./workflow-task";
+import { addUsage, advanceWorkflowTask, finishWorkflowTask } from "./workflow-task";
 
 // Moteur d'enchaînement (#73) : applique un événement du bridge à la tâche et à son exécution de
 // workflow, de façon pure. Le cas d'usage charge, verrouille et écrit ; les règles sont ici.
@@ -44,9 +44,11 @@ function tooManyLoopsFeedback(run: WorkflowRun): string {
 }
 
 /**
- * Applique `completed`, `failed` ou `rejected` à l'étape en cours. `started` est ignoré : la
- * réservation de l'étape vaut démarrage. Tout ce qui ne vise pas la tentative courante (rejeu, fin
- * tardive, autre agent) est ignoré sans effet. Seule une consommation invalide est refusée.
+ * Applique `started`, `completed`, `failed` ou `rejected` à l'étape en cours. `started` note le
+ * démarrage et fait repartir la grâce de la réconciliation de cet instant (comme `startTask`) ; la
+ * tâche, déjà « En cours », ne change pas de statut. Tout ce qui ne vise pas la tentative courante
+ * (rejeu, fin tardive, autre agent) est ignoré sans effet. Seule une consommation invalide est
+ * refusée. La consommation de chaque étape, échec compris, s'ajoute à celle de la tâche.
  */
 export function applyWorkflowEvent(input: {
   task: Task;
@@ -56,9 +58,21 @@ export function applyWorkflowEvent(input: {
   now: number;
 }): Result<WorkflowEventOutcome, OrganisationError> {
   const { task, run, event, agents, now } = input;
-  if (event.type === "started") return ok(IGNORED);
+  if (event.type === "started") {
+    const launched = stepLaunched(run, event, now);
+    if (!launched || task.attempt?.id !== event.attemptId) return ok(IGNORED);
+    return ok({
+      outcome: "applied",
+      run: launched,
+      task: { ...task, attempt: { id: event.attemptId, claimedAt: now }, updatedAt: now },
+      entries: [],
+    });
+  }
 
   if (event.type === "failed" || event.type === "rejected") {
+    const spent = event.type === "failed" ? event.usage : null;
+    const checked = validateUsage(spent);
+    if (!checked.ok) return checked;
     const failed = stepFailed(
       run,
       { attemptId: event.attemptId, agentId: event.agentId, message: event.message },
@@ -68,13 +82,14 @@ export function applyWorkflowEvent(input: {
     return ok({
       outcome: "applied",
       run: failed.run,
-      task: { ...task, attempt: null, updatedAt: now },
+      task: { ...task, attempt: null, usage: addUsage(task.usage, checked.value), updatedAt: now },
       entries: [taskActivity("workflow.paused", task, now, event.message)],
     });
   }
 
-  const usage = validateUsage(event.usage);
-  if (!usage.ok) return usage;
+  const checkedUsage = validateUsage(event.usage);
+  if (!checkedUsage.ok) return checkedUsage;
+  const usage = { value: addUsage(task.usage, checkedUsage.value) };
   const done = stepCompleted(run, event, now);
   if (done.outcome === "ignored") return ok(IGNORED);
   const next = done.run;
@@ -86,7 +101,11 @@ export function applyWorkflowEvent(input: {
       {
         result: next.lastWork?.result ?? event.result,
         resultTruncated: next.lastWork?.truncated ?? event.resultTruncated,
-        feedback: null,
+        // Un contrôle pas bon dont la suite est « Terminer » : ses remarques restent à lire.
+        feedback:
+          next.history.at(-1)?.issue === "ko"
+            ? (next.history.at(-1)?.verdict?.comment.slice(0, MAX_TASK_FEEDBACK_LENGTH) ?? null)
+            : null,
         usage: usage.value,
       },
       now,
@@ -135,7 +154,7 @@ export function applyWorkflowEvent(input: {
   return ok({
     outcome: "applied",
     run: next,
-    task: { ...advanceWorkflowTask(task, agent.value, now), usage: usage.value as TaskUsage },
+    task: { ...advanceWorkflowTask(task, agent.value, now), usage: usage.value },
     entries: [],
   });
 }

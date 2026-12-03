@@ -2582,6 +2582,14 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   « Arrêter » (`StopWorkflowRun`) : `stopped(user)` et tâche **« À valider »** (pas « À faire ») avec le
   dernier travail en résultat : « Valider quand même » ou reprendre, sans rien perdre ; refusé
   pendant qu'une session tourne (sa fin serait perdue).
+- **Réservation et réconciliation** : `task.started` d'une étape de workflow note `launchedAt` et repousse
+  `attempt.claimedAt` (grâce jugée depuis le démarrage, comme `startTask`). Une étape réservée mais pas
+  démarrée garde sa réservation (`DISPATCH_LEASE_MS`) puis retourne **en attente de répartition**
+  (`stepAbandoned`), jamais en pause ; seule une session démarrée puis disparue met en pause.
+  Une étape dont l'agent a disparu ou changé de bureau est mise en pause par la répartition avec un
+  motif (relancer suit l'agent dans son bureau). La consommation de chaque étape, échec compris, est
+  **cumulée** sur la tâche (`addUsage`) ; un contrôle KO dont la suite est « Terminer » laisse ses
+  remarques en `feedback`.
 - **Coupure (#56)** : à la reconnexion le bridge rejoue ses fins : une fin déjà appliquée est ignorée
   (aucun saut), une fin non encore vue avance une seule fois, et la réconciliation traite les relais
   avant `reconcile`. `ReconcileRunningTasks` : une session réservée et disparue met l'exécution en
@@ -2592,7 +2600,7 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   **`ON DELETE CASCADE`** (l'exécution appartient à la vie de la tâche), `CHECK` sur statut et motif,
   **index unique partiel `workflow_runs_one_active_per_task`** (`running`, `paused`). Étapes,
   affectation, historique et dernier travail en `jsonb` : lus et écrits d'un bloc par l'agrégat, jamais
-  interrogés ligne à ligne, historique borné (au plus `maxLoops` tours, résultats tronqués) ;
+  interrogés ligne à ligne, historique à une entrée par tentative (résultats tronqués ; tours de correction bornés par `maxLoops`, relances manuelles) ;
   une table fille ne servirait qu'à des requêtes que personne ne fait. Port `WorkflowRunRepository`
   (`get`, `getActiveByTask`, `latestByTask`, `listActive`, `save`), dans `OrganisationTransaction`.
 - **HTTP** (via `handle()`, dans la matrice d'isolation ; `retry` et `stop` prennent `{}`) :

@@ -1,3 +1,5 @@
+import { taskActivity } from "../domain/activity";
+import type { Agent } from "../domain/agent";
 import { selectDispatchable, toTaskAssignment, type TaskAssignment } from "../domain/dispatch";
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
@@ -6,11 +8,14 @@ import { stepAssignment } from "../domain/workflow-engine";
 import {
   isAwaitingDispatch,
   isRunActive,
+  stepAgentProblem,
   stepStarted,
+  stepUnavailable,
   type WorkflowRun,
 } from "../domain/workflow-run";
 import { claimWorkflowStep, workflowDispatchView } from "../domain/workflow-task";
-import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
+import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
+import { recordActivity } from "./record-activity";
 
 /**
  * Cas d'usage : réserve les tâches à envoyer au bridge (une tentative par tâche) et renvoie leurs
@@ -37,20 +42,20 @@ export class ClaimTasksForDispatch {
     return this.uow.run(async (tx) => {
       await tx.tasks.lockDispatch();
       const now = this.clock.now();
+      const agents = await tx.agents.list();
       const runs = new Map<string, WorkflowRun>(
         (await tx.workflowRuns.listActive()).map((run) => [run.taskId, run]),
       );
-      const tasks = [
-        ...(await tx.tasks.list({ status: "todo" })),
-        ...(await tx.tasks.list({ status: "in_progress" })),
-      ].flatMap((task): Task[] => dispatchView(task, runs.get(task.id)));
-      const chosen = selectDispatchable(
-        tasks,
-        await tx.agents.list(),
-        await tx.offices.list(),
-        capacity,
-        now,
+      const inProgress = await tx.tasks.list({ status: "in_progress" });
+      // Une étape dont l'agent a disparu ou changé de bureau ne partirait jamais : pause avec un motif.
+      for (const run of [...runs.values()]) {
+        const paused = await this.pauseIfUnlaunchable(tx, run, agents, now);
+        if (paused) runs.set(run.taskId, paused);
+      }
+      const tasks = [...(await tx.tasks.list({ status: "todo" })), ...inProgress].flatMap(
+        (task): Task[] => dispatchView(task, runs.get(task.id)),
       );
+      const chosen = selectDispatchable(tasks, agents, await tx.offices.list(), capacity, now);
       const assignments: TaskAssignment[] = [];
       for (const candidate of chosen) {
         const task = await tx.tasks.getForUpdate(candidate.id);
@@ -79,6 +84,30 @@ export class ClaimTasksForDispatch {
       }
       return ok(assignments);
     });
+  }
+
+  /**
+   * Met en pause l'étape en attente dont l'agent ne peut plus la tenir (sous le verrou de la tâche).
+   * Renvoie l'exécution en pause, ou `null` si rien n'a changé.
+   */
+  private async pauseIfUnlaunchable(
+    tx: OrganisationTransaction,
+    run: WorkflowRun,
+    agents: readonly Agent[],
+    now: number,
+  ): Promise<WorkflowRun | null> {
+    if (!isAwaitingDispatch(run)) return null;
+    const task = await tx.tasks.getForUpdate(run.taskId);
+    const current = await tx.workflowRuns.getActiveByTask(run.taskId);
+    if (!task || task.status !== "in_progress" || !current || !isAwaitingDispatch(current)) {
+      return null;
+    }
+    const problem = stepAgentProblem(current, task, agents);
+    if (problem === null) return null;
+    const paused = stepUnavailable(current, problem, now);
+    await tx.workflowRuns.save(paused);
+    await recordActivity(tx, this.ids, taskActivity("workflow.paused", task, now, problem));
+    return paused;
   }
 }
 

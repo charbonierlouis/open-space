@@ -2,8 +2,14 @@ import type { Id } from "@open-space/shared/domain";
 import { taskActivity } from "../domain/activity";
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
-import { LOST_SESSION_MESSAGE, isSessionLost, loseTask, type AliveSession } from "../domain/task";
-import { stepFailed, hasLiveAttempt } from "../domain/workflow-run";
+import {
+  LOST_SESSION_MESSAGE,
+  isClaimLive,
+  isSessionLost,
+  loseTask,
+  type AliveSession,
+} from "../domain/task";
+import { stepAbandoned, stepFailed, hasLiveAttempt } from "../domain/workflow-run";
 import { runAtomically } from "./atomic";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
@@ -44,6 +50,14 @@ export class ReconcileRunningTasks {
           // à perdre. Une session réservée mais disparue met le workflow en pause : la tâche reste
           // « En cours », jamais remise à faire, et l'étape n'est ni sautée ni rejouée d'office.
           if (!hasLiveAttempt(run) || task.attempt === null) continue;
+          // Réservée mais jamais démarrée : comme une tâche normale, elle garde sa réservation
+          // (`DISPATCH_LEASE_MS`) puis redevient répartissable ; ce n'est pas une session perdue.
+          if (run.history.at(-1)?.launchedAt == null) {
+            if (isClaimLive(task, now)) continue;
+            await tx.workflowRuns.save(stepAbandoned(run, now));
+            await tx.tasks.save({ ...task, attempt: null, updatedAt: now });
+            continue;
+          }
           const failed = stepFailed(
             run,
             {

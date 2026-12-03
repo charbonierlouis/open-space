@@ -42,6 +42,8 @@ export interface StepRecord {
   readonly verdict: StepVerdict | null;
   /** Message de l'échec, pour une étape en échec. */
   readonly failure: string | null;
+  /** Instant où le bridge a confirmé le démarrage (`task.started`) ; nul tant que la session n'a pas démarré. */
+  readonly launchedAt: number | null;
 }
 
 export interface WorkflowRun {
@@ -112,6 +114,26 @@ export function checkStepAgent(
     return invalid(field, "Cet agent n'a pas de bureau : placez-le dans un bureau d'abord.");
   }
   return ok(agent);
+}
+
+/**
+ * L'étape en attente peut-elle être lancée ? Motif en français si son agent n'existe plus, n'a plus de
+ * bureau, ou n'est plus dans le bureau de la tâche (il a changé de bureau) ; `null` sinon.
+ */
+export function stepAgentProblem(
+  run: WorkflowRun,
+  task: { readonly officeId: Id },
+  agents: readonly AgentRef[],
+): string | null {
+  const agentId = agentOfStep(run, currentStep(run));
+  const checked = checkStepAgent(
+    agents.find((agent) => agent.id === agentId),
+    "assignments",
+  );
+  if (!checked.ok) return checked.error.message;
+  return checked.value.officeId === task.officeId
+    ? null
+    : "L'agent de l'étape a changé de bureau : relancez l'étape pour le suivre, ou arrêtez le workflow.";
 }
 
 /**
@@ -188,6 +210,7 @@ export function stepStarted(
     resultTruncated: false,
     verdict: null,
     failure: null,
+    launchedAt: null,
   };
   return ok({
     ...run,
@@ -205,6 +228,33 @@ function ownsCurrentStep(run: WorkflowRun, attemptId: Id, agentId: Id): boolean 
     run.history.at(-1)?.attemptId === attemptId &&
     run.history.at(-1)?.agentId === agentId
   );
+}
+
+/**
+ * Le bridge confirme le démarrage de la tentative courante (`task.started`). `null` si l'événement ne
+ * la concerne pas ou a déjà été noté (rejeu).
+ */
+export function stepLaunched(
+  run: WorkflowRun,
+  input: { attemptId: Id; agentId: Id },
+  now: number,
+): WorkflowRun | null {
+  if (!ownsCurrentStep(run, input.attemptId, input.agentId)) return null;
+  if (run.history.at(-1)?.launchedAt != null) return null;
+  return { ...run, history: withLastRecord(run, { launchedAt: now }), updatedAt: now };
+}
+
+/**
+ * Une réservation que le bridge n'a jamais démarrée (expirée) : l'étape n'a pas eu lieu, elle retourne
+ * en attente de répartition et sa tentative disparaît de l'historique.
+ */
+export function stepAbandoned(run: WorkflowRun, now: number): WorkflowRun {
+  return {
+    ...run,
+    currentAttemptId: null,
+    history: run.history.slice(0, -1),
+    updatedAt: now,
+  };
 }
 
 const withLastRecord = (run: WorkflowRun, change: Partial<StepRecord>): StepRecord[] =>
