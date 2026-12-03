@@ -30,6 +30,12 @@ export type CeoDecisionValidation =
 
 const refuse = (message: string): CeoDecisionValidation => ({ ok: false, message });
 
+/**
+ * Justification réservée à l'app (choix de l'utilisateur à la place du CEO) : le modèle ne doit pas
+ * pouvoir la produire. Copie volontaire de `USER_CHOICE_REASON` côté web (pas d'import entre apps).
+ */
+const USER_CHOICE_REASON = "Choix de l'utilisateur, à la place de la proposition du CEO.";
+
 /** Texte non vide, neutralisé puis borné (sans troncature) ; `null` si invalide. */
 function boundedText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
@@ -52,6 +58,7 @@ export function validateCeoDecision(
   const { kind, reason: rawReason } = raw as Record<string, unknown>;
   const reason = boundedText(rawReason, MAX_CEO_REASON_LENGTH);
   if (reason === null) return refuse("justification absente ou hors bornes");
+  if (reason === USER_CHOICE_REASON) return refuse("justification réservée à l'utilisateur");
 
   if (kind === "assign") {
     const { agentId, reformulatedPrompt } = raw as Record<string, unknown>;
