@@ -1,6 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
+import type { Workflow } from "@/features/organisation/domain/workflow";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
@@ -10,6 +11,7 @@ import {
   type ActivityLogRepository,
   type AgentRepository,
   type CustomProfileRepository,
+  type WorkflowRepository,
   type OfficeRepository,
   type OrganisationStore,
   type OrganisationTransaction,
@@ -21,6 +23,7 @@ interface State {
   offices: Map<Id, Office>;
   agents: Map<Id, Agent>;
   customProfiles: Map<Id, CustomProfile>;
+  workflows: Map<Id, Workflow>;
   tasks: Map<Id, Task>;
   activity: ActivityEntry[];
 }
@@ -35,6 +38,7 @@ const emptyState = (): State => ({
   offices: new Map(),
   agents: new Map(),
   customProfiles: new Map(),
+  workflows: new Map(),
   tasks: new Map(),
   activity: [],
 });
@@ -122,6 +126,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     offices: Office[];
     agents: Agent[];
     customProfiles: CustomProfile[];
+    workflows: Workflow[];
     tasks: Task[];
     activity: ActivityEntry[];
   } {
@@ -130,6 +135,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
       offices: [...committed.offices.values()],
       agents: [...committed.agents.values()],
       customProfiles: [...committed.customProfiles.values()],
+      workflows: byCreation(committed.workflows.values()),
       tasks: [...committed.tasks.values()],
       activity: [...committed.activity],
     };
@@ -150,6 +156,7 @@ class Session {
       offices: this.officeRepository(),
       agents: this.agentRepository(),
       customProfiles: this.customProfileRepository(),
+      workflows: this.workflowRepository(),
       tasks: this.taskRepository(),
       activity: this.activityRepository(),
     };
@@ -261,6 +268,19 @@ class Session {
     return {
       list: async () => byCreation(this.view().customProfiles.values()),
       save: async (profile) => this.write((s) => void s.customProfiles.set(profile.id, profile)),
+    };
+  }
+
+  private workflowRepository(): WorkflowRepository {
+    return {
+      get: async (id) => this.view().workflows.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("workflow", id);
+        return this.view().workflows.get(id) ?? null;
+      },
+      list: async () => byCreation(this.view().workflows.values()),
+      save: async (workflow) => this.write((s) => void s.workflows.set(workflow.id, workflow)),
+      delete: async (id) => this.write((s) => void s.workflows.delete(id)),
     };
   }
 

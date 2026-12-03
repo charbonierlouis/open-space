@@ -19,6 +19,7 @@ import {
 import { AMBIANCES } from "../../domain/ambiance";
 import { SPEEDS } from "../../domain/custom-profile";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
+import type { WorkflowStep } from "../../domain/workflow";
 import type { CeoDecisionSource, TaskCeoDecision, TaskFailure } from "../../domain/task";
 
 // Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
@@ -169,6 +170,30 @@ export const customProfiles = pgTable(
       "custom_profiles_speed_check",
       sql`${table.speed} IN (${sql.raw(SPEEDS.map((speed) => `'${speed}'`).join(", "))})`,
     ),
+  ],
+);
+
+/**
+ * Workflows personnels (#71). Les étapes forment un tout (jamais lues ni écrites une à une, les
+ * invariants — suites, accessibilité, boucles — portent sur l'ensemble) : une colonne `jsonb`,
+ * validée par le domaine, plutôt qu'une table d'étapes. Les workflows par défaut ne sont pas en base.
+ */
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    startStepId: text("start_step_id").notNull(),
+    maxLoops: integer("max_loops").notNull(),
+    steps: jsonb("steps").$type<WorkflowStep[]>().notNull(),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    index("workflows_company_id_idx").on(table.companyId),
+    check("workflows_max_loops_check", sql`${table.maxLoops} BETWEEN 1 AND 10`),
   ],
 );
 

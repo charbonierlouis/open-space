@@ -20,6 +20,7 @@ import {
   type AgentRepository,
   type CompanyRepository,
   type CustomProfileRepository,
+  type WorkflowRepository,
   type OfficeRepository,
   type TaskFilter,
   type TaskRepository,
@@ -30,22 +31,33 @@ import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Task } from "../../domain/task";
+import type { Workflow } from "../../domain/workflow";
 import type { Database } from "./database";
 import {
   fromActivityEntry,
   fromAgent,
   fromCompany,
   fromCustomProfile,
+  fromWorkflow,
   fromOffice,
   fromTask,
   toActivityEntry,
   toAgent,
   toCompany,
   toCustomProfile,
+  toWorkflow,
   toOffice,
   toTask,
 } from "./mappers";
-import { activityEntries, agents, companies, customProfiles, offices, tasks } from "./schema";
+import {
+  activityEntries,
+  agents,
+  companies,
+  customProfiles,
+  offices,
+  tasks,
+  workflows,
+} from "./schema";
 
 /**
  * Mise à jour d'un upsert : tout sauf l'identifiant, la date de création et l'entreprise (une ligne
@@ -195,6 +207,55 @@ export class DrizzleCustomProfileRepository implements CustomProfileRepository {
       })
       .returning({ id: customProfiles.id });
     assertWritten(written, "profil", profile.id);
+  }
+}
+
+export class DrizzleWorkflowRepository implements WorkflowRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  /** Une ligne n'est visible que dans son entreprise : l'identifiant d'une autre est introuvable. */
+  private mine(id: Id): SQL | undefined {
+    return and(eq(workflows.id, id), eq(workflows.companyId, this.companyId));
+  }
+
+  async get(id: Id): Promise<Workflow | null> {
+    const [row] = await this.db.select().from(workflows).where(this.mine(id));
+    return row ? toWorkflow(row) : null;
+  }
+
+  async getForUpdate(id: Id): Promise<Workflow | null> {
+    const [row] = await this.db.select().from(workflows).where(this.mine(id)).for("update");
+    return row ? toWorkflow(row) : null;
+  }
+
+  async list(): Promise<Workflow[]> {
+    const rows = await this.db
+      .select()
+      .from(workflows)
+      .where(eq(workflows.companyId, this.companyId))
+      .orderBy(asc(workflows.createdAt), asc(workflows.id));
+    return rows.map(toWorkflow);
+  }
+
+  async save(workflow: Workflow): Promise<void> {
+    const row = { ...fromWorkflow(workflow), companyId: this.companyId };
+    const written = await this.db
+      .insert(workflows)
+      .values(row)
+      .onConflictDoUpdate({
+        target: workflows.id,
+        set: withoutIdentity(row),
+        setWhere: eq(workflows.companyId, this.companyId),
+      })
+      .returning({ id: workflows.id });
+    assertWritten(written, "workflow", workflow.id);
+  }
+
+  async delete(id: Id): Promise<void> {
+    await this.db.delete(workflows).where(this.mine(id));
   }
 }
 

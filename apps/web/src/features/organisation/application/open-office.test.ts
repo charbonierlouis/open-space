@@ -30,6 +30,7 @@ describe("OpenOffice", () => {
       offices: [],
       agents: [],
       customProfiles: [],
+      workflows: [],
       tasks: [],
       activity: [],
     });
