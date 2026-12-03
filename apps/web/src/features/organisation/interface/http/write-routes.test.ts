@@ -68,6 +68,12 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.relayBridgeEvent(r, d),
   ],
   ["PATCH /api/company", "PATCH", "/api/company", (d, r) => handlers.updateCompany(r, d)],
+  [
+    "POST /api/company/template",
+    "POST",
+    "/api/company/template",
+    (d, r) => handlers.applyCompanyTemplate(r, d),
+  ],
 ];
 
 function request(

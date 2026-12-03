@@ -221,6 +221,18 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
           d,
         ),
     ],
+    [
+      "GET /api/company-templates",
+      (d) => handlers.listCompanyTemplates(request("/api/company-templates", "GET"), d),
+    ],
+    [
+      "POST /api/company/template",
+      (d) =>
+        handlers.applyCompanyTemplate(
+          request("/api/company/template", "POST", { templateId: "content", projects: {} }),
+          d,
+        ),
+    ],
     ["GET /api/company", (d) => handlers.getCompany(request("/api/company", "GET"), d)],
     [
       "PATCH /api/company",
