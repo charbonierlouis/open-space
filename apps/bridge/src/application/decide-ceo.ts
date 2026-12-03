@@ -13,6 +13,9 @@ export interface DecideCeoDeps {
   logger: Logger;
 }
 
+/** Plafond de l'attente de fermeture d'une session abandonnée (timeout, arrêt), avant libération du verrou. */
+export const CEO_ABANDON_GRACE_MS = 10_000;
+
 /** Fin d'une session de décision, avant validation de la réponse. */
 type Outcome =
   | { kind: "answer"; answer: CeoAnswer }
@@ -45,12 +48,35 @@ export class DecideCeo {
     const abort = new AbortController();
     this.current = abort;
     this.deps.publisher.publish({ kind: "CeoThinking", requestId, taskId });
+    const run = this.run(request, abort);
+    let abandoned = false;
     try {
-      const outcome = await this.run(request, abort);
+      const outcome = await run.outcome;
+      abandoned = outcome.kind === "timeout" || outcome.kind === "aborted";
       this.conclude(request, outcome);
     } finally {
-      this.current = undefined;
+      if (abandoned) this.releaseWhenSettled(abort, run.settled);
+      else this.release(abort);
     }
+  }
+
+  /**
+   * Session abandonnée : `decide()` peut encore se fermer. Le verrou reste pris jusqu'à sa fin réelle,
+   * avec un plafond pour ne pas bloquer le CEO si elle ne se termine jamais.
+   */
+  private releaseWhenSettled(abort: AbortController, settled: Promise<void>): void {
+    const cancelGrace = this.deps.scheduler.schedule(CEO_ABANDON_GRACE_MS, () =>
+      this.release(abort),
+    );
+    void settled.then(() => {
+      cancelGrace();
+      this.release(abort);
+    });
+  }
+
+  /** Libère le verrou, sauf s'il appartient déjà à une autre décision. */
+  private release(abort: AbortController): void {
+    if (this.current === abort) this.current = undefined;
   }
 
   /** Arrête la décision en cours (arrêt du bridge) ; sans effet s'il n'y en a pas. */
@@ -58,8 +84,13 @@ export class DecideCeo {
     this.current?.abort();
   }
 
-  private run(request: CeoRequest, abort: AbortController): Promise<Outcome> {
-    return new Promise<Outcome>((resolve) => {
+  /** `outcome` : première issue ; `settled` : fin réelle de `decide()` (jamais rejetée). */
+  private run(
+    request: CeoRequest,
+    abort: AbortController,
+  ): { outcome: Promise<Outcome>; settled: Promise<void> } {
+    let settled: Promise<void> = Promise.resolve();
+    const outcome = new Promise<Outcome>((resolve) => {
       const cancelTimer = this.deps.scheduler.schedule(CEO_DECISION_TIMEOUT_MS, () => {
         resolve({ kind: "timeout" });
         abort.abort();
@@ -72,13 +103,14 @@ export class DecideCeo {
       } catch (error) {
         pending = Promise.reject(error);
       }
-      pending
+      settled = pending
         .then(
           (answer) => resolve({ kind: "answer", answer }),
           (error: unknown) => resolve({ kind: "error", error }),
         )
         .finally(cancelTimer);
     });
+    return { outcome, settled };
   }
 
   private conclude(request: CeoRequest, outcome: Outcome): void {
