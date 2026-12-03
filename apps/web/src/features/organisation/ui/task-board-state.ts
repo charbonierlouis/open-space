@@ -26,7 +26,9 @@ export type Overlay =
       readonly from: "button" | "drop";
       readonly anchor: Anchor;
     }
-  | { readonly kind: "menu"; readonly taskId: Id; readonly anchor: Anchor };
+  | { readonly kind: "menu"; readonly taskId: Id; readonly anchor: Anchor }
+  /** « Le CEO » : réflexion, proposition, embauche suggérée ou repli en cas d'échec (#88). */
+  | { readonly kind: "ceo"; readonly taskId: Id };
 
 export const initialOverlay: Overlay = { kind: "none" };
 
@@ -37,6 +39,7 @@ export type OverlayAction =
   | { type: "confirm"; what: "delete" | "reset"; taskId: Id }
   | { type: "assign"; taskId: Id; from: "button" | "drop"; anchor: Anchor }
   | { type: "menu"; taskId: Id; anchor: Anchor }
+  | { type: "ceo"; taskId: Id }
   | { type: "close" };
 
 export function overlayReducer(_current: Overlay, action: OverlayAction): Overlay {
@@ -69,6 +72,7 @@ export function reconcileOverlay(overlay: Overlay, tasks: readonly TaskView[]): 
       return overlay.what === "reset" && task.status !== "in_progress" ? initialOverlay : overlay;
     }
     case "menu":
+    case "ceo":
       return find(tasks, overlay.taskId) ? overlay : initialOverlay;
   }
 }

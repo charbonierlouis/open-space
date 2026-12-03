@@ -22,6 +22,8 @@ export type CompanyAction =
   | { readonly type: "loaded"; readonly result: Result<LoadedCompany, CompanyApiFailure> }
   | { readonly type: "session-invalid" }
   | { readonly type: "renamed"; readonly company: CompanyView }
+  /** Un réglage de l'entreprise a changé (ex. « Laisser le CEO confier directement »). */
+  | { readonly type: "updated"; readonly company: CompanyView }
   | { readonly type: "welcome-acknowledged" };
 
 export const INITIAL_COMPANY_STATE: CompanyState = { status: "loading" };
@@ -38,6 +40,7 @@ export function companyReducer(state: CompanyState, action: CompanyAction): Comp
     case "session-invalid":
       return { status: "session-invalid" };
     case "renamed":
+    case "updated":
       return state.status === "ready" ? { ...state, company: action.company } : state;
     case "welcome-acknowledged":
       return state.status === "ready" ? { ...state, welcome: null } : state;
