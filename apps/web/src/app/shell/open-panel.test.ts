@@ -42,6 +42,7 @@ describe("fenêtres de la coque", () => {
       "settings",
       "shop",
       "tasks",
+      "tools",
       "workflows",
     ]);
   });
@@ -58,6 +59,12 @@ describe("fenêtres de la coque", () => {
     expect(PANEL_VIEWS.workflows).toEqual({
       title: "Workflows",
       subtitle: "Des enchaînements d'étapes confiées à vos agents, avec des contrôles.",
+      wide: true,
+    });
+    expect(PANEL_VIEWS.tools).toEqual({
+      title: "Outils de l'entreprise",
+      subtitle:
+        "Connecteurs, plugins et navigateur que vos bureaux et vos agents peuvent utiliser.",
       wide: true,
     });
     expect(PANEL_VIEWS.tasks).toEqual({
