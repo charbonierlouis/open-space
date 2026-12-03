@@ -145,3 +145,25 @@ describe("neutralizeCeoText", () => {
     expect(neutralizeCeoText("Écrire des tests 🚀")).toBe("Écrire des tests 🚀");
   });
 });
+
+describe("validateCeoDecision : texte réservé", () => {
+  // Copie volontaire de USER_CHOICE_REASON (apps/web) : l'app l'affiche comme « choix de l'utilisateur ».
+  const reserved = "Choix de l'utilisateur, à la place de la proposition du CEO.";
+
+  it("refuse une justification égale au texte réservé (assign et hire), même rognée", () => {
+    for (const reason of [reserved, `  ${reserved}  `]) {
+      expect(validateCeoDecision({ kind: "assign", agentId: "a1", reason }, team)).toMatchObject({
+        ok: false,
+      });
+      expect(
+        validateCeoDecision({ kind: "hire", suggestedRole: "Designer", reason }, team),
+      ).toMatchObject({ ok: false });
+    }
+  });
+
+  it("accepte une justification qui contient seulement ce texte", () => {
+    expect(
+      validateCeoDecision({ kind: "assign", agentId: "a1", reason: `${reserved} Et alors.` }, team),
+    ).toMatchObject({ ok: true });
+  });
+});
