@@ -1,0 +1,275 @@
+import { describe, expect, it } from "vitest";
+import { workflowFixture } from "../../../testing/organisation-fixtures";
+import {
+  MAX_STEP_INSTRUCTIONS_LENGTH,
+  MAX_STEP_TITLE_LENGTH,
+  MAX_WORKFLOW_DESCRIPTION_LENGTH,
+  MAX_WORKFLOW_STEPS,
+  createWorkflow,
+  duplicateWorkflow,
+  ensureWorkflowDeletable,
+  reviseWorkflow,
+  type WorkflowDraft,
+  type WorkflowStep,
+} from "./workflow";
+
+const creation = { id: "w1", now: 5 };
+const isRole = (role: string) => ["developer", "reviewer", "qa"].includes(role);
+
+const draftOf = ({ name, description, steps, startStepId, maxLoops }: WorkflowDraft) => ({
+  name,
+  description,
+  steps,
+  startStepId,
+  maxLoops,
+});
+const valid = draftOf(workflowFixture());
+
+const step = (id: string, next: string | null, over: Partial<WorkflowStep> = {}): WorkflowStep =>
+  ({
+    id,
+    type: "work",
+    title: `Étape ${id}`,
+    instructions: "Fais le travail.",
+    role: "developer",
+    next: next === null ? { kind: "end" } : { kind: "step", stepId: next },
+    ...over,
+  }) as WorkflowStep;
+
+const create = (change: Partial<WorkflowDraft>) =>
+  createWorkflow(creation, { ...valid, ...change }, isRole);
+
+describe("createWorkflow : un workflow cohérent", () => {
+  it("crée un workflow personnel avec identifiant et dates, textes rognés", () => {
+    const result = create({ name: "  Mon workflow  ", description: "  Utile.  " });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        id: "w1",
+        origin: "custom",
+        name: "Mon workflow",
+        description: "Utile.",
+        startStepId: "write",
+        maxLoops: 3,
+        createdAt: 5,
+        updatedAt: 5,
+      },
+    });
+  });
+
+  it("accepte une boucle qui passe par un contrôle (corriger puis relire)", () => {
+    expect(create({}).ok).toBe(true);
+  });
+
+  it("accepte un workflow d'une seule étape qui termine", () => {
+    const result = create({ steps: [step("a", null)], startStepId: "a" });
+    expect(result.ok).toBe(true);
+  });
+
+  it("accepte un contrôle dont les deux suites terminent", () => {
+    const check = step("a", null, { type: "check", onOk: { kind: "end" }, onKo: { kind: "end" } });
+    expect(create({ steps: [check], startStepId: "a" }).ok).toBe(true);
+  });
+
+  it("accepte les bornes : 1 et 10 tours, 20 étapes", () => {
+    expect(create({ maxLoops: 1 }).ok).toBe(true);
+    expect(create({ maxLoops: 10 }).ok).toBe(true);
+    const chain = Array.from({ length: MAX_WORKFLOW_STEPS }, (_, i) =>
+      step(`s${i}`, i === MAX_WORKFLOW_STEPS - 1 ? null : `s${i + 1}`),
+    );
+    expect(create({ steps: chain, startStepId: "s0" }).ok).toBe(true);
+  });
+});
+
+describe("createWorkflow : refus avec un message clair", () => {
+  const refused = (change: Partial<WorkflowDraft>, field: string, message?: RegExp) => {
+    const result = create(change);
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field } });
+    if (message && !result.ok) expect(result.error.message).toMatch(message);
+  };
+
+  it("nom vide ou trop long", () => {
+    refused({ name: "  " }, "name");
+    refused({ name: "x".repeat(81) }, "name");
+  });
+
+  it("description trop longue", () => {
+    refused({ description: "x".repeat(MAX_WORKFLOW_DESCRIPTION_LENGTH + 1) }, "description");
+  });
+
+  it("aucune étape", () => {
+    refused({ steps: [], startStepId: "write" }, "steps", /au moins une étape/i);
+  });
+
+  it("trop d'étapes", () => {
+    const many = Array.from({ length: MAX_WORKFLOW_STEPS + 1 }, (_, i) =>
+      step(`s${i}`, i === MAX_WORKFLOW_STEPS ? null : `s${i + 1}`),
+    );
+    refused({ steps: many, startStepId: "s0" }, "steps", /20 étapes/);
+  });
+
+  it("étape de départ non définie", () => {
+    refused({ startStepId: "" }, "startStepId", /départ/i);
+  });
+
+  it("étape de départ inexistante", () => {
+    refused({ startStepId: "fantome" }, "startStepId", /départ/i);
+  });
+
+  it("suite inexistante (étape de travail)", () => {
+    const steps = [step("a", "fantome")];
+    refused({ steps, startStepId: "a" }, "steps.0.next", /« Étape a ».*n'existe pas/);
+  });
+
+  it("suite inexistante (contrôle, si ce n'est pas bon)", () => {
+    const check = step("a", null, {
+      type: "check",
+      onOk: { kind: "end" },
+      onKo: { kind: "step", stepId: "fantome" },
+    });
+    refused({ steps: [check], startStepId: "a" }, "steps.0.onKo", /n'existe pas/);
+  });
+
+  it("suite inexistante (contrôle, si c'est bon)", () => {
+    const check = step("a", null, {
+      type: "check",
+      onOk: { kind: "step", stepId: "fantome" },
+      onKo: { kind: "end" },
+    });
+    refused({ steps: [check], startStepId: "a" }, "steps.0.onOk", /n'existe pas/);
+  });
+
+  it("étape inaccessible depuis le départ", () => {
+    const steps = [step("a", null), step("orpheline", null, { title: "Perdue" })];
+    refused({ steps, startStepId: "a" }, "steps.1", /« Perdue » n'est jamais atteinte/);
+  });
+
+  it("boucle sans contrôle (deux étapes de travail qui se renvoient la main)", () => {
+    const steps = [step("a", "b"), step("b", "a")];
+    refused({ steps, startStepId: "a" }, "steps", /boucle.*contrôle/i);
+  });
+
+  it("boucle sans contrôle (une étape qui se rappelle elle-même)", () => {
+    refused({ steps: [step("a", "a")], startStepId: "a" }, "steps", /boucle.*contrôle/i);
+  });
+
+  it("boucle sans contrôle même si un contrôle existe ailleurs", () => {
+    const check = step("c", null, {
+      type: "check",
+      onOk: { kind: "step", stepId: "a" },
+      onKo: { kind: "end" },
+    });
+    const steps = [check, step("a", "b"), step("b", "a")];
+    refused({ steps, startStepId: "c" }, "steps", /boucle.*contrôle/i);
+  });
+
+  it("identifiants d'étape en double ou invalides", () => {
+    refused({ steps: [step("a", null), step("a", null)], startStepId: "a" }, "steps.1.id");
+    refused({ steps: [step("a b!", null)], startStepId: "a b!" }, "steps.0.id");
+    refused({ steps: [step("", null)], startStepId: "" }, "steps.0.id");
+    refused({ steps: [step("x".repeat(41), null)], startStepId: "x".repeat(41) }, "steps.0.id");
+  });
+
+  it("titre ou consignes d'étape vides ou trop longs", () => {
+    const only = (over: Partial<WorkflowStep>) => ({
+      steps: [step("a", null, over)],
+      startStepId: "a",
+    });
+    refused(only({ title: " " }), "steps.0.title");
+    refused(only({ title: "x".repeat(MAX_STEP_TITLE_LENGTH + 1) }), "steps.0.title");
+    refused(only({ instructions: " " }), "steps.0.instructions");
+    refused(
+      only({ instructions: "x".repeat(MAX_STEP_INSTRUCTIONS_LENGTH + 1) }),
+      "steps.0.instructions",
+    );
+  });
+
+  it("rôle inconnu", () => {
+    const steps = [step("a", null, { role: "magicien" })];
+    refused({ steps, startStepId: "a" }, "steps.0.role", /rôle/i);
+  });
+
+  it("type d'étape inconnu", () => {
+    const steps = [step("a", null, { type: "autre" as never })];
+    refused({ steps, startStepId: "a" }, "steps.0.type");
+  });
+
+  it("limite de tours hors de 1 à 10, ou non entière", () => {
+    refused({ maxLoops: 0 }, "maxLoops", /1 et 10/);
+    refused({ maxLoops: 11 }, "maxLoops", /1 et 10/);
+    refused({ maxLoops: 2.5 }, "maxLoops");
+    refused({ maxLoops: Number.NaN }, "maxLoops");
+  });
+
+  it("n'expose que les champs connus d'une étape (les champs en trop sont écartés)", () => {
+    const sneaky = { ...step("a", null), extra: "x" } as WorkflowStep;
+    const result = create({ steps: [sneaky], startStepId: "a" });
+    expect(result.ok && result.value.steps[0]).toEqual(step("a", null));
+  });
+});
+
+describe("reviseWorkflow", () => {
+  const stored = workflowFixture();
+
+  it("applique les changements, garde l'identité et la date de création", () => {
+    const result = reviseWorkflow(stored, { name: "Renommé", maxLoops: 5 }, 9, isRole);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { id: "workflow-1", name: "Renommé", maxLoops: 5, createdAt: 1, updatedAt: 9 },
+    });
+    expect(result.ok && result.value.steps).toEqual(stored.steps);
+  });
+
+  it("revalide l'ensemble : une suite cassée est refusée", () => {
+    const steps = [step("a", "fantome")];
+    const result = reviseWorkflow(stored, { steps, startStepId: "a" }, 9, isRole);
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "steps.0.next" } });
+  });
+
+  it("refuse de modifier un workflow par défaut (409 workflow_builtin)", () => {
+    const builtin = workflowFixture({ origin: "builtin" });
+    expect(reviseWorkflow(builtin, { name: "X" }, 9, isRole)).toMatchObject({
+      ok: false,
+      error: { code: "workflow_builtin", message: expect.stringMatching(/dupliquez/i) },
+    });
+  });
+});
+
+describe("ensureWorkflowDeletable", () => {
+  it("autorise un workflow personnel", () => {
+    expect(ensureWorkflowDeletable(workflowFixture()).ok).toBe(true);
+  });
+
+  it("refuse un workflow par défaut (workflow_builtin)", () => {
+    expect(ensureWorkflowDeletable(workflowFixture({ origin: "builtin" }))).toMatchObject({
+      ok: false,
+      error: { code: "workflow_builtin" },
+    });
+  });
+});
+
+describe("duplicateWorkflow", () => {
+  it("copie un workflow par défaut en workflow personnel modifiable", () => {
+    const builtin = workflowFixture({ id: "dev", origin: "builtin", createdAt: 0, updatedAt: 0 });
+    const copy = duplicateWorkflow(builtin, { id: "w2", now: 7 });
+    expect(copy).toMatchObject({
+      id: "w2",
+      origin: "custom",
+      name: "Mon workflow (copie)",
+      createdAt: 7,
+      updatedAt: 7,
+      startStepId: builtin.startStepId,
+      maxLoops: builtin.maxLoops,
+    });
+    expect(copy.steps).toEqual(builtin.steps);
+    expect(copy.steps).not.toBe(builtin.steps);
+    expect(reviseWorkflow(copy, { name: "Mien" }, 8, isRole).ok).toBe(true);
+  });
+
+  it("accepte un nom choisi (rogné) et tronque le nom par défaut à 80 caractères", () => {
+    const source = workflowFixture();
+    expect(duplicateWorkflow(source, { id: "w2", now: 7 }, "  Mien ").name).toBe("Mien");
+    const long = workflowFixture({ name: "x".repeat(80) });
+    expect(duplicateWorkflow(long, { id: "w2", now: 7 }).name).toHaveLength(80);
+  });
+});
