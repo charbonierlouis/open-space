@@ -82,6 +82,8 @@ describe("checkOutcome", () => {
 
   it("étape de travail : aucun verdict, même si le bridge en envoie un", () => {
     expect(checkOutcome("work", undefined)).toBeUndefined();
-    expect(checkOutcome("work", { outcome: "ok", comment: "Bon.", missing: false })).toBeUndefined();
+    expect(
+      checkOutcome("work", { outcome: "ok", comment: "Bon.", missing: false }),
+    ).toBeUndefined();
   });
 });

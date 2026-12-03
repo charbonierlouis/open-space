@@ -2,6 +2,7 @@ import {
   MAX_STEP_VERDICT_COMMENT_LENGTH,
   MISSING_VERDICT_COMMENT,
   STEP_OUTCOMES,
+  type StepKind,
   type StepOutcome,
   type StepVerdict,
 } from "@open-space/shared/domain";
@@ -32,4 +33,17 @@ export function readStepVerdict(raw: unknown): StepVerdict | undefined {
     return missing ? { ...MISSING_VERDICT } : { outcome: "ok", comment, missing: false };
   }
   return { outcome: "ko", comment, missing };
+}
+
+/**
+ * Verdict retenu pour une fin d'étape, selon sa sorte (#72) : un **contrôle** sans verdict est un
+ * KO « manquant » (il ne passe jamais par défaut) ; une étape de **travail** n'a jamais de verdict,
+ * même si le bridge en envoie un. Le moteur de workflow (#73) décide de la suite à partir d'ici.
+ */
+export function checkOutcome(
+  stepKind: StepKind,
+  verdict: StepVerdict | undefined,
+): StepVerdict | undefined {
+  if (stepKind === "work") return undefined;
+  return verdict ?? { ...MISSING_VERDICT };
 }

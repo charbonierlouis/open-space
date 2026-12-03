@@ -64,8 +64,6 @@ export function selectDispatchable(
   return [...oldestPerAgent.values()].sort(byAge).slice(0, budget);
 }
 
-export { neutralizeMarkers };
-
 export const FEEDBACK_START = "--- Retour de la relecture ---";
 export const FEEDBACK_END = "--- Fin du retour de la relecture ---";
 export const PREVIOUS_RESULT_START =
