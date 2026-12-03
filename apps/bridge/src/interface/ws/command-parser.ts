@@ -114,6 +114,9 @@ export function parseAppCommand(raw: string): ParseResult {
       };
     case "projects.list":
       return { ok: true, command: { kind: "listProjects" } };
+    case "ceo.decide":
+      // Contrat du protocole v6 (#88) ; la décision du CEO n'est pas encore implémentée ici.
+      return { ok: false, error: "ceo.decide : non pris en charge par ce bridge" };
     case "task.assign": {
       // Validation de forme uniquement : le confinement de workingDirectory à la racine
       // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).
