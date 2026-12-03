@@ -82,6 +82,22 @@ describe("ClaudeCeoDecider", () => {
     expect(answer.raw).toBeUndefined();
   });
 
+  it("repli JSON : refuse tout texte autour du JSON ou plusieurs blocs", async () => {
+    const json = '{"kind":"hire","suggestedRole":"Designer","reason":"Aucun profil"}';
+    const bloc = `\`\`\`json\n${json}\n\`\`\``;
+    for (const result of [
+      `Voici ma décision : ${json}`,
+      `${json}\nMerci !`,
+      `Voici :\n${bloc}`,
+      `${bloc}\nEt voilà.`,
+      `${bloc}\n${bloc}`,
+      `${bloc}\nTexte\n${bloc}`,
+    ]) {
+      const answer = await decide(fakeQuery([success({ result })]));
+      expect(answer.raw, result).toBeUndefined();
+    }
+  });
+
   it("session configurée sans outil, avec le modèle reçu et un dossier neutre existant", async () => {
     const q = fakeQuery([success({ structured_output: {} })]);
     await decide(q);
