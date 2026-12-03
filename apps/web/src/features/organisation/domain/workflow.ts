@@ -269,8 +269,9 @@ export function checkWorkflowDraft(
 
   const loop = findLoopWithoutCheck(steps);
   if (loop) {
+    // Le champ désigne l'étape de la boucle : l'éditeur y affiche le message.
     return invalid(
-      "steps",
+      `steps.${steps.findIndex((step) => step.id === loop.id)}`,
       `L'étape « ${loop.title} » fait partie d'une boucle sans contrôle : ajoutez une étape de contrôle dans la boucle.`,
     );
   }

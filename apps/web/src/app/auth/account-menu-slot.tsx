@@ -13,9 +13,11 @@ import { ClerkAccountMenu } from "./clerk-account-menu";
  */
 export function AccountMenuSlot({
   onOpenComputerSettings,
+  onOpenWorkflows,
   triggerRef,
 }: {
   onOpenComputerSettings: () => void;
+  onOpenWorkflows: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const mode = useAuthMode();
@@ -26,6 +28,7 @@ export function AccountMenuSlot({
       <ClerkAccountMenu
         companyName={companyName}
         onOpenComputerSettings={onOpenComputerSettings}
+        onOpenWorkflows={onOpenWorkflows}
         triggerRef={triggerRef}
       />
     );
@@ -35,7 +38,7 @@ export function AccountMenuSlot({
       <AccountMenu
         view={accountMenuView({ mode: "dev-user", identity: null, companyName })}
         imageUrl={null}
-        onPick={onOpenComputerSettings}
+        onPick={(key) => (key === "workflows" ? onOpenWorkflows() : onOpenComputerSettings())}
         triggerRef={triggerRef}
       />
     );
