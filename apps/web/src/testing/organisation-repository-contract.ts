@@ -348,6 +348,7 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
             agentId: uid("agent-1"),
             reason: "Elle connaît le front.",
             reformulatedPrompt: "Corrige le bouton.",
+            source: "ceo" as const,
             decidedAt: 42,
           };
           const task = taskFixture({ ceoDecision });

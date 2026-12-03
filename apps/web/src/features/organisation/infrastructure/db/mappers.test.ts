@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { USER_CHOICE_REASON } from "../../domain/ceo-decision";
 import { fromOffice, fromTask, toOffice, toTask } from "./mappers";
 
 const row = {
@@ -63,6 +64,7 @@ describe("tâche : décision du CEO (ligne ⇄ entité)", () => {
     agentId: "agent-1",
     reason: "Elle connaît le front.",
     reformulatedPrompt: "Corrige le bouton.",
+    source: "ceo" as const,
     decidedAt: 30,
   };
 
@@ -72,6 +74,21 @@ describe("tâche : décision du CEO (ligne ⇄ entité)", () => {
     expect(task.ceoDecision).toEqual(ceoDecision);
     expect(fromTask(task)).toMatchObject({ ceoDecision });
     expect(fromTask({ ...task, ceoDecision: null })).toMatchObject({ ceoDecision: null });
+  });
+
+  it("une trace enregistrée sans source est lue « ceo », ou « user » si c'est le choix manuel sans consigne", () => {
+    const { source: _source, ...legacy } = ceoDecision;
+    expect(toTask({ ...taskRow, ceoDecision: legacy as never }).ceoDecision).toMatchObject({
+      source: "ceo",
+    });
+    const manual = { ...legacy, reason: USER_CHOICE_REASON, reformulatedPrompt: null };
+    expect(toTask({ ...taskRow, ceoDecision: manual as never }).ceoDecision).toMatchObject({
+      source: "user",
+    });
+    const masked = { ...manual, reformulatedPrompt: "Fais X." };
+    expect(toTask({ ...taskRow, ceoDecision: masked as never }).ceoDecision).toMatchObject({
+      source: "ceo",
+    });
   });
 });
 

@@ -553,6 +553,7 @@ describe("tâches confiées au CEO (#88)", () => {
           agentId: "camille",
           reason: "Front.",
           reformulatedPrompt: "Corrige.",
+          source: "ceo",
           decidedAt: 1,
         },
       }),

@@ -27,8 +27,15 @@ const request = (method: string, path: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const json = async (response: Response) => (await response.json()) as Record<string, any>;
+type Json = Record<string, unknown>;
+const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null;
+const json = async (response: Response): Promise<Json> => {
+  const body: unknown = await response.json();
+  if (!isJson(body)) throw new Error("Corps JSON inattendu.");
+  return body;
+};
+/** Lit une clé d'un objet JSON inconnu (`undefined` si ce n'en est pas un). */
+const field = (value: unknown, key: string): unknown => (isJson(value) ? value[key] : undefined);
 
 async function setup() {
   const world = createHttpWorld({ clock: new FakeClock(5_000) });
@@ -121,6 +128,31 @@ describe("GET /api/ceo/team", () => {
 describe("POST /api/tasks/:id/ceo-assignment", () => {
   const decision = { agentId: CAMILLE, reason: "Elle fait le front." };
 
+  it("sans source : la trace dit « ceo » ; avec « user » : « user »", async () => {
+    const byCeo = await setup();
+    const first = await json(await byCeo.assign(decision));
+    expect(field(field(first, "task"), "ceoDecision")).toMatchObject({ source: "ceo" });
+    const byUser = await setup();
+    const second = await json(await byUser.assign({ ...decision, source: "user" }));
+    expect(field(field(second, "task"), "ceoDecision")).toMatchObject({ source: "user" });
+  });
+
+  it("refuse une consigne reformulée avec la source « user » : 422, rien n'est déplacé", async () => {
+    const { assign } = await setup();
+    const response = await assign({
+      ...decision,
+      source: "user",
+      reformulatedPrompt: "Fais autre chose.",
+    });
+    expect(response.status).toBe(422);
+    expect(field(await json(response), "error")).toMatchObject({ field: "reformulatedPrompt" });
+  });
+
+  it("refuse une source inconnue : 400", async () => {
+    const { assign } = await setup();
+    expect((await assign({ ...decision, source: "robot" })).status).toBe(400);
+  });
+
   it("applique la décision : 200 { task } dans le bureau de l'agent, avec la trace", async () => {
     const { assign } = await setup();
     const response = await assign({ ...decision, reformulatedPrompt: "Corrige le bouton mobile." });
@@ -146,7 +178,8 @@ describe("POST /api/tasks/:id/ceo-assignment", () => {
       request("POST", "/api/tasks/dispatch", { capacity: 5 }),
       world.deps,
     );
-    const { assignments } = await json(dispatched);
+    const assignments = field(await json(dispatched), "assignments");
+    if (!Array.isArray(assignments)) throw new Error("Affectations attendues.");
     expect(assignments).toHaveLength(1);
     expect(assignments[0]).toMatchObject({ taskId: TASK, agent: { id: CAMILLE } });
   });
@@ -175,7 +208,7 @@ describe("POST /api/tasks/:id/ceo-assignment", () => {
     await assign(decision);
     const other = await assign({ agentId: BOB, reason: "Plutôt lui." });
     expect(other.status).toBe(409);
-    expect((await json(other)).error.code).toBe("task_not_with_ceo");
+    expect(field((await json(other)).error, "code")).toBe("task_not_with_ceo");
   });
 
   it("tâche inconnue ou identifiant illisible : 404", async () => {

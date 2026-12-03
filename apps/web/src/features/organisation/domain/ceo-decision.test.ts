@@ -5,7 +5,12 @@ import {
   MAX_CEO_SUGGESTED_ROLE_LENGTH,
 } from "@open-space/shared/domain";
 import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
-import { delegateCeoTask, validateCeoDecision } from "./ceo-decision";
+import {
+  USER_CHOICE_REASON,
+  delegateCeoTask,
+  readCeoDecisionSource,
+  validateCeoDecision,
+} from "./ceo-decision";
 
 const ceo = agentFixture({ id: "ceo", kind: "ceo", officeId: "office-ceo" });
 const camille = agentFixture({ id: "camille", name: "Camille", officeId: "office-web" });
@@ -229,5 +234,69 @@ describe("delegateCeoTask", () => {
     expect(
       delegateCeoTask(first.value, [...agents, other], assign({ agentId: "bob" }), 20_000),
     ).toMatchObject({ ok: false, error: { code: "task_not_with_ceo" } });
+  });
+});
+
+describe("source de la décision (#88)", () => {
+  const ceoTask = taskFixture({ id: "t", officeId: "office-ceo", agentId: "ceo", status: "todo" });
+
+  it("par défaut la trace dit que le CEO a décidé", () => {
+    expect(delegateCeoTask(ceoTask, agents, assign(), 9_000)).toMatchObject({
+      ok: true,
+      value: { ceoDecision: { source: "ceo" } },
+    });
+  });
+
+  it("un choix de l'utilisateur est tracé avec la source « user »", () => {
+    const result = delegateCeoTask(ceoTask, agents, { ...assign(), source: "user" }, 9_000);
+    expect(result).toMatchObject({ ok: true, value: { ceoDecision: { source: "user" } } });
+  });
+
+  it("refuse une consigne reformulée quand l'utilisateur a choisi (seul le CEO reformule)", () => {
+    const result = delegateCeoTask(
+      ceoTask,
+      agents,
+      { ...assign({ reformulatedPrompt: "Fais autre chose." }), source: "user" },
+      9_000,
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "reformulatedPrompt" },
+    });
+  });
+
+  it("une consigne vide avec la source « user » reste acceptée", () => {
+    const result = delegateCeoTask(
+      ceoTask,
+      agents,
+      { ...assign({ reformulatedPrompt: "  " }), source: "user" },
+      9_000,
+    );
+    expect(result).toMatchObject({ ok: true });
+  });
+});
+
+describe("readCeoDecisionSource : traces enregistrées avant le champ source", () => {
+  const stored = { reason: "Elle fait le front.", reformulatedPrompt: null };
+
+  it("la source enregistrée est conservée", () => {
+    expect(readCeoDecisionSource({ ...stored, source: "user" })).toBe("user");
+    expect(readCeoDecisionSource({ ...stored, source: "ceo" })).toBe("ceo");
+  });
+
+  it("sans source : « ceo »", () => {
+    expect(readCeoDecisionSource(stored)).toBe("ceo");
+  });
+
+  it("sans source, la justification du choix manuel sans consigne : « user »", () => {
+    expect(readCeoDecisionSource({ reason: USER_CHOICE_REASON, reformulatedPrompt: null })).toBe(
+      "user",
+    );
+  });
+
+  it("sans source, la même justification avec une consigne reformulée : « ceo »", () => {
+    expect(
+      readCeoDecisionSource({ reason: USER_CHOICE_REASON, reformulatedPrompt: "Fais X." }),
+    ).toBe("ceo");
   });
 });

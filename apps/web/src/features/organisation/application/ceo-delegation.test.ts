@@ -345,7 +345,7 @@ describe("CeoDelegation (décision du CEO côté navigateur)", () => {
       expect(server.tasks[0]).toMatchObject({
         officeId: "api",
         agentId: "boris",
-        ceoDecision: { agentId: "boris", reason: USER_CHOICE_REASON },
+        ceoDecision: { agentId: "boris", reason: USER_CHOICE_REASON, source: "user" },
       });
       expect(assigned.map((task) => task.id)).toEqual(["t1"]);
     });

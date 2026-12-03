@@ -821,6 +821,7 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
       agentId: agentDto.id,
       reason: "Elle connaît le front.",
       reformulatedPrompt: "Corrige.",
+      source: "ceo",
       decidedAt: 7,
     };
     const { fetchFn } = fakeFetch(() =>
@@ -1086,6 +1087,7 @@ describe("HttpOrganisationApi — répartition par le CEO (#88)", () => {
     agentId: agentDto.id,
     reason: "Elle fait le front.",
     reformulatedPrompt: "Corrige.",
+    source: "ceo",
     decidedAt: 9,
   };
 
@@ -1099,6 +1101,32 @@ describe("HttpOrganisationApi — répartition par le CEO (#88)", () => {
     expect(calls[0]?.init.method).toBe("POST");
     expect(bodyOf(calls[0])).toEqual({ ...request, reformulatedPrompt: "Corrige." });
     expect(result).toMatchObject({ ok: true, value: { id: TASK, ceoDecision } });
+  });
+
+  it("envoie la source quand elle est donnée (choix de l'utilisateur), sinon la clé est absente", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: taskDto }));
+    await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, { ...request, source: "user" });
+    expect(bodyOf(calls[0])).toEqual({ ...request, source: "user" });
+  });
+
+  it("lit la source de la décision ; une source inconnue ou absente rend la tâche illisible", async () => {
+    const withSource = fakeFetch(() =>
+      json(200, {
+        tasks: [{ ...taskDto, ceoDecision: { ...ceoDecision, source: "user" } }],
+        nextOffset: null,
+      }),
+    );
+    const read = await new HttpOrganisationApi(withSource.fetchFn).listTasks();
+    expect(read.ok && read.value.tasks[0]?.ceoDecision?.source).toBe("user");
+    for (const source of ["robot", undefined]) {
+      const bad = fakeFetch(() =>
+        json(200, {
+          tasks: [{ ...taskDto, ceoDecision: { ...ceoDecision, source } }],
+          nextOffset: null,
+        }),
+      );
+      expect(await new HttpOrganisationApi(bad.fetchFn).listTasks()).toEqual(unavailable);
+    }
   });
 
   it("sans consigne reformulée, la clé n'est pas envoyée", async () => {

@@ -75,6 +75,7 @@ describe("DTO JSON", () => {
       agentId: "agent-1",
       reason: "Elle connaît le front.",
       reformulatedPrompt: null,
+      source: "user" as const,
       decidedAt: 5,
     };
     expect(taskDto(taskFixture({ ceoDecision }))).toMatchObject({ ceoDecision });

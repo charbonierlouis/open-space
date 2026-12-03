@@ -276,6 +276,7 @@ describe("décision dans le détail de la tâche", () => {
     agentId: "camille",
     reason: "Elle fait du front.",
     reformulatedPrompt: null,
+    source: "ceo" as const,
     decidedAt: 1,
   };
 
@@ -300,10 +301,24 @@ describe("décision dans le détail de la tâche", () => {
   });
 
   it("un choix de l'utilisateur est dit comme tel", () => {
-    expect(decisionTrace({ ...decision, reason: USER_CHOICE_REASON }, "Boris")).toEqual({
+    expect(decisionTrace({ ...decision, source: "user" }, "Boris")).toEqual({
       headline: "Confiée par vous à Boris",
       reason: null,
       prompt: null,
+    });
+  });
+
+  it("le texte de la justification ne décide pas : la source seule fait foi", () => {
+    expect(decisionTrace({ ...decision, reason: USER_CHOICE_REASON }, "Boris")).toMatchObject({
+      headline: "Confiée par le CEO à Boris",
+    });
+  });
+
+  it("montre toujours la consigne reformulée si elle existe, même pour un choix de l'utilisateur", () => {
+    const masked = { ...decision, source: "user" as const, reformulatedPrompt: "Fais X." };
+    expect(decisionTrace(masked, "Boris")).toMatchObject({
+      headline: "Confiée par vous à Boris",
+      prompt: "Fais X.",
     });
   });
 });

@@ -105,4 +105,30 @@ describe("AssignTaskFromCeo", () => {
       error: { code: "task_not_with_ceo" },
     });
   });
+
+  it("garde la source de la décision dans la trace (« ceo » par défaut, « user » pour un choix manuel)", async () => {
+    const byCeo = await setup();
+    await new AssignTaskFromCeo(...byCeo.deps).execute("t1", decision);
+    expect(byCeo.uow.snapshot().tasks.find((t) => t.id === "t1")?.ceoDecision).toMatchObject({
+      source: "ceo",
+    });
+    const byUser = await setup();
+    await new AssignTaskFromCeo(...byUser.deps).execute("t1", { ...decision, source: "user" });
+    expect(byUser.uow.snapshot().tasks.find((t) => t.id === "t1")?.ceoDecision).toMatchObject({
+      source: "user",
+    });
+  });
+
+  it("refuse une consigne reformulée quand l'utilisateur a choisi : rien n'est écrit", async () => {
+    const world = await setup();
+    const result = await new AssignTaskFromCeo(...world.deps).execute("t1", {
+      ...decision,
+      reformulatedPrompt: "Fais autre chose.",
+      source: "user",
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(world.uow.snapshot().tasks.find((t) => t.id === "t1")).toMatchObject({
+      officeId: "ceo-office",
+    });
+  });
 });
