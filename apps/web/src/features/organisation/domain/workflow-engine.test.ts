@@ -151,8 +151,8 @@ describe("applyWorkflowEvent : enchaînement", () => {
       result: "Code v2",
       feedback: null,
       attempt: null,
-      usage: USAGE,
     });
+    expect(w.task.usage).toMatchObject({ numTurns: 6, durationMs: 60 });
     if (last.outcome === "applied") {
       expect(last.entries.map((entry) => entry.kind)).toEqual(["workflow.completed"]);
     }
@@ -220,11 +220,84 @@ describe("applyWorkflowEvent : enchaînement", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "usage" } });
   });
 
-  it("started est ignoré (la réservation vaut démarrage)", () => {
+  it("started de la tentative courante : le démarrage est noté et la grâce repart de là", () => {
     const w = world();
     const { attemptId, agentId } = w.launch();
+    const claimedAt = w.task.attempt?.claimedAt as number;
+    const outcome = w.apply({ type: "started", taskId: "task-1", agentId, attemptId });
+    expect(outcome.outcome).toBe("applied");
+    expect(w.run.history[0]?.launchedAt).toBeGreaterThan(claimedAt);
+    expect(w.task.attempt).toEqual({ id: attemptId, claimedAt: w.run.history[0]?.launchedAt });
+    expect(w.task.status).toBe("in_progress");
+    // Rejeu du même started : sans effet.
     expect(w.apply({ type: "started", taskId: "task-1", agentId, attemptId })).toEqual({
       outcome: "ignored",
+    });
+  });
+
+  it("started d'une autre tentative est ignoré", () => {
+    const w = world();
+    const { agentId } = w.launch();
+    expect(w.apply({ type: "started", taskId: "task-1", agentId, attemptId: "ancienne" })).toEqual({
+      outcome: "ignored",
+    });
+  });
+
+  it("cumule la consommation de toutes les étapes, échecs compris", () => {
+    const w = world();
+    w.complete(undefined, "Code");
+    expect(w.task.usage).toEqual(USAGE);
+    const { attemptId, agentId } = w.launch();
+    w.apply({
+      type: "failed",
+      taskId: "task-1",
+      agentId,
+      attemptId,
+      reason: "interrupted",
+      message: "x",
+      usage: USAGE,
+    });
+    expect(w.task.usage).toEqual({
+      ...USAGE,
+      inputTokens: 2,
+      outputTokens: 2,
+      costUsd: 0.2,
+      durationMs: 20,
+      numTurns: 2,
+    });
+  });
+
+  it("un échec sans consommation garde le cumul", () => {
+    const w = world();
+    w.complete(undefined, "Code");
+    const { attemptId, agentId } = w.launch();
+    w.apply({
+      type: "failed",
+      taskId: "task-1",
+      agentId,
+      attemptId,
+      reason: "interrupted",
+      message: "x",
+      usage: null,
+    });
+    expect(w.task.usage).toEqual(USAGE);
+  });
+
+  it("KO dont la suite est « Terminer » : les remarques du contrôle sont en retour de relecture", () => {
+    const workflow = findDefaultWorkflow("dev-reviewed") as Workflow;
+    const w = world({
+      ...workflow,
+      steps: workflow.steps.map((step) =>
+        step.type === "check" ? { ...step, onKo: { kind: "end" } } : step,
+      ),
+    });
+    w.complete(undefined, "Code");
+    w.complete(KO("Pas assez testé."));
+    expect(w.run.status).toBe("completed");
+    expect(w.task).toMatchObject({
+      status: "review",
+      result: "Code",
+      feedback: "Pas assez testé.",
     });
   });
 

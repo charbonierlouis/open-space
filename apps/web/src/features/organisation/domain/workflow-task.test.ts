@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { DISPATCH_LEASE_MS, MAX_TASK_RESULT_LENGTH } from "./task";
 import {
+  addUsage,
   advanceWorkflowTask,
   beginWorkflowTask,
   claimWorkflowStep,
@@ -157,5 +158,27 @@ describe("finishWorkflowTask", () => {
       90,
     );
     expect(done).toMatchObject({ status: "review", result: null });
+  });
+});
+
+describe("addUsage", () => {
+  const usage = (n: number) => ({
+    inputTokens: n,
+    outputTokens: 2 * n,
+    cacheReadInputTokens: 3 * n,
+    cacheCreationInputTokens: 4 * n,
+    costUsd: 0.5 * n,
+    durationMs: 10 * n,
+    numTurns: n,
+  });
+
+  it("additionne chaque compteur", () => {
+    expect(addUsage(usage(1), usage(2))).toEqual(usage(3));
+  });
+
+  it("une consommation absente ne change rien", () => {
+    expect(addUsage(null, usage(2))).toEqual(usage(2));
+    expect(addUsage(usage(2), null)).toEqual(usage(2));
+    expect(addUsage(null, null)).toBeNull();
   });
 });

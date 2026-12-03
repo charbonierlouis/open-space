@@ -565,6 +565,7 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         resultTruncated: true,
         verdict: { outcome: "ko" as const, comment: "À revoir", missing: false },
         failure: null,
+        launchedAt: 2,
       };
 
       it("enregistre et relit une exécution (étapes, affectation, historique, dernier travail)", async () => {

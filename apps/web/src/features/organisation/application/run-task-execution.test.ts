@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { ServerBackedOrganisationApi } from "../../../testing/server-backed-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
@@ -323,10 +323,9 @@ describe("RunTaskExecution", () => {
       const server = new ServerBackedOrganisationApi(world);
       const t = tab(server);
       t.link.emit(snapshot({ capacity: 2 }));
-      await flush();
-      const [assigned] = t.link.launched;
-      expect(assigned).toBeDefined();
-      const attemptId = assigned!.attemptId;
+      // Attente par condition : le nombre de tours de micro-tâches dépend de la profondeur du serveur.
+      await vi.waitFor(() => expect(t.link.launched).toHaveLength(1));
+      const attemptId = t.link.launched[0]!.attemptId;
       server.relayFailure = { kind: "unavailable" };
       t.link.emit({ type: "started", taskId: "task-1", agentId: "agent-1", attemptId });
       await t.tick(5_000);

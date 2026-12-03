@@ -9,7 +9,7 @@ import {
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { TaskAssignment } from "../domain/dispatch";
-import { LOST_SESSION_MESSAGE, RECONCILE_GRACE_MS } from "../domain/task";
+import { DISPATCH_LEASE_MS, LOST_SESSION_MESSAGE, RECONCILE_GRACE_MS } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 import { TOO_MANY_LOOPS_MESSAGE } from "../domain/workflow-run";
 import { ApplyTaskLifecycleEvent } from "./apply-task-lifecycle-event";
@@ -90,6 +90,13 @@ const setup = async (extraTasks = [] as ReturnType<typeof taskFixture>[]) => {
     usage: USAGE,
     ...(verdict && { verdict }),
   });
+  const started = (assignment: TaskAssignment) =>
+    apply({
+      type: "started",
+      taskId: assignment.taskId,
+      agentId: assignment.agent.id,
+      attemptId: assignment.attemptId,
+    });
   const task = (id = "task-1") => world.uow.snapshot().tasks.find((t) => t.id === id)!;
   const run = () => world.uow.snapshot().workflowRuns.at(-1)!;
   /** Une étape complète : la répartition réserve, l'agent termine. */
@@ -99,7 +106,7 @@ const setup = async (extraTasks = [] as ReturnType<typeof taskFixture>[]) => {
     const outcome = await apply(completed(assignment, verdict, result));
     return { assignment, outcome };
   };
-  return { world, start, claim, apply, completed, task, run, step };
+  return { world, start, claim, apply, started, completed, task, run, step };
 };
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -383,7 +390,7 @@ describe("idempotence et robustesse", () => {
     expect(s.run().history).toHaveLength(1);
   });
 
-  it("started est ignoré : la tâche et l'exécution ne changent pas", async () => {
+  it("started d'une autre tentative est ignoré : la tâche et l'exécution ne changent pas", async () => {
     const s = await setup();
     await s.start();
     const [assignment] = await s.claim();
@@ -392,7 +399,7 @@ describe("idempotence et robustesse", () => {
       type: "started",
       taskId: "task-1",
       agentId: "agent-dev",
-      attemptId: assignment?.attemptId as string,
+      attemptId: `${assignment?.attemptId}-ancienne`,
     });
     expect(result).toMatchObject({ ok: true, value: { outcome: "ignored" } });
     expect(s.world.uow.snapshot()).toEqual(before);
@@ -411,6 +418,7 @@ describe("idempotence et robustesse", () => {
     const s = await setup();
     await s.start();
     const [assignment] = await s.claim();
+    await s.started(assignment as TaskAssignment);
     s.world.clock.advance(RECONCILE_GRACE_MS + 1);
     const reconciled = await new ReconcileRunningTasks(...s.world.deps).execute({ alive: [] });
     expect(reconciled).toMatchObject({ ok: true, value: { lost: ["task-1"] } });
@@ -454,7 +462,8 @@ describe("idempotence et robustesse", () => {
   it("une exécution en pause n'est pas redéclarée perdue à chaque réconciliation", async () => {
     const s = await setup();
     await s.start();
-    await s.claim();
+    const [assignment] = await s.claim();
+    await s.started(assignment as TaskAssignment);
     s.world.clock.advance(RECONCILE_GRACE_MS + 1);
     await new ReconcileRunningTasks(...s.world.deps).execute({ alive: [] });
     const entries = s.world.uow.snapshot().activity.length;
@@ -594,6 +603,114 @@ describe("échec d'une étape, relance et arrêt", () => {
     await new ChangeTaskStatus(...s.world.deps).execute("task-1", "rework");
     expect(await s.start()).toMatchObject({ ok: true });
     expect(s.world.uow.snapshot().workflowRuns).toHaveLength(2);
+  });
+});
+
+describe("réservation d'une étape et réconciliation (#56)", () => {
+  const reconcile = (s: Setup, alive: { taskId: string; attemptId: string }[] = []) =>
+    new ReconcileRunningTasks(...s.world.deps).execute({ alive });
+
+  it("étape réservée mais pas démarrée : pas perdue tant que la réservation est vivante", async () => {
+    const s = await setup();
+    await s.start();
+    const [assignment] = await s.claim();
+    // Le bridge se reconnecte 15 s plus tard sans avoir reçu l'affectation.
+    s.world.clock.advance(15_000);
+    expect(await reconcile(s)).toMatchObject({ ok: true, value: { lost: [] } });
+    expect(s.run()).toMatchObject({
+      status: "running",
+      currentAttemptId: assignment?.attemptId,
+    });
+    expect(s.task().attempt?.id).toBe(assignment?.attemptId);
+  });
+
+  it("réservation expirée sans démarrage : l'étape retourne en attente de répartition (pas en pause)", async () => {
+    const s = await setup();
+    await s.start();
+    const [first] = await s.claim();
+    s.world.clock.advance(DISPATCH_LEASE_MS);
+    expect(await reconcile(s)).toMatchObject({ ok: true, value: { lost: [] } });
+    expect(s.run()).toMatchObject({
+      status: "running",
+      currentStepId: "develop",
+      currentAttemptId: null,
+      pauseMessage: null,
+      history: [],
+    });
+    expect(s.task()).toMatchObject({ status: "in_progress", attempt: null });
+    const [second] = await s.claim();
+    expect(second?.attemptId).not.toBe(first?.attemptId);
+    expect(second?.stepKind).toBe("work");
+    // La fin tardive de l'ancienne tentative est ignorée.
+    expect(await s.apply(s.completed(first as TaskAssignment))).toMatchObject({
+      ok: true,
+      value: { outcome: "ignored" },
+    });
+  });
+
+  it("le démarrage relayé repousse la grâce : la session est jugée depuis son début", async () => {
+    const s = await setup();
+    await s.start();
+    const [assignment] = await s.claim();
+    s.world.clock.advance(20_000);
+    await s.started(assignment as TaskAssignment);
+    expect(s.task().attempt?.claimedAt).toBe(21_000);
+    s.world.clock.advance(RECONCILE_GRACE_MS - 1_000);
+    expect(await reconcile(s)).toMatchObject({ ok: true, value: { lost: [] } });
+    s.world.clock.advance(2_000);
+    expect(await reconcile(s)).toMatchObject({ ok: true, value: { lost: ["task-1"] } });
+    expect(s.run()).toMatchObject({ status: "paused", pauseMessage: LOST_SESSION_MESSAGE });
+  });
+});
+
+describe("agent de l'étape devenu indisponible", () => {
+  it("agent changé de bureau : pause avec un motif clair, relancer le suit dans son bureau", async () => {
+    const s = await setup();
+    await s.start();
+    await s.step(undefined, "Code");
+    expect(s.task().agentId).toBe("agent-rev");
+    await s.world.uow.run((tx) =>
+      tx.agents.save(agentFixture({ id: "agent-rev", name: "Rev", officeId: "office-1" })),
+    );
+    expect(await s.claim()).toEqual([]);
+    expect(s.run().status).toBe("paused");
+    expect(s.run().pauseMessage).toContain("bureau");
+    expect(s.world.uow.snapshot().activity.map((e) => e.kind)).toContain("workflow.paused");
+    expect(await new RetryWorkflowRun(...s.world.deps).execute("task-1")).toMatchObject({
+      ok: true,
+    });
+    expect(s.task().officeId).toBe("office-1");
+    const [assignment] = await s.claim();
+    expect(assignment).toMatchObject({ agent: { id: "agent-rev" }, workingDirectory: "dev-dir" });
+  });
+
+  it("agent supprimé : pause avec un motif, jamais une attente silencieuse", async () => {
+    const s = await setup();
+    await s.start();
+    await s.step(undefined, "Code");
+    await s.world.uow.run(async (tx) => {
+      await tx.agents.delete("agent-rev");
+    });
+    expect(await s.claim()).toEqual([]);
+    expect(s.run()).toMatchObject({ status: "paused" });
+    expect(s.run().pauseMessage).toContain("n'existe pas");
+    // Un second passage ne réécrit rien.
+    const before = s.world.uow.snapshot().activity.length;
+    expect(await s.claim()).toEqual([]);
+    expect(s.world.uow.snapshot().activity).toHaveLength(before);
+  });
+});
+
+describe("consommation cumulée", () => {
+  it("la tâche « À valider » porte la somme des étapes", async () => {
+    const s = await setup();
+    await s.start();
+    await s.step(undefined, "Code");
+    await s.step(OK);
+    await s.step(OK);
+    await s.step(OK);
+    expect(s.task().status).toBe("review");
+    expect(s.task().usage).toMatchObject({ numTurns: 4, durationMs: 40 });
   });
 });
 

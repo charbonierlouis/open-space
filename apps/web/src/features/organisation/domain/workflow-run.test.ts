@@ -10,7 +10,9 @@ import {
   retryRun,
   startWorkflowRun,
   stepCompleted,
+  stepAbandoned,
   stepFailed,
+  stepLaunched,
   stepStarted,
   stepUnavailable,
   stopRun,
@@ -197,6 +199,7 @@ describe("stepStarted", () => {
         resultTruncated: false,
         verdict: null,
         failure: null,
+        launchedAt: null,
       },
     ]);
   });
@@ -208,6 +211,38 @@ describe("stepStarted", () => {
       ok: false,
       error: { code: "invalid_transition" },
     });
+  });
+});
+
+describe("démarrage confirmé par le bridge", () => {
+  it("stepLaunched note l'instant du démarrage de la tentative courante, une seule fois", () => {
+    const d = driver(start());
+    const { attemptId, agentId } = d.launch();
+    const launched = stepLaunched(d.run, { attemptId, agentId }, 150);
+    expect(launched?.history[0]?.launchedAt).toBe(150);
+    expect(stepLaunched(launched as WorkflowRun, { attemptId, agentId }, 160)).toBeNull();
+  });
+
+  it("ignore une autre tentative, un autre agent ou une étape non lancée", () => {
+    const d = driver(start());
+    expect(stepLaunched(d.run, { attemptId: "x", agentId: "agent-dev" }, 1)).toBeNull();
+    const { attemptId } = d.launch();
+    expect(stepLaunched(d.run, { attemptId: "autre", agentId: "agent-dev" }, 1)).toBeNull();
+    expect(stepLaunched(d.run, { attemptId, agentId: "agent-rev" }, 1)).toBeNull();
+  });
+
+  it("stepAbandoned : une réservation jamais démarrée retourne en attente, sans trace dans l'historique", () => {
+    const d = driver(start());
+    d.launch();
+    const abandoned = stepAbandoned(d.run, 400);
+    expect(abandoned).toMatchObject({
+      status: "running",
+      currentStepId: "develop",
+      currentAttemptId: null,
+      history: [],
+      updatedAt: 400,
+    });
+    expect(isAwaitingDispatch(abandoned)).toBe(true);
   });
 });
 
@@ -311,6 +346,7 @@ describe("enchaînement du workflow d'exemple (dev-reviewed-tested)", () => {
     d.finish();
     expect(d.finish(KO())).toMatchObject({ decision: { kind: "finished" } });
     expect(d.run.status).toBe("completed");
+    expect(d.run.history.at(-1)?.issue).toBe("ko");
   });
 });
 
