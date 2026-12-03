@@ -2754,9 +2754,36 @@ l'agent (`tools`, étapes de workflow comprises) ; `/api/tasks/dispatch` les ren
 type de fil `task.assign` ne change pas (#117) : `BridgeTaskExecutionLink.launch` compose le message
 champ par champ (un spread de l'affectation y ferait fuiter `tools`) ; un test le verrouille.
 
-**Reste à faire** : transmettre les outils au bridge (#117, évolution du protocole), l'interface de
-choix des outils et le formulaire d'étape 3 de la création depuis un modèle (#118), le navigateur
+**Reste à faire** : transmettre les outils au bridge (#117, évolution du protocole), le navigateur
 comme outil (#119).
+
+### Interface de choix des outils (#118)
+
+Tout est dans `organisation/ui` ; **la logique est dans des modèles de vue purs testés** (le dépôt n'a
+ni jsdom ni axe), les composants ne sont que de la glue.
+
+- `tool-access-view.ts` : outils proposés à un niveau (`toolAccessView`), bascule « Tous » (hérité,
+  lecture seule) / sélection explicite (`switchAllMode` pré-coche tout, `toggleTool`), outil absent du
+  niveau supérieur désactivé « pas dans ce bureau », outils effectifs et niveaux qui les limitent
+  (`effectiveToolsView`, liens vers le bureau ou la fiche). Les règles viennent de `domain/tool-access.ts`
+  (`resolveToolIds`, `effectiveTools`) : elles ne sont pas redites.
+- `company-tools-view.ts` (connecteurs courants, état d'un connecteur) et `connector-form-view.ts`
+  (formulaires connecteur / plugin) : la validation **est celle du domaine** (`addTool`) et ses refus
+  sont rendus sur le champ concerné.
+- **Aucun secret saisi** : « se connecter avec le service » et « clé d'accès » ne demandent qu'une adresse
+  (la clé sera demandée sur l'ordinateur, par le bridge, #117) ; « commande locale » = `stdio` avec
+  avertissement. `ToolRef` n'ayant pas de champ de mode de connexion, le mode se **déduit du transport**
+  (`stdio` = commande locale ; `http` / `sse` = adresse, `sse` si le chemin se termine par `/sse`) : il
+  n'est pas mémorisé, et « service » et « clé » sont indiscernables après coup.
+- **État des connecteurs** : sans #117, tout est « À relier : connexion demandée au premier usage »
+  (`connectorStatus(tool, states?)`, prêt à recevoir l'état fourni par le bridge).
+- **Où** : fenêtre « Outils de l'entreprise » (menu du compte), étape « 3 · Outils » de la création depuis
+  un modèle (liste locale envoyée avec `POST /api/company/template`), « Outils du bureau » (carte du
+  bureau et formulaire de construction), « Outils de X » (embauche et fiche de l'agent, avec la liste des
+  outils effectifs calculée côté client par `effectiveTools`, sans appel à `/tools/effective`).
+- Port `ToolsApi` (`application/tools-api.ts`), adapters `HttpToolsApi` et `FakeToolsApi`.
+- Bureau construit ou agent embauché dont l'enregistrement des outils échoue : l'écran le dit et propose
+  « Continuer » (rien n'est recréé), l'entité garde l'accès hérité jusqu'à correction.
 
 ### Découpage
 

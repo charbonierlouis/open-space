@@ -7,6 +7,7 @@ import type {
   TemplateOfficeView,
 } from "../application/company-template-api";
 import { err, ok, type Result } from "../domain/result";
+import type { ToolDraft } from "../domain/tool";
 import type { FetchLike } from "./http-company-api";
 
 const TIMEOUT_MS = 10_000;
@@ -57,12 +58,13 @@ export class HttpCompanyTemplateApi implements CompanyTemplateApi {
   async apply(
     templateId: string,
     projects: Readonly<Record<string, string>>,
+    tools: readonly ToolDraft[] = [],
   ): Promise<Result<AppliedTemplateView, CompanyApiFailure>> {
     const body = await this.call("/api/company/template", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ templateId, projects }),
+      body: JSON.stringify({ templateId, projects, tools }),
     });
     if (!body.ok) return body;
     if (!isObject(body.value)) return err(UNAVAILABLE);

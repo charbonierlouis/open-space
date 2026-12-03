@@ -11,11 +11,13 @@ export function ClerkAccountMenu({
   companyName,
   onOpenComputerSettings,
   onOpenWorkflows,
+  onOpenTools,
   triggerRef,
 }: {
   companyName: string | null;
   onOpenComputerSettings: () => void;
   onOpenWorkflows: () => void;
+  onOpenTools: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const { isLoaded, user } = useUser();
@@ -37,6 +39,7 @@ export function ClerkAccountMenu({
     if (key === "manage") clerk.openUserProfile();
     else if (key === "signOut") void clerk.signOut({ redirectUrl: SIGN_IN_PATH });
     else if (key === "workflows") onOpenWorkflows();
+    else if (key === "tools") onOpenTools();
     else onOpenComputerSettings();
   };
   return (

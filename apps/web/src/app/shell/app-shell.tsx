@@ -17,6 +17,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
 import { WelcomeDialog } from "@/features/organisation/ui/welcome-dialog";
 import { CompanyTemplateDialog } from "@/features/organisation/ui/company-template-dialog";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
+import { CompanyToolsWindow } from "@/features/organisation/ui/company-tools-window";
 import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { AgentPanel } from "../agent-panel";
@@ -70,6 +71,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
   tasks: { icon: <ClipboardIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   workflows: { icon: <WorkflowIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
+  tools: { icon: <GearIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
 };
 
 function PanelContent({
@@ -135,6 +137,8 @@ function PanelContent({
       return <TasksWindow onOpenShop={onOpenShop} />;
     case "workflows":
       return <WorkflowsWindow />;
+    case "tools":
+      return <CompanyToolsWindow />;
     case "settings":
       return (
         <>
@@ -243,6 +247,12 @@ export function AppShell() {
     setCreateAt(null);
   };
 
+  // « Régler les outils du bureau » (fiche d'un agent) : « Mes bureaux » remplace le tiroir.
+  const openOfficesFromTeam = () => {
+    if (!request({ type: "open", panel: "offices" })) return;
+    setCreateAt(null);
+  };
+
   // « Voir son poste » : la feuille modale cache la scène, elle se ferme (le focus revient au bouton
   // « Équipe ») ; le tiroir latéral reste ouvert à côté de la scène.
   const viewPost = () => {
@@ -266,6 +276,13 @@ export function AppShell() {
   // Menu du compte : « Mes workflows » ; le focus revient au bouton du compte.
   const openWorkflowsFromAccount = () => {
     if (!request({ type: "open", panel: "workflows" })) return;
+    setTrigger(accountRef.current);
+    setCreateAt(null);
+  };
+
+  // Menu du compte : « Outils de l'entreprise » ; le focus revient au bouton du compte.
+  const openToolsFromAccount = () => {
+    if (!request({ type: "open", panel: "tools" })) return;
     setTrigger(accountRef.current);
     setCreateAt(null);
   };
@@ -338,6 +355,7 @@ export function AppShell() {
         accountRef={accountRef}
         onOpenComputerSettings={openComputerSettings}
         onOpenWorkflows={openWorkflowsFromAccount}
+        onOpenTools={openToolsFromAccount}
         announceConnection={announcementHost(openPanel) === "header"}
         onOpenConnection={open("connection")}
         onOpenSettings={open("settings")}
@@ -405,6 +423,7 @@ export function AppShell() {
           <TeamPanel
             onHire={hireFromTeam}
             onViewPost={viewPost}
+            onOpenOffices={openOfficesFromTeam}
             onPendingChange={setTeamPending}
             closeAttempt={closeAttempt}
             wrapSheet={({ agent, sheet, hidden, onBack, registry, closeAttempt: attempt }) => (

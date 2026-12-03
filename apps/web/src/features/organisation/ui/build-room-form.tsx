@@ -6,9 +6,14 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { MAX_NAME_LENGTH } from "../domain/entity";
 import { freeSlots, nearestFreeSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeDraftErrors } from "../domain/office";
+import { INHERIT_TOOL_ACCESS, type ToolAccess } from "../domain/tool-access";
 import { AmbiancePicker } from "./ambiance-picker";
 import { FloorPlanMap } from "./floor-plan-map";
+import { describeToolsFailure } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
+import { ToolAccessField } from "./tool-access-field";
+import { submittableAccess } from "./tool-access-view";
+import { useCompanyTools } from "./use-company-tools";
 import {
   DEFAULT_FORM,
   describeOpenFailure,
@@ -73,7 +78,13 @@ export function BuildRoomForm({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const organisation = useOrganisation();
-  const { status, offices, openOffice } = organisation;
+  const { status, offices, openOffice, reload } = organisation;
+  const companyTools = useCompanyTools();
+  const [toolAccess, setToolAccess] = useState<ToolAccess>(INHERIT_TOOL_ACCESS);
+  // Bureau construit, mais ses outils n'ont pas pu être enregistrés : il a ceux de l'entreprise jusqu'à correction.
+  const [built, setBuilt] = useState<Office | null>(null);
+  const tools = companyTools.state.status === "ready" ? companyTools.state.tools : null;
+  const companyToolIds = tools ? tools.map((tool) => tool.id) : [];
   const uid = useId();
   const occupied = offices.map((office) => office.slot);
   const free = selectFreeSlots(organisation);
@@ -133,6 +144,10 @@ export function BuildRoomForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (built) {
+      onBuilt(built);
+      return;
+    }
     if (submitting.current) return;
     submitting.current = true;
     // Les refus de la tentative précédente ne valent plus : ils reviennent si le refus persiste.
@@ -144,7 +159,22 @@ export function BuildRoomForm({
     submitting.current = false;
     onBusyChange?.(false);
     if (result.ok) {
-      onBuilt(result.value);
+      const access = submittableAccess(toolAccess, companyToolIds);
+      if (access.mode === "inherit") {
+        onBuilt(result.value);
+        return;
+      }
+      const saved = await companyTools.api.setOfficeAccess(result.value.id, access);
+      reload();
+      if (saved.ok) {
+        onBuilt(result.value);
+        return;
+      }
+      setBuilt(result.value);
+      setPending(false);
+      setFormError(
+        `Le bureau est construit, mais ses outils n'ont pas été enregistrés : ${describeToolsFailure(saved.error)} Réglez-les dans « Mes bureaux ».`,
+      );
       return;
     }
     setChosen(slot);
@@ -240,6 +270,18 @@ export function BuildRoomForm({
               {ambianceError}
             </p>
           </fieldset>
+          {tools && (
+            <ToolAccessField
+              level="office"
+              subjectName={form.name}
+              parent="company"
+              companyTools={tools}
+              offeredIds={companyToolIds}
+              access={toolAccess}
+              onChange={setToolAccess}
+              disabled={built !== null}
+            />
+          )}
         </fieldset>
 
         {/* Bouton toujours visible : la barre reste collée au bas de la zone qui défile. */}
@@ -251,10 +293,10 @@ export function BuildRoomForm({
           )}
           <button
             type="submit"
-            disabled={pending || status !== "ready" || slot === null}
+            disabled={pending || (built === null && (status !== "ready" || slot === null))}
             className={`min-h-12 w-full rounded-2xl bg-[#4F46E5] px-5 py-3 text-base font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
           >
-            {pending ? "Construction…" : submitLabel}
+            {pending ? "Construction…" : built ? "Continuer" : submitLabel}
           </button>
         </div>
       </div>

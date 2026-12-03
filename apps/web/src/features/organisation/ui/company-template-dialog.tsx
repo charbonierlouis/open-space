@@ -6,6 +6,8 @@ import { BuildingIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import type { CompanyTemplateView } from "../application/company-template-api";
+import type { ToolRef } from "../domain/tool";
+import { CompanyToolsEditor } from "./company-tools-editor";
 import { composeCompanyTemplates } from "./compose-company-template";
 import { useCompany } from "./company-provider";
 import { useOrganisation } from "./organisation-provider";
@@ -15,7 +17,9 @@ import {
   pickView,
   previewView,
   shouldOfferTemplate,
+  templateSteps,
   templateSummary,
+  type TemplateStep,
 } from "./company-template-view";
 import { PROJECT_TEXT } from "./project-choice-view";
 import { useProjectList } from "./use-project-list";
@@ -83,7 +87,8 @@ function TemplateWindow({
   const [templates, setTemplates] = useState<CompanyTemplateView[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
-  const [step, setStep] = useState<"pick" | "preview">("pick");
+  const [step, setStep] = useState<TemplateStep>("pick");
+  const [tools, setTools] = useState<readonly ToolRef[]>([]);
   const [projects, setProjects] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +118,7 @@ function TemplateWindow({
     if (!preview.canCreate) return;
     setSubmitting(true);
     setError(null);
-    const result = await api.apply(template.id, preview.projects);
+    const result = await api.apply(template.id, preview.projects, tools);
     setSubmitting(false);
     if (!result.ok) {
       setError(result.error.kind === "rejected" ? result.error.message : TEMPLATE_TEXT.failure);
@@ -135,6 +140,26 @@ function TemplateWindow({
       onClose={onClose}
       closeBlockedReason={submitting ? "Création de l'entreprise en cours" : undefined}
     >
+      {template && (
+        <ol aria-label="Étapes de la création" className="mb-4 flex flex-wrap gap-2 text-sm">
+          {templateSteps(step).map((item) => (
+            <li
+              key={item.number}
+              aria-current={item.state === "current" ? "step" : undefined}
+              className={`rounded-full px-3 py-1 font-bold ${
+                item.state === "current"
+                  ? "bg-[#4F46E5] text-white"
+                  : item.state === "done"
+                    ? "bg-[#E0E7FF] text-[#3730A3]"
+                    : "bg-zinc-100 text-[#3F3E4A]"
+              }`}
+            >
+              {item.number} · {item.label}
+              {item.state === "done" && <span className="sr-only"> (terminée)</span>}
+            </li>
+          ))}
+        </ol>
+      )}
       {step === "pick" || !template || !preview ? (
         <div className="flex flex-col gap-4">
           {pick.banner && (
@@ -185,6 +210,42 @@ function TemplateWindow({
           >
             {template ? TEMPLATE_TEXT.continue : "Commencer avec une entreprise vide"}
           </button>
+        </div>
+      ) : step === "tools" ? (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-[#3F3E4A]">{TEMPLATE_TEXT.toolsIntro}</p>
+          <CompanyToolsEditor
+            tools={tools}
+            onAdd={async (_draft, tool) => {
+              setTools((current) => [...current, tool]);
+              return null;
+            }}
+            onRemove={async (toolId) => {
+              setTools((current) => current.filter((tool) => tool.id !== toolId));
+              return null;
+            }}
+          />
+          <p role="alert" className="min-h-5 text-sm font-semibold text-[#991B1B]">
+            {error}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void create()}
+              disabled={!preview.canCreate}
+              className={`h-12 rounded-2xl bg-[#4F46E5] px-6 text-base font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-60 ${FOCUS_RING}`}
+            >
+              {submitting ? TEMPLATE_TEXT.creating : TEMPLATE_TEXT.create}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep("preview")}
+              disabled={submitting}
+              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] underline ${FOCUS_RING}`}
+            >
+              {TEMPLATE_TEXT.toolsBack}
+            </button>
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-4">
@@ -246,11 +307,11 @@ function TemplateWindow({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => void create()}
+              onClick={() => setStep("tools")}
               disabled={!preview.canCreate}
               className={`h-12 rounded-2xl bg-[#4F46E5] px-6 text-base font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-60 ${FOCUS_RING}`}
             >
-              {submitting ? TEMPLATE_TEXT.creating : TEMPLATE_TEXT.create}
+              {TEMPLATE_TEXT.toolsContinue}
             </button>
             <button
               type="button"

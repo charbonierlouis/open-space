@@ -176,7 +176,7 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
 }
 
 /** Outil effectif (#116) : les seuls champs d'un outil, sinon `null` ; un champ en trop n'est jamais conservé. */
-function toTool(raw: unknown): ToolRef | null {
+export function toTool(raw: unknown): ToolRef | null {
   if (!isObject(raw)) return null;
   const { id, kind, name, transport, url, command, path } = raw;
   if (!isString(id) || !isString(name)) return null;
