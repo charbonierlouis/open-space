@@ -101,7 +101,10 @@ export class CeoDelegation {
   private readonly queue: Id[] = [];
   /** Équipe envoyée avec chaque demande en cours : la proposition la garde (nom, rôle, bureau). */
   private readonly teams = new Map<string, readonly CeoTeamMember[]>();
-  /** Décision en cours côté bridge (`requestId` : connu une fois la demande envoyée). */
+  /**
+   * Décision en cours côté bridge (`requestId` : connu une fois la demande envoyée). L'objet sert de
+   * jeton : seule la demande qui l'a posé peut le libérer (`release`).
+   */
   private active: { taskId: Id; requestId: string | null } | null = null;
 
   constructor(
@@ -253,18 +256,22 @@ export class CeoDelegation {
       const taskId = this.queue.shift() as Id;
       const entry = this.state.requests[taskId];
       if (entry?.phase !== "queued") continue;
-      this.active = { taskId, requestId: null };
-      void this.launch(entry.brief);
+      const turn = { taskId, requestId: null };
+      this.active = turn;
+      void this.launch(entry.brief, turn);
     }
   }
 
-  private async launch(brief: CeoTaskBrief): Promise<void> {
+  private async launch(
+    brief: CeoTaskBrief,
+    turn: { taskId: Id; requestId: string | null },
+  ): Promise<void> {
     const team = await this.deps.api.listCeoTeam();
     // Annulée (« Fermer ») pendant la lecture de l'équipe : rien ne part.
-    if (this.state.requests[brief.id]?.phase !== "queued") return this.release();
-    if (!team.ok) return this.fail(brief, "team_unavailable");
+    if (this.state.requests[brief.id]?.phase !== "queued") return this.release(turn);
+    if (!team.ok) return this.fail(brief, "team_unavailable", turn);
     const requestId = this.deps.ids.newId();
-    this.active = { taskId: brief.id, requestId };
+    turn.requestId = requestId;
     this.teams.set(requestId, team.value);
     this.set({ phase: "thinking", taskId: brief.id, brief });
     const sent = this.deps.link.decide({
@@ -275,19 +282,26 @@ export class CeoDelegation {
     });
     if (!sent) {
       this.teams.delete(requestId);
-      this.fail(brief, "not_linked");
+      this.fail(brief, "not_linked", turn);
     }
   }
 
-  /** La décision en cours est finie (ou abandonnée) : la suivante peut partir. */
-  private release(): void {
-    this.active = null;
+  /**
+   * La décision `turn` est finie (ou abandonnée) : la suivante peut partir. Sans effet si ce n'est
+   * plus la demande active (liaison perdue entre-temps, autre demande déjà partie).
+   */
+  private release(turn: { taskId: Id; requestId: string | null }): void {
+    if (this.active === turn) this.active = null;
     this.pump();
   }
 
-  private fail(brief: CeoTaskBrief, failure: CeoFailureKind): void {
+  private fail(
+    brief: CeoTaskBrief,
+    failure: CeoFailureKind,
+    turn: { taskId: Id; requestId: string | null },
+  ): void {
     this.answer({ phase: "failed", taskId: brief.id, brief, failure });
-    this.release();
+    this.release(turn);
   }
 
   private onNotice(notice: CeoNotice): void {
