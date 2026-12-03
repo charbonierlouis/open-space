@@ -12,6 +12,7 @@ import {
   agentOfStep,
   checkStepAgent,
   currentStep,
+  stepAgentField,
   stepCompleted,
   stepFailed,
   stepLaunched,
@@ -137,10 +138,10 @@ export function applyWorkflowEvent(input: {
     });
   }
 
-  // Étape suivante : la tâche passe chez l'agent du rôle, sinon pause (l'agent a pu disparaître).
+  // Étape suivante : la tâche passe chez l'agent de l'étape, sinon pause (l'agent a pu disparaître).
   const agent = checkStepAgent(
     agents.find((candidate) => candidate.id === agentOfStep(next, currentStep(next))),
-    "assignments",
+    stepAgentField(next.steps, next.currentStepId),
   );
   if (!agent.ok) {
     const message = agent.error.message;

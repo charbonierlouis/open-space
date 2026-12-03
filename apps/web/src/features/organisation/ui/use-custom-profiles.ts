@@ -17,16 +17,12 @@ export function useCustomProfiles() {
   const [api] = useState(composeCustomCatalogue);
   const [list, setList] = useState<CustomListState>({ status: "ready", profiles: [] });
   const [attempt, setAttempt] = useState(0);
-  // Première lecture terminée (réussie ou non) : avant, « aucun agent personnel » n'est pas une certitude.
-  const [loaded, setLoaded] = useState(false);
   const profiles = useMemo(() => (list.status === "ready" ? list.profiles : []), [list]);
 
   useEffect(() => {
     let active = true;
     void api.listCatalogue().then((result) => {
-      if (!active) return;
-      setList(listFromRead(result));
-      setLoaded(true);
+      if (active) setList(listFromRead(result));
     });
     return () => {
       active = false;
@@ -49,5 +45,5 @@ export function useCustomProfiles() {
 
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
-  return { profiles, list, loaded, create, retry };
+  return { profiles, list, create, retry };
 }

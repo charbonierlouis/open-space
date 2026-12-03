@@ -1,7 +1,7 @@
 import type { WorkflowApi } from "../application/workflow-api";
 import { err, ok, type Result } from "../domain/result";
 import type { Workflow } from "../domain/workflow";
-import type { RoleCheck } from "../domain/workflow";
+import type { AgentCheck } from "../domain/workflow";
 import {
   locateError,
   validateEditor,
@@ -17,18 +17,18 @@ export async function saveWorkflow({
   api,
   form,
   editing,
-  isRole,
+  isAgent,
 }: {
   api: WorkflowApi;
   form: EditorForm;
   editing: Workflow | null;
-  isRole: RoleCheck;
+  isAgent: AgentCheck;
 }): Promise<Result<Workflow, EditorError>> {
   if (editing?.origin === "builtin") {
     const message = "Un workflow par défaut ne se modifie pas : dupliquez-le pour l'adapter.";
     return err({ scope: "workflow", field: null, message, summary: message });
   }
-  const checked = validateEditor(form, isRole);
+  const checked = validateEditor(form, isAgent);
   if (checked.error) return err(checked.error);
   const sent = editing
     ? await api.update(editing.id, checked.draft)

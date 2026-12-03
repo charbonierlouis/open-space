@@ -1,17 +1,18 @@
+import type { Agent } from "../domain/agent";
+import type { Office } from "../domain/office";
 import {
   DEFAULT_MAX_LOOPS,
   END,
   MAX_WORKFLOW_STEPS,
   checkWorkflowDraft,
   thenStep,
+  duplicateWorkflow,
+  type AgentCheck,
   type Continuation,
-  type RoleCheck,
   type Workflow,
   type WorkflowDraft,
   type WorkflowStep,
 } from "../domain/workflow";
-import { GENERIC_WORKFLOW_ROLES } from "../domain/workflow-role";
-import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 
 // Modèle de vue de l'éditeur de workflow (#74) : pur, sans React ni navigateur. Les règles de
 // cohérence sont celles du domaine (`checkWorkflowDraft`), jamais redites ici ; ce module ne fait
@@ -28,10 +29,11 @@ export interface EditorForm {
 export type StepType = WorkflowStep["type"];
 export type ContinuationKey = "next" | "onOk" | "onKo";
 
+/** Une étape neuve n'a pas encore d'agent : il se choisit dans la liste des agents de l'entreprise. */
 export const emptyStep = (id: string, type: StepType): WorkflowStep =>
   type === "work"
-    ? { id, type, title: "", instructions: "", role: "developer", next: END }
-    : { id, type, title: "", instructions: "", role: "reviewer", onOk: END, onKo: END };
+    ? { id, type, title: "", instructions: "", agentId: null, next: END }
+    : { id, type, title: "", instructions: "", agentId: null, onOk: END, onKo: END };
 
 export const emptyEditor = (): EditorForm => ({
   name: "",
@@ -60,6 +62,13 @@ export function editorFromWorkflow(workflow: Workflow): EditorForm {
     maxLoops: workflow.maxLoops,
   };
 }
+
+/**
+ * « Dupliquer » : une copie à compléter, ouverte dans l'éditeur sans rien enregistrer. Un workflow par
+ * défaut n'a pas d'agent (un à choisir par étape) ; un workflow de l'entreprise garde les siens.
+ */
+export const duplicateEditor = (workflow: Workflow): EditorForm =>
+  editorFromWorkflow(duplicateWorkflow(workflow, { id: "copie", now: 0 }));
 
 // --- Gestes -------------------------------------------------------------------------------------
 
@@ -122,7 +131,7 @@ export function moveStep(form: EditorForm, index: number, direction: "up" | "dow
 export function updateStep(
   form: EditorForm,
   index: number,
-  patch: Partial<Pick<WorkflowStep, "title" | "instructions" | "role">>,
+  patch: Partial<Pick<WorkflowStep, "title" | "instructions" | "agentId">>,
 ): EditorForm {
   return {
     ...form,
@@ -212,119 +221,64 @@ export function continuationOptions(
 export const stepHeading = (form: EditorForm, index: number): string =>
   `Étape ${index + 1} · ${form.steps[index]?.type === "check" ? "Contrôle" : "Travail"}`;
 
-// --- Modèles de consignes -----------------------------------------------------------------------
+// --- Agents -------------------------------------------------------------------------------------
 
-export interface StepTemplate {
+/** Un agent de l'entreprise, tel que l'éditeur le propose pour tenir une étape. */
+export interface AgentChoice {
   readonly id: string;
+  readonly name: string;
+  readonly jobTitle: string;
+  /** Nom du bureau ; nul : l'agent n'est dans aucun bureau. */
+  readonly officeName: string | null;
+  readonly kind: "agent" | "ceo";
+}
+
+/** Les agents de l'entreprise avec le nom de leur bureau (nul sans bureau). */
+export const agentChoices = (
+  agents: readonly Pick<Agent, "id" | "name" | "role" | "officeId" | "kind">[],
+  offices: readonly Pick<Office, "id" | "name">[],
+): AgentChoice[] =>
+  agents.map((agent) => ({
+    id: agent.id,
+    name: agent.name,
+    jobTitle: agent.role,
+    officeName: offices.find((office) => office.id === agent.officeId)?.name ?? null,
+    kind: agent.kind === "ceo" ? "ceo" : "agent",
+  }));
+
+/** Règle du moteur (#73) rappelée dans l'éditeur : seul un agent installé dans un bureau peut travailler. */
+export const AGENT_OFFICE_HINT =
+  "Seuls les agents installés dans un bureau peuvent tenir une étape : le lancement refuse les autres.";
+
+export interface AgentOption {
+  readonly value: string;
   readonly label: string;
-  readonly type: StepType;
-  readonly title: string;
-  readonly role: string;
-  readonly instructions: string;
+  readonly disabled: boolean;
 }
 
-const VERDICT = "Dis si c'est bon ou non, et pourquoi.";
-
-const TEMPLATES: readonly StepTemplate[] = [
-  {
-    id: "develop",
-    label: "Développer",
-    type: "work",
-    title: "Développer",
-    role: "developer",
-    instructions: "Écris le code demandé par la tâche, simplement et proprement.",
-  },
-  {
-    id: "write",
-    label: "Rédiger",
-    type: "work",
-    title: "Rédiger",
-    role: "writer",
-    instructions: "Rédige le texte demandé par la tâche, clair et adapté à son public.",
-  },
-  {
-    id: "fix",
-    label: "Corriger",
-    type: "work",
-    title: "Corriger",
-    role: "developer",
-    instructions:
-      "Corrige le travail en tenant compte des remarques de l'étape précédente, sans rien ajouter d'autre.",
-  },
-  {
-    id: "review-code",
-    label: "Relire le code",
-    type: "check",
-    title: "Relire le code",
-    role: "reviewer",
-    instructions: `Relis le code produit : lisibilité, simplicité, erreurs. ${VERDICT}`,
-  },
-  {
-    id: "test",
-    label: "Tester",
-    type: "check",
-    title: "Tester",
-    role: "qa-tester",
-    instructions: `Teste le résultat comme le ferait un utilisateur et vérifie qu'il répond à la tâche. ${VERDICT}`,
-  },
-  {
-    id: "review-text",
-    label: "Relire le texte",
-    type: "check",
-    title: "Relire le texte",
-    role: "reviewer",
-    instructions: `Relis le texte : clarté, ton, fautes. ${VERDICT}`,
-  },
-  {
-    id: "security",
-    label: "Vérifier la sécurité",
-    type: "check",
-    title: "Vérifier la sécurité",
-    role: "security-reviewer",
-    instructions: `Cherche les failles de sécurité du code produit. ${VERDICT}`,
-  },
-];
-
-export const templatesFor = (type: StepType): readonly StepTemplate[] =>
-  TEMPLATES.filter((template) => template.type === type);
-
-/** Insère un modèle : titre (s'il est vide), rôle, et consignes (à la suite de celles déjà écrites). */
-export function applyTemplate(form: EditorForm, index: number, templateId: string): EditorForm {
-  const step = form.steps[index];
-  const template = TEMPLATES.find((candidate) => candidate.id === templateId);
-  if (!step || !template || template.type !== step.type) return form;
-  const existing = step.instructions.trim();
-  return updateStep(form, index, {
-    title: step.title.trim() === "" ? template.title : step.title,
-    role: template.role,
-    instructions:
-      existing === "" ? template.instructions : `${step.instructions}\n\n${template.instructions}`,
-  });
+/** Les agents proposés (nom, métier, bureau), hors CEO ; sans bureau : signalé et non choisissable. */
+export function agentOptions(agents: readonly AgentChoice[]): AgentOption[] {
+  return agents
+    .filter((agent) => agent.kind !== "ceo")
+    .map((agent) =>
+      agent.officeName === null
+        ? {
+            value: agent.id,
+            label: `${agent.name} · ${agent.jobTitle} · sans bureau (placez-la dans un bureau pour la choisir)`,
+            disabled: true,
+          }
+        : {
+            value: agent.id,
+            label: `${agent.name} · ${agent.jobTitle} · ${agent.officeName}`,
+            disabled: false,
+          },
+    );
 }
 
-// --- Rôles --------------------------------------------------------------------------------------
-
-export interface RoleGroup {
-  readonly label: string;
-  readonly options: readonly { value: string; label: string }[];
-}
-
-export function roleOptions(custom: readonly { id: string; label: string }[]): RoleGroup[] {
-  const groups: RoleGroup[] = [
-    {
-      label: "Rôles courants",
-      options: GENERIC_WORKFLOW_ROLES.map((role) => ({ value: role.id, label: role.label })),
-    },
-    {
-      label: "Métiers de la boutique",
-      options: RECRUITMENT_CATALOGUE.map((profile) => ({
-        value: profile.id,
-        label: profile.jobTitle,
-      })),
-    },
-    { label: "Mes agents", options: custom.map((p) => ({ value: p.id, label: p.label })) },
-  ];
-  return groups.filter((group) => group.options.length > 0);
+/** Ce qui cloche pour l'agent d'une étape (à réparer), ou `null` : propre à chaque étape, sans règle cachée. */
+export function agentProblem(step: WorkflowStep, isAgent: AgentCheck): string | null {
+  if (step.agentId === null) return "Choisissez l'agent de cette étape";
+  return isAgent(step.agentId) ? null : "Agent renvoyé : choisissez-en un autre";
 }
 
 // --- Validation en direct -----------------------------------------------------------------------
@@ -347,7 +301,7 @@ export type EditorError =
     };
 
 /** Champs d'étape que l'éditeur affiche : les autres (identifiant, type) retombent sur l'étape. */
-const SHOWN_STEP_FIELDS = new Set(["title", "instructions", "role", "next", "onOk", "onKo"]);
+const SHOWN_STEP_FIELDS = new Set(["title", "instructions", "agentId", "next", "onOk", "onKo"]);
 const STEP_FIELD = /^steps\.(\d+)(?:\.(\w+))?$/;
 
 /** Place une erreur (`field` du domaine ou de l'API : `steps.2.title`, `name`…) sur l'étape ou le champ. */
@@ -377,8 +331,8 @@ export type EditorValidation =
   | { readonly draft: null; readonly error: EditorError };
 
 /** Les règles du domaine, sur le brouillon de l'éditeur ; la première erreur est placée sur son étape. */
-export function validateEditor(form: EditorForm, isRole: RoleCheck): EditorValidation {
-  const checked = checkWorkflowDraft(toDraft(form), isRole);
+export function validateEditor(form: EditorForm, isAgent: AgentCheck): EditorValidation {
+  const checked = checkWorkflowDraft(toDraft(form), isAgent);
   if (checked.ok) return { draft: checked.value, error: null };
   const { message } = checked.error;
   const field = "field" in checked.error ? checked.error.field : undefined;

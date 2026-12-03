@@ -19,7 +19,9 @@ import {
   canRemoveStep,
   focusAfterMove,
   focusAfterRemove,
-  applyTemplate,
+  agentOptions,
+  agentProblem,
+  AGENT_OFFICE_HINT,
   continuationChoice,
   continuationFields,
   continuationOptions,
@@ -27,18 +29,17 @@ import {
   emptyEditor,
   moveStep,
   removeStep,
-  roleOptions,
   setContinuation,
   setMaxLoops,
   stepHeading,
-  templatesFor,
   updateStep,
   validateEditor,
   type EditorError,
   type EditorForm,
-  type RoleGroup,
+  type AgentChoice,
+  type AgentOption,
 } from "./workflow-editor-view";
-import type { RoleCheck } from "../domain/workflow";
+import type { AgentCheck } from "../domain/workflow";
 
 const field =
   "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-[#B91C1C] " +
@@ -63,25 +64,30 @@ function FieldError({ id, message }: { id: string; message: string | null }) {
 export function WorkflowEditorDialog({
   editing,
   agents,
-  isRole,
+  isAgent,
+  initial,
   onSave,
   onClose,
 }: {
   /** Le workflow à modifier ; absent : création. */
   editing: Workflow | null;
-  /** Mes agents (profils personnels), proposés comme rôles. */
-  agents: readonly { id: string; label: string }[];
-  isRole: RoleCheck;
+  /** Les agents de l'entreprise, parmi lesquels on choisit celui de chaque étape. */
+  agents: readonly AgentChoice[];
+  isAgent: AgentCheck;
+  /** Copie à compléter (« Dupliquer ») : l'éditeur s'ouvre dessus, sans rien d'enregistré. */
+  initial: EditorForm | null;
   onSave: (form: EditorForm) => Promise<Result<unknown, EditorError>>;
   onClose: () => void;
 }) {
   const uid = useId();
-  const [form, setForm] = useState(() => (editing ? editorFromWorkflow(editing) : emptyEditor()));
+  const [form, setForm] = useState(() =>
+    editing ? editorFromWorkflow(editing) : (initial ?? emptyEditor()),
+  );
   // Les erreurs ne s'affichent en rouge qu'une fois la saisie commencée (pas sur un formulaire vierge).
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<EditorError | null>(null);
-  const roles = roleOptions(agents);
+  const agentList = agentOptions(agents);
   const formRef = useRef<HTMLFormElement>(null);
   // Focus à rendre après le prochain rendu (l'élément visé n'existe parfois qu'une fois le formulaire changé).
   const pendingFocus = useRef<string | null>(null);
@@ -93,7 +99,7 @@ export function WorkflowEditorDialog({
   const control = (stepId: string, name: string) =>
     `[data-step="${stepId}"][data-control="${name}"]`;
 
-  const validation = validateEditor(form, isRole);
+  const validation = validateEditor(form, isAgent);
   const shown = refusal ?? (touched ? validation.error : null);
   const edit = (next: EditorForm) => {
     setTouched(true);
@@ -179,11 +185,15 @@ export function WorkflowEditorDialog({
               Le workflow commence par la première étape. Réordonnez avec « Monter » et « Descendre
               ».
             </p>
+            <p id={`${uid}-agent-hint`} className="text-sm text-[#5B5A66]">
+              {AGENT_OFFICE_HINT}
+            </p>
             <FieldError id={`${uid}-steps-error`} message={workflowError("steps")} />
             <ol className="flex flex-col gap-3">
               {form.steps.map((step, index) => {
                 const sid = `${uid}-${step.id}`;
                 const own = stepError(step.id, null);
+                const problem = agentProblem(step, isAgent);
                 return (
                   <li
                     key={step.id}
@@ -289,18 +299,26 @@ export function WorkflowEditorDialog({
                         />
                       </div>
                       <div>
-                        <label htmlFor={`${sid}-role`} className="mb-1 block text-sm font-bold">
-                          Rôle de l&apos;agent (étape {index + 1})
+                        <label htmlFor={`${sid}-agent`} className="mb-1 block text-sm font-bold">
+                          Agent de l&apos;étape {index + 1}
                         </label>
-                        <RoleSelect
-                          id={`${sid}-role`}
-                          groups={roles}
-                          value={step.role}
-                          invalid={stepError(step.id, "role") !== null}
-                          describedBy={stepError(step.id, "role") ? `${sid}-role-error` : undefined}
-                          onChange={(role) => edit(updateStep(form, index, { role }))}
+                        <AgentSelect
+                          id={`${sid}-agent`}
+                          options={agentList}
+                          value={step.agentId}
+                          invalid={problem !== null || stepError(step.id, "agentId") !== null}
+                          describedBy={`${uid}-agent-hint${problem ? ` ${sid}-agent-problem` : ""}`}
+                          title={step.title}
+                          onChange={(agentId) => edit(updateStep(form, index, { agentId }))}
                         />
-                        <FieldError id={`${sid}-role-error`} message={stepError(step.id, "role")} />
+                        {problem && (
+                          <p
+                            id={`${sid}-agent-problem`}
+                            className="mt-1 text-sm font-bold text-red-800"
+                          >
+                            {problem}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -311,23 +329,6 @@ export function WorkflowEditorDialog({
                       >
                         Consignes de l&apos;étape {index + 1}
                       </label>
-                      <div
-                        role="group"
-                        aria-label={`Modèles de consignes de l'étape ${index + 1}`}
-                        className="mb-2 flex flex-wrap items-center gap-2"
-                      >
-                        <span className="text-sm text-[#5B5A66]">Insérer un modèle :</span>
-                        {templatesFor(step.type).map((template) => (
-                          <button
-                            key={template.id}
-                            type="button"
-                            onClick={() => edit(applyTemplate(form, index, template.id))}
-                            className={`min-h-11 rounded-full border border-[#D4D4DE] bg-white px-4 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
-                          >
-                            {template.label}
-                          </button>
-                        ))}
-                      </div>
                       <textarea
                         id={`${sid}-instructions`}
                         value={step.instructions}
@@ -473,22 +474,25 @@ export function WorkflowEditorDialog({
   );
 }
 
-function RoleSelect({
+function AgentSelect({
   id,
-  groups,
+  options,
   value,
   invalid,
   describedBy,
+  title,
   onChange,
 }: {
   id: string;
-  groups: readonly RoleGroup[];
-  value: string;
+  options: readonly AgentOption[];
+  value: string | null;
   invalid: boolean;
-  describedBy: string | undefined;
-  onChange: (role: string) => void;
+  describedBy: string;
+  /** Titre de l'étape : indication pour choisir (la copie d'un workflow par défaut n'a pas d'agent). */
+  title: string;
+  onChange: (agentId: string) => void;
 }) {
-  const known = groups.some((group) => group.options.some((option) => option.value === value));
+  const known = value !== null && options.some((option) => option.value === value);
   return (
     <select
       id={id}
@@ -500,17 +504,17 @@ function RoleSelect({
     >
       {!known && (
         <option value="" disabled>
-          Choisir un rôle
+          {title.trim() ? `Choisir un agent pour « ${title.trim()} »` : "Choisir un agent"}
         </option>
       )}
-      {groups.map((group) => (
-        <optgroup key={group.label} label={group.label}>
-          {group.options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </optgroup>
+      {options.map((option) => (
+        <option
+          key={option.value}
+          value={option.value}
+          disabled={option.disabled && option.value !== value}
+        >
+          {option.label}
+        </option>
       ))}
     </select>
   );

@@ -7,6 +7,7 @@ import type { Workflow } from "../domain/workflow";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { useWorkflows } from "./use-workflows";
 import { WorkflowEditorDialog } from "./workflow-editor-dialog";
+import { duplicateEditor, type EditorForm } from "./workflow-editor-view";
 import {
   deleteCopy,
   emptyMineMessage,
@@ -18,14 +19,16 @@ import {
 const outlined = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 text-sm font-bold text-[#1C1B22] enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
 
 type Dialog =
-  { kind: "editor"; editing: Workflow | null } | { kind: "delete"; card: WorkflowCard } | null;
+  | { kind: "editor"; editing: Workflow | null; initial: EditorForm | null }
+  | { kind: "delete"; card: WorkflowCard }
+  | null;
 
 /**
  * Contenu de la fenêtre « Workflows » : « Par défaut » (à dupliquer) et « Mes workflows » (à modifier ou
  * supprimer, avec confirmation), et le bouton « Créer un workflow ». L'éditeur s'ouvre par-dessus.
  */
 export function WorkflowsWindow() {
-  const { state, agents, isRole, rolesReady, save, duplicate, remove, retry } = useWorkflows();
+  const { state, agentChoices, isAgent, agentsReady, save, remove, retry } = useWorkflows();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,17 +53,14 @@ export function WorkflowsWindow() {
   };
 
   const workflows = state.status === "ready" ? state.workflows : [];
-  const sections = workflowSections(workflows);
+  const sections = workflowSections(workflows, isAgent);
   const find = (id: string) => workflows.find((workflow) => workflow.id === id) ?? null;
 
-  const duplicateAndEdit = async (card: WorkflowCard, trigger: HTMLElement) => {
-    setBusy(true);
-    setFailure(null);
-    const copy = await duplicate(card.id);
-    setBusy(false);
-    if (!copy.ok) setFailure(failureMessage(copy.error));
-    // La copie est personnelle : on l'ouvre pour l'adapter tout de suite.
-    else open({ kind: "editor", editing: copy.value }, trigger);
+  // « Dupliquer » ne crée rien : la copie s'ouvre dans l'éditeur, à compléter (un agent par étape pour
+  // un workflow par défaut), et n'existe qu'une fois enregistrée.
+  const duplicateAndEdit = (card: WorkflowCard, trigger: HTMLElement) => {
+    const source = find(card.id);
+    if (source) open({ kind: "editor", editing: null, initial: duplicateEditor(source) }, trigger);
   };
 
   const confirmDelete = async (card: WorkflowCard) => {
@@ -77,8 +77,21 @@ export function WorkflowsWindow() {
       className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3"
     >
       <div className="min-w-0">
-        <h4 className="text-base font-extrabold break-words">{card.name}</h4>
+        <h4 className="text-base font-extrabold break-words">
+          {card.name}
+          {card.needsRepair && (
+            <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-bold text-amber-900">
+              À réparer
+            </span>
+          )}
+        </h4>
         <p className="text-sm text-[#5B5A66]">{card.summary}</p>
+        {card.needsRepair && (
+          <p className="mt-1 text-sm font-medium text-amber-900">
+            Un agent a été renvoyé ou n&apos;est pas choisi : modifiez le workflow pour en choisir
+            un autre. Il ne se lance pas tant que ce n&apos;est pas fait.
+          </p>
+        )}
         {card.description && (
           <p className="mt-1 text-sm break-words text-[#34333D]">{card.description}</p>
         )}
@@ -87,10 +100,10 @@ export function WorkflowsWindow() {
         {card.editable && (
           <button
             type="button"
-            disabled={busy || !rolesReady}
+            disabled={busy || !agentsReady}
             aria-label={`Modifier « ${card.name} »`}
             onClick={(event) =>
-              open({ kind: "editor", editing: find(card.id) }, event.currentTarget)
+              open({ kind: "editor", editing: find(card.id), initial: null }, event.currentTarget)
             }
             className={outlined}
           >
@@ -99,9 +112,9 @@ export function WorkflowsWindow() {
         )}
         <button
           type="button"
-          disabled={busy || !rolesReady}
+          disabled={busy || !agentsReady}
           aria-label={`Dupliquer « ${card.name} »`}
-          onClick={(event) => void duplicateAndEdit(card, event.currentTarget)}
+          onClick={(event) => duplicateAndEdit(card, event.currentTarget)}
           className={outlined}
         >
           Dupliquer
@@ -127,8 +140,10 @@ export function WorkflowsWindow() {
         <button
           ref={createButton}
           type="button"
-          disabled={state.status !== "ready" || !rolesReady}
-          onClick={(event) => open({ kind: "editor", editing: null }, event.currentTarget)}
+          disabled={state.status !== "ready" || !agentsReady}
+          onClick={(event) =>
+            open({ kind: "editor", editing: null, initial: null }, event.currentTarget)
+          }
           className={`flex min-h-11 items-center gap-2 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >
           <PlusIcon className="size-4" />
@@ -187,8 +202,9 @@ export function WorkflowsWindow() {
       {dialog?.kind === "editor" && (
         <WorkflowEditorDialog
           editing={dialog.editing}
-          agents={agents}
-          isRole={isRole}
+          agents={agentChoices}
+          isAgent={isAgent}
+          initial={dialog.initial}
           onSave={async (form) => {
             const saved = await save(form, dialog.editing);
             if (saved.ok) close();

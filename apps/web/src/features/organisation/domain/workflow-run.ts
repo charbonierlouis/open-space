@@ -7,8 +7,8 @@ import { ok, type Result } from "./result";
 import { checkOutcome } from "./step-verdict";
 import type { Workflow, WorkflowStep } from "./workflow";
 
-// Exécution d'un workflow sur une tâche (#73) : agrégat pur. Il porte l'étape courante, l'affectation
-// rôle → agent choisie au lancement, un instantané des étapes (modifier le workflow ensuite ne touche
+// Exécution d'un workflow sur une tâche (#73) : agrégat pur. Il porte l'étape courante, l'agent de
+// chaque étape (déduit des étapes au lancement), un instantané des étapes (modifier le workflow ensuite ne touche
 // pas une exécution en cours), le compteur de tours de correction et l'historique. L'enchaînement
 // (quelle étape ensuite, quand s'arrêter) vit ici ; les adapters ne décident de rien.
 //
@@ -50,11 +50,9 @@ export interface WorkflowRun {
   readonly id: Id;
   readonly taskId: Id;
   readonly workflowId: string;
-  /** Instantané des étapes au lancement. */
+  /** Instantané des étapes au lancement, chacune avec son agent (`agentId` non nul). */
   readonly steps: readonly WorkflowStep[];
   readonly maxLoops: number;
-  /** Rôle → agent, choisi au lancement. */
-  readonly assignments: Readonly<Record<string, Id>>;
   /** Étape à exécuter (ou en cours) ; l'exécution terminée garde la dernière. */
   readonly currentStepId: string;
   /** Tentative de l'étape lancée ; nulle tant qu'elle attend la répartition (ou en pause). */
@@ -99,9 +97,15 @@ export function currentStep(run: WorkflowRun): WorkflowStep {
   return step;
 }
 
-/** Agent du rôle d'une étape (l'affectation couvre tous les rôles dès le lancement). */
-export const agentOfStep = (run: WorkflowRun, step: Pick<WorkflowStep, "role">): Id =>
-  run.assignments[step.role] as Id;
+/** Agent d'une étape de l'exécution (l'instantané donne un agent à chaque étape dès le lancement). */
+export const agentOfStep = (_run: WorkflowRun, step: Pick<WorkflowStep, "agentId">): Id =>
+  step.agentId as Id;
+
+/** Champ de l'agent d'une étape, pour rattacher une erreur à cette étape (`steps.N.agentId`). */
+export const stepAgentField = (
+  steps: readonly Pick<WorkflowStep, "id">[],
+  stepId: string,
+): string => `steps.${steps.findIndex((step) => step.id === stepId)}.agentId`;
 
 /** Un agent peut tenir une étape : embauché (pas le CEO) et rangé dans un bureau. */
 export function checkStepAgent(
@@ -128,7 +132,7 @@ export function stepAgentProblem(
   const agentId = agentOfStep(run, currentStep(run));
   const checked = checkStepAgent(
     agents.find((agent) => agent.id === agentId),
-    "assignments",
+    stepAgentField(run.steps, run.currentStepId),
   );
   if (!checked.ok) return checked.error.message;
   return checked.value.officeId === task.officeId
@@ -137,35 +141,41 @@ export function stepAgentProblem(
 }
 
 /**
- * Lance une exécution : tous les rôles du workflow ont un agent de l'entreprise (embauché, dans un
- * bureau), et aucun rôle étranger au workflow n'est affecté.
+ * Lance une exécution. Un workflow par défaut est générique (sans agent) : il se duplique d'abord. Pour
+ * un workflow de l'entreprise, chaque étape désigne un agent embauché (pas le CEO) rangé dans un bureau ;
+ * sinon le lancement est refusé, l'erreur désignant l'étape (`steps.N.agentId`). L'affectation est
+ * l'instantané des étapes : elle ne change plus pour cette exécution.
  */
 export function startWorkflowRun(
   { id, now }: Creation,
   input: {
     taskId: Id;
-    workflow: Pick<Workflow, "id" | "steps" | "startStepId" | "maxLoops">;
-    assignments: Readonly<Record<string, Id>>;
+    workflow: Pick<Workflow, "id" | "origin" | "steps" | "startStepId" | "maxLoops">;
     agents: readonly AgentRef[];
   },
 ): Result<WorkflowRun, OrganisationError> {
-  const roles = new Set(input.workflow.steps.map((step) => step.role));
-  for (const role of Object.keys(input.assignments)) {
-    if (!roles.has(role)) {
-      return invalid(`assignments.${role}`, "Ce rôle n'est utilisé par aucune étape du workflow.");
-    }
+  if (input.workflow.origin === "builtin") {
+    return conflict(
+      "workflow_not_launchable",
+      "Un workflow par défaut ne se lance pas tel quel : dupliquez-le, puis choisissez un agent pour chaque étape.",
+    );
   }
-  const assignments: Record<string, Id> = {};
-  for (const role of roles) {
-    const field = `assignments.${role}`;
-    const agentId = input.assignments[role];
-    if (agentId === undefined) return invalid(field, "Choisissez un agent pour ce rôle.");
+  for (const [index, step] of input.workflow.steps.entries()) {
+    const field = `steps.${index}.agentId`;
+    if (step.agentId === null) {
+      return invalid(field, `Choisissez un agent pour l'étape « ${step.title} ».`);
+    }
     const checked = checkStepAgent(
-      input.agents.find((agent) => agent.id === agentId),
+      input.agents.find((agent) => agent.id === step.agentId),
       field,
     );
-    if (!checked.ok) return checked;
-    assignments[role] = agentId;
+    if (!checked.ok) {
+      const message =
+        checked.error.code === "unknown_reference"
+          ? `Agent renvoyé : choisissez-en un autre pour l'étape « ${step.title} ».`
+          : `Étape « ${step.title} » : ${checked.error.message}`;
+      return { ok: false, error: { ...checked.error, message } };
+    }
   }
   return ok({
     id,
@@ -173,7 +183,6 @@ export function startWorkflowRun(
     workflowId: input.workflow.id,
     steps: structuredClone(input.workflow.steps) as WorkflowStep[],
     maxLoops: input.workflow.maxLoops,
-    assignments,
     currentStepId: input.workflow.startStepId,
     currentAttemptId: null,
     loops: 0,

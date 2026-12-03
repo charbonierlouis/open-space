@@ -1,4 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
+import type { Agent } from "./agent";
+import { isCeoAgent } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
 import { conflict, invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
@@ -31,8 +33,12 @@ interface StepBase {
   readonly title: string;
   /** Consignes de l'étape : le prompt, combiné plus tard à la tâche. */
   readonly instructions: string;
-  /** Rôle générique ou identifiant d'un profil (boutique ou personnel) : voir `workflow-role.ts`. */
-  readonly role: string;
+  /**
+   * Agent de l'entreprise qui tient l'étape. Nul seulement pour un workflow par défaut (générique) ou
+   * une étape dont il reste à choisir l'agent (copie d'un workflow par défaut, ancien workflow à rôle) :
+   * un workflow de l'entreprise ne s'enregistre qu'avec un agent par étape.
+   */
+  readonly agentId: string | null;
 }
 
 /** Étape de travail : une seule suite. */
@@ -70,8 +76,28 @@ export interface Workflow extends WorkflowDraft {
   readonly updatedAt: number;
 }
 
-/** Le rôle désigne-t-il un agent connu ? (`workflowRoleChecker`) */
-export type RoleCheck = (role: string) => boolean;
+/** L'agent existe-t-il dans l'entreprise (embauché, pas le CEO) ? (`workflowAgentChecker`) */
+export type AgentCheck = (agentId: string) => boolean;
+
+/** Un agent peut tenir une étape s'il est embauché dans l'entreprise : le CEO n'en tient pas. */
+export function workflowAgentChecker(agents: readonly Pick<Agent, "id" | "kind">[]): AgentCheck {
+  const hired = new Set(agents.filter((agent) => !isCeoAgent(agent)).map((agent) => agent.id));
+  return (agentId) => hired.has(agentId);
+}
+
+/**
+ * Étapes d'un workflow de l'entreprise à réparer : leur agent a été renvoyé, ou n'a pas encore été choisi.
+ * Calcul pur (rien n'est stocké) ; un workflow par défaut est générique, jamais « à réparer ».
+ */
+export function stepsToRepair(
+  workflow: Pick<Workflow, "origin" | "steps">,
+  isAgent: AgentCheck,
+): number[] {
+  if (workflow.origin === "builtin") return [];
+  return workflow.steps.flatMap((step, index) =>
+    step.agentId === null || !isAgent(step.agentId) ? [index] : [],
+  );
+}
 
 type Failure = Result<never, OrganisationError>;
 
@@ -106,9 +132,9 @@ function readContinuation(
 function checkStepFields(
   raw: WorkflowStep,
   index: number,
-  isRole: RoleCheck,
+  isAgent: AgentCheck,
 ): Result<
-  Pick<WorkflowStep, "id" | "title" | "instructions" | "role" | "type">,
+  Pick<WorkflowStep, "id" | "title" | "instructions" | "agentId" | "type">,
   OrganisationError
 > {
   const at = (field: string) => `steps.${index}.${field}`;
@@ -135,10 +161,13 @@ function checkStepFields(
       `Les consignes de « ${title} » doivent contenir de 1 à ${MAX_STEP_INSTRUCTIONS_LENGTH} caractères.`,
     );
   }
-  if (typeof raw.role !== "string" || !isRole(raw.role)) {
-    return invalid(at("role"), `Le rôle de « ${title} » n'existe pas : choisissez un agent connu.`);
+  if (typeof raw.agentId !== "string") {
+    return invalid(at("agentId"), `Choisissez l'agent de « ${title} ».`);
   }
-  return ok({ id: raw.id, type: raw.type, title, instructions, role: raw.role });
+  if (!isAgent(raw.agentId)) {
+    return invalid(at("agentId"), `Agent renvoyé : choisissez-en un autre pour « ${title} ».`);
+  }
+  return ok({ id: raw.id, type: raw.type, title, instructions, agentId: raw.agentId });
 }
 
 /** Les étapes atteignables depuis `start` (parcours en largeur). */
@@ -200,7 +229,7 @@ function findLoopWithoutCheck(steps: readonly WorkflowStep[]): WorkStep | null {
  */
 export function checkWorkflowDraft(
   draft: WorkflowDraft,
-  isRole: RoleCheck,
+  isAgent: AgentCheck,
 ): Result<WorkflowDraft, OrganisationError> {
   const name = checkWorkflowName(draft.name);
   if (!name.ok) return name;
@@ -221,7 +250,7 @@ export function checkWorkflowDraft(
   const ids = new Set<string>();
   const fields: Array<ReturnType<typeof checkStepFields> & { ok: true }> = [];
   for (const [index, raw] of draft.steps.entries()) {
-    const checked = checkStepFields(raw, index, isRole);
+    const checked = checkStepFields(raw, index, isAgent);
     if (!checked.ok) return checked;
     if (ids.has(checked.value.id)) {
       return invalid(`steps.${index}.id`, `Deux étapes portent le même identifiant.`);
@@ -299,9 +328,9 @@ export function checkWorkflowDraft(
 export function createWorkflow(
   { id, now }: Creation,
   draft: WorkflowDraft,
-  isRole: RoleCheck,
+  isAgent: AgentCheck,
 ): Result<Workflow, OrganisationError> {
-  const checked = checkWorkflowDraft(draft, isRole);
+  const checked = checkWorkflowDraft(draft, isAgent);
   if (!checked.ok) return checked;
   return ok({ ...checked.value, id, origin: "custom", createdAt: now, updatedAt: now });
 }
@@ -317,10 +346,10 @@ export function reviseWorkflow(
   workflow: Workflow,
   changes: Partial<WorkflowDraft>,
   now: number,
-  isRole: RoleCheck,
+  isAgent: AgentCheck,
 ): Result<Workflow, OrganisationError> {
   if (workflow.origin === "builtin") return builtinRefused();
-  const checked = checkWorkflowDraft({ ...workflow, ...changes }, isRole);
+  const checked = checkWorkflowDraft({ ...workflow, ...changes }, isAgent);
   if (!checked.ok) return checked;
   return ok({ ...workflow, ...checked.value, updatedAt: now });
 }

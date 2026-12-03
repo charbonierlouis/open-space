@@ -1,5 +1,5 @@
 import type { CompanyApiFailure } from "../application/company-api";
-import type { Workflow } from "../domain/workflow";
+import { stepsToRepair, type AgentCheck, type Workflow } from "../domain/workflow";
 
 // Modèle de vue de la fenêtre « Workflows » (#74) : sections, résumés et textes, purs.
 
@@ -12,6 +12,8 @@ export interface WorkflowCard {
   /** Les workflows par défaut se dupliquent, ils ne se modifient ni ne se suppriment. */
   readonly editable: boolean;
   readonly deletable: boolean;
+  /** Une étape a perdu son agent (renvoyé) ou n'en a pas : à réparer, le lancement est refusé. */
+  readonly needsRepair: boolean;
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
@@ -21,7 +23,7 @@ export function stepCountSummary(steps: number, checks: number): string {
   return checks > 0 ? `${base} dont ${plural(checks, "contrôle", "contrôles")}` : base;
 }
 
-const toCard = (workflow: Workflow): WorkflowCard => ({
+const toCard = (workflow: Workflow, isAgent: AgentCheck): WorkflowCard => ({
   id: workflow.id,
   name: workflow.name,
   description: workflow.description,
@@ -31,16 +33,20 @@ const toCard = (workflow: Workflow): WorkflowCard => ({
   ),
   editable: workflow.origin === "custom",
   deletable: workflow.origin === "custom",
+  needsRepair: stepsToRepair(workflow, isAgent).length > 0,
 });
 
 /** « Par défaut » (du code) et « Mes workflows » (de l'entreprise), chacun dans l'ordre reçu. */
-export function workflowSections(workflows: readonly Workflow[]): {
+export function workflowSections(
+  workflows: readonly Workflow[],
+  isAgent: AgentCheck,
+): {
   defaults: WorkflowCard[];
   mine: WorkflowCard[];
 } {
   return {
-    defaults: workflows.filter((w) => w.origin === "builtin").map(toCard),
-    mine: workflows.filter((w) => w.origin === "custom").map(toCard),
+    defaults: workflows.filter((w) => w.origin === "builtin").map((w) => toCard(w, isAgent)),
+    mine: workflows.filter((w) => w.origin === "custom").map((w) => toCard(w, isAgent)),
   };
 }
 

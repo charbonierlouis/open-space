@@ -7,6 +7,7 @@ import {
   checkStepAgent,
   currentStep,
   retryRun,
+  stepAgentField,
   type WorkflowRun,
 } from "../domain/workflow-run";
 import { advanceWorkflowTask } from "../domain/workflow-task";
@@ -36,7 +37,10 @@ export class RetryWorkflowRun {
       const retried = retryRun(run, now);
       if (!retried.ok) return retried;
       const agentId = agentOfStep(run, currentStep(run));
-      const agent = checkStepAgent((await tx.agents.get(agentId)) ?? undefined, "assignments");
+      const agent = checkStepAgent(
+        (await tx.agents.get(agentId)) ?? undefined,
+        stepAgentField(run.steps, run.currentStepId),
+      );
       if (!agent.ok) return agent;
       const moved = advanceWorkflowTask(task, agent.value, now);
       await tx.tasks.save(moved);

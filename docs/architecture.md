@@ -2425,33 +2425,42 @@ cookie valide peut écrire (il est alors l'utilisateur).
   d'étape (fait en #72), pas d'éditeur (#74) : modèle, persistance, cas d'usage et API seulement.
 - **Décision de contexte : `organisation`, pas un nouveau contexte `workflows`.** Les bounded
   contexts sont étanches (le lint interdit tout import entre `features/<contexte>/`) ; or le workflow
-  a besoin de ce qui vit dans `organisation` : (1) la **boutique** (un rôle d'étape est un profil du
-  catalogue ou un profil personnel de l'entreprise, donc validé contre `recruitment-catalogue.ts` et
-  `custom_profiles`) ; (2) le **cloisonnement par entreprise** (`OrganisationStore.forCompany`, dépôts
+  a besoin de ce qui vit dans `organisation` : (1) les **agents de l'entreprise** (une étape désigne un
+  agent embauché, donc validé contre `agents`) ; (2) le **cloisonnement par entreprise** (`OrganisationStore.forCompany`, dépôts
   filtrés, matrice d'isolation) ; (3) `handle()`, la limitation de débit et le garde-fou des routes
   (#123). Un contexte séparé aurait dupliqué ou ouvert un canal vers tout cela pour une valeur
   nulle : le workflow décrit **qui** (agents) travaille **dans quel ordre** sur les tâches de
   l'entreprise, il n'a pas de vocabulaire ni d'invariants indépendants de l'Organisation. À rouvrir
   quand #73 introduira l'exécution (état d'un workflow en cours, reprise) : l'**exécution** pourra alors
   devenir son propre contexte (`workflow-runs`), qui consommera le `Workflow` d'`organisation`.
-- **Domaine** (`domain/workflow.ts`, `workflow-role.ts`, `default-workflows.ts`) : `Workflow` (`id`,
+- **Domaine** (`domain/workflow.ts`, `default-workflows.ts`) : `Workflow` (`id`,
   `name`, `description`, `steps`, `startStepId`, `maxLoops` 1 à 10, `origin` `builtin | custom`, dates),
   `WorkflowStep` = `WorkStep` (`next`) ou `CheckStep` (`onOk`, `onKo`) avec `id`, `title`, `instructions`,
-  `role` ; une suite (`Continuation`) est `{ kind: "step", stepId }` ou `{ kind: "end" }`. Vocabulaire
+  `agentId` ; une suite (`Continuation`) est `{ kind: "step", stepId }` ou `{ kind: "end" }`. Vocabulaire
   grand public (« étape », « si c'est bon / si ce n'est pas bon ») ; jamais « graphe », « nœud »,
   « transition ». Invariants (`checkWorkflowDraft`, messages en français, `field` précis) : au moins une
   étape et au plus 20, titre 1 à 80 caractères, consignes 1 à 4000, description au plus 500, identifiants
-  d'étape uniques (1 à 40 caractères `[A-Za-z0-9_-]`), rôle connu, départ défini et existant, toutes les
+  d'étape uniques (1 à 40 caractères `[A-Za-z0-9_-]`), un agent par étape, départ défini et existant, toutes les
   suites existent, **aucune étape inaccessible** depuis le départ, **toute boucle passe par un contrôle**
-  (un cycle composé uniquement d'étapes de travail est refusé), `maxLoops` entier de 1 à 10. Le rôle est un
-  **rôle générique** (`developer`, `writer`, reliés à des profils du catalogue, aucun identifiant ne
-  recoupe celui d'un profil) ou l'identifiant d'un **profil** (boutique ou personnel de l'entreprise,
-  `workflowRoleChecker`). Un workflow par défaut n'est ni modifiable ni supprimable
-  (`workflow_builtin`, 409) mais se duplique (`duplicateWorkflow` : copie personnelle « <nom> (copie) »).
+  (un cycle composé uniquement d'étapes de travail est refusé), `maxLoops` entier de 1 à 10. **Une étape désigne
+  directement un agent de l'entreprise** (`agentId`, #74), plus un « rôle d'étape » : `checkWorkflowDraft` exige
+  un agent par étape et l'existence de l'agent (embauché, pas le CEO) est vérifiée là où les agents sont
+  connus (`workflowAgentChecker`, injecté par `CreateWorkflow` / `UpdateWorkflow` et par l'éditeur côté
+  navigateur), avec une erreur rattachée à l'étape (`steps.N.agentId`). `agentId` est nul seulement pour
+  un workflow par défaut (générique) ou une étape dont l'agent reste à choisir. **« À réparer »** (calcul pur
+  `stepsToRepair`, rien n'est stocké) : un workflow de l'entreprise dont une étape a un agent renvoyé ou
+  non choisi est conservé, signalé (badge « À réparer », « Agent renvoyé : choisissez-en un autre »), non
+  lançable, et ne bloque jamais le renvoi d'un agent. Un workflow par défaut n'est ni modifiable ni supprimable
+  (`workflow_builtin`, 409) mais se duplique (`duplicateWorkflow` : copie personnelle « <nom> (copie) » ; ses étapes n'ont pas d'agent).
+  Côté interface, « Dupliquer » ne crée rien : il ouvre la copie dans l'éditeur (`duplicateEditor`), avec un agent à
+  choisir par étape (le titre de l'étape sert d'indication), enregistrée par une création seulement une fois
+  tous les agents choisis. La route `POST /api/workflows/{id}/duplicate` reste (copie « à compléter » : agents
+  nuls, donc « à réparer » et non lançable).
 - **Workflows par défaut** (`DEFAULT_WORKFLOWS`, dans le code, jamais en base, dates à 0, identifiants
   stables) : `dev-reviewed-tested` « Développement relu et testé » (écrire → relecture → sécurité → QA ;
   chaque contrôle KO mène à une correction du développeur puis retour à la relecture), `dev-reviewed`
-  « Développement relu » et `writing-reviewed` « Rédaction relue ». Limite de tours par défaut : 3.
+  « Développement relu » et `writing-reviewed` « Rédaction relue ». Ils sont **sans agent**
+  (génériques) et ne se lancent pas tels quels (`workflow_not_launchable`, 409). Limite de tours par défaut : 3.
   `CompanyTemplate.defaultWorkflowId` reste `null` (relier un modèle d'entreprise à un workflow
   relève de #75).
 - **Persistance** : migration `0010_workflows` (table `workflows`, `company_id NOT NULL` en clé
@@ -2462,6 +2471,11 @@ cookie valide peut écrire (il est alors l'utilisateur).
   modification. `WorkflowRepository` (`get`, `getForUpdate`, `list`, `save`, `delete`) fait partie de
   `OrganisationTransaction` : filtré par `company_id`, upsert qui n'écrase jamais la ligne d'une autre
   entreprise (contrats mémoire, PGlite, Postgres).
+- **Migration `0012_workflow_step_agent` (#74)** : les étapes étant en `jsonb`, une migration SQL les
+  convertit plutôt qu'un mapper tolérant (une seule vérité, pas de cas hérité dans le code) : dans `workflows`,
+  `role` disparaît et `agentId` vaut `null` (« à réparer ») ; dans `workflow_runs`, chaque étape de
+  l'instantané reprend l'agent affecté à son rôle (colonne `assignments`, supprimée ensuite) : les exécutions
+  existantes restent lisibles et ne changent pas de cours (test PGlite de migration).
 - **Cas d'usage** : `ListWorkflows` (défauts puis personnels), `GetWorkflow`, `CreateWorkflow`,
   `UpdateWorkflow` (champs partiels, ensemble revalidé), `DeleteWorkflow`, `DuplicateWorkflow`.
 - **HTTP** (tous via `handle()`, dans la matrice d'isolation) :
@@ -2480,7 +2494,7 @@ vérifie que la **forme** (étape `work` avec `next`, `check` avec `onOk` et `on
 les règles métier restent au domaine (422 avec `field`, par exemple `steps.2.next`).
 
 - **Navigateur** : port `WorkflowApi` (`application/workflow-api.ts`), adapter `HttpWorkflowApi` et faux
-  `FakeWorkflowApi` (mêmes règles que le serveur) ; aucune interface (l'éditeur est #74).
+  `FakeWorkflowApi` (mêmes règles que le serveur) ; l'interface (éditeur et fenêtre « Workflows », #74) est décrite ci-dessous.
 
 ### Verdict d'étape et contexte entre étapes (#72)
 
@@ -2537,6 +2551,19 @@ les règles métier restent au domaine (422 avec `field`, par exemple `steps.2.n
      Marqueurs **fixes** (jamais le titre d'une étape dedans), contenus passés par `neutralizeMarkers`
      (#10, `domain/dispatch.ts`) : une ligne `--- … ---` d'un contenu ne peut ni fermer ni ouvrir un bloc.
 
+### Éditeur de workflow (#74)
+
+- **Fenêtre « Workflows »** (`ui/workflows-window.tsx`, entrée « Workflows » de la barre d'actions dès 640 px
+  et « Mes workflows » du menu du compte) : « Mes workflows » (modifier, dupliquer, supprimer avec
+  confirmation, badge « À réparer ») et « Par défaut » (dupliquer seulement). L'éditeur est une `SubDialog`.
+- **Modèles de vue purs** (`ui/workflow-editor-view.ts`, `workflows-view.ts`, `workflow-save.ts`) : gestes
+  (ajouter, supprimer, réordonner, choisir les suites), `validateEditor` (le domaine rejoué côté client,
+  erreur placée sur l'étape par `locateError`), `agentOptions` (nom, métier, bureau, hors CEO ; un agent sans
+  bureau est signalé et non choisissable, car le lancement #73 le refuse), `agentProblem` (« Agent renvoyé :
+  choisissez-en un autre »), `duplicateEditor`. Pas de modèles de consignes. Non traité ici (#75) : onglet
+  Boutique avec mini-schéma, lancement sur une tâche (« Utiliser » un workflow par défaut = le dupliquer
+  puis choisir les agents).
+
 ### Exécution d'un workflow (#73)
 
 - **Statut** : accepté (issue #73, sous-issue de #16). Côté serveur seulement (contexte `organisation`,
@@ -2544,8 +2571,10 @@ les règles métier restent au domaine (422 avec `field`, par exemple `steps.2.n
   contexte `workflow-runs` envisagé en #71 reste à rouvrir si l'exécution grossit). Pas de changement de
   protocole (v7). L'interface (« Confier à un workflow… », suivi, boutons) est #75.
 - **Agrégat `WorkflowRun`** (`domain/workflow-run.ts`, pur) : `taskId`, `workflowId`, **instantané des
-  étapes** et de `maxLoops` au lancement, `assignments` rôle → agent (tous les rôles couverts, agents
-  embauchés rangés dans un bureau, jamais le CEO), `currentStepId`, `currentAttemptId`, `loops`,
+  étapes** et de `maxLoops` au lancement, **l'agent de chaque étape, déduit des étapes au lancement**
+  (#74 : plus de `assignments` rôle → agent ; chaque étape désigne un agent embauché rangé dans un bureau,
+  jamais le CEO ; un workflow par défaut, un agent renvoyé, sans bureau ou à choisir est refusé, l'erreur
+  désignant l'étape `steps.N.agentId`), `currentStepId`, `currentAttemptId`, `loops`,
   `status` (`running | paused | completed | stopped`), `stopReason` (`too_many_loops | user`),
   `pauseMessage`, `history[]` (agent, tentative, dates, issue `running | ok | ko | failed`, résultat
   tronqué à 2 000 caractères, verdict, échec), `lastWork` (dernier résultat d'étape de **travail**,
@@ -2578,7 +2607,7 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
 - **Échec** (`task.failed`, interrompue, perdue, `task.rejected`) → `paused`, la tâche garde « En
   cours » (tentative effacée). Choix : un refus passager (`agent_busy`) met aussi en pause, plutôt
   qu'une relance automatique non bornée. « Relancer l'étape » (`RetryWorkflowRun`) relance la **même
-  étape** sous une nouvelle tentative (l'agent du rôle doit exister, sinon 422 et la pause demeure).
+  étape** sous une nouvelle tentative (l'agent de l'étape doit exister, sinon 422 et la pause demeure).
   « Arrêter » (`StopWorkflowRun`) : `stopped(user)` et tâche **« À valider »** (pas « À faire ») avec le
   dernier travail en résultat : « Valider quand même » ou reprendre, sans rien perdre ; refusé
   pendant qu'une session tourne (sa fin serait perdue).
@@ -2605,21 +2634,21 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   (`get`, `getActiveByTask`, `latestByTask`, `listActive`, `save`), dans `OrganisationTransaction`.
 - **HTTP** (via `handle()`, dans la matrice d'isolation ; `retry` et `stop` prennent `{}`) :
 
-| Méthode et chemin                     | Corps                         | Succès                                         |
-| ------------------------------------- | ----------------------------- | ---------------------------------------------- |
-| `POST /api/tasks/{id}/workflow`       | `{ workflowId, assignments }` | 201 `{ run }` + `Location` ; 409 si déjà actif |
-| `GET /api/tasks/{id}/workflow`        | —                             | 200 `{ run }` (active, sinon dernière) ; 404   |
-| `POST /api/tasks/{id}/workflow/retry` | `{}`                          | 200 `{ run }` ; 409 hors pause                 |
-| `POST /api/tasks/{id}/workflow/stop`  | `{}`                          | 200 `{ run }` ; 409 si une session tourne      |
+| Méthode et chemin                     | Corps            | Succès                                         |
+| ------------------------------------- | ---------------- | ---------------------------------------------- |
+| `POST /api/tasks/{id}/workflow`       | `{ workflowId }` | 201 `{ run }` + `Location` ; 409 si déjà actif |
+| `GET /api/tasks/{id}/workflow`        | —                | 200 `{ run }` (active, sinon dernière) ; 404   |
+| `POST /api/tasks/{id}/workflow/retry` | `{}`             | 200 `{ run }` ; 409 hors pause                 |
+| `POST /api/tasks/{id}/workflow/stop`  | `{}`             | 200 `{ run }` ; 409 si une session tourne      |
 
 `run` (`workflowRunDto`) : `status`, `stopReason`, `stopMessage` (« Trop de corrections : à vous de
-décider »), `pauseMessage`, `currentStepId`, `awaitingDispatch`, `loops`, `maxLoops`, `assignments`,
-`steps` (instantané), `history`. Reste à faire pour #75 : l'interface, et, côté navigateur, rien de plus
+décider »), `pauseMessage`, `currentStepId`, `awaitingDispatch`, `loops`, `maxLoops`,
+`steps` (instantané, avec l'agent de chaque étape), `history`. Reste à faire pour #75 : l'interface, et, côté navigateur, rien de plus
 que la répartition existante (elle envoie déjà `stepKind` et le prompt d'étape).
 
 - **Limites connues** : une étape en attente d'un agent occupé attend (relance au passage périodique
   de 30 s) ; un agent supprimé ou déplacé hors d'un bureau pendant l'exécution met en pause, sans
-  réaffectation possible (arrêter le workflow) ; l'affectation n'est pas modifiable après le lancement.
+  réaffectation possible (arrêter le workflow) ; l'affectation (les agents des étapes) est figée au lancement.
 
 ### Découpage
 

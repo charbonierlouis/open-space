@@ -32,7 +32,7 @@ export function beginWorkflowTask(
   if (isClaimLive(task, now)) {
     return conflict("task_claimed", "La tâche vient d'être envoyée à l'ordinateur : réessayez.");
   }
-  if (agent.officeId === null) return invalid("assignments", "Cet agent n'a pas de bureau.");
+  if (agent.officeId === null) return invalid("agentId", "Cet agent n'a pas de bureau.");
   return ok({
     ...task,
     status: "in_progress",

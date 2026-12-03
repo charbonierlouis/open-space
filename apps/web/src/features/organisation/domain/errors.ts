@@ -22,6 +22,7 @@ export type ConflictCode =
   | "task_not_with_ceo"
   | "company_not_empty"
   | "workflow_builtin"
+  | "workflow_not_launchable"
   | "workflow_run_active";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */

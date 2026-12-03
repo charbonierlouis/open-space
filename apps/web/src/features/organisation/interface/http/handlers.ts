@@ -560,9 +560,9 @@ export const transitionTask = (
 // --- Exécution d'un workflow sur une tâche (#73) ---------------------------------------------------
 
 /**
- * `POST /api/tasks/:id/workflow` `{ workflowId, assignments }` : confie la tâche à un workflow (201,
- * l'exécution). 409 si elle a déjà un workflow actif ou n'est pas lançable ; 422 si l'affectation des
- * rôles est incomplète ou désigne un agent inconnu.
+ * `POST /api/tasks/:id/workflow` `{ workflowId }` : confie la tâche à un workflow (201, l'exécution).
+ * L'affectation se déduit des étapes. 409 si elle a déjà un workflow actif, n'est pas lançable ou si le
+ * workflow est un workflow par défaut ; 422 si l'agent d'une étape est renvoyé, sans bureau ou à choisir.
  */
 export const startWorkflowRun = (
   request: Request,
