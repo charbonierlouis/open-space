@@ -4,6 +4,7 @@ import type { CurrentUser } from "../../application/current-user";
 import type { ResolvedCompany } from "../../application/resolve-company";
 import { customProfileToRecruitment, type CustomProfileDraft } from "../../domain/custom-profile";
 import type { OrganisationError } from "../../domain/errors";
+import { COMPANY_TEMPLATES, EMPTY_TEMPLATE_ID } from "../../domain/company-template";
 import type { Result } from "../../domain/result";
 import {
   activityDto,
@@ -11,6 +12,7 @@ import {
   assignmentDto,
   ceoTeamDto,
   companyDto,
+  companyTemplateDto,
   officeDto,
   profileDto,
   slotDto,
@@ -33,6 +35,7 @@ import {
   activityQuerySchema,
   agentCreateSchema,
   agentUpdateSchema,
+  companyTemplateApplySchema,
   companyUpdateSchema,
   customProfileCreateSchema,
   agentsQuerySchema,
@@ -169,6 +172,34 @@ export const updateCompany = (request: Request, deps: OrganisationHttpDeps) =>
     const updated = await deps.updateCompany.execute(user, resolved.company.id, body.value);
     return respond(updated, (company) => jsonResponse(200, { company: companyDto(company) }));
   });
+
+/** `GET /api/company-templates` : les modèles proposés (hors « Entreprise vide », choix de l'écran). */
+export const listCompanyTemplates = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async () =>
+    jsonResponse(200, {
+      templates: COMPANY_TEMPLATES.filter((t) => t.id !== EMPTY_TEMPLATE_ID).map(
+        companyTemplateDto,
+      ),
+    }),
+  );
+
+/**
+ * `POST /api/company/template` : crée les bureaux et agents d'un modèle, tout ou rien (409
+ * `company_not_empty` si l'entreprise a déjà un bureau, 422 si un projet manque).
+ */
+export const applyCompanyTemplate = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, companyTemplateApplySchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.applyCompanyTemplate.execute(body.value), (applied) =>
+        jsonResponse(201, { offices: applied.offices, agents: applied.agents }),
+      );
+    },
+    "creation",
+  );
 
 // --- Bureaux -------------------------------------------------------------------------------------
 
