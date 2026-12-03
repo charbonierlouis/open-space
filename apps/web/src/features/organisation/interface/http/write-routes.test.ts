@@ -44,6 +44,12 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.transitionTask(r, d, { taskId: ID }),
   ],
   [
+    "POST /api/tasks/:id/ceo-assignment",
+    "POST",
+    `/api/tasks/${ID}/ceo-assignment`,
+    (d, r) => handlers.assignTaskFromCeo(r, d, { taskId: ID }),
+  ],
+  [
     "POST /api/tasks/dispatch",
     "POST",
     "/api/tasks/dispatch",
@@ -61,7 +67,7 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     "/api/bridge-events",
     (d, r) => handlers.relayBridgeEvent(r, d),
   ],
-  ["PATCH /api/company", "PATCH", "/api/company", (d, r) => handlers.renameCompany(r, d)],
+  ["PATCH /api/company", "PATCH", "/api/company", (d, r) => handlers.updateCompany(r, d)],
 ];
 
 function request(

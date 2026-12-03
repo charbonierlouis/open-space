@@ -8,7 +8,12 @@ import { LoadCompany } from "./load-company";
 function world(outcome: CompanyOutcome = "existing") {
   const api = new FakeCompanyApi();
   api.access = ok({
-    company: { id: "company-1", name: "Studio Louis", claimedLegacy: outcome === "claimed_legacy" },
+    company: {
+      id: "company-1",
+      name: "Studio Louis",
+      claimedLegacy: outcome === "claimed_legacy",
+      ceoAutoAssign: false,
+    },
     outcome,
   });
   const memory = new InMemoryWelcomeMemory();
@@ -23,7 +28,12 @@ describe("LoadCompany : retrouver son entreprise au chargement", () => {
     expect(result).toEqual({
       ok: true,
       value: {
-        company: { id: "company-1", name: "Studio Louis", claimedLegacy: false },
+        company: {
+          id: "company-1",
+          name: "Studio Louis",
+          claimedLegacy: false,
+          ceoAutoAssign: false,
+        },
         welcome: null,
       },
     });

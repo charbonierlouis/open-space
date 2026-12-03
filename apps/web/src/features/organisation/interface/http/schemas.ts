@@ -37,8 +37,14 @@ export const officeUpdateSchema = z
 
 // --- Entreprise ----------------------------------------------------------------------------------
 
-/** Longueur et contenu du nom : règles du domaine (`renameCompany`). */
-export const companyUpdateSchema = z.strictObject({ name: z.string() });
+/**
+ * Longueur et contenu du nom : règles du domaine (`updateCompany`). `ceoAutoAssign` : « Laisser le
+ * CEO confier directement » (#88).
+ */
+export const companyUpdateSchema = z
+  .strictObject({ name: z.string(), ceoAutoAssign: z.boolean() })
+  .partial()
+  .refine(nonEmpty, NON_EMPTY);
 
 // --- Agents --------------------------------------------------------------------------------------
 
@@ -96,6 +102,17 @@ export const taskTransitionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("reset") }),
   z.strictObject({ action: z.literal("retry") }),
 ]);
+/**
+ * Décision du CEO acceptée (#88) : seul `assign` existe côté serveur (une suggestion d'embauche
+ * n'affecte rien). Longueurs et existence de l'agent : règles du domaine.
+ */
+export const ceoAssignmentSchema = z.strictObject({
+  agentId: id,
+  reason: z.string(),
+  reformulatedPrompt: z.string().optional(),
+  /** Qui a choisi l'agent (défaut `ceo`) ; « user » refuse une consigne reformulée (domaine). */
+  source: z.enum(["ceo", "user"]).optional(),
+});
 export const tasksQuerySchema = z.strictObject({
   officeId: id.optional(),
   agentId: id.optional(),

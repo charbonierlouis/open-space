@@ -6,6 +6,7 @@ import {
   createCompany,
   createLegacyCompany,
   renameCompany,
+  updateCompany,
   type Company,
 } from "./company";
 import { MAX_NAME_LENGTH } from "./entity";
@@ -25,6 +26,7 @@ describe("createCompany", () => {
       name: DEFAULT_COMPANY_NAME,
       ownerUserId: "user-a",
       claimedLegacy: false,
+      ceoAutoAssign: false,
       createdAt: 1000,
       updatedAt: 1000,
     });
@@ -59,6 +61,7 @@ describe("createLegacyCompany", () => {
       name: DEFAULT_COMPANY_NAME,
       ownerUserId: null,
       claimedLegacy: false,
+      ceoAutoAssign: false,
       createdAt: 1000,
       updatedAt: 1000,
     });
@@ -105,6 +108,44 @@ describe("renameCompany", () => {
     expect(renameCompany(owned(), "x".repeat(MAX_NAME_LENGTH + 1), 3000)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "name" },
+    });
+  });
+});
+
+describe("updateCompany : réglages de l'entreprise (#88)", () => {
+  it("« Laisser le CEO confier directement » est désactivé par défaut", () => {
+    expect(owned().ceoAutoAssign).toBe(false);
+    expect(createLegacyCompany(creation).ceoAutoAssign).toBe(false);
+  });
+
+  it("active puis désactive le réglage, sans toucher au reste", () => {
+    const enabled = updateCompany(owned(), { ceoAutoAssign: true }, 3000);
+    expect(enabled).toMatchObject({
+      ok: true,
+      value: { ceoAutoAssign: true, name: DEFAULT_COMPANY_NAME, updatedAt: 3000 },
+    });
+    if (!enabled.ok) return;
+    expect(updateCompany(enabled.value, { ceoAutoAssign: false }, 4000)).toMatchObject({
+      ok: true,
+      value: { ceoAutoAssign: false, updatedAt: 4000 },
+    });
+  });
+
+  it("renomme et règle ensemble, ou refuse tout si le nom est invalide", () => {
+    expect(updateCompany(owned(), { name: " Acme ", ceoAutoAssign: true }, 3000)).toMatchObject({
+      ok: true,
+      value: { name: "Acme", ceoAutoAssign: true },
+    });
+    expect(updateCompany(owned(), { name: " ", ceoAutoAssign: true }, 3000)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "name" },
+    });
+  });
+
+  it("un changement vide est refusé", () => {
+    expect(updateCompany(owned(), {}, 3000)).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
     });
   });
 });

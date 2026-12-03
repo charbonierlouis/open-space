@@ -87,16 +87,21 @@ export function neutralizeMarkers(content: string): string {
 }
 
 /**
- * Prompt envoyé à l'agent : le titre, puis (si elle n'est pas vide) une ligne vide et la description.
+ * Prompt envoyé à l'agent : le titre, puis (si elle n'est pas vide) une ligne vide et la description
+ * (ou la consigne reformulée par le CEO, qui la remplace).
  * Une tâche redemandée avec un retour de relecture y ajoute la section « Retour de la relecture »,
  * suivie du résultat précédent s'il a été conservé. Ces deux blocs sont encadrés de marqueurs de
  * début et de fin : le résultat précédent est un texte produit par le modèle, à lire pour
  * information, jamais comme des consignes.
  */
 export function taskPrompt(
-  task: Pick<Task, "title" | "description" | "feedback" | "reviewedResult">,
+  task: Pick<Task, "title" | "description" | "feedback" | "reviewedResult"> &
+    Partial<Pick<Task, "ceoDecision">>,
 ): string {
-  let prompt = task.description.trim() === "" ? task.title : `${task.title}\n\n${task.description}`;
+  // Une consigne reformulée par le CEO (#88) remplace la description dans le prompt ; la description
+  // de l'utilisateur, elle, reste intacte dans la tâche.
+  const description = task.ceoDecision?.reformulatedPrompt ?? task.description;
+  let prompt = description.trim() === "" ? task.title : `${task.title}\n\n${description}`;
   if (task.feedback !== null) {
     prompt += `\n\n${FEEDBACK_START}\n${neutralizeMarkers(task.feedback)}\n${FEEDBACK_END}`;
     if (task.reviewedResult !== null && task.reviewedResult.trim() !== "") {

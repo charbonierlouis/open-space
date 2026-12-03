@@ -44,6 +44,19 @@ export function describeCompanyRepositoryContract(
       });
     });
 
+    it("enregistre et relit le réglage « Laisser le CEO confier directement » (#88)", async () => {
+      const uow = await create();
+      const company = owned(1, "user-a");
+      await uow.run(({ companies }) => companies.save(company));
+      expect(await uow.run(({ companies }) => companies.get(company.id))).toMatchObject({
+        ceoAutoAssign: false,
+      });
+      await uow.run(({ companies }) => companies.save({ ...company, ceoAutoAssign: true }));
+      expect(await uow.run(({ companies }) => companies.get(company.id))).toMatchObject({
+        ceoAutoAssign: true,
+      });
+    });
+
     it("retrouve l'entreprise héritée (sans propriétaire), et plus rien une fois rattachée", async () => {
       const uow = await create();
       const legacy = createLegacyCompany({ id: uuid(1), now: 1000 });

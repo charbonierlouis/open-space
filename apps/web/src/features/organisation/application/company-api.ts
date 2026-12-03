@@ -7,6 +7,8 @@ export interface CompanyView {
   readonly name: string;
   /** Née du rattachement des données d'avant les comptes. */
   readonly claimedLegacy: boolean;
+  /** « Laisser le CEO confier directement » (#88) : appliquer la décision du CEO sans confirmation. */
+  readonly ceoAutoAssign: boolean;
 }
 
 /** Ce que la connexion a fait : retrouvé, créé (entreprise vide) ou données d'avant les comptes rattachées. */
@@ -37,4 +39,6 @@ export type CompanyApiFailure =
 export interface CompanyApi {
   current(): Promise<Result<CompanyAccess, CompanyApiFailure>>;
   rename(name: string): Promise<Result<CompanyView, CompanyApiFailure>>;
+  /** Règle « Laisser le CEO confier directement » (`PATCH /api/company { ceoAutoAssign }`). */
+  setCeoAutoAssign(enabled: boolean): Promise<Result<CompanyView, CompanyApiFailure>>;
 }

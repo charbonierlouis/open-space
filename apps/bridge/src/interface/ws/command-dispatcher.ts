@@ -1,5 +1,6 @@
 import { MAX_PERMISSION_MESSAGE_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
 import type { AssignTask } from "../../application/assign-task";
+import type { DecideCeo } from "../../application/decide-ceo";
 import type { InterruptAgent } from "../../application/interrupt-agent";
 import type { ListProjects } from "../../application/list-projects";
 import type { RespondToPermission } from "../../application/respond-to-permission";
@@ -11,6 +12,7 @@ export interface CommandDispatcherDeps {
   interruptAgent: Pick<InterruptAgent, "execute">;
   respondToPermission: Pick<RespondToPermission, "execute">;
   listProjects: Pick<ListProjects, "execute">;
+  decideCeo: Pick<DecideCeo, "execute" | "reject">;
 }
 
 /**
@@ -41,6 +43,13 @@ export class CommandDispatcher {
         reply({ type: "projects.listed", projects: names.map((name) => ({ name })), truncated });
         return;
       }
+      case "decideCeo":
+        // Asynchrone (jusqu'à CEO_DECISION_TIMEOUT_MS) : les issues passent par les événements.
+        void this.deps.decideCeo.execute(command.request);
+        return;
+      case "decideCeoInvalid":
+        this.deps.decideCeo.reject(command.requestId, command.taskId, command.message);
+        return;
       case "assign":
         this.deps.assignTask.execute(command.command);
         return;

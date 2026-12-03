@@ -74,6 +74,9 @@ describe("entrées de journal", () => {
   it("décrit une session perdue et une relance", () => {
     expect(taskActivity("task.lost", task, 5).message).toBe("Session perdue : Écrire");
     expect(taskActivity("task.retried", task, 5).message).toBe("Tâche relancée : Écrire");
+    expect(taskActivity("task.delegated", task, 5, "Camille").message).toBe(
+      "Tâche confiée par le CEO : Écrire (Camille)",
+    );
   });
 
   it("tronque les messages trop longs", () => {

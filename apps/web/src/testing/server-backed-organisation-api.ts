@@ -1,5 +1,6 @@
 import { toTaskView } from "./to-task-view";
 import type {
+  CeoAssignmentRequest,
   OrganisationApiFailure,
   TaskCreationRequest,
   TaskList,
@@ -7,6 +8,9 @@ import type {
 } from "@/features/organisation/application/organisation-api";
 import { ApplyTaskLifecycleEvent } from "@/features/organisation/application/apply-task-lifecycle-event";
 import { ClaimTasksForDispatch } from "@/features/organisation/application/claim-tasks-for-dispatch";
+import { AssignTaskFromCeo } from "@/features/organisation/application/assign-task-from-ceo";
+import { ListCeoTeam } from "@/features/organisation/application/list-ceo-team";
+import type { CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import { AssignTask } from "@/features/organisation/application/assign-task";
 import { ChangeTaskStatus } from "@/features/organisation/application/change-task-status";
 import { CreateTask } from "@/features/organisation/application/create-task";
@@ -79,6 +83,21 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
     agentId: string,
   ): Promise<Result<TaskView, OrganisationApiFailure>> {
     return this.task(() => new AssignTask(...this.world.deps).execute(taskId, agentId));
+  }
+
+  override assignTaskFromCeo(
+    taskId: string,
+    request: CeoAssignmentRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.task(() =>
+      new AssignTaskFromCeo(...this.world.deps).execute(taskId, { kind: "assign", ...request }),
+    );
+  }
+
+  override async listCeoTeam(): Promise<Result<readonly CeoTeamMember[], OrganisationApiFailure>> {
+    if (this.readFailure) return err(this.readFailure);
+    const team = await new ListCeoTeam(this.world.uow, this.world.clock).execute();
+    return team.ok ? ok(team.value) : err(rejection(team.error));
   }
 
   override unassignTask(taskId: string): Promise<Result<TaskView, OrganisationApiFailure>> {

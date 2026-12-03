@@ -6,7 +6,7 @@ import { companyReducer, INITIAL_COMPANY_STATE, rendersApp } from "./company-sta
 import type { RedirectMarker } from "../application/ports";
 import { loadWithSessionRecovery } from "./session-recovery";
 
-const company = { id: "c1", name: "Studio", claimedLegacy: false };
+const company = { id: "c1", name: "Studio", claimedLegacy: false, ceoAutoAssign: false };
 const loaded: Result<LoadedCompany, CompanyApiFailure> = ok({ company, welcome: null });
 const unauthenticated: Result<LoadedCompany, CompanyApiFailure> = err({ kind: "unauthenticated" });
 const unavailable: Result<LoadedCompany, CompanyApiFailure> = err({ kind: "unavailable" });

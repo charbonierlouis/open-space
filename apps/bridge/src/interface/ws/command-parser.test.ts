@@ -1,3 +1,9 @@
+import {
+  MAX_CEO_BRIEF_DESCRIPTION_LENGTH,
+  MAX_CEO_BRIEF_FIELD_LENGTH,
+  MAX_CEO_BRIEF_TITLE_LENGTH,
+  MAX_CEO_TEAM_SIZE,
+} from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
 import { parseAppCommand } from "./command-parser";
 
@@ -295,5 +301,126 @@ describe("parseAppCommand : projects.list", () => {
       ok: true,
       command: { kind: "listProjects" },
     });
+  });
+});
+
+describe("parseAppCommand : ceo.decide", () => {
+  const MEMBER = {
+    agentId: "a1",
+    name: "Camille",
+    role: "Dév front",
+    officeId: "o1",
+    officeName: "Studio Web",
+    project: "web",
+    busy: false,
+  };
+  const DECIDE = {
+    type: "ceo.decide",
+    requestId: "req-1",
+    task: { id: "t1", title: "Corriger le bouton", description: "sur mobile" },
+    team: [MEMBER, { ...MEMBER, agentId: "a2", name: "Basile", role: "Dév back" }],
+    model: "",
+  };
+  const parse = (patch: Record<string, unknown>) =>
+    parseAppCommand(JSON.stringify({ ...DECIDE, ...patch }));
+
+  it("traduit une demande valide en langage du domaine (champs superflus retirés)", () => {
+    const result = parse({
+      extra: 1,
+      task: { ...DECIDE.task, extra: 2 },
+      model: "claude-sonnet-5",
+    });
+    expect(result).toEqual({
+      ok: true,
+      command: {
+        kind: "decideCeo",
+        request: {
+          requestId: "req-1",
+          task: DECIDE.task,
+          team: DECIDE.team,
+          model: "claude-sonnet-5",
+        },
+      },
+    });
+  });
+
+  it("accepte une équipe vide et une description vide", () => {
+    expect(parse({ team: [], task: { ...DECIDE.task, description: "" } }).ok).toBe(true);
+  });
+
+  it("requestId illisible : error, avec taskId s'il est lisible", () => {
+    for (const requestId of [undefined, "", "a b", "x".repeat(65), 3, "é"]) {
+      expect(parse({ requestId })).toEqual({
+        ok: false,
+        error: expect.stringContaining("requestId"),
+        taskId: "t1",
+      });
+    }
+  });
+
+  it("task.id illisible : error sans taskId", () => {
+    for (const task of [
+      undefined,
+      null,
+      "t1",
+      { ...DECIDE.task, id: "" },
+      { ...DECIDE.task, id: 3 },
+    ]) {
+      const result = parse({ task });
+      expect(result).toMatchObject({ ok: false, error: expect.stringContaining("task.id") });
+      expect(result).not.toHaveProperty("taskId");
+    }
+  });
+
+  const invalid = (patch: Record<string, unknown>) => {
+    const result = parse(patch);
+    expect(result).toMatchObject({
+      ok: true,
+      command: { kind: "decideCeoInvalid", requestId: "req-1", taskId: "t1" },
+    });
+    return result;
+  };
+
+  it("forme ou bornes invalides : demande refusée (invalid_request), requestId et taskId conservés", () => {
+    const text = (n: number) => "x".repeat(n);
+    invalid({ task: { ...DECIDE.task, title: "" } });
+    invalid({ task: { ...DECIDE.task, title: text(MAX_CEO_BRIEF_TITLE_LENGTH + 1) } });
+    invalid({ task: { ...DECIDE.task, description: text(MAX_CEO_BRIEF_DESCRIPTION_LENGTH + 1) } });
+    invalid({ task: { ...DECIDE.task, description: 3 } });
+    invalid({ team: "a1" });
+    invalid({ team: [null] });
+    invalid({
+      team: Array.from({ length: MAX_CEO_TEAM_SIZE + 1 }, (_, i) => ({
+        ...MEMBER,
+        agentId: `a${i}`,
+      })),
+    });
+    invalid({ team: [{ ...MEMBER, agentId: "" }] });
+    invalid({ team: [{ ...MEMBER, name: "" }] });
+    invalid({ team: [{ ...MEMBER, role: "" }] });
+    invalid({ team: [{ ...MEMBER, officeId: "" }] });
+    invalid({ team: [{ ...MEMBER, name: text(MAX_CEO_BRIEF_FIELD_LENGTH + 1) }] });
+    invalid({ team: [{ ...MEMBER, officeName: text(MAX_CEO_BRIEF_FIELD_LENGTH + 1) }] });
+    invalid({ team: [{ ...MEMBER, project: 3 }] });
+    invalid({ team: [{ ...MEMBER, busy: "non" }] });
+  });
+
+  it("accepte des textes à la borne exacte", () => {
+    const text = (n: number) => "x".repeat(n);
+    expect(
+      parse({
+        task: { ...DECIDE.task, title: text(MAX_CEO_BRIEF_TITLE_LENGTH) },
+        team: [{ ...MEMBER, name: text(MAX_CEO_BRIEF_FIELD_LENGTH) }],
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("agentId en double : refusé", () => {
+    invalid({ team: [MEMBER, { ...MEMBER }] });
+  });
+
+  it("modèle hors MODEL_ID_PATTERN ou non textuel : refusé ; vide permis", () => {
+    for (const model of ["--dangereux", "a b", "-x", 3, undefined]) invalid({ model });
+    expect(parse({ model: "" }).ok).toBe(true);
   });
 });

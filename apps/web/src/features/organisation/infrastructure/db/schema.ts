@@ -19,7 +19,7 @@ import {
 import { AMBIANCES } from "../../domain/ambiance";
 import { SPEEDS } from "../../domain/custom-profile";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
-import type { TaskFailure } from "../../domain/task";
+import type { CeoDecisionSource, TaskCeoDecision, TaskFailure } from "../../domain/task";
 
 // Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
 // contraintes SQL ne sont qu'un filet : les invariants vivent dans le domaine. Clés `uuid` fournies
@@ -33,6 +33,9 @@ const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "d
  * d'identité) ; nul = entreprise héritée des données d'avant les comptes, en attente de son premier
  * propriétaire.
  */
+/** Trace lue en base : les traces d'avant le champ `source` n'en ont pas (voir `readCeoDecisionSource`). */
+type StoredCeoDecision = Omit<TaskCeoDecision, "source"> & { readonly source?: CeoDecisionSource };
+
 export const companies = pgTable(
   "companies",
   {
@@ -40,6 +43,8 @@ export const companies = pgTable(
     name: text("name").notNull(),
     ownerUserId: text("owner_user_id"),
     claimedLegacy: boolean("claimed_legacy").notNull().default(false),
+    // « Laisser le CEO confier directement » (#88) : désactivé par défaut.
+    ceoAutoAssign: boolean("ceo_auto_assign").notNull().default(false),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -191,6 +196,8 @@ export const tasks = pgTable(
     // Résultat que ce retour commente (copié au rework, car `result` est effacé au démarrage) ; nul sans retour.
     reviewedResult: text("reviewed_result"),
     reviewedResultTruncated: boolean("reviewed_result_truncated").notNull().default(false),
+    // Décision du CEO qui a confié la tâche à son agent (#88) ; nul si elle n'est pas passée par lui.
+    ceoDecision: jsonb("ceo_decision").$type<StoredCeoDecision>(),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },

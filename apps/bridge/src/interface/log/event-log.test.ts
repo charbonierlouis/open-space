@@ -57,3 +57,36 @@ describe("formatEventLog : bridge.paired", () => {
     expect(formatEventLog({ type: "bridge.paired", token: "secret-token" })).toBeNull();
   });
 });
+
+describe("formatEventLog : décision du CEO", () => {
+  it("journalise le début et l'issue, sans le texte du modèle", () => {
+    expect(formatEventLog({ type: "ceo.thinking", requestId: "r1", taskId: "t1" })).toBe(
+      "[ceo] thinking t1 (r1)",
+    );
+    const decided = formatEventLog({
+      type: "ceo.decided",
+      requestId: "r1",
+      taskId: "t1",
+      decision: { kind: "assign", agentId: "a1", reason: "SECRET-JUSTIFICATION" },
+    });
+    expect(decided).toBe("[ceo] decided t1 assign a1");
+    expect(decided).not.toContain("SECRET");
+    expect(
+      formatEventLog({
+        type: "ceo.decided",
+        requestId: "r1",
+        taskId: "t1",
+        decision: { kind: "hire", suggestedRole: "Designer", reason: "SECRET" },
+      }),
+    ).toBe("[ceo] decided t1 hire");
+    expect(
+      formatEventLog({
+        type: "ceo.failed",
+        requestId: "r1",
+        taskId: "t1",
+        reason: "ceo_busy",
+        message: "occupé",
+      }),
+    ).toBe("[ceo] failed t1 ceo_busy : occupé");
+  });
+});

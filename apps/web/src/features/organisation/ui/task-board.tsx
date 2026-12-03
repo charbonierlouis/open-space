@@ -21,9 +21,11 @@ import type { Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
 import type { TaskView } from "../domain/task";
 import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
+import { CeoDialog } from "./ceo-dialog";
+import { ceoAnnouncement, findCeo } from "./ceo-view";
 import { TaskAssignPanel } from "./task-assign-panel";
 import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
-import type { BoardActions } from "./task-board-actions";
+import type { BoardActions, BoardCeo } from "./task-board-actions";
 import { planCardFocus, readyToFocus, type PendingFocus } from "./task-board-focus";
 import {
   describeTaskFailure,
@@ -91,6 +93,8 @@ export function TaskBoard({
   live,
   focusedOfficeId,
   actions,
+  ceo,
+  onOpenShop,
   onReload,
 }: {
   status: OrganisationStatus;
@@ -102,6 +106,10 @@ export function TaskBoard({
   live: BoardLive;
   focusedOfficeId: Id | null;
   actions: BoardActions;
+  /** La répartition par le CEO (#88). */
+  ceo: BoardCeo;
+  /** Ouvre la Boutique (suggestion d'embauche du CEO). */
+  onOpenShop: () => void;
   onReload: () => void;
 }) {
   const uid = useId();
@@ -130,9 +138,18 @@ export function TaskBoard({
   // Focus promis à une carte après une action (le bouton cliqué est désactivé pendant l'appel).
   const pendingFocus = useRef<PendingFocus | null>(null);
 
+  const ceoRef = useMemo(() => findCeo(agents, offices), [agents, offices]);
+  const ceoInfo = useMemo(
+    () => ({
+      officeId: ceoRef?.officeId ?? null,
+      agentId: ceoRef?.agentId ?? null,
+      requests: ceo.requests,
+    }),
+    [ceoRef, ceo.requests],
+  );
   const view = useMemo(
-    () => taskBoardView({ tasks, offices, agents, officeFilter, live }),
-    [tasks, offices, agents, officeFilter, live],
+    () => taskBoardView({ tasks, offices, agents, officeFilter, live, ceo: ceoInfo }),
+    [tasks, offices, agents, officeFilter, live, ceoInfo],
   );
   const cards = view.columns.flatMap((column) => column.cards);
 
@@ -175,6 +192,36 @@ export function TaskBoard({
     }
     wasOpen.current = open;
   });
+
+  // Décisions du CEO : une tâche confiée est annoncée puis oubliée ; une réponse (proposition,
+  // embauche, échec) est annoncée quand sa fenêtre n'est pas ouverte.
+  const latest = useRef({ overlay, agents });
+  useEffect(() => {
+    latest.current = { overlay, agents };
+  });
+  const { onOutcome, dismiss: dismissCeoRequest } = ceo;
+  useEffect(
+    () =>
+      onOutcome((outcome) => {
+        const { entry } = outcome;
+        const current = latest.current.overlay;
+        const showing = current.kind === "ceo" && current.taskId === entry.taskId;
+        if (outcome.type === "assigned") {
+          const who =
+            latest.current.agents.find((agent) => agent.id === outcome.entry.agentId)?.name ??
+            "l'agent";
+          setInfo(
+            `« ${entry.brief.title} » est confiée à ${who}${outcome.entry.auto ? " par le CEO" : ""}.`,
+          );
+          dismissCeoRequest(entry.taskId);
+          if (showing) dispatch({ type: "close" });
+        } else if (!showing) {
+          const message = ceoAnnouncement(outcome.entry);
+          if (message) setInfo(message);
+        }
+      }),
+    [onOutcome, dismissCeoRequest],
+  );
 
   // La confirmation s'efface seule : elle a été annoncée, elle n'a pas à rester.
   useEffect(() => {
@@ -248,7 +295,33 @@ export function TaskBoard({
     else setNotice(done.message);
   };
 
+  /** Confie une tâche au CEO : elle lui est attribuée si besoin, puis il décide (une demande à la fois). */
+  const askCeo = async (taskId: Id) => {
+    const task = taskById(taskId);
+    if (!task || !ceoRef) return;
+    if (task.agentId !== ceoRef.agentId) {
+      const done = await run(actions.assignTask(task.id, ceoRef.agentId));
+      if (!done.ok) return setNotice(done.message);
+    }
+    ceo.request({ id: task.id, title: task.title, description: task.description });
+    show({ type: "ceo", taskId: task.id }, `ceo:${task.id}`);
+  };
+
   const submitForm = async (submission: TaskFormSubmission) => {
+    if (submission.ceo && ceoRef) {
+      const created = await run(
+        actions.createTask({
+          officeId: ceoRef.officeId,
+          title: submission.title,
+          description: submission.description,
+          agentId: ceoRef.agentId,
+        }),
+      );
+      if (!created.ok) return setDialogError(created.message);
+      const { id, title, description } = created.value;
+      ceo.request({ id, title, description });
+      return show({ type: "ceo", taskId: id }, "new");
+    }
     const editing = overlay.kind === "edit" ? overlay : null;
     const done = editing
       ? await run(
@@ -362,6 +435,11 @@ export function TaskBoard({
       onUnassign={() => void unassign(card.id)}
       onRetry={() => void retry(card.id)}
       onViewResult={() => show({ type: "result", taskId: card.id }, `result:${card.id}`)}
+      onCeo={() =>
+        card.ceo.action?.kind === "open"
+          ? show({ type: "ceo", taskId: card.id }, `ceo:${card.id}`)
+          : void askCeo(card.id)
+      }
       onOpenMenu={(button) =>
         show({ type: "menu", taskId: card.id, anchor: toAnchor(button) }, `menu:${card.id}`)
       }
@@ -609,6 +687,14 @@ export function TaskBoard({
           offices={offices}
           initial={{ title: "", description: "", officeId: overlay.officeId }}
           choicesFor={choicesFor}
+          ceo={
+            ceoRef
+              ? {
+                  autoAssign: ceo.autoAssign,
+                  onAutoAssignChange: (enabled) => void ceo.setAutoAssign(enabled),
+                }
+              : null
+          }
           pending={busy}
           error={dialogError}
           onSubmit={(submission) => void submitForm(submission)}
@@ -629,6 +715,21 @@ export function TaskBoard({
           pending={busy}
           error={dialogError}
           onSubmit={(submission) => void submitForm(submission)}
+          onClose={close}
+        />
+      )}
+
+      {overlay.kind === "ceo" && overlayTask && (
+        <CeoDialog
+          task={{
+            id: overlayTask.id,
+            title: overlayTask.title,
+            description: overlayTask.description,
+          }}
+          entry={ceo.requests[overlayTask.id]}
+          agents={agents}
+          ceo={ceo}
+          onOpenShop={onOpenShop}
           onClose={close}
         />
       )}

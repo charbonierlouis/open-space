@@ -6,6 +6,7 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { Office } from "../domain/office";
 import { AgentChoiceList } from "./agent-choice-list";
+import { CEO_OPTION } from "./ceo-view";
 import type { AgentChoice } from "./task-assign-view";
 import {
   TASK_DESCRIPTION_MAX,
@@ -24,6 +25,8 @@ export interface TaskFormSubmission {
   readonly officeId: Id;
   /** Absent : la tâche est mise dans le Backlog. */
   readonly agentId?: Id;
+  /** « Laisser le CEO décider » : la tâche est confiée au CEO, qui choisit l'agent (le bureau est alors le sien). */
+  readonly ceo?: true;
 }
 
 /**
@@ -37,6 +40,7 @@ export function TaskFormDialog({
   offices,
   initial,
   choicesFor,
+  ceo = null,
   pending,
   error,
   onSubmit,
@@ -47,6 +51,8 @@ export function TaskFormDialog({
   initial: { title: string; description: string; officeId: Id };
   /** Agents proposés pour un bureau (libres ou occupés). */
   choicesFor: (officeId: Id) => readonly AgentChoice[];
+  /** Le CEO existe : « Laisser le CEO décider » est proposé en premier ; `null` : pas d'option. */
+  ceo?: { autoAssign: boolean; onAutoAssignChange: (enabled: boolean) => void } | null;
   pending: boolean;
   /** Refus de l'API (ou de la saisie) à afficher. */
   error: string | null;
@@ -96,6 +102,41 @@ export function TaskFormDialog({
           <p className="text-sm text-[#4B4A55]">
             « {title.trim()} » · Agents du {office?.name ?? "bureau"}
           </p>
+          {ceo && (
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                data-autofocus=""
+                disabled={pending}
+                onClick={() => {
+                  const values = validated();
+                  if (values) onSubmit({ ...values, ceo: true });
+                }}
+                className={`flex min-h-12 items-center gap-3 rounded-xl border border-[#6366F1] bg-[#EEF2FF] px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#4F46E5] text-sm font-bold text-white"
+                >
+                  ★
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold">{CEO_OPTION.label}</span>
+                  <span className="block text-xs text-[#4B4A55]">{CEO_OPTION.detail}</span>
+                </span>
+              </button>
+              <label className="flex min-h-11 items-center gap-2 px-1 text-xs text-[#34333D]">
+                <input
+                  type="checkbox"
+                  checked={ceo.autoAssign}
+                  disabled={pending}
+                  onChange={(event) => ceo.onAutoAssignChange(event.target.checked)}
+                  className={`size-5 ${FOCUS_RING}`}
+                />
+                Laisser le CEO confier directement, sans me demander
+              </label>
+            </div>
+          )}
           {choices.length === 0 ? (
             <p className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
               Aucun agent dans ce bureau : embauchez-en un depuis la Boutique, ou mettez la tâche
@@ -106,6 +147,7 @@ export function TaskFormDialog({
               choices={choices}
               label="Agents du bureau"
               disabled={pending}
+              autoFocus={!ceo}
               onChoose={(agentId) => {
                 const values = validated();
                 if (values) onSubmit({ ...values, agentId });

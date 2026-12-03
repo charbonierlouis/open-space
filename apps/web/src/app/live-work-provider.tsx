@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Id } from "@open-space/shared/domain";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
@@ -12,6 +12,14 @@ import { useOrganisationSession } from "@/features/organisation/ui/organisation-
 import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
 import { composeProjectCatalogue } from "@/features/organisation/ui/compose-project-catalogue";
 import { composeTaskExecution } from "@/features/organisation/ui/compose-task-execution";
+import type {
+  CeoDelegation,
+  CeoDelegationState,
+} from "@/features/organisation/application/ceo-delegation";
+import { composeCeoDelegation } from "@/features/organisation/ui/compose-ceo-delegation";
+import { useCeoDelegation } from "@/features/organisation/ui/use-ceo-delegation";
+import { CeoAutoAssignSetting } from "@/features/organisation/application/ceo-auto-assign-setting";
+import { useCompany } from "@/features/organisation/ui/company-provider";
 
 /**
  * Le travail en direct, pour les écrans (#8 tâches, #9 permissions, #10 activité, #11 scène) :
@@ -21,6 +29,7 @@ import { composeTaskExecution } from "@/features/organisation/ui/compose-task-ex
  *  - `answerPermission` / `interrupt` : renvoient `false` si l'ordinateur n'est pas relié ;
  *  - `projectCatalogue` : les projets de l'ordinateur (formulaire « Construire une pièce ») ;
  *  - `requestDispatch()` : à appeler après un changement local des tâches (création, affectation…) ;
+ *  - `ceo` : la répartition par le CEO (#88) : décisions en cours (par tâche) et leurs actions ;
  *  - `linked` : l'ordinateur est relié (sinon les tâches en cours sont à signaler « ordinateur
  *    déconnecté », voir `tasksOnDisconnectedComputer`).
  */
@@ -30,9 +39,21 @@ export interface LiveWork {
   readonly journals: JournalBoard;
   readonly permissions: readonly PermissionRequest[];
   readonly projectCatalogue: ProjectCatalogue;
+  readonly ceo: LiveCeo;
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
+}
+
+/** Les décisions du CEO et ce qu'on peut leur demander (voir `CeoDelegation`). */
+export interface LiveCeo {
+  readonly requests: CeoDelegationState["requests"];
+  request: CeoDelegation["request"];
+  accept: CeoDelegation["accept"];
+  chooseOther: CeoDelegation["chooseOther"];
+  team: CeoDelegation["team"];
+  dismiss: CeoDelegation["dismiss"];
+  onOutcome: CeoDelegation["onOutcome"];
 }
 
 const LiveWorkContext = createContext<LiveWork | null>(null);
@@ -51,7 +72,42 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
 
   const projectCatalogue = useMemo(() => composeProjectCatalogue(channel), [channel]);
 
+  // Le réglage « Laisser le CEO confier directement » est lu au moment de la décision.
+  const { state: company } = useCompany();
+  const [autoAssign] = useState(() => new CeoAutoAssignSetting());
+  const autoAssignSetting = company.status === "ready" && company.company.ceoAutoAssign;
+  useEffect(() => {
+    autoAssign.update(autoAssignSetting);
+  }, [autoAssign, autoAssignSetting]);
+  const delegation = useMemo(
+    () =>
+      composeCeoDelegation(channel, {
+        autoAssign: () => autoAssign.enabled(),
+        // La tâche a changé de bureau et d'agent : relire, puis répartir sans attendre 30 s.
+        onAssigned: () => {
+          void session.refresh();
+          void execution.requestDispatch();
+        },
+      }),
+    [channel, session, execution, autoAssign],
+  );
+  const ceoState = useCeoDelegation(delegation);
+  // Les actions ne changent pas avec l'état : les écrans peuvent s'y abonner sans se réabonner.
+  const ceoActions = useMemo(
+    () => ({
+      request: (brief: Parameters<CeoDelegation["request"]>[0]) => delegation.request(brief),
+      accept: (taskId: string, prompt?: string) => delegation.accept(taskId, prompt),
+      chooseOther: (taskId: string, agentId: string) => delegation.chooseOther(taskId, agentId),
+      team: () => delegation.team(),
+      dismiss: (taskId: string) => delegation.dismiss(taskId),
+      onOutcome: (listener: Parameters<CeoDelegation["onOutcome"]>[0]) =>
+        delegation.onOutcome(listener),
+    }),
+    [delegation],
+  );
+
   useEffect(() => execution.start(), [execution]);
+  useEffect(() => delegation.start(), [delegation]);
   const sessions = useLiveSessions(live.sessions);
 
   const value = useMemo<LiveWork>(
@@ -61,11 +117,12 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       journals: sessions.journals,
       permissions: sessions.permissions,
       projectCatalogue,
+      ceo: { requests: ceoState.requests, ...ceoActions },
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
       requestDispatch: () => void execution.requestDispatch(),
     }),
-    [state.status, sessions, live, execution, projectCatalogue],
+    [state.status, sessions, live, execution, projectCatalogue, ceoState, ceoActions],
   );
 
   return <LiveWorkContext value={value}>{children}</LiveWorkContext>;

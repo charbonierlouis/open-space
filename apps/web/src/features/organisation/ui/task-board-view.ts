@@ -8,6 +8,8 @@ import {
   type TaskFailure,
   type TaskView,
 } from "../domain/task";
+import type { CeoRequestEntry } from "../application/ceo-delegation";
+import { ASK_CEO_LABEL, ceoEntryLine, decisionTrace, type DecisionTrace } from "./ceo-view";
 import { avatarBackground } from "./office-cards-view";
 
 /**
@@ -42,6 +44,20 @@ export interface BoardLive {
   /** L'ordinateur est relié : sinon rien ne démarre. */
   readonly linked: boolean;
 }
+
+/** Ce que le tableau sait du CEO (#88) : son bureau et son agent, et l'avancement de ses décisions. */
+export interface BoardCeoInfo {
+  readonly officeId: Id | null;
+  readonly agentId: Id | null;
+  readonly requests: Readonly<Record<Id, CeoRequestEntry>>;
+}
+
+const NO_CEO: BoardCeoInfo = { officeId: null, agentId: null, requests: {} };
+
+/** Action de la carte envers le CEO : lui confier la tâche, ou rouvrir sa proposition / son repli. */
+export type CeoCardAction =
+  | { readonly kind: "ask"; readonly label: string }
+  | { readonly kind: "open"; readonly label: string };
 
 export type LineTone = "live" | "waiting" | "info" | "warning" | "alert";
 
@@ -92,6 +108,9 @@ export interface CardView {
   /** Peut être glissée (Backlog et À faire : confier / retirer l'agent). */
   readonly draggable: boolean;
   readonly actions: CardActions;
+  /** Décision du CEO, gardée dans le détail de la tâche. */
+  readonly decision: DecisionTrace | null;
+  readonly ceo: { readonly action: CeoCardAction | null };
 }
 
 export interface ColumnView {
@@ -241,12 +260,41 @@ const toChip = (agent: Agent): AgentChip => ({
   background: avatarBackground(agent.appearance.color),
 });
 
-function actionsFor(task: TaskView): CardActions {
+/** La tâche attend le CEO : dans son bureau (en attente de sa décision, ou notée dans son Backlog). */
+function isWithCeo(task: TaskView, ceo: BoardCeoInfo): boolean {
+  return ceo.officeId !== null && task.officeId === ceo.officeId && task.status !== "done";
+}
+
+function ceoActionFor(
+  task: TaskView,
+  ceo: BoardCeoInfo,
+  entry: CeoRequestEntry | undefined,
+): CeoCardAction | null {
+  if (!isWithCeo(task, ceo) || (task.status !== "todo" && task.status !== "backlog")) return null;
+  switch (entry?.phase) {
+    case "queued":
+    case "thinking":
+    case "assigned":
+      return null;
+    case "proposal":
+    case "assigning":
+      return { kind: "open", label: "Voir la proposition du CEO" };
+    case "hire":
+      return { kind: "open", label: "Voir la suggestion du CEO" };
+    case "failed":
+      return { kind: "open", label: "Que faire ?" };
+    default:
+      return { kind: "ask", label: ASK_CEO_LABEL };
+  }
+}
+
+function actionsFor(task: TaskView, withCeo: boolean): CardActions {
   const { status } = task;
   return {
-    assign: status === "backlog",
+    // Une tâche du bureau du CEO se confie au CEO (ou se range), pas à un agent du bureau.
+    assign: status === "backlog" && !withCeo,
     // Une tâche qui tourne déjà ailleurs n'est pas retirable : le serveur refuserait.
-    unassign: status === "todo" && !isRunningElsewhere(task),
+    unassign: status === "todo" && !isRunningElsewhere(task) && !withCeo,
     viewResult: status === "review",
     retry:
       status === "todo" &&
@@ -267,9 +315,15 @@ function toCard(
     offices: readonly Office[];
     agents: readonly Agent[];
     live: BoardLive;
+    ceo: BoardCeoInfo;
   },
 ): CardView {
   const agent = input.agents.find((candidate) => candidate.id === task.agentId);
+  const withCeo = isWithCeo(task, input.ceo) && task.status !== "backlog";
+  const entry = input.ceo.requests[task.id];
+  // Après la décision, la carte parle de l'agent (l'ancien statut « attend le CEO » n'a plus lieu).
+  const assigneeName = (id: Id) =>
+    input.agents.find((candidate) => candidate.id === id)?.name ?? null;
   return {
     id: task.id,
     title: task.title,
@@ -278,11 +332,21 @@ function toCard(
     officeId: task.officeId,
     officeName: input.offices.find((office) => office.id === task.officeId)?.name ?? "",
     agent: agent ? toChip(agent) : null,
-    line: lineFor(task, input.tasks, agent?.name ?? "l'agent", input.live),
+    line: withCeo
+      ? ceoEntryLine(entry)
+      : lineFor(task, input.tasks, agent?.name ?? "l'agent", input.live),
     doneAt: task.status === "done" ? clockLabel(task.updatedAt) : null,
     dimmed: task.status === "done",
-    draggable: task.status === "backlog" || (task.status === "todo" && !isRunningElsewhere(task)),
-    actions: actionsFor(task),
+    draggable:
+      !isWithCeo(task, input.ceo) &&
+      (task.status === "backlog" || (task.status === "todo" && !isRunningElsewhere(task))),
+    actions: actionsFor(task, isWithCeo(task, input.ceo)),
+    // La trace n'a de sens que tant que la tâche est chez l'agent désigné (pas après réaffectation).
+    decision:
+      task.ceoDecision && task.ceoDecision.agentId === task.agentId
+        ? decisionTrace(task.ceoDecision, assigneeName(task.ceoDecision.agentId))
+        : null,
+    ceo: { action: ceoActionFor(task, input.ceo, entry) },
   };
 }
 
@@ -300,8 +364,11 @@ export function taskBoardView(input: {
   agents: readonly Agent[];
   officeFilter: Id | null;
   live: BoardLive;
+  /** Le CEO et ses décisions (#88) ; absent : aucune tâche n'est traitée comme celle du CEO. */
+  ceo?: BoardCeoInfo;
 }): BoardView {
   const { tasks, offices, officeFilter } = input;
+  const ceo = input.ceo ?? NO_CEO;
   const shown = tasks.filter((task) => officeFilter === null || task.officeId === officeFilter);
   return {
     filters:
@@ -320,7 +387,7 @@ export function taskBoardView(input: {
       const cards = shown
         .filter((task) => task.status === status)
         .sort(order(status))
-        .map((task) => toCard(task, { ...input, tasks }));
+        .map((task) => toCard(task, { ...input, tasks, ceo }));
       return {
         status,
         title,

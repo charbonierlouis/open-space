@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { err, ok } from "../domain/result";
 import { companyReducer, INITIAL_COMPANY_STATE, rendersApp } from "./company-state";
 
-const company = { id: "c1", name: "Studio Louis", claimedLegacy: false };
+const company = { id: "c1", name: "Studio Louis", claimedLegacy: false, ceoAutoAssign: false };
 
 describe("companyReducer", () => {
   it("démarre en chargement : l'application n'est pas encore montrée", () => {
@@ -47,6 +47,20 @@ describe("companyReducer", () => {
       status: "ready",
       company: { ...company, name: "Autre" },
       welcome: "created",
+    });
+  });
+
+  it("réglage modifié : l'entreprise est remplacée, l'annonce reste", () => {
+    const ready = { status: "ready", company, welcome: "created" } as const;
+    expect(
+      companyReducer(ready, { type: "updated", company: { ...company, ceoAutoAssign: true } }),
+    ).toEqual({
+      status: "ready",
+      company: { ...company, ceoAutoAssign: true },
+      welcome: "created",
+    });
+    expect(companyReducer({ status: "unavailable" }, { type: "updated", company })).toEqual({
+      status: "unavailable",
     });
   });
 

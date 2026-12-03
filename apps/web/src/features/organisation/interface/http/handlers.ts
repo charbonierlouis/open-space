@@ -9,6 +9,7 @@ import {
   activityDto,
   agentDto,
   assignmentDto,
+  ceoTeamDto,
   companyDto,
   officeDto,
   profileDto,
@@ -35,6 +36,7 @@ import {
   companyUpdateSchema,
   customProfileCreateSchema,
   agentsQuerySchema,
+  ceoAssignmentSchema,
   dispatchSchema,
   officeCreateSchema,
   officeUpdateSchema,
@@ -155,13 +157,17 @@ export const getCompany = (request: Request, deps: OrganisationHttpDeps) =>
     }),
   );
 
-/** `PATCH /api/company` : renomme l'entreprise courante (le propriétaire est celui de la session). */
-export const renameCompany = (request: Request, deps: OrganisationHttpDeps) =>
+/**
+ * `PATCH /api/company` : renomme l'entreprise courante (`name`) et/ou règle « Laisser le CEO
+ * confier directement » (`ceoAutoAssign`, #88), au moins un champ. Le propriétaire est celui de la
+ * session ; tout ou rien.
+ */
+export const updateCompany = (request: Request, deps: OrganisationHttpDeps) =>
   handle(request, deps, async (_cases, { user, resolved }) => {
     const body = await validateBody(request, companyUpdateSchema);
     if (!body.ok) return body.response;
-    const renamed = await deps.renameCompany.execute(user, resolved.company.id, body.value.name);
-    return respond(renamed, (company) => jsonResponse(200, { company: companyDto(company) }));
+    const updated = await deps.updateCompany.execute(user, resolved.company.id, body.value);
+    return respond(updated, (company) => jsonResponse(200, { company: companyDto(company) }));
   });
 
 // --- Bureaux -------------------------------------------------------------------------------------
@@ -412,6 +418,36 @@ export const transitionTask = (
       jsonResponse(200, { task: taskDto(task) }),
     );
   });
+
+// --- Répartition par le CEO (#88) ---------------------------------------------------------------
+
+/**
+ * `POST /api/tasks/:id/ceo-assignment` : applique la décision du CEO `{ agentId, reason,
+ * reformulatedPrompt? }` : la tâche passe dans le bureau de l'agent et lui est attribuée. Idempotent.
+ */
+export const assignTaskFromCeo = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, ceoAssignmentSchema);
+    if (!body.ok) return body.response;
+    return respond(
+      await cases.assignTaskFromCeo.execute(id.value, { kind: "assign", ...body.value }),
+      (task) => jsonResponse(200, { task: taskDto(task) }),
+    );
+  });
+
+/** `GET /api/ceo/team` : l'équipe au format `ceo.decide.team` (sans le CEO ni les agents sans bureau). */
+export const getCeoTeam = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listCeoTeam.execute(), (team) =>
+      jsonResponse(200, { team: ceoTeamDto(team) }),
+    ),
+  );
 
 // --- Répartition et réconciliation (#56) ---------------------------------------------------------
 

@@ -1,6 +1,7 @@
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import { isAmbiance, type Ambiance } from "../../domain/ambiance";
+import { readCeoDecisionSource } from "../../domain/ceo-decision";
 import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
@@ -99,6 +100,9 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   feedback: row.feedback,
   reviewedResult: row.reviewedResult,
   reviewedResultTruncated: row.reviewedResultTruncated,
+  ceoDecision: row.ceoDecision
+    ? { ...row.ceoDecision, source: readCeoDecisionSource(row.ceoDecision) }
+    : null,
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -148,6 +152,7 @@ export const toCompany = (row: Row<typeof companies> & { companyId?: never }): C
   name: row.name,
   ownerUserId: row.ownerUserId,
   claimedLegacy: row.claimedLegacy,
+  ceoAutoAssign: row.ceoAutoAssign,
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });

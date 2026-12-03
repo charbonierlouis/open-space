@@ -192,6 +192,19 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "POST /api/tasks/:id/ceo-assignment",
+      (d) =>
+        handlers.assignTaskFromCeo(
+          request(`/api/tasks/${UNKNOWN}/ceo-assignment`, "POST", {
+            agentId: UNKNOWN,
+            reason: "x",
+          }),
+          d,
+          { taskId: UNKNOWN },
+        ),
+    ],
+    ["GET /api/ceo/team", (d) => handlers.getCeoTeam(request("/api/ceo/team", "GET"), d)],
+    [
       "POST /api/tasks/dispatch",
       (d) => handlers.dispatchTasks(request("/api/tasks/dispatch", "POST", { capacity: 1 }), d),
     ],
@@ -211,7 +224,7 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
     ["GET /api/company", (d) => handlers.getCompany(request("/api/company", "GET"), d)],
     [
       "PATCH /api/company",
-      (d) => handlers.renameCompany(request("/api/company", "PATCH", { name: "X" }), d),
+      (d) => handlers.updateCompany(request("/api/company", "PATCH", { name: "X" }), d),
     ],
   ];
 
@@ -331,6 +344,18 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     }
   });
 
+  it("CEO : B ne confie pas la tâche de A (404) et voit l'équipe de sa propre entreprise (vide)", async () => {
+    const { deps, task, agent } = await setup();
+    const response = await handlers.assignTaskFromCeo(
+      call(`/api/tasks/${task}/ceo-assignment`, "POST", { agentId: agent, reason: "Piraté" }),
+      deps,
+      { taskId: task },
+    );
+    expect(response.status).toBe(404);
+    const team = await handlers.getCeoTeam(call("/api/ceo/team"), deps);
+    expect((await json(team)).team).toEqual([]);
+  });
+
   it("répartition et réconciliation : B ne réserve ni ne perd jamais les tâches de A", async () => {
     const { world, deps, task } = await setup();
     const dispatched = await handlers.dispatchTasks(
@@ -419,7 +444,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
 
   it("entreprise : chacun a la sienne ; B ne renomme pas celle de A", async () => {
     const { world, deps } = await setup();
-    await handlers.renameCompany(call("/api/company", "PATCH", { name: "Entreprise B" }), deps);
+    await handlers.updateCompany(call("/api/company", "PATCH", { name: "Entreprise B" }), deps);
     world.currentUser.signIn("user-a");
     const a = await json(await handlers.getCompany(call("/api/company"), deps));
     expect(a.company.name).toBe("Mon entreprise");

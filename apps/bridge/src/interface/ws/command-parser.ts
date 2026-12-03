@@ -1,6 +1,14 @@
-import { APP_COMMAND_TYPES, type AppCommandType } from "@open-space/shared/contracts";
+import {
+  APP_COMMAND_TYPES,
+  MAX_CEO_BRIEF_DESCRIPTION_LENGTH,
+  MAX_CEO_BRIEF_FIELD_LENGTH,
+  MAX_CEO_BRIEF_TITLE_LENGTH,
+  MAX_CEO_TEAM_SIZE,
+  type AppCommandType,
+} from "@open-space/shared/contracts";
 import {
   ATTEMPT_ID_PATTERN,
+  CEO_REQUEST_ID_PATTERN,
   MODEL_ID_PATTERN,
   PAIRING_CODE_PATTERN,
   TOOL_NAME_PATTERN,
@@ -8,6 +16,7 @@ import {
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
+import type { CeoRequest, CeoTeamMember } from "../../domain/ceo/ceo-request";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
 
 /** Commande de l'app, validée et traduite du DTO en langage du domaine. */
@@ -15,6 +24,9 @@ export type ParsedCommand =
   | { kind: "hello"; protocolVersion: number; token: string }
   | { kind: "pair"; protocolVersion: number; code: string }
   | { kind: "listProjects" }
+  | { kind: "decideCeo"; request: CeoRequest }
+  /** `ceo.decide` lisible (requestId, task.id) mais hors contrat : refusé en `invalid_request`. */
+  | { kind: "decideCeoInvalid"; requestId: Id; taskId: Id; message: string }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string };
@@ -79,6 +91,72 @@ function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec
   };
 }
 
+/** Texte d'un membre ou d'une tâche : chaîne d'au plus `max` caractères, non vide si `required`. */
+function isBoundedText(value: unknown, max: number, required: boolean): value is string {
+  return typeof value === "string" && value.length <= max && (!required || value.length > 0);
+}
+
+/** Membre de l'équipe (champs superflus retirés), ou `null` s'il est hors contrat. */
+function parseTeamMember(value: unknown): CeoTeamMember | null {
+  if (!isRecord(value)) return null;
+  const { agentId, name, role, officeId, officeName, project, busy } = value;
+  if (!isNonEmptyString(agentId) || !isNonEmptyString(officeId)) return null;
+  if (!isBoundedText(name, MAX_CEO_BRIEF_FIELD_LENGTH, true)) return null;
+  if (!isBoundedText(role, MAX_CEO_BRIEF_FIELD_LENGTH, true)) return null;
+  if (!isBoundedText(officeName, MAX_CEO_BRIEF_FIELD_LENGTH, false)) return null;
+  if (!isBoundedText(project, MAX_CEO_BRIEF_FIELD_LENGTH, false)) return null;
+  if (typeof busy !== "boolean") return null;
+  return { agentId, name, role, officeId, officeName, project, busy };
+}
+
+/**
+ * Traduit `ceo.decide` : identifiants illisibles (`requestId`, `task.id`) → `error` ; reste hors
+ * contrat (forme, bornes, `agentId` en double, modèle) → refus `invalid_request` par le cas d'usage.
+ */
+function parseCeoDecide(data: Record<string, unknown>): ParseResult {
+  const { requestId, task, team, model } = data;
+  const taskId = isRecord(task) && isNonEmptyString(task.id) ? task.id : undefined;
+  const withTask = taskId === undefined ? {} : { taskId };
+  if (typeof requestId !== "string" || !CEO_REQUEST_ID_PATTERN.test(requestId)) {
+    return { ok: false, error: "ceo.decide : requestId invalide", ...withTask };
+  }
+  if (taskId === undefined) return { ok: false, error: "ceo.decide : task.id requis" };
+
+  const refuse = (message: string): ParseResult => ({
+    ok: true,
+    command: { kind: "decideCeoInvalid", requestId, taskId, message },
+  });
+  const { title, description } = task as Record<string, unknown>;
+  if (!isBoundedText(title, MAX_CEO_BRIEF_TITLE_LENGTH, true))
+    return refuse("titre de tâche invalide");
+  if (!isBoundedText(description, MAX_CEO_BRIEF_DESCRIPTION_LENGTH, false)) {
+    return refuse("description de tâche invalide");
+  }
+  if (!Array.isArray(team) || team.length > MAX_CEO_TEAM_SIZE) {
+    return refuse(`équipe invalide (au plus ${MAX_CEO_TEAM_SIZE} agents)`);
+  }
+  const members: CeoTeamMember[] = [];
+  for (const raw of team as unknown[]) {
+    const member = parseTeamMember(raw);
+    if (!member) return refuse("agent de l'équipe invalide");
+    members.push(member);
+  }
+  if (new Set(members.map((m) => m.agentId)).size !== members.length) {
+    return refuse("agentId en double dans l'équipe");
+  }
+  // Modèle : identifiant simple (jamais une option de CLI) ; vide = modèle par défaut.
+  if (typeof model !== "string" || (model !== "" && !MODEL_ID_PATTERN.test(model))) {
+    return refuse("modèle invalide");
+  }
+  return {
+    ok: true,
+    command: {
+      kind: "decideCeo",
+      request: { requestId, task: { id: taskId, title, description }, team: members, model },
+    },
+  };
+}
+
 /** Valide strictement un message brut reçu de l'app (non fiable) et le traduit en commande applicative. */
 export function parseAppCommand(raw: string): ParseResult {
   let data: unknown;
@@ -114,6 +192,8 @@ export function parseAppCommand(raw: string): ParseResult {
       };
     case "projects.list":
       return { ok: true, command: { kind: "listProjects" } };
+    case "ceo.decide":
+      return parseCeoDecide(data);
     case "task.assign": {
       // Validation de forme uniquement : le confinement de workingDirectory à la racine
       // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).

@@ -48,6 +48,13 @@ function setup(
         return listing;
       },
     },
+    decideCeo: {
+      execute: (request) => {
+        calls.push(["decideCeo", request]);
+        return Promise.resolve();
+      },
+      reject: (requestId, taskId, message) => calls.push(["rejectCeo", requestId, taskId, message]),
+    },
   });
   const dispatch = (command: ParsedCommand) =>
     dispatcher.dispatch({ ok: true, command }, (event) => replies.push(event));
@@ -149,5 +156,30 @@ describe("CommandDispatcher", () => {
       },
     ]);
     expect(calls).toEqual([]);
+  });
+
+  it("aiguille ceo.decide vers DecideCeo sans répondre à l'émetteur", () => {
+    const { calls, replies, dispatch } = setup();
+    const request = {
+      requestId: "r1",
+      task: { id: "t1", title: "T", description: "" },
+      team: [],
+      model: "",
+    };
+    dispatch({ kind: "decideCeo", request });
+    expect(calls).toEqual([["decideCeo", request]]);
+    expect(replies).toEqual([]);
+  });
+
+  it("refuse une demande de décision mal formée via DecideCeo.reject", () => {
+    const { calls, replies, dispatch } = setup();
+    dispatch({
+      kind: "decideCeoInvalid",
+      requestId: "r1",
+      taskId: "t1",
+      message: "équipe trop grande",
+    });
+    expect(calls).toEqual([["rejectCeo", "r1", "t1", "équipe trop grande"]]);
+    expect(replies).toEqual([]);
   });
 });

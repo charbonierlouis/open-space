@@ -69,6 +69,23 @@ export interface TaskAttempt {
 /** Statut d'une tâche : celui du noyau partagé, réexporté pour les couches du contexte. */
 export type { TaskStatus };
 
+/** Qui a choisi l'agent d'une tâche confiée depuis le bureau du CEO. */
+export type CeoDecisionSource = "ceo" | "user";
+
+/**
+ * Trace de la décision du CEO (#88) qui a confié la tâche à `agentId` : la justification affichée
+ * dans le détail, la consigne reformulée éventuelle (`null` : la description d'origine est
+ * conservée) et l'instant de la décision. Posée par `delegateCeoTask`, jamais modifiée ensuite.
+ */
+export interface TaskCeoDecision {
+  readonly agentId: Id;
+  readonly reason: string;
+  readonly reformulatedPrompt: string | null;
+  /** Qui a choisi l'agent : le CEO, ou l'utilisateur à la place de sa proposition. */
+  readonly source: CeoDecisionSource;
+  readonly decidedAt: number;
+}
+
 export type Task = Readonly<SharedTask> &
   Timestamps & {
     readonly resultTruncated: boolean;
@@ -89,6 +106,8 @@ export type Task = Readonly<SharedTask> &
      */
     readonly reviewedResult: string | null;
     readonly reviewedResultTruncated: boolean;
+    /** Décision du CEO qui a confié la tâche à son agent ; `null` si elle n'est pas passée par lui. */
+    readonly ceoDecision: TaskCeoDecision | null;
   };
 
 /** La tâche telle que l'utilisateur la voit : sans la tentative, détail interne de la répartition. */
@@ -208,6 +227,7 @@ export function createTask(
     feedback: null,
     reviewedResult: null,
     reviewedResultTruncated: false,
+    ceoDecision: null,
     createdAt: now,
     updatedAt: now,
   });

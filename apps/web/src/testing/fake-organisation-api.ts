@@ -1,6 +1,7 @@
 import { toTaskView } from "./to-task-view";
 import type {
   AgentRevisionRequest,
+  CeoAssignmentRequest,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
@@ -8,6 +9,8 @@ import type {
   TaskCreationRequest,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
+import { delegateCeoTask } from "@/features/organisation/domain/ceo-decision";
+import { buildCeoTeam, type CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import {
   approveTask,
@@ -390,6 +393,21 @@ export class FakeOrganisationApi implements OrganisationApi {
       });
     }
     return this.replaceTask(taskId, (task) => applyTaskAssignment(task, agent, 1));
+  }
+
+  async assignTaskFromCeo(
+    taskId: string,
+    request: CeoAssignmentRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    if (this.taskFailure) return err(this.taskFailure);
+    return this.replaceTask(taskId, (task) =>
+      delegateCeoTask(task, this.agents, { kind: "assign", ...request }, 1),
+    );
+  }
+
+  async listCeoTeam(): Promise<Result<readonly CeoTeamMember[], OrganisationApiFailure>> {
+    if (this.readFailure) return err(this.readFailure);
+    return ok(buildCeoTeam(this.agents, this.offices, this.tasks, 1));
   }
 
   async unassignTask(taskId: string): Promise<Result<TaskView, OrganisationApiFailure>> {

@@ -24,6 +24,13 @@ export interface Company {
   readonly ownerUserId: string | null;
   /** Vrai si l'entreprise est née du rattachement des données d'avant les comptes. */
   readonly claimedLegacy: boolean;
+  /**
+   * Réglage « Laisser le CEO confier directement » (#88) : quand il est actif, le navigateur applique
+   * la décision du CEO sans demander confirmation à l'utilisateur. Désactivé par défaut. Le serveur
+   * ne fait que le stocker : la confirmation est une étape de l'interface, la décision reste
+   * validée par `delegateCeoTask` dans les deux cas.
+   */
+  readonly ceoAutoAssign: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -54,6 +61,7 @@ export function createCompany(
     name: name.value,
     ownerUserId: owner.value,
     claimedLegacy: false,
+    ceoAutoAssign: false,
     createdAt: now,
     updatedAt: now,
   });
@@ -66,6 +74,7 @@ export function createLegacyCompany({ id, now }: Creation): Company {
     name: DEFAULT_COMPANY_NAME,
     ownerUserId: null,
     claimedLegacy: false,
+    ceoAutoAssign: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -93,6 +102,35 @@ export function renameCompany(
   const name = companyName(rawName);
   if (!name.ok) return name;
   return ok({ ...company, name: name.value, updatedAt: now });
+}
+
+/** Modification d'une entreprise : au moins un champ. */
+export interface CompanyChanges {
+  readonly name?: string;
+  readonly ceoAutoAssign?: boolean;
+}
+
+/** Renomme et/ou règle l'entreprise, tout ou rien (un nom invalide n'applique pas le réglage). */
+export function updateCompany(
+  company: Company,
+  changes: CompanyChanges,
+  now: number,
+): Result<Company, OrganisationError> {
+  if (changes.name === undefined && changes.ceoAutoAssign === undefined) {
+    return invalid("name", "Au moins un champ à modifier est requis.");
+  }
+  let name = company.name;
+  if (changes.name !== undefined) {
+    const checked = companyName(changes.name);
+    if (!checked.ok) return checked;
+    name = checked.value;
+  }
+  return ok({
+    ...company,
+    name,
+    ceoAutoAssign: changes.ceoAutoAssign ?? company.ceoAutoAssign,
+    updatedAt: now,
+  });
 }
 
 /**

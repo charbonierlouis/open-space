@@ -41,6 +41,7 @@ describe("GET /api/company", () => {
         id: expect.any(String),
         name: "Mon entreprise",
         claimedLegacy: false,
+        ceoAutoAssign: false,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
@@ -116,7 +117,7 @@ describe("PATCH /api/company", () => {
   it("renomme l'entreprise courante (même à la première connexion)", async () => {
     const world = createHttpWorld();
     world.currentUser.signIn("user-a");
-    const response = await handlers.renameCompany(call("PATCH", { name: "  Acme " }), world.deps);
+    const response = await handlers.updateCompany(call("PATCH", { name: "  Acme " }), world.deps);
     expect(response.status).toBe(200);
     expect((await json(response)).company).toMatchObject({ name: "Acme" });
     const read = await json(await handlers.getCompany(call("GET"), world.deps));
@@ -124,20 +125,58 @@ describe("PATCH /api/company", () => {
     expect(read.outcome).toBe("existing");
   });
 
+  it("« Laisser le CEO confier directement » : désactivé par défaut, modifiable, relu ensuite (#88)", async () => {
+    const world = createHttpWorld();
+    world.currentUser.signIn("user-a");
+    const first = await json(await handlers.getCompany(call("GET"), world.deps));
+    expect(first.company.ceoAutoAssign).toBe(false);
+    const enabled = await handlers.updateCompany(
+      call("PATCH", { ceoAutoAssign: true }),
+      world.deps,
+    );
+    expect(enabled.status).toBe(200);
+    expect((await json(enabled)).company).toMatchObject({
+      ceoAutoAssign: true,
+      name: "Mon entreprise",
+    });
+    const read = await json(await handlers.getCompany(call("GET"), world.deps));
+    expect(read.company.ceoAutoAssign).toBe(true);
+    const both = await handlers.updateCompany(
+      call("PATCH", { name: "Acme", ceoAutoAssign: false }),
+      world.deps,
+    );
+    expect((await json(both)).company).toMatchObject({ name: "Acme", ceoAutoAssign: false });
+  });
+
+  it("le réglage d'un utilisateur n'affecte jamais l'entreprise d'un autre", async () => {
+    const world = createHttpWorld();
+    world.currentUser.signIn("user-a");
+    await handlers.updateCompany(call("PATCH", { ceoAutoAssign: true }), world.deps);
+    world.currentUser.signIn("user-b");
+    const b = await json(await handlers.getCompany(call("GET"), world.deps));
+    expect(b.company.ceoAutoAssign).toBe(false);
+  });
+
   it("sans session : 401", async () => {
     const world = createHttpWorld();
     world.currentUser.signOut();
-    const response = await handlers.renameCompany(call("PATCH", { name: "X" }), world.deps);
+    const response = await handlers.updateCompany(call("PATCH", { name: "X" }), world.deps);
     expect(response.status).toBe(401);
   });
 
   it("nom invalide : 422 avec le champ ; forme invalide : 400", async () => {
     const world = createHttpWorld();
-    const tooShort = await handlers.renameCompany(call("PATCH", { name: "  " }), world.deps);
+    const tooShort = await handlers.updateCompany(call("PATCH", { name: "  " }), world.deps);
     expect(tooShort.status).toBe(422);
     expect((await json(tooShort)).error).toMatchObject({ code: "invalid", field: "name" });
-    for (const body of [{}, { name: 3 }, { name: "X", ownerUserId: "user-b" }]) {
-      const response = await handlers.renameCompany(call("PATCH", body), world.deps);
+    for (const body of [
+      {},
+      { name: 3 },
+      { ceoAutoAssign: "oui" },
+      { ceoAutoAssign: 1 },
+      { name: "X", ownerUserId: "user-b" },
+    ]) {
+      const response = await handlers.updateCompany(call("PATCH", body), world.deps);
       expect(response.status, JSON.stringify(body)).toBe(400);
     }
   });
@@ -145,9 +184,9 @@ describe("PATCH /api/company", () => {
   it("ne peut jamais viser l'entreprise d'un autre : chacun ne renomme que la sienne", async () => {
     const world = createHttpWorld();
     world.currentUser.signIn("user-a");
-    await handlers.renameCompany(call("PATCH", { name: "Entreprise A" }), world.deps);
+    await handlers.updateCompany(call("PATCH", { name: "Entreprise A" }), world.deps);
     world.currentUser.signIn("user-b");
-    await handlers.renameCompany(call("PATCH", { name: "Entreprise B" }), world.deps);
+    await handlers.updateCompany(call("PATCH", { name: "Entreprise B" }), world.deps);
     world.currentUser.signIn("user-a");
     const a = await json(await handlers.getCompany(call("GET"), world.deps));
     world.currentUser.signIn("user-b");

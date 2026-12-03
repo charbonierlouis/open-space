@@ -31,10 +31,12 @@ export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
   { route: "PATCH /api/tasks/:id", handler: "updateTask" },
   { route: "DELETE /api/tasks/:id", handler: "deleteTask" },
   { route: "POST /api/tasks/:id/transitions", handler: "transitionTask" },
+  { route: "POST /api/tasks/:id/ceo-assignment", handler: "assignTaskFromCeo" },
+  { route: "GET /api/ceo/team", handler: "getCeoTeam" },
   { route: "POST /api/tasks/dispatch", handler: "dispatchTasks" },
   { route: "POST /api/tasks/reconcile", handler: "reconcileTasks" },
   { route: "GET /api/activity", handler: "listActivity" },
   { route: "POST /api/bridge-events", handler: "relayBridgeEvent" },
   { route: "GET /api/company", handler: "getCompany" },
-  { route: "PATCH /api/company", handler: "renameCompany" },
+  { route: "PATCH /api/company", handler: "updateCompany" },
 ];

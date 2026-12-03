@@ -745,6 +745,7 @@ const taskDto = {
   feedback: "Plus court.",
   reviewedResult: "avant",
   reviewedResultTruncated: true,
+  ceoDecision: null,
   createdAt: 10,
   updatedAt: 20,
   extra: "ignoré",
@@ -763,6 +764,7 @@ const taskEntity = {
   feedback: "Plus court.",
   reviewedResult: "avant",
   reviewedResultTruncated: true,
+  ceoDecision: null,
   createdAt: 10,
   updatedAt: 20,
 };
@@ -814,8 +816,32 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
     expect(result.ok && result.value.tasks.map((task) => task.failure)).toEqual(failures);
   });
 
+  it("lit la décision du CEO d'une tâche (consigne reformulée absente = null)", async () => {
+    const ceoDecision = {
+      agentId: agentDto.id,
+      reason: "Elle connaît le front.",
+      reformulatedPrompt: "Corrige.",
+      source: "ceo",
+      decidedAt: 7,
+    };
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        tasks: [{ ...taskDto, ceoDecision }],
+        nextOffset: null,
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(result.ok && result.value.tasks[0]?.ceoDecision).toEqual(ceoDecision);
+  });
+
   it.each([
     ["statut inconnu", { ...taskDto, status: "bizarre" }],
+    ["décision du CEO absente", { ...taskDto, ceoDecision: undefined }],
+    ["décision du CEO malformée", { ...taskDto, ceoDecision: { agentId: 3 } }],
+    [
+      "décision du CEO sans justification",
+      { ...taskDto, ceoDecision: { agentId: "a", reformulatedPrompt: null, decidedAt: 1 } },
+    ],
     ["retour absent", { ...taskDto, feedback: undefined }],
     ["résultat relu absent", { ...taskDto, reviewedResult: undefined }],
     ["résultat relu d'un mauvais type", { ...taskDto, reviewedResult: 3 }],
@@ -1052,5 +1078,117 @@ describe("HttpOrganisationApi : type du bureau et de l'agent (#87)", () => {
       const { fetchFn } = fakeFetch(() => json(200, { agents: [{ ...agentDto, kind }] }));
       expect(await new HttpOrganisationApi(fetchFn).listAgents()).toEqual(unavailable);
     }
+  });
+});
+
+describe("HttpOrganisationApi — répartition par le CEO (#88)", () => {
+  const request = { agentId: agentDto.id, reason: "Elle fait le front." };
+  const ceoDecision = {
+    agentId: agentDto.id,
+    reason: "Elle fait le front.",
+    reformulatedPrompt: "Corrige.",
+    source: "ceo",
+    decidedAt: 9,
+  };
+
+  it("confie une tâche : POST /api/tasks/:id/ceo-assignment avec la décision, renvoie la tâche", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: { ...taskDto, ceoDecision } }));
+    const result = await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, {
+      ...request,
+      reformulatedPrompt: "Corrige.",
+    });
+    expect(calls[0]?.url).toBe(`/api/tasks/${TASK}/ceo-assignment`);
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(bodyOf(calls[0])).toEqual({ ...request, reformulatedPrompt: "Corrige." });
+    expect(result).toMatchObject({ ok: true, value: { id: TASK, ceoDecision } });
+  });
+
+  it("envoie la source quand elle est donnée (choix de l'utilisateur), sinon la clé est absente", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: taskDto }));
+    await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, { ...request, source: "user" });
+    expect(bodyOf(calls[0])).toEqual({ ...request, source: "user" });
+  });
+
+  it("lit la source de la décision ; une source inconnue ou absente rend la tâche illisible", async () => {
+    const withSource = fakeFetch(() =>
+      json(200, {
+        tasks: [{ ...taskDto, ceoDecision: { ...ceoDecision, source: "user" } }],
+        nextOffset: null,
+      }),
+    );
+    const read = await new HttpOrganisationApi(withSource.fetchFn).listTasks();
+    expect(read.ok && read.value.tasks[0]?.ceoDecision?.source).toBe("user");
+    for (const source of ["robot", undefined]) {
+      const bad = fakeFetch(() =>
+        json(200, {
+          tasks: [{ ...taskDto, ceoDecision: { ...ceoDecision, source } }],
+          nextOffset: null,
+        }),
+      );
+      expect(await new HttpOrganisationApi(bad.fetchFn).listTasks()).toEqual(unavailable);
+    }
+  });
+
+  it("sans consigne reformulée, la clé n'est pas envoyée", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { task: taskDto }));
+    await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, request);
+    expect(bodyOf(calls[0])).toEqual(request);
+  });
+
+  it("rend le refus de l'API (409 task_not_with_ceo) avec son message", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(409, { error: { code: "task_not_with_ceo", message: "Pas au CEO." } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).assignTaskFromCeo(TASK, request)).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "task_not_with_ceo", message: "Pas au CEO." },
+    });
+  });
+
+  it("réponse sans tâche, 5xx ou panne réseau : indisponible", async () => {
+    const empty = fakeFetch(() => json(200, {}));
+    expect(await new HttpOrganisationApi(empty.fetchFn).assignTaskFromCeo(TASK, request)).toEqual(
+      unavailable,
+    );
+    const server = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(server.fetchFn).assignTaskFromCeo(TASK, request)).toEqual(
+      unavailable,
+    );
+  });
+
+  const member = {
+    agentId: agentDto.id,
+    name: "Camille",
+    role: "Dev front",
+    officeId: officeDto.id,
+    officeName: "Studio Web",
+    project: "site",
+    busy: false,
+    extra: "ignoré",
+  };
+  const { extra: _extra, ...memberEntity } = member;
+  void _extra;
+
+  it("lit l'équipe : GET /api/ceo/team sans cache", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { team: [member] }));
+    const result = await new HttpOrganisationApi(fetchFn).listCeoTeam();
+    expect(calls[0]?.url).toBe("/api/ceo/team");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(result).toEqual({ ok: true, value: [memberEntity] });
+  });
+
+  it("équipe vide acceptée", async () => {
+    const { fetchFn } = fakeFetch(() => json(200, { team: [] }));
+    expect(await new HttpOrganisationApi(fetchFn).listCeoTeam()).toEqual({ ok: true, value: [] });
+  });
+
+  it.each([
+    ["sans liste", {}],
+    ["busy absent", { team: [{ ...member, busy: undefined }] }],
+    ["nom d'un mauvais type", { team: [{ ...member, name: 3 }] }],
+    ["agent en double", { team: [member, member] }],
+  ])("équipe mal formée (%s) : indisponible", async (_name, body) => {
+    const { fetchFn } = fakeFetch(() => json(200, body));
+    expect(await new HttpOrganisationApi(fetchFn).listCeoTeam()).toEqual(unavailable);
   });
 });

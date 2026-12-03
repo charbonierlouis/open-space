@@ -1,5 +1,7 @@
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { AssignTask } from "../../application/assign-task";
+import { AssignTaskFromCeo } from "../../application/assign-task-from-ceo";
+import { ListCeoTeam } from "../../application/list-ceo-team";
 import { ChangeTaskStatus } from "../../application/change-task-status";
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
 import { CloseOffice } from "../../application/close-office";
@@ -28,11 +30,11 @@ import type {
   OrganisationStore,
   OrganisationUnitOfWork,
 } from "../../application/ports";
-import { RenameCompany } from "../../application/rename-company";
 import { ResolveCompany, type ResolveCompanyPolicy } from "../../application/resolve-company";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { ReviseAgent } from "../../application/revise-agent";
 import { ReviseTask } from "../../application/revise-task";
+import { UpdateCompany } from "../../application/update-company";
 import { UpdateAgent } from "../../application/update-agent";
 import { UpdateOffice } from "../../application/update-office";
 import { UpdateTask } from "../../application/update-task";
@@ -66,7 +68,7 @@ export interface OrganisationHttpDeps {
   /** Valeurs secrètes de l'environnement, masquées des journaux (voir `redact.ts`). */
   readonly secrets: readonly string[];
   readonly resolveCompany: ResolveCompany;
-  readonly renameCompany: RenameCompany;
+  readonly updateCompany: UpdateCompany;
   /** Cas d'usage liés à l'entreprise : tout ce qu'ils lisent ou écrivent lui appartient. */
   forCompany(companyId: Id): OrganisationUseCases;
 }
@@ -92,6 +94,10 @@ export interface OrganisationUseCases {
   readonly getTask: GetTask;
   readonly updateTask: UpdateTask;
   readonly assignTask: AssignTask;
+  /** Applique la décision du CEO : change le bureau de la tâche (`POST /api/tasks/:id/ceo-assignment`). */
+  readonly assignTaskFromCeo: AssignTaskFromCeo;
+  /** Équipe parmi laquelle le CEO choisit (`GET /api/ceo/team`). */
+  readonly listCeoTeam: ListCeoTeam;
   /** Modification + affectation d'une tâche dans une seule transaction (`PATCH /api/tasks/:id`). */
   readonly reviseTask: ReviseTask;
   readonly changeTaskStatus: ChangeTaskStatus;
@@ -120,7 +126,7 @@ export function createOrganisationHttpDeps(
     rateLimits: options.rateLimits ?? RATE_LIMITS,
     secrets: options.secrets ?? [],
     resolveCompany: new ResolveCompany(companies, ids, clock, policy),
-    renameCompany: new RenameCompany(companies, clock),
+    updateCompany: new UpdateCompany(companies, clock),
     forCompany: (companyId) => createUseCases(store.forCompany(companyId), ids, clock),
   };
 }
@@ -149,6 +155,8 @@ function createUseCases(
     getTask: new GetTask(uow),
     updateTask: new UpdateTask(uow, ids, clock),
     assignTask: new AssignTask(uow, ids, clock),
+    assignTaskFromCeo: new AssignTaskFromCeo(uow, ids, clock),
+    listCeoTeam: new ListCeoTeam(uow, clock),
     reviseTask: new ReviseTask(uow, ids, clock),
     changeTaskStatus: new ChangeTaskStatus(uow, ids, clock),
     deleteTask: new DeleteTask(uow, ids, clock),
