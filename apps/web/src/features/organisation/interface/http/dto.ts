@@ -1,5 +1,6 @@
 import type { AppCommand } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
+import type { CeoTeamMember } from "../../domain/ceo-team";
 import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
 import type { TaskAssignment } from "../../domain/dispatch";
@@ -68,6 +69,20 @@ export const taskDto = (task: Task) => ({
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });
+
+/** Forme exacte attendue par le bridge : `ceo.decide.team` (vérifiée à la compilation). */
+type CeoTeamWire = Extract<AppCommand, { type: "ceo.decide" }>["team"];
+
+export const ceoTeamDto = (team: readonly CeoTeamMember[]): CeoTeamWire =>
+  team.map((member) => ({
+    agentId: member.agentId,
+    name: member.name,
+    role: member.role,
+    officeId: member.officeId,
+    officeName: member.officeName,
+    project: member.project,
+    busy: member.busy,
+  }));
 
 export const activityDto = (entry: ActivityEntry) => ({
   id: entry.id,

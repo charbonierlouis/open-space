@@ -1,4 +1,5 @@
 import type {
+  CeoAssignmentRequest,
   AgentRevisionRequest,
   HireAgentRequest,
   OrganisationApi,
@@ -8,6 +9,7 @@ import type {
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import type { AliveSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
@@ -138,6 +140,14 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   assignTask(taskId: string, agentId: string): Promise<Reply<TaskView>> {
     return this.taskCall("assignTask", taskId, agentId);
+  }
+
+  assignTaskFromCeo(taskId: string, request: CeoAssignmentRequest): Promise<Reply<TaskView>> {
+    return this.taskCall("assignTaskFromCeo", taskId, request);
+  }
+
+  listCeoTeam(): Promise<Reply<readonly CeoTeamMember[]>> {
+    return Promise.resolve(ok([]));
   }
 
   unassignTask(taskId: string): Promise<Reply<TaskView>> {

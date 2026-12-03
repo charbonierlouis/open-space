@@ -102,6 +102,15 @@ export const taskTransitionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("reset") }),
   z.strictObject({ action: z.literal("retry") }),
 ]);
+/**
+ * Décision du CEO acceptée (#88) : seul `assign` existe côté serveur (une suggestion d'embauche
+ * n'affecte rien). Longueurs et existence de l'agent : règles du domaine.
+ */
+export const ceoAssignmentSchema = z.strictObject({
+  agentId: id,
+  reason: z.string(),
+  reformulatedPrompt: z.string().optional(),
+});
 export const tasksQuerySchema = z.strictObject({
   officeId: id.optional(),
   agentId: id.optional(),

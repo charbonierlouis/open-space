@@ -2218,6 +2218,36 @@ reformulatedPrompt? }` | `hire { suggestedRole, reason }` (personne ne convient 
   fausser la proposition, bornée à l'équipe ou à une embauche, et confirmée par l'utilisateur.
 - **Version** : v6 bien que l'ajout soit pur : l'app v6 dépend de `ceo.decide`, un bridge v5 est
   refusé proprement (`protocol_mismatch`).
+- **Côté serveur (web, `features/organisation`)** :
+  - _Domaine_ : `validateCeoDecision` (objet-valeur : justification 1 à 500 caractères ; `assign` :
+    agent de l'entreprise, ni le CEO, ni sans bureau ; `hire` : rôle 1 à 80 ; textes rognés,
+    consigne vide retirée) et `delegateCeoTask(task, agents, decision, now)` : la tâche **change de
+    bureau** (celui de l'agent), lui est attribuée, reste `todo` (la répartition la réserve ensuite
+    comme toute tâche), et garde la trace `Task.ceoDecision = { agentId, reason, reformulatedPrompt,
+decidedAt }`. La description de l'utilisateur n'est jamais écrasée : une consigne reformulée la
+    **remplace seulement dans le prompt** de l'agent (`taskPrompt`). Refus : `task_not_with_ceo`
+    (409, la tâche n'est pas confiée au CEO), `task_not_editable` (409, plus en attente),
+    `unknown_reference` / `invalid` / `agent_not_in_office` (422, agent inconnu, CEO, sans bureau).
+    **Idempotente** : rejouer la décision sur une tâche déjà confiée au même agent la renvoie telle
+    quelle (sans écriture ni journal), quel que soit son avancement ; un autre agent est refusé
+    (`task_not_with_ceo`). `buildCeoTeam` compose l'équipe (`CeoTeamMember`, sans le CEO ni les
+    agents sans bureau, textes bornés, 100 agents au plus ; `busy` = tâche en cours, qui tourne
+    ailleurs ou réservée).
+  - _Cas d'usage_ : `AssignTaskFromCeo` (verrous : bureau du CEO, bureau puis agent cibles, tâche ;
+    journal `task.delegated`) et `ListCeoTeam`.
+  - _API_ : `POST /api/tasks/{id}/ceo-assignment` `{ agentId, reason, reformulatedPrompt? }` → 200
+    `{ task }` ; `GET /api/ceo/team` → 200 `{ team: CeoTeamMember[] }`. Les deux sont dans la matrice
+    d'isolation (404 pour l'entreprise d'un autre, 401 sans session), limitées en classe `standard`.
+    `taskDto` expose `ceoDecision` (ou `null`), visible dans le détail de la tâche.
+  - _Réglage d'entreprise_ « Laisser le CEO confier directement » : `Company.ceoAutoAssign`
+    (désactivé par défaut), lu dans `GET /api/company` et modifié par `PATCH /api/company
+{ ceoAutoAssign }` (seul ou avec `name`, tout ou rien ; cas d'usage `UpdateCompany`). Le serveur
+    ne fait que le stocker : c'est le navigateur qui saute la confirmation ; `delegateCeoTask`
+    valide la décision dans les deux cas.
+  - _Migration 0009_ : `companies.ceo_auto_assign boolean NOT NULL DEFAULT false` et
+    `tasks.ceo_decision jsonb` (nul) : sans effet sur les données existantes.
+  - _Navigateur_ : `OrganisationApi.assignTaskFromCeo` et `listCeoTeam`, `CompanyApi.setCeoAutoAssign`
+    (`CompanyView.ceoAutoAssign`).
 - **Tests du shared kernel** : `pnpm --filter @open-space/shared test` lance `tsc --noEmit` sur les
   tests de types (`*.typetest.ts`, `Expect<Equal<…>>` et `@ts-expect-error`) : `shared` n'a ni
   fonction ni dépendance de test.

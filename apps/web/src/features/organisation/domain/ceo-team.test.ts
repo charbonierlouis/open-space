@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CEO_BRIEF_FIELD_LENGTH, MAX_CEO_TEAM_SIZE } from "@open-space/shared/domain";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { DISPATCH_LEASE_MS } from "./task";
-import { buildCeoTeam } from "./ceo-team";
+import { MAX_CEO_BRIEF_FIELD_LENGTH, MAX_CEO_TEAM_SIZE, buildCeoTeam } from "./ceo-team";
 
 const NOW = 100_000;
 const web = officeFixture({ id: "web", name: "Studio Web", workingDirectory: "site" });

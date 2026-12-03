@@ -7,6 +7,7 @@ import type {
 } from "@open-space/shared/domain";
 import type {
   AgentRevisionRequest,
+  CeoAssignmentRequest,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
@@ -15,6 +16,7 @@ import type {
   TaskStatusChange,
 } from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
+import type { CeoTeamMember } from "../domain/ceo-team";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import { RECRUITMENT_CATEGORIES, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { TaskAssignment } from "../domain/dispatch";
@@ -192,6 +194,16 @@ function toFailure(raw: unknown): TaskFailure | undefined {
     return isNumber(raw.since) ? { kind, message, since: raw.since } : undefined;
   }
   return undefined;
+}
+
+/** Membre de l'équipe du CEO (#88) ; `null` si un champ manque ou est invalide. */
+function toCeoTeamMember(raw: unknown): CeoTeamMember | null {
+  if (!isObject(raw)) return null;
+  const { agentId, name, role, officeId, officeName, project, busy } = raw;
+  if (!isString(agentId) || !isString(name) || !isString(role)) return null;
+  if (!isString(officeId) || !isString(officeName) || !isString(project)) return null;
+  if (typeof busy !== "boolean") return null;
+  return { agentId, name, role, officeId, officeName, project, busy };
 }
 
 /** Décision du CEO d'une tâche (#88) ; `undefined` si la forme est invalide. */
@@ -463,6 +475,29 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   assignTask(taskId: Id, agentId: Id): Promise<Result<TaskView, OrganisationApiFailure>> {
     return this.sendTask("PATCH", taskPath(taskId), { agentId }, "l'affectation a été refusée");
+  }
+
+  assignTaskFromCeo(
+    taskId: Id,
+    request: CeoAssignmentRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    const { agentId, reason, reformulatedPrompt } = request;
+    return this.sendTask(
+      "POST",
+      `${taskPath(taskId)}/ceo-assignment`,
+      { agentId, reason, ...(reformulatedPrompt === undefined ? {} : { reformulatedPrompt }) },
+      "la décision du CEO a été refusée",
+    );
+  }
+
+  async listCeoTeam(): Promise<Result<readonly CeoTeamMember[], OrganisationApiFailure>> {
+    const body = await this.read("/api/ceo/team");
+    const raw = isObject(body) && Array.isArray(body.team) ? (body.team as unknown[]) : null;
+    const converted = raw?.map(toCeoTeamMember) ?? null;
+    if (!converted || !converted.every((member) => member !== null)) return err(UNAVAILABLE);
+    const team = converted;
+    const distinct = new Set(team.map((member) => member.agentId)).size === team.length;
+    return distinct ? ok(team) : err(UNAVAILABLE);
   }
 
   unassignTask(taskId: Id): Promise<Result<TaskView, OrganisationApiFailure>> {
