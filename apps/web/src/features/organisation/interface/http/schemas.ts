@@ -110,6 +110,8 @@ export const ceoAssignmentSchema = z.strictObject({
   agentId: id,
   reason: z.string(),
   reformulatedPrompt: z.string().optional(),
+  /** Qui a choisi l'agent (défaut `ceo`) ; « user » refuse une consigne reformulée (domaine). */
+  source: z.enum(["ceo", "user"]).optional(),
 });
 export const tasksQuerySchema = z.strictObject({
   officeId: id.optional(),

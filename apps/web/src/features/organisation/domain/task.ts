@@ -69,6 +69,9 @@ export interface TaskAttempt {
 /** Statut d'une tâche : celui du noyau partagé, réexporté pour les couches du contexte. */
 export type { TaskStatus };
 
+/** Qui a choisi l'agent d'une tâche confiée depuis le bureau du CEO. */
+export type CeoDecisionSource = "ceo" | "user";
+
 /**
  * Trace de la décision du CEO (#88) qui a confié la tâche à `agentId` : la justification affichée
  * dans le détail, la consigne reformulée éventuelle (`null` : la description d'origine est
@@ -78,6 +81,8 @@ export interface TaskCeoDecision {
   readonly agentId: Id;
   readonly reason: string;
   readonly reformulatedPrompt: string | null;
+  /** Qui a choisi l'agent : le CEO, ou l'utilisateur à la place de sa proposition. */
+  readonly source: CeoDecisionSource;
   readonly decidedAt: number;
 }
 

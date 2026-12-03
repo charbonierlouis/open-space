@@ -1,7 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { CeoFailureKind, CeoRequestEntry } from "../application/ceo-delegation";
 import type { Agent } from "../domain/agent";
-import { isUserChoice } from "../domain/ceo-decision";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { Office } from "../domain/office";
 import type { TaskCeoDecision } from "../domain/task";
@@ -222,8 +221,13 @@ export interface DecisionTrace {
 /** La décision, telle que le détail de la tâche la garde (texte brut). */
 export function decisionTrace(decision: TaskCeoDecision, agentName: string | null): DecisionTrace {
   const who = agentName ?? "l'agent";
-  if (isUserChoice(decision.reason)) {
-    return { headline: `Confiée par vous à ${who}`, reason: null, prompt: null };
+  // La consigne reformulée pilote l'agent : elle est toujours montrée, quelle que soit la source.
+  if (decision.source === "user") {
+    return {
+      headline: `Confiée par vous à ${who}`,
+      reason: null,
+      prompt: decision.reformulatedPrompt,
+    };
   }
   return {
     headline: `Confiée par le CEO à ${who}`,

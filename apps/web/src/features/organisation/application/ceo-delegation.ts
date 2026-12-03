@@ -175,6 +175,7 @@ export class CeoDelegation {
     const result = await this.deps.api.assignTaskFromCeo(taskId, {
       agentId,
       reason: USER_CHOICE_REASON,
+      source: "user",
     });
     if (!result.ok) return err({ message: describe(result.error) });
     if (before) {

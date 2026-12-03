@@ -198,6 +198,7 @@ describe("taskPrompt après une décision du CEO", () => {
     agentId: "a1",
     reason: "Elle connaît le front.",
     reformulatedPrompt,
+    source: "ceo" as const,
     decidedAt: 5,
   });
 

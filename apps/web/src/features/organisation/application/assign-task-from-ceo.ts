@@ -1,6 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import { taskActivity } from "../domain/activity";
-import { delegateCeoTask, type CeoAssignDecision } from "../domain/ceo-decision";
+import { delegateCeoTask, type CeoAssignment } from "../domain/ceo-decision";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { Task } from "../domain/task";
@@ -20,7 +20,7 @@ export class AssignTaskFromCeo {
     private readonly clock: Clock,
   ) {}
 
-  execute(taskId: Id, decision: CeoAssignDecision): Promise<Result<Task, OrganisationError>> {
+  execute(taskId: Id, decision: CeoAssignment): Promise<Result<Task, OrganisationError>> {
     return this.uow.run(async (tx) => {
       const known = await tx.tasks.get(taskId);
       if (!known) return notFound("Tâche introuvable.");

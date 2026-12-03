@@ -8,22 +8,38 @@ import type { Agent } from "./agent";
 import { isCeoAgent } from "./ceo";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
-import type { Task } from "./task";
+import type { CeoDecisionSource, Task, TaskCeoDecision } from "./task";
 
 // Décision du CEO (#88) : objet-valeur validé côté serveur, puis « confier une tâche du CEO à un
 // agent ». Le texte vient du modèle (via le bridge et le navigateur) : non fiable, borné ici avec
 // les constantes du shared kernel, affiché en texte brut.
 
 /**
- * Justification enregistrée quand l'utilisateur choisit lui-même l'agent à la place du CEO : le
- * serveur n'a qu'un cas d'usage pour sortir une tâche du bureau du CEO (`delegateCeoTask`), la
- * trace le dit donc avec ce texte, que le détail de la tâche reconnaît (`isUserChoice`).
+ * Justification par défaut d'un choix manuel de l'utilisateur (`source: "user"`). Le texte ne
+ * décide de rien : c'est `Task.ceoDecision.source` qui dit qui a choisi (sauf pour les traces
+ * enregistrées avant ce champ, voir `readCeoDecisionSource`).
  */
 export const USER_CHOICE_REASON = "Choix de l'utilisateur, à la place de la proposition du CEO.";
 
-export const isUserChoice = (reason: string): boolean => reason === USER_CHOICE_REASON;
-
 export type CeoAssignDecision = Extract<CeoDecision, { kind: "assign" }>;
+
+/** Décision d'affectation et son auteur (`ceo` par défaut). */
+export type CeoAssignment = CeoAssignDecision & { readonly source?: CeoDecisionSource };
+
+/**
+ * Source d'une trace lue en base. Les traces d'avant le champ `source` sont « ceo », sauf le choix
+ * manuel d'alors : sa justification fixe et aucune consigne reformulée.
+ */
+export function readCeoDecisionSource(
+  stored: Pick<TaskCeoDecision, "reason" | "reformulatedPrompt"> & {
+    readonly source?: CeoDecisionSource;
+  },
+): CeoDecisionSource {
+  if (stored.source !== undefined) return stored.source;
+  return stored.reason === USER_CHOICE_REASON && stored.reformulatedPrompt === null
+    ? "user"
+    : "ceo";
+}
 
 type AgentRef = Pick<Agent, "id" | "kind" | "officeId">;
 
@@ -95,6 +111,8 @@ export function validateCeoDecision(
  * consigne reformulée (si le CEO en a produit une) la remplace seulement dans le prompt de l'agent
  * (`taskPrompt`).
  *
+ * Seul le CEO reformule : une consigne reformulée avec `source: "user"` est refusée (`invalid`).
+ *
  * Refus : tâche qui n'est pas confiée au CEO (`task_not_with_ceo`), tâche qui n'est plus en attente
  * (`task_not_editable`), décision invalide (`validateCeoDecision`).
  *
@@ -104,9 +122,16 @@ export function validateCeoDecision(
 export function delegateCeoTask(
   task: Task,
   agents: readonly Agent[],
-  decision: CeoAssignDecision,
+  decision: CeoAssignment,
   now: number,
 ): Result<Task, OrganisationError> {
+  const source = decision.source ?? "ceo";
+  if (source === "user" && (decision.reformulatedPrompt?.trim() ?? "") !== "") {
+    return invalid(
+      "reformulatedPrompt",
+      "Seul le CEO reformule la consigne : pas de reformulation pour un choix de l'utilisateur.",
+    );
+  }
   const checked = validateCeoDecision(decision, agents);
   if (!checked.ok) return checked;
   const valid = checked.value as CeoAssignDecision;
@@ -131,6 +156,7 @@ export function delegateCeoTask(
       agentId: agent.id,
       reason: valid.reason,
       reformulatedPrompt: valid.reformulatedPrompt ?? null,
+      source,
       decidedAt: now,
     },
     updatedAt: now,

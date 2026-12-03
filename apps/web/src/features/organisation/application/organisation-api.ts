@@ -7,7 +7,7 @@ import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
-import type { AliveSession, TaskDraft, TaskView } from "../domain/task";
+import type { AliveSession, CeoDecisionSource, TaskDraft, TaskView } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
@@ -59,6 +59,8 @@ export interface CeoAssignmentRequest {
   readonly agentId: Id;
   readonly reason: string;
   readonly reformulatedPrompt?: string;
+  /** Qui a choisi l'agent (`ceo` par défaut) ; « user » : pas de consigne reformulée. */
+  readonly source?: CeoDecisionSource;
 }
 
 /** Pourquoi un appel à l'API de l'Organisation a échoué, vu du navigateur. */

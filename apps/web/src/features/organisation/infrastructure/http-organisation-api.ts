@@ -209,10 +209,11 @@ function toCeoTeamMember(raw: unknown): CeoTeamMember | null {
 /** Décision du CEO d'une tâche (#88) ; `undefined` si la forme est invalide. */
 function toCeoDecision(raw: unknown): TaskCeoDecision | undefined {
   if (!isObject(raw)) return undefined;
-  const { agentId, reason, reformulatedPrompt, decidedAt } = raw;
+  const { agentId, reason, reformulatedPrompt, source, decidedAt } = raw;
   if (!isString(agentId) || !isString(reason) || !isNumber(decidedAt)) return undefined;
   if (reformulatedPrompt !== null && !isString(reformulatedPrompt)) return undefined;
-  return { agentId, reason, reformulatedPrompt, decidedAt };
+  if (source !== "ceo" && source !== "user") return undefined;
+  return { agentId, reason, reformulatedPrompt, source, decidedAt };
 }
 
 /** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
@@ -481,11 +482,16 @@ export class HttpOrganisationApi implements OrganisationApi {
     taskId: Id,
     request: CeoAssignmentRequest,
   ): Promise<Result<TaskView, OrganisationApiFailure>> {
-    const { agentId, reason, reformulatedPrompt } = request;
+    const { agentId, reason, reformulatedPrompt, source } = request;
     return this.sendTask(
       "POST",
       `${taskPath(taskId)}/ceo-assignment`,
-      { agentId, reason, ...(reformulatedPrompt === undefined ? {} : { reformulatedPrompt }) },
+      {
+        agentId,
+        reason,
+        ...(reformulatedPrompt === undefined ? {} : { reformulatedPrompt }),
+        ...(source === undefined ? {} : { source }),
+      },
       "la décision du CEO a été refusée",
     );
   }
