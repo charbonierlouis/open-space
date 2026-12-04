@@ -1,3 +1,4 @@
+import { ChangeAgentModelFromBrowser } from "../application/change-agent-model-from-browser";
 import { ChangeOfficeFromBrowser } from "../application/change-office-from-browser";
 import { CloseOfficeFromBrowser } from "../application/close-office-from-browser";
 import { DismissAgentFromBrowser } from "../application/dismiss-agent-from-browser";
@@ -25,5 +26,6 @@ export function composeOrganisationSession(): OrganisationSession {
     new ReviseAgentFromBrowser(api),
     new DismissAgentFromBrowser(api),
     new TaskCommandsFromBrowser(api),
+    new ChangeAgentModelFromBrowser(api),
   );
 }

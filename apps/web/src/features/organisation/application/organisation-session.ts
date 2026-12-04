@@ -16,6 +16,8 @@ import type {
   TaskCreationRequest,
   TaskStatusChange,
 } from "./organisation-api";
+import type { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
+import type { ModelChoice } from "../domain/model-choice";
 import type { AgentChangeFailure, ReviseAgentFromBrowser } from "./revise-agent-from-browser";
 import type { TaskChangeFailure, TaskCommandsFromBrowser } from "./task-commands-from-browser";
 
@@ -222,6 +224,7 @@ export class OrganisationSession {
     private readonly reviseAgentFromBrowser: ReviseAgentFromBrowser,
     private readonly dismissAgentFromBrowser: DismissAgentFromBrowser,
     private readonly taskCommands: TaskCommandsFromBrowser,
+    private readonly changeAgentModelFromBrowser: ChangeAgentModelFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -446,8 +449,12 @@ export class OrganisationSession {
    * refus `office_full` ou `unknown_reference` de l'API (état périmé) ou un échec « indisponible » (l'agent a pu être
    * recruté) relit la liste en silence.
    */
-  hireAgent(profileId: string, officeId: Id): Promise<Result<Agent, HireFromCatalogueFailure>> {
-    const start = () => this.performHire(profileId, officeId);
+  hireAgent(
+    profileId: string,
+    officeId: Id,
+    model?: ModelChoice,
+  ): Promise<Result<Agent, HireFromCatalogueFailure>> {
+    const start = () => this.performHire(profileId, officeId, model);
     // Démarre tout de suite quand rien n'est en cours ; sinon attend la fin du précédent.
     const run = this.hiringInFlight === 0 ? start() : this.hiring.then(start);
     this.hiringInFlight += 1;
@@ -483,6 +490,29 @@ export class OrganisationSession {
     const agent = revised.value;
     this.commitWrite((current) => withRevisedAgent(current, agent));
     return revised;
+  }
+
+  /**
+   * Change le modèle Claude d'un agent embauché (#125) ; il prend effet à la prochaine tâche. La version
+   * renvoyée par l'API remplace l'ancienne sans rechargement. Hors état « prêt » : `not_ready`, sans appel.
+   * Un refus qui révèle un état périmé (agent disparu) ou une panne (le changement a pu passer) relit la
+   * liste en silence ; `ceo_locked` ne change rien à l'état.
+   */
+  async changeAgentModel(
+    agentId: Id,
+    choice: ModelChoice,
+  ): Promise<Result<Agent, AgentChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const changed = await this.changeAgentModelFromBrowser.execute(agentId, choice);
+    if (!changed.ok) {
+      if (isStaleAgentChange(changed.error) && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return changed;
+    }
+    const agent = changed.value;
+    this.commitWrite((current) => withRevisedAgent(current, agent));
+    return changed;
   }
 
   /**
@@ -581,6 +611,7 @@ export class OrganisationSession {
   private async performHire(
     profileId: string,
     officeId: Id,
+    model: ModelChoice | undefined,
   ): Promise<Result<Agent, HireFromCatalogueFailure>> {
     const before = this.getState();
     if (before.status !== "ready") return err({ kind: "not_ready" });
@@ -598,6 +629,7 @@ export class OrganisationSession {
       profileId,
       office,
       agents: colleagues,
+      ...(model === undefined ? {} : { model }),
     });
     if (!hired.ok) {
       const { error } = hired;
