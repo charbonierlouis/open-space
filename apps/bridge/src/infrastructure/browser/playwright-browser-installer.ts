@@ -60,7 +60,7 @@ export class PlaywrightBrowserInstaller implements BrowserInstaller {
     return new Promise((resolve) => {
       this.run(
         nodePath,
-        [cliPath, "install", "chromium"],
+        [cliPath, "install", "--no-shell", "chromium"],
         {
           env: { ...(this.options.env ?? process.env), PLAYWRIGHT_BROWSERS_PATH: this.directory },
           signal,

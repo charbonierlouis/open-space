@@ -138,15 +138,20 @@ export class CommandDispatcher {
         return;
       case "stop":
         // Asynchrone (fermeture du processus) : l'état `stopped` est diffusé par les événements.
-        void this.deps.stopBrowser.execute(agentId).then((stopped) => {
-          if (!stopped) {
-            reply({
-              type: "error",
-              message: "browser.stop : aucun navigateur pour cet agent",
-              agentId,
-            });
-          }
-        });
+        void this.deps.stopBrowser
+          .execute(agentId)
+          .then((stopped) => {
+            if (!stopped) {
+              reply({
+                type: "error",
+                message: "browser.stop : aucun navigateur pour cet agent",
+                agentId,
+              });
+            }
+          })
+          .catch(() => {
+            reply({ type: "error", message: "browser.stop : la fermeture a échoué", agentId });
+          });
         return;
       case "takeover":
       case "resume":

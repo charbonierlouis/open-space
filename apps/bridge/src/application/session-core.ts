@@ -74,6 +74,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     publisher,
     desk,
     logger: deps.logger,
+    health: deps.tools.health,
   });
   const finish = new FinishSession(pool, desk, publisher, finishedLog, browserSessions);
   const requestPermission = new RequestPermission({ desk, publisher, clock, scheduler, ids });

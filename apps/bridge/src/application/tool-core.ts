@@ -44,7 +44,7 @@ export interface ToolCore {
 }
 
 /** Partie du cœur des outils dont dépend le cœur des sessions. */
-export type SessionToolsPort = Pick<ToolCore, "selectSessionTools" | "runtimeStatus">;
+export type SessionToolsPort = Pick<ToolCore, "selectSessionTools" | "runtimeStatus" | "health">;
 
 export function createToolCore(deps: ToolCoreDeps): ToolCore {
   const { fs, hasher, resolver, registry, credentials, consent, publisher, logger } = deps;

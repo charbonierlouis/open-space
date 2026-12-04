@@ -22,7 +22,7 @@ function formatRawEventLog(event: BridgeEvent): string | null {
     case "agent.status":
       return `[${event.agentId}] status ${event.activity}${event.detail ? ` ${short(event.detail)}` : ""}`;
     case "agent.tool_use":
-      return `[${event.agentId}] tool_use ${event.tool} ${summarizeToolInput(event.input)}`.trimEnd();
+      return `[${event.agentId}] tool_use ${event.tool} ${summarizeToolInput(event.input, event.tool)}`.trimEnd();
     case "agent.tool_result":
       return `[${event.agentId}] tool_result ${event.isError ? "erreur " : ""}${short(event.content)}`.trimEnd();
     case "agent.message":

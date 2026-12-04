@@ -81,6 +81,14 @@ export class BrowserSession {
     if (this.current === "active") this.currentUrl = url;
   }
 
+  /** Le navigateur a disparu sans qu'on l'ait demandé : retour à `idle`, relance possible. */
+  connectionLost(): boolean {
+    if (this.current !== "active") return false;
+    this.current = "idle";
+    this.currentUrl = undefined;
+    return true;
+  }
+
   /** « Arrêter » : `false` si déjà arrêtée ou close. L'état reste `stopped` jusqu'à la fin de la tâche. */
   stop(): boolean {
     if (this.isEnded || this.current === "stopped") return false;

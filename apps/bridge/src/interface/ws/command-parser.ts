@@ -64,6 +64,11 @@ function isAttemptId(value: unknown): value is string {
   return typeof value === "string" && ATTEMPT_ID_PATTERN.test(value);
 }
 
+/** Identifiant simple (lettres, chiffres, `_`, `-`, 64 au plus) : même motif que les tentatives. */
+function isIdentifier(value: unknown): value is string {
+  return isAttemptId(value);
+}
+
 function isCommandType(value: unknown): value is AppCommandType {
   return typeof value === "string" && (APP_COMMAND_TYPES as readonly string[]).includes(value);
 }
@@ -334,7 +339,7 @@ export function parseAppCommand(raw: string): ParseResult {
     case "browser.stop":
     case "browser.takeover":
     case "browser.resume": {
-      if (!isNonEmptyString(data.agentId)) {
+      if (!isIdentifier(data.agentId)) {
         return { ok: false, error: `${data.type} : agentId requis` };
       }
       const action = data.type.slice("browser.".length) as BrowserAction;

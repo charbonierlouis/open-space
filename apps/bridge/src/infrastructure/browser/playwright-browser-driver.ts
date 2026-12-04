@@ -84,6 +84,10 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
 }
 
 class PlaywrightPage implements BrowserPage {
+  private submissionAllowed = false;
+  private closing = false;
+  private readonly notices: string[] = [];
+
   constructor(
     private readonly browser: Browser,
     context: BrowserContext,
@@ -119,6 +123,26 @@ class PlaywrightPage implements BrowserPage {
     } catch {
       // Sans hôte lisible, rien à autoriser.
     }
+  }
+
+  allowNextSubmission(): void {
+    this.submissionAllowed = true;
+  }
+
+  async focus(ref: string): Promise<void> {
+    await this.page.getByRef(ref).focus();
+  }
+
+  onClosed(listener: () => void): void {
+    this.browser.on("disconnected", () => {
+      if (!this.closing) listener();
+    });
+  }
+
+  takeNotices(): string[] {
+    const notices = [...this.notices];
+    this.notices.length = 0;
+    return notices;
   }
 
   async inspect(ref: string): Promise<ElementFacts | undefined> {
@@ -158,6 +182,7 @@ class PlaywrightPage implements BrowserPage {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
     await this.browser.close();
   }
 }

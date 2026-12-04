@@ -80,6 +80,11 @@ export class RunBrowserTool {
 /** Une action du navigateur, de la classification à l'entrée finale du journal. */
 class BrowserAction {
   private readonly actionId: string;
+  /** Identifiant de l'appel pour la demande d'accord : unique par agent, tâche et action. */
+  private readonly toolUseId: string;
+  /** Un envoi de formulaire a été approuvé : il est ouvert pour la seule action qui suit. */
+  private submissionApproved = false;
+  private page: BrowserPage | undefined;
   private target: string | undefined;
   private sensitive: BrowserSensitiveReason | undefined;
   private requestId: string | undefined;
@@ -101,6 +106,10 @@ class BrowserAction {
     private readonly signal: AbortSignal,
   ) {
     this.actionId = runtime.browser.nextActionId();
+    // Écart assumé avec la conception (corrélation avec le `tool_use` du SDK via PreToolUse) : le
+    // serveur MCP ne reçoit pas l'identifiant du bloc `tool_use`, on forge donc un identifiant
+    // propre au bridge, unique entre agents et tâches (`act-N` seul se répétait d'un agent à l'autre).
+    this.toolUseId = `browser-${runtime.browser.agentId}-${runtime.browser.taskId}-${this.actionId}`;
     if (call.tool === "navigate") this.destination = displayableUrl(call.url);
   }
 
@@ -113,6 +122,7 @@ class BrowserAction {
         this.record("failed", launched.message);
         return { ok: false, message: launched.message };
       }
+      this.page = launched.page;
       return await this.perform(launched.page);
     } catch (err) {
       return this.failed(err);
@@ -144,7 +154,18 @@ class BrowserAction {
       const refused = await this.askUser(page, reason, facts);
       if (refused) return refused;
     }
-    return this.act(page);
+    const act = await this.act(page);
+    return this.withNotices(act);
+  }
+
+  /** Avis du navigateur (téléchargement annulé, navigation bloquée…) ajoutés au résultat. */
+  private withNotices(result: BrowserToolResult): BrowserToolResult {
+    const notices = (this.page?.takeNotices() ?? []).map((n) => neutralizeControlCharacters(n));
+    if (notices.length === 0) return result;
+    const note = `[Avis du navigateur : ${notices.join(" ")}]`;
+    return result.ok
+      ? { ...result, text: `${result.text}\n${note}` }
+      : { ...result, message: `${result.message} ${note}` };
   }
 
   private requestOf(facts: ElementFacts | undefined): BrowserActionRequest {
@@ -179,9 +200,17 @@ class BrowserAction {
       {
         tool: browserToolName(this.call.tool),
         // L'entrée de l'outil est intégrale : l'utilisateur voit ce qu'il approuve.
-        input: isRecord(this.rawInput) ? this.rawInput : {},
-        toolUseId: this.actionId,
-        decisionReason: permissionReasonText(reason, this.destination ?? shownUrl(this.runtime)),
+        // + l'élément OBSERVÉ dans la page (la description de l'agent n'est pas fiable).
+        input: {
+          ...(isRecord(this.rawInput) ? this.rawInput : {}),
+          ...(facts === undefined ? {} : { observed: describeElement(facts) }),
+        },
+        toolUseId: this.toolUseId,
+        decisionReason: permissionReasonText(
+          reason,
+          this.destination ?? shownUrl(this.runtime),
+          facts,
+        ),
       },
       this.signal,
       (requestId) => {
@@ -206,6 +235,8 @@ class BrowserAction {
       }
       if (reason === "domain_not_allowed" && facts.href) page.allowNavigationTo(facts.href);
     }
+    // Un envoi approuvé n'est valable que pour l'action qui suit.
+    this.submissionApproved = reason === "form_submit" || reason === "purchase";
     return undefined;
   }
 
@@ -220,13 +251,39 @@ class BrowserAction {
         result = { ok: true, text: `Page ouverte : ${this.destination}` };
         break;
       case "click":
+        if (this.submissionApproved) page.allowNextSubmission();
         await page.click(call.ref);
         break;
-      case "type":
+      case "type": {
+        // Certains champs deviennent des mots de passe au focus : le type est revérifié juste avant la saisie.
+        await page.focus(call.ref);
+        const focused = await page.inspect(call.ref);
+        const reason =
+          focused === undefined
+            ? undefined
+            : classifyBrowserAction(
+                { kind: "type", element: focused, submit: false },
+                this.runtime.policy,
+              );
+        if (
+          focused === undefined ||
+          (reason !== undefined && sensitiveHandling(reason) === "refuse")
+        ) {
+          const refused = reason ?? "password_field";
+          if (focused !== undefined) {
+            this.sensitive = refused;
+            this.target = describeElement(focused);
+          }
+          const message = focused === undefined ? "élément introuvable" : refusalMessage(refused);
+          this.record(focused === undefined ? "failed" : "refused", message);
+          return { ok: false, message };
+        }
+        if (this.submissionApproved) page.allowNextSubmission();
         await page.type(call.ref, call.text, call.submit);
         // Seule la longueur est retenue, et seulement une fois la saisie faite.
         this.typedLength = call.text.length;
         break;
+      }
       case "snapshot": {
         const text = await page.snapshot();
         result = {
@@ -266,7 +323,7 @@ class BrowserAction {
     const timeout = /timeout/i.test(err instanceof Error ? err.message : "");
     // Le message du journal est celui du bridge : jamais le texte d'une page ou d'une trace.
     this.record("failed", timeout ? "délai dépassé" : "l'action a échoué");
-    return { ok: false, message: `Échec de l'action : ${firstLine(err)}` };
+    return this.withNotices({ ok: false, message: `Échec de l'action : ${firstLine(err)}` });
   }
 
   /** Journalise (ou remplace l'entrée provisoire de même `actionId`) et diffuse. */

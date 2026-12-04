@@ -29,8 +29,27 @@ export interface BrowserPage {
   navigate(url: string): Promise<void>;
   /** Faits sur l'élément désigné par sa référence du dernier `snapshot`, `undefined` s'il est introuvable. */
   inspect(ref: string): Promise<ElementFacts | undefined>;
-  /** Autorise la prochaine navigation de premier niveau vers l'hôte de cette URL (accord de l'utilisateur). */
+  /**
+   * Approuve l'hôte de cette URL pour la SESSION du navigateur (accord de l'utilisateur) : les
+   * navigations de premier niveau vers cet hôte exact ne sont plus filtrées jusqu'à la fermeture.
+   * (Même portée que `navigate`, qui approuve l'hôte demandé.)
+   */
   allowNavigationTo(url: string): void;
+  /**
+   * Autorise UN envoi de formulaire (navigation de premier niveau autre que GET) pendant la
+   * prochaine action : accord ponctuel de l'utilisateur, consommé une fois (ou à la fin de l'action).
+   * Sans cela, toute navigation non GET est refusée, qu'un script ou un clic la déclenche.
+   */
+  allowNextSubmission(): void;
+  /** Donne le focus à l'élément (certains champs changent de type au focus). */
+  focus(ref: string): Promise<void>;
+  /** Appelé quand le navigateur disparaît SANS que `close()` l'ait demandé (processus tué, fermé…). */
+  onClosed(listener: () => void): void;
+  /**
+   * Avis de la page depuis le dernier appel, rédigés par le bridge (téléchargement annulé,
+   * navigation bloquée…) : rapportés à l'agent pour qu'il ne s'obstine pas.
+   */
+  takeNotices(): string[];
   click(ref: string): Promise<void>;
   /** Saisit `text` ; `submit` valide par Entrée. La valeur ne doit jamais être journalisée. */
   type(ref: string, text: string, submit: boolean): Promise<void>;

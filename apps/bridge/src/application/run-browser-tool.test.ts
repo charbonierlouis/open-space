@@ -343,7 +343,7 @@ describe("RunBrowserTool — actions sensibles (demande d'accord)", () => {
 
     expect(h.core.respondToPermission.execute("req-1", true)).toBe(true);
     expect(await pending).toMatchObject({ ok: true });
-    expect(lastPage(h).calls).toEqual(["inspect e1", "inspect e1", "click e1"]);
+    expect(lastPage(h).calls).toEqual(["inspect e1", "inspect e1", "allowSubmission", "click e1"]);
     const all = entries(h);
     expect(all).toHaveLength(2);
     expect(all[1]).toMatchObject({

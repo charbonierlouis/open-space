@@ -1,4 +1,6 @@
-import type { Id } from "@open-space/shared/domain";
+import { BROWSER_TOOL_ID, type Id } from "@open-space/shared/domain";
+import { toolLinkReport } from "../domain/tools/link-status";
+import type { ToolHealth } from "./tool-health";
 import { BrowserSession } from "../domain/browser/browser-session";
 import type { BrowserPolicy } from "../domain/browser/browser-policy";
 import { displayableUrl } from "../domain/browser/displayable-url";
@@ -28,6 +30,8 @@ export interface BrowserSessionsDeps {
   publisher: DomainEventPublisher;
   desk: PendingPermissionDesk;
   logger: Logger;
+  /** Panne connue des outils : l'échec du lancement du navigateur y est mémorisé (`tools.check`). */
+  health: ToolHealth;
 }
 
 /** URL affichable de la page, repli sur la dernière connue (navigateur déjà fermé). */
@@ -96,6 +100,15 @@ export class BrowserSessions {
       // La cause (chemin, sortie du navigateur) reste dans le journal local, jamais diffusée.
       logger.error(`navigateur : lancement impossible (${errorMessage(err)})`, err);
       browser.launchFailed();
+      this.deps.health.set(BROWSER_TOOL_ID, "unreachable");
+      this.deps.publisher.publish({
+        kind: "ToolStatusChanged",
+        report: toolLinkReport(
+          BROWSER_TOOL_ID,
+          "unreachable",
+          "le navigateur n'a pas pu démarrer sur cet ordinateur",
+        ),
+      });
       if (browser.state === "idle" && !browser.ended) {
         this.announce(runtime, "idle", "Le navigateur n'a pas pu démarrer");
       }
@@ -107,6 +120,14 @@ export class BrowserSessions {
       return { ok: false, message: "Le navigateur a été arrêté." };
     }
     runtime.page = page;
+    page.onClosed(() => this.lost(runtime, page));
+    if (this.deps.health.get(BROWSER_TOOL_ID) !== undefined) {
+      this.deps.health.clear(BROWSER_TOOL_ID);
+      this.deps.publisher.publish({
+        kind: "ToolStatusChanged",
+        report: toolLinkReport(BROWSER_TOOL_ID, "linked"),
+      });
+    }
     this.announce(runtime, "active");
     return { ok: true, page };
   }
@@ -136,6 +157,19 @@ export class BrowserSessions {
     const previous = runtime.browser.end();
     if (previous !== "idle") this.announce(runtime, "idle");
     void this.closePage(runtime);
+  }
+
+  /** Le navigateur a disparu de lui-même : état `idle`, la prochaine action le relance. */
+  private lost(runtime: BrowserRuntime, page: BrowserPage): void {
+    if (runtime.page !== page) return;
+    runtime.page = undefined;
+    if (runtime.browser.connectionLost()) {
+      this.announce(
+        runtime,
+        "idle",
+        "Le navigateur s'est fermé : il sera relancé à la prochaine action",
+      );
+    }
   }
 
   private announce(
