@@ -7,9 +7,15 @@ import {
   type StartupFn,
 } from "./claude-model-catalog";
 
-function fakeStartup(opts: { models?: unknown[]; failure?: unknown; failRead?: boolean }) {
+function fakeStartup(opts: {
+  models?: unknown[];
+  failure?: unknown;
+  failRead?: boolean;
+  failQuery?: boolean;
+}) {
   const calls: Array<{ options?: Options; initializeTimeoutMs?: number; cwdExisted: boolean }> = [];
   let closes = 0;
+  let queryCloses = 0;
   let prompts = 0;
   const startupFn: StartupFn = async (params) => {
     calls.push({
@@ -22,6 +28,7 @@ function fakeStartup(opts: { models?: unknown[]; failure?: unknown; failRead?: b
         closes += 1;
       },
       query: (prompt: unknown) => {
+        if (opts.failQuery) throw new Error("query impossible");
         // Un message utilisateur = un prompt : le flux d'entrée ne doit rien produire.
         if (typeof prompt === "string") prompts += 1;
         else {
@@ -31,6 +38,9 @@ function fakeStartup(opts: { models?: unknown[]; failure?: unknown; failRead?: b
           });
         }
         return {
+          close: () => {
+            queryCloses += 1;
+          },
           initializationResult: async () => {
             if (opts.failRead) throw new Error("lecture impossible");
             return { models: opts.models ?? [] };
@@ -39,7 +49,13 @@ function fakeStartup(opts: { models?: unknown[]; failure?: unknown; failRead?: b
       },
     } as unknown as WarmQuery;
   };
-  return { startupFn, calls, closes: () => closes, prompts: () => prompts };
+  return {
+    startupFn,
+    calls,
+    closes: () => closes,
+    queryCloses: () => queryCloses,
+    prompts: () => prompts,
+  };
 }
 
 describe("ClaudeModelCatalog", () => {
@@ -48,7 +64,9 @@ describe("ClaudeModelCatalog", () => {
     const rows = await new ClaudeModelCatalog(f.startupFn).listModels();
     expect(rows.map((r) => r.value)).toEqual(["sonnet"]);
     expect(f.prompts()).toBe(0);
-    expect(f.closes()).toBe(1);
+    // `WarmQuery.close()` est sans effet une fois `query()` appelé : c'est le Query qu'on ferme.
+    expect(f.queryCloses()).toBe(1);
+    expect(f.closes()).toBe(0);
   });
 
   it("session minimale : aucun réglage de fichier, ni outil ni MCP, dossier neutre, délai 15 s", async () => {
@@ -72,8 +90,25 @@ describe("ClaudeModelCatalog", () => {
   it("ferme et supprime le dossier même si la lecture échoue", async () => {
     const f = fakeStartup({ failRead: true });
     await expect(new ClaudeModelCatalog(f.startupFn).listModels()).rejects.toThrow();
-    expect(f.closes()).toBe(1);
+    expect(f.queryCloses()).toBe(1);
     expect(existsSync(f.calls[0]!.options!.cwd!)).toBe(false);
+  });
+
+  it("ferme le WarmQuery seulement si query() lève", async () => {
+    const f = fakeStartup({ failQuery: true });
+    await expect(new ClaudeModelCatalog(f.startupFn).listModels()).rejects.toThrow(
+      "query impossible",
+    );
+    expect(f.closes()).toBe(1);
+    expect(f.queryCloses()).toBe(0);
+  });
+
+  it("un échec de suppression du dossier ne fait pas rejeter une lecture réussie", async () => {
+    const f = fakeStartup({ models: [{ value: "sonnet" }] });
+    const rows = await new ClaudeModelCatalog(f.startupFn, async () => {
+      throw new Error("EBUSY");
+    }).listModels();
+    expect(rows.map((r) => r.value)).toEqual(["sonnet"]);
   });
 
   it("un démarrage en échec est propagé (le cas d'usage répond unknown)", async () => {

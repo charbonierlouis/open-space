@@ -19,7 +19,7 @@ describe("availableAliases — modèles accessibles au compte", () => {
   });
 
   it("une valeur hors alias est ignorée (l'identifiant de version ne sort jamais)", () => {
-    expect(availableAliases([row("default"), row("claude-sonnet-5"), row("opus")])).toEqual({
+    expect(availableAliases([row("default"), row("modele-hors-liste"), row("opus")])).toEqual({
       status: "known",
       available: ["opus"],
     });

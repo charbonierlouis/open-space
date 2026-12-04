@@ -66,7 +66,7 @@ export const modelAvailabilityContractValues = {
 
 export const modelAvailabilityRejections: ModelAvailability[] = [
   // @ts-expect-error aucun identifiant de version ne quitte le bridge
-  { status: "known", available: ["claude-sonnet-4-5"] },
+  { status: "known", available: ["modele-hors-liste"] },
   // @ts-expect-error un état inconnu ne porte pas de liste
   { status: "unknown", available: [] },
   // @ts-expect-error l'état connu porte toujours sa liste

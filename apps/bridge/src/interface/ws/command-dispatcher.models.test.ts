@@ -30,4 +30,11 @@ describe("CommandDispatcher — models.check (#125)", () => {
       { type: "models.checked", models: { status: "known", available: ["haiku"] } },
     ]);
   });
+
+  it("répond unknown si CheckModels rejette (aucun rejet non géré)", async () => {
+    const { dispatcher, replies } = setup(Promise.reject(new Error("boom")));
+    dispatcher.dispatch({ ok: true, command: { kind: "checkModels" } }, (e) => replies.push(e));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(replies).toEqual([{ type: "models.checked", models: { status: "unknown" } }]);
+  });
 });
