@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
 import { toolFailureView, type ToolLinks } from "./company-tools-view";
 import { toolsToCheck } from "./tool-link-state";
+import { shouldCheckTools, toolsCheckKey } from "./tools-check";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
@@ -32,11 +33,29 @@ export function CompanyToolsWindow({ linking }: { linking?: ToolLinking }) {
   // À l'ouverture, et au retour du bridge : l'état de chaque outil est demandé (sans effet de bord).
   const loaded = state.status === "ready" ? state.tools : null;
   const bridgeLinked = linking?.links.bridgeLinked ?? false;
-  const check = linking?.check;
+  // `check` peut changer d'identité : on garde la dernière version sans relancer l'effet.
+  const checkRef = useRef(linking?.check);
   useEffect(() => {
-    if (loaded && bridgeLinked) check?.(toolsToCheck(loaded));
-    // `loaded` suit le catalogue : un outil ajouté voit aussi son état demandé.
-  }, [loaded, bridgeLinked, check]);
+    checkRef.current = linking?.check;
+  });
+  const lastSent = useRef<string | null>(null);
+  const checkKey = loaded ? toolsCheckKey(loaded) : null;
+  useEffect(() => {
+    if (!bridgeLinked) {
+      lastSent.current = null; // au retour du bridge, on revérifie
+      return;
+    }
+    if (
+      !loaded ||
+      !shouldCheckTools({ previous: lastSent.current, next: checkKey, connected: true })
+    ) {
+      return;
+    }
+    lastSent.current = checkKey;
+    checkRef.current?.(toolsToCheck(loaded));
+    // `loaded` n'est lu que quand `checkKey` change : un nouvel état des liaisons ne relance rien.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey, bridgeLinked]);
 
   if (state.status === "loading") {
     return (

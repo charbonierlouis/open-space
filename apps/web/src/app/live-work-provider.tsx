@@ -126,6 +126,15 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   useEffect(() => delegation.start(), [delegation]);
   const sessions = useLiveSessions(live.sessions);
 
+  // Actions stables (liées au seul bridge) : un nouvel état des liaisons ne les recrée pas.
+  const toolLinkActions = useMemo(
+    () => ({
+      link: (tool: ToolRef) => toolBridge.link(tool),
+      check: (tools: readonly ToolRef[]) => toolBridge.check(tools),
+    }),
+    [toolBridge],
+  );
+
   const value = useMemo<LiveWork>(
     () => ({
       linked: state.status === "connected",
@@ -134,11 +143,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       permissions: sessions.permissions,
       projectCatalogue,
       ceo: { requests: ceoState.requests, ...ceoActions },
-      toolLinks: {
-        state: toolLinkState,
-        link: (tool) => toolBridge.link(tool),
-        check: (tools) => toolBridge.check(tools),
-      },
+      toolLinks: { state: toolLinkState, ...toolLinkActions },
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
       requestDispatch: () => void execution.requestDispatch(),
@@ -152,7 +157,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       ceoState,
       ceoActions,
       toolLinkState,
-      toolBridge,
+      toolLinkActions,
     ],
   );
 

@@ -48,6 +48,8 @@ const PRESENTATION: Readonly<Record<ToolLinkStatus, StatusPresentation>> = {
   unsupported: { label: "Bientôt disponible", tone: "neutral", canLink: false },
 };
 
+/** Début de la phrase du bridge quand aucune demande ne peut s'afficher dans un terminal. */
+const BRIDGE_NEEDS_TERMINAL = "lancez le bridge dans un terminal";
 const BRIDGE_OFFLINE = "Bridge non relié";
 const CHECKING = "Vérification…";
 
@@ -66,8 +68,14 @@ export function toolLinkView(
   if (!input.bridgeLinked) return plain(BRIDGE_OFFLINE, "neutral");
   const { report } = input;
   if (!report) return plain(CHECKING, "neutral");
-  const { label, tone, canLink } = PRESENTATION[report.status];
+  const presented = PRESENTATION[report.status];
+  const { label, tone } = presented;
   const detail = report.message ?? null;
+  // Le bridge n'a pas de terminal ouvert : l'utilisateur le lance, puis réessaie.
+  const canLink =
+    presented.canLink ||
+    (report.status === "awaiting_local_approval" &&
+      detail?.includes(BRIDGE_NEEDS_TERMINAL) === true);
   return {
     label,
     detail,
