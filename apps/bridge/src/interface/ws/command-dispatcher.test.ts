@@ -11,7 +11,7 @@ import {
   MAX_PROJECT_NAME_LENGTH as DOMAIN_MAX_PROJECT_NAME_LENGTH,
 } from "../../domain/workspace/project-listing";
 import { CommandDispatcher } from "./command-dispatcher";
-import { inertBrowserDeps } from "./testing/browser-deps";
+import { inertBrowserDeps, inertModelDeps } from "./testing/browser-deps";
 import type { ParsedCommand } from "./command-parser";
 
 const ASSIGN: AssignTaskCommand = {
@@ -36,6 +36,7 @@ function setup(
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
     ...inertBrowserDeps,
+    ...inertModelDeps,
     assignTask: { execute: (command) => calls.push(["assign", command]) },
     interruptAgent: { execute: (agentId) => calls.push(["interrupt", agentId]) },
     respondToPermission: {

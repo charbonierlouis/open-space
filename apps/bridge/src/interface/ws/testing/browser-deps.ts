@@ -9,3 +9,8 @@ export const inertBrowserDeps: Pick<
   unwatchBrowser: { execute: () => {} },
   stopBrowser: { execute: () => Promise.resolve(true) },
 };
+
+/** `models.check` sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertModelDeps: Pick<CommandDispatcherDeps, "checkModels"> = {
+  checkModels: { execute: () => Promise.resolve({ status: "unknown" }) },
+};
