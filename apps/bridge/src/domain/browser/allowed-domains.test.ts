@@ -64,7 +64,7 @@ describe("isDomainAllowed", () => {
     });
 
     it("une adresse IP n'a pas de sous-domaine par suffixe", () => {
-      expect(isDomainAllowed({ allowedDomains: ["0.0.1"] }, "10.0.0.1")).toBe(false);
+      expect(isDomainAllowed({ allowedDomains: ["1.1.1.1"] }, "9.1.1.1.1")).toBe(false);
     });
   });
 });

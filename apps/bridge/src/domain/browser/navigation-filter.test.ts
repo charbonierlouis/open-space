@@ -4,7 +4,7 @@ import { isNavigationAllowed } from "./navigation-filter";
 describe("isNavigationAllowed (filet : navigation de premier niveau)", () => {
   it("sans liste de domaines : tout http(s) passe", () => {
     expect(isNavigationAllowed({}, new Set(), "https://example.com/a")).toBe(true);
-    expect(isNavigationAllowed({}, new Set(), "http://127.0.0.1:3000/")).toBe(true);
+    expect(isNavigationAllowed({}, new Set(), "http://93.184.216.34:3000/")).toBe(true);
   });
 
   it("refuse toujours un schéma autre que http(s), même sans liste", () => {

@@ -92,7 +92,7 @@ describe("classifyBrowserAction : navigation", () => {
 
   it("laisse passer une URL http(s), sans liste de domaines", () => {
     expect(classifyBrowserAction(navigate("https://example.com/x"), open)).toBeUndefined();
-    expect(classifyBrowserAction(navigate("http://127.0.0.1:3000/"), open)).toBeUndefined();
+    expect(classifyBrowserAction(navigate("http://93.184.216.34:3000/"), open)).toBeUndefined();
   });
 
   it.each([

@@ -42,13 +42,34 @@ function parseUrl(raw: string): URL | undefined {
   }
 }
 
-function isPassword(element: ElementFacts): boolean {
-  if (element.tag !== "input") return false;
+/** Indice d'un secret dans un nom, un identifiant, un indice de saisie ou un libellé. */
+const PASSWORD_HINT = /pass(word)?|pwd|mot de passe|passcode|\bpin\b/i;
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  "checkbox",
+  "radio",
+  "button",
+  "submit",
+  "reset",
+  "image",
+  "file",
+  "hidden",
+]);
+
+/**
+ * Champ de mot de passe : type `password`, `autocomplete` de mot de passe, ou (heuristique) un champ
+ * de saisie dont `name`, `id`, `placeholder` ou nom accessible évoque un secret (un site peut
+ * déguiser son champ en `text`).
+ */
+export function isPasswordField(element: ElementFacts): boolean {
+  if (element.tag !== "input" && element.tag !== "textarea") return false;
   if (element.type === "password") return true;
-  return (element.autocomplete ?? "")
-    .toLowerCase()
-    .split(/\s+/)
-    .some((token) => token === "current-password" || token === "new-password");
+  const tokens = (element.autocomplete ?? "").toLowerCase().split(/\s+/);
+  if (tokens.some((token) => token === "current-password" || token === "new-password")) return true;
+  if (element.type !== undefined && NON_TEXT_INPUT_TYPES.has(element.type)) return false;
+  return [element.htmlName, element.id, element.placeholder, element.name].some(
+    (hint) => hint !== undefined && PASSWORD_HINT.test(hint),
+  );
 }
 
 function isFileInput(element: ElementFacts): boolean {
@@ -108,7 +129,7 @@ function classifyClick(
 
 function classifyType(element: ElementFacts, submit: boolean): BrowserSensitiveReason | undefined {
   if (isFileInput(element)) return "file_upload";
-  if (isPassword(element)) return "password_field";
+  if (isPasswordField(element)) return "password_field";
   // Entrée dans un champ de formulaire l'envoie.
   if (submit && element.inForm) return "form_submit";
   return undefined;

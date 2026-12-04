@@ -1,5 +1,6 @@
 import type { BrowserSensitiveReason } from "@open-space/shared/domain";
 import { neutralizeControlCharacters } from "../text/neutralize";
+import { displayableUrl } from "./displayable-url";
 import type { ElementFacts } from "./element-facts";
 
 /** Longueur maximale de la cible lisible d'une entrée du journal (alignée sur le protocole). */
@@ -26,9 +27,28 @@ const REASON_TEXT: Record<BrowserSensitiveReason, string> = {
   file_upload: "Envoi de fichier",
 };
 
-/** Raison affichée à l'utilisateur dans la demande d'accord (`url` : déjà affichable). */
-export function permissionReasonText(reason: BrowserSensitiveReason, url: string): string {
-  return `${REASON_TEXT[reason]} — page : ${url}`;
+/**
+ * Raison affichée à l'utilisateur dans la demande d'accord (`url` : déjà affichable). `facts` : ce
+ * que le bridge a OBSERVÉ dans la page (la description de l'agent, elle, n'est pas fiable) : élément
+ * visé et, pour un envoi de formulaire, son action et sa méthode.
+ */
+export function permissionReasonText(
+  reason: BrowserSensitiveReason,
+  url: string,
+  facts?: ElementFacts,
+): string {
+  const parts = [REASON_TEXT[reason]];
+  if (facts) {
+    parts.push(`élément : ${describeElement(facts)}`);
+    if (facts.formAction !== undefined || facts.formMethod !== undefined) {
+      const method = (facts.formMethod ?? "get").toUpperCase();
+      const action =
+        facts.formAction === undefined ? "(page courante)" : displayableUrl(facts.formAction);
+      parts.push(neutralizeControlCharacters(`formulaire : ${method} ${action}`));
+    }
+  }
+  parts.push(`page : ${url}`);
+  return parts.join(" — ");
 }
 
 /** Résultat d'outil renvoyé à l'agent quand l'action est refusée sans demande. */

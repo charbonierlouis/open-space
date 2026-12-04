@@ -20,6 +20,16 @@ export interface ElementFacts {
   role?: string;
   /** Nom accessible. */
   name?: string;
+  /** Attribut `name` du contrôle. */
+  htmlName?: string;
+  /** Attribut `id` du contrôle. */
+  id?: string;
+  /** Attribut `placeholder` du contrôle. */
+  placeholder?: string;
+  /** Adresse absolue où le formulaire de l'élément sera envoyé (`form.action`). */
+  formAction?: string;
+  /** Méthode du formulaire en minuscules (`get`, `post`, `dialog`). */
+  formMethod?: string;
 }
 
 /** Les deux relevés décrivent-ils le même élément, dans le même état ? (revérification après accord) */
@@ -32,6 +42,11 @@ export function sameFacts(a: ElementFacts, b: ElementFacts): boolean {
     a.download === b.download &&
     a.href === b.href &&
     a.role === b.role &&
-    a.name === b.name
+    a.name === b.name &&
+    a.htmlName === b.htmlName &&
+    a.id === b.id &&
+    a.placeholder === b.placeholder &&
+    a.formAction === b.formAction &&
+    a.formMethod === b.formMethod
   );
 }

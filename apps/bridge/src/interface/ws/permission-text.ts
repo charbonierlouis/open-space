@@ -75,11 +75,20 @@ export function toolTargetOf(input: Record<string, unknown>): string {
   );
 }
 
-/** Titre d'un outil du navigateur (#120) : la description de l'élément est celle de l'agent. */
+/**
+ * Titre d'un outil du navigateur (#120). `observed` (ajouté par le bridge) est l'élément VU dans la
+ * page : il passe en premier, la description de l'agent (non fiable) ne vient qu'ensuite.
+ */
 function browserTitle(tool: string, input: Record<string, unknown>): string | undefined {
   const name = parseBrowserToolName(tool);
   if (name === undefined) return undefined;
   const element = singleLine(str(input, "element"));
+  const observed = singleLine(str(input, "observed"));
+  if (observed !== "" && (name === "click" || name === "type")) {
+    const verb = name === "click" ? "cliquer sur" : "saisir dans";
+    const said = element === "" ? "" : ` (l'agent dit : « ${element} »)`;
+    return `Navigateur : ${verb} ${observed}${said}`;
+  }
   switch (name) {
     case "navigate": {
       const url = str(input, "url");
