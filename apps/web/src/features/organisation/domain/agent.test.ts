@@ -115,15 +115,18 @@ describe("hireAgent", () => {
     ["politique absente", { toolApproval: undefined as never }, "toolApproval"],
     ["modèle commençant par un tiret", { model: "--help" }, "model"],
     ["modèle de 101 caractères", { model: "a".repeat(101) }, "model"],
+    ["identifiant complet de modèle", { model: "claude-sonnet-4-5" }, "model"],
+    ["alias inconnu", { model: "gpt" }, "model"],
     ["couleur sans dièse", { appearance: { color: "aabbcc" } }, "appearance.color"],
     ["couleur courte", { appearance: { color: "#abc" } }, "appearance.color"],
   ])("refuse : %s", (_name, override, field) => {
     expect(refused(override)).toMatchObject({ ok: false, error: { code: "invalid", field } });
   });
 
-  it("accepte 64 outils distincts et un modèle de 100 caractères", () => {
+  it("accepte 64 outils distincts, un alias et le modèle par défaut", () => {
     expect(refused({ allowedTools: Array.from({ length: 64 }, (_, i) => `T${i}`) }).ok).toBe(true);
-    expect(refused({ model: "a".repeat(100) }).ok).toBe(true);
+    expect(refused({ model: "haiku" }).ok).toBe(true);
+    expect(refused({ model: "" }).ok).toBe(true);
   });
 });
 
@@ -153,6 +156,29 @@ describe("updateAgent", () => {
   it("modifie tous les champs d'un coup", () => {
     const result = updateAgent(hired(), { ...draft, name: "Bob", model: "opus" }, 5);
     expect(result).toMatchObject({ ok: true, value: { name: "Bob", model: "opus" } });
+  });
+});
+
+describe("updateAgent : modèle", () => {
+  it("refuse un identifiant complet en écriture", () => {
+    expect(updateAgent(hired(), { model: "claude-opus-4" }, 9)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "model" },
+    });
+  });
+
+  it("ne réécrit jamais un modèle déjà enregistré quand il n'est pas modifié", () => {
+    const legacy = { ...hired(), model: "claude-sonnet-4-5" };
+    const result = updateAgent(legacy, { name: "Bob" }, 9);
+    expect(result).toMatchObject({ ok: true, value: { name: "Bob", model: "claude-sonnet-4-5" } });
+  });
+
+  it("remplace un modèle personnalisé par un choix", () => {
+    const legacy = { ...hired(), model: "claude-sonnet-4-5" };
+    expect(updateAgent(legacy, { model: "opus" }, 9)).toMatchObject({
+      ok: true,
+      value: { model: "opus" },
+    });
   });
 });
 

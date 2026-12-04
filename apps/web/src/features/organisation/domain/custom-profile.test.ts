@@ -7,6 +7,7 @@ import {
   createCustomProfile,
   customProfileToRecruitment,
   SPEED_MODELS,
+  modelChoiceFromSpeed,
   toolPolicyFor,
   type CustomProfileDraft,
 } from "./custom-profile";
@@ -18,7 +19,7 @@ const draft: CustomProfileDraft = {
   jobTitle: "Relectrice de textes",
   instructions: "Tu relis les textes et tu signales les fautes.",
   capabilities: ["read"],
-  speed: "balanced",
+  model: "sonnet",
   color: AGENT_COLORS[0]!,
 };
 const creation = { id: "p1", now: 5 };
@@ -38,7 +39,7 @@ describe("createCustomProfile : validation", () => {
     ["capabilities", { capabilities: [] }],
     ["capabilities", { capabilities: ["teleport" as never] }],
     ["color", { color: "#123456" }],
-    ["speed", { speed: "turbo" as never }],
+    ["model", { model: "turbo" as never }],
   ])("refuse %s invalide", (field, change) => {
     const result = createCustomProfile(creation, { ...draft, ...change });
     expect(result).toMatchObject({ ok: false, error: { code: "invalid", field } });
@@ -88,7 +89,7 @@ describe("customProfileToRecruitment", () => {
     return customProfileToRecruitment(created.value);
   };
 
-  it("devient un profil de catalogue « créé par vous » avec le modèle de sa rapidité", () => {
+  it("devient un profil de catalogue « créé par vous » avec son modèle (conseillé et embauché)", () => {
     const recruitment = profile(["read", "edit"]);
     expect(recruitment).toMatchObject({
       id: "p1",
@@ -99,9 +100,10 @@ describe("customProfileToRecruitment", () => {
         name: "Léa",
         role: "Relectrice de textes",
         systemPrompt: draft.instructions,
-        model: SPEED_MODELS.balanced,
+        model: "sonnet",
         appearance: { color: AGENT_COLORS[0] },
       },
+      recommendedModel: "sonnet",
     });
     expect(recruitment.draft.allowedTools).toEqual([...READ_ONLY_TOOLS]);
   });
@@ -133,5 +135,22 @@ describe("customProfileToRecruitment : description", () => {
     if (!created.ok) throw new Error("profil attendu valide");
     const { description } = customProfileToRecruitment(created.value);
     expect(description).toBe(`${"😀".repeat(140)}…`);
+  });
+});
+
+describe("migration douce de l'ancienne rapidité", () => {
+  it("fast → haiku, balanced → sonnet, capable → opus", () => {
+    expect(SPEED_MODELS).toEqual({ fast: "haiku", balanced: "sonnet", capable: "opus" });
+    expect(modelChoiceFromSpeed("fast")).toBe("haiku");
+    expect(modelChoiceFromSpeed("balanced")).toBe("sonnet");
+    expect(modelChoiceFromSpeed("capable")).toBe("opus");
+  });
+
+  it("un profil « par défaut » embauche avec le modèle vide", () => {
+    const created = createCustomProfile(creation, { ...draft, model: "default" });
+    if (!created.ok) throw new Error("profil attendu valide");
+    const recruitment = customProfileToRecruitment(created.value);
+    expect(recruitment.draft.model).toBe("");
+    expect(recruitment.recommendedModel).toBe("default");
   });
 });
