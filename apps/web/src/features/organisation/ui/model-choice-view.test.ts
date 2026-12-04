@@ -218,7 +218,7 @@ describe("badge du modèle (fiche et « Mon équipe »)", () => {
   });
 
   it("un identifiant hors alias devient « Modèle personnalisé », sans l'identifiant", () => {
-    expect(modelBadgeLabel("claude-opus-4-20250514")).toBe("Modèle personnalisé");
+    expect(modelBadgeLabel("modele-hors-liste")).toBe("Modèle personnalisé");
   });
 });
 

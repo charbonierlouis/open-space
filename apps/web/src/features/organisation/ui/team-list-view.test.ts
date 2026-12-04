@@ -68,7 +68,7 @@ describe("teamGroups : agents groupés par bureau", () => {
     const models = [
       agentFixture({ id: "m1", name: "A", officeId: "a", model: "" }),
       agentFixture({ id: "m2", name: "B", officeId: "a", model: "opus" }),
-      agentFixture({ id: "m3", name: "C", officeId: "a", model: "claude-opus-4-20250514" }),
+      agentFixture({ id: "m3", name: "C", officeId: "a", model: "modele-hors-liste" }),
     ];
     const rows = teamGroups([studio], { a: models }, all)[0]!.rows;
     expect(rows.map((row) => row.modelBadge)).toEqual([

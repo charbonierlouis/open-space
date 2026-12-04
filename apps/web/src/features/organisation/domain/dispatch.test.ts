@@ -372,7 +372,7 @@ describe("toTaskAssignment", () => {
     });
   });
   it("transmet le modèle de l'agent tel quel : alias, défaut ou identifiant personnalisé (#125)", () => {
-    for (const model of ["opus", "", "claude-sonnet-4-5"]) {
+    for (const model of ["opus", "", "modele-hors-liste"]) {
       const agent = agentFixture({ model });
       expect(toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []).agent.model).toBe(model);
     }

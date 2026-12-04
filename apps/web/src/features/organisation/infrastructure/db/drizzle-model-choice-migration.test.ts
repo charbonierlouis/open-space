@@ -28,7 +28,7 @@ describe("migration 0014 : le profil personnalisé choisit un modèle (#125)", (
     await client.query(profile("00000000-0000-4000-8000-0000000000f3", "capable"));
     await client.query(
       `INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, created_at, updated_at)
-       VALUES ('${TEST_COMPANY_ID}', '00000000-0000-4000-8000-0000000000a1', 'Ada', 'Dev', '', '{}', 'ask_always', 'claude-sonnet-4-5', '{"color":"#112233"}', NULL, now(), now())`,
+       VALUES ('${TEST_COMPANY_ID}', '00000000-0000-4000-8000-0000000000a1', 'Ada', 'Dev', '', '{}', 'ask_always', 'modele-hors-liste', '{"color":"#112233"}', NULL, now(), now())`,
     );
 
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
@@ -38,7 +38,7 @@ describe("migration 0014 : le profil personnalisé choisit un modèle (#125)", (
     );
     expect(rows.map((row) => row.model)).toEqual(["haiku", "sonnet", "opus"]);
     expect((await client.query("SELECT model FROM agents")).rows).toEqual([
-      { model: "claude-sonnet-4-5" },
+      { model: "modele-hors-liste" },
     ]);
     await expect(
       client.query(profile("00000000-0000-4000-8000-0000000000f4", "fast")),

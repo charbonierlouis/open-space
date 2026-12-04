@@ -610,14 +610,14 @@ describe("agents", () => {
     const { deps } = setup();
     const id = await createAgent(deps, null);
     const patch = await handlers.updateAgent(
-      call(`/api/agents/${id}`, { method: "PATCH", body: { model: "claude-opus-4-1" } }),
+      call(`/api/agents/${id}`, { method: "PATCH", body: { model: "modele-hors-liste" } }),
       deps,
       { agentId: id },
     );
     expect(patch.status).toBe(422);
     expect((await json(patch)).error.field).toBe("model");
     const post = await handlers.createAgent(
-      call("/api/agents", { method: "POST", body: { ...agentBody, model: "claude-opus-4-1" } }),
+      call("/api/agents", { method: "POST", body: { ...agentBody, model: "modele-hors-liste" } }),
       deps,
     );
     expect(post.status).toBe(422);

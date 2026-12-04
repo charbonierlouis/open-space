@@ -23,7 +23,7 @@ describe("choix de modèle", () => {
   it("relit le modèle stocké : défaut, alias, ou « custom » pour tout autre identifiant", () => {
     expect(modelChoiceOf("")).toBe("default");
     expect(modelChoiceOf("opus")).toBe("opus");
-    expect(modelChoiceOf("claude-sonnet-4-5")).toBe("custom");
+    expect(modelChoiceOf("modele-hors-liste")).toBe("custom");
     expect(modelChoiceOf("Opus")).toBe("custom");
   });
 
@@ -66,7 +66,7 @@ describe("checkModelChoice : écriture", () => {
     expect(checkModelChoice("haiku")).toEqual({ ok: true, value: "haiku" });
   });
 
-  it.each(["claude-sonnet-4-5", "Opus", "default", "--help", "a".repeat(101)])(
+  it.each(["modele-hors-liste", "Opus", "default", "--help", "a".repeat(101)])(
     "refuse %s",
     (raw) => {
       expect(checkModelChoice(raw)).toMatchObject({

@@ -6,8 +6,6 @@ import { AGENT_COLORS } from "./agent-palette";
 import {
   createCustomProfile,
   customProfileToRecruitment,
-  SPEED_MODELS,
-  modelChoiceFromSpeed,
   toolPolicyFor,
   type CustomProfileDraft,
 } from "./custom-profile";
@@ -138,14 +136,7 @@ describe("customProfileToRecruitment : description", () => {
   });
 });
 
-describe("migration douce de l'ancienne rapidité", () => {
-  it("fast → haiku, balanced → sonnet, capable → opus", () => {
-    expect(SPEED_MODELS).toEqual({ fast: "haiku", balanced: "sonnet", capable: "opus" });
-    expect(modelChoiceFromSpeed("fast")).toBe("haiku");
-    expect(modelChoiceFromSpeed("balanced")).toBe("sonnet");
-    expect(modelChoiceFromSpeed("capable")).toBe("opus");
-  });
-
+describe("modèle d'un profil", () => {
   it("un profil « par défaut » embauche avec le modèle vide", () => {
     const created = createCustomProfile(creation, { ...draft, model: "default" });
     if (!created.ok) throw new Error("profil attendu valide");

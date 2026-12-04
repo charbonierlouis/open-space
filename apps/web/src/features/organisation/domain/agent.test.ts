@@ -115,7 +115,7 @@ describe("hireAgent", () => {
     ["politique absente", { toolApproval: undefined as never }, "toolApproval"],
     ["modèle commençant par un tiret", { model: "--help" }, "model"],
     ["modèle de 101 caractères", { model: "a".repeat(101) }, "model"],
-    ["identifiant complet de modèle", { model: "claude-sonnet-4-5" }, "model"],
+    ["identifiant complet de modèle", { model: "modele-hors-liste" }, "model"],
     ["alias inconnu", { model: "gpt" }, "model"],
     ["couleur sans dièse", { appearance: { color: "aabbcc" } }, "appearance.color"],
     ["couleur courte", { appearance: { color: "#abc" } }, "appearance.color"],
@@ -161,20 +161,20 @@ describe("updateAgent", () => {
 
 describe("updateAgent : modèle", () => {
   it("refuse un identifiant complet en écriture", () => {
-    expect(updateAgent(hired(), { model: "claude-opus-4" }, 9)).toMatchObject({
+    expect(updateAgent(hired(), { model: "modele-hors-liste" }, 9)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "model" },
     });
   });
 
   it("ne réécrit jamais un modèle déjà enregistré quand il n'est pas modifié", () => {
-    const legacy = { ...hired(), model: "claude-sonnet-4-5" };
+    const legacy = { ...hired(), model: "modele-hors-liste" };
     const result = updateAgent(legacy, { name: "Bob" }, 9);
-    expect(result).toMatchObject({ ok: true, value: { name: "Bob", model: "claude-sonnet-4-5" } });
+    expect(result).toMatchObject({ ok: true, value: { name: "Bob", model: "modele-hors-liste" } });
   });
 
   it("remplace un modèle personnalisé par un choix", () => {
-    const legacy = { ...hired(), model: "claude-sonnet-4-5" };
+    const legacy = { ...hired(), model: "modele-hors-liste" };
     expect(updateAgent(legacy, { model: "opus" }, 9)).toMatchObject({
       ok: true,
       value: { model: "opus" },

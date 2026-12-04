@@ -52,17 +52,13 @@ export function ModelChoiceGroup({
   const uid = useId();
   const view = modelChoiceView({ selected: value, recommended, availability });
   return (
-    <div
-      role="radiogroup"
-      aria-labelledby={`${uid}-legend`}
+    <fieldset
       aria-describedby={
         [view.custom ? `${uid}-custom` : null, describedBy].filter(Boolean).join(" ") || undefined
       }
       className="flex min-w-0 flex-col gap-2"
     >
-      <p id={`${uid}-legend`} className="text-sm font-bold">
-        {legend}
-      </p>
+      <legend className="mb-1 text-sm font-bold">{legend}</legend>
       {view.custom && (
         <p
           id={`${uid}-custom`}
@@ -123,6 +119,6 @@ export function ModelChoiceGroup({
           );
         })}
       </ul>
-    </div>
+    </fieldset>
   );
 }

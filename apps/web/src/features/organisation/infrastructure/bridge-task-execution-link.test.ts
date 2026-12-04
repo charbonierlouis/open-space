@@ -76,7 +76,7 @@ describe("BridgeTaskExecutionLink", () => {
     });
 
     it("envoie au bridge le modèle de l'agent, alias ou identifiant personnalisé, sans le réécrire (#125)", () => {
-      for (const model of ["opus", "", "claude-sonnet-4-5"]) {
+      for (const model of ["opus", "", "modele-hors-liste"]) {
         channel.posted.length = 0;
         const base = assignmentFixture("t1");
         link.launch({ ...base, agent: { ...base.agent, model } });

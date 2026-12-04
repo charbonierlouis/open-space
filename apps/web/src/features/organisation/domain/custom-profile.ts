@@ -1,8 +1,4 @@
-import {
-  READ_ONLY_TOOLS,
-  type ModelAlias,
-  type ToolApprovalPolicy,
-} from "@open-space/shared/domain";
+import { READ_ONLY_TOOLS, type ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Id } from "@open-space/shared/domain";
 import { AGENT_COLORS } from "./agent-palette";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
@@ -14,25 +10,6 @@ import { ok, type Result } from "./result";
 /** Ce qu'un agent peut faire, en familles d'actions (l'interface les nomme en mots simples). */
 export const CAPABILITY_IDS = ["read", "edit", "web", "commands"] as const;
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
-
-/**
- * Ancienne « rapidité » des profils (avant #125), conservée pour relire les anciennes données :
- * chacune devient l'alias de modèle équivalent (`fast` → `haiku`, `balanced` → `sonnet`,
- * `capable` → `opus`). Aucun identifiant daté n'est figé ici, il vieillirait.
- */
-export const SPEEDS = ["fast", "balanced", "capable"] as const;
-export type Speed = (typeof SPEEDS)[number];
-
-export const SPEED_MODELS: Readonly<Record<Speed, ModelAlias>> = {
-  fast: "haiku",
-  balanced: "sonnet",
-  capable: "opus",
-};
-
-/** Choix de modèle équivalent à une ancienne rapidité (migration douce). */
-export function modelChoiceFromSpeed(speed: Speed): ModelChoice {
-  return SPEED_MODELS[speed];
-}
 
 export const MAX_INSTRUCTIONS_LENGTH = 4000;
 

@@ -75,7 +75,7 @@ describe("BridgeModelAvailability", () => {
     });
 
     it.each([
-      ["un élément hors alias", { status: "known", available: ["opus", "claude-opus-4-1"] }],
+      ["un élément hors alias", { status: "known", available: ["opus", "modele-hors-liste"] }],
       ["un élément non textuel", { status: "known", available: ["opus", 3] }],
       ["available absent", { status: "known" }],
       ["available non tableau", { status: "known", available: "opus" }],
