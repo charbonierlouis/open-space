@@ -15,6 +15,7 @@ const callbacks = (reported: McpServerState[][] = []): SessionCallbacks => ({
   guard: async () => ({ decision: "none" }),
   askPermission: async () => ({ behavior: "allow" }),
   recordVerdict: () => ({ accepted: true }),
+  declareDeliverable: () => ({ accepted: true }),
   reportMcpServers: (states) => reported.push([...states]),
   runBrowserTool: async () => ({ ok: false, message: "" }),
 });
@@ -105,7 +106,8 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
     const o = options();
     expect(o.strictMcpConfig).toBe(true);
     expect(o.settingSources).toEqual([]);
-    expect(o).not.toHaveProperty("mcpServers");
+    // Seul le serveur des livrables (#124) est chargé.
+    expect(Object.keys(o.mcpServers ?? {})).toEqual(["open_space_deliverables"]);
     expect(o).not.toHaveProperty("plugins");
   });
 
@@ -117,6 +119,7 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
         args: ["-y", "@acme/mcp@1.0.0"],
         env: { GITHUB_TOKEN: SECRET },
       },
+      open_space_deliverables: expect.objectContaining({ type: "sdk" }),
     });
   });
 
@@ -129,6 +132,7 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
         headers: { Authorization: `Bearer ${SECRET}` },
       },
       flux: { type: "sse", url: "https://sse.example/x" },
+      open_space_deliverables: expect.objectContaining({ type: "sdk" }),
     });
   });
 
@@ -144,7 +148,12 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
 
   it("le serveur MCP porte l'identifiant de l'outil et cohabite avec le serveur de verdict", () => {
     const o = options({ tools: [STDIO, REMOTE] }, "check");
-    expect(Object.keys(o.mcpServers ?? {}).sort()).toEqual(["github", "open_space", "slack"]);
+    expect(Object.keys(o.mcpServers ?? {}).sort()).toEqual([
+      "github",
+      "open_space",
+      "open_space_deliverables",
+      "slack",
+    ]);
     expect(o.allowedTools).toContain(VERDICT_TOOL_NAME);
     expect(o.allowedTools).not.toContain("mcp__github__x");
   });
@@ -165,7 +174,10 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
   });
 
   it("aucun outil auto-approuvé en plus pour un connecteur (allowedTools inchangé)", () => {
-    expect(options({ tools: [STDIO, REMOTE, PLUGIN] }).allowedTools).toEqual(["Read"]);
+    expect(options({ tools: [STDIO, REMOTE, PLUGIN] }).allowedTools).toEqual([
+      "Read",
+      "mcp__open_space_deliverables__declare_deliverable",
+    ]);
   });
 });
 

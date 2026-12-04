@@ -1,6 +1,7 @@
 import { MAX_DELIVERABLES_PER_TASK, type TaskUsage } from "@open-space/shared/domain";
 import { describe, expect, it, vi } from "vitest";
 import type { FakeLaunch } from "../testing/fake-agent-session-launcher";
+import { RecordingEventPublisher } from "../testing/recording-event-publisher";
 import { assignCommand, createHarness } from "../testing/session-harness";
 
 const usage: TaskUsage = {
@@ -22,18 +23,22 @@ function start() {
 type Started = ReturnType<typeof start>;
 
 /** Un `Write` : `tool_use`, écriture sur le disque (si `content`), puis résultat. */
-function write(
+async function write(
   { h, launch }: Started,
   toolUseId: string,
   filePath: string,
   options: { content?: string; isError?: boolean; tool?: string; absolute?: string } = {},
-): void {
+): Promise<void> {
   launch.push({
     kind: "tool_use",
     toolUseId,
     tool: options.tool ?? "Write",
     input: { file_path: filePath, content: "..." },
   });
+  // Le flux est asynchrone : l'écriture n'a lieu qu'une fois le `tool_use` traité par le cœur.
+  await vi.waitFor(() =>
+    expect(h.publisher.ofKind("ToolUsed").some((e) => e.toolUseId === toolUseId)).toBe(true),
+  );
   if (options.content !== undefined) h.fs.addFile(options.absolute ?? filePath, options.content);
   launch.push({
     kind: "tool_results",
@@ -50,7 +55,7 @@ async function finish({ h, launch }: Started) {
 describe("livrables : fichiers créés par Write", () => {
   it("un Write sur un fichier absent devient un livrable `created` mesuré à la fin", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/docs/plan.md", { content: "1234" });
+    await write(s, "u1", "/ws/projet/docs/plan.md", { content: "1234" });
     const event = await finish(s);
     expect(event.deliverables).toEqual([
       { path: "docs/plan.md", title: "plan.md", bytes: 4, origin: "created" },
@@ -60,7 +65,7 @@ describe("livrables : fichiers créés par Write", () => {
 
   it("accepte un chemin relatif au dossier de travail", async () => {
     const s = start();
-    write(s, "u1", "docs/plan.md", { content: "12", absolute: "/ws/projet/docs/plan.md" });
+    await write(s, "u1", "docs/plan.md", { content: "12", absolute: "/ws/projet/docs/plan.md" });
     expect((await finish(s)).deliverables).toEqual([
       { path: "docs/plan.md", title: "plan.md", bytes: 2, origin: "created" },
     ]);
@@ -68,42 +73,42 @@ describe("livrables : fichiers créés par Write", () => {
 
   it("un Write sur un fichier qui existait déjà n'est pas un livrable", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/existant.md", { content: "nouveau" });
+    await write(s, "u1", "/ws/projet/existant.md", { content: "nouveau" });
     expect((await finish(s)).deliverables).toBeUndefined();
   });
 
   it("un Write en erreur n'est pas un livrable", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/a.md", { isError: true });
+    await write(s, "u1", "/ws/projet/a.md", { isError: true });
     expect((await finish(s)).deliverables).toBeUndefined();
   });
 
   it("Edit et MultiEdit ne produisent aucun livrable", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/a.md", { tool: "Edit", content: "x" });
-    write(s, "u2", "/ws/projet/b.md", { tool: "MultiEdit", content: "x" });
+    await write(s, "u1", "/ws/projet/a.md", { tool: "Edit", content: "x" });
+    await write(s, "u2", "/ws/projet/b.md", { tool: "MultiEdit", content: "x" });
     expect((await finish(s)).deliverables).toBeUndefined();
   });
 
   it("un fichier créé hors du dossier de travail est ignoré", async () => {
     const s = start();
-    write(s, "u1", "/ws/autre/a.md", { content: "x" });
-    write(s, "u2", "../autre/b.md", { content: "x", absolute: "/ws/autre/b.md" });
+    await write(s, "u1", "/ws/autre/a.md", { content: "x" });
+    await write(s, "u2", "../autre/b.md", { content: "x", absolute: "/ws/autre/b.md" });
     expect((await finish(s)).deliverables).toBeUndefined();
   });
 
   it("un fichier sensible créé est ignoré", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/.env", { content: "SECRET=1" });
-    write(s, "u2", "/ws/projet/cle.pem", { content: "x" });
-    write(s, "u3", "/ws/projet/.git/hooks/pre-commit", { content: "x" });
+    await write(s, "u1", "/ws/projet/.env", { content: "SECRET=1" });
+    await write(s, "u2", "/ws/projet/cle.pem", { content: "x" });
+    await write(s, "u3", "/ws/projet/.git/hooks/pre-commit", { content: "x" });
     expect((await finish(s)).deliverables).toBeUndefined();
   });
 
   it("un fichier supprimé avant la fin est retiré", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/a.md", { content: "x" });
-    write(s, "u2", "/ws/projet/b.md", { content: "xx" });
+    await write(s, "u1", "/ws/projet/a.md", { content: "x" });
+    await write(s, "u2", "/ws/projet/b.md", { content: "xx" });
     s.h.fs.remove("/ws/projet/a.md");
     expect((await finish(s)).deliverables?.map((d) => d.path)).toEqual(["b.md"]);
   });
@@ -111,7 +116,7 @@ describe("livrables : fichiers créés par Write", () => {
   it("au-delà de MAX_DELIVERABLES_PER_TASK : tronqué et signalé", async () => {
     const s = start();
     for (let i = 0; i < MAX_DELIVERABLES_PER_TASK + 5; i += 1) {
-      write(s, `u${i}`, `/ws/projet/f${i}.md`, { content: "x" });
+      await write(s, `u${i}`, `/ws/projet/f${i}.md`, { content: "x" });
     }
     const event = await finish(s);
     expect(event.deliverables).toHaveLength(MAX_DELIVERABLES_PER_TASK);
@@ -126,11 +131,9 @@ describe("livrables : fichiers créés par Write", () => {
 
   it("les livrables sont rejoués dans l'instantané (journal des fins)", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/a.md", { content: "xy" });
+    await write(s, "u1", "/ws/projet/a.md", { content: "xy" });
     await finish(s);
-    const replay = new (
-      await import("../testing/recording-event-publisher")
-    ).RecordingEventPublisher();
+    const replay = new RecordingEventPublisher();
     s.h.core.snapshotSessions.execute(replay);
     const snapshot = replay.ofKind("SessionsSnapshot")[0]!;
     expect(snapshot.finished[0]).toMatchObject({
@@ -167,7 +170,7 @@ describe("livrables : outil declare_deliverable", () => {
 
   it("un fichier déclaré l'emporte sur un fichier créé du même chemin", async () => {
     const s = start();
-    write(s, "u1", "/ws/projet/a.md", { content: "x" });
+    await write(s, "u1", "/ws/projet/a.md", { content: "x" });
     s.launch.callbacks.declareDeliverable({ path: "a.md", title: "Le plan" });
     expect((await finish(s)).deliverables).toEqual([
       { path: "a.md", title: "Le plan", bytes: 1, origin: "declared" },

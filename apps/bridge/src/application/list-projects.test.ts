@@ -58,6 +58,8 @@ describe("ListProjects", () => {
       resolveTarget: (c, t) => base.resolveTarget(c, t),
       isDirectory: (p) => base.isDirectory(p),
       ensureDirectory: (p) => base.ensureDirectory(p),
+      stat: (p) => base.stat(p),
+      readFile: (p, max) => base.readFile(p, max),
       listEntries: (p, limit) => {
         calls.push([p, limit]);
         return base.listEntries(p, limit);
@@ -89,6 +91,8 @@ describe("ListProjects", () => {
       resolveTarget: (c, t) => base.resolveTarget(c, t),
       isDirectory: (p) => base.isDirectory(p),
       ensureDirectory: (p) => base.ensureDirectory(p),
+      stat: (p) => base.stat(p),
+      readFile: (p, max) => base.readFile(p, max),
       listEntries: (p, limit) => base.listEntries(p, limit),
       resolveLink: (directory, name) => {
         resolved.push(name);

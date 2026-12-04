@@ -204,7 +204,9 @@ describe("task.assign : verdict d'étape de contrôle", () => {
     };
     const done = await finish(queryFn, {});
     expect(done).not.toHaveProperty("verdict");
-    expect(options).not.toHaveProperty("mcpServers");
+    expect(Object.keys((options as { mcpServers?: object }).mcpServers ?? {})).toEqual([
+      "open_space_deliverables",
+    ]);
   });
 
   it("stepKind inconnu : error avec taskId, aucune session", async () => {

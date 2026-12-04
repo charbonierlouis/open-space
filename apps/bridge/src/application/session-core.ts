@@ -76,7 +76,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     logger: deps.logger,
     health: deps.tools.health,
   });
-  const finish = new FinishSession(pool, desk, publisher, finishedLog, browserSessions);
+  const finish = new FinishSession(pool, desk, publisher, finishedLog, browserSessions, fs);
   const requestPermission = new RequestPermission({ desk, publisher, clock, scheduler, ids });
   const runBrowserTool = new RunBrowserTool({
     sessions: browserSessions,
@@ -84,7 +84,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     publisher,
     clock,
   });
-  const handleMessage = new HandleSessionMessage(publisher, desk, finish);
+  const handleMessage = new HandleSessionMessage(publisher, desk, finish, fs);
   const interruptAgent = new InterruptAgent(pool, runs, finish, publisher);
   return {
     assignTask: new AssignTask({

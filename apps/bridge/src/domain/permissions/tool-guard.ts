@@ -1,5 +1,6 @@
 import type { StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import { parseBrowserToolName } from "../browser/tool-input";
+import { DECLARE_DELIVERABLE_TOOL_NAME } from "../sessions/deliverable-tool";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
 import { autoApprovedTools } from "./approval-policy";
 import { isInteractiveTool } from "./tool-catalog";
@@ -68,6 +69,8 @@ export function decideToolUse(
   if (isInteractiveTool(toolName)) return interactiveToolDenial(toolName);
   // Outil de verdict : enregistre une valeur validée, sans aucun effet de bord ; contrôle seulement.
   if (policy.stepKind === "check" && toolName === VERDICT_TOOL_NAME) return { decision: "none" };
+  // Déclaration d'un livrable (#124) : enregistre un chemin validé, sans effet de bord ni accès au contenu.
+  if (toolName === DECLARE_DELIVERABLE_TOOL_NAME) return { decision: "none" };
   // Outils du navigateur : jugés par leur gestionnaire, qui sait ce que vise l'action (#120).
   if (policy.browser && parseBrowserToolName(toolName) !== undefined) return { decision: "none" };
   if (autoApprovedTools(policy.allowedTools, policy.toolApproval).includes(toolName)) {

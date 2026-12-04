@@ -8,6 +8,7 @@ import { isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import { announceActivity } from "./announce-activity";
 import type { BrowserSessions } from "./browser-sessions";
+import { DeclareDeliverable } from "./declare-deliverable";
 import type { FinishSession } from "./finish-session";
 import { guardToolUse } from "./guard-tool-use";
 import type { HandleSessionMessage } from "./handle-session-message";
@@ -81,6 +82,7 @@ export class AssignTask {
     // Seuls les outils reliés localement sont chargés ; jamais d'invite ici (aucun démarrage auto).
     const selection = this.deps.tools.selectSessionTools.execute(tools ?? []);
     const session = pool.start(taskId, attemptId, spec, stepKind);
+    session.useProjectDirectory(cwd.path);
     const signal = runs.open(session);
     // Navigateur relié : session de navigation ouverte (rien n'est lancé avant le premier usage).
     if (selection.browser) {
@@ -162,6 +164,7 @@ export class AssignTask {
           ? Promise.resolve({ behavior: "allow" })
           : requestPermission.execute(session, ask, signal),
       recordVerdict: (input) => session.recordVerdict(input),
+      declareDeliverable: (input) => new DeclareDeliverable(fs).execute(session, input),
       runBrowserTool: (call) => browser.run.execute(session, call, signal),
       reportMcpServers: (states) => {
         for (const name of tools.runtimeStatus.apply(loaded, states)) readOnlyTools.add(name);
