@@ -1,4 +1,5 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
+import { neutralizeControlCharacters } from "../../domain/text/neutralize";
 import { shortenSummary, summarizeToolInput } from "../../domain/sessions/tool-target";
 
 const short = shortenSummary;
@@ -8,6 +9,13 @@ const short = shortenSummary;
  * `null` pour les événements trop bavards (heartbeat) ou sans intérêt. Jamais de dump complet.
  */
 export function formatEventLog(event: BridgeEvent): string | null {
+  const line = formatRawEventLog(event);
+  // Identifiants et textes viennent de la page ou du modèle : jamais de séquence de contrôle (ANSI)
+  // dans le terminal du bridge, où s'affichent aussi les demandes de liaison.
+  return line === null ? null : neutralizeControlCharacters(line);
+}
+
+function formatRawEventLog(event: BridgeEvent): string | null {
   switch (event.type) {
     case "bridge.snapshot":
       return `[bridge] snapshot : ${event.running.length} en cours (capacité ${event.capacity}), ${event.finished.length} fin(s) récente(s)`;
@@ -38,6 +46,9 @@ export function formatEventLog(event: BridgeEvent): string | null {
       return `[ceo] decided ${event.taskId} ${event.decision.kind}${event.decision.kind === "assign" ? ` ${event.decision.agentId}` : ""}`;
     case "ceo.failed":
       return `[ceo] failed ${event.taskId} ${event.reason} : ${short(event.message)}`;
+    // Identifiant et état seulement : le message est destiné à l'app, pas au journal.
+    case "tool.status":
+      return `[tools] tool.status ${event.toolId} ${event.status}`;
     case "error":
       return `[${event.agentId ?? "bridge"}] error ${short(event.message)}`;
     default:

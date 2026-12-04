@@ -191,6 +191,26 @@ describe("validateConnectorForm : commande locale (avancé)", () => {
     expect(result.ok || result.errors.command).toBeUndefined();
   });
 
+  it("un guillemet dans les arguments est refusé sur le champ « arguments » (#117)", () => {
+    const result = validateConnectorForm([], { ...local, args: '"mon serveur"' });
+    expect(result).toMatchObject({
+      ok: false,
+      errors: { args: expect.stringContaining("guillemet") },
+    });
+    expect(result.ok || result.errors.command).toBeUndefined();
+  });
+
+  it.each(["./serveur", "/usr/bin/node"])(
+    "un programme qui n'est pas un nom nu (%s) est refusé sur « commande » (#117)",
+    (command) => {
+      const result = validateConnectorForm([], { ...local, command });
+      expect(result).toMatchObject({
+        ok: false,
+        errors: { command: expect.stringContaining("nom de programme") },
+      });
+    },
+  );
+
   it("un métacaractère dans la commande elle-même reste refusé sur « commande »", () => {
     const result = validateConnectorForm([], { ...local, command: "npx; rm", args: "" });
     expect(result).toMatchObject({

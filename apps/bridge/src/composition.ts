@@ -2,6 +2,8 @@
 // l'horloge, les minuteries, les secrets, le journal, le SDK Claude, le cœur (cas d'usage), le
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
+import path from "node:path";
+import { neutralizeControlCharacters } from "./domain/text/neutralize";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
@@ -11,6 +13,12 @@ import { PairingDesk } from "./domain/connection/pairing-desk";
 import { ConsolePairingCodeDisplay } from "./interface/cli/console-pairing-code-display";
 import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import type { Clock } from "./application/ports/clock";
+import type { CredentialStore } from "./application/ports/credential-store";
+import type { Hasher } from "./application/ports/hasher";
+import type { LocalConsent } from "./application/ports/local-consent";
+import type { ProgramResolver } from "./application/ports/program-resolver";
+import type { ToolApprovalRegistry } from "./application/ports/tool-approval-registry";
+import { createToolCore } from "./application/tool-core";
 import type { Logger } from "./application/ports/logger";
 import type { PairingSecrets } from "./application/ports/pairing-secrets";
 import type { Scheduler } from "./application/ports/scheduler";
@@ -22,6 +30,12 @@ import {
 } from "./infrastructure/claude-sdk/claude-agent-session-launcher";
 import type { BridgeConfig } from "./infrastructure/config/load-config";
 import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
+import { NodeHasher } from "./infrastructure/system/node-hasher";
+import { FileCredentialStore } from "./infrastructure/tools/file-credential-store";
+import { FileToolApprovalRegistry } from "./infrastructure/tools/file-tool-approval-registry";
+import { KeychainKeyProvider } from "./infrastructure/tools/keychain-key-provider";
+import { PathProgramResolver } from "./infrastructure/tools/path-program-resolver";
+import { TerminalLocalConsent } from "./interface/cli/terminal-local-consent";
 import { ConsoleLogger } from "./infrastructure/system/console-logger";
 import { CryptoIdGenerator } from "./infrastructure/system/crypto-id-generator";
 import { CryptoPairingSecrets } from "./infrastructure/system/crypto-pairing-secrets";
@@ -31,6 +45,15 @@ import { formatEventLog } from "./interface/log/event-log";
 import { BridgeEventPublisher } from "./interface/ws/bridge-event-publisher";
 import { createBridgeServer, type BridgeServer } from "./interface/ws/bridge-server";
 import { CommandDispatcher } from "./interface/ws/command-dispatcher";
+
+/** Adapters de la liaison des outils (#117) : tous remplaçables par des doubles dans les tests. */
+export interface ToolAdapters {
+  hasher: Hasher;
+  resolver: ProgramResolver;
+  registry: ToolApprovalRegistry;
+  credentials: CredentialStore;
+  consent: LocalConsent;
+}
 
 /** Substitutions possibles à la composition (tests de bout en bout) ; tout est optionnel. */
 export interface ComposeBridgeOptions {
@@ -44,6 +67,12 @@ export interface ComposeBridgeOptions {
   scheduler?: Scheduler;
   /** Affichage du code d'appairage (terminal par défaut). */
   pairingDisplay?: PairingCodeDisplay;
+  /**
+   * Adapters des outils. Par défaut : fichiers `0600` dans `config.dataDir` (autorisations et coffre,
+   * chiffré par le trousseau du système s'il existe), `PATH` du processus, consentement dans le
+   * terminal. Les tests de bout en bout y substituent des doubles : jamais le vrai dossier personnel.
+   */
+  tools?: Partial<ToolAdapters>;
   /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
   onListening?: (server: BridgeServer) => void;
 }
@@ -59,7 +88,9 @@ export async function composeBridge(
   options: ComposeBridgeOptions = {},
 ): Promise<BridgeServer> {
   const logger = options.logger ?? new ConsoleLogger();
-  const log = options.log ?? ((line: string) => logger.info(line));
+  const rawLog = options.log ?? ((line: string) => logger.info(line));
+  // Toute ligne de journal est neutralisée (aucune séquence de contrôle ne réécrit le terminal).
+  const log = (line: string) => rawLog(neutralizeControlCharacters(line));
   const pairingSecrets = options.pairingSecrets ?? new CryptoPairingSecrets();
   const clock = options.clock ?? new SystemClock();
   const scheduler = options.scheduler ?? new NodeScheduler();
@@ -89,7 +120,31 @@ export async function composeBridge(
     scheduler,
     logger,
   });
+  const toolAdapters: ToolAdapters = {
+    hasher: options.tools?.hasher ?? new NodeHasher(),
+    resolver: options.tools?.resolver ?? new PathProgramResolver(),
+    registry:
+      options.tools?.registry ??
+      new FileToolApprovalRegistry(path.join(config.dataDir, "approvals.json")),
+    credentials:
+      options.tools?.credentials ??
+      // Avertissements (trousseau indisponible, coffre illisible) affichés au démarrage.
+      (await FileCredentialStore.open({
+        file: path.join(config.dataDir, "credentials.json"),
+        keyProvider: new KeychainKeyProvider(),
+        warn: (message) => logger.info(`[outils] ${message}`),
+      })),
+    consent: options.tools?.consent ?? new TerminalLocalConsent(),
+  };
+  const tools = createToolCore({
+    ...toolAdapters,
+    fs,
+    publisher,
+    logger,
+    pluginsRoot: config.pluginsRoot,
+  });
   const core = createSessionCore({
+    tools,
     launcher: new ClaudeAgentSessionLauncher(options.queryFn),
     fs,
     clock,
@@ -109,6 +164,8 @@ export async function composeBridge(
     ),
     dispatcher: new CommandDispatcher({
       ...core,
+      linkTool: tools.linkTool,
+      checkTools: tools.checkTools,
       listProjects: new ListProjects(fs, config.workspaceRoot, logger),
       decideCeo,
     }),
@@ -119,6 +176,8 @@ export async function composeBridge(
     shutdown: () => {
       rotation.stop();
       decideCeo.abort();
+      // Les demandes de liaison affichées dans le terminal sont refusées.
+      tools.abort();
       return core.shutdown.execute();
     },
   });

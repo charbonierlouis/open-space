@@ -24,8 +24,8 @@ type Expect<T extends true> = T;
 type TaskAssign = Extract<AppCommand, { type: "task.assign" }>;
 
 export type StepVerdictContractTypeTests = [
-  // Protocole v7 : l'app qui confie une étape de contrôle exige un bridge qui rend le verdict.
-  Expect<Equal<typeof PROTOCOL_VERSION, 7>>,
+  // Protocole v7 ou plus : l'app qui confie une étape de contrôle exige un bridge qui rend le verdict.
+  Expect<Equal<Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6>, typeof PROTOCOL_VERSION>>,
   // Même vocabulaire que les étapes d'un workflow côté web (`WorkflowStep["type"]`).
   Expect<Equal<StepKind, "work" | "check">>,
   Expect<Equal<StepOutcome, "ok" | "ko">>,
@@ -39,7 +39,15 @@ export type StepVerdictContractTypeTests = [
   Expect<
     Equal<
       keyof TaskAssign,
-      "type" | "taskId" | "attemptId" | "agent" | "workingDirectory" | "prompt" | "stepKind"
+      | "type"
+      | "taskId"
+      | "attemptId"
+      | "agent"
+      | "workingDirectory"
+      | "prompt"
+      | "stepKind"
+      // #117 : outils effectifs de l'agent (facultatif).
+      | "tools"
     >
   >,
   Expect<Equal<TaskCompletedEvent["verdict"], StepVerdict | undefined>>,

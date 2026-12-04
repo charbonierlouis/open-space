@@ -7,5 +7,6 @@ export * from "./ids";
 export * from "./sessions";
 export * from "./permissions";
 export * from "./organisation";
+export * from "./tools";
 export * from "./ceo";
 export * from "./connection";

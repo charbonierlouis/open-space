@@ -1,0 +1,55 @@
+import type { BridgeEvent } from "@open-space/shared/contracts";
+import { describe, expect, it } from "vitest";
+import type { ToolLinkReport } from "../../domain/tools/link-status";
+import type { ToolRef } from "../../domain/tools/tool-ref";
+import { CommandDispatcher } from "./command-dispatcher";
+
+const TOOL: ToolRef = { kind: "plugin", id: "p", name: "P", path: "a" };
+
+function setup() {
+  const linked: Array<[ToolRef, string]> = [];
+  const checked: ToolRef[][] = [];
+  const reports: ToolLinkReport[] = [{ toolId: "p", status: "unlinked" }];
+  const replies: BridgeEvent[] = [];
+  const dispatcher = new CommandDispatcher({
+    assignTask: { execute: () => {} },
+    interruptAgent: { execute: () => {} },
+    respondToPermission: { execute: () => true },
+    listProjects: { execute: () => ({ names: [], truncated: false }) },
+    decideCeo: { execute: () => Promise.resolve(), reject: () => {} },
+    linkTool: { execute: (tool, origin) => linked.push([tool, origin]) },
+    checkTools: {
+      execute: (tools) => {
+        checked.push([...tools]);
+        return reports;
+      },
+    },
+  });
+  return { dispatcher, linked, checked, replies };
+}
+
+describe("CommandDispatcher — outils (#117)", () => {
+  it("tool.link : demande transmise avec l'origine de la connexion, aucune réponse directe", () => {
+    const { dispatcher, linked, replies } = setup();
+    dispatcher.dispatch(
+      { ok: true, command: { kind: "linkTool", tool: TOOL } },
+      (e) => replies.push(e),
+      { origin: "https://app.example" },
+    );
+    expect(linked).toEqual([[TOOL, "https://app.example"]]);
+    expect(replies).toEqual([]);
+  });
+
+  it("tools.check : réponse tools.checked à l'émetteur seul (reply)", () => {
+    const { dispatcher, checked, replies } = setup();
+    dispatcher.dispatch(
+      { ok: true, command: { kind: "checkTools", tools: [TOOL] } },
+      (e) => replies.push(e),
+      { origin: "https://app.example" },
+    );
+    expect(checked).toEqual([[TOOL]]);
+    expect(replies).toEqual([
+      { type: "tools.checked", tools: [{ toolId: "p", status: "unlinked" }] },
+    ]);
+  });
+});

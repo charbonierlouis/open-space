@@ -49,6 +49,11 @@ Variables d'environnement du bridge :
 | `OPEN_SPACE_BRIDGE_TOKEN`          | Fixe le token d'appairage (dev/tests), **16 caractères minimum** (le bridge refuse de démarrer sinon : un token court serait pris pour un code d'appairage) ; sinon généré et affiché à chaque démarrage |
 | `OPEN_SPACE_WORKSPACE_ROOT`        | Racine autorisée des dossiers de travail des agents (défaut `~/OpenSpace`, créée au démarrage ; `/`, le dossier personnel et ses ancêtres sont refusés)                                                  |
 | `OPEN_SPACE_MAX_CONCURRENT_AGENTS` | Nombre maximal d'agents exécutés en parallèle (entier ≥ 1, défaut `3`)                                                                                                                                   |
+| `OPEN_SPACE_PLUGINS_ROOT`          | Dossier des plugins reliables (défaut `~/.open-space/plugins` ; ne doit pas chevaucher `OPEN_SPACE_WORKSPACE_ROOT`)                                                                                      |
+
+Pour **relier un outil** (connecteur, plugin), la demande s'affiche dans le terminal du bridge : sous
+`pnpm dev`, Turborepo ne lui transmet pas l'entrée ; lancez le bridge dans un terminal séparé
+(`pnpm --filter open-space-bridge dev`).
 
 Ces variables fonctionnent aussi avec `pnpm dev` : `apps/bridge/turbo.json` transmet au bridge
 seul les variables `OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`,

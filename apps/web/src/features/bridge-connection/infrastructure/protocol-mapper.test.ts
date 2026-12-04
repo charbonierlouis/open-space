@@ -33,6 +33,22 @@ describe("toAppCommand (Forward)", () => {
     const message = { type: "permission.response", requestId: "r1", allow: true };
     expect(toAppCommand({ type: "Forward", message })).toEqual(message);
   });
+
+  it("transmet tool.link et tools.check (#117) tels quels, sans les interpréter", () => {
+    const ref = { kind: "browser", id: "browser", name: "Navigateur" };
+    const link = { type: "tool.link", tool: ref };
+    const check = { type: "tools.check", tools: [ref] };
+    expect(toAppCommand({ type: "Forward", message: link })).toEqual(link);
+    expect(toAppCommand({ type: "Forward", message: check })).toEqual(check);
+  });
+
+  it("laisse passer tool.status, tools.checked et task.started aux autres contextes", () => {
+    for (const type of ["tool.status", "tools.checked", "task.started"] as const) {
+      expect(
+        toConnectionSignal({ type } as unknown as Parameters<typeof toConnectionSignal>[0]),
+      ).toBeNull();
+    }
+  });
 });
 
 describe("toConnectionSignal", () => {

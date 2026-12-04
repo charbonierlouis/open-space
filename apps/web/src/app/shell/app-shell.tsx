@@ -17,7 +17,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
 import { WelcomeDialog } from "@/features/organisation/ui/welcome-dialog";
 import { CompanyTemplateDialog } from "@/features/organisation/ui/company-template-dialog";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
-import { CompanyToolsWindow } from "@/features/organisation/ui/company-tools-window";
+import { CompanyToolsHost } from "../company-tools-host";
 import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { AgentPanel } from "../agent-panel";
@@ -139,7 +139,7 @@ function PanelContent({
     case "workflows":
       return <WorkflowsWindow />;
     case "tools":
-      return <CompanyToolsWindow />;
+      return <CompanyToolsHost />;
     case "settings":
       return (
         <>

@@ -9,7 +9,7 @@ import {
   companyToolsView,
   formErrorsOfFailure,
   removalPrompt,
-  type ConnectionStates,
+  type ToolLinks,
   type ConnectorSuggestion,
   type ToolFailureView,
 } from "./company-tools-view";
@@ -24,6 +24,7 @@ import {
   type ConnectorForm,
   type PluginForm,
 } from "./connector-form-view";
+import type { ToolLinkView } from "./tool-link-view";
 import { ToolBadge, ToolSwitch } from "./tool-switch";
 
 const CONNECTOR_FIELDS = ["name", "url", "command", "args"] as const;
@@ -344,7 +345,7 @@ function Row({
   name,
   detail,
   status,
-  statusLinked,
+  link,
   on,
   switchLabel,
   disabled,
@@ -354,8 +355,10 @@ function Row({
   initial: string;
   name: string;
   detail: string | null;
-  status?: string;
-  statusLinked?: boolean;
+  /** Statut en texte libre (navigateur) ou statut de liaison (connecteur, plugin). */
+  status?: string | ToolLinkView | null;
+  /** Demande de liaison (bouton « Relier ») ; sans lui, le statut n'a pas de bouton. */
+  link?: () => void;
   on: boolean;
   switchLabel: string;
   disabled: boolean;
@@ -364,6 +367,10 @@ function Row({
   confirmation?: ReactNode;
 }) {
   const uid = useId();
+  const statusText = typeof status === "object" && status !== null ? status.text : status;
+  const statusClass =
+    typeof status === "object" && status !== null ? STATUS_TONES[status.tone] : "text-[#78350F]";
+  const action = typeof status === "object" && status !== null ? status.action : null;
   return (
     <li className="flex flex-col gap-2 rounded-2xl border border-[#D4D4DE] bg-white p-2">
       <div className="flex items-center gap-3">
@@ -373,27 +380,44 @@ function Row({
             {name}
           </p>
           {detail && <p className="truncate font-mono text-xs text-[#5B5A66]">{detail}</p>}
-          {status && (
-            <p
-              id={`${uid}-status`}
-              className={`text-xs font-semibold ${statusLinked ? "text-[#065F46]" : "text-[#78350F]"}`}
-            >
-              {status}
+          {statusText && (
+            <p id={`${uid}-status`} className={`text-xs font-semibold ${statusClass}`}>
+              {statusText}
             </p>
           )}
         </div>
+        {action && link && (
+          <button
+            type="button"
+            aria-label={action.accessibleLabel}
+            aria-describedby={`${uid}-status`}
+            disabled={disabled}
+            onClick={link}
+            className={`${secondary} shrink-0`}
+          >
+            {action.label}
+          </button>
+        )}
         <ToolSwitch
           checked={on}
           label={switchLabel}
           onChange={onChange}
           disabled={disabled}
-          describedBy={status ? `${uid}-status` : undefined}
+          describedBy={statusText ? `${uid}-status` : undefined}
         />
       </div>
       {confirmation}
     </li>
   );
 }
+
+/** Couleur du statut de liaison selon son ton (contraste AA sur fond blanc). */
+const STATUS_TONES = {
+  ok: "text-[#065F46]",
+  warning: "text-[#78350F]",
+  error: "text-[#B91C1C]",
+  neutral: "text-[#5B5A66]",
+} as const;
 
 /** `key` change à chaque ouverture : le formulaire est remonté, il ne garde pas le préremplissage précédent. */
 type Section = "connectors" | "plugins" | "browser";
@@ -411,20 +435,24 @@ type Adding =
  */
 export function CompanyToolsEditor({
   tools,
-  states,
+  links,
+  onLink,
   onAdd,
   onRemove,
   confirmRemoval = false,
 }: {
   tools: readonly ToolRef[];
-  states?: ConnectionStates;
+  /** Liaison des outils à l'ordinateur (réglages) ; absente à la création : aucun statut. */
+  links?: ToolLinks;
+  /** DEMANDE de liaison d'un outil ; rend un message si elle n'est pas partie, `null` sinon. */
+  onLink?: (tool: ToolRef) => string | null;
   onAdd: AddTool;
   onRemove: RemoveTool;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
   confirmRemoval?: boolean;
 }) {
   const uid = useId();
-  const view = companyToolsView({ tools, states });
+  const view = companyToolsView({ tools, links });
   const [adding, setAdding] = useState<Adding>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -437,6 +465,13 @@ export function CompanyToolsEditor({
     setAdding(null);
     // Le formulaire disparaît : le focus revient au bouton qui l'avait ouvert.
     queueMicrotask(() => (to === "connector" ? connectorButton : pluginButton).current?.focus());
+  };
+
+  /** « Relier » : demande au bridge ; la réponse est dans le terminal, le statut suit par `tool.status`. */
+  const requestLink = (toolId: string) => {
+    const tool = tools.find((candidate) => candidate.id === toolId);
+    if (!tool || !onLink) return;
+    setError(onLink(tool));
   };
 
   const run = async (action: () => Promise<string | null>) => {
@@ -532,8 +567,8 @@ export function CompanyToolsEditor({
               initial={connector.initial}
               name={connector.name}
               detail={connector.target}
-              status={connector.status.text}
-              statusLinked={connector.status.linked}
+              status={connector.status}
+              link={() => requestLink(connector.id)}
               on
               switchLabel={`${connector.name} : activé, désactiver retire le connecteur`}
               disabled={pending}
@@ -592,6 +627,8 @@ export function CompanyToolsEditor({
               initial={plugin.initial}
               name={plugin.name}
               detail={plugin.target}
+              status={plugin.status}
+              link={() => requestLink(plugin.id)}
               on
               switchLabel={`${plugin.name} : activé, désactiver retire le plugin`}
               disabled={pending}

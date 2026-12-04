@@ -1,6 +1,8 @@
 import type { CompanyApiFailure } from "../application/company-api";
 import { BROWSER_TOOL_ID, slugifyToolName, type ToolRef } from "../domain/tool";
+import type { ToolLinkReport } from "../domain/tool-link";
 import { toolInitial } from "./tool-access-view";
+import { toolLinkView, type ToolLinkView } from "./tool-link-view";
 
 // Modèle de vue des outils de l'entreprise (#118) : connecteurs (avec leur état), plugins et navigateur.
 // Pas de logos de services : une pastille à initiale et le nom en texte.
@@ -31,24 +33,13 @@ export const CONNECTOR_SUGGESTIONS: readonly ConnectorSuggestion[] = [
   { name: "Linear", url: "https://mcp.linear.app/mcp" },
 ];
 
-/** État de connexion de chaque connecteur, tel que le bridge le fournira (#117) ; absent = pas relié. */
-export type ConnectionStates = Readonly<Record<string, "linked" | "to-link">>;
-
-export interface ConnectorStatus {
-  readonly linked: boolean;
-  readonly label: string;
-  readonly detail: string | null;
-  /** Texte complet, lu tel quel (« À relier : connexion demandée au premier usage »). */
-  readonly text: string;
-}
-
-/** Tant que le bridge n'a rien fourni (#117), tout connecteur est « À relier ». */
-export function connectorStatus(tool: ToolRef, states?: ConnectionStates): ConnectorStatus {
-  if (states?.[tool.id] === "linked") {
-    return { linked: true, label: "Relié", detail: null, text: "Relié" };
-  }
-  const detail = "connexion demandée au premier usage";
-  return { linked: false, label: "À relier", detail, text: `À relier : ${detail}` };
+/**
+ * Liaison des outils à l'ordinateur (#117), telle que le bridge la rapporte : `bridgeLinked` dit si
+ * l'ordinateur est relié, `reports` donne le dernier état connu de chaque outil (par identifiant).
+ */
+export interface ToolLinks {
+  readonly bridgeLinked: boolean;
+  readonly reports: Readonly<Record<string, ToolLinkReport>>;
 }
 
 export interface ConnectorRowView {
@@ -56,7 +47,8 @@ export interface ConnectorRowView {
   readonly name: string;
   readonly initial: string;
   readonly on: true;
-  readonly status: ConnectorStatus;
+  /** Statut de liaison ; `null` quand aucune liaison n'est fournie (création de l'entreprise). */
+  readonly status: ToolLinkView | null;
   /** Adresse du serveur ou commande locale. */
   readonly target: string;
 }
@@ -75,6 +67,7 @@ export interface PluginRowView {
   readonly initial: string;
   readonly on: true;
   readonly target: string;
+  readonly status: ToolLinkView | null;
 }
 
 export interface CompanyToolsView {
@@ -90,9 +83,13 @@ function connectorTarget(tool: ToolRef): string {
 
 export function companyToolsView(input: {
   tools: readonly ToolRef[];
-  states?: ConnectionStates;
+  links?: ToolLinks;
 }): CompanyToolsView {
-  const { tools, states } = input;
+  const { tools, links } = input;
+  const statusOf = (tool: ToolRef): ToolLinkView | null =>
+    links
+      ? toolLinkView(tool, { bridgeLinked: links.bridgeLinked, report: links.reports[tool.id] })
+      : null;
   const ids = new Set(tools.map((tool) => tool.id));
   return {
     connectors: tools
@@ -102,7 +99,7 @@ export function companyToolsView(input: {
         name: tool.name,
         initial: toolInitial(tool.name),
         on: true,
-        status: connectorStatus(tool, states),
+        status: statusOf(tool),
         target: connectorTarget(tool),
       })),
     suggestions: CONNECTOR_SUGGESTIONS.filter(
@@ -122,6 +119,7 @@ export function companyToolsView(input: {
         initial: toolInitial(tool.name),
         on: true,
         target: tool.path ?? "",
+        status: statusOf(tool),
       })),
     browser: { on: ids.has(BROWSER_TOOL_ID), note: TOOLS_TEXT.browserNote },
   };

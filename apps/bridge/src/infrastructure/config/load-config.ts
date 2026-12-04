@@ -3,6 +3,7 @@ import path from "node:path";
 import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
 import { DEFAULT_MAX_CONCURRENT_AGENTS } from "@open-space/shared/domain";
 import { assertWorkspaceRootAllowed } from "../../domain/workspace/workspace-root";
+import { isInside } from "../../domain/workspace/path-segments";
 
 export interface BridgeConfig {
   port: number;
@@ -19,7 +20,17 @@ export interface BridgeConfig {
   workspaceRoot: string;
   /** Nombre maximal de sessions d'agents simultanées (`OPEN_SPACE_MAX_CONCURRENT_AGENTS`, ≥ 1). */
   maxConcurrentAgents: number;
+  /** Dossier des données locales du bridge (`~/.open-space`) : autorisations d'outils, coffre. */
+  dataDir: string;
+  /**
+   * Dossier des plugins (`OPEN_SPACE_PLUGINS_ROOT`, défaut `~/.open-space/plugins`) : un plugin ne
+   * peut être chargé que si son chemin réel est STRICTEMENT à l'intérieur. Chemin absolu normalisé.
+   */
+  pluginsRoot: string;
 }
+
+/** Dossier des données locales, relatif au dossier personnel. */
+export const DATA_DIRNAME = ".open-space";
 
 /**
  * Longueur minimale d'un token personnalisé : plus court, l'app web le prendrait pour un code
@@ -93,6 +104,44 @@ export function loadConfig(
     );
   }
 
+  const dataDir = path.join(home, DATA_DIRNAME);
+  const rawPlugins = env.OPEN_SPACE_PLUGINS_ROOT?.trim();
+  let pluginsRoot: string;
+  if (!rawPlugins) pluginsRoot = path.join(dataDir, "plugins");
+  else if (rawPlugins === "~") pluginsRoot = home;
+  else if (rawPlugins.startsWith("~/")) pluginsRoot = path.join(home, rawPlugins.slice(2));
+  else pluginsRoot = rawPlugins;
+  if (!path.isAbsolute(pluginsRoot)) {
+    throw new Error(`OPEN_SPACE_PLUGINS_ROOT doit être un chemin absolu : ${rawPlugins}`);
+  }
+  pluginsRoot = path.resolve(pluginsRoot);
+  // Ni la racine du disque ni le dossier personnel : tout leur contenu deviendrait « plugin ».
+  if (pluginsRoot === path.parse(pluginsRoot).root || pluginsRoot === path.resolve(home)) {
+    throw new Error(`OPEN_SPACE_PLUGINS_ROOT trop large : ${rawPlugins}`);
+  }
+
+  // Aucun chevauchement (dans les deux sens) : un agent qui écrit dans l'espace de travail ne doit
+  // pas pouvoir toucher aux plugins ni aux autorisations et clés du bridge.
+  for (const [name, dir] of [
+    ["OPEN_SPACE_PLUGINS_ROOT", pluginsRoot],
+    ["le dossier de données du bridge", dataDir],
+  ] as const) {
+    if (isInside(workspaceRoot, dir, path.sep) || isInside(dir, workspaceRoot, path.sep)) {
+      throw new Error(
+        `${name} chevauche OPEN_SPACE_WORKSPACE_ROOT : choisissez des dossiers distincts`,
+      );
+    }
+  }
+
   // Le bridge n'écoute que sur la boucle locale : il ne doit jamais être exposé sur le réseau.
-  return { port, host: "127.0.0.1", allowedOrigins, token, workspaceRoot, maxConcurrentAgents };
+  return {
+    port,
+    host: "127.0.0.1",
+    allowedOrigins,
+    token,
+    workspaceRoot,
+    maxConcurrentAgents,
+    dataDir,
+    pluginsRoot,
+  };
 }

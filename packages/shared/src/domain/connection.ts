@@ -31,8 +31,13 @@
  *    facultatifs, mais l'app v7 en dépend : un bridge v6 ignorerait `stepKind` et ne rendrait jamais
  *    de verdict (chaque contrôle finirait « verdict manquant ») ; il est refusé proprement
  *    (`protocol_mismatch`).
+ *  - v8 (#117) : outils des sessions. `task.assign.tools` facultatif (références `SessionToolRef`,
+ *    sans secret) ; `task.started.unavailableTools` ; demande de liaison `tool.link` et état
+ *    `tools.check` → `tools.checked` ; événement `tool.status`. Ajouts purs, mais l'app v8 en dépend :
+ *    un bridge v7 ignorerait `tools` (sessions sans connecteurs, sans erreur) et répondrait `error`
+ *    aux demandes de liaison ; il est refusé proprement (`protocol_mismatch`).
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

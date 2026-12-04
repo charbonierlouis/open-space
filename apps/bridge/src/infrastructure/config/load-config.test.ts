@@ -106,3 +106,60 @@ describe("loadConfig : agents", () => {
     );
   });
 });
+
+describe("loadConfig : outils (#117)", () => {
+  it("dossier de données ~/.open-space et plugins ~/.open-space/plugins par défaut", () => {
+    const config = loadConfig({}, "/home/u");
+    expect(config.dataDir).toBe("/home/u/.open-space");
+    expect(config.pluginsRoot).toBe("/home/u/.open-space/plugins");
+  });
+
+  it("OPEN_SPACE_PLUGINS_ROOT : chemin absolu, ~ développé, normalisé", () => {
+    expect(loadConfig({ OPEN_SPACE_PLUGINS_ROOT: "~/mes-plugins" }, "/home/u").pluginsRoot).toBe(
+      "/home/u/mes-plugins",
+    );
+    expect(
+      loadConfig({ OPEN_SPACE_PLUGINS_ROOT: "/opt/plugins/../p" }, "/home/u").pluginsRoot,
+    ).toBe("/opt/p");
+  });
+
+  it("variable vide = absente ; chemin relatif ou racine du disque refusés", () => {
+    expect(loadConfig({ OPEN_SPACE_PLUGINS_ROOT: "  " }, "/home/u").pluginsRoot).toBe(
+      "/home/u/.open-space/plugins",
+    );
+    for (const root of ["plugins", "./plugins", "/", "~"]) {
+      expect(() => loadConfig({ OPEN_SPACE_PLUGINS_ROOT: root }, "/home/u")).toThrow(
+        /OPEN_SPACE_PLUGINS_ROOT/,
+      );
+    }
+  });
+
+  it.each([
+    ["plugins = racine de l'espace de travail", { OPEN_SPACE_PLUGINS_ROOT: "/w" }],
+    ["plugins dans l'espace de travail", { OPEN_SPACE_PLUGINS_ROOT: "/w/plugins" }],
+    ["plugins contenant l'espace de travail", { OPEN_SPACE_PLUGINS_ROOT: "/opt" }],
+  ])("refuse le chevauchement des dossiers : %s", (_name, extra) => {
+    const root =
+      "OPEN_SPACE_PLUGINS_ROOT" in extra && extra.OPEN_SPACE_PLUGINS_ROOT === "/opt"
+        ? "/opt/w"
+        : "/w";
+    expect(() => loadConfig({ OPEN_SPACE_WORKSPACE_ROOT: root, ...extra }, "/home/u")).toThrow(
+      /chevauch/i,
+    );
+  });
+
+  it("refuse un espace de travail dans le dossier de données", () => {
+    expect(() =>
+      loadConfig({ OPEN_SPACE_WORKSPACE_ROOT: "/home/u/.open-space/projets" }, "/home/u"),
+    ).toThrow(/chevauch/i);
+  });
+
+  it("dossiers voisins : acceptés", () => {
+    expect(() =>
+      loadConfig(
+        { OPEN_SPACE_WORKSPACE_ROOT: "/w", OPEN_SPACE_PLUGINS_ROOT: "/opt/plugins" },
+        "/home/u",
+      ),
+    ).not.toThrow();
+  });
+});

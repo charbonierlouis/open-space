@@ -6,6 +6,7 @@ import type {
   TaskRejectionReason,
   TaskUsage,
 } from "@open-space/shared/domain";
+import type { ToolLinkReport } from "../tools/link-status";
 
 // Événements de domaine du contexte « Sessions d'agents » : faits métier, sans contrainte de
 // transport (texte et entrées intégraux ; la troncature relève de l'adapter).
@@ -16,6 +17,8 @@ export interface TaskStarted {
   agentId: Id;
   /** Tentative qui a démarré cette exécution, renvoyée telle quelle à l'app. */
   attemptId: Id;
+  /** Outils demandés mais NON chargés, avec leur état ; absent quand tous le sont (#117). */
+  unavailableTools?: ToolLinkReport[];
 }
 
 export interface TaskRejected {

@@ -55,6 +55,8 @@ function setup(
       },
       reject: (requestId, taskId, message) => calls.push(["rejectCeo", requestId, taskId, message]),
     },
+    linkTool: { execute: () => {} },
+    checkTools: { execute: () => [] },
   });
   const dispatch = (command: ParsedCommand) =>
     dispatcher.dispatch({ ok: true, command }, (event) => replies.push(event));

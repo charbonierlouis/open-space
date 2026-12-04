@@ -26,6 +26,7 @@ async function main(): Promise<void> {
       console.log(`Écoute sur ws://${config.host}:${listening.port}`);
       console.log(`Origins autorisées : ${config.allowedOrigins.join(", ")}`);
       console.log(`Racine des espaces de travail : ${config.workspaceRoot}`);
+      console.log(`Dossier des plugins : ${config.pluginsRoot}`);
       console.log(`Agents simultanés max : ${config.maxConcurrentAgents}`);
       console.log("");
     },

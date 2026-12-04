@@ -1,18 +1,61 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { toolFailureView } from "./company-tools-view";
+import type { ToolRef } from "../domain/tool";
+import { toolFailureView, type ToolLinks } from "./company-tools-view";
+import { toolsToCheck } from "./tool-link-state";
+import { shouldCheckTools, toolsCheckKey } from "./tools-check";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
 
 /**
+ * Liaison des outils à l'ordinateur (#117), fournie par la composition (`src/app`) : états connus,
+ * DEMANDE de liaison et vérification d'état ; chaque demande renvoie `false` si rien n'est parti.
+ */
+export interface ToolLinking {
+  readonly links: ToolLinks;
+  link: (tool: ToolRef) => boolean;
+  check: (tools: readonly ToolRef[]) => boolean;
+}
+
+const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.";
+
+/**
  * Contenu de la fenêtre « Outils de l'entreprise » (réglages de l'entreprise) : le catalogue d'outils,
  * écrit par l'API. Retirer un outil le retire en cascade des bureaux et agents : l'Organisation est relue.
  */
-export function CompanyToolsWindow() {
+export function CompanyToolsWindow({ linking }: { linking?: ToolLinking }) {
   const { state, api, setTools, retry } = useCompanyTools();
   const { reload } = useOrganisation();
+
+  // À l'ouverture, et au retour du bridge : l'état de chaque outil est demandé (sans effet de bord).
+  const loaded = state.status === "ready" ? state.tools : null;
+  const bridgeLinked = linking?.links.bridgeLinked ?? false;
+  // `check` peut changer d'identité : on garde la dernière version sans relancer l'effet.
+  const checkRef = useRef(linking?.check);
+  useEffect(() => {
+    checkRef.current = linking?.check;
+  });
+  const lastSent = useRef<string | null>(null);
+  const checkKey = loaded ? toolsCheckKey(loaded) : null;
+  useEffect(() => {
+    if (!bridgeLinked) {
+      lastSent.current = null; // au retour du bridge, on revérifie
+      return;
+    }
+    if (
+      !loaded ||
+      !shouldCheckTools({ previous: lastSent.current, next: checkKey, connected: true })
+    ) {
+      return;
+    }
+    lastSent.current = checkKey;
+    checkRef.current?.(toolsToCheck(loaded));
+    // `loaded` n'est lu que quand `checkKey` change : un nouvel état des liaisons ne relance rien.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey, bridgeLinked]);
 
   if (state.status === "loading") {
     return (
@@ -53,5 +96,14 @@ export function CompanyToolsWindow() {
     reload();
     return null;
   };
-  return <CompanyToolsEditor tools={tools} onAdd={onAdd} onRemove={onRemove} confirmRemoval />;
+  return (
+    <CompanyToolsEditor
+      tools={tools}
+      links={linking?.links}
+      onLink={linking ? (tool) => (linking.link(tool) ? null : LINK_FAILED) : undefined}
+      onAdd={onAdd}
+      onRemove={onRemove}
+      confirmRemoval
+    />
+  );
 }

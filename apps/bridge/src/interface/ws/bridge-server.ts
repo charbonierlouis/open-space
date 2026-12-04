@@ -111,7 +111,9 @@ export function createBridgeServer(
 
   let lastSaturationLog = Number.NEGATIVE_INFINITY;
 
-  wss.on("connection", (ws) => {
+  wss.on("connection", (ws, request) => {
+    // Origine déjà vérifiée par `verifyClient` : affichée dans les demandes de liaison locales.
+    const origin = request.headers.origin ?? "origine inconnue";
     // En tête, avant toute décision : une trame invalide (opcode réservé, > 1 Mo) émet 'error' même sur
     // une connexion refusée ; sans écouteur, l'événement ferait planter le processus.
     ws.on("error", () => ws.terminate());
@@ -195,7 +197,7 @@ export function createBridgeServer(
         return;
       }
 
-      dispatcher.dispatch(parsed, (event) => send(ws, event));
+      dispatcher.dispatch(parsed, (event) => send(ws, event), { origin });
     });
 
     ws.on("close", () => {

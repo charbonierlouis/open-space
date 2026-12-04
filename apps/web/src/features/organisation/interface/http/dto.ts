@@ -1,4 +1,4 @@
-import type { AppCommand } from "@open-space/shared/contracts";
+import type { AppCommand, SessionToolRef } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
 import type { CeoTeamMember } from "../../domain/ceo-team";
 import type { Company } from "../../domain/company";
@@ -10,6 +10,7 @@ import { findRecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { ToolRef } from "../../domain/tool";
+import { toSessionToolRefs } from "../../infrastructure/session-tool-ref";
 import type { ToolAccess } from "../../domain/tool-access";
 import type { Task } from "../../domain/task";
 import type { Continuation, Workflow, WorkflowStep } from "../../domain/workflow";
@@ -128,13 +129,13 @@ export const activityDto = (entry: ActivityEntry) => ({
 type TaskAssignWire = Omit<Extract<AppCommand, { type: "task.assign" }>, "type">;
 
 /**
- * Affectation renvoyée au navigateur : la forme de `task.assign` (inchangée) PLUS les outils
- * effectifs de l'agent (#116), que le navigateur utilise pour démarrer la session et ne transmet pas
- * encore au bridge (#117).
+ * Affectation renvoyée au navigateur : la forme de `task.assign`, outils effectifs de l'agent
+ * compris (#116). Le navigateur les relit en `ToolRef` (champs à plat) ; ils sont déjà conformes aux
+ * références du protocole (#117), qu'il en tire au lancement.
  */
 export const assignmentDto = (
   assignment: TaskAssignment,
-): TaskAssignWire & { readonly tools: ReturnType<typeof toolDto>[] } => ({
+): TaskAssignWire & { tools: SessionToolRef[] } => ({
   taskId: assignment.taskId,
   attemptId: assignment.attemptId,
   agent: {
@@ -148,7 +149,7 @@ export const assignmentDto = (
   workingDirectory: assignment.workingDirectory,
   prompt: assignment.prompt,
   ...(assignment.stepKind !== undefined && { stepKind: assignment.stepKind }),
-  tools: assignment.tools.map(toolDto),
+  tools: toSessionToolRefs(assignment.tools),
 });
 
 /** Profil de catalogue (intégré ou personnel), tel que le navigateur le lit. */

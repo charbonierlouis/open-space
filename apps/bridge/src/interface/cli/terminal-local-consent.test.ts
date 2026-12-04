@@ -1,0 +1,165 @@
+import { PassThrough } from "node:stream";
+import { describe, expect, it } from "vitest";
+import { describeLinkRequest, type LinkPrompt } from "../../domain/tools/link-prompt";
+import { TerminalLocalConsent } from "./terminal-local-consent";
+
+const SECRET = "SUPER-SECRET-VALUE-123";
+
+function prompt(kind: "stdio" | "remote" | "plugin"): LinkPrompt {
+  return describeLinkRequest({
+    origin: "https://app.example",
+    toolId: "outil",
+    name: "Outil",
+    fingerprint: "0123456789abcdef",
+    changed: false,
+    target:
+      kind === "stdio"
+        ? { kind: "stdio", program: "/usr/bin/npx", args: ["-y", "x@1.0.0"] }
+        : kind === "remote"
+          ? { kind: "remote", transport: "http", url: "https://mcp.example/x" }
+          : { kind: "plugin", realPath: "/p/a" },
+  });
+}
+
+function setup(
+  lines: string[],
+  options: { interactive?: boolean; timeoutMs?: number; ignoreInputMs?: number } = {},
+) {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let written = "";
+  output.on("data", (chunk: Buffer) => (written += chunk.toString("utf8")));
+  const consent = new TerminalLocalConsent({
+    input,
+    output,
+    interactive: options.interactive ?? true,
+    // Les tests écrivent leurs réponses d'avance : pas de fenêtre d'ignorance sauf demande.
+    ignoreInputMs: options.ignoreInputMs ?? 0,
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+  });
+  for (const line of lines) input.write(`${line}\n`);
+  return { consent, output: () => written, input };
+}
+
+const signal = () => new AbortController().signal;
+
+describe("TerminalLocalConsent", () => {
+  it("n'est pas interactif sans terminal (flux qui ne sont pas des TTY)", () => {
+    const consent = new TerminalLocalConsent({
+      input: new PassThrough(),
+      output: new PassThrough(),
+    });
+    expect(consent.interactive).toBe(false);
+  });
+
+  it("affiche la demande (titre, lignes, avertissements) avant de demander l'accord", async () => {
+    const { consent, output } = setup(["non"]);
+    await consent.ask(prompt("stdio"), signal());
+    const text = output();
+    expect(text).toContain("Demande de liaison");
+    expect(text).toContain("/usr/bin/npx");
+    expect(text).toMatch(/Avertissement/);
+    expect(text).toMatch(/cet ordinateur/);
+  });
+
+  it.each(["", "non", "n", "peut-être", "OUI!", "ouii"])(
+    "refus par défaut pour la réponse %j",
+    async (answer) => {
+      const { consent } = setup([answer]);
+      expect(await consent.ask(prompt("plugin"), signal())).toEqual({ approved: false });
+    },
+  );
+
+  it.each(["oui", "O", "yes", "Y", " oui "])(
+    "accord pour la réponse %j (plugin : aucune saisie)",
+    async (answer) => {
+      const { consent } = setup([answer]);
+      expect(await consent.ask(prompt("plugin"), signal())).toEqual({ approved: true });
+    },
+  );
+
+  it("fin du flux sans réponse : refus", async () => {
+    const { consent, input } = setup([]);
+    const decision = consent.ask(prompt("plugin"), signal());
+    input.end();
+    expect(await decision).toEqual({ approved: false });
+  });
+
+  it("serveur distant : clé Bearer par défaut, saisie masquée (jamais réaffichée)", async () => {
+    const { consent, output } = setup(["oui", "", SECRET]);
+    const decision = await consent.ask(prompt("remote"), signal());
+    expect(decision).toEqual({
+      approved: true,
+      credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },
+    });
+    expect(output()).not.toContain(SECRET);
+  });
+
+  it("serveur distant : en-tête au choix", async () => {
+    const { consent } = setup(["oui", "X-Api-Key", SECRET]);
+    expect(await consent.ask(prompt("remote"), signal())).toEqual({
+      approved: true,
+      credential: { kind: "headers", headers: { "X-Api-Key": SECRET } },
+    });
+  });
+
+  it("serveur distant : clé vide = accord sans clé", async () => {
+    const { consent } = setup(["oui", "", ""]);
+    expect(await consent.ask(prompt("remote"), signal())).toEqual({ approved: true });
+  });
+
+  it("serveur distant : en-tête invalide, nouvel essai puis abandon = refus", async () => {
+    const { consent, output } = setup(["oui", "Mauvais Nom", SECRET, "X-Ok", SECRET]);
+    const decision = await consent.ask(prompt("remote"), signal());
+    expect(decision).toEqual({
+      approved: true,
+      credential: { kind: "headers", headers: { "X-Ok": SECRET } },
+    });
+    expect(output()).toMatch(/invalide/);
+    expect(output()).not.toContain(SECRET);
+  });
+
+  it("commande locale : variables d'environnement secrètes à valeur masquée", async () => {
+    const { consent, output } = setup(["oui", "GITHUB_TOKEN", SECRET, "AUTRE", "v2", ""]);
+    expect(await consent.ask(prompt("stdio"), signal())).toEqual({
+      approved: true,
+      credential: { kind: "env", env: { GITHUB_TOKEN: SECRET, AUTRE: "v2" } },
+    });
+    expect(output()).not.toContain(SECRET);
+  });
+
+  it("commande locale : aucune variable = accord sans identifiant", async () => {
+    const { consent } = setup(["oui", ""]);
+    expect(await consent.ask(prompt("stdio"), signal())).toEqual({ approved: true });
+  });
+
+  it("interrompue (arrêt du bridge) : refus", async () => {
+    const { consent } = setup([]);
+    const controller = new AbortController();
+    const decision = consent.ask(prompt("plugin"), controller.signal);
+    controller.abort();
+    expect(await decision).toEqual({ approved: false });
+  });
+
+  it("délai dépassé sans réponse : refus avec la raison « timeout »", async () => {
+    const { consent, output } = setup([], { timeoutMs: 30 });
+    expect(await consent.ask(prompt("plugin"), signal())).toEqual({
+      approved: false,
+      reason: "timeout",
+    });
+    expect(output()).toMatch(/délai dépassé/i);
+  });
+
+  it("la réponse donnée à temps n'est pas un délai dépassé", async () => {
+    const { consent } = setup(["oui"], { timeoutMs: 5_000 });
+    expect(await consent.ask(prompt("plugin"), signal())).toEqual({ approved: true });
+  });
+
+  it("ignore la saisie tapée d'avance (reçue juste après l'affichage de la demande)", async () => {
+    const { consent, input } = setup(["oui"], { ignoreInputMs: 80 });
+    const decision = consent.ask(prompt("plugin"), signal());
+    // Réponse volontaire, après la fenêtre d'ignorance.
+    setTimeout(() => input.write("non\n"), 150);
+    expect(await decision).toEqual({ approved: false });
+  });
+});

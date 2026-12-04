@@ -113,9 +113,9 @@ export interface TaskAssignment {
   /** Sorte de l'étape (#72) ; absente : étape de travail (tâche hors workflow). */
   readonly stepKind?: StepKind;
   /**
-   * Outils effectifs de l'agent (#116) : entreprise ∩ bureau ∩ agent, sans secret. Destinés au
-   * navigateur, pour démarrer la session ; ils ne font PAS partie du message `task.assign` du
-   * protocole (#117), que le lien vers le bridge compose champ par champ.
+   * Outils effectifs de l'agent (#116) : entreprise ∩ bureau ∩ agent, sans secret. Le lien vers le
+   * bridge les transmet dans `task.assign.tools` (#117), en références du protocole, champ par
+   * champ ; c'est aussi le cas des étapes de workflow (#73). Le CEO n'en a aucun.
    */
   readonly tools: readonly ToolRef[];
 }
