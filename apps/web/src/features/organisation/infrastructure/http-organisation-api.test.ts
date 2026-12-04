@@ -1131,6 +1131,7 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
     pronoun: "il",
     description: "Tu relis.",
     expectedApprovalTools: ["Edit", "Write"],
+    recommendedModel: "haiku",
     draft: {
       name: "Léa",
       role: "Relectrice",
@@ -1146,7 +1147,7 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
     jobTitle: "Relectrice",
     instructions: "Tu relis.",
     capabilities: ["read", "edit"] as const,
-    speed: "fast" as const,
+    model: "haiku" as const,
     color: "#3b82f6",
   };
 
@@ -1155,6 +1156,30 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
     const result = await new HttpOrganisationApi(fetchFn).listCatalogue();
     expect(calls[0]?.url).toBe("/api/catalogue");
     expect(result).toEqual({ ok: true, value: [profileDto] });
+  });
+
+  it("lit le modèle conseillé ; absent ou inconnu : le modèle par défaut (#125)", async () => {
+    const without: Record<string, unknown> = { ...profileDto };
+    delete without.recommendedModel;
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        profiles: [
+          { ...profileDto, recommendedModel: "opus" },
+          { ...without, id: "33333333-3333-4333-8333-333333333334" },
+          {
+            ...profileDto,
+            id: "33333333-3333-4333-8333-333333333335",
+            recommendedModel: "claude-x",
+          },
+        ],
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listCatalogue();
+    expect(result.ok && result.value.map((profile) => profile.recommendedModel)).toEqual([
+      "opus",
+      "default",
+      "default",
+    ]);
   });
 
   it("est « indisponible » si la réponse n'est pas une liste", async () => {
@@ -1321,5 +1346,50 @@ describe("HttpOrganisationApi — répartition par le CEO (#88)", () => {
   ])("équipe mal formée (%s) : indisponible", async (_name, body) => {
     const { fetchFn } = fakeFetch(() => json(200, body));
     expect(await new HttpOrganisationApi(fetchFn).listCeoTeam()).toEqual(unavailable);
+  });
+});
+
+describe("HttpOrganisationApi : modèle de l'agent (#125)", () => {
+  const AGENT = "55555555-5555-4555-8555-555555555555";
+  const agentDto = {
+    id: AGENT,
+    kind: "hired",
+    name: "Ada",
+    role: "Dev",
+    systemPrompt: "",
+    allowedTools: [],
+    toolApproval: "ask_always",
+    model: "opus",
+    appearance: { color: "#112233" },
+    officeId: null,
+    toolAccess: { mode: "inherit" },
+    createdAt: 1,
+    updatedAt: 2,
+  };
+
+  it.each([
+    ["opus", "opus"],
+    ["default", ""],
+  ] as const)("change le modèle (PATCH /api/agents/:id) : %s envoie %j", async (choice, sent) => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { agent: agentDto }));
+    const result = await new HttpOrganisationApi(fetchFn).changeAgentModel(AGENT, choice);
+    expect(calls[0]?.url).toBe(`/api/agents/${AGENT}`);
+    expect(calls[0]?.init.method).toBe("PATCH");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ model: sent });
+    expect(result.ok && result.value.model).toBe("opus");
+  });
+
+  it("renvoie le refus avec son champ, et « indisponible » si le serveur l'est", async () => {
+    const refused = fakeFetch(() =>
+      json(404, { error: { code: "not_found", message: "Agent introuvable." } }),
+    );
+    expect(await new HttpOrganisationApi(refused.fetchFn).changeAgentModel(AGENT, "opus")).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "not_found", message: "Agent introuvable." },
+    });
+    const down = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(down.fetchFn).changeAgentModel(AGENT, "opus")).toEqual(
+      unavailable,
+    );
   });
 });

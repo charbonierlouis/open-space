@@ -178,7 +178,7 @@ export const toCustomProfile = (row: Row<typeof customProfiles>): CustomProfile 
   jobTitle: row.jobTitle,
   instructions: row.instructions,
   capabilities: row.capabilities as CustomProfile["capabilities"],
-  speed: row.speed as CustomProfile["speed"],
+  model: row.model as CustomProfile["model"],
   color: row.color,
   createdAt: ms(row.createdAt),
 });

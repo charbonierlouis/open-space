@@ -19,6 +19,7 @@ import {
 } from "../application/organisation-session";
 import type { Agent } from "../domain/agent";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
+import type { ModelChoice } from "../domain/model-choice";
 import type { Result } from "../domain/result";
 import type {
   AgentRevisionRequest,
@@ -47,6 +48,7 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  *   l'état est mis à jour sans rechargement.
  * - `hireAgent(profileId, officeId)` : recrute un profil du catalogue ; l'agent rejoint
  *   `agentsByOffice[officeId]` sans rechargement.
+ * - `changeAgentModel(id, choice)` : change le modèle Claude d'un agent (prend effet à la prochaine tâche).
  * - `updateAgent(id, revision)` (fiche : prénom, métier, couleur, façon de travailler, consignes, et
  *   bureau) et `dismissAgent(id)` (renvoi) : l'état est mis à jour sans rechargement.
  * - `tasks` : toutes les tâches (rechargées après chaque événement de l'ordinateur) ; `createTask`,
@@ -60,7 +62,12 @@ export interface UseOrganisation extends OrganisationState {
   openOffice: (draft: OfficeDraft) => Promise<Result<Office, OpenOfficeFailure>>;
   updateOffice: (id: Id, changes: OfficeChanges) => Promise<Result<Office, ChangeOfficeFailure>>;
   closeOffice: (id: Id) => Promise<Result<void, ChangeOfficeFailure>>;
-  hireAgent: (profileId: string, officeId: Id) => Promise<Result<Agent, HireFromCatalogueFailure>>;
+  hireAgent: (
+    profileId: string,
+    officeId: Id,
+    model?: ModelChoice,
+  ) => Promise<Result<Agent, HireFromCatalogueFailure>>;
+  changeAgentModel: (id: Id, choice: ModelChoice) => Promise<Result<Agent, AgentChangeFailure>>;
   updateAgent: (
     id: Id,
     revision: AgentRevisionRequest,
@@ -114,7 +121,12 @@ export function useOrganisation(): UseOrganisation {
   );
   const closeOffice = useCallback((id: Id) => session.closeOffice(id), [session]);
   const hireAgent = useCallback(
-    (profileId: string, officeId: Id) => session.hireAgent(profileId, officeId),
+    (profileId: string, officeId: Id, model?: ModelChoice) =>
+      session.hireAgent(profileId, officeId, model),
+    [session],
+  );
+  const changeAgentModel = useCallback(
+    (id: Id, choice: ModelChoice) => session.changeAgentModel(id, choice),
     [session],
   );
   const updateAgent = useCallback(
@@ -152,6 +164,7 @@ export function useOrganisation(): UseOrganisation {
       updateOffice,
       closeOffice,
       hireAgent,
+      changeAgentModel,
       updateAgent,
       dismissAgent,
       createTask,
@@ -170,6 +183,7 @@ export function useOrganisation(): UseOrganisation {
       updateOffice,
       closeOffice,
       hireAgent,
+      changeAgentModel,
       updateAgent,
       dismissAgent,
       createTask,

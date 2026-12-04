@@ -1,5 +1,4 @@
 import {
-  MODEL_ID_PATTERN,
   TOOL_NAME_PATTERN,
   type Agent as SharedAgent,
   type ToolApprovalPolicy,
@@ -7,13 +6,13 @@ import {
 import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
+import { checkModelChoice } from "./model-choice";
 import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
 
 export const MAX_PROMPT_LENGTH = 20_000;
 const MAX_TOOLS = 64;
-const MAX_MODEL_LENGTH = 100;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const POLICIES: readonly ToolApprovalPolicy[] = ["ask_always", "auto_read_only"];
 
@@ -69,14 +68,6 @@ function validateTools(tools: readonly string[]): Result<readonly string[], Orga
   return ok([...new Set(tools)]);
 }
 
-function validateModel(raw: string): Result<string, OrganisationError> {
-  const model = raw.trim();
-  if (model.length > MAX_MODEL_LENGTH || (model !== "" && !MODEL_ID_PATTERN.test(model))) {
-    return invalid("model", "Identifiant de modèle invalide.");
-  }
-  return ok(model);
-}
-
 function validateConfig(draft: Partial<AgentDraft>): Result<Partial<Config>, OrganisationError> {
   const config: { -readonly [K in keyof Config]?: Config[K] } = {};
   if (draft.name !== undefined) {
@@ -110,7 +101,7 @@ function validateConfig(draft: Partial<AgentDraft>): Result<Partial<Config>, Org
     config.toolApproval = draft.toolApproval;
   }
   if (draft.model !== undefined) {
-    const model = validateModel(draft.model);
+    const model = checkModelChoice(draft.model);
     if (!model.ok) return model;
     config.model = model.value;
   }

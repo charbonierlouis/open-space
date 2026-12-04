@@ -44,6 +44,16 @@ export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
 export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]*$/;
 
 /**
+ * Alias de modèle (#125) : nom stable d'une famille de modèles Claude, que le SDK résout vers la
+ * dernière version accessible au compte. Seuls choix proposés à l'utilisateur pour un agent (avec
+ * le modèle par défaut du compte, stocké `""`) ; jamais un identifiant de version. Chaque alias est
+ * conforme à `MODEL_ID_PATTERN`. `Agent.model` reste une chaîne : un identifiant quelconque déjà
+ * enregistré continue de fonctionner (« Modèle personnalisé »).
+ */
+export const MODEL_ALIASES = ["haiku", "sonnet", "opus"] as const;
+export type ModelAlias = (typeof MODEL_ALIASES)[number];
+
+/**
  * Forme d'un identifiant de tentative (`attemptId`) : jeton opaque généré par l'app à la
  * réservation d'une tâche (un UUID côté web), transmis dans `task.assign` et renvoyé tel quel par
  * le bridge dans chaque événement du cycle de vie de cette exécution. Il distingue deux exécutions

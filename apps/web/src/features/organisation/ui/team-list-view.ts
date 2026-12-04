@@ -2,6 +2,7 @@ import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
+import { modelBadgeLabel } from "./model-choice-view";
 import { seatsLabel, toAvatar, type AvatarView } from "./office-cards-view";
 
 /** Recherche et filtre de la liste « Mon équipe » (`officeId` nul : tous les bureaux). */
@@ -15,6 +16,8 @@ export interface TeamRowView extends AvatarView {
   readonly role: string;
   readonly color: string;
   readonly badge: string;
+  /** Modèle Claude de l'agent, en un mot (#125). */
+  readonly modelBadge: string;
 }
 
 /** Les agents d'un bureau : « Studio Web · 3 / 6 postes » (effectif réel du bureau, filtre ou non). */
@@ -50,6 +53,7 @@ function toRow(agent: Agent): TeamRowView {
     role: agent.role,
     color: agent.appearance.color,
     badge: approvalBadge(agent.toolApproval),
+    modelBadge: modelBadgeLabel(agent.model),
   };
 }
 

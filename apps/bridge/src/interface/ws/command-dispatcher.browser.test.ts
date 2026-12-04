@@ -2,7 +2,7 @@ import type { BridgeEvent } from "@open-space/shared/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { BrowserEvent } from "../../domain/browser/events";
 import { CommandDispatcher } from "./command-dispatcher";
-import { inertBrowserDeps } from "./testing/browser-deps";
+import { inertBrowserDeps, inertModelDeps } from "./testing/browser-deps";
 
 function setup(
   over: {
@@ -25,6 +25,7 @@ function setup(
     linkTool: { execute: () => {} },
     checkTools: { execute: () => [] },
     ...inertBrowserDeps,
+    ...inertModelDeps,
     watchBrowser: {
       execute: (watcher, agent, send) => {
         calls.push(`watch ${watcher} ${agent}`);

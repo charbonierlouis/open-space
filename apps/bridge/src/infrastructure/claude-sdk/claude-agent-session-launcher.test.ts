@@ -112,6 +112,13 @@ describe("ClaudeAgentSessionLauncher — options du SDK", () => {
     expect(launch(fakeQuery([]), spec({ model: " claude-x " })).options.model).toBe("claude-x");
   });
 
+  it("choix de modèle (#125) : chaîne vide = modèle par défaut (option absente), alias transmis tel quel", () => {
+    expect(launch(fakeQuery([]), spec({ model: "" })).options).not.toHaveProperty("model");
+    for (const alias of ["haiku", "sonnet", "opus"]) {
+      expect(launch(fakeQuery([]), spec({ model: alias })).options.model).toBe(alias);
+    }
+  });
+
   it("allowedTools = outils auto-approuvés (lecture seule en auto_read_only)", () => {
     const { options } = launch(
       fakeQuery([]),

@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Id } from "@open-space/shared/domain";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
@@ -12,6 +20,12 @@ import { useOrganisationSession } from "@/features/organisation/ui/organisation-
 import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
 import { composeProjectCatalogue } from "@/features/organisation/ui/compose-project-catalogue";
 import type { ToolRef } from "@/features/organisation/domain/tool";
+import { composeModelAvailability } from "@/features/organisation/ui/compose-model-availability";
+import {
+  ModelAvailabilityProvider,
+  type ModelAvailabilityContextValue,
+} from "@/features/organisation/ui/model-availability-context";
+import { useModelAvailabilityState } from "@/features/organisation/ui/use-model-availability-state";
 import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
 import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
 import { useToolLinks } from "@/features/organisation/ui/use-tool-links";
@@ -87,6 +101,17 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const projectCatalogue = useMemo(() => composeProjectCatalogue(channel), [channel]);
   const toolBridge = useMemo(() => composeToolLink(channel), [channel]);
   const toolLinkState = useToolLinks(toolBridge);
+  // Modèles accessibles au compte (#125) : demandés à l'ouverture d'un sélecteur de modèle, jamais à la
+  // connexion. `check` ne dépend que du canal : la réponse ne relance pas la demande.
+  const modelBridge = useMemo(() => composeModelAvailability(channel), [channel]);
+  const modelAvailability = useModelAvailabilityState(modelBridge);
+  const linked = state.status === "connected";
+  // Identité stable : une réponse qui la changerait relancerait l'effet des sélecteurs, donc la demande.
+  const checkModels = useCallback(() => modelBridge.check(), [modelBridge]);
+  const models = useMemo<ModelAvailabilityContextValue>(
+    () => ({ availability: modelAvailability, linked, check: checkModels }),
+    [modelAvailability, linked, checkModels],
+  );
 
   // Le réglage « Laisser le CEO confier directement » est lu au moment de la décision.
   const { state: company } = useCompany();
@@ -161,7 +186,11 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <LiveWorkContext value={value}>{children}</LiveWorkContext>;
+  return (
+    <LiveWorkContext value={value}>
+      <ModelAvailabilityProvider value={models}>{children}</ModelAvailabilityProvider>
+    </LiveWorkContext>
+  );
 }
 
 export function useLiveWork(): LiveWork {

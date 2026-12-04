@@ -42,6 +42,8 @@ export type ParsedCommand =
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
   | { kind: "linkTool"; tool: ToolRef }
   | { kind: "checkTools"; tools: ToolRef[] }
+  /** Modèles accessibles au compte (#125) : aucun champ lu. */
+  | { kind: "checkModels" }
   /** Commande du navigateur piloté (#120) : l'agent visé seulement, aucune entrée clavier ou souris. */
   | { kind: "browser"; action: BrowserAction; agentId: Id };
 
@@ -254,6 +256,8 @@ export function parseAppCommand(raw: string): ParseResult {
       };
     case "projects.list":
       return { ok: true, command: { kind: "listProjects" } };
+    case "models.check":
+      return { ok: true, command: { kind: "checkModels" } };
     case "ceo.decide":
       return parseCeoDecide(data);
     case "task.assign": {

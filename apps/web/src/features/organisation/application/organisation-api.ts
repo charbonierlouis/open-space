@@ -3,6 +3,7 @@ import type { Agent, AgentChanges, AgentDraft } from "../domain/agent";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskAssignment } from "../domain/dispatch";
 import type { FloorSlot } from "../domain/floor-slot";
+import type { ModelChoice } from "../domain/model-choice";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
 import type { CustomProfileDraft } from "../domain/custom-profile";
@@ -121,6 +122,15 @@ export interface OrganisationApi {
   reviseAgent(
     agentId: Id,
     revision: AgentRevisionRequest,
+  ): Promise<Result<Agent, OrganisationApiFailure>>;
+  /**
+   * Change le modèle d'un agent embauché (#125) : `default` stocke `""`, un alias est stocké tel quel.
+   * Prend effet à la prochaine tâche (une tâche en cours garde son modèle). Refus : `not_found`
+   * (agent inconnu ou d'une autre entreprise), `ceo_locked` (le CEO).
+   */
+  changeAgentModel(
+    agentId: Id,
+    choice: ModelChoice,
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;

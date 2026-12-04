@@ -161,6 +161,7 @@ export const profileDto = (profile: RecruitmentProfile) => ({
   pronoun: profile.pronoun,
   description: profile.description,
   expectedApprovalTools: [...profile.expectedApprovalTools],
+  recommendedModel: profile.recommendedModel,
   draft: {
     name: profile.draft.name,
     role: profile.draft.role,

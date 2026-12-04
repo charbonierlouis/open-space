@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ToolLinkReport } from "../../domain/tools/link-status";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 import { CommandDispatcher } from "./command-dispatcher";
-import { inertBrowserDeps } from "./testing/browser-deps";
+import { inertBrowserDeps, inertModelDeps } from "./testing/browser-deps";
 
 const TOOL: ToolRef = { kind: "plugin", id: "p", name: "P", path: "a" };
 
@@ -14,6 +14,7 @@ function setup() {
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
     ...inertBrowserDeps,
+    ...inertModelDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },

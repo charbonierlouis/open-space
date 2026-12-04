@@ -42,6 +42,17 @@ describe("toAppCommand (Forward)", () => {
     expect(toAppCommand({ type: "Forward", message: check })).toEqual(check);
   });
 
+  it("transmet models.check (#125) tel quel et laisse models.checked aux autres contextes", () => {
+    const check = { type: "models.check" };
+    expect(toAppCommand({ type: "Forward", message: check })).toEqual(check);
+    expect(
+      toConnectionSignal({
+        type: "models.checked",
+        models: { status: "unknown" },
+      } as unknown as Parameters<typeof toConnectionSignal>[0]),
+    ).toBeNull();
+  });
+
   it("laisse passer tool.status, tools.checked et task.started aux autres contextes", () => {
     for (const type of ["tool.status", "tools.checked", "task.started"] as const) {
       expect(

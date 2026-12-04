@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { AGENT_COLORS } from "../domain/agent-palette";
 import {
   CAPABILITY_CHOICES,
-  SPEED_CHOICES,
   STARTER_TEMPLATES,
   applyTemplate,
   describeCreationFailure,
@@ -31,26 +30,23 @@ describe("formulaire « Créer un agent »", () => {
     ]);
   });
 
-  it("propose trois rapidités", () => {
-    expect(SPEED_CHOICES.map((s) => [s.id, s.label])).toEqual([
-      ["fast", "Rapide"],
-      ["balanced", "Équilibré"],
-      ["capable", "Le plus capable"],
-    ]);
+  it("ne propose plus de « Rapidité » : le choix est le modèle Claude (#125)", () => {
+    expect(Object.keys(emptyForm())).not.toContain("speed");
+    expect(emptyForm().model).toBe("sonnet");
   });
 
   it("n'emploie jamais de jargon technique dans les libellés", () => {
-    const text = JSON.stringify([CAPABILITY_CHOICES, SPEED_CHOICES, STARTER_TEMPLATES]);
+    const text = JSON.stringify([CAPABILITY_CHOICES, STARTER_TEMPLATES]);
     expect(text).not.toMatch(/allowedTools|\btools?\b|\bmodel\b|prompt/i);
   });
 
-  it("démarre vide : lecture cochée, équilibré, première couleur", () => {
+  it("démarre vide : lecture cochée, Sonnet, première couleur", () => {
     expect(emptyForm()).toMatchObject({
       name: "",
       jobTitle: "",
       instructions: "",
       capabilities: ["read"],
-      speed: "balanced",
+      model: "sonnet",
       color: AGENT_COLORS[0],
     });
   });
@@ -68,6 +64,20 @@ describe("formulaire « Créer un agent »", () => {
     expect(applyTemplate(form, "inconnu")).toBe(form);
   });
 
+  it("le modèle choisi part dans le brouillon", () => {
+    const form = { ...emptyForm(), name: "Léa", model: "haiku" as const };
+    expect(formToDraft(form).model).toBe("haiku");
+    expect(formToDraft({ ...form, model: "default" }).model).toBe("default");
+  });
+
+  it("un modèle grisé (non accessible au compte) se replie sur « Par défaut » dans le brouillon", () => {
+    const form = { ...emptyForm(), name: "Léa" };
+    const opusOnly = { status: "known" as const, available: ["opus" as const] };
+    expect(formToDraft(form, opusOnly).model).toBe("default");
+    expect(formToDraft({ ...form, model: "opus" }, opusOnly).model).toBe("opus");
+    expect(formToDraft(form, { status: "unknown" }).model).toBe("sonnet");
+  });
+
   it("coche et décoche une capacité", () => {
     const form = emptyForm();
     const withEdit = toggleCapability(form, "edit");
@@ -82,7 +92,7 @@ describe("formulaire « Créer un agent »", () => {
       jobTitle: "Relectrice",
       instructions: "Relis.",
       capabilities: ["read"],
-      speed: "balanced",
+      model: "sonnet",
       color: AGENT_COLORS[0],
     });
   });

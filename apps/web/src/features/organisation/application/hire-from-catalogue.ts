@@ -1,6 +1,7 @@
 import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
+import { modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
 import { findRecruitmentProfile, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { ensureSeatAvailable } from "../domain/staffing";
 import type { OrganisationApi } from "./organisation-api";
@@ -24,6 +25,8 @@ export interface HireFromCatalogueInput {
   readonly office: Office;
   /** Agents actuellement dans ce bureau (effectif). */
   readonly agents: readonly Agent[];
+  /** Modèle choisi (#125) ; absent : le modèle conseillé du profil. */
+  readonly model?: ModelChoice;
 }
 
 /**
@@ -47,6 +50,7 @@ export class HireFromCatalogue {
     profileId,
     office,
     agents,
+    model,
   }: HireFromCatalogueInput): Promise<Result<Agent, HireFromCatalogueFailure>> {
     // Catalogue intégré : lecture synchrone (aucun délai avant l'appel, l'ordre des courses est inchangé).
     const profile = findRecruitmentProfile(profileId) ?? (await this.findCustomProfile(profileId));
@@ -58,7 +62,11 @@ export class HireFromCatalogue {
       return err({ kind: "rejected", code: seat.error.code, message: seat.error.message });
     }
     // Nom de base : le serveur (autorité, sous verrou) choisit le suffixe d'après ses propres agents.
-    const hired = await this.api.hireAgent({ ...profile.draft, officeId: office.id });
+    const hired = await this.api.hireAgent({
+      ...profile.draft,
+      model: modelChoiceToModel(model ?? profile.recommendedModel),
+      officeId: office.id,
+    });
     if (hired.ok) return ok(hired.value);
     const failure = hired.error;
     if (failure.kind === "unavailable") return err(failure);

@@ -403,7 +403,7 @@ export const createCustomProfile = (request: Request, deps: OrganisationHttpDeps
     async (cases) => {
       const body = await validateBody(request, customProfileCreateSchema);
       if (!body.ok) return body.response;
-      // Le schéma ne vérifie que la forme : le domaine refuse une capacité ou une rapidité inconnue.
+      // Le schéma ne vérifie que la forme : le domaine refuse une capacité ou un modèle inconnu.
       const result = await cases.createCustomProfile.execute(body.value as CustomProfileDraft);
       return respond(result, (profile) =>
         created(`/api/catalogue/${profile.id}`, {

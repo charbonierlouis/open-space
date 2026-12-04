@@ -86,7 +86,7 @@ async function setup() {
       jobTitle: "Relectrice",
       instructions: "Tu relis.",
       capabilities: ["read"],
-      speed: "fast",
+      model: "haiku",
       color: "#3b82f6",
     }),
     deps,
@@ -439,6 +439,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
       await handlers.getAgent(call(path), deps, { agentId: agent }),
       await handlers.updateAgent(call(path, "PATCH", { name: "Piraté" }), deps, { agentId: agent }),
       await handlers.updateAgent(call(path, "PATCH", { officeId: null }), deps, { agentId: agent }),
+      await handlers.updateAgent(call(path, "PATCH", { model: "opus" }), deps, { agentId: agent }),
       await handlers.deleteAgent(call(path, "DELETE"), deps, { agentId: agent }),
     ]) {
       expect(response.status).toBe(404);
@@ -606,7 +607,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
         jobTitle: "Testeur",
         instructions: "Tu testes.",
         capabilities: ["read"],
-        speed: "fast",
+        model: "haiku",
         color: "#3b82f6",
       }),
       deps,

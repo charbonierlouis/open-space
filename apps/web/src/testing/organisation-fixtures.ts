@@ -80,7 +80,7 @@ export const customProfileFixture = (override: Partial<CustomProfile> = {}): Cus
   jobTitle: "Relectrice",
   instructions: "Tu relis.",
   capabilities: ["read"],
-  speed: "fast",
+  model: "haiku",
   color: "#3b82f6",
   createdAt: 1,
   ...override,

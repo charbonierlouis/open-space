@@ -25,6 +25,7 @@ import {
   type AgentForm,
   type AgentShownField,
 } from "./agent-sheet-view";
+import { AgentModelSection } from "./agent-model-section";
 import { AgentToolsSection } from "./agent-tools-section";
 import { ColorPalette } from "./color-palette";
 import { avatarBackground } from "./office-cards-view";
@@ -438,6 +439,8 @@ export function AgentSheet({
           )}
         </div>
       </form>
+
+      <AgentModelSection agent={agent} />
 
       <AgentToolsSection agent={agent} onOpenOffices={onOpenOffices} />
 

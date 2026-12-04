@@ -11,7 +11,7 @@ const draft: CustomProfileDraft = {
   jobTitle: "Relectrice de textes",
   instructions: "Tu relis les textes.",
   capabilities: ["read", "edit"],
-  speed: "fast",
+  model: "haiku",
   color: AGENT_COLORS[1]!,
 };
 

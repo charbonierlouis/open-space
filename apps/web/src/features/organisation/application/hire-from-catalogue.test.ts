@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { modelChoiceToModel } from "../domain/model-choice";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { HireFromCatalogue } from "./hire-from-catalogue";
 
@@ -20,7 +21,9 @@ describe("HireFromCatalogue", () => {
       office,
       agents: api.agents,
     });
-    expect(api.hired).toEqual([{ ...profile.draft, officeId: "o1" }]);
+    expect(api.hired).toEqual([
+      { ...profile.draft, model: modelChoiceToModel(profile.recommendedModel), officeId: "o1" },
+    ]);
     expect(result.ok && result.value).toMatchObject({
       name: profile.draft.name,
       role: profile.draft.role,
@@ -103,6 +106,24 @@ describe("HireFromCatalogue", () => {
   });
 });
 
+describe("HireFromCatalogue : modèle de l'agent (#125)", () => {
+  it("embauche avec le modèle conseillé du profil par défaut", async () => {
+    const { api, hire } = setup();
+    await hire.execute({ profileId: "head-of-engineering", office, agents: api.agents });
+    expect(api.hired[0]?.model).toBe("opus");
+    api.hired.length = 0;
+    await hire.execute({ profileId: "community-manager", office, agents: api.agents });
+    expect(api.hired[0]?.model).toBe("haiku");
+  });
+
+  it("embauche avec le modèle choisi, y compris le modèle par défaut du compte (« »)", async () => {
+    const { api, hire } = setup();
+    await hire.execute({ profileId: profile.id, office, agents: api.agents, model: "opus" });
+    await hire.execute({ profileId: profile.id, office, agents: [], model: "default" });
+    expect(api.hired.map((request) => request.model)).toEqual(["opus", ""]);
+  });
+});
+
 describe("HireFromCatalogue : profil créé par vous (#13)", () => {
   it("embauche un profil personnel avec ses consignes et ses seuls outils de lecture auto-approuvés", async () => {
     const { api, hire } = setup();
@@ -111,7 +132,7 @@ describe("HireFromCatalogue : profil créé par vous (#13)", () => {
       jobTitle: "Relectrice de textes",
       instructions: "Tu relis les textes.",
       capabilities: ["read", "commands"],
-      speed: "fast",
+      model: "haiku",
       color: "#3b82f6",
     });
     if (!created.ok) throw new Error("création attendue");

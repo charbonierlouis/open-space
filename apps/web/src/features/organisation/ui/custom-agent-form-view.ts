@@ -3,13 +3,13 @@ import {
   customProfileToRecruitment,
   type CapabilityId,
   type CustomProfileDraft,
-  type Speed,
 } from "../domain/custom-profile";
+import type { ModelAvailability, ModelChoice } from "../domain/model-choice";
 import type { OrganisationApiFailure } from "../application/organisation-api";
+import { effectiveModelChoice } from "./model-choice-view";
 import { shopCards, type ShopCard } from "./shop-view";
 
-// Modèle de vue du formulaire « Créer un agent » : libellés en mots simples (jamais « tools » ni
-// « modèle ») et état du formulaire, purs. Les règles (bornes, capacités, rapidité) sont celles du
+// Modèle de vue du formulaire « Créer un agent » : libellés en mots simples (jamais « tools ») et état du formulaire, purs. Les règles (bornes, capacités, modèle) sont celles du
 // domaine : le formulaire ne les redit pas.
 
 /** Saisie du formulaire. */
@@ -18,7 +18,8 @@ export interface CustomAgentForm {
   readonly jobTitle: string;
   readonly instructions: string;
   readonly capabilities: readonly CapabilityId[];
-  readonly speed: Speed;
+  /** Modèle Claude choisi (#125) : « Par défaut » ou un alias. */
+  readonly model: ModelChoice;
   readonly color: string;
 }
 
@@ -55,12 +56,6 @@ export const CAPABILITY_CHOICES: readonly CapabilityChoice[] = [
     hint: "Exécuter des commandes sur votre ordinateur.",
     badge: "Vous demande avant",
   },
-];
-
-export const SPEED_CHOICES: readonly { readonly id: Speed; readonly label: string }[] = [
-  { id: "fast", label: "Rapide" },
-  { id: "balanced", label: "Équilibré" },
-  { id: "capable", label: "Le plus capable" },
 ];
 
 export interface StarterTemplate {
@@ -112,7 +107,7 @@ export function emptyForm(): CustomAgentForm {
     jobTitle: "",
     instructions: "",
     capabilities: ["read"],
-    speed: "balanced",
+    model: "sonnet",
     color: AGENT_COLORS[0]!,
   };
 }
@@ -136,8 +131,13 @@ export function toggleCapability(form: CustomAgentForm, id: CapabilityId): Custo
   return { ...form, capabilities };
 }
 
-export function formToDraft(form: CustomAgentForm): CustomProfileDraft {
-  return { ...form };
+/** Même règle qu'à l'embauche : un modèle grisé pour le compte se replie sur « Par défaut ». */
+export function formToDraft(
+  form: CustomAgentForm,
+  availability: ModelAvailability = { status: "unknown" },
+): CustomProfileDraft {
+  const model = effectiveModelChoice({ picked: form.model, recommended: form.model, availability });
+  return { ...form, model };
 }
 
 /** Aperçu en direct de la carte de la boutique ; valeurs lisibles tant que la saisie est vide. */

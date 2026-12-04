@@ -1,6 +1,7 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { hireAgent } from "./agent";
+import { MODEL_CHOICES } from "./model-choice";
 import { MAX_NAME_LENGTH } from "./entity";
 import {
   RECRUITMENT_CATALOGUE,
@@ -718,6 +719,32 @@ describe("agents création de contenu (#107 à #114)", () => {
       expect(findRecruitmentProfile(id)!.draft.systemPrompt).toMatch(
         /ne publies jamais|n'envoies jamais|ne publies jamais rien/,
       );
+    }
+  });
+});
+
+describe("modèle conseillé (#125)", () => {
+  const recommended = (id: string) => findRecruitmentProfile(id)?.recommendedModel;
+
+  it("Opus pour la direction technique, l'architecture et la sécurité", () => {
+    expect(recommended("head-of-engineering")).toBe("opus");
+    expect(recommended("software-architect")).toBe("opus");
+    expect(recommended("security-reviewer")).toBe("opus");
+  });
+
+  it("Sonnet pour les développeurs", () => {
+    expect(recommended("frontend-developer")).toBe("sonnet");
+    expect(recommended("backend-developer")).toBe("sonnet");
+  });
+
+  it("Haiku pour le community manager", () => {
+    expect(recommended("community-manager")).toBe("haiku");
+  });
+
+  it("chaque profil a un choix valide, et le brouillon garde le modèle par défaut", () => {
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      expect(MODEL_CHOICES).toContain(profile.recommendedModel);
+      expect(profile.draft.model).toBe("");
     }
   });
 });

@@ -17,8 +17,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { AMBIANCES } from "../../domain/ambiance";
-import { SPEEDS } from "../../domain/custom-profile";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
+import { MODEL_CHOICES } from "../../domain/model-choice";
 import { TOOL_KINDS, TOOL_TRANSPORTS } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
 import type { WorkflowStep } from "../../domain/workflow";
@@ -206,15 +206,15 @@ export const customProfiles = pgTable(
     jobTitle: text("job_title").notNull(),
     instructions: text("instructions").notNull(),
     capabilities: text("capabilities").array().notNull(),
-    speed: text("speed").notNull(),
+    model: text("model").notNull(),
     color: text("color").notNull(),
     createdAt: instant("created_at"),
   },
   (table) => [
     index("custom_profiles_company_id_idx").on(table.companyId),
     check(
-      "custom_profiles_speed_check",
-      sql`${table.speed} IN (${sql.raw(SPEEDS.map((speed) => `'${speed}'`).join(", "))})`,
+      "custom_profiles_model_check",
+      sql`${table.model} IN (${sql.raw(MODEL_CHOICES.map((choice) => `'${choice}'`).join(", "))})`,
     ),
   ],
 );
