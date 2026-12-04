@@ -27,6 +27,14 @@ describe("isSensitiveSegment", () => {
     ".gnupg",
     ".aws",
     ".GIT",
+    ".git-credentials",
+    ".envrc",
+    ".kube",
+    ".docker",
+    "credentials",
+    "prod.tfstate",
+    "terraform.tfstate.backup",
+    ".terraformrc",
   ])("« %s » est sensible", (segment) => {
     expect(isSensitiveSegment(segment)).toBe(true);
   });

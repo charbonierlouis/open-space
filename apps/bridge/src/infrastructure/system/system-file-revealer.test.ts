@@ -33,7 +33,7 @@ describe("SystemFileRevealer", () => {
     const { calls, exec } = fakeExec();
     const file = "C:\\projet\\mon plan.md";
     await new SystemFileRevealer({ platform: "win32", exec }).reveal(file);
-    expect(calls[0]).toMatchObject({ file: "explorer.exe", args: ["/select,", file] });
+    expect(calls[0]).toMatchObject({ file: "explorer.exe", args: [`/select,"${file}"`] });
   });
 
   it("Windows : explorer renvoie 1 même en cas de succès, ce n'est pas un échec", async () => {
@@ -89,5 +89,25 @@ describe("SystemFileRevealer", () => {
     const { calls, exec } = fakeExec();
     await new SystemFileRevealer({ platform: "linux", exec }).reveal(FILE);
     expect(calls[0]!.options).toMatchObject({ timeout: expect.any(Number), windowsHide: true });
+  });
+});
+
+describe("SystemFileRevealer — Windows, noms avec virgule (#124)", () => {
+  it('un seul argument /select,"<fichier>" en arguments verbatim (virgule et espace)', async () => {
+    const { calls, exec } = fakeExec();
+    const file = "C:\\mon projet\\a,b.exe";
+    await new SystemFileRevealer({ platform: "win32", exec }).reveal(file);
+    expect(calls[0]).toMatchObject({
+      file: "explorer.exe",
+      args: [`/select,"${file}"`],
+      options: { windowsVerbatimArguments: true },
+    });
+  });
+
+  it("refuse un nom contenant un guillemet sans lancer de programme", async () => {
+    const { calls, exec } = fakeExec();
+    const result = await new SystemFileRevealer({ platform: "win32", exec }).reveal('C:\\a"b.md');
+    expect(result).toBe("unavailable");
+    expect(calls).toEqual([]);
   });
 });

@@ -143,3 +143,28 @@ describe("RevealDeliverable", () => {
     }
   });
 });
+
+describe("RevealDeliverable — cas limites", () => {
+  it("dossier de travail sensible : refus sensitive, explorateur non lancé", async () => {
+    const s = setup();
+    s.fs.addFile("/ws/repo/.git/config", "x");
+    const events: WorkspaceEvent[] = [];
+    s.reveal.execute("c1", req("config", { workingDirectory: "repo/.git" }), (e) => events.push(e));
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(events[0]).toMatchObject({ kind: "DeliverableAccessFailed", reason: "sensitive" });
+    expect(s.revealer.revealed).toEqual([]);
+  });
+
+  it("un second reveal pendant un reveal en cours reçoit tout de suite superseded", async () => {
+    const s = setup();
+    s.fs.addFile("/ws/projet/a.md", "x");
+    s.revealer.hold();
+    const events: WorkspaceEvent[] = [];
+    s.reveal.execute("c1", req("a.md", { requestId: "r1" }), (e) => events.push(e));
+    s.reveal.execute("c1", req("a.md", { requestId: "r2" }), (e) => events.push(e));
+    expect(events).toEqual([
+      { kind: "DeliverableAccessFailed", requestId: "r2", reason: "superseded" },
+    ]);
+    expect(s.revealer.revealed).toHaveLength(1);
+  });
+});

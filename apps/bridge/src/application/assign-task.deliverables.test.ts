@@ -237,3 +237,32 @@ describe("livrables : outil declare_deliverable", () => {
     expect((await finish(s)).deliverables).toBeUndefined();
   });
 });
+
+describe("livrables : durcissement (#124)", () => {
+  it("declare_deliverable : absent, hors projet et lien sensible ont le même message (pas d'oracle)", () => {
+    const s = start();
+    s.h.fs
+      .addFile("/ws/autre/a.md", "x")
+      .addFile("/ws/projet/.env", "S=1")
+      .addDir("/ws/projet/docs")
+      .addLink("/ws/projet/sortie.md", "/ws/autre/a.md")
+      .addLink("/ws/projet/notes.txt", "/ws/projet/.env");
+    const messages = ["absent.md", "sortie.md", "notes.txt", "docs"].map(
+      (path) => (s.launch.callbacks.declareDeliverable({ path }) as { message: string }).message,
+    );
+    expect(new Set(messages).size).toBe(1);
+  });
+
+  it("un projet dont un segment est sensible : declare_deliverable refuse, rien n'est mesuré", async () => {
+    const h = createHarness();
+    h.fs.addFile("/ws/repo/.git/config", "x");
+    h.core.assignTask.execute(assignCommand({ spec: { workingDirectory: "repo/.git" } }));
+    const launch = h.launcher.launches[0]! as FakeLaunch;
+    expect(launch.callbacks.declareDeliverable({ path: "config" })).toMatchObject({
+      accepted: false,
+    });
+    launch.push({ kind: "completed", result: "fini", usage });
+    await vi.waitFor(() => expect(h.publisher.ofKind("TaskCompleted")).toHaveLength(1));
+    expect(h.publisher.ofKind("TaskCompleted")[0]!.deliverables).toBeUndefined();
+  });
+});

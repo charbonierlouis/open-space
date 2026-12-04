@@ -407,3 +407,15 @@ describe("ReadDeliverable — journaux", () => {
     }
   });
 });
+
+describe("ReadDeliverable — dossier de travail sensible", () => {
+  it.each([
+    ["repo/.git", "config"],
+    ["x/.aws", "credentials"],
+  ])("refuse %s + %s (sensitive)", async (workingDirectory, file) => {
+    const s = setup();
+    s.fs.addFile(`/ws/${workingDirectory}/${file}`, "secret");
+    const events = await readAll(s, file, { workingDirectory });
+    expect(failureOf(events).reason).toBe("sensitive");
+  });
+});

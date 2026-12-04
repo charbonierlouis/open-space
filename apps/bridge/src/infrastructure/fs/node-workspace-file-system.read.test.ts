@@ -75,3 +75,31 @@ describe("NodeWorkspaceFileSystem.readFile", () => {
     expect(fs.readFile(`${base}/a\0b`, 100)).toEqual({ ok: false, reason: "not_found" });
   });
 });
+
+describe("NodeWorkspaceFileSystem.readFile — dossier parent remplacé (TOCTOU, #124)", () => {
+  it("refuse la lecture si un dossier intermédiaire devient un lien après la résolution", () => {
+    const outside = path.join(base, "dehors");
+    mkdirSync(path.join(base, "sub"));
+    mkdirSync(outside);
+    writeFileSync(path.join(base, "sub", "f.txt"), "dedans");
+    writeFileSync(path.join(outside, "f.txt"), "dehors");
+    const racy = new NodeWorkspaceFileSystem({
+      beforeRead: () => {
+        rmSync(path.join(base, "sub"), { recursive: true });
+        symlinkSync(outside, path.join(base, "sub"));
+      },
+    });
+    const result = racy.readFile(path.join(base, "sub", "f.txt"), 100);
+    expect(result).toEqual({ ok: false, reason: "unreadable" });
+  });
+
+  it("lit normalement sans remplacement", () => {
+    mkdirSync(path.join(base, "sub"));
+    writeFileSync(path.join(base, "sub", "f.txt"), "dedans");
+    const read = new NodeWorkspaceFileSystem({ beforeRead: () => {} }).readFile(
+      path.join(base, "sub", "f.txt"),
+      100,
+    );
+    expect(read.ok && read.bytes.toString()).toBe("dedans");
+  });
+});
