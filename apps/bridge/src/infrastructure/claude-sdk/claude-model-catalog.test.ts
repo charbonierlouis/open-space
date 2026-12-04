@@ -21,13 +21,21 @@ function fakeStartup(opts: { models?: unknown[]; failure?: unknown; failRead?: b
       close: () => {
         closes += 1;
       },
-      query: () => {
-        prompts += 1;
-        throw new Error("aucun prompt");
-      },
-      initializationResult: async () => {
-        if (opts.failRead) throw new Error("lecture impossible");
-        return { models: opts.models ?? [] };
+      query: (prompt: unknown) => {
+        // Un message utilisateur = un prompt : le flux d'entrée ne doit rien produire.
+        if (typeof prompt === "string") prompts += 1;
+        else {
+          const iterator = (prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+          void iterator.next().then((r) => {
+            if (!r.done) prompts += 1;
+          });
+        }
+        return {
+          initializationResult: async () => {
+            if (opts.failRead) throw new Error("lecture impossible");
+            return { models: opts.models ?? [] };
+          },
+        };
       },
     } as unknown as WarmQuery;
   };

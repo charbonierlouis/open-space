@@ -5,6 +5,7 @@ import {
 } from "@open-space/shared/contracts";
 import type { AssignTask } from "../../application/assign-task";
 import type { DecideCeo } from "../../application/decide-ceo";
+import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
 import type { InterruptAgent } from "../../application/interrupt-agent";
 import type { LinkTool } from "../../application/link-tool";
@@ -24,6 +25,8 @@ export interface CommandDispatcherDeps {
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
   linkTool: Pick<LinkTool, "execute">;
   checkTools: Pick<CheckTools, "execute">;
+  /** Modèles accessibles au compte (#125). */
+  checkModels: Pick<CheckModels, "execute">;
   /** Navigateur piloté (#120). */
   watchBrowser: Pick<WatchBrowser, "execute">;
   unwatchBrowser: Pick<UnwatchBrowser, "execute">;
@@ -89,6 +92,13 @@ export class CommandDispatcher {
         return;
       case "checkTools":
         reply({ type: "tools.checked", tools: this.deps.checkTools.execute(command.tools) });
+        return;
+      case "checkModels":
+        // Asynchrone (interroge la CLI) ; ne rejette jamais : tout échec donne `unknown`. Réponse à
+        // l'émetteur seul, sans nom d'affichage ni identifiant de version.
+        void this.deps.checkModels
+          .execute()
+          .then((models) => reply({ type: "models.checked", models }));
         return;
       case "browser":
         this.dispatchBrowser(command.action, command.agentId, reply, context);

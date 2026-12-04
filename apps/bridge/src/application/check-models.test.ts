@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelAvailability } from "@open-space/shared/contracts";
+import type { AvailableModels } from "../domain/sessions/model-availability";
 import { CheckModels, FAILURE_TTL_MS, SUCCESS_TTL_MS } from "./check-models";
 import type { Clock } from "./ports/clock";
 import type { Logger } from "./ports/logger";
@@ -29,7 +29,7 @@ function setup(script: Array<ModelRow[] | Error | Promise<ModelRow[]>>) {
 }
 
 const rows = (...values: string[]): ModelRow[] => values.map((value) => ({ value }));
-const KNOWN: ModelAvailability = { status: "known", available: ["haiku", "sonnet"] };
+const KNOWN: AvailableModels = { status: "known", available: ["haiku", "sonnet"] };
 
 describe("CheckModels", () => {
   it("traduit les lignes du catalogue en alias accessibles", async () => {

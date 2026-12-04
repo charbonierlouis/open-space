@@ -4,6 +4,7 @@
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
 import path from "node:path";
 import { neutralizeControlCharacters } from "./domain/text/neutralize";
+import { CheckModels } from "./application/check-models";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
@@ -16,6 +17,7 @@ import type { BrowserDriver } from "./application/ports/browser-driver";
 import type { BrowserInstaller } from "./application/ports/browser-installer";
 import type { BrowserLocator } from "./application/ports/browser-locator";
 import type { Clock } from "./application/ports/clock";
+import type { ModelCatalog } from "./application/ports/model-catalog";
 import type { CredentialStore } from "./application/ports/credential-store";
 import type { Hasher } from "./application/ports/hasher";
 import type { LocalConsent } from "./application/ports/local-consent";
@@ -27,6 +29,7 @@ import type { PairingSecrets } from "./application/ports/pairing-secrets";
 import type { Scheduler } from "./application/ports/scheduler";
 import { createSessionCore } from "./application/session-core";
 import { ClaudeCeoDecider } from "./infrastructure/claude-sdk/claude-ceo-decider";
+import { ClaudeModelCatalog } from "./infrastructure/claude-sdk/claude-model-catalog";
 import {
   ClaudeAgentSessionLauncher,
   type QueryFn,
@@ -77,6 +80,8 @@ export const BROWSERS_DIRNAME = "browsers";
 export interface ComposeBridgeOptions {
   /** Remplace `query()` du SDK Claude Agent. */
   queryFn?: QueryFn;
+  /** Remplace le catalogue de modèles du SDK (`startup()`), pour les tests de bout en bout. */
+  modelCatalog?: ModelCatalog;
   /** Destination des lignes du journal d'événements (journal console par défaut). */
   log?: (line: string) => void;
   logger?: Logger;
@@ -202,6 +207,7 @@ export async function composeBridge(
       ...core,
       linkTool: tools.linkTool,
       checkTools: tools.checkTools,
+      checkModels: new CheckModels(options.modelCatalog ?? new ClaudeModelCatalog(), clock, logger),
       // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
       stopBrowser: core.stopBrowser,
       watchBrowser: core.watchBrowser,
