@@ -3,7 +3,7 @@ import type { CompanyTemplateView } from "../application/company-template-api";
 import {
   TEMPLATE_TEXT,
   countSummary,
-  pickView,
+  projectChoiceFor,
   previewView,
   shouldOfferTemplate,
   templateSteps,
@@ -32,15 +32,22 @@ describe("résumé d'un modèle", () => {
   });
 });
 
-describe("aperçu : un projet par bureau", () => {
-  it("liste les bureaux sans projet et bloque la création", () => {
+describe("aperçu : le projet de chaque bureau est facultatif (#138)", () => {
+  it("liste les bureaux « Plus tard » mais n'empêche pas la création", () => {
     const view = previewView(template, { writing: "blog", social: "  " });
     expect(view.missing).toEqual(["social"]);
-    expect(view.canCreate).toBe(false);
-  });
-  it("autorise la création quand chaque bureau a un projet, projets nettoyés", () => {
-    const view = previewView(template, { writing: " blog ", social: "reseaux" });
     expect(view.canCreate).toBe(true);
+    expect(view.projects).toEqual({ writing: "blog" });
+  });
+  it("tous « Plus tard » : la création est possible, projets vides", () => {
+    const view = previewView(template, {});
+    expect(view.missing).toEqual(["writing", "social"]);
+    expect(view.projects).toEqual({});
+    expect(view.canCreate).toBe(true);
+  });
+  it("projets nettoyés quand ils sont choisis", () => {
+    const view = previewView(template, { writing: " blog ", social: "reseaux" });
+    expect(view.missing).toEqual([]);
     expect(view.projects).toEqual({ writing: "blog", social: "reseaux" });
   });
   it("refuse de créer pendant l'envoi", () => {
@@ -48,16 +55,34 @@ describe("aperçu : un projet par bureau", () => {
   });
 });
 
-describe("étape de choix", () => {
-  it("bridge relié : les modèles sont choisissables, pas de bandeau", () => {
-    expect(pickView({ linked: true })).toEqual({ canPickTemplate: true, banner: null });
+describe("sélecteur « Projet » d'un bureau du modèle", () => {
+  it("bridge relié : « Plus tard » en premier, puis les projets", () => {
+    const view = projectChoiceFor({ linked: true, names: ["blog", "site"] });
+    expect(view.options).toEqual([
+      { value: "", label: "Plus tard" },
+      { value: "blog", label: "blog" },
+      { value: "site", label: "site" },
+    ]);
+    expect(view.disabled).toBe(false);
+    expect(view.hint).toBeNull();
   });
-  it("bridge non relié : seul « Entreprise vide », avec le bandeau", () => {
-    expect(pickView({ linked: false })).toEqual({
-      canPickTemplate: false,
-      banner: "Reliez votre ordinateur pour choisir un modèle",
-    });
-    expect(TEMPLATE_TEXT.emptyCompany).toBe("Entreprise vide");
+  it("sans bridge : seulement « Plus tard », sélecteur inactif et explication courte", () => {
+    const view = projectChoiceFor({ linked: false, names: ["ignoré"] });
+    expect(view.options).toEqual([{ value: "", label: "Plus tard" }]);
+    expect(view.disabled).toBe(true);
+    expect(view.hint).toBe(TEMPLATE_TEXT.unlinkedProjectHint);
+    expect(TEMPLATE_TEXT.unlinkedProjectHint).toContain("Reliez votre ordinateur");
+  });
+  it("relié mais aucun projet listé : « Plus tard » seul, sans blocage", () => {
+    const view = projectChoiceFor({ linked: true, names: [] });
+    expect(view.options).toEqual([{ value: "", label: "Plus tard" }]);
+    expect(view.disabled).toBe(true);
+  });
+});
+
+describe("étape de choix sans bridge", () => {
+  it("n'a plus de blocage « reliez votre ordinateur d'abord »", () => {
+    expect("unlinkedBanner" in TEMPLATE_TEXT).toBe(false);
   });
 });
 

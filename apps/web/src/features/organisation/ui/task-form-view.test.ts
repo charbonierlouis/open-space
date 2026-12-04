@@ -6,6 +6,7 @@ import {
   checkTaskForm,
   defaultOfficeId,
   feedbackCount,
+  officeProjectNotice,
   reviewDecision,
   taskResultView,
 } from "./task-form-view";
@@ -164,5 +165,22 @@ describe("reviewDecision : « Valider » ne perd pas un commentaire en silence",
 
   it("reprend le compteur du commentaire", () => {
     expect(reviewDecision("abc").count).toEqual({ text: "3 / 2000", over: false });
+  });
+});
+
+describe("officeProjectNotice : bureau sans projet (#138)", () => {
+  it("prévient que la tâche attendra le choix d'un projet", () => {
+    expect(officeProjectNotice(officeFixture({ workingDirectory: "" }))).toBe(
+      "La tâche attendra qu'un projet soit choisi pour ce bureau.",
+    );
+  });
+  it("rien à signaler quand le bureau a un projet", () => {
+    expect(officeProjectNotice(officeFixture({ workingDirectory: "blog" }))).toBeNull();
+  });
+  it("rien pour le bureau du CEO (sans projet, mais la tâche passe par le CEO)", () => {
+    expect(officeProjectNotice(officeFixture({ kind: "ceo", workingDirectory: "" }))).toBeNull();
+  });
+  it("rien sans bureau choisi", () => {
+    expect(officeProjectNotice(undefined)).toBeNull();
   });
 });

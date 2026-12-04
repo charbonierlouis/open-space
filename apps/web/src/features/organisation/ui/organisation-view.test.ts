@@ -9,6 +9,7 @@ import {
   firstInvalidField,
   focusedOfficeSummary,
   refusedSlot,
+  requireProject,
 } from "./organisation-view";
 
 describe("draftFromForm", () => {
@@ -175,5 +176,19 @@ describe("champs affichés par le formulaire (#44)", () => {
     expect(
       describeOpenFailure({ kind: "rejected", code: "invalid", message: "3 à 6.", field: "seats" }),
     ).toEqual({ fields: { seats: "3 à 6." }, form: null });
+  });
+});
+
+describe("requireProject : « Construire une pièce » exige un projet (#138)", () => {
+  it("refuse un projet vide ou fait d'espaces, sous le champ « Projet »", () => {
+    expect(requireProject({ ...DEFAULT_FORM, name: "A" })).toEqual({
+      workingDirectory: "Choisissez un projet.",
+    });
+    expect(requireProject({ ...DEFAULT_FORM, workingDirectory: "   " })).toEqual({
+      workingDirectory: "Choisissez un projet.",
+    });
+  });
+  it("accepte un projet renseigné", () => {
+    expect(requireProject({ ...DEFAULT_FORM, workingDirectory: "blog" })).toBeNull();
   });
 });
