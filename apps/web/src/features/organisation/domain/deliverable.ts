@@ -1,5 +1,6 @@
 import {
   DELIVERABLE_ORIGINS,
+  DEFAULT_DELIVERABLE_MIME,
   DELIVERABLE_TYPES_BY_EXTENSION,
   MAX_DELIVERABLES_PER_TASK,
   MAX_DELIVERABLE_PATH_LENGTH,
@@ -60,6 +61,20 @@ export function deliverableKindOf(path: string): DeliverableKind {
   return Object.hasOwn(DELIVERABLE_TYPES_BY_EXTENSION, extension)
     ? (DELIVERABLE_TYPES_BY_EXTENSION[extension]?.kind ?? "other")
     : "other";
+}
+
+/**
+ * Type MIME à donner au contenu d'un livrable, d'après l'extension seule (table partagée) : le
+ * contenu, produit par un agent, n'est jamais « reniflé ». Inconnu : `application/octet-stream`.
+ */
+export function deliverableMimeOf(path: string): string {
+  const name = fileName(path);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return DEFAULT_DELIVERABLE_MIME;
+  const extension = name.slice(dot + 1).toLowerCase();
+  return Object.hasOwn(DELIVERABLE_TYPES_BY_EXTENSION, extension)
+    ? (DELIVERABLE_TYPES_BY_EXTENSION[extension]?.mime ?? DEFAULT_DELIVERABLE_MIME)
+    : DEFAULT_DELIVERABLE_MIME;
 }
 
 /** Fichier ou dossier sensible (secrets, clés, dépôt git…) : jamais livrable. */
