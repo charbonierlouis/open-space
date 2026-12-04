@@ -43,7 +43,7 @@ function parseUrl(raw: string): URL | undefined {
 }
 
 /** Indice d'un secret dans un nom, un identifiant, un indice de saisie ou un libellé. */
-const PASSWORD_HINT = /pass(word)?|pwd|mot de passe|passcode|\bpin\b/i;
+export const PASSWORD_HINT = /pass(word)?|pwd|mot de passe|passcode|\bpin\b/i;
 
 const NON_TEXT_INPUT_TYPES = new Set([
   "checkbox",

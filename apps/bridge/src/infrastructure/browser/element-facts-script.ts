@@ -9,14 +9,32 @@
  * libellé.
  */
 export const ELEMENT_FACTS_SCRIPT = `(el) => {
-  const interactive = "a[href], button, input, select, textarea, summary, [role=button], [role=link]";
+  const interactive = "a[href], area[href], button, input, select, textarea, summary, [role=button], [role=link]";
   let target = el.closest(interactive) || el;
-  if (target.tagName === "LABEL" && target.control) target = target.control;
+  // Un clic sur un label (ou sur son texte) active son contrôle : c'est lui qui est visé, sauf si
+  // l'élément est lui-même un contrôle ou un lien (imbriqué dans le label).
+  const label = el.closest ? el.closest("label") : null;
+  if (label && label.control && target === el) target = label.control;
+  // Image réactive : le clic atteint la zone (area) sous le centre de l'image.
+  let area = target.tagName === "AREA" ? target : null;
+  if (!area && target.tagName === "IMG" && target.useMap) {
+    const map = document.querySelector('map[name="' + CSS.escape(target.useMap.replace(/^#/, "")) + '"]');
+    const areas = map ? Array.from(map.querySelectorAll("area[href]")) : [];
+    const box = target.getBoundingClientRect();
+    const cx = box.width / 2, cy = box.height / 2;
+    area = areas.find((a) => {
+      const c = (a.getAttribute("coords") || "").split(",").map(Number);
+      const shape = (a.getAttribute("shape") || "rect").toLowerCase();
+      if (shape === "rect" && c.length >= 4) return cx >= c[0] && cx <= c[2] && cy >= c[1] && cy <= c[3];
+      if (shape === "circle" && c.length >= 3) return Math.hypot(cx - c[0], cy - c[1]) <= c[2];
+      return false;
+    }) || areas.find((a) => (a.getAttribute("shape") || "rect").toLowerCase() === "default") || null;
+  }
   const tag = target.tagName.toLowerCase();
   const formControl = tag === "input" || tag === "button" || tag === "select" || tag === "textarea";
   const type = formControl && typeof target.type === "string" ? target.type.toLowerCase() : undefined;
   const form = target.form || (target.closest ? target.closest("form") : null);
-  const anchor = tag === "a" ? target : target.closest ? target.closest("a[href]") : null;
+  const anchor = area || (tag === "a" ? target : target.closest ? target.closest("a[href]") : null);
   let href;
   if (anchor) {
     const raw = anchor.href;
@@ -54,6 +72,13 @@ export const ELEMENT_FACTS_SCRIPT = `(el) => {
     name = target.getAttribute("title") || target.getAttribute("placeholder") ||
       target.getAttribute("alt") || target.getAttribute("name") || "";
   }
+  let formAction, formMethod;
+  if (form) {
+    // Attributs lus tels quels : un champ nommé « action » masque la propriété form.action.
+    const raw = (target.getAttribute && target.getAttribute("formaction")) || form.getAttribute("action") || "";
+    try { formAction = new URL(raw, document.baseURI).href; } catch (e) { formAction = raw; }
+    formMethod = ((target.getAttribute && target.getAttribute("formmethod")) || form.getAttribute("method") || "get").toLowerCase();
+  }
   return {
     tag,
     type,
@@ -63,5 +88,10 @@ export const ELEMENT_FACTS_SCRIPT = `(el) => {
     href,
     role,
     name: name ? name.slice(0, 200) : undefined,
+    htmlName: target.getAttribute("name") || undefined,
+    id: target.getAttribute("id") || undefined,
+    placeholder: target.getAttribute("placeholder") || undefined,
+    formAction,
+    formMethod,
   };
 }`;
