@@ -171,7 +171,7 @@ describe("reviewDecision : « Valider » ne perd pas un commentaire en silence",
 describe("officeProjectNotice : bureau sans projet (#138)", () => {
   it("prévient que la tâche attendra le choix d'un projet", () => {
     expect(officeProjectNotice(officeFixture({ workingDirectory: "" }))).toBe(
-      "La tâche attendra qu'un projet soit choisi pour ce bureau.",
+      "Ce bureau n'a pas encore de projet : ses tâches attendront qu'il soit choisi.",
     );
   });
   it("rien à signaler quand le bureau a un projet", () => {

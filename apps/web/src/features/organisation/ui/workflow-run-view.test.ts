@@ -54,6 +54,17 @@ describe("résumé de la carte : l'étape en cours, son agent et le tour de corr
     });
   });
 
+  it("étape en attente dans un bureau sans projet : « En attente : projet à choisir »", () => {
+    const run = workflowRunViewFixture({ awaitingDispatch: true });
+    expect(runCardLine(run, agents, { workingDirectory: "" })).toEqual({
+      tone: "warning",
+      text: "Étape 1 sur 3 : Écrire · Ada · En attente : projet à choisir",
+    });
+    expect(runCardLine(run, agents, { workingDirectory: "blog" })?.text).toBe(
+      "Étape 1 sur 3 : Écrire · Ada · attend d'être lancée",
+    );
+  });
+
   it("en pause : motif et étape, ton d'alerte", () => {
     const run = workflowRunViewFixture({ status: "paused", pauseMessage: "Session interrompue." });
     expect(runCardLine(run, agents)).toEqual({

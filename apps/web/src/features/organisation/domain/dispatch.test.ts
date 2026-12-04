@@ -54,6 +54,15 @@ describe("bureau sans projet (#138)", () => {
     expect(dispatchWaitReason(todo("t1"), { workingDirectory: "boutique" })).toBeNull();
   });
 
+  it("dispatchWaitReason : une étape de workflow en attente (tâche en cours) attend aussi le projet", () => {
+    const step = todo("t1", { status: "in_progress" });
+    expect(dispatchWaitReason(step, { workingDirectory: "" }, true)).toBe("waiting_for_project");
+    expect(dispatchWaitReason(step, { workingDirectory: "boutique" }, true)).toBeNull();
+    // Sans étape en attente (session qui tourne), une tâche en cours n'attend rien.
+    expect(dispatchWaitReason(step, { workingDirectory: "" })).toBeNull();
+    expect(dispatchWaitReason(step, { workingDirectory: "" }, false)).toBeNull();
+  });
+
   it("pas de raison d'attente pour le backlog (sans agent) ni les tâches hors « à faire »", () => {
     const office = { workingDirectory: "" };
     expect(dispatchWaitReason(todo("t", { status: "backlog", agentId: null }), office)).toBeNull();

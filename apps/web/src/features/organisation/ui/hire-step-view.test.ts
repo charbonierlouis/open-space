@@ -39,6 +39,15 @@ describe("seatChoices : les bureaux en cartes radio avec pastilles de postes", (
     ]);
   });
 
+  it("projectLine : « Projet : x », ou « Aucun projet pour l'instant » sans projet", () => {
+    const [withProject, without] = seatChoices(
+      [offices[0]!, officeFixture({ id: "z", name: "Zéta", workingDirectory: "" })],
+      roster,
+    );
+    expect(withProject!.projectLine).toBe("Projet : alpha");
+    expect(without!.projectLine).toBe("Aucun projet pour l'instant");
+  });
+
   it("une pastille par poste : occupés à la couleur de leur agent, libres en creux", () => {
     expect(choices[1]!.seats).toEqual([
       { kind: "taken", color: "#333333" },

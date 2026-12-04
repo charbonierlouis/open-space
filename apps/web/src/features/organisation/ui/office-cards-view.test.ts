@@ -128,6 +128,12 @@ describe("bureau sans projet : « Choisir un projet » (#138)", () => {
     expect(toOfficeCards([ceo], {})[0]?.needsProject).toBe(false);
   });
 
+  it("projectLine : le projet, le libellé du CEO, ou rien pour un standard sans projet (sans doublon)", () => {
+    expect(toOfficeCards([withProject], {})[0]?.projectLine).toBe("blog");
+    expect(toOfficeCards([ceo], {})[0]?.projectLine).toBe("Bureau du CEO : aucun projet");
+    expect(toOfficeCards([empty], {})[0]?.projectLine).toBeNull();
+  });
+
   it("bridge relié : le choix du projet est possible, sans mise en garde", () => {
     expect(chooseProjectView({ linked: true })).toEqual({ canChoose: true, explanation: null });
   });

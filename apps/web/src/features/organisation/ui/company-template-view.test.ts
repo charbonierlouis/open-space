@@ -73,6 +73,14 @@ describe("sélecteur « Projet » d'un bureau du modèle", () => {
     expect(view.hint).toBe(TEMPLATE_TEXT.unlinkedProjectHint);
     expect(TEMPLATE_TEXT.unlinkedProjectHint).toContain("Reliez votre ordinateur");
   });
+  it("relié mais liste en échec ou en chargement : un indice spécifique", () => {
+    const failed = projectChoiceFor({ linked: true, names: [], listStatus: "unavailable" });
+    expect(failed.hint).toBe(TEMPLATE_TEXT.projectListFailedHint);
+    const loading = projectChoiceFor({ linked: true, names: [], listStatus: "loading" });
+    expect(loading.hint).toBe(TEMPLATE_TEXT.projectListLoadingHint);
+    const listed = projectChoiceFor({ linked: true, names: ["a"], listStatus: "listed" });
+    expect(listed.hint).toBeNull();
+  });
   it("relié mais aucun projet listé : « Plus tard » seul, sans blocage", () => {
     const view = projectChoiceFor({ linked: true, names: [] });
     expect(view.options).toEqual([{ value: "", label: "Plus tard" }]);
