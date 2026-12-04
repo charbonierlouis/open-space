@@ -237,9 +237,10 @@ describe("BridgeTaskExecutionLink", () => {
         expect(notices[0]).not.toHaveProperty("deliverablesTruncated");
       });
 
-      it("transmet les livrables et l'indicateur de troncature au relais", () => {
+      it("transmet les livrables au relais, sans l'indicateur de troncature (non utilisé)", () => {
         channel.receive({ ...completed, deliverables: [report], deliverablesTruncated: true });
-        expect(notices[0]).toMatchObject({ deliverables: [report], deliverablesTruncated: true });
+        expect(notices[0]).toMatchObject({ deliverables: [report] });
+        expect(notices[0]).not.toHaveProperty("deliverablesTruncated");
       });
 
       it("ne retransmet que les quatre champs de métadonnées : jamais de contenu", () => {
@@ -276,10 +277,8 @@ describe("BridgeTaskExecutionLink", () => {
           finished: [{ ...completed, deliverables: [report], deliverablesTruncated: false }],
         });
         const [snapshot] = notices as unknown as { finished: unknown[] }[];
-        expect(snapshot!.finished[0]).toMatchObject({
-          deliverables: [report],
-          deliverablesTruncated: false,
-        });
+        expect(snapshot!.finished[0]).toMatchObject({ deliverables: [report] });
+        expect(snapshot!.finished[0]).not.toHaveProperty("deliverablesTruncated");
       });
     });
 

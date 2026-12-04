@@ -693,13 +693,8 @@ describe("HttpOrganisationApi — relais des événements du cycle de vie (#56)"
         numTurns: 1,
       },
       deliverables,
-      deliverablesTruncated: true,
     });
-    expect(bodyOf(calls[0])).toMatchObject({
-      type: "task.completed",
-      deliverables,
-      deliverablesTruncated: true,
-    });
+    expect(bodyOf(calls[0])).toMatchObject({ type: "task.completed", deliverables });
   });
 
   it("sans livrables, le corps n'en porte pas", async () => {
@@ -720,7 +715,6 @@ describe("HttpOrganisationApi — relais des événements du cycle de vie (#56)"
       },
     });
     expect(bodyOf(calls[0])).not.toHaveProperty("deliverables");
-    expect(bodyOf(calls[0])).not.toHaveProperty("deliverablesTruncated");
   });
 
   it("renvoie l'issue « ignored »", async () => {

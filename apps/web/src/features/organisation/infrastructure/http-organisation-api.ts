@@ -382,9 +382,6 @@ function toBridgeEvent(event: TaskLifecycleEvent): Json {
         ...(event.verdict === undefined ? {} : { verdict: { ...event.verdict } }),
         // Métadonnées des livrables (#124), jamais leur contenu ; le serveur les revalide.
         ...(event.deliverables === undefined ? {} : { deliverables: [...event.deliverables] }),
-        ...(event.deliverablesTruncated === undefined
-          ? {}
-          : { deliverablesTruncated: event.deliverablesTruncated }),
       };
     case "failed":
       return {

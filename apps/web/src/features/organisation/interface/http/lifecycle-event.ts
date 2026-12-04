@@ -48,6 +48,7 @@ export const bridgeEventSchema = z.discriminatedUnion("type", [
     // domaine (`selectDeliverables`) et une entrée invalide est ignorée, pas l'événement entier,
     // pour qu'une métadonnée douteuse ne fasse jamais perdre la fin d'une tâche.
     deliverables: z.array(z.unknown()).optional(),
+    // Accepté (le bridge l'envoie) mais ignoré : la troncature n'est ni stockée ni affichée.
     deliverablesTruncated: z.boolean().optional(),
   }),
   z.strictObject({
@@ -101,9 +102,6 @@ export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent 
         usage: event.usage,
         ...(verdict && { verdict }),
         ...(event.deliverables !== undefined && { deliverables: event.deliverables }),
-        ...(event.deliverablesTruncated !== undefined && {
-          deliverablesTruncated: event.deliverablesTruncated,
-        }),
       };
     }
     case "task.failed":

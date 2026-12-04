@@ -34,8 +34,6 @@ export type TaskLifecycleEvent =
        * (`selectDeliverables`) ; ils ne portent que des métadonnées, jamais de contenu.
        */
       readonly deliverables?: readonly unknown[];
-      /** Le bridge a dépassé la borne par tâche et n'en rapporte qu'une partie. */
-      readonly deliverablesTruncated?: boolean;
     }
   | {
       readonly type: "failed";

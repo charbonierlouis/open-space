@@ -132,9 +132,6 @@ function toCompleted(m: Record<string, unknown>): FinishedEvent | null {
     usage,
     ...(verdict && { verdict }),
     ...(deliverables && { deliverables }),
-    ...(typeof m.deliverablesTruncated === "boolean" && {
-      deliverablesTruncated: m.deliverablesTruncated,
-    }),
   };
 }
 
