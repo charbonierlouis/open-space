@@ -26,6 +26,31 @@ const assignments = async (world: Awaited<ReturnType<typeof setup>>, capacity = 
   return result.value;
 };
 
+describe("ClaimTasksForDispatch : bureau sans projet (#138)", () => {
+  it("ne réserve ni n'envoie jamais une tâche d'un bureau sans projet", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ workingDirectory: "" })],
+      agents: [agentFixture({ id: "agent-1" })],
+      tasks: [taskFixture()],
+    });
+    expect(await assignments(world as Awaited<ReturnType<typeof setup>>)).toEqual([]);
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "todo", attempt: null });
+  });
+
+  it("la tâche part dès que le bureau a un projet", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ workingDirectory: "" })],
+      agents: [agentFixture({ id: "agent-1" })],
+      tasks: [taskFixture()],
+    });
+    await world.put({ offices: [officeFixture({ workingDirectory: "boutique" })] });
+    const [assignment] = await assignments(world as Awaited<ReturnType<typeof setup>>);
+    expect(assignment).toMatchObject({ taskId: "task-1", workingDirectory: "boutique" });
+  });
+});
+
 describe("ClaimTasksForDispatch", () => {
   it("réserve la tâche (tentative + date du serveur) et renvoie l'affectation", async () => {
     const world = await setup([taskFixture({ title: "Écrire", description: "Détails" })]);

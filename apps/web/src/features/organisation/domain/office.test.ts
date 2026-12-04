@@ -5,6 +5,7 @@ import {
   MIN_SEATS,
   checkOfficeChanges,
   checkOfficeDraft,
+  hasProject,
   openOffice,
   setOfficeToolAccess,
   updateOffice,
@@ -215,21 +216,50 @@ describe("checkOfficeDraft", () => {
   });
 });
 
-describe("projet fait d'espaces (#44)", () => {
-  it("checkOfficeDraft refuse un projet qui ne contient que des espaces", () => {
-    const result = checkOfficeDraft({ ...draft, workingDirectory: "   " });
-    if (result.ok) throw new Error("refus attendu");
-    expect(result.error.workingDirectory).toBe("Le projet est requis.");
+describe("bureau sans projet (#138)", () => {
+  it("openOffice accepte un projet vide ou fait d'espaces : le bureau est sans projet", () => {
+    for (const workingDirectory of ["", "   "]) {
+      const result = openOffice({ id: "o", now: 1 }, { ...draft, workingDirectory }, []);
+      if (!result.ok) throw new Error(result.error.message);
+      expect(result.value.workingDirectory).toBe("");
+      expect(hasProject(result.value)).toBe(false);
+    }
   });
 
-  it("openOffice et checkOfficeChanges le refusent aussi", () => {
-    expect(openOffice({ id: "o", now: 1 }, { ...draft, workingDirectory: "  " }, [])).toMatchObject(
-      { ok: false, error: { code: "invalid", field: "workingDirectory" } },
-    );
-    expect(checkOfficeChanges({ workingDirectory: "  " })).toMatchObject({
-      ok: false,
-      error: { workingDirectory: "Le projet est requis." },
+  it("hasProject : vrai seulement avec un dossier de travail", () => {
+    expect(hasProject(opened())).toBe(true);
+    expect(hasProject({ workingDirectory: "" })).toBe(false);
+  });
+
+  it("checkOfficeDraft accepte l'absence de projet et la normalise en chaîne vide", () => {
+    expect(checkOfficeDraft({ ...draft, workingDirectory: "  " })).toMatchObject({
+      ok: true,
+      value: { workingDirectory: "" },
     });
+  });
+
+  it("checkOfficeChanges accepte de vider le projet", () => {
+    expect(checkOfficeChanges({ workingDirectory: "  " })).toEqual({
+      ok: true,
+      value: { workingDirectory: "" },
+    });
+  });
+
+  it("choisir le projet plus tard : updateOffice passe de vide à un chemin, puis revient à vide", () => {
+    const empty = openOffice({ id: "o", now: 1 }, { ...draft, workingDirectory: "" }, []);
+    if (!empty.ok) throw new Error(empty.error.message);
+    const chosen = updateOffice(empty.value, { workingDirectory: "./boutique/" }, 2);
+    if (!chosen.ok) throw new Error(chosen.error.message);
+    expect(chosen.value.workingDirectory).toBe("boutique");
+    const cleared = updateOffice(chosen.value, { workingDirectory: "" }, 3);
+    expect(cleared).toMatchObject({ ok: true, value: { workingDirectory: "" } });
+  });
+
+  it("un projet non vide reste validé (relatif, sans ..)", () => {
+    expect(checkOfficeDraft({ ...draft, workingDirectory: "../hors" }).ok).toBe(false);
+    expect(openOffice({ id: "o", now: 1 }, { ...draft, workingDirectory: "/abs" }, []).ok).toBe(
+      false,
+    );
   });
 });
 

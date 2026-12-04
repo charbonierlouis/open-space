@@ -116,6 +116,25 @@ describe("UpdateOffice", () => {
       expect(await update.execute("office-1", { name: "Neuf" })).toMatchObject({ ok: true });
     });
 
+    it("choisir le projet d'un bureau sans projet n'est pas bloqué par ses tâches en attente (#138)", async () => {
+      const world = createOrganisationWorld();
+      await world.put({
+        offices: [officeFixture({ workingDirectory: "" })],
+        agents: [agentFixture()],
+        tasks: [taskFixture({ status: "todo", agentId: "agent-1" })],
+      });
+      expect(
+        await new UpdateOffice(...world.deps).execute("office-1", { workingDirectory: "boutique" }),
+      ).toMatchObject({ ok: true, value: { workingDirectory: "boutique" } });
+    });
+
+    it("vider le projet reste refusé avec une tâche engagée (elle partirait au bridge)", async () => {
+      const world = await setup({ status: "todo", agentId: "agent-1" });
+      expect(
+        await new UpdateOffice(...world.deps).execute("office-1", { workingDirectory: "" }),
+      ).toMatchObject({ error: { code: "task_in_progress" } });
+    });
+
     it("ne tient compte que des tâches de ce bureau", async () => {
       const world = createOrganisationWorld();
       await world.put({

@@ -710,6 +710,21 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     expect((await json(read)).office.toolAccess).toEqual({ mode: "inherit" });
   });
 
+  it("bureau sans projet : B ne choisit pas le projet d'un bureau de A (404, #138)", async () => {
+    const { world, deps, office } = await setup();
+    const response = await handlers.updateOffice(
+      call(`/api/offices/${office}`, "PATCH", { workingDirectory: "pirate" }),
+      deps,
+      { officeId: office },
+    );
+    expect(response.status).toBe(404);
+    world.currentUser.signIn("user-a");
+    const read = await handlers.getOffice(call(`/api/offices/${office}`), deps, {
+      officeId: office,
+    });
+    expect((await json(read)).office.workingDirectory).not.toBe("pirate");
+  });
+
   it("entreprise : chacun a la sienne ; B ne renomme pas celle de A", async () => {
     const { world, deps } = await setup();
     await handlers.updateCompany(call("/api/company", "PATCH", { name: "Entreprise B" }), deps);

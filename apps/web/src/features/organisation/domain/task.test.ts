@@ -923,7 +923,7 @@ describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
     const reworked = value(reworkTask(completed, ada, 300, "Plus court."));
     expect(reworked).toMatchObject({ status: "todo", failure: null });
     expect(isRunningElsewhere(reworked)).toBe(false);
-    expect(selectDispatchable([reworked], [ada], [{ id: "o1" }], 5, 400_000)).toHaveLength(1);
+    expect(selectDispatchable([reworked], [ada], [{ id: "o1", workingDirectory: "open-space" }], 5, 400_000)).toHaveLength(1);
   });
 
   it("task.failed d'une autre tentative est accepté", () => {
