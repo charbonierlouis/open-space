@@ -1,5 +1,7 @@
 import { CheckTools } from "./check-tools";
 import { LinkTool } from "./link-tool";
+import type { BrowserInstaller } from "./ports/browser-installer";
+import type { BrowserLocator } from "./ports/browser-locator";
 import type { CredentialStore } from "./ports/credential-store";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { Hasher } from "./ports/hasher";
@@ -20,6 +22,9 @@ export interface ToolCoreDeps {
   registry: ToolApprovalRegistry;
   credentials: CredentialStore;
   consent: LocalConsent;
+  /** Navigateur utilisable (#120) et son téléchargement, après accord dans le terminal. */
+  locator: BrowserLocator;
+  installer: BrowserInstaller;
   publisher: DomainEventPublisher;
   logger: Logger;
   /** Dossier des plugins (`OPEN_SPACE_PLUGINS_ROOT`), chemin absolu. */
@@ -43,12 +48,14 @@ export type SessionToolsPort = Pick<ToolCore, "selectSessionTools" | "runtimeSta
 
 export function createToolCore(deps: ToolCoreDeps): ToolCore {
   const { fs, hasher, resolver, registry, credentials, consent, publisher, logger } = deps;
+  const { locator, installer } = deps;
   const health = new ToolHealth();
   const inspector = new ToolInspector({
     fs,
     hasher,
     resolver,
     registry,
+    locator,
     pluginsRoot: deps.pluginsRoot,
   });
   const linkTool = new LinkTool({
@@ -59,6 +66,8 @@ export function createToolCore(deps: ToolCoreDeps): ToolCore {
     publisher,
     logger,
     health,
+    locator,
+    installer,
   });
   return {
     inspector,

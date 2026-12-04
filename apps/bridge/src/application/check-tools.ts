@@ -23,6 +23,13 @@ export class CheckTools {
     return refs.map((ref) => {
       const inspection = this.inspector.inspect(ref);
       if (inspection.outcome === "unusable") return inspection.report;
+      if (inspection.outcome === "browser") {
+        // Présence de l'exécutable seulement : rien n'est lancé. Téléchargement en attente d'accord ?
+        return inspection.report.status !== "linked" &&
+          this.links.isAwaiting(inspection.tool.id, "")
+          ? { toolId: inspection.tool.id, status: "awaiting_local_approval" }
+          : inspection.report;
+      }
       if (inspection.report.status === "linked") {
         const failure = this.health.get(inspection.key);
         return failure === undefined

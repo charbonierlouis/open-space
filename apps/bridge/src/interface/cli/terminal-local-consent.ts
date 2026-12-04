@@ -136,7 +136,9 @@ export class TerminalLocalConsent implements LocalConsent {
       say(prompt.title);
       for (const line of prompt.lines) say(line);
       for (const warning of prompt.warnings) say(`  Avertissement : ${warning}`);
-      const answer = await question("Relier cet outil ? (oui/non, non par défaut) : ");
+      const answer = await question(
+        prompt.question ?? "Relier cet outil ? (oui/non, non par défaut) : ",
+      );
       if (answer === null || !YES.test(answer.trim())) return refused;
       const credential =
         prompt.collects === "access_key"

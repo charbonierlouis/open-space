@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeBrowserInstaller, FakeBrowserLocator } from "../../testing/fake-browser-ports";
 import { createToolCore, type ToolCore } from "../../application/tool-core";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 import { FakeLocalConsent } from "../../testing/fake-tool-ports";
@@ -80,6 +81,8 @@ beforeEach(async () => {
       warn: () => {},
     }),
     consent,
+    locator: new FakeBrowserLocator(null),
+    installer: new FakeBrowserInstaller(new FakeBrowserLocator(null)),
     publisher,
     logger: new FakeLogger(),
     pluginsRoot,
