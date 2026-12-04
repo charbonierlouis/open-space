@@ -669,7 +669,8 @@ export function CompanyToolsEditor({
             initial="N"
             name="Navigateur"
             detail={null}
-            status={view.browser.note}
+            status={view.browser.status}
+            link={() => requestLink(BROWSER_TOOL_ID)}
             on={view.browser.on}
             switchLabel={`Navigateur : ${view.browser.on ? "activé" : "désactivé"}`}
             disabled={pending}

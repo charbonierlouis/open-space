@@ -12,7 +12,6 @@ export const TOOLS_TEXT = {
   trust: "N'ajoutez que des connecteurs de confiance.",
   pluginWarning:
     "Un plugin peut exécuter du code sur votre ordinateur : n'ajoutez que des plugins de confiance.",
-  browserNote: "Le navigateur n'est pas encore utilisable : il le sera dans une prochaine version.",
 } as const;
 
 /** Connecteur courant proposé à l'ajout. `url` : adresse MCP publique connue ; sinon elle reste à saisir. */
@@ -74,7 +73,7 @@ export interface CompanyToolsView {
   readonly connectors: readonly ConnectorRowView[];
   readonly suggestions: readonly SuggestionRowView[];
   readonly plugins: readonly PluginRowView[];
-  readonly browser: { readonly on: boolean; readonly note: string };
+  readonly browser: { readonly on: boolean; readonly status: ToolLinkView | null };
 }
 
 function connectorTarget(tool: ToolRef): string {
@@ -91,6 +90,7 @@ export function companyToolsView(input: {
       ? toolLinkView(tool, { bridgeLinked: links.bridgeLinked, report: links.reports[tool.id] })
       : null;
   const ids = new Set(tools.map((tool) => tool.id));
+  const browserTool = tools.find((tool) => tool.id === BROWSER_TOOL_ID);
   return {
     connectors: tools
       .filter((tool) => tool.kind === "connector")
@@ -121,7 +121,10 @@ export function companyToolsView(input: {
         target: tool.path ?? "",
         status: statusOf(tool),
       })),
-    browser: { on: ids.has(BROWSER_TOOL_ID), note: TOOLS_TEXT.browserNote },
+    browser: {
+      on: ids.has(BROWSER_TOOL_ID),
+      status: browserTool ? statusOf(browserTool) : null,
+    },
   };
 }
 

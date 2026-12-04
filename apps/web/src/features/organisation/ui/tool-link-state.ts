@@ -46,6 +46,5 @@ export function applyToolLinkNotice(state: ToolLinkState, notice: ToolLinkNotice
   }
 }
 
-/** Outils dont l'état se demande au bridge : connecteurs et plugins (le navigateur n'est pas encore pris en charge). */
-export const toolsToCheck = (tools: readonly ToolRef[]): ToolRef[] =>
-  tools.filter((tool) => tool.kind !== "browser");
+/** Outils dont l'état se demande au bridge : connecteurs, plugins et navigateur. */
+export const toolsToCheck = (tools: readonly ToolRef[]): ToolRef[] => [...tools];
