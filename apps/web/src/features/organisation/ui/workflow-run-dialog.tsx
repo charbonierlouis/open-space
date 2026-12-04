@@ -3,6 +3,7 @@
 import { useId, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
+import type { Office } from "../domain/office";
 import type { WorkflowRunView } from "../application/workflow-run-api";
 import { WorkflowHistory } from "./workflow-history";
 import { runActions, runCardLine, runHistory } from "./workflow-run-view";
@@ -17,6 +18,7 @@ export function WorkflowRunDialog({
   title,
   run,
   agents,
+  office,
   pending,
   error,
   onRetry,
@@ -26,6 +28,8 @@ export function WorkflowRunDialog({
   title: string;
   run: WorkflowRunView;
   agents: readonly { readonly id: string; readonly name: string }[];
+  /** Bureau de la tâche : sans projet, l'étape en attente le dit (#138). */
+  office?: Pick<Office, "workingDirectory">;
   pending: boolean;
   error: string | null;
   /** Résolu quand la relance est finie : le focus revient alors sur l'état (le bouton était désactivé). */
@@ -39,7 +43,7 @@ export function WorkflowRunDialog({
     await onRetry();
     status.current?.focus();
   };
-  const line = runCardLine(run, agents);
+  const line = runCardLine(run, agents, office);
   const actions = runActions(run);
 
   return (
