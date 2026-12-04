@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downloadName } from "./deliverable-download";
+import { downloadBlobOptions, downloadName } from "./deliverable-download";
 
 describe("downloadName", () => {
   it("garde le dernier segment du chemin", () => {
@@ -13,5 +13,12 @@ describe("downloadName", () => {
 
   it("un nom vide donne « livrable »", () => {
     expect(downloadName("dossier/")).toBe("livrable");
+  });
+});
+
+describe("downloadBlobOptions", () => {
+  it("garde le type MIME de la table, jamais application/octet-stream", () => {
+    expect(downloadBlobOptions({ mime: "text/markdown" })).toEqual({ type: "text/markdown" });
+    expect(downloadBlobOptions({ mime: "application/pdf" })).toEqual({ type: "application/pdf" });
   });
 });

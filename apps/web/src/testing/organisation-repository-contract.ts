@@ -897,6 +897,27 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         ]);
       });
 
+      it("une nouvelle tentative met aussi à jour agent, bureau, dossier de travail et date", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(({ offices }) =>
+          offices.save(officeFixture({ id: uid("office-2"), slot: { x: 1, y: 0 } })),
+        );
+        await uow.run(({ deliverables }) =>
+          deliverables.saveAll([deliverableFixture({ id: uid("d1"), createdAt: 10 })]),
+        );
+        const retry = deliverableFixture({
+          id: uid("d2"),
+          officeId: uid("office-2"),
+          agentId: null,
+          workingDirectory: "autre-projet",
+          createdAt: 50,
+        });
+        await uow.run(({ deliverables }) => deliverables.saveAll([retry]));
+        const listed = await uow.run(({ deliverables }) => deliverables.list({ limit: 10 }));
+        expect(listed).toEqual([{ ...retry, id: uid("d1") }]);
+      });
+
       it("filtre par bureau, agent, tâche, type et texte (jokers neutralisés), puis pagine", async () => {
         const uow = await create();
         await seed(uow);
