@@ -56,7 +56,8 @@ const PAGE = `<!doctype html><html><body>
 <button id="cookie" type="button" onclick="document.cookie='marque=1'">Poser un témoin</button>
 </body></html>`;
 
-describe.skipIf(!available)("PlaywrightBrowserDriver — Chromium réel", () => {
+// Premier lancement de Chromium et machines de CI partagées : 5 s ne suffisent pas.
+describe.skipIf(!available)("PlaywrightBrowserDriver — Chromium réel", { timeout: 30_000 }, () => {
   let http: Server;
   let origin = "";
   const hits: string[] = [];

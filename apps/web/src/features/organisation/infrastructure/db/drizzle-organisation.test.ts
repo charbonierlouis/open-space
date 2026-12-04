@@ -28,6 +28,10 @@ import {
   removeTemporaryMigrationFolders,
 } from "./testing/test-database";
 
+// Tests lourds (des milliers de lignes en PGlite) : plus lents quand la CI exécute en parallèle
+// d'autres suites coûteuses (navigateur réel du bridge). Délai propre, sans toucher au défaut.
+const HEAVY_PGLITE_TIMEOUT_MS = 30_000;
+
 let database: Awaited<ReturnType<typeof createPgliteDatabase>>;
 
 beforeAll(async () => {
@@ -218,37 +222,47 @@ describe("migration 0001 : bureaux existants", () => {
     await client.close();
   });
 
-  it("lève une erreur claire au-delà de 2 601 bureaux, avant toute contrainte", async () => {
-    const client = new PGlite();
-    const db = drizzle(client);
-    await migrate(db, { migrationsFolder: migrationsFolderUpTo(1) });
-    await client.exec(`
+  it(
+    "lève une erreur claire au-delà de 2 601 bureaux, avant toute contrainte",
+    async () => {
+      const client = new PGlite();
+      const db = drizzle(client);
+      await migrate(db, { migrationsFolder: migrationsFolderUpTo(1) });
+      await client.exec(`
       INSERT INTO offices (id, name, working_directory, seats, created_at, updated_at)
       SELECT gen_random_uuid(), 'B' || n, 'b' || n, 3, now(), now() FROM generate_series(1, 2602) AS n;
     `);
-    // drizzle enveloppe l'erreur Postgres : le message de la migration est dans `cause`.
-    const failure = await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }).catch(
-      (error: Error & { cause?: Error }) => error,
-    );
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error & { cause?: Error }).cause?.message).toMatch(/2601.*2602|2602.*2601/);
-    await client.close();
-  });
+      // drizzle enveloppe l'erreur Postgres : le message de la migration est dans `cause`.
+      const failure = await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }).catch(
+        (error: Error & { cause?: Error }) => error,
+      );
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error & { cause?: Error }).cause?.message).toMatch(
+        /2601.*2602|2602.*2601/,
+      );
+      await client.close();
+    },
+    HEAVY_PGLITE_TIMEOUT_MS,
+  );
 
-  it("accepte exactement 2 601 bureaux (51 × 51, dans les bornes)", async () => {
-    const client = new PGlite();
-    const db = drizzle(client);
-    await migrate(db, { migrationsFolder: migrationsFolderUpTo(1) });
-    await client.exec(`
+  it(
+    "accepte exactement 2 601 bureaux (51 × 51, dans les bornes)",
+    async () => {
+      const client = new PGlite();
+      const db = drizzle(client);
+      await migrate(db, { migrationsFolder: migrationsFolderUpTo(1) });
+      await client.exec(`
       INSERT INTO offices (id, name, working_directory, seats, created_at, updated_at)
       SELECT gen_random_uuid(), 'B' || n, 'b' || n, 3, now(), now() FROM generate_series(1, 2601) AS n;
     `);
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-    expect(
-      (await client.query("SELECT count(*)::int AS n FROM offices WHERE kind = 'standard'")).rows,
-    ).toEqual([{ n: 2601 }]);
-    await client.close();
-  });
+      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      expect(
+        (await client.query("SELECT count(*)::int AS n FROM offices WHERE kind = 'standard'")).rows,
+      ).toEqual([{ n: 2601 }]);
+      await client.close();
+    },
+    HEAVY_PGLITE_TIMEOUT_MS,
+  );
 
   it("n'échoue pas sur une base sans bureau", async () => {
     const client = new PGlite();
@@ -280,72 +294,76 @@ describe("migration 0003 : backlog et retour de relecture (#10)", () => {
     `);
   };
 
-  it("passe en backlog les tâches à faire sans agent, sans toucher aux autres ni rien perdre", async () => {
-    const client = new PGlite();
-    const db = drizzle(client);
-    await migrate(db, { migrationsFolder: migrationsFolderUpTo(3) });
-    await seed(client);
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-    const { rows } = await client.query<{
-      title: string;
-      status: string;
-      agent_id: string | null;
-      result: string | null;
-      feedback: string | null;
-      reviewed_result: string | null;
-      reviewed_result_truncated: boolean;
-    }>(
-      "SELECT title, status, agent_id, result, feedback, reviewed_result, reviewed_result_truncated FROM tasks ORDER BY id",
-    );
-    expect(rows).toEqual([
-      {
-        title: "sans agent",
-        status: "backlog",
-        agent_id: null,
-        result: null,
-        feedback: null,
-        reviewed_result: null,
-        reviewed_result_truncated: false,
-      },
-      {
-        title: "avec agent",
-        status: "todo",
-        agent_id: AGENT,
-        result: null,
-        feedback: null,
-        reviewed_result: null,
-        reviewed_result_truncated: false,
-      },
-      {
-        title: "en cours",
-        status: "in_progress",
-        agent_id: AGENT,
-        result: null,
-        feedback: null,
-        reviewed_result: null,
-        reviewed_result_truncated: false,
-      },
-      {
-        title: "relue sans agent",
-        status: "review",
-        agent_id: null,
-        result: "r",
-        feedback: null,
-        reviewed_result: null,
-        reviewed_result_truncated: false,
-      },
-      {
-        title: "finie sans agent",
-        status: "done",
-        agent_id: null,
-        result: "r",
-        feedback: null,
-        reviewed_result: null,
-        reviewed_result_truncated: false,
-      },
-    ]);
-    await client.close();
-  });
+  it(
+    "passe en backlog les tâches à faire sans agent, sans toucher aux autres ni rien perdre",
+    async () => {
+      const client = new PGlite();
+      const db = drizzle(client);
+      await migrate(db, { migrationsFolder: migrationsFolderUpTo(3) });
+      await seed(client);
+      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      const { rows } = await client.query<{
+        title: string;
+        status: string;
+        agent_id: string | null;
+        result: string | null;
+        feedback: string | null;
+        reviewed_result: string | null;
+        reviewed_result_truncated: boolean;
+      }>(
+        "SELECT title, status, agent_id, result, feedback, reviewed_result, reviewed_result_truncated FROM tasks ORDER BY id",
+      );
+      expect(rows).toEqual([
+        {
+          title: "sans agent",
+          status: "backlog",
+          agent_id: null,
+          result: null,
+          feedback: null,
+          reviewed_result: null,
+          reviewed_result_truncated: false,
+        },
+        {
+          title: "avec agent",
+          status: "todo",
+          agent_id: AGENT,
+          result: null,
+          feedback: null,
+          reviewed_result: null,
+          reviewed_result_truncated: false,
+        },
+        {
+          title: "en cours",
+          status: "in_progress",
+          agent_id: AGENT,
+          result: null,
+          feedback: null,
+          reviewed_result: null,
+          reviewed_result_truncated: false,
+        },
+        {
+          title: "relue sans agent",
+          status: "review",
+          agent_id: null,
+          result: "r",
+          feedback: null,
+          reviewed_result: null,
+          reviewed_result_truncated: false,
+        },
+        {
+          title: "finie sans agent",
+          status: "done",
+          agent_id: null,
+          result: "r",
+          feedback: null,
+          reviewed_result: null,
+          reviewed_result_truncated: false,
+        },
+      ]);
+      await client.close();
+    },
+    HEAVY_PGLITE_TIMEOUT_MS,
+  );
 
   it("la contrainte accepte backlog, refuse toujours un statut inconnu, et feedback est nullable", async () => {
     await database.reset();
