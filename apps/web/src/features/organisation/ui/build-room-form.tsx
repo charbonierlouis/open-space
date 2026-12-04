@@ -19,6 +19,7 @@ import {
   describeOpenFailure,
   draftFromForm,
   firstInvalidField,
+  requireProject,
   refusedSlot,
   type ShownField,
   type OfficeForm,
@@ -165,6 +166,14 @@ export function BuildRoomForm({
       return;
     }
     if (submitting.current) return;
+    // Ce formulaire exige un projet (le domaine accepte un bureau sans projet, pour les modèles).
+    const missing = requireProject(form);
+    if (missing) {
+      setFormError(null);
+      setFieldErrors(missing);
+      focusField(uid, "workingDirectory");
+      return;
+    }
     submitting.current = true;
     // Les refus de la tentative précédente ne valent plus : ils reviennent si le refus persiste.
     setFieldErrors({});

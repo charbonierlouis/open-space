@@ -14,14 +14,13 @@ import { useOrganisation } from "./organisation-provider";
 import {
   TEMPLATE_TEXT,
   countSummary,
-  pickView,
+  projectChoiceFor,
   previewView,
   shouldOfferTemplate,
   templateSteps,
   templateSummary,
   type TemplateStep,
 } from "./company-template-view";
-import { PROJECT_TEXT } from "./project-choice-view";
 import { useProjectList } from "./use-project-list";
 
 const EMPTY = "empty";
@@ -31,7 +30,6 @@ const select = `min-h-11 w-full rounded-xl border border-[#D4D4DE] bg-white px-3
 function Card({
   name,
   checked,
-  disabled,
   onSelect,
   icon,
   title,
@@ -40,7 +38,6 @@ function Card({
 }: {
   name: string;
   checked: boolean;
-  disabled: boolean;
   onSelect: () => void;
   icon: string;
   title: string;
@@ -51,16 +48,9 @@ function Card({
     <label
       className={`relative flex cursor-pointer flex-col gap-1 rounded-2xl border-2 p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#4F46E5] ${
         checked ? "border-[#4F46E5] bg-[#EEF2FF]" : "border-[#D4D4DE] bg-white"
-      } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
+      }`}
     >
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onSelect}
-        className="sr-only"
-      />
+      <input type="radio" name={name} checked={checked} onChange={onSelect} className="sr-only" />
       <span aria-hidden="true" className="text-2xl">
         {icon}
       </span>
@@ -93,7 +83,10 @@ function TemplateWindow({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const groupId = useId();
-  const pick = pickView({ linked });
+  const projectSelect = projectChoiceFor({
+    linked,
+    names: list.status === "listed" ? list.names : [],
+  });
 
   useEffect(() => {
     let current = true;
@@ -107,9 +100,8 @@ function TemplateWindow({
     };
   }, [api]);
 
-  const selected = choice ?? (pick.canPickTemplate ? (templates?.[0]?.id ?? EMPTY) : EMPTY);
+  const selected = choice ?? templates?.[0]?.id ?? EMPTY;
   const template = selected === EMPTY ? null : (templates?.find((t) => t.id === selected) ?? null);
-  const names = list.status === "listed" ? list.names : [];
   const companyName = state.status === "ready" ? state.company.name : "";
 
   const create = async () => {
@@ -162,14 +154,6 @@ function TemplateWindow({
       )}
       {step === "pick" || !template || !preview ? (
         <div className="flex flex-col gap-4">
-          {pick.banner && (
-            <p
-              role="status"
-              className="rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] px-4 py-3 text-sm font-semibold text-[#78350F]"
-            >
-              {pick.banner}
-            </p>
-          )}
           {loadFailed && (
             <p role="alert" className="text-sm font-semibold text-[#991B1B]">
               {TEMPLATE_TEXT.loadFailure}
@@ -185,7 +169,6 @@ function TemplateWindow({
                 key={t.id}
                 name={groupId}
                 checked={selected === t.id}
-                disabled={!pick.canPickTemplate}
                 onSelect={() => setChoice(t.id)}
                 icon={t.icon}
                 title={t.name}
@@ -196,7 +179,6 @@ function TemplateWindow({
             <Card
               name={groupId}
               checked={selected === EMPTY}
-              disabled={false}
               onSelect={() => setChoice(EMPTY)}
               icon="🏢"
               title={TEMPLATE_TEXT.emptyCompany}
@@ -288,12 +270,13 @@ function TemplateWindow({
                     onChange={(event) =>
                       setProjects((current) => ({ ...current, [office.key]: event.target.value }))
                     }
+                    disabled={projectSelect.disabled}
+                    aria-describedby={`${groupId}-project-hint`}
                     className={select}
                   >
-                    <option value="">{PROJECT_TEXT.placeholder}</option>
-                    {names.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
+                    {projectSelect.options.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
                       </option>
                     ))}
                   </select>
@@ -301,6 +284,9 @@ function TemplateWindow({
               );
             })}
           </ul>
+          <p id={`${groupId}-project-hint`} className="text-sm text-[#3F3E4A]">
+            {projectSelect.hint ?? TEMPLATE_TEXT.laterHint}
+          </p>
           <p role="alert" className="min-h-5 text-sm font-semibold text-[#991B1B]">
             {error}
           </p>

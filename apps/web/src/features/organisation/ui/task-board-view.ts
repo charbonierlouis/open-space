@@ -1,5 +1,6 @@
 import type { AgentActivity, Id, TaskStatus } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
+import { dispatchWaitReason } from "../domain/dispatch";
 import type { Office } from "../domain/office";
 import {
   isBlockingFailure,
@@ -229,8 +230,13 @@ function todoLine(
   tasks: readonly TaskView[],
   agentName: string,
   live: BoardLive,
+  office: Office | undefined,
 ): LineView {
   if (task.failure) return failureLine(task.failure, agentName);
+  // Relier l'ordinateur ne suffirait pas : le projet du bureau passe avant (#138).
+  if (office && dispatchWaitReason(task, office) === "waiting_for_project") {
+    return { tone: "warning", text: "En attente : projet à choisir" };
+  }
   if (!live.linked) return { tone: "warning", text: "En attente : ordinateur à relier" };
   const agentWorking = tasks.some(
     (other) => other.id !== task.id && other.agentId === task.agentId && occupiesAgent(other),
@@ -258,8 +264,9 @@ function lineFor(
   agentName: string,
   live: BoardLive,
   run: WorkflowRunView | undefined,
+  office: Office | undefined,
 ): LineView | null {
-  if (task.status === "todo") return todoLine(task, tasks, agentName, live);
+  if (task.status === "todo") return todoLine(task, tasks, agentName, live, office);
   if (task.status === "in_progress") {
     // Workflow en pause ou en attente de départ : aucune session ne tourne, « Au travail… » serait faux.
     const idle =
@@ -365,7 +372,14 @@ function toCard(
     agent: agent ? toChip(agent) : null,
     line: withCeo
       ? ceoEntryLine(entry)
-      : lineFor(task, input.tasks, agent?.name ?? "l'agent", input.live, run),
+      : lineFor(
+          task,
+          input.tasks,
+          agent?.name ?? "l'agent",
+          input.live,
+          run,
+          input.offices.find((office) => office.id === task.officeId),
+        ),
     workflow: workflowLine,
     unavailableTools:
       task.status === "in_progress" ? (input.live.unavailableTools?.[task.id] ?? []) : [],

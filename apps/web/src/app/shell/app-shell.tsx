@@ -113,7 +113,13 @@ function PanelContent({
       return <AgentShop onBuild={onBuild} onHired={onHired} />;
     case "offices":
       return (
-        <OfficesWindow onBuild={onBuild} onGoTo={onGoTo} onBusyChange={onOfficeActionChange} />
+        <OfficesWindow
+          onBuild={onBuild}
+          onGoTo={onGoTo}
+          onBusyChange={onOfficeActionChange}
+          projectCatalogue={projectCatalogue}
+          linked={linked}
+        />
       );
     case "build":
       return (

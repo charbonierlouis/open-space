@@ -1,7 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import type { Ambiance } from "../domain/ambiance";
-import type { Office } from "../domain/office";
+import { hasProject, type Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
 import { ensureOfficeNotCeo, isCeoOffice } from "../domain/ceo";
 import type { OfficeKind } from "../domain/office";
@@ -28,6 +28,8 @@ export interface OfficeCardView {
   readonly avatars: readonly AvatarView[];
   /** Renommer, changer d'ambiance, fermer : jamais pour le bureau du CEO (non personnalisable). */
   readonly editable: boolean;
+  /** Bureau standard sans projet (#138) : la carte propose « Choisir un projet » (jamais pour le CEO). */
+  readonly needsProject: boolean;
   /** Fermer est possible côté navigateur : aucun agent (les tâches ne sont connues que du serveur). */
   readonly canClose: boolean;
 }
@@ -77,9 +79,26 @@ export function toOfficeCards(
       avatars: agents.map(toAvatar),
       // Règle du domaine ; les tâches ne sont connues que du serveur, qui reste l'autorité.
       editable: !isCeoOffice(office),
+      needsProject: !isCeoOffice(office) && !hasProject(office),
       canClose:
         ensureOfficeNotCeo(office).ok &&
         ensureOfficeCanClose({ agents: agents.length, tasks: 0 }).ok,
     };
   });
+}
+
+export const CHOOSE_PROJECT_LABEL = "Choisir un projet";
+
+/** Choisir le projet demande le dossier d'un ordinateur relié : sinon, on l'explique. */
+export function chooseProjectView({ linked }: { linked: boolean }): {
+  canChoose: boolean;
+  explanation: string | null;
+} {
+  return linked
+    ? { canChoose: true, explanation: null }
+    : {
+        canChoose: false,
+        explanation:
+          "Reliez votre ordinateur pour choisir un dossier : le projet se choisit depuis ses dossiers.",
+      };
 }

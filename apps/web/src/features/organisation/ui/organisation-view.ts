@@ -111,3 +111,11 @@ export function describeOpenFailure(failure: OpenOfficeFailure): FailureView {
       };
   }
 }
+
+/**
+ * « Construire une pièce » exige un projet (#138) : le domaine accepte un bureau sans projet (modèles),
+ * mais ce formulaire garde son comportement. `null` : le projet est renseigné.
+ */
+export function requireProject(form: OfficeForm): OfficeDraftErrors | null {
+  return form.workingDirectory.trim() === "" ? { workingDirectory: "Choisissez un projet." } : null;
+}

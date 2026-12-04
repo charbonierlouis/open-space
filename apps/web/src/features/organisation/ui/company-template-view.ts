@@ -14,7 +14,11 @@ export const TEMPLATE_TEXT = {
   change: "Changer de modèle",
   create: "Créer mon entreprise",
   creating: "Création…",
-  unlinkedBanner: "Reliez votre ordinateur pour choisir un modèle",
+  projectLater: "Plus tard",
+  unlinkedProjectHint:
+    "Reliez votre ordinateur pour choisir un dossier. En attendant, laissez « Plus tard » : vous choisirez le projet de chaque bureau ensuite.",
+  laterHint:
+    "Un bureau sans projet accueille ses agents, mais les tâches attendent qu'un projet soit choisi.",
   projectLabel: "Projet",
   failure: "L'entreprise n'a pas pu être créée pour le moment. Réessayez.",
   loadFailure: "Les modèles ne sont pas disponibles pour le moment.",
@@ -56,14 +60,14 @@ export function templateSummary(template: CompanyTemplateView): string {
 }
 
 export interface PreviewView {
-  /** Clés des bureaux encore sans projet. */
+  /** Clés des bureaux « Plus tard » (sans projet pour l'instant). */
   readonly missing: readonly string[];
-  /** Projets nettoyés, un par bureau renseigné. */
+  /** Projets nettoyés, un par bureau renseigné (les autres sont absents). */
   readonly projects: Readonly<Record<string, string>>;
   readonly canCreate: boolean;
 }
 
-/** Un projet par bureau (règle du domaine, #84) : la création n'est possible qu'une fois tous choisis. */
+/** Le projet de chaque bureau est facultatif (#138) : « Plus tard » se choisit après la création. */
 export function previewView(
   template: CompanyTemplateView,
   chosen: Readonly<Record<string, string>>,
@@ -76,17 +80,34 @@ export function previewView(
     if (project) projects[office.key] = project;
     else missing.push(office.key);
   }
-  return { missing, projects, canCreate: missing.length === 0 && !submitting };
+  return { missing, projects, canCreate: !submitting };
 }
 
-/** Sans ordinateur relié, aucun projet n'est listable : seule « Entreprise vide » est possible. */
-export function pickView({ linked }: { linked: boolean }): {
-  canPickTemplate: boolean;
-  banner: string | null;
-} {
-  return linked
-    ? { canPickTemplate: true, banner: null }
-    : { canPickTemplate: false, banner: TEMPLATE_TEXT.unlinkedBanner };
+export interface ProjectSelectView {
+  readonly options: readonly { readonly value: string; readonly label: string }[];
+  /** Rien d'autre que « Plus tard » à choisir. */
+  readonly disabled: boolean;
+  readonly hint: string | null;
+}
+
+/**
+ * Options du sélecteur « Projet » d'un bureau du modèle : « Plus tard » d'abord (valeur vide), puis
+ * les projets de l'ordinateur relié. Sans bridge, aucune liste : « Plus tard » seul, avec une explication.
+ */
+export function projectChoiceFor({
+  linked,
+  names,
+}: {
+  linked: boolean;
+  names: readonly string[];
+}): ProjectSelectView {
+  const later = { value: "", label: TEMPLATE_TEXT.projectLater };
+  const listed = linked ? names : [];
+  return {
+    options: [later, ...listed.map((name) => ({ value: name, label: name }))],
+    disabled: listed.length === 0,
+    hint: linked ? null : TEMPLATE_TEXT.unlinkedProjectHint,
+  };
 }
 
 /** L'écran suit « Votre entreprise est prête », et seulement tant que l'entreprise n'a aucun bureau standard. */
