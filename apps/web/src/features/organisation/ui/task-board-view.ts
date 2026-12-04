@@ -13,6 +13,7 @@ import { ASK_CEO_LABEL, ceoEntryLine, decisionTrace, type DecisionTrace } from "
 import type { WorkflowRunView } from "../application/workflow-run-api";
 import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
+import type { UnavailableToolView } from "./tool-link-view";
 import { runCardLine } from "./workflow-run-view";
 
 /**
@@ -46,6 +47,8 @@ export interface BoardLive {
   readonly disconnectedTaskIds: readonly Id[];
   /** L'ordinateur est relié : sinon rien ne démarre. */
   readonly linked: boolean;
+  /** Outils que la session d'une tâche n'a pas chargés (#117), par tâche ; absent : aucun constat. */
+  readonly unavailableTools?: Readonly<Record<Id, readonly UnavailableToolView[]>>;
 }
 
 /** Ce que le tableau sait du CEO (#88) : son bureau et son agent, et l'avancement de ses décisions. */
@@ -120,6 +123,8 @@ export interface CardView {
   readonly decision: DecisionTrace | null;
   /** Étape de workflow en cours, son agent et le tour de correction (#75) ; nul hors exécution active. */
   readonly workflow: LineView | null;
+  /** Outils que la session de la tâche n'a pas chargés (#117) ; vide hors exécution. */
+  readonly unavailableTools: readonly UnavailableToolView[];
   readonly ceo: { readonly action: CeoCardAction | null };
 }
 
@@ -362,6 +367,8 @@ function toCard(
       ? ceoEntryLine(entry)
       : lineFor(task, input.tasks, agent?.name ?? "l'agent", input.live, run),
     workflow: workflowLine,
+    unavailableTools:
+      task.status === "in_progress" ? (input.live.unavailableTools?.[task.id] ?? []) : [],
     doneAt: task.status === "done" ? clockLabel(task.updatedAt) : null,
     dimmed: task.status === "done",
     draggable:

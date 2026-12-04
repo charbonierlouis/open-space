@@ -2763,12 +2763,19 @@ des agents exposent `toolAccess`. `POST /api/company/template` accepte une liste
 (ajoutés à l'entreprise dans la même transaction que les bureaux et agents du modèle, tout ou rien).
 
 **Répartition** : `ClaimTasksForDispatch` ajoute à chaque `TaskAssignment` les outils effectifs de
-l'agent (`tools`, étapes de workflow comprises) ; `/api/tasks/dispatch` les renvoie au navigateur. Le
-type de fil `task.assign` ne change pas (#117) : `BridgeTaskExecutionLink.launch` compose le message
-champ par champ (un spread de l'affectation y ferait fuiter `tools`) ; un test le verrouille.
+l'agent (`tools`, étapes de workflow comprises) ; `/api/tasks/dispatch` les renvoie au navigateur
+(`assignmentDto`, en `SessionToolRef`). `BridgeTaskExecutionLink.launch` les transmet au bridge dans
+`task.assign.tools` (protocole v8, #117), champ par champ via `toSessionToolRefs`
+(`organisation/infrastructure/session-tool-ref.ts`, union fermée sans secret) ; sans outil (le CEO,
+un agent sans accès), le champ est absent. Les étapes de workflow (#73) passent par le même chemin.
 
-**Reste à faire** : transmettre les outils au bridge (#117, évolution du protocole), le navigateur
-comme outil (#119).
+**Liaison côté web (#117)** : port `ToolLinkBridge` (`application/tool-link-bridge.ts` : `link`, `check`,
+notices `status` / `checked` / `unavailable` / `unlinked`), adapter `BridgeToolLink`
+(`tool.link`, `tools.check` ⇄ `tool.status`, `tools.checked`, `task.started.unavailableTools`, tout
+revalidé). **Relier n'est qu'une demande** : la confirmation et la clé se saisissent dans le terminal du
+bridge, jamais dans le web. Les règles de validation d'une commande (`domain/tool.ts`) viennent des
+constantes du shared kernel (`@open-space/shared/domain`), y compris le refus des guillemets et des
+programmes qui ne sont pas un nom nu. Le reste du navigateur comme outil : #119.
 
 ### Interface de choix des outils (#118)
 
@@ -2788,8 +2795,13 @@ ni jsdom ni axe), les composants ne sont que de la glue.
   avertissement. `ToolRef` n'ayant pas de champ de mode de connexion, le mode se **déduit du transport**
   (`stdio` = commande locale ; `http` / `sse` = adresse, `sse` si le chemin se termine par `/sse`) : il
   n'est pas mémorisé, et « service » et « clé » sont indiscernables après coup.
-- **État des connecteurs** : sans #117, tout est « À relier : connexion demandée au premier usage »
-  (`connectorStatus(tool, states?)`, prêt à recevoir l'état fourni par le bridge).
+- **État des connecteurs et plugins** (#117) : `tool-link-view.ts` (`toolLinkView` : « Relié », « À relier »
+  - bouton « Relier », « Confirmez dans le terminal du bridge », « Modifié : à relier de nouveau »,
+    « Jeton expiré », « Injoignable », « Invalide », « Bientôt disponible », « Bridge non relié ») et
+    `tool-link-state.ts` (réducteur des notices du bridge). La fenêtre « Outils de l'entreprise » envoie
+    `tools.check` à l'ouverture et au retour du bridge ; la composition (`src/app/company-tools-host.tsx`,
+    `LiveWork.toolLinks`) la branche sur le canal. La carte d'une tâche en cours liste ses outils
+    indisponibles (`task.started.unavailableTools`).
 - **Où** : fenêtre « Outils de l'entreprise » (menu du compte), étape « 3 · Outils » de la création depuis
   un modèle (liste locale envoyée avec `POST /api/company/template`), « Outils du bureau » (carte du
   bureau et formulaire de construction), « Outils de X » (embauche et fiche de l'agent, avec la liste des

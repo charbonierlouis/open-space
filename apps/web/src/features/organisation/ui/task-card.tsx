@@ -103,6 +103,19 @@ export function TaskCard({
         </p>
       )}
 
+      {card.unavailableTools.length > 0 && (
+        <div role="note" className="rounded-[10px] bg-[#FEF3C7] px-2 py-1.5 text-xs text-[#78350F]">
+          <p className="font-semibold">Outils indisponibles pour cette tâche</p>
+          <ul className="list-disc pl-4">
+            {card.unavailableTools.map((tool) => (
+              <li key={tool.toolId} className="break-words">
+                {tool.name} : {tool.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {card.workflow && (
         <p
           className={`flex items-start gap-1.5 rounded-[10px] px-2 py-1.5 text-xs ${LINE_STYLES[card.workflow.tone]}`}

@@ -9,6 +9,7 @@ import {
 } from "../application/task-execution";
 import type { TaskAssignment } from "../domain/dispatch";
 import { readStepVerdict } from "../domain/step-verdict";
+import { toSessionToolRefs } from "./session-tool-ref";
 
 /** Message du canal : enveloppe seulement, le contenu est revalidé ici (jamais supposé conforme). */
 export interface ChannelMessage {
@@ -180,12 +181,13 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
   }
 
   /**
-   * Envoie `task.assign`, champ par champ : le message du protocole ne change pas (#117). Les outils
-   * effectifs de l'affectation (`assignment.tools`) servent au navigateur et ne partent PAS vers le
-   * bridge (un spread de l'affectation les y ferait fuiter, avec tout futur champ).
+   * Envoie `task.assign`, champ par champ (un spread de l'affectation ferait fuiter tout futur
+   * champ). Les outils effectifs de l'agent (#117) partent comme références du protocole, sans
+   * secret ; sans outil (le CEO, un agent sans accès), le champ est absent.
    */
   launch(assignment: TaskAssignment): boolean {
-    const { taskId, attemptId, agent, workingDirectory, prompt, stepKind } = assignment;
+    const { taskId, attemptId, agent, workingDirectory, prompt, stepKind, tools } = assignment;
+    const refs = toSessionToolRefs(tools);
     return this.channel.post({
       type: "task.assign",
       taskId,
@@ -201,6 +203,7 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
       workingDirectory,
       prompt,
       ...(stepKind !== undefined && { stepKind }),
+      ...(refs.length > 0 && { tools: refs }),
     });
   }
 }

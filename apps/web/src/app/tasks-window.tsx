@@ -10,6 +10,7 @@ import type { BoardCeo } from "@/features/organisation/ui/task-board-actions";
 import type { BoardLive } from "@/features/organisation/ui/task-board-view";
 import { tasksOnDisconnectedComputer } from "./disconnected-computer";
 import { useLiveWork } from "./live-work-provider";
+import { unavailableToolsByTask } from "@/features/organisation/ui/tool-link-view";
 import { requestingDispatch } from "./task-actions";
 
 /**
@@ -19,7 +20,14 @@ import { requestingDispatch } from "./task-actions";
  */
 export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
   const organisation = useOrganisation();
-  const { linked, activities, permissions, requestDispatch, ceo: liveCeo } = useLiveWork();
+  const {
+    linked,
+    activities,
+    permissions,
+    requestDispatch,
+    ceo: liveCeo,
+    toolLinks,
+  } = useLiveWork();
   const { state: company, setCeoAutoAssign } = useCompany();
   const { state } = useSharedBridgeConnection();
   const workflows = useWorkflowRuns();
@@ -31,8 +39,9 @@ export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
       permissions: permissions.map(({ agentId, taskId }) => ({ agentId, taskId })),
       disconnectedTaskIds: tasksOnDisconnectedComputer(state.status, tasks),
       linked,
+      unavailableTools: unavailableToolsByTask(toolLinks.state.unavailable),
     }),
-    [activities, permissions, state.status, tasks, linked],
+    [activities, permissions, state.status, tasks, linked, toolLinks.state.unavailable],
   );
 
   const { createTask, updateTask, assignTask, unassignTask, changeTaskStatus, deleteTask } =

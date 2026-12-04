@@ -11,6 +11,10 @@ import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridg
 import { useOrganisationSession } from "@/features/organisation/ui/organisation-provider";
 import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
 import { composeProjectCatalogue } from "@/features/organisation/ui/compose-project-catalogue";
+import type { ToolRef } from "@/features/organisation/domain/tool";
+import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
+import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
+import { useToolLinks } from "@/features/organisation/ui/use-tool-links";
 import { composeTaskExecution } from "@/features/organisation/ui/compose-task-execution";
 import type {
   CeoDelegation,
@@ -28,6 +32,8 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
  *  - `permissions` : demandes d'autorisation en attente, dans l'ordre d'arrivée ;
  *  - `answerPermission` / `interrupt` : renvoient `false` si l'ordinateur n'est pas relié ;
  *  - `projectCatalogue` : les projets de l'ordinateur (formulaire « Construire une pièce ») ;
+ *  - `toolLinks` : la liaison des outils à l'ordinateur (#117) : états connus, demande de liaison
+ *    (jamais un accord : il se donne dans le terminal du bridge) et vérification d'état ;
  *  - `requestDispatch()` : à appeler après un changement local des tâches (création, affectation…) ;
  *  - `ceo` : la répartition par le CEO (#88) : décisions en cours (par tâche) et leurs actions ;
  *  - `linked` : l'ordinateur est relié (sinon les tâches en cours sont à signaler « ordinateur
@@ -40,9 +46,17 @@ export interface LiveWork {
   readonly permissions: readonly PermissionRequest[];
   readonly projectCatalogue: ProjectCatalogue;
   readonly ceo: LiveCeo;
+  readonly toolLinks: LiveToolLinks;
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
+}
+
+/** États de liaison des outils et les deux demandes possibles ; elles renvoient `false` si rien n'est parti. */
+export interface LiveToolLinks {
+  readonly state: ToolLinkState;
+  link: (tool: ToolRef) => boolean;
+  check: (tools: readonly ToolRef[]) => boolean;
 }
 
 /** Les décisions du CEO et ce qu'on peut leur demander (voir `CeoDelegation`). */
@@ -71,6 +85,8 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const execution = useMemo(() => composeTaskExecution(channel, session), [channel, session]);
 
   const projectCatalogue = useMemo(() => composeProjectCatalogue(channel), [channel]);
+  const toolBridge = useMemo(() => composeToolLink(channel), [channel]);
+  const toolLinkState = useToolLinks(toolBridge);
 
   // Le réglage « Laisser le CEO confier directement » est lu au moment de la décision.
   const { state: company } = useCompany();
@@ -118,11 +134,26 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       permissions: sessions.permissions,
       projectCatalogue,
       ceo: { requests: ceoState.requests, ...ceoActions },
+      toolLinks: {
+        state: toolLinkState,
+        link: (tool) => toolBridge.link(tool),
+        check: (tools) => toolBridge.check(tools),
+      },
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
       requestDispatch: () => void execution.requestDispatch(),
     }),
-    [state.status, sessions, live, execution, projectCatalogue, ceoState, ceoActions],
+    [
+      state.status,
+      sessions,
+      live,
+      execution,
+      projectCatalogue,
+      ceoState,
+      ceoActions,
+      toolLinkState,
+      toolBridge,
+    ],
   );
 
   return <LiveWorkContext value={value}>{children}</LiveWorkContext>;

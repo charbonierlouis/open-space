@@ -1,18 +1,42 @@
 "use client";
 
+import { useEffect } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { toolFailureView } from "./company-tools-view";
+import type { ToolRef } from "../domain/tool";
+import { toolFailureView, type ToolLinks } from "./company-tools-view";
+import { toolsToCheck } from "./tool-link-state";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
 
 /**
+ * Liaison des outils à l'ordinateur (#117), fournie par la composition (`src/app`) : états connus,
+ * DEMANDE de liaison et vérification d'état ; chaque demande renvoie `false` si rien n'est parti.
+ */
+export interface ToolLinking {
+  readonly links: ToolLinks;
+  link: (tool: ToolRef) => boolean;
+  check: (tools: readonly ToolRef[]) => boolean;
+}
+
+const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.";
+
+/**
  * Contenu de la fenêtre « Outils de l'entreprise » (réglages de l'entreprise) : le catalogue d'outils,
  * écrit par l'API. Retirer un outil le retire en cascade des bureaux et agents : l'Organisation est relue.
  */
-export function CompanyToolsWindow() {
+export function CompanyToolsWindow({ linking }: { linking?: ToolLinking }) {
   const { state, api, setTools, retry } = useCompanyTools();
   const { reload } = useOrganisation();
+
+  // À l'ouverture, et au retour du bridge : l'état de chaque outil est demandé (sans effet de bord).
+  const loaded = state.status === "ready" ? state.tools : null;
+  const bridgeLinked = linking?.links.bridgeLinked ?? false;
+  const check = linking?.check;
+  useEffect(() => {
+    if (loaded && bridgeLinked) check?.(toolsToCheck(loaded));
+    // `loaded` suit le catalogue : un outil ajouté voit aussi son état demandé.
+  }, [loaded, bridgeLinked, check]);
 
   if (state.status === "loading") {
     return (
@@ -53,5 +77,14 @@ export function CompanyToolsWindow() {
     reload();
     return null;
   };
-  return <CompanyToolsEditor tools={tools} onAdd={onAdd} onRemove={onRemove} confirmRemoval />;
+  return (
+    <CompanyToolsEditor
+      tools={tools}
+      links={linking?.links}
+      onLink={linking ? (tool) => (linking.link(tool) ? null : LINK_FAILED) : undefined}
+      onAdd={onAdd}
+      onRemove={onRemove}
+      confirmRemoval
+    />
+  );
 }

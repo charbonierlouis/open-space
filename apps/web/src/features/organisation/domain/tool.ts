@@ -1,4 +1,25 @@
-import { MAX_NAME_LENGTH } from "./entity";
+import {
+  BROWSER_TOOL_ID,
+  COMMAND_ARGUMENT_SEPARATOR,
+  COMMAND_QUOTING_CHARACTERS,
+  LOCAL_TOOL_HOSTS,
+  MAX_COMPANY_TOOLS,
+  MAX_TOOL_COMMAND_LENGTH,
+  MAX_TOOL_ID_LENGTH,
+  MAX_TOOL_NAME_LENGTH,
+  MAX_TOOL_PATH_LENGTH,
+  MAX_TOOL_URL_LENGTH,
+  SECRET_IN_COMMAND,
+  SECRET_PARAMETER_NAME,
+  SHELL_METACHARACTERS,
+  STDIO_PROGRAM_PATTERN,
+  TOOL_CONTROL_CHARACTERS,
+  TOOL_ID_PATTERN,
+  TOOL_KINDS,
+  TOOL_TRANSPORTS,
+  type ToolKind,
+  type ToolTransport,
+} from "@open-space/shared/domain";
 import { conflict, invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 
@@ -7,22 +28,17 @@ import { ok, type Result } from "./result";
 // outil ne porte JAMAIS de secret : ni variable d'environnement, ni en-tête, ni jeton, ni identifiants
 // dans l'URL. Les secrets restent sur l'ordinateur de l'utilisateur, côté bridge (#117/#118).
 
-export type ToolKind = "connector" | "plugin" | "browser";
-export type ToolTransport = "stdio" | "http" | "sse";
-
-export const TOOL_KINDS = ["connector", "plugin", "browser"] as const satisfies readonly ToolKind[];
-export const TOOL_TRANSPORTS = ["stdio", "http", "sse"] as const satisfies readonly ToolTransport[];
-
-/** Identifiant (et unique instance) de l'outil « navigateur » (#119). */
-export const BROWSER_TOOL_ID = "browser";
-export const MAX_TOOL_ID_LENGTH = 40;
-export const MAX_COMPANY_TOOLS = 50;
-const MAX_COMMAND_LENGTH = 300;
-const MAX_PATH_LENGTH = 300;
-const MAX_URL_LENGTH = 500;
-
-/** Slug : minuscules et chiffres séparés par des tirets simples. */
-export const TOOL_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// Les types et constantes de validation sont ceux du shared kernel : le bridge applique les mêmes.
+export {
+  BROWSER_TOOL_ID,
+  MAX_COMPANY_TOOLS,
+  MAX_TOOL_ID_LENGTH,
+  TOOL_ID_PATTERN,
+  TOOL_KINDS,
+  TOOL_TRANSPORTS,
+  type ToolKind,
+  type ToolTransport,
+};
 
 /**
  * Outil de l'entreprise. Champs selon le type : connecteur `stdio` (`command`), `http` / `sse`
@@ -72,32 +88,6 @@ export function slugifyToolName(name: string): string {
  * le distingue d'un segment ordinaire) ; seuls les identifiants, la query et le fragment sont vérifiés.
  */
 
-/** Nom de paramètre ou d'option qui désigne un secret (jeton, clé, mot de passe, signature…). */
-const SECRET_NAME = /token|key|secret|passw|pwd|auth|bearer|credential|sig(?:nature)?$/i;
-/**
- * Secret dans une ligne de commande, détection par mots entiers (« tokenizer-mcp » n'en est pas un) :
- * - option dont un mot est un nom de secret : `--token x`, `--api-key=x`, `-password x` ;
- * - affectation d'environnement : `GITHUB_TOKEN=x`, `token=x` ;
- * - jeton connu en argument positionnel (GitHub, OpenAI/Anthropic `sk-`, Slack, AWS, GitLab) ;
- * - en-tête d'autorisation : `Authorization:`, `Bearer x`, `Basic x`.
- * C'est un filet, pas une garantie : un secret sans forme reconnaissable passerait.
- */
-const SECRET_WORD = "(?:token|api[_-]?key|apikey|secret|passw(?:or)?d|pwd|credential|bearer)";
-const SECRET_IN_COMMAND = new RegExp(
-  [
-    `(?:^|\\s)--?(?:[\\w]+[-_])*${SECRET_WORD}(?:[-_][\\w]+)*(?=[=\\s]|$)`,
-    `(?:^|\\s)(?:[A-Za-z0-9]+_)*${SECRET_WORD}(?:_[A-Za-z0-9]+)*=`,
-    "(?:^|[\\s=:])(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|glpat-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{6,}|AKIA[0-9A-Z]{12,})",
-    "(?:^|[\\s])authorization\\s*:",
-    "(?:^|[\\s=:])(?:bearer|basic)\\s+\\S",
-  ].join("|"),
-  "i",
-);
-/** Métacaractères de shell : refusés, la commande est lancée par le bridge, jamais interprétée par un shell. */
-const SHELL_METACHARACTERS = /[;|&$`<>\n\r]/;
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
-const LOCAL_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "[::1]"]);
-
 const field = (name: string, message: string) => invalid(name, message);
 
 function validateId(draft: ToolDraft): Result<string, OrganisationError> {
@@ -122,17 +112,21 @@ function validateId(draft: ToolDraft): Result<string, OrganisationError> {
 
 function validateName(raw: string): Result<string, OrganisationError> {
   const name = raw.trim();
-  return name.length < 1 || name.length > MAX_NAME_LENGTH
-    ? field("name", `Le nom doit contenir de 1 à ${MAX_NAME_LENGTH} caractères.`)
+  return name.length < 1 || name.length > MAX_TOOL_NAME_LENGTH
+    ? field("name", `Le nom doit contenir de 1 à ${MAX_TOOL_NAME_LENGTH} caractères.`)
     : ok(name);
 }
 
 function validateCommand(raw: string): Result<string, OrganisationError> {
   const command = raw.trim();
-  if (command === "" || command.length > MAX_COMMAND_LENGTH || CONTROL_CHARACTERS.test(command)) {
+  if (
+    command === "" ||
+    command.length > MAX_TOOL_COMMAND_LENGTH ||
+    TOOL_CONTROL_CHARACTERS.test(command)
+  ) {
     return field(
       "command",
-      `La commande doit tenir sur une ligne, de 1 à ${MAX_COMMAND_LENGTH} caractères.`,
+      `La commande doit tenir sur une ligne, de 1 à ${MAX_TOOL_COMMAND_LENGTH} caractères.`,
     );
   }
   if (SHELL_METACHARACTERS.test(command)) {
@@ -147,6 +141,19 @@ function validateCommand(raw: string): Result<string, OrganisationError> {
       "La commande ne doit contenir aucun secret (jeton, clé, mot de passe) : ils restent sur votre ordinateur.",
     );
   }
+  if (COMMAND_QUOTING_CHARACTERS.test(command)) {
+    return field(
+      "command",
+      "La commande ne doit contenir ni guillemet ni barre oblique inverse (\" ' \\) : les arguments sont séparés par des espaces, sans regroupement.",
+    );
+  }
+  const [program = ""] = command.split(COMMAND_ARGUMENT_SEPARATOR);
+  if (!STDIO_PROGRAM_PATTERN.test(program)) {
+    return field(
+      "command",
+      "La commande doit commencer par un nom de programme (npx, uvx, docker, node…), sans chemin ni option : le bridge le cherche sur votre ordinateur.",
+    );
+  }
   return ok(command);
 }
 
@@ -158,10 +165,10 @@ function validateCommand(raw: string): Result<string, OrganisationError> {
  */
 function validatePath(raw: string): Result<string, OrganisationError> {
   const path = raw.trim();
-  if (path === "" || path.length > MAX_PATH_LENGTH || CONTROL_CHARACTERS.test(path)) {
+  if (path === "" || path.length > MAX_TOOL_PATH_LENGTH || TOOL_CONTROL_CHARACTERS.test(path)) {
     return field(
       "path",
-      `Le chemin doit tenir sur une ligne, de 1 à ${MAX_PATH_LENGTH} caractères.`,
+      `Le chemin doit tenir sur une ligne, de 1 à ${MAX_TOOL_PATH_LENGTH} caractères.`,
     );
   }
   const absolute = /^(?:[\\/~]|[A-Za-z]:)/.test(path);
@@ -174,8 +181,8 @@ function validatePath(raw: string): Result<string, OrganisationError> {
 function validateUrl(raw: string): Result<string, OrganisationError> {
   const refusal = (message: string) => field("url", message);
   const text = raw.trim();
-  if (text.length > MAX_URL_LENGTH)
-    return refusal(`L'URL ne doit pas dépasser ${MAX_URL_LENGTH} caractères.`);
+  if (text.length > MAX_TOOL_URL_LENGTH)
+    return refusal(`L'URL ne doit pas dépasser ${MAX_TOOL_URL_LENGTH} caractères.`);
   let url: URL;
   try {
     url = new URL(text);
@@ -184,7 +191,7 @@ function validateUrl(raw: string): Result<string, OrganisationError> {
   }
   if (url.hostname === "") return refusal("URL invalide.");
   const secure = url.protocol === "https:";
-  const local = url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
+  const local = url.protocol === "http:" && LOCAL_TOOL_HOSTS.includes(url.hostname);
   if (!secure && !local) {
     return refusal("L'URL doit être en https (ou en http vers 127.0.0.1 ou localhost).");
   }
@@ -194,7 +201,7 @@ function validateUrl(raw: string): Result<string, OrganisationError> {
     return refusal("L'URL ne doit contenir aucun identifiant.");
   }
   for (const name of url.searchParams.keys()) {
-    if (SECRET_NAME.test(name)) {
+    if (SECRET_PARAMETER_NAME.test(name)) {
       return refusal("L'URL ne doit contenir aucun secret (jeton, clé) dans ses paramètres.");
     }
   }
