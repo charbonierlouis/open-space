@@ -35,7 +35,7 @@ function call(path: string, method = "GET", body?: unknown) {
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 
 /** A possède un bureau, un agent, une tâche à faire affectée et un profil personnalisé. */
-async function setup() {
+async function setup(workingDirectory = "siege-a") {
   const world = createHttpWorld({ ids: new UuidSequence() });
   const { deps } = world;
   // Entreprises des deux comptes enregistrées d'avance : les assertions les retrouvent par compte.
@@ -45,7 +45,7 @@ async function setup() {
   const office = (
     await json(
       await handlers.createOffice(
-        call("/api/offices", "POST", { name: "Siège A", workingDirectory: "siege-a", seats: 3 }),
+        call("/api/offices", "POST", { name: "Siège A", workingDirectory, seats: 3 }),
         deps,
       ),
     )
@@ -711,7 +711,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
   });
 
   it("bureau sans projet : B ne choisit pas le projet d'un bureau de A (404, #138)", async () => {
-    const { world, deps, office } = await setup();
+    const { world, deps, office } = await setup("");
     const response = await handlers.updateOffice(
       call(`/api/offices/${office}`, "PATCH", { workingDirectory: "pirate" }),
       deps,
@@ -722,7 +722,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     const read = await handlers.getOffice(call(`/api/offices/${office}`), deps, {
       officeId: office,
     });
-    expect((await json(read)).office.workingDirectory).not.toBe("pirate");
+    expect((await json(read)).office.workingDirectory).toBe("");
   });
 
   it("entreprise : chacun a la sienne ; B ne renomme pas celle de A", async () => {

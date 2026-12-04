@@ -10,7 +10,9 @@ import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
  * travail est figé tant qu'une tâche du bureau est engagée (`in_progress`, ou `todo` avec un agent
  * affecté : le web a pu l'envoyer au bridge avec l'ancien dossier). Le bureau est verrouillé en
  * premier, comme sur tous les chemins qui affectent ou démarrent une tâche (ordre bureau, agent,
- * tâche) : les transactions se sérialisent. L'ambiance est modifiable ; l'emplacement ne l'est pas
+ * tâche) : les transactions se sérialisent. Exception (#138) : un bureau sans projet n'a aucune tâche
+ * partie au bridge (elles attendent le projet) ; choisir son dossier reste donc possible même avec des
+ * tâches `todo` affectées. L'ambiance est modifiable ; l'emplacement ne l'est pas
  * (déplacer une pièce est hors périmètre : `OfficeChanges` n'a pas de `slot`).
  */
 export class UpdateOffice {

@@ -33,21 +33,18 @@ describe("résumé d'un modèle", () => {
 });
 
 describe("aperçu : le projet de chaque bureau est facultatif (#138)", () => {
-  it("liste les bureaux « Plus tard » mais n'empêche pas la création", () => {
+  it("les bureaux « Plus tard » n'empêchent pas la création", () => {
     const view = previewView(template, { writing: "blog", social: "  " });
-    expect(view.missing).toEqual(["social"]);
     expect(view.canCreate).toBe(true);
     expect(view.projects).toEqual({ writing: "blog" });
   });
   it("tous « Plus tard » : la création est possible, projets vides", () => {
     const view = previewView(template, {});
-    expect(view.missing).toEqual(["writing", "social"]);
     expect(view.projects).toEqual({});
     expect(view.canCreate).toBe(true);
   });
   it("projets nettoyés quand ils sont choisis", () => {
     const view = previewView(template, { writing: " blog ", social: "reseaux" });
-    expect(view.missing).toEqual([]);
     expect(view.projects).toEqual({ writing: "blog", social: "reseaux" });
   });
   it("refuse de créer pendant l'envoi", () => {

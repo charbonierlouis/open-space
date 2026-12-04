@@ -64,8 +64,6 @@ export function templateSummary(template: CompanyTemplateView): string {
 }
 
 export interface PreviewView {
-  /** Clés des bureaux « Plus tard » (sans projet pour l'instant). */
-  readonly missing: readonly string[];
   /** Projets nettoyés, un par bureau renseigné (les autres sont absents). */
   readonly projects: Readonly<Record<string, string>>;
   readonly canCreate: boolean;
@@ -78,13 +76,11 @@ export function previewView(
   submitting = false,
 ): PreviewView {
   const projects: Record<string, string> = {};
-  const missing: string[] = [];
   for (const office of template.offices) {
     const project = (chosen[office.key] ?? "").trim();
     if (project) projects[office.key] = project;
-    else missing.push(office.key);
   }
-  return { missing, projects, canCreate: !submitting };
+  return { projects, canCreate: !submitting };
 }
 
 export interface ProjectSelectView {
