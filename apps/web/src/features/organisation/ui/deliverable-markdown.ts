@@ -27,6 +27,17 @@ const COMPONENTS: Components = {
       href ? { href, target: "_blank", rel: "noopener noreferrer" } : {},
       children,
     ),
+  // Case d'une liste de tâches : lecture seule, mais nommée pour les lecteurs d'écran.
+  input: ({ type, checked }) =>
+    type === "checkbox"
+      ? createElement("input", {
+          type: "checkbox",
+          checked: checked === true,
+          disabled: true,
+          readOnly: true,
+          "aria-label": checked === true ? "Tâche terminée" : "Tâche à faire",
+        })
+      : null,
   img: ({ alt }) =>
     createElement("span", { className: "italic text-[#55546A]" }, `[image : ${alt ?? ""}]`),
 };
