@@ -3105,6 +3105,21 @@ l'ordinateur ne peut pas utiliser. Décision publiée sur l'issue (agent `archit
 - **Rétro-compatibilité** : les profils personnalisés passent de `speed` à un alias (`fast` →
   `haiku`, `balanced` → `sonnet`, `capable` → `opus`).
 
+- **Interface web (Organisation, `ui/`)** : modèle de vue pur `model-choice-view.ts` (quatre choix
+  Par défaut / Haiku / Sonnet / Opus, description en mots simples, trois jauges rapidité, puissance,
+  consommation **décrites en texte**, badge « Conseillé », choix grisé avec explication, « Modèle
+  personnalisé », `effectiveModelChoice` pour la présélection du conseillé, messages d'échec dont
+  `ceo_locked`) ; composant `model-choice-group.tsx` (groupe de boutons radio) partagé par « Créer un
+  agent », l'étape d'embauche et la section « Modèle Claude » de la fiche (`agent-model-section.tsx`,
+  « Modifier le modèle », prise d'effet à la prochaine tâche) ; badge du modèle dans « Mon équipe ».
+  Port `ModelAvailabilityBridge` (`check`, `subscribe`), adapter `BridgeModelAvailability`
+  (`models.check` ⇄ `models.checked`, tout élément hors alias, liste vide, démesurée ou illisible :
+  `unknown`, liaison perdue : `unknown`). Les contextes restent étanches : `live-work-provider.tsx`
+  (`src/app`) raccorde le canal et fournit `ModelAvailabilityProvider` ; `useModelAvailability()` envoie
+  `models.check` quand un sélecteur s'ouvre (et si l'ordinateur se relie ensuite), jamais à `app.hello`.
+  **Pas de boucle d'envoi** : `check` a une identité stable (liée au seul canal), la réponse ne change que
+  `availability`. Bridge non relié : aucun envoi, tout est proposé.
+
 **Versions** : `PROTOCOL_VERSION` 10.
 
 ### Découpage
