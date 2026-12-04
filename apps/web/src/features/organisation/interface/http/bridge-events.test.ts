@@ -269,3 +269,52 @@ describe("POST /api/bridge-events : refus", () => {
     expect(entries()).toEqual([]);
   });
 });
+
+describe("POST /api/bridge-events : livrables (#124)", () => {
+  const report = (override: Record<string, unknown> = {}) => ({
+    path: "docs/plan.md",
+    title: "Plan",
+    bytes: 12,
+    origin: "created",
+    ...override,
+  });
+
+  it("task.completed avec livrables : enregistrés avec la fin, une seule fois même relayés par deux onglets", async () => {
+    const { relay, uow } = await setup({ status: "in_progress", ...claimed });
+    const event = { ...completed, deliverables: [report(), report({ path: "m.html" })] };
+    expect((await relay(event)).status).toBe(200);
+    expect(await body(await relay(event))).toEqual({ outcome: "ignored" });
+    expect(
+      uow.snapshot().deliverables.map((d) => [d.taskId, d.agentId, d.officeId, d.path, d.kind]),
+    ).toEqual([
+      [TASK, AGENT, OFFICE, "docs/plan.md", "markdown"],
+      [TASK, AGENT, OFFICE, "m.html", "html"],
+    ]);
+  });
+
+  it("entrées invalides ignorées, fin de tâche appliquée (200, pas 422)", async () => {
+    const { relay, uow, task$ } = await setup({ status: "in_progress", ...claimed });
+    const response = await relay({
+      ...completed,
+      deliverables: [report({ path: "/etc/passwd" }), report({ path: ".env" }), report()],
+      deliverablesTruncated: true,
+    });
+    expect(response.status).toBe(200);
+    expect((await task$()).status).toBe("review");
+    expect(uow.snapshot().deliverables.map((d) => d.path)).toEqual(["docs/plan.md"]);
+  });
+
+  it("un champ de contenu dans une entrée n'est jamais stocké", async () => {
+    const { relay, uow } = await setup({ status: "in_progress", ...claimed });
+    await relay({ ...completed, deliverables: [report({ content: "SECRET" }), report()] });
+    expect(JSON.stringify(uow.snapshot().deliverables)).not.toContain("SECRET");
+  });
+
+  it("un champ de contenu au niveau de l'événement : 400, rien n'est écrit", async () => {
+    const { relay, uow, task$ } = await setup({ status: "in_progress", ...claimed });
+    const response = await relay({ ...completed, deliverables: [report()], content: "SECRET" });
+    expect(response.status).toBe(400);
+    expect((await task$()).status).toBe("in_progress");
+    expect(uow.snapshot().deliverables).toEqual([]);
+  });
+});

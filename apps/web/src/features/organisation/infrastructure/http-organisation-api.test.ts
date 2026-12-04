@@ -1393,3 +1393,90 @@ describe("HttpOrganisationApi : modèle de l'agent (#125)", () => {
     );
   });
 });
+
+describe("HttpOrganisationApi : livrables (#124)", () => {
+  const dto = {
+    id: "33333333-3333-4333-8333-333333333333",
+    taskId: "44444444-4444-4444-8444-444444444444",
+    agentId: agentDto.id,
+    officeId: officeDto.id,
+    workingDirectory: "apps/web",
+    path: "docs/plan.md",
+    kind: "markdown",
+    title: "Plan",
+    bytes: 120,
+    origin: "declared",
+    createdAt: 7,
+    extra: "ignoré",
+  };
+  const entity = {
+    id: dto.id,
+    taskId: dto.taskId,
+    agentId: dto.agentId,
+    officeId: dto.officeId,
+    workingDirectory: "apps/web",
+    path: "docs/plan.md",
+    kind: "markdown",
+    title: "Plan",
+    bytes: 120,
+    origin: "declared",
+    createdAt: 7,
+  };
+
+  it("lit la galerie sans cache, avec les filtres encodés, et traduit en entités du domaine", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { deliverables: [dto], nextOffset: 50 }));
+    const result = await new HttpOrganisationApi(fetchFn).listDeliverables({
+      officeId: officeDto.id,
+      kind: "markdown",
+      q: "plan & co",
+      taskId: dto.taskId,
+      agentId: agentDto.id,
+      limit: 50,
+      offset: 0,
+    });
+    expect(calls[0]?.url).toBe(
+      `/api/deliverables?officeId=${officeDto.id}&kind=markdown&q=plan+%26+co&taskId=${dto.taskId}&agentId=${agentDto.id}&limit=50&offset=0`,
+    );
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(result).toEqual({ ok: true, value: { deliverables: [entity], nextOffset: 50 } });
+  });
+
+  it("sans filtre : aucun paramètre ; un filtre vide est omis", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { deliverables: [], nextOffset: null }));
+    const api = new HttpOrganisationApi(fetchFn);
+    await api.listDeliverables({});
+    await api.listDeliverables({ q: "", officeId: undefined });
+    expect(calls.map((call) => call.url)).toEqual(["/api/deliverables", "/api/deliverables"]);
+  });
+
+  it("agent supprimé : agentId nul accepté", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { deliverables: [{ ...dto, agentId: null }], nextOffset: null }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listDeliverables({});
+    expect(result.ok && result.value.deliverables[0]?.agentId).toBeNull();
+  });
+
+  it.each([
+    ["type inconnu", { ...dto, kind: "exe" }],
+    ["origine inconnue", { ...dto, origin: "x" }],
+    ["taille négative", { ...dto, bytes: -1 }],
+    ["chemin manquant", { ...dto, path: undefined }],
+    ["titre d'un mauvais type", { ...dto, title: 3 }],
+  ])("réponse mal formée (%s) : indisponible", async (_name, bad) => {
+    const { fetchFn } = fakeFetch(() => json(200, { deliverables: [bad], nextOffset: null }));
+    expect(await new HttpOrganisationApi(fetchFn).listDeliverables({})).toEqual(unavailable);
+  });
+
+  it("réponse sans liste ou curseur invalide : indisponible", async () => {
+    for (const body of [{}, { deliverables: [], nextOffset: "x" }]) {
+      const { fetchFn } = fakeFetch(() => json(200, body));
+      expect(await new HttpOrganisationApi(fetchFn).listDeliverables({})).toEqual(unavailable);
+    }
+  });
+
+  it("erreur serveur : indisponible", async () => {
+    const { fetchFn } = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(fetchFn).listDeliverables({})).toEqual(unavailable);
+  });
+});

@@ -6,6 +6,7 @@ import {
   type OrganisationUnitOfWork,
 } from "@/features/organisation/application/ports";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
+import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
@@ -14,6 +15,7 @@ import type { Workflow } from "@/features/organisation/domain/workflow";
 import type { WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import {
   activityFixture as baseActivityFixture,
+  deliverableFixture as baseDeliverableFixture,
   agentFixture as baseAgentFixture,
   officeFixture as baseOfficeFixture,
   taskFixture as baseTaskFixture,
@@ -57,6 +59,15 @@ const runFixture = (override: Partial<WorkflowRun> = {}): WorkflowRun =>
   });
 const activityFixture = (override: Partial<ActivityEntry> = {}): ActivityEntry =>
   baseActivityFixture({ id: uid("entry-1"), ...override });
+
+const deliverableFixture = (override: Partial<TaskDeliverable> = {}): TaskDeliverable =>
+  baseDeliverableFixture({
+    id: uid("deliv-1"),
+    taskId: uid("task-1"),
+    agentId: uid("agent-1"),
+    officeId: uid("office-1"),
+    ...override,
+  });
 
 type Factory = () => OrganisationUnitOfWork | Promise<OrganisationUnitOfWork>;
 
@@ -845,6 +856,101 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
       });
     });
 
+    describe("livrables (#124)", () => {
+      const seed = (uow: OrganisationUnitOfWork) =>
+        uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          await tasks.save(taskFixture());
+        });
+
+      it("enregistre et relit, du plus récent au plus ancien", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(({ deliverables }) =>
+          deliverables.saveAll([
+            deliverableFixture({ id: uid("d1"), path: "a.md", createdAt: 10 }),
+            deliverableFixture({ id: uid("d2"), path: "b.html", kind: "html", createdAt: 20 }),
+          ]),
+        );
+        const listed = await uow.run(({ deliverables }) => deliverables.list({ limit: 10 }));
+        expect(listed).toEqual([
+          deliverableFixture({ id: uid("d2"), path: "b.html", kind: "html", createdAt: 20 }),
+          deliverableFixture({ id: uid("d1"), path: "a.md", createdAt: 10 }),
+        ]);
+      });
+
+      it("unique par (tâche, chemin) : un nouvel enregistrement met à jour sans changer l'identifiant", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(({ deliverables }) =>
+          deliverables.saveAll([deliverableFixture({ id: uid("d1"), title: "V1" })]),
+        );
+        await uow.run(({ deliverables }) =>
+          deliverables.saveAll([
+            deliverableFixture({ id: uid("d2"), title: "V2", bytes: 9, origin: "declared" }),
+          ]),
+        );
+        const listed = await uow.run(({ deliverables }) => deliverables.list({ limit: 10 }));
+        expect(listed).toEqual([
+          deliverableFixture({ id: uid("d1"), title: "V2", bytes: 9, origin: "declared" }),
+        ]);
+      });
+
+      it("filtre par bureau, agent, tâche, type et texte (jokers neutralisés), puis pagine", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(({ deliverables }) =>
+          deliverables.saveAll([
+            deliverableFixture({ id: uid("d1"), path: "a.md", title: "Plan 100%", createdAt: 1 }),
+            deliverableFixture({ id: uid("d2"), path: "b.csv", kind: "csv", createdAt: 2 }),
+            deliverableFixture({ id: uid("d3"), path: "c_d.md", title: "Autre", createdAt: 3 }),
+          ]),
+        );
+        const ids = (query: Record<string, unknown>) =>
+          uow.run(async ({ deliverables }) =>
+            (await deliverables.list({ limit: 10, ...query })).map((d) => d.id),
+          );
+        expect(await ids({ kind: "csv" })).toEqual([uid("d2")]);
+        expect(await ids({ officeId: uid("office-1") })).toHaveLength(3);
+        expect(await ids({ officeId: uid("autre") })).toEqual([]);
+        expect(await ids({ agentId: uid("agent-1"), taskId: uid("task-1") })).toHaveLength(3);
+        expect(await ids({ taskId: uid("autre") })).toEqual([]);
+        expect(await ids({ text: "PLAN" })).toEqual([uid("d1")]);
+        expect(await ids({ text: "%" })).toEqual([uid("d1")]);
+        expect(await ids({ text: "_" })).toEqual([uid("d3")]);
+        expect(await ids({ limit: 2 })).toEqual([uid("d3"), uid("d2")]);
+        expect(await ids({ limit: 2, offset: 2 })).toEqual([uid("d1")]);
+      });
+
+      it("suit la tâche : supprimer la tâche supprime ses livrables", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(({ deliverables }) => deliverables.saveAll([deliverableFixture()]));
+        await uow.run(({ tasks }) => tasks.delete(uid("task-1")));
+        expect(await uow.run(({ deliverables }) => deliverables.list({ limit: 10 }))).toEqual([]);
+      });
+
+      it("congédier l'agent garde le livrable, sans agent", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(({ deliverables }) => deliverables.saveAll([deliverableFixture()]));
+        await uow.run(({ agents }) => agents.delete(uid("agent-1")));
+        const listed = await uow.run(({ deliverables }) => deliverables.list({ limit: 10 }));
+        expect(listed).toEqual([deliverableFixture({ agentId: null })]);
+      });
+
+      it("refuse un livrable dont la tâche n'existe pas", async () => {
+        const uow = await create();
+        await seed(uow);
+        await expect(
+          uow.run(({ deliverables }) =>
+            deliverables.saveAll([deliverableFixture({ taskId: uid("fantome") })]),
+          ),
+        ).rejects.toThrow();
+      });
+    });
+
     describe("journal d'activité", () => {
       const seed = async (uow: OrganisationUnitOfWork) =>
         uow.run(async ({ activity }) => {
@@ -988,6 +1094,7 @@ export function describeCompanyIsolationContract(
         await tx.activity.append(
           activityFixture({ officeId: uid("office-1"), taskId: uid("task-1") }),
         );
+        await tx.deliverables.saveAll([deliverableFixture()]);
       });
       return { a, b };
     }
@@ -1034,6 +1141,23 @@ export function describeCompanyIsolationContract(
         expect(await activity.list({ taskId: uid("task-1"), limit: 10 })).toEqual([]);
         expect(await activity.list({ before: uid("entry-1"), limit: 10 })).toEqual([]);
       });
+    });
+
+    it("B ne voit aucun livrable de A, même en filtrant sur sa tâche (#124)", async () => {
+      const { a, b } = await populated();
+      await b.run(async ({ deliverables }) => {
+        expect(await deliverables.list({ limit: 10 })).toEqual([]);
+        expect(await deliverables.list({ taskId: uid("task-1"), limit: 10 })).toEqual([]);
+        expect(await deliverables.list({ text: "plan", limit: 10 })).toEqual([]);
+      });
+      expect(await a.run(({ deliverables }) => deliverables.list({ limit: 10 }))).toHaveLength(1);
+    });
+
+    it("B ne peut pas rattacher un livrable à la tâche de A (clé étrangère composite)", async () => {
+      const { b } = await populated();
+      await expect(
+        b.run(({ deliverables }) => deliverables.saveAll([deliverableFixture()])),
+      ).rejects.toThrow();
     });
 
     it("B ne voit aucun workflow de A (get, getForUpdate, list)", async () => {

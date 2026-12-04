@@ -45,3 +45,47 @@ describe("verdict d'étape dans task.completed", () => {
     });
   });
 });
+
+describe("livrables dans task.completed (#124)", () => {
+  const report = { path: "docs/plan.md", title: "Plan", bytes: 12, origin: "created" };
+
+  it("sans livrables : pas de champ", () => {
+    expect(lifecycle()).not.toHaveProperty("deliverables");
+  });
+
+  it("accepte deliverables et deliverablesTruncated (sinon 422 pour toute fin de tâche)", () => {
+    expect(bridgeEventSchema.safeParse({ ...completed, deliverables: [report] }).success).toBe(
+      true,
+    );
+    expect(
+      bridgeEventSchema.safeParse({
+        ...completed,
+        deliverables: [],
+        deliverablesTruncated: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("transmet les entrées brutes au domaine, qui les revalide (une entrée douteuse ne refuse pas l'événement)", () => {
+    const doubtful = { path: "../x", title: 3 };
+    expect(lifecycle({ deliverables: [report, doubtful, "x"] })).toMatchObject({
+      type: "completed",
+      deliverables: [report, doubtful, "x"],
+    });
+  });
+
+  it("refuse une liste qui n'en est pas une, ou un indicateur qui n'est pas booléen", () => {
+    expect(bridgeEventSchema.safeParse({ ...completed, deliverables: "x" }).success).toBe(false);
+    expect(
+      bridgeEventSchema.safeParse({ ...completed, deliverablesTruncated: "oui" }).success,
+    ).toBe(false);
+  });
+
+  it("le contenu ne transite jamais : tout champ de contenu au niveau de l'événement est refusé", () => {
+    for (const field of ["content", "deliverableContent", "files", "data"]) {
+      expect(bridgeEventSchema.safeParse({ ...completed, [field]: "secret" }).success, field).toBe(
+        false,
+      );
+    }
+  });
+});
