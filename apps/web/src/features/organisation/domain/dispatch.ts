@@ -1,7 +1,7 @@
 import type { Id, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import { isCeoAgent } from "./ceo";
-import type { Office } from "./office";
+import { hasProject, type Office } from "./office";
 import { composeTaskText, neutralizeMarkers } from "./task-prompt";
 import { copyTool, type ToolRef } from "./tool";
 import { isBlockingFailure, isClaimLive, isRunningElsewhere, type Task } from "./task";
@@ -23,7 +23,7 @@ const byAge = (a: Task, b: Task): number =>
 export function selectDispatchable(
   tasks: readonly Task[],
   agents: readonly Pick<Agent, "id" | "officeId" | "kind">[],
-  offices: readonly Pick<Office, "id">[],
+  offices: readonly Pick<Office, "id" | "workingDirectory">[],
   capacity: number,
   now: number,
 ): Task[] {
@@ -37,7 +37,8 @@ export function selectDispatchable(
   for (const task of [...running, ...claimed]) {
     if (task.agentId !== null) busyAgents.add(task.agentId);
   }
-  const officeIds = new Set(offices.map((office) => office.id));
+  // Un bureau sans projet (#138) n'a aucun dossier où lancer une session : ses tâches attendent.
+  const officeIds = new Set(offices.filter(hasProject).map((office) => office.id));
   const agentOffice = new Map(agents.map((agent) => [agent.id, agent.officeId]));
   // Le CEO ne lance aucune session de travail : sa tâche attend la répartition (#88), jamais envoyée.
   const ceoIds = new Set(agents.filter(isCeoAgent).map((agent) => agent.id));
@@ -63,6 +64,23 @@ export function selectDispatchable(
     }
   }
   return [...oldestPerAgent.values()].sort(byAge).slice(0, budget);
+}
+
+/**
+ * Raison d'attente d'une tâche à faire, dérivée (rien n'est stocké : choisir le projet suffit à la
+ * lever, sans migration ni statut de plus) : `waiting_for_project`, son bureau n'a pas encore de projet.
+ * `null` : rien n'empêche l'envoi (hors d'autres règles de `selectDispatchable`). Le backlog (sans
+ * agent) et les autres statuts n'attendent pas de projet.
+ */
+export type DispatchWaitReason = "waiting_for_project";
+
+export function dispatchWaitReason(
+  task: Pick<Task, "status" | "agentId">,
+  office: Pick<Office, "workingDirectory">,
+): DispatchWaitReason | null {
+  return task.status === "todo" && task.agentId !== null && !hasProject(office)
+    ? "waiting_for_project"
+    : null;
 }
 
 export const FEEDBACK_START = "--- Retour de la relecture ---";

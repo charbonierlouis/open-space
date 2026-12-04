@@ -1,5 +1,5 @@
 import { findCompanyTemplate, templateSeats } from "../domain/company-template";
-import { conflict, invalid, type OrganisationError } from "../domain/errors";
+import { conflict, type OrganisationError } from "../domain/errors";
 import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
 import { err, ok, type Result } from "../domain/result";
 import type { ToolDraft } from "../domain/tool";
@@ -10,7 +10,10 @@ import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 
 export interface ApplyCompanyTemplateInput {
   readonly templateId: string;
-  /** Projet (dossier relatif du bridge) de chaque bureau du modèle, par clé de bureau. */
+  /**
+   * Projet (dossier relatif du bridge) des bureaux du modèle, par clé de bureau. Facultatif (#138) :
+   * un bureau sans entrée (ou vide) est créé sans projet, à choisir plus tard ; aucun bridge requis.
+   */
   readonly projects: Readonly<Record<string, string>>;
   /**
    * Outils choisis à l'étape 3 (#116), facultatifs : ajoutés à l'entreprise dans la même transaction.
@@ -35,8 +38,9 @@ class TemplateRefused extends Error {
  * Cas d'usage (#84) : appliquer un modèle d'entreprise à l'entreprise courante — ses bureaux
  * (placés sur l'étage par les règles de #43, autour du bureau du CEO) et ses agents, en **une seule
  * transaction** : tout est créé, ou rien. Réservé à une entreprise sans bureau standard (le bureau
- * du CEO ne compte pas), donc juste après sa création. Chaque bureau reçoit un projet : le domaine
- * n'admet pas encore de bureau standard « sans projet » (choix du projet plus tard : #85).
+ * du CEO ne compte pas), donc juste après sa création. Le projet de chaque bureau est facultatif
+ * (#138) : sans projet, le bureau est créé « sans projet » et le projet se choisit plus tard
+ * (modification du bureau) ; le cas d'usage n'appelle jamais le bridge.
  */
 export class ApplyCompanyTemplate {
   private readonly openOffice: OpenOffice;
@@ -64,8 +68,6 @@ export class ApplyCompanyTemplate {
         message: "Modèle d'entreprise inconnu.",
       });
     }
-    const missing = template.offices.find((office) => !input.projects[office.key]?.trim());
-    if (missing) return invalid("projects", `Choisissez un projet pour « ${missing.name} ».`);
     try {
       return await this.uow.run(async (tx) => {
         const existing = await tx.offices.list();

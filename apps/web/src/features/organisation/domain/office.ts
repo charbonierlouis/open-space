@@ -10,11 +10,18 @@ import { invalid, type OrganisationError } from "./errors";
 import { chooseSlot, floorSlot, type FloorSlot } from "./floor-slot";
 import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
-import { normalizeWorkingDirectory } from "./working-directory";
+import { normalizeOptionalWorkingDirectory } from "./working-directory";
 
 /** Places d'un bureau : alias des bornes du shared kernel (aussi importées par `office-scene`). */
 export const MIN_SEATS = MIN_OFFICE_SEATS;
 export const MAX_SEATS = MAX_OFFICE_SEATS;
+
+/**
+ * Le bureau a-t-il un projet (#138) ? Un bureau « sans projet » (`workingDirectory` vide : bureau du
+ * CEO, ou bureau standard dont le projet reste à choisir) n'envoie jamais de tâche au bridge.
+ */
+export const hasProject = (office: Pick<Office, "workingDirectory">): boolean =>
+  office.workingDirectory !== "";
 
 /** Type de bureau : le bureau du CEO (unique par entreprise, voir `ceo.ts`) ou un bureau standard. */
 export type OfficeKind = "standard" | "ceo";
@@ -79,7 +86,7 @@ function validateFields(draft: OfficeChanges): Result<Partial<Fields>, Organisat
     fields.name = name.value;
   }
   if (draft.workingDirectory !== undefined) {
-    const directory = normalizeWorkingDirectory(draft.workingDirectory);
+    const directory = normalizeOptionalWorkingDirectory(draft.workingDirectory);
     if (!directory.ok) return directory;
     fields.workingDirectory = directory.value;
   }
@@ -110,7 +117,7 @@ export type OfficeDraftErrors = Partial<Record<OfficeField | "changes", string>>
  */
 export function checkOfficeDraft(draft: OfficeDraft): Result<OfficeDraft, OfficeDraftErrors> {
   const name = validateName(draft.name);
-  const workingDirectory = normalizeWorkingDirectory(draft.workingDirectory);
+  const workingDirectory = normalizeOptionalWorkingDirectory(draft.workingDirectory);
   const seats = validateSeats(draft.seats);
   const ambiance = draft.ambiance === undefined ? undefined : parseAmbiance(draft.ambiance);
   const slot = draft.slot === undefined ? undefined : floorSlot(draft.slot.x, draft.slot.y);
@@ -144,7 +151,7 @@ export function checkOfficeChanges(
   const workingDirectory =
     changes.workingDirectory === undefined
       ? undefined
-      : normalizeWorkingDirectory(changes.workingDirectory);
+      : normalizeOptionalWorkingDirectory(changes.workingDirectory);
   const seats = changes.seats === undefined ? undefined : validateSeats(changes.seats);
   const ambiance = changes.ambiance === undefined ? undefined : parseAmbiance(changes.ambiance);
   const checks = [name, workingDirectory, seats, ambiance];
@@ -168,7 +175,7 @@ export function checkOfficeChanges(
 }
 
 /**
- * Ouvre un bureau : nom, dossier et places sont requis et validés. `occupied` : emplacements des
+ * Ouvre un bureau : nom et places sont requis, le dossier est facultatif (#138), tous validés. `occupied` : emplacements des
  * bureaux existants, lus sous le verrou de création ; l'emplacement est demandé (libre et voisin
  * d'une pièce existante) ou, à défaut, le premier emplacement libre (l'origine pour le premier
  * bureau).

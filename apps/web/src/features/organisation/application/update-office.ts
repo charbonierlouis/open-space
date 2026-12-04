@@ -1,6 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import { notFound, type OrganisationError } from "../domain/errors";
-import { updateOffice, type Office, type OfficeChanges } from "../domain/office";
+import { hasProject, updateOffice, type Office, type OfficeChanges } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import { ensureNoTaskEngaged, ensureSeatsCoverHeadcount } from "../domain/staffing";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
@@ -32,7 +32,8 @@ export class UpdateOffice {
         const covered = ensureSeatsCoverHeadcount(updated.value.seats, headcount);
         if (!covered.ok) return covered;
       }
-      if (updated.value.workingDirectory !== office.workingDirectory) {
+      // Un bureau sans projet n'envoie rien au bridge (#138) : ses tâches ne figent pas le choix du projet.
+      if (hasProject(office) && updated.value.workingDirectory !== office.workingDirectory) {
         const idle = ensureNoTaskEngaged(await tx.tasks.countEngagedByOffice(officeId));
         if (!idle.ok) return idle;
       }

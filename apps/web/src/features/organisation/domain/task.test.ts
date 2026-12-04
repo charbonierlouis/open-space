@@ -254,7 +254,7 @@ describe("assignTask", () => {
       expect(unassigned.attempt).toBeNull();
       const reassigned = value(assignTask(unassigned, bob, 100_001));
       expect(reassigned).toMatchObject({ status: "todo", agentId: "a2", failure: null });
-      const offices = [{ id: "o1" }];
+      const offices = [{ id: "o1", workingDirectory: "open-space" }];
       expect(selectDispatchable([reassigned], [bob], offices, 5, 100_002)).toEqual([reassigned]);
     });
 
@@ -923,7 +923,15 @@ describe("tâche qui tourne déjà ailleurs (running_elsewhere)", () => {
     const reworked = value(reworkTask(completed, ada, 300, "Plus court."));
     expect(reworked).toMatchObject({ status: "todo", failure: null });
     expect(isRunningElsewhere(reworked)).toBe(false);
-    expect(selectDispatchable([reworked], [ada], [{ id: "o1", workingDirectory: "open-space" }], 5, 400_000)).toHaveLength(1);
+    expect(
+      selectDispatchable(
+        [reworked],
+        [ada],
+        [{ id: "o1", workingDirectory: "open-space" }],
+        5,
+        400_000,
+      ),
+    ).toHaveLength(1);
   });
 
   it("task.failed d'une autre tentative est accepté", () => {
