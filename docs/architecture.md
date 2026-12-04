@@ -3007,6 +3007,41 @@ opaque), d'où la corrélation par le crochet. `timeout` du serveur supérieur �
 **Version** : `PROTOCOL_VERSION` 9 (un bridge v8 répondrait `unsupported` pour le navigateur et
 `error` aux commandes `browser.*` : refusé proprement).
 
+#### Réalisation de la partie bridge « A » (#120) et écarts avec la conception
+
+Livré : commandes `browser.watch|unwatch|stop` et validation de `task.assign.browser`, domaine
+`domain/browser/`, cas d'usage `RunBrowserTool` / `WatchBrowser` / `UnwatchBrowser` / `StopBrowser`
+(`application/browser-sessions.ts` porte les sessions : une par agent, lancement partagé entre appels
+concurrents, fermeture à `FinishSession` et à `agent.interrupt`), liaison de l'outil, serveur MCP
+`open_space_browser`, adaptateur `playwright-core`, événements `browser.action` / `browser.state`,
+ligne de journal neutralisée. **Pas encore livré** : le flux d'images (`browser.frame`) et la prise
+de main : `browser.takeover` et `browser.resume` répondent `error` « bientôt disponible », donc
+`BrowserAudience` ne sert qu'à décider qui reçoit les événements de session.
+
+Écarts et précisions :
+
+- **Faits de l'élément** : relevés par un script exécuté dans la page, passé à Playwright sous forme
+  de **vraie fonction** (`new Function`, `element-facts-script.ts`) : une chaîne passée à `evaluate`
+  est une expression qui n'est pas appelée avec l'élément, et une fonction transpilée par tsx ou
+  tsup reçoit des aides (`__name`) absentes de la page.
+- **Filet de navigation** : posé (`context.route`) et attendu **avant** l'ouverture de la page ;
+  seules les navigations du cadre principal sont jugées. Une navigation bloquée laisse la page
+  d'erreur de Chromium (`ERR_BLOCKED_BY_CLIENT`) : l'agent la voit au `snapshot` suivant.
+- **Saisie** : `fill`, puis `Enter` si `submit` ; `typedLength` n'est inscrit au journal qu'après une
+  saisie réussie, jamais la valeur.
+- **Refus** (`password_field`, `blocked_url`, `file_upload`) : entrée de journal `refused` ; les
+  demandes (`form_submit`, `purchase`, `download`, `domain_not_allowed`) produisent deux entrées de
+  même `actionId` (`awaiting_permission` avec `requestId`, puis l'issue).
+- **Bornes** : `snapshot` coupé à 30 000 caractères ; capture d'écran JPEG (qualité 60) refusée
+  au-delà de 1 500 000 caractères de base64.
+- **Lancement** : bac à sable de Chromium actif sauf si le bridge tourne en root (conteneurs) ;
+  les pages ouvertes par la page (`window.open`) sont fermées, les boîtes de dialogue refusées.
+- **Test avec un vrai Chromium** : `playwright-browser-driver.integration.test.ts`, ignoré sans
+  `OPEN_SPACE_BROWSER_EXECUTABLE` (absent de la CI) ; la variable est déclarée dans `turbo.json`
+  (tâches `test` et `dev`, mode strict).
+- **Web** : l'outil `browser` fait partie des outils vérifiés par `tools.check` ; la rangée
+  « Navigateur » affiche l'état de liaison et le bouton « Relier » comme les autres outils.
+
 ### Découpage
 
 #5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant
