@@ -10,17 +10,20 @@ export function downloadName(path: string): string {
   return name === "" ? "livrable" : name;
 }
 
-/** Options du Blob téléchargé : le type MIME de la table, jamais `application/octet-stream`. */
-export function downloadBlobOptions(file: { readonly mime: string }): BlobPropertyBag {
-  return { type: file.mime };
+/**
+ * Options du Blob téléchargé : toujours `application/octet-stream`. Le fichier est enregistré, jamais
+ * affiché : aucune URL `blob:` de même origine typée `text/html` ou `image/svg+xml` ne doit exister,
+ * même pendant le téléchargement.
+ */
+export function downloadBlobOptions(): BlobPropertyBag {
+  return { type: "application/octet-stream" };
 }
 
 /**
- * Enregistre le contenu sur l'ordinateur de l'utilisateur : un Blob (type MIME de la table, jamais
- * du contenu) et un lien `download` éphémère. Rien n'est ouvert dans l'application.
+ * Enregistre le contenu sur l'ordinateur de l'utilisateur : un Blob (`application/octet-stream`) et un lien `download` éphémère. Rien n'est ouvert dans l'application.
  */
 export function saveDeliverable(path: string, file: DeliverableFile): void {
-  const url = URL.createObjectURL(new Blob([file.data as BlobPart], downloadBlobOptions(file)));
+  const url = URL.createObjectURL(new Blob([file.data as BlobPart], downloadBlobOptions()));
   const link = document.createElement("a");
   link.href = url;
   link.download = downloadName(path);

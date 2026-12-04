@@ -18,8 +18,6 @@ describe("downloadName", () => {
 
 describe("downloadBlobOptions", () => {
   it("télécharge toujours en application/octet-stream : aucune URL blob: de même origine typée text/html", () => {
-    expect(downloadBlobOptions({ mime: "text/html" })).toEqual({ type: "application/octet-stream" });
-    expect(downloadBlobOptions({ mime: "image/svg+xml" })).toEqual({ type: "application/octet-stream" });
-    expect(downloadBlobOptions({ mime: "application/pdf" })).toEqual({ type: "application/octet-stream" });
+    expect(downloadBlobOptions()).toEqual({ type: "application/octet-stream" });
   });
 });
