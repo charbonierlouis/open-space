@@ -1,4 +1,4 @@
-import { startup, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { startup, type Options, type Query, type WarmQuery } from "@anthropic-ai/claude-agent-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import type { ModelCatalog, ModelRow } from "../../application/ports/model-catal
 export const MODEL_CATALOG_TIMEOUT_MS = 15_000;
 
 export type StartupFn = typeof startup;
+export type RemoveDirFn = (path: string) => Promise<void>;
 
 /**
  * Flux d'entrée d'un Query qui n'envoie JAMAIS de message utilisateur : il attend sans rien
@@ -32,10 +33,13 @@ function noPrompt(signal: AbortSignal): AsyncIterable<never> {
  * de main `initialize`, SANS prompt (aucun tour de modèle, aucun jeton). L'authentification et
  * l'environnement sont ceux des sessions (rien de spécifique). Session minimale : aucun réglage de
  * fichier, aucun outil, aucun MCP, dossier de travail temporaire vide et neutre. La CLI est
- * toujours fermée, et le dossier supprimé.
+ * arrêtée par `Query.close()` (arrêt forcé) et le dossier supprimé au mieux.
  */
 export class ClaudeModelCatalog implements ModelCatalog {
-  constructor(private readonly startupFn: StartupFn = (params) => startup(params)) {}
+  constructor(
+    private readonly startupFn: StartupFn = (params) => startup(params),
+    private readonly removeDir: RemoveDirFn = (path) => rm(path, { recursive: true, force: true }),
+  ) {}
 
   async listModels(): Promise<ModelRow[]> {
     const cwd = await mkdtemp(join(tmpdir(), "open-space-models-"));
@@ -50,21 +54,28 @@ export class ClaudeModelCatalog implements ModelCatalog {
         agents: {},
         persistSession: false,
       };
-      const warm = await this.startupFn({ options, initializeTimeoutMs: MODEL_CATALOG_TIMEOUT_MS });
+      let warm: WarmQuery | undefined;
+      let query: Query | undefined;
       const stop = new AbortController();
       try {
-        const init = await warm.query(noPrompt(stop.signal)).initializationResult();
+        warm = await this.startupFn({ options, initializeTimeoutMs: MODEL_CATALOG_TIMEOUT_MS });
+        query = warm.query(noPrompt(stop.signal));
+        const init = await query.initializationResult();
         return init.models.map((model) => ({ value: model.value }));
       } finally {
         stop.abort();
         try {
-          warm.close();
+          // Une fois `warm.query()` appelé, `warm.close()` est sans effet (SDK 0.3.x) : l'arrêt
+          // forcé de la CLI passe par `Query.close()`. `warm.close()` seulement si `query()` a levé.
+          if (query) query.close();
+          else warm?.close();
         } catch {
           // Fermeture au mieux : le sous-processus peut déjà être terminé.
         }
       }
     } finally {
-      await rm(cwd, { recursive: true, force: true });
+      // Nettoyage au mieux : un échec (ex. EBUSY sous Windows) n'annule pas un résultat obtenu.
+      await this.removeDir(cwd).catch(() => {});
     }
   }
 }

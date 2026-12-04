@@ -98,7 +98,8 @@ export class CommandDispatcher {
         // l'émetteur seul, sans nom d'affichage ni identifiant de version.
         void this.deps.checkModels
           .execute()
-          .then((models) => reply({ type: "models.checked", models }));
+          .then((models) => reply({ type: "models.checked", models }))
+          .catch(() => reply({ type: "models.checked", models: { status: "unknown" } }));
         return;
       case "browser":
         this.dispatchBrowser(command.action, command.agentId, reply, context);
