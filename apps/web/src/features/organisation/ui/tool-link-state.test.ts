@@ -72,12 +72,12 @@ describe("applyToolLinkNotice : état des liaisons connu du navigateur", () => {
 });
 
 describe("toolsToCheck : outils dont l'état se demande au bridge", () => {
-  it("les connecteurs et plugins, pas le navigateur (pas encore pris en charge)", () => {
+  it("les connecteurs, les plugins et le navigateur (#120)", () => {
     const tools = [
       toolFixture(),
       { id: "p", kind: "plugin", name: "P", path: "p" } as const,
       { id: "browser", kind: "browser", name: "Navigateur" } as const,
     ];
-    expect(toolsToCheck(tools).map((t) => t.id)).toEqual(["docs", "p"]);
+    expect(toolsToCheck(tools).map((t) => t.id)).toEqual(["docs", "p", "browser"]);
   });
 });
