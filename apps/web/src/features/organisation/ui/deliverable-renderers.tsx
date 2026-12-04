@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { DeliverableFile } from "../application/read-deliverable";
 import { escapeHtml, highlightCode, languageOf } from "./deliverable-code";
 import { CSV_PREVIEW_ROWS, parseCsv } from "./deliverable-csv";
 import { HTML_FRAME_VIEWPORTS, htmlFrame, type HtmlFrameViewport } from "./deliverable-html-frame";
-import { markdownElement } from "./deliverable-markdown";
 import { imageDataUrl } from "./deliverable-media";
 import { renderMermaid } from "./deliverable-mermaid";
 import { rendererFor } from "./deliverable-preview-view";
@@ -143,8 +143,20 @@ function HtmlPreview({ file, title }: { file: DeliverableFile; title: string }) 
   );
 }
 
+// Chargé à la demande : `react-markdown` et `remark-gfm` restent hors du bundle initial.
+const MarkdownBody = dynamic(
+  () => import("./deliverable-markdown-body").then((module) => module.MarkdownBody),
+  {
+    loading: () => (
+      <p role="status" className="p-5 text-sm">
+        Chargement du document…
+      </p>
+    ),
+  },
+);
+
 function MarkdownPreview({ file }: { file: DeliverableFile }) {
-  const element = useMemo(() => markdownElement(decodeText(file.data)), [file]);
+  const source = useMemo(() => decodeText(file.data), [file]);
   return (
     <Scroller label="Document">
       <div
@@ -158,7 +170,7 @@ function MarkdownPreview({ file }: { file: DeliverableFile }) {
           "[&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-6"
         }
       >
-        {element}
+        <MarkdownBody source={source} />
       </div>
     </Scroller>
   );
@@ -296,20 +308,25 @@ function SubtitlesPreview({ file, title }: { file: DeliverableFile; title: strin
 }
 
 function PdfPreview({ file, title }: { file: DeliverableFile; title: string }) {
+  // Adresse `blob:` créée à la pose du cadre et révoquée à son retrait : le contenu ne quitte pas
+  // le navigateur. Le rappel est mémoïsé sur `file` : sans cela, chaque rendu recréerait l'adresse et
+  // rechargerait le lecteur. Le type MIME est « application/pdf » (table), jamais déduit du contenu.
+  const attach = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (!frame) return;
+      const url = URL.createObjectURL(
+        new Blob([file.data as BlobPart], { type: "application/pdf" }),
+      );
+      frame.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [file],
+  );
   return (
     <iframe
       title={`Lecteur PDF : ${title}`}
       referrerPolicy="no-referrer"
-      // Adresse `blob:` créée à la pose du cadre et révoquée à son retrait : le contenu ne quitte pas
-      // le navigateur. Le type MIME est « application/pdf » (table), jamais déduit du contenu.
-      ref={(frame) => {
-        if (!frame) return;
-        const url = URL.createObjectURL(
-          new Blob([file.data as BlobPart], { type: "application/pdf" }),
-        );
-        frame.src = url;
-        return () => URL.revokeObjectURL(url);
-      }}
+      ref={attach}
       className={`${PANE} min-h-[24rem] w-full`}
     />
   );
