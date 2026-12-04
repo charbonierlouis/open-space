@@ -16,6 +16,7 @@ const callbacks = (reported: McpServerState[][] = []): SessionCallbacks => ({
   askPermission: async () => ({ behavior: "allow" }),
   recordVerdict: () => ({ accepted: true }),
   reportMcpServers: (states) => reported.push([...states]),
+  runBrowserTool: async () => ({ ok: false, message: "" }),
 });
 
 type StatusAnswer = Awaited<ReturnType<Query["mcpServerStatus"]>>;
@@ -58,6 +59,7 @@ function request(over: Partial<LaunchRequest> = {}): LaunchRequest {
     cwd: "/ws/projet",
     tools: [],
     unavailableTools: [],
+    browser: false,
     ...over,
   };
 }

@@ -1,5 +1,6 @@
 import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import { createSessionCore, type SessionCore } from "../application/session-core";
+import type { BrowserDriver } from "../application/ports/browser-driver";
 import type { AssignTaskCommand } from "../application/assign-task";
 import { FakeAgentSessionLauncher, type FakeLaunch } from "./fake-agent-session-launcher";
 import { FakeBrowserAudience, FakeBrowserDriver } from "./fake-browser-ports";
@@ -12,7 +13,7 @@ import { RecordingEventPublisher } from "./recording-event-publisher";
 import { createToolHarness, type ToolHarness } from "./tool-harness";
 
 /** Cœur des sessions câblé sur des doubles en mémoire de tous les ports. */
-export interface SessionHarness {
+export interface SessionHarness<D extends BrowserDriver = FakeBrowserDriver> {
   core: SessionCore;
   launcher: FakeAgentSessionLauncher;
   publisher: RecordingEventPublisher;
@@ -22,19 +23,21 @@ export interface SessionHarness {
   /** Outils (liaison, coffre, consentement) câblés sur les mêmes fs et publieur. */
   tools: ToolHarness;
   /** Navigateur piloté (#120) : pilote et registre des spectateurs en mémoire. */
-  driver: FakeBrowserDriver;
+  driver: D;
   audience: FakeBrowserAudience;
   logger: FakeLogger;
 }
 
-export function createHarness(options: { maxConcurrentAgents?: number } = {}): SessionHarness {
+export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
+  options: { maxConcurrentAgents?: number; driver?: D } = {},
+): SessionHarness<D> {
   const launcher = new FakeAgentSessionLauncher();
   const publisher = new RecordingEventPublisher();
   const clock = new FakeClock(1_000);
   const scheduler = new ManualScheduler();
   const fs = new InMemoryWorkspaceFileSystem().addDir("/ws/projet").addDir("/ws/autre");
   const tools = createToolHarness({ fs, publisher });
-  const driver = new FakeBrowserDriver();
+  const driver = (options.driver ?? new FakeBrowserDriver()) as D;
   const audience = new FakeBrowserAudience();
   const logger = new FakeLogger();
   const core = createSessionCore({
@@ -65,7 +68,7 @@ export const BROWSER_EXECUTABLE = "/usr/bin/chromium";
  * utilisable). `run` appelle un outil du navigateur comme le ferait le serveur MCP de la session.
  */
 export function startBrowserTask(
-  h: SessionHarness,
+  h: SessionHarness<BrowserDriver>,
   over: Parameters<typeof assignCommand>[0] = {},
 ): {
   launch: FakeLaunch;

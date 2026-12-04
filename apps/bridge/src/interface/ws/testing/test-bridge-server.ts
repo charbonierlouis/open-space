@@ -1,6 +1,11 @@
 import { composeBridge, type ComposeBridgeOptions } from "../../../composition";
 import type { BridgeConfig } from "../../../infrastructure/config/load-config";
 import {
+  FakeBrowserDriver,
+  FakeBrowserInstaller,
+  FakeBrowserLocator,
+} from "../../../testing/fake-browser-ports";
+import {
   FakeCredentialStore,
   FakeHasher,
   FakeLocalConsent,
@@ -11,15 +16,23 @@ import type { BridgeServer } from "../bridge-server";
 
 /**
  * Serveur du bridge complet pour les tests de bout en bout : la vraie racine de composition, SDK
- * simulable via `queryFn`. Les adapters des outils sont des doubles en mémoire par défaut : un test
+ * simulable via `queryFn`. Les adapters des outils et du navigateur sont des doubles en mémoire par défaut : un test
  * ne lit ni n'écrit jamais le dossier personnel, le trousseau ou le terminal de l'exécutant.
  */
 export function createTestBridgeServer(
   config: BridgeConfig,
   options: ComposeBridgeOptions = {},
 ): Promise<BridgeServer> {
+  const locator = new FakeBrowserLocator(null);
   return composeBridge(config, {
     ...options,
+    // Jamais le vrai navigateur ni un vrai téléchargement.
+    browser: {
+      locator,
+      installer: new FakeBrowserInstaller(locator),
+      driver: new FakeBrowserDriver(),
+      ...options.browser,
+    },
     tools: {
       hasher: new FakeHasher(),
       resolver: new FakeProgramResolver({ npx: "/usr/bin/npx" }),

@@ -111,6 +111,7 @@ function sdkOptions(request: Parameters<ClaudeAgentSessionLauncher["launch"]>[0]
       askPermission: async () => ({ behavior: "allow" }),
       recordVerdict: () => ({ accepted: true }),
       reportMcpServers: () => {},
+      runBrowserTool: async () => ({ ok: false, message: "" }),
     },
     new AbortController().signal,
   );
@@ -131,6 +132,7 @@ const request = (selection: ReturnType<ToolCore["selectSessionTools"]["execute"]
   cwd: root,
   tools: selection.loaded.map((tool) => tool.launch),
   unavailableTools: selection.unavailable,
+  browser: false,
 });
 
 /** Lance la config produite SANS shell et lit la réponse à `initialize`. */
