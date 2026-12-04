@@ -28,7 +28,14 @@ const isAbsentError = (err: unknown): boolean =>
   ABSENT_CODES.has((err as { code?: string }).code ?? "");
 
 /** Adapter `node:fs` du port `WorkspaceFileSystem`. */
+export interface NodeWorkspaceFileSystemOptions {
+  /** Crochet de test appelé au début de `readFile` (simule une course avec un remplacement de dossier). */
+  beforeRead?: (target: string) => void;
+}
+
 export class NodeWorkspaceFileSystem implements WorkspaceFileSystem {
+  constructor(private readonly options: NodeWorkspaceFileSystemOptions = {}) {}
+
   realPath(target: string): string | null {
     try {
       return realpathSync(target);
@@ -79,6 +86,7 @@ export class NodeWorkspaceFileSystem implements WorkspaceFileSystem {
   }
 
   readFile(target: string, maxBytes: number): FileReadResult {
+    this.options.beforeRead?.(target);
     let before;
     try {
       before = lstatSync(target);
@@ -104,6 +112,9 @@ export class NodeWorkspaceFileSystem implements WorkspaceFileSystem {
       if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev) {
         return { ok: false, reason: "unreadable" };
       }
+      // `O_NOFOLLOW` ne protège que le dernier composant : un dossier parent remplacé par un lien
+      // redirigerait l'ouverture. `target` est un chemin réel : le descripteur doit y mener.
+      if (!descriptorMatchesPath(fd, target, opened)) return { ok: false, reason: "unreadable" };
       if (opened.size > maxBytes) return { ok: false, reason: "too_large", size: opened.size };
       const bytes = Buffer.alloc(opened.size);
       let filled = 0;
@@ -155,6 +166,27 @@ export class NodeWorkspaceFileSystem implements WorkspaceFileSystem {
     } finally {
       handle.closeSync();
     }
+  }
+}
+
+/**
+ * Vrai si le descripteur ouvert désigne bien le chemin réel `target`. Linux : `/proc/self/fd/<fd>`
+ * donne le chemin réel du descripteur. Repli : le chemin doit rester son propre chemin réel et
+ * désigner le même fichier. Risque résiduel (macOS, Windows) : un remplacement entre cette
+ * vérification et la lecture n'est pas détectable ; l'impact reste borné par le test du chemin réel.
+ */
+function descriptorMatchesPath(
+  fd: number,
+  target: string,
+  opened: { ino: number; dev: number },
+): boolean {
+  try {
+    if (process.platform === "linux") return realpathSync(`/proc/self/fd/${fd}`) === target;
+    if (realpathSync(target) !== target) return false;
+    const now = statSync(target);
+    return now.ino === opened.ino && now.dev === opened.dev;
+  } catch {
+    return false;
   }
 }
 

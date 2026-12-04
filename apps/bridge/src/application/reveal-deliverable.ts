@@ -15,7 +15,7 @@ export interface RevealDeliverableDeps {
 /**
  * « Voir dans le dossier » (`deliverable.reveal`) : mêmes validations que la lecture (sans la borne de
  * taille), puis ouverture de l'explorateur sur le chemin réel. Au plus une ouverture en cours par
- * connexion : les demandes suivantes sont ignorées jusqu'à la réponse. Réponse à l'émetteur seul ;
+ * connexion : les demandes suivantes reçoivent tout de suite `superseded`. Réponse à l'émetteur seul ;
  * ni chemin ni dossier dans les journaux.
  */
 export class RevealDeliverable {
@@ -29,12 +29,12 @@ export class RevealDeliverable {
     request: DeliverableRequest,
     send: (event: WorkspaceEvent) => void,
   ): void {
-    if (this.inFlight.has(connectionId)) return;
     const { requestId } = request;
     const fail = (reason: DeliverableAccessFailureReason) => {
       this.deps.logger.info(`deliverable.reveal ${requestId} refusée : ${reason}`);
       send({ kind: "DeliverableAccessFailed", requestId, reason });
     };
+    if (this.inFlight.has(connectionId)) return fail("superseded");
     const target = resolveDeliverableTarget(this.deps.fs, this.deps.workspaceRoot, request);
     if (!target.ok) return fail(target.reason);
 

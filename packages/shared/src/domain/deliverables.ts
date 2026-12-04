@@ -98,7 +98,14 @@ export const DEFAULT_DELIVERABLE_MIME = "application/octet-stream";
  * Segments de chemin sensibles, à n'importe quelle profondeur (comparaison insensible à la casse) :
  * jamais livrable, jamais lu ni révélé par le bridge.
  */
-export const SENSITIVE_PATH_SEGMENTS: readonly string[] = [".git", ".ssh", ".gnupg", ".aws"];
+export const SENSITIVE_PATH_SEGMENTS: readonly string[] = [
+  ".git",
+  ".ssh",
+  ".gnupg",
+  ".aws",
+  ".kube",
+  ".docker",
+];
 
 /**
  * Noms de fichiers sensibles (testés sur le dernier segment) : secrets d'environnement, clés et
@@ -108,7 +115,9 @@ export const SENSITIVE_FILE_PATTERNS: readonly RegExp[] = [
   /^\.env(\..*)?$/i,
   /\.(pem|key|p12|pfx|jks|keystore|kdbx)$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
-  /^\.(npmrc|netrc|pypirc|pgpass|htpasswd)$/i,
+  /^\.(npmrc|netrc|pypirc|pgpass|htpasswd|git-credentials|envrc|terraformrc)$/i,
+  /^credentials$/i,
+  /\.tfstate(\..*)?$/i,
 ];
 
 /** Nombre maximal de livrables remontés par tâche (`task.completed.deliverables`). */

@@ -9,10 +9,12 @@ import { resolveProjectFile, locateInProject } from "./resolve-project-file";
 
 const refuse = (message: string): DeliverableDeclaration => ({ accepted: false, message });
 
-const OUTSIDE = "Ce fichier n'est pas dans le dossier de travail de cette tâche.";
 const SENSITIVE =
   "Ce fichier est protégé (secrets, clés, dépôt git) : il ne peut pas être un livrable.";
-const MISSING = "Ce fichier n'existe pas ou n'est pas un fichier régulier.";
+/** Message unique après accès au disque : absent, hors projet, protégé ou non régulier (pas d'oracle). */
+const UNAVAILABLE =
+  "Ce fichier ne peut pas être un livrable : il doit être un fichier régulier du dossier de travail, non protégé.";
+const OUTSIDE = UNAVAILABLE;
 
 /**
  * Outil `declare_deliverable` : l'agent met en avant un fichier livré. L'entrée est NON fiable,
@@ -58,13 +60,7 @@ export class DeclareDeliverable {
     if (!parsed.ok) return refuse("Chemin invalide pour un livrable.");
     const file = resolveProjectFile(this.fs, project, parsed.segments);
     if (!file.ok) {
-      return refuse(
-        file.reason === "sensitive"
-          ? SENSITIVE
-          : file.reason === "outside_project"
-            ? OUTSIDE
-            : MISSING,
-      );
+      return refuse(UNAVAILABLE);
     }
     session.deliverables.declare(parsed.path, title);
     return { accepted: true };

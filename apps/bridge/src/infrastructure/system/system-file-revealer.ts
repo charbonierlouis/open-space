@@ -6,7 +6,7 @@ import type { FileRevealer } from "../../application/ports/file-revealer";
 export type ExecFileFn = (
   file: string,
   args: readonly string[],
-  options: { timeout: number; windowsHide: true },
+  options: { timeout: number; windowsHide: true; windowsVerbatimArguments?: boolean },
   callback: (error: (Error & { code?: unknown }) | null) => void,
 ) => void;
 
@@ -25,7 +25,7 @@ export interface SystemFileRevealerOptions {
 /**
  * Adapter du port `FileRevealer` : lance l'explorateur de fichiers du système par `execFile`, sans
  * shell (le chemin est un argument, jamais une ligne de commande). macOS : `open -R` ; Windows :
- * `explorer.exe /select,` ; Linux : `xdg-open` sur le DOSSIER (ouvrir le fichier lui-même
+ * `explorer.exe /select,"<fichier>"` (un seul argument verbatim : explorer découpe sur les virgules) ; Linux : `xdg-open` sur le DOSSIER (ouvrir le fichier lui-même
  * l'exécuterait ou l'ouvrirait dans une application).
  */
 export class SystemFileRevealer implements FileRevealer {
@@ -38,10 +38,17 @@ export class SystemFileRevealer implements FileRevealer {
   }
 
   reveal(file: string): Promise<"revealed" | "unavailable"> {
+    // `"` est interdit dans un nom Windows : sa présence trahit un chemin forgé.
+    if (this.platform === "win32" && file.includes('"')) return Promise.resolve("unavailable");
     const [program, args] = this.command(file);
+    const options = {
+      timeout: REVEAL_TIMEOUT_MS,
+      windowsHide: true,
+      ...(this.platform === "win32" ? { windowsVerbatimArguments: true } : {}),
+    } as const;
     return new Promise((resolve) => {
       try {
-        this.exec(program, args, { timeout: REVEAL_TIMEOUT_MS, windowsHide: true }, (error) => {
+        this.exec(program, args, options, (error) => {
           if (error === null) return resolve("revealed");
           // `explorer.exe` renvoie 1 même quand la fenêtre s'ouvre : seul un échec de lancement compte.
           const launched = this.platform === "win32" && typeof error.code === "number";
@@ -58,7 +65,7 @@ export class SystemFileRevealer implements FileRevealer {
       case "darwin":
         return ["open", ["-R", file]];
       case "win32":
-        return ["explorer.exe", ["/select,", file]];
+        return ["explorer.exe", [`/select,"${file}"`]];
       default:
         return ["xdg-open", [path.dirname(file)]];
     }

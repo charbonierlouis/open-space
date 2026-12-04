@@ -30,6 +30,8 @@ export function resolveProjectFile(
   if (real === root || !isInside(root, real, path.sep)) {
     return { ok: false, reason: "outside_project" };
   }
+  // Un projet situé dans un dossier sensible (`repo/.git`, `x/.aws`) l'est aussi, avec tout son contenu.
+  if (isSensitivePath(pathSegments(root, path.sep))) return { ok: false, reason: "sensitive" };
   if (isSensitivePath(pathSegments(path.relative(root, real), path.sep))) {
     return { ok: false, reason: "sensitive" };
   }

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseProjectFilePath } from "../domain/workspace/project-file-path";
-import { isInside } from "../domain/workspace/path-segments";
+import { isSensitivePath } from "../domain/workspace/sensitive-paths";
+import { isInside, pathSegments } from "../domain/workspace/path-segments";
 import type { DeliverableAccessFailureReason } from "../domain/workspace/events";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 import { resolveProjectFile } from "./resolve-project-file";
@@ -30,6 +31,9 @@ export function resolveDeliverableTarget(
   const parsed = parseProjectFilePath(request.path);
   if (!parsed.ok || request.workingDirectory === "")
     return { ok: false, reason: "invalid_request" };
+  // Dossier de travail demandé sensible (`repo/.git`) : refus avant tout accès au disque.
+  if (isSensitivePath(pathSegments(request.workingDirectory.normalize("NFC"), "/")))
+    return { ok: false, reason: "sensitive" };
   const project = resolveWorkingDirectory(fs, workspaceRoot, request.workingDirectory);
   if (!project.ok) return { ok: false, reason: projectDenial(fs, workspaceRoot, request) };
   const file = resolveProjectFile(fs, project.path, parsed.segments);

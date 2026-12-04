@@ -87,7 +87,7 @@ describe("RevealDeliverable", () => {
     });
   });
 
-  it("un seul reveal en cours par connexion : les suivants sont ignorés jusqu'à la réponse", async () => {
+  it("un seul reveal en cours par connexion : les suivants reçoivent superseded jusqu'à la réponse", async () => {
     const s = setup();
     s.fs.addFile("/ws/projet/a.md", "x");
     s.revealer.hold();
@@ -95,14 +95,17 @@ describe("RevealDeliverable", () => {
     s.reveal.execute("c1", req("a.md", { requestId: "r1" }), (e) => events.push(e));
     s.reveal.execute("c1", req("a.md", { requestId: "r2" }), (e) => events.push(e));
     expect(s.revealer.revealed).toEqual(["/ws/projet/a.md"]);
+    expect(events).toEqual([
+      { kind: "DeliverableAccessFailed", requestId: "r2", reason: "superseded" },
+    ]);
     s.revealer.releaseAll();
-    await vi.waitFor(() => expect(events).toHaveLength(1));
-    expect(events[0]).toEqual({ kind: "DeliverableRevealed", requestId: "r1" });
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(events[1]).toEqual({ kind: "DeliverableRevealed", requestId: "r1" });
     // Après la réponse, un nouveau reveal est accepté.
     s.revealer.hold(false);
     s.reveal.execute("c1", req("a.md", { requestId: "r3" }), (e) => events.push(e));
-    await vi.waitFor(() => expect(events).toHaveLength(2));
-    expect(events[1]).toEqual({ kind: "DeliverableRevealed", requestId: "r3" });
+    await vi.waitFor(() => expect(events).toHaveLength(3));
+    expect(events[2]).toEqual({ kind: "DeliverableRevealed", requestId: "r3" });
   });
 
   it("des connexions différentes ne se bloquent pas", async () => {
