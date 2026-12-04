@@ -417,7 +417,7 @@ class Session {
             if (deliverable.agentId !== null && !s.agents.has(deliverable.agentId)) {
               throw new Error("Clé étrangère : agent inexistant.");
             }
-            // Comme `ON CONFLICT (task_id, path) DO UPDATE` : identifiant et date d'origine gardés.
+            // Comme `ON CONFLICT (task_id, path) DO UPDATE` : seul l'identifiant est gardé.
             const known = s.deliverables.findIndex(
               (d) => d.taskId === deliverable.taskId && d.path === deliverable.path,
             );
@@ -429,6 +429,10 @@ class Session {
                 bytes: deliverable.bytes,
                 origin: deliverable.origin,
                 kind: deliverable.kind,
+                agentId: deliverable.agentId,
+                officeId: deliverable.officeId,
+                workingDirectory: deliverable.workingDirectory,
+                createdAt: deliverable.createdAt,
               };
             } else {
               s.deliverables.push(deliverable);

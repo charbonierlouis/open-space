@@ -570,13 +570,15 @@ export class DrizzleDeliverableRepository implements DeliverableRepository {
 
   async saveAll(items: readonly TaskDeliverable[]): Promise<void> {
     for (const item of items) {
-      const { title, bytes, origin, kind } = fromDeliverable(item);
+      const { title, bytes, origin, kind, agentId, officeId, workingDirectory, createdAt } =
+        fromDeliverable(item);
       const written = await this.db
         .insert(deliverables)
         .values({ ...fromDeliverable(item), companyId: this.companyId })
         .onConflictDoUpdate({
           target: [deliverables.taskId, deliverables.path],
-          set: { title, bytes, origin, kind },
+          // Une nouvelle tentative remplace tout, sauf l'identifiant : l'aperçu lit le bon projet.
+          set: { title, bytes, origin, kind, agentId, officeId, workingDirectory, createdAt },
           // Jamais sur la ligne d'une autre entreprise (la clé d'unicité ne contient pas l'entreprise).
           setWhere: eq(deliverables.companyId, this.companyId),
         })
