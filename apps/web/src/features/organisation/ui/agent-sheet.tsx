@@ -25,6 +25,7 @@ import {
   type AgentForm,
   type AgentShownField,
 } from "./agent-sheet-view";
+import { AgentToolsSection } from "./agent-tools-section";
 import { ColorPalette } from "./color-palette";
 import { avatarBackground } from "./office-cards-view";
 import { useOrganisation } from "./organisation-provider";
@@ -42,8 +43,7 @@ type Target = AgentShownField | "heading" | "save";
  * Fiche d'un agent, dans le tiroir : en-tête (avatar, bureau, arrivée, « Voir son poste »), champs
  * modifiables (prénom, métier, couleur, bureau, façon de travailler, personnalité et consignes),
  * « Enregistrer · N modifications » (actif seulement s'il y a un changement) et « Renvoyer X ».
- * Les outils de l'agent ne s'éditent pas : ils restent ceux du catalogue. « Enregistrer » envoie tout en
- * un seul appel (configuration et bureau). `hidden` : la confirmation du renvoi est affichée par-dessus ;
+ * « Enregistrer » envoie tout en un seul appel (configuration et bureau). `hidden` : la confirmation du renvoi est affichée par-dessus ;
  * la fiche reste montée pour garder la saisie si l'on renonce.
  */
 export function AgentSheet({
@@ -55,6 +55,7 @@ export function AgentSheet({
   onViewPost,
   onPendingChange,
   closeAttempt,
+  onOpenOffices,
   embedded = false,
 }: {
   agent: Agent;
@@ -70,6 +71,8 @@ export function AgentSheet({
   onPendingChange: (pending: boolean) => void;
   /** Compteur des tentatives de fermeture retenues par la garde : chacune affiche l'avertissement. */
   closeAttempt: number;
+  /** Ouvre « Mes bureaux » (lien vers le réglage des outils du bureau). */
+  onOpenOffices?: () => void;
 }) {
   const { offices, agentsByOffice, focusOffice, updateAgent } = useOrganisation();
   const uid = useId();
@@ -435,6 +438,8 @@ export function AgentSheet({
           )}
         </div>
       </form>
+
+      <AgentToolsSection agent={agent} onOpenOffices={onOpenOffices} />
 
       {editable && (
         <div className="border-t border-[#E4E4EB] pt-4 pb-6">

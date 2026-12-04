@@ -7,6 +7,10 @@ export const TEMPLATE_TEXT = {
   emptyCompany: "Entreprise vide",
   emptyCompanyHint: "Je construis mes bureaux moi-même.",
   continue: "Voir l'aperçu",
+  toolsContinue: "Choisir les outils",
+  toolsBack: "Retour à l'aperçu",
+  toolsIntro:
+    "Les outils sont facultatifs : vous pourrez en ajouter ou en retirer plus tard, dans « Outils de l'entreprise ».",
   change: "Changer de modèle",
   create: "Créer mon entreprise",
   creating: "Création…",
@@ -15,6 +19,30 @@ export const TEMPLATE_TEXT = {
   failure: "L'entreprise n'a pas pu être créée pour le moment. Réessayez.",
   loadFailure: "Les modèles ne sont pas disponibles pour le moment.",
 } as const;
+
+export type TemplateStep = "pick" | "preview" | "tools";
+
+export interface TemplateStepView {
+  readonly number: number;
+  readonly label: string;
+  readonly state: "done" | "current" | "todo";
+}
+
+const STEP_ORDER: readonly { id: TemplateStep; label: string }[] = [
+  { id: "pick", label: "Modèle" },
+  { id: "preview", label: "Aperçu" },
+  { id: "tools", label: "Outils" },
+];
+
+/** Fil d'étapes « 1 · Modèle », « 2 · Aperçu », « 3 · Outils » : les passées sont faites, la courante marquée. */
+export function templateSteps(current: TemplateStep): TemplateStepView[] {
+  const at = STEP_ORDER.findIndex((step) => step.id === current);
+  return STEP_ORDER.map((step, index) => ({
+    number: index + 1,
+    label: step.label,
+    state: index < at ? "done" : index === at ? "current" : "todo",
+  }));
+}
 
 const count = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 

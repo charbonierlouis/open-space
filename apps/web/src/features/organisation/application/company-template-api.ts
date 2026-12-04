@@ -1,5 +1,6 @@
 import type { CompanyApiFailure } from "./company-api";
 import type { Result } from "../domain/result";
+import type { ToolDraft } from "../domain/tool";
 
 export interface TemplateAgentView {
   readonly profileId: string;
@@ -33,9 +34,13 @@ export interface AppliedTemplateView {
 /** Port sortant : `GET /api/company-templates` et `POST /api/company/template` vus du navigateur. */
 export interface CompanyTemplateApi {
   list(): Promise<Result<CompanyTemplateView[], CompanyApiFailure>>;
-  /** Crée les bureaux et agents du modèle ; `projects` : un projet par clé de bureau. */
+  /**
+   * Crée les bureaux et agents du modèle ; `projects` : un projet par clé de bureau ; `tools` : les
+   * outils choisis à l'étape « Outils » (#118), ajoutés à l'entreprise dans la même transaction.
+   */
   apply(
     templateId: string,
     projects: Readonly<Record<string, string>>,
+    tools?: readonly ToolDraft[],
   ): Promise<Result<AppliedTemplateView, CompanyApiFailure>>;
 }

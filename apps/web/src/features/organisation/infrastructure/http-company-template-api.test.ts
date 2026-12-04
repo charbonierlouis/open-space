@@ -67,8 +67,37 @@ describe("HttpCompanyTemplateApi.apply : POST /api/company/template", () => {
     expect(JSON.parse(calls[0]!.init?.body as string)).toEqual({
       templateId: "content",
       projects: { writing: "blog" },
+      tools: [],
     });
     expect(result).toEqual({ ok: true, value: { offices: 2, agents: 4 } });
+  });
+
+  it("envoie les outils choisis (étape « Outils »), sans autre champ que ceux d'un outil", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(201, { offices: 1, agents: 1 }));
+    const tools = [
+      { kind: "connector", name: "Docs", transport: "http", url: "https://docs.example.com/mcp" },
+      { kind: "browser", name: "Navigateur" },
+    ] as const;
+    await new HttpCompanyTemplateApi(fetchFn).apply("content", { writing: "blog" }, tools);
+    expect(JSON.parse(calls[0]!.init?.body as string)).toEqual({
+      templateId: "content",
+      projects: { writing: "blog" },
+      tools,
+    });
+  });
+
+  it("422 sur un outil : le refus garde son champ", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(422, { error: { code: "invalid", field: "url", message: "URL invalide." } }),
+    );
+    expect(
+      await new HttpCompanyTemplateApi(fetchFn).apply("content", {}, [
+        { kind: "connector", name: "Docs", transport: "http", url: "x" },
+      ]),
+    ).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "invalid", field: "url", message: "URL invalide." },
+    });
   });
 
   it("409 et 422 : refus affichable", async () => {

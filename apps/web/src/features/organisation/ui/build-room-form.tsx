@@ -6,9 +6,14 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { MAX_NAME_LENGTH } from "../domain/entity";
 import { freeSlots, nearestFreeSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeDraftErrors } from "../domain/office";
+import { INHERIT_TOOL_ACCESS, type ToolAccess } from "../domain/tool-access";
 import { AmbiancePicker } from "./ambiance-picker";
 import { FloorPlanMap } from "./floor-plan-map";
+import { accessSaveOutcome, toolsUnavailableNote } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
+import { ToolAccessField } from "./tool-access-field";
+import { submittableAccess } from "./tool-access-view";
+import { useCompanyTools } from "./use-company-tools";
 import {
   DEFAULT_FORM,
   describeOpenFailure,
@@ -73,7 +78,14 @@ export function BuildRoomForm({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const organisation = useOrganisation();
-  const { status, offices, openOffice } = organisation;
+  const { status, offices, openOffice, reload } = organisation;
+  const companyTools = useCompanyTools();
+  const [toolAccess, setToolAccess] = useState<ToolAccess>(INHERIT_TOOL_ACCESS);
+  // Bureau construit, mais ses outils n'ont pas pu être enregistrés : il a ceux de l'entreprise jusqu'à correction.
+  const [built, setBuilt] = useState<{ office: Office; access: ToolAccess } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const tools = companyTools.state.status === "ready" ? companyTools.state.tools : null;
+  const companyToolIds = tools ? tools.map((tool) => tool.id) : [];
   const uid = useId();
   const occupied = offices.map((office) => office.slot);
   const free = selectFreeSlots(organisation);
@@ -128,11 +140,30 @@ export function BuildRoomForm({
 
   // Fenêtre fermée de force (démontage) : plus de construction à attendre.
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
+  // Réessai de l'enregistrement des outils du bureau déjà construit, avec le même accès.
+  const retryAccess = async () => {
+    if (!built || retrying) return;
+    setRetrying(true);
+    setFormError(null);
+    const saved = await companyTools.api.setOfficeAccess(built.office.id, built.access);
+    reload();
+    const outcome = accessSaveOutcome("office", built.office.name, saved);
+    if (outcome.status === "saved") {
+      onBuilt(built.office);
+      return;
+    }
+    setRetrying(false);
+    setFormError(outcome.message);
+  };
   const set = <K extends keyof OfficeForm>(field: K, value: OfficeForm[K]) =>
     setForm((current) => ({ ...current, [field]: value }));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (built) {
+      onBuilt(built.office);
+      return;
+    }
     if (submitting.current) return;
     submitting.current = true;
     // Les refus de la tentative précédente ne valent plus : ils reviennent si le refus persiste.
@@ -144,7 +175,21 @@ export function BuildRoomForm({
     submitting.current = false;
     onBusyChange?.(false);
     if (result.ok) {
-      onBuilt(result.value);
+      const access = submittableAccess(toolAccess, companyToolIds);
+      if (access.mode === "inherit") {
+        onBuilt(result.value);
+        return;
+      }
+      const saved = await companyTools.api.setOfficeAccess(result.value.id, access);
+      reload();
+      const outcome = accessSaveOutcome("office", result.value.name, saved);
+      if (outcome.status === "saved") {
+        onBuilt(result.value);
+        return;
+      }
+      setBuilt({ office: result.value, access });
+      setPending(false);
+      setFormError(outcome.message);
       return;
     }
     setChosen(slot);
@@ -240,6 +285,23 @@ export function BuildRoomForm({
               {ambianceError}
             </p>
           </fieldset>
+          {!tools && companyTools.state.status === "unavailable" && (
+            <p role="note" className="text-sm text-[#5B5A66]">
+              {toolsUnavailableNote("office")}
+            </p>
+          )}
+          {tools && (
+            <ToolAccessField
+              level="office"
+              subjectName={form.name}
+              parent="company"
+              companyTools={tools}
+              offeredIds={companyToolIds}
+              access={toolAccess}
+              onChange={setToolAccess}
+              disabled={built !== null}
+            />
+          )}
         </fieldset>
 
         {/* Bouton toujours visible : la barre reste collée au bas de la zone qui défile. */}
@@ -251,11 +313,21 @@ export function BuildRoomForm({
           )}
           <button
             type="submit"
-            disabled={pending || status !== "ready" || slot === null}
+            disabled={pending || (built === null && (status !== "ready" || slot === null))}
             className={`min-h-12 w-full rounded-2xl bg-[#4F46E5] px-5 py-3 text-base font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
           >
-            {pending ? "Construction…" : submitLabel}
+            {pending ? "Construction…" : built ? "Continuer" : submitLabel}
           </button>
+          {built && (
+            <button
+              type="button"
+              onClick={() => void retryAccess()}
+              disabled={retrying}
+              className={`min-h-12 w-full rounded-2xl bg-[#EEF2FF] px-5 py-3 text-base font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            >
+              {retrying ? "Enregistrement…" : "Réessayer d'enregistrer les outils"}
+            </button>
+          )}
         </div>
       </div>
 

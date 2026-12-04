@@ -31,12 +31,15 @@ interface Dismissal {
 export function TeamPanel({
   onHire,
   onViewPost,
+  onOpenOffices,
   onPendingChange,
   closeAttempt,
   wrapSheet,
 }: {
   onHire: () => void;
   onViewPost: () => void;
+  /** Ouvre « Mes bureaux » depuis la fiche d'un agent (réglage des outils du bureau). */
+  onOpenOffices?: () => void;
   /** La fiche ouverte a (ou n'a plus) des modifications non enregistrées. */
   onPendingChange: (pending: boolean) => void;
   /** Tentatives de fermeture retenues par la garde de la coque. */
@@ -174,6 +177,7 @@ export function TeamPanel({
               onBack={() => dispatch({ type: "back" })}
               onAskDismiss={askDismiss}
               onViewPost={onViewPost}
+              onOpenOffices={onOpenOffices}
               onPendingChange={onPendingChange}
               closeAttempt={closeAttempt}
               embedded={wrapSheet !== undefined}

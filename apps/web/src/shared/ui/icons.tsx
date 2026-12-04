@@ -61,6 +61,14 @@ export const GearIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** Clé à molette : les outils de l'entreprise (connecteurs, plugins, navigateur). */
+export const ToolsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M14.7 6.3a4 4 0 0 0 5 5L21 12.6a1.5 1.5 0 0 1 0 2.1l-6.3 6.3a1.5 1.5 0 0 1-2.1 0l-9.6-9.6a1.5 1.5 0 0 1 0-2.1l6.3-6.3a1.5 1.5 0 0 1 2.1 0z" />
+    <path d="M7.5 12.5l4 4" />
+  </Icon>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 5v14M5 12h14" />

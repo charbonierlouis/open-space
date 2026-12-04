@@ -6,6 +6,7 @@ import {
   pickView,
   previewView,
   shouldOfferTemplate,
+  templateSteps,
   templateSummary,
 } from "./company-template-view";
 
@@ -79,5 +80,26 @@ describe("quand proposer l'écran", () => {
     { companyReady: false },
   ])("pas proposé si %o", (change) => {
     expect(shouldOfferTemplate({ ...base, ...change })).toBe(false);
+  });
+});
+
+describe("templateSteps : « 1 · Modèle », « 2 · Aperçu », « 3 · Outils »", () => {
+  it("trois étapes numérotées, la courante marquée", () => {
+    expect(templateSteps("pick")).toEqual([
+      { number: 1, label: "Modèle", state: "current" },
+      { number: 2, label: "Aperçu", state: "todo" },
+      { number: 3, label: "Outils", state: "todo" },
+    ]);
+  });
+
+  it("les étapes passées sont faites, les suivantes à venir", () => {
+    expect(templateSteps("tools").map((step) => step.state)).toEqual(["done", "done", "current"]);
+    expect(templateSteps("preview").map((step) => step.state)).toEqual(["done", "current", "todo"]);
+  });
+
+  it("libellé lu à voix haute : « Étape 3 sur 3 : Outils »", () => {
+    expect(TEMPLATE_TEXT.toolsContinue).toBe("Choisir les outils");
+    expect(TEMPLATE_TEXT.toolsBack).toBe("Retour à l'aperçu");
+    expect(TEMPLATE_TEXT.toolsIntro).toContain("plus tard");
   });
 });

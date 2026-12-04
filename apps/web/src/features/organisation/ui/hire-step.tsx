@@ -6,6 +6,7 @@ import type { Id } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { HandIcon, PlusIcon } from "@/shared/ui/icons";
 import type { Agent } from "../domain/agent";
+import { INHERIT_TOOL_ACCESS, resolveToolIds, type ToolAccess } from "../domain/tool-access";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { CapabilityList } from "./capability-list";
 import {
@@ -21,7 +22,11 @@ import {
   seatNotice,
   selectedOffice,
 } from "./hire-step-view";
+import { accessSaveOutcome, toolsUnavailableNote } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
+import { ToolAccessField } from "./tool-access-field";
+import { submittableAccess } from "./tool-access-view";
+import { useCompanyTools } from "./use-company-tools";
 import { attemptHire, describeHireFailure } from "./recruitment-view";
 import { shopCards } from "./shop-view";
 
@@ -50,7 +55,16 @@ export function HireStep({
   /** L'étape porte (ou non) un message d'échec : la boutique la garde montée tant qu'elle en porte un. */
   onErrorChange?: (failed: boolean) => void;
 }) {
-  const { offices, agentsByOffice, focusedOffice, hireAgent } = useOrganisation();
+  const { offices, agentsByOffice, focusedOffice, hireAgent, reload } = useOrganisation();
+  const companyTools = useCompanyTools();
+  const [toolAccess, setToolAccess] = useState<ToolAccess>(INHERIT_TOOL_ACCESS);
+  // Embauché, mais ses outils n'ont pas pu être enregistrés : il garde ceux du bureau jusqu'à correction.
+  const [hired, setHired] = useState<{
+    agent: Agent;
+    officeId: Id;
+    access: ToolAccess;
+  } | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const uid = useId();
   const [picked, setPicked] = useState<Id | null>(null);
   const [pending, setPending] = useState(false);
@@ -65,6 +79,15 @@ export function HireStep({
   const selected = selectedOffice(choices, chosen, focusedOffice?.id ?? null);
   const selectedName = choices.find((choice) => choice.id === selected)?.name ?? null;
   const notice = selected === null ? seatNotice(choices, chosen, name) : null;
+  const selectedOfficeEntity = offices.find((office) => office.id === selected) ?? null;
+  const tools = companyTools.state.status === "ready" ? companyTools.state.tools : null;
+  const offeredToolIds =
+    tools && selectedOfficeEntity
+      ? resolveToolIds(
+          selectedOfficeEntity.toolAccess,
+          tools.map((tool) => tool.id),
+        )
+      : [];
 
   useEffect(() => {
     onErrorChange?.(error !== null);
@@ -80,6 +103,10 @@ export function HireStep({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (hired) {
+      onHired(hired.agent, hired.officeId);
+      return;
+    }
     if (selected === null || pending) return;
     setPending(true);
     setError(null);
@@ -87,12 +114,48 @@ export function HireStep({
     errorRef.current?.focus();
     const result = await attemptHire(() => hireAgent(profile.id, selected));
     if (result.ok) {
-      onHired(result.value, selected);
+      const access = submittableAccess(toolAccess, offeredToolIds);
+      if (access.mode === "inherit") {
+        onHired(result.value, selected);
+        return;
+      }
+      const saved = await companyTools.api.setAgentAccess(result.value.id, access);
+      reload();
+      const outcome = accessSaveOutcome("agent", name, saved);
+      if (outcome.status === "saved") {
+        onHired(result.value, selected);
+        return;
+      }
+      flushSync(() => {
+        setPending(false);
+        setHired({ agent: result.value, officeId: selected, access });
+        setError(outcome.message);
+      });
+      errorRef.current?.focus();
       return;
     }
     flushSync(() => {
       setPending(false);
       setError(describeHireFailure(result.error));
+    });
+    errorRef.current?.focus();
+  };
+
+  // Réessai de l'enregistrement des outils de l'agent déjà embauché, avec le même accès.
+  const retryAccess = async () => {
+    if (!hired || retrying) return;
+    setRetrying(true);
+    setError(null);
+    const saved = await companyTools.api.setAgentAccess(hired.agent.id, hired.access);
+    reload();
+    const outcome = accessSaveOutcome("agent", name, saved);
+    if (outcome.status === "saved") {
+      onHired(hired.agent, hired.officeId);
+      return;
+    }
+    flushSync(() => {
+      setRetrying(false);
+      setError(outcome.message);
     });
     errorRef.current?.focus();
   };
@@ -151,7 +214,11 @@ export function HireStep({
                     value={choice.id}
                     checked={selected === choice.id}
                     disabled={choice.full}
-                    onChange={() => setPicked(choice.id)}
+                    onChange={() => {
+                      setPicked(choice.id);
+                      // Le bureau change : ses outils aussi, la sélection précédente ne vaut plus.
+                      setToolAccess(INHERIT_TOOL_ACCESS);
+                    }}
                     className="peer sr-only"
                   />
                   <span
@@ -213,6 +280,24 @@ export function HireStep({
           )}
         </fieldset>
 
+        {!tools && companyTools.state.status === "unavailable" && (
+          <p role="note" className="text-sm text-[#5B5A66]">
+            {toolsUnavailableNote("agent")}
+          </p>
+        )}
+        {tools && selectedOfficeEntity && (
+          <ToolAccessField
+            level="agent"
+            subjectName={name}
+            parent="office"
+            companyTools={tools}
+            offeredIds={offeredToolIds}
+            access={toolAccess}
+            onChange={setToolAccess}
+            disabled={hired !== null}
+          />
+        )}
+
         <div
           id={`${uid}-reminder`}
           className="flex items-start gap-3 rounded-2xl bg-[#FEF3C7] p-4 text-sm text-[#78350F]"
@@ -233,16 +318,36 @@ export function HireStep({
           {error}
         </p>
 
-        <div className="flex justify-end max-sm:sticky max-sm:bottom-0 max-sm:-mx-5 max-sm:border-t max-sm:border-[#E4E4EB] max-sm:bg-white max-sm:px-5 max-sm:py-3">
+        <div className="flex flex-wrap justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-5 max-sm:border-t max-sm:border-[#E4E4EB] max-sm:bg-white max-sm:px-5 max-sm:py-3">
           <button
             type="submit"
             disabled={selected === null}
             aria-describedby={`${uid}-reminder`}
             className={`min-h-11 rounded-2xl bg-[#4F46E5] px-5 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
           >
-            <span className="max-sm:hidden">{hireButtonLabel(name, selectedName, pending)}</span>
-            <span className="sm:hidden">{hireButtonShortLabel(name, selectedName, pending)}</span>
+            {hired ? (
+              "Continuer"
+            ) : (
+              <>
+                <span className="max-sm:hidden">
+                  {hireButtonLabel(name, selectedName, pending)}
+                </span>
+                <span className="sm:hidden">
+                  {hireButtonShortLabel(name, selectedName, pending)}
+                </span>
+              </>
+            )}
           </button>
+          {hired && (
+            <button
+              type="button"
+              onClick={() => void retryAccess()}
+              disabled={retrying}
+              className={`min-h-11 rounded-2xl bg-[#EEF2FF] px-5 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
+            >
+              {retrying ? "Enregistrement…" : "Réessayer d'enregistrer les outils"}
+            </button>
+          )}
         </div>
       </fieldset>
     </form>

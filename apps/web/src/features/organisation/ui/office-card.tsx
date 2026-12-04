@@ -23,8 +23,9 @@ import { describeActionFailure, routeActionFailure } from "./office-errors-view"
 import { ambianceLabel } from "./office-options-view";
 import { menuPlacement } from "./menu-placement";
 import { OfficePreview } from "./office-preview";
+import { OfficeToolsPanel } from "./office-tools-panel";
 
-type Mode = "rename" | "ambiance" | "close";
+type Mode = "rename" | "ambiance" | "tools" | "close";
 
 const secondary =
   "min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 " +
@@ -38,7 +39,7 @@ const menuItem =
 
 /**
  * Carte d'un bureau (« Mes bureaux ») : aperçu, nom, projet, avatars, « N / M postes », « Y aller » et
- * menu « … » (renommer, changer d'ambiance, fermer si vide). Les actions du menu ouvrent un
+ * menu « … » (renommer, changer d'ambiance, outils, fermer si vide). Les actions du menu ouvrent un
  * panneau dans la carte ; leur refus (API) est affiché dans la carte, en français clair.
  */
 export function OfficeCard({
@@ -342,6 +343,14 @@ export function OfficeCard({
                     <button
                       type="button"
                       role="menuitem"
+                      onClick={() => openMode("tools")}
+                      className={menuItem}
+                    >
+                      Outils du bureau
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       aria-disabled={!card.canClose}
                       aria-describedby={card.canClose ? undefined : `${uid}-close-help`}
                       onClick={() => card.canClose && openMode("close")}
@@ -369,7 +378,9 @@ export function OfficeCard({
                 ? `Renommer ${card.name}`
                 : mode === "ambiance"
                   ? `Changer l'ambiance de ${card.name}`
-                  : `Fermer ${card.name}`
+                  : mode === "tools"
+                    ? `Outils du bureau ${card.name}`
+                    : `Fermer ${card.name}`
             }
             onKeyDown={onPanelKey}
             className="mt-1 flex flex-col gap-3 rounded-2xl bg-[#F4F4F8] p-3"
@@ -426,6 +437,19 @@ export function OfficeCard({
                   </button>
                 </div>
               </fieldset>
+            )}
+            {mode === "tools" && (
+              <OfficeToolsPanel
+                officeId={card.id}
+                pending={pending}
+                onPendingChange={setPending}
+                onSaved={(message) => {
+                  setNotice(message);
+                  setMode(null);
+                  menuButton.current?.focus();
+                }}
+                onCancel={leaveMode}
+              />
             )}
             {mode === "close" && (
               <div className="flex flex-col gap-2">
