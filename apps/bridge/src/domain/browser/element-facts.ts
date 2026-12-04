@@ -21,3 +21,17 @@ export interface ElementFacts {
   /** Nom accessible. */
   name?: string;
 }
+
+/** Les deux relevés décrivent-ils le même élément, dans le même état ? (revérification après accord) */
+export function sameFacts(a: ElementFacts, b: ElementFacts): boolean {
+  return (
+    a.tag === b.tag &&
+    a.type === b.type &&
+    a.autocomplete === b.autocomplete &&
+    a.inForm === b.inForm &&
+    a.download === b.download &&
+    a.href === b.href &&
+    a.role === b.role &&
+    a.name === b.name
+  );
+}
