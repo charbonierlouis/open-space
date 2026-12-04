@@ -189,6 +189,42 @@ describe("taskBoardView : carte du Backlog et de À faire", () => {
     expect(c.line).toEqual({ tone: "warning", text: "En attente : ordinateur à relier" });
   });
 
+  it("« En attente : projet à choisir » quand le bureau n'a pas de projet (#138)", () => {
+    const bare = officeFixture({ id: "a", name: "Studio Web", workingDirectory: "" });
+    const c = taskBoardView({
+      tasks: [todo()],
+      offices: [bare, data],
+      agents,
+      officeFilter: null,
+      live: offline,
+    }).columns.flatMap((column) => column.cards)[0] as CardView;
+    expect(c.line).toEqual({ tone: "warning", text: "En attente : projet à choisir" });
+  });
+
+  it("le projet manquant l'emporte sur « ordinateur à relier » (relier ne suffirait pas)", () => {
+    const bare = officeFixture({ id: "a", name: "Studio Web", workingDirectory: "" });
+    const c = taskBoardView({
+      tasks: [todo()],
+      offices: [bare, data],
+      agents,
+      officeFilter: null,
+      live: live({ linked: false }),
+    }).columns.flatMap((column) => column.cards)[0] as CardView;
+    expect(c.line?.text).toBe("En attente : projet à choisir");
+  });
+
+  it("une tâche du Backlog d'un bureau sans projet n'attend rien", () => {
+    const bare = officeFixture({ id: "a", name: "Studio Web", workingDirectory: "" });
+    const c = taskBoardView({
+      tasks: [idea],
+      offices: [bare, data],
+      agents,
+      officeFilter: null,
+      live: offline,
+    }).columns.flatMap((column) => column.cards)[0] as CardView;
+    expect(c.line).toBeNull();
+  });
+
   it("relié et agent libre : « Démarre dans un instant »", () => {
     expect(card([todo()], "todo").line?.text).toBe("Démarre dans un instant");
   });

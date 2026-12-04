@@ -43,3 +43,11 @@ export function normalizeWorkingDirectory(raw: string): Result<string, Organisat
   }
   return ok(normalized);
 }
+
+/**
+ * Projet facultatif (#138) : vide ou fait d'espaces, le bureau est « sans projet » (valeur `""`, comme
+ * le bureau du CEO) et le projet se choisit plus tard ; sinon mêmes règles que `normalizeWorkingDirectory`.
+ */
+export function normalizeOptionalWorkingDirectory(raw: string): Result<string, OrganisationError> {
+  return raw.trim() === "" ? ok("") : normalizeWorkingDirectory(raw);
+}

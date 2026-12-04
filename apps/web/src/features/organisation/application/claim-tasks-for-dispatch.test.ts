@@ -4,11 +4,13 @@ import {
   officeFixture,
   taskFixture,
   toolFixture,
+  workflowFixture,
 } from "../../../testing/organisation-fixtures";
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { DISPATCH_LEASE_MS } from "../domain/task";
 import { ClaimTasksForDispatch } from "./claim-tasks-for-dispatch";
+import { StartWorkflowRun } from "./start-workflow-run";
 
 const setup = async (tasks = [taskFixture()]) => {
   const world = createOrganisationWorld();
@@ -25,6 +27,68 @@ const assignments = async (world: Awaited<ReturnType<typeof setup>>, capacity = 
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
 };
+
+describe("ClaimTasksForDispatch : bureau sans projet (#138)", () => {
+  it("ne réserve ni n'envoie jamais une tâche d'un bureau sans projet", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ workingDirectory: "" })],
+      agents: [agentFixture({ id: "agent-1" })],
+      tasks: [taskFixture()],
+    });
+    expect(await assignments(world as Awaited<ReturnType<typeof setup>>)).toEqual([]);
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "todo", attempt: null });
+  });
+
+  it("la tâche part dès que le bureau a un projet", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ workingDirectory: "" })],
+      agents: [agentFixture({ id: "agent-1" })],
+      tasks: [taskFixture()],
+    });
+    await world.put({ offices: [officeFixture({ workingDirectory: "boutique" })] });
+    const [assignment] = await assignments(world as Awaited<ReturnType<typeof setup>>);
+    expect(assignment).toMatchObject({ taskId: "task-1", workingDirectory: "boutique" });
+  });
+});
+
+describe("ClaimTasksForDispatch : étape de workflow dans un bureau sans projet (#138)", () => {
+  // Test de caractérisation : le comportement existe déjà (la sélection voit l'étape comme une tâche à faire).
+  const setupWorkflow = async (workingDirectory: string) => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-1", workingDirectory })],
+      agents: [agentFixture({ id: "agent-1", officeId: "office-1" })],
+      tasks: [taskFixture({ id: "task-1", agentId: null, status: "backlog" })],
+    });
+    const workflow = workflowFixture({ id: "wf-1" });
+    await world.uow.run((tx) =>
+      tx.workflows.save({
+        ...workflow,
+        steps: workflow.steps.map((step) => ({ ...step, agentId: "agent-1" })),
+      }),
+    );
+    const started = await new StartWorkflowRun(...world.deps).execute("task-1", {
+      workflowId: "wf-1",
+    });
+    if (!started.ok) throw new Error(started.error.message);
+    return world;
+  };
+
+  it("n'est pas réservée tant que le bureau n'a pas de projet", async () => {
+    const world = await setupWorkflow("");
+    expect(await assignments(world as Awaited<ReturnType<typeof setup>>)).toEqual([]);
+    expect(world.uow.snapshot().tasks[0]).toMatchObject({ status: "in_progress", attempt: null });
+  });
+
+  it("part dès que le projet est choisi", async () => {
+    const world = await setupWorkflow("");
+    await world.put({ offices: [officeFixture({ id: "office-1", workingDirectory: "boutique" })] });
+    const [assignment] = await assignments(world as Awaited<ReturnType<typeof setup>>);
+    expect(assignment).toMatchObject({ taskId: "task-1", workingDirectory: "boutique" });
+  });
+});
 
 describe("ClaimTasksForDispatch", () => {
   it("réserve la tâche (tentative + date du serveur) et renvoie l'affectation", async () => {

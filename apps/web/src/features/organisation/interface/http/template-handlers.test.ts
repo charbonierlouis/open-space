@@ -76,9 +76,23 @@ describe("POST /api/company/template", () => {
     expect((await json(response)).error.code).toBe("company_not_empty");
   });
 
-  it("422 si un projet manque", async () => {
+  it("201 sans aucun projet : les bureaux sont créés sans projet (#138)", async () => {
     const world = createHttpWorld();
     const response = await apply(world, { templateId: "content", projects: {} });
+    expect(response.status).toBe(201);
+    expect(await json(response)).toEqual({ offices: 2, agents: 4 });
+    const { offices } = await json(
+      await handlers.listOffices(call("GET", "/api/offices"), world.deps),
+    );
+    const standard = offices.filter((office: { kind: string }) => office.kind === "standard");
+    expect(standard.map((office: { workingDirectory: string }) => office.workingDirectory)).toEqual(
+      ["", ""],
+    );
+  });
+
+  it("422 si un projet fourni est invalide", async () => {
+    const world = createHttpWorld();
+    const response = await apply(world, { templateId: "content", projects: { writing: "../x" } });
     expect(response.status).toBe(422);
   });
 

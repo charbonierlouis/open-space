@@ -35,14 +35,30 @@ describe("ApplyCompanyTemplate", () => {
     expect(world.uow.snapshot().agents).toEqual([]);
   });
 
-  it("exige un projet pour chaque bureau du modèle", async () => {
+  it("sans aucun projet (aucun bridge relié) : « Créateur de contenu » crée 2 bureaux et 4 agents, chaque bureau sans projet", async () => {
+    const world = createOrganisationWorld();
+    const result = await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "content",
+      projects: {},
+    });
+    expect(result).toEqual({ ok: true, value: { offices: 2, agents: 4 } });
+    const { offices, agents } = world.uow.snapshot();
+    expect(offices).toHaveLength(2);
+    expect(agents).toHaveLength(4);
+    for (const office of offices) expect(office.workingDirectory).toBe("");
+  });
+
+  it("un projet par bureau reste facultatif : les autres bureaux restent sans projet", async () => {
     const world = createOrganisationWorld();
     const result = await new ApplyCompanyTemplate(...world.deps).execute({
       templateId: "fullstack",
-      projects: { web: "boutique" },
+      projects: { web: "boutique", api: "   " },
     });
-    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "projects" } });
-    expect(world.uow.snapshot().offices).toEqual([]);
+    expect(result).toMatchObject({ ok: true });
+    expect(world.uow.snapshot().offices.map((office) => office.workingDirectory)).toEqual([
+      "boutique",
+      "",
+    ]);
   });
 
   it("refuse un modèle inconnu", async () => {

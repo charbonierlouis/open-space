@@ -197,17 +197,14 @@ describe("bureaux", () => {
     expect((await json(response)).error).toMatchObject({ code: "invalid", field: "seats" });
   });
 
-  it("refuse un projet fait d'espaces en 422 (même domaine que le navigateur)", async () => {
+  it("un projet fait d'espaces est enregistré comme « sans projet » (#138)", async () => {
     const { deps } = setup();
     const response = await handlers.createOffice(
       call("/api/offices", { method: "POST", body: { ...officeBody, workingDirectory: "   " } }),
       deps,
     );
-    expect(response.status).toBe(422);
-    expect((await json(response)).error).toMatchObject({
-      code: "invalid",
-      field: "workingDirectory",
-    });
+    expect(response.status).toBe(201);
+    expect((await json(response)).office.workingDirectory).toBe("");
   });
 
   it("enregistre le projet rogné (« ␣␣mon-projet » devient « mon-projet »)", async () => {
@@ -368,6 +365,28 @@ describe("bureaux", () => {
         { officeId: id },
       );
       expect(moved.status).toBe(400);
+    });
+
+    it("PATCH : choisir le projet d'un bureau sans projet (#138)", async () => {
+      const { deps } = setup();
+      const created = await handlers.createOffice(
+        call("/api/offices", {
+          method: "POST",
+          body: { name: "Sans projet", workingDirectory: "", seats: 3 },
+        }),
+        deps,
+      );
+      expect(created.status).toBe(201);
+      const { office } = await json(created);
+      const id = office.id;
+      expect(office.workingDirectory).toBe("");
+      const chosen = await handlers.updateOffice(
+        call(`/api/offices/${id}`, { method: "PATCH", body: { workingDirectory: "boutique" } }),
+        deps,
+        { officeId: id },
+      );
+      expect(chosen.status).toBe(200);
+      expect((await json(chosen)).office.workingDirectory).toBe("boutique");
     });
 
     it("GET /api/offices/free-slots : l'origine sur un étage vide, puis les voisins libres", async () => {

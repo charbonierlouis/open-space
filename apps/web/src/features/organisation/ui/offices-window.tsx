@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
+import type { ProjectCatalogue } from "../application/project-catalogue";
 import { OfficeCard } from "./office-card";
 import { toOfficeCards } from "./office-cards-view";
 import { useOrganisation } from "./organisation-provider";
@@ -16,7 +17,12 @@ export function OfficesWindow({
   onBuild,
   onGoTo,
   onBusyChange,
+  projectCatalogue = null,
+  linked = false,
 }: {
+  /** Projets de l'ordinateur relié, pour « Choisir un projet » (#138). */
+  projectCatalogue?: ProjectCatalogue | null;
+  linked?: boolean;
   /** Ouvre la fenêtre « Construire une pièce ». */
   onBuild: () => void;
   /** Un bureau est ciblé (« Y aller ») : la fenêtre se ferme, la caméra s'y pose. */
@@ -89,6 +95,8 @@ export function OfficesWindow({
             <li key={card.id}>
               <OfficeCard
                 card={card}
+                projectCatalogue={projectCatalogue}
+                linked={linked}
                 occupantColors={(agentsByOffice[card.id] ?? []).map(
                   (agent) => agent.appearance.color,
                 )}

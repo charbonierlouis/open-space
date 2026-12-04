@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
-import { avatarBackground, seatsLabel, toOfficeCards } from "./office-cards-view";
+import {
+  CHOOSE_PROJECT_LABEL,
+  avatarBackground,
+  chooseProjectView,
+  seatsLabel,
+  toOfficeCards,
+} from "./office-cards-view";
 
 describe("seatsLabel", () => {
   it("écrit « N / M postes »", () => {
@@ -100,5 +106,43 @@ describe("toOfficeCards : bureau du CEO (#87)", () => {
     });
     expect(card).toMatchObject({ kind: "ceo", editable: false, canClose: false });
     expect(standard).toMatchObject({ kind: "standard", editable: true });
+  });
+});
+
+describe("bureau sans projet : « Choisir un projet » (#138)", () => {
+  const empty = officeFixture({ id: "e", name: "Réseaux", workingDirectory: "" });
+  const ceo = officeFixture({ id: "c", kind: "ceo", name: "CEO", workingDirectory: "" });
+  const withProject = officeFixture({ id: "p", name: "Blog", workingDirectory: "blog" });
+
+  it("un bureau standard sans projet propose de choisir un projet", () => {
+    const [card] = toOfficeCards([empty], {});
+    expect(card?.needsProject).toBe(true);
+    expect(CHOOSE_PROJECT_LABEL).toBe("Choisir un projet");
+  });
+
+  it("un bureau avec projet ne le propose pas", () => {
+    expect(toOfficeCards([withProject], {})[0]?.needsProject).toBe(false);
+  });
+
+  it("le bureau du CEO (sans projet par nature) ne le propose jamais", () => {
+    expect(toOfficeCards([ceo], {})[0]?.needsProject).toBe(false);
+  });
+
+  it("projectLine : le projet, le libellé du CEO, ou rien pour un standard sans projet (sans doublon)", () => {
+    expect(toOfficeCards([withProject], {})[0]?.projectLine).toBe("blog");
+    expect(toOfficeCards([ceo], {})[0]?.projectLine).toBe("Bureau du CEO : aucun projet");
+    expect(toOfficeCards([empty], {})[0]?.projectLine).toBeNull();
+  });
+
+  it("bridge relié : le choix du projet est possible, sans mise en garde", () => {
+    expect(chooseProjectView({ linked: true })).toEqual({ canChoose: true, explanation: null });
+  });
+
+  it("bridge non relié : explique qu'il faut relier l'ordinateur pour choisir un dossier", () => {
+    const view = chooseProjectView({ linked: false });
+    expect(view.canChoose).toBe(false);
+    expect(view.explanation).toBe(
+      "Reliez votre ordinateur pour choisir un dossier : le projet se choisit depuis ses dossiers.",
+    );
   });
 });

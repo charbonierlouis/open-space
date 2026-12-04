@@ -247,7 +247,7 @@ export function HireStep({
                       )}
                     </span>
                     <span className="text-[13px] break-words text-[#5B5A66]">
-                      Projet : {choice.project}
+                      {choice.projectLine}
                     </span>
                     <span className="flex items-center gap-2">
                       <span aria-hidden="true" className="flex flex-wrap gap-1">

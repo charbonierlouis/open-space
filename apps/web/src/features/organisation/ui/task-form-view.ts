@@ -1,6 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
-import type { Office } from "../domain/office";
+import { hasProject, type Office } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import {
   MAX_TASK_DESCRIPTION_LENGTH,
@@ -120,4 +120,13 @@ export function reviewDecision(feedback: string): {
     approveDisabled: typed,
     approveHint: typed ? APPROVE_WITH_COMMENT_HINT : null,
   };
+}
+
+/** Avertissement du formulaire de tâche (#138) : un bureau standard sans projet n'exécute rien tant que son projet n'est pas choisi. */
+export function officeProjectNotice(
+  office: Pick<Office, "kind" | "workingDirectory"> | undefined,
+): string | null {
+  return office && office.kind === "standard" && !hasProject(office)
+    ? "Ce bureau n'a pas encore de projet : ses tâches attendront qu'il soit choisi."
+    : null;
 }

@@ -18,14 +18,16 @@ import type { OfficeChanges } from "../domain/office";
 import type { Result } from "../domain/result";
 import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
 import { AmbiancePicker } from "./ambiance-picker";
-import type { OfficeCardView } from "./office-cards-view";
+import type { ProjectCatalogue } from "../application/project-catalogue";
+import { CHOOSE_PROJECT_LABEL, chooseProjectView, type OfficeCardView } from "./office-cards-view";
 import { describeActionFailure, routeActionFailure } from "./office-errors-view";
 import { ambianceLabel } from "./office-options-view";
 import { menuPlacement } from "./menu-placement";
 import { OfficePreview } from "./office-preview";
 import { OfficeToolsPanel } from "./office-tools-panel";
+import { ProjectField } from "./project-field";
 
-type Mode = "rename" | "ambiance" | "tools" | "close";
+type Mode = "rename" | "ambiance" | "tools" | "close" | "project";
 
 const secondary =
   "min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 " +
@@ -52,8 +54,14 @@ export function OfficeCard({
   onVanished,
   onActionFailed,
   onBusyChange,
+  projectCatalogue = null,
+  linked = false,
 }: {
   card: OfficeCardView;
+  /** Projets de l'ordinateur relié, pour « Choisir un projet » (#138). */
+  projectCatalogue?: ProjectCatalogue | null;
+  /** L'ordinateur est relié : sinon choisir un dossier est expliqué mais impossible. */
+  linked?: boolean;
   occupantColors: readonly string[];
   onGoTo: () => void;
   onUpdate: (changes: OfficeChanges) => Promise<Result<unknown, ChangeOfficeFailure>>;
@@ -79,6 +87,8 @@ export function OfficeCard({
   const [notice, setNotice] = useState<string | null>(null);
   const [name, setName] = useState(card.name);
   const [ambiance, setAmbiance] = useState<Ambiance>(card.ambiance);
+  const [project, setProject] = useState("");
+  const chooseProject = chooseProjectView({ linked });
   const menuButton = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -135,7 +145,7 @@ export function OfficeCard({
     if (mode === null || pending) return;
     const current = panel.current;
     if (!current || current.contains(document.activeElement)) return;
-    current.querySelector<HTMLElement>("input:checked, input, button")?.focus();
+    current.querySelector<HTMLElement>("input:checked, input, select, button")?.focus();
     current.scrollIntoView({ block: "nearest" });
   }, [mode, pending]);
 
@@ -145,6 +155,7 @@ export function OfficeCard({
     setNotice(null);
     setName(card.name);
     setAmbiance(card.ambiance);
+    setProject("");
     setMode(next);
   };
 
@@ -220,6 +231,11 @@ export function OfficeCard({
     void apply({ name }, "Bureau renommé.");
   };
 
+  const saveProject = (event: FormEvent) => {
+    event.preventDefault();
+    void apply({ workingDirectory: project }, "Projet choisi.");
+  };
+
   const close = async () => {
     onActionFailed(null);
     setPending(true);
@@ -253,11 +269,24 @@ export function OfficeCard({
           <p className="flex min-w-0 items-center gap-1.5 text-sm text-[#5B5A66]">
             <FolderIcon className="size-4 shrink-0" />
             <span className="min-w-0 truncate">
-              Projet : <span className="font-mono">{card.project}</span>
+              Projet : <span className="font-mono">{card.projectLine}</span>
             </span>
           </p>
         ) : (
-          <p className="text-sm text-[#5B5A66]">Bureau du CEO : aucun projet</p>
+          card.projectLine !== null && <p className="text-sm text-[#5B5A66]">{card.projectLine}</p>
+        )}
+        {card.needsProject && (
+          <div className="flex flex-col items-start gap-1">
+            <p className="text-sm font-semibold text-amber-800">Aucun projet pour l&apos;instant</p>
+            <button
+              type="button"
+              onClick={() => openMode("project")}
+              aria-label={`${CHOOSE_PROJECT_LABEL} : ${card.name}`}
+              className={secondary}
+            >
+              {CHOOSE_PROJECT_LABEL}
+            </button>
+          </div>
         )}
         <div className="flex items-center justify-between gap-2">
           {card.avatars.length > 0 ? (
@@ -380,7 +409,9 @@ export function OfficeCard({
                   ? `Changer l'ambiance de ${card.name}`
                   : mode === "tools"
                     ? `Outils du bureau ${card.name}`
-                    : `Fermer ${card.name}`
+                    : mode === "project"
+                      ? `Choisir le projet de ${card.name}`
+                      : `Fermer ${card.name}`
             }
             onKeyDown={onPanelKey}
             className="mt-1 flex flex-col gap-3 rounded-2xl bg-[#F4F4F8] p-3"
@@ -411,6 +442,40 @@ export function OfficeCard({
                   </button>
                   <button type="button" onClick={leaveMode} disabled={pending} className={quiet}>
                     Annuler
+                  </button>
+                </div>
+              </form>
+            )}
+            {mode === "project" && (
+              <form onSubmit={saveProject} noValidate className="flex flex-col gap-2">
+                {chooseProject.canChoose ? (
+                  <fieldset disabled={pending} className="min-w-0 border-0 p-0">
+                    <ProjectField
+                      uid={`${uid}-card`}
+                      value={project}
+                      onChange={setProject}
+                      error={undefined}
+                      catalogue={projectCatalogue}
+                      linked={linked}
+                    />
+                  </fieldset>
+                ) : (
+                  <p role="status" className="text-sm text-[#3F3E4A]">
+                    {chooseProject.explanation}
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  {chooseProject.canChoose && (
+                    <button
+                      type="submit"
+                      disabled={pending || project.trim() === ""}
+                      className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+                    >
+                      {pending ? "Enregistrement…" : "Enregistrer"}
+                    </button>
+                  )}
+                  <button type="button" onClick={leaveMode} disabled={pending} className={quiet}>
+                    {chooseProject.canChoose ? "Annuler" : "Fermer"}
                   </button>
                 </div>
               </form>

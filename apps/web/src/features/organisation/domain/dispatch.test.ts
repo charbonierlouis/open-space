@@ -6,7 +6,7 @@ import {
   toolFixture,
 } from "../../../testing/organisation-fixtures";
 import { updateAgent } from "./agent";
-import { selectDispatchable, taskPrompt, toTaskAssignment } from "./dispatch";
+import { dispatchWaitReason, selectDispatchable, taskPrompt, toTaskAssignment } from "./dispatch";
 import { DISPATCH_LEASE_MS, isClaimLive, type Task } from "./task";
 
 const NOW = 1_000_000;
@@ -32,6 +32,42 @@ describe("isClaimLive", () => {
   });
   it("sans tentative : pas de réservation", () => {
     expect(isClaimLive(todo("t"), NOW)).toBe(false);
+  });
+});
+
+describe("bureau sans projet (#138)", () => {
+  const noProject = [officeFixture({ id: "o1", workingDirectory: "" })];
+
+  it("une tâche d'un bureau sans projet n'est jamais sélectionnée pour le bridge", () => {
+    expect(select([todo("t1"), todo("t2", { agentId: "a2" })], 10, agents, noProject)).toEqual([]);
+  });
+
+  it("n'écarte que les bureaux sans projet", () => {
+    const mixed = [noProject[0]!, officeFixture({ id: "o2", workingDirectory: "boutique" })];
+    const pool = [ada, agentFixture({ id: "a3", officeId: "o2" })];
+    const tasks = [todo("t1"), todo("t2", { officeId: "o2", agentId: "a3" })];
+    expect(select(tasks, 10, pool, mixed)).toEqual(["t2"]);
+  });
+
+  it("dispatchWaitReason : une tâche à faire d'un bureau sans projet attend le projet", () => {
+    expect(dispatchWaitReason(todo("t1"), { workingDirectory: "" })).toBe("waiting_for_project");
+    expect(dispatchWaitReason(todo("t1"), { workingDirectory: "boutique" })).toBeNull();
+  });
+
+  it("dispatchWaitReason : une étape de workflow en attente (tâche en cours) attend aussi le projet", () => {
+    const step = todo("t1", { status: "in_progress" });
+    expect(dispatchWaitReason(step, { workingDirectory: "" }, true)).toBe("waiting_for_project");
+    expect(dispatchWaitReason(step, { workingDirectory: "boutique" }, true)).toBeNull();
+    // Sans étape en attente (session qui tourne), une tâche en cours n'attend rien.
+    expect(dispatchWaitReason(step, { workingDirectory: "" })).toBeNull();
+    expect(dispatchWaitReason(step, { workingDirectory: "" }, false)).toBeNull();
+  });
+
+  it("pas de raison d'attente pour le backlog (sans agent) ni les tâches hors « à faire »", () => {
+    const office = { workingDirectory: "" };
+    expect(dispatchWaitReason(todo("t", { status: "backlog", agentId: null }), office)).toBeNull();
+    expect(dispatchWaitReason(todo("t", { status: "review" }), office)).toBeNull();
+    expect(dispatchWaitReason(todo("t", { status: "done" }), office)).toBeNull();
   });
 });
 

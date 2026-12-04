@@ -12,6 +12,7 @@ import {
   TASK_DESCRIPTION_MAX,
   TASK_TITLE_MAX,
   checkTaskForm,
+  officeProjectNotice,
   type TaskFormErrors,
 } from "./task-form-view";
 
@@ -88,6 +89,7 @@ export function TaskFormDialog({
 
   const choices = choicesFor(officeId);
   const office = offices.find((candidate) => candidate.id === officeId);
+  const projectNotice = officeProjectNotice(office);
   const heading =
     step === "agent"
       ? "À qui la confier ?"
@@ -240,6 +242,11 @@ export function TaskFormDialog({
                   </option>
                 ))}
               </select>
+              {projectNotice && (
+                <p role="status" className="mt-1 text-sm font-medium text-amber-800">
+                  {projectNotice}
+                </p>
+              )}
               {errors.officeId && (
                 <p role="alert" className="mt-1 text-sm font-medium text-red-800">
                   {errors.officeId}

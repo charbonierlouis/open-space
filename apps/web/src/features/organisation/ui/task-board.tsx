@@ -764,6 +764,7 @@ export function TaskBoard({
           title={overlayTask.title}
           run={overlayRun}
           agents={agents}
+          office={offices.find((office) => office.id === overlayTask.officeId)}
           pending={busy}
           error={dialogError}
           onRetry={() => driveWorkflow("retry", overlayTask.id)}
