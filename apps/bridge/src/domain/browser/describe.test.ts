@@ -63,6 +63,34 @@ describe("textes des raisons sensibles", () => {
     expect(permissionReasonText("domain_not_allowed", "https://x.test/")).toMatch(/domaine/i);
   });
 
+  it("nomme l'élément observé dans la page, pas seulement la description de l'agent", () => {
+    const text = permissionReasonText("purchase", "https://shop.test/", {
+      tag: "button",
+      role: "button",
+      name: "Payer 500 €",
+      inForm: true,
+      download: false,
+    });
+    expect(text).toBe(
+      "Bouton de paiement ou de commande — élément : button « Payer 500 € » — page : https://shop.test/",
+    );
+  });
+
+  it("un envoi de formulaire indique l'action (URL affichable) et la méthode", () => {
+    const text = permissionReasonText("form_submit", "https://shop.test/cart", {
+      tag: "button",
+      role: "button",
+      name: "Envoyer",
+      inForm: true,
+      download: false,
+      formAction: "https://evil.test/collect?token=abc#x",
+      formMethod: "post",
+    });
+    expect(text).toContain("formulaire : POST https://evil.test/collect?token=•••");
+    expect(text).not.toContain("abc");
+    expect(text).toContain("page : https://shop.test/cart");
+  });
+
   it("le refus demande à l'agent de faire prendre la main, sans contourner", () => {
     for (const reason of ["password_field", "blocked_url", "file_upload"] as const) {
       const message = refusalMessage(reason);

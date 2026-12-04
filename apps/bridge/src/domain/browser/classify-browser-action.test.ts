@@ -53,6 +53,40 @@ describe("classifyBrowserAction : actions ordinaires", () => {
   });
 });
 
+describe("classifyBrowserAction : réseau local", () => {
+  it("demande l'accord pour une adresse locale, même sans liste", () => {
+    for (const url of [
+      "http://localhost:3000/",
+      "http://127.0.0.1/",
+      "http://192.168.1.1/",
+      "http://[::1]/",
+      "http://169.254.169.254/latest",
+    ]) {
+      expect(classifyBrowserAction({ kind: "navigate", url }, open), url).toBe(
+        "domain_not_allowed",
+      );
+    }
+  });
+
+  it("une entrée explicite de la liste l'autorise", () => {
+    expect(
+      classifyBrowserAction(
+        { kind: "navigate", url: "http://127.0.0.1:8080/" },
+        { allowedDomains: ["127.0.0.1"] },
+      ),
+    ).toBeUndefined();
+  });
+
+  it("un lien vers le réseau local demande aussi l'accord", () => {
+    expect(
+      classifyBrowserAction(
+        click({ tag: "a", href: "http://10.0.0.2/admin", name: "Admin" }),
+        open,
+      ),
+    ).toBe("domain_not_allowed");
+  });
+});
+
 describe("classifyBrowserAction : navigation", () => {
   const navigate = (url: string): BrowserActionRequest => ({ kind: "navigate", url });
 
@@ -113,6 +147,30 @@ describe("classifyBrowserAction : refus (prise de main)", () => {
         open,
       ),
     ).toBe("password_field");
+  });
+
+  it("reconnaît un mot de passe par name, id, placeholder ou nom accessible", () => {
+    for (const over of [
+      { htmlName: "user_pwd" },
+      { htmlName: "Passwd" },
+      { id: "login-password" },
+      { placeholder: "Votre mot de passe" },
+      { placeholder: "PIN" },
+      { name: "Code secret (passcode)" },
+      { name: "Mot de passe" },
+    ]) {
+      expect(classifyBrowserAction(type(over), open), JSON.stringify(over)).toBe("password_field");
+    }
+  });
+
+  it("ne prend pas un mot ordinaire pour un mot de passe", () => {
+    for (const over of [
+      { htmlName: "nom" },
+      { placeholder: "Votre pinceau" },
+      { name: "Adresse e-mail" },
+    ]) {
+      expect(classifyBrowserAction(type(over), open), JSON.stringify(over)).toBeUndefined();
+    }
   });
 
   it("le mot de passe l'emporte même avec submit", () => {

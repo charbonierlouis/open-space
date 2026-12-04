@@ -46,6 +46,32 @@ describe("permissionDetail des outils d'écriture", () => {
   });
 });
 
+describe("permissionTitleOf : navigateur", () => {
+  const tool = "mcp__open_space_browser__click";
+
+  it("affiche l'élément observé en tête, avant la description de l'agent", () => {
+    const title = permissionTitleOf(tool, {
+      ref: "e3",
+      element: "Valider",
+      observed: "button « Payer 500 € »",
+    }).value;
+    expect(title).toContain("button « Payer 500 € »");
+    expect(title).toContain("Valider");
+    expect(title.indexOf("Payer 500")).toBeLessThan(title.indexOf("Valider"));
+  });
+
+  it("neutralise l'élément observé", () => {
+    const title = permissionTitleOf(tool, { ref: "e3", observed: "button « a\u202eb\nc »" }).value;
+    expect(title).not.toMatch(/[\u202e\n]/);
+  });
+
+  it("sans élément observé : description de l'agent seule", () => {
+    expect(permissionTitleOf(tool, { ref: "e3", element: "Valider" }).value).toBe(
+      "Navigateur : cliquer sur « Valider »",
+    );
+  });
+});
+
 describe("permissionTitleOf", () => {
   it("titres français d'une ligne, tronqués", () => {
     const title = (tool: string, input: Record<string, unknown>) => permissionTitleOf(tool, input);

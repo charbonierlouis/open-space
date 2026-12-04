@@ -37,11 +37,34 @@ describe("isDomainAllowed", () => {
   it("admet une adresse IPv4 littérale, sans sous-domaine par préfixe", () => {
     const policy = { allowedDomains: ["127.0.0.1"] };
     expect(isDomainAllowed(policy, "127.0.0.1")).toBe(true);
-    expect(isDomainAllowed(policy, "10.127.0.0.1")).toBe(true);
+    expect(isDomainAllowed(policy, "10.127.0.0.1")).toBe(false);
     expect(isDomainAllowed(policy, "128.0.0.1")).toBe(false);
   });
 
   it("refuse un nom d'hôte vide", () => {
     expect(isDomainAllowed({ allowedDomains: ["example.com"] }, "")).toBe(false);
+  });
+
+  describe("réseau local", () => {
+    it("n'est jamais libre, même sans liste (accord demandé)", () => {
+      for (const host of ["localhost", "127.0.0.1", "192.168.0.1", "[::1]", "nas.local"]) {
+        expect(isDomainAllowed({}, host)).toBe(false);
+      }
+    });
+
+    it("n'est pas couvert par une liste qui ne le nomme pas", () => {
+      expect(isDomainAllowed({ allowedDomains: ["example.com"] }, "127.0.0.1")).toBe(false);
+    });
+
+    it("est libre par une entrée explicite de la liste", () => {
+      expect(isDomainAllowed({ allowedDomains: ["127.0.0.1"] }, "127.0.0.1")).toBe(true);
+      expect(isDomainAllowed({ allowedDomains: ["localhost"] }, "localhost")).toBe(true);
+      expect(isDomainAllowed({ allowedDomains: ["localhost"] }, "app.localhost")).toBe(true);
+      expect(isDomainAllowed({ allowedDomains: ["127.0.0.1"] }, "127.0.0.2")).toBe(false);
+    });
+
+    it("une adresse IP n'a pas de sous-domaine par suffixe", () => {
+      expect(isDomainAllowed({ allowedDomains: ["0.0.1"] }, "10.0.0.1")).toBe(false);
+    });
   });
 });
