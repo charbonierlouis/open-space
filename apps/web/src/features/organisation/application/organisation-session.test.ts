@@ -3,6 +3,7 @@ import { ControllableOrganisationApi } from "../../../testing/controllable-organ
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
 import { ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
@@ -29,6 +30,7 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
     new ReviseAgentFromBrowser(api),
     new DismissAgentFromBrowser(api),
     new TaskCommandsFromBrowser(api),
+    new ChangeAgentModelFromBrowser(api),
   );
   return { api, session };
 };
@@ -253,6 +255,7 @@ describe("OrganisationSession — courses", () => {
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     return { api, session };
   };
@@ -583,6 +586,7 @@ describe("OrganisationSession — recrutement refusé : bureau supprimé côté 
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     await session.load();
     // Un autre onglet supprime le bureau « a » : le nôtre le croit encore ouvert.
@@ -615,6 +619,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -703,6 +708,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     const loading = session.load();
     api.settleLoad(
@@ -824,6 +830,7 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1012,6 +1019,7 @@ describe("OrganisationSession — modifier et fermer pendant une lecture (#44)",
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     return { api, session };
   };
@@ -1136,6 +1144,7 @@ describe("OrganisationSession — caméra sur un bureau construit pendant un cha
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1224,6 +1233,7 @@ describe("OrganisationSession — recrutement pendant une relecture silencieuse 
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1392,6 +1402,7 @@ describe("OrganisationSession — modifier et renvoyer un agent pendant une lect
       new ReviseAgentFromBrowser(api),
       new DismissAgentFromBrowser(api),
       new TaskCommandsFromBrowser(api),
+      new ChangeAgentModelFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A], [ada, bob]);
@@ -1643,6 +1654,7 @@ describe("OrganisationSession — tableau des tâches (#10)", () => {
         new ReviseAgentFromBrowser(api),
         new DismissAgentFromBrowser(api),
         new TaskCommandsFromBrowser(api),
+        new ChangeAgentModelFromBrowser(api),
       );
       const first = session.load();
       api.settleLoad(0, [A], [rose], []);
@@ -1682,5 +1694,90 @@ describe("OrganisationSession — tableau des tâches (#10)", () => {
       api.settleLoad(2, [A], [rose], [{ ...idea, status: "todo", agentId: "rose" }]);
       await vi.waitFor(() => expect(statusOf(session, "t1")).toBe("todo"));
     });
+  });
+});
+
+describe("OrganisationSession — modèle Claude d'un agent (#125)", () => {
+  const A = officeFixture({ id: "a", name: "Studio Web", seats: 6 });
+  const ada = agentFixture({ id: "ada", name: "Ada", officeId: "a", model: "" });
+  const bob = agentFixture({ id: "bob", name: "Bob", officeId: "a", model: "sonnet" });
+  const world = { offices: [A], agents: [ada, bob] };
+  const modelOf = (session: OrganisationSession, id: string) =>
+    session.getState().agentsByOffice["a"]?.find((agent) => agent.id === id)?.model;
+
+  const ready = async () => {
+    const result = setup(world);
+    await result.session.load();
+    return result;
+  };
+
+  it("changer le modèle remplace l'agent dans l'état, sans relecture", async () => {
+    const { api, session } = await ready();
+    const reads = api.listOfficesCalls;
+    const result = await session.changeAgentModel("ada", "opus");
+    expect(result.ok && result.value.model).toBe("opus");
+    expect(modelOf(session, "ada")).toBe("opus");
+    expect(modelOf(session, "bob")).toBe("sonnet");
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("« Par défaut » remet le modèle du compte (chaîne vide)", async () => {
+    const { session } = await ready();
+    await session.changeAgentModel("bob", "default");
+    expect(modelOf(session, "bob")).toBe("");
+  });
+
+  it("refuse hors état « prêt », sans appel", async () => {
+    const { session } = setup(world);
+    expect(await session.changeAgentModel("ada", "opus")).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+  });
+
+  it("agent disparu côté serveur : le refus est rendu et la liste relue", async () => {
+    const { api, session } = await ready();
+    api.agents = api.agents.filter((agent) => agent.id !== "ada");
+    const reads = api.listOfficesCalls;
+    expect(await session.changeAgentModel("ada", "opus")).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    expect(api.listOfficesCalls).toBe(reads + 1);
+    expect(session.getState().agentsByOffice["a"]?.map((agent) => agent.id)).toEqual(["bob"]);
+  });
+
+  it("panne : la liste est relue (le changement a pu passer), l'état n'est pas modifié à tort", async () => {
+    const { api, session } = await ready();
+    api.reviseFailure = { kind: "unavailable" };
+    const reads = api.listOfficesCalls;
+    expect(await session.changeAgentModel("ada", "opus")).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+    expect(api.listOfficesCalls).toBe(reads + 1);
+    expect(modelOf(session, "ada")).toBe("");
+  });
+
+  it("le CEO (ceo_locked) : refus rendu tel quel, sans relecture inutile", async () => {
+    const { api, session } = await ready();
+    api.reviseFailure = { kind: "rejected", code: "ceo_locked", message: "CEO verrouillé." };
+    const reads = api.listOfficesCalls;
+    expect(await session.changeAgentModel("ada", "opus")).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "ceo_locked" },
+    });
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("l'embauche transmet le modèle choisi, sinon le modèle conseillé du profil", async () => {
+    const { api, session } = await ready();
+    const profile = RECRUITMENT_CATALOGUE[0]!;
+    await session.hireAgent(profile.id, "a", "haiku");
+    expect(api.hired.at(-1)?.model).toBe("haiku");
+    await session.hireAgent(profile.id, "a", "default");
+    expect(api.hired.at(-1)?.model).toBe("");
+    await session.hireAgent(profile.id, "a");
+    expect(api.hired.at(-1)?.model).toBe(profile.recommendedModel);
   });
 });

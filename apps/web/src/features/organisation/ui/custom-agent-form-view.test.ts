@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { AGENT_COLORS } from "../domain/agent-palette";
 import {
   CAPABILITY_CHOICES,
-  SPEED_CHOICES,
   STARTER_TEMPLATES,
   applyTemplate,
   describeCreationFailure,
@@ -31,26 +30,23 @@ describe("formulaire « Créer un agent »", () => {
     ]);
   });
 
-  it("propose trois rapidités", () => {
-    expect(SPEED_CHOICES.map((s) => [s.id, s.label])).toEqual([
-      ["fast", "Rapide"],
-      ["balanced", "Équilibré"],
-      ["capable", "Le plus capable"],
-    ]);
+  it("ne propose plus de « Rapidité » : le choix est le modèle Claude (#125)", () => {
+    expect(Object.keys(emptyForm())).not.toContain("speed");
+    expect(emptyForm().model).toBe("sonnet");
   });
 
   it("n'emploie jamais de jargon technique dans les libellés", () => {
-    const text = JSON.stringify([CAPABILITY_CHOICES, SPEED_CHOICES, STARTER_TEMPLATES]);
+    const text = JSON.stringify([CAPABILITY_CHOICES, STARTER_TEMPLATES]);
     expect(text).not.toMatch(/allowedTools|\btools?\b|\bmodel\b|prompt/i);
   });
 
-  it("démarre vide : lecture cochée, équilibré, première couleur", () => {
+  it("démarre vide : lecture cochée, Sonnet, première couleur", () => {
     expect(emptyForm()).toMatchObject({
       name: "",
       jobTitle: "",
       instructions: "",
       capabilities: ["read"],
-      speed: "balanced",
+      model: "sonnet",
       color: AGENT_COLORS[0],
     });
   });
@@ -66,6 +62,12 @@ describe("formulaire « Créer un agent »", () => {
       STARTER_TEMPLATES.find((t) => t.id === "writer")!.capabilities,
     );
     expect(applyTemplate(form, "inconnu")).toBe(form);
+  });
+
+  it("le modèle choisi part dans le brouillon", () => {
+    const form = { ...emptyForm(), name: "Léa", model: "haiku" as const };
+    expect(formToDraft(form).model).toBe("haiku");
+    expect(formToDraft({ ...form, model: "default" }).model).toBe("default");
   });
 
   it("coche et décoche une capacité", () => {

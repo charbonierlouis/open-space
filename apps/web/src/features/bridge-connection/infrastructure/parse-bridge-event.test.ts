@@ -36,3 +36,15 @@ describe("parseBridgeEvent", () => {
     expect(parseBridgeEvent(JSON.stringify({ type }))).toBeNull();
   });
 });
+
+describe("choix du modèle (#125)", () => {
+  it("accepte l'événement models.checked", () => {
+    expect(
+      parseBridgeEvent(JSON.stringify({ type: "models.checked", models: { status: "unknown" } })),
+    ).toMatchObject({ type: "models.checked" });
+  });
+
+  it("rejette la commande models.check (mauvais sens)", () => {
+    expect(parseBridgeEvent(JSON.stringify({ type: "models.check" }))).toBeNull();
+  });
+});

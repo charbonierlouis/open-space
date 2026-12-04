@@ -64,6 +64,16 @@ describe("teamGroups : agents groupés par bureau", () => {
     expect(rows.map((row) => row.badge)).toEqual(["Demande avant", "Lit librement"]);
   });
 
+  it("badge du modèle Claude sur chaque ligne, sans identifiant de version (#125)", () => {
+    const models = [
+      agentFixture({ id: "m1", name: "A", officeId: "a", model: "" }),
+      agentFixture({ id: "m2", name: "B", officeId: "a", model: "opus" }),
+      agentFixture({ id: "m3", name: "C", officeId: "a", model: "claude-opus-4-20250514" }),
+    ];
+    const rows = teamGroups([studio], { a: models }, all)[0]!.rows;
+    expect(rows.map((row) => row.modelBadge)).toEqual(["Par défaut", "Opus", "Modèle personnalisé"]);
+  });
+
   it("la recherche porte sur le prénom ou le métier, sans casse ni accents", () => {
     const byName = teamGroups(offices, roster, { ...all, query: "eloise" });
     expect(byName.flatMap((group) => group.rows.map((row) => row.name))).toEqual(["Éloïse"]);
