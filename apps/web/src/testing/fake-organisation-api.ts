@@ -1,3 +1,4 @@
+import { modelChoiceToModel, type ModelChoice } from "@/features/organisation/domain/model-choice";
 import { INHERIT_TOOL_ACCESS } from "@/features/organisation/domain/tool-access";
 import { toTaskView } from "./to-task-view";
 import type {
@@ -330,6 +331,20 @@ export class FakeOrganisationApi implements OrganisationApi {
     const revised: Agent = { ...updated.value, officeId: officeId ?? agent.officeId };
     this.agents[index] = revised;
     return ok(revised);
+  }
+
+  /** Comme l'API réelle (`PATCH` du modèle) : agent inconnu `not_found`, sinon le modèle est remplacé. */
+  async changeAgentModel(
+    id: string,
+    choice: ModelChoice,
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    if (this.reviseFailure) return err(this.reviseFailure);
+    const index = this.agents.findIndex((agent) => agent.id === id);
+    const agent = this.agents[index];
+    if (!agent) return err(NOT_FOUND_AGENT);
+    const changed: Agent = { ...agent, model: modelChoiceToModel(choice) };
+    this.agents[index] = changed;
+    return ok(changed);
   }
 
   /** Comme l'API réelle : agent inconnu `not_found`, agent occupé `agent_has_open_tasks`, sinon renvoyé. */

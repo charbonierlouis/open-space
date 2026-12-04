@@ -1159,13 +1159,18 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
   });
 
   it("lit le modèle conseillé ; absent ou inconnu : le modèle par défaut (#125)", async () => {
-    const { recommendedModel: _, ...without } = profileDto;
+    const without: Record<string, unknown> = { ...profileDto };
+    delete without.recommendedModel;
     const { fetchFn } = fakeFetch(() =>
       json(200, {
         profiles: [
           { ...profileDto, recommendedModel: "opus" },
-          without,
-          { ...profileDto, recommendedModel: "claude-x" },
+          { ...without, id: "33333333-3333-4333-8333-333333333334" },
+          {
+            ...profileDto,
+            id: "33333333-3333-4333-8333-333333333335",
+            recommendedModel: "claude-x",
+          },
         ],
       }),
     );

@@ -1,7 +1,7 @@
-import type { ModelAvailability } from "@open-space/shared";
 import { describe, expect, it } from "vitest";
 import {
   MODEL_CHOICES,
+  type ModelAvailability,
   checkModelChoice,
   isSelectable,
   modelChoiceOf,

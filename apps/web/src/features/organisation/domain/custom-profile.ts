@@ -1,4 +1,8 @@
-import { READ_ONLY_TOOLS, type ModelAlias, type ToolApprovalPolicy } from "@open-space/shared/domain";
+import {
+  READ_ONLY_TOOLS,
+  type ModelAlias,
+  type ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 import type { Id } from "@open-space/shared/domain";
 import { AGENT_COLORS } from "./agent-palette";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";

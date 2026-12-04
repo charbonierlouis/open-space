@@ -1,5 +1,4 @@
 import { MODEL_ALIASES, type ModelAlias } from "@open-space/shared/domain";
-import type { ModelAvailability } from "@open-space/shared";
 import { invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 
@@ -14,6 +13,15 @@ export const MODEL_CHOICES: readonly ModelChoice[] = ["default", ...MODEL_ALIASE
 
 const isAlias = (value: string): value is ModelAlias =>
   (MODEL_ALIASES as readonly string[]).includes(value);
+
+/**
+ * Modèles accessibles au compte, tels que l'interface les connaît : `unknown` (vérification échouée ou
+ * pas encore faite) ne grise rien. Même forme que `ModelAvailability` du protocole, que l'interface
+ * traduit (le domaine n'importe pas les contrats de transport).
+ */
+export type ModelAvailability =
+  | { readonly status: "known"; readonly available: readonly ModelAlias[] }
+  | { readonly status: "unknown" };
 
 /** Valeur stockée (`Agent.model`) d'un choix : `""` pour le modèle par défaut. */
 export function modelChoiceToModel(choice: ModelChoice): string {

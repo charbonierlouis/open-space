@@ -82,7 +82,7 @@ describe("formulaire « Créer un agent »", () => {
       jobTitle: "Relectrice",
       instructions: "Relis.",
       capabilities: ["read"],
-      speed: "balanced",
+      model: "sonnet",
       color: AGENT_COLORS[0],
     });
   });

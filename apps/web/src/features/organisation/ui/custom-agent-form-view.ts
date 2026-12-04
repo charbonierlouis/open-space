@@ -1,6 +1,7 @@
 import { AGENT_COLORS } from "../domain/agent-palette";
 import {
   customProfileToRecruitment,
+  modelChoiceFromSpeed,
   type CapabilityId,
   type CustomProfileDraft,
   type Speed,
@@ -136,14 +137,16 @@ export function toggleCapability(form: CustomAgentForm, id: CapabilityId): Custo
   return { ...form, capabilities };
 }
 
-export function formToDraft(form: CustomAgentForm): CustomProfileDraft {
-  return { ...form };
+export function formToDraft({ speed, ...form }: CustomAgentForm): CustomProfileDraft {
+  // Provisoire (#125) : le formulaire garde ses trois rapidités, traduites en alias de modèle.
+  return { ...form, model: modelChoiceFromSpeed(speed) };
 }
 
 /** Aperçu en direct de la carte de la boutique ; valeurs lisibles tant que la saisie est vide. */
-export function previewCard(form: CustomAgentForm): ShopCard {
+export function previewCard({ speed, ...form }: CustomAgentForm): ShopCard {
   const profile = customProfileToRecruitment({
     ...form,
+    model: modelChoiceFromSpeed(speed),
     id: "preview",
     name: form.name.trim() || "Votre agent",
     jobTitle: form.jobTitle.trim() || "Son métier",

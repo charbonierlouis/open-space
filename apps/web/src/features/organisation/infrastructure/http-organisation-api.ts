@@ -20,6 +20,7 @@ import type {
 import type { Agent } from "../domain/agent";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { CustomProfileDraft } from "../domain/custom-profile";
+import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
 import { RECRUITMENT_CATEGORIES, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { TaskAssignment } from "../domain/dispatch";
 import { isAmbiance } from "../domain/ambiance";
@@ -171,6 +172,9 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
     pronoun,
     description,
     expectedApprovalTools,
+    recommendedModel: MODEL_CHOICES.includes(raw.recommendedModel as ModelChoice)
+      ? (raw.recommendedModel as ModelChoice)
+      : "default",
     draft: { name, role, systemPrompt, allowedTools, toolApproval, model, appearance },
   };
 }
@@ -492,6 +496,21 @@ export class HttpOrganisationApi implements OrganisationApi {
       `/api/agents/${encodeURIComponent(agentId)}`,
       { ...changes, ...(officeId === undefined ? {} : { officeId }) },
       "la modification a été refusée",
+    );
+    if (!body.ok) return body;
+    const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
+    return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
+  async changeAgentModel(
+    agentId: Id,
+    choice: ModelChoice,
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    const body = await this.send(
+      "PATCH",
+      `/api/agents/${encodeURIComponent(agentId)}`,
+      { model: modelChoiceToModel(choice) },
+      "le changement de modèle a été refusé",
     );
     if (!body.ok) return body;
     const agent = isObject(body.value) ? toAgent(body.value.agent) : null;

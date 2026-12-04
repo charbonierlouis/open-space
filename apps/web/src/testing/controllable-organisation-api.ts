@@ -9,6 +9,7 @@ import type {
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { ModelChoice } from "@/features/organisation/domain/model-choice";
 import type { CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import type { AliveSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
@@ -272,6 +273,16 @@ export class ControllableOrganisationApi implements OrganisationApi {
     this.reviseRequests.push({ id, revision });
     const call = deferred<Reply<Agent>>();
     this.revisions.push(call);
+    return call.promise;
+  }
+
+  readonly modelRequests: { id: string; choice: ModelChoice }[] = [];
+  readonly modelChanges: Deferred<Reply<Agent>>[] = [];
+
+  changeAgentModel(id: string, choice: ModelChoice): Promise<Reply<Agent>> {
+    this.modelRequests.push({ id, choice });
+    const call = deferred<Reply<Agent>>();
+    this.modelChanges.push(call);
     return call.promise;
   }
 

@@ -119,7 +119,7 @@ export const customProfileCreateSchema = z.strictObject({
   jobTitle: z.string(),
   instructions: z.string(),
   capabilities: z.array(z.string()),
-  speed: z.string(),
+  model: z.string(),
   color: z.string(),
 });
 
