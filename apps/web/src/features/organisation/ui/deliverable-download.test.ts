@@ -17,8 +17,9 @@ describe("downloadName", () => {
 });
 
 describe("downloadBlobOptions", () => {
-  it("garde le type MIME de la table, jamais application/octet-stream", () => {
-    expect(downloadBlobOptions({ mime: "text/markdown" })).toEqual({ type: "text/markdown" });
-    expect(downloadBlobOptions({ mime: "application/pdf" })).toEqual({ type: "application/pdf" });
+  it("télécharge toujours en application/octet-stream : aucune URL blob: de même origine typée text/html", () => {
+    expect(downloadBlobOptions({ mime: "text/html" })).toEqual({ type: "application/octet-stream" });
+    expect(downloadBlobOptions({ mime: "image/svg+xml" })).toEqual({ type: "application/octet-stream" });
+    expect(downloadBlobOptions({ mime: "application/pdf" })).toEqual({ type: "application/octet-stream" });
   });
 });
