@@ -1,15 +1,19 @@
+import { describeBrowserInstall } from "../domain/browser/install-prompt";
 import { credentialKey, type Credential } from "../domain/tools/credential";
 import type { ResolvedTool } from "../domain/tools/fingerprint";
 import { describeLinkRequest, type LinkPrompt } from "../domain/tools/link-prompt";
-import { toolLinkReport } from "../domain/tools/link-status";
+import { toolLinkReport, type ToolLinkReport } from "../domain/tools/link-status";
 import type { ToolRef } from "../domain/tools/tool-ref";
+import type { ToolLinkStatus } from "@open-space/shared/domain";
+import type { BrowserInstaller } from "./ports/browser-installer";
+import type { BrowserLocator } from "./ports/browser-locator";
 import type { CredentialStore } from "./ports/credential-store";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { LinkDecision, LocalConsent } from "./ports/local-consent";
 import type { Logger } from "./ports/logger";
 import type { ToolApprovalRegistry } from "./ports/tool-approval-registry";
 import type { ToolHealth } from "./tool-health";
-import type { ToolInspector } from "./tool-inspector";
+import { BROWSER_MISSING_MESSAGE, type ToolInspector } from "./tool-inspector";
 
 /** Demandes de liaison en attente d'une réponse locale (celle qui est affichée comprise). */
 export const MAX_PENDING_LINKS = 5;
@@ -22,9 +26,25 @@ export interface LinkToolDeps {
   publisher: DomainEventPublisher;
   logger: Logger;
   health: ToolHealth;
+  /** Navigateur (#120) : localisation après téléchargement, et téléchargement de Chromium. */
+  locator: BrowserLocator;
+  installer: BrowserInstaller;
 }
 
-interface PendingLink {
+/** Clé de file du navigateur : une seule demande de téléchargement à la fois. */
+const BROWSER_KEY = "browser";
+
+/** Demande de téléchargement de Chromium (outil `browser`) : ni empreinte, ni coffre. */
+interface PendingBrowser {
+  kind: "browser";
+  key: typeof BROWSER_KEY;
+  toolId: string;
+  fingerprint: "";
+  origin: string;
+}
+
+interface PendingTool {
+  kind: "tool";
   key: string;
   toolId: string;
   fingerprint: string;
@@ -35,6 +55,8 @@ interface PendingLink {
   /** Quelle forme d'identifiant l'outil accepte (une commande : variables ; un distant : en-têtes). */
   credentialKind: Credential["kind"] | "none";
 }
+
+type PendingLink = PendingTool | PendingBrowser;
 
 /**
  * Demande de liaison d'un outil (`tool.link`) : la page DEMANDE, seul l'utilisateur ACCORDE, dans le
@@ -54,6 +76,10 @@ export class LinkTool {
     const inspection = inspector.inspect(ref);
     if (inspection.outcome === "unusable") {
       publisher.publish({ kind: "ToolStatusChanged", report: inspection.report });
+      return;
+    }
+    if (inspection.outcome === "browser") {
+      this.requestBrowser(inspection.tool.id, inspection.report, origin);
       return;
     }
     const { tool, fingerprint, key } = inspection;
@@ -94,6 +120,7 @@ export class LinkTool {
       return;
     }
     this.queue.push({
+      kind: "tool",
       key,
       toolId: tool.id,
       fingerprint,
@@ -103,6 +130,38 @@ export class LinkTool {
       credentialKind: tool.kind === "stdio" ? "env" : tool.kind === "remote" ? "headers" : "none",
     });
     awaiting("confirmez dans le terminal du bridge");
+    void this.drain();
+  }
+
+  /**
+   * Navigateur : déjà utilisable → `linked` ; sinon demande locale de téléchargement de Chromium
+   * (même file, donc une seule invite à la fois dans le terminal). Aucun téléchargement sans accord.
+   */
+  private requestBrowser(toolId: string, report: ToolLinkReport, origin: string): void {
+    const { consent, publisher } = this.deps;
+    if (report.status === "linked") {
+      publisher.publish({ kind: "ToolStatusChanged", report });
+      return;
+    }
+    const status = (st: ToolLinkStatus, message: string) =>
+      publisher.publish({ kind: "ToolStatusChanged", report: toolLinkReport(toolId, st, message) });
+    if (!consent.interactive) {
+      status(
+        "awaiting_local_approval",
+        "lancez le bridge dans un terminal pour télécharger Chromium",
+      );
+      return;
+    }
+    if (this.queue.some((pending) => pending.key === BROWSER_KEY)) {
+      status("awaiting_local_approval", "confirmez dans le terminal du bridge");
+      return;
+    }
+    if (this.queue.length >= MAX_PENDING_LINKS) {
+      status("unlinked", "trop de demandes en attente : réessayez plus tard");
+      return;
+    }
+    this.queue.push({ kind: "browser", key: BROWSER_KEY, toolId, fingerprint: "", origin });
+    status("awaiting_local_approval", "confirmez dans le terminal du bridge");
     void this.drain();
   }
 
@@ -131,7 +190,53 @@ export class LinkTool {
     }
   }
 
-  private async decide(pending: PendingLink) {
+  private async decide(pending: PendingLink): Promise<ToolLinkReport> {
+    return pending.kind === "browser" ? this.decideBrowser(pending) : this.decideTool(pending);
+  }
+
+  /** Accord local, puis téléchargement de Chromium ; `unreachable` si le navigateur reste introuvable. */
+  private async decideBrowser(pending: PendingBrowser): Promise<ToolLinkReport> {
+    const { consent, installer, locator, logger, publisher } = this.deps;
+    const refused = (message: string) => toolLinkReport(pending.toolId, "unlinked", message);
+    const unreachable = (message: string) => toolLinkReport(pending.toolId, "unreachable", message);
+    let decision: LinkDecision;
+    try {
+      decision = this.controller.signal.aborted
+        ? { approved: false }
+        : await consent.ask(
+            describeBrowserInstall({ origin: pending.origin, directory: installer.directory }),
+            this.controller.signal,
+          );
+    } catch (err) {
+      logger.error("liaison du navigateur : la demande locale a échoué", err);
+      return refused("la demande n'a pas pu être traitée dans le terminal");
+    }
+    if (!decision.approved) {
+      return decision.reason === "timeout"
+        ? refused("délai dépassé : relancez la liaison")
+        : refused("téléchargement refusé sur l'ordinateur");
+    }
+    publisher.publish({
+      kind: "ToolStatusChanged",
+      report: toolLinkReport(
+        pending.toolId,
+        "awaiting_local_approval",
+        "téléchargement de Chromium en cours",
+      ),
+    });
+    try {
+      const result = await installer.install(this.controller.signal);
+      if (!result.ok) return unreachable("le téléchargement de Chromium a échoué");
+    } catch (err) {
+      logger.error("liaison du navigateur : l'installation a échoué", err);
+      return unreachable("le téléchargement de Chromium a échoué");
+    }
+    return locator.locate() === null
+      ? unreachable(`téléchargement terminé, mais ${BROWSER_MISSING_MESSAGE}`)
+      : toolLinkReport(pending.toolId, "linked");
+  }
+
+  private async decideTool(pending: PendingTool): Promise<ToolLinkReport> {
     const { consent, logger } = this.deps;
     const refused = (message: string) => toolLinkReport(pending.toolId, "unlinked", message);
     let decision: LinkDecision;
@@ -169,7 +274,7 @@ export class LinkTool {
    * Demande reconstruite JUSTE avant l'affichage : une liaison accordée entre-temps (une demande
    * précédente pour le même identifiant) change ce que celle-ci remplace.
    */
-  private buildPrompt(pending: PendingLink): LinkPrompt {
+  private buildPrompt(pending: PendingTool): LinkPrompt {
     const approved = this.deps.registry.approvedFingerprint(pending.toolId);
     return describeLinkRequest({
       origin: pending.origin,
@@ -181,13 +286,13 @@ export class LinkTool {
     });
   }
 
-  private credentialMatches(pending: PendingLink, credential: Credential | undefined): boolean {
+  private credentialMatches(pending: PendingTool, credential: Credential | undefined): boolean {
     if (credential === undefined) return true;
     return pending.credentialKind === credential.kind;
   }
 
   /** Identifiant d'abord, autorisation ensuite : une panne d'écriture ne laisse pas d'accord sans clé. */
-  private store(pending: PendingLink, credential: Credential | undefined): void {
+  private store(pending: PendingTool, credential: Credential | undefined): void {
     const { credentials, registry, health } = this.deps;
     // Lu au moment de l'enregistrement : l'autorisation remplacée est celle d'alors.
     const previous = registry.approvedFingerprint(pending.toolId);

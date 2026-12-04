@@ -47,6 +47,7 @@ const callbacks = (over: Partial<SessionCallbacks> = {}): SessionCallbacks => ({
   askPermission: async () => ({ behavior: "allow" }),
   recordVerdict: () => ({ accepted: true }),
   reportMcpServers: () => {},
+  runBrowserTool: async () => ({ ok: false, message: "" }),
   ...over,
 });
 
@@ -64,7 +65,15 @@ const launch = (
   stepKind: StepKind = "work",
 ) => {
   const stream = new ClaudeAgentSessionLauncher(q.queryFn).launch(
-    { spec: s, prompt: "go", stepKind, cwd: "/ws/projet", tools: [], unavailableTools: [] },
+    {
+      spec: s,
+      prompt: "go",
+      stepKind,
+      cwd: "/ws/projet",
+      tools: [],
+      unavailableTools: [],
+      browser: false,
+    },
     cb,
     signal,
   );
@@ -250,6 +259,7 @@ describe("ClaudeAgentSessionLauncher — échec synchrone de query()", () => {
           cwd: "/ws/projet",
           tools: [],
           unavailableTools: [],
+          browser: false,
         },
         callbacks(),
         controller.signal,

@@ -1,4 +1,5 @@
 import type { StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
+import { parseBrowserToolName } from "../browser/tool-input";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
 import { autoApprovedTools } from "./approval-policy";
 import { isInteractiveTool } from "./tool-catalog";
@@ -19,6 +20,12 @@ export interface ToolPolicy {
   toolApproval: ToolApprovalPolicy;
   /** Sorte d'étape ; absente = `work`. Seul un contrôle dispose de l'outil de verdict. */
   stepKind?: StepKind;
+  /**
+   * La session dispose du navigateur piloté (#120) : ses cinq outils se gardent eux-mêmes (action
+   * sensible : demande d'accord ou refus au moment d'agir) et ne passent pas par une demande
+   * d'outil ordinaire.
+   */
+  browser?: boolean;
 }
 
 /** Faits sur le système de fichiers, établis par la couche application avant la décision. */
@@ -47,7 +54,8 @@ export const interactiveToolDenial = (toolName: string): ToolDenial => ({
 /**
  * Décision pure pour un appel d'outil. Ordre : confinement (refus définitif, même pour un outil non
  * listé), écriture d'un fichier auto-exécuté (toujours `ask`, avant l'auto-approbation), outil
- * interactif (refus, même s'il figure dans `allowedTools`), outil auto-approuvé (`none` :
+ * interactif (refus, même s'il figure dans `allowedTools`), outil du navigateur d'une session qui
+ * en dispose (`none`), outil auto-approuvé (`none` :
  * `allowedTools` tranche), sinon `ask`.
  */
 export function decideToolUse(
@@ -60,6 +68,8 @@ export function decideToolUse(
   if (isInteractiveTool(toolName)) return interactiveToolDenial(toolName);
   // Outil de verdict : enregistre une valeur validée, sans aucun effet de bord ; contrôle seulement.
   if (policy.stepKind === "check" && toolName === VERDICT_TOOL_NAME) return { decision: "none" };
+  // Outils du navigateur : jugés par leur gestionnaire, qui sait ce que vise l'action (#120).
+  if (policy.browser && parseBrowserToolName(toolName) !== undefined) return { decision: "none" };
   if (autoApprovedTools(policy.allowedTools, policy.toolApproval).includes(toolName)) {
     return { decision: "none" };
   }

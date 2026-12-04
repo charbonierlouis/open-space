@@ -50,6 +50,16 @@ Variables d'environnement du bridge :
 | `OPEN_SPACE_WORKSPACE_ROOT`        | Racine autorisée des dossiers de travail des agents (défaut `~/OpenSpace`, créée au démarrage ; `/`, le dossier personnel et ses ancêtres sont refusés)                                                  |
 | `OPEN_SPACE_MAX_CONCURRENT_AGENTS` | Nombre maximal d'agents exécutés en parallèle (entier ≥ 1, défaut `3`)                                                                                                                                   |
 | `OPEN_SPACE_PLUGINS_ROOT`          | Dossier des plugins reliables (défaut `~/.open-space/plugins` ; ne doit pas chevaucher `OPEN_SPACE_WORKSPACE_ROOT`)                                                                                      |
+| `OPEN_SPACE_BROWSER_EXECUTABLE`    | Chemin du Chrome / Chromium / Edge que pilotent les agents (outil « Navigateur ») ; sinon détecté sur la machine, puis dans `~/.open-space/browsers`                                                     |
+| `OPEN_SPACE_BROWSER_NO_SANDBOX`    | `1` désactive le bac à sable de Chromium (CI dont le noyau interdit les espaces de noms utilisateur) ; jamais par défaut (déjà désactivé si le bridge tourne en root)                                    |
+
+**Navigateur des agents** : l'outil « Navigateur » pilote un Chrome, Chromium ou Edge **local**
+(profil temporaire par tâche, sans cookies ni stockage, fermé à la fin de la tâche). Le bridge cherche
+l'exécutable dans `OPEN_SPACE_BROWSER_EXECUTABLE`, puis les installations usuelles, puis
+`~/.open-space/browsers`. Si rien n'est trouvé, la liaison de l'outil affiche **dans le terminal du
+bridge** la demande de téléchargement de Chromium (≈ 150 Mo, dans `~/.open-space/browsers`) : sans votre
+accord (réponse « oui », « non » par défaut), rien n'est téléchargé. Les adresses du réseau local (`localhost`, `192.168.x.x`,
+`.local`…) demandent toujours votre accord, sauf entrée explicite dans la liste des domaines autorisés.
 
 Pour **relier un outil** (connecteur, plugin), la demande s'affiche dans le terminal du bridge : sous
 `pnpm dev`, Turborepo ne lui transmet pas l'entrée ; lancez le bridge dans un terminal séparé

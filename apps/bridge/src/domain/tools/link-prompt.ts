@@ -22,6 +22,8 @@ export interface LinkPrompt {
   lines: string[];
   warnings: string[];
   collects: LinkCollects;
+  /** Question posée dans le terminal ; absente : « Relier cet outil ? ». */
+  question?: string;
 }
 
 const safe = (text: string): string => neutralizeControlCharacters(text);

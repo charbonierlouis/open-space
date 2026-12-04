@@ -12,6 +12,9 @@ import type { PairingCodeDisplay } from "./application/ports/pairing-code-displa
 import { PairingDesk } from "./domain/connection/pairing-desk";
 import { ConsolePairingCodeDisplay } from "./interface/cli/console-pairing-code-display";
 import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
+import type { BrowserDriver } from "./application/ports/browser-driver";
+import type { BrowserInstaller } from "./application/ports/browser-installer";
+import type { BrowserLocator } from "./application/ports/browser-locator";
 import type { Clock } from "./application/ports/clock";
 import type { CredentialStore } from "./application/ports/credential-store";
 import type { Hasher } from "./application/ports/hasher";
@@ -29,6 +32,9 @@ import {
   type QueryFn,
 } from "./infrastructure/claude-sdk/claude-agent-session-launcher";
 import type { BridgeConfig } from "./infrastructure/config/load-config";
+import { FsBrowserLocator } from "./infrastructure/browser/fs-browser-locator";
+import { PlaywrightBrowserDriver } from "./infrastructure/browser/playwright-browser-driver";
+import { PlaywrightBrowserInstaller } from "./infrastructure/browser/playwright-browser-installer";
 import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
 import { NodeHasher } from "./infrastructure/system/node-hasher";
 import { FileCredentialStore } from "./infrastructure/tools/file-credential-store";
@@ -42,6 +48,7 @@ import { CryptoPairingSecrets } from "./infrastructure/system/crypto-pairing-sec
 import { NodeScheduler } from "./infrastructure/system/node-scheduler";
 import { SystemClock } from "./infrastructure/system/system-clock";
 import { formatEventLog } from "./interface/log/event-log";
+import { ConnectionBrowserAudience } from "./interface/ws/connection-browser-audience";
 import { BridgeEventPublisher } from "./interface/ws/bridge-event-publisher";
 import { createBridgeServer, type BridgeServer } from "./interface/ws/bridge-server";
 import { CommandDispatcher } from "./interface/ws/command-dispatcher";
@@ -54,6 +61,17 @@ export interface ToolAdapters {
   credentials: CredentialStore;
   consent: LocalConsent;
 }
+
+/** Adapters du navigateur piloté (#120) : tous remplaçables par des doubles dans les tests. */
+export interface BrowserAdapters {
+  locator: BrowserLocator;
+  installer: BrowserInstaller;
+  /** Pilote du navigateur lancé (un processus par session d'agent). */
+  driver: BrowserDriver;
+}
+
+/** Dossier des navigateurs téléchargés par le bridge, dans `config.dataDir`. */
+export const BROWSERS_DIRNAME = "browsers";
 
 /** Substitutions possibles à la composition (tests de bout en bout) ; tout est optionnel. */
 export interface ComposeBridgeOptions {
@@ -73,6 +91,12 @@ export interface ComposeBridgeOptions {
    * terminal. Les tests de bout en bout y substituent des doubles : jamais le vrai dossier personnel.
    */
   tools?: Partial<ToolAdapters>;
+  /**
+   * Adapters du navigateur. Par défaut : recherche de Chrome, d'Edge ou du Chromium téléchargé dans
+   * `config.dataDir/browsers`, et téléchargement par `playwright-core`. Les tests y substituent des
+   * doubles : jamais le vrai navigateur de la machine ni un vrai téléchargement.
+   */
+  browser?: Partial<BrowserAdapters>;
   /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
   onListening?: (server: BridgeServer) => void;
 }
@@ -136,8 +160,18 @@ export async function composeBridge(
       })),
     consent: options.tools?.consent ?? new TerminalLocalConsent(),
   };
+  const browsersDir = path.join(config.dataDir, BROWSERS_DIRNAME);
+  const browserAdapters: BrowserAdapters = {
+    locator: options.browser?.locator ?? new FsBrowserLocator({ browsersDir }),
+    installer:
+      options.browser?.installer ?? new PlaywrightBrowserInstaller({ directory: browsersDir }),
+    driver: options.browser?.driver ?? new PlaywrightBrowserDriver(),
+  };
+  // Spectateurs du navigateur : une liste par connexion, vidée à sa fermeture.
+  const audience = new ConnectionBrowserAudience();
   const tools = createToolCore({
     ...toolAdapters,
+    ...browserAdapters,
     fs,
     publisher,
     logger,
@@ -145,6 +179,8 @@ export async function composeBridge(
   });
   const core = createSessionCore({
     tools,
+    browser: { driver: browserAdapters.driver, audience },
+    logger,
     launcher: new ClaudeAgentSessionLauncher(options.queryFn),
     fs,
     clock,
@@ -166,6 +202,10 @@ export async function composeBridge(
       ...core,
       linkTool: tools.linkTool,
       checkTools: tools.checkTools,
+      // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
+      stopBrowser: core.stopBrowser,
+      watchBrowser: core.watchBrowser,
+      unwatchBrowser: core.unwatchBrowser,
       listProjects: new ListProjects(fs, config.workspaceRoot, logger),
       decideCeo,
     }),
@@ -173,6 +213,7 @@ export async function composeBridge(
     logger,
     scheduler,
     clock,
+    connectionClosed: (connectionId) => audience.release(connectionId),
     shutdown: () => {
       rotation.stop();
       decideCeo.abort();

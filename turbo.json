@@ -10,7 +10,13 @@
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["NEXT_PUBLIC_*", "DATABASE_URL", "CLERK_*", "OPEN_SPACE_DEV_USER_ID"]
+      "passThroughEnv": [
+        "NEXT_PUBLIC_*",
+        "DATABASE_URL",
+        "CLERK_*",
+        "OPEN_SPACE_DEV_USER_ID",
+        "OPEN_SPACE_BROWSER_EXECUTABLE"
+      ]
     },
     "lint": {},
     "typecheck": {
@@ -18,7 +24,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "env": ["TEST_DATABASE_URL"]
+      "env": ["TEST_DATABASE_URL", "OPEN_SPACE_BROWSER_EXECUTABLE", "OPEN_SPACE_BROWSER_NO_SANDBOX"]
     }
   }
 }

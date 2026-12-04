@@ -68,9 +68,18 @@ describe("companyToolsView : outils de l'entreprise, par famille", () => {
     ]);
   });
 
-  it("navigateur : un seul interrupteur, avec sa note tant qu'il n'est pas utilisable", () => {
-    expect(companyToolsView({ tools: [browser] }).browser.on).toBe(true);
-    expect(companyToolsView({ tools: [] }).browser.note).toBe(TOOLS_TEXT.browserNote);
+  it("navigateur : un seul interrupteur, sans statut quand aucune liaison n'est fournie", () => {
+    expect(companyToolsView({ tools: [browser] }).browser).toEqual({ on: true, status: null });
+    expect(companyToolsView({ tools: [] }).browser).toEqual({ on: false, status: null });
+  });
+
+  it("navigateur : l'état fourni par le bridge est repris quand il est activé", () => {
+    const links = {
+      bridgeLinked: true,
+      reports: { [browser.id]: { toolId: browser.id, status: "linked" } },
+    } as const;
+    expect(companyToolsView({ tools: [browser], links }).browser.status?.label).toBe("Relié");
+    expect(companyToolsView({ tools: [], links }).browser.status).toBeNull();
   });
 
   it("l'état fourni par le bridge est repris par chaque connecteur et chaque plugin", () => {

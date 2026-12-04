@@ -1,5 +1,7 @@
 /* eslint-disable no-control-regex -- les expressions ciblent précisément les caractères de contrôle */
 import { MAX_EVENT_TEXT_LENGTH, MAX_PERMISSION_TITLE_LENGTH } from "@open-space/shared/contracts";
+import { displayableUrl } from "../../domain/browser/displayable-url";
+import { parseBrowserToolName } from "../../domain/browser/tool-input";
 import { truncate, type Truncated } from "./truncate";
 
 /**
@@ -73,8 +75,45 @@ export function toolTargetOf(input: Record<string, unknown>): string {
   );
 }
 
+/**
+ * Titre d'un outil du navigateur (#120). `observed` (ajouté par le bridge) est l'élément VU dans la
+ * page : il passe en premier, la description de l'agent (non fiable) ne vient qu'ensuite.
+ */
+function browserTitle(tool: string, input: Record<string, unknown>): string | undefined {
+  const name = parseBrowserToolName(tool);
+  if (name === undefined) return undefined;
+  const element = singleLine(str(input, "element"));
+  const observed = singleLine(str(input, "observed"));
+  if (observed !== "" && (name === "click" || name === "type")) {
+    const verb = name === "click" ? "cliquer sur" : "saisir dans";
+    const said = element === "" ? "" : ` (l'agent dit : « ${element} »)`;
+    return `Navigateur : ${verb} ${observed}${said}`;
+  }
+  switch (name) {
+    case "navigate": {
+      const url = str(input, "url");
+      // URL affichable : ni identifiants, ni fragment, ni valeur de paramètre secret.
+      return url === ""
+        ? "Navigateur : ouvrir une page"
+        : `Navigateur : ouvrir ${singleLine(displayableUrl(url))}`;
+    }
+    case "click":
+      return element === "" ? "Navigateur : cliquer" : `Navigateur : cliquer sur « ${element} »`;
+    case "type":
+      return element === ""
+        ? "Navigateur : saisir du texte"
+        : `Navigateur : saisir dans « ${element} »`;
+    case "snapshot":
+      return "Navigateur : lire la page";
+    case "screenshot":
+      return "Navigateur : capturer la page";
+  }
+}
+
 /** Titre complet (une ligne), avant coupe à `MAX_PERMISSION_TITLE_LENGTH`. */
 export function fullPermissionTitle(tool: string, input: Record<string, unknown>): string {
+  const browser = browserTitle(tool, input);
+  if (browser !== undefined) return browser;
   const line = (key: string): string => singleLine(str(input, key));
   const file = line("file_path") || line("notebook_path") || line("path");
   if (tool === "Bash" && line("command")) return `Exécuter : ${line("command")}`;
@@ -117,6 +156,11 @@ export function permissionDetail(
       value: `${prefix}${DESCRIPTION_LABEL}${desc.value}`,
       truncated: cmd.truncated || desc.truncated,
     };
+  }
+  // Navigateur : la raison du bridge (URL affichable comprise), jamais l'URL brute de l'entrée.
+  if (parseBrowserToolName(tool) !== undefined) {
+    const reason = neutralizeText(typeof decisionReason === "string" ? decisionReason : "", true);
+    return reason === "" ? undefined : truncate(reason);
   }
   const content = writtenContentOf(tool, input);
   if (content !== null) {

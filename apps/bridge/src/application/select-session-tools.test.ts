@@ -91,14 +91,34 @@ describe("SelectSessionTools", () => {
     expect(h.credentials.get(credentialKey("slack", "autre"))).toBeUndefined();
   });
 
-  it("outil invalide ou navigateur : listé comme indisponible, jamais chargé", () => {
+  it("outil invalide ou navigateur introuvable : listé comme indisponible, jamais chargé", () => {
     const h = createToolHarness();
-    const { loaded, unavailable } = h.core.selectSessionTools.execute([
+    const { loaded, unavailable, browser } = h.core.selectSessionTools.execute([
       stdioRef({ command: "npx a;b" }),
       { kind: "browser", id: "browser", name: "N" },
     ]);
     expect(loaded).toEqual([]);
-    expect(unavailable.map((r) => r.status)).toEqual(["invalid", "unsupported"]);
+    expect(browser).toBeUndefined();
+    expect(unavailable.map((r) => r.status)).toEqual(["invalid", "unlinked"]);
+  });
+
+  it("navigateur utilisable : sélectionné avec son exécutable, sans être un outil chargé", () => {
+    const h = createToolHarness();
+    h.locator.executable = "/usr/bin/chromium";
+    const { loaded, unavailable, browser } = h.core.selectSessionTools.execute([
+      { kind: "browser", id: "browser", name: "N" },
+    ]);
+    expect(browser).toEqual({ executable: "/usr/bin/chromium" });
+    expect(loaded).toEqual([]);
+    expect(unavailable).toEqual([]);
+  });
+
+  it("aucune empreinte ni accord local pour le navigateur : aucune invite, aucune écriture", () => {
+    const h = createToolHarness();
+    h.locator.executable = "/usr/bin/chromium";
+    h.core.selectSessionTools.execute([{ kind: "browser", id: "browser", name: "N" }]);
+    expect(h.consent.asked).toHaveLength(0);
+    expect(h.registry.approvals.size).toBe(0);
   });
 
   it("identifiant en double : le second est refusé (même nom de serveur MCP)", () => {

@@ -16,6 +16,11 @@ export interface LoadedTool {
 export interface ToolSelection {
   loaded: LoadedTool[];
   unavailable: ToolLinkReport[];
+  /**
+   * Navigateur utilisable (#120) : outil `browser` relié. Ce n'est pas un outil chargé (aucun
+   * serveur externe) : le serveur MCP du navigateur est celui du bridge.
+   */
+  browser?: { executable: string };
 }
 
 /**
@@ -41,6 +46,11 @@ export class SelectSessionTools {
       }
       seen.add(ref.id);
       const inspection = this.inspector.inspect(ref);
+      if (inspection.outcome === "browser") {
+        const browser =
+          inspection.executable === undefined ? undefined : { executable: inspection.executable };
+        return { report: inspection.report, loaded: undefined, browser };
+      }
       if (inspection.outcome === "unusable" || inspection.report.status !== "linked") {
         return { report: inspection.report, loaded: undefined };
       }
@@ -73,6 +83,11 @@ export class SelectSessionTools {
       return { report: inspection.report, loaded: { id: tool.id, key, launch } };
     });
     const { loaded, unavailable } = partitionByLink(items);
-    return { loaded: loaded.map((item) => item.loaded!), unavailable };
+    const browser = loaded.find((item) => "browser" in item && item.browser)?.browser;
+    return {
+      loaded: loaded.flatMap((item) => (item.loaded ? [item.loaded] : [])),
+      unavailable,
+      ...(browser ? { browser } : {}),
+    };
   }
 }

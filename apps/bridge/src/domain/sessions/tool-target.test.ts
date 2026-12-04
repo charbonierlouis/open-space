@@ -25,3 +25,18 @@ describe("shortenSummary", () => {
     expect(shortenSummary("  ok ")).toBe("ok");
   });
 });
+
+describe("summarizeToolInput : outils du navigateur (S8)", () => {
+  it("l'URL passe par l'URL affichable : ni identifiants, ni secret, ni fragment", () => {
+    expect(
+      summarizeToolInput(
+        { url: "https://u:pw@example.com/p?token=abc&q=1#frag" },
+        "mcp__open_space_browser__navigate",
+      ),
+    ).toBe("https://example.com/p?token=•••&q=1");
+  });
+
+  it("les autres outils gardent l'URL telle quelle", () => {
+    expect(summarizeToolInput({ url: "https://x" }, "WebFetch")).toBe("https://x");
+  });
+});

@@ -120,6 +120,11 @@ check "@open-space/web#build" NEXT_PUBLIC_BRIDGE_PORT NEXT_PUBLIC_CLERK_PUBLISHA
 # obtenu sans base est rejoué et les tests Postgres sont sautés en silence).
 check "@open-space/web#test" TEST_DATABASE_URL
 in_hash "@open-space/web#test" TEST_DATABASE_URL
+# Essai Chromium du bridge (#120) : l'exécutable et le réglage du bac à sable doivent atteindre les
+# tests, et faire partie de la clé de cache (sinon un résultat « essai ignoré » est rejoué).
+check "open-space-bridge#test" OPEN_SPACE_BROWSER_EXECUTABLE OPEN_SPACE_BROWSER_NO_SANDBOX
+in_hash "open-space-bridge#test" OPEN_SPACE_BROWSER_EXECUTABLE
+in_hash "open-space-bridge#test" OPEN_SPACE_BROWSER_NO_SANDBOX
 # Les identifiants Claude ne concernent que le bridge : jamais transmis au serveur web.
 absent "@open-space/web#dev" ANTHROPIC_API_KEY
 absent "@open-space/web#dev" CLAUDE_CODE_OAUTH_TOKEN

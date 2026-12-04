@@ -18,9 +18,10 @@ describe("toolsCheckKey : empreinte stable du catalogue à vérifier", () => {
     expect(toolsCheckKey([{ ...docs, url: "https://autre.example.com/mcp" }])).not.toBe(base);
   });
 
-  it("ignore le navigateur (jamais vérifié) et l'ordre", () => {
+  it("tient compte du navigateur (#120) mais pas de l'ordre", () => {
     const browser = toolFixture({ id: "nav", kind: "browser", name: "Nav" });
-    expect(toolsCheckKey([docs, browser])).toBe(toolsCheckKey([docs]));
+    expect(toolsCheckKey([docs, browser])).not.toBe(toolsCheckKey([docs]));
+    expect(toolsCheckKey([docs, browser])).toBe(toolsCheckKey([browser, docs]));
     expect(toolsCheckKey([docs, wiki])).toBe(toolsCheckKey([wiki, docs]));
   });
 });

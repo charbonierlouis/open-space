@@ -4,6 +4,7 @@ import type { AgentSession } from "../domain/sessions/agent-session";
 import type { FinishedTaskLog } from "../domain/sessions/finished-task-log";
 import type { SessionPool } from "../domain/sessions/session-pool";
 import { activityChanged } from "../domain/sessions/events";
+import type { BrowserSessions } from "./browser-sessions";
 import type { PendingPermissionDesk } from "./pending-permission-desk";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 
@@ -17,6 +18,8 @@ export class FinishSession {
     private readonly desk: PendingPermissionDesk,
     private readonly publisher: DomainEventPublisher,
     private readonly log: FinishedTaskLog,
+    /** Navigateur piloté (#120) : fermé avec la session. */
+    private readonly browsers?: Pick<BrowserSessions, "end">,
   ) {}
 
   /** `false` si la session était déjà terminée (rien n'est publié). */
@@ -24,6 +27,8 @@ export class FinishSession {
     if (!this.pool.finish(session)) return false;
     // Les demandes en attente sont closes AVANT les événements de fin de tâche.
     this.desk.cancelAllFor(session);
+    // Navigateur de l'agent : contexte détruit, état `idle` annoncé.
+    this.browsers?.end(session);
     for (const event of events) {
       // Journal des fins : rejouées à une connexion tardive (`bridge.snapshot`).
       if (event.kind === "TaskCompleted" || event.kind === "TaskFailed") this.log.record(event);

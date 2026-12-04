@@ -1,5 +1,6 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
+import { describeBrowserInstall } from "../../domain/browser/install-prompt";
 import { describeLinkRequest, type LinkPrompt } from "../../domain/tools/link-prompt";
 import { TerminalLocalConsent } from "./terminal-local-consent";
 
@@ -42,6 +43,26 @@ function setup(
 }
 
 const signal = () => new AbortController().signal;
+
+describe("TerminalLocalConsent : question personnalisée (téléchargement du navigateur)", () => {
+  const download = () =>
+    describeBrowserInstall({
+      origin: "https://app.example",
+      directory: "/home/u/.open-space/browsers",
+    });
+
+  it("pose la question du domaine plutôt que « Relier cet outil ? »", async () => {
+    const { consent, output } = setup(["non"]);
+    await consent.ask(download(), signal());
+    expect(output()).toContain("Télécharger Chromium");
+    expect(output()).not.toContain("Relier cet outil");
+  });
+
+  it("accord sans saisie secrète, refus par défaut", async () => {
+    expect(await setup(["oui"]).consent.ask(download(), signal())).toEqual({ approved: true });
+    expect(await setup([""]).consent.ask(download(), signal())).toEqual({ approved: false });
+  });
+});
 
 describe("TerminalLocalConsent", () => {
   it("n'est pas interactif sans terminal (flux qui ne sont pas des TTY)", () => {

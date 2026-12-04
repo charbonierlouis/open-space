@@ -1,4 +1,8 @@
-import { MAX_PERMISSION_MESSAGE_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
+import {
+  MAX_BROWSER_WATCHES_PER_CONNECTION,
+  MAX_PERMISSION_MESSAGE_LENGTH,
+  type BridgeEvent,
+} from "@open-space/shared/contracts";
 import type { AssignTask } from "../../application/assign-task";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { CheckTools } from "../../application/check-tools";
@@ -6,7 +10,10 @@ import type { InterruptAgent } from "../../application/interrupt-agent";
 import type { LinkTool } from "../../application/link-tool";
 import type { ListProjects } from "../../application/list-projects";
 import type { RespondToPermission } from "../../application/respond-to-permission";
-import type { ParseResult } from "./command-parser";
+import type { StopBrowser } from "../../application/stop-browser";
+import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-browser";
+import type { BrowserAction, ParseResult } from "./command-parser";
+import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
 
 export interface CommandDispatcherDeps {
@@ -17,12 +24,18 @@ export interface CommandDispatcherDeps {
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
   linkTool: Pick<LinkTool, "execute">;
   checkTools: Pick<CheckTools, "execute">;
+  /** Navigateur piloté (#120). */
+  watchBrowser: Pick<WatchBrowser, "execute">;
+  unwatchBrowser: Pick<UnwatchBrowser, "execute">;
+  stopBrowser: Pick<StopBrowser, "execute">;
 }
 
 /** Ce que l'on sait de la connexion qui envoie la commande. */
 export interface ConnectionContext {
   /** Origine de la page, déjà vérifiée à l'établissement de la connexion. */
   origin: string;
+  /** Identifiant de la connexion (spectateurs du navigateur : regarder vaut pour une connexion). */
+  connectionId: string;
 }
 
 /**
@@ -35,7 +48,7 @@ export class CommandDispatcher {
   dispatch(
     parsed: ParseResult,
     reply: (event: BridgeEvent) => void,
-    context: ConnectionContext = { origin: "origine inconnue" },
+    context: ConnectionContext = { origin: "origine inconnue", connectionId: "connexion inconnue" },
   ): void {
     if (!parsed.ok) {
       reply({
@@ -77,6 +90,9 @@ export class CommandDispatcher {
       case "checkTools":
         reply({ type: "tools.checked", tools: this.deps.checkTools.execute(command.tools) });
         return;
+      case "browser":
+        this.dispatchBrowser(command.action, command.agentId, reply, context);
+        return;
       case "respond": {
         // Raison de refus : texte libre non fiable transmis à l'agent, coupé (limite de transport).
         const message = command.message
@@ -92,6 +108,59 @@ export class CommandDispatcher {
         }
         return;
       }
+    }
+  }
+
+  /** Commandes du navigateur piloté (#120) : l'agent visé seulement, réponses à l'émetteur seul. */
+  private dispatchBrowser(
+    action: BrowserAction,
+    agentId: string,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext,
+  ): void {
+    switch (action) {
+      case "watch": {
+        // État puis journal : adressés à l'émetteur seul, jamais diffusés.
+        const result = this.deps.watchBrowser.execute(context.connectionId, agentId, (event) =>
+          reply(toBridgeEvent(event)),
+        );
+        if (result === "limit_reached") {
+          reply({
+            type: "error",
+            message: `browser.watch : au plus ${MAX_BROWSER_WATCHES_PER_CONNECTION} agents regardés par connexion`,
+            agentId,
+          });
+        }
+        return;
+      }
+      case "unwatch":
+        this.deps.unwatchBrowser.execute(context.connectionId, agentId);
+        return;
+      case "stop":
+        // Asynchrone (fermeture du processus) : l'état `stopped` est diffusé par les événements.
+        void this.deps.stopBrowser
+          .execute(agentId)
+          .then((stopped) => {
+            if (!stopped) {
+              reply({
+                type: "error",
+                message: "browser.stop : aucun navigateur pour cet agent",
+                agentId,
+              });
+            }
+          })
+          .catch(() => {
+            reply({ type: "error", message: "browser.stop : la fermeture a échoué", agentId });
+          });
+        return;
+      case "takeover":
+      case "resume":
+        reply({
+          type: "error",
+          message: `browser.${action} : prise de main bientôt disponible`,
+          agentId,
+        });
+        return;
     }
   }
 }

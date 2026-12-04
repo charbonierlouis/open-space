@@ -8,7 +8,10 @@ import {
 } from "@open-space/shared/contracts";
 import {
   ATTEMPT_ID_PATTERN,
+  BROWSER_DOMAIN_PATTERN,
   CEO_REQUEST_ID_PATTERN,
+  MAX_BROWSER_ALLOWED_DOMAINS,
+  MAX_BROWSER_DOMAIN_LENGTH,
   MODEL_ID_PATTERN,
   PAIRING_CODE_PATTERN,
   DEFAULT_STEP_KIND,
@@ -19,6 +22,7 @@ import {
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
+import type { BrowserPolicy } from "../../domain/browser/browser-policy";
 import type { CeoRequest, CeoTeamMember } from "../../domain/ceo/ceo-request";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
 import type { ToolRef } from "../../domain/tools/tool-ref";
@@ -37,7 +41,11 @@ export type ParsedCommand =
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string }
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
   | { kind: "linkTool"; tool: ToolRef }
-  | { kind: "checkTools"; tools: ToolRef[] };
+  | { kind: "checkTools"; tools: ToolRef[] }
+  /** Commande du navigateur piloté (#120) : l'agent visé seulement, aucune entrée clavier ou souris. */
+  | { kind: "browser"; action: BrowserAction; agentId: Id };
+
+export type BrowserAction = "watch" | "unwatch" | "stop" | "takeover" | "resume";
 
 export type ParseResult =
   | { ok: true; command: ParsedCommand }
@@ -54,6 +62,11 @@ function isNonEmptyString(value: unknown): value is string {
 
 function isAttemptId(value: unknown): value is string {
   return typeof value === "string" && ATTEMPT_ID_PATTERN.test(value);
+}
+
+/** Identifiant simple (lettres, chiffres, `_`, `-`, 64 au plus) : même motif que les tentatives. */
+function isIdentifier(value: unknown): value is string {
+  return isAttemptId(value);
 }
 
 function isCommandType(value: unknown): value is AppCommandType {
@@ -97,6 +110,43 @@ function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec
     toolApproval,
     workingDirectory,
   };
+}
+
+/**
+ * Politique du navigateur de `task.assign` : absente = `undefined` ; sinon objet dont la liste
+ * facultative `allowedDomains` respecte le motif, les bornes et l'absence de doublon.
+ */
+function parseBrowserPolicy(
+  value: unknown,
+): { ok: true; policy: BrowserPolicy | undefined } | { ok: false; message: string } {
+  if (value === undefined) return { ok: true, policy: undefined };
+  if (!isRecord(value)) return { ok: false, message: "browser : objet attendu" };
+  const { allowedDomains } = value;
+  if (allowedDomains === undefined) return { ok: true, policy: {} };
+  if (!Array.isArray(allowedDomains)) {
+    return { ok: false, message: "browser : allowedDomains doit être une liste" };
+  }
+  if (allowedDomains.length > MAX_BROWSER_ALLOWED_DOMAINS) {
+    return {
+      ok: false,
+      message: `browser : au plus ${MAX_BROWSER_ALLOWED_DOMAINS} domaines autorisés`,
+    };
+  }
+  const domains: string[] = [];
+  for (const domain of allowedDomains as unknown[]) {
+    if (
+      typeof domain !== "string" ||
+      domain.length > MAX_BROWSER_DOMAIN_LENGTH ||
+      !BROWSER_DOMAIN_PATTERN.test(domain)
+    ) {
+      return { ok: false, message: "browser : domaine autorisé invalide (nom d'hôte attendu)" };
+    }
+    domains.push(domain);
+  }
+  if (new Set(domains).size !== domains.length) {
+    return { ok: false, message: "browser : domaine autorisé en double" };
+  }
+  return { ok: true, policy: { allowedDomains: domains } };
 }
 
 function isStepKind(value: unknown): value is StepKind {
@@ -237,6 +287,11 @@ export function parseAppCommand(raw: string): ParseResult {
       if (isNonEmptyString(data.taskId) && tools && !tools.ok) {
         return { ok: false, error: `task.assign : ${tools.message}`, taskId: data.taskId };
       }
+      // Politique du navigateur : absente = sans restriction de domaine ; mal formée : refus.
+      const browser = parseBrowserPolicy(data.browser);
+      if (isNonEmptyString(data.taskId) && !browser.ok) {
+        return { ok: false, error: `task.assign : ${browser.message}`, taskId: data.taskId };
+      }
       if (
         !isNonEmptyString(data.taskId) ||
         !isAttemptId(data.attemptId) ||
@@ -259,6 +314,7 @@ export function parseAppCommand(raw: string): ParseResult {
             spec,
             stepKind: isStepKind(data.stepKind) ? data.stepKind : DEFAULT_STEP_KIND,
             ...(tools?.ok ? { tools: tools.tools } : {}),
+            ...(browser.ok && browser.policy ? { browser: browser.policy } : {}),
           },
         },
       };
@@ -277,6 +333,17 @@ export function parseAppCommand(raw: string): ParseResult {
       const tools = parseToolRefs(data.tools);
       if (!tools.ok) return { ok: false, error: `tools.check : ${tools.message}` };
       return { ok: true, command: { kind: "checkTools", tools: tools.tools } };
+    }
+    case "browser.watch":
+    case "browser.unwatch":
+    case "browser.stop":
+    case "browser.takeover":
+    case "browser.resume": {
+      if (!isIdentifier(data.agentId)) {
+        return { ok: false, error: `${data.type} : agentId requis` };
+      }
+      const action = data.type.slice("browser.".length) as BrowserAction;
+      return { ok: true, command: { kind: "browser", action, agentId: data.agentId } };
     }
     case "permission.response":
       if (!isNonEmptyString(data.requestId) || typeof data.allow !== "boolean") {

@@ -115,16 +115,17 @@ contrats) : le cœur importe `@open-space/shared/domain`.
 
 ## Bounded contexts
 
-| Contexte                    | Responsabilité                                                                                                                                                                                                                                      | Où                                  |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| **Sessions d'agents**       | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation                                                                                                               | bridge (cœur), web (affichage)      |
-| **Permissions**             | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande                                                                                                                         | bridge (cœur), web (modale à venir) |
-| **Espace de travail**       | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                                                                                                                                           | bridge                              |
-| **Liaison des outils**      | Relier sur l'ordinateur les outils d'un agent (connecteurs MCP, plugins) : validation locale des références, empreinte, autorisation locale, coffre des identifiants, outils chargés dans une session — section « Outils dans les sessions (#117) » | bridge (cœur), web (état affiché)   |
-| **Connexion app ↔ bridge**  | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                                                                                                                                          | bridge et web                       |
-| **Organisation**            | Bureaux, agents, tâches et workflows côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — sections « Organisation (#5) » et « Workflows (#71) »                                                                        | web (`features/organisation`)       |
-| **Scène du bureau**         | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                                                                                                                                      | web (`features/office-scene`)       |
-| **Sessions d'agents (web)** | Travail en direct vu du navigateur : activité de chaque agent, demandes d'autorisation en attente, réponse et interruption — section « Travail en direct (#56) »                                                                                    | web (`features/agent-sessions`)     |
+| Contexte                    | Responsabilité                                                                                                                                                                                                                                                      | Où                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| **Sessions d'agents**       | Exécuter une tâche par un agent : une session par agent, capacité, cycle de vie (démarrée → terminée/échouée), activité, consommation                                                                                                                               | bridge (cœur), web (affichage)                                |
+| **Permissions**             | Décider du sort d'un appel d'outil (confinement, outils interactifs, auto-approbation, demande), cycle de vie d'une demande                                                                                                                                         | bridge (cœur), web (modale à venir)                           |
+| **Espace de travail**       | Racine autorisée, dossier de travail d'une tâche, confinement des chemins, fichiers auto-exécutés, `.git`                                                                                                                                                           | bridge                                                        |
+| **Liaison des outils**      | Relier sur l'ordinateur les outils d'un agent (connecteurs MCP, plugins) : validation locale des références, empreinte, autorisation locale, coffre des identifiants, outils chargés dans une session — section « Outils dans les sessions (#117) »                 | bridge (cœur), web (état affiché)                             |
+| **Navigateur piloté**       | Navigateur local piloté par un agent : session de navigation (lancement, contexte isolé, arrêt, prise de main), classification des actions sensibles, journal des actions, flux d'images vers les spectateurs — section « Navigateur piloté par les agents (#120) » | bridge (`domain/browser/`), vocabulaire dans le shared kernel |
+| **Connexion app ↔ bridge**  | Appairage (token), poignée de main, version du protocole, `Origin`, battement, reconnexion                                                                                                                                                                          | bridge et web                                                 |
+| **Organisation**            | Bureaux, agents, tâches et workflows côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — sections « Organisation (#5) » et « Workflows (#71) »                                                                                        | web (`features/organisation`)                                 |
+| **Scène du bureau**         | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                                                                                                                                                      | web (`features/office-scene`)                                 |
+| **Sessions d'agents (web)** | Travail en direct vu du navigateur : activité de chaque agent, demandes d'autorisation en attente, réponse et interruption — section « Travail en direct (#56) »                                                                                                    | web (`features/agent-sessions`)                               |
 
 Les contextes communiquent par des **événements de domaine** à l'intérieur d'une app, et par le
 **protocole** (contrats) entre apps.
@@ -162,6 +163,14 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Autorisation locale              | `LocalConsent`, `ToolApprovalRegistry`                                                                                | Liaison des outils | Accord donné SUR L'ORDINATEUR (terminal du bridge), jamais depuis la page web, pour une empreinte exacte ; liste d'autorisation dans `~/.open-space/`                                                                                                                                                                                                                                                                                                                                                                                 |
 | Liaison / état de liaison        | `tool.link`, `ToolLinkStatus`, `ToolLinkReport`                                                                       | Liaison des outils | Ce qu'un outil est sur cet ordinateur (`linked`, `unlinked`, `changed`, `awaiting_local_approval`, `expired`, `unreachable`, `invalid`, `unsupported`). Le navigateur ne peut que demander une liaison                                                                                                                                                                                                                                                                                                                                |
 | Identifiant local / coffre       | `Credential`, `CredentialStore`                                                                                       | Liaison des outils | Clé d'accès (en-tête d'un connecteur distant) ou variables d'environnement secrètes (commande locale), saisies dans le terminal du bridge, rangées par empreinte ; jamais dans le protocole, les journaux ni les messages d'erreur                                                                                                                                                                                                                                                                                                    |
+| Session de navigation            | `BrowserSession`, `BrowserSessionState`, `browser.state`                                                              | Navigateur piloté  | Navigateur d'un agent pendant une tâche : lancé à la première utilisation, contexte isolé sans profil, détruit à la fin de la session ; `idle`, `starting`, `active`, `taken_over`, `stopped`                                                                                                                                                                                                                                                                                                                                         |
+| Action sensible                  | `BrowserSensitiveReason`, `classifyBrowserAction`                                                                     | Navigateur piloté  | Action du navigateur soumise à l'accord de l'utilisateur (envoi de formulaire, paiement ou commande, téléchargement, domaine hors liste) ou refusée (mot de passe, URL bloquée, envoi de fichier)                                                                                                                                                                                                                                                                                                                                     |
+| Journal des actions              | `BrowserActionEntry`, `browser.action`                                                                                | Navigateur piloté  | Une entrée par action de l'agent : sorte, cible lisible, URL affichable, issue ; jamais la valeur saisie (seulement sa longueur)                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Spectateur / regarder            | `browser.watch`, `browser.unwatch`                                                                                    | Navigateur piloté  | Connexion qui affiche la vue en direct d'un agent ; les images ne sont capturées et envoyées que s'il y en a au moins un, et à eux seuls                                                                                                                                                                                                                                                                                                                                                                                              |
+| Prendre la main / rendre la main | `browser.takeover`, `browser.resume`                                                                                  | Navigateur piloté  | L'utilisateur reprend le navigateur dans une fenêtre visible sur l'ordinateur, l'agent attend ; il reprend quand l'utilisateur rend la main                                                                                                                                                                                                                                                                                                                                                                                           |
+| Arrêter (le navigateur)          | `browser.stop`                                                                                                        | Navigateur piloté  | Ferme immédiatement le navigateur de l'agent et interrompt l'action en cours ; la tâche continue sans navigateur                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Domaines autorisés               | `BrowserPolicy.allowedDomains`, `BROWSER_DOMAIN_PATTERN`                                                              | Navigateur piloté  | Liste facultative, par agent, des domaines où l'agent navigue sans demander ; une entrée couvre ses sous-domaines                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| URL affichable                   | `displayableUrl`                                                                                                      | Navigateur piloté  | URL sans identifiants ni fragment, valeurs des paramètres nommés comme un secret masquées, bornée : seule forme d'URL émise par le bridge                                                                                                                                                                                                                                                                                                                                                                                             |
 | Outils effectifs                 | `effectiveTools`, `GetEffectiveTools`, `TaskAssignment.tools`                                                         | Organisation       | Entreprise ∩ bureau ∩ agent, pour un agent (aucun pour le CEO) ; ajoutés à chaque affectation envoyée au navigateur, qui les utilisera pour démarrer la session (hors `task.assign`, voir #117)                                                                                                                                                                                                                                                                                                                                       |
 | Utilisateur courant              | `CurrentUser`, `CurrentUserProvider`                                                                                  | Organisation       | Port d'identité (`{ userId }` ou `null`) ; Clerk en production, faux en test ; jamais importé par le domaine ni l'application                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Poste                            | `Workstation`                                                                                                         | Scène du bureau    | Bureau, chaise et écran d'un agent dans la scène ; un poste par place (`Office.seats`), borné à 3–6                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -2889,6 +2898,177 @@ réponse est abandonnée après 120 s (`unlinked`, « délai dépassé : relance
 tapée d'avance (300 ms après l'affichage) est ignorée.
 
 **Versions** : `PROTOCOL_VERSION` 8 (un bridge v7 ignorerait `tools` sans erreur : refusé proprement).
+
+### Navigateur piloté par les agents (#120)
+
+Partie bridge de #119 (option B : navigateur géré par le bridge). Vue web : #121.
+
+**Bounded context** : « Navigateur piloté », côté bridge (`apps/bridge/src/domain/browser/`). Le
+vocabulaire partagé avec le web (sortes d'actions, raisons de sensibilité, issues, états, nom du
+serveur MCP, règle des domaines autorisés) est dans le shared kernel (`shared/domain/browser.ts`),
+sans fonction ; la classification, la machine à états et le masquage des URL restent dans le domaine
+du bridge.
+
+**Protocole v9** :
+
+- Événements : `browser.frame` (JPEG base64, dimensions, URL affichable, `seq`, aux **seules**
+  connexions qui regardent), `browser.action` (journal, diffusé, rejoué à qui commence à regarder),
+  `browser.state` (diffusé, et renvoyé à l'émetteur de `browser.watch`).
+- Commandes : `browser.watch` / `browser.unwatch`, `browser.stop`, `browser.takeover`,
+  `browser.resume` (toutes `{ agentId }` seulement : aucune entrée clavier ou souris ne transite).
+- `task.assign.browser?: BrowserPolicy` (`allowedDomains` facultatif).
+- Bornes : image ≤ `MAX_BROWSER_FRAME_DATA_LENGTH` (256 Kio de base64), 1280 × 800, ≤ 8 images/s
+  par connexion, images sautées si la connexion prend du retard (`bufferedAmount`), jamais mises en
+  file ; URL ≤ 2 048, cible ≤ 120, message ≤ 200 ; 4 agents regardés au plus par connexion ; 50
+  entrées de journal rejouées.
+- Les événements `browser.*` ne sont **jamais relayés au serveur** (`POST /api/bridge-events` ne
+  relaie que `task.*`) : les images et les URL ne quittent pas la connexion locale.
+
+**Activation** : l'outil `browser` (`BROWSER_TOOL_ID`) des outils effectifs. Pas d'empreinte ni
+d'accord local pour l'utiliser : le serveur MCP du navigateur est le code du bridge (aucun programme
+tiers, aucun secret), le contexte est isolé et chaque action sensible est soumise à l'utilisateur ;
+une page compromise ne gagne rien de plus qu'avec `allowedTools`. État de liaison : `linked` si un
+navigateur est utilisable (exécutable configuré `OPEN_SPACE_BROWSER_EXECUTABLE`, Chrome ou Edge
+installé, Chromium déjà téléchargé dans `~/.open-space/browsers`), sinon `unlinked` avec message ;
+`tool.link` affiche alors **dans le terminal** la demande de téléchargement de Chromium (≈ 150 Mo),
+comme une liaison #117 (refus par défaut) ; échec du téléchargement ou du lancement : `unreachable`.
+`tools.check` se contente de tester la présence des exécutables (aucun lancement). `unsupported`
+reste pour les sortes futures.
+
+**Outils de l'agent** : serveur MCP en processus `open_space_browser` (`createSdkMcpServer`), chargé
+seulement si l'outil `browser` est demandé et `linked` : `navigate`, `click`, `type`, `snapshot`,
+`screenshot` (noms complets `mcp__open_space_browser__<outil>`). Le `_` du nom rend toute collision
+impossible avec un connecteur (`TOOL_ID_PATTERN`) ; préfixe disjoint du serveur de verdict
+`open_space`. `snapshot` : `page.ariaSnapshot({ mode: "ai" })` (références `[ref=eN]`), coupé à une
+taille bornée ; `click` / `type` visent une référence (`page.getByRef`). Le contenu des pages est de
+la **donnée**, jamais des instructions (rappel du socle #92 dans la description des outils).
+
+**Permissions** : les outils du navigateur se gardent eux-mêmes. Côté SDK ils sont auto-approuvés
+(comme l'outil de verdict) ; leur gestionnaire applique la politique du domaine **au moment
+d'agir**, avec les faits de l'élément visé (`inspect` : balise, type de champ, `autocomplete`,
+formulaire, `download`, rôle et nom accessible) :
+
+- non sensible : exécutée ;
+- `form_submit`, `purchase`, `download`, `domain_not_allowed` : demande d'accord par le
+  `PendingPermissionDesk` existant (`permission.request`, `tool` = nom complet de l'outil, `title`
+  lisible, `detail` = URL affichable et raison, `input` = entrée de l'outil), avec une entrée de
+  journal `awaiting_permission` portant le `requestId` ; après accord, les faits sont revérifiés
+  (la page a pu changer pendant l'attente) : s'ils diffèrent, refus ;
+- `password_field`, `blocked_url`, `file_upload` : refus sans demande, le résultat d'outil dit à
+  l'agent de demander à l'utilisateur de prendre la main.
+
+Le format de `permission.request` suffit (aucun champ ajouté) : le web rattache la demande à la vue
+en direct par le préfixe `BROWSER_AGENT_TOOL_PREFIX` ou par le `requestId` du journal.
+`toolUseId` : celui du SDK quand le bridge peut le corréler (crochet `PreToolUse`), sinon un
+identifiant généré (le contrat ne le garantit déjà pas). Filets : téléchargements refusés par défaut
+(`acceptDownloads: false`), sélecteur de fichier ignoré, navigation de premier niveau vers un domaine
+hors liste interceptée (`route`) et refusée (l'agent doit passer par `navigate`, qui demande).
+Limite assumée : un formulaire envoyé par script depuis un bouton ordinaire n'est pas reconnu comme
+`form_submit` ; le mot-clé de paiement (`purchase`) et la liste de domaines restent des filets.
+
+**Session de navigation** : un processus de navigateur par session d'agent (`chromium.launch`,
+profil temporaire supprimé à la fermeture, `browser.newContext()` sans état, fenêtre 1280 × 800,
+aucune permission accordée), lancé à la première utilisation, fermé à la fin de la session
+(`FinishSession`) et par `agent.interrupt`. « Arrêter » ferme le processus (l'action en cours échoue
+aussitôt, `stopped`), annule les demandes du navigateur en attente, et l'état reste `stopped`
+jusqu'à la fin de la tâche (l'agent ne peut pas le relancer).
+
+**Flux d'images** : `page.screencast.start({ onFrame, quality: 60, fps: 8, size })` de
+`playwright-core` (CDP `Page.startScreencast` et accusés de réception gérés par Playwright),
+démarré au premier spectateur de l'agent, arrêté au dernier ; les images sont envoyées aux seules
+connexions spectatrices (registre connexion → agents dans `interface/ws`, une connexion fermée cesse
+de regarder).
+
+**Prise de main v1** : `storageState()` et URL courante du contexte invisible → lancement d'un
+navigateur **visible** avec cet état → fermeture de l'invisible. L'agent attend (ses appels d'outils
+du navigateur sont suspendus, au plus 10 min par appel, puis un résultat lui dit que l'utilisateur a
+encore la main). Sur `browser.resume`, l'agent reprend **dans la fenêtre visible** (pas de second
+transfert : rien de ce que l'utilisateur a fait n'est perdu) ; fermer la fenêtre vaut « Arrêter ».
+Perdus au transfert : `sessionStorage`, historique, saisie non envoyée (limite documentée). v2 :
+transmettre clavier et souris depuis la vue web (CDP `Input.dispatch*`), hors #120.
+
+**Ports (bridge, `application/ports/`)** : `BrowserDriver` (lancer un navigateur visible ou non,
+avec un état de stockage et une URL ; page : `navigate`, `inspect`, `click`, `type`, `snapshot`,
+`screenshot`, `startFrames`, `exportState`, `close`), `BrowserLocator` (exécutable utilisable, sans
+effet de bord), `BrowserInstaller` (téléchargement de Chromium après `LocalConsent`, sans shell),
+`BrowserAudience` (connexions spectatrices d'un agent). Adapters : `infrastructure/browser/`
+(`playwright-core`, dépendance runtime du **bridge seulement**), `infrastructure/claude-sdk/
+browser-server.ts` (outils MCP), `interface/ws` (commandes `browser.*`, envoi ciblé des images).
+
+**SDK** : `createSdkMcpServer({ name, tools, timeout })` et `tool(name, description, schéma zod,
+gestionnaire, { annotations })` ; le gestionnaire ne reçoit pas l'identifiant d'appel (`extra`
+opaque), d'où la corrélation par le crochet. `timeout` du serveur supérieur à
+`PERMISSION_TIMEOUT_MS` et à l'attente de prise de main.
+
+**Application de bureau (#78)** : réutiliser le Chromium d'Electron n'est pas possible tel quel avec
+`chromium.launch` (Electron n'est pas un navigateur autonome) ; à étudier dans #78 (CDP sur une
+`BrowserWindow` hors écran).
+
+**Version** : `PROTOCOL_VERSION` 9 (un bridge v8 répondrait `unsupported` pour le navigateur et
+`error` aux commandes `browser.*` : refusé proprement).
+
+#### Réalisation de la partie bridge « A » (#120) et écarts avec la conception
+
+Livré : commandes `browser.watch|unwatch|stop` et validation de `task.assign.browser`, domaine
+`domain/browser/`, cas d'usage `RunBrowserTool` / `WatchBrowser` / `UnwatchBrowser` / `StopBrowser`
+(`application/browser-sessions.ts` porte les sessions : une par agent, lancement partagé entre appels
+concurrents, fermeture à `FinishSession` et à `agent.interrupt`), liaison de l'outil, serveur MCP
+`open_space_browser`, adaptateur `playwright-core`, événements `browser.action` / `browser.state`,
+ligne de journal neutralisée. **Pas encore livré** : le flux d'images (`browser.frame`) et la prise
+de main : `browser.takeover` et `browser.resume` répondent `error` « bientôt disponible », donc
+`BrowserAudience` ne sert qu'à décider qui reçoit les événements de session.
+
+Écarts et précisions :
+
+- **Faits de l'élément** : relevés par un script exécuté dans la page, passé à Playwright sous forme
+  de **vraie fonction** (`new Function`, `element-facts-script.ts`) : une chaîne passée à `evaluate`
+  est une expression qui n'est pas appelée avec l'élément, et une fonction transpilée par tsx ou
+  tsup reçoit des aides (`__name`) absentes de la page.
+- **Filet de navigation** : posé (`context.route`) et attendu **avant** l'ouverture de la page ;
+  seules les navigations du cadre principal sont jugées (une fenêtre surgissante sans cadre encore
+  créé est jugée comme cadre principal, puis fermée). Le gestionnaire ne lève jamais (une exception
+  sortirait du processus). Les redirections sont suivies **à la main** (`route.fetch({ maxRedirects:
+0 })`) : chaque destination hors liste est refusée avant d'atteindre le serveur. Toute navigation
+  non GET est refusée sauf accord ponctuel (`allowNextSubmission`, consommé une fois ou à la fin de
+  l'action) : un script qui soumet un formulaire n'échappe plus à la demande d'accord ; la réponse
+  est un 204 (la page reste en place). `page.url()` est revérifiée après chaque action. Une
+  navigation vers un domaine hors liste bloquée laisse la page d'erreur de Chromium
+  (`ERR_BLOCKED_BY_CLIENT`) ; l'agent en est averti par un avis (`takeNotices`), comme d'un
+  téléchargement annulé.
+- **Réseau local** : boucle locale, RFC 1918, lien-local, ULA, `localhost`, `.local` sont
+  `domain_not_allowed` même sans liste (règle du domaine `isLocalNetworkHost`), sauf entrée explicite.
+- **Mots de passe** : refus par type, `autocomplete` ou indice (`name`, `id`, `placeholder`, nom
+  accessible) ; le type est revérifié après `focus()` et avant `fill` ; le `snapshot` remplace par
+  `•••` la valeur de ces champs (iframes comprises).
+- **Demande d'accord** : l'élément **observé** (`describeElement`), l'action et la méthode du
+  formulaire sont affichés (titre et raison) ; ils entrent dans `sameFacts` (revérification après accord).
+  `toolUseId` = `browser-<agent>-<tâche>-act-N` : écart avec la conception (corrélation avec le
+  `tool_use` du SDK via PreToolUse), le serveur MCP ne recevant pas l'identifiant du bloc ; unique
+  entre agents, non corrélé.
+- **`allowNavigationTo`** : approuve l'hôte exact **pour la session** du navigateur (même portée que
+  `navigate`), pas pour une seule navigation.
+- **Santé** : un lancement raté est mémorisé dans `ToolHealth` (`unreachable`, `tools.check` et
+  `tool.status`) jusqu'au prochain lancement réussi ; un navigateur qui disparaît (processus tué)
+  repasse en `idle` et se relance à l'action suivante.
+- **Limite connue (S2)** : les faits de l'élément sont lus dans la page ; une page qui redéfinit des
+  accesseurs du DOM (`type`, `href`, `form`…) peut les falsifier. Le contrôle de `page.url()`, le
+  filet réseau et la revérification des faits limitent l'effet mais ne l'excluent pas.
+- **Saisie** : `fill`, puis `Enter` si `submit` ; `typedLength` n'est inscrit au journal qu'après une
+  saisie réussie, jamais la valeur.
+- **Refus** (`password_field`, `blocked_url`, `file_upload`) : entrée de journal `refused` ; les
+  demandes (`form_submit`, `purchase`, `download`, `domain_not_allowed`) produisent deux entrées de
+  même `actionId` (`awaiting_permission` avec `requestId`, puis l'issue).
+- **Bornes** : `snapshot` coupé à 30 000 caractères ; capture d'écran JPEG (qualité 60) refusée
+  au-delà de 1 500 000 caractères de base64.
+- **Lancement** : bac à sable de Chromium actif sauf si le bridge tourne en root (conteneurs) ou si
+  `OPEN_SPACE_BROWSER_NO_SANDBOX=1` ;
+  les pages ouvertes par la page (`window.open`) sont fermées, les boîtes de dialogue refusées.
+- **Test avec un vrai Chromium** : `playwright-browser-driver.integration.test.ts`, ignoré sans
+  `OPEN_SPACE_BROWSER_EXECUTABLE` ; la CI le lance avec `/usr/bin/google-chrome` et
+  `OPEN_SPACE_BROWSER_NO_SANDBOX=1` (déclarées dans `turbo.json`, tâche `test`, mode strict ;
+  `scripts/check-turbo-env.sh` les vérifie).
+- **Web** : l'outil `browser` fait partie des outils vérifiés par `tools.check` ; la rangée
+  « Navigateur » affiche l'état de liaison et le bouton « Relier » comme les autres outils.
 
 ### Découpage
 

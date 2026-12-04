@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ToolLinkReport } from "../../domain/tools/link-status";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 import { CommandDispatcher } from "./command-dispatcher";
+import { inertBrowserDeps } from "./testing/browser-deps";
 
 const TOOL: ToolRef = { kind: "plugin", id: "p", name: "P", path: "a" };
 
@@ -12,6 +13,7 @@ function setup() {
   const reports: ToolLinkReport[] = [{ toolId: "p", status: "unlinked" }];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
+    ...inertBrowserDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },
@@ -34,7 +36,7 @@ describe("CommandDispatcher — outils (#117)", () => {
     dispatcher.dispatch(
       { ok: true, command: { kind: "linkTool", tool: TOOL } },
       (e) => replies.push(e),
-      { origin: "https://app.example" },
+      { origin: "https://app.example", connectionId: "c1" },
     );
     expect(linked).toEqual([[TOOL, "https://app.example"]]);
     expect(replies).toEqual([]);
@@ -45,7 +47,7 @@ describe("CommandDispatcher — outils (#117)", () => {
     dispatcher.dispatch(
       { ok: true, command: { kind: "checkTools", tools: [TOOL] } },
       (e) => replies.push(e),
-      { origin: "https://app.example" },
+      { origin: "https://app.example", connectionId: "c1" },
     );
     expect(checked).toEqual([[TOOL]]);
     expect(replies).toEqual([

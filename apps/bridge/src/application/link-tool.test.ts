@@ -20,12 +20,6 @@ describe("LinkTool — demande de liaison", () => {
     expect(h.consent.asked).toHaveLength(0);
   });
 
-  it("navigateur : unsupported, aucune invite", () => {
-    const h = createToolHarness();
-    h.core.linkTool.execute({ kind: "browser", id: "browser", name: "N" }, ORIGIN);
-    expect(statuses(h)).toEqual(["browser:unsupported"]);
-  });
-
   it("déjà reliée : linked, sans invite", () => {
     const h = createToolHarness();
     const inspection = h.core.inspector.inspect(stdioRef());

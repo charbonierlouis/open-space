@@ -1,10 +1,14 @@
 import {
   MAX_ACTIVITY_DETAIL_LENGTH,
+  MAX_BROWSER_ACTION_MESSAGE_LENGTH,
+  MAX_BROWSER_ACTION_TARGET_LENGTH,
+  MAX_BROWSER_URL_LENGTH,
   type BridgeEvent,
   type ToolLinkReport as BridgeToolLinkReport,
 } from "@open-space/shared/contracts";
 import type { DomainEvent } from "../../domain/events";
 import type { ToolLinkReport } from "../../domain/tools/link-status";
+import { neutralizeControlCharacters } from "../../domain/text/neutralize";
 import { permissionDetail, permissionTitleOf } from "./permission-text";
 import { truncate, truncateDeep } from "./truncate";
 
@@ -26,6 +30,10 @@ function toLinkReport(report: ToolLinkReport): BridgeToolLinkReport {
     ...(report.message === undefined ? {} : { message: report.message }),
   };
 }
+
+/** Texte venu de la page ou du navigateur : neutralisé puis coupé à la limite du protocole. */
+const safeText = (text: string, max: number): string =>
+  truncate(neutralizeControlCharacters(text), max).value;
 
 export function toBridgeEvent(event: DomainEvent): BridgeEvent {
   switch (event.kind) {
@@ -174,6 +182,42 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
       };
     case "ToolStatusChanged":
       return { type: "tool.status", ...toLinkReport(event.report) };
+    case "BrowserActionRecorded": {
+      // Champ par champ : rien d'autre que le journal (jamais une valeur saisie) n'atteint le protocole.
+      const { entry } = event;
+      return {
+        type: "browser.action",
+        agentId: event.agentId,
+        taskId: event.taskId,
+        actionId: entry.actionId,
+        kind: entry.kind,
+        ...(entry.target === undefined
+          ? {}
+          : { target: safeText(entry.target, MAX_BROWSER_ACTION_TARGET_LENGTH) }),
+        url: truncate(entry.url, MAX_BROWSER_URL_LENGTH).value,
+        outcome: entry.outcome,
+        ...(entry.sensitive === undefined ? {} : { sensitive: entry.sensitive }),
+        ...(entry.typedLength === undefined ? {} : { typedLength: entry.typedLength }),
+        ...(entry.requestId === undefined ? {} : { requestId: entry.requestId }),
+        ...(entry.message === undefined
+          ? {}
+          : { message: safeText(entry.message, MAX_BROWSER_ACTION_MESSAGE_LENGTH) }),
+        timestamp: entry.timestamp,
+      };
+    }
+    case "BrowserStateChanged":
+      return {
+        type: "browser.state",
+        agentId: event.agentId,
+        ...(event.taskId === undefined ? {} : { taskId: event.taskId }),
+        state: event.state,
+        ...(event.url === undefined
+          ? {}
+          : { url: truncate(event.url, MAX_BROWSER_URL_LENGTH).value }),
+        ...(event.message === undefined
+          ? {}
+          : { message: safeText(event.message, MAX_BROWSER_ACTION_MESSAGE_LENGTH) }),
+      };
     case "CeoThinking":
       return { type: "ceo.thinking", requestId: event.requestId, taskId: event.taskId };
     case "CeoDecided":

@@ -1,7 +1,10 @@
 import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import { createSessionCore, type SessionCore } from "../application/session-core";
+import type { BrowserDriver } from "../application/ports/browser-driver";
 import type { AssignTaskCommand } from "../application/assign-task";
-import { FakeAgentSessionLauncher } from "./fake-agent-session-launcher";
+import { FakeAgentSessionLauncher, type FakeLaunch } from "./fake-agent-session-launcher";
+import { FakeBrowserAudience, FakeBrowserDriver } from "./fake-browser-ports";
+import { FakeLogger } from "./fake-logger";
 import { FakeClock } from "./fake-clock";
 import { FakeIdGenerator } from "./fake-id-generator";
 import { InMemoryWorkspaceFileSystem } from "./in-memory-workspace-file-system";
@@ -10,7 +13,7 @@ import { RecordingEventPublisher } from "./recording-event-publisher";
 import { createToolHarness, type ToolHarness } from "./tool-harness";
 
 /** Cœur des sessions câblé sur des doubles en mémoire de tous les ports. */
-export interface SessionHarness {
+export interface SessionHarness<D extends BrowserDriver = FakeBrowserDriver> {
   core: SessionCore;
   launcher: FakeAgentSessionLauncher;
   publisher: RecordingEventPublisher;
@@ -19,17 +22,28 @@ export interface SessionHarness {
   fs: InMemoryWorkspaceFileSystem;
   /** Outils (liaison, coffre, consentement) câblés sur les mêmes fs et publieur. */
   tools: ToolHarness;
+  /** Navigateur piloté (#120) : pilote et registre des spectateurs en mémoire. */
+  driver: D;
+  audience: FakeBrowserAudience;
+  logger: FakeLogger;
 }
 
-export function createHarness(options: { maxConcurrentAgents?: number } = {}): SessionHarness {
+export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
+  options: { maxConcurrentAgents?: number; driver?: D } = {},
+): SessionHarness<D> {
   const launcher = new FakeAgentSessionLauncher();
   const publisher = new RecordingEventPublisher();
   const clock = new FakeClock(1_000);
   const scheduler = new ManualScheduler();
   const fs = new InMemoryWorkspaceFileSystem().addDir("/ws/projet").addDir("/ws/autre");
   const tools = createToolHarness({ fs, publisher });
+  const driver = (options.driver ?? new FakeBrowserDriver()) as D;
+  const audience = new FakeBrowserAudience();
+  const logger = new FakeLogger();
   const core = createSessionCore({
     tools: tools.core,
+    browser: { driver, audience },
+    logger,
     launcher,
     fs,
     clock,
@@ -40,7 +54,31 @@ export function createHarness(options: { maxConcurrentAgents?: number } = {}): S
     maxConcurrentAgents: options.maxConcurrentAgents ?? 3,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
-  return { core, launcher, publisher, clock, scheduler, fs, tools };
+  return { core, launcher, publisher, clock, scheduler, fs, tools, driver, audience, logger };
+}
+
+/** Référence de l'outil navigateur, telle que la reçoit `task.assign`. */
+export const BROWSER_REF = { kind: "browser", id: "browser", name: "Navigateur" } as const;
+
+/** Chemin de l'exécutable détecté dans les tests du navigateur. */
+export const BROWSER_EXECUTABLE = "/usr/bin/chromium";
+
+/**
+ * Démarre une tâche dont l'agent dispose du navigateur (outil `browser` relié : un exécutable est
+ * utilisable). `run` appelle un outil du navigateur comme le ferait le serveur MCP de la session.
+ */
+export function startBrowserTask(
+  h: SessionHarness<BrowserDriver>,
+  over: Parameters<typeof assignCommand>[0] = {},
+): {
+  launch: FakeLaunch;
+  run: (tool: string, input?: unknown) => ReturnType<FakeLaunch["callbacks"]["runBrowserTool"]>;
+} {
+  // Un exécutable déjà réglé par le test (essai avec un vrai navigateur) est conservé.
+  h.tools.locator.executable ??= BROWSER_EXECUTABLE;
+  h.core.assignTask.execute(assignCommand({ tools: [BROWSER_REF], ...over }));
+  const launch = h.launcher.launches.at(-1)!;
+  return { launch, run: (tool, input = {}) => launch.callbacks.runBrowserTool({ tool, input }) };
 }
 
 /** Commande d'affectation par défaut (agent `a1`, tâche `t1`, dossier `projet`). */

@@ -36,8 +36,15 @@
  *    `tools.check` → `tools.checked` ; événement `tool.status`. Ajouts purs, mais l'app v8 en dépend :
  *    un bridge v7 ignorerait `tools` (sessions sans connecteurs, sans erreur) et répondrait `error`
  *    aux demandes de liaison ; il est refusé proprement (`protocol_mismatch`).
+ *  - v9 (#120) : navigateur piloté par les agents. Événements `browser.frame` (aux seules connexions
+ *    qui regardent), `browser.action` (journal) et `browser.state` ; commandes `browser.watch`,
+ *    `browser.unwatch`, `browser.stop`, `browser.takeover`, `browser.resume` ;
+ *    `task.assign.browser` facultatif (liste de domaines autorisés). L'outil `browser` n'est plus
+ *    `unsupported`. Ajouts purs, mais l'app v9 en dépend : un bridge v8 répondrait `unsupported`
+ *    pour le navigateur et `error` aux commandes `browser.*` ; il est refusé proprement
+ *    (`protocol_mismatch`).
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

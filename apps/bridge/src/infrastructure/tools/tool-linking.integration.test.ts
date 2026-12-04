@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeBrowserInstaller, FakeBrowserLocator } from "../../testing/fake-browser-ports";
 import { createToolCore, type ToolCore } from "../../application/tool-core";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 import { FakeLocalConsent } from "../../testing/fake-tool-ports";
@@ -80,6 +81,8 @@ beforeEach(async () => {
       warn: () => {},
     }),
     consent,
+    locator: new FakeBrowserLocator(null),
+    installer: new FakeBrowserInstaller(new FakeBrowserLocator(null)),
     publisher,
     logger: new FakeLogger(),
     pluginsRoot,
@@ -108,6 +111,7 @@ function sdkOptions(request: Parameters<ClaudeAgentSessionLauncher["launch"]>[0]
       askPermission: async () => ({ behavior: "allow" }),
       recordVerdict: () => ({ accepted: true }),
       reportMcpServers: () => {},
+      runBrowserTool: async () => ({ ok: false, message: "" }),
     },
     new AbortController().signal,
   );
@@ -128,6 +132,7 @@ const request = (selection: ReturnType<ToolCore["selectSessionTools"]["execute"]
   cwd: root,
   tools: selection.loaded.map((tool) => tool.launch),
   unavailableTools: selection.unavailable,
+  browser: false,
 });
 
 /** Lance la config produite SANS shell et lit la réponse à `initialize`. */
