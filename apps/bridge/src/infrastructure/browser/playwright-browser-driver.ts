@@ -39,6 +39,15 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
     return this.open.size;
   }
 
+  /** Onglets actuellement ouverts, tous navigateurs confondus (suivi pour les essais). */
+  get openPages(): number {
+    let count = 0;
+    for (const browser of this.open) {
+      for (const context of browser.contexts()) count += context.pages().length;
+    }
+    return count;
+  }
+
   async launch(options: BrowserLaunchOptions): Promise<BrowserPage> {
     const browser = await chromium.launch({
       executablePath: options.executable,
