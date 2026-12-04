@@ -51,7 +51,9 @@ import type {
   TaskFailureReason,
   TaskRejectionReason,
   TaskUsage,
+  ToolLinkStatus,
 } from "../domain";
+import type { BROWSER_TOOL_ID } from "../domain";
 
 /**
  * Constantes de connexion (shared kernel, `domain/connection.ts`), réexportées pour que le contrat
@@ -154,6 +156,46 @@ export type AgentSessionConfig = Pick<
   Agent,
   "id" | "name" | "systemPrompt" | "allowedTools" | "toolApproval" | "model"
 >;
+
+/**
+ * Référence d'un outil transmise au bridge (#117) : la forme publiée d'un outil du catalogue de
+ * l'entreprise (`ToolRef` du web, #116), discriminée par `kind` puis par `transport`. Liste FERMÉE
+ * de champs, sans aucun secret : ni en-tête, ni variable d'environnement, ni jeton. Le bridge associe
+ * chaque référence à ce qu'il détient localement (autorisation, clé) par son EMPREINTE (sorte,
+ * transport, programme résolu et arguments, URL, chemin réel du plugin) : une référence modifiée
+ * n'hérite jamais de l'autorisation ni de la clé de l'ancienne (`changed`).
+ *
+ * Valeurs NON fiables côté bridge : il les revalide avec les règles partagées
+ * (`shared/domain/tools.ts`), puis ses règles locales ; une référence refusée vaut `invalid` et n'est
+ * jamais chargée.
+ *  - `id` : `TOOL_ID_PATTERN`, au plus `MAX_TOOL_ID_LENGTH` ; nom du serveur MCP dans la session
+ *    (outils `mcp__<id>__<outil>`) ; `BROWSER_TOOL_ID` réservé au navigateur.
+ *  - `name` : nom affiché, 1 à `MAX_TOOL_NAME_LENGTH` caractères, sans caractère de contrôle ; texte
+ *    non fiable, neutralisé par le bridge avant tout affichage dans le terminal.
+ *  - `command` (`stdio`) : programme nu (`STDIO_PROGRAM_PATTERN`) et arguments séparés par des espaces
+ *    (`COMMAND_ARGUMENT_SEPARATOR`), sans métacaractère de shell, guillemet, caractère de contrôle ni
+ *    secret visible, au plus `MAX_TOOL_COMMAND_LENGTH`.
+ *  - `url` (`http`, `sse`) : `https:` (ou `http:` vers `LOCAL_TOOL_HOSTS`), sans identifiants, sans
+ *    fragment, sans paramètre nommé comme un secret, au plus `MAX_TOOL_URL_LENGTH`.
+ *  - `path` (plugin) : relatif au dossier des plugins du bridge, sans segment `..`, au plus
+ *    `MAX_TOOL_PATH_LENGTH` ; le bridge exige que son chemin réel (liens suivis) reste dedans.
+ */
+export type SessionToolRef =
+  | { kind: "connector"; id: string; name: string; transport: "stdio"; command: string }
+  | { kind: "connector"; id: string; name: string; transport: "http" | "sse"; url: string }
+  | { kind: "plugin"; id: string; name: string; path: string }
+  | { kind: "browser"; id: typeof BROWSER_TOOL_ID; name: string };
+
+/**
+ * État de liaison d'un outil sur cet ordinateur (voir `ToolLinkStatus`). `message` : phrase du
+ * bridge, au plus `MAX_TOOL_LINK_MESSAGE_LENGTH` caractères, jamais un secret ni la sortie brute
+ * d'un serveur ; à afficher en texte brut.
+ */
+export interface ToolLinkReport {
+  toolId: string;
+  status: ToolLinkStatus;
+  message?: string;
+}
 
 /**
  * Codes de fermeture WebSocket (plage applicative 4000–4999) utilisés après `bridge.rejected`.
@@ -400,8 +442,20 @@ export type BridgeEvent =
    * Le `task.assign` est accepté et la session démarre. Émis avant tout autre événement de la
    * tâche. Toute tâche démarrée se termine par exactement un `task.completed` ou `task.failed`
    * portant le même `attemptId`.
+   *
+   * `unavailableTools` (#117) : outils de `task.assign.tools` que la session n'a PAS chargés, avec leur
+   * état (jamais `linked`), décidé avant le démarrage. Absent ou vide : tous les outils demandés
+   * sont chargés. La session démarre quand même ; l'agent est informé (prompt système) des outils
+   * manquants ; l'app peut proposer de relier (`tool.link`). Un connecteur chargé qui échoue ensuite
+   * (serveur muet, jeton refusé) est signalé par `tool.status` (`unreachable`, `expired`).
    */
-  | { type: "task.started"; taskId: Id; agentId: Id; attemptId: Id }
+  | {
+      type: "task.started";
+      taskId: Id;
+      agentId: Id;
+      attemptId: Id;
+      unavailableTools?: ToolLinkReport[];
+    }
   /**
    * Le `task.assign` est refusé : aucune session démarrée, l'état de l'agent est inchangé.
    * `attemptId` est celui de la commande refusée. `task_already_running` : la tâche tourne déjà sous
@@ -435,6 +489,19 @@ export type BridgeEvent =
    * démarrée se termine par exactement un `ceo.decided` ou `ceo.failed` portant le même `requestId`.
    */
   | { type: "ceo.thinking"; requestId: Id; taskId: Id }
+  /**
+   * Changement d'état de liaison d'un outil (#117), diffusé à toutes les connexions : demande affichée
+   * sur l'ordinateur (`awaiting_local_approval`), puis `linked` (accord), `unlinked` (refus ou
+   * abandon, avec `message`), `invalid`… Aussi émis quand une session découvre un jeton refusé
+   * (`expired`) ou un serveur muet (`unreachable`). Ne contient jamais de secret.
+   */
+  | ({ type: "tool.status" } & ToolLinkReport)
+  /**
+   * Réponse à `tools.check`, adressée à l'émetteur seul : un état par référence reçue, dans le même
+   * ordre (références en double : un seul état). Instantané, sans effet de bord (aucune demande
+   * affichée sur l'ordinateur, aucun serveur contacté).
+   */
+  | { type: "tools.checked"; tools: ToolLinkReport[] }
   /**
    * Décision du CEO, validée par le bridge avant émission : conforme au schéma (sorte connue,
    * `reason` non vide, bornes de `domain/ceo.ts` respectées, jamais coupée) et, pour `assign`,
@@ -506,6 +573,19 @@ export type AppCommand =
    * processus, exécuté sans demande de permission, sans autre effet que d'enregistrer le verdict)
    * et ajoute au prompt système la consigne de l'appeler ; la fin réussie porte alors `verdict`.
    * Le prompt (contexte de l'étape) est composé par l'app ; le bridge ne l'interprète pas.
+   *
+   * `tools` (#117, valeurs NON fiables) : outils effectifs de l'agent (entreprise ∩ bureau ∩ agent,
+   * calculés par le serveur), au plus `MAX_COMPANY_TOOLS`, identifiants uniques ; absent = aucun outil
+   * externe (comportement d'avant v8). Liste mal formée (pas un tableau, trop longue, doublon) :
+   * `error` avec `taskId`, aucune session. Chaque référence est ensuite jugée seule : seules celles
+   * qui sont `linked` sur cet ordinateur sont chargées (serveurs MCP, plugins) ; les autres sont
+   * ignorées et listées dans `task.started.unavailableTools`. Aucune demande de liaison n'est
+   * affichée sur l'ordinateur à cette occasion (jamais de démarrage automatique). La liste ne fait
+   * que RESTREINDRE : un outil absent n'est jamais chargé (aucun réglage local, `.mcp.json` ni
+   * plugin du projet), et une référence ne peut rien ajouter que l'utilisateur n'ait relié
+   * lui-même sur l'ordinateur. Tout appel d'un outil de connecteur suit l'ordre de décision de
+   * `AgentSessionConfig` : demandé, sauf s'il est dans `allowedTools`, ou annoté en lecture seule
+   * (`readOnlyHint`) par un connecteur relié avec la politique `auto_read_only`.
    */
   | {
       type: "task.assign";
@@ -516,6 +596,7 @@ export type AppCommand =
       workingDirectory: string;
       prompt: string;
       stepKind?: StepKind;
+      tools?: SessionToolRef[];
     }
   /**
    * Interrompt la tâche en cours de l'agent ; elle se termine par `task.failed` avec
@@ -561,7 +642,26 @@ export type AppCommand =
       team: CeoTeamMember[];
       /** Modèle de la session du CEO (`Agent.model` du CEO). */
       model: string;
-    };
+    }
+  /**
+   * DEMANDE de liaison d'un outil sur cet ordinateur (#117) : le navigateur ne peut que demander,
+   * jamais accorder ; aucune commande du protocole ne relie un outil ni ne transporte de secret.
+   * Référence invalide : `tool.status` `invalid`. Déjà reliée : `tool.status` `linked`, rien
+   * d'affiché. Sinon le bridge affiche la demande DANS SON TERMINAL (la référence complète :
+   * programme résolu et arguments, adresse, ou chemin réel du plugin, texte neutralisé, avec
+   * l'avertissement qu'une commande ou un plugin s'exécute sur l'ordinateur avec les droits de
+   * l'utilisateur) et diffuse `tool.status` `awaiting_local_approval` ; l'utilisateur y accepte (et
+   * saisit la clé d'accès d'un connecteur distant, en saisie masquée) ou refuse. Résultat :
+   * `tool.status` `linked` ou `unlinked`. Une demande à la fois est affichée ; les demandes pour une
+   * même référence sont fusionnées, les autres attendent (file bornée, au-delà : `error`). Bridge
+   * sans terminal interactif : `awaiting_local_approval` avec un `message` qui le dit.
+   */
+  | { type: "tool.link"; tool: SessionToolRef }
+  /**
+   * Demande l'état de liaison de ces outils sur cet ordinateur (au plus `MAX_COMPANY_TOOLS`) ;
+   * réponse `tools.checked` à l'émetteur seul. Liste mal formée : `error`.
+   */
+  | { type: "tools.check"; tools: SessionToolRef[] };
 
 export type BridgeEventType = BridgeEvent["type"];
 export type AppCommandType = AppCommand["type"];
@@ -579,6 +679,8 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "app.pair": true,
   "projects.list": true,
   "ceo.decide": true,
+  "tool.link": true,
+  "tools.check": true,
 };
 export const APP_COMMAND_TYPES = Object.keys(APP_COMMAND_TYPE_RECORD) as readonly AppCommandType[];
 
@@ -603,6 +705,8 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "ceo.thinking": true,
   "ceo.decided": true,
   "ceo.failed": true,
+  "tool.status": true,
+  "tools.checked": true,
   error: true,
 };
 export const BRIDGE_EVENT_TYPES = Object.keys(
