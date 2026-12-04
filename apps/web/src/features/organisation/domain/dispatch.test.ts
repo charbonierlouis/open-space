@@ -5,6 +5,7 @@ import {
   taskFixture,
   toolFixture,
 } from "../../../testing/organisation-fixtures";
+import { updateAgent } from "./agent";
 import { selectDispatchable, taskPrompt, toTaskAssignment } from "./dispatch";
 import { DISPATCH_LEASE_MS, isClaimLive, type Task } from "./task";
 
@@ -370,6 +371,22 @@ describe("toTaskAssignment", () => {
       tools: [],
     });
   });
+  it("transmet le modèle de l'agent tel quel : alias, défaut ou identifiant personnalisé (#125)", () => {
+    for (const model of ["opus", "", "claude-sonnet-4-5"]) {
+      const agent = agentFixture({ model });
+      expect(toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []).agent.model).toBe(model);
+    }
+  });
+
+  it("un modèle modifié prend effet à la tâche suivante", () => {
+    const agent = agentFixture({ model: "haiku" });
+    const before = toTaskAssignment(todo("t1"), agent, officeFixture(), "a1", []);
+    const changed = updateAgent(agent, { model: "opus" }, 9);
+    if (!changed.ok) throw new Error("modification attendue");
+    const after = toTaskAssignment(todo("t2"), changed.value, officeFixture(), "a2", []);
+    expect([before.agent.model, after.agent.model]).toEqual(["haiku", "opus"]);
+  });
+
   it("copie la liste d'outils (aucun partage avec l'entité)", () => {
     const agent = agentFixture({ allowedTools: ["Read"] });
     const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []);

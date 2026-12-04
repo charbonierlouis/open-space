@@ -10,7 +10,7 @@ const draft = {
   jobTitle: "Relectrice",
   instructions: "Tu relis.",
   capabilities: ["read"] as const,
-  speed: "fast" as const,
+  model: "haiku" as const,
   color: "#3b82f6",
 };
 const made = (id: string): RecruitmentProfile => {

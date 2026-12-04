@@ -979,7 +979,7 @@ export function describeCompanyIsolationContract(
           jobTitle: "Relectrice",
           instructions: "Tu relis.",
           capabilities: ["read"],
-          speed: "fast",
+          model: "haiku",
           color: "#3b82f6",
           createdAt: 1,
         });
@@ -1176,7 +1176,7 @@ export function describeCrossCompanyIdCollisionContract(
       jobTitle: "Relectrice",
       instructions: "Tu relis.",
       capabilities: ["read" as const],
-      speed: "fast" as const,
+      model: "haiku" as const,
       color: "#3b82f6",
       createdAt: 1,
     });

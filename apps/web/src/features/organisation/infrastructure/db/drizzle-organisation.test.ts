@@ -442,7 +442,7 @@ describe("migration 0004 : catalogue personnel (#13)", () => {
       (await client.query("SELECT count(*)::int AS n FROM offices WHERE kind = 'standard'")).rows,
     ).toEqual([{ n: 1 }]);
     await client.exec(
-      `INSERT INTO custom_profiles (company_id, id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ((SELECT id FROM companies LIMIT 1), '${PROFILE}', 'Léa', 'Relectrice', 'Tu relis.', '{read}', 'fast', '#3b82f6', now())`,
+      `INSERT INTO custom_profiles (company_id, id, name, job_title, instructions, capabilities, model, color, created_at) VALUES ((SELECT id FROM companies LIMIT 1), '${PROFILE}', 'Léa', 'Relectrice', 'Tu relis.', '{read}', 'haiku', '#3b82f6', now())`,
     );
     expect((await client.query("SELECT name FROM custom_profiles")).rows).toEqual([
       { name: "Léa" },
@@ -450,11 +450,11 @@ describe("migration 0004 : catalogue personnel (#13)", () => {
     await client.close();
   });
 
-  it("refuse une rapidité inconnue (filet SQL)", async () => {
+  it("refuse un modèle de profil inconnu (filet SQL)", async () => {
     await database.reset();
     await expect(
       database.db.$client.query(
-        `INSERT INTO custom_profiles (company_id, id, name, job_title, instructions, capabilities, speed, color, created_at) VALUES ('${TEST_COMPANY_ID}', '${PROFILE}', 'L', 'R', 'x', '{read}', 'turbo', '#3b82f6', now())`,
+        `INSERT INTO custom_profiles (company_id, id, name, job_title, instructions, capabilities, model, color, created_at) VALUES ('${TEST_COMPANY_ID}', '${PROFILE}', 'L', 'R', 'x', '{read}', 'turbo', '#3b82f6', now())`,
       ),
     ).rejects.toThrow();
   });
@@ -468,7 +468,7 @@ describe("migration 0004 : catalogue personnel (#13)", () => {
       jobTitle: "Relectrice",
       instructions: "Tu relis.",
       capabilities: ["read", "edit"] as const,
-      speed: "fast" as const,
+      model: "haiku" as const,
       color: "#3b82f6",
       createdAt,
     });

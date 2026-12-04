@@ -28,7 +28,7 @@ const profile = (name: string) => ({
   jobTitle: "Relecteur",
   instructions: "Tu relis.",
   capabilities: ["read"],
-  speed: "fast",
+  model: "haiku",
   color: "#3b82f6",
 });
 

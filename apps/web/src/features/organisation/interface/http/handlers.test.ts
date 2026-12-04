@@ -592,6 +592,42 @@ describe("agents", () => {
     expect(after.agent).toMatchObject({ name: "Ada", officeId: first });
   });
 
+  it("modèle de l'agent (#125) : alias et modèle par défaut acceptés au PATCH", async () => {
+    const { deps } = setup();
+    const id = await createAgent(deps, null);
+    for (const model of ["opus", "", "haiku"]) {
+      const response = await handlers.updateAgent(
+        call(`/api/agents/${id}`, { method: "PATCH", body: { model } }),
+        deps,
+        { agentId: id },
+      );
+      expect(response.status).toBe(200);
+      expect((await json(response)).agent.model).toBe(model);
+    }
+  });
+
+  it("modèle de l'agent (#125) : un identifiant complet est refusé en 422, à la création comme au PATCH", async () => {
+    const { deps } = setup();
+    const id = await createAgent(deps, null);
+    const patch = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { model: "claude-opus-4-1" } }),
+      deps,
+      { agentId: id },
+    );
+    expect(patch.status).toBe(422);
+    expect((await json(patch)).error.field).toBe("model");
+    const post = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, model: "claude-opus-4-1" } }),
+      deps,
+    );
+    expect(post.status).toBe(422);
+    expect((await json(post)).error.field).toBe("model");
+    const after = await json(
+      await handlers.getAgent(call(`/api/agents/${id}`), deps, { agentId: id }),
+    );
+    expect(after.agent.model).toBe("");
+  });
+
   it("refuse un PATCH vide (400) et un agent inconnu (404)", async () => {
     const { deps } = setup();
     const id = await createAgent(deps, null);
@@ -1080,7 +1116,7 @@ describe("catalogue personnel (#13)", () => {
     jobTitle: "Relectrice de textes",
     instructions: "Tu relis les textes.",
     capabilities: ["read"],
-    speed: "balanced",
+    model: "sonnet",
     color: "#3b82f6",
   };
 

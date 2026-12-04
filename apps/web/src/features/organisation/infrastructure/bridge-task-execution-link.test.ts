@@ -75,6 +75,15 @@ describe("BridgeTaskExecutionLink", () => {
       expect(channel.posted).toEqual([{ type: "task.assign", ...wireOf(assignment) }]);
     });
 
+    it("envoie au bridge le modèle de l'agent, alias ou identifiant personnalisé, sans le réécrire (#125)", () => {
+      for (const model of ["opus", "", "claude-sonnet-4-5"]) {
+        channel.posted.length = 0;
+        const base = assignmentFixture("t1");
+        link.launch({ ...base, agent: { ...base.agent, model } });
+        expect(channel.posted[0]).toMatchObject({ agent: { model } });
+      }
+    });
+
     it("transmet les outils effectifs de l'agent, champ par champ (#117)", () => {
       const assignment = assignmentFixture("t1", {
         tools: [
