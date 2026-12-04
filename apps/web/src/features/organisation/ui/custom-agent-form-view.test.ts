@@ -70,6 +70,14 @@ describe("formulaire « Créer un agent »", () => {
     expect(formToDraft({ ...form, model: "default" }).model).toBe("default");
   });
 
+  it("un modèle grisé (non accessible au compte) se replie sur « Par défaut » dans le brouillon", () => {
+    const form = { ...emptyForm(), name: "Léa" };
+    const opusOnly = { status: "known" as const, available: ["opus" as const] };
+    expect(formToDraft(form, opusOnly).model).toBe("default");
+    expect(formToDraft({ ...form, model: "opus" }, opusOnly).model).toBe("opus");
+    expect(formToDraft(form, { status: "unknown" }).model).toBe("sonnet");
+  });
+
   it("coche et décoche une capacité", () => {
     const form = emptyForm();
     const withEdit = toggleCapability(form, "edit");
