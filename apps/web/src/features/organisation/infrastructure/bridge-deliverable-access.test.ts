@@ -1,4 +1,4 @@
-import { DELIVERABLE_REQUEST_ID_PATTERN } from "@open-space/shared/domain";
+import { DELIVERABLE_REQUEST_ID_PATTERN } from "@open-space/shared/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { err, ok } from "../domain/result";
 import { BridgeDeliverableAccess } from "./bridge-deliverable-access";

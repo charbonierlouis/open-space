@@ -26,6 +26,7 @@ export function ShellHeader({
   accountRef,
   onOpenComputerSettings,
   onOpenWorkflows,
+  onOpenDeliverables,
   onOpenTools,
   announceConnection = true,
 }: {
@@ -36,6 +37,8 @@ export function ShellHeader({
   onOpenComputerSettings: () => void;
   /** « Mes workflows » (menu du compte) : l'entrée des petits écrans, où la barre d'actions est pleine. */
   onOpenWorkflows: () => void;
+  /** « Livrables » (menu du compte) : la galerie des fichiers produits par les agents. */
+  onOpenDeliverables: () => void;
   onOpenTools: () => void;
   /** Le résumé « N agents » est le bouton qui ouvre le tiroir « Mon équipe ». */
   onOpenTeam: MouseEventHandler<HTMLButtonElement>;
@@ -101,6 +104,7 @@ export function ShellHeader({
         <AccountMenuSlot
           onOpenComputerSettings={onOpenComputerSettings}
           onOpenWorkflows={onOpenWorkflows}
+          onOpenDeliverables={onOpenDeliverables}
           onOpenTools={onOpenTools}
           triggerRef={accountRef}
         />

@@ -828,6 +828,7 @@ export function TaskBoard({
 
       {overlay.kind === "result" && overlayTask && (
         <TaskResultDialog
+          taskId={overlayTask.id}
           view={taskResultView(overlayTask, overlayAgent)}
           agent={overlayCard?.agent ?? null}
           pending={busy}

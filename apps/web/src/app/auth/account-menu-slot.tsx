@@ -14,11 +14,13 @@ import { ClerkAccountMenu } from "./clerk-account-menu";
 export function AccountMenuSlot({
   onOpenComputerSettings,
   onOpenWorkflows,
+  onOpenDeliverables,
   onOpenTools,
   triggerRef,
 }: {
   onOpenComputerSettings: () => void;
   onOpenWorkflows: () => void;
+  onOpenDeliverables: () => void;
   onOpenTools: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
@@ -31,6 +33,7 @@ export function AccountMenuSlot({
         companyName={companyName}
         onOpenComputerSettings={onOpenComputerSettings}
         onOpenWorkflows={onOpenWorkflows}
+        onOpenDeliverables={onOpenDeliverables}
         onOpenTools={onOpenTools}
         triggerRef={triggerRef}
       />
@@ -43,6 +46,7 @@ export function AccountMenuSlot({
         imageUrl={null}
         onPick={(key) => {
           if (key === "workflows") onOpenWorkflows();
+          else if (key === "deliverables") onOpenDeliverables();
           else if (key === "tools") onOpenTools();
           else onOpenComputerSettings();
         }}

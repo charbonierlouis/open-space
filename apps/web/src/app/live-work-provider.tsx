@@ -26,6 +26,11 @@ import {
   type ModelAvailabilityContextValue,
 } from "@/features/organisation/ui/model-availability-context";
 import { useModelAvailabilityState } from "@/features/organisation/ui/use-model-availability-state";
+import { composeDeliverableAccess } from "@/features/organisation/ui/compose-deliverables";
+import {
+  DeliverableAccessProvider,
+  type DeliverableAccessValue,
+} from "@/features/organisation/ui/deliverable-access-context";
 import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
 import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
 import { useToolLinks } from "@/features/organisation/ui/use-tool-links";
@@ -113,6 +118,17 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     [modelAvailability, linked, checkModels],
   );
 
+  // Fichiers de l'ordinateur (#124) : lus à la demande par l'aperçu des livrables, jamais par le serveur.
+  const deliverableAccess = useMemo(() => composeDeliverableAccess(channel), [channel]);
+  const deliverables = useMemo<DeliverableAccessValue>(
+    () => ({
+      linked,
+      read: (deliverable) => deliverableAccess.read.execute(deliverable),
+      reveal: (deliverable) => deliverableAccess.reveal.execute(deliverable),
+    }),
+    [deliverableAccess, linked],
+  );
+
   // Le réglage « Laisser le CEO confier directement » est lu au moment de la décision.
   const { state: company } = useCompany();
   const [autoAssign] = useState(() => new CeoAutoAssignSetting());
@@ -188,7 +204,9 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
 
   return (
     <LiveWorkContext value={value}>
-      <ModelAvailabilityProvider value={models}>{children}</ModelAvailabilityProvider>
+      <ModelAvailabilityProvider value={models}>
+        <DeliverableAccessProvider value={deliverables}>{children}</DeliverableAccessProvider>
+      </ModelAvailabilityProvider>
     </LiveWorkContext>
   );
 }

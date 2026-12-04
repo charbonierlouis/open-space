@@ -7,7 +7,8 @@ export interface AccountIdentity {
   readonly imageUrl: string | null;
 }
 
-export type AccountMenuKey = "manage" | "workflows" | "tools" | "computer" | "signOut";
+export type AccountMenuKey =
+  "manage" | "workflows" | "deliverables" | "tools" | "computer" | "signOut";
 
 export interface AccountMenuItem {
   readonly key: AccountMenuKey;
@@ -50,6 +51,7 @@ export function accountMenuView(input: {
     danger: false,
   };
   const workflows: AccountMenuItem = { key: "workflows", label: "Mes workflows", danger: false };
+  const deliverables: AccountMenuItem = { key: "deliverables", label: "Livrables", danger: false };
   const tools: AccountMenuItem = { key: "tools", label: "Outils de l'entreprise", danger: false };
   const base = {
     triggerLabel: "Mon compte",
@@ -64,7 +66,7 @@ export function accountMenuView(input: {
         detail: "Sans Clerk (OPEN_SPACE_DEV_USER_ID)",
         initials: "DEV",
       },
-      items: [workflows, tools, computer],
+      items: [workflows, deliverables, tools, computer],
     };
   }
   const name = identity.name.trim() === "" ? identity.email : identity.name;
@@ -74,6 +76,7 @@ export function accountMenuView(input: {
     items: [
       { key: "manage", label: "Gérer mon compte", danger: false },
       workflows,
+      deliverables,
       tools,
       computer,
       { key: "signOut", label: "Se déconnecter", danger: true },

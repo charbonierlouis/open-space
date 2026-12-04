@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import { AgentDot } from "./agent-dot";
+import { DeliverableChips } from "./deliverable-chips";
 import type { AgentChip } from "./task-board-view";
 import { reviewDecision, TASK_FEEDBACK_MAX, type TaskResultView } from "./task-form-view";
 
@@ -15,6 +16,7 @@ const DEFAULT_LABELS = { approveLabel: "Valider", reworkLabel: "Redemander", not
  * de l'API s'affiche en bas (`role="alert"`).
  */
 export function TaskResultDialog({
+  taskId,
   view,
   agent,
   pending,
@@ -25,6 +27,8 @@ export function TaskResultDialog({
   onRework,
   onClose,
 }: {
+  /** La tâche : ses livrables s'affichent en puces sous le résultat (#124). */
+  taskId: string;
   view: TaskResultView;
   agent: AgentChip | null;
   pending: boolean;
@@ -92,6 +96,8 @@ export function TaskResultDialog({
         {view.truncatedNote && (
           <p className="text-sm font-medium text-[#92400E]">{view.truncatedNote}</p>
         )}
+
+        <DeliverableChips taskId={taskId} />
 
         {history}
 

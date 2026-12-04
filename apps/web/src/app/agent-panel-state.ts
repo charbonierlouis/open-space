@@ -1,5 +1,5 @@
-/** Onglets du panneau d'un agent : « En direct » à l'ouverture, « Fiche » pour ses réglages. */
-export type PanelTab = "live" | "sheet";
+/** Onglets du panneau d'un agent : « En direct » à l'ouverture, « Livrables » (#124), « Fiche » pour ses réglages. */
+export type PanelTab = "live" | "deliverables" | "sheet";
 
 export const INITIAL_PANEL_TAB: PanelTab = "live";
 
