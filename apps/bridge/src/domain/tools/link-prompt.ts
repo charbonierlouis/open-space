@@ -35,6 +35,22 @@ function isUnpinnedNpx(program: string, args: readonly string[]): boolean {
   return pkg !== undefined && pkg.lastIndexOf("@") <= 0;
 }
 
+/** Interpréteur lancé avec du code en argument (`node -e`, `python -c`, `bash -c`, `sh -c`). */
+function isInlineEvaluation(program: string, args: readonly string[]): boolean {
+  const base = (program.split(/[/\\]/).pop() ?? "").replace(/\.(?:exe|cmd)$/i, "").toLowerCase();
+  if (/^(?:bash|sh|zsh|dash|fish)$/.test(base)) return args.includes("-c");
+  if (/^python[\d.]*$/.test(base)) return args.includes("-c");
+  if (/^(?:node|deno|bun)$/.test(base)) {
+    return args.some(
+      (arg) => arg === "-e" || arg === "--eval" || arg === "-p" || arg === "--print",
+    );
+  }
+  return false;
+}
+
+// eslint-disable-next-line no-control-regex -- vérification d'ASCII imprimable
+const NON_ASCII = /[^\u0000-\u007f]/u;
+
 function describeTarget(target: ResolvedTool): { lines: string[]; warnings: string[] } {
   switch (target.kind) {
     case "stdio": {
@@ -42,6 +58,16 @@ function describeTarget(target: ResolvedTool): { lines: string[]; warnings: stri
       if (isUnpinnedNpx(target.program, target.args)) {
         warnings.push(
           "« npx -y » sans version fixée : le code téléchargé et exécuté peut changer à chaque lancement.",
+        );
+      }
+      if (isInlineEvaluation(target.program, target.args)) {
+        warnings.push(
+          "Interpréteur avec évaluation en ligne (-e, -c) : le code passé en argument s'exécute tel quel.",
+        );
+      }
+      if (target.args.some((arg) => NON_ASCII.test(arg))) {
+        warnings.push(
+          "Des arguments contiennent des caractères non ASCII (ils peuvent imiter d'autres lettres).",
         );
       }
       return {
@@ -59,6 +85,7 @@ function describeTarget(target: ResolvedTool): { lines: string[]; warnings: stri
         lines: [`  Adresse (${target.transport}) : ${safe(target.url)}`],
         warnings: [
           "Les appels de l'agent seront envoyés à cette adresse exacte ; la clé n'est jamais envoyée ailleurs.",
+          "L'annotation « lecture seule » des outils est déclarée par le serveur lui-même : le bridge ne peut pas la vérifier.",
         ],
       };
     case "plugin":
@@ -66,6 +93,7 @@ function describeTarget(target: ResolvedTool): { lines: string[]; warnings: stri
         lines: [`  Dossier du plugin : ${safe(target.realPath)}`],
         warnings: [
           "Un plugin peut contenir des hooks et des commandes qui s'exécutent sur cet ordinateur avec vos droits.",
+          "Un plugin peut modifier les autorisations des outils (hooks).",
         ],
       };
   }

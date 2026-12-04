@@ -3,6 +3,7 @@ import path from "node:path";
 import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
 import { DEFAULT_MAX_CONCURRENT_AGENTS } from "@open-space/shared/domain";
 import { assertWorkspaceRootAllowed } from "../../domain/workspace/workspace-root";
+import { isInside } from "../../domain/workspace/path-segments";
 
 export interface BridgeConfig {
   port: number;
@@ -117,6 +118,19 @@ export function loadConfig(
   // Ni la racine du disque ni le dossier personnel : tout leur contenu deviendrait « plugin ».
   if (pluginsRoot === path.parse(pluginsRoot).root || pluginsRoot === path.resolve(home)) {
     throw new Error(`OPEN_SPACE_PLUGINS_ROOT trop large : ${rawPlugins}`);
+  }
+
+  // Aucun chevauchement (dans les deux sens) : un agent qui écrit dans l'espace de travail ne doit
+  // pas pouvoir toucher aux plugins ni aux autorisations et clés du bridge.
+  for (const [name, dir] of [
+    ["OPEN_SPACE_PLUGINS_ROOT", pluginsRoot],
+    ["le dossier de données du bridge", dataDir],
+  ] as const) {
+    if (isInside(workspaceRoot, dir, path.sep) || isInside(dir, workspaceRoot, path.sep)) {
+      throw new Error(
+        `${name} chevauche OPEN_SPACE_WORKSPACE_ROOT : choisissez des dossiers distincts`,
+      );
+    }
   }
 
   // Le bridge n'écoute que sur la boucle locale : il ne doit jamais être exposé sur le réseau.

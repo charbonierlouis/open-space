@@ -1,4 +1,5 @@
 import { credentialKey, type Credential } from "../domain/tools/credential";
+import type { ResolvedTool } from "../domain/tools/fingerprint";
 import { describeLinkRequest, type LinkPrompt } from "../domain/tools/link-prompt";
 import { toolLinkReport } from "../domain/tools/link-status";
 import type { ToolRef } from "../domain/tools/tool-ref";
@@ -27,10 +28,12 @@ interface PendingLink {
   key: string;
   toolId: string;
   fingerprint: string;
-  prompt: LinkPrompt;
+  /** Nom et origine, pour reconstruire la demande à l'affichage. */
+  name: string;
+  origin: string;
+  target: ResolvedTool;
   /** Quelle forme d'identifiant l'outil accepte (une commande : variables ; un distant : en-têtes). */
   credentialKind: Credential["kind"] | "none";
-  previousFingerprint: string | undefined;
 }
 
 /**
@@ -55,8 +58,14 @@ export class LinkTool {
     }
     const { tool, fingerprint, key } = inspection;
     const status = inspection.report.status;
-    // Relié et clé acceptée : rien à faire. Clé refusée (`expired`) : « relier de nouveau » redemande.
-    if (status === "linked" && health.get(key) !== "expired") {
+    // Relié et sans panne d'identifiant connue : rien à faire. Clé refusée (`expired`) ou serveur qui
+    // exige une clé qu'on n'a pas (`unlinked`) : « relier de nouveau » redemande.
+    const credentialProblem = health.get(key);
+    if (
+      status === "linked" &&
+      credentialProblem !== "expired" &&
+      credentialProblem !== "unlinked"
+    ) {
       publisher.publish({ kind: "ToolStatusChanged", report: inspection.report });
       return;
     }
@@ -88,16 +97,10 @@ export class LinkTool {
       key,
       toolId: tool.id,
       fingerprint,
-      prompt: describeLinkRequest({
-        origin,
-        toolId: tool.id,
-        name: tool.name,
-        fingerprint,
-        changed: status === "changed",
-        target: inspection.resolved,
-      }),
+      name: tool.name,
+      origin,
+      target: inspection.resolved,
       credentialKind: tool.kind === "stdio" ? "env" : tool.kind === "remote" ? "headers" : "none",
-      previousFingerprint: this.deps.registry.approvedFingerprint(tool.id),
     });
     awaiting("confirmez dans le terminal du bridge");
     void this.drain();
@@ -135,13 +138,17 @@ export class LinkTool {
     try {
       decision = this.controller.signal.aborted
         ? { approved: false }
-        : await consent.ask(pending.prompt, this.controller.signal);
+        : await consent.ask(this.buildPrompt(pending), this.controller.signal);
     } catch (err) {
       // La cause (terminal fermé…) est journalisée ; jamais dans le message diffusé.
       logger.error("liaison d'outil : la demande locale a échoué", err);
       return refused("la demande n'a pas pu être traitée dans le terminal");
     }
-    if (!decision.approved) return refused("liaison refusée sur l'ordinateur");
+    if (!decision.approved) {
+      return decision.reason === "timeout"
+        ? refused("délai dépassé : relancez la liaison")
+        : refused("liaison refusée sur l'ordinateur");
+    }
     if (!this.credentialMatches(pending, decision.credential)) {
       return refused("identifiant incompatible avec cet outil : liaison refusée");
     }
@@ -158,6 +165,22 @@ export class LinkTool {
     return toolLinkReport(pending.toolId, "linked");
   }
 
+  /**
+   * Demande reconstruite JUSTE avant l'affichage : une liaison accordée entre-temps (une demande
+   * précédente pour le même identifiant) change ce que celle-ci remplace.
+   */
+  private buildPrompt(pending: PendingLink): LinkPrompt {
+    const approved = this.deps.registry.approvedFingerprint(pending.toolId);
+    return describeLinkRequest({
+      origin: pending.origin,
+      toolId: pending.toolId,
+      name: pending.name,
+      fingerprint: pending.fingerprint,
+      changed: approved !== undefined && approved !== pending.fingerprint,
+      target: pending.target,
+    });
+  }
+
   private credentialMatches(pending: PendingLink, credential: Credential | undefined): boolean {
     if (credential === undefined) return true;
     return pending.credentialKind === credential.kind;
@@ -166,11 +189,12 @@ export class LinkTool {
   /** Identifiant d'abord, autorisation ensuite : une panne d'écriture ne laisse pas d'accord sans clé. */
   private store(pending: PendingLink, credential: Credential | undefined): void {
     const { credentials, registry, health } = this.deps;
+    // Lu au moment de l'enregistrement : l'autorisation remplacée est celle d'alors.
+    const previous = registry.approvedFingerprint(pending.toolId);
     if (credential === undefined) credentials.delete(pending.key);
     else credentials.set(pending.key, credential);
     registry.approve(pending.toolId, pending.fingerprint);
     // L'ancienne référence n'hérite de rien, et ne laisse pas sa clé derrière elle.
-    const previous = pending.previousFingerprint;
     if (previous !== undefined && previous !== pending.fingerprint) {
       credentials.delete(credentialKey(pending.toolId, previous));
     }

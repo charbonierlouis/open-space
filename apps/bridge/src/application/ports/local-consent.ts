@@ -3,7 +3,8 @@ import type { LinkPrompt } from "../../domain/tools/link-prompt";
 
 /** Réponse de l'utilisateur à une demande de liaison, donnée sur l'ordinateur. */
 export type LinkDecision =
-  | { approved: false }
+  /** `reason: "timeout"` : aucune réponse dans le délai imparti. */
+  | { approved: false; reason?: "timeout" }
   /** `credential` : saisi (masqué) pendant l'accord ; absent = accord sans clé. */
   | { approved: true; credential?: Credential };
 

@@ -1,5 +1,7 @@
 import {
   MAX_COMPANY_TOOLS,
+  MAX_TOOL_ID_LENGTH,
+  TOOL_ID_PATTERN,
   TOOL_KINDS,
   TOOL_TRANSPORTS,
   type ToolKind,
@@ -26,6 +28,9 @@ export function parseToolRef(value: unknown): ToolRef | null {
   if (!isRecord(value)) return null;
   const { kind, id, name } = value;
   if (!isKind(kind) || typeof id !== "string" || typeof name !== "string") return null;
+  // L'identifiant est repris dans le journal, les rapports et le prompt : seule la forme d'un slug
+  // est acceptée (jamais de séquence de contrôle venue de la page).
+  if (id.length > MAX_TOOL_ID_LENGTH || !TOOL_ID_PATTERN.test(id)) return null;
   switch (kind) {
     case "browser":
       return { kind, id, name };

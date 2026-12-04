@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { CredentialStore } from "../../application/ports/credential-store";
 import type { Credential } from "../../domain/tools/credential";
 import type { KeyProvider } from "./keychain-key-provider";
@@ -45,6 +45,17 @@ function parseEntries(value: unknown): Map<string, Credential> {
   return entries;
 }
 
+/** Le fichier existe et n'est pas un coffre en clair lisible : sa clé existe déjà (ou doit exister). */
+function mustReuseKey(file: string): boolean {
+  if (!existsSync(file)) return false;
+  try {
+    const data = JSON.parse(readFileSync(file, "utf8")) as { encryption?: unknown } | null;
+    return data?.encryption === ALGORITHM;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Coffre des identifiants : un fichier 0600 (dossier 0700), chiffré en AES-256-GCM par une clé du
  * trousseau du système quand il existe ; sinon 0600 seul, avec avertissement au démarrage.
@@ -63,7 +74,12 @@ export class FileCredentialStore implements CredentialStore {
   ) {}
 
   static async open(options: FileCredentialStoreOptions): Promise<FileCredentialStore> {
-    const key = await options.keyProvider.getOrCreateKey().catch(() => null);
+    // Un coffre déjà chiffré (ou illisible) ne reçoit JAMAIS de nouvelle clé : en créer une écraserait
+    // celle du trousseau et rendrait le coffre définitivement illisible.
+    const provider = options.keyProvider;
+    const key = await (
+      mustReuseKey(options.file) ? provider.getKey() : provider.getOrCreateKey()
+    ).catch(() => null);
     const store = new FileCredentialStore(options.file, key, options.warn);
     if (key === null) {
       options.warn(
@@ -168,7 +184,10 @@ export class FileCredentialStore implements CredentialStore {
 
   private decrypt(key: Buffer, payload: string): string {
     const bytes = Buffer.from(payload, "base64");
-    const decipher = createDecipheriv(ALGORITHM, key, bytes.subarray(0, IV_LENGTH));
+    if (bytes.length < IV_LENGTH + TAG_LENGTH) throw new Error("charge utile trop courte");
+    const decipher = createDecipheriv(ALGORITHM, key, bytes.subarray(0, IV_LENGTH), {
+      authTagLength: TAG_LENGTH,
+    });
     decipher.setAAD(ASSOCIATED_DATA);
     decipher.setAuthTag(bytes.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH));
     return Buffer.concat([

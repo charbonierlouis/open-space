@@ -3,6 +3,7 @@
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
 import path from "node:path";
+import { neutralizeControlCharacters } from "./domain/text/neutralize";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
@@ -87,7 +88,9 @@ export async function composeBridge(
   options: ComposeBridgeOptions = {},
 ): Promise<BridgeServer> {
   const logger = options.logger ?? new ConsoleLogger();
-  const log = options.log ?? ((line: string) => logger.info(line));
+  const rawLog = options.log ?? ((line: string) => logger.info(line));
+  // Toute ligne de journal est neutralisée (aucune séquence de contrôle ne réécrit le terminal).
+  const log = (line: string) => rawLog(neutralizeControlCharacters(line));
   const pairingSecrets = options.pairingSecrets ?? new CryptoPairingSecrets();
   const clock = options.clock ?? new SystemClock();
   const scheduler = options.scheduler ?? new NodeScheduler();

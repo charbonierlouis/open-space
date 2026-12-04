@@ -13,7 +13,12 @@ export type ExecFile = (
 
 /** Source de la clé de chiffrement du coffre (trousseau du système). */
 export interface KeyProvider {
-  /** Clé de 32 octets ; `null` si aucun trousseau n'est utilisable (jamais de levée). */
+  /** Clé existante (32 octets) ; `null` si introuvable ou si le trousseau est inutilisable. Jamais de création. */
+  getKey(): Promise<Buffer | null>;
+  /**
+   * Clé existante, ou créée UNIQUEMENT si le trousseau confirme qu'elle n'existe pas (jamais après
+   * une panne : verrouillé, délai, D-Bus). `null` si aucun trousseau n'est utilisable.
+   */
   getOrCreateKey(): Promise<Buffer | null>;
 }
 
@@ -36,11 +41,13 @@ export const execFileWithoutShell: ExecFile = (file, args, stdin) =>
 
 /**
  * Clé du coffre rangée dans le trousseau du système : `security` (macOS) ou `secret-tool` (Linux,
- * libsecret). Créée au premier usage. Ailleurs, ou sans l'outil : `null` (le coffre se rabat sur un
+ * libsecret). Créée au premier usage, et seulement si le trousseau répond « introuvable » (macOS :
+ * code 44 ; Linux : code 1). Toute autre erreur (verrouillé, délai, D-Bus) ne crée rien : écraser la
+ * clé rendrait le coffre illisible. Ailleurs, ou sans l'outil : `null` (le coffre se rabat sur un
  * fichier 0600 seul, avec avertissement).
  *
- * Limite assumée (macOS) : `security add-generic-password` reçoit la clé en argument, brièvement
- * lisible par les autres processus du même utilisateur — qui peuvent de toute façon lire le coffre.
+ * macOS : la clé est écrite sur l'entrée standard de `security -i` (jamais en argument, visible des
+ * autres processus). Linux : entrée standard de `secret-tool store`.
  */
 export class KeychainKeyProvider implements KeyProvider {
   constructor(
@@ -49,15 +56,30 @@ export class KeychainKeyProvider implements KeyProvider {
     private readonly random: (size: number) => Buffer = randomBytes,
   ) {}
 
+  async getKey(): Promise<Buffer | null> {
+    if (!this.supported()) return null;
+    const found = await this.lookup();
+    return found.state === "found" ? found.key : null;
+  }
+
   async getOrCreateKey(): Promise<Buffer | null> {
-    if (this.platform !== "darwin" && this.platform !== "linux") return null;
-    const existing = await this.lookup();
-    if (existing === "malformed") return null;
-    if (existing !== undefined) return existing;
+    if (!this.supported()) return null;
+    const found = await this.lookup();
+    if (found.state === "found") return found.key;
+    if (found.state === "unavailable") return null;
     return this.create();
   }
 
-  private async lookup(): Promise<Buffer | "malformed" | undefined> {
+  private supported(): boolean {
+    return this.platform === "darwin" || this.platform === "linux";
+  }
+
+  /** Code de sortie de « introuvable » : `security` 44 (item not found), `secret-tool lookup` 1. */
+  private get notFoundCode(): number {
+    return this.platform === "darwin" ? 44 : 1;
+  }
+
+  private async lookup(): Promise<Lookup> {
     const command =
       this.platform === "darwin"
         ? { file: "security", args: ["find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"] }
@@ -65,12 +87,15 @@ export class KeychainKeyProvider implements KeyProvider {
     let stdout: string;
     try {
       ({ stdout } = await this.exec(command.file, command.args));
-    } catch {
-      return undefined;
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      return code === this.notFoundCode ? { state: "missing" } : { state: "unavailable" };
     }
     const hex = stdout.trim();
-    if (hex === "") return undefined;
-    return KEY_HEX.test(hex) ? Buffer.from(hex, "hex") : "malformed";
+    if (hex === "") return { state: "missing" };
+    return KEY_HEX.test(hex)
+      ? { state: "found", key: Buffer.from(hex, "hex") }
+      : { state: "unavailable" };
   }
 
   private async create(): Promise<Buffer | null> {
@@ -78,16 +103,11 @@ export class KeychainKeyProvider implements KeyProvider {
     const hex = key.toString("hex");
     try {
       if (this.platform === "darwin") {
-        await this.exec("security", [
-          "add-generic-password",
-          "-U",
-          "-s",
-          SERVICE,
-          "-a",
-          ACCOUNT,
-          "-w",
-          hex,
-        ]);
+        await this.exec(
+          "security",
+          ["-i"],
+          `add-generic-password -U -s ${SERVICE} -a ${ACCOUNT} -w ${hex}\n`,
+        );
       } else {
         await this.exec(
           "secret-tool",
@@ -101,3 +121,5 @@ export class KeychainKeyProvider implements KeyProvider {
     return key;
   }
 }
+
+type Lookup = { state: "found"; key: Buffer } | { state: "missing" } | { state: "unavailable" };

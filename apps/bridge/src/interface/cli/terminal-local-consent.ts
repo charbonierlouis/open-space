@@ -16,7 +16,14 @@ export interface TerminalLocalConsentOptions {
   output?: TerminalOutput;
   /** Force l'état interactif (tests) ; par défaut : entrée ET sortie sont des terminaux. */
   interactive?: boolean;
+  /** Délai sans réponse à une question avant abandon (refus) ; 120 s par défaut. */
+  timeoutMs?: number;
+  /** Saisie ignorée juste après l'affichage de la demande (frappe d'avance) ; 300 ms par défaut. */
+  ignoreInputMs?: number;
 }
+
+export const DEFAULT_CONSENT_TIMEOUT_MS = 120_000;
+export const DEFAULT_IGNORE_INPUT_MS = 300;
 
 const MAX_ATTEMPTS = 3;
 const MAX_ENVIRONMENT_VARIABLES = 10;
@@ -28,8 +35,12 @@ class LineReader {
   private readonly waiting: Array<(line: string | null) => void> = [];
   private closed = false;
 
+  /** Lignes reçues avant cet instant (ms, `Date.now`) : ignorées (frappe d'avance). */
+  private ignoreUntil = 0;
+
   constructor(rl: Interface) {
     rl.on("line", (line) => {
+      if (Date.now() < this.ignoreUntil) return;
       const waiter = this.waiting.shift();
       if (waiter) waiter(line);
       else this.lines.push(line);
@@ -38,6 +49,11 @@ class LineReader {
       this.closed = true;
       for (const waiter of this.waiting.splice(0)) waiter(null);
     });
+  }
+
+  ignoreFor(ms: number): void {
+    this.lines.length = 0;
+    this.ignoreUntil = Date.now() + ms;
   }
 
   next(): Promise<string | null> {
@@ -59,11 +75,15 @@ export class TerminalLocalConsent implements LocalConsent {
   private readonly input: TerminalInput;
   private readonly output: TerminalOutput;
   private readonly terminal: boolean;
+  private readonly timeoutMs: number;
+  private readonly ignoreInputMs: number;
 
   constructor(options: TerminalLocalConsentOptions = {}) {
     this.input = options.input ?? process.stdin;
     this.output = options.output ?? process.stdout;
     this.terminal = Boolean(this.input.isTTY && this.output.isTTY);
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_CONSENT_TIMEOUT_MS;
+    this.ignoreInputMs = options.ignoreInputMs ?? DEFAULT_IGNORE_INPUT_MS;
     this.interactive = options.interactive ?? this.terminal;
   }
 
@@ -88,6 +108,7 @@ export class TerminalLocalConsent implements LocalConsent {
       historySize: 0,
     });
     const reader = new LineReader(rl);
+    let timedOut = false;
     const stop = () => rl.close();
     signal.addEventListener("abort", stop, { once: true });
     rl.on("SIGINT", stop);
@@ -97,14 +118,21 @@ export class TerminalLocalConsent implements LocalConsent {
       rl.setPrompt(text);
       rl.prompt();
       muted = masked;
+      // Délai par question : sans réponse, la demande est abandonnée (refus).
+      const timer = setTimeout(() => {
+        timedOut = true;
+        rl.close();
+      }, this.timeoutMs);
       const line = await reader.next();
+      clearTimeout(timer);
       muted = false;
       if (masked && this.terminal) this.output.write("\n");
       return line;
     };
 
-    try {
+    const decide = async (): Promise<LinkDecision> => {
       say("");
+      reader.ignoreFor(this.ignoreInputMs);
       say(prompt.title);
       for (const line of prompt.lines) say(line);
       for (const warning of prompt.warnings) say(`  Avertissement : ${warning}`);
@@ -118,6 +146,15 @@ export class TerminalLocalConsent implements LocalConsent {
             : undefined;
       if (credential === null) return refused;
       return credential === undefined ? { approved: true } : { approved: true, credential };
+    };
+
+    try {
+      const decision = await decide();
+      if (timedOut) {
+        say("Délai dépassé : demande abandonnée, relancez la liaison depuis l'application.");
+        return { approved: false, reason: "timeout" };
+      }
+      return decision;
     } finally {
       signal.removeEventListener("abort", stop);
       rl.close();

@@ -159,7 +159,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Accès hérité / explicite         | `ToolAccess` (`inherit` \| `explicit(toolIds)`), `INHERIT_TOOL_ACCESS`, `Office.toolAccess`, `Agent.toolAccess`       | Organisation       | Ce qu'un bureau ou un agent prend du niveau supérieur : `inherit` = tous ses outils (y compris ceux ajoutés plus tard), `explicit` = une sélection fermée d'identifiants. La sélection d'un niveau est incluse dans celle du niveau supérieur ; retirer un outil le retire des niveaux inférieurs                                                                                                                                                                                                                                     |
 | Référence d'outil de session     | `SessionToolRef`                                                                                                      | contrats           | Forme publiée d'un outil du catalogue envoyée au bridge dans `task.assign.tools`, `tool.link`, `tools.check` : liste fermée de champs, sans secret, discriminée par `kind` puis `transport`                                                                                                                                                                                                                                                                                                                                           |
 | Empreinte d'outil                | `ToolFingerprint`                                                                                                     | Liaison des outils | Hash (SHA-256) de la forme canonique d'une référence validée par le bridge : sorte, transport, programme résolu en chemin absolu et arguments, URL, ou chemin réel du plugin. Clé de l'autorisation locale et du coffre : une référence modifiée n'hérite de rien (`changed`)                                                                                                                                                                                                                                                         |
-| Autorisation locale              | `LocalApproval`, `ToolApprovalRegistry`                                                                               | Liaison des outils | Accord donné SUR L'ORDINATEUR (terminal du bridge), jamais depuis la page web, pour une empreinte exacte ; liste d'autorisation dans `~/.open-space/`                                                                                                                                                                                                                                                                                                                                                                                 |
+| Autorisation locale              | `LocalConsent`, `ToolApprovalRegistry`                                                                                | Liaison des outils | Accord donné SUR L'ORDINATEUR (terminal du bridge), jamais depuis la page web, pour une empreinte exacte ; liste d'autorisation dans `~/.open-space/`                                                                                                                                                                                                                                                                                                                                                                                 |
 | Liaison / état de liaison        | `tool.link`, `ToolLinkStatus`, `ToolLinkReport`                                                                       | Liaison des outils | Ce qu'un outil est sur cet ordinateur (`linked`, `unlinked`, `changed`, `awaiting_local_approval`, `expired`, `unreachable`, `invalid`, `unsupported`). Le navigateur ne peut que demander une liaison                                                                                                                                                                                                                                                                                                                                |
 | Identifiant local / coffre       | `Credential`, `CredentialStore`                                                                                       | Liaison des outils | Clé d'accès (en-tête d'un connecteur distant) ou variables d'environnement secrètes (commande locale), saisies dans le terminal du bridge, rangées par empreinte ; jamais dans le protocole, les journaux ni les messages d'erreur                                                                                                                                                                                                                                                                                                    |
 | Outils effectifs                 | `effectiveTools`, `GetEffectiveTools`, `TaskAssignment.tools`                                                         | Organisation       | Entreprise ∩ bureau ∩ agent, pour un agent (aucun pour le CEO) ; ajoutés à chaque affectation envoyée au navigateur, qui les utilisera pour démarrer la session (hors `task.assign`, voir #117)                                                                                                                                                                                                                                                                                                                                       |
@@ -2860,6 +2860,33 @@ réel d'un plugin passe par `WorkspaceFileSystem.realPath`.
 skipMcpDiscovery? }`. **Aucune prise en charge d'OAuth côté hôte** (seul le statut `needs-auth`) :
 OAuth 2.1 des serveurs distants est reporté dans une sous-issue (découverte, enregistrement du client,
 PKCE, retour sur `127.0.0.1`, renouvellement, injection du jeton par `headers`).
+
+**Dossier de données (`dataDir`, `~/.open-space`, `0700`)** : `approvals.json` (autorisations par
+identifiant d'outil et empreinte) et `credentials.json` (identifiants, `0600`). Ce dossier et le dossier
+des plugins ne doivent jamais chevaucher l'espace de travail des agents (refus au démarrage, dans les
+deux sens) : un agent qui écrit dans son espace de travail ne doit pas toucher aux autorisations, aux
+clés ni aux plugins.
+
+**Modèle de menace du chiffrement** : `credentials.json` est chiffré (AES-256-GCM) par une clé du
+trousseau du système (`security` sur macOS, `secret-tool` sur Linux) ; il protège les **copies et
+sauvegardes** du dossier. Il ne protège **pas** d'un logiciel malveillant exécuté par le même
+utilisateur, qui peut interroger le trousseau. La clé n'est créée que si le trousseau répond
+« introuvable » (jamais après une panne, jamais si le coffre est déjà chiffré) : l'écraser rendrait le
+coffre illisible. Sans trousseau : fichier `0600` en clair, avec avertissement au démarrage.
+
+**`mcpServersDelivery: "initialize"`** : les serveurs MCP (dont les clés d'accès dans `headers` et
+`env`) sont transmis au moteur par le message d'initialisation et non par la ligne de commande
+(`--mcp-config`), visible de tous les processus de la machine.
+
+**`tools.check`** révèle à la page quels programmes sont installés (`unreachable` pour un programme
+absent du `PATH`) : c'est assumé, la page est de confiance limitée mais déjà appairée.
+
+**Lancer le bridge dans un terminal pour relier** : la demande de liaison s'affiche dans le terminal
+du bridge. Sous `pnpm dev`, Turborepo en mode `tui` ne transmet pas l'entrée au bridge (une tâche
+`interactive` exige le mode `tui` et casse les exécutions sans terminal) : pour relier un outil,
+lancer le bridge dans un terminal séparé (`pnpm --filter open-space-bridge dev`). Une demande sans
+réponse est abandonnée après 120 s (`unlinked`, « délai dépassé : relancez la liaison »), et la saisie
+tapée d'avance (300 ms après l'affichage) est ignorée.
 
 **Versions** : `PROTOCOL_VERSION` 8 (un bridge v7 ignorerait `tools` sans erreur : refusé proprement).
 

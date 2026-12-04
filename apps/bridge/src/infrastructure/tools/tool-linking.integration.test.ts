@@ -73,7 +73,10 @@ beforeEach(async () => {
     registry: new FileToolApprovalRegistry(path.join(root, "data", "approvals.json")),
     credentials: await FileCredentialStore.open({
       file: path.join(root, "data", "credentials.json"),
-      keyProvider: { getOrCreateKey: async () => Buffer.alloc(32, 3) },
+      keyProvider: {
+        getKey: async () => Buffer.alloc(32, 3),
+        getOrCreateKey: async () => Buffer.alloc(32, 3),
+      },
       warn: () => {},
     }),
     consent,
