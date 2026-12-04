@@ -1,5 +1,6 @@
 import type {
   CeoAssignmentRequest,
+  DeliverablePage,
   AgentRevisionRequest,
   HireAgentRequest,
   OrganisationApi,
@@ -129,6 +130,11 @@ export class ControllableOrganisationApi implements OrganisationApi {
     const call = deferred<Reply<TaskList>>();
     this.taskReads.push(call);
     return call.promise;
+  }
+
+  /** Les livrables ne font pas partie des scénarios pilotés : page vide, tout de suite. */
+  async listDeliverables(): Promise<Reply<DeliverablePage>> {
+    return ok({ deliverables: [], nextOffset: null });
   }
 
   createTask(request: TaskCreationRequest): Promise<Reply<TaskView>> {

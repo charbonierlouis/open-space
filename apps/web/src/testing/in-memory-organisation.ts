@@ -1,5 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
+import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Workflow } from "@/features/organisation/domain/workflow";
 import { isRunActive, type WorkflowRun } from "@/features/organisation/domain/workflow-run";
@@ -14,6 +15,7 @@ import {
   type AgentRepository,
   type CompanyToolRepository,
   type CustomProfileRepository,
+  type DeliverableRepository,
   type WorkflowRepository,
   type WorkflowRunRepository,
   type OfficeRepository,
@@ -32,6 +34,7 @@ interface State {
   tasks: Map<Id, Task>;
   tools: Map<string, ToolRef>;
   activity: ActivityEntry[];
+  deliverables: TaskDeliverable[];
 }
 
 /** Écriture en attente, rejouée sur l'état validé à la fin de la transaction. */
@@ -52,6 +55,7 @@ const emptyState = (): State => ({
   tasks: new Map(),
   tools: new Map(),
   activity: [],
+  deliverables: [],
 });
 
 /** Entreprise utilisée quand un test n'en précise aucune (une seule entreprise). */
@@ -142,6 +146,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     tasks: Task[];
     tools: ToolRef[];
     activity: ActivityEntry[];
+    deliverables: TaskDeliverable[];
   } {
     const committed = this.store.state(this.companyId);
     return {
@@ -153,6 +158,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
       tasks: [...committed.tasks.values()],
       tools: byId(committed.tools.values()),
       activity: [...committed.activity],
+      deliverables: [...committed.deliverables],
     };
   }
 }
@@ -176,6 +182,7 @@ class Session {
       tasks: this.taskRepository(),
       activity: this.activityRepository(),
       tools: this.toolRepository(),
+      deliverables: this.deliverableRepository(),
     };
   }
 
@@ -239,7 +246,8 @@ class Session {
         this.write((s) => {
           const used =
             [...s.agents.values()].some((a) => a.officeId === id) ||
-            [...s.tasks.values()].some((t) => t.officeId === id);
+            [...s.tasks.values()].some((t) => t.officeId === id) ||
+            s.deliverables.some((d) => d.officeId === id);
           if (used) throw new Error("Clé étrangère : le bureau est encore référencé (RESTRICT).");
           s.offices.delete(id);
         }),
@@ -277,6 +285,9 @@ class Session {
           for (const task of s.tasks.values()) {
             if (task.agentId === id) s.tasks.set(task.id, { ...task, agentId: null });
           }
+          s.deliverables = s.deliverables.map((d) =>
+            d.agentId === id ? { ...d, agentId: null } : d,
+          );
         }),
     };
   }
@@ -376,6 +387,8 @@ class Session {
           for (const run of [...s.workflowRuns.values()]) {
             if (run.taskId === id) s.workflowRuns.delete(run.id);
           }
+          // Comme ON DELETE CASCADE des livrables (#124).
+          s.deliverables = s.deliverables.filter((d) => d.taskId !== id);
         }),
     };
   }
@@ -387,6 +400,57 @@ class Session {
       save: async (tool) => this.write((s) => void s.tools.set(tool.id, tool)),
       delete: async (id) => this.write((s) => void s.tools.delete(id)),
       lockChanges: () => this.lock("tool-changes", "*"),
+    };
+  }
+
+  private deliverableRepository(): DeliverableRepository {
+    return {
+      saveAll: async (deliverables) =>
+        this.write((s) => {
+          for (const deliverable of deliverables) {
+            // Comme les clés étrangères composites (entreprise + tâche / bureau / agent).
+            if (!s.tasks.has(deliverable.taskId))
+              throw new Error("Clé étrangère : tâche inexistante.");
+            if (!s.offices.has(deliverable.officeId)) {
+              throw new Error("Clé étrangère : bureau inexistant.");
+            }
+            if (deliverable.agentId !== null && !s.agents.has(deliverable.agentId)) {
+              throw new Error("Clé étrangère : agent inexistant.");
+            }
+            // Comme `ON CONFLICT (task_id, path) DO UPDATE` : identifiant et date d'origine gardés.
+            const known = s.deliverables.findIndex(
+              (d) => d.taskId === deliverable.taskId && d.path === deliverable.path,
+            );
+            const previous = s.deliverables[known];
+            if (previous) {
+              s.deliverables[known] = {
+                ...previous,
+                title: deliverable.title,
+                bytes: deliverable.bytes,
+                origin: deliverable.origin,
+                kind: deliverable.kind,
+              };
+            } else {
+              s.deliverables.push(deliverable);
+            }
+          }
+        }),
+      list: async ({ officeId, agentId, taskId, kind, text, limit, offset = 0 }) => {
+        const needle = text?.toLowerCase();
+        return this.view()
+          .deliverables.filter(
+            (d) =>
+              (officeId === undefined || d.officeId === officeId) &&
+              (agentId === undefined || d.agentId === agentId) &&
+              (taskId === undefined || d.taskId === taskId) &&
+              (kind === undefined || d.kind === kind) &&
+              (needle === undefined ||
+                d.title.toLowerCase().includes(needle) ||
+                d.path.toLowerCase().includes(needle)),
+          )
+          .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+          .slice(offset, offset + limit);
+      },
     };
   }
 

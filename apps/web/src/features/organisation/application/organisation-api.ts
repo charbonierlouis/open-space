@@ -1,7 +1,8 @@
-import type { Id } from "@open-space/shared/domain";
+import type { DeliverableKind, Id } from "@open-space/shared/domain";
 import type { Agent, AgentChanges, AgentDraft } from "../domain/agent";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskAssignment } from "../domain/dispatch";
+import type { TaskDeliverable } from "../domain/deliverable";
 import type { FloorSlot } from "../domain/floor-slot";
 import type { ModelChoice } from "../domain/model-choice";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
@@ -50,6 +51,26 @@ export type TaskStatusChange =
 export interface TaskList {
   readonly tasks: readonly TaskView[];
   readonly truncated: boolean;
+}
+
+/** Filtres de la galerie des livrables (#124) ; tous facultatifs, cumulatifs. */
+export interface DeliverableFilters {
+  readonly officeId?: Id;
+  readonly agentId?: Id;
+  readonly taskId?: Id;
+  readonly kind?: DeliverableKind;
+  /** Texte cherché dans le titre ou le chemin. */
+  readonly q?: string;
+  /** Taille de page (1 à 200, 50 par défaut côté serveur). */
+  readonly limit?: number;
+  readonly offset?: number;
+}
+
+/** Une page de livrables (métadonnées), du plus récent au plus ancien. */
+export interface DeliverablePage {
+  readonly deliverables: readonly TaskDeliverable[];
+  /** `offset` de la page suivante, `null` à la dernière. */
+  readonly nextOffset: number | null;
 }
 
 /**
@@ -136,6 +157,14 @@ export interface OrganisationApi {
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /** Toutes les tâches, dans l'ordre de création (le serveur les pagine : l'adapter les rassemble). */
   listTasks(): Promise<Result<TaskList, OrganisationApiFailure>>;
+  /**
+   * Livrables des agents (#124) : une page de métadonnées filtrée (galerie, fiche d'un agent,
+   * résultat d'une tâche). Le contenu des fichiers ne passe jamais par l'API : il se lit sur
+   * l'ordinateur, par le bridge.
+   */
+  listDeliverables(
+    filters: DeliverableFilters,
+  ): Promise<Result<DeliverablePage, OrganisationApiFailure>>;
   /** Crée une tâche (Backlog sans agent, À faire avec un agent) ; refus `unknown_reference`, `agent_not_in_office`, `invalid`. */
   createTask(request: TaskCreationRequest): Promise<Result<TaskView, OrganisationApiFailure>>;
   /** Modifie le titre et/ou la description (Backlog ou À faire) ; refus `task_not_editable`, `not_found`, `invalid`. */

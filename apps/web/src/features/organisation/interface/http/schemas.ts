@@ -1,5 +1,6 @@
-import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import { DELIVERABLE_KINDS, type Id, type ToolApprovalPolicy } from "@open-space/shared/domain";
 import { z } from "zod";
+import { MAX_DELIVERABLE_SEARCH_LENGTH } from "../../application/list-deliverables";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
 import {
   MAX_TOOL_ID_LENGTH,
@@ -200,6 +201,19 @@ export const activityQuerySchema = z.strictObject({
   taskId: id.optional(),
   before: id.optional(),
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+// --- Livrables (#124) ------------------------------------------------------------------------------
+
+/** Filtres de la galerie ; bornes de page (1..200) validées par `ListDeliverables`. */
+export const deliverablesQuerySchema = z.strictObject({
+  officeId: id.optional(),
+  agentId: id.optional(),
+  taskId: id.optional(),
+  kind: z.enum(DELIVERABLE_KINDS).optional(),
+  q: z.string().max(MAX_DELIVERABLE_SEARCH_LENGTH).optional(),
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+  offset: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
 
 // --- Modèles d'entreprise (#85) ------------------------------------------------------------------

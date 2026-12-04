@@ -35,6 +35,7 @@ describe("OpenOffice", () => {
       tools: [],
       tasks: [],
       activity: [],
+      deliverables: [],
     });
   });
 

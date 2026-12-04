@@ -675,6 +675,54 @@ describe("HttpOrganisationApi — relais des événements du cycle de vie (#56)"
     expect(result).toEqual({ ok: true, value: { outcome: "applied" } });
   });
 
+  it("relaie les livrables d'une fin de tâche (métadonnées seulement) et leur indicateur de troncature", async () => {
+    const deliverables = [{ path: "docs/plan.md", title: "Plan", bytes: 12, origin: "created" }];
+    const { fetchFn, calls } = fakeFetch(() => json(200, { outcome: "applied" }));
+    await new HttpOrganisationApi(fetchFn).relayLifecycleEvent({
+      type: "completed",
+      ...ref,
+      result: "ok",
+      resultTruncated: false,
+      usage: {
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        costUsd: 0,
+        durationMs: 1,
+        numTurns: 1,
+      },
+      deliverables,
+      deliverablesTruncated: true,
+    });
+    expect(bodyOf(calls[0])).toMatchObject({
+      type: "task.completed",
+      deliverables,
+      deliverablesTruncated: true,
+    });
+  });
+
+  it("sans livrables, le corps n'en porte pas", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { outcome: "applied" }));
+    await new HttpOrganisationApi(fetchFn).relayLifecycleEvent({
+      type: "completed",
+      ...ref,
+      result: "ok",
+      resultTruncated: false,
+      usage: {
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        costUsd: 0,
+        durationMs: 1,
+        numTurns: 1,
+      },
+    });
+    expect(bodyOf(calls[0])).not.toHaveProperty("deliverables");
+    expect(bodyOf(calls[0])).not.toHaveProperty("deliverablesTruncated");
+  });
+
   it("renvoie l'issue « ignored »", async () => {
     const { fetchFn } = fakeFetch(() => json(200, { outcome: "ignored" }));
     expect(

@@ -2,6 +2,8 @@ import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
 import type { Company } from "../domain/company";
+import type { DeliverableKind } from "@open-space/shared/domain";
+import type { TaskDeliverable } from "../domain/deliverable";
 import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
 import type { Task, TaskStatus } from "../domain/task";
@@ -67,6 +69,7 @@ export interface OrganisationTransaction {
   tasks: TaskRepository;
   activity: ActivityLogRepository;
   tools: CompanyToolRepository;
+  deliverables: DeliverableRepository;
 }
 
 /**
@@ -237,6 +240,33 @@ export interface ActivityLogRepository {
     before?: Id;
     limit: number;
   }): Promise<ActivityEntry[]>;
+}
+
+/** Filtres et page d'une liste de livrables (galerie, fiche d'un agent, résultat d'une tâche). */
+export interface DeliverableQuery {
+  officeId?: Id;
+  agentId?: Id;
+  taskId?: Id;
+  kind?: DeliverableKind;
+  /** Texte cherché (sans casse) dans le titre ou le chemin ; `%` et `_` y sont du texte. */
+  text?: string;
+  limit: number;
+  offset?: number;
+}
+
+/**
+ * Métadonnées des livrables (#124) : jamais de contenu. Unique par (tâche, chemin) ; supprimer la
+ * tâche supprime ses livrables, congédier l'agent vide `agentId`.
+ */
+export interface DeliverableRepository {
+  /**
+   * Enregistre ces livrables : un chemin déjà connu pour la tâche est mis à jour (titre, taille,
+   * origine) en gardant son identifiant et sa date. Erreur si la tâche, l'agent ou le bureau
+   * n'existent pas dans l'entreprise.
+   */
+  saveAll(deliverables: readonly TaskDeliverable[]): Promise<void>;
+  /** Du plus récent au plus ancien (date, puis identifiant). */
+  list(query: DeliverableQuery): Promise<TaskDeliverable[]>;
 }
 
 /** Identifiants des entités (UUID v4 en production). */

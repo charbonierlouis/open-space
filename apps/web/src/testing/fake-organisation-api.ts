@@ -4,6 +4,8 @@ import { toTaskView } from "./to-task-view";
 import type {
   AgentRevisionRequest,
   CeoAssignmentRequest,
+  DeliverableFilters,
+  DeliverablePage,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
@@ -11,6 +13,7 @@ import type {
   TaskCreationRequest,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
+import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import { delegateCeoTask } from "@/features/organisation/domain/ceo-decision";
 import { buildCeoTeam, type CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
@@ -121,6 +124,8 @@ export class FakeOrganisationApi implements OrganisationApi {
   readonly dismissed: string[] = [];
   /** Agents qui ont des tâches à faire ou en cours côté serveur : déplacement et renvoi refusés. */
   busyAgentIds = new Set<string>();
+  /** Livrables côté serveur (`listDeliverables` les filtre comme l'API). */
+  deliverables: TaskDeliverable[] = [];
   /** Profils personnels côté serveur (`createCustomProfile` les ajoute). */
   customProfiles: CustomProfile[] = [];
   listOfficesCalls = 0;
@@ -356,6 +361,31 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!idle.ok) return err(refusal(idle.error));
     this.agents = this.agents.filter((agent) => agent.id !== id);
     return ok(undefined);
+  }
+
+  async listDeliverables(
+    filters: DeliverableFilters,
+  ): Promise<Result<DeliverablePage, OrganisationApiFailure>> {
+    if (this.readFailure) return err(this.readFailure);
+    const needle = filters.q?.toLowerCase();
+    const matching = [...this.deliverables]
+      .filter(
+        (d) =>
+          (filters.officeId === undefined || d.officeId === filters.officeId) &&
+          (filters.agentId === undefined || d.agentId === filters.agentId) &&
+          (filters.taskId === undefined || d.taskId === filters.taskId) &&
+          (filters.kind === undefined || d.kind === filters.kind) &&
+          (!needle ||
+            d.title.toLowerCase().includes(needle) ||
+            d.path.toLowerCase().includes(needle)),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const offset = filters.offset ?? 0;
+    const limit = filters.limit ?? 50;
+    return ok({
+      deliverables: matching.slice(offset, offset + limit),
+      nextOffset: matching.length > offset + limit ? offset + limit : null,
+    });
   }
 
   async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {

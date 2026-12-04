@@ -13,6 +13,7 @@ import {
   DrizzleCompanyRepository,
   DrizzleCompanyToolRepository,
   DrizzleCustomProfileRepository,
+  DrizzleDeliverableRepository,
   DrizzleOfficeRepository,
   DrizzleTaskRepository,
   DrizzleWorkflowRepository,
@@ -41,6 +42,7 @@ export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
         tasks: new DrizzleTaskRepository(tx, this.companyId),
         activity: new DrizzleActivityLogRepository(tx, this.companyId),
         tools: new DrizzleCompanyToolRepository(tx, this.companyId),
+        deliverables: new DrizzleDeliverableRepository(tx, this.companyId),
       }),
     );
   }

@@ -122,6 +122,7 @@ const setup = async (extraTasks = [] as ReturnType<typeof taskFixture>[]) => {
   return { world, start, claim, apply, started, completed, task, run, step };
 };
 
+type CompletedEvent = Extract<TaskLifecycleEvent, { type: "completed" }>;
 type Setup = Awaited<ReturnType<typeof setup>>;
 
 describe("StartWorkflowRun", () => {
@@ -853,7 +854,7 @@ describe("livrables d'une étape de workflow (#124)", () => {
     await s.start();
     const [assignment] = await s.claim();
     const outcome = await s.apply({
-      ...s.completed(assignment!),
+      ...(s.completed(assignment!) as CompletedEvent),
       deliverables: [{ path: "src/bouton.ts", title: "Bouton", bytes: 42, origin: "created" }],
     });
     expect(outcome).toMatchObject({ ok: true, value: { outcome: "applied" } });
@@ -876,7 +877,7 @@ describe("livrables d'une étape de workflow (#124)", () => {
     await s.start();
     const [assignment] = await s.claim();
     await s.apply({
-      ...s.completed(assignment!),
+      ...(s.completed(assignment!) as CompletedEvent),
       attemptId: "ancienne",
       deliverables: [{ path: "a.md", title: "A", bytes: 1, origin: "created" }],
     });

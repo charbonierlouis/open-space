@@ -1,4 +1,6 @@
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
+import { DELIVERABLE_KINDS, DELIVERABLE_ORIGINS } from "@open-space/shared/domain";
+import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Agent } from "../../domain/agent";
 import { isAmbiance, type Ambiance } from "../../domain/ambiance";
 import { readCeoDecisionSource } from "../../domain/ceo-decision";
@@ -14,6 +16,7 @@ import type {
   companies,
   companyTools,
   customProfiles,
+  deliverables,
   offices,
   tasks,
   workflowRuns,
@@ -170,6 +173,25 @@ export const toActivityEntry = (row: Row<typeof activityEntries>): ActivityEntry
 export const fromActivityEntry = (entry: ActivityEntry): Row<typeof activityEntries> => ({
   ...entry,
   at: date(entry.at),
+});
+
+export const toDeliverable = (row: Row<typeof deliverables>): TaskDeliverable => ({
+  id: row.id,
+  taskId: row.taskId,
+  agentId: row.agentId,
+  officeId: row.officeId,
+  workingDirectory: row.workingDirectory,
+  path: row.path,
+  kind: toKind(row.kind, DELIVERABLE_KINDS, "livrable"),
+  title: row.title,
+  bytes: row.bytes,
+  origin: toKind(row.origin, DELIVERABLE_ORIGINS, "origine de livrable"),
+  createdAt: ms(row.createdAt),
+});
+
+export const fromDeliverable = (deliverable: TaskDeliverable): Row<typeof deliverables> => ({
+  ...deliverable,
+  createdAt: date(deliverable.createdAt),
 });
 
 export const toCustomProfile = (row: Row<typeof customProfiles>): CustomProfile => ({

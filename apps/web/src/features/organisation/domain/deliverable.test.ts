@@ -166,7 +166,7 @@ describe("createDeliverable", () => {
 
     it("vide ou absent : le nom du fichier", () => {
       expect(titleOf("  \n ")).toBe("plan.md");
-      const { title: _title, ...sansTitre } = report();
+      const sansTitre = { path: "docs/plan.md", bytes: 1, origin: "created" };
       expect(createDeliverable(sansTitre)).toMatchObject({ ok: true, value: { title: "plan.md" } });
     });
 

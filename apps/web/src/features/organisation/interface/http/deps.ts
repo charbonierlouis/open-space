@@ -17,6 +17,7 @@ import { GetOffice } from "../../application/get-office";
 import { GetTask } from "../../application/get-task";
 import { HireAgent } from "../../application/hire-agent";
 import { ListActivity } from "../../application/list-activity";
+import { ListDeliverables } from "../../application/list-deliverables";
 import { ListAgents } from "../../application/list-agents";
 import { ListCatalogue } from "../../application/list-catalogue";
 import { ListCompanyTools } from "../../application/list-company-tools";
@@ -134,6 +135,7 @@ export interface OrganisationUseCases {
   /** Tâches en cours dont la session a disparu (`POST /api/tasks/reconcile`). */
   readonly reconcileRunningTasks: ReconcileRunningTasks;
   readonly listActivity: ListActivity;
+  readonly listDeliverables: ListDeliverables;
   /** Catalogue fusionné et création d'un profil personnel (`/api/catalogue`). */
   readonly listCatalogue: ListCatalogue;
   readonly createCustomProfile: CreateCustomProfile;
@@ -209,6 +211,7 @@ function createUseCases(
     claimTasksForDispatch: new ClaimTasksForDispatch(uow, ids, clock),
     reconcileRunningTasks: new ReconcileRunningTasks(uow, ids, clock),
     listActivity: new ListActivity(uow),
+    listDeliverables: new ListDeliverables(uow),
     listCatalogue: new ListCatalogue(uow),
     createCustomProfile: new CreateCustomProfile(uow, ids, clock),
     listWorkflows: new ListWorkflows(uow),

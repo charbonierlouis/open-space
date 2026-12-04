@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ControllableOrganisationApi } from "./controllable-organisation-api";
 import { FakeOrganisationApi } from "./fake-organisation-api";
-import { agentFixture, officeFixture, taskFixture } from "./organisation-fixtures";
+import {
+  agentFixture,
+  deliverableFixture,
+  officeFixture,
+  taskFixture,
+} from "./organisation-fixtures";
 
 describe("FakeOrganisationApi.createOffice (fidèle à l'API)", () => {
   it("refuse une ambiance inconnue (rejected, champ ambiance)", async () => {
@@ -401,5 +406,38 @@ describe("FakeOrganisationApi : répartition par le CEO (#88)", () => {
     const api = new ControllableOrganisationApi();
     void api.assignTaskFromCeo("t", { agentId: "a", reason: "r" });
     expect(api.taskCallCount).toBe(1);
+  });
+});
+
+describe("FakeOrganisationApi.listDeliverables (#124)", () => {
+  const deliverable = (id: string, override = {}) => ({
+    ...deliverableFixture({ id, createdAt: Number(id.slice(1)) }),
+    ...override,
+  });
+
+  it("filtre comme l'API (bureau, agent, tâche, type, texte), du plus récent au plus ancien", async () => {
+    const api = new FakeOrganisationApi();
+    api.deliverables = [
+      deliverable("d1", { title: "Plan" }),
+      deliverable("d2", { kind: "html", path: "m.html", title: "Maquette", officeId: "office-2" }),
+      deliverable("d3", { taskId: "task-2", agentId: "agent-2" }),
+    ];
+    const ids = async (filters: Parameters<typeof api.listDeliverables>[0]) => {
+      const result = await api.listDeliverables(filters);
+      return result.ok ? result.value.deliverables.map((d) => d.id) : null;
+    };
+    expect(await ids({})).toEqual(["d3", "d2", "d1"]);
+    expect(await ids({ kind: "html" })).toEqual(["d2"]);
+    expect(await ids({ officeId: "office-2" })).toEqual(["d2"]);
+    expect(await ids({ taskId: "task-2" })).toEqual(["d3"]);
+    expect(await ids({ agentId: "agent-2" })).toEqual(["d3"]);
+    expect(await ids({ q: "MAQUETTE" })).toEqual(["d2"]);
+    expect(await ids({ limit: 2, offset: 1 })).toEqual(["d2", "d1"]);
+  });
+
+  it("une panne de lecture est rapportée", async () => {
+    const api = new FakeOrganisationApi();
+    api.readFailure = { kind: "unavailable" };
+    expect(await api.listDeliverables({})).toEqual({ ok: false, error: { kind: "unavailable" } });
   });
 });

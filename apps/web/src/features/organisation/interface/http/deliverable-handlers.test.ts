@@ -99,18 +99,19 @@ describe("GET /api/deliverables", () => {
     expect(second.json.nextOffset).toBeNull();
   });
 
+  // Forme refusée par le schéma : 400 ; bornes métier refusées par le cas d'usage : 422.
   it.each([
-    ["type inconnu", "?kind=exe"],
-    ["limite non numérique", "?limit=abc"],
-    ["limite hors bornes", `?limit=${MAX_DELIVERABLE_PAGE_SIZE + 1}`],
-    ["limite nulle", "?limit=0"],
-    ["paramètre inconnu", "?content=1"],
-    ["recherche trop longue", `?q=${"a".repeat(201)}`],
-  ])("refuse (400) : %s", async (_name, query) => {
+    ["type inconnu", "?kind=exe", 400, "bad_request"],
+    ["limite non numérique", "?limit=abc", 400, "bad_request"],
+    ["paramètre inconnu (aucun contenu)", "?content=1", 400, "bad_request"],
+    ["recherche trop longue", `?q=${"a".repeat(201)}`, 400, "bad_request"],
+    ["limite hors bornes", `?limit=${MAX_DELIVERABLE_PAGE_SIZE + 1}`, 422, "invalid"],
+    ["limite nulle", "?limit=0", 422, "invalid"],
+  ])("refuse : %s", async (_name, query, status, code) => {
     const { get } = await setup();
     const { response, json } = await get(query);
-    expect(response.status).toBe(400);
-    expect(json.error.code).toBe("invalid");
+    expect(response.status).toBe(status);
+    expect(json.error.code).toBe(code);
   });
 
   it("sans session : 401", async () => {

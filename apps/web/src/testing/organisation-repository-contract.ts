@@ -903,7 +903,13 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         await uow.run(({ deliverables }) =>
           deliverables.saveAll([
             deliverableFixture({ id: uid("d1"), path: "a.md", title: "Plan 100%", createdAt: 1 }),
-            deliverableFixture({ id: uid("d2"), path: "b.csv", kind: "csv", createdAt: 2 }),
+            deliverableFixture({
+              id: uid("d2"),
+              path: "b.csv",
+              kind: "csv",
+              title: "Chiffres",
+              createdAt: 2,
+            }),
             deliverableFixture({ id: uid("d3"), path: "c_d.md", title: "Autre", createdAt: 3 }),
           ]),
         );

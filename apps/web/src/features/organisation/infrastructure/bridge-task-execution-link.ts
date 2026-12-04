@@ -1,5 +1,11 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
-import type { TaskFailureReason, TaskRejectionReason, TaskUsage } from "@open-space/shared/domain";
+import {
+  DELIVERABLE_ORIGINS,
+  MAX_DELIVERABLES_PER_TASK,
+  type TaskFailureReason,
+  type TaskRejectionReason,
+  type TaskUsage,
+} from "@open-space/shared/domain";
 import {
   MAX_DISPATCH_CAPACITY,
   type ExecutionNotice,
@@ -34,6 +40,8 @@ export interface ChannelLike {
 /** Sessions retenues dans un snapshot : le plafond de capacité de la répartition (aucune vivante ne manque). */
 const MAX_RUNNING_SESSIONS = MAX_DISPATCH_CAPACITY;
 const MAX_ID_LENGTH = 200;
+/** Entrées d'une liste de livrables examinées au plus (le reste est ignoré, avant tout traitement). */
+const MAX_SCANNED_DELIVERABLES = 100;
 
 const FAILURE_REASONS: ReadonlySet<string> = new Set<TaskFailureReason>([
   "interrupted",
@@ -81,6 +89,25 @@ function toRunning(entry: unknown): RunningAttempt | null {
   return taskId && agentId && attemptId ? { taskId, agentId, attemptId } : null;
 }
 
+/** Métadonnées d'un livrable rapporté par le bridge : exactement quatre champs, sinon `null`. */
+interface ReportedDeliverable {
+  readonly path: string;
+  readonly title: string;
+  readonly bytes: number;
+  readonly origin: (typeof DELIVERABLE_ORIGINS)[number];
+}
+
+function toReportedDeliverable(entry: unknown): ReportedDeliverable | null {
+  if (!isObject(entry)) return null;
+  const { path, title, bytes, origin } = entry;
+  if (typeof path !== "string" || typeof title !== "string") return null;
+  if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return null;
+  if (!DELIVERABLE_ORIGINS.some((known) => known === origin)) return null;
+  // Copie des quatre champs seulement : rien d'autre (a fortiori aucun contenu) n'est relayé. Le
+  // serveur revalide chemin, titre et taille : ici on écarte seulement le malformé.
+  return { path, title, bytes, origin: origin as ReportedDeliverable["origin"] };
+}
+
 function toCompleted(m: Record<string, unknown>): FinishedEvent | null {
   const ref = toRunning(m);
   const usage = toUsage(m.usage);
@@ -89,6 +116,14 @@ function toCompleted(m: Record<string, unknown>): FinishedEvent | null {
   }
   const tooLong = m.result.length > MAX_EVENT_TEXT_LENGTH;
   const verdict = readStepVerdict(m.verdict);
+  // Des livrables illisibles ne doivent jamais faire perdre la fin de la tâche : on les écarte.
+  const deliverables = Array.isArray(m.deliverables)
+    ? m.deliverables
+        .slice(0, MAX_SCANNED_DELIVERABLES)
+        .map(toReportedDeliverable)
+        .filter((entry): entry is ReportedDeliverable => entry !== null)
+        .slice(0, MAX_DELIVERABLES_PER_TASK)
+    : null;
   return {
     type: "completed",
     ...ref,
@@ -96,6 +131,10 @@ function toCompleted(m: Record<string, unknown>): FinishedEvent | null {
     resultTruncated: m.truncated || tooLong,
     usage,
     ...(verdict && { verdict }),
+    ...(deliverables && { deliverables }),
+    ...(typeof m.deliverablesTruncated === "boolean" && {
+      deliverablesTruncated: m.deliverablesTruncated,
+    }),
   };
 }
 
