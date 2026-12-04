@@ -9,12 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
 import {
+  DELIVERABLE_CHUNK_DATA_LENGTH,
   MAX_DELIVERABLE_READ_BYTES,
-  PROTOCOL_VERSION,
-  type BridgeEvent,
-} from "@open-space/shared/contracts";
-import { DELIVERABLE_CHUNK_DATA_LENGTH } from "@open-space/shared/domain";
+} from "@open-space/shared/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { loadConfig } from "../../infrastructure/config/load-config";
@@ -193,7 +192,7 @@ describe("deliverable.read (intégration WebSocket)", () => {
 
   it.each([
     ["dossier de travail hors de la racine", "../..", "outside_project"],
-    ["dossier de travail absolu", base, "outside_project"],
+    ["dossier de travail absolu", "/etc", "outside_project"],
     ["dossier de travail inexistant", "nope", "not_found"],
   ])("%s", async (_name, workingDirectory, reason) => {
     const c = await start();

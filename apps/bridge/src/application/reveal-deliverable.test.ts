@@ -99,6 +99,7 @@ describe("RevealDeliverable", () => {
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(events[0]).toEqual({ kind: "DeliverableRevealed", requestId: "r1" });
     // Après la réponse, un nouveau reveal est accepté.
+    s.revealer.hold(false);
     s.reveal.execute("c1", req("a.md", { requestId: "r3" }), (e) => events.push(e));
     await vi.waitFor(() => expect(events).toHaveLength(2));
     expect(events[1]).toEqual({ kind: "DeliverableRevealed", requestId: "r3" });

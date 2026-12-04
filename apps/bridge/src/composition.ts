@@ -8,6 +8,9 @@ import { CheckModels } from "./application/check-models";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
+import { ReadDeliverable } from "./application/read-deliverable";
+import { RevealDeliverable } from "./application/reveal-deliverable";
+import type { FileRevealer } from "./application/ports/file-revealer";
 import { RotatePairingCode } from "./application/rotate-pairing-code";
 import type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
 import { PairingDesk } from "./domain/connection/pairing-desk";
@@ -40,6 +43,7 @@ import { PlaywrightBrowserDriver } from "./infrastructure/browser/playwright-bro
 import { PlaywrightBrowserInstaller } from "./infrastructure/browser/playwright-browser-installer";
 import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
 import { NodeHasher } from "./infrastructure/system/node-hasher";
+import { SystemFileRevealer } from "./infrastructure/system/system-file-revealer";
 import { FileCredentialStore } from "./infrastructure/tools/file-credential-store";
 import { FileToolApprovalRegistry } from "./infrastructure/tools/file-tool-approval-registry";
 import { KeychainKeyProvider } from "./infrastructure/tools/keychain-key-provider";
@@ -102,6 +106,11 @@ export interface ComposeBridgeOptions {
    * doubles : jamais le vrai navigateur de la machine ni un vrai téléchargement.
    */
   browser?: Partial<BrowserAdapters>;
+  /**
+   * Explorateur de fichiers (« Voir dans le dossier », #124). Par défaut, celui du système ; les tests
+   * y substituent un double : jamais une vraie fenêtre.
+   */
+  revealer?: FileRevealer;
   /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
   onListening?: (server: BridgeServer) => void;
 }
@@ -196,6 +205,14 @@ export async function composeBridge(
     maxConcurrentAgents: config.maxConcurrentAgents,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
+  // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier ».
+  const readDeliverable = new ReadDeliverable({ fs, workspaceRoot: config.workspaceRoot, logger });
+  const revealDeliverable = new RevealDeliverable({
+    fs,
+    workspaceRoot: config.workspaceRoot,
+    revealer: options.revealer ?? new SystemFileRevealer(),
+    logger,
+  });
   live.server = await createBridgeServer(config, {
     authenticate: new AuthenticateConnection(
       pairingSecrets,
@@ -213,13 +230,20 @@ export async function composeBridge(
       watchBrowser: core.watchBrowser,
       unwatchBrowser: core.unwatchBrowser,
       listProjects: new ListProjects(fs, config.workspaceRoot, logger),
+      readDeliverable,
+      revealDeliverable,
       decideCeo,
     }),
     pairingSecrets,
     logger,
     scheduler,
     clock,
-    connectionClosed: (connectionId) => audience.release(connectionId),
+    connectionClosed: (connectionId) => {
+      audience.release(connectionId);
+      // Lecture et ouverture de livrable en cours : abandonnées avec la connexion.
+      readDeliverable.release(connectionId);
+      revealDeliverable.release(connectionId);
+    },
     shutdown: () => {
       rotation.stop();
       decideCeo.abort();

@@ -10,6 +10,15 @@ export const inertBrowserDeps: Pick<
   stopBrowser: { execute: () => Promise.resolve(true) },
 };
 
+/** Livrables (#124) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertDeliverableDeps: Pick<
+  CommandDispatcherDeps,
+  "readDeliverable" | "revealDeliverable"
+> = {
+  readDeliverable: { execute: () => {} },
+  revealDeliverable: { execute: () => {} },
+};
+
 /** `models.check` sans effet, pour les tests du dispatcher qui n'en parlent pas. */
 export const inertModelDeps: Pick<CommandDispatcherDeps, "checkModels"> = {
   checkModels: { execute: () => Promise.resolve({ status: "unknown" }) },

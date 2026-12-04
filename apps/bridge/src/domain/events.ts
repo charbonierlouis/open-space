@@ -3,6 +3,8 @@ import type { CeoEvent } from "./ceo/events";
 import type { PermissionEvent } from "./permissions/events";
 import type { SessionEvent } from "./sessions/events";
 import type { ToolEvent } from "./tools/events";
+import type { WorkspaceEvent } from "./workspace/events";
 
 /** Fait métier du bridge, publié par les cas d'usage et traduit en `BridgeEvent` par l'interface. */
-export type DomainEvent = SessionEvent | PermissionEvent | CeoEvent | ToolEvent | BrowserEvent;
+export type DomainEvent =
+  SessionEvent | PermissionEvent | CeoEvent | ToolEvent | BrowserEvent | WorkspaceEvent;

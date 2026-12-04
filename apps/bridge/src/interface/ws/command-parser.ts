@@ -4,6 +4,7 @@ import {
   MAX_CEO_BRIEF_FIELD_LENGTH,
   MAX_CEO_BRIEF_TITLE_LENGTH,
   MAX_CEO_TEAM_SIZE,
+  DELIVERABLE_REQUEST_ID_PATTERN,
   type AppCommandType,
 } from "@open-space/shared/contracts";
 import {
@@ -22,6 +23,7 @@ import {
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
+import type { DeliverableRequest } from "../../application/resolve-deliverable-target";
 import type { BrowserPolicy } from "../../domain/browser/browser-policy";
 import type { CeoRequest, CeoTeamMember } from "../../domain/ceo/ceo-request";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
@@ -45,7 +47,10 @@ export type ParsedCommand =
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
   /** Commande du navigateur piloté (#120) : l'agent visé seulement, aucune entrée clavier ou souris. */
-  | { kind: "browser"; action: BrowserAction; agentId: Id };
+  | { kind: "browser"; action: BrowserAction; agentId: Id }
+  /** Lecture ou révélation d'un livrable (#124) : forme du chemin validée par le cas d'usage. */
+  | { kind: "deliverableRead"; request: DeliverableRequest }
+  | { kind: "deliverableReveal"; request: DeliverableRequest };
 
 export type BrowserAction = "watch" | "unwatch" | "stop" | "takeover" | "resume";
 
@@ -348,6 +353,29 @@ export function parseAppCommand(raw: string): ParseResult {
       }
       const action = data.type.slice("browser.".length) as BrowserAction;
       return { ok: true, command: { kind: "browser", action, agentId: data.agentId } };
+    }
+    case "deliverable.read":
+    case "deliverable.reveal": {
+      // Seul `requestId` est exigé ici (il adresse la réponse) ; le dossier et le chemin, valeurs non
+      // fiables, sont validés et confinés par le cas d'usage (réponse `deliverable.failed`).
+      if (
+        typeof data.requestId !== "string" ||
+        !DELIVERABLE_REQUEST_ID_PATTERN.test(data.requestId)
+      ) {
+        return { ok: false, error: `${data.type} : requestId invalide` };
+      }
+      const request: DeliverableRequest = {
+        requestId: data.requestId,
+        workingDirectory: typeof data.workingDirectory === "string" ? data.workingDirectory : "",
+        path: typeof data.path === "string" ? data.path : "",
+      };
+      return {
+        ok: true,
+        command: {
+          kind: data.type === "deliverable.read" ? "deliverableRead" : "deliverableReveal",
+          request,
+        },
+      };
     }
     case "permission.response":
       if (!isNonEmptyString(data.requestId) || typeof data.allow !== "boolean") {
