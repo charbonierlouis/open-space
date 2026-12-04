@@ -45,6 +45,23 @@ describe("toolLinkView : statut d'un outil sur l'ordinateur", () => {
     });
   });
 
+  it("bridge à lancer dans un terminal : on peut réessayer", () => {
+    expect(
+      view({
+        toolId: "docs",
+        status: "awaiting_local_approval",
+        message: "lancez le bridge dans un terminal pour relier cet outil",
+      }),
+    ).toMatchObject({ action: { label: "Relier", accessibleLabel: "Relier Documentation" } });
+  });
+
+  it("délai dépassé : « À relier » avec le bouton", () => {
+    expect(view({ toolId: "docs", status: "unlinked", message: "délai dépassé" })).toMatchObject({
+      label: "À relier",
+      action: { label: "Relier" },
+    });
+  });
+
   it("modifié : à relier de nouveau, avec le bouton", () => {
     expect(view({ toolId: "docs", status: "changed" })).toMatchObject({
       label: "Modifié : à relier de nouveau",
