@@ -21,7 +21,10 @@ function prompt(kind: "stdio" | "remote" | "plugin"): LinkPrompt {
   });
 }
 
-function setup(lines: string[], options: { interactive?: boolean } = {}) {
+function setup(
+  lines: string[],
+  options: { interactive?: boolean; timeoutMs?: number; ignoreInputMs?: number } = {},
+) {
   const input = new PassThrough();
   const output = new PassThrough();
   let written = "";
@@ -30,6 +33,9 @@ function setup(lines: string[], options: { interactive?: boolean } = {}) {
     input,
     output,
     interactive: options.interactive ?? true,
+    // Les tests écrivent leurs réponses d'avance : pas de fenêtre d'ignorance sauf demande.
+    ignoreInputMs: options.ignoreInputMs ?? 0,
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   });
   for (const line of lines) input.write(`${line}\n`);
   return { consent, output: () => written, input };
@@ -132,6 +138,28 @@ describe("TerminalLocalConsent", () => {
     const controller = new AbortController();
     const decision = consent.ask(prompt("plugin"), controller.signal);
     controller.abort();
+    expect(await decision).toEqual({ approved: false });
+  });
+
+  it("délai dépassé sans réponse : refus avec la raison « timeout »", async () => {
+    const { consent, output } = setup([], { timeoutMs: 30 });
+    expect(await consent.ask(prompt("plugin"), signal())).toEqual({
+      approved: false,
+      reason: "timeout",
+    });
+    expect(output()).toMatch(/délai dépassé/i);
+  });
+
+  it("la réponse donnée à temps n'est pas un délai dépassé", async () => {
+    const { consent } = setup(["oui"], { timeoutMs: 5_000 });
+    expect(await consent.ask(prompt("plugin"), signal())).toEqual({ approved: true });
+  });
+
+  it("ignore la saisie tapée d'avance (reçue juste après l'affichage de la demande)", async () => {
+    const { consent, input } = setup(["oui"], { ignoreInputMs: 80 });
+    const decision = consent.ask(prompt("plugin"), signal());
+    // Réponse volontaire, après la fenêtre d'ignorance.
+    setTimeout(() => input.write("non\n"), 150);
     expect(await decision).toEqual({ approved: false });
   });
 });

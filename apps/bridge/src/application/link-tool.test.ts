@@ -173,6 +173,49 @@ describe("LinkTool — demande de liaison", () => {
     expect(h.core.health.get(key)).toBeUndefined();
   });
 
+  it("demande obsolète : B (même identifiant, autre URL) en file est reconstruite après l'accord de A", async () => {
+    const h = createToolHarness();
+    const a = remoteRef();
+    const b = remoteRef({ url: "https://autre.example/mcp" });
+    const fingerprintA = expectedFingerprint(h, a);
+    h.core.linkTool.execute(a, ORIGIN);
+    h.core.linkTool.execute(b, ORIGIN);
+    expect(h.consent.asked).toHaveLength(1);
+    expect(h.consent.asked[0]!.warnings.join(" ")).not.toMatch(/remplace/i);
+
+    h.consent.answer({
+      approved: true,
+      credential: { kind: "headers", headers: { Authorization: "Bearer CLE-A" } },
+    });
+    await vi.waitFor(() => expect(h.consent.asked).toHaveLength(2));
+    // A est maintenant autorisée : B la remplace, et l'invite le dit.
+    expect(h.consent.asked[1]!.warnings.join(" ")).toMatch(/remplace/i);
+
+    h.consent.answer({ approved: true });
+    await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:linked"));
+    expect(h.registry.approvedFingerprint("slack")).toBe(expectedFingerprint(h, b));
+    expect(h.credentials.get(credentialKey("slack", fingerprintA))).toBeUndefined();
+  });
+
+  it("serveur relié sans clé qui exige une authentification (unlinked) : relier redemande la saisie", async () => {
+    const h = createToolHarness();
+    const fingerprint = expectedFingerprint(h, remoteRef());
+    h.registry.approve("slack", fingerprint);
+    h.core.health.set(credentialKey("slack", fingerprint), "unlinked");
+    h.core.linkTool.execute(remoteRef(), ORIGIN);
+    expect(h.consent.asked).toHaveLength(1);
+    expect(statuses(h)).toEqual(["slack:awaiting_local_approval"]);
+  });
+
+  it("délai dépassé sur la demande locale : unlinked avec la consigne de relancer", async () => {
+    const h = createToolHarness();
+    h.core.linkTool.execute(stdioRef(), ORIGIN);
+    h.consent.answer({ approved: false, reason: "timeout" });
+    await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("github:unlinked"));
+    const report = h.publisher.ofKind("ToolStatusChanged").at(-1)!.report;
+    expect(report.message).toMatch(/délai dépassé : relancez la liaison/i);
+  });
+
   it("plugin : accord sans saisie, empreinte du chemin réel", async () => {
     const h = createToolHarness();
     h.fs.addDir("/home/u/.open-space/plugins/acme/outils");

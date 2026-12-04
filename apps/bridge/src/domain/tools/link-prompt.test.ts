@@ -77,4 +77,57 @@ describe("describeLinkRequest", () => {
     expect(everything).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/);
     expect(everything).toContain("[U+001B]");
   });
+
+  it.each([
+    ["node", ["-e", "console.log(1)"]],
+    ["/usr/bin/python3", ["-c", "print(1)"]],
+    ["bash", ["-c", "echo"]],
+    ["sh", ["-c", "echo"]],
+  ])("avertit pour un interpréteur avec évaluation en ligne (%s)", (program, args) => {
+    const text = describeLinkRequest({
+      origin: "https://app.example",
+      toolId: "o",
+      name: "O",
+      fingerprint: "0123456789abcdef",
+      changed: false,
+      target: { kind: "stdio", program, args },
+    }).warnings.join(" ");
+    expect(text).toMatch(/évaluation en ligne|code passé en argument/i);
+  });
+
+  it("avertit pour des caractères non ASCII dans les arguments", () => {
+    const text = describeLinkRequest({
+      origin: "https://app.example",
+      toolId: "o",
+      name: "O",
+      fingerprint: "0123456789abcdef",
+      changed: false,
+      target: { kind: "stdio", program: "/usr/bin/npx", args: ["-y", "pаquet@1.0.0"] },
+    }).warnings.join(" ");
+    expect(text).toMatch(/non ASCII/i);
+  });
+
+  it("plugin : avertit qu'il peut modifier les autorisations des outils (hooks)", () => {
+    const text = describeLinkRequest({
+      origin: "https://app.example",
+      toolId: "o",
+      name: "O",
+      fingerprint: "0123456789abcdef",
+      changed: false,
+      target: { kind: "plugin", realPath: "/p/a" },
+    }).warnings.join(" ");
+    expect(text).toMatch(/modifier les autorisations des outils/i);
+  });
+
+  it("serveur distant : avertit que l'annotation lecture seule est déclarée par le serveur", () => {
+    const text = describeLinkRequest({
+      origin: "https://app.example",
+      toolId: "o",
+      name: "O",
+      fingerprint: "0123456789abcdef",
+      changed: false,
+      target: { kind: "remote", transport: "http", url: "https://mcp.example/x" },
+    }).warnings.join(" ");
+    expect(text).toMatch(/lecture seule.*déclarée par le serveur/i);
+  });
 });

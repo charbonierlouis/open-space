@@ -95,4 +95,18 @@ describe("formatEventLog : décision du CEO", () => {
       formatEventLog({ type: "tool.status", toolId: "slack", status: "unreachable", message: "x" }),
     ).toBe("[tools] tool.status slack unreachable");
   });
+
+  it("neutralise les séquences de contrôle venues de la page (identifiant d'agent, d'outil)", () => {
+    const hostile = "x\u001b[3A\u001b[2K";
+    const lines = [
+      formatEventLog({ type: "task.started", agentId: hostile, taskId: "t1" }),
+      formatEventLog({ type: "tool.status", toolId: hostile, status: "invalid" }),
+      formatEventLog({ type: "error", agentId: hostile, message: "m" }),
+    ];
+    for (const line of lines) {
+      expect(line).not.toBeNull();
+      expect(line).not.toContain("\u001b");
+      expect(line).toContain("[U+001B]");
+    }
+  });
 });

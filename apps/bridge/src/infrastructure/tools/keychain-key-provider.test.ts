@@ -3,6 +3,9 @@ import { KeychainKeyProvider, type ExecFile } from "./keychain-key-provider";
 
 const KEY = "ab".repeat(32);
 
+/** Échec d'un programme avec son code de sortie. */
+const failure = (code: number): Error => Object.assign(new Error("échec"), { code });
+
 interface Call {
   file: string;
   args: readonly string[];
@@ -36,13 +39,33 @@ describe("KeychainKeyProvider — macOS", () => {
     );
   });
 
-  it("crée la clé (32 octets aléatoires) si elle n'existe pas", async () => {
-    const { exec, calls } = fakeExec([new Error("introuvable"), { stdout: "" }]);
+  it("crée la clé (32 octets aléatoires) si elle n'existe pas (security : code 44)", async () => {
+    const { exec, calls } = fakeExec([failure(44), { stdout: "" }]);
     const key = await new KeychainKeyProvider("darwin", exec, () =>
       Buffer.alloc(32, 7),
     ).getOrCreateKey();
     expect(key?.toString("hex")).toBe("07".repeat(32));
-    expect(calls[1]!.args).toEqual(expect.arrayContaining(["add-generic-password"]));
+    expect(calls[1]!.args).toEqual(["-i"]);
+  });
+
+  it("la clé passe par l'entrée standard de « security -i », jamais par les arguments", async () => {
+    const { exec, calls } = fakeExec([failure(44), { stdout: "" }]);
+    await new KeychainKeyProvider("darwin", exec, () => Buffer.alloc(32, 7)).getOrCreateKey();
+    const hex = "07".repeat(32);
+    expect(calls[1]!.file).toBe("security");
+    expect(calls[1]!.stdin).toContain(
+      `add-generic-password -U -s open-space -a credentials-key -w ${hex}`,
+    );
+    expect(JSON.stringify(calls[1]!.args)).not.toContain("0707");
+  });
+
+  it("trousseau verrouillé ou en échec (autre code que 44) : pas de création, null", async () => {
+    const { exec, calls } = fakeExec([failure(36)]);
+    const key = await new KeychainKeyProvider("darwin", exec, () =>
+      Buffer.alloc(32),
+    ).getOrCreateKey();
+    expect(key).toBeNull();
+    expect(calls).toHaveLength(1);
   });
 });
 
@@ -58,7 +81,7 @@ describe("KeychainKeyProvider — Linux (secret-tool)", () => {
   });
 
   it("crée la clé : le secret passe par l'entrée standard, jamais par les arguments", async () => {
-    const { exec, calls } = fakeExec([{ stdout: "" }, { stdout: "" }]);
+    const { exec, calls } = fakeExec([failure(1), { stdout: "" }]);
     const key = await new KeychainKeyProvider("linux", exec, () =>
       Buffer.alloc(32, 9),
     ).getOrCreateKey();
@@ -69,9 +92,40 @@ describe("KeychainKeyProvider — Linux (secret-tool)", () => {
   });
 });
 
+describe("KeychainKeyProvider — getKey (lecture seule)", () => {
+  it("clé présente : retournée", async () => {
+    const { exec } = fakeExec([{ stdout: KEY }]);
+    const key = await new KeychainKeyProvider("linux", exec, () => Buffer.alloc(32)).getKey();
+    expect(key?.toString("hex")).toBe(KEY);
+  });
+
+  it("clé introuvable : null, sans jamais en créer", async () => {
+    const { exec, calls } = fakeExec([failure(1)]);
+    expect(
+      await new KeychainKeyProvider("linux", exec, () => Buffer.alloc(32)).getKey(),
+    ).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("KeychainKeyProvider — erreurs qui ne sont pas « introuvable »", () => {
+  it.each([
+    ["délai dépassé", Object.assign(new Error("timeout"), { killed: true, code: null })],
+    ["D-Bus indisponible (code 2)", failure(2)],
+    ["programme absent", Object.assign(new Error("x"), { code: "ENOENT" })],
+  ])("Linux, %s : pas de création, null", async (_name, error) => {
+    const { exec, calls } = fakeExec([error]);
+    const key = await new KeychainKeyProvider("linux", exec, () =>
+      Buffer.alloc(32),
+    ).getOrCreateKey();
+    expect(key).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("KeychainKeyProvider — indisponible", () => {
   it("secret-tool absent ou en échec à la création : null (jamais de levée)", async () => {
-    const { exec } = fakeExec([new Error("ENOENT"), new Error("ENOENT")]);
+    const { exec } = fakeExec([failure(1), new Error("ENOENT")]);
     expect(
       await new KeychainKeyProvider("linux", exec, () => Buffer.alloc(32)).getOrCreateKey(),
     ).toBeNull();

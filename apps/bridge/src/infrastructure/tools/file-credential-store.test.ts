@@ -17,10 +17,19 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const open = (key: Buffer | null, warnings: string[] = []) =>
+const open = (key: Buffer | null, warnings: string[] = [], calls: string[] = []) =>
   FileCredentialStore.open({
     file,
-    keyProvider: { getOrCreateKey: async () => key },
+    keyProvider: {
+      getKey: async () => {
+        calls.push("getKey");
+        return key;
+      },
+      getOrCreateKey: async () => {
+        calls.push("getOrCreateKey");
+        return key;
+      },
+    },
     warn: (m) => warnings.push(m),
   });
 const mode = (p: string) => statSync(p).mode & 0o777;
@@ -123,5 +132,38 @@ describe("FileCredentialStore — robustesse", () => {
     expect(message).not.toBe("");
     expect(message).not.toContain(SECRET);
     expect(store.get("a@b")).toBeUndefined();
+  });
+});
+
+describe("FileCredentialStore — jamais de nouvelle clé pour un coffre chiffré existant", () => {
+  it("sans fichier : la clé est créée au besoin", async () => {
+    const calls: string[] = [];
+    await open(KEY, [], calls);
+    expect(calls).toEqual(["getOrCreateKey"]);
+  });
+
+  it("coffre chiffré existant : la clé est seulement lue, jamais créée", async () => {
+    (await open(KEY)).set("slack@abc", CRED);
+    const calls: string[] = [];
+    await open(KEY, [], calls);
+    expect(calls).toEqual(["getKey"]);
+  });
+
+  it("coffre en clair existant : la clé peut être créée (migration)", async () => {
+    (await open(null)).set("slack@abc", CRED);
+    const calls: string[] = [];
+    await open(KEY, [], calls);
+    expect(calls).toEqual(["getOrCreateKey"]);
+  });
+
+  it("charge utile trop courte (moins de 28 octets) : refusée, coffre verrouillé", async () => {
+    (await open(KEY)).set("slack@abc", CRED);
+    const data = JSON.parse(readFileSync(file, "utf8")) as { payload: string };
+    data.payload = Buffer.alloc(27, 1).toString("base64");
+    writeFileSync(file, JSON.stringify(data));
+    const warnings: string[] = [];
+    const store = await open(KEY, warnings);
+    expect(store.get("slack@abc")).toBeUndefined();
+    expect(() => store.set("x@y", CRED)).toThrow(/illisible/i);
   });
 });
