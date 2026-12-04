@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   createDeliverable,
   deliverableKindOf,
+  deliverableMimeOf,
   isSensitiveDeliverablePath,
   selectDeliverables,
 } from "./deliverable";
@@ -211,5 +212,20 @@ describe("selectDeliverables : la liste d'un bridge n'est pas fiable", () => {
   it("une valeur qui n'est pas une liste ne donne rien", () => {
     expect(selectDeliverables(undefined)).toEqual([]);
     expect(selectDeliverables("x")).toEqual([]);
+  });
+});
+
+describe("deliverableMimeOf", () => {
+  it("donne le type MIME de la table partagée, d'après l'extension seule", () => {
+    expect(deliverableMimeOf("a/logo.SVG")).toBe("image/svg+xml");
+    expect(deliverableMimeOf("rapport.pdf")).toBe("application/pdf");
+    expect(deliverableMimeOf("maquette.html")).toBe("text/html");
+    expect(deliverableMimeOf("notes.md")).toBe("text/markdown");
+  });
+
+  it("extension inconnue, absente ou héritée du prototype : octet-stream", () => {
+    expect(deliverableMimeOf("archive.zip")).toBe("application/octet-stream");
+    expect(deliverableMimeOf("Makefile")).toBe("application/octet-stream");
+    expect(deliverableMimeOf("a.constructor")).toBe("application/octet-stream");
   });
 });
