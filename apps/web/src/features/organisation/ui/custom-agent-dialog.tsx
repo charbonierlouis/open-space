@@ -57,7 +57,7 @@ export function CustomAgentDialog({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setPending(true);
-    const result = await onCreate(formToDraft(form));
+    const result = await onCreate(formToDraft(form, availability));
     // En cas de succès, le parent ferme la fenêtre : rien d'autre à faire ici.
     if (!result.ok) {
       setErrors(describeCreationFailure(result.error));

@@ -4,8 +4,9 @@ import {
   type CapabilityId,
   type CustomProfileDraft,
 } from "../domain/custom-profile";
-import type { ModelChoice } from "../domain/model-choice";
+import type { ModelAvailability, ModelChoice } from "../domain/model-choice";
 import type { OrganisationApiFailure } from "../application/organisation-api";
+import { effectiveModelChoice } from "./model-choice-view";
 import { shopCards, type ShopCard } from "./shop-view";
 
 // Modèle de vue du formulaire « Créer un agent » : libellés en mots simples (jamais « tools ») et état du formulaire, purs. Les règles (bornes, capacités, modèle) sont celles du
@@ -130,8 +131,13 @@ export function toggleCapability(form: CustomAgentForm, id: CapabilityId): Custo
   return { ...form, capabilities };
 }
 
-export function formToDraft(form: CustomAgentForm): CustomProfileDraft {
-  return { ...form };
+/** Même règle qu'à l'embauche : un modèle grisé pour le compte se replie sur « Par défaut ». */
+export function formToDraft(
+  form: CustomAgentForm,
+  availability: ModelAvailability = { status: "unknown" },
+): CustomProfileDraft {
+  const model = effectiveModelChoice({ picked: form.model, recommended: form.model, availability });
+  return { ...form, model };
 }
 
 /** Aperçu en direct de la carte de la boutique ; valeurs lisibles tant que la saisie est vide. */
