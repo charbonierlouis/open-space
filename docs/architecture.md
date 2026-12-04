@@ -3154,7 +3154,7 @@ Write / declare_deliverable ─▶ DeliverableLedger (session) ─▶ task.compl
   `declare_deliverable` (serveur MCP en processus `open_space_deliverables`, sans demande de
   permission, comme l'outil de verdict), validé immédiatement. Dédoublonnage par chemin
   (`declared` l'emporte), mesure (`stat`) à la fin, au plus `MAX_DELIVERABLES_PER_TASK`
-  (`deliverablesTruncated`).
+  (`deliverablesTruncated`, envoyé par le bridge ; le web l'accepte dans le schéma du relais mais l'ignore : ni stocké ni affiché).
 - Le serveur garde le `workingDirectory` de la tentative avec le livrable : un bureau qui change de
   projet ne rend pas ses anciens livrables illisibles.
 
@@ -3189,6 +3189,11 @@ le contenu. Révélation par le port `FileRevealer`. Cas d'usage bridge : `read-
   sans HTML brut, liens `http(s)` / `mailto` seulement, aucune image chargée ; PDF dans le lecteur du
   navigateur sur une adresse `blob:` ; le type MIME vient de la table partagée, jamais du contenu. La
   CSP de l'app autorise donc `frame-src blob:` et `font-src data:` (le `srcdoc` hérite de sa politique).
+  Le cadre PDF n'a **pas** d'attribut `sandbox` : il est protégé par un type figé
+  `application/pdf` (table partagée, jamais le contenu), donc le navigateur ne renifle pas de HTML ;
+  ne jamais encadrer un `blob:` `text/html` hors `sandbox`. Risque résiduel accepté : une boucle
+  infinie dans le contenu du cadre isolé (HTML ou lecteur PDF) peut figer l'onglet. Le rendu Markdown
+  (`react-markdown`, `remark-gfm`) et Mermaid sont chargés à la demande, hors du bundle initial.
 
 **Sécurité** : le contenu ne passe jamais par le serveur ; ni contenu, ni chemin, ni titre dans les
 journaux (seulement `requestId`, raison, taille) ; titres neutralisés (`[U+XXXX]`) et affichés en

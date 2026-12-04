@@ -75,6 +75,10 @@ export function buildContentSecurityPolicy({
   };
   // Livrables (#124) : le lecteur PDF du navigateur s'ouvre dans un cadre `blob:` (contenu lu sur
   // l'ordinateur, jamais une adresse distante) ; aucun autre cadre, sauf Clerk ci-dessous.
+  // Attention : `frame-src blob:` autorise TOUT `blob:` de l'app. Le cadre PDF n'a pas de `sandbox`
+  // mais un type figé `application/pdf` (pas de reniflage HTML) : ne jamais encadrer un `blob:`
+  // `text/html` hors `sandbox`. Risque résiduel : une boucle infinie dans un cadre isolé peut figer
+  // l'onglet.
   directives["frame-src"] = ["blob:"];
   if (clerk) {
     // Clerk : contrôle anti-robot en cadre, et web workers de son interface (blob).
