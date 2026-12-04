@@ -1,4 +1,5 @@
 import type { Id, StepKind, TaskRejectionReason } from "@open-space/shared/domain";
+import type { BrowserPolicy } from "../domain/browser/browser-policy";
 import { errorMessage } from "../domain/errors";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
@@ -28,6 +29,8 @@ export interface AssignTaskCommand {
   stepKind?: StepKind;
   /** Outils effectifs de l'agent (#117, valeurs non fiables) ; absent = aucun outil externe. */
   tools?: readonly ToolRef[];
+  /** Politique du navigateur (#120, non fiable) ; ignorée sans l'outil `browser` relié. */
+  browser?: BrowserPolicy;
 }
 
 export interface AssignTaskDeps {
