@@ -38,6 +38,9 @@ export function formatEventLog(event: BridgeEvent): string | null {
       return `[ceo] decided ${event.taskId} ${event.decision.kind}${event.decision.kind === "assign" ? ` ${event.decision.agentId}` : ""}`;
     case "ceo.failed":
       return `[ceo] failed ${event.taskId} ${event.reason} : ${short(event.message)}`;
+    // Identifiant et état seulement : le message est destiné à l'app, pas au journal.
+    case "tool.status":
+      return `[tools] tool.status ${event.toolId} ${event.status}`;
     case "error":
       return `[${event.agentId ?? "bridge"}] error ${short(event.message)}`;
     default:

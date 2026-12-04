@@ -21,6 +21,8 @@ import {
 import type { AssignTaskCommand } from "../../application/assign-task";
 import type { CeoRequest, CeoTeamMember } from "../../domain/ceo/ceo-request";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
+import type { ToolRef } from "../../domain/tools/tool-ref";
+import { parseToolRef, parseToolRefs } from "./tool-ref-parser";
 
 /** Commande de l'app, validée et traduite du DTO en langage du domaine. */
 export type ParsedCommand =
@@ -32,7 +34,10 @@ export type ParsedCommand =
   | { kind: "decideCeoInvalid"; requestId: Id; taskId: Id; message: string }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
-  | { kind: "respond"; requestId: Id; allow: boolean; message?: string };
+  | { kind: "respond"; requestId: Id; allow: boolean; message?: string }
+  /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
+  | { kind: "linkTool"; tool: ToolRef }
+  | { kind: "checkTools"; tools: ToolRef[] };
 
 export type ParseResult =
   | { ok: true; command: ParsedCommand }
@@ -227,6 +232,11 @@ export function parseAppCommand(raw: string): ParseResult {
           taskId: data.taskId,
         };
       }
+      // `tools` absent = aucun outil externe ; liste mal formée : refus, aucune session.
+      const tools = data.tools === undefined ? undefined : parseToolRefs(data.tools);
+      if (isNonEmptyString(data.taskId) && tools && !tools.ok) {
+        return { ok: false, error: `task.assign : ${tools.message}`, taskId: data.taskId };
+      }
       if (
         !isNonEmptyString(data.taskId) ||
         !isAttemptId(data.attemptId) ||
@@ -248,6 +258,7 @@ export function parseAppCommand(raw: string): ParseResult {
             prompt: data.prompt,
             spec,
             stepKind: isStepKind(data.stepKind) ? data.stepKind : DEFAULT_STEP_KIND,
+            ...(tools?.ok ? { tools: tools.tools } : {}),
           },
         },
       };
@@ -257,6 +268,16 @@ export function parseAppCommand(raw: string): ParseResult {
         return { ok: false, error: "agent.interrupt : agentId requis" };
       }
       return { ok: true, command: { kind: "interrupt", agentId: data.agentId } };
+    case "tool.link": {
+      const tool = parseToolRef(data.tool);
+      if (!tool) return { ok: false, error: "tool.link : tool mal formé" };
+      return { ok: true, command: { kind: "linkTool", tool } };
+    }
+    case "tools.check": {
+      const tools = parseToolRefs(data.tools);
+      if (!tools.ok) return { ok: false, error: `tools.check : ${tools.message}` };
+      return { ok: true, command: { kind: "checkTools", tools: tools.tools } };
+    }
     case "permission.response":
       if (!isNonEmptyString(data.requestId) || typeof data.allow !== "boolean") {
         return { ok: false, error: "permission.response : requestId et allow requis" };

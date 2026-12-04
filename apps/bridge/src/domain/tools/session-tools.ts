@@ -1,0 +1,55 @@
+import type { ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { ToolLinkReport } from "./link-status";
+
+/** Préfixe des outils d'un serveur MCP : le moteur les nomme `mcp__<serveur>__<outil>`. */
+const MCP_PREFIX = "mcp__";
+
+/** Nom complet, tel que le voit l'agent et la garde d'outils. */
+export const mcpToolName = (serverId: string, tool: string): string =>
+  `${MCP_PREFIX}${serverId}__${tool}`;
+
+/**
+ * Identifiant de l'outil relié auquel appartient `toolName`, `undefined` sinon (outil du moteur,
+ * serveur interne `open_space` du verdict, outil d'un serveur non relié).
+ */
+export function loadedToolOf(loadedIds: readonly string[], toolName: string): string | undefined {
+  return loadedIds.find((id) => toolName.startsWith(mcpToolName(id, "")));
+}
+
+/**
+ * Outil de connecteur exécuté sans demande : annoté lecture seule par le serveur relié ET politique
+ * `auto_read_only`. Sinon : demande à l'utilisateur (hors `allowedTools`, traité ailleurs).
+ */
+export function isAutoApprovedConnectorTool(
+  toolApproval: ToolApprovalPolicy,
+  readOnlyTools: ReadonlySet<string>,
+  toolName: string,
+): boolean {
+  return toolApproval === "auto_read_only" && readOnlyTools.has(toolName);
+}
+
+const REASON: Record<string, string> = {
+  unlinked: "non relié sur cet ordinateur",
+  changed: "modifié depuis sa liaison (à relier de nouveau)",
+  awaiting_local_approval: "en attente d'accord sur l'ordinateur",
+  expired: "clé refusée (à relier de nouveau)",
+  unreachable: "injoignable",
+  invalid: "référence refusée",
+  unsupported: "pas encore pris en charge",
+};
+
+/**
+ * Ajout au prompt système : les outils demandés mais NON chargés. N'emploie que l'identifiant (un
+ * slug validé) et la raison : le nom et le message viennent de la page, donc d'une source non
+ * fiable qui ne doit pas écrire dans le prompt de l'agent.
+ */
+export function unavailableToolsNotice(unavailable: readonly ToolLinkReport[]): string | undefined {
+  if (unavailable.length === 0) return undefined;
+  const lines = unavailable.map(
+    ({ toolId, status }) => `- ${toolId} : ${REASON[status] ?? "indisponible"}`,
+  );
+  return [
+    "Certains outils prévus pour toi ne sont pas disponibles dans cette session (ne tente pas de les appeler ; si la tâche en dépend, dis-le dans ton compte rendu) :",
+    ...lines,
+  ].join("\n");
+}

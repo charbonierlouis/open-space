@@ -1,0 +1,172 @@
+import { createInterface, type Interface } from "node:readline";
+import { Writable, type Readable } from "node:stream";
+import type { LinkDecision, LocalConsent } from "../../application/ports/local-consent";
+import {
+  environmentCredential,
+  headerCredential,
+  type Credential,
+} from "../../domain/tools/credential";
+import type { LinkPrompt } from "../../domain/tools/link-prompt";
+
+type TerminalInput = Readable & { isTTY?: boolean };
+type TerminalOutput = Writable & { isTTY?: boolean; columns?: number };
+
+export interface TerminalLocalConsentOptions {
+  input?: TerminalInput;
+  output?: TerminalOutput;
+  /** Force l'état interactif (tests) ; par défaut : entrée ET sortie sont des terminaux. */
+  interactive?: boolean;
+}
+
+const MAX_ATTEMPTS = 3;
+const MAX_ENVIRONMENT_VARIABLES = 10;
+const YES = /^(?:oui|o|yes|y)$/i;
+
+/** Lecture ligne à ligne : les lignes reçues avant la question suivante ne sont pas perdues. */
+class LineReader {
+  private readonly lines: string[] = [];
+  private readonly waiting: Array<(line: string | null) => void> = [];
+  private closed = false;
+
+  constructor(rl: Interface) {
+    rl.on("line", (line) => {
+      const waiter = this.waiting.shift();
+      if (waiter) waiter(line);
+      else this.lines.push(line);
+    });
+    rl.on("close", () => {
+      this.closed = true;
+      for (const waiter of this.waiting.splice(0)) waiter(null);
+    });
+  }
+
+  next(): Promise<string | null> {
+    const line = this.lines.shift();
+    if (line !== undefined) return Promise.resolve(line);
+    if (this.closed) return Promise.resolve(null);
+    return new Promise((resolve) => this.waiting.push(resolve));
+  }
+}
+
+/**
+ * Consentement local dans le terminal du bridge (`readline`). La demande est affichée telle que le
+ * domaine l'a préparée (texte déjà neutralisé) ; le refus est la réponse par défaut ; la clé et les
+ * variables secrètes sont saisies SANS écho et ne sont jamais réaffichées ni journalisées. Sans
+ * terminal interactif, aucune demande ne peut être affichée (`interactive` est faux).
+ */
+export class TerminalLocalConsent implements LocalConsent {
+  readonly interactive: boolean;
+  private readonly input: TerminalInput;
+  private readonly output: TerminalOutput;
+  private readonly terminal: boolean;
+
+  constructor(options: TerminalLocalConsentOptions = {}) {
+    this.input = options.input ?? process.stdin;
+    this.output = options.output ?? process.stdout;
+    this.terminal = Boolean(this.input.isTTY && this.output.isTTY);
+    this.interactive = options.interactive ?? this.terminal;
+  }
+
+  async ask(prompt: LinkPrompt, signal: AbortSignal): Promise<LinkDecision> {
+    const refused: LinkDecision = { approved: false };
+    if (signal.aborted) return refused;
+
+    // Passerelle entre readline et la sortie : coupée pendant une saisie masquée (pas d'écho).
+    let muted = false;
+    const output = this.output;
+    const gate = new Writable({
+      write(chunk, encoding, done) {
+        if (!muted) output.write(chunk, encoding as BufferEncoding);
+        done();
+      },
+    });
+    Object.defineProperty(gate, "columns", { get: () => output.columns });
+    const rl = createInterface({
+      input: this.input,
+      output: gate,
+      terminal: this.terminal,
+      historySize: 0,
+    });
+    const reader = new LineReader(rl);
+    const stop = () => rl.close();
+    signal.addEventListener("abort", stop, { once: true });
+    rl.on("SIGINT", stop);
+
+    const say = (line: string) => void this.output.write(`${line}\n`);
+    const question = async (text: string, masked = false): Promise<string | null> => {
+      rl.setPrompt(text);
+      rl.prompt();
+      muted = masked;
+      const line = await reader.next();
+      muted = false;
+      if (masked && this.terminal) this.output.write("\n");
+      return line;
+    };
+
+    try {
+      say("");
+      say(prompt.title);
+      for (const line of prompt.lines) say(line);
+      for (const warning of prompt.warnings) say(`  Avertissement : ${warning}`);
+      const answer = await question("Relier cet outil ? (oui/non, non par défaut) : ");
+      if (answer === null || !YES.test(answer.trim())) return refused;
+      const credential =
+        prompt.collects === "access_key"
+          ? await this.askAccessKey(question, say)
+          : prompt.collects === "environment"
+            ? await this.askEnvironment(question, say)
+            : undefined;
+      if (credential === null) return refused;
+      return credential === undefined ? { approved: true } : { approved: true, credential };
+    } finally {
+      signal.removeEventListener("abort", stop);
+      rl.close();
+    }
+  }
+
+  /** Clé d'un connecteur distant : `null` = abandon (refus), `undefined` = accord sans clé. */
+  private async askAccessKey(
+    question: (text: string, masked?: boolean) => Promise<string | null>,
+    say: (line: string) => void,
+  ): Promise<Credential | undefined | null> {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      const header = await question("En-tête de la clé (Entrée = Authorization: Bearer) : ");
+      if (header === null) return null;
+      const key = await question("Clé d'accès (saisie masquée, Entrée = aucune clé) : ", true);
+      if (key === null) return null;
+      if (key.trim() === "") return undefined;
+      const result = headerCredential(header, key);
+      if (result.ok) return result.credential;
+      say(`  Saisie invalide : ${result.message}.`);
+    }
+    return null;
+  }
+
+  /** Variables d'environnement secrètes d'une commande locale (Entrée sur le nom : terminé). */
+  private async askEnvironment(
+    question: (text: string, masked?: boolean) => Promise<string | null>,
+    say: (line: string) => void,
+  ): Promise<Credential | undefined | null> {
+    const entries: Array<[string, string]> = [];
+    let invalid = 0;
+    while (entries.length < MAX_ENVIRONMENT_VARIABLES && invalid < MAX_ATTEMPTS) {
+      const name = await question(
+        "Variable d'environnement secrète à fournir (nom, Entrée pour terminer) : ",
+      );
+      if (name === null) return null;
+      if (name.trim() === "") break;
+      const value = await question(`Valeur de ${name.trim()} (saisie masquée) : `, true);
+      if (value === null) return null;
+      const result = environmentCredential([[name.trim(), value]]);
+      if (!result.ok) {
+        invalid += 1;
+        say(`  Saisie invalide : ${result.message}.`);
+        continue;
+      }
+      entries.push([name.trim(), value]);
+    }
+    if (invalid >= MAX_ATTEMPTS) return null;
+    const result = environmentCredential(entries);
+    return result.ok ? result.credential : null;
+  }
+}

@@ -1,5 +1,10 @@
-import { MAX_ACTIVITY_DETAIL_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
+import {
+  MAX_ACTIVITY_DETAIL_LENGTH,
+  type BridgeEvent,
+  type ToolLinkReport as BridgeToolLinkReport,
+} from "@open-space/shared/contracts";
 import type { DomainEvent } from "../../domain/events";
+import type { ToolLinkReport } from "../../domain/tools/link-status";
 import { permissionDetail, permissionTitleOf } from "./permission-text";
 import { truncate, truncateDeep } from "./truncate";
 
@@ -11,6 +16,15 @@ import { truncate, truncateDeep } from "./truncate";
 /** Détail d'activité coupé à `MAX_ACTIVITY_DETAIL_LENGTH` (indicatif : pas de drapeau `truncated`). */
 function shortDetail(detail: string | undefined): string | undefined {
   return detail === undefined ? undefined : truncate(detail, MAX_ACTIVITY_DETAIL_LENGTH).value;
+}
+
+/** `ToolLinkReport` du protocole, recopié champ par champ (le message est déjà borné et neutralisé). */
+function toLinkReport(report: ToolLinkReport): BridgeToolLinkReport {
+  return {
+    toolId: report.toolId,
+    status: report.status,
+    ...(report.message === undefined ? {} : { message: report.message }),
+  };
 }
 
 export function toBridgeEvent(event: DomainEvent): BridgeEvent {
@@ -44,6 +58,9 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         taskId: event.taskId,
         agentId: event.agentId,
         attemptId: event.attemptId,
+        ...(event.unavailableTools && event.unavailableTools.length > 0
+          ? { unavailableTools: event.unavailableTools.map(toLinkReport) }
+          : {}),
       };
     case "TaskRejected":
       return {
@@ -155,6 +172,8 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         taskId: event.taskId,
         outcome: event.outcome,
       };
+    case "ToolStatusChanged":
+      return { type: "tool.status", ...toLinkReport(event.report) };
     case "CeoThinking":
       return { type: "ceo.thinking", requestId: event.requestId, taskId: event.taskId };
     case "CeoDecided":

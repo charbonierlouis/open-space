@@ -4,6 +4,7 @@ import type { PermissionVerdict } from "../../domain/permissions/permission-requ
 import type { ToolDecision } from "../../domain/permissions/tool-guard";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
+import type { McpConnectionStatus, ToolLinkReport } from "../../domain/tools/link-status";
 
 /** Appel d'outil soumis à la garde ou à l'utilisateur. */
 export interface ToolCall {
@@ -21,6 +22,39 @@ export interface PermissionAsk {
   decisionReason?: string;
 }
 
+/**
+ * Outil relié à charger dans la session (déjà autorisé localement pour son empreinte exacte). Le
+ * nom du serveur MCP est l'identifiant de l'outil (`mcp__<id>__<outil>`). Les identifiants du
+ * coffre (`env`, `headers`) ne servent qu'à lancer ou joindre le serveur : jamais publiés.
+ */
+export type LaunchTool =
+  /** Commande locale : `command` est un chemin ABSOLU, lancé sans shell avec ces arguments. */
+  | {
+      kind: "stdio";
+      id: string;
+      command: string;
+      args: readonly string[];
+      env?: Record<string, string>;
+    }
+  | {
+      kind: "remote";
+      id: string;
+      transport: "http" | "sse";
+      url: string;
+      headers?: Record<string, string>;
+    }
+  /** Plugin local : chemin réel, déjà confiné au dossier des plugins. */
+  | { kind: "plugin"; id: string; path: string };
+
+/** État d'un serveur MCP chargé, tel que le rapporte le moteur après le démarrage. */
+export interface McpServerState {
+  /** Nom du serveur dans la session (= identifiant de l'outil). */
+  name: string;
+  status: McpConnectionStatus;
+  /** Noms (sans préfixe) des outils annotés « lecture seule » par le serveur. */
+  readOnlyTools: readonly string[];
+}
+
 /** Ce que le cœur décide pendant l'exécution d'une session. */
 export interface SessionCallbacks {
   /** Garde : voit TOUS les appels d'outils (confinement, interdits, auto-approbation). */
@@ -32,6 +66,11 @@ export interface SessionCallbacks {
    * dernier verdict valide est gardé ; un refus porte un message à renvoyer à l'agent.
    */
   recordVerdict(input: unknown): VerdictRecording;
+  /**
+   * États des serveurs MCP de la session, rapportés par le moteur après le démarrage : le cœur en
+   * tire les pannes (`tool.status`) et les outils annotés lecture seule.
+   */
+  reportMcpServers(states: readonly McpServerState[]): void;
 }
 
 export interface LaunchRequest {
@@ -41,6 +80,10 @@ export interface LaunchRequest {
   stepKind: StepKind;
   /** Dossier de travail réel (déjà résolu et confiné à la racine). */
   cwd: string;
+  /** Outils reliés à charger (aucun autre : le moteur ne lit pas d'autre configuration MCP). */
+  tools: readonly LaunchTool[];
+  /** Outils demandés mais non chargés : l'agent en est informé par son prompt système. */
+  unavailableTools: readonly ToolLinkReport[];
 }
 
 /**

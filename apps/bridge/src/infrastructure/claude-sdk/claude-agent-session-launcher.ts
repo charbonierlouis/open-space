@@ -1,18 +1,28 @@
-import { query, type CanUseTool, type Options, type Query } from "@anthropic-ai/claude-agent-sdk";
+import {
+  query,
+  type CanUseTool,
+  type McpServerConfig,
+  type Options,
+  type Query,
+  type SdkPluginConfig,
+} from "@anthropic-ai/claude-agent-sdk";
 import type {
   AgentSessionLauncher,
   LaunchRequest,
+  LaunchTool,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
 import { errorMessage } from "../../domain/errors";
 import { autoApprovedTools } from "../../domain/permissions/approval-policy";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
+import { unavailableToolsNotice } from "../../domain/tools/session-tools";
 import {
   VERDICT_INSTRUCTIONS,
   VERDICT_SERVER_NAME,
   VERDICT_TOOL_NAME,
 } from "../../domain/sessions/step-verdict";
+import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage } from "./sdk-message-mapper";
 import { createVerdictServer } from "./verdict-server";
@@ -20,9 +30,29 @@ import { createVerdictServer } from "./verdict-server";
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
 
+/** Interrogation des statuts des serveurs MCP : au plus 10 essais, une seconde d'écart. */
+const DEFAULT_STATUS_WATCH = { retryDelayMs: 1_000, maxAttempts: 10 };
+
+export interface LauncherOptions {
+  /** Délai entre deux interrogations des statuts MCP (ms) ; réglable pour les tests. */
+  statusRetryDelayMs?: number;
+}
+
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
 export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
-  constructor(private readonly queryFn: QueryFn = (params) => query(params)) {}
+  private readonly statusWatch: Omit<McpStatusWatchOptions, "isClosed">;
+
+  constructor(
+    private readonly queryFn: QueryFn = (params) => query(params),
+    options: LauncherOptions = {},
+  ) {
+    this.statusWatch = {
+      ...DEFAULT_STATUS_WATCH,
+      ...(options.statusRetryDelayMs === undefined
+        ? {}
+        : { retryDelayMs: options.statusRetryDelayMs }),
+    };
+  }
 
   launch(
     request: LaunchRequest,
@@ -46,11 +76,21 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       removeListener();
       throw err;
     }
-    return stream(q, removeListener);
+    // Seuls les serveurs reliés de la session sont suivis (jamais le serveur de verdict).
+    const toolIds = new Set(
+      request.tools.filter((tool) => tool.kind !== "plugin").map((tool) => tool.id),
+    );
+    return stream(q, removeListener, (isClosed) => {
+      if (toolIds.size === 0) return;
+      void watchMcpStatus(q, toolIds, (states) => callbacks.reportMcpServers(states), {
+        ...this.statusWatch,
+        isClosed,
+      });
+    });
   }
 
   private buildOptions(
-    { spec, cwd, stepKind }: LaunchRequest,
+    { spec, cwd, stepKind, tools, unavailableTools }: LaunchRequest,
     callbacks: SessionCallbacks,
     abortController: AbortController,
   ): Options {
@@ -58,7 +98,11 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     const isCheck = stepKind === "check";
     // Consigne de verdict ajoutée APRÈS le prompt de l'agent, pour un contrôle seulement.
     const append =
-      [systemPromptAddition(spec), isCheck ? VERDICT_INSTRUCTIONS : undefined]
+      [
+        systemPromptAddition(spec),
+        unavailableToolsNotice(unavailableTools),
+        isCheck ? VERDICT_INSTRUCTIONS : undefined,
+      ]
         .filter((part) => part !== undefined)
         .join("\n\n") || undefined;
     // `canUseTool` n'est atteint que pour un outil que le hook a renvoyé en `ask` (jamais `allow`).
@@ -95,9 +139,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         ...autoApprovedTools(spec.allowedTools, spec.toolApproval),
         ...(isCheck ? [VERDICT_TOOL_NAME] : []),
       ],
-      ...(isCheck
-        ? { mcpServers: { [VERDICT_SERVER_NAME]: createVerdictServer(callbacks.recordVerdict) } }
-        : {}),
+      ...mcpOptions(tools, isCheck ? createVerdictServer(callbacks.recordVerdict) : undefined),
       // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
       // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
       permissionMode: "default",
@@ -110,17 +152,73 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       // de permission. Conséquence : pas de CLAUDE.md projet chargé ; l'authentification du compte
       // Claude local (identifiants) n'en dépend pas.
       settingSources: [],
+      // Rien d'autre que les serveurs ci-dessus : ni `.mcp.json` du projet, ni config utilisateur.
+      strictMcpConfig: true,
     };
   }
 }
 
+/**
+ * Serveurs MCP et plugins des outils reliés (déjà autorisés localement pour leur empreinte exacte).
+ * Commande locale : chemin absolu et arguments déjà découpés, lancés sans shell. Le serveur de
+ * verdict (`open_space`) ne peut pas être masqué : un outil de ce nom (impossible : les
+ * identifiants ne contiennent pas de `_`) est ignoré. Livraison par `initialize` : `env` et
+ * `headers` (secrets du coffre) restent hors de la ligne de commande du processus Claude Code.
+ */
+function mcpOptions(
+  tools: readonly LaunchTool[],
+  verdictServer: McpServerConfig | undefined,
+): Pick<Options, "mcpServers" | "mcpServersDelivery" | "plugins"> {
+  const servers: Record<string, McpServerConfig> = {};
+  const plugins: SdkPluginConfig[] = [];
+  for (const tool of tools) {
+    if (tool.id === VERDICT_SERVER_NAME) continue;
+    switch (tool.kind) {
+      case "stdio":
+        servers[tool.id] = {
+          command: tool.command,
+          args: [...tool.args],
+          ...(tool.env ? { env: { ...tool.env } } : {}),
+        };
+        break;
+      case "remote":
+        servers[tool.id] = {
+          type: tool.transport,
+          url: tool.url,
+          ...(tool.headers ? { headers: { ...tool.headers } } : {}),
+        };
+        break;
+      case "plugin":
+        plugins.push({ type: "local", path: tool.path });
+        break;
+    }
+  }
+  if (verdictServer) servers[VERDICT_SERVER_NAME] = verdictServer;
+  return {
+    ...(Object.keys(servers).length > 0
+      ? { mcpServers: servers, mcpServersDelivery: "initialize" as const }
+      : {}),
+    ...(plugins.length > 0 ? { plugins } : {}),
+  };
+}
+
 /** Flux des messages du domaine ; la requête est fermée à la fin du flux ou quand on le quitte. */
-async function* stream(q: Query, cleanup: () => void): AsyncGenerator<SessionMessage> {
+async function* stream(
+  q: Query,
+  cleanup: () => void,
+  onInit: (isClosed: () => boolean) => void,
+): AsyncGenerator<SessionMessage> {
+  let closed = false;
   try {
-    for await (const message of q) yield* mapSdkMessage(message);
+    for await (const message of q) {
+      // Les serveurs MCP sont lancés par le moteur : leur état est lisible une fois la session initialisée.
+      if (message.type === "system" && message.subtype === "init") onInit(() => closed);
+      yield* mapSdkMessage(message);
+    }
   } catch (err) {
     yield { kind: "failed", reason: "execution_error", message: errorMessage(err) };
   } finally {
+    closed = true;
     try {
       q.close();
     } catch {

@@ -16,10 +16,13 @@ import { RequestPermission } from "./request-permission";
 import { RespondToPermission } from "./respond-to-permission";
 import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
+import type { SessionToolsPort } from "./tool-core";
 import { Shutdown } from "./shutdown";
 
 export interface SessionCoreDeps {
   launcher: AgentSessionLauncher;
+  /** Outils reliés (#117). */
+  tools: SessionToolsPort;
   fs: WorkspaceFileSystem;
   clock: Clock;
   scheduler: Scheduler;
@@ -67,6 +70,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       finish,
       handleMessage,
       requestPermission,
+      tools: deps.tools,
       workspaceRoot: deps.workspaceRoot,
     }),
     interruptAgent,

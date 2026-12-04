@@ -3,6 +3,8 @@ import { errorMessage } from "../domain/errors";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
 import type { SessionSpec } from "../domain/sessions/session-spec";
+import { isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
+import type { ToolRef } from "../domain/tools/tool-ref";
 import { announceActivity } from "./announce-activity";
 import type { FinishSession } from "./finish-session";
 import { guardToolUse } from "./guard-tool-use";
@@ -13,6 +15,8 @@ import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 import type { RequestPermission } from "./request-permission";
 import { resolveWorkingDirectory } from "./resolve-working-directory";
 import type { SessionRuns } from "./session-runs";
+import type { LoadedTool, ToolSelection } from "./select-session-tools";
+import type { SessionToolsPort } from "./tool-core";
 
 export interface AssignTaskCommand {
   taskId: Id;
@@ -22,6 +26,8 @@ export interface AssignTaskCommand {
   prompt: string;
   /** Sorte d'étape ; absente = `work`. */
   stepKind?: StepKind;
+  /** Outils effectifs de l'agent (#117, valeurs non fiables) ; absent = aucun outil externe. */
+  tools?: readonly ToolRef[];
 }
 
 export interface AssignTaskDeps {
@@ -33,6 +39,8 @@ export interface AssignTaskDeps {
   finish: FinishSession;
   handleMessage: HandleSessionMessage;
   requestPermission: RequestPermission;
+  /** Outils reliés (#117) : sélection au démarrage, statuts rapportés par le moteur. */
+  tools: SessionToolsPort;
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
 }
@@ -44,7 +52,7 @@ export interface AssignTaskDeps {
 export class AssignTask {
   constructor(private readonly deps: AssignTaskDeps) {}
 
-  execute({ taskId, attemptId, spec, prompt, stepKind = "work" }: AssignTaskCommand): void {
+  execute({ taskId, attemptId, spec, prompt, stepKind = "work", tools }: AssignTaskCommand): void {
     const { pool, fs, publisher, runs } = this.deps;
     const agentId = spec.agentId;
     const reject = (reason: TaskRejectionReason, message: string) =>
@@ -55,12 +63,20 @@ export class AssignTask {
     const cwd = resolveWorkingDirectory(fs, this.deps.workspaceRoot, spec.workingDirectory);
     if (!cwd.ok) return reject("invalid_working_directory", cwd.message);
 
+    // Seuls les outils reliés localement sont chargés ; jamais d'invite ici (aucun démarrage auto).
+    const selection = this.deps.tools.selectSessionTools.execute(tools ?? []);
     const session = pool.start(taskId, attemptId, spec, stepKind);
     const signal = runs.open(session);
-    publisher.publish({ kind: "TaskStarted", taskId, agentId, attemptId });
+    publisher.publish({
+      kind: "TaskStarted",
+      taskId,
+      agentId,
+      attemptId,
+      ...(selection.unavailable.length > 0 ? { unavailableTools: selection.unavailable } : {}),
+    });
     announceActivity(publisher, session, "thinking");
 
-    runs.track(session, this.run(session, cwd.path, prompt, signal));
+    runs.track(session, this.run(session, cwd.path, prompt, signal, selection));
   }
 
   private async run(
@@ -68,12 +84,20 @@ export class AssignTask {
     cwd: string,
     prompt: string,
     signal: AbortSignal,
+    selection: ToolSelection,
   ): Promise<void> {
     const { launcher, finish, handleMessage } = this.deps;
     try {
       const messages = launcher.launch(
-        { spec: session.spec, prompt, stepKind: session.stepKind, cwd },
-        this.callbacks(session, cwd),
+        {
+          spec: session.spec,
+          prompt,
+          stepKind: session.stepKind,
+          cwd,
+          tools: selection.loaded.map((tool) => tool.launch),
+          unavailableTools: selection.unavailable,
+        },
+        this.callbacks(session, cwd, selection.loaded),
         signal,
       );
       for await (const message of messages) {
@@ -90,14 +114,26 @@ export class AssignTask {
   }
 
   /** Décisions du cœur pendant l'exécution : garde d'outils (confinement) et demandes à l'utilisateur. */
-  private callbacks(session: AgentSession, cwd: string): SessionCallbacks {
-    const { fs, requestPermission } = this.deps;
+  private callbacks(
+    session: AgentSession,
+    cwd: string,
+    loaded: readonly LoadedTool[],
+  ): SessionCallbacks {
+    const { fs, requestPermission, tools } = this.deps;
     const { allowedTools, toolApproval } = session.spec;
     const guardOptions = { cwd, allowedTools, toolApproval, stepKind: session.stepKind };
+    // Outils de connecteurs annotés lecture seule par un serveur RELIÉ de cette session.
+    const readOnlyTools = new Set<string>();
     return {
       guard: async (call) => guardToolUse(fs, guardOptions, call.tool, call.input),
-      askPermission: (ask, signal) => requestPermission.execute(session, ask, signal),
+      askPermission: (ask, signal) =>
+        isAutoApprovedConnectorTool(toolApproval, readOnlyTools, ask.tool)
+          ? Promise.resolve({ behavior: "allow" })
+          : requestPermission.execute(session, ask, signal),
       recordVerdict: (input) => session.recordVerdict(input),
+      reportMcpServers: (states) => {
+        for (const name of tools.runtimeStatus.apply(loaded, states)) readOnlyTools.add(name);
+      },
     };
   }
 }

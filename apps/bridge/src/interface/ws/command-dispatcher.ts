@@ -1,7 +1,9 @@
 import { MAX_PERMISSION_MESSAGE_LENGTH, type BridgeEvent } from "@open-space/shared/contracts";
 import type { AssignTask } from "../../application/assign-task";
 import type { DecideCeo } from "../../application/decide-ceo";
+import type { CheckTools } from "../../application/check-tools";
 import type { InterruptAgent } from "../../application/interrupt-agent";
+import type { LinkTool } from "../../application/link-tool";
 import type { ListProjects } from "../../application/list-projects";
 import type { RespondToPermission } from "../../application/respond-to-permission";
 import type { ParseResult } from "./command-parser";
@@ -13,6 +15,14 @@ export interface CommandDispatcherDeps {
   respondToPermission: Pick<RespondToPermission, "execute">;
   listProjects: Pick<ListProjects, "execute">;
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
+  linkTool: Pick<LinkTool, "execute">;
+  checkTools: Pick<CheckTools, "execute">;
+}
+
+/** Ce que l'on sait de la connexion qui envoie la commande. */
+export interface ConnectionContext {
+  /** Origine de la page, déjà vérifiée à l'établissement de la connexion. */
+  origin: string;
 }
 
 /**
@@ -22,7 +32,11 @@ export interface CommandDispatcherDeps {
 export class CommandDispatcher {
   constructor(private readonly deps: CommandDispatcherDeps) {}
 
-  dispatch(parsed: ParseResult, reply: (event: BridgeEvent) => void): void {
+  dispatch(
+    parsed: ParseResult,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext = { origin: "origine inconnue" },
+  ): void {
     if (!parsed.ok) {
       reply({
         type: "error",
@@ -55,6 +69,13 @@ export class CommandDispatcher {
         return;
       case "interrupt":
         this.deps.interruptAgent.execute(command.agentId);
+        return;
+      case "linkTool":
+        // Une DEMANDE : l'accord se donne dans le terminal du bridge, jamais ici.
+        this.deps.linkTool.execute(command.tool, context.origin);
+        return;
+      case "checkTools":
+        reply({ type: "tools.checked", tools: this.deps.checkTools.execute(command.tools) });
         return;
       case "respond": {
         // Raison de refus : texte libre non fiable transmis à l'agent, coupé (limite de transport).
