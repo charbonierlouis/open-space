@@ -121,7 +121,14 @@ export const LOCAL_TOOL_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "[
  *  - `unreachable` : le serveur n'a pas répondu (ou la commande n'a pas démarré) au dernier essai.
  *  - `invalid` : la référence est refusée par les règles du bridge (secret visible, métacaractère,
  *    programme non nu, URL non sûre, chemin hors du dossier des plugins…) ; jamais chargée.
- *  - `unsupported` : sorte d'outil pas encore prise en charge par ce bridge (navigateur, #119).
+ *  - `unsupported` : sorte d'outil pas encore prise en charge par ce bridge (depuis v9, le navigateur
+ *    est pris en charge : réservé aux sortes futures).
+ *
+ * Navigateur (`kind: "browser"`, v9) : aucune empreinte ni accord pour l'utiliser. `linked` si un
+ * navigateur utilisable est présent sur l'ordinateur (Chrome ou Edge installé, Chromium déjà
+ * téléchargé avec accord, ou exécutable configuré localement) ; sinon `unlinked` avec un `message`,
+ * et `tool.link` affiche dans le terminal la demande de téléchargement de Chromium ; `unreachable`
+ * si le téléchargement ou le dernier lancement a échoué.
  */
 export type ToolLinkStatus =
   | "linked"

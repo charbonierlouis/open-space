@@ -27,7 +27,9 @@
  *        précédée du `agent.status` `waiting_permission` de son agent : un onglet rechargé ou
  *        rouvert retrouve les demandes en cours.
  *
- * Les événements sont diffusés à toutes les connexions authentifiées (plusieurs onglets).
+ * Les événements sont diffusés à toutes les connexions authentifiées (plusieurs onglets), sauf les
+ * réponses adressées à l'émetteur seul (indiquées sur chaque message) et `browser.frame`, envoyé aux
+ * seules connexions qui regardent le navigateur de l'agent (`browser.watch`).
  *
  * Avant `bridge.hello`, le bridge n'émet rien d'autre que `bridge.rejected` : aucune information
  * (version, agents…) ne fuit vers un client non authentifié.
@@ -40,6 +42,10 @@
 import type {
   Agent,
   AgentActivity,
+  BrowserActionKind,
+  BrowserActionOutcome,
+  BrowserSensitiveReason,
+  BrowserSessionState,
   CeoDecision,
   CeoFailureReason,
   Id,
@@ -195,6 +201,91 @@ export interface ToolLinkReport {
   toolId: string;
   status: ToolLinkStatus;
   message?: string;
+}
+
+/**
+ * Politique du navigateur pour une session (#120), transmise avec `task.assign` ; ignorée si
+ * l'outil `browser` n'est pas dans `task.assign.tools`. Valeurs NON fiables côté bridge.
+ *  - `allowedDomains` : liste facultative, par agent, des domaines où l'agent navigue sans
+ *    demander (`BROWSER_DOMAIN_PATTERN`, au plus `MAX_BROWSER_DOMAIN_LENGTH` caractères chacun, au
+ *    plus `MAX_BROWSER_ALLOWED_DOMAINS`, sans doublon). Une entrée couvre ses sous-domaines.
+ *    Absente : aucune restriction de domaine (les autres règles restent). Vide : toute navigation
+ *    vers un domaine demande l'accord. Une navigation hors liste est une action sensible
+ *    (`domain_not_allowed`), soumise à l'utilisateur.
+ * Liste mal formée : `error` avec `taskId`, aucune session.
+ */
+export interface BrowserPolicy {
+  allowedDomains?: string[];
+}
+
+/**
+ * Longueur maximale (en `String.length`) de `browser.frame.data` : image JPEG encodée en base64,
+ * sans préfixe `data:`. Le bridge n'émet jamais une image plus grosse (il la saute).
+ */
+export const MAX_BROWSER_FRAME_DATA_LENGTH = 262_144;
+
+/** Dimensions maximales (pixels) d'une image `browser.frame` (fenêtre d'affichage du navigateur). */
+export const MAX_BROWSER_FRAME_WIDTH = 1280;
+export const MAX_BROWSER_FRAME_HEIGHT = 800;
+
+/**
+ * Cadence maximale des `browser.frame` d'un agent vers une connexion. Le bridge saute des images
+ * plutôt que d'accumuler du retard (connexion lente : images sautées, jamais mises en file).
+ */
+export const MAX_BROWSER_FRAMES_PER_SECOND = 8;
+
+/**
+ * Longueur maximale d'une URL affichée (`browser.frame.url`, `browser.action.url`,
+ * `browser.state.url`). Ces URL sont « affichables » : le bridge en retire les identifiants
+ * (`user:pass@`) et le fragment, et remplace la valeur des paramètres nommés comme un secret
+ * (`SECRET_PARAMETER_NAME`) par `•••` ; au-delà de la borne, il coupe.
+ */
+export const MAX_BROWSER_URL_LENGTH = 2_048;
+
+/** Longueur maximale de `BrowserActionEntry.target` (coupée par le bridge). */
+export const MAX_BROWSER_ACTION_TARGET_LENGTH = 120;
+
+/** Longueur maximale de `BrowserActionEntry.message` et de `browser.state.message`. */
+export const MAX_BROWSER_ACTION_MESSAGE_LENGTH = 200;
+
+/**
+ * Nombre maximal d'entrées du journal de la session en cours rejouées à une connexion qui commence à
+ * regarder (`browser.watch`) : les plus récentes.
+ */
+export const MAX_REPLAYED_BROWSER_ACTIONS = 50;
+
+/** Nombre maximal d'agents qu'une même connexion regarde à la fois (au-delà : `error`). */
+export const MAX_BROWSER_WATCHES_PER_CONNECTION = 4;
+
+/**
+ * Entrée du journal des actions du navigateur d'un agent (`browser.action`). Une action sensible
+ * produit d'abord une entrée `awaiting_permission` (avec `requestId`, la `permission.request`
+ * correspondante), puis une entrée finale de même `actionId` qui la remplace.
+ *  - `actionId` : identifiant généré par le bridge, unique dans la session de l'agent.
+ *  - `target` : cible lisible (rôle et nom accessible de l'élément, ex. « bouton « Passer la
+ *    commande » »), au plus `MAX_BROWSER_ACTION_TARGET_LENGTH`. Texte venant de la page : non fiable,
+ *    caractères de contrôle et de direction remplacés par `[U+XXXX]`, à afficher en texte brut.
+ *    Ne contient JAMAIS la valeur saisie.
+ *  - `url` : URL affichable de la page (destination pour `navigate`), au plus `MAX_BROWSER_URL_LENGTH`.
+ *  - `sensitive` : raison, si l'action est sensible (demandée ou refusée).
+ *  - `typedLength` : pour `type`, longueur de la saisie ; la valeur n'est jamais dans le journal
+ *    (elle peut être un secret, et la vue en direct peut être regardée par d'autres).
+ *  - `requestId` : la `permission.request` de cette action, s'il y en a eu une.
+ *  - `message` : phrase du bridge (raison d'un échec ou d'un refus), au plus
+ *    `MAX_BROWSER_ACTION_MESSAGE_LENGTH`, jamais le contenu brut de la page.
+ *  - `timestamp` : ms depuis l'epoch, horloge du bridge.
+ */
+export interface BrowserActionEntry {
+  actionId: Id;
+  kind: BrowserActionKind;
+  target?: string;
+  url: string;
+  outcome: BrowserActionOutcome;
+  sensitive?: BrowserSensitiveReason;
+  typedLength?: number;
+  requestId?: Id;
+  message?: string;
+  timestamp: number;
 }
 
 /**
@@ -527,6 +618,56 @@ export type BridgeEvent =
       message: string;
     }
   /**
+   * Image du navigateur d'un agent (#120), envoyée UNIQUEMENT aux connexions qui le regardent
+   * (`browser.watch`), jamais diffusée ni relayée au serveur : les images ne quittent pas la
+   * connexion locale. Émise seulement tant qu'au moins une connexion regarde (aucune capture
+   * sinon), au plus `MAX_BROWSER_FRAMES_PER_SECOND` par connexion, images sautées si la connexion
+   * prend du retard.
+   *  - `seq` : numéro croissant dans la session de navigation (des trous sont normaux) ; l'app
+   *    ignore une image plus ancienne que la dernière affichée.
+   *  - `data` : JPEG en base64 sans préfixe, au plus `MAX_BROWSER_FRAME_DATA_LENGTH` ; à afficher
+   *    comme image uniquement (`data:image/jpeg;base64,…`).
+   *  - `width` / `height` : dimensions de l'image, au plus `MAX_BROWSER_FRAME_WIDTH` ×
+   *    `MAX_BROWSER_FRAME_HEIGHT`.
+   *  - `url` : URL affichable de la page.
+   *  - `timestamp` : ms depuis l'epoch, horloge du bridge.
+   */
+  | {
+      type: "browser.frame";
+      agentId: Id;
+      taskId: Id;
+      seq: number;
+      data: string;
+      width: number;
+      height: number;
+      url: string;
+      timestamp: number;
+    }
+  /**
+   * Entrée du journal des actions du navigateur d'un agent (#120), émise à chaque action et diffusée
+   * à toutes les connexions (comme `agent.tool_use`, jamais relayée au serveur). Aussi rejouée à la
+   * seule connexion qui commence à regarder (au plus `MAX_REPLAYED_BROWSER_ACTIONS`, de la plus
+   * ancienne à la plus récente) : l'app la traite de façon idempotente par `actionId` (la dernière
+   * entrée reçue pour un `actionId` l'emporte).
+   */
+  | ({ type: "browser.action"; agentId: Id; taskId: Id } & BrowserActionEntry)
+  /**
+   * Changement d'état du navigateur d'un agent (#120), diffusé à toutes les connexions ; aussi envoyé
+   * à la seule connexion qui vient d'envoyer `browser.watch` (état courant, `idle` sans session),
+   * avant le rejeu du journal. `taskId` : présent tant qu'une tâche est en cours. `url` : URL
+   * affichable de la page courante (`active`, `taken_over`). `message` : phrase du bridge (échec du
+   * lancement, « Prise de main : fenêtre ouverte sur l'ordinateur »…), au plus
+   * `MAX_BROWSER_ACTION_MESSAGE_LENGTH`. À la fin de la session : `idle` (contexte détruit).
+   */
+  | {
+      type: "browser.state";
+      agentId: Id;
+      taskId?: Id;
+      state: BrowserSessionState;
+      url?: string;
+      message?: string;
+    }
+  /**
    * Erreur non rattachée au cycle de vie d'une tâche : commande invalide, commande non
    * applicable (ex. `agent.interrupt` sur un agent sans tâche, avec `agentId`)… `agentId` /
    * `taskId` sont renseignés lorsque la commande fautive permet de les identifier. `requestId` :
@@ -586,6 +727,14 @@ export type AppCommand =
    * lui-même sur l'ordinateur. Tout appel d'un outil de connecteur suit l'ordre de décision de
    * `AgentSessionConfig` : demandé, sauf s'il est dans `allowedTools`, ou annoté en lecture seule
    * (`readOnlyHint`) par un connecteur relié avec la politique `auto_read_only`.
+   *
+   * Navigateur (#120) : si `tools` contient l'outil `browser` et qu'il est `linked`, la session reçoit
+   * les outils `BROWSER_AGENT_TOOLS` (serveur `BROWSER_MCP_SERVER_NAME`). Ils ne passent pas par
+   * `allowedTools` : chaque appel est jugé par les règles du navigateur (action sensible → demande
+   * d'accord `permission.request` avec `tool` = `mcp__open_space_browser__<outil>` ; mot de passe,
+   * URL bloquée, envoi de fichier → refus). Le navigateur est lancé à la première utilisation, dans
+   * un contexte isolé sans profil, et détruit à la fin de la session. `browser` (`BrowserPolicy`) :
+   * liste facultative de domaines autorisés.
    */
   | {
       type: "task.assign";
@@ -597,6 +746,7 @@ export type AppCommand =
       prompt: string;
       stepKind?: StepKind;
       tools?: SessionToolRef[];
+      browser?: BrowserPolicy;
     }
   /**
    * Interrompt la tâche en cours de l'agent ; elle se termine par `task.failed` avec
@@ -661,7 +811,38 @@ export type AppCommand =
    * Demande l'état de liaison de ces outils sur cet ordinateur (au plus `MAX_COMPANY_TOOLS`) ;
    * réponse `tools.checked` à l'émetteur seul. Liste mal formée : `error`.
    */
-  | { type: "tools.check"; tools: SessionToolRef[] };
+  | { type: "tools.check"; tools: SessionToolRef[] }
+  /**
+   * Commence à regarder le navigateur de l'agent (#120) : cette connexion reçoit ses `browser.frame`
+   * (de la session en cours et des suivantes) jusqu'à `browser.unwatch` ou sa fermeture. Réponse à
+   * l'émetteur seul : `browser.state` (état courant) puis le rejeu du journal de la session en cours.
+   * Idempotente. Un agent sans session n'est pas une erreur (`idle`). Au-delà de
+   * `MAX_BROWSER_WATCHES_PER_CONNECTION` agents regardés : `error` avec `agentId`.
+   */
+  | { type: "browser.watch"; agentId: Id }
+  /** Arrête de regarder (idempotente). Dernier spectateur parti : la capture s'arrête. */
+  | { type: "browser.unwatch"; agentId: Id }
+  /**
+   * « Arrêter » : ferme immédiatement le navigateur de l'agent (contexte détruit) et interrompt
+   * l'action en cours (`stopped`) ; ses demandes d'accord du navigateur en attente sont annulées
+   * (`permission.resolved` `cancelled`). La tâche continue sans navigateur : tout nouvel appel d'un
+   * outil du navigateur est refusé jusqu'à la fin de la tâche (`browser.state` `stopped`). Pour
+   * arrêter la tâche elle-même : `agent.interrupt`. Sans navigateur ouvert : `error` avec `agentId`.
+   */
+  | { type: "browser.stop"; agentId: Id }
+  /**
+   * « Prendre la main » (v1) : le bridge ouvre sur l'ordinateur une fenêtre visible avec l'état de la
+   * page (cookies, stockage local, URL courante) et y transfère la session de navigation ; les outils
+   * du navigateur de l'agent attendent (`browser.state` `taken_over`). L'agent ne reprend que sur
+   * `browser.resume` ; fermer la fenêtre vaut `browser.stop`. Aucune entrée clavier ou souris ne
+   * transite par le protocole. Navigateur non `active` : `error` avec `agentId`.
+   */
+  | { type: "browser.takeover"; agentId: Id }
+  /**
+   * Rend la main à l'agent : il reprend dans la fenêtre visible (la page a pu changer : ses outils
+   * le lui signalent). Navigateur non `taken_over` : `error` avec `agentId`.
+   */
+  | { type: "browser.resume"; agentId: Id };
 
 export type BridgeEventType = BridgeEvent["type"];
 export type AppCommandType = AppCommand["type"];
@@ -681,6 +862,11 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "ceo.decide": true,
   "tool.link": true,
   "tools.check": true,
+  "browser.watch": true,
+  "browser.unwatch": true,
+  "browser.stop": true,
+  "browser.takeover": true,
+  "browser.resume": true,
 };
 export const APP_COMMAND_TYPES = Object.keys(APP_COMMAND_TYPE_RECORD) as readonly AppCommandType[];
 
@@ -707,6 +893,9 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "ceo.failed": true,
   "tool.status": true,
   "tools.checked": true,
+  "browser.frame": true,
+  "browser.action": true,
+  "browser.state": true,
   error: true,
 };
 export const BRIDGE_EVENT_TYPES = Object.keys(
