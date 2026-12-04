@@ -22,6 +22,13 @@ describe("rendu Markdown assaini (contenu non fiable)", () => {
     expect(html).toContain('type="checkbox"');
   });
 
+  it("nomme les cases à cocher des listes de tâches (accessibilité)", () => {
+    const html = render("- [x] fait\n- [ ] à faire");
+    expect(html).toContain('aria-label="Tâche terminée"');
+    expect(html).toContain('aria-label="Tâche à faire"');
+    expect(html).toContain("disabled");
+  });
+
   it("n'exécute aucun <script> : le HTML brut est montré comme du texte", () => {
     const html = render("avant <script>alert(1)</script> après");
     expect(html).not.toContain("<script");
