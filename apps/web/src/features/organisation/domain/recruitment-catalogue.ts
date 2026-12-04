@@ -1,5 +1,6 @@
 import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import type { AgentDraft } from "./agent";
+import type { ModelChoice } from "./model-choice";
 import { FRONTEND_LEAD_PROMPT } from "./catalogue/prompts/frontend-lead";
 import { HEAD_OF_PRODUCT_PROMPT } from "./catalogue/prompts/head-of-product";
 import { PRODUCT_MANAGER_PROMPT } from "./catalogue/prompts/product-manager";
@@ -61,14 +62,16 @@ export interface RecruitmentProfile {
    * dans `draft.allowedTools` : côté bridge, c'est la liste des outils exécutés SANS demande.
    */
   readonly expectedApprovalTools: readonly string[];
+  /** Modèle conseillé à l'embauche (#125) ; le recruteur peut en choisir un autre. `draft.model` reste `""`. */
+  readonly recommendedModel: ModelChoice;
   readonly draft: AgentDraft;
 }
 
 const reading = [...READ_ONLY_TOOLS];
 
 /**
- * Catalogue de départ. Modèle vide partout : le modèle par défaut du compte (aucun identifiant de
- * modèle n'est figé ici, il vieillirait). Politique `ask_always` dès qu'un outil d'écriture ou de
+ * Catalogue de départ. Brouillon au modèle vide (modèle par défaut du compte) ; le modèle conseillé
+ * (`recommendedModel`) n'est qu'un alias : aucun identifiant de modèle n'est figé ici, il vieillirait. Politique `ask_always` dès qu'un outil d'écriture ou de
  * commande est disponible : chaque usage d'`Edit`, `Write` ou `Bash` passe par l'utilisateur.
  */
 export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
@@ -80,6 +83,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Réalise les écrans et les composants que vous lui confiez, proprement et dans le style de votre projet : accessibles, adaptés au mobile et vérifiés par des tests.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Camille",
       role: "Développeuse front-end",
@@ -98,6 +102,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Réalise les API, les traitements et les règles métier que vous lui confiez. Il écrit d'abord le test, respecte l'architecture de votre projet et garde vos données en sécurité.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Basile",
       role: "Développeur back-end",
@@ -116,6 +121,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Relit chaque changement avant qu'il ne rejoigne votre projet : bugs, cas oubliés, tests manquants, code difficile à maintenir. Elle explique chaque remarque et propose la correction.",
     expectedApprovalTools: ["Bash"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Rose",
       role: "Code reviewer",
@@ -134,6 +140,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Vérifie que tout fonctionne vraiment avant la mise en ligne : chaque critère est testé, les cas tordus sont explorés et les tests automatiques qui manquent sont écrits. Il vous dit clairement ce qui marche et ce qui ne marche pas.",
     expectedApprovalTools: ["Bash", "Write", "Edit"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Quentin",
       role: "Testeur QA",
@@ -152,6 +159,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Rend votre projet compréhensible : README clair, guides pas à pas, documentation d'API et notes de version. Tout ce qu'elle écrit est vérifié dans le code et testé, pour qu'on puisse le suivre sans se tromper.",
     expectedApprovalTools: ["Write", "Edit", "Bash"],
+    recommendedModel: "haiku",
     draft: {
       name: "Dorothée",
       role: "Rédactrice technique",
@@ -170,6 +178,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Pilote la technique de votre projet : fait l'état des lieux, découpe le travail pour l'équipe, relit les changements et tranche les choix d'architecture, en expliquant toujours pourquoi.",
     expectedApprovalTools: ["Write", "Edit", "Bash"],
+    recommendedModel: "opus",
     draft: {
       name: "Margaux",
       role: "Head of Engineering",
@@ -188,6 +197,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Conçoit et construit vos interfaces : rapides, accessibles et cohérentes sur mobile comme sur ordinateur. Il suit les conventions de votre projet, vérifie son travail par des tests et explique ses choix.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Hugo",
       role: "Lead front-end",
@@ -206,6 +216,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Conçoit et construit le moteur de votre produit : API, données et règles métier. Elle pense fiabilité, sécurité et évolutions futures, et prouve chaque changement par des tests.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Nadia",
       role: "Lead back-end",
@@ -224,6 +235,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Traque les failles avant qu'elles n'atteignent vos utilisateurs : accès non protégés, injections, secrets exposés, dépendances à risque. Chaque faille est expliquée, classée et accompagnée de sa correction.",
     expectedApprovalTools: ["Bash"],
+    recommendedModel: "opus",
     draft: {
       name: "Sofia",
       role: "Security code reviewer",
@@ -242,6 +254,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Automatise tout ce qui va du code à la mise en ligne : tests à chaque modification, builds rapides, déploiements sûrs et réversibles. Il répare une CI cassée et rend vos mises en production sereines.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Diego",
       role: "Ingénieur DevOps (CI/CD)",
@@ -260,6 +273,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Dessine les fondations de votre produit pour qu'il reste simple à faire évoluer : découpage en modules, contrats entre les parties, choix techniques expliqués. Il veille à ce que le code respecte ces plans.",
     expectedApprovalTools: ["Write", "Edit", "Bash"],
+    recommendedModel: "opus",
     draft: {
       name: "Arthur",
       role: "Architecte logiciel",
@@ -278,6 +292,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Prend soin de vos données : schémas bien pensés, migrations sans risque, requêtes rapides et données toujours cohérentes. Elle trouve pourquoi une page est lente et le corrige sans rien casser.",
     expectedApprovalTools: ["Edit", "Write", "Bash"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Inès",
       role: "Experte bases de données",
@@ -296,6 +311,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Donne un cap à votre produit : pour qui, quel problème, quelles priorités. Elle construit la roadmap, choisit les bons indicateurs et tranche quand tout semble urgent, en expliquant toujours pourquoi.",
     expectedApprovalTools: ["Write", "Edit"],
+    recommendedModel: "opus",
     draft: {
       name: "Victoire",
       role: "Head of Product",
@@ -314,6 +330,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Transforme une idée floue en un projet clair : il comprend le vrai problème, compare les solutions, définit ce qu'est un succès et écrit une spécification que l'équipe peut construire sans deviner.",
     expectedApprovalTools: ["Write", "Edit"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Lucas",
       role: "Product Manager",
@@ -332,6 +349,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Découpe vos projets en petites tâches claires, prêtes à confier à l'équipe, avec pour chacune ce qui prouvera qu'elle est terminée. Elle ordonne le travail et vérifie que ce qui est livré correspond à ce qui était demandé.",
     expectedApprovalTools: ["Write", "Edit"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Chloé",
       role: "Product Owner",
@@ -350,6 +368,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Rend votre produit simple et agréable : il dessine les parcours, crée des maquettes cliquables, harmonise votre design et repère ce qui fait trébucher vos utilisateurs, accessibilité comprise.",
     expectedApprovalTools: ["Write", "Edit"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Maël",
       role: "Designer UX/UI",
@@ -368,6 +387,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Donne une direction claire à votre chaîne : pour qui vous créez, quels formats, à quel rythme. Elle lit vos statistiques et vous dit ce qui marche, ce qu'il faut arrêter et quoi tester ensuite.",
     expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Jade",
       role: "Head of Content",
@@ -386,6 +406,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Repère ce qui monte avant tout le monde : sujets, formats, sons et tendances de votre niche. Il vous apporte des idées de vidéos prêtes à tourner, avec l'angle et la raison pour laquelle elles peuvent marcher.",
     expectedApprovalTools: ["WebSearch", "WebFetch", "Write", "Edit"],
+    recommendedModel: "haiku",
     draft: {
       name: "Malik",
       role: "Veille et idées",
@@ -404,6 +425,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Écrit des scripts qui accrochent dès les premières secondes et qu'on regarde jusqu'au bout : structure, rythme, relances et appel à l'action, avec les indications de plans pour le tournage et le montage.",
     expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Clara",
       role: "Scénariste format long",
@@ -422,6 +444,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Écrit des vidéos courtes qui stoppent le défilement dès la première seconde. Il transforme aussi vos vidéos longues en une série d'extraits prêts à publier sur TikTok, Reels et Shorts.",
     expectedApprovalTools: ["Write", "Edit"],
+    recommendedModel: "haiku",
     draft: {
       name: "Tom",
       role: "Scénariste formats courts",
@@ -440,6 +463,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Donne envie de cliquer sans tromper personne : titres percutants à tester, idées de miniatures précises pour votre graphiste, et descriptions, chapitres et mots-clés pour être trouvé.",
     expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    recommendedModel: "haiku",
     draft: {
       name: "Lina",
       role: "Packaging et référencement",
@@ -458,6 +482,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Fait vivre votre communauté : réponses aux commentaires dans votre ton, posts pour chaque réseau, et repérage des questions de votre public qui feront vos prochaines vidéos.",
     expectedApprovalTools: ["Write", "Edit"],
+    recommendedModel: "haiku",
     draft: {
       name: "Sacha",
       role: "Community manager",
@@ -476,6 +501,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Vous fait gagner des heures au montage : il repère les passages à garder ou à couper, prépare vos sous-titres et vos chapitres et, si vous le souhaitez, découpe les extraits et les met au format vertical.",
     expectedApprovalTools: ["Write", "Edit", "Bash"],
+    recommendedModel: "haiku",
     draft: {
       name: "Noé",
       role: "Assistant de montage",
@@ -494,6 +520,7 @@ export const RECRUITMENT_CATALOGUE: readonly RecruitmentProfile[] = [
     description:
       "Vous aide à vivre de votre contenu : media kit, prospection des marques, tarifs, lecture attentive des propositions, et intégration des sponsors sans perdre la confiance de votre public.",
     expectedApprovalTools: ["Write", "Edit", "WebSearch", "WebFetch"],
+    recommendedModel: "sonnet",
     draft: {
       name: "Eva",
       role: "Partenariats et sponsoring",

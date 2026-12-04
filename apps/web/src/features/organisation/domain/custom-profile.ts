@@ -1,8 +1,9 @@
-import { READ_ONLY_TOOLS, type ToolApprovalPolicy } from "@open-space/shared/domain";
+import { READ_ONLY_TOOLS, type ModelAlias, type ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Id } from "@open-space/shared/domain";
 import { AGENT_COLORS } from "./agent-palette";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
+import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "./model-choice";
 import { RECRUITMENT_CATALOGUE, type RecruitmentProfile } from "./recruitment-catalogue";
 import { ok, type Result } from "./result";
 
@@ -10,16 +11,24 @@ import { ok, type Result } from "./result";
 export const CAPABILITY_IDS = ["read", "edit", "web", "commands"] as const;
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
-/** Rapidité choisie par l'utilisateur ; chacune correspond à un modèle connu. */
+/**
+ * Ancienne « rapidité » des profils (avant #125), conservée pour relire les anciennes données :
+ * chacune devient l'alias de modèle équivalent (`fast` → `haiku`, `balanced` → `sonnet`,
+ * `capable` → `opus`). Aucun identifiant daté n'est figé ici, il vieillirait.
+ */
 export const SPEEDS = ["fast", "balanced", "capable"] as const;
 export type Speed = (typeof SPEEDS)[number];
 
-/** Alias de modèle du SDK : aucun identifiant daté n'est figé ici, il vieillirait. */
-export const SPEED_MODELS: Readonly<Record<Speed, string>> = {
+export const SPEED_MODELS: Readonly<Record<Speed, ModelAlias>> = {
   fast: "haiku",
   balanced: "sonnet",
   capable: "opus",
 };
+
+/** Choix de modèle équivalent à une ancienne rapidité (migration douce). */
+export function modelChoiceFromSpeed(speed: Speed): ModelChoice {
+  return SPEED_MODELS[speed];
+}
 
 export const MAX_INSTRUCTIONS_LENGTH = 4000;
 
@@ -31,7 +40,8 @@ export interface CustomProfileDraft {
   /** « Comment il travaille » : devient les consignes (prompt système) de l'agent. */
   readonly instructions: string;
   readonly capabilities: readonly CapabilityId[];
-  readonly speed: Speed;
+  /** Modèle choisi : conseillé à l'embauche (le recruteur peut en prendre un autre). */
+  readonly model: ModelChoice;
   /** Couleur de la palette `AGENT_COLORS`. */
   readonly color: string;
 }
@@ -73,7 +83,7 @@ export function createCustomProfile(
   ) {
     return invalid("capabilities", "Choisissez au moins une chose que l'agent peut faire.");
   }
-  if (!SPEEDS.includes(draft.speed)) return invalid("speed", "Rapidité inconnue.");
+  if (!MODEL_CHOICES.includes(draft.model)) return invalid("model", "Modèle inconnu.");
   if (!AGENT_COLORS.includes(draft.color)) {
     return invalid("color", "Choisissez une couleur de la palette.");
   }
@@ -83,7 +93,7 @@ export function createCustomProfile(
     jobTitle: jobTitle.value,
     instructions,
     capabilities,
-    speed: draft.speed,
+    model: draft.model,
     color: draft.color,
     createdAt: now,
   });
@@ -138,13 +148,14 @@ export function customProfileToRecruitment(profile: CustomProfile): RecruitmentP
     pronoun: "neutre",
     description,
     expectedApprovalTools,
+    recommendedModel: profile.model,
     draft: {
       name: profile.name,
       role: profile.jobTitle,
       systemPrompt: profile.instructions,
       allowedTools,
       toolApproval,
-      model: SPEED_MODELS[profile.speed],
+      model: modelChoiceToModel(profile.model),
       appearance: { color: profile.color },
     },
   };
