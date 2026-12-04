@@ -39,6 +39,14 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod.get("connect-src")).toEqual(["'self'", "ws://127.0.0.1:*", "ws://localhost:*"]);
   });
 
+  it("livrables (#124) : cadre PDF en blob: seulement, polices du cadre isolé en data:", () => {
+    // Le document `srcdoc` d'un livrable HTML hérite de cette politique : elle ne doit pas
+    // bloquer ses polices `data:`, et le lecteur PDF du navigateur s'ouvre dans un cadre `blob:`.
+    expect(prod.get("frame-src")).toEqual(["blob:"]);
+    expect(prod.get("font-src")).toEqual(["'self'", "data:"]);
+    expect(prod.get("img-src")).not.toContain("blob:");
+  });
+
   it("interdit cadres, objets, base et formulaires externes", () => {
     expect(prod.get("frame-ancestors")).toEqual(["'none'"]);
     expect(prod.get("object-src")).toEqual(["'none'"]);
@@ -157,7 +165,7 @@ describe("CSP avec Clerk (clé publique configurée)", () => {
     expect(csp.get("connect-src")).toContain("https://clerk.exemple.accounts.dev");
     expect(csp.get("connect-src")).toContain("ws://127.0.0.1:*");
     expect(csp.get("img-src")).toContain("https://img.clerk.com");
-    expect(csp.get("frame-src")).toEqual(["https://challenges.cloudflare.com"]);
+    expect(csp.get("frame-src")).toEqual(["blob:", "https://challenges.cloudflare.com"]);
     expect(csp.get("worker-src")).toEqual(["'self'", "blob:"]);
     const all = [...csp.values()].flat();
     expect(all.some((value) => value === "*" || value === "https:")).toBe(false);
