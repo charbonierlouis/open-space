@@ -51,6 +51,11 @@ export class FakePage implements BrowserPage {
   /** Valeurs saisies (pour vérifier qu'elles arrivent à la page, jamais au journal). */
   readonly typed: string[] = [];
   closed = false;
+  /** Appelée au `focus` d'un élément : permet à la page de changer le champ (type `password`…). */
+  onFocus: ((ref: string) => void) | undefined;
+  /** Avis de la page à rapporter à l'agent (téléchargement annulé, navigation bloquée…). */
+  notices: string[] = [];
+  private closedListeners: Array<() => void> = [];
   snapshotText = '- heading "Titre" [ref=e1]';
   screenshotData: BrowserScreenshot = { data: "AAAA", mediaType: "image/jpeg" };
   /** Appelée avant chaque action : permet de changer la page ou de bloquer l'action. */
@@ -83,6 +88,31 @@ export class FakePage implements BrowserPage {
 
   allowNavigationTo(url: string): void {
     this.calls.push(`allow ${url}`);
+  }
+
+  allowNextSubmission(): void {
+    this.calls.push("allowSubmission");
+  }
+
+  onClosed(listener: () => void): void {
+    this.closedListeners.push(listener);
+  }
+
+  /** Le navigateur disparaît (processus tué, fermé à la main) sans que le bridge l'ait demandé. */
+  disconnect(): void {
+    this.closed = true;
+    for (const listener of this.closedListeners) listener();
+  }
+
+  takeNotices(): string[] {
+    const notices = this.notices;
+    this.notices = [];
+    return notices;
+  }
+
+  async focus(ref: string): Promise<void> {
+    await this.act(`focus ${ref}`);
+    this.onFocus?.(ref);
   }
 
   inspect(ref: string): Promise<ElementFacts | undefined> {

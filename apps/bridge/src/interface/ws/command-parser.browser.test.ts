@@ -20,6 +20,17 @@ const ASSIGN = {
 
 const parse = (value: unknown) => parseAppCommand(JSON.stringify(value));
 
+describe("parseAppCommand : agentId des commandes browser.* (S9)", () => {
+  it.each(["a b", "a/../b", "x".repeat(65), "é", "a\nb"])("refuse l'identifiant %j", (agentId) => {
+    expect(parse({ type: "browser.stop", agentId })).toMatchObject({ ok: false });
+    expect(parse({ type: "browser.watch", agentId })).toMatchObject({ ok: false });
+  });
+
+  it("accepte un identifiant courant", () => {
+    expect(parse({ type: "browser.stop", agentId: "agent_1-A" })).toMatchObject({ ok: true });
+  });
+});
+
 describe("parseAppCommand : commandes browser.*", () => {
   it.each(["watch", "unwatch", "stop", "takeover", "resume"] as const)(
     "traduit browser.%s",

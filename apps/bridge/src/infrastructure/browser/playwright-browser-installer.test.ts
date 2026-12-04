@@ -35,6 +35,7 @@ describe("PlaywrightBrowserInstaller", () => {
     expect(calls[0]!.args).toEqual([
       "/app/node_modules/playwright-core/cli.js",
       "install",
+      "--no-shell",
       "chromium",
     ]);
     expect(calls[0]!.options.shell).toBeFalsy();

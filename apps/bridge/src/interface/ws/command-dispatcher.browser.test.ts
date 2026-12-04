@@ -100,6 +100,21 @@ describe("CommandDispatcher — navigateur (#120)", () => {
     expect(replies).toEqual([]);
   });
 
+  it("stop dont la fermeture échoue : erreur à l'émetteur, pas de rejet non géré (S4)", async () => {
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", listener);
+    try {
+      const { dispatch, replies } = setup({ stop: () => Promise.reject(new Error("boom")) });
+      dispatch("stop");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      expect(replies).toEqual([expect.objectContaining({ type: "error", agentId: "a1" })]);
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
+  });
+
   it("stop d'un agent sans navigateur : erreur à l'émetteur", async () => {
     const { dispatch, replies } = setup({ stop: () => Promise.resolve(false) });
     dispatch("stop");
