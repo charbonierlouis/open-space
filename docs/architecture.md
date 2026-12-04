@@ -3169,6 +3169,27 @@ du WebSocket. Le type MIME n'est pas transmis : le web le prend dans la table pa
 le contenu. Révélation par le port `FileRevealer`. Cas d'usage bridge : `read-deliverable`,
 `reveal-deliverable` ; ports `WorkspaceFileSystem` (étendu : `stat`, lecture bornée) et `FileRevealer`.
 
+**Interface web (contexte Organisation)** : le canal vers le bridge est raccordé dans
+`src/app/live-work-provider.tsx` (comme `models.check` et `tools.check`), qui fournit un contexte
+`DeliverableAccessProvider` ; les écrans de l'Organisation n'importent pas `bridge-connection`.
+
+- `application/deliverable-access.ts` : port `DeliverableAccess` (`read`, `reveal`, erreurs typées dont
+  `not_linked`, `timeout`, `corrupted`, `superseded`) ; cas d'usage `ReadDeliverable` /
+  `RevealDeliverable` (refus sans question au bridge : fichier sensible, taille connue > 20 Mio).
+- `infrastructure/bridge-deliverable-access.ts` : adapter du canal (`requestId` UUID, réassemblage des
+  `deliverable.chunk` par `seq`, vérification de `total` / `bytes` / base64, délai d'inactivité, une
+  lecture à la fois). Le contenu ne passe jamais par le serveur.
+- `ui/deliverable-preview-view.ts` : modèle de vue pur (choix du rendu par type, états : non relié,
+  chargement, trop gros avec taille, sensible, introuvable, hors projet, illisible).
+- **Sécurité du rendu** (contenu produit par un agent, jamais fiable) :
+  HTML dans `<iframe sandbox="allow-scripts">` (sans `allow-same-origin`, popups, formulaires,
+  navigation) en `srcdoc` précédé d'une CSP `default-src 'none'` (aucun réseau ; `deliverable-html-frame.ts`) ;
+  SVG et schémas Mermaid (`securityLevel: "strict"`, chargé à la demande) uniquement par
+  `<img src="data:image/svg+xml;base64,…">`, jamais insérés dans le DOM ; Markdown par `react-markdown`
+  sans HTML brut, liens `http(s)` / `mailto` seulement, aucune image chargée ; PDF dans le lecteur du
+  navigateur sur une adresse `blob:` ; le type MIME vient de la table partagée, jamais du contenu. La
+  CSP de l'app autorise donc `frame-src blob:` et `font-src data:` (le `srcdoc` hérite de sa politique).
+
 **Sécurité** : le contenu ne passe jamais par le serveur ; ni contenu, ni chemin, ni titre dans les
 journaux (seulement `requestId`, raison, taille) ; titres neutralisés (`[U+XXXX]`) et affichés en
 texte brut. Rendu web : HTML dans une `iframe` `sandbox` sans `allow-same-origin`, via `srcdoc` avec

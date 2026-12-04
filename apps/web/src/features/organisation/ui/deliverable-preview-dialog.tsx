@@ -105,7 +105,7 @@ function PreviewPane({
   return (
     <section aria-label="Aperçu du livrable" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-sm text-[#4B4A55]">
+        <p className="min-w-0 flex-1 text-sm text-[#4B4A55] max-sm:basis-full">
           <span className="font-bold text-[#1C1B22]">{kindLabel(deliverable.kind)}</span> ·{" "}
           {formatBytes(deliverable.bytes)} ·{" "}
           <span className="font-mono text-xs break-all">{deliverable.path}</span>
