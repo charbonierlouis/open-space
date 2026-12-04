@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { DeliverableFile } from "../application/read-deliverable";
 import { escapeHtml, highlightCode, languageOf } from "./deliverable-code";
@@ -83,7 +83,7 @@ const TOGGLE =
 function HtmlPreview({ file, title }: { file: DeliverableFile; title: string }) {
   const [tab, setTab] = useState<"preview" | "code">("preview");
   const [viewport, setViewport] = useState<HtmlFrameViewport>("desktop");
-  const source = useMemo(() => decodeText(file.data), [file]);
+  const element = useMemo(() => markdownElement(decodeText(file.data)), [file]);
   const frame = useMemo(
     () => htmlFrame({ html: source, title, viewport }),
     [source, title, viewport],
@@ -177,7 +177,7 @@ function ImagePreview({ file, title }: { file: DeliverableFile; title: string })
 }
 
 function MermaidPreview({ file, title }: { file: DeliverableFile; title: string }) {
-  const source = useMemo(() => decodeText(file.data), [file]);
+  const element = useMemo(() => markdownElement(decodeText(file.data)), [file]);
   const [done, setDone] = useState<{
     source: string;
     result: { ok: true; value: string } | { ok: false; error: string };
@@ -296,20 +296,25 @@ function SubtitlesPreview({ file, title }: { file: DeliverableFile; title: strin
 }
 
 function PdfPreview({ file, title }: { file: DeliverableFile; title: string }) {
+  // Adresse `blob:` créée à la pose du cadre et révoquée à son retrait : le contenu ne quitte pas
+  // le navigateur. Le rappel est mémoïsé sur `file` : sans cela, chaque rendu recréerait l'adresse et
+  // rechargerait le lecteur. Le type MIME est « application/pdf » (table), jamais déduit du contenu.
+  const attach = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (!frame) return;
+      const url = URL.createObjectURL(
+        new Blob([file.data as BlobPart], { type: "application/pdf" }),
+      );
+      frame.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [file],
+  );
   return (
     <iframe
       title={`Lecteur PDF : ${title}`}
       referrerPolicy="no-referrer"
-      // Adresse `blob:` créée à la pose du cadre et révoquée à son retrait : le contenu ne quitte pas
-      // le navigateur. Le type MIME est « application/pdf » (table), jamais déduit du contenu.
-      ref={(frame) => {
-        if (!frame) return;
-        const url = URL.createObjectURL(
-          new Blob([file.data as BlobPart], { type: "application/pdf" }),
-        );
-        frame.src = url;
-        return () => URL.revokeObjectURL(url);
-      }}
+      ref={attach}
       className={`${PANE} min-h-[24rem] w-full`}
     />
   );
