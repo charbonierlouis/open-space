@@ -106,3 +106,31 @@ describe("loadConfig : agents", () => {
     );
   });
 });
+
+describe("loadConfig : outils (#117)", () => {
+  it("dossier de données ~/.open-space et plugins ~/.open-space/plugins par défaut", () => {
+    const config = loadConfig({}, "/home/u");
+    expect(config.dataDir).toBe("/home/u/.open-space");
+    expect(config.pluginsRoot).toBe("/home/u/.open-space/plugins");
+  });
+
+  it("OPEN_SPACE_PLUGINS_ROOT : chemin absolu, ~ développé, normalisé", () => {
+    expect(loadConfig({ OPEN_SPACE_PLUGINS_ROOT: "~/mes-plugins" }, "/home/u").pluginsRoot).toBe(
+      "/home/u/mes-plugins",
+    );
+    expect(
+      loadConfig({ OPEN_SPACE_PLUGINS_ROOT: "/opt/plugins/../p" }, "/home/u").pluginsRoot,
+    ).toBe("/opt/p");
+  });
+
+  it("variable vide = absente ; chemin relatif ou racine du disque refusés", () => {
+    expect(loadConfig({ OPEN_SPACE_PLUGINS_ROOT: "  " }, "/home/u").pluginsRoot).toBe(
+      "/home/u/.open-space/plugins",
+    );
+    for (const root of ["plugins", "./plugins", "/", "~"]) {
+      expect(() => loadConfig({ OPEN_SPACE_PLUGINS_ROOT: root }, "/home/u")).toThrow(
+        /OPEN_SPACE_PLUGINS_ROOT/,
+      );
+    }
+  });
+});

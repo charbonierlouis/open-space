@@ -89,4 +89,10 @@ describe("formatEventLog : décision du CEO", () => {
       }),
     ).toBe("[ceo] failed t1 ceo_busy : occupé");
   });
+
+  it("journalise tool.status : identifiant et état, jamais le message", () => {
+    expect(
+      formatEventLog({ type: "tool.status", toolId: "slack", status: "unreachable", message: "x" }),
+    ).toBe("[tools] tool.status slack unreachable");
+  });
 });

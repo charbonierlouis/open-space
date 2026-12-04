@@ -5,6 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
 import type { IssuedPairingCode } from "./domain/connection/pairing-desk";
 import { composeBridge } from "./composition";
+import {
+  FakeCredentialStore,
+  FakeHasher,
+  FakeLocalConsent,
+  FakeProgramResolver,
+  FakeToolApprovalRegistry,
+} from "./testing/fake-tool-ports";
 import { loadConfig } from "./infrastructure/config/load-config";
 import { CryptoPairingSecrets } from "./infrastructure/system/crypto-pairing-secrets";
 import { FakeLogger } from "./testing/fake-logger";
@@ -34,7 +41,21 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const config = () => ({ ...loadConfig({}), port: 0, workspaceRoot: root });
+const config = () => ({
+  ...loadConfig({}),
+  port: 0,
+  workspaceRoot: root,
+  dataDir: path.join(root, ".open-space"),
+});
+
+/** Doubles des adapters d'outils : le test ne touche ni au trousseau ni au terminal. */
+const fakeTools = () => ({
+  hasher: new FakeHasher(),
+  resolver: new FakeProgramResolver(),
+  registry: new FakeToolApprovalRegistry(),
+  credentials: new FakeCredentialStore(),
+  consent: new FakeLocalConsent(),
+});
 
 describe("composeBridge", () => {
   it("le code d'appairage n'atteint jamais le Logger, il va sur la sortie du terminal", async () => {
@@ -45,6 +66,7 @@ describe("composeBridge", () => {
     }) as typeof process.stdout.write);
     const logger = new FakeLogger();
     const server = await composeBridge(config(), {
+      tools: fakeTools(),
       logger,
       pairingSecrets: new FixedSecrets(),
       scheduler: new ManualScheduler(),
@@ -59,6 +81,7 @@ describe("composeBridge", () => {
     const scheduler = new ManualScheduler();
     const display = new CountingDisplay();
     const server = await composeBridge(config(), {
+      tools: fakeTools(),
       logger: new FakeLogger(),
       pairingSecrets: new FixedSecrets(),
       pairingDisplay: display,

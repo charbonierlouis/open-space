@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { createToolHarness, remoteRef, stdioRef } from "../testing/tool-harness";
+
+describe("CheckTools — état sans effet de bord", () => {
+  it("un état par référence, dans l'ordre reçu", () => {
+    const h = createToolHarness();
+    const slack = h.core.inspector.inspect(remoteRef());
+    if (slack.outcome !== "ready") throw new Error("attendu : ready");
+    h.registry.approve("slack", slack.fingerprint);
+
+    const reports = h.core.checkTools.execute([
+      stdioRef(),
+      remoteRef(),
+      stdioRef({ id: "x", command: "a;b" }),
+      remoteRef({ id: "ancien", url: "https://a.example/mcp" }),
+    ]);
+    expect(reports.map((r) => `${r.toolId}:${r.status}`)).toEqual([
+      "github:unlinked",
+      "slack:linked",
+      "x:invalid",
+      "ancien:unlinked",
+    ]);
+  });
+
+  it("changed quand l'empreinte diffère de l'autorisation du même identifiant", () => {
+    const h = createToolHarness();
+    h.registry.approve("slack", "ancienne-empreinte");
+    expect(h.core.checkTools.execute([remoteRef()])[0]!.status).toBe("changed");
+  });
+
+  it("n'a aucun effet de bord : ni invite, ni événement, ni écriture", () => {
+    const h = createToolHarness();
+    h.core.checkTools.execute([stdioRef(), remoteRef()]);
+    expect(h.consent.asked).toHaveLength(0);
+    expect(h.publisher.events).toHaveLength(0);
+    expect(h.registry.approvals.size).toBe(0);
+    expect(h.credentials.entries.size).toBe(0);
+  });
+
+  it("signale une demande en cours d'approbation locale", () => {
+    const h = createToolHarness();
+    h.core.linkTool.execute(stdioRef(), "https://app.example");
+    expect(h.core.checkTools.execute([stdioRef()])[0]).toMatchObject({
+      status: "awaiting_local_approval",
+    });
+  });
+
+  it("reprend le dernier état de panne connu d'un outil relié (expired, unreachable)", () => {
+    const h = createToolHarness();
+    const inspection = h.core.inspector.inspect(remoteRef());
+    if (inspection.outcome !== "ready") throw new Error("attendu : ready");
+    h.registry.approve("slack", inspection.fingerprint);
+    h.core.health.set(inspection.key, "expired");
+    expect(h.core.checkTools.execute([remoteRef()])[0]).toMatchObject({ status: "expired" });
+  });
+});
