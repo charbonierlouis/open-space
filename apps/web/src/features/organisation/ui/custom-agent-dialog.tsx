@@ -8,9 +8,10 @@ import type { CustomProfileDraft } from "../domain/custom-profile";
 import type { Result } from "../domain/result";
 import { CapabilityList } from "./capability-list";
 import { ColorPalette } from "./color-palette";
+import { useModelAvailability } from "./model-availability-context";
+import { ModelChoiceGroup } from "./model-choice-group";
 import {
   CAPABILITY_CHOICES,
-  SPEED_CHOICES,
   STARTER_TEMPLATES,
   applyTemplate,
   describeCreationFailure,
@@ -36,7 +37,7 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
 
 /**
  * Fenêtre « Créer un agent » : nom et métier, façon de travailler (avec des modèles de départ), ce
- * qu'il peut faire (Libre / Vous demande avant), rapidité et couleur, avec l'aperçu en direct de sa
+ * qu'il peut faire (Libre / Vous demande avant), modèle Claude et couleur, avec l'aperçu en direct de sa
  * carte. Les règles de saisie sont celles du domaine, rendues par l'API (message sous le champ).
  */
 export function CustomAgentDialog({
@@ -51,6 +52,7 @@ export function CustomAgentDialog({
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<CreationErrors>({ fields: {}, general: null });
   const preview = previewCard(form);
+  const availability = useModelAvailability();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -184,27 +186,13 @@ export function CustomAgentDialog({
               <FieldError id={`${uid}-capabilities-error`} message={error("capabilities")} />
             </fieldset>
 
-            <fieldset className="flex flex-col gap-1">
-              <legend className="mb-1 text-sm font-bold">Rapidité</legend>
-              <div className="flex flex-wrap gap-2">
-                {SPEED_CHOICES.map((choice) => (
-                  <label
-                    key={choice.id}
-                    className="relative flex min-h-11 cursor-pointer items-center rounded-full border border-[#D4D4DE] bg-white px-4 text-sm font-bold has-[:checked]:border-[#4F46E5] has-[:checked]:bg-[#EEF2FF] has-[:checked]:text-[#3730A3] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#4F46E5]"
-                  >
-                    <input
-                      type="radio"
-                      name={`${uid}-speed`}
-                      value={choice.id}
-                      checked={form.speed === choice.id}
-                      onChange={() => setForm({ ...form, speed: choice.id })}
-                      className="sr-only"
-                    />
-                    {choice.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <ModelChoiceGroup
+              legend="Modèle Claude"
+              value={form.model}
+              recommended={null}
+              availability={availability}
+              onChange={(model) => setForm({ ...form, model })}
+            />
 
             <fieldset className="flex flex-col gap-1">
               <legend className="mb-1 text-sm font-bold">Couleur</legend>

@@ -71,7 +71,11 @@ describe("teamGroups : agents groupés par bureau", () => {
       agentFixture({ id: "m3", name: "C", officeId: "a", model: "claude-opus-4-20250514" }),
     ];
     const rows = teamGroups([studio], { a: models }, all)[0]!.rows;
-    expect(rows.map((row) => row.modelBadge)).toEqual(["Par défaut", "Opus", "Modèle personnalisé"]);
+    expect(rows.map((row) => row.modelBadge)).toEqual([
+      "Par défaut",
+      "Opus",
+      "Modèle personnalisé",
+    ]);
   });
 
   it("la recherche porte sur le prénom ou le métier, sans casse ni accents", () => {

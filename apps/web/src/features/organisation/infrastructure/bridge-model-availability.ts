@@ -20,7 +20,9 @@ export function toModelAvailability(models: unknown): ModelAvailability {
   if (!isObject(models) || models.status !== "known") return UNKNOWN;
   const { available } = models;
   if (!Array.isArray(available) || available.length > MAX_AVAILABLE) return UNKNOWN;
-  if (!available.every((item): item is ModelAlias => typeof item === "string" && ALIASES.has(item))) {
+  if (
+    !available.every((item): item is ModelAlias => typeof item === "string" && ALIASES.has(item))
+  ) {
     return UNKNOWN;
   }
   const unique = [...new Set(available)];

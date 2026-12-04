@@ -237,10 +237,7 @@ describe("changement de modèle d'un agent", () => {
 
   it("explique le refus du CEO (ceo_locked)", () => {
     expect(
-      describeModelChangeFailure(
-        { kind: "rejected", code: "ceo_locked", message: "x" },
-        "Le CEO",
-      ),
+      describeModelChangeFailure({ kind: "rejected", code: "ceo_locked", message: "x" }, "Le CEO"),
     ).toBe("Le modèle du CEO ne peut pas être modifié : c'est un agent système.");
   });
 

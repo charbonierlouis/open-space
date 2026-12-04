@@ -202,8 +202,14 @@ export function TeamList({
                         <span className="block truncate text-sm font-bold">{row.name}</span>
                         <span className="block truncate text-sm text-[#5B5A66]">{row.role}</span>
                       </span>
-                      <span className="shrink-0 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-bold text-[#3F3E4B]">
-                        {row.badge}
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-bold text-[#3F3E4B]">
+                          {row.badge}
+                        </span>
+                        <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">
+                          <span className="sr-only">Modèle Claude : </span>
+                          {row.modelBadge}
+                        </span>
                       </span>
                       <ChevronRightIcon className="size-4 shrink-0 text-[#5B5A66]" />
                     </button>

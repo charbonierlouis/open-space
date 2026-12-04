@@ -27,6 +27,10 @@ import { useOrganisation } from "./organisation-provider";
 import { ToolAccessField } from "./tool-access-field";
 import { submittableAccess } from "./tool-access-view";
 import { useCompanyTools } from "./use-company-tools";
+import { useModelAvailability } from "./model-availability-context";
+import { ModelChoiceGroup } from "./model-choice-group";
+import { effectiveModelChoice } from "./model-choice-view";
+import type { ModelChoice } from "../domain/model-choice";
 import { attemptHire, describeHireFailure } from "./recruitment-view";
 import { shopCards } from "./shop-view";
 
@@ -67,6 +71,14 @@ export function HireStep({
   const [retrying, setRetrying] = useState(false);
   const uid = useId();
   const [picked, setPicked] = useState<Id | null>(null);
+  const [pickedModel, setPickedModel] = useState<ModelChoice | null>(null);
+  const availability = useModelAvailability();
+  // Le modèle conseillé du profil est présélectionné ; il reste modifiable.
+  const model = effectiveModelChoice({
+    picked: pickedModel,
+    recommended: profile.recommendedModel,
+    availability,
+  });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -112,7 +124,7 @@ export function HireStep({
     setError(null);
     // Les contrôles vont être désactivés : le focus passe à la zone d'alerte, dans le formulaire.
     errorRef.current?.focus();
-    const result = await attemptHire(() => hireAgent(profile.id, selected));
+    const result = await attemptHire(() => hireAgent(profile.id, selected, model));
     if (result.ok) {
       const access = submittableAccess(toolAccess, offeredToolIds);
       if (access.mode === "inherit") {
@@ -279,6 +291,15 @@ export function HireStep({
             </p>
           )}
         </fieldset>
+
+        <ModelChoiceGroup
+          legend={`Modèle Claude de ${name}`}
+          value={model}
+          recommended={profile.recommendedModel}
+          availability={availability}
+          onChange={setPickedModel}
+          disabled={hired !== null}
+        />
 
         {!tools && companyTools.state.status === "unavailable" && (
           <p role="note" className="text-sm text-[#5B5A66]">
