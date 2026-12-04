@@ -49,6 +49,7 @@ import type {
   CeoDecision,
   CeoFailureReason,
   Id,
+  ModelAlias,
   PermissionOutcome,
   RejectionReason,
   StepKind,
@@ -217,6 +218,18 @@ export interface ToolLinkReport {
 export interface BrowserPolicy {
   allowedDomains?: string[];
 }
+
+/**
+ * Modèles accessibles au compte Claude de l'ordinateur (#125), dans `models.checked`. Sert
+ * uniquement à l'affichage (griser un choix) : jamais une raison de refuser un alias.
+ *  - `known` : alias (`MODEL_ALIASES`) accessibles, sans doublon ; un alias absent est inaccessible.
+ *  - `unknown` : le bridge n'a pas pu savoir (échec, délai dépassé, CLI trop ancienne, aucune ligne
+ *    reconnue) ; repli : tout est proposé, rien n'est grisé.
+ * Valeurs NON fiables côté web : un élément hors `MODEL_ALIASES` rend l'ensemble `unknown`.
+ * Aucun identifiant de version ni nom d'affichage n'est transmis.
+ */
+export type ModelAvailability =
+  { status: "known"; available: ModelAlias[] } | { status: "unknown" };
 
 /**
  * Longueur maximale (en `String.length`) de `browser.frame.data` : image JPEG encodée en base64,
@@ -594,6 +607,11 @@ export type BridgeEvent =
    */
   | { type: "tools.checked"; tools: ToolLinkReport[] }
   /**
+   * Réponse à `models.check` (#125), adressée à l'émetteur seul. Jamais d'`error` : tout échec
+   * donne `unknown`. Rien n'est relayé au serveur.
+   */
+  | { type: "models.checked"; models: ModelAvailability }
+  /**
    * Décision du CEO, validée par le bridge avant émission : conforme au schéma (sorte connue,
    * `reason` non vide, bornes de `domain/ceo.ts` respectées, jamais coupée) et, pour `assign`,
    * `agentId` présent dans `ceo.decide.team` ; sinon `ceo.failed` (`invalid_decision`). Textes venant
@@ -813,6 +831,13 @@ export type AppCommand =
    */
   | { type: "tools.check"; tools: SessionToolRef[] }
   /**
+   * Demande les modèles accessibles au compte Claude de l'ordinateur (#125), à l'ouverture d'un
+   * choix de modèle ; réponse `models.checked` à l'émetteur seul. Sans champ : le bridge interroge
+   * le compte avec les options d'authentification des sessions, sans lancer de tâche ni consommer
+   * de jeton, et garde la réponse en cache.
+   */
+  | { type: "models.check" }
+  /**
    * Commence à regarder le navigateur de l'agent (#120) : cette connexion reçoit ses `browser.frame`
    * (de la session en cours et des suivantes) jusqu'à `browser.unwatch` ou sa fermeture. Réponse à
    * l'émetteur seul : `browser.state` (état courant) puis le rejeu du journal de la session en cours.
@@ -862,6 +887,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "ceo.decide": true,
   "tool.link": true,
   "tools.check": true,
+  "models.check": true,
   "browser.watch": true,
   "browser.unwatch": true,
   "browser.stop": true,
@@ -893,6 +919,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "ceo.failed": true,
   "tool.status": true,
   "tools.checked": true,
+  "models.checked": true,
   "browser.frame": true,
   "browser.action": true,
   "browser.state": true,

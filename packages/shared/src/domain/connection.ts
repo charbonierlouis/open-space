@@ -43,8 +43,13 @@
  *    `unsupported`. Ajouts purs, mais l'app v9 en dépend : un bridge v8 répondrait `unsupported`
  *    pour le navigateur et `error` aux commandes `browser.*` ; il est refusé proprement
  *    (`protocol_mismatch`).
+ *  - v10 (#125) : modèles accessibles au compte. Commande `models.check` → réponse
+ *    `models.checked` (`ModelAvailability` : alias `MODEL_ALIASES` accessibles, ou `unknown`), à
+ *    l'émetteur seul ; aucun identifiant de version ne quitte le bridge. Ajout pur, mais l'app v10
+ *    en dépend : un bridge v9 répondrait `error` à `models.check` ; il est refusé proprement
+ *    (`protocol_mismatch`).
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
