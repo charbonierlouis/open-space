@@ -355,7 +355,13 @@ function toCard(
 ): CardView {
   const run = input.runs[task.id];
   const workflowLine =
-    task.status === "in_progress" && run !== undefined ? runCardLine(run, input.agents) : null;
+    task.status === "in_progress" && run !== undefined
+      ? runCardLine(
+          run,
+          input.agents,
+          input.offices.find((office) => office.id === task.officeId),
+        )
+      : null;
   const agent = input.agents.find((candidate) => candidate.id === task.agentId);
   const withCeo = isWithCeo(task, input.ceo) && task.status !== "backlog";
   const entry = input.ceo.requests[task.id];

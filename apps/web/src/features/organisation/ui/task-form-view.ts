@@ -127,6 +127,6 @@ export function officeProjectNotice(
   office: Pick<Office, "kind" | "workingDirectory"> | undefined,
 ): string | null {
   return office && office.kind === "standard" && !hasProject(office)
-    ? "La tâche attendra qu'un projet soit choisi pour ce bureau."
+    ? "Ce bureau n'a pas encore de projet : ses tâches attendront qu'il soit choisi."
     : null;
 }

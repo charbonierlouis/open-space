@@ -22,6 +22,8 @@ export interface OfficeCardView {
   readonly name: string;
   /** Le projet : le dossier du dépôt, relatif à la racine des espaces de travail (vide : bureau du CEO). */
   readonly project: string;
+  /** Ligne de projet de la carte : le projet, le libellé du CEO, ou rien (bureau standard sans projet : « Aucun projet pour l'instant » est déjà affiché par `needsProject`). */
+  readonly projectLine: string | null;
   readonly ambiance: Ambiance;
   readonly seats: number;
   readonly seatsLabel: string;
@@ -61,6 +63,8 @@ export function toAvatar(agent: Agent): AvatarView {
   };
 }
 
+const CEO_NO_PROJECT_LABEL = "Bureau du CEO : aucun projet";
+
 /** Une carte par bureau, dans l'ordre des bureaux. */
 export function toOfficeCards(
   offices: readonly Office[],
@@ -73,6 +77,11 @@ export function toOfficeCards(
       kind: office.kind,
       name: office.name,
       project: office.workingDirectory,
+      projectLine: hasProject(office)
+        ? office.workingDirectory
+        : isCeoOffice(office)
+          ? CEO_NO_PROJECT_LABEL
+          : null,
       ambiance: office.ambiance,
       seats: office.seats,
       seatsLabel: seatsLabel(agents.length, office.seats),

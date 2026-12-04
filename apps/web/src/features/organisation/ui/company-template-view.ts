@@ -19,6 +19,10 @@ export const TEMPLATE_TEXT = {
     "Reliez votre ordinateur pour choisir un dossier. En attendant, laissez « Plus tard » : vous choisirez le projet de chaque bureau ensuite.",
   laterHint:
     "Un bureau sans projet accueille ses agents, mais les tâches attendent qu'un projet soit choisi.",
+  projectListLoadingHint:
+    "Les projets de votre ordinateur se chargent… Laissez « Plus tard » en attendant.",
+  projectListFailedHint:
+    "La liste des projets n'a pas pu être lue. Laissez « Plus tard » : vous choisirez le projet de chaque bureau ensuite.",
   projectLabel: "Projet",
   failure: "L'entreprise n'a pas pu être créée pour le moment. Réessayez.",
   loadFailure: "Les modèles ne sont pas disponibles pour le moment.",
@@ -97,16 +101,25 @@ export interface ProjectSelectView {
 export function projectChoiceFor({
   linked,
   names,
+  listStatus = "listed",
 }: {
   linked: boolean;
   names: readonly string[];
+  /** État de la liste des projets de l'ordinateur relié (« listed » par défaut). */
+  listStatus?: "loading" | "listed" | "unavailable";
 }): ProjectSelectView {
   const later = { value: "", label: TEMPLATE_TEXT.projectLater };
   const listed = linked ? names : [];
   return {
     options: [later, ...listed.map((name) => ({ value: name, label: name }))],
     disabled: listed.length === 0,
-    hint: linked ? null : TEMPLATE_TEXT.unlinkedProjectHint,
+    hint: !linked
+      ? TEMPLATE_TEXT.unlinkedProjectHint
+      : listStatus === "unavailable"
+        ? TEMPLATE_TEXT.projectListFailedHint
+        : listStatus === "loading"
+          ? TEMPLATE_TEXT.projectListLoadingHint
+          : null,
   };
 }
 

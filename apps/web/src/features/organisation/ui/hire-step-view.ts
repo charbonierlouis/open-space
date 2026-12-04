@@ -1,7 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Capability, RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { ensureOfficeAcceptsHires } from "../domain/ceo";
-import type { Office } from "../domain/office";
+import { hasProject, type Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
 import { freeSeats } from "../domain/staffing";
 
@@ -14,6 +14,8 @@ export interface SeatChoice {
   readonly id: Id;
   readonly name: string;
   readonly project: string;
+  /** « Projet : x », ou « Aucun projet pour l'instant » (#138). */
+  readonly projectLine: string;
   readonly seats: readonly SeatDot[];
   /** Plus de poste libre : carte grisée et désactivée. */
   readonly full: boolean;
@@ -39,6 +41,9 @@ export function seatChoices(offices: readonly Office[], roster: Roster): SeatCho
       id: office.id,
       name: office.name,
       project: office.workingDirectory,
+      projectLine: hasProject(office)
+        ? `Projet : ${office.workingDirectory}`
+        : "Aucun projet pour l'instant",
       seats: dots,
       full: free === 0,
       freeLabel:

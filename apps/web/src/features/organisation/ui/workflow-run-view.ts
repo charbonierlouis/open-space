@@ -1,5 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { RunHistoryEntry, WorkflowRunView } from "../application/workflow-run-api";
+import { dispatchWaitReason } from "../domain/dispatch";
+import type { Office } from "../domain/office";
 import type { WorkflowStep } from "../domain/workflow";
 import { clockLabel } from "./clock-label";
 import { stepNumber } from "./workflow-step-order";
@@ -44,6 +46,7 @@ const currentAgent = (run: WorkflowRunView, agents: readonly AgentName[]) =>
 export function runCardLine(
   run: WorkflowRunView,
   agents: readonly AgentName[],
+  office?: Pick<Office, "workingDirectory">,
 ): { tone: RunTone; text: string } | null {
   if (!isActive(run)) return null;
   const position = stepPosition(run, run.currentStepId);
@@ -53,10 +56,20 @@ export function runCardLine(
     return { tone: "alert", text: `En pause à l'${position} (${agent}).${reason}` };
   }
   const parts = [capitalize(position), agent];
-  if (run.awaitingDispatch) parts.push("attend d'être lancée");
+  // Même raison d'attente que les tâches à faire (#138) : le projet du bureau passe avant le lancement.
+  const waitsForProject =
+    run.awaitingDispatch &&
+    office !== undefined &&
+    dispatchWaitReason({ status: "in_progress", agentId: "step" }, office, true) ===
+      "waiting_for_project";
+  if (waitsForProject) parts.push("En attente : projet à choisir");
+  else if (run.awaitingDispatch) parts.push("attend d'être lancée");
   const loop = loopLabel(run);
   if (loop) parts.push(loop);
-  return { tone: run.awaitingDispatch ? "info" : "live", text: parts.join(" · ") };
+  return {
+    tone: waitsForProject ? "warning" : run.awaitingDispatch ? "info" : "live",
+    text: parts.join(" · "),
+  };
 }
 
 /** Ligne de l'onglet « En direct » du panneau de l'agent : l'étape de workflow en cours ; nulle hors exécution. */

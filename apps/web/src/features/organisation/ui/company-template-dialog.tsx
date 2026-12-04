@@ -86,6 +86,7 @@ function TemplateWindow({
   const projectSelect = projectChoiceFor({
     linked,
     names: list.status === "listed" ? list.names : [],
+    listStatus: list.status,
   });
 
   useEffect(() => {

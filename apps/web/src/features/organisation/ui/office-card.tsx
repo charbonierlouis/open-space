@@ -269,11 +269,11 @@ export function OfficeCard({
           <p className="flex min-w-0 items-center gap-1.5 text-sm text-[#5B5A66]">
             <FolderIcon className="size-4 shrink-0" />
             <span className="min-w-0 truncate">
-              Projet : <span className="font-mono">{card.project}</span>
+              Projet : <span className="font-mono">{card.projectLine}</span>
             </span>
           </p>
         ) : (
-          <p className="text-sm text-[#5B5A66]">Bureau du CEO : aucun projet</p>
+          card.projectLine !== null && <p className="text-sm text-[#5B5A66]">{card.projectLine}</p>
         )}
         {card.needsProject && (
           <div className="flex flex-col items-start gap-1">
