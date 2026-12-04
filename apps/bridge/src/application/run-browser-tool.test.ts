@@ -40,7 +40,10 @@ const entries = (h: SessionHarness) =>
   h.publisher.ofKind("BrowserActionRecorded").map((e) => e.entry);
 const states = (h: SessionHarness) => h.publisher.ofKind("BrowserStateChanged").map((e) => e.state);
 const lastPage = (h: SessionHarness): FakePage => h.driver.pages.at(-1)!;
-const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** Laisse les promesses déjà prêtes s'enchaîner (aucune minuterie). */
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
 
 describe("RunBrowserTool — lancement", () => {
   it("ne lance rien à l'affectation de la tâche, seulement au premier usage", async () => {

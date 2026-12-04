@@ -1,18 +1,25 @@
 import { FinishedTaskLog } from "../domain/sessions/finished-task-log";
 import { SessionPool } from "../domain/sessions/session-pool";
+import { BrowserSessions } from "./browser-sessions";
 import { AssignTask } from "./assign-task";
 import { FinishSession } from "./finish-session";
 import { HandleSessionMessage } from "./handle-session-message";
 import { InterruptAgent } from "./interrupt-agent";
 import { PendingPermissionDesk } from "./pending-permission-desk";
 import type { AgentSessionLauncher } from "./ports/agent-session-launcher";
+import type { BrowserAudience } from "./ports/browser-audience";
+import type { BrowserDriver } from "./ports/browser-driver";
 import type { Clock } from "./ports/clock";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { IdGenerator } from "./ports/id-generator";
+import type { Logger } from "./ports/logger";
 import type { Scheduler } from "./ports/scheduler";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 import { ReplayPendingPermissions } from "./replay-pending-permissions";
 import { RequestPermission } from "./request-permission";
+import { RunBrowserTool } from "./run-browser-tool";
+import { StopBrowser } from "./stop-browser";
+import { UnwatchBrowser, WatchBrowser } from "./watch-browser";
 import { RespondToPermission } from "./respond-to-permission";
 import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
@@ -28,6 +35,9 @@ export interface SessionCoreDeps {
   scheduler: Scheduler;
   ids: IdGenerator;
   publisher: DomainEventPublisher;
+  logger: Logger;
+  /** Navigateur piloté (#120) : pilote du navigateur et connexions qui le regardent. */
+  browser: { driver: BrowserDriver; audience: BrowserAudience };
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
   /** Nombre maximal de sessions simultanées. */
@@ -44,6 +54,9 @@ export interface SessionCore {
   replayPendingPermissions: ReplayPendingPermissions;
   snapshotSessions: SnapshotSessions;
   shutdown: Shutdown;
+  stopBrowser: StopBrowser;
+  watchBrowser: WatchBrowser;
+  unwatchBrowser: UnwatchBrowser;
   /** Nombre de sessions actives. */
   readonly activeCount: number;
   /** Nombre de boucles de lecture réellement actives (inclut les sessions interrompues pas encore arrêtées). */
@@ -56,8 +69,20 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
   const desk = new PendingPermissionDesk();
   const runs = new SessionRuns(pool);
   const finishedLog = new FinishedTaskLog({ now: () => clock.now(), ...deps.finishedLog });
-  const finish = new FinishSession(pool, desk, publisher, finishedLog);
+  const browserSessions = new BrowserSessions({
+    driver: deps.browser.driver,
+    publisher,
+    desk,
+    logger: deps.logger,
+  });
+  const finish = new FinishSession(pool, desk, publisher, finishedLog, browserSessions);
   const requestPermission = new RequestPermission({ desk, publisher, clock, scheduler, ids });
+  const runBrowserTool = new RunBrowserTool({
+    sessions: browserSessions,
+    requestPermission,
+    publisher,
+    clock,
+  });
   const handleMessage = new HandleSessionMessage(publisher, desk, finish);
   const interruptAgent = new InterruptAgent(pool, runs, finish, publisher);
   return {
@@ -70,6 +95,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       finish,
       handleMessage,
       requestPermission,
+      browser: { sessions: browserSessions, run: runBrowserTool },
       tools: deps.tools,
       workspaceRoot: deps.workspaceRoot,
     }),
@@ -78,6 +104,9 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     replayPendingPermissions: new ReplayPendingPermissions(desk),
     snapshotSessions: new SnapshotSessions(pool, finishedLog),
     shutdown: new Shutdown(pool, runs, interruptAgent, scheduler),
+    stopBrowser: new StopBrowser(browserSessions),
+    watchBrowser: new WatchBrowser(browserSessions, deps.browser.audience),
+    unwatchBrowser: new UnwatchBrowser(deps.browser.audience),
     get activeCount() {
       return pool.activeCount;
     },

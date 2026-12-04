@@ -74,7 +74,8 @@ export function startBrowserTask(
   launch: FakeLaunch;
   run: (tool: string, input?: unknown) => ReturnType<FakeLaunch["callbacks"]["runBrowserTool"]>;
 } {
-  h.tools.locator.executable = BROWSER_EXECUTABLE;
+  // Un exécutable déjà réglé par le test (essai avec un vrai navigateur) est conservé.
+  h.tools.locator.executable ??= BROWSER_EXECUTABLE;
   h.core.assignTask.execute(assignCommand({ tools: [BROWSER_REF], ...over }));
   const launch = h.launcher.launches.at(-1)!;
   return { launch, run: (tool, input = {}) => launch.callbacks.runBrowserTool({ tool, input }) };

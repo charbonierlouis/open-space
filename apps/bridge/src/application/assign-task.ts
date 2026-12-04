@@ -7,6 +7,7 @@ import type { SessionSpec } from "../domain/sessions/session-spec";
 import { isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import { announceActivity } from "./announce-activity";
+import type { BrowserSessions } from "./browser-sessions";
 import type { FinishSession } from "./finish-session";
 import { guardToolUse } from "./guard-tool-use";
 import type { HandleSessionMessage } from "./handle-session-message";
@@ -14,6 +15,7 @@ import type { AgentSessionLauncher, SessionCallbacks } from "./ports/agent-sessi
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 import type { RequestPermission } from "./request-permission";
+import type { RunBrowserTool } from "./run-browser-tool";
 import { resolveWorkingDirectory } from "./resolve-working-directory";
 import type { SessionRuns } from "./session-runs";
 import type { LoadedTool, ToolSelection } from "./select-session-tools";
@@ -44,6 +46,8 @@ export interface AssignTaskDeps {
   requestPermission: RequestPermission;
   /** Outils reliés (#117) : sélection au démarrage, statuts rapportés par le moteur. */
   tools: SessionToolsPort;
+  /** Navigateur piloté (#120) : sessions de navigation et exécution des outils. */
+  browser: { sessions: BrowserSessions; run: RunBrowserTool };
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
 }
@@ -55,7 +59,15 @@ export interface AssignTaskDeps {
 export class AssignTask {
   constructor(private readonly deps: AssignTaskDeps) {}
 
-  execute({ taskId, attemptId, spec, prompt, stepKind = "work", tools }: AssignTaskCommand): void {
+  execute({
+    taskId,
+    attemptId,
+    spec,
+    prompt,
+    stepKind = "work",
+    tools,
+    browser,
+  }: AssignTaskCommand): void {
     const { pool, fs, publisher, runs } = this.deps;
     const agentId = spec.agentId;
     const reject = (reason: TaskRejectionReason, message: string) =>
@@ -70,6 +82,13 @@ export class AssignTask {
     const selection = this.deps.tools.selectSessionTools.execute(tools ?? []);
     const session = pool.start(taskId, attemptId, spec, stepKind);
     const signal = runs.open(session);
+    // Navigateur relié : session de navigation ouverte (rien n'est lancé avant le premier usage).
+    if (selection.browser) {
+      this.deps.browser.sessions.open(session, {
+        executable: selection.browser.executable,
+        policy: browser ?? {},
+      });
+    }
     publisher.publish({
       kind: "TaskStarted",
       taskId,
@@ -99,8 +118,9 @@ export class AssignTask {
           cwd,
           tools: selection.loaded.map((tool) => tool.launch),
           unavailableTools: selection.unavailable,
+          browser: selection.browser !== undefined,
         },
-        this.callbacks(session, cwd, selection.loaded),
+        this.callbacks(session, cwd, selection.loaded, signal, selection.browser !== undefined),
         signal,
       );
       for await (const message of messages) {
@@ -121,10 +141,18 @@ export class AssignTask {
     session: AgentSession,
     cwd: string,
     loaded: readonly LoadedTool[],
+    signal: AbortSignal,
+    hasBrowser: boolean,
   ): SessionCallbacks {
-    const { fs, requestPermission, tools } = this.deps;
+    const { fs, requestPermission, tools, browser } = this.deps;
     const { allowedTools, toolApproval } = session.spec;
-    const guardOptions = { cwd, allowedTools, toolApproval, stepKind: session.stepKind };
+    const guardOptions = {
+      cwd,
+      allowedTools,
+      toolApproval,
+      stepKind: session.stepKind,
+      browser: hasBrowser,
+    };
     // Outils de connecteurs annotés lecture seule par un serveur RELIÉ de cette session.
     const readOnlyTools = new Set<string>();
     return {
@@ -134,6 +162,7 @@ export class AssignTask {
           ? Promise.resolve({ behavior: "allow" })
           : requestPermission.execute(session, ask, signal),
       recordVerdict: (input) => session.recordVerdict(input),
+      runBrowserTool: (call) => browser.run.execute(session, call, signal),
       reportMcpServers: (states) => {
         for (const name of tools.runtimeStatus.apply(loaded, states)) readOnlyTools.add(name);
       },

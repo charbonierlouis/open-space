@@ -36,7 +36,7 @@ describe("CommandDispatcher — outils (#117)", () => {
     dispatcher.dispatch(
       { ok: true, command: { kind: "linkTool", tool: TOOL } },
       (e) => replies.push(e),
-      { origin: "https://app.example" },
+      { origin: "https://app.example", connectionId: "c1" },
     );
     expect(linked).toEqual([[TOOL, "https://app.example"]]);
     expect(replies).toEqual([]);
@@ -47,7 +47,7 @@ describe("CommandDispatcher — outils (#117)", () => {
     dispatcher.dispatch(
       { ok: true, command: { kind: "checkTools", tools: [TOOL] } },
       (e) => replies.push(e),
-      { origin: "https://app.example" },
+      { origin: "https://app.example", connectionId: "c1" },
     );
     expect(checked).toEqual([[TOOL]]);
     expect(replies).toEqual([

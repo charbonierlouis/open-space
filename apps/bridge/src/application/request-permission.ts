@@ -30,10 +30,15 @@ export class RequestPermission {
     },
   ) {}
 
+  /**
+   * `onRequested` : appelé avec l'identifiant de la demande, JUSTE avant sa publication (le
+   * navigateur le place dans son journal : entrée `awaiting_permission`).
+   */
   execute(
     session: AgentSession,
     ask: PermissionAsk,
     signal: AbortSignal,
+    onRequested?: (requestId: string) => void,
   ): Promise<PermissionVerdict> {
     if (session.finished || signal.aborted) {
       return Promise.resolve({ behavior: "deny", message: DENY_CANCELLED_MESSAGE });
@@ -85,6 +90,7 @@ export class RequestPermission {
 
       signal.addEventListener("abort", onAbort, { once: true });
       desk.add({ request, session, settle });
+      onRequested?.(request.requestId);
       session.noteActivity("waiting_permission");
       publisher.publish({
         ...activityChanged(session, "waiting_permission"),

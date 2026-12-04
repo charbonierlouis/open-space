@@ -54,6 +54,8 @@ export interface BridgeServerDeps {
   clock: Clock;
   /** Arrête les sessions d'agents ; appelé à la fermeture, avant la coupure des connexions. */
   shutdown: () => Promise<void>;
+  /** Une connexion s'est fermée (le navigateur : elle cesse de regarder les agents). */
+  connectionClosed?: (connectionId: string) => void;
 }
 
 function rawLength(data: RawData): number {
@@ -77,6 +79,7 @@ export function createBridgeServer(
   const authenticated = new Set<WebSocket>();
   // Connexions admises mais pas encore authentifiées (limitées par `admitConnection`).
   const pending = new Set<WebSocket>();
+  let connectionCount = 0;
 
   const wss = new WebSocketServer({
     host: config.host,
@@ -114,6 +117,8 @@ export function createBridgeServer(
   wss.on("connection", (ws, request) => {
     // Origine déjà vérifiée par `verifyClient` : affichée dans les demandes de liaison locales.
     const origin = request.headers.origin ?? "origine inconnue";
+    connectionCount += 1;
+    const connectionId = `c${connectionCount}`;
     // En tête, avant toute décision : une trame invalide (opcode réservé, > 1 Mo) émet 'error' même sur
     // une connexion refusée ; sans écouteur, l'événement ferait planter le processus.
     ws.on("error", () => ws.terminate());
@@ -197,10 +202,11 @@ export function createBridgeServer(
         return;
       }
 
-      dispatcher.dispatch(parsed, (event) => send(ws, event), { origin });
+      dispatcher.dispatch(parsed, (event) => send(ws, event), { origin, connectionId });
     });
 
     ws.on("close", () => {
+      deps.connectionClosed?.(connectionId);
       clearTimeout(handshakeTimer);
       if (heartbeat) clearInterval(heartbeat);
       authenticated.delete(ws);

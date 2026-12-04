@@ -55,6 +55,14 @@ export interface McpServerState {
   readOnlyTools: readonly string[];
 }
 
+/**
+ * Résultat d'un outil du navigateur (#120), rendu à l'agent : du texte (et une image pour
+ * `screenshot`), ou une erreur qu'il peut lire et corriger.
+ */
+export type BrowserToolResult =
+  | { ok: true; text: string; image?: { data: string; mediaType: string } }
+  | { ok: false; message: string };
+
 /** Ce que le cœur décide pendant l'exécution d'une session. */
 export interface SessionCallbacks {
   /** Garde : voit TOUS les appels d'outils (confinement, interdits, auto-approbation). */
@@ -71,6 +79,12 @@ export interface SessionCallbacks {
    * tire les pannes (`tool.status`) et les outils annotés lecture seule.
    */
   reportMcpServers(states: readonly McpServerState[]): void;
+  /**
+   * Outil du navigateur (#120) : `tool` est le nom court (`navigate`, `click`…), `input` l'entrée NON
+   * fiable de l'agent. Le cœur classe l'action au moment d'agir (demande d'accord, refus), la
+   * journalise et l'exécute ; hors navigateur de la session, le résultat est une erreur.
+   */
+  runBrowserTool(call: ToolCall): Promise<BrowserToolResult>;
 }
 
 export interface LaunchRequest {
@@ -84,6 +98,12 @@ export interface LaunchRequest {
   tools: readonly LaunchTool[];
   /** Outils demandés mais non chargés : l'agent en est informé par son prompt système. */
   unavailableTools: readonly ToolLinkReport[];
+  /**
+   * Le navigateur piloté (#120) est relié : le moteur charge le serveur MCP des outils du
+   * navigateur (`navigate`, `click`, `type`, `snapshot`, `screenshot`) et les auto-approuve (ils se
+   * gardent eux-mêmes).
+   */
+  browser: boolean;
 }
 
 /**

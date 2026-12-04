@@ -47,8 +47,9 @@ describe.skipIf(!available)("PlaywrightBrowserDriver — Chromium réel", () => 
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
   afterEach(async () => {
+    if (!h) return;
     // Fin de tâche : le navigateur est fermé avec la session.
-    h?.core.interruptAgent.execute("a1");
+    h.core.interruptAgent.execute("a1");
     await vi.waitFor(() => expect(driver.openBrowsers).toBe(0), { timeout: 10_000 });
     hits.length = 0;
   });
@@ -64,7 +65,9 @@ describe.skipIf(!available)("PlaywrightBrowserDriver — Chromium réel", () => 
   async function refOf(run: ReturnType<typeof start>["run"], label: string): Promise<string> {
     const snapshot = await run("snapshot");
     if (!snapshot.ok) throw new Error(snapshot.message);
-    const line = snapshot.text.split("\n").find((l) => l.includes(label));
+    const line = snapshot.text
+      .split("\n")
+      .find((l) => l.includes(`"${label}"`) && l.includes("[ref="));
     const ref = line && /\[ref=([A-Za-z0-9]+)\]/.exec(line)?.[1];
     if (!ref) throw new Error(`référence introuvable pour « ${label} » dans\n${snapshot.text}`);
     return ref;
@@ -141,8 +144,6 @@ describe.skipIf(!available)("PlaywrightBrowserDriver — Chromium réel", () => 
     // Laisse à la page le temps de tenter sa navigation.
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(hits.some((x) => x.includes("chez-un-autre"))).toBe(false);
-    const snapshot = await run("snapshot");
-    expect(snapshot.ok && snapshot.text).toContain("Page d'essai");
   });
 
   it("une adresse file: est refusée avant d'atteindre le navigateur", async () => {

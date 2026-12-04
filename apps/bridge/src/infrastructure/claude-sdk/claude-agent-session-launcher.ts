@@ -12,6 +12,8 @@ import type {
   LaunchTool,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
+import { BROWSER_AGENT_TOOLS, BROWSER_MCP_SERVER_NAME } from "@open-space/shared/domain";
+import { browserToolName } from "../../domain/browser/tool-input";
 import { errorMessage } from "../../domain/errors";
 import { autoApprovedTools } from "../../domain/permissions/approval-policy";
 import type { SessionMessage } from "../../domain/sessions/session-message";
@@ -25,6 +27,7 @@ import {
 import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage } from "./sdk-message-mapper";
+import { createBrowserServer } from "./browser-server";
 import { createVerdictServer } from "./verdict-server";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
@@ -90,7 +93,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   }
 
   private buildOptions(
-    { spec, cwd, stepKind, tools, unavailableTools }: LaunchRequest,
+    { spec, cwd, stepKind, tools, unavailableTools, browser }: LaunchRequest,
     callbacks: SessionCallbacks,
     abortController: AbortController,
   ): Options {
@@ -135,11 +138,17 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       },
       // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
       // L'outil de verdict (contrôle seulement) n'a aucun effet de bord : auto-approuvé, et lui seul.
+      // Les outils du navigateur (relié) se gardent eux-mêmes : actions sensibles soumises à
+      // l'utilisateur ou refusées par leur gestionnaire (le crochet les laisse passer, #120).
       allowedTools: [
         ...autoApprovedTools(spec.allowedTools, spec.toolApproval),
+        ...(browser ? BROWSER_AGENT_TOOLS.map(browserToolName) : []),
         ...(isCheck ? [VERDICT_TOOL_NAME] : []),
       ],
-      ...mcpOptions(tools, isCheck ? createVerdictServer(callbacks.recordVerdict) : undefined),
+      ...mcpOptions(tools, {
+        ...(isCheck ? { verdict: createVerdictServer(callbacks.recordVerdict) } : {}),
+        ...(browser ? { browser: createBrowserServer(callbacks.runBrowserTool) } : {}),
+      }),
       // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
       // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
       permissionMode: "default",
@@ -161,18 +170,18 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
 /**
  * Serveurs MCP et plugins des outils reliés (déjà autorisés localement pour leur empreinte exacte).
  * Commande locale : chemin absolu et arguments déjà découpés, lancés sans shell. Le serveur de
- * verdict (`open_space`) ne peut pas être masqué : un outil de ce nom (impossible : les
- * identifiants ne contiennent pas de `_`) est ignoré. Livraison par `initialize` : `env` et
+ * verdict (`open_space`) et celui du navigateur (`open_space_browser`) ne peuvent pas être masqués :
+ * un outil de ce nom (impossible : les identifiants ne contiennent pas de `_`) est ignoré. Livraison par `initialize` : `env` et
  * `headers` (secrets du coffre) restent hors de la ligne de commande du processus Claude Code.
  */
 function mcpOptions(
   tools: readonly LaunchTool[],
-  verdictServer: McpServerConfig | undefined,
+  internal: { verdict?: McpServerConfig; browser?: McpServerConfig },
 ): Pick<Options, "mcpServers" | "mcpServersDelivery" | "plugins"> {
   const servers: Record<string, McpServerConfig> = {};
   const plugins: SdkPluginConfig[] = [];
   for (const tool of tools) {
-    if (tool.id === VERDICT_SERVER_NAME) continue;
+    if (tool.id === VERDICT_SERVER_NAME || tool.id === BROWSER_MCP_SERVER_NAME) continue;
     switch (tool.kind) {
       case "stdio":
         servers[tool.id] = {
@@ -193,7 +202,8 @@ function mcpOptions(
         break;
     }
   }
-  if (verdictServer) servers[VERDICT_SERVER_NAME] = verdictServer;
+  if (internal.verdict) servers[VERDICT_SERVER_NAME] = internal.verdict;
+  if (internal.browser) servers[BROWSER_MCP_SERVER_NAME] = internal.browser;
   return {
     ...(Object.keys(servers).length > 0
       ? { mcpServers: servers, mcpServersDelivery: "initialize" as const }
