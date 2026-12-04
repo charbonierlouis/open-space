@@ -3025,8 +3025,34 @@ de main : `browser.takeover` et `browser.resume` répondent `error` « bientôt 
   est une expression qui n'est pas appelée avec l'élément, et une fonction transpilée par tsx ou
   tsup reçoit des aides (`__name`) absentes de la page.
 - **Filet de navigation** : posé (`context.route`) et attendu **avant** l'ouverture de la page ;
-  seules les navigations du cadre principal sont jugées. Une navigation bloquée laisse la page
-  d'erreur de Chromium (`ERR_BLOCKED_BY_CLIENT`) : l'agent la voit au `snapshot` suivant.
+  seules les navigations du cadre principal sont jugées (une fenêtre surgissante sans cadre encore
+  créé est jugée comme cadre principal, puis fermée). Le gestionnaire ne lève jamais (une exception
+  sortirait du processus). Les redirections sont suivies **à la main** (`route.fetch({ maxRedirects:
+0 })`) : chaque destination hors liste est refusée avant d'atteindre le serveur. Toute navigation
+  non GET est refusée sauf accord ponctuel (`allowNextSubmission`, consommé une fois ou à la fin de
+  l'action) : un script qui soumet un formulaire n'échappe plus à la demande d'accord ; la réponse
+  est un 204 (la page reste en place). `page.url()` est revérifiée après chaque action. Une
+  navigation vers un domaine hors liste bloquée laisse la page d'erreur de Chromium
+  (`ERR_BLOCKED_BY_CLIENT`) ; l'agent en est averti par un avis (`takeNotices`), comme d'un
+  téléchargement annulé.
+- **Réseau local** : boucle locale, RFC 1918, lien-local, ULA, `localhost`, `.local` sont
+  `domain_not_allowed` même sans liste (règle du domaine `isLocalNetworkHost`), sauf entrée explicite.
+- **Mots de passe** : refus par type, `autocomplete` ou indice (`name`, `id`, `placeholder`, nom
+  accessible) ; le type est revérifié après `focus()` et avant `fill` ; le `snapshot` remplace par
+  `•••` la valeur de ces champs (iframes comprises).
+- **Demande d'accord** : l'élément **observé** (`describeElement`), l'action et la méthode du
+  formulaire sont affichés (titre et raison) ; ils entrent dans `sameFacts` (revérification après accord).
+  `toolUseId` = `browser-<agent>-<tâche>-act-N` : écart avec la conception (corrélation avec le
+  `tool_use` du SDK via PreToolUse), le serveur MCP ne recevant pas l'identifiant du bloc ; unique
+  entre agents, non corrélé.
+- **`allowNavigationTo`** : approuve l'hôte exact **pour la session** du navigateur (même portée que
+  `navigate`), pas pour une seule navigation.
+- **Santé** : un lancement raté est mémorisé dans `ToolHealth` (`unreachable`, `tools.check` et
+  `tool.status`) jusqu'au prochain lancement réussi ; un navigateur qui disparaît (processus tué)
+  repasse en `idle` et se relance à l'action suivante.
+- **Limite connue (S2)** : les faits de l'élément sont lus dans la page ; une page qui redéfinit des
+  accesseurs du DOM (`type`, `href`, `form`…) peut les falsifier. Le contrôle de `page.url()`, le
+  filet réseau et la revérification des faits limitent l'effet mais ne l'excluent pas.
 - **Saisie** : `fill`, puis `Enter` si `submit` ; `typedLength` n'est inscrit au journal qu'après une
   saisie réussie, jamais la valeur.
 - **Refus** (`password_field`, `blocked_url`, `file_upload`) : entrée de journal `refused` ; les
@@ -3034,11 +3060,13 @@ de main : `browser.takeover` et `browser.resume` répondent `error` « bientôt 
   même `actionId` (`awaiting_permission` avec `requestId`, puis l'issue).
 - **Bornes** : `snapshot` coupé à 30 000 caractères ; capture d'écran JPEG (qualité 60) refusée
   au-delà de 1 500 000 caractères de base64.
-- **Lancement** : bac à sable de Chromium actif sauf si le bridge tourne en root (conteneurs) ;
+- **Lancement** : bac à sable de Chromium actif sauf si le bridge tourne en root (conteneurs) ou si
+  `OPEN_SPACE_BROWSER_NO_SANDBOX=1` ;
   les pages ouvertes par la page (`window.open`) sont fermées, les boîtes de dialogue refusées.
 - **Test avec un vrai Chromium** : `playwright-browser-driver.integration.test.ts`, ignoré sans
-  `OPEN_SPACE_BROWSER_EXECUTABLE` (absent de la CI) ; la variable est déclarée dans `turbo.json`
-  (tâches `test` et `dev`, mode strict).
+  `OPEN_SPACE_BROWSER_EXECUTABLE` ; la CI le lance avec `/usr/bin/google-chrome` et
+  `OPEN_SPACE_BROWSER_NO_SANDBOX=1` (déclarées dans `turbo.json`, tâche `test`, mode strict ;
+  `scripts/check-turbo-env.sh` les vérifie).
 - **Web** : l'outil `browser` fait partie des outils vérifiés par `tools.check` ; la rangée
   « Navigateur » affiche l'état de liaison et le bouton « Relier » comme les autres outils.
 

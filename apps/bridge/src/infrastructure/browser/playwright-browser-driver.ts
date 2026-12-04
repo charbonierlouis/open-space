@@ -65,8 +65,12 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
       executablePath: options.executable,
       headless: true,
       timeout: LAUNCH_TIMEOUT_MS,
-      // Le bac à sable de Chromium est gardé, sauf pour root (conteneurs) où il ne démarre pas.
-      chromiumSandbox: typeof process.getuid === "function" ? process.getuid() !== 0 : true,
+      // Le bac à sable de Chromium est gardé, sauf pour root (conteneurs) où il ne démarre pas, ou si
+      // l'opérateur le désactive explicitement (`OPEN_SPACE_BROWSER_NO_SANDBOX=1`, CI dont le noyau
+      // interdit les espaces de noms utilisateur non privilégiés).
+      chromiumSandbox:
+        process.env.OPEN_SPACE_BROWSER_NO_SANDBOX !== "1" &&
+        (typeof process.getuid === "function" ? process.getuid() !== 0 : true),
       args: ["--disable-extensions"],
     });
     this.open.add(browser);

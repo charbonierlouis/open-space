@@ -26,6 +26,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+      # Essai avec un vrai navigateur (#120) : Chrome est préinstallé sur ubuntu-latest. Le noyau des
+      # runners Ubuntu récents interdit les espaces de noms utilisateur non privilégiés dont le bac à
+      # sable de Chromium a besoin : il est désactivé ici seulement (jamais par défaut).
       - run: pnpm test
+        env:
+          OPEN_SPACE_BROWSER_EXECUTABLE: /usr/bin/google-chrome
+          OPEN_SPACE_BROWSER_NO_SANDBOX: "1"
       - run: pnpm check:typecheck
       - run: pnpm check:env
