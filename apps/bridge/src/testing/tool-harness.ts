@@ -2,6 +2,7 @@ import { createToolCore, type ToolCore } from "../application/tool-core";
 import type { SessionToolsPort } from "../application/tool-core";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import { FakeLogger } from "./fake-logger";
+import { FakeBrowserInstaller, FakeBrowserLocator } from "./fake-browser-ports";
 import {
   FakeCredentialStore,
   FakeHasher,
@@ -24,6 +25,9 @@ export interface ToolHarness {
   registry: FakeToolApprovalRegistry;
   credentials: FakeCredentialStore;
   consent: FakeLocalConsent;
+  /** Navigateur utilisable sur l'ordinateur (`executable: null` : aucun). */
+  locator: FakeBrowserLocator;
+  installer: FakeBrowserInstaller;
   publisher: RecordingEventPublisher;
   logger: FakeLogger;
 }
@@ -41,6 +45,8 @@ export function createToolHarness(
   const registry = new FakeToolApprovalRegistry();
   const credentials = new FakeCredentialStore();
   const consent = new FakeLocalConsent();
+  const locator = new FakeBrowserLocator(null);
+  const installer = new FakeBrowserInstaller(locator);
   const publisher = shared.publisher ?? new RecordingEventPublisher();
   const logger = new FakeLogger();
   const core = createToolCore({
@@ -50,11 +56,25 @@ export function createToolHarness(
     registry,
     credentials,
     consent,
+    locator,
+    installer,
     publisher,
     logger,
     pluginsRoot: PLUGINS_ROOT,
   });
-  return { core, fs, hasher, resolver, registry, credentials, consent, publisher, logger };
+  return {
+    core,
+    fs,
+    hasher,
+    resolver,
+    registry,
+    credentials,
+    consent,
+    locator,
+    installer,
+    publisher,
+    logger,
+  };
 }
 
 /** Partie du cœur des outils dont dépend le cœur des sessions. */

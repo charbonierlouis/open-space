@@ -54,3 +54,26 @@ describe("CheckTools — état sans effet de bord", () => {
     expect(h.core.checkTools.execute([remoteRef()])[0]).toMatchObject({ status: "expired" });
   });
 });
+
+describe("CheckTools — navigateur", () => {
+  const browserRef = { kind: "browser", id: "browser", name: "Navigateur" } as const;
+
+  it("linked si un navigateur est utilisable, unlinked avec un message sinon", () => {
+    const h = createToolHarness();
+    expect(h.core.checkTools.execute([browserRef])).toEqual([
+      expect.objectContaining({ toolId: "browser", status: "unlinked" }),
+    ]);
+    h.locator.executable = "/usr/bin/chromium";
+    expect(h.core.checkTools.execute([browserRef])).toEqual([
+      { toolId: "browser", status: "linked" },
+    ]);
+  });
+
+  it("ne lance rien : ni installation, ni invite, ni événement", () => {
+    const h = createToolHarness();
+    h.core.checkTools.execute([browserRef]);
+    expect(h.installer.calls).toBe(0);
+    expect(h.consent.asked).toHaveLength(0);
+    expect(h.publisher.events).toHaveLength(0);
+  });
+});

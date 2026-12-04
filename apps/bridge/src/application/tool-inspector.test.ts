@@ -22,11 +22,25 @@ describe("ToolInspector", () => {
     });
   });
 
-  it("navigateur : unsupported", () => {
-    const { inspector } = setup();
-    expect(inspector.inspect({ kind: "browser", id: "browser", name: "N" })).toMatchObject({
-      outcome: "unusable",
-      report: { toolId: "browser", status: "unsupported" },
+  it("navigateur sans exécutable utilisable : unlinked avec un message, rien n'est lancé", () => {
+    const { h, inspector } = setup();
+    const result = inspector.inspect({ kind: "browser", id: "browser", name: "N" });
+    expect(result).toMatchObject({
+      outcome: "browser",
+      report: { toolId: "browser", status: "unlinked" },
+    });
+    expect(result.report.message).toMatch(/Chromium/);
+    expect(h.installer.calls).toBe(0);
+  });
+
+  it("navigateur avec un exécutable utilisable : linked, chemin à lancer", () => {
+    const { h, inspector } = setup();
+    h.locator.executable = "/usr/bin/google-chrome";
+    expect(inspector.inspect({ kind: "browser", id: "browser", name: "N" })).toEqual({
+      outcome: "browser",
+      tool: { kind: "browser", id: "browser", name: "N" },
+      executable: "/usr/bin/google-chrome",
+      report: { toolId: "browser", status: "linked" },
     });
   });
 
