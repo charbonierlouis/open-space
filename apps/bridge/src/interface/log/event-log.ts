@@ -49,6 +49,21 @@ function formatRawEventLog(event: BridgeEvent): string | null {
     // Identifiant et état seulement : le message est destiné à l'app, pas au journal.
     case "tool.status":
       return `[tools] tool.status ${event.toolId} ${event.status}`;
+    // Sorte, issue, raison, cible et URL affichable : jamais une valeur saisie (seulement sa longueur).
+    // `browser.state` : l'état seulement (le message est destiné à l'app). `browser.frame` : jamais
+    // journalisée (image).
+    case "browser.action":
+      return [
+        `[${event.agentId}] browser.action ${event.kind} ${event.outcome}`,
+        event.sensitive,
+        event.typedLength === undefined ? undefined : `(${event.typedLength} car.)`,
+        event.target,
+        short(event.url),
+      ]
+        .filter((part) => part !== undefined && part !== "")
+        .join(" ");
+    case "browser.state":
+      return `[${event.agentId}] browser.state ${event.state}`;
     case "error":
       return `[${event.agentId ?? "bridge"}] error ${short(event.message)}`;
     default:
