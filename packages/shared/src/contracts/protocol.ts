@@ -48,6 +48,7 @@ import type {
   BrowserSessionState,
   CeoDecision,
   CeoFailureReason,
+  DeliverableOrigin,
   Id,
   ModelAlias,
   PermissionOutcome,
@@ -336,7 +337,73 @@ export interface TaskCompletedEvent {
   truncated: boolean;
   usage: TaskUsage;
   verdict?: StepVerdict;
+  /**
+   * Livrables de la tentative (#124), au plus `MAX_DELIVERABLES_PER_TASK`, chemins uniques : les
+   * `declared` d'abord, puis les `created` dans l'ordre de création. Absent ou vide : aucun.
+   * Relayés au serveur avec la fin de tâche (même transaction, même idempotence par `attemptId`)
+   * et rejoués dans `bridge.snapshot.finished`. Valeurs NON fiables côté serveur : revalidées.
+   */
+  deliverables?: DeliverableReport[];
+  /** Vrai si des livrables ont été omis (borne `MAX_DELIVERABLES_PER_TASK` atteinte). */
+  deliverablesTruncated?: boolean;
 }
+
+/**
+ * Métadonnées d'un livrable (#124), jamais son contenu. Le type (`DeliverableKind`) et le type MIME
+ * ne sont pas transmis : chaque côté les déduit de l'extension de `path`
+ * (`DELIVERABLE_TYPES_BY_EXTENSION`).
+ *
+ * Retenu par le bridge : fichier CRÉÉ par `Write` pendant la tâche (absent au `tool_use`, résultat
+ * sans erreur) ou DÉCLARÉ par l'agent (`declare_deliverable`, validé immédiatement). Un même chemin
+ * n'apparaît qu'une fois (`declared` l'emporte, la dernière déclaration fixe le titre). Mesuré à la
+ * fin de la tâche : fichier disparu, hors du dossier de travail ou sensible (`SENSITIVE_*`) : omis.
+ */
+export interface DeliverableReport {
+  /**
+   * Chemin relatif au dossier de travail de la session, séparateur `/`, forme NFC, sans `.`, `..`,
+   * segment vide ni `\`, au plus `MAX_DELIVERABLE_PATH_LENGTH` caractères.
+   */
+  path: string;
+  /**
+   * Titre déclaré, sinon nom du fichier ; non vide, au plus `MAX_DELIVERABLE_TITLE_LENGTH`
+   * caractères, caractères de contrôle et de direction remplacés par `[U+XXXX]`. Texte issu du
+   * modèle : à afficher en texte brut.
+   */
+  title: string;
+  /** Taille en octets, mesurée à la fin de la tâche. */
+  bytes: number;
+  origin: DeliverableOrigin;
+}
+
+/**
+ * Raison d'un échec de `deliverable.read` / `deliverable.reveal` (`deliverable.failed`). Les
+ * messages ne contiennent jamais de chemin (pas de fuite d'information sur le système de fichiers).
+ */
+export type DeliverableAccessFailure =
+  /** Forme invalide : chemin absolu, `\0`, `\`, `..`, segment vide, trop long. */
+  | "invalid_request"
+  /** Projet ou fichier inexistant. */
+  | "not_found"
+  /** Projet hors de la racine des espaces de travail, ou chemin réel hors du projet. */
+  | "outside_project"
+  /** Chemin demandé ou chemin réel sensible (`SENSITIVE_PATH_SEGMENTS`, `SENSITIVE_FILE_PATTERNS`). */
+  | "sensitive"
+  /** Pas un fichier régulier (dossier, périphérique…). */
+  | "not_a_file"
+  /** Plus de `MAX_DELIVERABLE_READ_BYTES` octets (`bytes` renseigné) : aperçu impossible. */
+  | "too_large"
+  /** Lecture refusée par le système ou fichier modifié pendant la vérification. */
+  | "unreadable"
+  /** Lecture remplacée par une `deliverable.read` plus récente de la même connexion. */
+  | "superseded"
+  /** Aucun explorateur de fichiers disponible (ordinateur sans environnement graphique). */
+  | "reveal_unavailable";
+
+/**
+ * Forme exigée par le bridge pour `deliverable.read.requestId` / `deliverable.reveal.requestId`
+ * (identifiant généré par l'app) ; sinon `error`.
+ */
+export const DELIVERABLE_REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * Fin en échec d'une tentative. `usage` est absent si le SDK n'a pas pu le fournir (ex. interruption
@@ -612,6 +679,28 @@ export type BridgeEvent =
    */
   | { type: "models.checked"; models: ModelAvailability }
   /**
+   * Morceau du contenu d'un livrable (#124), réponse à `deliverable.read` adressée à l'émetteur
+   * seul, jamais relayée au serveur. Morceaux envoyés dans l'ordre, `seq` de 0 à `total - 1` ;
+   * `data` : octets du fichier en base64, au plus `DELIVERABLE_CHUNK_DATA_LENGTH` caractères ;
+   * `bytes` : taille totale du fichier (≤ `MAX_DELIVERABLE_READ_BYTES`). Fichier vide : un seul
+   * morceau, `data` vide. Fichier lu en une fois : contenu cohérent même s'il change ensuite.
+   */
+  | {
+      type: "deliverable.chunk";
+      requestId: Id;
+      seq: number;
+      total: number;
+      bytes: number;
+      data: string;
+    }
+  /**
+   * Échec de `deliverable.read` ou `deliverable.reveal` (#124), à l'émetteur seul. `bytes` : taille
+   * du fichier, présente seulement pour `too_large`. Une lecture échouée n'envoie plus de morceau.
+   */
+  | { type: "deliverable.failed"; requestId: Id; reason: DeliverableAccessFailure; bytes?: number }
+  /** Réponse à `deliverable.reveal` (#124), à l'émetteur seul : l'explorateur a été ouvert. */
+  | { type: "deliverable.revealed"; requestId: Id }
+  /**
    * Décision du CEO, validée par le bridge avant émission : conforme au schéma (sorte connue,
    * `reason` non vide, bornes de `domain/ceo.ts` respectées, jamais coupée) et, pour `assign`,
    * `agentId` présent dans `ceo.decide.team` ; sinon `ceo.failed` (`invalid_decision`). Textes venant
@@ -838,6 +927,32 @@ export type AppCommand =
    */
   | { type: "models.check" }
   /**
+   * Lit le contenu d'un livrable (#124) pour l'aperçu ou le téléchargement. Réponse à l'émetteur
+   * seul : les `deliverable.chunk`, ou un `deliverable.failed`. Désigné par projet + chemin relatif
+   * (le bridge est sans état : il ne retrouve pas un livrable par sa tâche).
+   *
+   * Contrat de sécurité (valeurs NON fiables, venant de l'app) :
+   *  - `requestId` : `DELIVERABLE_REQUEST_ID_PATTERN`, sinon `error` ;
+   *  - `workingDirectory` : confiné comme `task.assign.workingDirectory` (racine
+   *    `OPEN_SPACE_WORKSPACE_ROOT`, liens suivis), sinon `outside_project` / `not_found` ;
+   *  - `path` : relatif, au plus `MAX_DELIVERABLE_PATH_LENGTH`, sans `\0`, `\`, `..` ni segment vide,
+   *    sinon `invalid_request` ; chemin réel (`realpath`) strictement dans le projet, sinon
+   *    `outside_project` ; chemin demandé ET chemin réel non sensibles, sinon `sensitive` ; fichier
+   *    régulier, sinon `not_a_file` ; au plus `MAX_DELIVERABLE_READ_BYTES`, sinon `too_large` ;
+   *  - lecture seule ; une seule lecture à la fois par connexion : une nouvelle `deliverable.read`
+   *    termine la précédente (`superseded`) ; la fermeture de la connexion l'annule ; envoi des
+   *    morceaux soumis à la contre-pression du WebSocket ;
+   *  - ni le contenu ni le chemin ne sont journalisés.
+   */
+  | { type: "deliverable.read"; requestId: Id; workingDirectory: string; path: string }
+  /**
+   * « Voir dans le dossier » (#124) : le bridge ouvre l'explorateur de fichiers de l'ordinateur sur
+   * ce livrable (programme lancé sans shell). Mêmes validations que `deliverable.read` (sans la
+   * borne de taille). Réponse à l'émetteur seul : `deliverable.revealed` ou `deliverable.failed`.
+   * Au plus une ouverture en cours par connexion (les suivantes sont ignorées jusqu'à la réponse).
+   */
+  | { type: "deliverable.reveal"; requestId: Id; workingDirectory: string; path: string }
+  /**
    * Commence à regarder le navigateur de l'agent (#120) : cette connexion reçoit ses `browser.frame`
    * (de la session en cours et des suivantes) jusqu'à `browser.unwatch` ou sa fermeture. Réponse à
    * l'émetteur seul : `browser.state` (état courant) puis le rejeu du journal de la session en cours.
@@ -888,6 +1003,8 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "tool.link": true,
   "tools.check": true,
   "models.check": true,
+  "deliverable.read": true,
+  "deliverable.reveal": true,
   "browser.watch": true,
   "browser.unwatch": true,
   "browser.stop": true,
@@ -920,6 +1037,9 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "tool.status": true,
   "tools.checked": true,
   "models.checked": true,
+  "deliverable.chunk": true,
+  "deliverable.failed": true,
+  "deliverable.revealed": true,
   "browser.frame": true,
   "browser.action": true,
   "browser.state": true,

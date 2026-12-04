@@ -56,7 +56,17 @@ export type StepVerdictContractTypeTests = [
   Expect<
     Equal<
       keyof TaskCompletedEvent,
-      "type" | "taskId" | "agentId" | "attemptId" | "result" | "truncated" | "usage" | "verdict"
+      | "type"
+      | "taskId"
+      | "agentId"
+      | "attemptId"
+      | "result"
+      | "truncated"
+      | "usage"
+      | "verdict"
+      // #124 : livrables de la tentative (facultatifs).
+      | "deliverables"
+      | "deliverablesTruncated"
     >
   >,
 ];
