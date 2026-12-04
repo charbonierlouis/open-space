@@ -363,3 +363,33 @@ describe("ajout à l'entreprise", () => {
     });
   });
 });
+
+describe("commande stdio : guillemets et programme (#117, règles du shared kernel)", () => {
+  const command = (value: string) => refusal({ ...stdio, command: value });
+
+  it.each([
+    ['npx "mon serveur"', "guillemet double"],
+    ["npx 'x'", "guillemet simple"],
+    ["npx a\\ b", "barre oblique inverse"],
+  ])("refuse %s (%s) sur le champ command", (value) => {
+    expect(command(value)).toMatchObject({ code: "invalid", field: "command" });
+    expect(command(value).message).toMatch(/guillemet/i);
+  });
+
+  it.each(["./serveur --x", "/usr/bin/node x.js", "../x", "-y serveur", "~/bin/x"])(
+    "refuse le programme qui n'est pas un nom nu : %s",
+    (value) => {
+      expect(command(value)).toMatchObject({ code: "invalid", field: "command" });
+      expect(command(value).message).toMatch(/nom de programme/i);
+    },
+  );
+
+  it.each([
+    "npx -y @modelcontextprotocol/server-github",
+    "uvx mcp-server-git",
+    "docker run x",
+    "node",
+  ])("accepte %s", (value) => {
+    expect(created({ ...stdio, command: value }).command).toBe(value);
+  });
+});

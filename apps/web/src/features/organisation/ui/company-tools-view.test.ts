@@ -6,7 +6,6 @@ import {
   toolsUnavailableNote,
   TOOLS_TEXT,
   companyToolsView,
-  connectorStatus,
   describeToolsFailure,
   formErrorsOfFailure,
   removalPrompt,
@@ -24,30 +23,6 @@ const local = toolFixture({
 const plugin = toolFixture({ id: "style", kind: "plugin", name: "Style", path: "plugins/style" });
 const browser = { id: "browser", kind: "browser", name: "Navigateur" } as const;
 
-describe("connectorStatus : état d'un connecteur", () => {
-  it("sans état fourni (le bridge n'en donne pas encore) : « À relier », connexion au premier usage", () => {
-    expect(connectorStatus(github)).toEqual({
-      linked: false,
-      label: "À relier",
-      detail: "connexion demandée au premier usage",
-      text: "À relier : connexion demandée au premier usage",
-    });
-  });
-
-  it("un état « relié » fourni plus tard : « Relié », sans détail", () => {
-    expect(connectorStatus(github, { github: "linked" })).toEqual({
-      linked: true,
-      label: "Relié",
-      detail: null,
-      text: "Relié",
-    });
-  });
-
-  it("l'état d'un autre connecteur ne s'applique pas", () => {
-    expect(connectorStatus(github, { notion: "linked" }).linked).toBe(false);
-  });
-});
-
 describe("companyToolsView : outils de l'entreprise, par famille", () => {
   it("sans outil : aucun connecteur relié, les courants proposés éteints, navigateur éteint", () => {
     const view = companyToolsView({ tools: [] });
@@ -58,13 +33,18 @@ describe("companyToolsView : outils de l'entreprise, par famille", () => {
     expect(view.suggestions.every((s) => !s.on)).toBe(true);
   });
 
-  it("un connecteur ajouté : interrupteur allumé, pastille, état « À relier »", () => {
+  it("un connecteur ajouté : interrupteur allumé, pastille", () => {
     const view = companyToolsView({ tools: [github, local] });
     expect(view.connectors.map((c) => [c.id, c.name, c.initial, c.on])).toEqual([
       ["github", "GitHub", "G", true],
       ["mon-serveur", "Mon serveur", "M", true],
     ]);
-    expect(view.connectors[0]!.status.text).toBe("À relier : connexion demandée au premier usage");
+  });
+
+  it("sans information de liaison (création de l'entreprise) : aucun statut", () => {
+    const view = companyToolsView({ tools: [github, plugin] });
+    expect(view.connectors[0]!.status).toBeNull();
+    expect(view.plugins[0]!.status).toBeNull();
   });
 
   it("décrit la cible : adresse du serveur, ou commande locale", () => {
@@ -84,7 +64,7 @@ describe("companyToolsView : outils de l'entreprise, par famille", () => {
   it("plugins : nom et chemin local", () => {
     const view = companyToolsView({ tools: [plugin] });
     expect(view.plugins).toEqual([
-      { id: "style", name: "Style", initial: "S", on: true, target: "plugins/style" },
+      { id: "style", name: "Style", initial: "S", on: true, target: "plugins/style", status: null },
     ]);
   });
 
@@ -93,9 +73,25 @@ describe("companyToolsView : outils de l'entreprise, par famille", () => {
     expect(companyToolsView({ tools: [] }).browser.note).toBe(TOOLS_TEXT.browserNote);
   });
 
-  it("l'état fourni par le bridge est repris par chaque connecteur", () => {
-    const view = companyToolsView({ tools: [github], states: { github: "linked" } });
-    expect(view.connectors[0]!.status.label).toBe("Relié");
+  it("l'état fourni par le bridge est repris par chaque connecteur et chaque plugin", () => {
+    const view = companyToolsView({
+      tools: [github, local, plugin],
+      links: {
+        bridgeLinked: true,
+        reports: {
+          github: { toolId: "github", status: "linked" },
+          style: { toolId: "style", status: "changed" },
+        },
+      },
+    });
+    expect(view.connectors.map((c) => c.status?.label)).toEqual(["Relié", "Vérification…"]);
+    expect(view.plugins[0]!.status?.label).toBe("Modifié : à relier de nouveau");
+    expect(view.plugins[0]!.status?.action?.label).toBe("Relier");
+  });
+
+  it("bridge non relié : chaque outil le dit, sans bouton", () => {
+    const view = companyToolsView({ tools: [github], links: { bridgeLinked: false, reports: {} } });
+    expect(view.connectors[0]!.status).toMatchObject({ label: "Bridge non relié", action: null });
   });
 
   it("le rappel des identifiants et l'avertissement de confiance sont fournis", () => {

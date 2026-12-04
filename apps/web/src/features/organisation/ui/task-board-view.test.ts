@@ -194,6 +194,35 @@ describe("taskBoardView : carte du Backlog et de À faire", () => {
   });
 });
 
+describe("taskBoardView : outils indisponibles d'une tâche (#117)", () => {
+  const unavailable = {
+    run: [
+      { toolId: "slack", name: "Slack", text: "À relier" },
+      { toolId: "docs", name: "Documentation", text: "Jeton expiré" },
+    ],
+  };
+
+  it("la carte liste les outils que la session n'a pas pu charger", () => {
+    const c = card([running()], "run", { live: live({ unavailableTools: unavailable }) });
+    expect(c.unavailableTools).toEqual(unavailable.run);
+  });
+
+  it("une autre tâche n'est pas concernée, ni une carte sans information", () => {
+    expect(
+      card([running({ id: "autre" })], "autre", { live: live({ unavailableTools: unavailable }) })
+        .unavailableTools,
+    ).toEqual([]);
+    expect(card([running()], "run").unavailableTools).toEqual([]);
+  });
+
+  it("le constat s'efface quand la tâche n'est plus en cours (terminée ou à refaire)", () => {
+    const c = card([running({ status: "done" })], "run", {
+      live: live({ unavailableTools: unavailable }),
+    });
+    expect(c.unavailableTools).toEqual([]);
+  });
+});
+
 describe("taskBoardView : carte En cours", () => {
   it("affiche l'activité en direct de l'agent pour cette tâche", () => {
     const c = card([running()], "run", {

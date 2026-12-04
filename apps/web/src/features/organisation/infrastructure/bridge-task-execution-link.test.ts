@@ -1,13 +1,14 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import { MISSING_VERDICT_COMMENT } from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
-import { assignmentFixture } from "../../../testing/organisation-fixtures";
+import { assignmentFixture, toolFixture } from "../../../testing/organisation-fixtures";
 import { MAX_DISPATCH_CAPACITY, type ExecutionNotice } from "../application/task-execution";
 import {
   BridgeTaskExecutionLink,
   type ChannelLike,
   type ChannelMessage,
 } from "./bridge-task-execution-link";
+import { toSessionToolRefs } from "./session-tool-ref";
 
 type Signal =
   { type: "message"; message: ChannelMessage; replayed?: boolean } | { type: "unlinked" };
@@ -56,11 +57,10 @@ describe("BridgeTaskExecutionLink", () => {
   });
 
   describe("lancement", () => {
-    /** L'affectation sans ce que le navigateur seul utilise (`tools`) : le contenu de `task.assign`. */
+    /** Contenu de `task.assign` : l'affectation, ses outils convertis en références du protocole. */
     const wireOf = (assignment: ReturnType<typeof assignmentFixture>) => {
       const { tools, ...wire } = assignment;
-      void tools;
-      return wire;
+      return tools.length === 0 ? wire : { ...wire, tools: toSessionToolRefs(tools) };
     };
 
     it("transmet la sorte d'étape dans task.assign", () => {
@@ -75,7 +75,7 @@ describe("BridgeTaskExecutionLink", () => {
       expect(channel.posted).toEqual([{ type: "task.assign", ...wireOf(assignment) }]);
     });
 
-    it("ne laisse pas fuir les outils effectifs dans task.assign (le type de fil ne change pas : #117)", () => {
+    it("transmet les outils effectifs de l'agent, champ par champ (#117)", () => {
       const assignment = assignmentFixture("t1", {
         tools: [
           {
@@ -88,11 +88,28 @@ describe("BridgeTaskExecutionLink", () => {
         ],
       });
       link.launch(assignment);
-      const [message] = channel.posted;
-      expect(Object.keys(message ?? {}).sort()).toEqual(
-        ["agent", "attemptId", "prompt", "taskId", "type", "workingDirectory"].sort(),
-      );
-      expect(JSON.stringify(message)).not.toContain("docs.example.com");
+      expect(channel.posted[0]).toMatchObject({
+        tools: [
+          {
+            kind: "connector",
+            id: "docs",
+            name: "Documentation",
+            transport: "http",
+            url: "https://docs.example.com/mcp",
+          },
+        ],
+      });
+    });
+
+    it("un agent sans outil (le CEO) : pas de champ tools", () => {
+      link.launch(assignmentFixture("t1", { tools: [] }));
+      expect(channel.posted[0]).not.toHaveProperty("tools");
+    });
+
+    it("ne laisse fuir aucun champ inconnu d'un outil", () => {
+      const tool = { ...toolFixture(), token: "s3cret" } as never;
+      link.launch(assignmentFixture("t1", { tools: [tool] }));
+      expect(JSON.stringify(channel.posted[0])).not.toContain("s3cret");
     });
 
     it("ne laisse fuir aucun champ inconnu de l'affectation", () => {
