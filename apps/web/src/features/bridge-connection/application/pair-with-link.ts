@@ -91,8 +91,7 @@ export class PairWithLink {
       case "disconnected":
         // Une perte après l'envoi du code est déjà « interrompue » (rejected) : ici, le socket ne
         // s'est jamais ouvert.
-        return state.attempt >= MAX_OPEN_ATTEMPTS ||
-          this.clock.now() - startedAt >= OPEN_TIMEOUT_MS
+        return state.attempt >= MAX_OPEN_ATTEMPTS || this.clock.now() - startedAt >= OPEN_TIMEOUT_MS
           ? "bridge_unreachable"
           : null;
       default:

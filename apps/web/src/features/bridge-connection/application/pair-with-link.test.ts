@@ -30,13 +30,7 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
 
   const start = (hash: string) => {
     const fragment = new FakeLinkFragment(hash);
-    const useCase = new PairWithLink(
-      connection,
-      store,
-      new FakeBridgeEndpoint(),
-      fragment,
-      clock,
-    );
+    const useCase = new PairWithLink(connection, store, new FakeBridgeEndpoint(), fragment, clock);
     let outcome: LinkOutcome | null = null;
     void useCase.execute().then((result) => (outcome = result));
     return { fragment, useCase, outcome: async () => (await Promise.resolve(), outcome) };
@@ -91,12 +85,15 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
     ["code mal formé", "#code=FAUX&port=4400"],
     ["port invalide", "#code=K7M4QX&port=0"],
     ["paramètre en trop", "#code=K7M4QX&port=4400&x=1"],
-  ])("lien incomplet (%s) : rien n'est ouvert ni envoyé, rien n'est enregistré", async (_n, hash) => {
-    const run = start(hash);
-    expect(await run.outcome()).toBe("incomplete");
-    expect(transport.connections).toHaveLength(0);
-    expect(store.saved).toEqual({ token: "", port: null });
-  });
+  ])(
+    "lien incomplet (%s) : rien n'est ouvert ni envoyé, rien n'est enregistré",
+    async (_n, hash) => {
+      const run = start(hash);
+      expect(await run.outcome()).toBe("incomplete");
+      expect(transport.connections).toHaveLength(0);
+      expect(store.saved).toEqual({ token: "", port: null });
+    },
+  );
 
   it("prend le fragment une seule fois, même si le cas d'usage est exécuté deux fois (StrictMode)", async () => {
     const run = start(VALID);

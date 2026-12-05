@@ -26,11 +26,7 @@ describe("linkComputerView : libellés de la page /relier", () => {
       false,
     ],
     ["protocol_mismatch", "Versions différentes : mettez à jour l'application.", false],
-    [
-      "interrupted",
-      "Liaison perdue pendant la connexion : réessayez depuis l'application.",
-      false,
-    ],
+    ["interrupted", "Liaison perdue pendant la connexion : réessayez depuis l'application.", false],
     ["incomplete", "Lien incomplet.", false],
   ] as const satisfies readonly (readonly [LinkOutcome, string, boolean])[])(
     "%s : message du tableau de conception",
