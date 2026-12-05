@@ -63,3 +63,12 @@ export interface BridgeEndpoint {
   defaultPort(): number;
   urlFor(port: number): string;
 }
+
+/**
+ * Fragment de l'adresse de la page (`#code=…&port=…`) : lu puis effacé, une seule fois. Le code
+ * qu'il contient est à usage unique et ne doit rester ni dans l'historique de l'onglet ni en mémoire.
+ */
+export interface LinkFragment {
+  /** Renvoie le fragment (dièse compris) et l'efface aussitôt ; `""` aux appels suivants. */
+  take(): string;
+}

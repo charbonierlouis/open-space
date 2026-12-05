@@ -137,10 +137,11 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
   it("socket jamais ouvert après 3 tentatives : bridge introuvable, puis arrêt", async () => {
     const run = start(VALID);
     transport.last.serverClose(1006);
-    elapse(30_000);
+    elapse(1_000);
     expect(await run.outcome()).toBeNull();
     transport.last.serverClose(1006);
-    elapse(30_000);
+    elapse(2_000);
+    expect(await run.outcome()).toBeNull();
     transport.last.serverClose(1006);
     expect(await run.outcome()).toBe("bridge_unreachable");
     expect(connection.state.status).toBe("idle");
