@@ -277,6 +277,8 @@ export class BridgeConnection {
     }
     const delay = this.backoff();
     this.emit(next);
+    // Un abonné peut avoir arrêté la connexion en réaction à l'état émis : pas de reconnexion.
+    if (!this.active) return;
     this.cancelReconnect = this.deps.scheduler.schedule(delay, () => this.open());
   }
 
