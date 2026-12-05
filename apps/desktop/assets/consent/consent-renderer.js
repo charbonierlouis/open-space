@@ -1,6 +1,6 @@
-// Page d'accord local (#156). Tout le texte de la demande est inséré avec `textContent` (jamais
-// `innerHTML`). Les saisies masquées ne vont qu'au processus principal (`submit`), puis les champs
-// sont vidés ; rien n'est écrit dans la console. « Refuser » est le bouton par défaut ; Échap est
+// Page d'accord local (#156). Tout le texte de la demande est inséré avec `textContent` (jamais interprété comme
+// du HTML). Les saisies masquées ne vont qu'au processus principal (`submit`), puis les champs
+// sont vidés ; rien n'est écrit dans les journaux. « Refuser » est le bouton par défaut ; Échap est
 // aussi géré par le processus principal.
 /* global document, window */
 const api = window.openSpaceConsent;
