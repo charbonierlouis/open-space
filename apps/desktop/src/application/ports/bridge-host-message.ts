@@ -17,7 +17,14 @@ export type BridgeHostMessage =
   /** Ligne de journal à consigner dans le fichier des journaux. */
   | { type: "log"; level: "info" | "error"; line: string }
   /** Arrêt propre terminé (sessions d'agents interrompues, serveur fermé). */
-  | { type: "stopped" };
+  | { type: "stopped" }
+  /** Réponse à `issue-link-code` (#80) : code de lien à usage unique. Ne jamais le journaliser. */
+  | { type: "link-code"; requestId: number; code: string; expiresAt: number }
+  /** Réponse à `issue-link-code` : refus (verrouillage, ou bridge pas encore prêt avec `null`). */
+  | { type: "link-code-refused"; requestId: number; lockedUntil: number | null };
 
 /** Messages que la coque envoie à l'hôte. */
-export type ShellToHostMessage = { type: "stop" };
+export type ShellToHostMessage =
+  | { type: "stop" }
+  /** Demande d'un code de lien ; la réponse reprend `requestId`. */
+  | { type: "issue-link-code"; requestId: number };

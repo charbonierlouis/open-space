@@ -20,6 +20,14 @@ import type { ShellStore } from "./shell-store";
 /** Seule adresse acceptée : le bridge ne doit jamais être exposé sur le réseau. */
 const LOOPBACK = "127.0.0.1";
 
+/** Attente maximale de la réponse de l'hôte à une demande de code de lien. */
+const LINK_CODE_TIMEOUT_MS = 2_000;
+
+/** Résultat d'une demande de code de lien : le code et le port, ou « indisponible » (repli sans code). */
+export type LinkCodeOutcome =
+  | { kind: "issued"; code: string; expiresAt: number; port: number }
+  | { kind: "unavailable" };
+
 /** Attente maximale de la sortie du processus après un arrêt forcé. */
 const KILL_GRACE_MS = 2_000;
 
@@ -42,6 +50,8 @@ export interface BridgeSupervisorDeps {
  */
 export class BridgeSupervisor {
   private readonly exitWaiters: Array<() => void> = [];
+  private readonly linkCodeRequests = new Map<number, (outcome: LinkCodeOutcome) => void>();
+  private nextRequestId = 0;
 
   constructor(private readonly deps: BridgeSupervisorDeps) {
     deps.bridge.onMessage((message) => this.handleMessage(message));
@@ -61,6 +71,33 @@ export class BridgeSupervisor {
       logger.error("Le bridge n'a pas pu être lancé :", error);
       store.update((state) => bridgeFailed(state, errorMessage(error)));
     }
+  }
+
+  /**
+   * Demande un code de lien à l'hôte (#80). Indisponible hors de l'écoute, sur refus, ou sans réponse
+   * sous 2 s : l'appelant retombe alors sur le site sans code. Le code n'est jamais consigné.
+   */
+  issueLinkCode(): Promise<LinkCodeOutcome> {
+    const { bridge, store, scheduler } = this.deps;
+    const state = store.getState();
+    if (state.phase !== "listening" || state.port === null || !bridge.isRunning()) {
+      return Promise.resolve({ kind: "unavailable" });
+    }
+    const port = state.port;
+    const requestId = this.nextRequestId++;
+    return new Promise<LinkCodeOutcome>((resolve) => {
+      let cancel = () => {};
+      const settle = (outcome: LinkCodeOutcome) => {
+        if (!this.linkCodeRequests.delete(requestId)) return;
+        cancel();
+        resolve(outcome);
+      };
+      this.linkCodeRequests.set(requestId, (outcome) =>
+        settle(outcome.kind === "issued" ? { ...outcome, port } : outcome),
+      );
+      cancel = scheduler.schedule(LINK_CODE_TIMEOUT_MS, () => settle({ kind: "unavailable" }));
+      bridge.requestLinkCode(requestId);
+    });
   }
 
   async stop(): Promise<void> {
@@ -145,6 +182,17 @@ export class BridgeSupervisor {
         if (message.level === "error") logger.error(message.line);
         else logger.info(message.line);
         return;
+      case "link-code":
+        this.linkCodeRequests.get(message.requestId)?.({
+          kind: "issued",
+          code: message.code,
+          expiresAt: message.expiresAt,
+          port: 0,
+        });
+        return;
+      case "link-code-refused":
+        this.linkCodeRequests.get(message.requestId)?.({ kind: "unavailable" });
+        return;
       case "stopped":
         // La fin du processus (et non ce message) fait foi pour l'état.
         return;
@@ -154,6 +202,8 @@ export class BridgeSupervisor {
   private handleExit(code: number | null): void {
     const { store } = this.deps;
     for (const waiter of this.exitWaiters.splice(0)) waiter();
+    // Plus personne pour répondre : les demandes de code de lien en attente se replient.
+    for (const answer of [...this.linkCodeRequests.values()]) answer({ kind: "unavailable" });
     const { phase } = store.getState();
     if (phase === "stopping") store.update(bridgeStopped);
     else if (phase === "starting" || phase === "listening") {

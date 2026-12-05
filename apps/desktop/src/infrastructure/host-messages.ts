@@ -32,9 +32,24 @@ const hostMessageSchema = z.discriminatedUnion("type", [
     line: z.string().max(MAX_LOG_LINE),
   }),
   z.object({ type: z.literal("stopped") }),
+  // Forme stricte : un champ en trop (comme une URL) est refusé, jamais relayé.
+  z.strictObject({
+    type: z.literal("link-code"),
+    requestId: z.number().int().min(0),
+    code: z.string().regex(PAIRING_CODE_PATTERN),
+    expiresAt: z.number().finite(),
+  }),
+  z.strictObject({
+    type: z.literal("link-code-refused"),
+    requestId: z.number().int().min(0),
+    lockedUntil: z.number().finite().nullable(),
+  }),
 ]);
 
-const shellToHostSchema = z.discriminatedUnion("type", [z.object({ type: z.literal("stop") })]);
+const shellToHostSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("stop") }),
+  z.strictObject({ type: z.literal("issue-link-code"), requestId: z.number().int().min(0) }),
+]);
 
 /** Message valide de l'hôte, ou `null`. */
 export function parseHostMessage(raw: unknown): BridgeHostMessage | null {

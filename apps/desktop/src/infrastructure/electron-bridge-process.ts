@@ -86,6 +86,10 @@ export class ElectronBridgeProcess implements BridgeProcess {
     this.child?.postMessage({ type: "stop" });
   }
 
+  requestLinkCode(requestId: number): void {
+    this.child?.postMessage({ type: "issue-link-code", requestId });
+  }
+
   kill(): void {
     this.child?.kill();
   }
