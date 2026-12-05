@@ -9,6 +9,7 @@ import type {
 import { errorMessage } from "../../application/error-message";
 import { parseShellToHostMessage } from "../../infrastructure/host-messages";
 import type { HostChannel } from "./host-channel";
+import { ShellLocalConsent, type ShellLocalConsentOptions } from "./shell-local-consent";
 
 export type StartBridge = (options: EmbeddedBridgeOptions) => Promise<StartedBridge>;
 
@@ -16,6 +17,8 @@ export interface BridgeHostDeps {
   start: StartBridge;
   /** Termine le processus (après l'envoi du dernier message). */
   exit: (code: number) => void;
+  /** Réglages de l'accord local (le délai, pour les tests). */
+  consent?: ShellLocalConsentOptions;
 }
 
 /**
@@ -70,10 +73,16 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     }
   };
 
+  // Accord local (#156) : la demande part à la coque, la réponse revient par le canal.
+  const consent = new ShellLocalConsent((message) => void channel.send(message), deps.consent);
+
   channel.onMessage((raw) => {
     const message = parseShellToHostMessage(raw);
     if (message?.type === "stop") void stop();
     else if (message?.type === "issue-link-code") issueLinkCode(message.requestId);
+    else if (message?.type === "consent-response") {
+      consent.handleResponse(message.requestId, message.decision);
+    }
   });
   channel.onClose(() => void stop());
 
@@ -96,6 +105,7 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     started = await deps.start({
       logger,
       pairingDisplay,
+      tools: { consent },
       onListening: (server) =>
         void channel.send({ type: "listening", host: server.host, port: server.port }),
       onLinkedConnectionsChange: (count) => void channel.send({ type: "linked-pages", count }),
