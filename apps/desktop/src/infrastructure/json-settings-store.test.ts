@@ -21,14 +21,16 @@ describe("JsonSettingsStore", () => {
   it("enregistre puis relit les réglages, en créant le dossier au besoin", async () => {
     const file = path.join(dir, "nouveau", "settings.json");
     const store = new JsonSettingsStore(file);
-    await store.save({ workspaceRoot: "/work/os", launchAtLogin: true });
+    await store.save({ workspaceRoot: "/work/os", launchAtLogin: true, welcomeShown: true });
     expect(await new JsonSettingsStore(file).load()).toEqual({
       workspaceRoot: "/work/os",
       launchAtLogin: true,
+      welcomeShown: true,
     });
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
       workspaceRoot: "/work/os",
       launchAtLogin: true,
+      welcomeShown: true,
     });
   });
 
@@ -44,6 +46,7 @@ describe("JsonSettingsStore", () => {
     expect(await new JsonSettingsStore(file).load()).toEqual({
       workspaceRoot: null,
       launchAtLogin: true,
+      welcomeShown: false,
     });
   });
 
@@ -61,7 +64,7 @@ describe("JsonSettingsStore", () => {
     const store = new JsonSettingsStore(file);
     await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
-        store.save({ workspaceRoot: `/work/${i}`, launchAtLogin: false }),
+        store.save({ workspaceRoot: `/work/${i}`, launchAtLogin: false, welcomeShown: false }),
       ),
     );
     expect((await store.load()).workspaceRoot).toMatch(/^\/work\/\d+$/);

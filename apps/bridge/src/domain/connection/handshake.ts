@@ -28,5 +28,5 @@ export function decideHandshake(attempt: HandshakeAttempt): RejectionReason | nu
   if (attempt.protocolVersion !== PROTOCOL_VERSION) return "protocol_mismatch";
   if (attempt.kind === "hello") return attempt.tokenMatches() ? null : "invalid_token";
   const verdict = attempt.redeemCode();
-  return verdict === "paired" ? null : verdict;
+  return verdict === "paired" || verdict === "paired_with_link_code" ? null : verdict;
 }

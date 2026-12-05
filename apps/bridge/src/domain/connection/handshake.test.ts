@@ -74,4 +74,8 @@ describe("decideHandshake : app.pair", () => {
   it("un guichet verrouillé donne too_many_attempts", () => {
     expect(pair({ verdict: "too_many_attempts" })).toBe("too_many_attempts");
   });
+
+  it("un code de lien valide (paired_with_link_code) authentifie la connexion", () => {
+    expect(pair({ verdict: "paired_with_link_code" })).toBeNull();
+  });
 });

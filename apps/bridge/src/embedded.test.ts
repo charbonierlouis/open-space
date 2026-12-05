@@ -85,4 +85,21 @@ describe("startEmbeddedBridge", () => {
     server = started.server;
     expect(listening).toBe(1);
   });
+
+  it("issueLinkCode émet un code de lien de 2 min, distinct à chaque demande, sans rien journaliser", async () => {
+    const d = doubles();
+    const started = await startEmbeddedBridge({
+      env: { OPEN_SPACE_BRIDGE_PORT: "0" },
+      home,
+      ...d,
+    });
+    server = started.server;
+    const first = started.issueLinkCode();
+    const second = started.issueLinkCode();
+    if (!("code" in first) || !("code" in second)) throw new Error("code attendu");
+    expect(first.code).toMatch(/^[A-Z0-9]{6}$/);
+    expect(second.code).not.toBe(first.code);
+    expect(first.expiresAt).toBeGreaterThan(Date.now());
+    expect(JSON.stringify(d.logger)).not.toContain(first.code);
+  });
 });

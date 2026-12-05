@@ -47,8 +47,33 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     deps.exit(0);
   };
 
+  // Code de lien (#80) : rendu à la coque seulement, jamais au journal. Refusé (`null`) tant que le
+  // bridge n'est pas prêt, pendant l'arrêt ou si l'émission échoue.
+  const issueLinkCode = (requestId: number): void => {
+    const refuse = (lockedUntil: number | null) =>
+      void channel.send({ type: "link-code-refused", requestId, lockedUntil });
+    if (!started || closing) return refuse(null);
+    try {
+      const issued = started.issueLinkCode();
+      if ("code" in issued) {
+        void channel.send({
+          type: "link-code",
+          requestId,
+          code: issued.code,
+          expiresAt: issued.expiresAt,
+        });
+      } else {
+        refuse(issued.lockedUntil);
+      }
+    } catch {
+      refuse(null);
+    }
+  };
+
   channel.onMessage((raw) => {
-    if (parseShellToHostMessage(raw)?.type === "stop") void stop();
+    const message = parseShellToHostMessage(raw);
+    if (message?.type === "stop") void stop();
+    else if (message?.type === "issue-link-code") issueLinkCode(message.requestId);
   });
   channel.onClose(() => void stop());
 

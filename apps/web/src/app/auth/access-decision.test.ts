@@ -59,4 +59,16 @@ describe("decideAccess : qui voit quelle page", () => {
       toSignIn,
     );
   });
+
+  it("/relier est publique dans tous les modes : aucune redirection serveur ne doit toucher cette route (le fragment du lien serait reporté sur la cible)", () => {
+    for (const mode of ["clerk", "unconfigured", "dev-user"] as const) {
+      expect(decideAccess({ mode, pathname: "/relier", signedIn: false })).toEqual(allow);
+    }
+  });
+
+  it("un chemin voisin n'est pas /relier (/reliers reste protégé)", () => {
+    expect(decideAccess({ mode: "clerk", pathname: "/reliers", signedIn: false })).toEqual(
+      toSignIn,
+    );
+  });
 });

@@ -15,6 +15,8 @@ export interface BridgeProcess {
   isRunning(): boolean;
   /** Demande l'arrêt propre (comme Ctrl+C : sessions d'agents interrompues, serveur fermé). */
   requestStop(): void;
+  /** Demande un code de lien à l'hôte (#80) ; la réponse arrive par `onMessage` avec le même `requestId`. */
+  requestLinkCode(requestId: number): void;
   /** Arrêt forcé. */
   kill(): void;
   /** Message valide de l'hôte (les messages invalides sont écartés par l'adapter). */

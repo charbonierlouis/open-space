@@ -251,3 +251,111 @@ describe("BridgeSupervisor : redémarrage", () => {
     expect(store.getState().phase).toBe("starting");
   });
 });
+
+describe("BridgeSupervisor : code de lien (#80)", () => {
+  const listening = (bridge: FakeBridgeProcess, supervisor: BridgeSupervisor) => {
+    supervisor.start();
+    bridge.emit({ type: "listening", host: "127.0.0.1", port: 4317 });
+  };
+
+  it("demande un code à l'hôte et rend le code avec le port d'écoute", async () => {
+    const { bridge, supervisor } = setup();
+    listening(bridge, supervisor);
+    const pending = supervisor.issueLinkCode();
+    expect(bridge.linkCodeRequests).toHaveLength(1);
+    bridge.emit({
+      type: "link-code",
+      requestId: bridge.linkCodeRequests[0]!,
+      code: "K7M4QX",
+      expiresAt: 9,
+    });
+    expect(await pending).toEqual({ kind: "issued", code: "K7M4QX", expiresAt: 9, port: 4317 });
+  });
+
+  it("indisponible, sans rien demander, quand le bridge n'écoute pas", async () => {
+    const { bridge, supervisor } = setup();
+    expect(await supervisor.issueLinkCode()).toEqual({ kind: "unavailable" });
+    supervisor.start();
+    expect(await supervisor.issueLinkCode()).toEqual({ kind: "unavailable" });
+    expect(bridge.linkCodeRequests).toEqual([]);
+  });
+
+  it("indisponible quand l'hôte refuse (verrouillage)", async () => {
+    const { bridge, supervisor } = setup();
+    listening(bridge, supervisor);
+    const pending = supervisor.issueLinkCode();
+    bridge.emit({
+      type: "link-code-refused",
+      requestId: bridge.linkCodeRequests[0]!,
+      lockedUntil: 99,
+    });
+    expect(await pending).toEqual({ kind: "unavailable" });
+  });
+
+  it("indisponible après 2 s sans réponse, et une réponse tardive est ignorée", async () => {
+    const { bridge, scheduler, supervisor } = setup();
+    listening(bridge, supervisor);
+    const pending = supervisor.issueLinkCode();
+    expect(scheduler.pendingDelays).toEqual([2_000]);
+    scheduler.fireAll();
+    expect(await pending).toEqual({ kind: "unavailable" });
+    expect(() =>
+      bridge.emit({
+        type: "link-code",
+        requestId: bridge.linkCodeRequests[0]!,
+        code: "K7M4QX",
+        expiresAt: 9,
+      }),
+    ).not.toThrow();
+  });
+
+  it("annule la minuterie dès la réponse", async () => {
+    const { bridge, scheduler, supervisor } = setup();
+    listening(bridge, supervisor);
+    const pending = supervisor.issueLinkCode();
+    bridge.emit({
+      type: "link-code",
+      requestId: bridge.linkCodeRequests[0]!,
+      code: "K7M4QX",
+      expiresAt: 9,
+    });
+    await pending;
+    expect(scheduler.pendingDelays).toEqual([]);
+  });
+
+  it("apparie les réponses par requestId : un requestId inconnu est ignoré", async () => {
+    const { bridge, supervisor } = setup();
+    listening(bridge, supervisor);
+    const first = supervisor.issueLinkCode();
+    const second = supervisor.issueLinkCode();
+    const [a, b] = bridge.linkCodeRequests as [number, number];
+    expect(a).not.toBe(b);
+    bridge.emit({ type: "link-code", requestId: 999, code: "ZZZZZZ", expiresAt: 1 });
+    bridge.emit({ type: "link-code", requestId: b, code: "BBBBBB", expiresAt: 2 });
+    bridge.emit({ type: "link-code", requestId: a, code: "AAAAAA", expiresAt: 1 });
+    expect(await first).toMatchObject({ kind: "issued", code: "AAAAAA" });
+    expect(await second).toMatchObject({ kind: "issued", code: "BBBBBB" });
+  });
+
+  it("indisponible si le processus s'arrête avant la réponse", async () => {
+    const { bridge, supervisor } = setup();
+    listening(bridge, supervisor);
+    const pending = supervisor.issueLinkCode();
+    bridge.exit(1);
+    expect(await pending).toEqual({ kind: "unavailable" });
+  });
+
+  it("ne consigne jamais le code de lien", async () => {
+    const { bridge, logger, supervisor } = setup();
+    listening(bridge, supervisor);
+    const pending = supervisor.issueLinkCode();
+    bridge.emit({
+      type: "link-code",
+      requestId: bridge.linkCodeRequests[0]!,
+      code: "K7M4QX",
+      expiresAt: 9,
+    });
+    await pending;
+    expect(JSON.stringify([logger.infos, logger.errors])).not.toContain("K7M4QX");
+  });
+});

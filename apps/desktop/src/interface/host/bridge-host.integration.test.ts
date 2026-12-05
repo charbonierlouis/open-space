@@ -133,6 +133,35 @@ describe("hôte du bridge (processus réel)", () => {
     expect(linked.count).toBe(1);
   });
 
+  it("un code de lien demandé par la coque relie une page une seule fois, et le code affiché reste valable", async () => {
+    const host = startHost();
+    const { port } = await host.waitFor("listening");
+    const { code: displayed } = await host.waitFor("pairing-code");
+    host.child.send({ type: "issue-link-code", requestId: 1 });
+    const issued = await host.waitFor("link-code");
+    expect(issued.requestId).toBe(1);
+    expect(issued.code).toMatch(/^[A-Z0-9]{6}$/);
+    expect(issued.code).not.toBe(displayed);
+
+    const pair = async (code: string) => {
+      const ws = await connect(port);
+      const received: Array<{ type: string; reason?: string }> = [];
+      ws.on("message", (data) => received.push(JSON.parse(data.toString())));
+      ws.send(JSON.stringify({ type: "app.pair", protocolVersion: PROTOCOL_VERSION, code }));
+      await expect
+        .poll(() => received.map((m) => m.type).some((t) => /paired|rejected/.test(t)))
+        .toBe(true);
+      return received;
+    };
+    expect((await pair(issued.code)).map((m) => m.type)).toContain("bridge.paired");
+    // Usage unique : la réutilisation est refusée.
+    expect(await pair(issued.code)).toContainEqual(
+      expect.objectContaining({ type: "bridge.rejected", reason: "invalid_code" }),
+    );
+    // Le code affiché n'a pas tourné : il relie encore.
+    expect((await pair(displayed)).map((m) => m.type)).toContain("bridge.paired");
+  });
+
   it("refuse une page d'une origine non autorisée", async () => {
     const host = startHost();
     const { port } = await host.waitFor("listening");

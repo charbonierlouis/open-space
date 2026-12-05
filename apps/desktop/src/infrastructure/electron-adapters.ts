@@ -6,6 +6,7 @@ import type { FolderPicker } from "../application/ports/folder-picker";
 import type { LoginItems } from "../application/ports/login-items";
 import type { Scheduler } from "../application/ports/scheduler";
 import type { SingleInstance } from "../application/ports/single-instance";
+import type { Notifier } from "../application/ports/notifier";
 import type { SystemOpener } from "../application/ports/system-opener";
 import type { TrayView } from "../application/ports/tray-view";
 import type { TrayMenuActionId, TrayMenuEntry } from "../domain/tray-menu";
@@ -78,11 +79,12 @@ export class ElectronSystemOpener implements SystemOpener {
     try {
       protocol = new URL(url).protocol;
     } catch {
-      throw new Error(`URL invalide : ${url}`);
+      // Jamais l'URL dans le message : elle peut porter un code de lien (#80).
+      throw new Error("URL invalide");
     }
     // Jamais `file:`, `javascript:`, `smb:`… : seule une page web est ouverte.
     if (protocol !== "http:" && protocol !== "https:") {
-      throw new Error(`Protocole refusé (http ou https attendu) : ${url}`);
+      throw new Error("Protocole refusé (http ou https attendu)");
     }
     await this.shell.openExternal(url);
   }
@@ -109,6 +111,22 @@ export class ElectronTrayView<Menu> implements TrayView {
 
   render(menu: readonly TrayMenuEntry[]): void {
     this.tray.setContextMenu(this.buildMenu(toMenuTemplate(menu, this.onAction)));
+  }
+}
+
+/** Ce qu'on utilise de `Notification` d'Electron. */
+export interface NotificationLike {
+  isSupported(): boolean;
+  new (options: { title: string; body: string }): { show(): void };
+}
+
+/** Notifications du système ; sans effet si elles ne sont pas prises en charge. */
+export class ElectronNotifier implements Notifier {
+  constructor(private readonly notification: NotificationLike) {}
+
+  notify(title: string, body: string): void {
+    if (!this.notification.isSupported()) return;
+    new this.notification({ title, body }).show();
   }
 }
 

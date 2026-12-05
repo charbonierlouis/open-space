@@ -11,6 +11,7 @@ import { ListProjects } from "./application/list-projects";
 import { ReadDeliverable } from "./application/read-deliverable";
 import { RevealDeliverable } from "./application/reveal-deliverable";
 import type { FileRevealer } from "./application/ports/file-revealer";
+import { IssueLinkCode } from "./application/issue-link-code";
 import { RotatePairingCode } from "./application/rotate-pairing-code";
 import type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
 import { PairingDesk } from "./domain/connection/pairing-desk";
@@ -113,6 +114,11 @@ export interface ComposeBridgeOptions {
   revealer?: FileRevealer;
   /** Session Claude expirée (authentification refusée par le SDK) : la coque propose de se reconnecter. */
   onAuthenticationExpired?: () => void;
+  /**
+   * Reçoit, une fois assemblé, l'émetteur de codes de lien (#80) : réservé à la coque de bureau, qui
+   * le transmet à la page par l'URL de lien. Le CLI ne l'utilise pas.
+   */
+  onLinkCodeIssuer?: (issue: () => ReturnType<IssueLinkCode["execute"]>) => void;
   /** Nombre de pages reliées (connexions authentifiées), à chaque changement. */
   onLinkedConnectionsChange?: (count: number) => void;
   /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
@@ -148,6 +154,9 @@ export async function composeBridge(
     clock,
     scheduler,
   });
+
+  const linkCodes = new IssueLinkCode({ desk, secrets: pairingSecrets, clock });
+  options.onLinkCodeIssuer?.(() => linkCodes.execute());
 
   const fs = new NodeWorkspaceFileSystem();
   const publisher = new BridgeEventPublisher((event) => {

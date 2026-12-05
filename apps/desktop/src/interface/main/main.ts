@@ -5,7 +5,16 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, dialog, Menu, nativeImage, shell, Tray, utilityProcess } from "electron";
+import {
+  app,
+  dialog,
+  Menu,
+  nativeImage,
+  Notification,
+  shell,
+  Tray,
+  utilityProcess,
+} from "electron";
 import { BridgeSupervisor } from "../../application/bridge-supervisor";
 import { DesktopLifecycle } from "../../application/desktop-lifecycle";
 import { MenuActions } from "../../application/menu-actions";
@@ -17,6 +26,7 @@ import {
   ElectronAppQuitter,
   ElectronFolderPicker,
   ElectronLoginItems,
+  ElectronNotifier,
   ElectronSingleInstance,
   ElectronSystemOpener,
   ElectronTrayView,
@@ -84,7 +94,13 @@ async function main(): Promise<void> {
   });
   const quit = new QuitShell(supervisor, new ElectronAppQuitter(app), logger);
   const opener = new ElectronSystemOpener(shell, logFile);
-  const openOpenSpace = new OpenOpenSpace(opener, webUrl, logger);
+  const openOpenSpace = new OpenOpenSpace(
+    opener,
+    webUrl,
+    logger,
+    supervisor,
+    new SystemScheduler(),
+  );
 
   const claudeLogin = new TerminalClaudeLogin({
     platform: process.platform,
@@ -161,6 +177,9 @@ async function main(): Promise<void> {
     quitter: new ElectronAppQuitter(app),
     openOpenSpace,
     loginItems: new ElectronLoginItems(app, process.platform),
+    notifier: new ElectronNotifier(Notification),
+    scheduler: new SystemScheduler(),
+    platform: process.platform,
     documentsDir: documentsDirectory(),
     logger,
   });

@@ -3,6 +3,7 @@ import {
   ElectronAppQuitter,
   ElectronFolderPicker,
   ElectronLoginItems,
+  ElectronNotifier,
   ElectronSingleInstance,
   ElectronSystemOpener,
   ElectronTrayView,
@@ -177,5 +178,33 @@ describe("SystemScheduler", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("ElectronNotifier", () => {
+  const fakeNotification = (supported: boolean) => {
+    const shown: Array<{ title: string; body: string }> = [];
+    class FakeNotification {
+      static isSupported() {
+        return supported;
+      }
+      constructor(private readonly options: { title: string; body: string }) {}
+      show() {
+        shown.push(this.options);
+      }
+    }
+    return { shown, Notification: FakeNotification };
+  };
+
+  it("affiche une notification du système", () => {
+    const { shown, Notification } = fakeNotification(true);
+    new ElectronNotifier(Notification).notify("Titre", "Corps");
+    expect(shown).toEqual([{ title: "Titre", body: "Corps" }]);
+  });
+
+  it("sans effet (ni erreur) quand les notifications ne sont pas prises en charge", () => {
+    const { shown, Notification } = fakeNotification(false);
+    expect(() => new ElectronNotifier(Notification).notify("Titre", "Corps")).not.toThrow();
+    expect(shown).toEqual([]);
   });
 });

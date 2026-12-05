@@ -126,6 +126,28 @@ describe("ElectronBridgeProcess", () => {
     expect(child.kills).toBe(0);
   });
 
+  it("demande un code de lien par un message (requestId), sans rien d'autre", () => {
+    const { process, child } = setup();
+    process.launch(config);
+    process.requestLinkCode(7);
+    expect(child.posted).toEqual([{ type: "issue-link-code", requestId: 7 }]);
+  });
+
+  it("ne fait rien quand aucun processus ne tourne", () => {
+    const { process } = setup();
+    expect(() => process.requestLinkCode(1)).not.toThrow();
+  });
+
+  it("transmet les réponses de code de lien de l'hôte, sans les consigner", () => {
+    const { process, child, logger } = setup();
+    const messages: BridgeHostMessage[] = [];
+    process.onMessage((m) => messages.push(m));
+    process.launch(config);
+    child.send({ type: "link-code", requestId: 1, code: "K7M4QX", expiresAt: 5 });
+    expect(messages).toEqual([{ type: "link-code", requestId: 1, code: "K7M4QX", expiresAt: 5 }]);
+    expect(JSON.stringify(logger)).not.toContain("K7M4QX");
+  });
+
   it("l'arrêt forcé tue le processus", () => {
     const { process, child } = setup();
     process.launch(config);

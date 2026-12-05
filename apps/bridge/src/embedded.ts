@@ -2,6 +2,7 @@
 // de travail et assemble le bridge (`composition.ts`). Réutilisé par le CLI (`index.ts`) et par la
 // coque de bureau (`apps/desktop`, via `open-space-bridge/embedded`) : aucune logique dupliquée.
 import { homedir } from "node:os";
+import type { IssuedPairingCode } from "./domain/connection/pairing-desk";
 import { resolveWorkspaceRoot } from "./application/resolve-workspace-root";
 import { composeBridge, type ComposeBridgeOptions } from "./composition";
 import { loadConfig, type BridgeConfig } from "./infrastructure/config/load-config";
@@ -10,6 +11,7 @@ import type { BridgeServer } from "./interface/ws/bridge-server";
 
 export type { BridgeConfig } from "./infrastructure/config/load-config";
 export type { BridgeServer } from "./interface/ws/bridge-server";
+export type { IssuedPairingCode } from "./domain/connection/pairing-desk";
 export type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
 export type { Logger } from "./application/ports/logger";
 export { BRIDGE_VERSION } from "./interface/ws/bridge-server";
@@ -27,6 +29,11 @@ export interface StartedBridge {
   server: BridgeServer;
   /** Configuration effective (racine des espaces de travail résolue). */
   config: BridgeConfig;
+  /**
+   * Émet un code de lien à usage unique (#80), valable 2 min, ni affiché ni journalisé ; `lockedUntil`
+   * pendant un verrouillage. Réservé à la coque de bureau (le CLI l'ignore).
+   */
+  issueLinkCode(): IssuedPairingCode | { lockedUntil: number };
 }
 
 /**
@@ -42,9 +49,12 @@ export async function startEmbeddedBridge(
     ...loaded,
     workspaceRoot: resolveWorkspaceRoot(new NodeWorkspaceFileSystem(), loaded.workspaceRoot, home),
   };
+  let issue: StartedBridge["issueLinkCode"] | undefined;
   const server = await composeBridge(config, {
     ...compose,
+    onLinkCodeIssuer: (issuer) => (issue = issuer),
     ...(onListening ? { onListening: (listening) => onListening(listening, config) } : {}),
   });
-  return { server, config };
+  if (!issue) throw new Error("émetteur de codes de lien non assemblé");
+  return { server, config, issueLinkCode: issue };
 }

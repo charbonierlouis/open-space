@@ -12,12 +12,17 @@ import type { Logger } from "../application/ports/logger";
 import type { Scheduler } from "../application/ports/scheduler";
 import type { SettingsStore } from "../application/ports/settings-store";
 import type { SingleInstance } from "../application/ports/single-instance";
+import type { LinkCodeSource } from "../application/open-open-space";
+import type { LinkCodeOutcome } from "../application/bridge-supervisor";
+import type { Notifier } from "../application/ports/notifier";
 import type { SystemOpener } from "../application/ports/system-opener";
 import type { TrayView } from "../application/ports/tray-view";
 
 export class FakeBridgeProcess implements BridgeProcess {
   readonly launches: BridgeLaunchConfig[] = [];
   stopRequests = 0;
+  /** `requestId` des demandes de code de lien reçues. */
+  readonly linkCodeRequests: number[] = [];
   kills = 0;
   /** Faux : l'hôte quitte de lui-même après `requestStop()` (arrêt propre). */
   exitOnStop = true;
@@ -39,6 +44,9 @@ export class FakeBridgeProcess implements BridgeProcess {
   requestStop(): void {
     this.stopRequests += 1;
     if (this.exitOnStop) this.exit(0);
+  }
+  requestLinkCode(requestId: number): void {
+    this.linkCodeRequests.push(requestId);
   }
   kill(): void {
     this.kills += 1;
@@ -184,5 +192,22 @@ export class FakeLogger implements Logger {
   }
   error(message: string): void {
     this.errors.push(message);
+  }
+}
+
+/** Source de codes de lien : réponse réglable, demandes comptées. */
+export class FakeLinkCodes implements LinkCodeSource {
+  requests = 0;
+  constructor(public outcome: LinkCodeOutcome = { kind: "unavailable" }) {}
+  async issueLinkCode(): Promise<LinkCodeOutcome> {
+    this.requests += 1;
+    return this.outcome;
+  }
+}
+
+export class FakeNotifier implements Notifier {
+  readonly shown: Array<{ title: string; body: string }> = [];
+  notify(title: string, body: string): void {
+    this.shown.push({ title, body });
   }
 }

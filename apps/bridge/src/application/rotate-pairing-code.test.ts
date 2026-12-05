@@ -163,3 +163,13 @@ describe("RotatePairingCode", () => {
     expect(scheduler.pendingDelays).toEqual([]);
   });
 });
+
+describe("RotatePairingCode : code de lien (#80)", () => {
+  it("un appairage par code de lien ne fait pas tourner le code affiché", () => {
+    const { display, scheduler, rotation } = setup();
+    rotation.start();
+    rotation.afterAttempt("paired_with_link_code");
+    expect(display.shown.map((c) => c.code)).toEqual(["CODE01"]);
+    expect(scheduler.pendingDelays).toEqual([PAIRING_CODE_TTL_MS]);
+  });
+});

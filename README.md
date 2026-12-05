@@ -112,8 +112,8 @@ nouveau les demandes en attente.
 barre de menus (macOS) ou la zone de notification (Windows), sans fenêtre. Le bridge s'exécute dans
 un `utilityProcess` d'Electron (le Node embarqué) et réutilise la racine de composition de
 `apps/bridge` (`open-space-bridge/embedded`) : aucune logique métier n'est dupliquée. Il n'écoute
-toujours que sur `ws://127.0.0.1:4317`. L'empaquetage, la signature et les mises à jour (#81) et
-l'appairage sans code (#80) ne sont pas encore là.
+toujours que sur `ws://127.0.0.1:4317`. L'empaquetage, la signature et les mises à jour (#81) ne sont
+pas encore là.
 
 ```bash
 pnpm --filter desktop dev   # compile, puis ouvre l'application (l'app web : pnpm --filter @open-space/web dev)
@@ -125,6 +125,9 @@ Open Space », « Racine des espaces de travail… » (dossier Documents par dé
 avec la nouvelle), « Démarrer à l'ouverture de session » (macOS et Windows), « Afficher les
 journaux » et « Quitter ». « Quitter » arrête proprement les sessions d'agents (comme Ctrl+C, arrêt
 forcé après 8 s). Fermer une fenêtre ne quitte jamais ; une seconde ouverture réaffiche la première.
+« Ouvrir Open Space » relie automatiquement le navigateur à l'ordinateur (lien à usage unique de 2 min,
+sans saisie de code ; le code du menu reste le recours) ; au premier lancement, l'app s'ouvre ainsi et
+une notification indique où est l'icône.
 Si la session Claude expire, une entrée « Se reconnecter à Claude… » ouvre un terminal qui exécute
 `claude /login` avec le binaire livré avec le SDK.
 
