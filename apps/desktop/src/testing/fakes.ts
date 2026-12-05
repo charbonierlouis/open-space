@@ -12,6 +12,9 @@ import type { Logger } from "../application/ports/logger";
 import type { Scheduler } from "../application/ports/scheduler";
 import type { SettingsStore } from "../application/ports/settings-store";
 import type { SingleInstance } from "../application/ports/single-instance";
+import type { LinkCodeSource } from "../application/open-open-space";
+import type { LinkCodeOutcome } from "../application/bridge-supervisor";
+import type { Notifier } from "../application/ports/notifier";
 import type { SystemOpener } from "../application/ports/system-opener";
 import type { TrayView } from "../application/ports/tray-view";
 
@@ -189,5 +192,22 @@ export class FakeLogger implements Logger {
   }
   error(message: string): void {
     this.errors.push(message);
+  }
+}
+
+/** Source de codes de lien : réponse réglable, demandes comptées. */
+export class FakeLinkCodes implements LinkCodeSource {
+  requests = 0;
+  constructor(public outcome: LinkCodeOutcome = { kind: "unavailable" }) {}
+  async issueLinkCode(): Promise<LinkCodeOutcome> {
+    this.requests += 1;
+    return this.outcome;
+  }
+}
+
+export class FakeNotifier implements Notifier {
+  readonly shown: Array<{ title: string; body: string }> = [];
+  notify(title: string, body: string): void {
+    this.shown.push({ title, body });
   }
 }
