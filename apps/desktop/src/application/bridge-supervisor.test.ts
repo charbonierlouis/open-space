@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+import { statusOf } from "../domain/shell-state";
+import {
+  FakeBridgeProcess,
+  FakeLogger,
+  InMemorySettingsStore,
+  ManualScheduler,
+} from "../testing/fakes";
+import { BridgeSupervisor } from "./bridge-supervisor";
+import { ShellStore } from "./shell-store";
+import { withWorkspaceRoot, DEFAULT_SHELL_SETTINGS } from "../domain/shell-settings";
+
+const DOCUMENTS = "/home/ada/Documents";
+
+function setup() {
+  const bridge = new FakeBridgeProcess();
+  const store = new ShellStore();
+  const scheduler = new ManualScheduler();
+  const logger = new FakeLogger();
+  const supervisor = new BridgeSupervisor({
+    bridge,
+    store,
+    scheduler,
+    logger,
+    webUrl: "http://localhost:3000/office",
+    documentsDir: DOCUMENTS,
+    stopTimeoutMs: 8000,
+  });
+  void new InMemorySettingsStore();
+  return { bridge, store, scheduler, logger, supervisor };
+}
+
+describe("BridgeSupervisor : démarrage", () => {
+  it("lance le bridge avec Documents comme racine par défaut et l'origine de l'app web", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    expect(bridge.launches).toEqual([
+      { workspaceRoot: DOCUMENTS, allowedOrigins: ["http://localhost:3000"] },
+    ]);
+    expect(store.getState().phase).toBe("starting");
+  });
+
+  it("transmet la racine choisie par l'utilisateur", () => {
+    const { bridge, store, supervisor } = setup();
+    store.setSettings(withWorkspaceRoot(DEFAULT_SHELL_SETTINGS, "/work/os"));
+    supervisor.start();
+    expect(bridge.launches[0]?.workspaceRoot).toBe("/work/os");
+  });
+
+  it("ne lance pas un second hôte quand un tourne déjà", () => {
+    const { bridge, supervisor } = setup();
+    supervisor.start();
+    supervisor.start();
+    expect(bridge.launches).toHaveLength(1);
+  });
+
+  it("passe en erreur si le processus ne peut pas être créé", () => {
+    const { bridge, store, supervisor } = setup();
+    bridge.launchError = new Error("binaire introuvable");
+    supervisor.start();
+    expect(statusOf(store.getState())).toEqual({ kind: "error", message: "binaire introuvable" });
+  });
+});
+
+describe("BridgeSupervisor : messages de l'hôte", () => {
+  it("écoute sur la boucle locale : le port est connu", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "listening", host: "127.0.0.1", port: 4317 });
+    expect(store.getState()).toMatchObject({ phase: "listening", port: 4317 });
+  });
+
+  it("refuse un bridge qui n'écoute pas sur 127.0.0.1 : erreur et arrêt forcé", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "listening", host: "0.0.0.0", port: 4317 });
+    expect(statusOf(store.getState())).toMatchObject({ kind: "error" });
+    expect(bridge.kills).toBe(1);
+  });
+
+  it("relaie état, code d'appairage, verrouillage, pages reliées et session expirée", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "listening", host: "127.0.0.1", port: 4317 });
+    bridge.emit({ type: "pairing-code", code: "ABC123", expiresAt: 5 });
+    expect(store.getState().pairing).toEqual({ code: "ABC123", expiresAt: 5 });
+    bridge.emit({ type: "pairing-locked", until: 9 });
+    expect(store.getState().pairingLockedUntil).toBe(9);
+    bridge.emit({ type: "linked-pages", count: 1 });
+    expect(statusOf(store.getState())).toEqual({ kind: "linked", pages: 1 });
+    bridge.emit({ type: "claude-session-expired" });
+    expect(statusOf(store.getState())).toEqual({ kind: "claude-session-expired" });
+  });
+
+  it("une panne signalée par l'hôte passe en erreur", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "failed", message: "port 4317 occupé" });
+    expect(statusOf(store.getState())).toEqual({ kind: "error", message: "port 4317 occupé" });
+  });
+
+  it("consigne les journaux de l'hôte", () => {
+    const { bridge, logger, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "log", level: "info", line: "bonjour" });
+    bridge.emit({ type: "log", level: "error", line: "aïe" });
+    expect(logger.infos).toContain("bonjour");
+    expect(logger.errors).toContain("aïe");
+  });
+
+  it("ignore le message « stopped » (l'état suit la fin du processus)", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "stopped" });
+    expect(store.getState().phase).toBe("starting");
+  });
+});
+
+describe("BridgeSupervisor : fin du processus", () => {
+  it("une sortie inattendue passe en erreur avec le code de sortie", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.exit(3);
+    expect(statusOf(store.getState())).toEqual({
+      kind: "error",
+      message: "Le bridge s'est arrêté de façon inattendue (code 3)",
+    });
+  });
+
+  it("une sortie par signal est signalée comme telle", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.exit(null);
+    expect(statusOf(store.getState())).toMatchObject({
+      kind: "error",
+      message: "Le bridge s'est arrêté de façon inattendue (signal)",
+    });
+  });
+
+  it("la panne déjà signalée par l'hôte n'est pas écrasée par sa sortie", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "failed", message: "port 4317 occupé" });
+    bridge.exit(1);
+    expect(statusOf(store.getState())).toEqual({ kind: "error", message: "port 4317 occupé" });
+  });
+});
+
+describe("BridgeSupervisor : arrêt propre", () => {
+  it("demande l'arrêt propre et attend la fin du processus", async () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "listening", host: "127.0.0.1", port: 4317 });
+    await supervisor.stop();
+    expect(bridge.stopRequests).toBe(1);
+    expect(bridge.kills).toBe(0);
+    expect(store.getState().phase).toBe("stopped");
+  });
+
+  it("passe par l'état « arrêt en cours » tant que l'hôte n'a pas quitté", async () => {
+    const { bridge, store, supervisor } = setup();
+    bridge.exitOnStop = false;
+    supervisor.start();
+    const stopping = supervisor.stop();
+    expect(store.getState().phase).toBe("stopping");
+    bridge.exit(0);
+    await stopping;
+    expect(store.getState().phase).toBe("stopped");
+  });
+
+  it("force l'arrêt au bout du délai maximal si l'hôte ne quitte pas", async () => {
+    const { bridge, store, scheduler, supervisor } = setup();
+    bridge.exitOnStop = false;
+    supervisor.start();
+    const stopping = supervisor.stop();
+    expect(scheduler.pendingDelays).toEqual([8000]);
+    expect(bridge.kills).toBe(0);
+    scheduler.fireAll();
+    await stopping;
+    expect(bridge.kills).toBe(1);
+    expect(store.getState().phase).toBe("stopped");
+  });
+
+  it("annule le délai quand l'arrêt est propre", async () => {
+    const { scheduler, supervisor } = setup();
+    supervisor.start();
+    await supervisor.stop();
+    expect(scheduler.pendingDelays).toEqual([]);
+  });
+
+  it("n'a rien à arrêter quand aucun hôte ne tourne", async () => {
+    const { bridge, store, supervisor } = setup();
+    await supervisor.stop();
+    expect(bridge.stopRequests).toBe(0);
+    expect(store.getState().phase).toBe("stopped");
+  });
+
+  it("une panne reste visible après l'arrêt d'un hôte déjà tombé", async () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "failed", message: "boum" });
+    bridge.exit(1);
+    await supervisor.stop();
+    expect(statusOf(store.getState())).toEqual({ kind: "error", message: "boum" });
+  });
+});
+
+describe("BridgeSupervisor : redémarrage", () => {
+  it("arrête proprement puis relance avec la nouvelle racine", async () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    store.setSettings(withWorkspaceRoot(DEFAULT_SHELL_SETTINGS, "/work/os"));
+    await supervisor.restart();
+    expect(bridge.stopRequests).toBe(1);
+    expect(bridge.launches.map((l) => l.workspaceRoot)).toEqual([DOCUMENTS, "/work/os"]);
+    expect(store.getState().phase).toBe("starting");
+  });
+});

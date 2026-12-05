@@ -1,0 +1,177 @@
+// Doubles en mémoire des ports de la coque (jamais Electron, jamais un vrai processus).
+import type { BridgeHostMessage } from "../domain/bridge-host-message";
+import type { ShellSettings } from "../domain/shell-settings";
+import { DEFAULT_SHELL_SETTINGS } from "../domain/shell-settings";
+import type { TrayMenuEntry } from "../domain/tray-menu";
+import type { AppQuitter } from "../application/ports/app-quitter";
+import type { BridgeLaunchConfig, BridgeProcess } from "../application/ports/bridge-process";
+import type { ClaudeLogin } from "../application/ports/claude-login";
+import type { FolderPicker } from "../application/ports/folder-picker";
+import type { LoginItems } from "../application/ports/login-items";
+import type { Logger } from "../application/ports/logger";
+import type { Scheduler } from "../application/ports/scheduler";
+import type { SettingsStore } from "../application/ports/settings-store";
+import type { SingleInstance } from "../application/ports/single-instance";
+import type { SystemOpener } from "../application/ports/system-opener";
+import type { TrayView } from "../application/ports/tray-view";
+
+export class FakeBridgeProcess implements BridgeProcess {
+  readonly launches: BridgeLaunchConfig[] = [];
+  stopRequests = 0;
+  kills = 0;
+  /** Faux : l'hôte quitte de lui-même après `requestStop()` (arrêt propre). */
+  exitOnStop = true;
+  launchError: Error | null = null;
+  private running = false;
+  private readonly messageListeners: Array<(message: BridgeHostMessage) => void> = [];
+  private readonly exitListeners: Array<(code: number | null) => void> = [];
+
+  launch(config: BridgeLaunchConfig): void {
+    if (this.launchError) throw this.launchError;
+    this.launches.push(config);
+    this.running = true;
+  }
+  isRunning(): boolean {
+    return this.running;
+  }
+  requestStop(): void {
+    this.stopRequests += 1;
+    if (this.exitOnStop) this.exit(0);
+  }
+  kill(): void {
+    this.kills += 1;
+    this.exit(null);
+  }
+  onMessage(listener: (message: BridgeHostMessage) => void): void {
+    this.messageListeners.push(listener);
+  }
+  onExit(listener: (code: number | null) => void): void {
+    this.exitListeners.push(listener);
+  }
+  /** Message venu de l'hôte. */
+  emit(message: BridgeHostMessage): void {
+    for (const listener of this.messageListeners) listener(message);
+  }
+  /** Fin du processus. */
+  exit(code: number | null): void {
+    if (!this.running) return;
+    this.running = false;
+    for (const listener of this.exitListeners) listener(code);
+  }
+}
+
+export class FakeTrayView implements TrayView {
+  readonly renders: Array<readonly TrayMenuEntry[]> = [];
+  render(menu: readonly TrayMenuEntry[]): void {
+    this.renders.push(menu);
+  }
+  get last(): readonly TrayMenuEntry[] {
+    const menu = this.renders.at(-1);
+    if (!menu) throw new Error("aucun rendu");
+    return menu;
+  }
+}
+
+export class InMemorySettingsStore implements SettingsStore {
+  saved: ShellSettings[] = [];
+  constructor(private current: ShellSettings = DEFAULT_SHELL_SETTINGS) {}
+  async load(): Promise<ShellSettings> {
+    return this.current;
+  }
+  async save(settings: ShellSettings): Promise<void> {
+    this.current = settings;
+    this.saved.push(settings);
+  }
+}
+
+export class FakeOpener implements SystemOpener {
+  readonly opened: string[] = [];
+  logsShown = 0;
+  async openExternal(url: string): Promise<void> {
+    this.opened.push(url);
+  }
+  async showLogs(): Promise<void> {
+    this.logsShown += 1;
+  }
+}
+
+export class FakeFolderPicker implements FolderPicker {
+  readonly asked: string[] = [];
+  constructor(public choice: string | null) {}
+  async pick(current: string): Promise<string | null> {
+    this.asked.push(current);
+    return this.choice;
+  }
+}
+
+export class FakeLoginItems implements LoginItems {
+  enabled: boolean | null = null;
+  constructor(private readonly supported = true) {}
+  isSupported(): boolean {
+    return this.supported;
+  }
+  set(enabled: boolean): void {
+    this.enabled = enabled;
+  }
+}
+
+export class FakeClaudeLogin implements ClaudeLogin {
+  starts = 0;
+  failure: Error | null = null;
+  async start(): Promise<void> {
+    this.starts += 1;
+    if (this.failure) throw this.failure;
+  }
+}
+
+export class FakeQuitter implements AppQuitter {
+  exits = 0;
+  exit(): void {
+    this.exits += 1;
+  }
+}
+
+export class FakeSingleInstance implements SingleInstance {
+  private listener: (() => void) | null = null;
+  constructor(private readonly available = true) {}
+  acquire(): boolean {
+    return this.available;
+  }
+  onSecondInstance(listener: () => void): void {
+    this.listener = listener;
+  }
+  /** L'utilisateur lance une seconde instance. */
+  launchSecond(): void {
+    this.listener?.();
+  }
+}
+
+/** Minuteries déclenchées à la main. */
+export class ManualScheduler implements Scheduler {
+  private readonly tasks = new Map<number, { delayMs: number; task: () => void }>();
+  private next = 0;
+  schedule(delayMs: number, task: () => void): () => void {
+    const id = this.next++;
+    this.tasks.set(id, { delayMs, task });
+    return () => void this.tasks.delete(id);
+  }
+  get pendingDelays(): number[] {
+    return [...this.tasks.values()].map((t) => t.delayMs);
+  }
+  fireAll(): void {
+    const due = [...this.tasks.values()];
+    this.tasks.clear();
+    for (const { task } of due) task();
+  }
+}
+
+export class FakeLogger implements Logger {
+  readonly infos: string[] = [];
+  readonly errors: string[] = [];
+  info(line: string): void {
+    this.infos.push(line);
+  }
+  error(message: string): void {
+    this.errors.push(message);
+  }
+}
