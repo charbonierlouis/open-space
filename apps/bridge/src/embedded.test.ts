@@ -1,7 +1,9 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PROTOCOL_VERSION } from "@open-space/shared/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
 import type { BridgeServer } from "./interface/ws/bridge-server";
 import { startEmbeddedBridge } from "./embedded";
 import {
@@ -101,5 +103,45 @@ describe("startEmbeddedBridge", () => {
     expect(second.code).not.toBe(first.code);
     expect(first.expiresAt).toBeGreaterThan(Date.now());
     expect(JSON.stringify(d.logger)).not.toContain(first.code);
+  });
+  it("le consentement local fourni par l'hôte reçoit les demandes de liaison d'outil", async () => {
+    const d = doubles();
+    const started = await startEmbeddedBridge({
+      env: { OPEN_SPACE_BRIDGE_PORT: "0" },
+      home,
+      ...d,
+    });
+    server = started.server;
+    const issued = started.issueLinkCode();
+    if (!("code" in issued)) throw new Error("code attendu");
+    const ws = new WebSocket(`ws://127.0.0.1:${started.server.port}`, {
+      origin: "http://localhost:3000",
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        ws.once("open", resolve);
+        ws.once("error", reject);
+      });
+      ws.send(
+        JSON.stringify({ type: "app.pair", protocolVersion: PROTOCOL_VERSION, code: issued.code }),
+      );
+      await new Promise((resolve) => ws.once("message", resolve));
+      ws.send(
+        JSON.stringify({
+          type: "tool.link",
+          tool: {
+            kind: "connector",
+            id: "slack",
+            name: "Slack",
+            transport: "http",
+            url: "https://mcp.example.com/slack",
+          },
+        }),
+      );
+      await vi.waitFor(() => expect(d.tools.consent.asked).toHaveLength(1));
+      expect(d.tools.consent.asked[0]!.collects).toBe("access_key");
+    } finally {
+      ws.terminate();
+    }
   });
 });
