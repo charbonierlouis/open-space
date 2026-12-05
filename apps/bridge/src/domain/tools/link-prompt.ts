@@ -26,7 +26,23 @@ export interface LinkPrompt {
   question?: string;
 }
 
+/**
+ * Bornes garanties à la source : chaque caractère de contrôle ou invisible devient `[U+XXXX]` (8
+ * caractères), un nom ou un chemin hostile peut donc s'allonger fortement. Les afficheurs (la coque de
+ * bureau les valide à l'identique) n'ont ainsi jamais à rejeter une demande trop longue.
+ */
+export const MAX_PROMPT_TITLE = 500;
+export const MAX_PROMPT_LINES = 200;
+export const MAX_PROMPT_LINE = 4_000;
+export const MAX_PROMPT_WARNINGS = 20;
+export const MAX_PROMPT_WARNING = 1_000;
+export const MAX_PROMPT_QUESTION = 500;
+
 const safe = (text: string): string => neutralizeControlCharacters(text);
+
+/** Coupe à `max` caractères au plus, avec « … » quand le texte est tronqué. */
+const cap = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 /** `npx -y paquet` sans version fixée : le code exécuté change à chaque lancement. */
 function isUnpinnedNpx(program: string, args: readonly string[]): boolean {
@@ -116,14 +132,18 @@ export function describeLinkRequest(input: LinkRequestInput): LinkPrompt {
         ? "access_key"
         : "none";
   return {
-    title: `Demande de liaison de l'outil « ${safe(input.name)} »`,
+    title: cap(`Demande de liaison de l'outil « ${safe(input.name)} »`, MAX_PROMPT_TITLE),
     lines: [
       `  Origine : ${safe(input.origin)}`,
       `  Outil : ${safe(input.name)} (${safe(input.toolId)})`,
       ...lines,
       `  Empreinte : ${shortFingerprint(input.fingerprint)}`,
-    ],
-    warnings: warnings.map(safe),
+    ]
+      .slice(0, MAX_PROMPT_LINES)
+      .map((line) => cap(line, MAX_PROMPT_LINE)),
+    warnings: warnings
+      .slice(0, MAX_PROMPT_WARNINGS)
+      .map((warning) => cap(safe(warning), MAX_PROMPT_WARNING)),
     collects,
   };
 }

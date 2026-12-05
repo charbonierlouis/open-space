@@ -105,7 +105,7 @@ export class LinkTool {
       return;
     }
     if (this.queue.some((pending) => pending.key === key)) {
-      awaiting("confirmez dans le terminal du bridge");
+      awaiting("confirmez la demande sur cet ordinateur");
       return;
     }
     if (this.queue.length >= MAX_PENDING_LINKS) {
@@ -129,7 +129,7 @@ export class LinkTool {
       target: inspection.resolved,
       credentialKind: tool.kind === "stdio" ? "env" : tool.kind === "remote" ? "headers" : "none",
     });
-    awaiting("confirmez dans le terminal du bridge");
+    awaiting("confirmez la demande sur cet ordinateur");
     void this.drain();
   }
 
@@ -153,7 +153,7 @@ export class LinkTool {
       return;
     }
     if (this.queue.some((pending) => pending.key === BROWSER_KEY)) {
-      status("awaiting_local_approval", "confirmez dans le terminal du bridge");
+      status("awaiting_local_approval", "confirmez la demande sur cet ordinateur");
       return;
     }
     if (this.queue.length >= MAX_PENDING_LINKS) {
@@ -161,7 +161,7 @@ export class LinkTool {
       return;
     }
     this.queue.push({ kind: "browser", key: BROWSER_KEY, toolId, fingerprint: "", origin });
-    status("awaiting_local_approval", "confirmez dans le terminal du bridge");
+    status("awaiting_local_approval", "confirmez la demande sur cet ordinateur");
     void this.drain();
   }
 
@@ -209,7 +209,7 @@ export class LinkTool {
           );
     } catch (err) {
       logger.error("liaison du navigateur : la demande locale a échoué", err);
-      return refused("la demande n'a pas pu être traitée dans le terminal");
+      return refused("la demande n'a pas pu être traitée sur cet ordinateur");
     }
     if (!decision.approved) {
       return decision.reason === "timeout"
@@ -247,7 +247,7 @@ export class LinkTool {
     } catch (err) {
       // La cause (terminal fermé…) est journalisée ; jamais dans le message diffusé.
       logger.error("liaison d'outil : la demande locale a échoué", err);
-      return refused("la demande n'a pas pu être traitée dans le terminal");
+      return refused("la demande n'a pas pu être traitée sur cet ordinateur");
     }
     if (!decision.approved) {
       return decision.reason === "timeout"

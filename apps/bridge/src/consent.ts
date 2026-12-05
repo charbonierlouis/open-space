@@ -9,3 +9,11 @@ export {
   type Credential,
 } from "./domain/tools/credential";
 export type { LinkCollects, LinkPrompt } from "./domain/tools/link-prompt";
+export {
+  MAX_PROMPT_LINE,
+  MAX_PROMPT_LINES,
+  MAX_PROMPT_QUESTION,
+  MAX_PROMPT_TITLE,
+  MAX_PROMPT_WARNING,
+  MAX_PROMPT_WARNINGS,
+} from "./domain/tools/link-prompt";
