@@ -3,6 +3,7 @@ import type {
   ShellToHostMessage,
 } from "../application/ports/bridge-host-message";
 import type { BridgeLaunchConfig, BridgeProcess } from "../application/ports/bridge-process";
+import type { ConsentAnswer } from "../application/ports/consent-presenter";
 import type { Logger } from "../application/ports/logger";
 import { parseHostMessage } from "./host-messages";
 
@@ -88,6 +89,10 @@ export class ElectronBridgeProcess implements BridgeProcess {
 
   requestLinkCode(requestId: number): void {
     this.child?.postMessage({ type: "issue-link-code", requestId });
+  }
+
+  answerConsent(requestId: number, decision: ConsentAnswer): void {
+    this.child?.postMessage({ type: "consent-response", requestId, decision });
   }
 
   kill(): void {

@@ -422,9 +422,10 @@ describe("BridgeSupervisor : accord local (#156)", () => {
     expect(bridge.consentAnswers).toEqual([]);
   });
 
-  it("sans affichage disponible, la demande est refusée", () => {
+  it("sans affichage disponible, la demande est refusée", async () => {
     const { bridge } = setup();
     bridge.emit({ type: "consent-request", requestId: 1, prompt });
+    await flush();
     expect(bridge.consentAnswers).toEqual([{ requestId: 1, decision: { approved: false } }]);
   });
 });

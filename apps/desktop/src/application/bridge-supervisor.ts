@@ -11,7 +11,9 @@ import {
   pairingCodeIssued,
   pairingLocked,
 } from "../domain/shell-state";
+import { AnswerConsentRequests } from "./answer-consent-requests";
 import { errorMessage } from "./error-message";
+import type { ConsentPresenter } from "./ports/consent-presenter";
 import type { BridgeProcess } from "./ports/bridge-process";
 import type { Logger } from "./ports/logger";
 import type { Scheduler } from "./ports/scheduler";
@@ -41,6 +43,8 @@ export interface BridgeSupervisorDeps {
   documentsDir: string;
   /** Délai maximal de l'arrêt propre avant l'arrêt forcé. */
   stopTimeoutMs: number;
+  /** Affichage de l'accord local (#156) ; absent : toute demande est refusée. */
+  consent?: ConsentPresenter;
 }
 
 /**
@@ -54,8 +58,14 @@ export class BridgeSupervisor {
     (issued: { code: string; expiresAt: number } | null) => void
   >();
   private nextRequestId = 0;
+  private readonly consent: AnswerConsentRequests;
 
   constructor(private readonly deps: BridgeSupervisorDeps) {
+    this.consent = new AnswerConsentRequests(
+      deps.consent ?? { present: () => Promise.resolve({ approved: false }) },
+      (requestId, decision) => deps.bridge.answerConsent(requestId, decision),
+      deps.logger,
+    );
     deps.bridge.onMessage((message) => this.handleMessage(message));
     deps.bridge.onExit((code) => this.handleExit(code));
   }
@@ -193,6 +203,12 @@ export class BridgeSupervisor {
       case "link-code-refused":
         this.linkCodeRequests.get(message.requestId)?.(null);
         return;
+      case "consent-request":
+        this.consent.request(message.requestId, message.prompt);
+        return;
+      case "consent-cancel":
+        this.consent.cancel(message.requestId);
+        return;
       case "stopped":
         // La fin du processus (et non ce message) fait foi pour l'état.
         return;
@@ -202,6 +218,7 @@ export class BridgeSupervisor {
   private handleExit(code: number | null): void {
     const { store } = this.deps;
     for (const waiter of this.exitWaiters.splice(0)) waiter();
+    this.consent.cancelAll();
     // Plus personne pour répondre : les demandes de code de lien en attente se replient.
     for (const answer of [...this.linkCodeRequests.values()]) answer(null);
     const { phase } = store.getState();
