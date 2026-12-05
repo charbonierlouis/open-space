@@ -2,6 +2,12 @@ import type { AuthMode } from "./auth-mode";
 
 export const SIGN_IN_PATH = "/connexion";
 export const SIGN_UP_PATH = "/inscription";
+/**
+ * Page de liaison automatique (#80) : publique dans tous les modes. Une redirection 307 sans
+ * fragment dans `Location` reporterait le fragment (le code de lien) sur la cible : aucune
+ * redirection serveur ne doit toucher cette route.
+ */
+export const LINK_PATH = "/relier";
 
 export type AccessDecision =
   { readonly kind: "allow" } | { readonly kind: "redirect"; readonly to: string };
@@ -23,7 +29,7 @@ export function decideAccess(input: {
   signedIn: boolean;
 }): AccessDecision {
   const { mode, pathname, signedIn } = input;
-  if (isUnder(pathname, "/api")) return ALLOW;
+  if (isUnder(pathname, "/api") || isUnder(pathname, LINK_PATH)) return ALLOW;
   const signInPage = isUnder(pathname, SIGN_IN_PATH);
   const signUpPage = isUnder(pathname, SIGN_UP_PATH);
   switch (mode) {
