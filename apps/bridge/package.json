@@ -4,6 +4,9 @@
   "private": true,
   "description": "Bridge local d'Open Space : pilote Claude Code sur votre machine et le relie à l'app web.",
   "type": "module",
+  "exports": {
+    "./embedded": "./src/embedded.ts"
+  },
   "bin": {
     "open-space-bridge": "./dist/index.js"
   },

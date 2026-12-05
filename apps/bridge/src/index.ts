@@ -1,27 +1,14 @@
 // Point d'entrée du CLI : charge la configuration, assemble le bridge (`composition.ts`), affiche la
 // bannière et gère les signaux d'arrêt.
-import { homedir } from "node:os";
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
-import { resolveWorkspaceRoot } from "./application/resolve-workspace-root";
-import { composeBridge } from "./composition";
 import { errorMessage } from "./domain/errors";
-import { loadConfig } from "./infrastructure/config/load-config";
-import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
+import { startEmbeddedBridge } from "./embedded";
 import { BRIDGE_VERSION } from "./interface/ws/bridge-server";
 
 async function main(): Promise<void> {
-  const loaded = loadConfig();
-  const config = {
-    ...loaded,
-    workspaceRoot: resolveWorkspaceRoot(
-      new NodeWorkspaceFileSystem(),
-      loaded.workspaceRoot,
-      homedir(),
-    ),
-  };
-  const server = await composeBridge(config, {
+  const { server } = await startEmbeddedBridge({
     // Bannière avant le premier code : le code (affiché par l'adapter du terminal) suit, puis le token.
-    onListening: (listening) => {
+    onListening: (listening, config) => {
       console.log(`Open Space bridge v${BRIDGE_VERSION} (protocole v${PROTOCOL_VERSION})`);
       console.log(`Écoute sur ws://${config.host}:${listening.port}`);
       console.log(`Origins autorisées : ${config.allowedOrigins.join(", ")}`);
