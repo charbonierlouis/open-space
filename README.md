@@ -18,6 +18,7 @@ chaque agent, affectez des tâches, ouvrez des bureaux, recrutez et formez vos a
 | ----------------- | ----------------------------------------------------------------------------- |
 | `apps/web`        | App Next.js (App Router, Tailwind), déployée sur Vercel                       |
 | `apps/bridge`     | CLI local qui pilote Claude Code et communique avec l'app via WebSocket       |
+| `apps/desktop`    | App de bureau Electron : fait tourner le bridge sans Node installé (#79)      |
 | `packages/shared` | Types partagés : modèles métier et protocole d'événements entre web et bridge |
 
 L'app hébergée ne peut pas exécuter Claude Code elle-même (fonctions serverless, pas d'accès à
@@ -104,6 +105,38 @@ l'attente, l'agent passe en `waiting_permission`. Sans réponse sous 5 minutes, 
 (`permission.resolved` avec `timeout`) et l'agent poursuit sa tâche. Une demande est annulée
 (`cancelled`) si la tâche est interrompue ou terminée. Un onglet qui se (re)connecte reçoit à
 nouveau les demandes en attente.
+
+## App de bureau (Electron)
+
+`apps/desktop` fait tourner le bridge pour quelqu'un qui n'a pas Node installé : une icône dans la
+barre de menus (macOS) ou la zone de notification (Windows), sans fenêtre. Le bridge s'exécute dans
+un `utilityProcess` d'Electron (le Node embarqué) et réutilise la racine de composition de
+`apps/bridge` (`open-space-bridge/embedded`) : aucune logique métier n'est dupliquée. Il n'écoute
+toujours que sur `ws://127.0.0.1:4317`. L'empaquetage, la signature et les mises à jour (#81) et
+l'appairage sans code (#80) ne sont pas encore là.
+
+```bash
+pnpm --filter desktop dev   # compile, puis ouvre l'application (l'app web : pnpm --filter @open-space/web dev)
+```
+
+Le menu de l'icône affiche l'état (relié / en attente / erreur / authentification Claude refusée) et le
+code d'appairage à saisir dans l'app web (faute de terminal pour le lire), et propose : « Ouvrir
+Open Space », « Racine des espaces de travail… » (dossier Documents par défaut ; le bridge redémarre
+avec la nouvelle), « Démarrer à l'ouverture de session » (macOS et Windows), « Afficher les
+journaux » et « Quitter ». « Quitter » arrête proprement les sessions d'agents (comme Ctrl+C, arrêt
+forcé après 8 s). Fermer une fenêtre ne quitte jamais ; une seconde ouverture réaffiche la première.
+Si la session Claude expire, une entrée « Se reconnecter à Claude… » ouvre un terminal qui exécute
+`claude /login` avec le binaire livré avec le SDK.
+
+| Variable                 | Rôle                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `OPEN_SPACE_WEB_URL`     | App web ouverte par « Ouvrir Open Space » (défaut `http://localhost:3000`)            |
+| `OPEN_SPACE_*` du bridge | Transmises au bridge (port, origins autorisées…), sauf la racine : réglée par le menu |
+
+L'origine de `OPEN_SPACE_WEB_URL` est ajoutée aux origins autorisées du bridge. Les réglages sont
+dans le dossier de données de l'application (`settings.json`), les journaux dans son dossier des
+journaux (`open-space.log`). `pnpm dev` (racine) ne lance pas l'app de bureau : elle démarrerait un
+second bridge sur le même port.
 
 ## Base de données (Organisation)
 
@@ -208,13 +241,14 @@ vrai Postgres : `TEST_DATABASE_URL=postgres://<utilisateur>@127.0.0.1:5432/open_
 
 ## Scripts
 
-| Commande         | Description                               |
-| ---------------- | ----------------------------------------- |
-| `pnpm dev`       | Lance l'app web et le bridge en parallèle |
-| `pnpm build`     | Build de production de tous les packages  |
-| `pnpm lint`      | ESLint sur tout le monorepo               |
-| `pnpm typecheck` | Vérification TypeScript                   |
-| `pnpm format`    | Formate le code avec Prettier             |
+| Commande                    | Description                                 |
+| --------------------------- | ------------------------------------------- |
+| `pnpm dev`                  | Lance l'app web et le bridge en parallèle   |
+| `pnpm --filter desktop dev` | Compile et ouvre l'app de bureau (Electron) |
+| `pnpm build`                | Build de production de tous les packages    |
+| `pnpm lint`                 | ESLint sur tout le monorepo                 |
+| `pnpm typecheck`            | Vérification TypeScript                     |
+| `pnpm format`               | Formate le code avec Prettier               |
 
 > Usage personnel : vérifiez les conditions d'utilisation d'Anthropic avant toute distribution
 > d'un produit utilisant un abonnement Claude.

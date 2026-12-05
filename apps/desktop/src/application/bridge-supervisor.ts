@@ -1,0 +1,168 @@
+import type { BridgeHostMessage } from "./ports/bridge-host-message";
+import { effectiveWorkspaceRoot } from "../domain/shell-settings";
+import {
+  bridgeFailed,
+  bridgeListening,
+  bridgeStarting,
+  bridgeStopped,
+  bridgeStopping,
+  claudeSessionExpired,
+  linkedPagesChanged,
+  pairingCodeIssued,
+  pairingLocked,
+} from "../domain/shell-state";
+import { errorMessage } from "./error-message";
+import type { BridgeProcess } from "./ports/bridge-process";
+import type { Logger } from "./ports/logger";
+import type { Scheduler } from "./ports/scheduler";
+import type { ShellStore } from "./shell-store";
+
+/** Seule adresse acceptée : le bridge ne doit jamais être exposé sur le réseau. */
+const LOOPBACK = "127.0.0.1";
+
+/** Attente maximale de la sortie du processus après un arrêt forcé. */
+const KILL_GRACE_MS = 2_000;
+
+export interface BridgeSupervisorDeps {
+  bridge: BridgeProcess;
+  store: ShellStore;
+  scheduler: Scheduler;
+  logger: Logger;
+  /** URL de l'app web : son origine est ajoutée aux origins autorisées du bridge. */
+  webUrl: string;
+  /** Dossier Documents de l'utilisateur (racine par défaut). */
+  documentsDir: string;
+  /** Délai maximal de l'arrêt propre avant l'arrêt forcé. */
+  stopTimeoutMs: number;
+}
+
+/**
+ * Cycle de vie du bridge hébergé : démarrer, arrêter proprement (comme Ctrl+C, avec délai maximal
+ * puis arrêt forcé), redémarrer, et refléter les messages de l'hôte dans l'état de la coque.
+ */
+export class BridgeSupervisor {
+  private readonly exitWaiters: Array<() => void> = [];
+
+  constructor(private readonly deps: BridgeSupervisorDeps) {
+    deps.bridge.onMessage((message) => this.handleMessage(message));
+    deps.bridge.onExit((code) => this.handleExit(code));
+  }
+
+  start(): void {
+    const { bridge, store, webUrl, documentsDir, logger } = this.deps;
+    if (bridge.isRunning()) return;
+    store.update(bridgeStarting);
+    try {
+      bridge.launch({
+        workspaceRoot: effectiveWorkspaceRoot(store.getSettings(), documentsDir),
+        allowedOrigins: [new URL(webUrl).origin],
+      });
+    } catch (error) {
+      logger.error("Le bridge n'a pas pu être lancé :", error);
+      store.update((state) => bridgeFailed(state, errorMessage(error)));
+    }
+  }
+
+  async stop(): Promise<void> {
+    const { bridge, store, scheduler, logger, stopTimeoutMs } = this.deps;
+    if (!bridge.isRunning()) {
+      // Une panne déjà signalée reste visible.
+      if (store.getState().phase !== "failed") store.update(bridgeStopped);
+      return;
+    }
+    store.update(bridgeStopping);
+    const exited = new Promise<"exited">((resolve) =>
+      this.exitWaiters.push(() => resolve("exited")),
+    );
+    bridge.requestStop();
+    let cancel = () => {};
+    const timeout = new Promise<"timeout">((resolve) => {
+      cancel = scheduler.schedule(stopTimeoutMs, () => resolve("timeout"));
+    });
+    const outcome = await Promise.race([exited, timeout]);
+    cancel();
+    if (outcome === "timeout") {
+      logger.error(`Arrêt propre trop long (${stopTimeoutMs} ms) : arrêt forcé du bridge.`);
+      await this.kill();
+      store.update(bridgeStopped);
+    }
+  }
+
+  /**
+   * Arrêt forcé, puis attente de la sortie réelle du processus (asynchrone) : sans elle, un
+   * redémarrage verrait encore l'ancien processus et ne relancerait rien. Garde-fou : un processus
+   * qui ne sort jamais ne bloque pas l'arrêt.
+   */
+  private async kill(): Promise<void> {
+    const { bridge, scheduler } = this.deps;
+    const exited = new Promise<void>((resolve) => this.exitWaiters.push(resolve));
+    bridge.kill();
+    let cancel = () => {};
+    const guard = new Promise<void>((resolve) => {
+      cancel = scheduler.schedule(KILL_GRACE_MS, resolve);
+    });
+    await Promise.race([exited, guard]);
+    cancel();
+  }
+
+  async restart(): Promise<void> {
+    await this.stop();
+    this.start();
+  }
+
+  private handleMessage(message: BridgeHostMessage): void {
+    const { store, logger, bridge } = this.deps;
+    switch (message.type) {
+      case "listening":
+        if (message.host !== LOOPBACK) {
+          // Défense en profondeur : jamais un bridge joignable depuis le réseau.
+          const reason = `Le bridge écoute sur ${message.host} au lieu de ${LOOPBACK} : arrêt.`;
+          logger.error(reason);
+          store.update((state) => bridgeFailed(state, reason));
+          bridge.kill();
+          return;
+        }
+        store.update((state) => bridgeListening(state, message.port));
+        return;
+      case "failed":
+        store.update((state) => bridgeFailed(state, message.message));
+        return;
+      case "pairing-code":
+        store.update((state) =>
+          pairingCodeIssued(state, { code: message.code, expiresAt: message.expiresAt }),
+        );
+        return;
+      case "pairing-locked":
+        store.update((state) => pairingLocked(state, message.until));
+        return;
+      case "linked-pages":
+        store.update((state) => linkedPagesChanged(state, message.count));
+        return;
+      case "claude-session-expired":
+        store.update(claudeSessionExpired);
+        return;
+      case "log":
+        if (message.level === "error") logger.error(message.line);
+        else logger.info(message.line);
+        return;
+      case "stopped":
+        // La fin du processus (et non ce message) fait foi pour l'état.
+        return;
+    }
+  }
+
+  private handleExit(code: number | null): void {
+    const { store } = this.deps;
+    for (const waiter of this.exitWaiters.splice(0)) waiter();
+    const { phase } = store.getState();
+    if (phase === "stopping") store.update(bridgeStopped);
+    else if (phase === "starting" || phase === "listening") {
+      store.update((state) =>
+        bridgeFailed(
+          state,
+          `Le bridge s'est arrêté de façon inattendue (${code === null ? "signal" : `code ${code}`})`,
+        ),
+      );
+    }
+  }
+}

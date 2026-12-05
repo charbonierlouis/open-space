@@ -111,6 +111,10 @@ export interface ComposeBridgeOptions {
    * y substituent un double : jamais une vraie fenêtre.
    */
   revealer?: FileRevealer;
+  /** Session Claude expirée (authentification refusée par le SDK) : la coque propose de se reconnecter. */
+  onAuthenticationExpired?: () => void;
+  /** Nombre de pages reliées (connexions authentifiées), à chaque changement. */
+  onLinkedConnectionsChange?: (count: number) => void;
   /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
   onListening?: (server: BridgeServer) => void;
 }
@@ -195,7 +199,11 @@ export async function composeBridge(
     tools,
     browser: { driver: browserAdapters.driver, audience },
     logger,
-    launcher: new ClaudeAgentSessionLauncher(options.queryFn),
+    launcher: new ClaudeAgentSessionLauncher(options.queryFn, {
+      ...(options.onAuthenticationExpired
+        ? { onAuthenticationFailed: options.onAuthenticationExpired }
+        : {}),
+    }),
     fs,
     clock,
     scheduler,
@@ -238,6 +246,9 @@ export async function composeBridge(
     logger,
     scheduler,
     clock,
+    ...(options.onLinkedConnectionsChange
+      ? { linkedConnectionsChanged: options.onLinkedConnectionsChange }
+      : {}),
     connectionClosed: (connectionId) => {
       audience.release(connectionId);
       // Lecture et ouverture de livrable en cours : abandonnées avec la connexion.

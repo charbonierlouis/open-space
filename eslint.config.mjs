@@ -80,6 +80,13 @@ const BRIDGE_SRC = escape(
     .split(path.sep)
     .join("/"),
 );
+/** Racine des sources de la coque de bureau, même format que `BRIDGE_SRC`. */
+const DESKTOP_SRC = escape(
+  path
+    .join(import.meta.dirname, "apps/desktop/src")
+    .split(path.sep)
+    .join("/"),
+);
 /** Racine des sources de `packages/shared`, même format que `BRIDGE_SRC`. */
 const SHARED_SRC = escape(
   path
@@ -215,6 +222,109 @@ export default tseslint.config(
   // Tests de cas d'usage : doubles de ports, jamais de vi.mock de module.
   {
     files: ["apps/bridge/src/application/**/*.test.ts"],
+    rules: { "no-restricted-properties": ["error", ...EFFECT_PROPERTIES, NO_VI_MOCK] },
+  },
+  // Coque de bureau (apps/desktop, #79) — domaine : pur, sans Electron, sans Node, sans bibliothèque.
+  {
+    files: ["apps/desktop/src/domain/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            P.nodeAll,
+            P.upperFromDomain,
+            pattern(
+              "^electron(?:/.*)?$",
+              "Electron est un détail d'infrastructure : passer par un port (TrayView, BridgeProcess…).",
+            ),
+          ],
+        },
+      ],
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "desktop/domain",
+          relativeTargets: [layerTarget(DESKTOP_SRC, "domain")],
+          packages: [VITEST],
+        },
+      ],
+      "no-restricted-globals": ["error", ...DOMAIN_RESTRICTED_GLOBALS],
+      "no-restricted-properties": ["error", ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
+    },
+  },
+  // Coque de bureau — application : cas d'usage et ports, jamais d'adapter.
+  {
+    files: ["apps/desktop/src/application/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            P.nodeAll,
+            P.upperFromApplication,
+            pattern(
+              "^electron(?:/.*)?$",
+              "Electron est un détail d'infrastructure : passer par un port (TrayView, BridgeProcess…).",
+            ),
+          ],
+        },
+      ],
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "desktop/application",
+          relativeTargets: [
+            layerTarget(DESKTOP_SRC, "domain"),
+            layerTarget(DESKTOP_SRC, "application"),
+          ],
+          packages: [VITEST],
+        },
+      ],
+      "no-restricted-globals": ["error", ...EFFECT_GLOBALS],
+      "no-restricted-properties": ["error", ...EFFECT_PROPERTIES],
+      "no-restricted-syntax": ["error", ...EFFECT_SYNTAX],
+    },
+  },
+  // Tests de domain et d'application de la coque : doubles de `src/testing/**` permis.
+  {
+    files: ["apps/desktop/src/domain/**/*.test.ts", "apps/desktop/src/application/**/*.test.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "desktop (tests)",
+          relativeTargets: [
+            layerTarget(DESKTOP_SRC, "domain"),
+            layerTarget(DESKTOP_SRC, "application"),
+            layerTarget(DESKTOP_SRC, "testing"),
+          ],
+          packages: [VITEST],
+        },
+      ],
+    },
+  },
+  // Doubles en mémoire de la coque : limités au domaine et à l'application.
+  {
+    files: ["apps/desktop/src/testing/**/*.ts"],
+    rules: {
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "desktop/testing (doubles en mémoire)",
+          relativeTargets: [
+            layerTarget(DESKTOP_SRC, "domain"),
+            layerTarget(DESKTOP_SRC, "application"),
+            layerTarget(DESKTOP_SRC, "testing"),
+          ],
+          packages: [VITEST],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/desktop/src/application/**/*.test.ts"],
     rules: { "no-restricted-properties": ["error", ...EFFECT_PROPERTIES, NO_VI_MOCK] },
   },
   // Shared kernel : uniquement des types et des constantes, aucune dépendance (même pas Node).

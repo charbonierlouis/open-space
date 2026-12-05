@@ -45,16 +45,23 @@ const DEFAULT_STATUS_WATCH = { retryDelayMs: 1_000, maxAttempts: 10 };
 export interface LauncherOptions {
   /** Délai entre deux interrogations des statuts MCP (ms) ; réglable pour les tests. */
   statusRetryDelayMs?: number;
+  /**
+   * Appelée quand le SDK signale une authentification échouée (session Claude expirée) : la coque
+   * de bureau (#79) propose alors de se reconnecter.
+   */
+  onAuthenticationFailed?: () => void;
 }
 
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
 export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   private readonly statusWatch: Omit<McpStatusWatchOptions, "isClosed">;
+  private readonly onAuthenticationFailed: (() => void) | undefined;
 
   constructor(
     private readonly queryFn: QueryFn = (params) => query(params),
     options: LauncherOptions = {},
   ) {
+    this.onAuthenticationFailed = options.onAuthenticationFailed;
     this.statusWatch = {
       ...DEFAULT_STATUS_WATCH,
       ...(options.statusRetryDelayMs === undefined
@@ -89,13 +96,18 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     const toolIds = new Set(
       request.tools.filter((tool) => tool.kind !== "plugin").map((tool) => tool.id),
     );
-    return stream(q, removeListener, (isClosed) => {
-      if (toolIds.size === 0) return;
-      void watchMcpStatus(q, toolIds, (states) => callbacks.reportMcpServers(states), {
-        ...this.statusWatch,
-        isClosed,
-      });
-    });
+    return stream(
+      q,
+      removeListener,
+      (isClosed) => {
+        if (toolIds.size === 0) return;
+        void watchMcpStatus(q, toolIds, (states) => callbacks.reportMcpServers(states), {
+          ...this.statusWatch,
+          isClosed,
+        });
+      },
+      this.onAuthenticationFailed,
+    );
   }
 
   private buildOptions(
@@ -237,12 +249,16 @@ async function* stream(
   q: Query,
   cleanup: () => void,
   onInit: (isClosed: () => boolean) => void,
+  onAuthenticationFailed?: () => void,
 ): AsyncGenerator<SessionMessage> {
   let closed = false;
   try {
     for await (const message of q) {
       // Les serveurs MCP sont lancés par le moteur : leur état est lisible une fois la session initialisée.
       if (message.type === "system" && message.subtype === "init") onInit(() => closed);
+      if (message.type === "assistant" && message.error === "authentication_failed") {
+        onAuthenticationFailed?.();
+      }
       yield* mapSdkMessage(message);
     }
   } catch (err) {

@@ -28,6 +28,11 @@ export interface PlaywrightBrowserInstallerOptions {
   /** Script d'installation de `playwright-core` (résolu depuis les dépendances par défaut). */
   cliPath?: string;
   env?: NodeJS.ProcessEnv;
+  /**
+   * Le « Node » est un binaire Electron (processus utilitaire) : `ELECTRON_RUN_AS_NODE=1` le fait
+   * se comporter comme Node au lieu de relancer l'application. Défaut : Electron détecté.
+   */
+  runAsNode?: boolean;
 }
 
 /** Au plus quinze minutes pour télécharger (connexion lente), puis abandon. */
@@ -62,7 +67,13 @@ export class PlaywrightBrowserInstaller implements BrowserInstaller {
         nodePath,
         [cliPath, "install", "--no-shell", "chromium"],
         {
-          env: { ...(this.options.env ?? process.env), PLAYWRIGHT_BROWSERS_PATH: this.directory },
+          env: {
+            ...(this.options.env ?? process.env),
+            PLAYWRIGHT_BROWSERS_PATH: this.directory,
+            ...((this.options.runAsNode ?? Boolean(process.versions.electron))
+              ? { ELECTRON_RUN_AS_NODE: "1" }
+              : {}),
+          },
           signal,
           timeout: INSTALL_TIMEOUT_MS,
           windowsHide: true,
