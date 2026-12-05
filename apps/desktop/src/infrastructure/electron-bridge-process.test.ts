@@ -189,4 +189,48 @@ describe("ElectronBridgeProcess", () => {
     expect(logger.infos).toEqual(["[bridge] une ligne", "[bridge] une autre"]);
     expect(logger.errors).toEqual(["[bridge] une erreur"]);
   });
+
+  describe("demande d'accord local invalide (#156)", () => {
+    const SECRET = "SUPER-SECRET-VALUE-123";
+    const invalid = {
+      type: "consent-request",
+      requestId: 5,
+      prompt: { title: "x".repeat(10_000), lines: [SECRET], warnings: [], collects: "none" },
+    };
+
+    it("répond aussitôt par un refus (l'hôte n'attend pas 120 s) et n'en consigne pas le contenu", () => {
+      const { process, child, logger, messages } = setup();
+      process.launch(config);
+      child.send(invalid);
+      expect(messages).toEqual([]);
+      expect(child.posted).toEqual([
+        { type: "consent-response", requestId: 5, decision: { approved: false } },
+      ]);
+      expect(JSON.stringify(logger.errors)).not.toContain(SECRET);
+    });
+
+    it.each([
+      ["sans requestId", { type: "consent-request", prompt: {} }],
+      ["requestId négatif", { type: "consent-request", requestId: -1 }],
+      ["requestId fractionnaire", { type: "consent-request", requestId: 1.5 }],
+      ["autre type invalide", { type: "link-code", requestId: 1 }],
+    ])("ne répond rien quand l'identifiant n'est pas lisible (%s)", (_n, raw) => {
+      const { process, child } = setup();
+      process.launch(config);
+      child.send(raw);
+      expect(child.posted).toEqual([]);
+    });
+
+    it("une demande valide n'est pas refusée par l'adapter", () => {
+      const { process, child, messages } = setup();
+      process.launch(config);
+      child.send({
+        type: "consent-request",
+        requestId: 1,
+        prompt: { title: "t", lines: [], warnings: [], collects: "none" },
+      });
+      expect(messages).toHaveLength(1);
+      expect(child.posted).toEqual([]);
+    });
+  });
 });

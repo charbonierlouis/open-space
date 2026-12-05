@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeHostMessage } from "../../application/ports/bridge-host-message";
-import { DEFAULT_CONSENT_TIMEOUT_MS, ShellLocalConsent } from "./shell-local-consent";
+import {
+  consentTimeoutFrom,
+  DEFAULT_CONSENT_TIMEOUT_MS,
+  ShellLocalConsent,
+} from "./shell-local-consent";
 
 const SECRET = "SUPER-SECRET-VALUE-123";
 const prompt = (collects: "none" | "environment" | "access_key" = "access_key") => ({
@@ -154,5 +158,22 @@ describe("ShellLocalConsent (accord local relayé à la coque)", () => {
     consent.handleResponse(0, { approved: true, credential: HEADERS });
     await pending;
     expect(JSON.stringify(sent)).not.toContain(SECRET);
+  });
+});
+
+describe("consentTimeoutFrom (réglage de test du délai)", () => {
+  it.each([["999999"], ["0"], ["-5"], ["abc"], ["1.5"], [""], [undefined]])(
+    "%j : délai par défaut (120 s)",
+    (raw) => {
+      expect(consentTimeoutFrom(raw)).toBe(120_000);
+    },
+  );
+
+  it.each([
+    ["300", 300],
+    ["120000", 120_000],
+    ["1", 1],
+  ])("%j : %i ms", (raw, expected) => {
+    expect(consentTimeoutFrom(raw)).toBe(expected);
   });
 });

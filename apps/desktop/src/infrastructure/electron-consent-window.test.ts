@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ConsentAnswer, ConsentPrompt } from "../application/ports/consent-presenter";
 import { CONSENT_CHANNELS } from "./consent-channels";
 import {
+  CLICK_GUARD_MS,
   CONSENT_CSP,
   ElectronConsentWindow,
   type ConsentWindowLike,
@@ -32,9 +33,11 @@ class FakeWebContents {
   permissionHandler:
     | ((webContents: unknown, permission: string, callback: (granted: boolean) => void) => void)
     | undefined;
+  permissionCheck: (() => boolean) | undefined;
   readonly session = {
     setPermissionRequestHandler: (handler: NonNullable<FakeWebContents["permissionHandler"]>) =>
       void (this.permissionHandler = handler),
+    setPermissionCheckHandler: (handler: () => boolean) => void (this.permissionCheck = handler),
   };
   on(event: string, listener: (...args: never[]) => void): void {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
@@ -56,13 +59,17 @@ class FakeWindow implements ConsentWindowLike {
   destroyed = false;
   private readonly once_ = new Map<string, () => void>();
   private readonly on_ = new Map<string, () => void>();
+  /** L'utilisateur donne le focus à la fenêtre. */
+  focusGained(): void {
+    this.on_.get("focus")?.();
+  }
   async loadFile(file: string): Promise<void> {
     this.loaded.push(file);
   }
   once(event: "ready-to-show", listener: () => void): void {
     this.once_.set(event, listener);
   }
-  on(event: "closed", listener: () => void): void {
+  on(event: "closed" | "focus", listener: () => void): void {
     this.on_.set(event, listener);
   }
   show(): void {
@@ -120,7 +127,9 @@ function setup() {
   const created: ConsentWindowOptions[] = [];
   const ipc = new FakeIpc();
   let activations = 0;
+  let clock = 1_000;
   const consent = new ElectronConsentWindow({
+    now: () => clock,
     createWindow: (options) => {
       created.push(options);
       const window = new FakeWindow();
@@ -132,12 +141,22 @@ function setup() {
     preloadPath: "/app/dist/consent-preload.cjs",
     activate: () => void (activations += 1),
   });
-  const open = (prompt: ConsentPrompt, signal = new AbortController().signal) => {
+  /** `shown: false` : la fenêtre n'est pas encore affichée (pas de « ready-to-show »). */
+  const open = (
+    prompt: ConsentPrompt,
+    signal = new AbortController().signal,
+    { shown = true } = {},
+  ) => {
     const result = consent.present(prompt, signal);
     const window = windows.at(-1)!;
+    if (shown) {
+      window.ready();
+      clock += CLICK_GUARD_MS;
+    }
     return { result, window, sender: window.webContents };
   };
-  return { consent, windows, created, ipc, activations: () => activations, open };
+  const advance = (ms: number) => void (clock += ms);
+  return { consent, windows, created, ipc, activations: () => activations, open, advance };
 }
 
 const submit = (ipc: FakeIpc, sender: unknown, input: unknown) =>
@@ -176,7 +195,7 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
 
   it("charge la page locale, puis l'affiche au premier plan quand elle est prête", async () => {
     const { open, activations } = setup();
-    const { window } = open(keyPrompt);
+    const { window } = open(keyPrompt, undefined, { shown: false });
     expect(activations()).toBe(1);
     await Promise.resolve();
     expect(window.loaded).toEqual(["/app/assets/consent/consent.html"]);
@@ -229,6 +248,61 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
     void result.then(() => (settled = true));
     await Promise.resolve();
     expect(settled).toBe(false);
+  });
+
+  describe("clics anticipés (comme les 300 ms ignorées du terminal)", () => {
+    const click = (ipc: FakeIpc, sender: unknown) =>
+      submit(ipc, sender, { header: "", key: SECRET });
+
+    it("rejette « Autoriser » reçu avant l'affichage de la fenêtre", async () => {
+      const { open, ipc } = setup();
+      const { sender } = open(keyPrompt, undefined, { shown: false });
+      expect(click(ipc, sender)).toMatchObject({ ok: false });
+    });
+
+    it("rejette « Autoriser » reçu moins de 700 ms après l'affichage, sans compter une saisie invalide", async () => {
+      const { open, ipc, windows, advance } = setup();
+      const { result, sender } = open(keyPrompt, undefined, { shown: false });
+      windows[0]!.ready();
+      advance(CLICK_GUARD_MS - 1);
+      for (let i = 0; i < 5; i += 1) expect(click(ipc, sender)).toMatchObject({ ok: false });
+      advance(1);
+      expect(click(ipc, sender)).toEqual({ ok: true });
+      await expect(result).resolves.toMatchObject({ approved: true });
+    });
+
+    it("rejette « Autoriser » moins de 700 ms après chaque retour du focus", () => {
+      const { open, ipc, windows, advance } = setup();
+      const { sender } = open(keyPrompt);
+      windows[0]!.focusGained();
+      advance(CLICK_GUARD_MS - 1);
+      expect(click(ipc, sender)).toMatchObject({ ok: false });
+      advance(1);
+      expect(click(ipc, sender)).toEqual({ ok: true });
+    });
+
+    it("« Refuser » n'est jamais retardé", async () => {
+      const { open, ipc } = setup();
+      const { result, sender } = open(keyPrompt, undefined, { shown: false });
+      ipc.send(CONSENT_CHANNELS.cancel, sender);
+      await expect(result).resolves.toEqual({ approved: false });
+    });
+  });
+
+  describe("durcissement complémentaire", () => {
+    it("refuse aussi les vérifications de permission", () => {
+      const { open } = setup();
+      const { sender } = open(keyPrompt);
+      expect(sender.permissionCheck?.()).toBe(false);
+    });
+
+    it("le processus de rendu qui disparaît vaut refus", async () => {
+      const { open } = setup();
+      const { result, window, sender } = open(keyPrompt);
+      sender.emit("render-process-gone");
+      await expect(result).resolves.toEqual({ approved: false });
+      expect(window.destroyed).toBe(true);
+    });
   });
 
   describe("clé d'accès", () => {
@@ -357,6 +431,21 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
       const reply = submit(ipc, sender, { variables: [["1BAD", SECRET]] }) as { message: string };
       expect(reply).toMatchObject({ ok: false });
       expect(reply.message).not.toContain(SECRET);
+    });
+
+    it("deux variables du même nom : message « nom en double », jamais d'écrasement", () => {
+      const { open, ipc } = setup();
+      const { sender, window } = open(envPrompt);
+      const reply = submit(ipc, sender, {
+        variables: [
+          ["TOKEN", "a"],
+          [" TOKEN ", SECRET],
+        ],
+      }) as { ok: boolean; message: string };
+      expect(reply.ok).toBe(false);
+      expect(reply.message).toMatch(/en double/i);
+      expect(reply.message).not.toContain(SECRET);
+      expect(window.destroyed).toBe(false);
     });
 
     it("au plus 10 variables", () => {

@@ -120,4 +120,29 @@ describe("AnswerConsentRequests", () => {
     await flush();
     expect(replies).toEqual([]);
   });
+
+  it("après une annulation, une nouvelle demande est présentée même si l'afficheur ignore le signal", async () => {
+    const shown: ConsentPrompt[] = [];
+    const replies: number[] = [];
+    // Afficheur défaillant : il ne résout jamais et ignore le signal.
+    const useCase = new AnswerConsentRequests(
+      {
+        present: (prompt) => {
+          shown.push(prompt);
+          return new Promise<ConsentAnswer>(() => {});
+        },
+      },
+      (requestId) => void replies.push(requestId),
+      new FakeLogger(),
+    );
+    useCase.request(1, PROMPT);
+    useCase.cancel(1);
+    useCase.request(2, PROMPT);
+    expect(shown).toHaveLength(2);
+    expect(replies).toEqual([]);
+    useCase.cancelAll();
+    useCase.request(3, PROMPT);
+    expect(shown).toHaveLength(3);
+    await flush();
+  });
 });
