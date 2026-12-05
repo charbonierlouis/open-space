@@ -35,8 +35,8 @@ describe("resolveWorkingDirectory", () => {
     }
   });
 
-  it("refuse un fichier, un dossier inexistant et un octet nul", () => {
-    for (const wd of ["fichier.txt", "absent", "projet\0x"]) {
+  it("refuse un fichier et un octet nul", () => {
+    for (const wd of ["fichier.txt", "projet\0x"]) {
       expect(resolveWorkingDirectory(fs, "/ws", wd)).toMatchObject(denied);
     }
   });
@@ -58,9 +58,46 @@ describe("resolveWorkingDirectory : cas limites", () => {
     });
   });
 
-  it("refuse un lien sortant suivi de `.`, un chemin profond inexistant et un octet nul caché", () => {
-    for (const wd of ["lien-sortant/.", "projet/absent/profond", "projet\0/../../dehors"]) {
+  it("refuse un lien sortant suivi de `.` et un octet nul caché", () => {
+    for (const wd of ["lien-sortant/.", "projet\0/../../dehors"]) {
       expect(resolveWorkingDirectory(fs, "/ws", wd)).toMatchObject(denied);
     }
+  });
+});
+
+describe("resolveWorkingDirectory : dossier du projet manquant (#161)", () => {
+  it("crée le dossier manquant sous la racine puis l'accepte (bureau par défaut sur un poste neuf)", () => {
+    expect(resolveWorkingDirectory(fs, "/ws", "open-space")).toEqual({
+      ok: true,
+      path: "/ws/open-space",
+    });
+    expect(fs.isDirectory("/ws/open-space")).toBe(true);
+  });
+
+  it("crée un chemin profond sous un dossier existant ou un lien interne", () => {
+    expect(resolveWorkingDirectory(fs, "/ws", "projet/absent/profond")).toEqual({
+      ok: true,
+      path: "/ws/projet/absent/profond",
+    });
+    expect(resolveWorkingDirectory(fs, "/ws", "lien-interne/neuf")).toEqual({
+      ok: true,
+      path: "/ws/projet/neuf",
+    });
+  });
+
+  it("ne crée rien hors racine : `..`, lien sortant, absolu extérieur, lien pendant, sous un fichier", () => {
+    fs.addLink("/ws/pendant", "/dehors/absent");
+    for (const wd of [
+      "../neuf",
+      "lien-sortant/neuf",
+      "/dehors/neuf",
+      "/ws-evil/neuf",
+      "pendant",
+      "pendant/neuf",
+      "fichier.txt/neuf",
+    ]) {
+      expect(resolveWorkingDirectory(fs, "/ws", wd)).toMatchObject(denied);
+    }
+    expect(fs.created).toEqual([]);
   });
 });

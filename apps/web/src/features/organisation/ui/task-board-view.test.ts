@@ -358,11 +358,11 @@ describe("taskBoardView : motifs d'échec lisibles et « Relancer »", () => {
     );
   });
 
-  it("refus bloquant (dossier introuvable) : « Relancer » proposé", () => {
+  it("refus bloquant (dossier inaccessible, #161) : « Relancer » proposé", () => {
     const c = failed({ kind: "rejected", reason: "invalid_working_directory", message: "x" });
     expect(c.line).toEqual({
       tone: "alert",
-      text: "Dossier du projet introuvable : vérifiez le bureau.",
+      text: "Dossier du projet inaccessible : il doit se trouver dans le dossier de travail de l'ordinateur.",
     });
     expect(c.actions.retry).toBe(true);
   });
