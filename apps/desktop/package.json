@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Coque de bureau d'Open Space (Electron) : fait tourner le bridge sans Node installé, depuis la barre de menus ou la zone de notification.",
+  "productName": "Open Space",
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
