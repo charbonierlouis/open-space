@@ -533,7 +533,7 @@ apps/desktop/src/
 
 **Échanges coque ↔ hôte** (`parentPort`) : messages typés **propres à la coque**
 (`BridgeHostMessage` : `listening`, `failed`, `pairing-code`, `pairing-locked`, `linked-pages`,
-`claude-session-expired`, `log`, `stopped` ; `ShellToHostMessage` : `stop`), validés par zod des deux
+`claude-session-expired`, `log`, `stopped`, puis `link-code`, `link-code-refused`, `consent-request`, `consent-cancel` ; `ShellToHostMessage` : `stop`, `issue-link-code`, `consent-response`), validés par zod des deux
 côtés. Ce n'est **pas** le protocole web ↔ bridge (`packages/shared/src/contracts/protocol.ts`,
 `PROTOCOL_VERSION` : inchangés). Le code d'appairage va de l'hôte à la coque (le menu l'affiche, faute
 de terminal), jamais dans le journal.
@@ -573,6 +573,51 @@ inconnu est ignoré ; « indisponible » hors écoute, sur refus, au délai ou �
 Nouveau port `Notifier` (`notify(title, body)`, adapter `ElectronNotifier`, sans effet si
 `Notification.isSupported()` est faux) ; nouveau réglage `welcomeShown` (relu de façon sûre : seul
 `true` compte). `DesktopLifecycle` joue l'accueil du premier lancement.
+
+**Accord local dans la coque (#156)** : sans terminal, l'accord de #117 (`LocalConsent`) était
+toujours refusé. `startEmbeddedBridge` le reçoit par `tools.consent` (option déjà présente dans
+`ComposeBridgeOptions`, caractérisée par un test) ; la CLI garde `TerminalLocalConsent`. Le point
+d'entrée `open-space-bridge/consent` (`src/consent.ts`) n'exporte que les types du port et les règles de
+validation des identifiants (`headerCredential`, `environmentCredential`, `MAX_ENVIRONMENT_VARIABLES`,
+désormais dans le domaine) : la coque l'importe sans embarquer la racine de composition.
+
+- **Hôte** (`interface/host/shell-local-consent.ts`) : `LocalConsent` interactif qui relaie la demande à
+  la coque. Messages internes (zod strict des deux côtés, `host-messages.ts`) : hôte → coque
+  `consent-request { requestId, prompt }` et `consent-cancel { requestId }` ; coque → hôte
+  `consent-response { requestId, decision }`. Bornes : titre 500, 200 lignes de 4 000, 20 avertissements
+  de 1 000, question 500 ; identifiant validé avec les règles de `credential.ts` (nom d'en-tête, nom de
+  variable, caractères de contrôle), 1 à 10 entrées, valeurs de 16 384 caractères au plus. Délai de
+  120 s (comme le terminal) : refus `reason: "timeout"` et `consent-cancel` envoyé ; `signal` (arrêt du
+  bridge) : refus et `consent-cancel`. **Une seule demande à la fois** : le bridge les sérialise déjà
+  (`LinkTool`) ; un appel concurrent est **refusé aussitôt, sans rien envoyer** (pas de file : jamais des
+  boîtes empilées). Réponse au `requestId` inconnu ou périmé ignorée ; saisie qui ne correspond pas à
+  `collects` (clé pour une demande sans saisie, variables pour un connecteur distant…) refusée.
+  `OPEN_SPACE_CONSENT_TIMEOUT_MS` raccourcit le délai (tests d'intégration ; jamais au-delà de 120 s).
+- **Coque** : port `ConsentPresenter` (`present(prompt, signal)`), cas d'usage `AnswerConsentRequests`
+  (une demande à la fois côté coque aussi, refus par défaut, annulation sans réponse, échec d'affichage
+  consigné sans détail), relayé par `BridgeSupervisor` (`consent-request`, `consent-cancel`, fin de
+  l'hôte) ; `BridgeProcess.answerConsent`. Adapter `ElectronConsentWindow`.
+- **Pourquoi une fenêtre et pas `dialog.showMessageBox`** : une boîte native ne permet aucune saisie
+  (clé, variables) et ne peut pas être fermée par programme. Essai réel sous xvfb : une boîte attachée à
+  une fenêtre parente invisible détruite à l'expiration **restait affichée** sous Linux alors que la
+  demande était déjà refusée. La même petite fenêtre dédiée sert donc à tous les accords (sans saisie,
+  clé d'accès, variables).
+- **Sécurité de la fenêtre** : `sandbox`, `contextIsolation`, pas de `nodeIntegration`, sécurité web par
+  défaut, `devTools` et `webviewTag` coupés, session éphémère (`partition` sans `persist:`),
+  préchargement minimal (`consent-preload.cjs`, CommonJS, via `contextBridge` : `load`, `submit`,
+  `cancel` seulement, canaux fixes), page locale `assets/consent/consent.html` à CSP
+  `default-src 'none'; script-src 'self'; style-src 'self'`, navigation, `will-attach-webview`, nouvelles
+  fenêtres et permissions refusées, IPC acceptée de cette seule fenêtre. Texte de la demande inséré
+  avec `textContent`. « Refuser » : bouton par défaut ; Échap, fermeture, délai, annulation = refus ;
+  trois saisies invalides abandonnent. Les saisies sont revalidées dans le processus principal avec les
+  règles du domaine (messages jamais la saisie). Le secret ne passe que par `submit` puis
+  `parentPort` ; jamais journalisé (ni coque, ni hôte, ni message invalide).
+- **Build** : deux configurations tsup (`main.js` + `bridge-host.js` en ESM, `consent-preload.cjs` en
+  CommonJS) ; `pnpm build` vide `dist` avant. Les fichiers `assets/consent/` sont lus depuis `assets/`
+  (l'empaquetage #81 devra les embarquer comme les icônes).
+- **Vérifié** sous xvfb (Electron réel, page reliée par code de lien) : fenêtre de clé, refus, expiration
+  (fenêtre fermée), accord avec clé (outil relié), bac à sable (pas de `require` ni `process` dans la page).
+  Non vérifié : macOS et Windows.
 
 **Hors périmètre** : empaquetage, signature, mises à jour (#81).
 

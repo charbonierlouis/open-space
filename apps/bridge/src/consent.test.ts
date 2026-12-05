@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  environmentCredential,
-  headerCredential,
-  MAX_ENVIRONMENT_VARIABLES,
-} from "./consent";
+import { environmentCredential, headerCredential, MAX_ENVIRONMENT_VARIABLES } from "./consent";
 
 describe("point d'entrée « consent » (coque de bureau, #156)", () => {
   it("expose les règles de validation des identifiants du domaine", () => {
