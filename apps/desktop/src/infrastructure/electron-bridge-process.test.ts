@@ -28,6 +28,13 @@ class FakeUtilityProcess implements UtilityProcessLike {
   onExit(listener: (code: number) => void): void {
     this.exitListener = listener;
   }
+  onError(listener: (detail: string) => void): void {
+    this.errorListener = listener;
+  }
+  private errorListener: (detail: string) => void = () => {};
+  fail(detail: string) {
+    this.errorListener(detail);
+  }
   onStdout(listener: (chunk: string) => void): void {
     this.stdoutListener = listener;
   }
@@ -141,6 +148,15 @@ describe("ElectronBridgeProcess", () => {
     process.kill();
     expect(child.posted).toEqual([]);
     expect(child.kills).toBe(0);
+  });
+
+  it("consigne une erreur fatale du processus, sans changer l'état (la sortie le fera)", () => {
+    const { process, child, logger, exits } = setup();
+    process.launch(config);
+    child.fail("FatalError : OOM");
+    expect(logger.errors.join()).toContain("FatalError : OOM");
+    expect(process.isRunning()).toBe(true);
+    expect(exits).toEqual([]);
   });
 
   it("consigne la sortie standard et la sortie d'erreur de l'hôte", () => {
