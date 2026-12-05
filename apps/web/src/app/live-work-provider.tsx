@@ -52,7 +52,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
  *  - `answerPermission` / `interrupt` : renvoient `false` si l'ordinateur n'est pas relié ;
  *  - `projectCatalogue` : les projets de l'ordinateur (formulaire « Construire une pièce ») ;
  *  - `toolLinks` : la liaison des outils à l'ordinateur (#117) : états connus, demande de liaison
- *    (jamais un accord : il se donne dans le terminal du bridge) et vérification d'état ;
+ *    (jamais un accord : il se donne sur l'ordinateur) et vérification d'état ;
  *  - `requestDispatch()` : à appeler après un changement local des tâches (création, affectation…) ;
  *  - `ceo` : la répartition par le CEO (#88) : décisions en cours (par tâche) et leurs actions ;
  *  - `linked` : l'ordinateur est relié (sinon les tâches en cours sont à signaler « ordinateur

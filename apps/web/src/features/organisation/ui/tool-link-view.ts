@@ -37,7 +37,7 @@ const PRESENTATION: Readonly<Record<ToolLinkStatus, StatusPresentation>> = {
   linked: { label: "Relié", tone: "ok", canLink: false },
   unlinked: { label: "À relier", tone: "warning", canLink: true },
   awaiting_local_approval: {
-    label: "Confirmez dans le terminal du bridge",
+    label: "Confirmez la demande sur votre ordinateur",
     tone: "warning",
     canLink: false,
   },
