@@ -49,7 +49,10 @@ export interface BridgeSupervisorDeps {
  */
 export class BridgeSupervisor {
   private readonly exitWaiters: Array<() => void> = [];
-  private readonly linkCodeRequests = new Map<number, (outcome: LinkCodeOutcome) => void>();
+  private readonly linkCodeRequests = new Map<
+    number,
+    (issued: { code: string; expiresAt: number } | null) => void
+  >();
   private nextRequestId = 0;
 
   constructor(private readonly deps: BridgeSupervisorDeps) {
@@ -91,8 +94,8 @@ export class BridgeSupervisor {
         cancel();
         resolve(outcome);
       };
-      this.linkCodeRequests.set(requestId, (outcome) =>
-        settle(outcome.kind === "issued" ? { ...outcome, port } : outcome),
+      this.linkCodeRequests.set(requestId, (issued) =>
+        settle(issued ? { kind: "issued", ...issued, port } : { kind: "unavailable" }),
       );
       cancel = scheduler.schedule(LINK_CODE_TIMEOUT_MS, () => settle({ kind: "unavailable" }));
       bridge.requestLinkCode(requestId);
@@ -183,14 +186,12 @@ export class BridgeSupervisor {
         return;
       case "link-code":
         this.linkCodeRequests.get(message.requestId)?.({
-          kind: "issued",
           code: message.code,
           expiresAt: message.expiresAt,
-          port: 0,
         });
         return;
       case "link-code-refused":
-        this.linkCodeRequests.get(message.requestId)?.({ kind: "unavailable" });
+        this.linkCodeRequests.get(message.requestId)?.(null);
         return;
       case "stopped":
         // La fin du processus (et non ce message) fait foi pour l'état.
@@ -202,7 +203,7 @@ export class BridgeSupervisor {
     const { store } = this.deps;
     for (const waiter of this.exitWaiters.splice(0)) waiter();
     // Plus personne pour répondre : les demandes de code de lien en attente se replient.
-    for (const answer of [...this.linkCodeRequests.values()]) answer({ kind: "unavailable" });
+    for (const answer of [...this.linkCodeRequests.values()]) answer(null);
     const { phase } = store.getState();
     if (phase === "stopping") store.update(bridgeStopped);
     else if (phase === "starting" || phase === "listening") {

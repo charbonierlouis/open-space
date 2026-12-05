@@ -94,7 +94,13 @@ async function main(): Promise<void> {
   });
   const quit = new QuitShell(supervisor, new ElectronAppQuitter(app), logger);
   const opener = new ElectronSystemOpener(shell, logFile);
-  const openOpenSpace = new OpenOpenSpace(opener, webUrl, logger, supervisor);
+  const openOpenSpace = new OpenOpenSpace(
+    opener,
+    webUrl,
+    logger,
+    supervisor,
+    new SystemScheduler(),
+  );
 
   const claudeLogin = new TerminalClaudeLogin({
     platform: process.platform,

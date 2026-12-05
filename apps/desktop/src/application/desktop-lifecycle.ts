@@ -84,7 +84,8 @@ export class DesktopLifecycle {
   private async welcome(): Promise<void> {
     const { store, settings, openOpenSpace, notifier, platform, logger } = this.deps;
     if (!(await this.waitForListening())) return;
-    await openOpenSpace.execute();
+    // Une ouverture déjà faite (clic, seconde instance) ne doit pas donner un second onglet.
+    if (!openOpenSpace.hasOpened()) await openOpenSpace.execute();
     const place = platform === "darwin" ? "la barre de menus" : "la zone de notification";
     notifier.notify(
       `Open Space tourne dans ${place}`,
