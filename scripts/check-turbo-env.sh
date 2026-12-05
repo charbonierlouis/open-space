@@ -112,7 +112,8 @@ check "open-space-bridge#dev" OPEN_SPACE_WORKSPACE_ROOT OPEN_SPACE_BRIDGE_TOKEN 
   OPEN_SPACE_ALLOWED_ORIGINS OPEN_SPACE_MAX_CONCURRENT_AGENTS ANTHROPIC_API_KEY \
   CLAUDE_CODE_OAUTH_TOKEN
 # Coque de bureau (#79) : mêmes variables que le bridge qu'elle héberge, plus l'URL de l'app web.
-check "desktop#dev" OPEN_SPACE_WEB_URL OPEN_SPACE_WORKSPACE_ROOT OPEN_SPACE_ALLOWED_ORIGINS \
+# (la racine des espaces de travail est celle des réglages de la coque : pas transmise)
+check "desktop#dev" OPEN_SPACE_WEB_URL OPEN_SPACE_ALLOWED_ORIGINS \
   OPEN_SPACE_BRIDGE_PORT ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
 # Web : port du bridge exposé au navigateur, base de données, comptes (Clerk, #76) et utilisateur
 # de développement sans Clerk.

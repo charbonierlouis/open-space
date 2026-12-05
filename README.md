@@ -119,7 +119,7 @@ l'appairage sans code (#80) ne sont pas encore là.
 pnpm --filter desktop dev   # compile, puis ouvre l'application (l'app web : pnpm --filter @open-space/web dev)
 ```
 
-Le menu de l'icône affiche l'état (relié / en attente / erreur / session Claude expirée) et le
+Le menu de l'icône affiche l'état (relié / en attente / erreur / authentification Claude refusée) et le
 code d'appairage à saisir dans l'app web (faute de terminal pour le lire), et propose : « Ouvrir
 Open Space », « Racine des espaces de travail… » (dossier Documents par défaut ; le bridge redémarre
 avec la nouvelle), « Démarrer à l'ouverture de session » (macOS et Windows), « Afficher les

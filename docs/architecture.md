@@ -512,12 +512,12 @@ La coque a ses propres couches (même règle de dépendance, vérifiée par `pnp
 apps/desktop/src/
   domain/            shell-state.ts (état : relié / en attente / erreur / session Claude expirée,
                      code d'appairage), shell-settings.ts (racine des espaces de travail, démarrage
-                     à l'ouverture de session), tray-menu.ts (modèle du menu, pur),
-                     bridge-host-message.ts (types des messages coque ↔ hôte)
+                     à l'ouverture de session), tray-menu.ts (modèle du menu, pur)
   application/       bridge-supervisor.ts (démarrer, arrêt propre avec délai puis arrêt forcé,
                      redémarrer, messages de l'hôte), desktop-lifecycle.ts (instance unique, réglages,
                      icône, démarrage), menu-actions.ts, quit-shell.ts, open-open-space.ts,
-                     shell-store.ts ; ports/ : BridgeProcess, TrayView, SettingsStore, SystemOpener,
+                     shell-store.ts ; ports/ : bridge-host-message.ts (format d'IPC coque ↔ hôte,
+                     pas une règle métier), BridgeProcess, TrayView, SettingsStore, SystemOpener,
                      FolderPicker, LoginItems, ClaudeLogin, AppQuitter, SingleInstance, Scheduler, Logger
   infrastructure/    electron-bridge-process.ts (utilityProcess), electron-adapters.ts (instance
                      unique, démarrage à l'ouverture de session, dialogue de dossier, shell, icône),
@@ -540,7 +540,7 @@ de terminal), jamais dans le journal.
 **Crochets ajoutés au bridge** (`ComposeBridgeOptions`, optionnels, sans effet pour le CLI) :
 `onLinkedConnectionsChange` (nombre de pages reliées, d'où « relié » / « en attente ») et
 `onAuthenticationExpired` (le SDK a signalé `authentication_failed` pendant une session : la coque
-affiche « Session Claude expirée » et « Se reconnecter à Claude… », qui ouvre un terminal système
+affiche « Authentification Claude refusée » (session expirée, mais aussi `ANTHROPIC_API_KEY` invalide : le SDK émet la même erreur) et « Se reconnecter à Claude… », qui ouvre un terminal système
 exécutant `claude /login` avec le binaire livré avec le SDK). Limite : l'état n'est détecté que lorsqu'une
 tâche échoue pour cette raison, et le bridge ne sait pas détecter que la reconnexion a abouti
 (l'avertissement est levé au clic, puis revient au prochain refus).
@@ -556,6 +556,12 @@ adapters avec des objets Electron simulés ; l'hôte du bridge est testé dans u
 seulement (`127.0.0.2` et les adresses externes sont refusées), appairage d'une page, arrêt propre,
 erreur (port occupé, configuration invalide). Seuil de couverture de 90 % sur `domain` et
 `application`.
+
+**Contrainte d'`exports`** : `open-space-bridge` déclare `"./embedded": "./src/embedded.ts"` (le source
+TypeScript, pas un build). Il n'est consommable que par un outil qui transpile le TS : tsup (la coque
+l'embarque dans `dist/bridge-host.js`) ou `tsx` (tests d'intégration de l'hôte). Un import Node direct
+sans transpilation échouerait ; l'empaquetage (#81) devra soit continuer à embarquer le bridge par
+tsup, soit publier un build.
 
 **Hors périmètre** : empaquetage, signature, mises à jour (#81), appairage sans code (#80).
 
