@@ -26,13 +26,24 @@ class FakeChannel implements HostChannel {
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function setup(start?: Partial<{ failure: Error; closeFailure: Error; hold: boolean }>) {
+type LinkResult = { code: string; expiresAt: number } | { lockedUntil: number };
+
+function setup(
+  start?: Partial<{
+    failure: Error;
+    closeFailure: Error;
+    hold: boolean;
+    link: LinkResult;
+    linkFailure: Error;
+  }>,
+) {
   const channel = new FakeChannel();
   const exit = vi.fn();
   const close = vi.fn(async () => {
     if (start?.closeFailure) throw start.closeFailure;
   });
   let release: () => void = () => {};
+  let issuer: ReturnType<typeof vi.fn> | undefined;
   const startBridge: StartBridge = async (options) => {
     if (start?.hold) await new Promise<void>((resolve) => (release = resolve));
     if (start?.failure) throw start.failure;
@@ -45,10 +56,15 @@ function setup(start?: Partial<{ failure: Error; closeFailure: Error; hold: bool
     options.onAuthenticationExpired?.();
     options.logger?.info("ligne");
     options.logger?.error("panne", new Error("cause"));
-    return { server, config };
+    const issueLinkCode = vi.fn((): LinkResult => {
+      if (start?.linkFailure) throw start.linkFailure;
+      return start?.link ?? { code: "K7M4QX", expiresAt: 77 };
+    });
+    issuer = issueLinkCode;
+    return { server, config, issueLinkCode };
   };
   const done = runBridgeHost(channel, { start: startBridge, exit });
-  return { channel, exit, close, done, release: () => release() };
+  return { channel, exit, close, done, release: () => release(), issuer: () => issuer };
 }
 
 describe("runBridgeHost", () => {
@@ -130,5 +146,74 @@ describe("runBridgeHost", () => {
     await flush();
     expect(channel.sent.at(-1)).toEqual({ type: "failed", message: "fermeture impossible" });
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  describe("code de lien (#80)", () => {
+    it("répond à issue-link-code par le code émis, avec le même requestId", async () => {
+      const { channel, done, issuer } = setup();
+      await done;
+      channel.receive({ type: "issue-link-code", requestId: 5 });
+      await flush();
+      expect(channel.sent.at(-1)).toEqual({
+        type: "link-code",
+        requestId: 5,
+        code: "K7M4QX",
+        expiresAt: 77,
+      });
+      expect(issuer()).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuse avec lockedUntil pendant un verrouillage", async () => {
+      const { channel, done } = setup({ link: { lockedUntil: 1234 } });
+      await done;
+      channel.receive({ type: "issue-link-code", requestId: 1 });
+      await flush();
+      expect(channel.sent.at(-1)).toEqual({
+        type: "link-code-refused",
+        requestId: 1,
+        lockedUntil: 1234,
+      });
+    });
+
+    it("refuse avec lockedUntil nul avant la fin du démarrage", async () => {
+      const { channel, done, release } = setup({ hold: true });
+      channel.receive({ type: "issue-link-code", requestId: 2 });
+      await flush();
+      expect(channel.sent).toEqual([{ type: "link-code-refused", requestId: 2, lockedUntil: null }]);
+      release();
+      await done;
+    });
+
+    it("refuse (sans planter) si l'émission échoue", async () => {
+      const { channel, done, exit } = setup({ linkFailure: new Error("boum") });
+      await done;
+      channel.receive({ type: "issue-link-code", requestId: 3 });
+      await flush();
+      expect(channel.sent.at(-1)).toEqual({
+        type: "link-code-refused",
+        requestId: 3,
+        lockedUntil: null,
+      });
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    it("ne journalise jamais le code", async () => {
+      const { channel, done } = setup();
+      await done;
+      channel.receive({ type: "issue-link-code", requestId: 4 });
+      await flush();
+      const logs = channel.sent.filter((m) => m.type === "log");
+      expect(JSON.stringify(logs)).not.toContain("K7M4QX");
+    });
+
+    it("ignore une demande mal formée", async () => {
+      const { channel, done } = setup();
+      await done;
+      const before = channel.sent.length;
+      channel.receive({ type: "issue-link-code" });
+      channel.receive({ type: "issue-link-code", requestId: -1 });
+      await flush();
+      expect(channel.sent).toHaveLength(before);
+    });
   });
 });
