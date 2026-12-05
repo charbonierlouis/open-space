@@ -193,7 +193,10 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
       };
     case "rejected":
       if (!isTransientRejection(failure)) {
-        return { tone: "alert", text: "Dossier du projet introuvable : vérifiez le bureau." };
+        return {
+          tone: "alert",
+          text: "Dossier du projet inaccessible : il doit se trouver dans le dossier de travail de l'ordinateur.",
+        };
       }
       return failure.reason === "agent_busy"
         ? { tone: "info", text: `${agentName} est occupé(e) : nouvel essai automatique.` }
