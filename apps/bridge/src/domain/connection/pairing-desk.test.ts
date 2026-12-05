@@ -3,6 +3,7 @@ import {
   MAX_PAIRING_CODE_FAILURES,
   PAIRING_CODE_TTL_MS,
   PAIRING_LOCKOUT_BASE_MS,
+  LINK_CODE_TTL_MS,
   PAIRING_LOCKOUT_MAX_MS,
   PairingDesk,
 } from "./pairing-desk";
@@ -177,5 +178,103 @@ describe("PairingDesk : anti-force brute", () => {
     desk.issue("AAAAAA", PAIRING_CODE_TTL_MS);
     expect(desk.redeem(wrong, PAIRING_CODE_TTL_MS + 1)).toBe("invalid_code");
     expect(desk.lockedUntil(PAIRING_CODE_TTL_MS + 1)).not.toBeNull();
+  });
+});
+
+describe("PairingDesk : code de lien (#80)", () => {
+  const link = (expected: string) => expected === "LLLLLL";
+
+  it("expire au bout de 2 min", () => {
+    expect(LINK_CODE_TTL_MS).toBe(2 * MINUTE);
+  });
+
+  it("émet un code de lien avec son expiration à 2 min", () => {
+    expect(new PairingDesk().issueLinkCode("LLLLLL", 1_000)).toEqual({
+      code: "LLLLLL",
+      expiresAt: 1_000 + LINK_CODE_TTL_MS,
+    });
+  });
+
+  it("un code de lien valable donne paired_with_link_code, et le code affiché reste valable", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    expect(desk.redeem(link, 1)).toBe("paired_with_link_code");
+    expect(desk.redeem(right, 2)).toBe("paired");
+  });
+
+  it("usage unique : réutilisé, il est refusé", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    desk.redeem(link, 1);
+    expect(desk.redeem(link, 2)).toBe("invalid_code");
+  });
+
+  it("une nouvelle demande remplace le code de lien précédent", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    desk.issueLinkCode("MMMMMM", 1);
+    expect(desk.redeem(link, 2)).toBe("invalid_code");
+    expect(desk.redeem((e) => e === "MMMMMM", 3)).toBe("paired_with_link_code");
+  });
+
+  it("périmé (now >= expiresAt), il est refusé", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    expect(desk.redeem(link, LINK_CODE_TTL_MS)).toBe("invalid_code");
+  });
+
+  it("encore valable juste avant l'expiration", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    expect(desk.redeem(link, LINK_CODE_TTL_MS - 1)).toBe("paired_with_link_code");
+  });
+
+  it("le code affiché consommé ne touche pas au code de lien", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    expect(desk.redeem(right, 1)).toBe("paired");
+    expect(desk.redeem(link, 2)).toBe("paired_with_link_code");
+  });
+
+  it("compare aux deux codes valables sans court-circuit (temps constant)", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    const seen: string[] = [];
+    desk.redeem((expected) => {
+      seen.push(expected);
+      return expected === "AAAAAA";
+    }, 1);
+    expect(seen).toEqual(["AAAAAA", "LLLLLL"]);
+  });
+
+  it("un échec compte quel que soit le code visé, et le compteur est commun", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    for (let i = 0; i < MAX_PAIRING_CODE_FAILURES - 1; i++) desk.redeem(wrong, 1);
+    expect(desk.redeem(wrong, 2)).toBe("invalid_code");
+    expect(desk.lockedUntil(2)).not.toBeNull();
+  });
+
+  it("un code brûlé efface aussi le code de lien", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    burn(desk, 1);
+    const later = 1 + PAIRING_LOCKOUT_BASE_MS;
+    expect(desk.redeem(link, later)).toBe("invalid_code");
+  });
+
+  it("pendant un verrouillage, aucun code de lien n'est émis", () => {
+    const desk = open();
+    burn(desk, 1);
+    expect(desk.issueLinkCode("LLLLLL", 2)).toEqual({ lockedUntil: 1 + PAIRING_LOCKOUT_BASE_MS });
+  });
+
+  it("un succès par le code de lien remet les échecs à zéro", () => {
+    const desk = open();
+    desk.issueLinkCode("LLLLLL", 0);
+    for (let i = 0; i < MAX_PAIRING_CODE_FAILURES - 1; i++) desk.redeem(wrong, 1);
+    expect(desk.redeem(link, 2)).toBe("paired_with_link_code");
+    for (let i = 0; i < MAX_PAIRING_CODE_FAILURES - 1; i++) desk.redeem(wrong, 3);
+    expect(desk.redeem(right, 4)).toBe("paired");
   });
 });
