@@ -276,6 +276,19 @@ describe("BridgeConnection", () => {
     expect(current().status).toBe("idle");
   });
 
+  it("un abonné qui appelle stop() à la réception de « disconnected » : l'état reste idle, aucune reconnexion", () => {
+    connection.subscribe((state) => {
+      if (state.status === "disconnected") connection.stop();
+    });
+    connection.start(URL, "tok");
+    transport.last.serverClose(1006);
+    expect(current().status).toBe("idle");
+    expect(scheduler.pendingDelays).toEqual([]);
+    scheduler.advance(120_000);
+    expect(transport.connections).toHaveLength(1);
+    expect(current().status).toBe("idle");
+  });
+
   it("ne fait pas de bruit si la fermeture du transport lève", () => {
     connection.start(URL, "tok");
     transport.last.open();
