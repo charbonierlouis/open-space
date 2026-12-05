@@ -9,13 +9,17 @@ export interface LoginCommand {
 const appleScriptString = (text: string): string =>
   `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
+/** Chaîne protégée pour un shell POSIX : entre guillemets simples, `'` devient `'\\''`. */
+const shellQuote = (text: string): string => `'${text.replace(/'/g, "'\\''")}'`;
+
 /**
  * Commandes (par ordre de préférence) qui ouvrent un terminal du système exécutant
  * `<binaire embarqué> /login`. Sous Linux, on essaie plusieurs émulateurs.
  */
 export function buildLoginCommands(platform: string, binary: string): LoginCommand[] {
   if (platform === "darwin") {
-    const shellCommand = `"${binary.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" /login`;
+    // Guillemets simples : le shell n'interprète ni `$`, ni les accents graves, ni `!`.
+    const shellCommand = `${shellQuote(binary)} /login`;
     return [
       {
         command: "osascript",
@@ -29,9 +33,9 @@ export function buildLoginCommands(platform: string, binary: string): LoginComma
     ];
   }
   if (platform === "win32") {
-    return [
-      { command: "cmd.exe", args: ["/c", "start", "Reconnexion à Claude", binary, "/login"] },
-    ];
+    // Le binaire (une application console) est lancé directement, détaché : il ouvre sa propre
+    // fenêtre. Pas de `cmd /c start` : cmd développerait les `%VAR%` du chemin.
+    return [{ command: binary, args: ["/login"] }];
   }
   return [
     { command: "x-terminal-emulator", args: ["-e", binary, "/login"] },

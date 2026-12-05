@@ -1,4 +1,4 @@
-import type { BridgeHostMessage } from "../domain/bridge-host-message";
+import type { BridgeHostMessage } from "./ports/bridge-host-message";
 import { effectiveWorkspaceRoot } from "../domain/shell-settings";
 import {
   bridgeFailed,
@@ -19,6 +19,9 @@ import type { ShellStore } from "./shell-store";
 
 /** Seule adresse acceptée : le bridge ne doit jamais être exposé sur le réseau. */
 const LOOPBACK = "127.0.0.1";
+
+/** Attente maximale de la sortie du processus après un arrêt forcé. */
+const KILL_GRACE_MS = 2_000;
 
 export interface BridgeSupervisorDeps {
   bridge: BridgeProcess;
@@ -80,9 +83,26 @@ export class BridgeSupervisor {
     cancel();
     if (outcome === "timeout") {
       logger.error(`Arrêt propre trop long (${stopTimeoutMs} ms) : arrêt forcé du bridge.`);
-      bridge.kill();
+      await this.kill();
       store.update(bridgeStopped);
     }
+  }
+
+  /**
+   * Arrêt forcé, puis attente de la sortie réelle du processus (asynchrone) : sans elle, un
+   * redémarrage verrait encore l'ancien processus et ne relancerait rien. Garde-fou : un processus
+   * qui ne sort jamais ne bloque pas l'arrêt.
+   */
+  private async kill(): Promise<void> {
+    const { bridge, scheduler } = this.deps;
+    const exited = new Promise<void>((resolve) => this.exitWaiters.push(resolve));
+    bridge.kill();
+    let cancel = () => {};
+    const guard = new Promise<void>((resolve) => {
+      cancel = scheduler.schedule(KILL_GRACE_MS, resolve);
+    });
+    await Promise.race([exited, guard]);
+    cancel();
   }
 
   async restart(): Promise<void> {

@@ -44,7 +44,7 @@ export class FileLogger implements Logger {
     const line = `${this.now().toISOString()} ${level} ${neutralize(text)}\n`;
     try {
       mkdirSync(path.dirname(this.options.file), { recursive: true });
-      appendFileSync(this.options.file, line);
+      appendFileSync(this.options.file, line, { mode: 0o600 });
     } catch {
       // Un journal illisible ne doit jamais arrêter la coque.
     }

@@ -1,4 +1,4 @@
-import type { BridgeHostMessage } from "../../domain/bridge-host-message";
+import type { BridgeHostMessage } from "./bridge-host-message";
 
 /** Ce que la coque transmet au bridge : jamais l'adresse d'écoute, toujours la boucle locale. */
 export interface BridgeLaunchConfig {

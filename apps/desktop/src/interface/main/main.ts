@@ -62,6 +62,9 @@ async function main(): Promise<void> {
         kill: () => child.kill(),
         onMessage: (listener) => void child.on("message", listener),
         onExit: (listener) => void child.on("exit", listener),
+        // Erreur fatale du moteur : consignée ; l'événement « exit » qui suit pilote l'état.
+        onError: (listener) =>
+          void child.on("error", (type, location) => listener(`${type} (${location})`)),
         onStdout: (listener) => void child.stdout?.on("data", (c) => listener(String(c))),
         onStderr: (listener) => void child.stderr?.on("data", (c) => listener(String(c))),
       };
@@ -93,7 +96,11 @@ async function main(): Promise<void> {
     },
     run: (command, args) =>
       new Promise<boolean>((resolve) => {
-        const child = spawn(command, args, { detached: true, stdio: "ignore" });
+        const child = spawn(command, args, {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: false,
+        });
         child.once("error", () => resolve(false));
         child.once("spawn", () => {
           child.unref();

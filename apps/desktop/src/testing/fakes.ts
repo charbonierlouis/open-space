@@ -1,5 +1,5 @@
 // Doubles en mémoire des ports de la coque (jamais Electron, jamais un vrai processus).
-import type { BridgeHostMessage } from "../domain/bridge-host-message";
+import type { BridgeHostMessage } from "../application/ports/bridge-host-message";
 import type { ShellSettings } from "../domain/shell-settings";
 import { DEFAULT_SHELL_SETTINGS } from "../domain/shell-settings";
 import type { TrayMenuEntry } from "../domain/tray-menu";

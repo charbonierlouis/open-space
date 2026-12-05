@@ -15,7 +15,7 @@ describe("buildLoginCommands : terminal système exécutant « claude /login »"
     const script = first?.args[1] ?? "";
     // Shell : '/tmp/a$b`c!d'\''e\\f/claude' /login ; AppleScript double ensuite les antislashs.
     expect(script).toBe(
-      "tell application \"Terminal\" to do script \"'/tmp/a$b`c!d'\\\\''e\\\\\\\\f/claude' /login\"",
+      "tell application \"Terminal\" to do script \"'/tmp/a$b`c!d'\\\\''e\\\\f/claude' /login\"",
     );
   });
 

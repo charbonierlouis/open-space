@@ -61,8 +61,9 @@ export class MenuActions {
     const chosen = await folderPicker.pick(current);
     if (chosen === null || chosen === current) return;
     const next = withWorkspaceRoot(store.getSettings(), chosen);
-    store.setSettings(next);
+    // Réglage enregistré d'abord : si l'écriture échoue, rien ne change (ni état, ni bridge).
     await settings.save(next);
+    store.setSettings(next);
     await supervisor.restart();
   }
 
@@ -70,9 +71,9 @@ export class MenuActions {
     const { store, loginItems, settings } = this.deps;
     if (!loginItems.isSupported()) return;
     const next = withLaunchAtLogin(store.getSettings(), !store.getSettings().launchAtLogin);
+    await settings.save(next);
     loginItems.set(next.launchAtLogin);
     store.setSettings(next);
-    await settings.save(next);
   }
 
   /**

@@ -1,4 +1,4 @@
-import type { BridgeHostMessage } from "../../domain/bridge-host-message";
+import type { BridgeHostMessage } from "../../application/ports/bridge-host-message";
 
 /** Canal entre l'hôte du bridge et la coque. */
 export interface HostChannel {

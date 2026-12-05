@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SettingsStore } from "../application/ports/settings-store";
@@ -29,7 +30,7 @@ export class JsonSettingsStore implements SettingsStore {
   /** Écriture atomique : fichier temporaire puis renommage (jamais un fichier à moitié écrit). */
   async save(settings: ShellSettings): Promise<void> {
     await mkdir(path.dirname(this.file), { recursive: true });
-    const temporary = `${this.file}.tmp`;
+    const temporary = `${this.file}.${randomUUID()}.tmp`;
     await writeFile(temporary, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
     await rename(temporary, this.file);
   }

@@ -40,7 +40,7 @@ function statusLabel(state: ShellState): string {
     case "waiting":
       return "En attente d'Open Space";
     case "claude-session-expired":
-      return "Session Claude expirée : reconnectez-vous";
+      return "Authentification Claude refusée : reconnectez-vous";
     case "error": {
       const message =
         status.message.length > MAX_ERROR_LENGTH

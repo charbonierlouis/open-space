@@ -1,3 +1,4 @@
+import { withLaunchAtLogin } from "../domain/shell-settings";
 import { buildTrayMenu } from "../domain/tray-menu";
 import type { BridgeSupervisor } from "./bridge-supervisor";
 import { errorMessage } from "./error-message";
@@ -43,6 +44,10 @@ export class DesktopLifecycle {
       store.setSettings(await settings.load());
     } catch (error) {
       logger.error(`Réglages illisibles, valeurs par défaut : ${errorMessage(error)}`);
+    }
+    // Le système fait foi pour le démarrage à l'ouverture de session (réglable hors de l'app).
+    if (this.deps.loginItems.isSupported()) {
+      store.setSettings(withLaunchAtLogin(store.getSettings(), this.deps.loginItems.isEnabled()));
     }
     const render = () =>
       tray.render(

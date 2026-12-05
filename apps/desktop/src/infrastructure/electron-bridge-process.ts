@@ -1,4 +1,7 @@
-import type { BridgeHostMessage, ShellToHostMessage } from "../domain/bridge-host-message";
+import type {
+  BridgeHostMessage,
+  ShellToHostMessage,
+} from "../application/ports/bridge-host-message";
 import type { BridgeLaunchConfig, BridgeProcess } from "../application/ports/bridge-process";
 import type { Logger } from "../application/ports/logger";
 import { parseHostMessage } from "./host-messages";
@@ -9,6 +12,8 @@ export interface UtilityProcessLike {
   kill(): boolean;
   onMessage(listener: (message: unknown) => void): void;
   onExit(listener: (code: number) => void): void;
+  /** Erreur fatale du moteur ; l'événement `exit` suit toujours. */
+  onError(listener: (detail: string) => void): void;
   onStdout(listener: (chunk: string) => void): void;
   onStderr(listener: (chunk: string) => void): void;
 }
@@ -33,12 +38,6 @@ export interface ElectronBridgeProcessOptions {
   logger: Logger;
 }
 
-/**
- * Variables d'adresse d'écoute retirées de l'environnement hérité : l'adresse est imposée par le
- * bridge (`127.0.0.1`), jamais par la coque ni par l'environnement.
- */
-const LISTEN_ADDRESS_VARIABLES = ["OPEN_SPACE_BRIDGE_HOST", "OPEN_SPACE_HOST"];
-
 /** Adapter du port `BridgeProcess` : le bridge tourne dans un `utilityProcess` (le Node d'Electron). */
 export class ElectronBridgeProcess implements BridgeProcess {
   private child: UtilityProcessLike | null = null;
@@ -50,8 +49,9 @@ export class ElectronBridgeProcess implements BridgeProcess {
   launch(config: BridgeLaunchConfig): void {
     if (this.child) throw new Error("Le bridge tourne déjà.");
     const { baseEnv, logger } = this.options;
+    // Environnement complet transmis (comme pour le CLI) ; l'adresse d'écoute, elle, n'est pas
+    // configurable : `loadConfig` impose 127.0.0.1.
     const env = { ...baseEnv };
-    for (const name of LISTEN_ADDRESS_VARIABLES) delete env[name];
     const origins = [
       ...(baseEnv.OPEN_SPACE_ALLOWED_ORIGINS?.split(",").filter((o) => o.trim() !== "") ?? []),
       ...config.allowedOrigins,
@@ -69,6 +69,7 @@ export class ElectronBridgeProcess implements BridgeProcess {
       if (message) this.messageListener(message);
       else logger.error("Message invalide de l'hôte du bridge, écarté.");
     });
+    child.onError((detail) => logger.error(`Erreur fatale du processus du bridge : ${detail}`));
     child.onStdout((chunk) => this.forwardLines(chunk, (line) => logger.info(line)));
     child.onStderr((chunk) => this.forwardLines(chunk, (line) => logger.error(line)));
     child.onExit((code) => {

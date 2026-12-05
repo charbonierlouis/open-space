@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import type { BridgeHostMessage } from "../../domain/bridge-host-message";
+import type { BridgeHostMessage } from "../../application/ports/bridge-host-message";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const hostScript = path.join(here, "bridge-host.ts");

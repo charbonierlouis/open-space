@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { BridgeHostMessage } from "../../domain/bridge-host-message";
+import type { BridgeHostMessage } from "../../application/ports/bridge-host-message";
 import type { HostChannel } from "./host-channel";
 import { runBridgeHost, type StartBridge } from "./run-bridge-host";
 

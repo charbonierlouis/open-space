@@ -1,8 +1,12 @@
 // Validation des messages échangés entre la coque et l'hôte du bridge (`parentPort`). Ils sont
 // PROPRES À LA COQUE : ce n'est pas le protocole web ↔ bridge. Un message reçu est traité comme non
 // fiable : seule une forme exacte est acceptée.
+import { PAIRING_CODE_PATTERN } from "@open-space/shared/domain";
 import { z } from "zod";
-import type { BridgeHostMessage, ShellToHostMessage } from "../domain/bridge-host-message";
+import type {
+  BridgeHostMessage,
+  ShellToHostMessage,
+} from "../application/ports/bridge-host-message";
 
 /** Une ligne de journal plus longue est refusée (un hôte défaillant ne doit pas saturer la coque). */
 const MAX_LOG_LINE = 100_000;
@@ -16,7 +20,7 @@ const hostMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("failed"), message: z.string().max(MAX_LOG_LINE) }),
   z.object({
     type: z.literal("pairing-code"),
-    code: z.string().regex(/^[A-Za-z0-9]{6}$/),
+    code: z.string().regex(PAIRING_CODE_PATTERN),
     expiresAt: z.number().finite(),
   }),
   z.object({ type: z.literal("pairing-locked"), until: z.number().finite() }),

@@ -27,15 +27,25 @@ interface ListensSecond {
   on(event: "second-instance", listener: () => void): unknown;
 }
 
+/** Ce qu'on utilise d'`App` pour le démarrage à l'ouverture de session. */
+export interface LoginItemsApp {
+  setLoginItemSettings(settings: { openAtLogin: boolean }): void;
+  getLoginItemSettings(): { openAtLogin: boolean };
+}
+
 /** Démarrage à l'ouverture de session : géré par macOS et Windows, pas par Linux. */
 export class ElectronLoginItems implements LoginItems {
   constructor(
-    private readonly app: Pick<App, "setLoginItemSettings">,
+    private readonly app: LoginItemsApp,
     private readonly platform: string,
   ) {}
 
   isSupported(): boolean {
     return this.platform === "darwin" || this.platform === "win32";
+  }
+
+  isEnabled(): boolean {
+    return this.isSupported() && this.app.getLoginItemSettings().openAtLogin;
   }
 
   set(enabled: boolean): void {

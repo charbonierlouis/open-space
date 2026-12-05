@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BridgeHostMessage } from "../domain/bridge-host-message";
+import type { BridgeHostMessage } from "../application/ports/bridge-host-message";
 import { FakeLogger } from "../testing/fakes";
 import {
   ElectronBridgeProcess,

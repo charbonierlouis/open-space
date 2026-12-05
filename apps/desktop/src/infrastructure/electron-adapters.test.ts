@@ -33,7 +33,10 @@ describe("ElectronSingleInstance", () => {
 });
 
 describe("ElectronLoginItems", () => {
-  const app = () => ({ setLoginItemSettings: vi.fn() });
+  const app = (openAtLogin = false) => ({
+    setLoginItemSettings: vi.fn(),
+    getLoginItemSettings: vi.fn(() => ({ openAtLogin })),
+  });
 
   it.each([
     ["darwin", true],
@@ -41,6 +44,12 @@ describe("ElectronLoginItems", () => {
     ["linux", false],
   ])("support sous %s : %s", (platform, supported) => {
     expect(new ElectronLoginItems(app(), platform).isSupported()).toBe(supported);
+  });
+
+  it("lit l'état réel du système, faux là où il n'est pas géré", () => {
+    expect(new ElectronLoginItems(app(true), "win32").isEnabled()).toBe(true);
+    expect(new ElectronLoginItems(app(false), "darwin").isEnabled()).toBe(false);
+    expect(new ElectronLoginItems(app(true), "linux").isEnabled()).toBe(false);
   });
 
   it("active le démarrage à l'ouverture de session", () => {
