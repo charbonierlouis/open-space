@@ -19,6 +19,7 @@ import { CompanyTemplateDialog } from "@/features/organisation/ui/company-templa
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { CompanyToolsHost } from "../company-tools-host";
 import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
+import { DeliverableGallery } from "@/features/organisation/ui/deliverable-gallery";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import { AgentPanel } from "../agent-panel";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
@@ -29,6 +30,7 @@ import {
   BuildingIcon,
   ClipboardIcon,
   DeskIcon,
+  FolderIcon,
   GearIcon,
   ToolsIcon,
   LinkIcon,
@@ -73,6 +75,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   tasks: { icon: <ClipboardIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   workflows: { icon: <WorkflowIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
   tools: { icon: <ToolsIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
+  deliverables: { icon: <FolderIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
 };
 
 function PanelContent({
@@ -89,6 +92,7 @@ function PanelContent({
   onClose,
   onOpenSettings,
   onOpenShop,
+  onOpenTasks,
   start,
   onStart,
 }: {
@@ -105,6 +109,7 @@ function PanelContent({
   onClose: () => void;
   onOpenSettings: () => void;
   onOpenShop: () => void;
+  onOpenTasks: () => void;
   start: StartAction;
   onStart: () => void;
 }) {
@@ -146,6 +151,9 @@ function PanelContent({
       return <WorkflowsWindow />;
     case "tools":
       return <CompanyToolsHost />;
+    case "deliverables":
+      // « Ouvrir la tâche » : la fenêtre Tâches remplace la galerie (et son aperçu).
+      return <DeliverableGallery onOpenTask={onOpenTasks} />;
     case "settings":
       return (
         <>
@@ -294,6 +302,13 @@ export function AppShell() {
     setCreateAt(null);
   };
 
+  // Menu du compte : « Livrables » ; le focus revient au bouton du compte.
+  const openDeliverablesFromAccount = () => {
+    if (!request({ type: "open", panel: "deliverables" })) return;
+    setTrigger(accountRef.current);
+    setCreateAt(null);
+  };
+
   // « Y aller » : le bureau est ciblé, la fenêtre se ferme pour laisser voir la scène.
   const goToOffice = () => {
     dispatch({ type: "close" });
@@ -362,6 +377,7 @@ export function AppShell() {
         accountRef={accountRef}
         onOpenComputerSettings={openComputerSettings}
         onOpenWorkflows={openWorkflowsFromAccount}
+        onOpenDeliverables={openDeliverablesFromAccount}
         onOpenTools={openToolsFromAccount}
         announceConnection={announcementHost(openPanel) === "header"}
         onOpenConnection={open("connection")}
@@ -478,6 +494,7 @@ export function AppShell() {
             onClose={() => dispatch({ type: "close" })}
             onOpenSettings={() => dispatch({ type: "open", panel: "settings" })}
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
+            onOpenTasks={() => dispatch({ type: "open", panel: "tasks" })}
             start={start}
             onStart={() => dispatch(start.action)}
           />

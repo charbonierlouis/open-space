@@ -12,7 +12,12 @@ import type {
   LaunchTool,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { BROWSER_AGENT_TOOLS, BROWSER_MCP_SERVER_NAME } from "@open-space/shared/domain";
+import {
+  BROWSER_AGENT_TOOLS,
+  BROWSER_MCP_SERVER_NAME,
+  DELIVERABLE_MCP_SERVER_NAME,
+} from "@open-space/shared/domain";
+import { DECLARE_DELIVERABLE_TOOL_NAME } from "../../domain/sessions/deliverable-tool";
 import { browserToolName } from "../../domain/browser/tool-input";
 import { errorMessage } from "../../domain/errors";
 import { autoApprovedTools } from "../../domain/permissions/approval-policy";
@@ -28,6 +33,7 @@ import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage } from "./sdk-message-mapper";
 import { createBrowserServer } from "./browser-server";
+import { createDeliverableServer } from "./deliverable-server";
 import { createVerdictServer } from "./verdict-server";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
@@ -143,9 +149,12 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       allowedTools: [
         ...autoApprovedTools(spec.allowedTools, spec.toolApproval),
         ...(browser ? BROWSER_AGENT_TOOLS.map(browserToolName) : []),
+        // Déclaration d'un livrable (#124) : sans effet de bord, validée par le cœur, toutes étapes.
+        DECLARE_DELIVERABLE_TOOL_NAME,
         ...(isCheck ? [VERDICT_TOOL_NAME] : []),
       ],
       ...mcpOptions(tools, {
+        deliverables: createDeliverableServer(callbacks.declareDeliverable),
         ...(isCheck ? { verdict: createVerdictServer(callbacks.recordVerdict) } : {}),
         ...(browser ? { browser: createBrowserServer(callbacks.runBrowserTool) } : {}),
       }),
@@ -170,18 +179,28 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
 /**
  * Serveurs MCP et plugins des outils reliés (déjà autorisés localement pour leur empreinte exacte).
  * Commande locale : chemin absolu et arguments déjà découpés, lancés sans shell. Le serveur de
- * verdict (`open_space`) et celui du navigateur (`open_space_browser`) ne peuvent pas être masqués :
+ * verdict (`open_space`), celui du navigateur (`open_space_browser`) et celui des livrables (`open_space_deliverables`) ne peuvent pas être masqués :
  * un outil de ce nom (impossible : les identifiants ne contiennent pas de `_`) est ignoré. Livraison par `initialize` : `env` et
  * `headers` (secrets du coffre) restent hors de la ligne de commande du processus Claude Code.
  */
 function mcpOptions(
   tools: readonly LaunchTool[],
-  internal: { verdict?: McpServerConfig; browser?: McpServerConfig },
+  internal: {
+    verdict?: McpServerConfig;
+    browser?: McpServerConfig;
+    deliverables: McpServerConfig;
+  },
 ): Pick<Options, "mcpServers" | "mcpServersDelivery" | "plugins"> {
   const servers: Record<string, McpServerConfig> = {};
   const plugins: SdkPluginConfig[] = [];
   for (const tool of tools) {
-    if (tool.id === VERDICT_SERVER_NAME || tool.id === BROWSER_MCP_SERVER_NAME) continue;
+    if (
+      tool.id === VERDICT_SERVER_NAME ||
+      tool.id === BROWSER_MCP_SERVER_NAME ||
+      tool.id === DELIVERABLE_MCP_SERVER_NAME
+    ) {
+      continue;
+    }
     switch (tool.kind) {
       case "stdio":
         servers[tool.id] = {
@@ -204,6 +223,7 @@ function mcpOptions(
   }
   if (internal.verdict) servers[VERDICT_SERVER_NAME] = internal.verdict;
   if (internal.browser) servers[BROWSER_MCP_SERVER_NAME] = internal.browser;
+  servers[DELIVERABLE_MCP_SERVER_NAME] = internal.deliverables;
   return {
     ...(Object.keys(servers).length > 0
       ? { mcpServers: servers, mcpServersDelivery: "initialize" as const }

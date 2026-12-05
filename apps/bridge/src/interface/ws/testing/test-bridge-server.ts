@@ -12,6 +12,7 @@ import {
   FakeProgramResolver,
   FakeToolApprovalRegistry,
 } from "../../../testing/fake-tool-ports";
+import { FakeFileRevealer } from "../../../testing/fake-deliverable-ports";
 import type { BridgeServer } from "../bridge-server";
 
 /**
@@ -26,6 +27,8 @@ export function createTestBridgeServer(
   const locator = new FakeBrowserLocator(null);
   return composeBridge(config, {
     ...options,
+    // Jamais le vrai explorateur de fichiers.
+    revealer: options.revealer ?? new FakeFileRevealer(),
     // Jamais le vrai navigateur ni un vrai téléchargement.
     browser: {
       locator,

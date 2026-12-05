@@ -7,6 +7,8 @@ import type { AssignTask } from "../../application/assign-task";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
+import type { ReadDeliverable } from "../../application/read-deliverable";
+import type { RevealDeliverable } from "../../application/reveal-deliverable";
 import type { InterruptAgent } from "../../application/interrupt-agent";
 import type { LinkTool } from "../../application/link-tool";
 import type { ListProjects } from "../../application/list-projects";
@@ -31,6 +33,9 @@ export interface CommandDispatcherDeps {
   watchBrowser: Pick<WatchBrowser, "execute">;
   unwatchBrowser: Pick<UnwatchBrowser, "execute">;
   stopBrowser: Pick<StopBrowser, "execute">;
+  /** Livrables (#124) : lecture par morceaux et « Voir dans le dossier ». */
+  readDeliverable: Pick<ReadDeliverable, "execute">;
+  revealDeliverable: Pick<RevealDeliverable, "execute">;
 }
 
 /** Ce que l'on sait de la connexion qui envoie la commande. */
@@ -39,6 +44,11 @@ export interface ConnectionContext {
   origin: string;
   /** Identifiant de la connexion (spectateurs du navigateur : regarder vaut pour une connexion). */
   connectionId: string;
+  /**
+   * Se résout quand le tampon d'envoi de la connexion est assez vidé pour un morceau de plus
+   * (contre-pression de `deliverable.read`) ; absent : immédiat.
+   */
+  drained?: () => Promise<void>;
 }
 
 /**
@@ -100,6 +110,18 @@ export class CommandDispatcher {
           .execute()
           .then((models) => reply({ type: "models.checked", models }))
           .catch(() => reply({ type: "models.checked", models: { status: "unknown" } }));
+        return;
+      case "deliverableRead":
+        // Réponses (morceaux, échec) à l'émetteur seul, au rythme de sa connexion.
+        this.deps.readDeliverable.execute(context.connectionId, command.request, {
+          send: (event) => reply(toBridgeEvent(event)),
+          drained: context.drained ?? (() => Promise.resolve()),
+        });
+        return;
+      case "deliverableReveal":
+        this.deps.revealDeliverable.execute(context.connectionId, command.request, (event) =>
+          reply(toBridgeEvent(event)),
+        );
         return;
       case "browser":
         this.dispatchBrowser(command.action, command.agentId, reply, context);

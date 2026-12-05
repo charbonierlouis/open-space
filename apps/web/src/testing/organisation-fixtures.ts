@@ -1,5 +1,6 @@
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
+import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { Office } from "@/features/organisation/domain/office";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Task } from "@/features/organisation/domain/task";
@@ -246,5 +247,20 @@ export const runHistoryFixture = (override: Partial<RunHistoryEntry> = {}): RunH
   resultTruncated: false,
   verdict: null,
   failure: null,
+  ...override,
+});
+
+export const deliverableFixture = (override: Partial<TaskDeliverable> = {}): TaskDeliverable => ({
+  id: "deliverable-1",
+  taskId: "task-1",
+  agentId: "agent-1",
+  officeId: "office-1",
+  workingDirectory: "open-space",
+  path: "docs/plan.md",
+  kind: "markdown",
+  title: "Plan",
+  bytes: 120,
+  origin: "created",
+  createdAt: 1,
   ...override,
 });

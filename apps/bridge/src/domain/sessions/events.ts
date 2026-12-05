@@ -7,6 +7,7 @@ import type {
   TaskUsage,
 } from "@open-space/shared/domain";
 import type { ToolLinkReport } from "../tools/link-status";
+import type { Deliverable } from "./deliverable-ledger";
 
 // Événements de domaine du contexte « Sessions d'agents » : faits métier, sans contrainte de
 // transport (texte et entrées intégraux ; la troncature relève de l'adapter).
@@ -40,6 +41,10 @@ export interface TaskCompleted {
   usage: TaskUsage;
   /** Présent si et seulement si l'étape est un contrôle (`check`). */
   verdict?: StepVerdict;
+  /** Livrables de la tentative (#124), mesurés à la fin ; absent s'il n'y en a aucun. */
+  deliverables?: Deliverable[];
+  /** Vrai si des livrables ont été omis (borne par tâche atteinte). */
+  deliverablesTruncated?: boolean;
 }
 
 export interface TaskFailed {

@@ -127,6 +127,7 @@ describe("SeedOrganisation", () => {
       tools: [],
       tasks: [],
       activity: [],
+      deliverables: [],
     });
     // Rejouable ensuite.
     saves = -10;

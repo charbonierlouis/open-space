@@ -217,6 +217,71 @@ describe("BridgeTaskExecutionLink", () => {
       });
     });
 
+    describe("livrables (#124)", () => {
+      const completed = {
+        type: "task.completed",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        result: "r",
+        truncated: false,
+        usage: USAGE,
+      };
+      const report = { path: "docs/plan.md", title: "Plan", bytes: 12, origin: "created" };
+      const deliverablesOf = (notice: unknown) =>
+        (notice as { deliverables?: unknown[] }).deliverables;
+
+      it("sans livrables : pas de champ", () => {
+        channel.receive(completed);
+        expect(notices[0]).not.toHaveProperty("deliverables");
+        expect(notices[0]).not.toHaveProperty("deliverablesTruncated");
+      });
+
+      it("transmet les livrables au relais, sans l'indicateur de troncature (non utilisé)", () => {
+        channel.receive({ ...completed, deliverables: [report], deliverablesTruncated: true });
+        expect(notices[0]).toMatchObject({ deliverables: [report] });
+        expect(notices[0]).not.toHaveProperty("deliverablesTruncated");
+      });
+
+      it("ne retransmet que les quatre champs de métadonnées : jamais de contenu", () => {
+        channel.receive({
+          ...completed,
+          deliverables: [{ ...report, content: "SECRET", data: "SECRET" }],
+        });
+        expect(deliverablesOf(notices[0])).toEqual([report]);
+        expect(JSON.stringify(notices)).not.toContain("SECRET");
+      });
+
+      it("écarte les entrées mal formées sans perdre la fin de tâche", () => {
+        channel.receive({
+          ...completed,
+          deliverables: [3, null, { path: "a.md" }, { ...report, bytes: "12" }, report],
+        });
+        expect(notices).toHaveLength(1);
+        expect(deliverablesOf(notices[0])).toEqual([report]);
+      });
+
+      it("borne le nombre d'entrées relayées", () => {
+        channel.receive({
+          ...completed,
+          deliverables: Array.from({ length: 500 }, (_, i) => ({ ...report, path: `f${i}.md` })),
+        });
+        expect(deliverablesOf(notices[0])!.length).toBeLessThanOrEqual(100);
+      });
+
+      it("un rejeu bridge.snapshot porte aussi les livrables des fins", () => {
+        channel.receive({
+          type: "bridge.snapshot",
+          capacity: 1,
+          running: [],
+          finished: [{ ...completed, deliverables: [report], deliverablesTruncated: false }],
+        });
+        const [snapshot] = notices as unknown as { finished: unknown[] }[];
+        expect(snapshot!.finished[0]).toMatchObject({ deliverables: [report] });
+        expect(snapshot!.finished[0]).not.toHaveProperty("deliverablesTruncated");
+      });
+    });
+
     it("coupe un résultat démesuré et le marque tronqué", () => {
       channel.receive({
         type: "task.completed",

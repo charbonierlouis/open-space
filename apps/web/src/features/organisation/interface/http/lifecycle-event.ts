@@ -43,6 +43,13 @@ export const bridgeEventSchema = z.discriminatedUnion("type", [
     usage,
     // Forme revalidée par le domaine (`readStepVerdict`) : un verdict illisible devient un KO manquant.
     verdict: z.unknown().optional(),
+    // Livrables (#124) : métadonnées seulement, JAMAIS de contenu (le schéma est strict : un champ de
+    // contenu refuse l'événement). La liste n'est pas fiable : chaque entrée est revalidée par le
+    // domaine (`selectDeliverables`) et une entrée invalide est ignorée, pas l'événement entier,
+    // pour qu'une métadonnée douteuse ne fasse jamais perdre la fin d'une tâche.
+    deliverables: z.array(z.unknown()).optional(),
+    // Accepté (le bridge l'envoie) mais ignoré : la troncature n'est ni stockée ni affichée.
+    deliverablesTruncated: z.boolean().optional(),
   }),
   z.strictObject({
     type: z.literal("task.failed"),
@@ -94,6 +101,7 @@ export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent 
         resultTruncated: event.truncated,
         usage: event.usage,
         ...(verdict && { verdict }),
+        ...(event.deliverables !== undefined && { deliverables: event.deliverables }),
       };
     }
     case "task.failed":

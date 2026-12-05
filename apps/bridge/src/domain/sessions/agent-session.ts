@@ -1,9 +1,13 @@
 import type { AgentActivity, Id, StepKind, StepVerdict } from "@open-space/shared/domain";
 import type { SessionSpec } from "./session-spec";
+import { DeliverableLedger } from "./deliverable-ledger";
 import { missingVerdict, validateStepVerdict } from "./step-verdict";
 
 /** Réponse à l'outil de verdict : accepté, ou refusé avec un message pour l'agent. */
 export type VerdictRecording = { accepted: true } | { accepted: false; message: string };
+
+/** Réponse à l'outil de déclaration d'un livrable : accepté, ou refusé avec un message pour l'agent. */
+export type DeliverableDeclaration = { accepted: true } | { accepted: false; message: string };
 
 /** Une session créée avec la capacité de la terminer, détenue par le seul `SessionPool`. */
 export interface OpenedSession {
@@ -21,6 +25,9 @@ export class AgentSession {
   private lastActivity: AgentActivity = "thinking";
   private lastDetail: string | undefined;
   private lastVerdict: StepVerdict | undefined;
+  private projectDir: string | undefined;
+  /** Livrables de la tâche (#124) : fichiers créés par `Write` ou déclarés par l'agent. */
+  readonly deliverables = new DeliverableLedger();
 
   private constructor(
     readonly taskId: Id,
@@ -47,6 +54,16 @@ export class AgentSession {
 
   get agentId(): Id {
     return this.spec.agentId;
+  }
+
+  /** Dossier de travail réel (résolu et confiné) de la session ; absent tant qu'il n'est pas fixé. */
+  get projectDirectory(): string | undefined {
+    return this.projectDir;
+  }
+
+  /** Fixe le dossier de travail réel, une seule fois (à l'affectation de la tâche). */
+  useProjectDirectory(directory: string): void {
+    this.projectDir ??= directory;
   }
 
   /** Dernière activité de la session (`thinking` au démarrage). */

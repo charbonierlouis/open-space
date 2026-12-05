@@ -10,4 +10,5 @@ export * from "./organisation";
 export * from "./tools";
 export * from "./browser";
 export * from "./ceo";
+export * from "./deliverables";
 export * from "./connection";

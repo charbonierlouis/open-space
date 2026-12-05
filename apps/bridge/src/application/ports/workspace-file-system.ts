@@ -1,5 +1,22 @@
 import type { LinkTarget, ListedEntry } from "../../domain/workspace/project-listing";
 
+/** Nature et taille d'une entrée du disque (liens suivis). */
+export interface FileStat {
+  kind: "file" | "directory" | "other";
+  /** Taille en octets. */
+  size: number;
+}
+
+/** Lecture d'un fichier régulier, bornée en taille. */
+export type FileReadResult =
+  | { ok: true; bytes: Buffer }
+  | {
+      ok: false;
+      reason: "not_found" | "not_a_file" | "too_large" | "unreadable";
+      /** Taille du fichier, connue pour `too_large`. */
+      size?: number;
+    };
+
 /**
  * Accès au disque pour l'espace de travail. **Synchrone** volontairement : la vérification d'un
  * dossier de travail et la réservation du slot de session doivent rester atomiques.
@@ -25,4 +42,12 @@ export interface WorkspaceFileSystem {
   listEntries(path: string, limit: number): { entries: ListedEntry[]; complete: boolean } | null;
   /** Résout le lien `name` du dossier `directory` : chemin réel et nature de la cible. */
   resolveLink(directory: string, name: string): LinkTarget;
+  /** Nature et taille de l'entrée (liens suivis) ; `null` si elle n'existe pas ou est illisible. */
+  stat(path: string): FileStat | null;
+  /**
+   * Lit un fichier régulier d'au plus `maxBytes` octets, en une fois. `path` est un chemin RÉEL (déjà
+   * résolu) : l'adapter ne suit pas de lien final, ouvre sans bloquer et vérifie sur le descripteur
+   * ouvert (`fstat`, identité `ino`/`dev`) que c'est bien le fichier régulier examiné, sinon `unreadable`.
+   */
+  readFile(path: string, maxBytes: number): FileReadResult;
 }

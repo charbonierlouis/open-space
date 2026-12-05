@@ -144,7 +144,10 @@ describe("navigateur piloté via WebSocket (#120)", () => {
     const b = await connect(s.port);
     a.send(assign({ tools: [BROWSER], browser: { allowedDomains: ["example.com"] } }));
     await vi.waitFor(() => expect(captured).toHaveLength(1));
-    expect(Object.keys(captured[0]!.mcpServers ?? {})).toEqual(["open_space_browser"]);
+    expect(Object.keys(captured[0]!.mcpServers ?? {})).toEqual([
+      "open_space_browser",
+      "open_space_deliverables",
+    ]);
     expect(a.messages.find((m) => m.type === "task.started")).not.toHaveProperty(
       "unavailableTools",
     );

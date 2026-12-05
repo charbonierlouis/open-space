@@ -48,8 +48,15 @@
  *    l'émetteur seul ; aucun identifiant de version ne quitte le bridge. Ajout pur, mais l'app v10
  *    en dépend : un bridge v9 répondrait `error` à `models.check` ; il est refusé proprement
  *    (`protocol_mismatch`).
+ *  - v11 (#124) : livrables. `task.completed.deliverables` / `deliverablesTruncated` facultatifs
+ *    (`DeliverableReport` : métadonnées seulement, relayées au serveur avec la fin de tâche) ;
+ *    commandes `deliverable.read` (contenu en morceaux base64 `deliverable.chunk`) et
+ *    `deliverable.reveal` (`deliverable.revealed`), échecs `deliverable.failed`, tous à l'émetteur
+ *    seul et jamais relayés. Ajouts purs, mais l'app v11 en dépend : un bridge v10 ne remonterait
+ *    aucun livrable et répondrait `error` aux `deliverable.*` ; il est refusé proprement
+ *    (`protocol_mismatch`).
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

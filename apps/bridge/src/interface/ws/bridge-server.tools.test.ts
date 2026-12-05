@@ -199,7 +199,10 @@ describe("outils via WebSocket (#117)", () => {
     await vi.waitFor(() => expect(c.messages.some((m) => m.type === "task.completed")).toBe(true));
     const started = c.messages.find((m) => m.type === "task.started");
     expect(started).toMatchObject({ unavailableTools: [{ toolId: "github", status: "unlinked" }] });
-    expect(Object.keys(captured[0]!.mcpServers ?? {})).toEqual(["slack"]);
+    expect(Object.keys(captured[0]!.mcpServers ?? {})).toEqual([
+      "slack",
+      "open_space_deliverables",
+    ]);
     expect(captured[0]!.mcpServers?.slack).toMatchObject({
       type: "http",
       url: "https://mcp.example/x",

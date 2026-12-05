@@ -1,5 +1,5 @@
 import type { StepKind } from "@open-space/shared/domain";
-import type { VerdictRecording } from "../../domain/sessions/agent-session";
+import type { DeliverableDeclaration, VerdictRecording } from "../../domain/sessions/agent-session";
 import type { PermissionVerdict } from "../../domain/permissions/permission-request";
 import type { ToolDecision } from "../../domain/permissions/tool-guard";
 import type { SessionMessage } from "../../domain/sessions/session-message";
@@ -74,6 +74,12 @@ export interface SessionCallbacks {
    * dernier verdict valide est gardé ; un refus porte un message à renvoyer à l'agent.
    */
   recordVerdict(input: unknown): VerdictRecording;
+  /**
+   * Outil de déclaration d'un livrable (#124) : entrée NON fiable de l'agent, validée tout de suite
+   * (fichier régulier existant, dans le projet, non sensible). Un refus porte un message à renvoyer
+   * à l'agent.
+   */
+  declareDeliverable(input: unknown): DeliverableDeclaration;
   /**
    * États des serveurs MCP de la session, rapportés par le moteur après le démarrage : le cœur en
    * tire les pannes (`tool.status`) et les outils annotés lecture seule.

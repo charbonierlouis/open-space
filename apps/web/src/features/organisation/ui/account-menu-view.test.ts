@@ -17,6 +17,7 @@ describe("accountMenuView : menu du compte", () => {
     expect(view.items.map((item) => [item.key, item.label, item.danger])).toEqual([
       ["manage", "Gérer mon compte", false],
       ["workflows", "Mes workflows", false],
+      ["deliverables", "Livrables", false],
       ["tools", "Outils de l'entreprise", false],
       ["computer", "Ordinateur relié sur cet appareil : réglages", false],
       ["signOut", "Se déconnecter", true],
@@ -32,7 +33,12 @@ describe("accountMenuView : menu du compte", () => {
     });
     expect(view.header.name).toBe("Mode développement");
     expect(view.header.detail).toBe("Sans Clerk (OPEN_SPACE_DEV_USER_ID)");
-    expect(view.items.map((item) => item.key)).toEqual(["workflows", "tools", "computer"]);
+    expect(view.items.map((item) => item.key)).toEqual([
+      "workflows",
+      "deliverables",
+      "tools",
+      "computer",
+    ]);
   });
 
   it("sans nom d'entreprise connu, le menu n'invente rien", () => {

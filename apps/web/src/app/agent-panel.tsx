@@ -7,6 +7,7 @@ import { AgentLivePanel } from "@/features/agent-sessions/ui/agent-live-panel";
 import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/agent-live-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
 import type { Agent } from "@/features/organisation/domain/agent";
+import { AgentDeliverables } from "@/features/organisation/ui/agent-deliverables";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
 import { panelStepLine } from "@/features/organisation/ui/workflow-run-view";
@@ -107,7 +108,7 @@ export function AgentPanel({
       )}
       <AgentTabs
         selected={tab}
-        onSelect={(id) => setTab(id === "sheet" ? "sheet" : "live")}
+        onSelect={(id) => setTab(id === "sheet" || id === "deliverables" ? id : "live")}
         tabs={[
           {
             id: "live",
@@ -124,6 +125,13 @@ export function AgentPanel({
                   return result.sent ? null : result.message;
                 }}
               />
+            ),
+          },
+          {
+            id: "deliverables",
+            label: "Livrables",
+            panel: (
+              <AgentDeliverables agentId={agent.id} name={agent.name} onOpenTask={onOpenTasks} />
             ),
           },
           { id: "sheet", label: "Fiche", panel: sheet },

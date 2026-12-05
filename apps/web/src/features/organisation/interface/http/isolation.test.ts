@@ -271,6 +271,10 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
     ],
     ["GET /api/activity", (d) => handlers.listActivity(request("/api/activity", "GET"), d)],
     [
+      "GET /api/deliverables",
+      (d) => handlers.listDeliverables(request("/api/deliverables", "GET"), d),
+    ],
+    [
       "POST /api/bridge-events",
       (d) =>
         handlers.relayBridgeEvent(
@@ -574,6 +578,68 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
       const response = await handlers.listActivity(call(`/api/activity${query}`), deps);
       expect((await json(response)).entries, query).toEqual([]);
     }
+  });
+
+  it("livrables : B ne voit aucun livrable de A, même avec ses filtres ; A les voit toujours", async () => {
+    const { world, deps, office, agent, task } = await setup();
+    await world.uowFor("user-a").run((tx) =>
+      tx.deliverables.saveAll([
+        {
+          id: UNKNOWN,
+          taskId: task,
+          agentId: agent,
+          officeId: office,
+          workingDirectory: "siege-a",
+          path: "plan.md",
+          kind: "markdown",
+          title: "Plan",
+          bytes: 1,
+          origin: "created",
+          createdAt: 1,
+        },
+      ]),
+    );
+    for (const query of [
+      "",
+      `?officeId=${office}`,
+      `?taskId=${task}`,
+      `?agentId=${agent}`,
+      "?q=plan",
+    ]) {
+      const response = await handlers.listDeliverables(call(`/api/deliverables${query}`), deps);
+      expect(response.status, query).toBe(200);
+      expect((await json(response)).deliverables, query).toEqual([]);
+    }
+    world.currentUser.signIn("user-a");
+    const mine = await handlers.listDeliverables(call("/api/deliverables"), deps);
+    expect((await json(mine)).deliverables).toHaveLength(1);
+  });
+
+  it("événements du bridge : B ne peut pas rattacher de livrable à la tâche de A", async () => {
+    const { world, deps, agent, task } = await setup();
+    await handlers.relayBridgeEvent(
+      call("/api/bridge-events", "POST", {
+        type: "task.completed",
+        taskId: task,
+        agentId: agent,
+        attemptId: ATTEMPT,
+        result: "x",
+        truncated: false,
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 0,
+          costUsd: 0,
+          durationMs: 1,
+          numTurns: 1,
+        },
+        deliverables: [{ path: "a.md", title: "A", bytes: 1, origin: "created" }],
+      }),
+      deps,
+    );
+    expect(world.memory.state(world.companyIdOf("user-a")).deliverables).toEqual([]);
+    expect(world.memory.state(world.companyIdOf("user-b")).deliverables).toEqual([]);
   });
 
   it("événements du bridge : B ne peut pas faire avancer la tâche de A (ignoré, sans écriture)", async () => {

@@ -56,6 +56,10 @@ export function buildContentSecurityPolicy({
     ],
     // 'unsafe-inline' : Next et next/font injectent des balises <style> / attributs style inline.
     "style-src": ["'self'", "'unsafe-inline'"],
+    // Livrables (#124) : le document `srcdoc` d'un livrable HTML hérite de cette politique, ses polices
+    // `data:` ne doivent pas être bloquées (le réseau l'est par sa propre CSP : voir
+    // `deliverable-html-frame.ts`).
+    "font-src": ["'self'", "data:"],
     "img-src": ["'self'", "data:", ...(clerk ? ["https://img.clerk.com"] : [])],
     // Le bridge est local : WebSocket vers 127.0.0.1 / localhost sur n'importe quel port.
     "connect-src": [
@@ -69,9 +73,16 @@ export function buildContentSecurityPolicy({
     "form-action": ["'self'"],
     "object-src": ["'none'"],
   };
+  // Livrables (#124) : le lecteur PDF du navigateur s'ouvre dans un cadre `blob:` (contenu lu sur
+  // l'ordinateur, jamais une adresse distante) ; aucun autre cadre, sauf Clerk ci-dessous.
+  // Attention : `frame-src blob:` autorise TOUT `blob:` de l'app. Le cadre PDF n'a pas de `sandbox`
+  // mais un type figé `application/pdf` (pas de reniflage HTML) : ne jamais encadrer un `blob:`
+  // `text/html` hors `sandbox`. Risque résiduel : une boucle infinie dans un cadre isolé peut figer
+  // l'onglet.
+  directives["frame-src"] = ["blob:"];
   if (clerk) {
     // Clerk : contrôle anti-robot en cadre, et web workers de son interface (blob).
-    directives["frame-src"] = ["https://challenges.cloudflare.com"];
+    directives["frame-src"] = ["blob:", "https://challenges.cloudflare.com"];
     directives["worker-src"] = ["'self'", "blob:"];
   }
   return Object.entries(directives)

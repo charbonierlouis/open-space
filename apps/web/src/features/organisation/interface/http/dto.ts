@@ -1,5 +1,6 @@
 import type { AppCommand, SessionToolRef } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
+import type { TaskDeliverable } from "../../domain/deliverable";
 import type { CeoTeamMember } from "../../domain/ceo-team";
 import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
@@ -123,6 +124,24 @@ export const activityDto = (entry: ActivityEntry) => ({
   agentId: entry.agentId,
   taskId: entry.taskId,
   message: entry.message,
+});
+
+/**
+ * Livrable (#124) : métadonnées seulement, champ par champ (jamais de contenu). `workingDirectory` et
+ * `path` suffisent au navigateur pour demander la lecture au bridge (`deliverable.read`).
+ */
+export const deliverableDto = (deliverable: TaskDeliverable) => ({
+  id: deliverable.id,
+  taskId: deliverable.taskId,
+  agentId: deliverable.agentId,
+  officeId: deliverable.officeId,
+  workingDirectory: deliverable.workingDirectory,
+  path: deliverable.path,
+  kind: deliverable.kind,
+  title: deliverable.title,
+  bytes: deliverable.bytes,
+  origin: deliverable.origin,
+  createdAt: deliverable.createdAt,
 });
 
 /** Forme exacte attendue par le bridge : `task.assign` sans son `type` (vérifié à la compilation). */

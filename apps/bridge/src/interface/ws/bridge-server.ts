@@ -26,6 +26,10 @@ export const BRIDGE_VERSION = "0.0.0";
 
 /** Délai laissé au client pour accuser une fermeture initiée par le bridge, avant coupure sèche. */
 export const REFUSAL_GRACE_MS = 1_000;
+/** Tampon d'envoi (octets) au-delà duquel `deliverable.read` attend avant le morceau suivant. */
+export const DRAIN_HIGH_WATER_BYTES = 1024 * 1024;
+/** Intervalle de contrôle du tampon d'envoi pendant l'attente. */
+const DRAIN_POLL_MS = 10;
 /** Intervalle minimal entre deux messages de journal « saturé ». */
 const SATURATION_LOG_INTERVAL_MS = 60_000;
 
@@ -56,6 +60,20 @@ export interface BridgeServerDeps {
   shutdown: () => Promise<void>;
   /** Une connexion s'est fermée (le navigateur : elle cesse de regarder les agents). */
   connectionClosed?: (connectionId: string) => void;
+}
+
+/**
+ * Contre-pression d'une connexion : se résout quand le tampon d'envoi est sous le seuil, ou quand la
+ * connexion n'est plus ouverte (la lecture est alors annulée par la fermeture).
+ */
+function waitForDrain(ws: WebSocket): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (ws.readyState !== ws.OPEN || ws.bufferedAmount <= DRAIN_HIGH_WATER_BYTES) resolve();
+      else setTimeout(check, DRAIN_POLL_MS);
+    };
+    check();
+  });
 }
 
 function rawLength(data: RawData): number {
@@ -202,7 +220,11 @@ export function createBridgeServer(
         return;
       }
 
-      dispatcher.dispatch(parsed, (event) => send(ws, event), { origin, connectionId });
+      dispatcher.dispatch(parsed, (event) => send(ws, event), {
+        origin,
+        connectionId,
+        drained: () => waitForDrain(ws),
+      });
     });
 
     ws.on("close", () => {

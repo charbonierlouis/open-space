@@ -1,4 +1,6 @@
 import {
+  DELIVERABLE_KINDS,
+  DELIVERABLE_ORIGINS,
   STEP_KINDS,
   type Id,
   type StepKind,
@@ -10,6 +12,8 @@ import {
 import type {
   AgentRevisionRequest,
   CeoAssignmentRequest,
+  DeliverableFilters,
+  DeliverablePage,
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
@@ -18,6 +22,7 @@ import type {
   TaskStatusChange,
 } from "../application/organisation-api";
 import type { Agent } from "../domain/agent";
+import type { TaskDeliverable } from "../domain/deliverable";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
@@ -332,6 +337,33 @@ function toTask(raw: unknown): TaskView | null {
   };
 }
 
+/** Livrable (#124) reçu du serveur : métadonnées, type et origine connus ; sinon `null`. */
+function toDeliverable(raw: unknown): TaskDeliverable | null {
+  if (!isObject(raw)) return null;
+  const { id, taskId, agentId, officeId, workingDirectory, path, kind, title, bytes, origin } = raw;
+  if (!isString(id) || !isString(taskId) || !isString(officeId)) return null;
+  if (!isString(workingDirectory) || !isString(path) || !isString(title)) return null;
+  if (agentId !== null && !isString(agentId)) return null;
+  if (!isInteger(bytes) || bytes < 0 || !isNumber(raw.createdAt)) return null;
+  if (!isString(kind) || !(DELIVERABLE_KINDS as readonly string[]).includes(kind)) return null;
+  if (!isString(origin) || !(DELIVERABLE_ORIGINS as readonly string[]).includes(origin)) {
+    return null;
+  }
+  return {
+    id,
+    taskId,
+    agentId,
+    officeId,
+    workingDirectory,
+    path,
+    kind: kind as TaskDeliverable["kind"],
+    title,
+    bytes,
+    origin: origin as TaskDeliverable["origin"],
+    createdAt: raw.createdAt,
+  };
+}
+
 /** Événement du domaine → DTO relayé à `POST /api/bridge-events` (`resultTruncated` devient `truncated`). */
 function toBridgeEvent(event: TaskLifecycleEvent): Json {
   const { taskId, agentId, attemptId } = event;
@@ -348,6 +380,8 @@ function toBridgeEvent(event: TaskLifecycleEvent): Json {
         truncated: event.resultTruncated,
         usage: event.usage,
         ...(event.verdict === undefined ? {} : { verdict: { ...event.verdict } }),
+        // Métadonnées des livrables (#124), jamais leur contenu ; le serveur les revalide.
+        ...(event.deliverables === undefined ? {} : { deliverables: [...event.deliverables] }),
       };
     case "failed":
       return {
@@ -553,6 +587,23 @@ export class HttpOrganisationApi implements OrganisationApi {
     return new Set(tasks.map((task) => task.id)).size === tasks.length
       ? ok({ tasks, truncated })
       : err(UNAVAILABLE);
+  }
+
+  async listDeliverables(
+    filters: DeliverableFilters,
+  ): Promise<Result<DeliverablePage, OrganisationApiFailure>> {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== "") params.set(name, String(value));
+    }
+    const query = params.toString();
+    const body = await this.read(`/api/deliverables${query === "" ? "" : `?${query}`}`);
+    if (!isObject(body) || !Array.isArray(body.deliverables)) return err(UNAVAILABLE);
+    const converted = body.deliverables.map(toDeliverable);
+    if (!converted.every((item): item is TaskDeliverable => item !== null)) return err(UNAVAILABLE);
+    const next: unknown = body.nextOffset;
+    if (next !== null && !isInteger(next)) return err(UNAVAILABLE);
+    return ok({ deliverables: converted, nextOffset: next });
   }
 
   createTask(request: TaskCreationRequest): Promise<Result<TaskView, OrganisationApiFailure>> {

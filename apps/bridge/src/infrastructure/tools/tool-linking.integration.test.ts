@@ -110,6 +110,7 @@ function sdkOptions(request: Parameters<ClaudeAgentSessionLauncher["launch"]>[0]
       guard: async () => ({ decision: "none" }),
       askPermission: async () => ({ behavior: "allow" }),
       recordVerdict: () => ({ accepted: true }),
+      declareDeliverable: () => ({ accepted: true }),
       reportMcpServers: () => {},
       runBrowserTool: async () => ({ ok: false, message: "" }),
     },
@@ -167,7 +168,9 @@ describe("liaison d'un connecteur stdio (essai réel)", () => {
     // 1. Avant liaison : la session démarre sans l'outil.
     const before = core.selectSessionTools.execute([connector()]);
     expect(before.loaded).toEqual([]);
-    expect(sdkOptions(request(before))).not.toHaveProperty("mcpServers");
+    expect(Object.keys(sdkOptions(request(before)).mcpServers ?? {})).toEqual([
+      "open_space_deliverables",
+    ]);
 
     // 2. Demande de liaison, accord local avec une variable secrète masquée.
     core.linkTool.execute(connector(), "http://localhost:3000");

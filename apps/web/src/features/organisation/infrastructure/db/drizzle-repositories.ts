@@ -5,6 +5,7 @@ import {
   count,
   desc,
   eq,
+  ilike,
   inArray,
   isNotNull,
   isNull,
@@ -21,6 +22,8 @@ import {
   type CompanyRepository,
   type CompanyToolRepository,
   type CustomProfileRepository,
+  type DeliverableQuery,
+  type DeliverableRepository,
   type WorkflowRepository,
   type WorkflowRunRepository,
   type OfficeRepository,
@@ -29,6 +32,7 @@ import {
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
@@ -42,6 +46,7 @@ import {
   fromAgent,
   fromCompany,
   fromCustomProfile,
+  fromDeliverable,
   fromTool,
   fromWorkflow,
   fromWorkflowRun,
@@ -51,6 +56,7 @@ import {
   toAgent,
   toCompany,
   toCustomProfile,
+  toDeliverable,
   toTool,
   toWorkflow,
   toWorkflowRun,
@@ -63,6 +69,7 @@ import {
   companies,
   companyTools,
   customProfiles,
+  deliverables,
   offices,
   tasks,
   workflowRuns,
@@ -445,6 +452,11 @@ export class DrizzleAgentRepository implements AgentRepository {
       .update(tasks)
       .set({ agentId: null })
       .where(and(eq(tasks.companyId, this.companyId), eq(tasks.agentId, id)));
+    // Même chose pour les livrables (#124) : ils restent, sans agent.
+    await this.db
+      .update(deliverables)
+      .set({ agentId: null })
+      .where(and(eq(deliverables.companyId, this.companyId), eq(deliverables.agentId, id)));
     await this.db.delete(agents).where(this.mine(id));
   }
 }
@@ -544,6 +556,56 @@ export class DrizzleTaskRepository implements TaskRepository {
 
   async delete(id: Id): Promise<void> {
     await this.db.delete(tasks).where(this.mine(id));
+  }
+}
+
+/** Texte littéral pour un `LIKE` : `\`, `%` et `_` perdent leur sens de joker. */
+const likeContains = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+
+export class DrizzleDeliverableRepository implements DeliverableRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  async saveAll(items: readonly TaskDeliverable[]): Promise<void> {
+    for (const item of items) {
+      const { title, bytes, origin, kind, agentId, officeId, workingDirectory, createdAt } =
+        fromDeliverable(item);
+      const written = await this.db
+        .insert(deliverables)
+        .values({ ...fromDeliverable(item), companyId: this.companyId })
+        .onConflictDoUpdate({
+          target: [deliverables.taskId, deliverables.path],
+          // Une nouvelle tentative remplace tout, sauf l'identifiant : l'aperçu lit le bon projet.
+          set: { title, bytes, origin, kind, agentId, officeId, workingDirectory, createdAt },
+          // Jamais sur la ligne d'une autre entreprise (la clé d'unicité ne contient pas l'entreprise).
+          setWhere: eq(deliverables.companyId, this.companyId),
+        })
+        .returning({ id: deliverables.id });
+      assertWritten(written, "livrable", item.id);
+    }
+  }
+
+  async list(query: DeliverableQuery): Promise<TaskDeliverable[]> {
+    const conditions: SQL[] = [eq(deliverables.companyId, this.companyId)];
+    if (query.officeId !== undefined) conditions.push(eq(deliverables.officeId, query.officeId));
+    if (query.agentId !== undefined) conditions.push(eq(deliverables.agentId, query.agentId));
+    if (query.taskId !== undefined) conditions.push(eq(deliverables.taskId, query.taskId));
+    if (query.kind !== undefined) conditions.push(eq(deliverables.kind, query.kind));
+    if (query.text !== undefined) {
+      const pattern = likeContains(query.text);
+      const matching = or(ilike(deliverables.title, pattern), ilike(deliverables.path, pattern));
+      if (matching) conditions.push(matching);
+    }
+    const rows = await this.db
+      .select()
+      .from(deliverables)
+      .where(and(...conditions))
+      .orderBy(desc(deliverables.createdAt), desc(deliverables.id))
+      .limit(query.limit)
+      .offset(query.offset ?? 0);
+    return rows.map(toDeliverable);
   }
 }
 

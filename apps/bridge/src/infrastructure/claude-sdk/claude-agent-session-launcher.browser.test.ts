@@ -11,6 +11,7 @@ const callbacks = (over: Partial<SessionCallbacks> = {}): SessionCallbacks => ({
   guard: async () => ({ decision: "none" }),
   askPermission: async () => ({ behavior: "allow" }),
   recordVerdict: () => ({ accepted: true }),
+  declareDeliverable: () => ({ accepted: true }),
   reportMcpServers: () => {},
   runBrowserTool: async () => ({ ok: true, text: "ok" }),
   ...over,
@@ -49,6 +50,9 @@ function launch(over: Partial<LaunchRequest> = {}, cb: SessionCallbacks = callba
   return captured!;
 }
 
+/** Outil de déclaration d'un livrable (#124), toujours auto-approuvé. */
+const DECLARE = "mcp__open_space_deliverables__declare_deliverable";
+
 const BROWSER_TOOLS = [
   "mcp__open_space_browser__navigate",
   "mcp__open_space_browser__click",
@@ -60,18 +64,21 @@ const BROWSER_TOOLS = [
 describe("ClaudeAgentSessionLauncher — navigateur piloté (#120)", () => {
   it("sans navigateur relié : aucun serveur du navigateur, aucun outil auto-approuvé", () => {
     const options = launch();
-    expect(options).not.toHaveProperty("mcpServers");
-    expect(options.allowedTools).toEqual(["Read"]);
+    expect(Object.keys(options.mcpServers ?? {})).toEqual(["open_space_deliverables"]);
+    expect(options.allowedTools).toEqual(["Read", DECLARE]);
   });
 
   it("navigateur relié : serveur MCP en processus chargé, ses cinq outils auto-approuvés (ils se gardent eux-mêmes)", () => {
     const options = launch({ browser: true });
-    expect(Object.keys(options.mcpServers ?? {})).toEqual(["open_space_browser"]);
+    expect(Object.keys(options.mcpServers ?? {})).toEqual([
+      "open_space_browser",
+      "open_space_deliverables",
+    ]);
     expect(options.mcpServers?.open_space_browser).toMatchObject({
       type: "sdk",
       name: "open_space_browser",
     });
-    expect(options.allowedTools).toEqual(["Read", ...BROWSER_TOOLS]);
+    expect(options.allowedTools).toEqual(["Read", ...BROWSER_TOOLS, DECLARE]);
   });
 
   it("n'élargit rien d'autre : mode de permission, réglages de fichiers, configuration MCP stricte", () => {
@@ -91,8 +98,9 @@ describe("ClaudeAgentSessionLauncher — navigateur piloté (#120)", () => {
       "github",
       "open_space",
       "open_space_browser",
+      "open_space_deliverables",
     ]);
-    expect(options.allowedTools).toEqual(["Read", ...BROWSER_TOOLS, VERDICT_TOOL_NAME]);
+    expect(options.allowedTools).toEqual(["Read", ...BROWSER_TOOLS, DECLARE, VERDICT_TOOL_NAME]);
   });
 
   it("un outil relié ne peut pas prendre le nom du serveur du navigateur", () => {

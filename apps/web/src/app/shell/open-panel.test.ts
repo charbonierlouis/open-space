@@ -38,6 +38,7 @@ describe("fenêtres de la coque", () => {
     expect([...PANEL_IDS].sort()).toEqual([
       "build",
       "connection",
+      "deliverables",
       "offices",
       "settings",
       "shop",
@@ -65,6 +66,11 @@ describe("fenêtres de la coque", () => {
       title: "Outils de l'entreprise",
       subtitle:
         "Connecteurs, plugins et navigateur que vos bureaux et vos agents peuvent utiliser.",
+      wide: true,
+    });
+    expect(PANEL_VIEWS.deliverables).toEqual({
+      title: "Livrables",
+      subtitle: "Les fichiers produits par vos agents : pages, documents, schémas, tableaux…",
       wide: true,
     });
     expect(PANEL_VIEWS.tasks).toEqual({

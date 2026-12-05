@@ -1,0 +1,61 @@
+import { MAX_DELIVERABLE_READ_BYTES, type DeliverableKind } from "@open-space/shared/domain";
+import {
+  deliverableKindOf,
+  deliverableMimeOf,
+  isSensitiveDeliverablePath,
+  type TaskDeliverable,
+} from "../domain/deliverable";
+import { err, ok, type Result } from "../domain/result";
+import type { DeliverableAccess, DeliverableAccessError } from "./deliverable-access";
+
+/** Ce dont les cas d'usage ont besoin d'un livrable : où il est, et la taille connue du serveur. */
+export type DeliverableRef = Pick<TaskDeliverable, "workingDirectory" | "path" | "bytes">;
+
+/** Contenu lu : type et MIME déduits de l'extension (jamais du contenu), octets bruts. */
+export interface DeliverableFile {
+  readonly kind: DeliverableKind;
+  readonly mime: string;
+  readonly data: Uint8Array;
+}
+
+/**
+ * Lit le contenu d'un livrable sur l'ordinateur. Les refus évidents (fichier sensible, taille connue
+ * au-delà de l'aperçu) sont opposés sans interroger le bridge, qui les revérifie de toute façon.
+ */
+export class ReadDeliverable {
+  constructor(private readonly access: DeliverableAccess) {}
+
+  async execute(
+    deliverable: DeliverableRef,
+  ): Promise<Result<DeliverableFile, DeliverableAccessError>> {
+    if (isSensitiveDeliverablePath(deliverable.path)) return err({ reason: "sensitive" });
+    if (deliverable.bytes > MAX_DELIVERABLE_READ_BYTES) {
+      return err({ reason: "too_large", bytes: deliverable.bytes });
+    }
+    const read = await this.access.read({
+      workingDirectory: deliverable.workingDirectory,
+      path: deliverable.path,
+    });
+    if (!read.ok) return read;
+    return ok({
+      kind: deliverableKindOf(deliverable.path),
+      mime: deliverableMimeOf(deliverable.path),
+      data: read.value,
+    });
+  }
+}
+
+/** « Voir dans le dossier » : le bridge ouvre l'explorateur de fichiers à cet endroit. */
+export class RevealDeliverable {
+  constructor(private readonly access: DeliverableAccess) {}
+
+  execute(deliverable: DeliverableRef): Promise<Result<void, DeliverableAccessError>> {
+    if (isSensitiveDeliverablePath(deliverable.path)) {
+      return Promise.resolve(err({ reason: "sensitive" }));
+    }
+    return this.access.reveal({
+      workingDirectory: deliverable.workingDirectory,
+      path: deliverable.path,
+    });
+  }
+}

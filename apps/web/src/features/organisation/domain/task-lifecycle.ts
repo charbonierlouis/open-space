@@ -29,6 +29,11 @@ export type TaskLifecycleEvent =
       readonly usage: TaskUsage;
       /** Verdict d'une étape de contrôle (#72) ; absent pour une étape de travail. */
       readonly verdict?: StepVerdict;
+      /**
+       * Livrables rapportés par le bridge (#124), NON FIABLES : le cas d'usage les revalide un à un
+       * (`selectDeliverables`) ; ils ne portent que des métadonnées, jamais de contenu.
+       */
+      readonly deliverables?: readonly unknown[];
     }
   | {
       readonly type: "failed";

@@ -13,6 +13,7 @@ export const PANEL_IDS = [
   "tasks",
   "workflows",
   "tools",
+  "deliverables",
 ] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 /** Le tiroir « Mon équipe » : un panneau à droite, qui laisse la scène visible et utilisable. */
@@ -93,6 +94,11 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   tools: {
     title: "Outils de l'entreprise",
     subtitle: "Connecteurs, plugins et navigateur que vos bureaux et vos agents peuvent utiliser.",
+    wide: true,
+  },
+  deliverables: {
+    title: "Livrables",
+    subtitle: "Les fichiers produits par vos agents : pages, documents, schémas, tableaux…",
     wide: true,
   },
   settings: { title: "Réglages", subtitle: "Personnalisez Open Space", wide: false },

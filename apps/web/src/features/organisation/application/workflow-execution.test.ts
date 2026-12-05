@@ -122,6 +122,7 @@ const setup = async (extraTasks = [] as ReturnType<typeof taskFixture>[]) => {
   return { world, start, claim, apply, started, completed, task, run, step };
 };
 
+type CompletedEvent = Extract<TaskLifecycleEvent, { type: "completed" }>;
 type Setup = Awaited<ReturnType<typeof setup>>;
 
 describe("StartWorkflowRun", () => {
@@ -844,5 +845,42 @@ describe("GetWorkflowRun", () => {
       tx.tasks.save({ ...s.task(), status: "review", updatedAt: s.world.clock.now() }),
     );
     expect(await get()).toMatchObject({ ok: true, value: { current: false } });
+  });
+});
+
+describe("livrables d'une étape de workflow (#124)", () => {
+  it("sont rattachés à l'agent et au bureau de l'étape qui les a produits, pas à ceux de l'étape suivante", async () => {
+    const s = await setup();
+    await s.start();
+    const [assignment] = await s.claim();
+    const outcome = await s.apply({
+      ...(s.completed(assignment!) as CompletedEvent),
+      deliverables: [{ path: "src/bouton.ts", title: "Bouton", bytes: 42, origin: "created" }],
+    });
+    expect(outcome).toMatchObject({ ok: true, value: { outcome: "applied" } });
+    // La suite du workflow est confiée à l'agent d'un autre bureau.
+    expect(s.task()).toMatchObject({ agentId: "agent-rev", officeId: "office-2" });
+    expect(s.world.uow.snapshot().deliverables).toEqual([
+      expect.objectContaining({
+        taskId: "task-1",
+        agentId: "agent-dev",
+        officeId: "office-1",
+        workingDirectory: "dev-dir",
+        path: "src/bouton.ts",
+        kind: "code",
+      }),
+    ]);
+  });
+
+  it("une fin ignorée par le moteur n'enregistre rien", async () => {
+    const s = await setup();
+    await s.start();
+    const [assignment] = await s.claim();
+    await s.apply({
+      ...(s.completed(assignment!) as CompletedEvent),
+      attemptId: "ancienne",
+      deliverables: [{ path: "a.md", title: "A", bytes: 1, origin: "created" }],
+    });
+    expect(s.world.uow.snapshot().deliverables).toEqual([]);
   });
 });

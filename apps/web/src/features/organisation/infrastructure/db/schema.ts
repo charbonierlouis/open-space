@@ -1,4 +1,4 @@
-import type { TaskUsage } from "@open-space/shared/domain";
+import { DELIVERABLE_KINDS, DELIVERABLE_ORIGINS, type TaskUsage } from "@open-space/shared/domain";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -374,6 +374,66 @@ export const activityEntries = pgTable(
     index("activity_entries_office_id_idx").on(table.officeId),
     index("activity_entries_agent_id_idx").on(table.agentId),
     index("activity_entries_task_id_idx").on(table.taskId),
+  ],
+);
+
+/**
+ * Livrables (#124) : MÉTADONNÉES seulement (chemin relatif, type, titre, taille, origine) ; le contenu
+ * des fichiers reste sur l'ordinateur de l'utilisateur et ne passe jamais par le serveur. Rattachés à
+ * la tâche, à l'agent et au bureau de la MÊME entreprise (clés composites, #123). `working_directory`
+ * est celui du bureau à la fin de la tâche (la tentative ne le garde pas). Supprimer la tâche les
+ * supprime ; congédier l'agent vide `agent_id`. Unicité (tâche, chemin) : un même fichier rendu par
+ * une nouvelle tentative met la ligne à jour.
+ */
+export const deliverables = pgTable(
+  "deliverables",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id").notNull(),
+    agentId: uuid("agent_id"),
+    officeId: uuid("office_id").notNull(),
+    workingDirectory: text("working_directory").notNull(),
+    path: text("path").notNull(),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    bytes: bigint("bytes", { mode: "number" }).notNull(),
+    origin: text("origin").notNull(),
+    createdAt: instant("created_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "deliverables_company_task_fk",
+      columns: [table.companyId, table.taskId],
+      foreignColumns: [tasks.companyId, tasks.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "deliverables_company_agent_fk",
+      columns: [table.companyId, table.agentId],
+      foreignColumns: [agents.companyId, agents.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "deliverables_company_office_fk",
+      columns: [table.companyId, table.officeId],
+      foreignColumns: [offices.companyId, offices.id],
+    }).onDelete("restrict"),
+    unique("deliverables_task_path_unique").on(table.taskId, table.path),
+    index("deliverables_company_created_idx").on(
+      table.companyId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("deliverables_office_id_idx").on(table.officeId),
+    index("deliverables_agent_id_idx").on(table.agentId),
+    check("deliverables_bytes_check", sql`${table.bytes} >= 0`),
+    check(
+      "deliverables_kind_check",
+      sql`${table.kind} IN (${sql.raw(DELIVERABLE_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "deliverables_origin_check",
+      sql`${table.origin} IN (${sql.raw(DELIVERABLE_ORIGINS.map((origin) => `'${origin}'`).join(", "))})`,
+    ),
   ],
 );
 

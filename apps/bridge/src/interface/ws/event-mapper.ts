@@ -90,8 +90,28 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         truncated: result.truncated,
         usage: event.usage,
         ...(event.verdict ? { verdict: event.verdict } : {}),
+        ...(event.deliverables ? { deliverables: event.deliverables.map((d) => ({ ...d })) } : {}),
+        ...(event.deliverablesTruncated ? { deliverablesTruncated: true } : {}),
       };
     }
+    case "DeliverableChunkSent":
+      return {
+        type: "deliverable.chunk",
+        requestId: event.requestId,
+        seq: event.seq,
+        total: event.total,
+        bytes: event.bytes,
+        data: event.data,
+      };
+    case "DeliverableAccessFailed":
+      return {
+        type: "deliverable.failed",
+        requestId: event.requestId,
+        reason: event.reason,
+        ...(event.bytes === undefined ? {} : { bytes: event.bytes }),
+      };
+    case "DeliverableRevealed":
+      return { type: "deliverable.revealed", requestId: event.requestId };
     case "TaskFailed":
       return {
         type: "task.failed",

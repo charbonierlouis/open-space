@@ -14,6 +14,7 @@ import {
   ceoTeamDto,
   companyDto,
   companyTemplateDto,
+  deliverableDto,
   officeDto,
   profileDto,
   slotDto,
@@ -42,6 +43,7 @@ import {
   companyTemplateApplySchema,
   companyUpdateSchema,
   customProfileCreateSchema,
+  deliverablesQuerySchema,
   agentsQuerySchema,
   ceoAssignmentSchema,
   dispatchSchema,
@@ -806,6 +808,25 @@ export const listActivity = (request: Request, deps: OrganisationHttpDeps) =>
       await cases.listActivity.execute({ ...filters, limit: limit ?? DEFAULT_ACTIVITY_LIMIT }),
       ({ entries, nextCursor }) =>
         jsonResponse(200, { entries: entries.map(activityDto), nextCursor }),
+    );
+  });
+
+// --- Livrables (#124) ----------------------------------------------------------------------------
+
+/**
+ * `GET /api/deliverables` : galerie, fiche d'un agent et résultat d'une tâche. Métadonnées seulement,
+ * de l'entreprise de l'utilisateur, du plus récent au plus ancien, paginées (`nextOffset`) ; le
+ * contenu des fichiers se lit sur l'ordinateur, par le bridge, jamais ici.
+ */
+export const listDeliverables = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) => {
+    const query = validateQuery(request, deliverablesQuerySchema);
+    if (!query.ok) return query.response;
+    return respond(await cases.listDeliverables.execute(query.value), (page) =>
+      jsonResponse(200, {
+        deliverables: page.deliverables.map(deliverableDto),
+        nextOffset: page.nextOffset,
+      }),
     );
   });
 

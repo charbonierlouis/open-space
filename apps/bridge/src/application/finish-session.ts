@@ -6,7 +6,10 @@ import type { SessionPool } from "../domain/sessions/session-pool";
 import { activityChanged } from "../domain/sessions/events";
 import type { BrowserSessions } from "./browser-sessions";
 import type { PendingPermissionDesk } from "./pending-permission-desk";
+import { parseProjectFilePath } from "../domain/workspace/project-file-path";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
+import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
+import { resolveProjectFile } from "./resolve-project-file";
 
 /**
  * Termine une session : libère son slot, annule ses demandes de permission en attente, puis publie
@@ -20,6 +23,8 @@ export class FinishSession {
     private readonly log: FinishedTaskLog,
     /** Navigateur piloté (#120) : fermé avec la session. */
     private readonly browsers?: Pick<BrowserSessions, "end">,
+    /** Disque : mesure des livrables à la fin de la tâche (#124). */
+    private readonly fs?: WorkspaceFileSystem,
   ) {}
 
   /** `false` si la session était déjà terminée (rien n'est publié). */
@@ -40,6 +45,7 @@ export class FinishSession {
   complete(session: AgentSession, result: string, usage: TaskUsage): void {
     const { agentId, taskId, attemptId } = session;
     const verdict = session.finalVerdict();
+    const { deliverables, truncated } = this.measureDeliverables(session);
     this.execute(session, [
       {
         kind: "TaskCompleted",
@@ -49,9 +55,29 @@ export class FinishSession {
         result,
         usage,
         ...(verdict ? { verdict } : {}),
+        ...(deliverables.length > 0 ? { deliverables } : {}),
+        ...(truncated ? { deliverablesTruncated: true } : {}),
       },
       activityChanged(session, "done"),
     ]);
+  }
+
+  /**
+   * Livrables de la tâche, mesurés maintenant : un fichier supprimé, sorti du projet (lien) ou devenu
+   * sensible est retiré (mêmes règles que la lecture).
+   */
+  private measureDeliverables(
+    session: AgentSession,
+  ): ReturnType<AgentSession["deliverables"]["report"]> {
+    const project = session.projectDirectory;
+    const fs = this.fs;
+    if (project === undefined || fs === undefined) return { deliverables: [], truncated: false };
+    return session.deliverables.report((path) => {
+      const parsed = parseProjectFilePath(path);
+      if (!parsed.ok) return null;
+      const file = resolveProjectFile(fs, project, parsed.segments);
+      return file.ok ? file.size : null;
+    });
   }
 
   fail(session: AgentSession, reason: TaskFailureReason, message: string, usage?: TaskUsage): void {

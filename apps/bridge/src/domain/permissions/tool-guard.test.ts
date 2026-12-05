@@ -71,6 +71,32 @@ describe("decideToolUse (décision pure)", () => {
   });
 });
 
+describe("decideToolUse : outil de déclaration d'un livrable (#124)", () => {
+  const TOOL = "mcp__open_space_deliverables__declare_deliverable";
+
+  it("n'appelle aucune décision, en étape de travail comme de contrôle, même hors allowedTools", () => {
+    expect(decideToolUse(policy([], "ask_always"), TOOL, safe)).toEqual({ decision: "none" });
+    expect(decideToolUse({ ...policy([], "ask_always"), stepKind: "check" }, TOOL, safe)).toEqual({
+      decision: "none",
+    });
+  });
+
+  it("le refus de confinement l'emporte toujours", () => {
+    const denial = outsideWorkspaceDenial(TOOL);
+    expect(
+      decideToolUse(policy([], "ask_always"), TOOL, { ...safe, confinementDenial: denial }),
+    ).toEqual(denial);
+  });
+
+  it("un outil de même nom court d'un autre serveur reste soumis à l'utilisateur", () => {
+    expect(
+      decideToolUse(policy([], "ask_always"), "mcp__autre__declare_deliverable", safe),
+    ).toEqual({
+      decision: "ask",
+    });
+  });
+});
+
 describe("messages de refus", () => {
   it("nomment l'outil", () => {
     expect(outsideWorkspaceDenial("Glob").reason).toBe(
