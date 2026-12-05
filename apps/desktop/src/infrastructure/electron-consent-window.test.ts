@@ -18,6 +18,13 @@ const keyPrompt: ConsentPrompt = {
   collects: "access_key",
 };
 const envPrompt: ConsentPrompt = { ...keyPrompt, collects: "environment" };
+const nonePrompt: ConsentPrompt = {
+  title: "Demande de liaison de l'outil « Acme »",
+  lines: ["  Dossier du plugin : /home/ada/plugins/acme"],
+  warnings: ["Un plugin peut contenir des hooks."],
+  collects: "none",
+  question: "Relier cet outil ?",
+};
 
 class FakeWebContents {
   readonly listeners = new Map<string, Array<(...args: never[]) => void>>();
@@ -284,6 +291,39 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
       const { open, ipc } = setup();
       const { sender } = open(keyPrompt);
       expect(submit(ipc, sender, { header: "", key: "a\nb" })).toMatchObject({ ok: false });
+    });
+  });
+
+  describe("sans saisie (plugin, navigateur)", () => {
+    it("« Autoriser » vaut accord sans clé, fenêtre fermée", async () => {
+      const { open, ipc } = setup();
+      const { result, window, sender } = open(nonePrompt);
+      expect(submit(ipc, sender, {})).toEqual({ ok: true });
+      await expect(result).resolves.toEqual({ approved: true });
+      expect(window.destroyed).toBe(true);
+    });
+
+    it("une saisie glissée par la page est refusée", () => {
+      const { open, ipc } = setup();
+      const { sender } = open(nonePrompt);
+      expect(submit(ipc, sender, { header: "", key: SECRET })).toMatchObject({ ok: false });
+      expect(submit(ipc, sender, undefined)).toMatchObject({ ok: false });
+    });
+
+    it("donne à la page la question de la demande", () => {
+      const { open, ipc } = setup();
+      const { sender } = open(nonePrompt);
+      expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).toMatchObject({
+        collects: "none",
+        question: "Relier cet outil ?",
+      });
+    });
+
+    it("« Refuser » refuse", async () => {
+      const { open, ipc } = setup();
+      const { result, sender } = open(nonePrompt);
+      ipc.send(CONSENT_CHANNELS.cancel, sender);
+      await expect(result).resolves.toEqual({ approved: false });
     });
   });
 
