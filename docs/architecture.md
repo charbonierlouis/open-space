@@ -612,6 +612,17 @@ désormais dans le domaine) : la coque l'importe sans embarquer la racine de com
   trois saisies invalides abandonnent. Les saisies sont revalidées dans le processus principal avec les
   règles du domaine (messages jamais la saisie). Le secret ne passe que par `submit` puis
   `parentPort` ; jamais journalisé (ni coque, ni hôte, ni message invalide).
+- **Relecture** : (1) le domaine du bridge **tronque à la source** (`describeLinkRequest` : titre 500,
+  lignes 4 000, avertissements 1 000, avec « … » ; chaque caractère invisible devient `[U+XXXX]`, 8
+  caractères, d'où la borne) et la coque reprend ces constantes (`open-space-bridge/consent`) ; un
+  `consent-request` quand même invalide mais au `requestId` lisible reçoit aussitôt un refus
+  (`ElectronBridgeProcess`), sans journaliser son contenu. (2) « Autoriser » est ignoré 700 ms
+  (`CLICK_GUARD_MS`) après l'affichage et après chaque retour du focus, côté page (bouton désactivé) et
+  côté processus principal (qui fait foi, sans compter une saisie invalide). (3) Les messages du bridge
+  « confirmez la demande sur cet ordinateur » valent pour le CLI et le bureau. (4) Permissions
+  (`setPermissionCheckHandler`) refusées, disparition du processus de rendu = refus, nom de variable en
+  double refusé, afficheur libéré à l'annulation. (5) `consentTimeoutFrom` est testé ; `ConsentPrompt` et
+  `ConsentCredential` sont verrouillés sur `LinkPrompt` et `Credential` par un test de type.
 - **Build** : deux configurations tsup (`main.js` + `bridge-host.js` en ESM, `consent-preload.cjs` en
   CommonJS) ; `pnpm build` vide `dist` avant. Les fichiers `assets/consent/` sont lus depuis `assets/`
   (l'empaquetage #81 devra les embarquer comme les icônes).
