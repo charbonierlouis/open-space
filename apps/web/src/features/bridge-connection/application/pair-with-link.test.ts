@@ -106,6 +106,17 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
     expect(transport.connections).toHaveLength(1);
   });
 
+  it("si la lecture du fragment échoue (SecurityError de replaceState), la page n'attend pas indéfiniment : lien incomplet, rien d'ouvert", async () => {
+    const fragment: LinkFragment = {
+      take: () => {
+        throw new Error("SecurityError");
+      },
+    };
+    const useCase = new PairWithLink(connection, store, new FakeBridgeEndpoint(), fragment, clock);
+    await expect(useCase.execute()).resolves.toBe("incomplete");
+    expect(transport.connections).toHaveLength(0);
+  });
+
   it.each([
     ["invalid_code", 4005, "expired_or_used"],
     ["too_many_attempts", 4006, "too_many_attempts"],
