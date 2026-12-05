@@ -512,13 +512,14 @@ La coque a ses propres couches (même règle de dépendance, vérifiée par `pnp
 apps/desktop/src/
   domain/            shell-state.ts (état : relié / en attente / erreur / session Claude expirée,
                      code d'appairage), shell-settings.ts (racine des espaces de travail, démarrage
-                     à l'ouverture de session), tray-menu.ts (modèle du menu, pur)
+                     à l'ouverture de session, `welcomeShown`), link-url.ts (lien d'appairage, #80),
+                     tray-menu.ts (modèle du menu, pur)
   application/       bridge-supervisor.ts (démarrer, arrêt propre avec délai puis arrêt forcé,
                      redémarrer, messages de l'hôte), desktop-lifecycle.ts (instance unique, réglages,
                      icône, démarrage), menu-actions.ts, quit-shell.ts, open-open-space.ts,
                      shell-store.ts ; ports/ : bridge-host-message.ts (format d'IPC coque ↔ hôte,
                      pas une règle métier), BridgeProcess, TrayView, SettingsStore, SystemOpener,
-                     FolderPicker, LoginItems, ClaudeLogin, AppQuitter, SingleInstance, Scheduler, Logger
+                     FolderPicker, LoginItems, ClaudeLogin, AppQuitter, SingleInstance, Scheduler, Logger, Notifier
   infrastructure/    electron-bridge-process.ts (utilityProcess), electron-adapters.ts (instance
                      unique, démarrage à l'ouverture de session, dialogue de dossier, shell, icône),
                      tray-menu-template.ts, json-settings-store.ts, file-logger.ts,
@@ -563,7 +564,17 @@ l'embarque dans `dist/bridge-host.js`) ou `tsx` (tests d'intégration de l'hôte
 sans transpilation échouerait ; l'empaquetage (#81) devra soit continuer à embarquer le bridge par
 tsup, soit publier un build.
 
-**Hors périmètre** : empaquetage, signature, mises à jour (#81), appairage sans code (#80).
+**Appairage automatique et premier lancement (#80)** : voir la section « Appairage automatique (#80) »
+plus bas. Messages ajoutés (internes à la coque, zod strict) : `ShellToHostMessage`
+`issue-link-code { requestId }` ; `BridgeHostMessage` `link-code { requestId, code, expiresAt }` et
+`link-code-refused { requestId, lockedUntil: number | null }`. `BridgeProcess.requestLinkCode(requestId)` ;
+`BridgeSupervisor.issueLinkCode()` (délai de 2 s, réponses appariées par `requestId`, un `requestId`
+inconnu est ignoré ; « indisponible » hors écoute, sur refus, au délai ou à la sortie du processus).
+Nouveau port `Notifier` (`notify(title, body)`, adapter `ElectronNotifier`, sans effet si
+`Notification.isSupported()` est faux) ; nouveau réglage `welcomeShown` (relu de façon sûre : seul
+`true` compte). `DesktopLifecycle` joue l'accueil du premier lancement.
+
+**Hors périmètre** : empaquetage, signature, mises à jour (#81).
 
 ## Organisation (#5)
 
@@ -2101,6 +2112,16 @@ rien d'autre que `bridge.rejected` » tient toujours.
   refus : `invalid_message`, `protocol_mismatch` (ces deux-là ne comptent pas), `too_many_attempts`,
   `invalid_code`. Comparaison en temps constant (`PairingSecrets.matches`). Le token long (256 bits)
   n'est pas limité.
+- **Code de lien (#80)** : le guichet garde en plus, au plus, **un code de lien** (`issueLinkCode`),
+  émis seulement à la demande de la coque, jamais affiché ni journalisé, remplacé par une nouvelle
+  demande, valable `LINK_CODE_TTL_MS` = 2 min (expiration contrôlée à l'échange, sans minuterie) et à
+  usage unique. Verdicts : `paired` (code affiché consommé : il tourne), `paired_with_link_code` (code
+  de lien consommé : le code affiché reste valable, `RotatePairingCode` ne tourne pas),
+  `invalid_code`, `too_many_attempts`. **Compteur d'échecs commun** aux deux codes : un échec compte
+  quel que soit le code visé, le verrouillage refuse tout `app.pair` **et** toute émission de code de
+  lien, un code brûlé efface les deux emplacements, un succès par l'un ou l'autre remet les échecs à
+  zéro. Comparaison en temps constant contre les deux codes valables, sans court-circuit. Cas d'usage
+  `IssueLinkCode`, exposé par `StartedBridge.issueLinkCode()` (embarqué ; le CLI l'ignore).
 - **Frontières inchangées** : `Origin` vérifiée à l'upgrade (403) avant tout message, écoute sur
   `127.0.0.1` seulement, délai de poignée de main, 4 Ko avant appairage, 8 connexions en attente :
   tout s'applique à `app.pair` comme à `app.hello`.
@@ -2177,15 +2198,67 @@ port tout de suite et le token à `paired`.
 
 **Langage ubiquitaire**
 
-| Terme (FR)               | Code                                                  | Contexte          | Définition                                                                                                                                    |
-| ------------------------ | ----------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code d'appairage         | `PairingCode`, `IssuedPairingCode` (objet-valeur)     | Connexion         | Code court (6 caractères Crockford base32), affiché dans le terminal, valable 10 min, à usage unique, échangé contre le token par `app.pair`. |
-| Guichet d'appairage      | `PairingDesk` (agrégat, bridge)                       | Connexion         | Détient le code en cours, compte les échecs, brûle le code et verrouille ; invariant : un seul code valable à la fois.                        |
-| Code brûlé               | `too_many_attempts`                                   | Connexion         | Code invalidé après `MAX_PAIRING_CODE_FAILURES` échecs ; ouvre un verrouillage.                                                               |
-| Verrouillage             | `lockedUntil`                                         | Connexion         | Période sans code accepté après un code brûlé : 1 min, doublée à chaque code brûlé consécutif, au plus 60 min, remise à zéro par un succès.   |
-| Identifiant de connexion | `PairingCredential` (web)                             | Connexion (web)   | Ce que l'app présente au bridge : token (`app.hello`) ou code (`app.pair`) ; devient le token dès `bridge.paired`.                            |
-| Projet de l'ordinateur   | `ListedProject` (contrats), `names` (web)             | Espace de travail | Sous-dossier direct de la racine des espaces de travail, désigné par son nom seul, utilisable comme `workingDirectory`.                       |
-| Liste des projets        | `projects.list` / `projects.listed`, `selectProjects` | Espace de travail | Instantané filtré, trié et borné des projets, demandé par l'app, adressé à l'émetteur seul.                                                   |
+| Terme (FR)                   | Code                                                  | Contexte          | Définition                                                                                                                                    |
+| ---------------------------- | ----------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code d'appairage             | `PairingCode`, `IssuedPairingCode` (objet-valeur)     | Connexion         | Code court (6 caractères Crockford base32), affiché dans le terminal, valable 10 min, à usage unique, échangé contre le token par `app.pair`. |
+| Guichet d'appairage          | `PairingDesk` (agrégat, bridge)                       | Connexion         | Détient le code en cours, compte les échecs, brûle le code et verrouille ; invariant : un seul code valable à la fois.                        |
+| Code brûlé                   | `too_many_attempts`                                   | Connexion         | Code invalidé après `MAX_PAIRING_CODE_FAILURES` échecs ; ouvre un verrouillage.                                                               |
+| Code de lien                 | `issueLinkCode`, `IssueLinkCode`, `LINK_CODE_TTL_MS`  | Connexion         | Code à usage unique de 2 min, émis à la demande de la coque, jamais affiché ni journalisé ; passe dans le fragment du lien d'appairage (#80). |
+| Lien d'appairage             | `buildLinkUrl` (coque)                                | Coque de bureau   | `<origine web>/relier#code=…&port=…` : ouvert par « Ouvrir Open Space » pour relier la page sans saisie (#80).                                |
+| Invitation à relier          | `LinkInvitation`, `parseLinkInvitation` (web)         | Connexion (web)   | Le code et le port lus dans le fragment de `/relier`, puis effacés de l'URL (#80).                                                            |
+| Accueil du premier lancement | `welcomeShown`                                        | Coque de bureau   | Au premier lancement : Open Space s'ouvre relié et une notification indique où est l'icône ; réglage persistant (#80).                        |
+| Verrouillage                 | `lockedUntil`                                         | Connexion         | Période sans code accepté après un code brûlé : 1 min, doublée à chaque code brûlé consécutif, au plus 60 min, remise à zéro par un succès.   |
+| Identifiant de connexion     | `PairingCredential` (web)                             | Connexion (web)   | Ce que l'app présente au bridge : token (`app.hello`) ou code (`app.pair`) ; devient le token dès `bridge.paired`.                            |
+| Projet de l'ordinateur       | `ListedProject` (contrats), `names` (web)             | Espace de travail | Sous-dossier direct de la racine des espaces de travail, désigné par son nom seul, utilisable comme `workingDirectory`.                       |
+| Liste des projets            | `projects.list` / `projects.listed`, `selectProjects` | Espace de travail | Instantané filtré, trié et borné des projets, demandé par l'app, adressé à l'émetteur seul.                                                   |
+
+### Appairage automatique (#80)
+
+« Ouvrir Open Space » relie le navigateur à l'ordinateur sans saisie. **Protocole web ↔ bridge
+inchangé** : `app.pair`, `bridge.paired` et `bridge.rejected` sont réutilisés, `PROTOCOL_VERSION`
+reste à 11, `packages/shared` n'est pas modifié ; seuls des messages internes à la coque s'ajoutent.
+Décisions (conception validée par `architect`) :
+
+- **D1 — code de lien distinct du code affiché** : le code affiché vit 10 min, le consommer le fait
+  tourner (ce qui gênerait une saisie manuelle) et il est trop long pour une URL. Voir « Code de lien »
+  dans la section #47 (2 min, usage unique, compteur d'échecs commun, verdict `paired_with_link_code`).
+- **D2 — frontières inchangées** : `Origin`, écoute sur `127.0.0.1`, 4 Ko, 8 connexions en attente.
+- **D3 — URL** `<origine web>/relier#code=K7M4QX&port=4317` (`buildLinkUrl` : seule l'origine de
+  `OPEN_SPACE_WEB_URL` est gardée, `null` si ce n'est pas du http(s)). Le port n'est pas secret ; le web
+  ne l'enregistre qu'**après `bridge.paired`**, pour qu'un lien piégé ne change pas durablement le port.
+- **D4 — le web relie avant la connexion Clerk** : lecture du fragment et effacement immédiat, envoi
+  de `app.pair`, à `bridge.paired` enregistrement du token et du port (`sessionStorage`), fermeture de
+  la connexion, `router.replace("/")`. Le **code n'est jamais stocké** ; sans session Clerk, le proxy
+  redirige `/` vers `/connexion`, puis Clerk revient sur `/` et la reconnexion se fait par
+  `app.hello { token }`.
+- **D5 — `/relier` est publique** dans tous les modes (`clerk`, `unconfigured`, `dev-user`) : une
+  redirection 307 sans fragment reporterait le fragment d'origine sur la cible (`/connexion#code=…`).
+  La page est statique, le fragment n'est lu que côté client.
+- **D6 — lecture du fragment** : `location.hash` lu puis effacé par `history.replaceState`, une seule
+  fois par chargement, hors du cycle de vie React (compatible StrictMode) ; un fragment mal formé
+  n'envoie rien (aucun échec compté). Erreurs en langage simple (« Ce lien a expiré ou a déjà servi. »,
+  « Trop d'essais… », « Open Space ne tourne pas sur cet ordinateur… », « Lien incomplet. »).
+- **D7 — coque** : si le bridge écoute, `OpenOpenSpace` demande un code de lien (`issueLinkCode`, délai
+  de 2 s) et ouvre l'URL de lien ; sinon (verrouillage, bridge pas prêt, délai) il ouvre le site **sans
+  code**. La seconde instance et le premier lancement passent par le même cas d'usage. Une URL qui
+  contient un code n'est **jamais journalisée** ; les erreurs d'ouverture sont consignées sans l'URL ni
+  le code.
+- **D8 — premier lancement** : réglage persistant `welcomeShown` (faux par défaut). Après
+  `supervisor.start()`, si `!welcomeShown`, la coque attend `listening` (20 s au plus), ouvre Open
+  Space relié, notifie « Open Space tourne dans la barre de menus » (Windows : « … dans la zone de
+  notification », corps « Cliquez sur l'icône pour rouvrir Open Space »), puis enregistre
+  `welcomeShown = true`. Bridge en échec ou pas à l'écoute après 20 s : rien, retenté au prochain
+  lancement ; les lancements suivants restent silencieux.
+- **D9 — sécurité** : le fragment n'est jamais envoyé au serveur (ni requête, ni `Referer`) ;
+  `replaceState` écrase l'entrée de l'onglet, mais l'historique global du navigateur peut avoir gardé
+  l'URL : le code y est inutilisable (usage unique, 2 min). `/relier` ne charge aucun script d'analyse
+  et le fragment est effacé avant le script de Clerk. Un lien piégé (`/relier#code=FAUX`) peut
+  provoquer un déni de service local par verrouillage, jamais un accès (même compromis que #47).
+
+Répartition : bridge (`PairingDesk.issueLinkCode`, `IssueLinkCode`, `StartedBridge.issueLinkCode()`) ;
+coque (`buildLinkUrl`, `welcomeShown`, `BridgeSupervisor.issueLinkCode()`, port `Notifier`,
+`OpenOpenSpace` avec repli, accueil dans `DesktopLifecycle`, hôte qui répond à `issue-link-code`) ;
+web (`parseLinkInvitation`, port `LinkFragment`, cas d'usage `PairWithLink`, page `/relier`).
 
 ### Comptes et entreprises (#76)
 
