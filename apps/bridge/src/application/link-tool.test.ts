@@ -107,6 +107,19 @@ describe("LinkTool — demande de liaison", () => {
     expect(h.consent.asked).toHaveLength(1);
   });
 
+  it("l'attente et l'échec parlent de « cet ordinateur », valable pour le CLI comme pour le bureau", async () => {
+    const h = createToolHarness();
+    h.core.linkTool.execute(stdioRef(), ORIGIN);
+    const waiting = h.publisher.ofKind("ToolStatusChanged").at(-1)!.report;
+    expect(waiting.message).toMatch(/cet ordinateur/i);
+    expect(waiting.message).not.toMatch(/terminal/i);
+    h.consent.fail(new Error("saisie impossible"));
+    await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("github:unlinked"));
+    const failed = h.publisher.ofKind("ToolStatusChanged").at(-1)!.report;
+    expect(failed.message).toMatch(/cet ordinateur/i);
+    expect(failed.message).not.toMatch(/terminal/i);
+  });
+
   it("sans terminal interactif : reste awaiting_local_approval avec la consigne, sans invite", () => {
     const h = createToolHarness();
     h.consent.interactive = false;

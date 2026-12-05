@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { describeLinkRequest, type LinkRequestInput } from "./link-prompt";
+import {
+  describeLinkRequest,
+  MAX_PROMPT_LINE,
+  MAX_PROMPT_LINES,
+  MAX_PROMPT_TITLE,
+  MAX_PROMPT_WARNING,
+  MAX_PROMPT_WARNINGS,
+  type LinkPrompt,
+  type LinkRequestInput,
+} from "./link-prompt";
 
 const stdioInput = (over: Partial<LinkRequestInput> = {}): LinkRequestInput => ({
   origin: "https://app.example",
@@ -129,5 +138,57 @@ describe("describeLinkRequest", () => {
       target: { kind: "remote", transport: "http", url: "https://mcp.example/x" },
     }).warnings.join(" ");
     expect(text).toMatch(/lecture seule.*déclarée par le serveur/i);
+  });
+});
+
+describe("describeLinkRequest : bornes garanties à la source (#156)", () => {
+  const within = (prompt: LinkPrompt) => {
+    expect(prompt.title.length).toBeLessThanOrEqual(MAX_PROMPT_TITLE);
+    expect(prompt.lines.length).toBeLessThanOrEqual(MAX_PROMPT_LINES);
+    for (const line of prompt.lines) expect(line.length).toBeLessThanOrEqual(MAX_PROMPT_LINE);
+    expect(prompt.warnings.length).toBeLessThanOrEqual(MAX_PROMPT_WARNINGS);
+    for (const w of prompt.warnings) expect(w.length).toBeLessThanOrEqual(MAX_PROMPT_WARNING);
+  };
+
+  it("un nom de 80 caractères invisibles (chacun devient [U+200B]) reste sous la borne du titre", () => {
+    const prompt = describeLinkRequest(stdioInput({ name: "\u200b".repeat(80) }));
+    within(prompt);
+    expect(prompt.title.endsWith("…")).toBe(true);
+    expect(prompt.title).toContain("[U+200B]");
+  });
+
+  it("un nom entouré de très nombreux espaces reste borné", () => {
+    const prompt = describeLinkRequest(stdioInput({ name: `${" ".repeat(5000)}GitHub` }));
+    within(prompt);
+  });
+
+  it("un titre court n'est pas modifié", () => {
+    expect(describeLinkRequest(stdioInput()).title).toBe(
+      "Demande de liaison de l'outil « GitHub »",
+    );
+  });
+
+  it("un dossier de plugin très long (liens symboliques) et une URL longue restent bornés", () => {
+    const plugin = describeLinkRequest(
+      stdioInput({ target: { kind: "plugin", realPath: `/p/${"\u202e".repeat(2000)}` } }),
+    );
+    within(plugin);
+    const remote = describeLinkRequest(
+      stdioInput({
+        target: {
+          kind: "remote",
+          transport: "http",
+          url: `https://a.example/${"\u200b".repeat(500)}`,
+        },
+      }),
+    );
+    within(remote);
+  });
+
+  it("des arguments très nombreux et très longs restent bornés", () => {
+    const args = Array.from({ length: 150 }, () => "\u200b".repeat(300));
+    within(
+      describeLinkRequest(stdioInput({ target: { kind: "stdio", program: "/usr/bin/x", args } })),
+    );
   });
 });
