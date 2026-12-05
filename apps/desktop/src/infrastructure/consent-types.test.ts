@@ -6,12 +6,12 @@ import type { ConsentCredential, ConsentPrompt } from "../application/ports/cons
 // n'importe pas le bridge) ne doivent jamais dériver des types du bridge.
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-const assertEqual = <_T extends true>() => {};
+const assertTrue = <T extends true>(_value: T) => {};
 
 describe("types de l'accord local de la coque", () => {
   it("ConsentPrompt et ConsentCredential sont identiques à LinkPrompt et Credential du bridge", () => {
-    assertEqual<Equal<ConsentPrompt, LinkPrompt>>();
-    assertEqual<Equal<ConsentCredential, Credential>>();
+    assertTrue<Equal<ConsentPrompt, LinkPrompt>>(true);
+    assertTrue<Equal<ConsentCredential, Credential>>(true);
     expect(true).toBe(true);
   });
 });

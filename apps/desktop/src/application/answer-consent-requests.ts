@@ -40,12 +40,18 @@ export class AnswerConsentRequests {
   }
 
   cancel(requestId: number): void {
-    if (this.current?.requestId === requestId) this.current.controller.abort();
+    if (this.current?.requestId !== requestId) return;
+    // Libérée aussitôt : un afficheur qui ignorerait le signal ne bloque pas les demandes suivantes.
+    const { controller } = this.current;
+    this.current = null;
+    controller.abort();
   }
 
   /** L'hôte a disparu : plus personne à qui répondre. */
   cancelAll(): void {
-    this.current?.controller.abort();
+    const controller = this.current?.controller;
+    this.current = null;
+    controller?.abort();
   }
 
   private settle(requestId: number, controller: AbortController, decision: ConsentAnswer): void {

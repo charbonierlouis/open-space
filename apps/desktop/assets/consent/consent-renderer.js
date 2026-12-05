@@ -52,6 +52,20 @@ async function main() {
     });
   }
 
+  // Clics anticipés : « Autoriser » est inopérant juste après l'affichage et à chaque retour du focus
+  // (le processus principal applique le même délai, c'est lui qui fait foi).
+  const GUARD_MS = 700;
+  let guardTimer;
+  const guard = () => {
+    $("allow").disabled = true;
+    clearTimeout(guardTimer);
+    guardTimer = setTimeout(() => {
+      $("allow").disabled = false;
+    }, GUARD_MS);
+  };
+  guard();
+  window.addEventListener("focus", guard);
+
   const clear = () => {
     for (const input of document.querySelectorAll("input")) input.value = "";
   };

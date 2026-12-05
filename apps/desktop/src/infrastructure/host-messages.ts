@@ -6,6 +6,12 @@ import {
   environmentCredential,
   headerCredential,
   MAX_ENVIRONMENT_VARIABLES,
+  MAX_PROMPT_LINE,
+  MAX_PROMPT_LINES,
+  MAX_PROMPT_QUESTION,
+  MAX_PROMPT_TITLE,
+  MAX_PROMPT_WARNING,
+  MAX_PROMPT_WARNINGS,
 } from "open-space-bridge/consent";
 import { z } from "zod";
 import type {
@@ -16,13 +22,8 @@ import type {
 /** Une ligne de journal plus longue est refusée (un hôte défaillant ne doit pas saturer la coque). */
 const MAX_LOG_LINE = 100_000;
 
-// Bornes de l'accord local (#156) : un hôte défaillant ne doit pas saturer la fenêtre de la coque.
-const MAX_PROMPT_TITLE = 500;
-const MAX_PROMPT_LINES = 200;
-const MAX_PROMPT_LINE = 4_000;
-const MAX_PROMPT_WARNINGS = 20;
-const MAX_PROMPT_WARNING = 1_000;
-const MAX_PROMPT_QUESTION = 500;
+// Bornes de l'accord local (#156) : celles du domaine du bridge (qui tronque à la source) ; un hôte
+// défaillant ne doit pas saturer la fenêtre de la coque.
 const MAX_CREDENTIAL_NAME = 256;
 const MAX_CREDENTIAL_VALUE = 16_384;
 

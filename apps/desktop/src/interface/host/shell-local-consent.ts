@@ -5,6 +5,17 @@ import type { ConsentAnswer } from "../../application/ports/consent-presenter";
 /** Délai sans réponse avant abandon (refus) : identique à celui du terminal. */
 export const DEFAULT_CONSENT_TIMEOUT_MS = 120_000;
 
+/**
+ * Délai réglable par `OPEN_SPACE_CONSENT_TIMEOUT_MS` (tests d'intégration) : un entier de 1 ms à
+ * 120 s ; toute autre valeur est ignorée (délai par défaut). Raccourcir ne fait que refuser plus vite.
+ */
+export function consentTimeoutFrom(raw: string | undefined): number {
+  const value = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  return Number.isInteger(value) && value > 0 && value <= DEFAULT_CONSENT_TIMEOUT_MS
+    ? value
+    : DEFAULT_CONSENT_TIMEOUT_MS;
+}
+
 export interface ShellLocalConsentOptions {
   /** Délai sans réponse ; 120 s par défaut (réglable pour les tests). */
   timeoutMs?: number;

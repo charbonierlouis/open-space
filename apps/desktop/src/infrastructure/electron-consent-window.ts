@@ -21,6 +21,12 @@ export const CONSENT_CSP =
 
 /** Saisies invalides tolérées avant d'abandonner la demande (comme le terminal). */
 const MAX_ATTEMPTS = 3;
+/**
+ * Délai pendant lequel « Autoriser » est ignoré après l'affichage de la fenêtre et après chaque retour
+ * du focus : un clic parti avant que l'utilisateur ait vu la demande (fenêtre qui surgit sous le
+ * curseur) ne doit pas valoir accord. Équivalent des 300 ms de saisie ignorées du terminal.
+ */
+export const CLICK_GUARD_MS = 700;
 const MAX_FIELD = 16_384;
 const MAX_NAME = 256;
 
@@ -50,12 +56,14 @@ export interface ConsentWindowOptions {
 
 export interface ConsentWebContentsLike {
   on(event: "will-navigate" | "will-attach-webview", listener: (e: PreventableEvent) => void): void;
+  on(event: "render-process-gone", listener: () => void): void;
   on(
     event: "before-input-event",
     listener: (e: PreventableEvent, input: { type: string; key: string }) => void,
   ): void;
   setWindowOpenHandler(handler: () => { action: "deny" }): void;
   readonly session: {
+    setPermissionCheckHandler(handler: () => boolean): void;
     setPermissionRequestHandler(
       handler: (
         webContents: unknown,
@@ -73,7 +81,7 @@ export interface ConsentWindowLike {
   readonly webContents: ConsentWebContentsLike;
   loadFile(file: string): Promise<void>;
   once(event: "ready-to-show", listener: () => void): void;
-  on(event: "closed", listener: () => void): void;
+  on(event: "closed" | "focus", listener: () => void): void;
   show(): void;
   focus(): void;
   destroy(): void;
@@ -100,6 +108,8 @@ export interface ElectronConsentWindowDeps {
   preloadPath: string;
   /** Amène l'application au premier plan (macOS : `app.focus({ steal: true })`). */
   activate(): void;
+  /** Horloge (ms) ; `Date.now` par défaut, réglable pour les tests. */
+  now?: () => number;
 }
 
 const secret = z.string().max(MAX_FIELD);
@@ -161,6 +171,9 @@ export class ElectronConsentWindow implements ConsentPresenter {
     return new Promise<ConsentAnswer>((resolve, reject) => {
       let settled = false;
       let invalid = 0;
+      const now = this.deps.now ?? Date.now;
+      // « Autoriser » n'est pris en compte qu'à partir de cet instant (jamais avant l'affichage).
+      let unlockAt = Number.POSITIVE_INFINITY;
 
       const fromThisWindow = (event: { sender: unknown }) => event.sender === contents;
       const onCancel = (event: { sender: unknown }) => {
@@ -194,6 +207,10 @@ export class ElectronConsentWindow implements ConsentPresenter {
       );
       ipc.handle(CONSENT_CHANNELS.submit, (event, input) => {
         if (!fromThisWindow(event) || settled) return { ok: false };
+        // Clic anticipé : ignoré, sans compter comme une saisie invalide.
+        if (now() < unlockAt) {
+          return { ok: false, message: "Patientez un instant avant d'autoriser." };
+        }
         const result = credentialFrom(prompt, input);
         if (result.ok) {
           finish(
@@ -216,6 +233,8 @@ export class ElectronConsentWindow implements ConsentPresenter {
       contents.session.setPermissionRequestHandler((_webContents, _permission, callback) =>
         callback(false),
       );
+      contents.session.setPermissionCheckHandler(() => false);
+      contents.on("render-process-gone", () => finish(REFUSED));
       contents.on("before-input-event", (event, input) => {
         if (input.type === "keyDown" && input.key === "Escape") {
           event.preventDefault();
@@ -223,7 +242,11 @@ export class ElectronConsentWindow implements ConsentPresenter {
         }
       });
       window.on("closed", () => finish(REFUSED));
+      window.on("focus", () => {
+        unlockAt = now() + CLICK_GUARD_MS;
+      });
       window.once("ready-to-show", () => {
+        unlockAt = now() + CLICK_GUARD_MS;
         window.show();
         window.focus();
       });
@@ -252,6 +275,10 @@ function credentialFrom(prompt: ConsentPrompt, input: unknown): Parsed {
     const entries = parsed.data.variables
       .map(([name, value]) => [name.trim(), value] as const)
       .filter(([name, value]) => name !== "" || value !== "");
+    // Jamais d'écrasement silencieux d'une valeur par une autre.
+    if (new Set(entries.map(([name]) => name)).size !== entries.length) {
+      return { ok: false, message: "Nom de variable en double." };
+    }
     return environmentCredential(entries);
   }
   // Sans saisie : « Autoriser » est un accord sans clé ; la page ne peut rien glisser de plus.
