@@ -86,7 +86,10 @@ export class DesktopLifecycle {
     if (!(await this.waitForListening())) return;
     await openOpenSpace.execute();
     const place = platform === "darwin" ? "la barre de menus" : "la zone de notification";
-    notifier.notify(`Open Space tourne dans ${place}`, "Cliquez sur l'icône pour rouvrir Open Space");
+    notifier.notify(
+      `Open Space tourne dans ${place}`,
+      "Cliquez sur l'icône pour rouvrir Open Space",
+    );
     store.setSettings(withWelcomeShown(store.getSettings()));
     try {
       await settings.save(store.getSettings());

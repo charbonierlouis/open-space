@@ -69,7 +69,11 @@ describe("réglages de la coque", () => {
   it("l'accueil du premier lancement n'est pas montré par défaut, puis enregistré comme montré", () => {
     expect(DEFAULT_SHELL_SETTINGS.welcomeShown).toBe(false);
     const settings = withWelcomeShown(withWorkspaceRoot(DEFAULT_SHELL_SETTINGS, "/work/os"));
-    expect(settings).toEqual({ workspaceRoot: "/work/os", launchAtLogin: false, welcomeShown: true });
+    expect(settings).toEqual({
+      workspaceRoot: "/work/os",
+      launchAtLogin: false,
+      welcomeShown: true,
+    });
   });
 
   it("relit welcomeShown de façon sûre : seul `true` compte", () => {

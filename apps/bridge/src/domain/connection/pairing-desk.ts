@@ -20,10 +20,7 @@ export interface IssuedPairingCode {
  * `paired_with_link_code` (code de lien consommé : le code affiché reste valable), ou le motif de refus.
  */
 export type PairingCodeVerdict =
-  | "paired"
-  | "paired_with_link_code"
-  | "invalid_code"
-  | "too_many_attempts";
+  "paired" | "paired_with_link_code" | "invalid_code" | "too_many_attempts";
 
 /**
  * Guichet d'appairage (agrégat) : détient le code affiché et, à la demande de la coque, un code de

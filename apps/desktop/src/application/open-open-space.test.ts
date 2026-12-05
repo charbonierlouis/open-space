@@ -18,14 +18,15 @@ describe("OpenOpenSpace", () => {
     expect(opener.opened).toEqual(["https://app.example.com/relier#code=K7M4QX&port=4317"]);
   });
 
-  it.each([
-    ["indisponible (verrouillage, bridge pas prêt, délai)", { kind: "unavailable" }],
-  ])("repli : ouvre le site sans code quand le code est %s", async (_name, outcome) => {
-    const { open, opener } = setup("https://app.example.com/office?x=1", outcome);
-    await open.execute();
-    expect(opener.opened).toEqual(["https://app.example.com/office?x=1"]);
-    expect(opener.opened[0]).not.toContain("code=");
-  });
+  it.each([["indisponible (verrouillage, bridge pas prêt, délai)", { kind: "unavailable" }]])(
+    "repli : ouvre le site sans code quand le code est %s",
+    async (_name, outcome) => {
+      const { open, opener } = setup("https://app.example.com/office?x=1", outcome);
+      await open.execute();
+      expect(opener.opened).toEqual(["https://app.example.com/office?x=1"]);
+      expect(opener.opened[0]).not.toContain("code=");
+    },
+  );
 
   it("refuse une URL qui n'est pas http(s), sans demander de code", async () => {
     const { open, opener, logger, linkCodes } = setup("file:///etc/passwd");

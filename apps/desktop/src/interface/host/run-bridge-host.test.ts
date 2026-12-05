@@ -179,7 +179,9 @@ describe("runBridgeHost", () => {
       const { channel, done, release } = setup({ hold: true });
       channel.receive({ type: "issue-link-code", requestId: 2 });
       await flush();
-      expect(channel.sent).toEqual([{ type: "link-code-refused", requestId: 2, lockedUntil: null }]);
+      expect(channel.sent).toEqual([
+        { type: "link-code-refused", requestId: 2, lockedUntil: null },
+      ]);
       release();
       await done;
     });

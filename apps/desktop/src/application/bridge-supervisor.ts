@@ -25,8 +25,7 @@ const LINK_CODE_TIMEOUT_MS = 2_000;
 
 /** Résultat d'une demande de code de lien : le code et le port, ou « indisponible » (repli sans code). */
 export type LinkCodeOutcome =
-  | { kind: "issued"; code: string; expiresAt: number; port: number }
-  | { kind: "unavailable" };
+  { kind: "issued"; code: string; expiresAt: number; port: number } | { kind: "unavailable" };
 
 /** Attente maximale de la sortie du processus après un arrêt forcé. */
 const KILL_GRACE_MS = 2_000;

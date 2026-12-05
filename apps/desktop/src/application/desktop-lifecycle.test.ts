@@ -160,7 +160,10 @@ describe("DesktopLifecycle : instance unique", () => {
   });
 });
 
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** Laisse s'enchaîner les promesses en attente (les doubles ne font aucune vraie attente). */
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
 const listen = (bridge: FakeBridgeProcess) =>
   bridge.emit({ type: "listening", host: "127.0.0.1", port: 4317 });
 
