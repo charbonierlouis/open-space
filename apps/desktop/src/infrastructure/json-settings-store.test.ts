@@ -55,4 +55,15 @@ describe("JsonSettingsStore", () => {
     ).rejects.toThrow();
     mkdirSync(path.join(dir, "ok"));
   });
+
+  it("des enregistrements simultanés ne se marchent pas dessus", async () => {
+    const file = path.join(dir, "settings.json");
+    const store = new JsonSettingsStore(file);
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        store.save({ workspaceRoot: `/work/${i}`, launchAtLogin: false }),
+      ),
+    );
+    expect((await store.load()).workspaceRoot).toMatch(/^\/work\/\d+$/);
+  });
 });

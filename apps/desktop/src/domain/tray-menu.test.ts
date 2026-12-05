@@ -61,11 +61,11 @@ describe("menu de l'icône", () => {
     expect(first?.kind === "label" && first.text.endsWith("…")).toBe(true);
   });
 
-  it("session Claude expirée : message clair et bouton « Se reconnecter à Claude »", () => {
+  it("authentification Claude refusée : message clair et bouton « Se reconnecter à Claude »", () => {
     const menu = build(claudeSessionExpired(bridgeListening(initialShellState, 4317)));
     expect(menu[0]).toEqual({
       kind: "label",
-      text: "Session Claude expirée : reconnectez-vous",
+      text: "Authentification Claude refusée : reconnectez-vous",
     });
     expect(find(menu, "reconnectClaude")).toMatchObject({ text: "Se reconnecter à Claude…" });
   });

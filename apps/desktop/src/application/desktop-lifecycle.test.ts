@@ -17,7 +17,9 @@ import { OpenOpenSpace } from "./open-open-space";
 import { ShellStore } from "./shell-store";
 import { withWorkspaceRoot, DEFAULT_SHELL_SETTINGS } from "../domain/shell-settings";
 
-function setup(options: { lock?: boolean; loginSupported?: boolean } = {}) {
+function setup(
+  options: { lock?: boolean; loginSupported?: boolean; loginEnabledBySystem?: boolean } = {},
+) {
   const bridge = new FakeBridgeProcess();
   const store = new ShellStore();
   const scheduler = new ManualScheduler();
@@ -44,7 +46,10 @@ function setup(options: { lock?: boolean; loginSupported?: boolean } = {}) {
     tray,
     quitter,
     openOpenSpace: new OpenOpenSpace(opener, "http://localhost:3000", logger),
-    loginItems: new FakeLoginItems(options.loginSupported ?? true),
+    loginItems: new FakeLoginItems(
+      options.loginSupported ?? true,
+      options.loginEnabledBySystem ?? false,
+    ),
     documentsDir: "/home/ada/Documents",
     logger,
   });
@@ -84,6 +89,21 @@ describe("DesktopLifecycle : démarrage", () => {
     await lifecycle.start();
     expect(statusOf(store.getState())).toEqual({ kind: "error", message: "boum" });
     expect(tray.last[0]).toEqual({ kind: "label", text: "Erreur : boum" });
+  });
+});
+
+describe("DesktopLifecycle : démarrage à l'ouverture de session", () => {
+  it("resynchronise la case avec l'état réel du système (modifié hors de l'app)", async () => {
+    const { lifecycle, store, tray } = setup({ loginEnabledBySystem: true });
+    await lifecycle.start();
+    expect(store.getSettings().launchAtLogin).toBe(true);
+    expect(tray.last.find((e) => e.kind === "checkbox")).toMatchObject({ checked: true });
+  });
+
+  it("ne consulte pas le système là où ce n'est pas géré", async () => {
+    const { lifecycle, store } = setup({ loginSupported: false, loginEnabledBySystem: true });
+    await lifecycle.start();
+    expect(store.getSettings().launchAtLogin).toBe(false);
   });
 });
 

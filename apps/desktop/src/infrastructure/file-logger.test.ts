@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -51,5 +51,10 @@ describe("FileLogger", () => {
     const logger = new FileLogger({ file, now: fixedNow });
     expect(() => logger.info("x")).not.toThrow();
     expect(existsSync(file)).toBe(false);
+  });
+
+  it("crée le journal lisible par son seul propriétaire (0600)", () => {
+    new FileLogger({ file, now: fixedNow }).info("x");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });

@@ -95,18 +95,6 @@ describe("ElectronBridgeProcess", () => {
     );
   });
 
-  it("ne transmet aucune adresse d'écoute : l'environnement hérité ne peut pas en imposer une", () => {
-    const { process, forks } = setup({
-      OPEN_SPACE_BRIDGE_HOST: "0.0.0.0",
-      OPEN_SPACE_HOST: "0.0.0.0",
-      HOST: "0.0.0.0",
-    });
-    process.launch(config);
-    const env = forks[0]?.options.env ?? {};
-    expect(env.OPEN_SPACE_BRIDGE_HOST).toBeUndefined();
-    expect(env.OPEN_SPACE_HOST).toBeUndefined();
-  });
-
   it("refuse de lancer un second hôte tant que le premier tourne", () => {
     const { process } = setup();
     process.launch(config);

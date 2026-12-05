@@ -2,22 +2,26 @@ import { describe, expect, it } from "vitest";
 import { buildLoginCommands, TerminalClaudeLogin } from "./terminal-claude-login";
 
 describe("buildLoginCommands : terminal système exécutant « claude /login »", () => {
-  it("macOS : Terminal.app via osascript, chemin protégé", () => {
-    const [first] = buildLoginCommands("darwin", '/Applications/Open "Space"/claude');
+  it("macOS : Terminal.app via osascript", () => {
+    const [first] = buildLoginCommands("darwin", "/Applications/Open Space/claude");
     expect(first?.command).toBe("osascript");
     const script = first?.args.join(" ") ?? "";
     expect(script).toContain('tell application "Terminal"');
-    expect(script).toContain(
-      'do script "\\"/Applications/Open \\\\\\"Space\\\\\\"/claude\\" /login"',
+    expect(script).toContain("do script \"'/Applications/Open Space/claude' /login\"");
+  });
+
+  it("macOS : le chemin est entre guillemets simples, rien n'est interprété par le shell", () => {
+    const [first] = buildLoginCommands("darwin", "/tmp/a$b`c!d'e\\f/claude");
+    const script = first?.args[1] ?? "";
+    // Shell : '/tmp/a$b`c!d'\''e\\f/claude' /login ; AppleScript double ensuite les antislashs.
+    expect(script).toBe(
+      "tell application \"Terminal\" to do script \"'/tmp/a$b`c!d'\\\\''e\\\\\\\\f/claude' /login\"",
     );
   });
 
-  it("Windows : nouvelle fenêtre de console via cmd start", () => {
-    expect(buildLoginCommands("win32", "C:\\Open Space\\claude.exe")).toEqual([
-      {
-        command: "cmd.exe",
-        args: ["/c", "start", "Reconnexion à Claude", "C:\\Open Space\\claude.exe", "/login"],
-      },
+  it("Windows : lance le binaire directement, sans cmd (pas de développement de %VAR%)", () => {
+    expect(buildLoginCommands("win32", "C:\\Open %PATH%\\claude.exe")).toEqual([
+      { command: "C:\\Open %PATH%\\claude.exe", args: ["/login"] },
     ]);
   });
 

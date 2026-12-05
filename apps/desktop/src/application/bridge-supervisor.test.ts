@@ -205,6 +205,41 @@ describe("BridgeSupervisor : arrêt propre", () => {
   });
 });
 
+/** Laisse les continuations de promesses s'exécuter. */
+const tick = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+describe("BridgeSupervisor : redémarrage après arrêt forcé", () => {
+  it("attend la fin réelle du processus tué avant de relancer", async () => {
+    const { bridge, scheduler, supervisor } = setup();
+    bridge.exitOnStop = false;
+    bridge.exitOnKill = false;
+    supervisor.start();
+    const restarting = supervisor.restart();
+    scheduler.fireAll(); // délai de l'arrêt propre écoulé : arrêt forcé
+    await tick();
+    expect(bridge.kills).toBe(1);
+    expect(bridge.launches).toHaveLength(1); // le processus tué n'est pas encore sorti
+    bridge.exit(null);
+    await restarting;
+    expect(bridge.launches).toHaveLength(2);
+  });
+
+  it("ne reste pas bloqué si le processus tué ne sort jamais", async () => {
+    const { bridge, store, scheduler, supervisor } = setup();
+    bridge.exitOnStop = false;
+    bridge.exitOnKill = false;
+    supervisor.start();
+    const stopping = supervisor.stop();
+    scheduler.fireAll(); // arrêt propre trop long : arrêt forcé
+    await tick();
+    scheduler.fireAll(); // garde-fou après l'arrêt forcé
+    await stopping;
+    expect(store.getState().phase).toBe("stopped");
+  });
+});
+
 describe("BridgeSupervisor : redémarrage", () => {
   it("arrête proprement puis relance avec la nouvelle racine", async () => {
     const { bridge, store, supervisor } = setup();

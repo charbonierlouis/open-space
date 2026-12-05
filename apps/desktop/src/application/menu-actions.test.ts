@@ -118,6 +118,24 @@ describe("MenuActions : racine des espaces de travail", () => {
   });
 });
 
+describe("MenuActions : échec de l'enregistrement des réglages", () => {
+  it("garde l'ancienne racine et ne redémarre pas le bridge", async () => {
+    const { actions, settings, store, bridge } = setup({ pick: "/work/os" });
+    settings.saveFailure = new Error("disque plein");
+    await expect(actions.handle("chooseWorkspaceRoot")).rejects.toThrow("disque plein");
+    expect(store.getSettings().workspaceRoot).toBeNull();
+    expect(bridge.launches).toEqual([]);
+  });
+
+  it("garde le démarrage à l'ouverture de session inchangé, y compris côté système", async () => {
+    const { actions, settings, store, loginItems } = setup();
+    settings.saveFailure = new Error("disque plein");
+    await expect(actions.handle("toggleLaunchAtLogin")).rejects.toThrow("disque plein");
+    expect(store.getSettings().launchAtLogin).toBe(false);
+    expect(loginItems.enabled).toBeNull();
+  });
+});
+
 describe("MenuActions : démarrer à l'ouverture de session", () => {
   it("bascule le réglage, l'enregistre et le transmet au système", async () => {
     const { actions, loginItems, settings, store } = setup();

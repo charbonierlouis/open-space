@@ -21,6 +21,8 @@ export class FakeBridgeProcess implements BridgeProcess {
   kills = 0;
   /** Faux : l'hôte quitte de lui-même après `requestStop()` (arrêt propre). */
   exitOnStop = true;
+  /** Faux : le processus ne quitte pas aussitôt après `kill()` (la sortie arrive plus tard). */
+  exitOnKill = true;
   launchError: Error | null = null;
   private running = false;
   private readonly messageListeners: Array<(message: BridgeHostMessage) => void> = [];
@@ -40,7 +42,7 @@ export class FakeBridgeProcess implements BridgeProcess {
   }
   kill(): void {
     this.kills += 1;
-    this.exit(null);
+    if (this.exitOnKill) this.exit(null);
   }
   onMessage(listener: (message: BridgeHostMessage) => void): void {
     this.messageListeners.push(listener);
@@ -74,11 +76,14 @@ export class FakeTrayView implements TrayView {
 
 export class InMemorySettingsStore implements SettingsStore {
   saved: ShellSettings[] = [];
+  /** Faux : l'écriture échoue. */
+  saveFailure: Error | null = null;
   constructor(private current: ShellSettings = DEFAULT_SHELL_SETTINGS) {}
   async load(): Promise<ShellSettings> {
     return this.current;
   }
   async save(settings: ShellSettings): Promise<void> {
+    if (this.saveFailure) throw this.saveFailure;
     this.current = settings;
     this.saved.push(settings);
   }
@@ -106,7 +111,13 @@ export class FakeFolderPicker implements FolderPicker {
 
 export class FakeLoginItems implements LoginItems {
   enabled: boolean | null = null;
-  constructor(private readonly supported = true) {}
+  constructor(
+    private readonly supported = true,
+    private readonly systemEnabled = false,
+  ) {}
+  isEnabled(): boolean {
+    return this.enabled ?? this.systemEnabled;
+  }
   isSupported(): boolean {
     return this.supported;
   }
