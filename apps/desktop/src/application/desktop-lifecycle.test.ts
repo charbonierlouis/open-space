@@ -55,6 +55,13 @@ function setup(
     expiresAt: 9,
     port: 4317,
   });
+  const openOpenSpace = new OpenOpenSpace(
+    opener,
+    "http://localhost:3000",
+    logger,
+    linkCodes,
+    new ManualScheduler(),
+  );
   const notifier = new FakeNotifier();
   const lifecycle = new DesktopLifecycle({
     singleInstance,
@@ -63,7 +70,7 @@ function setup(
     supervisor,
     tray,
     quitter,
-    openOpenSpace: new OpenOpenSpace(opener, "http://localhost:3000", logger, linkCodes),
+    openOpenSpace,
     loginItems: new FakeLoginItems(
       options.loginSupported ?? true,
       options.loginEnabledBySystem ?? false,
@@ -87,6 +94,7 @@ function setup(
     notifier,
     scheduler,
     linkCodes,
+    openOpenSpace,
   };
 }
 
@@ -269,6 +277,30 @@ describe("DesktopLifecycle : accueil du premier lancement (#80)", () => {
     expect(scheduler.pendingDelays).not.toContain(20_000);
   });
 
+  it("un clic pendant l'attente de l'écoute : une seule ouverture, puis notification et welcomeShown", async () => {
+    const { bridge, opener, notifier, settings, openOpenSpace, lifecycle } = setup({
+      welcomeShown: false,
+    });
+    await lifecycle.start();
+    listen(bridge);
+    await openOpenSpace.execute();
+    await settle();
+    expect(opener.opened).toHaveLength(1);
+    expect(notifier.shown).toHaveLength(1);
+    expect(settings.saved.at(-1)?.welcomeShown).toBe(true);
+  });
+
+  it("une ouverture faite avant l'écoute (seconde instance) n'est pas doublée par l'accueil", async () => {
+    const { bridge, opener, singleInstance, notifier, lifecycle } = setup({ welcomeShown: false });
+    await lifecycle.start();
+    singleInstance.launchSecond();
+    await settle();
+    listen(bridge);
+    await settle();
+    expect(opener.opened.length).toBeLessThanOrEqual(1);
+    expect(notifier.shown).toHaveLength(1);
+  });
+
   it("l'accueil n'est montré qu'une fois même si l'écoute est signalée deux fois", async () => {
     const { bridge, notifier, lifecycle } = setup({ welcomeShown: false });
     await lifecycle.start();
@@ -278,7 +310,7 @@ describe("DesktopLifecycle : accueil du premier lancement (#80)", () => {
     expect(notifier.shown).toHaveLength(1);
   });
 
-  it("une enregistrement impossible est consigné sans interrompre la coque", async () => {
+  it("un enregistrement impossible est consigné sans interrompre la coque", async () => {
     const { bridge, settings, logger, lifecycle } = setup({ welcomeShown: false });
     settings.saveFailure = new Error("disque plein");
     await lifecycle.start();

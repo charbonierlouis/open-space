@@ -48,7 +48,13 @@ function setup(options: { pick?: string | null; loginSupported?: boolean } = {})
     supervisor,
     settings,
     opener,
-    openOpenSpace: new OpenOpenSpace(opener, "http://localhost:3000", logger, new FakeLinkCodes()),
+    openOpenSpace: new OpenOpenSpace(
+      opener,
+      "http://localhost:3000",
+      logger,
+      new FakeLinkCodes(),
+      new ManualScheduler(),
+    ),
     folderPicker,
     loginItems,
     claudeLogin,
@@ -81,7 +87,13 @@ describe("MenuActions : ouvrir Open Space", () => {
   it("refuse d'ouvrir une URL qui n'est pas http(s)", async () => {
     const opener = new FakeOpener();
     const logger = new FakeLogger();
-    await new OpenOpenSpace(opener, "file:///etc/passwd", logger, new FakeLinkCodes()).execute();
+    await new OpenOpenSpace(
+      opener,
+      "file:///etc/passwd",
+      logger,
+      new FakeLinkCodes(),
+      new ManualScheduler(),
+    ).execute();
     expect(opener.opened).toEqual([]);
     expect(logger.errors.join()).toContain("file:///etc/passwd");
   });

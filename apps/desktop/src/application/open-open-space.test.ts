@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeLinkCodes, FakeLogger, FakeOpener } from "../testing/fakes";
+import { FakeLinkCodes, FakeLogger, FakeOpener, ManualScheduler } from "../testing/fakes";
 import { OpenOpenSpace } from "./open-open-space";
 
 const issued = { kind: "issued", code: "K7M4QX", expiresAt: 9, port: 4317 } as const;
@@ -8,7 +8,14 @@ function setup(webUrl = "https://app.example.com/office?x=1", outcome: object = 
   const opener = new FakeOpener();
   const logger = new FakeLogger();
   const linkCodes = new FakeLinkCodes(outcome as never);
-  return { opener, logger, linkCodes, open: new OpenOpenSpace(opener, webUrl, logger, linkCodes) };
+  const scheduler = new ManualScheduler();
+  return {
+    opener,
+    logger,
+    linkCodes,
+    scheduler,
+    open: new OpenOpenSpace(opener, webUrl, logger, linkCodes, scheduler),
+  };
 }
 
 describe("OpenOpenSpace", () => {
@@ -55,5 +62,44 @@ describe("OpenOpenSpace", () => {
     };
     await open.execute();
     expect(opener.opened).toEqual(["https://app.example.com/office?x=1"]);
+  });
+
+  it("deux execute() simultanés partagent une seule demande de code et une seule ouverture", async () => {
+    const { open, opener, linkCodes } = setup();
+    await Promise.all([open.execute(), open.execute(), open.execute()]);
+    expect(linkCodes.requests).toBe(1);
+    expect(opener.opened).toHaveLength(1);
+  });
+
+  it("anti-rebond : après une ouverture réussie, un nouveau clic dans les 3 s ne fait rien", async () => {
+    const { open, opener, linkCodes, scheduler } = setup();
+    await open.execute();
+    expect(scheduler.pendingDelays).toEqual([3_000]);
+    await open.execute();
+    expect(linkCodes.requests).toBe(1);
+    expect(opener.opened).toHaveLength(1);
+    scheduler.fireAll();
+    await open.execute();
+    expect(opener.opened).toHaveLength(2);
+  });
+
+  it("une ouverture en échec ne déclenche pas l'anti-rebond (on peut réessayer)", async () => {
+    const { open, opener, scheduler } = setup();
+    const openOnce = opener.openExternal.bind(opener);
+    opener.openExternal = async () => {
+      throw new Error("pas de navigateur");
+    };
+    await open.execute();
+    expect(scheduler.pendingDelays).toEqual([]);
+    opener.openExternal = openOnce;
+    await open.execute();
+    expect(opener.opened).toHaveLength(1);
+  });
+
+  it("indique si Open Space a été ouvert depuis le démarrage", async () => {
+    const { open } = setup();
+    expect(open.hasOpened()).toBe(false);
+    await open.execute();
+    expect(open.hasOpened()).toBe(true);
   });
 });
