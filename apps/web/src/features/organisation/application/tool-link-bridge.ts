@@ -22,7 +22,7 @@ export type ToolLinkNotice =
  * Les deux commandes renvoient `false` si rien n'est parti (ordinateur non relié, outil inutilisable).
  */
 export interface ToolLinkBridge {
-  /** DEMANDE de liaison : jamais un accord, l'utilisateur répond dans le terminal du bridge. */
+  /** DEMANDE de liaison : jamais un accord, l'utilisateur répond sur l'ordinateur (terminal ou app de bureau). */
   link(tool: ToolRef): boolean;
   /** Demande l'état de ces outils, sans effet de bord ; la réponse arrive par `subscribe`. */
   check(tools: readonly ToolRef[]): boolean;

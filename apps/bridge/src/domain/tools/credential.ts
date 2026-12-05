@@ -18,6 +18,9 @@ export function credentialKey(toolId: string, fingerprint: string): string {
   return `${toolId}@${fingerprint}`;
 }
 
+/** Variables d'environnement secrètes saisies au plus pour une même liaison. */
+export const MAX_ENVIRONMENT_VARIABLES = 10;
+
 const HEADER_NAME = /^[A-Za-z0-9-]+$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // eslint-disable-next-line no-control-regex -- le motif cible précisément les caractères de contrôle

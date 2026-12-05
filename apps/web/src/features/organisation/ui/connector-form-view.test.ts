@@ -291,3 +291,11 @@ describe("validatePluginForm : plugin local", () => {
     );
   });
 });
+
+describe("CONNECTION_MODES : accord sur l'ordinateur (#156)", () => {
+  it("ne renvoie jamais au terminal : l'accord se donne aussi dans l'app de bureau", () => {
+    for (const mode of CONNECTION_MODES) {
+      expect(mode.hint).not.toMatch(/terminal/i);
+    }
+  });
+});

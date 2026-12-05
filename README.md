@@ -64,7 +64,8 @@ accord (réponse « oui », « non » par défaut), rien n'est téléchargé. Le
 
 Pour **relier un outil** (connecteur, plugin), la demande s'affiche dans le terminal du bridge : sous
 `pnpm dev`, Turborepo ne lui transmet pas l'entrée ; lancez le bridge dans un terminal séparé
-(`pnpm --filter open-space-bridge dev`).
+(`pnpm --filter open-space-bridge dev`). Dans l'**app de bureau**, c'est une petite fenêtre Open Space
+qui s'ouvre sur l'ordinateur (« Refuser » par défaut, saisie masquée de la clé ou des variables).
 
 Ces variables fonctionnent aussi avec `pnpm dev` : `apps/bridge/turbo.json` transmet au bridge
 seul les variables `OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`,
@@ -114,6 +115,12 @@ un `utilityProcess` d'Electron (le Node embarqué) et réutilise la racine de co
 `apps/bridge` (`open-space-bridge/embedded`) : aucune logique métier n'est dupliquée. Il n'écoute
 toujours que sur `ws://127.0.0.1:4317`. L'empaquetage, la signature et les mises à jour (#81) ne sont
 pas encore là.
+
+**Relier un outil** (connecteur, plugin, navigateur) : la demande d'accord local s'affiche dans une
+petite fenêtre dédiée de l'app (tout l'outil, son empreinte, ce qu'il pourra faire). « Refuser » est le
+bouton par défaut (Échap et la fermeture refusent aussi) ; la clé d'accès ou les variables secrètes se
+saisissent là, masquées. Sans réponse en 2 minutes, ou si le bridge s'arrête, la fenêtre se ferme et
+l'outil reste non relié.
 
 ```bash
 pnpm --filter desktop dev   # compile, puis ouvre l'application (l'app web : pnpm --filter @open-space/web dev)

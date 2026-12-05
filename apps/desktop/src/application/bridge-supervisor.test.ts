@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { statusOf } from "../domain/shell-state";
 import {
   FakeBridgeProcess,
+  FakeConsentPresenter,
   FakeLogger,
   InMemorySettingsStore,
   ManualScheduler,
@@ -357,5 +358,77 @@ describe("BridgeSupervisor : code de lien (#80)", () => {
     });
     await pending;
     expect(JSON.stringify([logger.infos, logger.errors])).not.toContain("K7M4QX");
+  });
+});
+
+describe("BridgeSupervisor : accord local (#156)", () => {
+  const SECRET = "SUPER-SECRET-VALUE-123";
+  const prompt = {
+    title: "Demande de liaison de l'outil « Slack »",
+    lines: ["  Origine : http://localhost:3000"],
+    warnings: [],
+    collects: "access_key" as const,
+  };
+  /** Laisse les promesses déjà résolues se dérouler (microtâches). */
+  const flush = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  function withConsent() {
+    const presenter = new FakeConsentPresenter();
+    const bridge = new FakeBridgeProcess();
+    const logger = new FakeLogger();
+    const supervisor = new BridgeSupervisor({
+      bridge,
+      store: new ShellStore(),
+      scheduler: new ManualScheduler(),
+      logger,
+      webUrl: "http://localhost:3000/office",
+      documentsDir: DOCUMENTS,
+      stopTimeoutMs: 8000,
+      consent: presenter,
+    });
+    supervisor.start();
+    return { presenter, bridge, logger };
+  }
+
+  it("affiche la demande de l'hôte puis lui renvoie la réponse, clé comprise, sans la journaliser", async () => {
+    const { presenter, bridge, logger } = withConsent();
+    bridge.emit({ type: "consent-request", requestId: 6, prompt });
+    expect(presenter.prompts).toEqual([prompt]);
+    const decision = {
+      approved: true as const,
+      credential: {
+        kind: "headers" as const,
+        headers: { Authorization: `Bearer ${SECRET}` },
+      },
+    };
+    presenter.answer(decision);
+    await flush();
+    expect(bridge.consentAnswers).toEqual([{ requestId: 6, decision }]);
+    expect(JSON.stringify([logger.infos, logger.errors])).not.toContain(SECRET);
+  });
+
+  it("l'annulation de l'hôte ferme l'affichage", () => {
+    const { presenter, bridge } = withConsent();
+    bridge.emit({ type: "consent-request", requestId: 6, prompt });
+    bridge.emit({ type: "consent-cancel", requestId: 6 });
+    expect(presenter.signals[0]?.aborted).toBe(true);
+  });
+
+  it("la fin de l'hôte ferme l'affichage et ne répond à personne", async () => {
+    const { presenter, bridge } = withConsent();
+    bridge.emit({ type: "consent-request", requestId: 6, prompt });
+    bridge.exit(1);
+    expect(presenter.signals[0]?.aborted).toBe(true);
+    await flush();
+    expect(bridge.consentAnswers).toEqual([]);
+  });
+
+  it("sans affichage disponible, la demande est refusée", async () => {
+    const { bridge } = setup();
+    bridge.emit({ type: "consent-request", requestId: 1, prompt });
+    await flush();
+    expect(bridge.consentAnswers).toEqual([{ requestId: 1, decision: { approved: false } }]);
   });
 });

@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { CONSENT_CSP } from "./electron-consent-window";
+
+const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../assets/consent");
+const read = (file: string) => readFileSync(path.join(dir, file), "utf8");
+
+describe("page locale d'accord (fichiers embarqués)", () => {
+  const html = read("consent.html");
+  const renderer = read("consent-renderer.js");
+
+  it("porte la même politique de sécurité de contenu que l'adapter", () => {
+    expect(html).toContain(`content="${CONSENT_CSP}"`);
+  });
+
+  it("n'a ni script en ligne, ni gestionnaire d'événement en ligne, ni ressource distante", () => {
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
+    expect(html).not.toMatch(/\son[a-z]+=/i);
+    expect(html).not.toMatch(/https?:\/\//);
+  });
+
+  it("insère le texte de la demande avec textContent, jamais en HTML", () => {
+    expect(renderer).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
+    expect(renderer).not.toMatch(/console\./);
+  });
+
+  it("les champs de saisie secrets sont masqués", () => {
+    expect(html).toMatch(/id="key"\s+type="password"/);
+    expect(renderer).toContain('value.type = "password"');
+  });
+});

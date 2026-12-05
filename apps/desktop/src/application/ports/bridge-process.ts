@@ -1,4 +1,5 @@
 import type { BridgeHostMessage } from "./bridge-host-message";
+import type { ConsentAnswer } from "./consent-presenter";
 
 /** Ce que la coque transmet au bridge : jamais l'adresse d'écoute, toujours la boucle locale. */
 export interface BridgeLaunchConfig {
@@ -17,6 +18,8 @@ export interface BridgeProcess {
   requestStop(): void;
   /** Demande un code de lien à l'hôte (#80) ; la réponse arrive par `onMessage` avec le même `requestId`. */
   requestLinkCode(requestId: number): void;
+  /** Réponse de l'utilisateur à une demande d'accord local (#156) ; ne consigne jamais `decision`. */
+  answerConsent(requestId: number, decision: ConsentAnswer): void;
   /** Arrêt forcé. */
   kill(): void;
   /** Message valide de l'hôte (les messages invalides sont écartés par l'adapter). */

@@ -1,6 +1,8 @@
 // Messages que l'hôte du bridge (processus utilitaire) envoie à la coque. Ce n'est PAS le protocole
 // web ↔ bridge (`@open-space/shared/contracts`) : c'est un échange interne, propre à la coque.
 
+import type { ConsentAnswer, ConsentPrompt } from "./consent-presenter";
+
 export type BridgeHostMessage =
   /** Le serveur WebSocket écoute (la coque vérifie que l'adresse est la boucle locale). */
   | { type: "listening"; host: string; port: number }
@@ -21,10 +23,19 @@ export type BridgeHostMessage =
   /** Réponse à `issue-link-code` (#80) : code de lien à usage unique. Ne jamais le journaliser. */
   | { type: "link-code"; requestId: number; code: string; expiresAt: number }
   /** Réponse à `issue-link-code` : refus (verrouillage, ou bridge pas encore prêt avec `null`). */
-  | { type: "link-code-refused"; requestId: number; lockedUntil: number | null };
+  | { type: "link-code-refused"; requestId: number; lockedUntil: number | null }
+  /**
+   * Accord local demandé (#156) : la coque l'affiche et répond par `consent-response`. L'hôte n'en
+   * émet qu'un à la fois. Le texte du `prompt` ne porte jamais de secret.
+   */
+  | { type: "consent-request"; requestId: number; prompt: ConsentPrompt }
+  /** La demande `requestId` n'a plus lieu d'être (délai dépassé, bridge arrêté) : fermer l'affichage. */
+  | { type: "consent-cancel"; requestId: number };
 
 /** Messages que la coque envoie à l'hôte. */
 export type ShellToHostMessage =
   | { type: "stop" }
   /** Demande d'un code de lien ; la réponse reprend `requestId`. */
-  | { type: "issue-link-code"; requestId: number };
+  | { type: "issue-link-code"; requestId: number }
+  /** Réponse à `consent-request` ; porte un secret si l'utilisateur en a saisi un : jamais journalisé. */
+  | { type: "consent-response"; requestId: number; decision: ConsentAnswer };

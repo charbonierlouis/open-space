@@ -4,6 +4,7 @@ import type { LinkDecision, LocalConsent } from "../../application/ports/local-c
 import {
   environmentCredential,
   headerCredential,
+  MAX_ENVIRONMENT_VARIABLES,
   type Credential,
 } from "../../domain/tools/credential";
 import type { LinkPrompt } from "../../domain/tools/link-prompt";
@@ -26,7 +27,6 @@ export const DEFAULT_CONSENT_TIMEOUT_MS = 120_000;
 export const DEFAULT_IGNORE_INPUT_MS = 300;
 
 const MAX_ATTEMPTS = 3;
-const MAX_ENVIRONMENT_VARIABLES = 10;
 const YES = /^(?:oui|o|yes|y)$/i;
 
 /** Lecture ligne à ligne : les lignes reçues avant la question suivante ne sont pas perdues. */

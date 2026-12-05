@@ -8,6 +8,7 @@ import {
   type NodeIpcProcess,
   type ParentPortLike,
 } from "./host-channel";
+import { consentTimeoutFrom } from "./shell-local-consent";
 import { runBridgeHost } from "./run-bridge-host";
 
 /** Laisse au dernier message le temps de partir avant de quitter (canal `parentPort`). */
@@ -20,6 +21,7 @@ const channel: HostChannel = parentPort
 
 void runBridgeHost(channel, {
   start: startEmbeddedBridge,
+  consent: { timeoutMs: consentTimeoutFrom(process.env.OPEN_SPACE_CONSENT_TIMEOUT_MS) },
   exit: (code) => {
     setTimeout(() => process.exit(code), parentPort ? FLUSH_DELAY_MS : 0);
   },

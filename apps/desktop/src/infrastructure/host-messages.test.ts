@@ -89,3 +89,169 @@ describe("parseShellToHostMessage (messages venus de la coque)", () => {
     expect(parseShellToHostMessage(message)).toBeNull();
   });
 });
+
+const PROMPT = {
+  title: "Demande de liaison de l'outil « Slack »",
+  lines: ["  Origine : http://localhost:3000", "  Empreinte : ab12cd34"],
+  warnings: ["Les appels de l'agent seront envoyés à cette adresse exacte."],
+  collects: "access_key" as const,
+};
+const SECRET = "SUPER-SECRET-VALUE-123";
+
+describe("accord local : messages de l'hôte (#156)", () => {
+  it.each([
+    [{ type: "consent-request", requestId: 4, prompt: PROMPT }],
+    [{ type: "consent-request", requestId: 0, prompt: { ...PROMPT, question: "Relier ?" } }],
+    [{ type: "consent-request", requestId: 1, prompt: { ...PROMPT, collects: "none" } }],
+    [{ type: "consent-request", requestId: 1, prompt: { ...PROMPT, collects: "environment" } }],
+    [{ type: "consent-cancel", requestId: 4 }],
+  ])("accepte %j", (message) => {
+    expect(parseHostMessage(message)).toEqual(message);
+  });
+
+  it.each([
+    ["un requestId absent", { type: "consent-request", prompt: PROMPT }],
+    ["un requestId négatif", { type: "consent-request", requestId: -1, prompt: PROMPT }],
+    ["une demande sans prompt", { type: "consent-request", requestId: 1 }],
+    ["un champ en trop", { type: "consent-request", requestId: 1, prompt: PROMPT, extra: 1 }],
+    [
+      "un champ en trop dans le prompt",
+      { type: "consent-request", requestId: 1, prompt: { ...PROMPT, html: "<b>" } },
+    ],
+    [
+      "une saisie inconnue",
+      { type: "consent-request", requestId: 1, prompt: { ...PROMPT, collects: "everything" } },
+    ],
+    [
+      "un titre démesuré",
+      { type: "consent-request", requestId: 1, prompt: { ...PROMPT, title: "x".repeat(501) } },
+    ],
+    ["un titre vide", { type: "consent-request", requestId: 1, prompt: { ...PROMPT, title: "" } }],
+    [
+      "une ligne démesurée",
+      { type: "consent-request", requestId: 1, prompt: { ...PROMPT, lines: ["x".repeat(4001)] } },
+    ],
+    [
+      "trop de lignes",
+      { type: "consent-request", requestId: 1, prompt: { ...PROMPT, lines: Array(201).fill("x") } },
+    ],
+    [
+      "trop d'avertissements",
+      {
+        type: "consent-request",
+        requestId: 1,
+        prompt: { ...PROMPT, warnings: Array(21).fill("x") },
+      },
+    ],
+    [
+      "un avertissement démesuré",
+      {
+        type: "consent-request",
+        requestId: 1,
+        prompt: { ...PROMPT, warnings: ["x".repeat(1001)] },
+      },
+    ],
+    [
+      "une question démesurée",
+      { type: "consent-request", requestId: 1, prompt: { ...PROMPT, question: "x".repeat(501) } },
+    ],
+    [
+      "une ligne qui n'est pas du texte",
+      { type: "consent-request", requestId: 1, prompt: { ...PROMPT, lines: [1] } },
+    ],
+    ["une annulation sans requestId", { type: "consent-cancel" }],
+    ["une annulation avec un champ en trop", { type: "consent-cancel", requestId: 1, why: "x" }],
+  ])("refuse %s", (_name, message) => {
+    expect(parseHostMessage(message)).toBeNull();
+  });
+});
+
+describe("accord local : réponses de la coque (#156)", () => {
+  const response = (decision: unknown, requestId = 7) => ({
+    type: "consent-response",
+    requestId,
+    decision,
+  });
+
+  it.each([
+    [response({ approved: false })],
+    [response({ approved: true })],
+    [
+      response({
+        approved: true,
+        credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },
+      }),
+    ],
+    [response({ approved: true, credential: { kind: "env", env: { GITHUB_TOKEN: SECRET } } })],
+  ])("accepte %j", (message) => {
+    expect(parseShellToHostMessage(message)).toEqual(message);
+  });
+
+  it.each([
+    ["un requestId absent", { type: "consent-response", decision: { approved: false } }],
+    ["un requestId fractionnaire", response({ approved: false }, 1.5)],
+    ["une décision absente", { type: "consent-response", requestId: 1 }],
+    ["un accord non booléen", response({ approved: "yes" })],
+    ["un champ en trop", { ...response({ approved: false }), extra: 1 }],
+    ["un champ en trop dans la décision", response({ approved: false, reason: "timeout" })],
+    [
+      "un refus qui porte une clé",
+      response({ approved: false, credential: { kind: "env", env: {} } }),
+    ],
+    [
+      "un nom d'en-tête invalide",
+      response({ approved: true, credential: { kind: "headers", headers: { "X Bad": "v" } } }),
+    ],
+    [
+      "une valeur d'en-tête vide",
+      response({
+        approved: true,
+        credential: { kind: "headers", headers: { Authorization: " " } },
+      }),
+    ],
+    [
+      "un en-tête avec un caractère de contrôle",
+      response({
+        approved: true,
+        credential: { kind: "headers", headers: { Authorization: "a\nb" } },
+      }),
+    ],
+    ["aucun en-tête", response({ approved: true, credential: { kind: "headers", headers: {} } })],
+    [
+      "un nom de variable invalide",
+      response({ approved: true, credential: { kind: "env", env: { "1BAD": "v" } } }),
+    ],
+    [
+      "une valeur de variable avec un caractère de contrôle",
+      response({ approved: true, credential: { kind: "env", env: { OK: "a\u0000b" } } }),
+    ],
+    ["aucune variable", response({ approved: true, credential: { kind: "env", env: {} } })],
+    [
+      "trop de variables",
+      response({
+        approved: true,
+        credential: {
+          kind: "env",
+          env: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`V${i}`, "x"])),
+        },
+      }),
+    ],
+    [
+      "une clé démesurée",
+      response({
+        approved: true,
+        credential: { kind: "headers", headers: { Authorization: "x".repeat(16_385) } },
+      }),
+    ],
+    [
+      "une sorte d'identifiant inconnue",
+      response({ approved: true, credential: { kind: "cookie", env: {} } }),
+    ],
+    [
+      "un champ en trop dans l'identifiant",
+      response({ approved: true, credential: { kind: "env", env: { A: "x" }, extra: 1 } }),
+    ],
+  ])("refuse %s", (_name, message) => {
+    expect(parseShellToHostMessage(message)).toBeNull();
+  });
+});

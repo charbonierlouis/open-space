@@ -3,6 +3,7 @@ import type {
   ShellToHostMessage,
 } from "../application/ports/bridge-host-message";
 import type { BridgeLaunchConfig, BridgeProcess } from "../application/ports/bridge-process";
+import type { ConsentAnswer } from "../application/ports/consent-presenter";
 import type { Logger } from "../application/ports/logger";
 import { parseHostMessage } from "./host-messages";
 
@@ -67,7 +68,13 @@ export class ElectronBridgeProcess implements BridgeProcess {
     child.onMessage((raw) => {
       const message = parseHostMessage(raw);
       if (message) this.messageListener(message);
-      else logger.error("Message invalide de l'hôte du bridge, écarté.");
+      else {
+        // Jamais le contenu du message : il pourrait porter un secret.
+        logger.error("Message invalide de l'hôte du bridge, écarté.");
+        // Demande d'accord illisible mais identifiable : refus immédiat, l'hôte n'attend pas 120 s.
+        const id = invalidConsentRequestId(raw);
+        if (id !== null) this.answerConsent(id, { approved: false });
+      }
     });
     child.onError((detail) => logger.error(`Erreur fatale du processus du bridge : ${detail}`));
     child.onStdout((chunk) => this.forwardLines(chunk, (line) => logger.info(line)));
@@ -90,6 +97,10 @@ export class ElectronBridgeProcess implements BridgeProcess {
     this.child?.postMessage({ type: "issue-link-code", requestId });
   }
 
+  answerConsent(requestId: number, decision: ConsentAnswer): void {
+    this.child?.postMessage({ type: "consent-response", requestId, decision });
+  }
+
   kill(): void {
     this.child?.kill();
   }
@@ -107,4 +118,16 @@ export class ElectronBridgeProcess implements BridgeProcess {
       if (line.trim() !== "") write(`[bridge] ${line}`);
     }
   }
+}
+
+/** `requestId` d'un `consent-request` invalide, s'il est lisible (entier positif), sinon `null`. */
+function invalidConsentRequestId(raw: unknown): number | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { type, requestId } = raw as { type?: unknown; requestId?: unknown };
+  return type === "consent-request" &&
+    typeof requestId === "number" &&
+    Number.isInteger(requestId) &&
+    requestId >= 0
+    ? requestId
+    : null;
 }

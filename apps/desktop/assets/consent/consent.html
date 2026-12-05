@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Open Space — accord local</title>
+    <link rel="stylesheet" href="consent.css" />
+  </head>
+  <body>
+    <main>
+      <h1 id="title"></h1>
+      <pre id="lines"></pre>
+      <ul id="warnings"></ul>
+      <p id="question"></p>
+      <section id="access-key" hidden>
+        <label for="header">En-tête de la clé (vide : Authorization: Bearer)</label>
+        <input id="header" type="text" autocomplete="off" spellcheck="false" />
+        <label for="key">Clé d'accès (saisie masquée, vide : aucune clé)</label>
+        <input id="key" type="password" autocomplete="off" spellcheck="false" />
+      </section>
+      <section id="environment" hidden>
+        <p>Variables d'environnement secrètes (valeurs masquées, vides : aucune).</p>
+        <div id="variables"></div>
+        <button id="add" type="button">Ajouter une variable</button>
+      </section>
+      <p id="error" role="alert"></p>
+      <div class="actions">
+        <button id="refuse" type="button" autofocus>Refuser</button>
+        <button id="allow" type="button" disabled>Autoriser</button>
+      </div>
+    </main>
+    <script src="consent-renderer.js"></script>
+  </body>
+</html>

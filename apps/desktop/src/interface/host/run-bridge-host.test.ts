@@ -44,7 +44,9 @@ function setup(
   });
   let release: () => void = () => {};
   let issuer: ReturnType<typeof vi.fn> | undefined;
+  let startOptions: Parameters<StartBridge>[0] | undefined;
   const startBridge: StartBridge = async (options) => {
+    startOptions = options;
     if (start?.hold) await new Promise<void>((resolve) => (release = resolve));
     if (start?.failure) throw start.failure;
     const server = { host: "127.0.0.1", port: 4317, token: "t", broadcast: () => {}, close };
@@ -64,7 +66,15 @@ function setup(
     return { server, config, issueLinkCode };
   };
   const done = runBridgeHost(channel, { start: startBridge, exit });
-  return { channel, exit, close, done, release: () => release(), issuer: () => issuer };
+  return {
+    channel,
+    exit,
+    close,
+    done,
+    release: () => release(),
+    issuer: () => issuer,
+    options: () => startOptions,
+  };
 }
 
 describe("runBridgeHost", () => {
@@ -216,6 +226,61 @@ describe("runBridgeHost", () => {
       channel.receive({ type: "issue-link-code", requestId: -1 });
       await flush();
       expect(channel.sent).toHaveLength(before);
+    });
+  });
+
+  describe("accord local (#156)", () => {
+    const SECRET = "SUPER-SECRET-VALUE-123";
+    const prompt = {
+      title: "Demande de liaison",
+      lines: ["  Origine : http://localhost:3000"],
+      warnings: [],
+      collects: "access_key" as const,
+    };
+
+    it("fournit au bridge un accord local interactif qui relaie la demande à la coque", async () => {
+      const { channel, done, options } = setup();
+      await done;
+      const consent = options()?.tools?.consent;
+      expect(consent?.interactive).toBe(true);
+      const decision = consent!.ask(prompt, new AbortController().signal);
+      expect(channel.sent.at(-1)).toEqual({ type: "consent-request", requestId: 0, prompt });
+      channel.receive({
+        type: "consent-response",
+        requestId: 0,
+        decision: {
+          approved: true,
+          credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },
+        },
+      });
+      await expect(decision).resolves.toEqual({
+        approved: true,
+        credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },
+      });
+    });
+
+    it("ignore une réponse mal formée sans la journaliser : la demande reste ouverte", async () => {
+      const { channel, done, options } = setup();
+      await done;
+      const decision = options()!.tools!.consent!.ask(prompt, new AbortController().signal);
+      channel.receive({
+        type: "consent-response",
+        requestId: 0,
+        decision: { approved: true, credential: { kind: "env", env: { "1BAD": SECRET } } },
+      });
+      channel.receive({ type: "consent-response", requestId: 0, decision: { approved: false } });
+      await expect(decision).resolves.toEqual({ approved: false });
+      expect(JSON.stringify(channel.sent)).not.toContain(SECRET);
+    });
+
+    it("l'arrêt du bridge (signal) annule la demande ouverte côté coque", async () => {
+      const { channel, done, options } = setup();
+      await done;
+      const controller = new AbortController();
+      const decision = options()!.tools!.consent!.ask(prompt, controller.signal);
+      controller.abort();
+      await expect(decision).resolves.toEqual({ approved: false });
+      expect(channel.sent.at(-1)).toEqual({ type: "consent-cancel", requestId: 0 });
     });
   });
 });

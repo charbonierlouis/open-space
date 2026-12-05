@@ -14,6 +14,11 @@ import type { SettingsStore } from "../application/ports/settings-store";
 import type { SingleInstance } from "../application/ports/single-instance";
 import type { LinkCodeSource } from "../application/open-open-space";
 import type { LinkCodeOutcome } from "../application/bridge-supervisor";
+import type {
+  ConsentAnswer,
+  ConsentPresenter,
+  ConsentPrompt,
+} from "../application/ports/consent-presenter";
 import type { Notifier } from "../application/ports/notifier";
 import type { SystemOpener } from "../application/ports/system-opener";
 import type { TrayView } from "../application/ports/tray-view";
@@ -47,6 +52,11 @@ export class FakeBridgeProcess implements BridgeProcess {
   }
   requestLinkCode(requestId: number): void {
     this.linkCodeRequests.push(requestId);
+  }
+  /** Réponses d'accord local renvoyées à l'hôte. */
+  readonly consentAnswers: Array<{ requestId: number; decision: ConsentAnswer }> = [];
+  answerConsent(requestId: number, decision: ConsentAnswer): void {
+    this.consentAnswers.push({ requestId, decision });
   }
   kill(): void {
     this.kills += 1;
@@ -209,5 +219,32 @@ export class FakeNotifier implements Notifier {
   readonly shown: Array<{ title: string; body: string }> = [];
   notify(title: string, body: string): void {
     this.shown.push({ title, body });
+  }
+}
+
+/** Affichage de l'accord local piloté à la main : l'utilisateur « répond » quand le test le décide. */
+export class FakeConsentPresenter implements ConsentPresenter {
+  readonly prompts: ConsentPrompt[] = [];
+  readonly signals: AbortSignal[] = [];
+  private readonly resolvers: Array<(answer: ConsentAnswer) => void> = [];
+  /** Faux : l'affichage lui-même échoue. */
+  failure: Error | null = null;
+
+  present(prompt: ConsentPrompt, signal: AbortSignal): Promise<ConsentAnswer> {
+    if (this.failure) return Promise.reject(this.failure);
+    this.prompts.push(prompt);
+    this.signals.push(signal);
+    return new Promise<ConsentAnswer>((resolve) => {
+      this.resolvers.push(resolve);
+      // Comme les vrais adapters : l'annulation ferme l'affichage, la réponse est un refus.
+      signal.addEventListener("abort", () => resolve({ approved: false }), { once: true });
+    });
+  }
+
+  /** L'utilisateur répond à la plus ancienne demande affichée. */
+  answer(answer: ConsentAnswer): void {
+    const resolve = this.resolvers.shift();
+    if (!resolve) throw new Error("aucune demande affichée");
+    resolve(answer);
   }
 }

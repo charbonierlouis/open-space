@@ -7,7 +7,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   app,
+  BrowserWindow,
   dialog,
+  ipcMain,
   Menu,
   nativeImage,
   Notification,
@@ -32,6 +34,7 @@ import {
   ElectronTrayView,
   SystemScheduler,
 } from "../../infrastructure/electron-adapters";
+import { ElectronConsentWindow } from "../../infrastructure/electron-consent-window";
 import { ElectronBridgeProcess } from "../../infrastructure/electron-bridge-process";
 import { FileLogger } from "../../infrastructure/file-logger";
 import { JsonSettingsStore } from "../../infrastructure/json-settings-store";
@@ -83,7 +86,20 @@ async function main(): Promise<void> {
     baseEnv: process.env,
     logger,
   });
+  // Accord local (#156) : petite fenêtre dédiée et durcie (accord seul ou saisie masquée).
+  // macOS : l'app n'a pas d'icône dans le Dock, il faut la mettre au premier plan pour la demande.
+  const activate = () => {
+    if (process.platform === "darwin") app.focus({ steal: true });
+  };
+  const consent = new ElectronConsentWindow({
+    createWindow: (options) => new BrowserWindow(options),
+    ipc: ipcMain,
+    htmlPath: path.join(here, "..", "assets", "consent", "consent.html"),
+    preloadPath: path.join(here, "consent-preload.cjs"),
+    activate,
+  });
   const supervisor = new BridgeSupervisor({
+    consent,
     bridge,
     store,
     scheduler: new SystemScheduler(),

@@ -27,13 +27,13 @@ export const CONNECTION_MODES: readonly ConnectionModeChoice[] = [
   {
     value: "sign-in",
     label: "Se connecter avec le service",
-    hint: "La liaison se confirme dans le terminal du bridge, sur votre ordinateur (sans clé si le serveur n'en demande pas).",
+    hint: "La liaison se confirme sur votre ordinateur (sans clé si le serveur n'en demande pas).",
     warning: null,
   },
   {
     value: "access-key",
     label: "Clé d'accès",
-    hint: "La clé vous sera demandée sur votre ordinateur, dans le terminal du bridge, jamais ici.",
+    hint: "La clé vous sera demandée sur votre ordinateur, jamais ici.",
     warning: null,
   },
   {

@@ -68,7 +68,8 @@ function toNotice(m: ChannelMessage): ToolLinkNotice | null {
 /**
  * Couche anti-corruption : la liaison des outils, vue à travers le canal vers le bridge
  * (`tool.link`, `tools.check` → `tool.status`, `tools.checked`, `task.started.unavailableTools`).
- * Aucun secret ne passe par ici : la clé se saisit dans le terminal du bridge.
+ * Aucun secret ne passe par ici : la clé se saisit sur l'ordinateur (terminal du bridge ou
+ * fenêtre de l'app de bureau).
  */
 export class BridgeToolLink implements ToolLinkBridge {
   constructor(private readonly channel: ChannelLike) {}

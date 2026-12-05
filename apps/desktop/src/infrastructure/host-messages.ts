@@ -2,6 +2,17 @@
 // PROPRES À LA COQUE : ce n'est pas le protocole web ↔ bridge. Un message reçu est traité comme non
 // fiable : seule une forme exacte est acceptée.
 import { PAIRING_CODE_PATTERN } from "@open-space/shared/domain";
+import {
+  environmentCredential,
+  headerCredential,
+  MAX_ENVIRONMENT_VARIABLES,
+  MAX_PROMPT_LINE,
+  MAX_PROMPT_LINES,
+  MAX_PROMPT_QUESTION,
+  MAX_PROMPT_TITLE,
+  MAX_PROMPT_WARNING,
+  MAX_PROMPT_WARNINGS,
+} from "open-space-bridge/consent";
 import { z } from "zod";
 import type {
   BridgeHostMessage,
@@ -10,6 +21,48 @@ import type {
 
 /** Une ligne de journal plus longue est refusée (un hôte défaillant ne doit pas saturer la coque). */
 const MAX_LOG_LINE = 100_000;
+
+// Bornes de l'accord local (#156) : celles du domaine du bridge (qui tronque à la source) ; un hôte
+// défaillant ne doit pas saturer la fenêtre de la coque.
+const MAX_CREDENTIAL_NAME = 256;
+const MAX_CREDENTIAL_VALUE = 16_384;
+
+const requestId = z.number().int().min(0);
+
+const promptSchema = z.strictObject({
+  title: z.string().min(1).max(MAX_PROMPT_TITLE),
+  lines: z.array(z.string().max(MAX_PROMPT_LINE)).max(MAX_PROMPT_LINES),
+  warnings: z.array(z.string().max(MAX_PROMPT_WARNING)).max(MAX_PROMPT_WARNINGS),
+  collects: z.enum(["none", "environment", "access_key"]),
+  question: z.string().min(1).max(MAX_PROMPT_QUESTION).optional(),
+});
+
+const secretMap = z
+  .record(z.string().max(MAX_CREDENTIAL_NAME), z.string().max(MAX_CREDENTIAL_VALUE))
+  .refine((map) => {
+    const size = Object.keys(map).length;
+    return size >= 1 && size <= MAX_ENVIRONMENT_VARIABLES;
+  });
+
+// Mêmes règles que le domaine du bridge (`credential.ts`) : le message d'erreur de zod ne reprend
+// jamais la valeur, et un message invalide n'est jamais journalisé avec son contenu.
+const credentialSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("headers"),
+    headers: secretMap.refine((headers) =>
+      Object.entries(headers).every(([name, value]) => headerCredential(name, value).ok),
+    ),
+  }),
+  z.strictObject({
+    kind: z.literal("env"),
+    env: secretMap.refine((env) => environmentCredential(Object.entries(env)).ok),
+  }),
+]);
+
+const answerSchema = z.union([
+  z.strictObject({ approved: z.literal(false) }),
+  z.strictObject({ approved: z.literal(true), credential: credentialSchema.optional() }),
+]);
 
 const hostMessageSchema = z.discriminatedUnion("type", [
   z.object({
@@ -44,11 +97,14 @@ const hostMessageSchema = z.discriminatedUnion("type", [
     requestId: z.number().int().min(0),
     lockedUntil: z.number().finite().nullable(),
   }),
+  z.strictObject({ type: z.literal("consent-request"), requestId, prompt: promptSchema }),
+  z.strictObject({ type: z.literal("consent-cancel"), requestId }),
 ]);
 
 const shellToHostSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop") }),
   z.strictObject({ type: z.literal("issue-link-code"), requestId: z.number().int().min(0) }),
+  z.strictObject({ type: z.literal("consent-response"), requestId, decision: answerSchema }),
 ]);
 
 /** Message valide de l'hôte, ou `null`. */

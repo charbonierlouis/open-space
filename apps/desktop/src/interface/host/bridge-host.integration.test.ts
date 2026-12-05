@@ -220,4 +220,88 @@ describe("hôte du bridge (processus réel)", () => {
     expect(await host.exited).toBe(1);
     expect(host.messages.some((m) => m.type === "listening")).toBe(false);
   });
+
+  describe("accord local (#156)", () => {
+    const SECRET = "SUPER-SECRET-VALUE-123";
+    const SLACK = {
+      kind: "connector",
+      id: "slack",
+      name: "Slack",
+      transport: "http",
+      url: "https://mcp.example.com/slack",
+    };
+
+    /** Page reliée (code d'appairage) qui demande la liaison de l'outil et note les `tool.status`. */
+    async function pairedPage(host: Host) {
+      const { port } = await host.waitFor("listening");
+      const { code } = await host.waitFor("pairing-code");
+      const ws = await connect(port);
+      const events: Array<{ type: string; status?: string; message?: string }> = [];
+      ws.on("message", (data) => events.push(JSON.parse(data.toString())));
+      ws.send(JSON.stringify({ type: "app.pair", protocolVersion: PROTOCOL_VERSION, code }));
+      await expect.poll(() => events.map((e) => e.type)).toContain("bridge.paired");
+      const statuses = () => events.filter((e) => e.type === "tool.status").map((e) => e.status);
+      return { ws, events, statuses };
+    }
+
+    it("accord : la coque reçoit la demande, répond avec la clé, l'outil est relié sans fuite du secret", async () => {
+      const host = startHost();
+      const page = await pairedPage(host);
+      page.ws.send(JSON.stringify({ type: "tool.link", tool: SLACK }));
+      const request = await host.waitFor("consent-request");
+      expect(request.prompt.collects).toBe("access_key");
+      expect(request.prompt.lines.join("\n")).toContain(ORIGIN);
+      await expect.poll(page.statuses).toContain("awaiting_local_approval");
+      host.child.send({
+        type: "consent-response",
+        requestId: request.requestId,
+        decision: {
+          approved: true,
+          credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },
+        },
+      });
+      await expect.poll(page.statuses).toContain("linked");
+      expect(JSON.stringify([host.messages, page.events])).not.toContain(SECRET);
+    });
+
+    it("refus : l'outil reste non relié", async () => {
+      const host = startHost();
+      const page = await pairedPage(host);
+      page.ws.send(JSON.stringify({ type: "tool.link", tool: SLACK }));
+      const request = await host.waitFor("consent-request");
+      host.child.send({
+        type: "consent-response",
+        requestId: request.requestId,
+        decision: { approved: false },
+      });
+      await expect.poll(page.statuses).toContain("unlinked");
+      expect(page.statuses()).not.toContain("linked");
+    });
+
+    it("sans réponse : la demande expire, la coque reçoit l'annulation et l'outil reste non relié", async () => {
+      const host = startHost({ OPEN_SPACE_CONSENT_TIMEOUT_MS: "300" });
+      const page = await pairedPage(host);
+      page.ws.send(JSON.stringify({ type: "tool.link", tool: SLACK }));
+      const request = await host.waitFor("consent-request");
+      const cancel = await host.waitFor("consent-cancel");
+      expect(cancel.requestId).toBe(request.requestId);
+      await expect.poll(page.statuses).toContain("unlinked");
+      expect(page.statuses()).not.toContain("linked");
+    });
+
+    it("une réponse mal formée (clé invalide) est ignorée : la demande reste ouverte", async () => {
+      const host = startHost({ OPEN_SPACE_CONSENT_TIMEOUT_MS: "1500" });
+      const page = await pairedPage(host);
+      page.ws.send(JSON.stringify({ type: "tool.link", tool: SLACK }));
+      const request = await host.waitFor("consent-request");
+      host.child.send({
+        type: "consent-response",
+        requestId: request.requestId,
+        decision: { approved: true, credential: { kind: "headers", headers: { "X Bad": SECRET } } },
+      });
+      await host.waitFor("consent-cancel");
+      expect(page.statuses()).not.toContain("linked");
+      expect(JSON.stringify(host.messages)).not.toContain(SECRET);
+    });
+  });
 });
