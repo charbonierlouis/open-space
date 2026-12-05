@@ -60,6 +60,8 @@ export interface BridgeServerDeps {
   shutdown: () => Promise<void>;
   /** Une connexion s'est fermée (le navigateur : elle cesse de regarder les agents). */
   connectionClosed?: (connectionId: string) => void;
+  /** Le nombre de connexions authentifiées (pages reliées) a changé ; sert l'état de la coque (#79). */
+  linkedConnectionsChanged?: (count: number) => void;
 }
 
 /**
@@ -192,6 +194,7 @@ export function createBridgeServer(
             accept: () => {
               pending.delete(ws);
               authenticated.add(ws);
+              deps.linkedConnectionsChanged?.(authenticated.size);
               send(ws, {
                 type: "bridge.hello",
                 protocolVersion: PROTOCOL_VERSION,
@@ -231,7 +234,7 @@ export function createBridgeServer(
       deps.connectionClosed?.(connectionId);
       clearTimeout(handshakeTimer);
       if (heartbeat) clearInterval(heartbeat);
-      authenticated.delete(ws);
+      if (authenticated.delete(ws)) deps.linkedConnectionsChanged?.(authenticated.size);
       pending.delete(ws);
     });
   });
