@@ -18,6 +18,8 @@ import type { TrayView } from "../application/ports/tray-view";
 export class FakeBridgeProcess implements BridgeProcess {
   readonly launches: BridgeLaunchConfig[] = [];
   stopRequests = 0;
+  /** `requestId` des demandes de code de lien reçues. */
+  readonly linkCodeRequests: number[] = [];
   kills = 0;
   /** Faux : l'hôte quitte de lui-même après `requestStop()` (arrêt propre). */
   exitOnStop = true;
@@ -39,6 +41,9 @@ export class FakeBridgeProcess implements BridgeProcess {
   requestStop(): void {
     this.stopRequests += 1;
     if (this.exitOnStop) this.exit(0);
+  }
+  requestLinkCode(requestId: number): void {
+    this.linkCodeRequests.push(requestId);
   }
   kill(): void {
     this.kills += 1;
