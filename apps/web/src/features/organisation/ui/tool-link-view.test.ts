@@ -38,9 +38,9 @@ describe("toolLinkView : statut d'un outil sur l'ordinateur", () => {
     });
   });
 
-  it("en attente dans le terminal : on le dit, pas de nouveau bouton", () => {
+  it("en attente de l'accord sur l'ordinateur : on le dit, pas de nouveau bouton", () => {
     expect(view({ toolId: "docs", status: "awaiting_local_approval" })).toMatchObject({
-      label: "Confirmez dans le terminal du bridge",
+      label: "Confirmez la demande sur votre ordinateur",
       action: null,
     });
   });
