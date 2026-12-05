@@ -26,13 +26,15 @@ function composePairWithLink(): PairWithLink {
   );
 }
 
-let shared: Promise<LinkOutcome> | null = null;
-
 /**
- * Lance la liaison une seule fois par chargement de la page : le fragment (code à usage unique)
- * n'est pris qu'une fois, hors du cycle de vie de React (StrictMode monte les effets deux fois).
+ * Ne compose et n'exécute la liaison qu'une fois : le fragment (code à usage unique) n'est pris
+ * qu'une fois par chargement, hors du cycle de vie de React (StrictMode monte les effets deux fois).
  */
-export function pairWithLinkOnce(): Promise<LinkOutcome> {
-  shared ??= composePairWithLink().execute();
-  return shared;
+export function onceLink(
+  compose: () => { execute(): Promise<LinkOutcome> },
+): () => Promise<LinkOutcome> {
+  let shared: Promise<LinkOutcome> | null = null;
+  return () => (shared ??= compose().execute());
 }
+
+export const pairWithLinkOnce = onceLink(composePairWithLink);

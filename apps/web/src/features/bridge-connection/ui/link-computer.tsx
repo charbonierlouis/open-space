@@ -18,6 +18,11 @@ const focusRing =
 /**
  * Page de liaison automatique : relie l'ordinateur à partir du lien de l'application de bureau,
  * puis ouvre Open Space. Ne contient aucune règle (libellés : `link-computer-view`).
+ *
+ * Le fragment est effacé de l'URL avant le script de Clerk : les effets s'exécutent des enfants
+ * vers les parents, donc celui de `LinkComputer` passe avant celui de `ClerkProvider` (parent dans
+ * `AuthRoot`). « Saisir un code » mène à `/`, où le guide de connexion s'ouvre seul : l'onglet n'a
+ * pas de token (sinon la liaison aurait abouti).
  */
 export function LinkComputer() {
   const router = useRouter();

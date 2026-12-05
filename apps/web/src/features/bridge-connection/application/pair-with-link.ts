@@ -48,7 +48,14 @@ export class PairWithLink {
 
   private run(): Promise<LinkOutcome> {
     // Le fragment est pris (donc effacé) dans tous les cas, avant toute autre chose.
-    const invitation = parseLinkInvitation(this.fragment.take());
+    // Si la lecture échoue (ex. `replaceState` refusé), rien n'a été envoyé : lien incomplet.
+    let hash: string;
+    try {
+      hash = this.fragment.take();
+    } catch {
+      return Promise.resolve("incomplete");
+    }
+    const invitation = parseLinkInvitation(hash);
     if (!invitation) return Promise.resolve("incomplete");
     return new Promise((resolve) => this.pair(invitation, resolve));
   }
