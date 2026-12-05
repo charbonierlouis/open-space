@@ -101,12 +101,14 @@ contrats) : le cœur importe `@open-space/shared/domain`.
     bibliothèque dans le cœur est déjà un couplage).
   - Fichiers : bridge et shared dans `eslint.config.mjs` (racine) — `apps/bridge/src/domain/**`,
     `apps/bridge/src/application/**`, `packages/shared/**` (aucun import non relatif),
-    `packages/shared/src/domain/**` (relatifs résolus dans `shared/src/domain` uniquement) ; web dans
+    `packages/shared/src/domain/**` (relatifs résolus dans `shared/src/domain` uniquement) ; coque de
+    bureau (`apps/desktop/src/{domain,application}/**` et `testing/**`, sans Electron ni Node ni
+    bibliothèque) ; web dans
     `apps/web/eslint.config.mjs` — `src/**/domain/**`, `src/**/application/**`. Le code hors de ces
     dossiers (code actuel non migré) n'est pas concerné.
 - **Couverture** (`pnpm test` = `vitest run --coverage`) : seuil 90 % (lignes, branches, fonctions,
   instructions) sur `apps/bridge/src/{domain,application}/**` et
-  `apps/web/src/**/{domain,application}/**/*.{ts,tsx}`. Tous les fichiers de ces dossiers comptent, même ceux
+  `apps/web/src/**/{domain,application}/**/*.{ts,tsx}` et `apps/desktop/src/{domain,application}/**`. Tous les fichiers de ces dossiers comptent, même ceux
   qu'aucun test n'importe. Tant que ces dossiers sont vides, le seuil passe (0/0).
   `packages/shared/src/domain` ne contient que des types et des constantes : il recevra un script
   `test` et le même seuil dans #25 si des fonctions y entrent.
@@ -397,6 +399,9 @@ src/
   composition.ts                racine de composition : `composeBridge(config, { queryFn?, log?,
                                 logger?, pairingSecrets? })` instancie adapters, cas d'usage et
                                 serveur ; appelée par `index.ts` et par les tests de bout en bout
+  embedded.ts                   `startEmbeddedBridge(options)` : config + racine + `composeBridge`, point
+                                d'entrée embarquable (exporté `open-space-bridge/embedded`), utilisé par
+                                `index.ts` et par la coque de bureau (#79)
   domain/errors.ts              `errorMessage` (texte d'une erreur inconnue, toutes couches)
   domain/
     sessions/                   agent-session.ts, session-pool.ts, session-spec.ts, activity.ts,
@@ -489,6 +494,70 @@ Règles propres au web : `"use client"` uniquement dans `ui/` (et `app/` si néc
 navigateur ; un hook React est un adapter `ui` qui appelle les cas d'usage, la composition (instanciation
 des adapters) étant dans `compose-*.ts`. Les tests importent les doubles de `src/testing/` par chemin relatif
 (pas d'alias `@/testing`) ; les doubles importent les ports via `@/features/...`.
+
+## Coque de bureau (`apps/desktop`, #79)
+
+**Rôle** : application Electron qui fait tourner le bridge pour quelqu'un qui n'a pas Node installé.
+La coque n'est qu'un **adapter d'entrée** du bridge : le bridge tourne dans un `utilityProcess`
+d'Electron (le Node embarqué) et réutilise la racine de composition de `apps/bridge`
+(`startEmbeddedBridge`, exporté par `open-space-bridge/embedded` ; le CLI `src/index.ts` l'utilise
+aussi). Aucun code métier n'est dupliqué. Le bridge n'écoute que sur `127.0.0.1` : la coque
+n'offre aucune option pour la changer, retire l'environnement hérité qui pourrait en imposer une, et
+traite un `listening` d'une autre adresse comme une panne (arrêt forcé).
+
+La coque a ses propres couches (même règle de dépendance, vérifiée par `pnpm lint` : blocs
+`apps/desktop/src/{domain,application,testing}` de `eslint.config.mjs`) :
+
+```
+apps/desktop/src/
+  domain/            shell-state.ts (état : relié / en attente / erreur / session Claude expirée,
+                     code d'appairage), shell-settings.ts (racine des espaces de travail, démarrage
+                     à l'ouverture de session), tray-menu.ts (modèle du menu, pur),
+                     bridge-host-message.ts (types des messages coque ↔ hôte)
+  application/       bridge-supervisor.ts (démarrer, arrêt propre avec délai puis arrêt forcé,
+                     redémarrer, messages de l'hôte), desktop-lifecycle.ts (instance unique, réglages,
+                     icône, démarrage), menu-actions.ts, quit-shell.ts, open-open-space.ts,
+                     shell-store.ts ; ports/ : BridgeProcess, TrayView, SettingsStore, SystemOpener,
+                     FolderPicker, LoginItems, ClaudeLogin, AppQuitter, SingleInstance, Scheduler, Logger
+  infrastructure/    electron-bridge-process.ts (utilityProcess), electron-adapters.ts (instance
+                     unique, démarrage à l'ouverture de session, dialogue de dossier, shell, icône),
+                     tray-menu-template.ts, json-settings-store.ts, file-logger.ts,
+                     terminal-claude-login.ts + claude-binary-locator.ts, host-messages.ts (zod)
+  interface/
+    main/main.ts     racine de composition d'Electron (seul endroit qui connaît tous les adapters)
+    host/            bridge-host.ts (script exécuté dans le utilityProcess), run-bridge-host.ts,
+                     host-channel.ts (parentPort, ou canal IPC de Node pour les tests)
+  testing/           doubles en mémoire des ports (hors seuil de couverture)
+```
+
+**Échanges coque ↔ hôte** (`parentPort`) : messages typés **propres à la coque**
+(`BridgeHostMessage` : `listening`, `failed`, `pairing-code`, `pairing-locked`, `linked-pages`,
+`claude-session-expired`, `log`, `stopped` ; `ShellToHostMessage` : `stop`), validés par zod des deux
+côtés. Ce n'est **pas** le protocole web ↔ bridge (`packages/shared/src/contracts/protocol.ts`,
+`PROTOCOL_VERSION` : inchangés). Le code d'appairage va de l'hôte à la coque (le menu l'affiche, faute
+de terminal), jamais dans le journal.
+
+**Crochets ajoutés au bridge** (`ComposeBridgeOptions`, optionnels, sans effet pour le CLI) :
+`onLinkedConnectionsChange` (nombre de pages reliées, d'où « relié » / « en attente ») et
+`onAuthenticationExpired` (le SDK a signalé `authentication_failed` pendant une session : la coque
+affiche « Session Claude expirée » et « Se reconnecter à Claude… », qui ouvre un terminal système
+exécutant `claude /login` avec le binaire livré avec le SDK). Limite : l'état n'est détecté que lorsqu'une
+tâche échoue pour cette raison, et le bridge ne sait pas détecter que la reconnexion a abouti
+(l'avertissement est levé au clic, puis revient au prochain refus).
+
+**Cycle de vie** : une seule instance (`requestSingleInstanceLock` ; la seconde se ferme, la première
+rouvre Open Space) ; pas de fenêtre, `window-all-closed` ne quitte pas ; « Quitter », Cmd+Q, SIGINT et
+SIGTERM passent par l'arrêt propre (`stop` à l'hôte qui ferme le serveur et interrompt les sessions,
+comme Ctrl+C), puis arrêt forcé au bout de 8 s.
+
+**Tests** : domaine et application avec des faux en mémoire (jamais Electron ni une fenêtre) ;
+adapters avec des objets Electron simulés ; l'hôte du bridge est testé dans un vrai processus Node
+(`child_process.fork` + `tsx`, canal IPC imitant `parentPort`) : démarrage, écoute sur `127.0.0.1`
+seulement (`127.0.0.2` et les adresses externes sont refusées), appairage d'une page, arrêt propre,
+erreur (port occupé, configuration invalide). Seuil de couverture de 90 % sur `domain` et
+`application`.
+
+**Hors périmètre** : empaquetage, signature, mises à jour (#81), appairage sans code (#80).
 
 ## Organisation (#5)
 

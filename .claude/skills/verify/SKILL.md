@@ -16,6 +16,10 @@ pnpm build
 pnpm test
 ```
 
+Tous les packages du workspace (`apps/web`, `apps/bridge`, `apps/desktop`, `packages/shared`) sont
+couverts par ces commandes (Turborepo découvre `apps/*`) ; la coque de bureau (#79) n'a pas besoin du
+binaire Electron pour lint, typecheck, build ni test.
+
 `pnpm test` lance `turbo run test` : chaque package qui définit un script `test` est testé,
 les autres sont ignorés. Il impose aussi le seuil de couverture de `domain` et `application`
 (voir `docs/architecture.md`). `pnpm lint` vérifie la règle de dépendance entre couches.
