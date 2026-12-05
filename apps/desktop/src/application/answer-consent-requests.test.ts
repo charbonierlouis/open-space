@@ -11,7 +11,10 @@ const PROMPT: ConsentPrompt = {
   collects: "access_key",
 };
 
-const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** Laisse les promesses déjà résolues se dérouler (microtâches). */
+const flush = async () => {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+};
 
 function setup() {
   const presenter = new FakeConsentPresenter();

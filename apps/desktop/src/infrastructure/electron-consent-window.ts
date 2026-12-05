@@ -108,12 +108,16 @@ const environmentInput = z.strictObject({
   variables: z.array(z.tuple([z.string().max(MAX_NAME), secret])).max(MAX_ENVIRONMENT_VARIABLES),
 });
 
+const noInput = z.strictObject({});
+
 const REFUSED: ConsentAnswer = { approved: false };
 const INVALID = { ok: false, message: "Saisie invalide." } as const;
 
 /**
- * Accord local par petite fenêtre dédiée, quand l'utilisateur doit saisir une clé d'accès ou des
- * variables secrètes (une boîte native ne permet aucune saisie). Durcie : bac à sable, isolation du
+ * Accord local par petite fenêtre dédiée, pour toutes les demandes : accord seul, ou saisie d'une clé
+ * d'accès ou de variables secrètes (une boîte native ne permet aucune saisie, et `showMessageBox` ne
+ * peut pas être fermée par programme : essai réel, la boîte survivait à la destruction de sa
+ * fenêtre parente sous Linux, alors que la demande avait expiré). Durcie : bac à sable, isolation du
  * contexte, aucune intégration de Node, sécurité web par défaut, session éphémère, préchargement
  * minimal, page locale à CSP stricte, navigation, nouvelles fenêtres et permissions refusées. Le texte
  * de la demande est inséré par la page avec `textContent`. « Refuser » est la réponse par défaut :
@@ -131,7 +135,8 @@ export class ElectronConsentWindow implements ConsentPresenter {
     const window = this.deps.createWindow({
       title: "Open Space — accord local",
       width: 560,
-      height: prompt.collects === "environment" ? 640 : 540,
+      height:
+        prompt.collects === "environment" ? 640 : prompt.collects === "access_key" ? 540 : 400,
       show: false,
       resizable: false,
       minimizable: false,
@@ -182,6 +187,7 @@ export class ElectronConsentWindow implements ConsentPresenter {
               lines: prompt.lines,
               warnings: prompt.warnings,
               collects: prompt.collects,
+              question: prompt.question,
               maxVariables: MAX_ENVIRONMENT_VARIABLES,
             }
           : null,
@@ -248,5 +254,6 @@ function credentialFrom(prompt: ConsentPrompt, input: unknown): Parsed {
       .filter(([name, value]) => name !== "" || value !== "");
     return environmentCredential(entries);
   }
-  return INVALID;
+  // Sans saisie : « Autoriser » est un accord sans clé ; la page ne peut rien glisser de plus.
+  return noInput.safeParse(input).success ? { ok: true, credential: undefined } : INVALID;
 }

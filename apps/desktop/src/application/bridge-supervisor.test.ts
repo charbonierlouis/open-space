@@ -369,7 +369,10 @@ describe("BridgeSupervisor : accord local (#156)", () => {
     warnings: [],
     collects: "access_key" as const,
   };
-  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  /** Laisse les promesses déjà résolues se dérouler (microtâches). */
+  const flush = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
 
   function withConsent() {
     const presenter = new FakeConsentPresenter();

@@ -7,9 +7,9 @@
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
-    "dev": "tsup && electron .",
+    "dev": "pnpm build && electron .",
     "start": "electron .",
-    "build": "tsup",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
