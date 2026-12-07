@@ -3,6 +3,8 @@
 
 import type { ConsentAnswer, ConsentPrompt } from "./consent-presenter";
 
+import type { ClaudeSignInStatus } from "../../domain/shell-state";
+
 export type BridgeHostMessage =
   /** Le serveur WebSocket écoute (la coque vérifie que l'adresse est la boucle locale). */
   | { type: "listening"; host: string; port: number }
@@ -16,6 +18,10 @@ export type BridgeHostMessage =
   | { type: "linked-pages"; count: number }
   /** Le SDK a refusé l'authentification : la session Claude a expiré. */
   | { type: "claude-session-expired" }
+  /** Le SDK a refusé la clé API (#157) : `/login` n'y peut rien, il ne faut pas le proposer. */
+  | { type: "claude-api-key-rejected" }
+  /** Résultat d'un contrôle de la session Claude (#157) ; un résultat inconnu n'est pas envoyé. */
+  | { type: "claude-sign-in"; status: ClaudeSignInStatus }
   /** Ligne de journal à consigner dans le fichier des journaux. */
   | { type: "log"; level: "info" | "error"; line: string }
   /** Arrêt propre terminé (sessions d'agents interrompues, serveur fermé). */
@@ -37,5 +43,7 @@ export type ShellToHostMessage =
   | { type: "stop" }
   /** Demande d'un code de lien ; la réponse reprend `requestId`. */
   | { type: "issue-link-code"; requestId: number }
+  /** Demande un contrôle de la session Claude (#157) ; le résultat revient en `claude-sign-in`. */
+  | { type: "check-claude-sign-in" }
   /** Réponse à `consent-request` ; porte un secret si l'utilisateur en a saisi un : jamais journalisé. */
   | { type: "consent-response"; requestId: number; decision: ConsentAnswer };

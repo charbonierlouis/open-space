@@ -2,6 +2,7 @@ import { startup, type Options, type Query, type WarmQuery } from "@anthropic-ai
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AccountRow, ClaudeAccountProbe } from "../../application/ports/claude-account-probe";
 import type { ModelCatalog, ModelRow } from "../../application/ports/model-catalog";
 
 /** Délai d'initialisation de la CLI pour lire les modèles. */
@@ -35,13 +36,28 @@ function noPrompt(signal: AbortSignal): AsyncIterable<never> {
  * fichier, aucun outil, aucun MCP, dossier de travail temporaire vide et neutre. La CLI est
  * arrêtée par `Query.close()` (arrêt forcé) et le dossier supprimé au mieux.
  */
-export class ClaudeModelCatalog implements ModelCatalog {
+export class ClaudeModelCatalog implements ModelCatalog, ClaudeAccountProbe {
   constructor(
     private readonly startupFn: StartupFn = (params) => startup(params),
     private readonly removeDir: RemoveDirFn = (path) => rm(path, { recursive: true, force: true }),
   ) {}
 
-  async listModels(): Promise<ModelRow[]> {
+  listModels(): Promise<ModelRow[]> {
+    return this.handshake((init) => init.models.map((model) => ({ value: model.value })));
+  }
+
+  /** Champs d'identification du compte (#157), sans l'e-mail ni l'organisation. */
+  readAccount(): Promise<AccountRow> {
+    return this.handshake(({ account }) => ({
+      ...(account.tokenSource ? { tokenSource: account.tokenSource } : {}),
+      ...(account.apiKeySource ? { apiKeySource: account.apiKeySource } : {}),
+      ...(account.apiProvider ? { apiProvider: account.apiProvider } : {}),
+    }));
+  }
+
+  private async handshake<T>(
+    read: (init: Awaited<ReturnType<Query["initializationResult"]>>) => T,
+  ): Promise<T> {
     const cwd = await mkdtemp(join(tmpdir(), "open-space-models-"));
     try {
       const options: Options = {
@@ -60,8 +76,7 @@ export class ClaudeModelCatalog implements ModelCatalog {
       try {
         warm = await this.startupFn({ options, initializeTimeoutMs: MODEL_CATALOG_TIMEOUT_MS });
         query = warm.query(noPrompt(stop.signal));
-        const init = await query.initializationResult();
-        return init.models.map((model) => ({ value: model.value }));
+        return read(await query.initializationResult());
       } finally {
         stop.abort();
         try {

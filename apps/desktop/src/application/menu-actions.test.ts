@@ -41,6 +41,7 @@ function setup(options: { pick?: string | null; loginSupported?: boolean } = {})
   const folderPicker = new FakeFolderPicker(options.pick ?? null);
   const loginItems = new FakeLoginItems(options.loginSupported ?? true);
   const claudeLogin = new FakeClaudeLogin();
+  const pollScheduler = new ManualScheduler();
   const quitter = new FakeQuitter();
   const settings = new InMemorySettingsStore();
   const actions = new MenuActions({
@@ -61,8 +62,10 @@ function setup(options: { pick?: string | null; loginSupported?: boolean } = {})
     quit: new QuitShell(supervisor, quitter, logger),
     documentsDir: "/home/ada/Documents",
     logger,
+    scheduler: pollScheduler,
   });
   return {
+    scheduler: pollScheduler,
     bridge,
     store,
     opener,
@@ -183,13 +186,40 @@ describe("MenuActions : journaux, reconnexion, redémarrage, quitter", () => {
     expect(opener.logsShown).toBe(1);
   });
 
-  it("« Se reconnecter à Claude » lance le login et lève l'avertissement", async () => {
+  it("« Se reconnecter à Claude » lance le login ; l'avertissement tombe au contrôle réussi (#157)", async () => {
     const { actions, claudeLogin, store, bridge } = setup();
     bridge.emit({ type: "claude-session-expired" });
     expect(statusOf(store.getState())).toEqual({ kind: "claude-session-expired" });
     await actions.handle("reconnectClaude");
     expect(claudeLogin.starts).toBe(1);
+    expect(statusOf(store.getState())).toEqual({ kind: "claude-session-expired" });
+    bridge.emit({ type: "claude-sign-in", status: "subscription" });
     expect(statusOf(store.getState())).toEqual({ kind: "waiting" });
+  });
+
+  it("après le clic, contrôle toutes les 10 s pendant 5 min, arrêté dès la reconnexion (#157)", async () => {
+    const { actions, bridge, supervisor, scheduler } = setup();
+    supervisor.start();
+    bridge.emit({ type: "claude-sign-in", status: "signed_out" });
+    await actions.handle("reconnectClaude");
+    expect(scheduler.pendingDelays).toEqual([10_000]);
+    scheduler.fireAll();
+    expect(bridge.signInChecks).toBe(1);
+    expect(scheduler.pendingDelays).toEqual([10_000]);
+    bridge.emit({ type: "claude-sign-in", status: "subscription" });
+    scheduler.fireAll();
+    expect(bridge.signInChecks).toBe(1);
+    expect(scheduler.pendingDelays).toEqual([]);
+  });
+
+  it("abandonne les contrôles rapprochés au bout de 5 min (#157)", async () => {
+    const { actions, bridge, supervisor, scheduler } = setup();
+    supervisor.start();
+    bridge.emit({ type: "claude-sign-in", status: "signed_out" });
+    await actions.handle("reconnectClaude");
+    for (let i = 0; i < 40; i += 1) scheduler.fireAll();
+    expect(bridge.signInChecks).toBe(30);
+    expect(scheduler.pendingDelays).toEqual([]);
   });
 
   it("garde l'avertissement et consigne l'erreur si le login ne peut pas démarrer", async () => {

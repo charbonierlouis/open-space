@@ -4,7 +4,7 @@ import {
   withLaunchAtLogin,
   withWorkspaceRoot,
 } from "../domain/shell-settings";
-import { claudeSessionReconnecting } from "../domain/shell-state";
+import { claudeLoginCanHelp, claudeSessionReconnecting } from "../domain/shell-state";
 import type { BridgeSupervisor } from "./bridge-supervisor";
 import { errorMessage } from "./error-message";
 import type { OpenOpenSpace } from "./open-open-space";
@@ -12,6 +12,7 @@ import type { ClaudeLogin } from "./ports/claude-login";
 import type { FolderPicker } from "./ports/folder-picker";
 import type { LoginItems } from "./ports/login-items";
 import type { Logger } from "./ports/logger";
+import type { Scheduler } from "./ports/scheduler";
 import type { SettingsStore } from "./ports/settings-store";
 import type { SystemOpener } from "./ports/system-opener";
 import type { QuitShell } from "./quit-shell";
@@ -29,10 +30,18 @@ export interface MenuActionsDeps {
   quit: QuitShell;
   documentsDir: string;
   logger: Logger;
+  /** Minuteries des contrôles rapprochés après une reconnexion (#157). */
+  scheduler: Scheduler;
 }
+
+/** Après « Se reconnecter à Claude… » : un contrôle toutes les 10 s pendant 5 min (#157). */
+export const RECONNECT_CHECK_INTERVAL_MS = 10_000;
+export const RECONNECT_CHECK_COUNT = 30;
 
 /** Cas d'usage déclenchés par les entrées du menu de l'icône. */
 export class MenuActions {
+  private cancelReconnectChecks: () => void = () => {};
+
   constructor(private readonly deps: MenuActionsDeps) {}
 
   async handle(id: TrayMenuActionId): Promise<void> {
@@ -77,16 +86,29 @@ export class MenuActions {
   }
 
   /**
-   * Lance la reconnexion (`/login`) et lève l'avertissement : le bridge ne sait pas détecter que la
-   * connexion a abouti, l'avertissement revient donc au prochain refus d'authentification.
+   * Lance la reconnexion (`/login`). L'avertissement reste affiché jusqu'à ce qu'un contrôle voie la
+   * session revenue (#157) : un contrôle toutes les 10 s pendant 5 min, arrêté dès que c'est le cas
+   * (le Terminal ouvert pour `/login` ne peut pas être observé).
    */
   private async reconnectClaude(): Promise<void> {
     const { claudeLogin, store, logger } = this.deps;
     try {
       await claudeLogin.start();
       store.update(claudeSessionReconnecting);
+      this.scheduleReconnectChecks(RECONNECT_CHECK_COUNT);
     } catch (error) {
       logger.error(`Impossible de lancer la reconnexion à Claude : ${errorMessage(error)}`);
     }
+  }
+
+  private scheduleReconnectChecks(remaining: number): void {
+    const { scheduler, store, supervisor } = this.deps;
+    this.cancelReconnectChecks();
+    if (remaining <= 0) return;
+    this.cancelReconnectChecks = scheduler.schedule(RECONNECT_CHECK_INTERVAL_MS, () => {
+      if (!claudeLoginCanHelp(store.getState())) return;
+      supervisor.checkClaudeSignIn();
+      this.scheduleReconnectChecks(remaining - 1);
+    });
   }
 }

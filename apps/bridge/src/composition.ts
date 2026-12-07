@@ -4,7 +4,9 @@
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
 import path from "node:path";
 import { neutralizeControlCharacters } from "./domain/text/neutralize";
+import { CheckClaudeSignIn, type ClaudeSignInCheck } from "./application/check-claude-sign-in";
 import { CheckModels } from "./application/check-models";
+import type { ClaudeAccountProbe } from "./application/ports/claude-account-probe";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
@@ -87,6 +89,8 @@ export interface ComposeBridgeOptions {
   queryFn?: QueryFn;
   /** Remplace le catalogue de modèles du SDK (`startup()`), pour les tests de bout en bout. */
   modelCatalog?: ModelCatalog;
+  /** Remplace la lecture du compte Claude (`startup()`), pour les tests (#157). */
+  claudeAccountProbe?: ClaudeAccountProbe;
   /** Destination des lignes du journal d'événements (journal console par défaut). */
   log?: (line: string) => void;
   logger?: Logger;
@@ -119,6 +123,11 @@ export interface ComposeBridgeOptions {
    * le transmet à la page par l'URL de lien. Le CLI ne l'utilise pas.
    */
   onLinkCodeIssuer?: (issue: () => ReturnType<IssueLinkCode["execute"]>) => void;
+  /**
+   * Reçoit, une fois assemblé, le contrôle de la session Claude (#157) : réservé à la coque de bureau,
+   * qui le lance au démarrage puis périodiquement. Le CLI ne l'utilise pas.
+   */
+  onClaudeSignInChecker?: (check: () => Promise<ClaudeSignInCheck>) => void;
   /** Nombre de pages reliées (connexions authentifiées), à chaque changement. */
   onLinkedConnectionsChange?: (count: number) => void;
   /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
@@ -157,6 +166,13 @@ export async function composeBridge(
 
   const linkCodes = new IssueLinkCode({ desk, secrets: pairingSecrets, clock });
   options.onLinkCodeIssuer?.(() => linkCodes.execute());
+  if (options.onClaudeSignInChecker) {
+    const signIn = new CheckClaudeSignIn(
+      options.claudeAccountProbe ?? new ClaudeModelCatalog(),
+      logger,
+    );
+    options.onClaudeSignInChecker(() => signIn.execute());
+  }
 
   const fs = new NodeWorkspaceFileSystem();
   const publisher = new BridgeEventPublisher((event) => {

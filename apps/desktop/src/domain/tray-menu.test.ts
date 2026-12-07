@@ -4,7 +4,9 @@ import { DEFAULT_SHELL_SETTINGS, withLaunchAtLogin, withWorkspaceRoot } from "./
 import {
   bridgeFailed,
   bridgeListening,
+  claudeApiKeyRejected,
   claudeSessionExpired,
+  claudeSignInChecked,
   initialShellState,
   linkedPagesChanged,
   pairingCodeIssued,
@@ -118,5 +120,28 @@ describe("menu de l'icône", () => {
     expect(
       find(build(initialShellState, DEFAULT_SHELL_SETTINGS, false), "toggleLaunchAtLogin"),
     ).toBe(undefined);
+  });
+});
+
+describe("menu de l'icône : session Claude (#157)", () => {
+  const listening = bridgeListening(initialShellState, 4317);
+
+  it("non connecté : message clair et « Se reconnecter à Claude »", () => {
+    const menu = build(claudeSignInChecked(listening, "signed_out"));
+    expect(menu[0]).toEqual({
+      kind: "label",
+      text: "Claude n'est pas connecté sur cet ordinateur",
+    });
+    expect(find(menu, "reconnectClaude")).toMatchObject({ text: "Se reconnecter à Claude…" });
+  });
+
+  it("clé API refusée : message dédié, sans proposer /login", () => {
+    const menu = build(claudeApiKeyRejected(listening));
+    expect(menu[0]).toEqual({ kind: "label", text: "Clé API Claude refusée : vérifiez-la" });
+    expect(find(menu, "reconnectClaude")).toBeUndefined();
+  });
+
+  it("session expirée : la reconnexion reste proposée", () => {
+    expect(find(build(claudeSessionExpired(listening)), "reconnectClaude")).toBeDefined();
   });
 });

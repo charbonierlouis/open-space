@@ -97,6 +97,10 @@ export class ElectronBridgeProcess implements BridgeProcess {
     this.child?.postMessage({ type: "issue-link-code", requestId });
   }
 
+  requestClaudeSignInCheck(): void {
+    this.child?.postMessage({ type: "check-claude-sign-in" });
+  }
+
   answerConsent(requestId: number, decision: ConsentAnswer): void {
     this.child?.postMessage({ type: "consent-response", requestId, decision });
   }

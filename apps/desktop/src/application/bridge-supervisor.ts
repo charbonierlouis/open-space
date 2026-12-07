@@ -6,7 +6,9 @@ import {
   bridgeStarting,
   bridgeStopped,
   bridgeStopping,
+  claudeApiKeyRejected,
   claudeSessionExpired,
+  claudeSignInChecked,
   linkedPagesChanged,
   pairingCodeIssued,
   pairingLocked,
@@ -83,6 +85,11 @@ export class BridgeSupervisor {
       logger.error("Le bridge n'a pas pu être lancé :", error);
       store.update((state) => bridgeFailed(state, errorMessage(error)));
     }
+  }
+
+  /** Demande à l'hôte un contrôle de la session Claude (#157), s'il tourne ; réponse par message. */
+  checkClaudeSignIn(): void {
+    if (this.deps.bridge.isRunning()) this.deps.bridge.requestClaudeSignInCheck();
   }
 
   /**
@@ -189,6 +196,12 @@ export class BridgeSupervisor {
         return;
       case "claude-session-expired":
         store.update(claudeSessionExpired);
+        return;
+      case "claude-api-key-rejected":
+        store.update(claudeApiKeyRejected);
+        return;
+      case "claude-sign-in":
+        store.update((state) => claudeSignInChecked(state, message.status));
         return;
       case "log":
         if (message.level === "error") logger.error(message.line);
