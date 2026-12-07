@@ -18,6 +18,8 @@ export interface BridgeProcess {
   requestStop(): void;
   /** Demande un code de lien à l'hôte (#80) ; la réponse arrive par `onMessage` avec le même `requestId`. */
   requestLinkCode(requestId: number): void;
+  /** Demande un contrôle de la session Claude (#157) ; le résultat arrive par `onMessage`. */
+  requestClaudeSignInCheck(): void;
   /** Réponse de l'utilisateur à une demande d'accord local (#156) ; ne consigne jamais `decision`. */
   answerConsent(requestId: number, decision: ConsentAnswer): void;
   /** Arrêt forcé. */

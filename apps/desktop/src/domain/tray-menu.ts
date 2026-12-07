@@ -1,6 +1,6 @@
 // Modèle du menu de l'icône : pur, sans Electron. L'adapter de la barre de menus le traduit.
 import { effectiveWorkspaceRoot, type ShellSettings } from "./shell-settings";
-import { formatPairingCode, statusOf, type ShellState } from "./shell-state";
+import { claudeLoginCanHelp, formatPairingCode, statusOf, type ShellState } from "./shell-state";
 
 /** Actions que l'utilisateur peut déclencher depuis le menu. */
 export type TrayMenuActionId =
@@ -41,6 +41,10 @@ function statusLabel(state: ShellState): string {
       return "En attente d'Open Space";
     case "claude-session-expired":
       return "Authentification Claude refusée : reconnectez-vous";
+    case "claude-signed-out":
+      return "Claude n'est pas connecté sur cet ordinateur";
+    case "claude-api-key-rejected":
+      return "Clé API Claude refusée : vérifiez-la";
     case "error": {
       const message =
         status.message.length > MAX_ERROR_LENGTH
@@ -64,7 +68,7 @@ export function buildTrayMenu(input: TrayMenuInput): TrayMenuEntry[] {
   const pairing = pairingLabel(state);
   if (pairing) menu.push({ kind: "label", text: pairing });
   menu.push(separator);
-  if (state.claudeSessionExpired) {
+  if (claudeLoginCanHelp(state)) {
     menu.push({ kind: "action", id: "reconnectClaude", text: "Se reconnecter à Claude…" });
   }
   if (state.phase === "failed") {

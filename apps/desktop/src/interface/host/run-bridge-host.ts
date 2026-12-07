@@ -1,6 +1,7 @@
 // Hôte du bridge : tourne dans le processus utilitaire d'Electron. Réutilise la racine de composition
 // du bridge (`startEmbeddedBridge`) ; aucune logique métier ici, seulement le relais vers la coque.
 import type {
+  ClaudeSignInCheck,
   EmbeddedBridgeOptions,
   Logger,
   PairingCodeDisplay,
@@ -19,7 +20,18 @@ export interface BridgeHostDeps {
   exit: (code: number) => void;
   /** Réglages de l'accord local (le délai, pour les tests). */
   consent?: ShellLocalConsentOptions;
+  /** Tâche périodique ; renvoie l'annulation (`setInterval` par défaut, sans retenir le processus). */
+  every?: (ms: number, task: () => void) => () => void;
 }
+
+/** Contrôle périodique de la session Claude (#157). */
+export const CLAUDE_SIGN_IN_CHECK_INTERVAL_MS = 30 * 60_000;
+
+const defaultEvery = (ms: number, task: () => void): (() => void) => {
+  const timer = setInterval(task, ms);
+  timer.unref();
+  return () => clearInterval(timer);
+};
 
 /**
  * Démarre le bridge et relaie ses événements à la coque. Sur demande d'arrêt (ou si la coque
@@ -30,6 +42,18 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
   let started: StartedBridge | undefined;
   let stopRequested = false;
   let closing = false;
+  let stopSignInChecks: () => void = () => {};
+  // Dernière identification connue : un refus du SDK avec une clé API ne propose pas `/login`.
+  let lastSignIn: ClaudeSignInCheck = "unknown";
+
+  // Contrôle de la session Claude (#157) : le résultat va à la coque, sauf `unknown` (rien de sûr).
+  const checkClaudeSignIn = async (): Promise<void> => {
+    if (!started || closing) return;
+    const status = await started.checkClaudeSignIn();
+    if (status === "unknown" || closing) return;
+    lastSignIn = status;
+    void channel.send({ type: "claude-sign-in", status });
+  };
 
   const fail = async (error: unknown): Promise<void> => {
     await channel.send({ type: "failed", message: errorMessage(error) });
@@ -40,6 +64,7 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     stopRequested = true;
     if (!started || closing) return;
     closing = true;
+    stopSignInChecks();
     try {
       await started.server.close();
     } catch (error) {
@@ -80,6 +105,7 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     const message = parseShellToHostMessage(raw);
     if (message?.type === "stop") void stop();
     else if (message?.type === "issue-link-code") issueLinkCode(message.requestId);
+    else if (message?.type === "check-claude-sign-in") void checkClaudeSignIn();
     else if (message?.type === "consent-response") {
       consent.handleResponse(message.requestId, message.decision);
     }
@@ -109,11 +135,22 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
       onListening: (server) =>
         void channel.send({ type: "listening", host: server.host, port: server.port }),
       onLinkedConnectionsChange: (count) => void channel.send({ type: "linked-pages", count }),
-      onAuthenticationExpired: () => void channel.send({ type: "claude-session-expired" }),
+      onAuthenticationExpired: () =>
+        void channel.send({
+          type: lastSignIn === "api_key" ? "claude-api-key-rejected" : "claude-session-expired",
+        }),
     });
   } catch (error) {
     await fail(error);
     return;
   }
-  if (stopRequested) await stop();
+  if (stopRequested) {
+    await stop();
+    return;
+  }
+  void checkClaudeSignIn();
+  stopSignInChecks = (deps.every ?? defaultEvery)(
+    CLAUDE_SIGN_IN_CHECK_INTERVAL_MS,
+    () => void checkClaudeSignIn(),
+  );
 }

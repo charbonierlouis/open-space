@@ -154,6 +154,7 @@ async function main(): Promise<void> {
     quit,
     documentsDir: documentsDirectory(),
     logger,
+    scheduler: new SystemScheduler(),
   });
 
   await app.whenReady();

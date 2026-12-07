@@ -10,6 +10,17 @@ export interface PairingCode {
 /** Cycle de vie du processus qui héberge le bridge. */
 export type BridgePhase = "stopped" | "starting" | "listening" | "stopping" | "failed";
 
+/**
+ * - `ok` : rien à signaler ;
+ * - `signed_out` : le contrôle ne trouve aucun identifiant (avant toute tâche) ;
+ * - `session_expired` : le SDK a refusé la session pendant une tâche ;
+ * - `api_key_rejected` : le SDK a refusé la clé API (`/login` n'y peut rien).
+ */
+export type ClaudeAuthState = "ok" | "signed_out" | "session_expired" | "api_key_rejected";
+
+/** Identifiants présents d'après un contrôle (#157), sans garantie de validité. */
+export type ClaudeSignInStatus = "subscription" | "api_key" | "external" | "signed_out";
+
 export interface ShellState {
   readonly phase: BridgePhase;
   /** Port d'écoute effectif, connu quand le bridge écoute. */
@@ -18,8 +29,10 @@ export interface ShellState {
   readonly linkedPages: number;
   /** Cause de la panne quand `phase` vaut `failed`. */
   readonly failure: string | null;
-  /** Le SDK a refusé l'authentification : la session Claude a expiré. */
-  readonly claudeSessionExpired: boolean;
+  /** Session Claude (#157) : identifiants absents, refusés par le SDK, ou rien à signaler. */
+  readonly claude: ClaudeAuthState;
+  /** L'utilisateur a lancé la reconnexion : le prochain contrôle réussi lève l'avertissement. */
+  readonly claudeReconnecting: boolean;
   readonly pairing: PairingCode | null;
   /** Instant jusqu'auquel l'appairage est verrouillé (trop d'essais), sinon `null`. */
   readonly pairingLockedUntil: number | null;
@@ -30,7 +43,8 @@ export const initialShellState: ShellState = {
   port: null,
   linkedPages: 0,
   failure: null,
-  claudeSessionExpired: false,
+  claude: "ok",
+  claudeReconnecting: false,
   pairing: null,
   pairingLockedUntil: null,
 };
@@ -40,7 +54,9 @@ export type ShellStatus =
   | { kind: "waiting" }
   | { kind: "linked"; pages: number }
   | { kind: "error"; message: string }
-  | { kind: "claude-session-expired" };
+  | { kind: "claude-session-expired" }
+  | { kind: "claude-signed-out" }
+  | { kind: "claude-api-key-rejected" };
 
 /** Le bridge démarre : tout ce qui dépendait du processus précédent est oublié. */
 export function bridgeStarting(state: ShellState): ShellState {
@@ -84,19 +100,43 @@ export function pairingLocked(state: ShellState, until: number): ShellState {
 }
 
 export function claudeSessionExpired(state: ShellState): ShellState {
-  return { ...state, claudeSessionExpired: true };
+  return { ...state, claude: "session_expired", claudeReconnecting: false };
 }
 
-/** L'utilisateur relance la connexion à Claude : l'avertissement revient au prochain refus. */
+export function claudeApiKeyRejected(state: ShellState): ShellState {
+  return { ...state, claude: "api_key_rejected", claudeReconnecting: false };
+}
+
+/** L'utilisateur relance la connexion à Claude : l'avertissement reste jusqu'à un contrôle réussi. */
 export function claudeSessionReconnecting(state: ShellState): ShellState {
-  return { ...state, claudeSessionExpired: false };
+  return { ...state, claudeReconnecting: true };
 }
 
-/** Une panne l'emporte sur tout ; puis la session Claude expirée ; puis « relié » ; sinon « en attente ». */
+/**
+ * Résultat d'un contrôle. Il voit des identifiants PRÉSENTS, pas valides : il lève l'absence
+ * d'identifiants, et un refus du SDK seulement après une reconnexion lancée par l'utilisateur.
+ * Une clé API refusée reste signalée (le contrôle ne valide pas la clé).
+ */
+export function claudeSignInChecked(state: ShellState, status: ClaudeSignInStatus): ShellState {
+  if (status === "signed_out") return { ...state, claude: "signed_out" };
+  const cleared =
+    state.claude === "signed_out" ||
+    (state.claude === "session_expired" && state.claudeReconnecting);
+  return cleared ? { ...state, claude: "ok", claudeReconnecting: false } : state;
+}
+
+/** Vrai quand `/login` peut régler l'avertissement Claude affiché. */
+export function claudeLoginCanHelp(state: ShellState): boolean {
+  return state.claude === "signed_out" || state.claude === "session_expired";
+}
+
+/** Une panne l'emporte sur tout ; puis la session Claude ; puis « relié » ; sinon « en attente ». */
 export function statusOf(state: ShellState): ShellStatus {
   if (state.phase === "failed")
     return { kind: "error", message: state.failure ?? "erreur inconnue" };
-  if (state.claudeSessionExpired) return { kind: "claude-session-expired" };
+  if (state.claude === "session_expired") return { kind: "claude-session-expired" };
+  if (state.claude === "signed_out") return { kind: "claude-signed-out" };
+  if (state.claude === "api_key_rejected") return { kind: "claude-api-key-rejected" };
   if (state.phase === "listening" && state.linkedPages > 0) {
     return { kind: "linked", pages: state.linkedPages };
   }

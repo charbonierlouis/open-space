@@ -2,6 +2,7 @@
 // de travail et assemble le bridge (`composition.ts`). Réutilisé par le CLI (`index.ts`) et par la
 // coque de bureau (`apps/desktop`, via `open-space-bridge/embedded`) : aucune logique dupliquée.
 import { homedir } from "node:os";
+import type { ClaudeSignInCheck } from "./application/check-claude-sign-in";
 import type { IssuedPairingCode } from "./domain/connection/pairing-desk";
 import { resolveWorkspaceRoot } from "./application/resolve-workspace-root";
 import { composeBridge, type ComposeBridgeOptions } from "./composition";
@@ -14,6 +15,7 @@ export type { BridgeServer } from "./interface/ws/bridge-server";
 export type { IssuedPairingCode } from "./domain/connection/pairing-desk";
 export type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
 export type { Logger } from "./application/ports/logger";
+export type { ClaudeSignInCheck } from "./application/check-claude-sign-in";
 export { BRIDGE_VERSION } from "./interface/ws/bridge-server";
 
 export interface EmbeddedBridgeOptions extends Omit<ComposeBridgeOptions, "onListening"> {
@@ -34,6 +36,11 @@ export interface StartedBridge {
    * pendant un verrouillage. Réservé à la coque de bureau (le CLI l'ignore).
    */
   issueLinkCode(): IssuedPairingCode | { lockedUntil: number };
+  /**
+   * Contrôle de la session Claude (#157), sans tâche ni jeton consommé : identifiants présents
+   * (abonnement, clé API, fournisseur externe), absents, ou `unknown` en cas d'échec.
+   */
+  checkClaudeSignIn(): Promise<ClaudeSignInCheck>;
 }
 
 /**
@@ -50,11 +57,14 @@ export async function startEmbeddedBridge(
     workspaceRoot: resolveWorkspaceRoot(new NodeWorkspaceFileSystem(), loaded.workspaceRoot, home),
   };
   let issue: StartedBridge["issueLinkCode"] | undefined;
+  let checkSignIn: StartedBridge["checkClaudeSignIn"] | undefined;
   const server = await composeBridge(config, {
     ...compose,
     onLinkCodeIssuer: (issuer) => (issue = issuer),
+    onClaudeSignInChecker: (check) => (checkSignIn = check),
     ...(onListening ? { onListening: (listening) => onListening(listening, config) } : {}),
   });
   if (!issue) throw new Error("émetteur de codes de lien non assemblé");
-  return { server, config, issueLinkCode: issue };
+  if (!checkSignIn) throw new Error("contrôle de la session Claude non assemblé");
+  return { server, config, issueLinkCode: issue, checkClaudeSignIn: checkSignIn };
 }

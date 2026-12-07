@@ -79,6 +79,11 @@ const hostMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pairing-locked"), until: z.number().finite() }),
   z.object({ type: z.literal("linked-pages"), count: z.number().int().min(0) }),
   z.object({ type: z.literal("claude-session-expired") }),
+  z.strictObject({ type: z.literal("claude-api-key-rejected") }),
+  z.strictObject({
+    type: z.literal("claude-sign-in"),
+    status: z.enum(["subscription", "api_key", "external", "signed_out"]),
+  }),
   z.object({
     type: z.literal("log"),
     level: z.enum(["info", "error"]),
@@ -104,6 +109,7 @@ const hostMessageSchema = z.discriminatedUnion("type", [
 const shellToHostSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop") }),
   z.strictObject({ type: z.literal("issue-link-code"), requestId: z.number().int().min(0) }),
+  z.strictObject({ type: z.literal("check-claude-sign-in") }),
   z.strictObject({ type: z.literal("consent-response"), requestId, decision: answerSchema }),
 ]);
 

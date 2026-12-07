@@ -128,7 +128,10 @@ describe("menu de l'icône : session Claude (#157)", () => {
 
   it("non connecté : message clair et « Se reconnecter à Claude »", () => {
     const menu = build(claudeSignInChecked(listening, "signed_out"));
-    expect(menu[0]).toEqual({ kind: "label", text: "Claude n'est pas connecté sur cet ordinateur" });
+    expect(menu[0]).toEqual({
+      kind: "label",
+      text: "Claude n'est pas connecté sur cet ordinateur",
+    });
     expect(find(menu, "reconnectClaude")).toMatchObject({ text: "Se reconnecter à Claude…" });
   });
 
