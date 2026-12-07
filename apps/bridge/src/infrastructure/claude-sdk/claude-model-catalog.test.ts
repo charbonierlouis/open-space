@@ -9,6 +9,7 @@ import {
 
 function fakeStartup(opts: {
   models?: unknown[];
+  account?: unknown;
   failure?: unknown;
   failRead?: boolean;
   failQuery?: boolean;
@@ -43,7 +44,7 @@ function fakeStartup(opts: {
           },
           initializationResult: async () => {
             if (opts.failRead) throw new Error("lecture impossible");
-            return { models: opts.models ?? [] };
+            return { models: opts.models ?? [], account: opts.account ?? {} };
           },
         };
       },
@@ -115,5 +116,28 @@ describe("ClaudeModelCatalog", () => {
     const f = fakeStartup({ failure: new Error("timeout") });
     await expect(new ClaudeModelCatalog(f.startupFn).listModels()).rejects.toThrow("timeout");
     expect(f.closes()).toBe(0);
+  });
+});
+
+describe("ClaudeModelCatalog.readAccount (#157)", () => {
+  it("lit les champs d'identification du compte sans prompt ni e-mail, puis ferme", async () => {
+    const f = fakeStartup({
+      account: {
+        email: "secret@example.com",
+        tokenSource: "claude.ai",
+        apiProvider: "firstParty",
+        subscriptionType: "max",
+      },
+    });
+    const account = await new ClaudeModelCatalog(f.startupFn).readAccount();
+    expect(account).toEqual({ tokenSource: "claude.ai", apiProvider: "firstParty" });
+    expect(f.prompts()).toBe(0);
+    expect(f.queryCloses()).toBe(1);
+  });
+
+  it("propage l'échec de la poignée de main (le cas d'usage répond unknown)", async () => {
+    const f = fakeStartup({ failRead: true });
+    await expect(new ClaudeModelCatalog(f.startupFn).readAccount()).rejects.toThrow();
+    expect(f.queryCloses()).toBe(1);
   });
 });

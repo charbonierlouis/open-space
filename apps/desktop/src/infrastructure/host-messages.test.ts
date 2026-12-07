@@ -9,6 +9,11 @@ describe("parseHostMessage (messages venus de l'hôte du bridge, non fiables)", 
     [{ type: "pairing-locked", until: 1_700_000_000_000 }],
     [{ type: "linked-pages", count: 0 }],
     [{ type: "claude-session-expired" }],
+    [{ type: "claude-api-key-rejected" }],
+    [{ type: "claude-sign-in", status: "signed_out" }],
+    [{ type: "claude-sign-in", status: "subscription" }],
+    [{ type: "claude-sign-in", status: "api_key" }],
+    [{ type: "claude-sign-in", status: "external" }],
     [{ type: "log", level: "info", line: "bonjour" }],
     [{ type: "log", level: "error", line: "aïe" }],
     [{ type: "stopped" }],
@@ -253,5 +258,20 @@ describe("accord local : réponses de la coque (#156)", () => {
     ],
   ])("refuse %s", (_name, message) => {
     expect(parseShellToHostMessage(message)).toBeNull();
+  });
+});
+
+describe("messages de la session Claude (#157)", () => {
+  it("refuse un statut inconnu ou un champ en trop", () => {
+    expect(parseHostMessage({ type: "claude-sign-in", status: "unknown" })).toBeNull();
+    expect(
+      parseHostMessage({ type: "claude-sign-in", status: "subscription", email: "a@b.c" }),
+    ).toBeNull();
+  });
+
+  it("accepte la demande de contrôle venue de la coque", () => {
+    expect(parseShellToHostMessage({ type: "check-claude-sign-in" })).toEqual({
+      type: "check-claude-sign-in",
+    });
   });
 });

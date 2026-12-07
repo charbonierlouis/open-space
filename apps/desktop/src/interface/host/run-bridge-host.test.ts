@@ -35,6 +35,7 @@ function setup(
     hold: boolean;
     link: LinkResult;
     linkFailure: Error;
+    signIn: Array<"subscription" | "api_key" | "external" | "signed_out" | "unknown">;
   }>,
 ) {
   const channel = new FakeChannel();
@@ -63,9 +64,18 @@ function setup(
       return start?.link ?? { code: "K7M4QX", expiresAt: 77 };
     });
     issuer = issueLinkCode;
-    return { server, config, issueLinkCode };
+    const answers = start?.signIn ?? ["subscription"];
+    let checks = 0;
+    const checkClaudeSignIn = vi.fn(async () => answers[Math.min(checks++, answers.length - 1)]!);
+    return { server, config, issueLinkCode, checkClaudeSignIn };
   };
-  const done = runBridgeHost(channel, { start: startBridge, exit });
+  const intervals: Array<{ ms: number; task: () => void; cancelled: boolean }> = [];
+  const every = (ms: number, task: () => void) => {
+    const entry = { ms, task, cancelled: false };
+    intervals.push(entry);
+    return () => void (entry.cancelled = true);
+  };
+  const done = runBridgeHost(channel, { start: startBridge, exit, every });
   return {
     channel,
     exit,
@@ -73,6 +83,7 @@ function setup(
     done,
     release: () => release(),
     issuer: () => issuer,
+    intervals,
     options: () => startOptions,
   };
 }
@@ -81,7 +92,7 @@ describe("runBridgeHost", () => {
   it("relaie à la coque l'écoute, le code d'appairage, les pages reliées et la session expirée", async () => {
     const { channel, done } = setup();
     await done;
-    expect(channel.sent).toEqual([
+    expect(channel.sent.filter((m) => m.type !== "claude-sign-in")).toEqual([
       { type: "listening", host: "127.0.0.1", port: 4317 },
       { type: "pairing-code", code: "ABC123", expiresAt: 42 },
       { type: "pairing-locked", until: 99 },
@@ -282,5 +293,49 @@ describe("runBridgeHost", () => {
       await expect(decision).resolves.toEqual({ approved: false });
       expect(channel.sent.at(-1)).toEqual({ type: "consent-cancel", requestId: 0 });
     });
+  });
+});
+
+describe("runBridgeHost : session Claude (#157)", () => {
+  const signIns = (channel: FakeChannel) => channel.sent.filter((m) => m.type === "claude-sign-in");
+
+  it("contrôle au démarrage puis toutes les 30 min, et l'envoie à la coque", async () => {
+    const { channel, done, intervals } = setup({ signIn: ["signed_out", "subscription"] });
+    await done;
+    await flush();
+    expect(signIns(channel)).toEqual([{ type: "claude-sign-in", status: "signed_out" }]);
+    expect(intervals.map((i) => i.ms)).toEqual([30 * 60_000]);
+    intervals[0]!.task();
+    await flush();
+    expect(signIns(channel)).toEqual([
+      { type: "claude-sign-in", status: "signed_out" },
+      { type: "claude-sign-in", status: "subscription" },
+    ]);
+  });
+
+  it("contrôle à la demande de la coque ; un résultat inconnu n'est pas relayé", async () => {
+    const { channel, done } = setup({ signIn: ["subscription", "unknown"] });
+    await done;
+    await flush();
+    channel.receive({ type: "check-claude-sign-in" });
+    await flush();
+    expect(signIns(channel)).toHaveLength(1);
+  });
+
+  it("refus du SDK avec une clé API : « clé refusée », sans /login", async () => {
+    const { channel, done, options } = setup({ signIn: ["api_key"] });
+    await done;
+    await flush();
+    channel.sent.length = 0;
+    options()?.onAuthenticationExpired?.();
+    expect(channel.sent).toEqual([{ type: "claude-api-key-rejected" }]);
+  });
+
+  it("arrête les contrôles périodiques à l'arrêt", async () => {
+    const { channel, done, intervals } = setup();
+    await done;
+    channel.receive({ type: "stop" });
+    await flush();
+    expect(intervals[0]!.cancelled).toBe(true);
   });
 });

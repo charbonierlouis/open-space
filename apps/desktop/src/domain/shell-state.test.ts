@@ -4,8 +4,10 @@ import {
   bridgeListening,
   bridgeStarting,
   bridgeStopped,
+  claudeApiKeyRejected,
   claudeSessionExpired,
   claudeSessionReconnecting,
+  claudeSignInChecked,
   formatPairingCode,
   initialShellState,
   linkedPagesChanged,
@@ -72,9 +74,12 @@ describe("état de la coque", () => {
     expect(statusOf(bridgeFailed(expired, "boum"))).toEqual({ kind: "error", message: "boum" });
   });
 
-  it("la reconnexion à Claude lève l'état « session expirée »", () => {
-    const expired = claudeSessionExpired(initialShellState);
-    expect(statusOf(claudeSessionReconnecting(expired))).toEqual({ kind: "waiting" });
+  it("la reconnexion à Claude garde l'avertissement jusqu'à un contrôle réussi (#157)", () => {
+    const reconnecting = claudeSessionReconnecting(claudeSessionExpired(initialShellState));
+    expect(statusOf(reconnecting)).toEqual({ kind: "claude-session-expired" });
+    expect(statusOf(claudeSignInChecked(reconnecting, "subscription"))).toEqual({
+      kind: "waiting",
+    });
   });
 
   it("un nouveau code d'appairage lève le verrouillage", () => {
@@ -87,5 +92,42 @@ describe("état de la coque", () => {
 
   it("formate le code d'appairage en deux groupes de trois", () => {
     expect(formatPairingCode("ABC123")).toBe("ABC-123");
+  });
+});
+
+describe("contrôle de la session Claude (#157)", () => {
+  const listening = bridgeListening(initialShellState, 4317);
+
+  it("aucun identifiant : signalé dès le contrôle, avant toute tâche", () => {
+    expect(statusOf(claudeSignInChecked(listening, "signed_out"))).toEqual({
+      kind: "claude-signed-out",
+    });
+  });
+
+  it("les identifiants réapparaissent : l'avertissement disparaît sans redémarrer", () => {
+    const signedOut = claudeSignInChecked(listening, "signed_out");
+    for (const method of ["subscription", "api_key", "external"] as const) {
+      expect(statusOf(claudeSignInChecked(signedOut, method))).toEqual({ kind: "waiting" });
+    }
+  });
+
+  it("refus du SDK pendant une tâche : un contrôle sans reconnexion ne le lève pas", () => {
+    const expired = claudeSessionExpired(listening);
+    expect(statusOf(claudeSignInChecked(expired, "subscription"))).toEqual({
+      kind: "claude-session-expired",
+    });
+  });
+
+  it("clé API refusée : état distinct, qu'aucun contrôle ne lève (il ne valide pas la clé)", () => {
+    const rejected = claudeApiKeyRejected(listening);
+    expect(statusOf(rejected)).toEqual({ kind: "claude-api-key-rejected" });
+    expect(statusOf(claudeSignInChecked(rejected, "api_key"))).toEqual({
+      kind: "claude-api-key-rejected",
+    });
+  });
+
+  it("une panne du bridge reste prioritaire", () => {
+    const signedOut = claudeSignInChecked(listening, "signed_out");
+    expect(statusOf(bridgeFailed(signedOut, "boum"))).toEqual({ kind: "error", message: "boum" });
   });
 });

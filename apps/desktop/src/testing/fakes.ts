@@ -50,6 +50,11 @@ export class FakeBridgeProcess implements BridgeProcess {
     this.stopRequests += 1;
     if (this.exitOnStop) this.exit(0);
   }
+  /** Contrôles de la session Claude demandés à l'hôte (#157). */
+  signInChecks = 0;
+  requestClaudeSignInCheck(): void {
+    this.signInChecks += 1;
+  }
   requestLinkCode(requestId: number): void {
     this.linkCodeRequests.push(requestId);
   }

@@ -432,3 +432,26 @@ describe("BridgeSupervisor : accord local (#156)", () => {
     expect(bridge.consentAnswers).toEqual([{ requestId: 1, decision: { approved: false } }]);
   });
 });
+
+describe("BridgeSupervisor : session Claude (#157)", () => {
+  it("relaie le contrôle et le refus d'une clé API", () => {
+    const { bridge, store, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "listening", host: "127.0.0.1", port: 4317 });
+    bridge.emit({ type: "claude-sign-in", status: "signed_out" });
+    expect(statusOf(store.getState())).toEqual({ kind: "claude-signed-out" });
+    bridge.emit({ type: "claude-sign-in", status: "subscription" });
+    expect(statusOf(store.getState())).toEqual({ kind: "waiting" });
+    bridge.emit({ type: "claude-api-key-rejected" });
+    expect(statusOf(store.getState())).toEqual({ kind: "claude-api-key-rejected" });
+  });
+
+  it("demande un contrôle à l'hôte seulement s'il tourne", () => {
+    const { bridge, supervisor } = setup();
+    supervisor.checkClaudeSignIn();
+    expect(bridge.signInChecks).toBe(0);
+    supervisor.start();
+    supervisor.checkClaudeSignIn();
+    expect(bridge.signInChecks).toBe(1);
+  });
+});
