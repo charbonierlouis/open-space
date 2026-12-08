@@ -29,6 +29,13 @@ describe("état initial", () => {
       lastHeartbeat: null,
       rejection: null,
       bridgeProtocolVersion: null,
+      bridgeMinProtocolVersion: null,
+      negotiatedProtocolVersion: null,
+      launchMode: null,
+      outdated: null,
+      updateCause: null,
+      maintenance: false,
+      update: { phase: "idle" },
       attempt: 0,
       lastCloseCode: null,
     });
@@ -126,13 +133,13 @@ describe("applyClose", () => {
   it("bridge.rejected fatal suivi d'une fermeture 1006 -> rejected", () => {
     const state = applySignal(
       startConnecting(INITIAL_BRIDGE_STATE),
-      { type: "rejected", reason: "protocol_mismatch", protocolVersion: 9 },
+      { type: "rejected", reason: "protocol_mismatch", protocolVersion: 99, outdated: "app" },
       NOW,
     );
     expect(applyClose(state, 1006)).toMatchObject({
       status: "rejected",
       rejection: "protocol_mismatch",
-      bridgeProtocolVersion: 9,
+      bridgeProtocolVersion: 99,
     });
   });
 
@@ -177,7 +184,7 @@ describe("applyAttemptTimeout", () => {
   ) =>
     applySignal(
       startConnecting(INITIAL_BRIDGE_STATE),
-      { type: "rejected", reason, protocolVersion: 1 },
+      { type: "rejected", reason, protocolVersion: 1, outdated: "app" },
       NOW,
     );
 

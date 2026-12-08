@@ -1,15 +1,32 @@
-import { PROTOCOL_VERSION, type AppCommand, type BridgeEvent } from "@open-space/shared/contracts";
+import {
+  MIN_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
+  type AppCommand,
+  type BridgeEvent,
+} from "@open-space/shared/contracts";
+import type { LaunchMode } from "@open-space/shared/domain";
 import type { BridgeCommand } from "../domain/commands";
 import { isTokenTooLong } from "../domain/pairing";
 import type { ConnectionSignal } from "../domain/signals";
+
+/** Plage de protocole annoncée par le site (#155) : un bridge v12, strict, accepte le minimum. */
+const APP_PROTOCOL = {
+  protocolVersion: MIN_PROTOCOL_VERSION,
+  maxProtocolVersion: PROTOCOL_VERSION,
+} as const;
+
+/** Valeur non fiable : seul un mode connu est retenu (`null` pour un bridge ≤ v12). */
+function toLaunchMode(value: unknown): LaunchMode | null {
+  return value === "desktop" || value === "cli" ? value : null;
+}
 
 /** `BridgeCommand` (domaine) → `AppCommand` (DTO du protocole). */
 export function toAppCommand(command: BridgeCommand): AppCommand {
   switch (command.type) {
     case "Authenticate":
-      return { type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: command.token };
+      return { type: "app.hello", ...APP_PROTOCOL, token: command.token };
     case "Pair":
-      return { type: "app.pair", protocolVersion: PROTOCOL_VERSION, code: command.code };
+      return { type: "app.pair", ...APP_PROTOCOL, code: command.code };
     case "Forward":
       // Le message vient de la couche anti-corruption d'un autre contexte, qui a construit un DTO
       // du protocole ; `post` a déjà refusé `app.hello`.
@@ -25,9 +42,31 @@ export function toConnectionSignal(event: BridgeEvent): ConnectionSignal | null 
         type: "hello",
         protocolVersion: event.protocolVersion,
         bridgeVersion: event.bridgeVersion,
+        launchMode: toLaunchMode(event.launchMode),
       };
     case "bridge.rejected":
-      return { type: "rejected", reason: event.reason, protocolVersion: event.protocolVersion };
+      return {
+        type: "rejected",
+        reason: event.reason,
+        protocolVersion: event.protocolVersion,
+        ...(event.reason === "protocol_mismatch"
+          ? {
+              minProtocolVersion: event.minProtocolVersion ?? null,
+              outdated: event.outdated ?? null,
+              launchMode: toLaunchMode(event.launchMode),
+              maintenance: event.maintenance === true,
+            }
+          : {}),
+      };
+    case "bridge.update_status":
+      return {
+        type: "update_status",
+        requestId: event.requestId,
+        state: event.state,
+        runningAgents: event.runningAgents,
+        percent: event.percent,
+        version: event.version,
+      };
     case "bridge.paired":
       // Valeur non fiable : un token vide, non textuel ou trop long est ignoré (pas de signal).
       return typeof event.token === "string" && event.token !== "" && !isTokenTooLong(event.token)

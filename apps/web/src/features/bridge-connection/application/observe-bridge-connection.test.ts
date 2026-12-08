@@ -36,7 +36,7 @@ describe("ObserveBridgeConnection", () => {
     transport.last.receive({
       type: "hello",
       protocolVersion: PROTOCOL_VERSION,
-      bridgeVersion: "1",
+      bridgeVersion: "1.0.0",
     });
     expect(seen.map((s) => s.status)).toEqual(["connecting", "connected"]);
     unsubscribe();

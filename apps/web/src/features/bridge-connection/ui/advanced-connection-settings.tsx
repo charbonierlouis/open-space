@@ -1,6 +1,6 @@
 "use client";
 
-import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { APP_PROTOCOL_RANGE } from "../domain/protocol-compatibility";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { currentOrigin } from "../infrastructure/browser-environment";
 import { useSharedBridgeConnection } from "./bridge-connection-provider";
@@ -29,7 +29,7 @@ export function AdvancedConnectionSettings() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [hasHeartbeat]);
-  const diagnostics = diagnosticLines(state, now, PROTOCOL_VERSION);
+  const diagnostics = diagnosticLines(state, now, APP_PROTOCOL_RANGE);
   const uid = useId();
   const error = portError(port);
   const origin = currentOrigin();

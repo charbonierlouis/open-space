@@ -4,6 +4,16 @@ import type { IsolationMatrixEntry } from "./isolation-matrix";
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE", "HEAD", "OPTIONS"] as const;
 const HANDLERS_MODULE = "@/features/organisation/interface/http/handlers";
 
+/**
+ * Routes volontairement publiques (aucune identité, aucune donnée d'entreprise), avec l'unique
+ * fonction qu'elles peuvent appeler : `return <fonction>()`. Toute autre route doit passer par un
+ * handler protégé. `GET /api/version` n'expose que l'identifiant de déploiement (#155), déjà visible
+ * dans la page (`data-dpl-id`).
+ */
+export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
+  "GET /api/version": "siteVersionResponse",
+};
+
 export interface RouteSource {
   /** Chemin relatif à `src/app/api`, séparateurs `/` (ex. `offices/[officeId]/route.ts`). */
   readonly file: string;
@@ -46,6 +56,8 @@ function auditRoute({ file, source }: RouteSource, input: RouteAuditInput): stri
     const body = methodBody(source, method);
     if (body === null) continue;
     const label = `${method} ${routeLabel(file)}`;
+    const publicResponse = PUBLIC_ROUTES[label];
+    if (publicResponse && new RegExp(`return\\s+${publicResponse}\\(\\s*\\)`).test(body)) continue;
     const handler = calledHandler(body, source);
     if (handler === null) {
       violations.push(

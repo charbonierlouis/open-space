@@ -54,7 +54,11 @@ const VIEWS: Record<LinkComputerStage, LinkComputerView> = {
     "problem",
     "Open Space ne tourne pas sur cet ordinateur. Lancez l'application, puis « Ouvrir Open Space ».",
   ),
-  protocol_mismatch: view("problem", "Versions différentes : mettez à jour l'application."),
+  protocol_mismatch: view(
+    "problem",
+    "Une mise à jour de l'assistant est nécessaire : mettez à jour l'application Open Space.",
+  ),
+  app_outdated: view("problem", "Cette page n'est plus à jour : rechargez-la, puis réessayez."),
   interrupted: view(
     "problem",
     "Liaison perdue pendant la connexion : réessayez depuis l'application.",

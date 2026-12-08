@@ -1,6 +1,8 @@
 import { HEARTBEAT_TIMEOUT_MS } from "@open-space/shared/domain";
 import type { InboundBridgeMessage, OutboundBridgeMessage } from "../domain/bridge-message";
 import { computeBackoff } from "../domain/backoff";
+import { beginUpdate } from "../domain/bridge-update";
+import { MIN_BRIDGE_VERSION } from "../domain/bridge-version-policy";
 import type { BridgeCommand } from "../domain/commands";
 import {
   INITIAL_BRIDGE_STATE,
@@ -8,6 +10,7 @@ import {
   applyClose,
   applySignal,
   applyAttemptTimeout,
+  canRequestUpdate,
   markDisconnected,
   startConnecting,
   type BridgeState,
@@ -22,6 +25,8 @@ export interface BridgeConnectionDeps {
   scheduler: Scheduler;
   clock: Clock;
   random: Random;
+  /** Version minimale de l'assistant acceptée (défaut : celle du code, `MIN_BRIDGE_VERSION`). */
+  minBridgeVersion?: string;
 }
 
 /** Options d'ouverture. */
@@ -140,12 +145,45 @@ export class BridgeConnection {
     this.emit(INITIAL_BRIDGE_STATE);
   }
 
-  /** Envoie une commande ; `false` si la session n'est pas authentifiée. */
+  /**
+   * Envoie une commande ; `false` si la session n'est pas authentifiée. Sous « mise à jour
+   * requise » (session de maintenance), seule `bridge.update` passe, et seulement si le protocole
+   * négocié la connaît.
+   */
   send(command: BridgeCommand): boolean {
     const handle = this.session?.handle;
-    if (!handle || this.current.status !== "connected") return false;
+    if (!handle || !this.mayTransmit(command)) return false;
     handle.send(command);
     return true;
+  }
+
+  private mayTransmit(command: BridgeCommand): boolean {
+    switch (this.current.status) {
+      case "connected":
+        return true;
+      case "update_required":
+        return (
+          canRequestUpdate(this.current) &&
+          command.type === "Forward" &&
+          command.message.type === "bridge.update"
+        );
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Demande la mise à jour de l'assistant (`bridge.update`) ; `false` si elle n'est pas permise.
+   * La réponse (`bridge.update_status`) alimente `state.update`.
+   */
+  requestUpdate(requestId: string, force: boolean): boolean {
+    if (!canRequestUpdate(this.current)) return false;
+    const sent = this.send({
+      type: "Forward",
+      message: { type: "bridge.update", requestId, force },
+    });
+    if (sent) this.emit({ ...this.current, update: beginUpdate(requestId) });
+    return sent;
   }
 
   /** Dépose un message sur la session authentifiée ; `app.hello` et `app.pair` restent réservés à la connexion. */
@@ -242,7 +280,22 @@ export class BridgeConnection {
       }
       return;
     }
-    const next = applySignal(this.current, signal, this.deps.clock.now());
+    const next = applySignal(
+      this.current,
+      signal,
+      this.deps.clock.now(),
+      this.deps.minBridgeVersion ?? MIN_BRIDGE_VERSION,
+    );
+    if (signal.type === "rejected" && next.status === "update_required") {
+      // Assistant trop ancien : en session de maintenance, la connexion reste ouverte pour la mise
+      // à jour ; sinon le bridge ferme, on abandonne aussitôt.
+      if (!next.maintenance) {
+        this.clearWatchdog();
+        this.release(undefined);
+      }
+      this.emit(next);
+      return;
+    }
     const abandoned = signal.type === "rejected" ? applyAttemptTimeout(next) : null;
     if (abandoned?.status === "rejected") {
       // Refus fatal : on ferme tout de suite (les événements tardifs sont ignorés) sans attendre le
@@ -260,7 +313,7 @@ export class BridgeConnection {
     this.clearWatchdog();
     const next = applyClose(this.current, code);
     // Refus fatal : aucune reconnexion, donc ni délai ni tirage d'aléa.
-    if (next.status === "rejected") {
+    if (next.status === "rejected" || next.status === "update_required") {
       this.emit(next);
       return;
     }
@@ -309,7 +362,7 @@ export class BridgeConnection {
       this.cancelWatchdog = null;
       this.release(undefined);
       const next = applyAttemptTimeout(this.current);
-      if (next.status === "rejected") {
+      if (next.status === "rejected" || next.status === "update_required") {
         this.emit(next);
         return;
       }

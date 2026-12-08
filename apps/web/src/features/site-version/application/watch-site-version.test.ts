@@ -46,7 +46,10 @@ class FakeVisibility implements VisibilitySignal {
   }
 }
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
+/** Laisse les promesses en attente se résoudre (le fake ne programme aucun minuteur). */
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
 
 function setup(running: string | null = "dpl_1") {
   const source = new FakeSource();

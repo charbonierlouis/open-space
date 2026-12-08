@@ -17,8 +17,13 @@ export interface ConnectionPill {
 export function connectionPill(
   status: BridgeStatus,
   claude: ClaudeSignIn = "unknown",
+  restarting = false,
 ): ConnectionPill {
+  // Redémarrage de l'assistant après une mise à jour (#155) : en cours, pas « non relié ».
+  if (restarting) return { label: "Redémarrage…", compactLabel: "Redémarrage…", tone: "pending" };
   switch (status) {
+    case "update_required":
+      return { label: "Mise à jour nécessaire", compactLabel: "Mise à jour", tone: "warning" };
     case "connected":
       if (claude === "signed_out") {
         return { label: "Claude non connecté", compactLabel: "Claude déconnecté", tone: "warning" };
