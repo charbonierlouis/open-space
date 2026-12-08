@@ -5,8 +5,10 @@
  */
 
 /**
- * Version du protocole WebSocket. Un changement non rétrocompatible de `contracts/protocol.ts`
- * l'incrémente, dans le même `/protocol-change`.
+ * Plus haute version du protocole WebSocket parlée par ce build. Chaque build parle toute la plage
+ * [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] ; la poignée de main retient la plus haute version
+ * commune (règles dans docs/architecture.md, « Compatibilité du protocole »). Un ajout ou un
+ * changement de `contracts/protocol.ts` l'incrémente, dans le même `/protocol-change`.
  *
  * Historique :
  *  - v1 (#2) : appairage, heartbeat.
@@ -59,8 +61,57 @@
  *    `claude.checked` (`ClaudeSignInStatus` : `signed_in` | `signed_out` | `unknown`) à l'émetteur
  *    seul, jamais relayée ; la méthode d'identification ne quitte pas le bridge. Ajout pur, mais un
  *    bridge v11 répondrait `error` à `claude.check` ; il est refusé proprement (`protocol_mismatch`).
+ *  - v13 (#155) : plage de compatibilité négociée. `app.hello` / `app.pair` : `protocolVersion`
+ *    devient le **minimum** de l'app et `maxProtocolVersion` (facultatif, absent = minimum) son
+ *    maximum ; `bridge.hello.protocolVersion` porte la version négociée, `bridge.hello.launchMode`
+ *    le mode de lancement. Refus `protocol_mismatch` enrichi (`minProtocolVersion`, `outdated`,
+ *    `launchMode`, `maintenance` : session de maintenance réservée à la mise à jour). Commande
+ *    `bridge.update` → réponse `bridge.update_status` à l'émetteur seul. Compatible avec v12 dans
+ *    les deux sens (`MIN_PROTOCOL_VERSION = 12`) : un site v13 envoie `protocolVersion: 12`, que la
+ *    comparaison stricte d'un bridge v12 accepte. À partir de v13, un ajout ne refuse plus le pair
+ *    plus ancien : chaque côté n'utilise une fonction que si la version négociée la contient.
  */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
+
+/**
+ * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
+ * changement non rétrocompatible (ou le retrait d'un message) ne peut plus être servi selon la
+ * version négociée ; la monter abandonne les pairs plus anciens (refus `protocol_mismatch`).
+ */
+export const MIN_PROTOCOL_VERSION = 12;
+
+/** Mode de lancement du bridge, annoncé dans `bridge.hello` et dans le refus `protocol_mismatch`. */
+export type LaunchMode =
+  /** Bridge embarqué dans l'application de bureau : il sait se mettre à jour (`bridge.update`). */
+  | "desktop"
+  /** Bridge lancé en ligne de commande : mise à jour manuelle (`git pull && pnpm install`). */
+  | "cli";
+
+/** Côté trop ancien quand les plages de protocole de l'app et du bridge sont disjointes. */
+export type OutdatedSide = "app" | "bridge";
+
+/** Étape de la mise à jour de l'assistant, rendue dans `bridge.update_status`. */
+export type BridgeUpdateState =
+  /** Recherche d'une mise à jour en cours. */
+  | "checking"
+  /** Aucune mise à jour disponible : l'assistant est déjà à jour. */
+  | "up_to_date"
+  /** Téléchargement en cours (`percent`). */
+  | "downloading"
+  /** Installation et redémarrage imminents : la connexion se ferme puis revient. */
+  | "installing"
+  /** Des agents travaillent (`runningAgents`) : rien n'est fait sans `force: true`. */
+  | "busy"
+  /** Mise à jour impossible depuis le site (bridge en ligne de commande ou sans programme de mise à jour). */
+  | "unsupported"
+  /** Échec de la recherche, du téléchargement ou de l'installation (sans détail). */
+  | "failed";
+
+/**
+ * Durée de vie d'une session de maintenance (refus `protocol_mismatch` avec `maintenance: true`) :
+ * au-delà, le bridge ferme la connexion.
+ */
+export const MAINTENANCE_SESSION_TIMEOUT_MS = 10 * 60_000;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
@@ -97,7 +148,10 @@ export const PAIRING_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{6}$/;
 export type RejectionReason =
   /** Token absent ou différent de celui généré par le bridge. */
   | "invalid_token"
-  /** `app.hello.protocolVersion` différent de la version du bridge. */
+  /**
+   * Plages de protocole de l'app et du bridge disjointes (aucune version commune) ; le refus
+   * indique la plage du bridge et le côté trop ancien.
+   */
   | "protocol_mismatch"
   /** `app.hello` non reçu dans les `HANDSHAKE_TIMEOUT_MS`. */
   | "handshake_timeout"
