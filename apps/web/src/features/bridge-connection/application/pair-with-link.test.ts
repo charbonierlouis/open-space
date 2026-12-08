@@ -131,6 +131,33 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
     expect(connection.state.status).toBe("idle");
   });
 
+  it("assistant trop ancien (refus enrichi) : issue protocol_mismatch", async () => {
+    const run = start(VALID);
+    transport.last.open();
+    transport.last.receive({
+      type: "rejected",
+      reason: "protocol_mismatch",
+      protocolVersion: 11,
+      minProtocolVersion: 10,
+      outdated: "bridge",
+      launchMode: "desktop",
+    });
+    expect(await run.outcome()).toBe("protocol_mismatch");
+  });
+
+  it("site trop ancien : issue app_outdated", async () => {
+    const run = start(VALID);
+    transport.last.open();
+    transport.last.receive({
+      type: "rejected",
+      reason: "protocol_mismatch",
+      protocolVersion: 99,
+      minProtocolVersion: 98,
+      outdated: "app",
+    });
+    expect(await run.outcome()).toBe("app_outdated");
+  });
+
   it("liaison perdue après l'envoi du code : interrompue, le code n'est jamais renvoyé", async () => {
     const run = start(VALID);
     transport.last.open();

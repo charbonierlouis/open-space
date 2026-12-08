@@ -50,3 +50,21 @@ describe("connectionPill : Claude sur l'ordinateur (#163)", () => {
     expect(connectionPill("disconnected", "signed_out").tone).toBe("offline");
   });
 });
+
+describe("connectionPill : mise à jour de l'assistant (#155)", () => {
+  it("mise à jour requise : avertissement", () => {
+    expect(connectionPill("update_required")).toEqual({
+      label: "Mise à jour nécessaire",
+      compactLabel: "Mise à jour",
+      tone: "warning",
+    });
+  });
+
+  it("redémarrage après mise à jour : en cours, pas « non relié »", () => {
+    expect(connectionPill("disconnected", "unknown", true)).toEqual({
+      label: "Redémarrage…",
+      compactLabel: "Redémarrage…",
+      tone: "pending",
+    });
+  });
+});
