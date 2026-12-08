@@ -40,6 +40,8 @@ export class UpdateBridge {
       reply(status);
     };
     publish({ state: "checking" });
+    // Après `installing` réussi, l'état reste terminal : le processus va s'arrêter.
+    let installed = false;
     try {
       const preparation = await updater.prepare((percent) => {
         if (Number.isFinite(percent)) {
@@ -56,12 +58,13 @@ export class UpdateBridge {
       } else if (!this.busy(force, publish)) {
         publish({ state: "installing", version: preparation.version });
         await updater.install();
+        installed = true;
       }
     } catch (error) {
       logger.error(`Mise à jour de l'assistant en échec : ${errorMessage(error)}`);
       publish({ state: "failed" });
     } finally {
-      this.current = null;
+      if (!installed) this.current = null;
     }
   }
 

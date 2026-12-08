@@ -1,4 +1,5 @@
 import type { ClaudeSignInStatus } from "@open-space/shared/contracts";
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import {
   MAX_BROWSER_WATCHES_PER_CONNECTION,
@@ -17,6 +18,7 @@ import type { ListProjects } from "../../application/list-projects";
 import type { RespondToPermission } from "../../application/respond-to-permission";
 import type { StopBrowser } from "../../application/stop-browser";
 import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-browser";
+import { supportsBridgeUpdate } from "../../domain/update/update-policy";
 import type { UpdateBridge } from "../../application/update-bridge";
 import type { BrowserAction, ParseResult } from "./command-parser";
 import { toBridgeEvent } from "./event-mapper";
@@ -43,9 +45,6 @@ export interface CommandDispatcherDeps {
   /** Mise à jour de l'assistant (#155). */
   updateBridge: Pick<UpdateBridge, "execute">;
 }
-
-/** Première version du protocole qui connaît `bridge.update` / `bridge.update_status`. */
-const UPDATE_PROTOCOL_VERSION = 13;
 
 /** Ce que l'on sait de la connexion qui envoie la commande. */
 export interface ConnectionContext {
@@ -92,7 +91,7 @@ export class CommandDispatcher {
         reply({ type: "error", message: "déjà authentifié" });
         return;
       case "update":
-        if ((context.protocolVersion ?? UPDATE_PROTOCOL_VERSION) < UPDATE_PROTOCOL_VERSION) {
+        if (!supportsBridgeUpdate(context.protocolVersion ?? PROTOCOL_VERSION)) {
           // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
           reply({
             type: "error",

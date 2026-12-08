@@ -143,6 +143,7 @@ async function main(): Promise<void> {
     }),
     bridge,
     stopBridge: () => supervisor.stop(),
+    restartBridge: () => supervisor.start(),
     logger,
   });
   supervisor.onUpdateRequest({

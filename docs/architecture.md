@@ -358,6 +358,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   valide ⇒ refus avec `maintenance: true`, connexion gardée pour la seule `bridge.update` (battement
   compris), fermée après `MAINTENANCE_SESSION_TIMEOUT_MS` ; toute autre commande ferme avec 4002.
   Jamais après `app.pair` (le code n'est pas consommé) ni avec un token faux.
+- **Refus avant le token** : un refus `protocol_mismatch` hors maintenance expose `launchMode` et
+  `minProtocolVersion` avant toute vérification du token ; risque jugé faible (`Origin` déjà vérifiée,
+  aucune donnée de session ni version du bridge divulguée).
 - **Noyau de maintenance figé** : `app.hello`, `app.pair`, `bridge.hello`, `bridge.rejected`,
   `bridge.heartbeat`, `bridge.update`, `bridge.update_status` ne perdent jamais un champ ni ne
   changent de sens ; seulement des ajouts facultatifs.

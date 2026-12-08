@@ -202,9 +202,25 @@ export function createBridgeServer(
       // diffusion, aucun instantané.
       pending.delete(ws);
       startHeartbeat();
+      armMaintenanceTimeout();
+    };
+
+    const armMaintenanceTimeout = (): void => {
+      cancelMaintenanceTimeout();
       cancelMaintenanceTimeout = scheduler.schedule(MAINTENANCE_SESSION_TIMEOUT_MS, () =>
         refuse(ws, BRIDGE_CLOSE_CODES.protocol_mismatch, "protocol_mismatch"),
       );
+    };
+
+    /**
+     * Une mise à jour en cours (recherche, téléchargement, installation) suspend l'échéance de la
+     * session ; terminée sans installation (à jour, échec, occupé, non prise en charge), elle repart.
+     */
+    const watchMaintenanceUpdate = (event: BridgeEvent): void => {
+      if (event.type !== "bridge.update_status") return;
+      if (["checking", "downloading", "installing"].includes(event.state)) {
+        cancelMaintenanceTimeout();
+      } else armMaintenanceTimeout();
     };
 
     const handshakeTimer = setTimeout(() => reject(ws, "handshake_timeout"), HANDSHAKE_TIMEOUT_MS);
@@ -237,11 +253,14 @@ export function createBridgeServer(
       if (maintenance) {
         // Seule la mise à jour est permise ; tout le reste ferme la session.
         if (parsed.ok && parsed.command.kind === "update") {
-          dispatcher.dispatch(parsed, (event) => send(ws, event), {
-            origin,
-            connectionId,
-            protocolVersion: PROTOCOL_VERSION,
-          });
+          dispatcher.dispatch(
+            parsed,
+            (event) => {
+              watchMaintenanceUpdate(event);
+              send(ws, event);
+            },
+            { origin, connectionId, protocolVersion: PROTOCOL_VERSION },
+          );
         } else {
           refuse(ws, BRIDGE_CLOSE_CODES.protocol_mismatch, "protocol_mismatch");
         }

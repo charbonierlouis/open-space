@@ -9,6 +9,8 @@ export interface UpdateAppDeps {
   bridge: Pick<BridgeProcess, "reportUpdateProgress" | "reportUpdatePrepared">;
   /** Arrêt propre du bridge, comme « Quitter » (sessions d'agents interrompues). */
   stopBridge: () => Promise<void>;
+  /** Relance le bridge arrêté pour l'installation, si celle-ci échoue. */
+  restartBridge: () => void;
   logger: Logger;
 }
 
@@ -26,7 +28,8 @@ export class UpdateApp {
 
   async prepare(requestId: number): Promise<void> {
     const { updater, bridge, logger } = this.deps;
-    if (this.preparing) {
+    // Installation en cours : aucune nouvelle recherche, l'hôte reçoit un échec.
+    if (this.preparing || this.installing) {
       bridge.reportUpdatePrepared(requestId, { kind: "failed" });
       return;
     }
@@ -49,7 +52,7 @@ export class UpdateApp {
   async install(): Promise<void> {
     if (!this.ready || this.installing) return;
     this.installing = true;
-    const { updater, stopBridge, logger } = this.deps;
+    const { updater, stopBridge, restartBridge, logger } = this.deps;
     try {
       await stopBridge();
     } catch (error) {
@@ -60,7 +63,9 @@ export class UpdateApp {
       updater.quitAndInstall();
     } catch (error) {
       logger.error(`Installation de la mise à jour en échec : ${errorMessage(error)}`);
+      // Le bridge est arrêté : on le relance ; la mise à jour reste préparée pour un nouvel essai.
       this.installing = false;
+      restartBridge();
     }
   }
 }
