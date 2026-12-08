@@ -8,6 +8,7 @@ import {
   inertBrowserDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertUpdateDeps,
 } from "./testing/browser-deps";
 
 interface ReadCall {
@@ -25,6 +26,7 @@ function setup() {
     send: (e: WorkspaceEvent) => void;
   }> = [];
   const dispatcher = new CommandDispatcher({
+    ...inertUpdateDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

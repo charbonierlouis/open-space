@@ -3,7 +3,11 @@ import { BRIDGE_CLOSE_CODES, type BridgeEvent } from "@open-space/shared/contrac
 import {
   HANDSHAKE_TIMEOUT_MS,
   HEARTBEAT_INTERVAL_MS,
+  MAINTENANCE_SESSION_TIMEOUT_MS,
+  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
+  type LaunchMode,
+  type OutdatedSide,
   type RejectionReason,
 } from "@open-space/shared/domain";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
@@ -18,11 +22,11 @@ import type { AuthenticateConnection } from "../../application/authenticate-conn
 import type { Logger } from "../../application/ports/logger";
 import type { PairingSecrets } from "../../application/ports/pairing-secrets";
 import type { BridgeConfig } from "../../infrastructure/config/load-config";
+import { BRIDGE_VERSION } from "../../infrastructure/config/bridge-version";
+import { refusalAdvice } from "../cli/refusal-advice";
 import { toBridgeEvent } from "./event-mapper";
 import type { CommandDispatcher } from "./command-dispatcher";
 import { parseAppCommand } from "./command-parser";
-
-export const BRIDGE_VERSION = "0.0.0";
 
 /** Délai laissé au client pour accuser une fermeture initiée par le bridge, avant coupure sèche. */
 export const REFUSAL_GRACE_MS = 1_000;
@@ -52,6 +56,8 @@ export interface BridgeServerDeps {
   /** Génère le token d'appairage quand `config.token` est absent. */
   pairingSecrets: PairingSecrets;
   logger: Logger;
+  /** Mode de lancement annoncé dans `bridge.hello` et dans le refus (`cli` par défaut). */
+  launchMode?: LaunchMode;
   /** Minuteries : coupure des connexions refusées dont le client ne répond pas. */
   scheduler: Scheduler;
   /** Horloge : limite la fréquence du journal de saturation. */
@@ -94,6 +100,7 @@ export function createBridgeServer(
   deps: BridgeServerDeps,
 ): Promise<BridgeServer> {
   const { authenticate, dispatcher, logger, scheduler, clock } = deps;
+  const launchMode: LaunchMode = deps.launchMode ?? "cli";
   const token = config.token ?? deps.pairingSecrets.generateToken();
   const allowedOrigins = new Set(config.allowedOrigins);
   const authenticated = new Set<WebSocket>();
@@ -127,9 +134,25 @@ export function createBridgeServer(
     ws.once("close", cancel);
   };
 
-  const reject = (ws: WebSocket, reason: RejectionReason): void => {
+  const reject = (ws: WebSocket, reason: Exclude<RejectionReason, "protocol_mismatch">): void => {
     send(ws, { type: "bridge.rejected", reason, protocolVersion: PROTOCOL_VERSION });
     refuse(ws, BRIDGE_CLOSE_CODES[reason], reason);
+  };
+
+  /** Refus pour plages disjointes : plage du bridge, côté trop ancien, mode de lancement (#155). */
+  const rejectMismatch = (ws: WebSocket, outdated: OutdatedSide, maintenance: boolean): void => {
+    send(ws, {
+      type: "bridge.rejected",
+      reason: "protocol_mismatch",
+      protocolVersion: PROTOCOL_VERSION,
+      minProtocolVersion: MIN_PROTOCOL_VERSION,
+      outdated,
+      launchMode,
+      ...(maintenance ? { maintenance: true as const } : {}),
+    });
+    // La marche à suivre s'adresse à qui lit le terminal : jamais de token ni de contenu reçu.
+    if (launchMode === "cli") logger.info(refusalAdvice(outdated));
+    if (!maintenance) refuse(ws, BRIDGE_CLOSE_CODES.protocol_mismatch, "protocol_mismatch");
   };
 
   let lastSaturationLog = Number.NEGATIVE_INFINITY;
@@ -155,6 +178,34 @@ export function createBridgeServer(
     pending.add(ws);
     let isAlive = true;
     let heartbeat: NodeJS.Timeout | undefined;
+    // Version du protocole négociée pour cette connexion (réglée à l'authentification).
+    let negotiated = PROTOCOL_VERSION;
+    // Session de maintenance : connexion gardée ouverte pour la seule commande `bridge.update`.
+    let maintenance = false;
+    let cancelMaintenanceTimeout: () => void = () => {};
+
+    const startHeartbeat = (): void => {
+      heartbeat = setInterval(() => {
+        if (!isAlive) {
+          ws.terminate();
+          return;
+        }
+        isAlive = false;
+        ws.ping();
+        send(ws, { type: "bridge.heartbeat", timestamp: Date.now() });
+      }, HEARTBEAT_INTERVAL_MS);
+    };
+
+    const openMaintenance = (): void => {
+      maintenance = true;
+      // Hors des connexions en attente (sa place est libérée) et hors des authentifiées : aucune
+      // diffusion, aucun instantané.
+      pending.delete(ws);
+      startHeartbeat();
+      cancelMaintenanceTimeout = scheduler.schedule(MAINTENANCE_SESSION_TIMEOUT_MS, () =>
+        refuse(ws, BRIDGE_CLOSE_CODES.protocol_mismatch, "protocol_mismatch"),
+      );
+    };
 
     const handshakeTimer = setTimeout(() => reject(ws, "handshake_timeout"), HANDSHAKE_TIMEOUT_MS);
 
@@ -183,22 +234,38 @@ export function createBridgeServer(
       }
       const parsed = parseAppCommand(rawToString(data));
 
+      if (maintenance) {
+        // Seule la mise à jour est permise ; tout le reste ferme la session.
+        if (parsed.ok && parsed.command.kind === "update") {
+          dispatcher.dispatch(parsed, (event) => send(ws, event), {
+            origin,
+            connectionId,
+            protocolVersion: PROTOCOL_VERSION,
+          });
+        } else {
+          refuse(ws, BRIDGE_CLOSE_CODES.protocol_mismatch, "protocol_mismatch");
+        }
+        return;
+      }
+
       if (!authenticated.has(ws)) {
         // Avant authentification, seul un app.hello ou un app.pair valide est accepté.
         clearTimeout(handshakeTimer);
         const command = parsed.ok ? parsed.command : null;
-        const refusal = authenticate.execute(
+        const decision = authenticate.execute(
           command?.kind === "hello" || command?.kind === "pair" ? command : { kind: "other" },
           token,
           {
-            accept: () => {
+            accept: (protocolVersion) => {
+              negotiated = protocolVersion;
               pending.delete(ws);
               authenticated.add(ws);
               deps.linkedConnectionsChanged?.(authenticated.size);
               send(ws, {
                 type: "bridge.hello",
-                protocolVersion: PROTOCOL_VERSION,
+                protocolVersion,
                 bridgeVersion: BRIDGE_VERSION,
+                launchMode,
               });
             },
             // Le token n'est livré qu'à la connexion appairée par code (jamais diffusé ni journalisé).
@@ -207,19 +274,16 @@ export function createBridgeServer(
             publish: (event) => send(ws, toBridgeEvent(event)),
           },
         );
-        if (refusal) {
-          reject(ws, refusal);
+        if (decision.kind === "rejected") {
+          reject(ws, decision.reason);
           return;
         }
-        heartbeat = setInterval(() => {
-          if (!isAlive) {
-            ws.terminate();
-            return;
-          }
-          isAlive = false;
-          ws.ping();
-          send(ws, { type: "bridge.heartbeat", timestamp: Date.now() });
-        }, HEARTBEAT_INTERVAL_MS);
+        if (decision.kind === "mismatch") {
+          rejectMismatch(ws, decision.outdated, decision.maintenance);
+          if (decision.maintenance) openMaintenance();
+          return;
+        }
+        startHeartbeat();
         return;
       }
 
@@ -227,12 +291,14 @@ export function createBridgeServer(
         origin,
         connectionId,
         drained: () => waitForDrain(ws),
+        protocolVersion: negotiated,
       });
     });
 
     ws.on("close", () => {
       deps.connectionClosed?.(connectionId);
       clearTimeout(handshakeTimer);
+      cancelMaintenanceTimeout();
       if (heartbeat) clearInterval(heartbeat);
       if (authenticated.delete(ws)) deps.linkedConnectionsChanged?.(authenticated.size);
       pending.delete(ws);

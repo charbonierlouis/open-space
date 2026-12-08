@@ -16,7 +16,8 @@ export type { IssuedPairingCode } from "./domain/connection/pairing-desk";
 export type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
 export type { Logger } from "./application/ports/logger";
 export type { ClaudeSignInCheck } from "./application/check-claude-sign-in";
-export { BRIDGE_VERSION } from "./interface/ws/bridge-server";
+export type { BridgeUpdater, UpdatePreparation } from "./application/ports/bridge-updater";
+export { BRIDGE_VERSION } from "./infrastructure/config/bridge-version";
 
 export interface EmbeddedBridgeOptions extends Omit<ComposeBridgeOptions, "onListening"> {
   /** Appelée quand le serveur écoute, avant l'émission du premier code, avec la configuration effective. */

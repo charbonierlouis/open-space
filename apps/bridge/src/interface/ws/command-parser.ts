@@ -32,8 +32,10 @@ import { parseToolRef, parseToolRefs } from "./tool-ref-parser";
 
 /** Commande de l'app, validée et traduite du DTO en langage du domaine. */
 export type ParsedCommand =
-  | { kind: "hello"; protocolVersion: number; token: string }
-  | { kind: "pair"; protocolVersion: number; code: string }
+  | { kind: "hello"; protocolVersion: number; maxProtocolVersion?: number; token: string }
+  | { kind: "pair"; protocolVersion: number; maxProtocolVersion?: number; code: string }
+  /** Mise à jour de l'assistant (#155) ; `force` : interrompre les agents s'il y en a. */
+  | { kind: "update"; requestId: Id; force: boolean }
   | { kind: "listProjects" }
   | { kind: "decideCeo"; request: CeoRequest }
   /** `ceo.decide` lisible (requestId, task.id) mais hors contrat : refusé en `invalid_request`. */
@@ -227,6 +229,27 @@ function parseCeoDecide(data: Record<string, unknown>): ParseResult {
   };
 }
 
+/** Longueur maximale de `bridge.update.requestId` (renvoyé tel quel dans les réponses). */
+const MAX_UPDATE_REQUEST_ID = 200;
+
+/**
+ * Plage de protocole de `app.hello` / `app.pair` : entiers ≥ 1, minimum (`protocolVersion`) ≤ maximum
+ * (`maxProtocolVersion`, facultatif). Renvoie `null` si elle est illisible.
+ */
+function parseProtocolRange(
+  data: Record<string, unknown>,
+): { protocolVersion: number; maxProtocolVersion?: number } | null {
+  const { protocolVersion, maxProtocolVersion } = data;
+  if (!isProtocolVersion(protocolVersion)) return null;
+  if (maxProtocolVersion === undefined) return { protocolVersion };
+  if (!isProtocolVersion(maxProtocolVersion) || maxProtocolVersion < protocolVersion) return null;
+  return { protocolVersion, maxProtocolVersion };
+}
+
+function isProtocolVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
 /** Valide strictement un message brut reçu de l'app (non fiable) et le traduit en commande applicative. */
 export function parseAppCommand(raw: string): ParseResult {
   let data: unknown;
@@ -239,26 +262,31 @@ export function parseAppCommand(raw: string): ParseResult {
   if (!isCommandType(data.type)) return { ok: false, error: "type de commande inconnu" };
 
   switch (data.type) {
-    case "app.hello":
-      if (typeof data.protocolVersion !== "number" || !Number.isFinite(data.protocolVersion)) {
-        return { ok: false, error: "app.hello : protocolVersion invalide" };
-      }
+    case "app.hello": {
+      const range = parseProtocolRange(data);
+      if (!range) return { ok: false, error: "app.hello : plage de protocole invalide" };
       if (typeof data.token !== "string") return { ok: false, error: "app.hello : token invalide" };
-      return {
-        ok: true,
-        command: { kind: "hello", protocolVersion: data.protocolVersion, token: data.token },
-      };
-    case "app.pair":
-      if (typeof data.protocolVersion !== "number" || !Number.isFinite(data.protocolVersion)) {
-        return { ok: false, error: "app.pair : protocolVersion invalide" };
-      }
+      return { ok: true, command: { kind: "hello", ...range, token: data.token } };
+    }
+    case "app.pair": {
+      const range = parseProtocolRange(data);
+      if (!range) return { ok: false, error: "app.pair : plage de protocole invalide" };
       // Forme canonique stricte : c'est à l'app de normaliser la saisie.
       if (typeof data.code !== "string" || !PAIRING_CODE_PATTERN.test(data.code)) {
         return { ok: false, error: "app.pair : code invalide" };
       }
+      return { ok: true, command: { kind: "pair", ...range, code: data.code } };
+    }
+    case "bridge.update":
+      if (!isNonEmptyString(data.requestId) || data.requestId.length > MAX_UPDATE_REQUEST_ID) {
+        return { ok: false, error: "bridge.update : requestId invalide" };
+      }
+      if (data.force !== undefined && typeof data.force !== "boolean") {
+        return { ok: false, error: "bridge.update : force invalide" };
+      }
       return {
         ok: true,
-        command: { kind: "pair", protocolVersion: data.protocolVersion, code: data.code },
+        command: { kind: "update", requestId: data.requestId, force: data.force === true },
       };
     case "projects.list":
       return { ok: true, command: { kind: "listProjects" } };

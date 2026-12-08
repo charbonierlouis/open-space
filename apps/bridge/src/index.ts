@@ -3,7 +3,7 @@
 import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { errorMessage } from "./domain/errors";
 import { startEmbeddedBridge } from "./embedded";
-import { BRIDGE_VERSION } from "./interface/ws/bridge-server";
+import { BRIDGE_VERSION } from "./infrastructure/config/bridge-version";
 
 async function main(): Promise<void> {
   const { server } = await startEmbeddedBridge({

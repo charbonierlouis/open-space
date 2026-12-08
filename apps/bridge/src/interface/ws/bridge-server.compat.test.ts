@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import type { BridgeUpdater, UpdatePreparation } from "../../application/ports/bridge-updater";
 import type { Scheduler } from "../../application/ports/scheduler";
-import { PAIRING_CODE_TTL_MS } from "../../domain/connection/pairing-desk";
 import { loadConfig } from "../../infrastructure/config/load-config";
 import { FakeLogger } from "../../testing/fake-logger";
 import type { ComposeBridgeOptions } from "../../composition";
@@ -21,9 +20,11 @@ const ORIGIN = "http://localhost:3000";
 const TOKEN = "test-token";
 
 class FakeScheduler implements Scheduler {
+  recording = false;
   readonly tasks: { delayMs: number; task: () => void; cancelled: boolean }[] = [];
   schedule(delayMs: number, task: () => void): () => void {
-    if (delayMs === PAIRING_CODE_TTL_MS) return () => undefined;
+    // Le renouvellement du code d'appairage (même durée) est armé au démarrage : on ne l'enregistre pas.
+    if (!this.recording) return () => undefined;
     const entry = { delayMs, task, cancelled: false };
     this.tasks.push(entry);
     return () => {
@@ -245,6 +246,7 @@ describe("session de maintenance", () => {
   it("se ferme après MAINTENANCE_SESSION_TIMEOUT_MS", async () => {
     const scheduler = new FakeScheduler();
     const s = await start({ scheduler });
+    scheduler.recording = true;
     const c = await open(s.port, maintenanceHello());
     await c.nextMessage();
     scheduler.run(MAINTENANCE_SESSION_TIMEOUT_MS);

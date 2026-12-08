@@ -8,6 +8,7 @@ import {
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertModelDeps,
+  inertUpdateDeps,
 } from "./testing/browser-deps";
 
 const TOOL: ToolRef = { kind: "plugin", id: "p", name: "P", path: "a" };
@@ -18,6 +19,7 @@ function setup() {
   const reports: ToolLinkReport[] = [{ toolId: "p", status: "unlinked" }];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
+    ...inertUpdateDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

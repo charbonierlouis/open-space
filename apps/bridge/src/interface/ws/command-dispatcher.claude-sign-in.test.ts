@@ -2,11 +2,17 @@ import type { BridgeEvent } from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
 import type { ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import { CommandDispatcher } from "./command-dispatcher";
-import { inertBrowserDeps, inertDeliverableDeps, inertModelDeps } from "./testing/browser-deps";
+import {
+  inertBrowserDeps,
+  inertDeliverableDeps,
+  inertModelDeps,
+  inertUpdateDeps,
+} from "./testing/browser-deps";
 
 function setup(answer: () => Promise<ClaudeSignInCheck>) {
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
+    ...inertUpdateDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
     ...inertModelDeps,
