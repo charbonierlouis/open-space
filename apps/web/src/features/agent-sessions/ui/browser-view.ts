@@ -3,7 +3,13 @@ import type {
   BrowserActionOutcome,
   BrowserSensitiveReason,
 } from "@open-space/shared/domain";
-import { pendingAction, type AgentBrowser, type BrowserAction } from "../domain/browser-session";
+import {
+  canStop,
+  canTakeOver,
+  pendingApproval,
+  type AgentBrowser,
+  type BrowserAction,
+} from "../domain/browser-session";
 import type { PermissionRequest } from "../domain/session-events";
 
 const MAX_DISPLAY_URL = 80;
@@ -135,6 +141,8 @@ export interface BrowserView {
   /** Du plus récent au plus ancien. */
   readonly log: readonly BrowserLogLine[];
   readonly approval: BrowserApproval | null;
+  /** Dernière action en une phrase : annoncée hors du journal, qui peut être replié. */
+  readonly latest: string | null;
 }
 
 const STOPPED_BADGE = { label: "ARRÊTÉ", live: false } as const;
@@ -162,26 +170,22 @@ export function browserView(input: {
       : state === "starting"
         ? ({ label: "DÉMARRAGE", live: false } as const)
         : ({ label: "EN DIRECT", live: true } as const);
-  const open = state !== "stopped";
-  const pending = pendingAction(browser);
-  const request =
-    pending?.requestId !== undefined
-      ? permissions.find((known) => known.requestId === pending.requestId)
-      : undefined;
-  const approval: BrowserApproval | null =
-    pending && request
-      ? {
-          requestId: request.requestId,
-          headline: `✋ ${name} demande votre accord`,
-          action: pending.target
-            ? `${KIND_REQUESTS[pending.kind]} : ${pending.target}`
-            : KIND_REQUESTS[pending.kind],
-          site: siteOf(pending.url),
-          risk: pending.sensitive ? RISKS[pending.sensitive] : DEFAULT_RISK,
-          denyLabel: "Refuser",
-          allowLabel: "Autoriser une fois",
-        }
-      : null;
+  const found = pendingApproval(browser, permissions);
+  const approval: BrowserApproval | null = found
+    ? {
+        requestId: found.request.requestId,
+        headline: `✋ ${name} demande votre accord`,
+        action: found.action.target
+          ? `${KIND_REQUESTS[found.action.kind]} : ${found.action.target}`
+          : KIND_REQUESTS[found.action.kind],
+        site: siteOf(found.action.url),
+        risk: found.action.sensitive ? RISKS[found.action.sensitive] : DEFAULT_RISK,
+        denyLabel: "Refuser",
+        allowLabel: "Autoriser une fois",
+      }
+    : null;
+  const last = browser.actions.at(-1);
+  const latest = last ? `${KIND_TITLES[last.kind]} : ${OUTCOME_LABELS[last.outcome]}` : null;
   return {
     badge,
     url: browser.url ? displayUrl(browser.url) : null,
@@ -192,17 +196,14 @@ export function browserView(input: {
       primary:
         state === "taken_over"
           ? { kind: "resume", label: "Rendre la main", enabled: true }
-          : { kind: "takeover", label: "Prendre la main", enabled: state === "active" },
-      stop: { label: "Arrêter", enabled: open },
+          : { kind: "takeover", label: "Prendre la main", enabled: canTakeOver(browser) },
+      stop: { label: "Arrêter", enabled: canStop(browser) },
     },
+    latest,
     log: [...browser.actions].reverse().map(logLine),
     approval,
   };
 }
-
-/** Le flux d'images n'est demandé que si la vue est affichée et la page visible (onglet non caché). */
-export const browserWatchWanted = (state: { shown: boolean; pageVisible: boolean }): boolean =>
-  state.shown && state.pageVisible;
 
 export const stopQuestion = (name: string) => `Arrêter le navigateur de ${name} ?`;
 export const stopWarning =

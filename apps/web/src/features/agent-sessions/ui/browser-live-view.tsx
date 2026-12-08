@@ -9,11 +9,13 @@ import {
   type KeyboardEvent,
 } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { trapTabKey } from "@/shared/ui/trap-focus";
+import { browserWatchWanted } from "../domain/browser-session";
+import type { BrowserSessionState } from "@open-space/shared/domain";
 import type { BrowserFrame } from "../domain/session-events";
 import {
   STOP_CANCEL_LABEL,
   STOP_CONFIRM_LABEL,
-  browserWatchWanted,
   stopQuestion,
   stopWarning,
   type BrowserView,
@@ -96,8 +98,10 @@ function BrowserCanvas({ frame, alt }: { frame: BrowserFrame | null; alt: string
 export function BrowserLiveView({
   name,
   view,
-  frame,
-  shown,
+  frames,
+  browserState,
+  tabShown,
+  panelHidden,
   onWatchChange,
   onPrimary,
   onStop,
@@ -105,8 +109,13 @@ export function BrowserLiveView({
 }: {
   name: string;
   view: BrowserView;
-  frame: BrowserFrame | null;
-  shown: boolean;
+  /** Image courante, lue dans un store dédié : seule cette vue se redessine à chaque image. */
+  frames: { subscribe: (listener: () => void) => () => void; get: () => BrowserFrame | null };
+  browserState: BrowserSessionState;
+  /** L'onglet « En direct » est celui qui est affiché. */
+  tabShown: boolean;
+  /** Le panneau est masqué (confirmation du renvoi par-dessus). */
+  panelHidden: boolean;
   onWatchChange: (watch: boolean) => void;
   /** « Prendre la main » ou « Rendre la main » ; renvoie un message d'erreur, ou `null`. */
   onPrimary: (kind: "takeover" | "resume") => string | null;
@@ -121,11 +130,13 @@ export function BrowserLiveView({
   const [logOpen, setLogOpen] = useState<boolean | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const stop = useRef<HTMLButtonElement>(null);
+  const frame = useSyncExternalStore(frames.subscribe, frames.get, () => null);
+  const fullscreenToggle = useRef<HTMLButtonElement>(null);
   const desktop = useSyncExternalStore(subscribeDesktop, isDesktop, () => true);
   const visible = useSyncExternalStore(subscribePageVisibility, pageVisible, () => true);
 
   // Le flux n'est demandé que vue affichée, page visible et navigateur en marche ; fermé ou caché : arrêt.
-  const wanted = browserWatchWanted({ shown: shown && view.badge.live, pageVisible: visible });
+  const wanted = browserWatchWanted({ tabShown, panelHidden, browserState, pageVisible: visible });
   useEffect(() => {
     onWatchChange(wanted);
     return () => onWatchChange(false);
@@ -143,17 +154,29 @@ export function BrowserLiveView({
     queueMicrotask(() => stop.current?.focus());
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape") return;
+    // Plein écran : le focus reste dans la vue.
+    if (fullscreen) trapTabKey(event);
+    if (event.key !== "Escape" || !(confirming || fullscreen)) return;
+    // Échap ne referme que ce que la vue a ouvert ; sinon il appartient au tiroir.
     event.stopPropagation();
+    event.preventDefault();
     if (confirming) closeConfirmation();
-    else if (fullscreen) setFullscreen(false);
+    else setFullscreen(false);
   };
 
+  // Entrer en plein écran met le focus sur le bouton qui en sort (il reste monté : le focus lui revient).
+  useEffect(() => {
+    if (fullscreen) fullscreenToggle.current?.focus();
+  }, [fullscreen]);
+
   const { approval } = view;
+  const logShown = logOpen ?? desktop;
   return (
     <section
       aria-labelledby={`${uid}-title`}
       onKeyDown={onKeyDown}
+      role={fullscreen ? "dialog" : undefined}
+      aria-modal={fullscreen ? true : undefined}
       className={
         fullscreen
           ? "fixed inset-0 z-50 overflow-auto bg-white p-3"
@@ -179,6 +202,7 @@ export function BrowserLiveView({
           {view.isolatedLabel}
         </span>
         <button
+          ref={fullscreenToggle}
           type="button"
           onClick={() => setFullscreen((value) => !value)}
           aria-pressed={fullscreen}
@@ -197,6 +221,10 @@ export function BrowserLiveView({
 
       <p role="status" className="mt-2 text-sm font-bold">
         {view.stateLabel}
+      </p>
+      {/* Dernière action annoncée hors du journal : replié (mobile), son contenu n'est pas lu. */}
+      <p aria-live="polite" className="sr-only">
+        {logShown ? "" : (view.latest ?? "")}
       </p>
 
       <div className="mt-2 flex flex-wrap gap-2">
@@ -309,7 +337,7 @@ export function BrowserLiveView({
 
       {/* Journal replié sur mobile, ouvert sur grand écran (le choix de l'utilisateur l'emporte). */}
       <details
-        open={logOpen ?? desktop}
+        open={logShown}
         onToggle={(event) => setLogOpen(event.currentTarget.open)}
         className="mt-3"
       >

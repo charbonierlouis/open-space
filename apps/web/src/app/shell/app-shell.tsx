@@ -22,6 +22,7 @@ import { CompanyToolsHost } from "../company-tools-host";
 import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
 import { DeliverableGallery } from "@/features/organisation/ui/deliverable-gallery";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { afterOpenRequest, requestFromScene, type TeamAgent } from "./team-agent";
 import { AgentPanel } from "../agent-panel";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
@@ -217,14 +218,14 @@ export function AppShell() {
 
   // Agent dont la fiche s'ouvre à l'ouverture du tiroir (clic sur son poste dans la scène) ; `nonce`
   // remonte le panneau quand le tiroir est déjà ouvert.
-  const [teamAgent, setTeamAgent] = useState<{ id: string; name: string; nonce: number } | null>(
-    null,
-  );
+  const [teamAgent, setTeamAgent] = useState<TeamAgent | null>(null);
 
   const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
-    setTeamAgent(null);
     // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
-    if (!request({ type: panel === "team" ? "toggle" : "open", panel })) return;
+    const accepted = request({ type: panel === "team" ? "toggle" : "open", panel });
+    // Retenue par la garde : l'agent ciblé (donc la clé du panneau) est gardé, la saisie n'est pas perdue.
+    setTeamAgent((current) => afterOpenRequest(current, accepted));
+    if (!accepted) return;
     setTrigger(event.currentTarget);
     setCreateAt(null);
   };
@@ -236,18 +237,15 @@ export function AppShell() {
       .flat()
       .find((known) => known?.id === agentId);
     if (!agent) return;
-    if (teamPending) {
+    const decision = requestFromScene(teamAgent, agent, teamPending);
+    if (decision.type === "warn") {
       setCloseAttempt((count) => count + 1);
       return;
     }
     if (!request({ type: "open", panel: "team" })) return;
     setTrigger(null);
     setCreateAt(null);
-    setTeamAgent((current) => ({
-      id: agent.id,
-      name: agent.name,
-      nonce: (current?.nonce ?? 0) + 1,
-    }));
+    setTeamAgent(decision.agent);
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour

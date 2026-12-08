@@ -13,7 +13,11 @@ export class WatchBrowserView {
   /** Agents pour lesquels `browser.watch` est parti sur la connexion courante. */
   private readonly watching = new Set<Id>();
 
-  constructor(private readonly link: SessionLink) {}
+  /** `onUnwatch` : appelé quand le flux d'un agent est abandonné (vider l'image affichée). */
+  constructor(
+    private readonly link: SessionLink,
+    private readonly onUnwatch: (agentId: Id) => void = () => {},
+  ) {}
 
   /** Écoute le lien pour réabonner après une reconnexion ; renvoie l'arrêt. */
   start(): () => void {
@@ -41,6 +45,7 @@ export class WatchBrowserView {
     } else if (!wanted && watching) {
       this.watching.delete(agentId);
       this.link.send({ type: "UnwatchBrowser", agentId });
+      this.onUnwatch(agentId);
     }
   }
 }

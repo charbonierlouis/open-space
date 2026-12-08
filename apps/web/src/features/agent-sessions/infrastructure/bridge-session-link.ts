@@ -182,6 +182,10 @@ function toSnapshot(m: ChannelMessage): SessionEvent | null {
   return { type: "snapshot", snapshot: { capacity, running } };
 }
 
+/** Borne haute de la longueur d'une saisie journalisée (valeur d'affichage seulement). */
+const MAX_TYPED_LENGTH = 100_000;
+const isTypedLength = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_TYPED_LENGTH;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const inRange = (value: unknown, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max;
@@ -232,8 +236,7 @@ function toBrowserAction(m: ChannelMessage): SessionEvent | null {
   const target = optionalText(m.target, MAX_BROWSER_ACTION_TARGET_LENGTH);
   const message = optionalText(m.message, MAX_BROWSER_ACTION_MESSAGE_LENGTH);
   if (target === null || message === null) return null;
-  if (m.typedLength !== undefined && (typeof m.typedLength !== "number" || m.typedLength < 0))
-    return null;
+  if (m.typedLength !== undefined && !isTypedLength(m.typedLength)) return null;
   if (m.requestId !== undefined && id(m.requestId) === null) return null;
   const action: BrowserAction = {
     actionId,

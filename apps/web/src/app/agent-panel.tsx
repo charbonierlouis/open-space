@@ -102,6 +102,13 @@ export function AgentPanel({
   const browserModel = agentBrowser
     ? browserView({ name: agent.name, browser: agentBrowser, permissions })
     : null;
+  const frames = useMemo(
+    () => ({
+      subscribe: (listener: () => void) => browser.frames.subscribe(agent.id, listener),
+      get: () => browser.frames.get(agent.id),
+    }),
+    [browser, agent.id],
+  );
   const watchBrowser = useCallback(
     (watch: boolean) => browser.watch(agent.id, watch),
     [browser, agent.id],
@@ -145,8 +152,10 @@ export function AgentPanel({
                     <BrowserLiveView
                       name={agent.name}
                       view={browserModel}
-                      frame={agentBrowser?.frame ?? null}
-                      shown={tab === "live" && !hidden}
+                      frames={frames}
+                      browserState={agentBrowser?.state ?? "idle"}
+                      tabShown={tab === "live"}
+                      panelHidden={hidden}
                       onWatchChange={watchBrowser}
                       onPrimary={(kind) =>
                         (

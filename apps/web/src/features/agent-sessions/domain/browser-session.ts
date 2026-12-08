@@ -1,6 +1,6 @@
 import { BROWSER_AGENT_TOOL_PREFIX, type BrowserSessionState } from "@open-space/shared/domain";
 import type { Id } from "@open-space/shared/domain";
-import type { BrowserAction, BrowserFrame, SessionEvent } from "./session-events";
+import type { BrowserAction, PermissionRequest, SessionEvent } from "./session-events";
 
 export type { BrowserAction } from "./session-events";
 
@@ -15,8 +15,6 @@ export interface AgentBrowser {
   readonly state: BrowserSessionState;
   readonly url?: string;
   readonly message?: string;
-  /** Dernière image reçue (seulement tant que la vue est regardée). */
-  readonly frame: BrowserFrame | null;
   /** Journal des actions, de la plus ancienne à la plus récente. */
   readonly actions: readonly BrowserAction[];
 }
@@ -31,7 +29,6 @@ const fresh = (agentId: Id, taskId: Id | undefined): AgentBrowser => ({
   agentId,
   ...(taskId !== undefined ? { taskId } : {}),
   state: "active",
-  frame: null,
   actions: [],
 });
 
@@ -46,8 +43,7 @@ function upsertAction(
 
 /**
  * Effet d'un événement sur les navigateurs des agents (fonction pure). L'état `idle` (contexte
- * détruit) retire le navigateur, image et journal compris ; une image plus ancienne que la
- * dernière affichée est ignorée ; une action de même `actionId` remplace la précédente (rejeu du
+ * détruit) retire le navigateur, journal compris ; les images ne passent pas ici (`BrowserFrames`) ; une action de même `actionId` remplace la précédente (rejeu du
  * journal idempotent) ; la perte du lien oublie tout. Même référence quand rien ne change.
  */
 export function applyToBrowsers(board: BrowserBoard, event: SessionEvent): BrowserBoard {
@@ -60,7 +56,6 @@ export function applyToBrowsers(board: BrowserBoard, event: SessionEvent): Brows
         ...board,
         [event.agentId]: {
           agentId: known.agentId,
-          frame: known.frame,
           actions: known.actions,
           ...(known.taskId !== undefined ? { taskId: known.taskId } : {}),
           ...(known.url !== undefined ? { url: known.url } : {}),
@@ -71,19 +66,18 @@ export function applyToBrowsers(board: BrowserBoard, event: SessionEvent): Brows
         },
       };
     }
-    case "browser_frame": {
-      const known = board[event.agentId] ?? fresh(event.agentId, event.taskId);
-      if (known.frame && event.frame.seq <= known.frame.seq) return board;
-      return {
-        ...board,
-        [event.agentId]: { ...known, url: event.frame.url, frame: event.frame },
-      };
-    }
     case "browser_action": {
-      const known = board[event.agentId] ?? fresh(event.agentId, event.taskId);
+      // Une action tardive, après la fin de la session (`idle`), ne rouvre pas le navigateur.
+      const known = board[event.agentId];
+      if (!known) return board;
+      const { action } = event;
       return {
         ...board,
-        [event.agentId]: { ...known, actions: upsertAction(known.actions, event.action) },
+        [event.agentId]: {
+          ...known,
+          ...(action.kind === "navigate" && action.outcome === "done" ? { url: action.url } : {}),
+          actions: upsertAction(known.actions, action),
+        },
       };
     }
     case "tool":
@@ -109,4 +103,35 @@ export function browserDrivingAgentIds(board: BrowserBoard): ReadonlySet<Id> {
       .filter((browser) => browser.state !== "stopped")
       .map((browser) => browser.agentId),
   );
+}
+
+/** « Prendre la main » : seulement quand l'agent pilote. */
+export const canTakeOver = (browser: AgentBrowser): boolean => browser.state === "active";
+
+/** « Arrêter » : tant que le navigateur n'est pas déjà arrêté. */
+export const canStop = (browser: AgentBrowser): boolean => browser.state !== "stopped";
+
+/** L'action en attente d'accord et la demande de permission qui lui correspond. */
+export function pendingApproval(
+  browser: AgentBrowser,
+  permissions: readonly PermissionRequest[],
+): { action: BrowserAction; request: PermissionRequest } | undefined {
+  const action = pendingAction(browser);
+  if (action?.requestId === undefined) return undefined;
+  const request = permissions.find((known) => known.requestId === action.requestId);
+  return request ? { action, request } : undefined;
+}
+
+/**
+ * Le flux d'images n'est demandé que si la vue est à l'écran (onglet « En direct » ouvert, panneau
+ * non masqué), la page visible et le navigateur en marche (piloté ou repris, ni au démarrage ni arrêté).
+ */
+export function browserWatchWanted(input: {
+  tabShown: boolean;
+  panelHidden: boolean;
+  browserState: BrowserSessionState | "idle";
+  pageVisible: boolean;
+}): boolean {
+  const running = input.browserState === "active" || input.browserState === "taken_over";
+  return input.tabShown && !input.panelHidden && input.pageVisible && running;
 }
