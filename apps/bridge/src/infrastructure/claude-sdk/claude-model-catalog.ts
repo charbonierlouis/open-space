@@ -52,6 +52,10 @@ export class ClaudeModelCatalog implements ModelCatalog, ClaudeAccountProbe {
       ...(account.tokenSource ? { tokenSource: account.tokenSource } : {}),
       ...(account.apiKeySource ? { apiKeySource: account.apiKeySource } : {}),
       ...(account.apiProvider ? { apiProvider: account.apiProvider } : {}),
+      ...(account.subscriptionType ? { subscriptionType: account.subscriptionType } : {}),
+      // Présence seulement : l'e-mail et l'organisation ne quittent jamais l'adapter.
+      hasEmail: !!account.email,
+      hasOrganization: !!account.organization,
     }));
   }
 
