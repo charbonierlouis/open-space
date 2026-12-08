@@ -175,7 +175,10 @@ describe("pendingAction", () => {
 
 describe("browserDrivingAgentIds", () => {
   it("liste les agents dont le navigateur est ouvert (hors arrêté)", () => {
-    const ev = (agentId: string, value: "starting" | "active" | "taken_over" | "stopped"): SessionEvent => ({
+    const ev = (
+      agentId: string,
+      value: "starting" | "active" | "taken_over" | "stopped",
+    ): SessionEvent => ({
       type: "browser_state",
       agentId,
       state: value,

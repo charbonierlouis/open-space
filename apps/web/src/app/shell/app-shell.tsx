@@ -215,11 +215,39 @@ export function AppShell() {
     return true;
   };
 
+  // Agent dont la fiche s'ouvre à l'ouverture du tiroir (clic sur son poste dans la scène) ; `nonce`
+  // remonte le panneau quand le tiroir est déjà ouvert.
+  const [teamAgent, setTeamAgent] = useState<{ id: string; name: string; nonce: number } | null>(
+    null,
+  );
+
   const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
+    setTeamAgent(null);
     // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
     if (!request({ type: panel === "team" ? "toggle" : "open", panel })) return;
     setTrigger(event.currentTarget);
     setCreateAt(null);
+  };
+
+  // Clic sur l'indicateur d'écran partagé d'un poste : le panneau de l'agent s'ouvre sur sa vue en
+  // direct. Des modifications non enregistrées de la fiche ouverte sont gardées (avertissement).
+  const openAgentFromScene = (agentId: string) => {
+    const agent = Object.values(organisation.agentsByOffice)
+      .flat()
+      .find((known) => known?.id === agentId);
+    if (!agent) return;
+    if (teamPending) {
+      setCloseAttempt((count) => count + 1);
+      return;
+    }
+    if (!request({ type: "open", panel: "team" })) return;
+    setTrigger(null);
+    setCreateAt(null);
+    setTeamAgent((current) => ({
+      id: agent.id,
+      name: agent.name,
+      nonce: (current?.nonce ?? 0) + 1,
+    }));
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
@@ -375,7 +403,11 @@ export function AppShell() {
       <SiteVersionBanner
         refusedByAssistant={bridge.rejection === "protocol_mismatch" && bridge.outdated === "app"}
       />
-      <OfficeFloor cameraCommands={commands} onCreateAt={createOfficeAt} />
+      <OfficeFloor
+        cameraCommands={commands}
+        onCreateAt={createOfficeAt}
+        onSelectAgent={openAgentFromScene}
+      />
       <ShellHeader
         pillRef={pillRef}
         accountRef={accountRef}
@@ -448,6 +480,8 @@ export function AppShell() {
           liveRegion={<ConnectionAnnouncer />}
         >
           <TeamPanel
+            key={teamAgent?.nonce ?? 0}
+            {...(teamAgent ? { initialAgent: { id: teamAgent.id, name: teamAgent.name } } : {})}
             onHire={hireFromTeam}
             onViewPost={viewPost}
             onOpenOffices={openOfficesFromTeam}

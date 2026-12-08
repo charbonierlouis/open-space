@@ -10,6 +10,8 @@ import type { Office } from "@/features/organisation/domain/office";
 export function toOfficeRooms(
   offices: readonly Pick<Office, "id" | "name" | "seats" | "slot" | "ambiance">[],
   agentsByOffice: Readonly<Record<string, readonly Pick<Agent, "id" | "appearance">[] | undefined>>,
+  /** Agents qui pilotent un navigateur : leur poste porte l'indicateur d'écran partagé. */
+  sharingScreen: ReadonlySet<string> = new Set(),
 ): OfficeRoomInput[] {
   return offices.map((office) => ({
     id: office.id,
@@ -20,6 +22,7 @@ export function toOfficeRooms(
     occupants: (agentsByOffice[office.id] ?? []).map((agent) => ({
       id: agent.id,
       color: agent.appearance.color,
+      ...(sharingScreen.has(agent.id) ? { sharingScreen: true } : {}),
     })),
   }));
 }

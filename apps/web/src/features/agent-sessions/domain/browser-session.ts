@@ -101,3 +101,12 @@ export function applyToBrowsers(board: BrowserBoard, event: SessionEvent): Brows
 export function pendingAction(browser: AgentBrowser): BrowserAction | undefined {
   return browser.actions.findLast((action) => action.outcome === "awaiting_permission");
 }
+
+/** Agents dont le navigateur est ouvert (en route, piloté ou repris) : ceux qui « partagent leur écran ». */
+export function browserDrivingAgentIds(board: BrowserBoard): ReadonlySet<Id> {
+  return new Set(
+    Object.values(board)
+      .filter((browser) => browser.state !== "stopped")
+      .map((browser) => browser.agentId),
+  );
+}

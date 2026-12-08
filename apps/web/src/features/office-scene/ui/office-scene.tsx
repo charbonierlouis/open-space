@@ -23,7 +23,8 @@ import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domai
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
 import { zoomBucket, zoomOfBucket } from "../domain/room-label";
 import { PrimitiveInstances } from "./primitive-instances";
-import { FreeCellView, PlacedRoomView } from "./room";
+import { screenShareMarkers } from "../domain/screen-share";
+import { FreeCellView, PlacedRoomView, ScreenShareMarkerView } from "./room";
 import { buildScenePrimitives } from "./scene-primitives";
 
 const NO_ROOMS: readonly OfficeRoomInput[] = [];
@@ -36,6 +37,8 @@ export interface OfficeSceneProps {
   focusedOfficeId?: string | null;
   /** Clic sur une pièce de la scène. */
   onSelectOffice?: (officeId: string) => void;
+  /** Clic sur l'indicateur d'écran partagé du poste d'un agent (ouvre sa vue en direct). */
+  onSelectAgent?: (agentId: string) => void;
   /** Emplacements libres autour du bâtiment, affichés en pointillés ; mémoïsé par l'appelant. */
   freeSlots?: readonly CellSlot[];
   /** Clic sur « Nouvelle pièce ici » d'un emplacement libre. */
@@ -355,6 +358,7 @@ function Floor({
   freeSlots,
   focusedOfficeId,
   onSelectOffice,
+  onSelectAgent,
   onCreateAt,
   cameraCommands,
 }: Required<Omit<OfficeSceneProps, "cameraCommands">> & { cameraCommands?: CameraCommandChannel }) {
@@ -382,6 +386,13 @@ function Floor({
           />
         );
       })}
+      {screenShareMarkers(plan).map((marker) => (
+        <ScreenShareMarkerView
+          key={marker.agentId}
+          marker={marker}
+          onSelect={() => onSelectAgent(marker.agentId)}
+        />
+      ))}
       {plan.freeCells.map((cell) => (
         <FreeCellView
           key={`${cell.slot.x},${cell.slot.y}`}
@@ -420,6 +431,7 @@ export function OfficeScene({
   freeSlots = NO_SLOTS,
   focusedOfficeId = null,
   onSelectOffice = noop,
+  onSelectAgent = noop,
   onCreateAt = noop,
   cameraCommands,
 }: OfficeSceneProps) {
@@ -437,6 +449,7 @@ export function OfficeScene({
         freeSlots={freeSlots}
         focusedOfficeId={focusedOfficeId}
         onSelectOffice={onSelectOffice}
+        onSelectAgent={onSelectAgent}
         onCreateAt={onCreateAt}
         cameraCommands={cameraCommands}
       />

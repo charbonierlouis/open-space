@@ -29,6 +29,7 @@ interface Dismissal {
  * disparu, le titre de la liste (le message est dans une région vocale). `onHire` ouvre la Boutique.
  */
 export function TeamPanel({
+  initialAgent,
   onHire,
   onViewPost,
   onOpenOffices,
@@ -36,6 +37,8 @@ export function TeamPanel({
   closeAttempt,
   wrapSheet,
 }: {
+  /** Ouvre directement la fiche de cet agent (clic sur son poste dans la scène). */
+  initialAgent?: { id: Id; name: string };
   onHire: () => void;
   onViewPost: () => void;
   /** Ouvre « Mes bureaux » depuis la fiche d'un agent (réglage des outils du bureau). */
@@ -56,7 +59,15 @@ export function TeamPanel({
   }) => ReactNode;
 }) {
   const { status, offices, agentsByOffice, dismissAgent } = useOrganisation();
-  const [screen, dispatch] = useReducer(teamScreenReducer, INITIAL_TEAM_SCREEN);
+  const [screen, dispatch] = useReducer(teamScreenReducer, initialAgent, (agent) =>
+    agent
+      ? teamScreenReducer(INITIAL_TEAM_SCREEN, {
+          type: "open-agent",
+          agentId: agent.id,
+          agentName: agent.name,
+        })
+      : INITIAL_TEAM_SCREEN,
+  );
   const [chosenFilter, setFilter] = useState<TeamFilter>(NO_FILTER);
   // Un bureau fermé entre-temps ne filtre plus rien (le champ revient à « Tous les bureaux »).
   const filter = reconcileFilter(chosenFilter, offices);
