@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_BROWSER_ACTIONS_KEPT,
   applyToBrowsers,
+  browserDrivingAgentIds,
   pendingAction,
   type BrowserAction,
   type BrowserBoard,
@@ -169,5 +170,26 @@ describe("pendingAction", () => {
   it("renvoie undefined quand aucune action n'attend", () => {
     const board = applyToBrowsers({}, actionEvent(action("x1")));
     expect(pendingAction(board.a1!)).toBeUndefined();
+  });
+});
+
+describe("browserDrivingAgentIds", () => {
+  it("liste les agents dont le navigateur est ouvert (hors arrêté)", () => {
+    const ev = (agentId: string, value: "starting" | "active" | "taken_over" | "stopped"): SessionEvent => ({
+      type: "browser_state",
+      agentId,
+      state: value,
+    });
+    let board: BrowserBoard = {};
+    for (const [id, st] of [
+      ["a1", "active"],
+      ["a2", "stopped"],
+      ["a3", "taken_over"],
+      ["a4", "starting"],
+    ] as const) {
+      board = applyToBrowsers(board, ev(id, st));
+    }
+    expect(browserDrivingAgentIds(board)).toEqual(new Set(["a1", "a3", "a4"]));
+    expect(browserDrivingAgentIds({})).toEqual(new Set());
   });
 });

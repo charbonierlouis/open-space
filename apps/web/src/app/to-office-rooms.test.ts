@@ -57,4 +57,16 @@ describe("toOfficeRooms (Organisation → modèle de la scène)", () => {
   it("aucun bureau : aucune pièce (la scène retombe sur le bureau par défaut)", () => {
     expect(toOfficeRooms([], {})).toEqual([]);
   });
+
+  it("marque les occupants dont l'agent pilote un navigateur (écran partagé)", () => {
+    const rooms = toOfficeRooms(
+      [office("a")],
+      { a: [agent("a1", "#111111"), agent("a2", "#222222")] },
+      new Set(["a2"]),
+    );
+    expect(rooms[0]!.occupants).toEqual([
+      { id: "a1", color: "#111111" },
+      { id: "a2", color: "#222222", sharingScreen: true },
+    ]);
+  });
 });
