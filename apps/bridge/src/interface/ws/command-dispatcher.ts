@@ -1,3 +1,5 @@
+import type { ClaudeSignInStatus } from "@open-space/shared/contracts";
+import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import {
   MAX_BROWSER_WATCHES_PER_CONNECTION,
   MAX_PERMISSION_MESSAGE_LENGTH,
@@ -29,6 +31,7 @@ export interface CommandDispatcherDeps {
   checkTools: Pick<CheckTools, "execute">;
   /** Modèles accessibles au compte (#125). */
   checkModels: Pick<CheckModels, "execute">;
+  checkClaudeSignIn: Pick<CheckClaudeSignIn, "execute">;
   /** Navigateur piloté (#120). */
   watchBrowser: Pick<WatchBrowser, "execute">;
   unwatchBrowser: Pick<UnwatchBrowser, "execute">;
@@ -110,6 +113,14 @@ export class CommandDispatcher {
           .execute()
           .then((models) => reply({ type: "models.checked", models }))
           .catch(() => reply({ type: "models.checked", models: { status: "unknown" } }));
+        return;
+      case "checkClaudeSignIn":
+        // Asynchrone (lit le compte via la CLI) ; réponse à l'émetteur seul. La méthode
+        // d'identification (abonnement, clé d'API, fournisseur) ne quitte pas le bridge.
+        void this.deps.checkClaudeSignIn
+          .execute()
+          .then((check) => reply({ type: "claude.checked", signIn: toSignInStatus(check) }))
+          .catch(() => reply({ type: "claude.checked", signIn: "unknown" }));
         return;
       case "deliverableRead":
         // Réponses (morceaux, échec) à l'émetteur seul, au rythme de sa connexion.
@@ -196,4 +207,10 @@ export class CommandDispatcher {
         return;
     }
   }
+}
+
+/** Identification du domaine → statut du protocole (#163) : présent, absent ou inconnu. */
+function toSignInStatus(check: ClaudeSignInCheck): ClaudeSignInStatus {
+  if (check === "signed_out" || check === "unknown") return check;
+  return "signed_in";
 }

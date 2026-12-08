@@ -30,3 +30,23 @@ describe("connectionPill (pastille de l'en-tête)", () => {
     });
   });
 });
+
+describe("connectionPill : Claude sur l'ordinateur (#163)", () => {
+  it("relié mais Claude non connecté : avertissement", () => {
+    expect(connectionPill("connected", "signed_out")).toEqual({
+      label: "Claude non connecté",
+      compactLabel: "Claude déconnecté",
+      tone: "warning",
+    });
+  });
+
+  it("Claude connecté ou état inconnu : « Ordinateur relié »", () => {
+    for (const claude of ["signed_in", "unknown"] as const) {
+      expect(connectionPill("connected", claude).label).toBe("Ordinateur relié");
+    }
+  });
+
+  it("ordinateur non relié : l'état de Claude n'est pas affiché", () => {
+    expect(connectionPill("disconnected", "signed_out").tone).toBe("offline");
+  });
+});

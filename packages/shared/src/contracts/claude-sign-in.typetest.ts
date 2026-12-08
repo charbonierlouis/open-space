@@ -1,0 +1,38 @@
+/**
+ * Tests de types du contrat de connexion de Claude sur l'ordinateur relié (#163). Vérifiés par le
+ * compilateur (`tsc --noEmit`). Ce fichier n'est exporté par aucun point d'entrée.
+ */
+import type { PROTOCOL_VERSION } from "../domain";
+import type {
+  AppCommand,
+  AppCommandType,
+  BridgeEvent,
+  BridgeEventType,
+  ClaudeSignInStatus,
+} from "./protocol";
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
+
+type ClaudeCheck = Extract<AppCommand, { type: "claude.check" }>;
+type ClaudeChecked = Extract<BridgeEvent, { type: "claude.checked" }>;
+
+export type ClaudeSignInContractTypeTests = [
+  // Protocole v12 : un bridge v11 répondrait `error` à `claude.check` ; il est refusé proprement.
+  Expect<Equal<typeof PROTOCOL_VERSION, 12>>,
+  Expect<Equal<Extract<AppCommandType, `claude.${string}`>, "claude.check">>,
+  Expect<Equal<Extract<BridgeEventType, `claude.${string}`>, "claude.checked">>,
+  // La demande ne porte rien ; la réponse dit seulement si Claude est connecté (jamais la méthode).
+  Expect<Equal<keyof ClaudeCheck, "type">>,
+  Expect<Equal<keyof ClaudeChecked, "type" | "signIn">>,
+  Expect<Equal<ClaudeSignInStatus, "signed_in" | "signed_out" | "unknown">>,
+];
+
+export const claudeSignInContractValues = {
+  check: { type: "claude.check" } satisfies AppCommand,
+  checked: { type: "claude.checked", signIn: "signed_out" } satisfies BridgeEvent,
+};
+
+// @ts-expect-error la méthode d'identification ne quitte jamais le bridge
+export const leakedMethod: BridgeEvent = { type: "claude.checked", signIn: "api_key" };

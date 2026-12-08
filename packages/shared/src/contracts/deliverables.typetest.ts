@@ -45,7 +45,13 @@ type DeliverableRevealed = Extract<BridgeEvent, { type: "deliverable.revealed" }
 
 export type DeliverablesContractTypeTests = [
   // Protocole v11 : un bridge v10 répondrait `error` aux `deliverable.*` ; il est refusé proprement.
-  Expect<Equal<typeof PROTOCOL_VERSION, 11>>,
+  // (au moins v11 : les versions suivantes gardent les livrables)
+  Expect<
+    Equal<
+      Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10>,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   // Types de livrables du socle : liste fermée, `other` compris.
   Expect<
     Equal<
