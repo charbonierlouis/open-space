@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Id } from "@open-space/shared/domain";
+import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
 import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
@@ -62,6 +63,9 @@ export interface LiveWork {
   readonly linked: boolean;
   readonly activities: LiveBoard;
   readonly journals: JournalBoard;
+  /** Navigateur piloté de chaque agent (#121) : image, journal des actions, état. */
+  readonly browsers: BrowserBoard;
+  readonly browser: LiveBrowser;
   readonly permissions: readonly PermissionRequest[];
   readonly projectCatalogue: ProjectCatalogue;
   readonly ceo: LiveCeo;
@@ -69,6 +73,17 @@ export interface LiveWork {
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
+}
+
+/**
+ * Ce qu'on peut faire du navigateur d'un agent : `watch` demande (ou arrête) le flux d'images selon
+ * la visibilité de la vue ; les autres renvoient `false` si l'ordinateur n'est pas relié.
+ */
+export interface LiveBrowser {
+  watch: (agentId: Id, visible: boolean) => void;
+  stop: (agentId: Id) => boolean;
+  takeOver: (agentId: Id) => boolean;
+  resume: (agentId: Id) => boolean;
 }
 
 /** États de liaison des outils et les deux demandes possibles ; elles renvoient `false` si rien n'est parti. */
@@ -166,6 +181,20 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   useEffect(() => execution.start(), [execution]);
   useEffect(() => delegation.start(), [delegation]);
   const sessions = useLiveSessions(live.sessions);
+  // Réabonne les vues du navigateur après une reconnexion (l'abonnement est propre à la connexion).
+  useEffect(() => live.watchBrowser.start(), [live]);
+
+  // Actions du navigateur à identité stable : une vue s'abonne et se désabonne selon sa visibilité, un
+  // changement d'identité à chaque image reçue ferait osciller l'abonnement.
+  const browserActions = useMemo<LiveBrowser>(
+    () => ({
+      watch: (agentId, visible) => live.watchBrowser.setVisible(agentId, visible),
+      stop: (agentId) => live.controlBrowser.stop(agentId),
+      takeOver: (agentId) => live.controlBrowser.takeOver(agentId),
+      resume: (agentId) => live.controlBrowser.resume(agentId),
+    }),
+    [live],
+  );
 
   // Actions stables (liées au seul bridge) : un nouvel état des liaisons ne les recrée pas.
   const toolLinkActions = useMemo(
@@ -181,6 +210,8 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       linked: state.status === "connected",
       activities: sessions.activities,
       journals: sessions.journals,
+      browsers: sessions.browsers,
+      browser: browserActions,
       permissions: sessions.permissions,
       projectCatalogue,
       ceo: { requests: ceoState.requests, ...ceoActions },
@@ -193,6 +224,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       state.status,
       sessions,
       live,
+      browserActions,
       execution,
       projectCatalogue,
       ceoState,

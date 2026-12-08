@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { trapTabKey } from "@/shared/ui/trap-focus";
 import {
@@ -33,6 +33,7 @@ export function AgentLivePanel({
   onViewTasks,
   onAssignTask,
   onInterrupt,
+  browser,
 }: {
   name: string;
   view: AgentLiveView;
@@ -42,6 +43,8 @@ export function AgentLivePanel({
   onAssignTask: () => void;
   /** Renvoie un message d'erreur à afficher, ou `null` quand l'arrêt est demandé. */
   onInterrupt: () => string | null;
+  /** Vue en direct du navigateur de l'agent (#121), quand il en pilote un. */
+  browser?: ReactNode;
 }) {
   const uid = useId();
   const [confirming, setConfirming] = useState(false);
@@ -99,6 +102,8 @@ export function AgentLivePanel({
           {view.status.label}
         </span>
       </p>
+
+      {browser}
 
       {current && (
         <section
