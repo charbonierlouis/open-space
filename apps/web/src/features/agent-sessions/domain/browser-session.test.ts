@@ -3,11 +3,15 @@ import {
   MAX_BROWSER_ACTIONS_KEPT,
   applyToBrowsers,
   browserDrivingAgentIds,
+  browserWatchWanted,
+  canStop,
+  canTakeOver,
   pendingAction,
+  pendingApproval,
   type BrowserAction,
   type BrowserBoard,
 } from "./browser-session";
-import type { BrowserFrame, SessionEvent } from "./session-events";
+import type { BrowserFrame, PermissionRequest, SessionEvent } from "./session-events";
 
 const frame = (seq: number, extra: Partial<BrowserFrame> = {}): BrowserFrame => ({
   seq,
@@ -49,14 +53,12 @@ describe("applyToBrowsers", () => {
     expect(board.a1).toMatchObject({
       state: "active",
       url: "https://boutique-demo.fr/mug",
-      frame: null,
       actions: [],
     });
   });
 
-  it("retire l'agent à l'état idle (contexte détruit : image et journal oubliés)", () => {
+  it("retire l'agent à l'état idle (contexte détruit : journal oublié)", () => {
     let board = applyToBrowsers({}, state("active"));
-    board = applyToBrowsers(board, frameEvent(1));
     board = applyToBrowsers(board, actionEvent(action("x")));
     expect(applyToBrowsers(board, state("idle"))).toEqual({});
   });
@@ -74,24 +76,29 @@ describe("applyToBrowsers", () => {
     expect(board.a1!.actions).toHaveLength(1);
   });
 
-  it("affiche la dernière image reçue et son URL", () => {
-    let board = applyToBrowsers({}, state("active"));
-    board = applyToBrowsers(board, frameEvent(3));
-    expect(board.a1!.frame?.seq).toBe(3);
-    expect(board.a1!.url).toBe("https://boutique-demo.fr/");
+  it("ignore les images (elles ne passent pas par le tableau : un store dédié les porte)", () => {
+    const board = applyToBrowsers({}, state("active"));
+    expect(applyToBrowsers(board, frameEvent(1))).toBe(board);
   });
 
-  it("ignore une image plus ancienne que la dernière affichée", () => {
-    let board = applyToBrowsers({}, state("active"));
-    board = applyToBrowsers(board, frameEvent(5));
-    const same = applyToBrowsers(board, frameEvent(4));
-    expect(same).toBe(board);
-    expect(applyToBrowsers(board, frameEvent(5))).toBe(board);
-    expect(applyToBrowsers(board, frameEvent(6)).a1!.frame?.seq).toBe(6);
+  it("ignore une image ou une action tardive d'un agent sans navigateur (après idle)", () => {
+    const board: BrowserBoard = {};
+    expect(applyToBrowsers(board, frameEvent(1))).toBe(board);
+    expect(applyToBrowsers(board, actionEvent(action("x1")))).toBe(board);
   });
 
-  it("une image d'un agent inconnu le rend actif", () => {
-    expect(applyToBrowsers({}, frameEvent(1)).a1!.state).toBe("active");
+  it("suit l'URL d'une navigation réussie", () => {
+    let board = applyToBrowsers({}, state("active", { url: "https://a.fr/" }));
+    board = applyToBrowsers(
+      board,
+      actionEvent(action("x1", { kind: "navigate", url: "https://b.fr/page" })),
+    );
+    expect(board.a1!.url).toBe("https://b.fr/page");
+    board = applyToBrowsers(
+      board,
+      actionEvent(action("x2", { kind: "navigate", url: "https://c.fr/", outcome: "failed" })),
+    );
+    expect(board.a1!.url).toBe("https://b.fr/page");
   });
 
   it("ajoute une action au journal, de la plus ancienne à la plus récente", () => {
@@ -168,7 +175,7 @@ describe("pendingAction", () => {
   });
 
   it("renvoie undefined quand aucune action n'attend", () => {
-    const board = applyToBrowsers({}, actionEvent(action("x1")));
+    const board = applyToBrowsers(applyToBrowsers({}, state("active")), actionEvent(action("x1")));
     expect(pendingAction(board.a1!)).toBeUndefined();
   });
 });
@@ -194,5 +201,80 @@ describe("browserDrivingAgentIds", () => {
     }
     expect(browserDrivingAgentIds(board)).toEqual(new Set(["a1", "a3", "a4"]));
     expect(browserDrivingAgentIds({})).toEqual(new Set());
+  });
+});
+
+const browserIn = (st: "starting" | "active" | "taken_over" | "stopped") =>
+  applyToBrowsers({}, state(st)).a1!;
+const request = (requestId: string): PermissionRequest => ({
+  requestId,
+  agentId: "a1",
+  taskId: "t1",
+  toolUseId: "u1",
+  tool: "mcp__open_space_browser__click",
+  title: "Cliquer",
+  input: {},
+  truncated: false,
+  expiresAt: 10,
+});
+
+describe("canTakeOver / canStop", () => {
+  it("prendre la main : seulement quand l'agent pilote", () => {
+    expect(canTakeOver(browserIn("active"))).toBe(true);
+    for (const st of ["starting", "taken_over", "stopped"] as const)
+      expect(canTakeOver(browserIn(st))).toBe(false);
+  });
+
+  it("arrêter : tant que le navigateur n'est pas déjà arrêté", () => {
+    for (const st of ["starting", "active", "taken_over"] as const)
+      expect(canStop(browserIn(st))).toBe(true);
+    expect(canStop(browserIn("stopped"))).toBe(false);
+  });
+});
+
+describe("pendingApproval", () => {
+  const waiting = (requestId?: string) =>
+    applyToBrowsers(
+      applyToBrowsers({}, state("active")),
+      actionEvent(
+        action("x1", { outcome: "awaiting_permission", ...(requestId ? { requestId } : {}) }),
+      ),
+    ).a1!;
+
+  it("apparie l'action en attente et sa demande de permission", () => {
+    const found = pendingApproval(waiting("r1"), [request("r0"), request("r1")]);
+    expect(found?.action.actionId).toBe("x1");
+    expect(found?.request.requestId).toBe("r1");
+  });
+
+  it("rien sans demande correspondante, sans requestId ou sans action en attente", () => {
+    expect(pendingApproval(waiting("r1"), [request("autre")])).toBeUndefined();
+    expect(pendingApproval(waiting(), [request("r1")])).toBeUndefined();
+    expect(pendingApproval(browserIn("active"), [request("r1")])).toBeUndefined();
+  });
+});
+
+describe("browserWatchWanted", () => {
+  const base = {
+    tabShown: true,
+    panelHidden: false,
+    browserState: "active",
+    pageVisible: true,
+  } as const;
+
+  it("le flux n'est demandé que vue affichée, page visible et navigateur en marche", () => {
+    expect(browserWatchWanted(base)).toBe(true);
+    expect(browserWatchWanted({ ...base, browserState: "taken_over" })).toBe(true);
+  });
+
+  it("jamais onglet autre que « En direct », panneau caché ou page cachée", () => {
+    expect(browserWatchWanted({ ...base, tabShown: false })).toBe(false);
+    expect(browserWatchWanted({ ...base, panelHidden: true })).toBe(false);
+    expect(browserWatchWanted({ ...base, pageVisible: false })).toBe(false);
+  });
+
+  it("jamais au démarrage, arrêté ou sans navigateur", () => {
+    for (const browserState of ["starting", "stopped", "idle"] as const)
+      expect(browserWatchWanted({ ...base, browserState })).toBe(false);
   });
 });

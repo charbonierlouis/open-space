@@ -90,4 +90,14 @@ describe("WatchBrowserView", () => {
     stop();
     expect(link.listenerCount).toBe(0);
   });
+
+  it("prévient quand le flux est abandonné (pour vider l'image affichée)", () => {
+    const link = new FakeSessionLink();
+    const released: string[] = [];
+    const watch = new WatchBrowserView(link, (agentId) => released.push(agentId));
+    watch.setVisible("a1", true);
+    expect(released).toEqual([]);
+    watch.setVisible("a1", false);
+    expect(released).toEqual(["a1"]);
+  });
 });

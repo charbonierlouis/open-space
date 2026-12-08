@@ -121,6 +121,8 @@ describe("BridgeSessionLink — navigateur", () => {
     channel.receive({ ...action, outcome: "oups" });
     channel.receive({ ...action, sensitive: "?" });
     channel.receive({ ...action, actionId: "" });
+    channel.receive({ ...action, typedLength: 1.5 });
+    channel.receive({ ...action, typedLength: 10_000_000 });
     expect(events).toHaveLength(1);
   });
 

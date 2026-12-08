@@ -1,19 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AgentBrowser, BrowserAction } from "../domain/browser-session";
 import type { PermissionRequest } from "../domain/session-events";
-import {
-  browserAlt,
-  browserView,
-  browserWatchWanted,
-  displayUrl,
-  stopQuestion,
-} from "./browser-view";
+import { browserAlt, browserView, displayUrl, stopQuestion } from "./browser-view";
 
 const browser = (extra: Partial<AgentBrowser> = {}): AgentBrowser => ({
   agentId: "a1",
   state: "active",
   url: "https://boutique-demo.fr/produit/mug",
-  frame: null,
   actions: [],
   ...extra,
 });
@@ -69,6 +62,16 @@ describe("browserView", () => {
       stateLabel: "Rémi contrôle le navigateur",
       alt: "Navigateur de Rémi : boutique-demo.fr/produit/mug",
     });
+  });
+
+  it("dernière action : texte à annoncer hors du journal replié", () => {
+    const view = browserView({
+      name: "Rémi",
+      browser: browser({ actions: [action("x1", { kind: "navigate" }), action("x2")] }),
+      permissions: [],
+    })!;
+    expect(view.latest).toBe("Clique : Fait");
+    expect(browserView({ name: "Rémi", browser: browser(), permissions: [] })!.latest).toBeNull();
   });
 
   it("libellés d'état : main prise, arrêté, démarrage", () => {
@@ -226,14 +229,6 @@ describe("browserView", () => {
     expect(risk("download")).toBe("Peut télécharger un fichier");
     expect(risk("domain_not_allowed")).toBe("Ce site n'est pas dans la liste autorisée");
     expect(risk(undefined)).toBe("Action sensible");
-  });
-});
-
-describe("browserWatchWanted", () => {
-  it("le flux n'est demandé que si la vue est affichée ET la page visible", () => {
-    expect(browserWatchWanted({ shown: true, pageVisible: true })).toBe(true);
-    expect(browserWatchWanted({ shown: true, pageVisible: false })).toBe(false);
-    expect(browserWatchWanted({ shown: false, pageVisible: true })).toBe(false);
   });
 });
 
