@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_BROWSER_ACTIONS_KEPT,
+  applyToBrowsers,
+  pendingAction,
+  type BrowserAction,
+  type BrowserBoard,
+} from "./browser-session";
+import type { BrowserFrame, SessionEvent } from "./session-events";
+
+const frame = (seq: number, extra: Partial<BrowserFrame> = {}): BrowserFrame => ({
+  seq,
+  data: "AAAA",
+  width: 1280,
+  height: 800,
+  url: "https://boutique-demo.fr/",
+  at: seq,
+  ...extra,
+});
+const frameEvent = (seq: number, agentId = "a1"): SessionEvent => ({
+  type: "browser_frame",
+  agentId,
+  taskId: "t1",
+  frame: frame(seq),
+});
+const action = (actionId: string, extra: Partial<BrowserAction> = {}): BrowserAction => ({
+  actionId,
+  kind: "click",
+  url: "https://boutique-demo.fr/",
+  outcome: "done",
+  at: 1,
+  ...extra,
+});
+const actionEvent = (a: BrowserAction, agentId = "a1"): SessionEvent => ({
+  type: "browser_action",
+  agentId,
+  taskId: "t1",
+  action: a,
+});
+const state = (
+  value: "idle" | "starting" | "active" | "taken_over" | "stopped",
+  extra: { url?: string; message?: string } = {},
+): SessionEvent => ({ type: "browser_state", agentId: "a1", taskId: "t1", state: value, ...extra });
+
+describe("applyToBrowsers", () => {
+  it("enregistre l'état du navigateur d'un agent et son URL", () => {
+    const board = applyToBrowsers({}, state("active", { url: "https://boutique-demo.fr/mug" }));
+    expect(board.a1).toMatchObject({
+      state: "active",
+      url: "https://boutique-demo.fr/mug",
+      frame: null,
+      actions: [],
+    });
+  });
+
+  it("retire l'agent à l'état idle (contexte détruit : image et journal oubliés)", () => {
+    let board = applyToBrowsers({}, state("active"));
+    board = applyToBrowsers(board, frameEvent(1));
+    board = applyToBrowsers(board, actionEvent(action("x")));
+    expect(applyToBrowsers(board, state("idle"))).toEqual({});
+  });
+
+  it("ne change rien (même référence) pour idle sans navigateur connu", () => {
+    const board: BrowserBoard = {};
+    expect(applyToBrowsers(board, state("idle"))).toBe(board);
+  });
+
+  it("garde le journal à l'état stopped", () => {
+    let board = applyToBrowsers({}, state("active"));
+    board = applyToBrowsers(board, actionEvent(action("x")));
+    board = applyToBrowsers(board, state("stopped"));
+    expect(board.a1!.state).toBe("stopped");
+    expect(board.a1!.actions).toHaveLength(1);
+  });
+
+  it("affiche la dernière image reçue et son URL", () => {
+    let board = applyToBrowsers({}, state("active"));
+    board = applyToBrowsers(board, frameEvent(3));
+    expect(board.a1!.frame?.seq).toBe(3);
+    expect(board.a1!.url).toBe("https://boutique-demo.fr/");
+  });
+
+  it("ignore une image plus ancienne que la dernière affichée", () => {
+    let board = applyToBrowsers({}, state("active"));
+    board = applyToBrowsers(board, frameEvent(5));
+    const same = applyToBrowsers(board, frameEvent(4));
+    expect(same).toBe(board);
+    expect(applyToBrowsers(board, frameEvent(5))).toBe(board);
+    expect(applyToBrowsers(board, frameEvent(6)).a1!.frame?.seq).toBe(6);
+  });
+
+  it("une image d'un agent inconnu le rend actif", () => {
+    expect(applyToBrowsers({}, frameEvent(1)).a1!.state).toBe("active");
+  });
+
+  it("ajoute une action au journal, de la plus ancienne à la plus récente", () => {
+    let board = applyToBrowsers({}, state("active"));
+    board = applyToBrowsers(board, actionEvent(action("x1")));
+    board = applyToBrowsers(board, actionEvent(action("x2")));
+    expect(board.a1!.actions.map((a) => a.actionId)).toEqual(["x1", "x2"]);
+  });
+
+  it("remplace sur place l'entrée de même actionId (idempotent, rejeu du journal)", () => {
+    let board = applyToBrowsers({}, state("active"));
+    board = applyToBrowsers(board, actionEvent(action("x1", { outcome: "awaiting_permission" })));
+    board = applyToBrowsers(board, actionEvent(action("x2")));
+    board = applyToBrowsers(board, actionEvent(action("x1", { outcome: "done" })));
+    expect(board.a1!.actions.map((a) => [a.actionId, a.outcome])).toEqual([
+      ["x1", "done"],
+      ["x2", "done"],
+    ]);
+  });
+
+  it("borne le journal : les plus anciennes entrées cèdent la place", () => {
+    let board: BrowserBoard = applyToBrowsers({}, state("active"));
+    for (let i = 0; i < MAX_BROWSER_ACTIONS_KEPT + 5; i += 1) {
+      board = applyToBrowsers(board, actionEvent(action(`x${i}`)));
+    }
+    const ids = board.a1!.actions.map((a) => a.actionId);
+    expect(ids).toHaveLength(MAX_BROWSER_ACTIONS_KEPT);
+    expect(ids[0]).toBe("x5");
+    expect(ids.at(-1)).toBe(`x${MAX_BROWSER_ACTIONS_KEPT + 4}`);
+  });
+
+  it("une outil du navigateur vu avant tout état signale un navigateur actif", () => {
+    const board = applyToBrowsers(
+      {},
+      {
+        type: "tool",
+        agentId: "a1",
+        taskId: "t1",
+        toolUseId: "u1",
+        tool: "mcp__open_space_browser__navigate",
+      },
+    );
+    expect(board.a1!.state).toBe("active");
+  });
+
+  it("ignore les autres outils et événements", () => {
+    const board: BrowserBoard = {};
+    expect(
+      applyToBrowsers(board, { type: "tool", agentId: "a1", taskId: "t1", toolUseId: "u", tool: "Read" }),
+    ).toBe(board);
+    expect(applyToBrowsers(board, { type: "message", agentId: "a1", taskId: "t1", text: "x" })).toBe(
+      board,
+    );
+  });
+
+  it("oublie tout quand l'ordinateur n'est plus relié", () => {
+    const board = applyToBrowsers({}, state("active"));
+    expect(applyToBrowsers(board, { type: "unlinked" })).toEqual({});
+  });
+});
+
+describe("pendingAction", () => {
+  it("renvoie l'action la plus récente en attente d'accord", () => {
+    let board = applyToBrowsers({}, state("active"));
+    board = applyToBrowsers(board, actionEvent(action("x1", { outcome: "awaiting_permission" })));
+    board = applyToBrowsers(board, actionEvent(action("x2")));
+    expect(pendingAction(board.a1!)?.actionId).toBe("x1");
+  });
+
+  it("renvoie undefined quand aucune action n'attend", () => {
+    const board = applyToBrowsers({}, actionEvent(action("x1")));
+    expect(pendingAction(board.a1!)).toBeUndefined();
+  });
+});
