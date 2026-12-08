@@ -4,6 +4,7 @@ import type { ShellSettings } from "../domain/shell-settings";
 import { DEFAULT_SHELL_SETTINGS } from "../domain/shell-settings";
 import type { TrayMenuEntry } from "../domain/tray-menu";
 import type { AppQuitter } from "../application/ports/app-quitter";
+import type { AppUpdatePreparation, AppUpdater } from "../application/ports/app-updater";
 import type { BridgeLaunchConfig, BridgeProcess } from "../application/ports/bridge-process";
 import type { ClaudeLogin } from "../application/ports/claude-login";
 import type { FolderPicker } from "../application/ports/folder-picker";
@@ -62,6 +63,15 @@ export class FakeBridgeProcess implements BridgeProcess {
   readonly consentAnswers: Array<{ requestId: number; decision: ConsentAnswer }> = [];
   answerConsent(requestId: number, decision: ConsentAnswer): void {
     this.consentAnswers.push({ requestId, decision });
+  }
+  /** Avancement et résultat de mise à jour renvoyés à l'hôte. */
+  readonly updateProgress: Array<{ requestId: number; percent: number }> = [];
+  readonly updatePrepared: Array<{ requestId: number; result: AppUpdatePreparation }> = [];
+  reportUpdateProgress(requestId: number, percent: number): void {
+    this.updateProgress.push({ requestId, percent });
+  }
+  reportUpdatePrepared(requestId: number, result: AppUpdatePreparation): void {
+    this.updatePrepared.push({ requestId, result });
   }
   kill(): void {
     this.kills += 1;
@@ -251,5 +261,28 @@ export class FakeConsentPresenter implements ConsentPresenter {
     const resolve = this.resolvers.shift();
     if (!resolve) throw new Error("aucune demande affichée");
     resolve(answer);
+  }
+}
+
+/** Programme de mise à jour de l'application en mémoire : l'issue est décidée par le test. */
+export class FakeAppUpdater implements AppUpdater {
+  prepares = 0;
+  installs = 0;
+  /** Appelée pendant `prepare` (progression). */
+  during: (onProgress: (percent: number) => void) => void | Promise<void> = () => {};
+  outcome: AppUpdatePreparation | Error = { kind: "ready", version: "1.2.3" };
+  installError: Error | null = null;
+  /** Évènements dans l'ordre, pour vérifier « arrêt du bridge puis installation ». */
+  readonly journal: string[] = [];
+  async prepare(onProgress: (percent: number) => void): Promise<AppUpdatePreparation> {
+    this.prepares += 1;
+    await this.during(onProgress);
+    if (this.outcome instanceof Error) throw this.outcome;
+    return this.outcome;
+  }
+  quitAndInstall(): void {
+    this.installs += 1;
+    this.journal.push("quitAndInstall");
+    if (this.installError) throw this.installError;
   }
 }

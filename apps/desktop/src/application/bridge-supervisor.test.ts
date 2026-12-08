@@ -455,3 +455,26 @@ describe("BridgeSupervisor : session Claude (#157)", () => {
     expect(bridge.signInChecks).toBe(1);
   });
 });
+
+describe("BridgeSupervisor : mise à jour de l'application (#155)", () => {
+  it("transmet update-prepare et update-install au gestionnaire de mise à jour", () => {
+    const { bridge, supervisor } = setup();
+    const calls: string[] = [];
+    supervisor.onUpdateRequest({
+      prepare: (requestId) => calls.push(`prepare:${requestId}`),
+      install: () => calls.push("install"),
+    });
+    supervisor.start();
+    bridge.emit({ type: "update-prepare", requestId: 3 });
+    bridge.emit({ type: "update-install" });
+    expect(calls).toEqual(["prepare:3", "install"]);
+  });
+
+  it("sans gestionnaire : update-prepare reçoit un échec immédiat, l'hôte n'attend pas", () => {
+    const { bridge, supervisor } = setup();
+    supervisor.start();
+    bridge.emit({ type: "update-prepare", requestId: 5 });
+    bridge.emit({ type: "update-install" });
+    expect(bridge.updatePrepared).toEqual([{ requestId: 5, result: { kind: "failed" } }]);
+  });
+});

@@ -234,3 +234,30 @@ describe("ElectronBridgeProcess", () => {
     });
   });
 });
+
+describe("ElectronBridgeProcess : mise à jour (#155)", () => {
+  it("poste la progression et le résultat de la préparation à l'hôte", () => {
+    const { process, child } = setup();
+    process.launch({ workspaceRoot: "/w", allowedOrigins: [] });
+    process.reportUpdateProgress(2, 40);
+    process.reportUpdatePrepared(2, { kind: "ready", version: "1.2.3" });
+    expect(child.posted).toEqual([
+      { type: "update-progress", requestId: 2, percent: 40 },
+      { type: "update-prepared", requestId: 2, result: { kind: "ready", version: "1.2.3" } },
+    ]);
+  });
+
+  it("relaie update-prepare et update-install venus de l'hôte", () => {
+    const { process, child } = setup();
+    const received: BridgeHostMessage[] = [];
+    process.onMessage((message) => received.push(message));
+    process.launch({ workspaceRoot: "/w", allowedOrigins: [] });
+    child.send({ type: "update-prepare", requestId: 1 });
+    child.send({ type: "update-install" });
+    child.send({ type: "update-install", url: "https://pirate" });
+    expect(received).toEqual([
+      { type: "update-prepare", requestId: 1 },
+      { type: "update-install" },
+    ]);
+  });
+});

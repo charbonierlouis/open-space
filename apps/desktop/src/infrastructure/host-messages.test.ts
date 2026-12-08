@@ -20,6 +20,8 @@ describe("parseHostMessage (messages venus de l'hôte du bridge, non fiables)", 
     [{ type: "link-code", requestId: 0, code: "K7M4QX", expiresAt: 1_700_000_000_000 }],
     [{ type: "link-code-refused", requestId: 3, lockedUntil: 1_700_000_000_000 }],
     [{ type: "link-code-refused", requestId: 3, lockedUntil: null }],
+    [{ type: "update-prepare", requestId: 4 }],
+    [{ type: "update-install" }],
   ])("accepte %j", (message) => {
     expect(parseHostMessage(message)).toEqual(message);
   });
@@ -51,6 +53,9 @@ describe("parseHostMessage (messages venus de l'hôte du bridge, non fiables)", 
       { type: "link-code-refused", requestId: 1.5, lockedUntil: null },
     ],
     ["un refus sans lockedUntil", { type: "link-code-refused", requestId: 1 }],
+    ["update-prepare sans requestId", { type: "update-prepare" }],
+    ["update-prepare avec un champ en trop", { type: "update-prepare", requestId: 1, url: "x" }],
+    ["update-install avec un champ en trop", { type: "update-install", url: "https://x" }],
     ["un nombre de pages négatif", { type: "linked-pages", count: -1 }],
     ["un niveau de journal inconnu", { type: "log", level: "debug", line: "x" }],
     ["une ligne de journal démesurée", { type: "log", level: "info", line: "x".repeat(100_001) }],
@@ -273,5 +278,37 @@ describe("messages de la session Claude (#157)", () => {
     expect(parseShellToHostMessage({ type: "check-claude-sign-in" })).toEqual({
       type: "check-claude-sign-in",
     });
+  });
+});
+
+describe("parseShellToHostMessage : mise à jour (#155)", () => {
+  it.each([
+    [{ type: "update-progress", requestId: 1, percent: 0 }],
+    [{ type: "update-progress", requestId: 1, percent: 100 }],
+    [{ type: "update-prepared", requestId: 1, result: { kind: "up_to_date" } }],
+    [{ type: "update-prepared", requestId: 1, result: { kind: "failed" } }],
+    [{ type: "update-prepared", requestId: 1, result: { kind: "ready", version: "1.2.3" } }],
+  ])("accepte %j", (message) => {
+    expect(parseShellToHostMessage(message)).toEqual(message);
+  });
+
+  it.each([
+    ["une progression au-delà de 100", { type: "update-progress", requestId: 1, percent: 101 }],
+    ["une progression négative", { type: "update-progress", requestId: 1, percent: -1 }],
+    ["une progression fractionnaire", { type: "update-progress", requestId: 1, percent: 1.5 }],
+    ["un champ en trop", { type: "update-progress", requestId: 1, percent: 1, url: "x" }],
+    ["un résultat sans requestId", { type: "update-prepared", result: { kind: "failed" } }],
+    ["un résultat inconnu", { type: "update-prepared", requestId: 1, result: { kind: "ok" } }],
+    ["ready sans version", { type: "update-prepared", requestId: 1, result: { kind: "ready" } }],
+    [
+      "ready avec une version qui n'est pas X.Y.Z",
+      { type: "update-prepared", requestId: 1, result: { kind: "ready", version: "1.2.3-beta" } },
+    ],
+    [
+      "un résultat avec un champ en trop",
+      { type: "update-prepared", requestId: 1, result: { kind: "failed", detail: "x" } },
+    ],
+  ])("refuse %s", (_name, message) => {
+    expect(parseShellToHostMessage(message)).toBeNull();
   });
 });
