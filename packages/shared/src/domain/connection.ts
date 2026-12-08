@@ -55,8 +55,12 @@
  *    seul et jamais relayés. Ajouts purs, mais l'app v11 en dépend : un bridge v10 ne remonterait
  *    aucun livrable et répondrait `error` aux `deliverable.*` ; il est refusé proprement
  *    (`protocol_mismatch`).
+ *  - v12 (#163) : connexion de Claude sur l'ordinateur. Commande `claude.check` → réponse
+ *    `claude.checked` (`ClaudeSignInStatus` : `signed_in` | `signed_out` | `unknown`) à l'émetteur
+ *    seul, jamais relayée ; la méthode d'identification ne quitte pas le bridge. Ajout pur, mais un
+ *    bridge v11 répondrait `error` à `claude.check` ; il est refusé proprement (`protocol_mismatch`).
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

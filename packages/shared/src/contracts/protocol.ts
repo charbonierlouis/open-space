@@ -233,6 +233,17 @@ export type ModelAvailability =
   { status: "known"; available: ModelAlias[] } | { status: "unknown" };
 
 /**
+ * Connexion de Claude sur l'ordinateur relié (#163), dans `claude.checked`. Sert uniquement à
+ * l'affichage.
+ *  - `signed_in` : des identifiants sont présents (abonnement, clé d'API ou fournisseur externe) ;
+ *    leur validité n'est pas vérifiée.
+ *  - `signed_out` : aucun identifiant ; les tâches échoueront tant que l'utilisateur ne se connecte pas.
+ *  - `unknown` : le bridge n'a pas pu savoir ; repli : rien n'est affiché.
+ * Valeur NON fiable côté web : une valeur hors union est lue comme `unknown`.
+ */
+export type ClaudeSignInStatus = "signed_in" | "signed_out" | "unknown";
+
+/**
  * Longueur maximale (en `String.length`) de `browser.frame.data` : image JPEG encodée en base64,
  * sans préfixe `data:`. Le bridge n'émet jamais une image plus grosse (il la saute).
  */
@@ -679,6 +690,11 @@ export type BridgeEvent =
    */
   | { type: "models.checked"; models: ModelAvailability }
   /**
+   * Réponse à `claude.check` (#163), à l'émetteur seul, jamais relayée au serveur. Jamais
+   * d'`error` : tout échec donne `unknown`.
+   */
+  | { type: "claude.checked"; signIn: ClaudeSignInStatus }
+  /**
    * Morceau du contenu d'un livrable (#124), réponse à `deliverable.read` adressée à l'émetteur
    * seul, jamais relayée au serveur. Morceaux envoyés dans l'ordre, `seq` de 0 à `total - 1` ;
    * `data` : octets du fichier en base64, au plus `DELIVERABLE_CHUNK_DATA_LENGTH` caractères ;
@@ -927,6 +943,11 @@ export type AppCommand =
    */
   | { type: "models.check" }
   /**
+   * Demande si Claude est connecté sur l'ordinateur (#163), sans champ. Le bridge lit la présence
+   * d'identifiants sans lancer de tâche ni consommer de jeton ; réponse `claude.checked`.
+   */
+  | { type: "claude.check" }
+  /**
    * Lit le contenu d'un livrable (#124) pour l'aperçu ou le téléchargement. Réponse à l'émetteur
    * seul : les `deliverable.chunk`, ou un `deliverable.failed`. Désigné par projet + chemin relatif
    * (le bridge est sans état : il ne retrouve pas un livrable par sa tâche).
@@ -1003,6 +1024,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "tool.link": true,
   "tools.check": true,
   "models.check": true,
+  "claude.check": true,
   "deliverable.read": true,
   "deliverable.reveal": true,
   "browser.watch": true,
@@ -1037,6 +1059,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "tool.status": true,
   "tools.checked": true,
   "models.checked": true,
+  "claude.checked": true,
   "deliverable.chunk": true,
   "deliverable.failed": true,
   "deliverable.revealed": true,

@@ -4,8 +4,11 @@ import type { DeliverableRequest } from "../../application/read-deliverable";
 import type { DeliverableTransport } from "../../application/ports/deliverable-transport";
 import type { WorkspaceEvent } from "../../domain/workspace/events";
 import { CommandDispatcher } from "./command-dispatcher";
-import { inertBrowserDeps,
-  inertClaudeSignInDeps, inertDeliverableDeps } from "./testing/browser-deps";
+import {
+  inertBrowserDeps,
+  inertClaudeSignInDeps,
+  inertDeliverableDeps,
+} from "./testing/browser-deps";
 
 interface ReadCall {
   connectionId: string;

@@ -11,8 +11,12 @@ import {
   MAX_PROJECT_NAME_LENGTH as DOMAIN_MAX_PROJECT_NAME_LENGTH,
 } from "../../domain/workspace/project-listing";
 import { CommandDispatcher } from "./command-dispatcher";
-import { inertBrowserDeps,
-  inertClaudeSignInDeps, inertDeliverableDeps, inertModelDeps } from "./testing/browser-deps";
+import {
+  inertBrowserDeps,
+  inertClaudeSignInDeps,
+  inertDeliverableDeps,
+  inertModelDeps,
+} from "./testing/browser-deps";
 import type { ParsedCommand } from "./command-parser";
 
 const ASSIGN: AssignTaskCommand = {

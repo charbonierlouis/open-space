@@ -2,7 +2,7 @@
  * Tests de types du contrat de connexion de Claude sur l'ordinateur relié (#163). Vérifiés par le
  * compilateur (`tsc --noEmit`). Ce fichier n'est exporté par aucun point d'entrée.
  */
-import { PROTOCOL_VERSION } from "../domain";
+import type { PROTOCOL_VERSION } from "../domain";
 import type {
   AppCommand,
   AppCommandType,

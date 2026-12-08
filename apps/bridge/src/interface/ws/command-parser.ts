@@ -46,6 +46,7 @@ export type ParsedCommand =
   | { kind: "checkTools"; tools: ToolRef[] }
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
+  | { kind: "checkClaudeSignIn" }
   /** Commande du navigateur piloté (#120) : l'agent visé seulement, aucune entrée clavier ou souris. */
   | { kind: "browser"; action: BrowserAction; agentId: Id }
   /** Lecture ou révélation d'un livrable (#124) : forme du chemin validée par le cas d'usage. */
@@ -263,6 +264,8 @@ export function parseAppCommand(raw: string): ParseResult {
       return { ok: true, command: { kind: "listProjects" } };
     case "models.check":
       return { ok: true, command: { kind: "checkModels" } };
+    case "claude.check":
+      return { ok: true, command: { kind: "checkClaudeSignIn" } };
     case "ceo.decide":
       return parseCeoDecide(data);
     case "task.assign": {

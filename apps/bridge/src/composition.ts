@@ -166,13 +166,12 @@ export async function composeBridge(
 
   const linkCodes = new IssueLinkCode({ desk, secrets: pairingSecrets, clock });
   options.onLinkCodeIssuer?.(() => linkCodes.execute());
-  if (options.onClaudeSignInChecker) {
-    const signIn = new CheckClaudeSignIn(
-      options.claudeAccountProbe ?? new ClaudeModelCatalog(),
-      logger,
-    );
-    options.onClaudeSignInChecker(() => signIn.execute());
-  }
+  // Une seule instance : coque (#157) et pages (`claude.check`, #163) partagent le dédoublonnage.
+  const checkClaudeSignIn = new CheckClaudeSignIn(
+    options.claudeAccountProbe ?? new ClaudeModelCatalog(),
+    logger,
+  );
+  options.onClaudeSignInChecker?.(() => checkClaudeSignIn.execute());
 
   const fs = new NodeWorkspaceFileSystem();
   const publisher = new BridgeEventPublisher((event) => {
@@ -258,6 +257,7 @@ export async function composeBridge(
       linkTool: tools.linkTool,
       checkTools: tools.checkTools,
       checkModels: new CheckModels(options.modelCatalog ?? new ClaudeModelCatalog(), clock, logger),
+      checkClaudeSignIn,
       // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
       stopBrowser: core.stopBrowser,
       watchBrowser: core.watchBrowser,

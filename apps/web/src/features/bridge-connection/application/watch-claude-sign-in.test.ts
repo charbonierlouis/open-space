@@ -1,8 +1,28 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ManualScheduler } from "@/testing/manual-scheduler";
 import type { BridgeChannel, ChannelSignal } from "./bridge-channel";
+import type { Scheduler } from "./ports";
 import type { ClaudeSignIn } from "../domain/claude-sign-in";
 import { CLAUDE_RECHECK_MS, WatchClaudeSignIn } from "./watch-claude-sign-in";
+
+/** Minuteries à temps virtuel (la couche application n'importe pas `@/testing`). */
+class ManualScheduler implements Scheduler {
+  private now = 0;
+  private entries: Array<{ at: number; task: () => void; cancelled: boolean }> = [];
+  schedule(delayMs: number, task: () => void): () => void {
+    const entry = { at: this.now + delayMs, task, cancelled: false };
+    this.entries.push(entry);
+    return () => void (entry.cancelled = true);
+  }
+  get pendingDelays(): number[] {
+    return this.entries.filter((e) => !e.cancelled).map((e) => e.at - this.now);
+  }
+  advance(ms: number): void {
+    this.now += ms;
+    const due = this.entries.filter((e) => !e.cancelled && e.at <= this.now);
+    this.entries = this.entries.filter((e) => !due.includes(e));
+    for (const e of due) e.task();
+  }
+}
 
 class FakeChannel implements BridgeChannel {
   readonly posted: string[] = [];
