@@ -181,4 +181,15 @@ describe("UpdateBridge", () => {
     await run();
     expect(updater.prepares).toBe(2);
   });
+
+  it("après installing, l'état reste terminal : toute nouvelle demande reçoit installing, sans rien relancer", async () => {
+    const updater = new FakeUpdater();
+    const { update, run } = setup({ updater });
+    expect((await run()).at(-1)).toEqual({ state: "installing", version: "1.2.3" });
+    const again: UpdateStatus[] = [];
+    await update.execute(true, (status) => again.push(status));
+    expect(again).toEqual([{ state: "installing", version: "1.2.3" }]);
+    expect(updater.prepares).toBe(1);
+    expect(updater.installs).toBe(1);
+  });
 });

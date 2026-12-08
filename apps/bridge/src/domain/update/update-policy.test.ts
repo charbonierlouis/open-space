@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { decideUpdateInstall } from "./update-policy";
+import { BRIDGE_UPDATE_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { decideUpdateInstall, supportsBridgeUpdate } from "./update-policy";
 
 describe("decideUpdateInstall", () => {
   it("aucun agent : on peut y aller", () => {
@@ -12,5 +13,13 @@ describe("decideUpdateInstall", () => {
 
   it("des agents travaillent mais force : on y va (ils seront interrompus)", () => {
     expect(decideUpdateInstall(2, true)).toEqual({ kind: "proceed" });
+  });
+});
+
+describe("supportsBridgeUpdate", () => {
+  it("vrai à partir de la version d'introduction de bridge.update, faux avant", () => {
+    expect(supportsBridgeUpdate(BRIDGE_UPDATE_PROTOCOL_VERSION - 1)).toBe(false);
+    expect(supportsBridgeUpdate(BRIDGE_UPDATE_PROTOCOL_VERSION)).toBe(true);
+    expect(supportsBridgeUpdate(BRIDGE_UPDATE_PROTOCOL_VERSION + 1)).toBe(true);
   });
 });

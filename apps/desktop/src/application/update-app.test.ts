@@ -7,8 +7,10 @@ function setup() {
   const bridge = new FakeBridgeProcess();
   const logger = new FakeLogger();
   let stopFailure: Error | null = null;
+  const restarts: string[] = [];
   const update = new UpdateApp({
     updater,
+    restartBridge: () => restarts.push("start"),
     bridge,
     logger,
     stopBridge: async () => {
@@ -16,7 +18,7 @@ function setup() {
       if (stopFailure) throw stopFailure;
     },
   });
-  return { update, updater, bridge, logger, failStop: (e: Error) => (stopFailure = e) };
+  return { update, updater, bridge, logger, restarts, failStop: (e: Error) => (stopFailure = e) };
 }
 
 describe("UpdateApp : préparation", () => {
@@ -115,5 +117,32 @@ describe("UpdateApp : installation", () => {
     await update.prepare(1);
     await Promise.all([update.install(), update.install()]);
     expect(updater.installs).toBe(1);
+  });
+});
+
+describe("UpdateApp : installation en cours et échec (#155)", () => {
+  it("une préparation demandée pendant l'installation est refusée sans relancer la recherche", async () => {
+    const { update, updater, bridge } = setup();
+    await update.prepare(1);
+    await update.install();
+    await update.prepare(2);
+    expect(updater.prepares).toBe(1);
+    expect(bridge.updatePrepared.at(-1)).toEqual({ requestId: 2, result: { kind: "failed" } });
+  });
+
+  it("quitAndInstall échoue après l'arrêt : le bridge est relancé, l'erreur journalisée, une nouvelle tentative est possible", async () => {
+    const { update, updater, logger, restarts } = setup();
+    updater.installError = new Error("installeur absent");
+    await update.prepare(1);
+    await update.install();
+    expect(logger.errors.join("\n")).toContain("installeur absent");
+    expect(restarts).toEqual(["start"]);
+    // Nouvelle tentative : préparation puis installation repartent.
+    updater.installError = null;
+    await update.prepare(2);
+    await update.install();
+    expect(updater.prepares).toBe(2);
+    expect(updater.installs).toBe(2);
+    expect(restarts).toEqual(["start"]);
   });
 });

@@ -253,6 +253,30 @@ describe("session de maintenance", () => {
     expect(await c.closed).toBe(4002);
   });
 
+  it("la minuterie est suspendue pendant la mise à jour puis relancée si elle se termine sans installation", async () => {
+    const scheduler = new FakeScheduler();
+    let release: (result: UpdatePreparation) => void = () => {};
+    const updater: BridgeUpdater = {
+      prepare: () => new Promise<UpdatePreparation>((resolve) => (release = resolve)),
+      install: () => Promise.resolve(),
+    };
+    const s = await start({ scheduler, launchMode: "desktop", updater });
+    scheduler.recording = true;
+    const c = await open(s.port, maintenanceHello());
+    await c.nextMessage();
+    c.ws.send(JSON.stringify({ type: "bridge.update", requestId: "r1" }));
+    expect(await c.nextMessage()).toMatchObject({ state: "checking" });
+    // Mise à jour en cours : l'échéance ne ferme pas la session.
+    scheduler.run(MAINTENANCE_SESSION_TIMEOUT_MS);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(c.ws.readyState).toBe(WebSocket.OPEN);
+    release({ kind: "up_to_date" });
+    expect(await c.nextMessage()).toMatchObject({ state: "up_to_date" });
+    // Terminée sans installation : la minuterie est relancée.
+    scheduler.run(MAINTENANCE_SESSION_TIMEOUT_MS);
+    expect(await c.closed).toBe(4002);
+  });
+
   it("mise à jour de l'application de bureau depuis la session de maintenance : jusqu'à installing", async () => {
     const updater = new RecordingUpdater({ kind: "ready", version: "2.0.0" });
     const s = await start({ launchMode: "desktop", updater });
