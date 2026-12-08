@@ -167,6 +167,22 @@ describe("fermeture et expiration", () => {
     expect(needsUpdateScreen(state)).toBe(true);
   });
 
+  it.each(["checking", "downloading"] as const)(
+    "fermeture pendant la mise à jour (%s) : reconnexion, pas d'état terminal",
+    (phase) => {
+      const inFlight = {
+        ...maintenance(),
+        update:
+          phase === "checking"
+            ? ({ phase, requestId: "r1" } as const)
+            : ({ phase, requestId: "r1", percent: 10 } as const),
+      };
+      for (const code of [4002, 1006]) {
+        expect(applyClose(inFlight, code)).toMatchObject({ status: "disconnected", attempt: 1 });
+      }
+    },
+  );
+
   it("minimum de sécurité : une perte de connexion se rétablit (reconnexion)", () => {
     const secured = applySignal(connecting(), hello(), NOW, "9.0.0");
     expect(applyClose(secured, 1006).status).toBe("disconnected");

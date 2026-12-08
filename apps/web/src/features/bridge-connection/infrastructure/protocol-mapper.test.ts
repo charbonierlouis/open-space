@@ -144,6 +144,28 @@ describe("toConnectionSignal", () => {
     });
   });
 
+  it.each([
+    [{ percent: 150 }, { percent: undefined }],
+    [{ percent: -1 }, { percent: undefined }],
+    [{ percent: 12.5 }, { percent: undefined }],
+    [{ percent: 100 }, { percent: 100 }],
+    [{ runningAgents: -2 }, { runningAgents: undefined }],
+    [{ runningAgents: 1.5 }, { runningAgents: undefined }],
+    [{ runningAgents: 0 }, { runningAgents: 0 }],
+    [{ version: "x".repeat(33) }, { version: undefined }],
+    [{ version: 12 }, { version: undefined }],
+    [{ version: "1.2.0" }, { version: "1.2.0" }],
+  ])("bridge.update_status borne les champs non fiables %j", (extra, expected) => {
+    expect(
+      toConnectionSignal({
+        type: "bridge.update_status",
+        requestId: "r1",
+        state: "downloading",
+        ...extra,
+      } as unknown as BridgeEvent),
+    ).toMatchObject(expected);
+  });
+
   it("bridge.update_status -> update_status", () => {
     expect(
       toConnectionSignal({

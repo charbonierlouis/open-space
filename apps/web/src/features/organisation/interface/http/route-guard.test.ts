@@ -95,6 +95,28 @@ export async function GET() {
     ]);
   });
 
+  it("accepte `await connection();` avant la réponse", () => {
+    const source = PUBLIC.replace("{\n", "{\n  await connection();\n");
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([]);
+  });
+
+  it("refuse un autre return avant la réponse déclarée", () => {
+    const source = PUBLIC.replace(
+      "{\n",
+      "{\n  if (Math.random()) return Response.json({ secret: 1 });\n",
+    );
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([
+      expect.stringMatching(/GET \/api\/version.*handler protégé/),
+    ]);
+  });
+
+  it("refuse du code en plus dans le corps", () => {
+    const source = PUBLIC.replace("return", "console.log(process.env);\n  return");
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([
+      expect.stringMatching(/GET \/api\/version.*handler protégé/),
+    ]);
+  });
+
   it("refuse une autre méthode sur la route publique", () => {
     const source = `${PUBLIC}\nexport async function POST() { return Response.json({}); }`;
     expect(audit([{ file: "version/route.ts", source }])).toEqual([

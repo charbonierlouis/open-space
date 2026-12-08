@@ -58,6 +58,13 @@ describe("updateRequiredView", () => {
     expect(view.manual).not.toBeNull();
   });
 
+  it("session de maintenance expirée : phrase claire, bouton retiré, commande proposée", () => {
+    const view = updateRequiredView(required({ maintenance: false }))!;
+    expect(view.progress).toBe(
+      "Rechargez la page pour réessayer, ou utilisez la commande ci-dessous.",
+    );
+  });
+
   it("explique la cause : protocole ou version imposée", () => {
     const protocol = updateRequiredView(required())!.message;
     const security = updateRequiredView(
