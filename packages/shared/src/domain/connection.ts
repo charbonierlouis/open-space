@@ -113,6 +113,12 @@ export type BridgeUpdateState =
  */
 export const MAINTENANCE_SESSION_TIMEOUT_MS = 10 * 60_000;
 
+/**
+ * Version du protocole qui introduit `bridge.update` / `bridge.update_status` (#155) : la commande
+ * n'est envoyée, et acceptée, que si la version négociée l'atteint (hors session de maintenance).
+ */
+export const BRIDGE_UPDATE_PROTOCOL_VERSION = 13;
+
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
 
