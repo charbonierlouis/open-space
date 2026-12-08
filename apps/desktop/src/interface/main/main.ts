@@ -17,11 +17,14 @@ import {
   Tray,
   utilityProcess,
 } from "electron";
+import electronUpdater from "electron-updater";
 import { BridgeSupervisor } from "../../application/bridge-supervisor";
 import { DesktopLifecycle } from "../../application/desktop-lifecycle";
 import { MenuActions } from "../../application/menu-actions";
 import { OpenOpenSpace } from "../../application/open-open-space";
+import type { AppUpdater } from "../../application/ports/app-updater";
 import { QuitShell } from "../../application/quit-shell";
+import { UpdateApp } from "../../application/update-app";
 import { ShellStore } from "../../application/shell-store";
 import { locateClaudeBinary } from "../../infrastructure/claude-binary-locator";
 import {
@@ -34,6 +37,7 @@ import {
   ElectronTrayView,
   SystemScheduler,
 } from "../../infrastructure/electron-adapters";
+import { ElectronAppUpdater } from "../../infrastructure/electron-app-updater";
 import { ElectronConsentWindow } from "../../infrastructure/electron-consent-window";
 import { ElectronBridgeProcess } from "../../infrastructure/electron-bridge-process";
 import { FileLogger } from "../../infrastructure/file-logger";
@@ -53,6 +57,25 @@ function documentsDirectory(): string {
 
 /** Délai maximal de l'arrêt propre des sessions d'agents avant l'arrêt forcé. */
 const STOP_TIMEOUT_MS = 8_000;
+
+/**
+ * Programme de mise à jour d'`electron-updater`. Le flux de publication (Releases GitHub, signature)
+ * est configuré par #81 : tant qu'il manque, ou en développement, la recherche rend « à jour » ou
+ * « échec ». Un programme qui ne s'initialise pas ne doit jamais empêcher la coque de démarrer.
+ */
+function createAppUpdater(logger: FileLogger, beforeQuitAndInstall: () => void): AppUpdater {
+  try {
+    return new ElectronAppUpdater({
+      // `electron-updater` est en CommonJS : l'import par défaut est le seul compatible ESM.
+      autoUpdater: electronUpdater.autoUpdater,
+      isPackaged: app.isPackaged,
+      beforeQuitAndInstall,
+    });
+  } catch (error) {
+    logger.error("Programme de mise à jour indisponible :", error);
+    return { prepare: () => Promise.resolve({ kind: "failed" }), quitAndInstall: () => {} };
+  }
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -109,6 +132,23 @@ async function main(): Promise<void> {
     stopTimeoutMs: STOP_TIMEOUT_MS,
   });
   const quit = new QuitShell(supervisor, new ElectronAppQuitter(app), logger);
+
+  // Mise à jour de l'application demandée depuis le site (#155) : le bridge s'arrête comme pour
+  // « Quitter » avant l'installation. Une fois l'installation lancée, Electron quitte normalement
+  // (sans le détour de `before-quit`), pour ne pas gêner l'installeur.
+  let installing = false;
+  const updateApp = new UpdateApp({
+    updater: createAppUpdater(logger, () => {
+      installing = true;
+    }),
+    bridge,
+    stopBridge: () => supervisor.stop(),
+    logger,
+  });
+  supervisor.onUpdateRequest({
+    prepare: (requestId) => void updateApp.prepare(requestId),
+    install: () => void updateApp.install(),
+  });
   const opener = new ElectronSystemOpener(shell, logFile);
   const openOpenSpace = new OpenOpenSpace(
     opener,
@@ -203,6 +243,7 @@ async function main(): Promise<void> {
 
   // Cmd+Q, arrêt du système, Ctrl+C du terminal (dev) : toujours l'arrêt propre d'abord.
   app.on("before-quit", (event) => {
+    if (installing) return;
     event.preventDefault();
     void quit.execute();
   });

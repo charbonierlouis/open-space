@@ -10,6 +10,7 @@ import type {
 import { errorMessage } from "../../application/error-message";
 import { parseShellToHostMessage } from "../../infrastructure/host-messages";
 import type { HostChannel } from "./host-channel";
+import { ShellBridgeUpdater, type ShellBridgeUpdaterOptions } from "./shell-bridge-updater";
 import { ShellLocalConsent, type ShellLocalConsentOptions } from "./shell-local-consent";
 
 export type StartBridge = (options: EmbeddedBridgeOptions) => Promise<StartedBridge>;
@@ -20,6 +21,8 @@ export interface BridgeHostDeps {
   exit: (code: number) => void;
   /** Réglages de l'accord local (le délai, pour les tests). */
   consent?: ShellLocalConsentOptions;
+  /** Réglages du relais de mise à jour (le délai, pour les tests). */
+  update?: ShellBridgeUpdaterOptions;
   /** Tâche périodique ; renvoie l'annulation (`setInterval` par défaut, sans retenir le processus). */
   every?: (ms: number, task: () => void) => () => void;
 }
@@ -101,6 +104,9 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
   // Accord local (#156) : la demande part à la coque, la réponse revient par le canal.
   const consent = new ShellLocalConsent((message) => void channel.send(message), deps.consent);
 
+  // Mise à jour de l'application (#155) : la coque la réalise, l'hôte relaie.
+  const updater = new ShellBridgeUpdater((message) => void channel.send(message), deps.update);
+
   channel.onMessage((raw) => {
     const message = parseShellToHostMessage(raw);
     if (message?.type === "stop") void stop();
@@ -108,6 +114,10 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     else if (message?.type === "check-claude-sign-in") void checkClaudeSignIn();
     else if (message?.type === "consent-response") {
       consent.handleResponse(message.requestId, message.decision);
+    } else if (message?.type === "update-progress") {
+      updater.handleProgress(message.requestId, message.percent);
+    } else if (message?.type === "update-prepared") {
+      updater.handlePrepared(message.requestId, message.result);
     }
   });
   channel.onClose(() => void stop());
@@ -131,6 +141,8 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     started = await deps.start({
       logger,
       pairingDisplay,
+      launchMode: "desktop",
+      updater,
       tools: { consent },
       onListening: (server) =>
         void channel.send({ type: "listening", host: server.host, port: server.port }),

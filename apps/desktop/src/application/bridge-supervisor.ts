@@ -27,6 +27,12 @@ const LOOPBACK = "127.0.0.1";
 /** Attente maximale de la réponse de l'hôte à une demande de code de lien. */
 const LINK_CODE_TIMEOUT_MS = 2_000;
 
+/** Demandes de mise à jour de l'application venues de l'hôte du bridge (#155). */
+export interface UpdateRequestHandler {
+  prepare(requestId: number): void;
+  install(): void;
+}
+
 /** Résultat d'une demande de code de lien : le code et le port, ou « indisponible » (repli sans code). */
 export type LinkCodeOutcome =
   { kind: "issued"; code: string; expiresAt: number; port: number } | { kind: "unavailable" };
@@ -60,6 +66,7 @@ export class BridgeSupervisor {
     (issued: { code: string; expiresAt: number } | null) => void
   >();
   private nextRequestId = 0;
+  private updateHandler: UpdateRequestHandler | null = null;
   private readonly consent: AnswerConsentRequests;
 
   constructor(private readonly deps: BridgeSupervisorDeps) {
@@ -70,6 +77,11 @@ export class BridgeSupervisor {
     );
     deps.bridge.onMessage((message) => this.handleMessage(message));
     deps.bridge.onExit((code) => this.handleExit(code));
+  }
+
+  /** Branche la mise à jour de l'application (créée après le superviseur, qu'elle utilise pour l'arrêt). */
+  onUpdateRequest(handler: UpdateRequestHandler): void {
+    this.updateHandler = handler;
   }
 
   start(): void {
@@ -221,6 +233,14 @@ export class BridgeSupervisor {
         return;
       case "consent-cancel":
         this.consent.cancel(message.requestId);
+        return;
+      case "update-prepare":
+        // Sans gestionnaire, un échec immédiat : l'hôte n'attend pas en vain.
+        if (this.updateHandler) this.updateHandler.prepare(message.requestId);
+        else bridge.reportUpdatePrepared(message.requestId, { kind: "failed" });
+        return;
+      case "update-install":
+        this.updateHandler?.install();
         return;
       case "stopped":
         // La fin du processus (et non ce message) fait foi pour l'état.
