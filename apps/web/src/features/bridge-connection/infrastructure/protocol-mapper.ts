@@ -20,6 +20,12 @@ function toLaunchMode(value: unknown): LaunchMode | null {
   return value === "desktop" || value === "cli" ? value : null;
 }
 
+function boundedInt(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
+    ? value
+    : undefined;
+}
+
 /** `BridgeCommand` (domaine) → `AppCommand` (DTO du protocole). */
 export function toAppCommand(command: BridgeCommand): AppCommand {
   switch (command.type) {
@@ -63,9 +69,13 @@ export function toConnectionSignal(event: BridgeEvent): ConnectionSignal | null 
         type: "update_status",
         requestId: event.requestId,
         state: event.state,
-        runningAgents: event.runningAgents,
-        percent: event.percent,
-        version: event.version,
+        // Valeurs non fiables : hors bornes, elles sont ignorées.
+        runningAgents: boundedInt(event.runningAgents, 0, Number.MAX_SAFE_INTEGER),
+        percent: boundedInt(event.percent, 0, 100),
+        version:
+          typeof event.version === "string" && event.version.length <= 32
+            ? event.version
+            : undefined,
       };
     case "bridge.paired":
       // Valeur non fiable : un token vide, non textuel ou trop long est ignoré (pas de signal).

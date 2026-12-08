@@ -57,7 +57,7 @@ function auditRoute({ file, source }: RouteSource, input: RouteAuditInput): stri
     if (body === null) continue;
     const label = `${method} ${routeLabel(file)}`;
     const publicResponse = PUBLIC_ROUTES[label];
-    if (publicResponse && new RegExp(`return\\s+${publicResponse}\\(\\s*\\)`).test(body)) continue;
+    if (publicResponse && isOnlyPublicResponse(body, publicResponse)) continue;
     const handler = calledHandler(body, source);
     if (handler === null) {
       violations.push(
@@ -103,6 +103,23 @@ function methodBody(source: string, method: string): string | null {
     }
   }
   return rest.slice(open);
+}
+
+/**
+ * Le corps se réduit à `await connection();` (facultatif) puis `return <fonction>();` : rien
+ * d'autre (ni autre return, ni code en plus) ne peut s'y glisser.
+ */
+function isOnlyPublicResponse(body: string, fn: string): boolean {
+  const inner = body.trim().replace(/^\{/, "").replace(/\}$/, "");
+  const statements = inner
+    .split(";")
+    .map((statement) => statement.replace(/\/\/[^\n]*/g, "").trim())
+    .filter((statement) => statement !== "");
+  const [first, second, ...rest] = statements;
+  const expectedReturn = new RegExp(`^return\\s+${fn}\\(\\s*\\)$`);
+  if (rest.length > 0 || first === undefined) return false;
+  if (second === undefined) return expectedReturn.test(first);
+  return /^await\s+connection\(\s*\)$/.test(first) && expectedReturn.test(second);
 }
 
 /** Handler appelé par `return handler(request, getOrganisationDeps()…)`, importé de `handlers.ts`. */

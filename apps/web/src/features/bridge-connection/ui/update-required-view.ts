@@ -56,6 +56,10 @@ function progressText(state: BridgeState): string | null {
   const update = state.update;
   switch (update.phase) {
     case "idle":
+      // Session de maintenance expirée (connexion fermée) : le bouton a disparu, on l'explique.
+      return state.status === "update_required" && !state.maintenance
+        ? "Rechargez la page pour réessayer, ou utilisez la commande ci-dessous."
+        : null;
     case "busy":
       return null;
     case "requesting":

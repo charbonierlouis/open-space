@@ -1,11 +1,18 @@
-import type { LaunchMode, OutdatedSide, RejectionReason } from "@open-space/shared/domain";
-import { IDLE_UPDATE, applyUpdateStatus, type BridgeUpdateProgress } from "./bridge-update";
+import {
+  BRIDGE_UPDATE_PROTOCOL_VERSION,
+  type LaunchMode,
+  type OutdatedSide,
+  type RejectionReason,
+} from "@open-space/shared/domain";
+import {
+  IDLE_UPDATE,
+  applyUpdateStatus,
+  isUpdateInFlight,
+  type BridgeUpdateProgress,
+} from "./bridge-update";
 import { MIN_BRIDGE_VERSION, isBridgeVersionAllowed } from "./bridge-version-policy";
 import { refusalSide } from "./protocol-compatibility";
 import type { ConnectionSignal } from "./signals";
-
-/** Première version du protocole qui connaît `bridge.update` : en dessous, on ne l'envoie jamais. */
-export const BRIDGE_UPDATE_PROTOCOL_VERSION = 13;
 
 /** Statut de la connexion au bridge local. */
 export type BridgeStatus =
@@ -242,7 +249,7 @@ export function applyClose(state: BridgeState, code: number): BridgeState {
   if (state.status === "update_required") {
     // Après « installing » (redémarrage) ou sous le minimum imposé (coupure ordinaire) : on se
     // reconnecte. Un refus de protocole fermé par le bridge reste « mise à jour requise ».
-    if (state.update.phase === "installing" || state.updateCause === "security_minimum") {
+    if (isUpdateInFlight(state.update) || state.updateCause === "security_minimum") {
       return markDisconnected(forgetRefusal(closed));
     }
     return { ...closed, maintenance: false };
