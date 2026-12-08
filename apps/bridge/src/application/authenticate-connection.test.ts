@@ -27,7 +27,9 @@ class FakeSecrets implements PairingSecrets {
 /** Connexion enregistrant l'ordre entre acceptation et événements rejoués. */
 class RecordingConnection extends RecordingEventPublisher implements ConnectionToAuthenticate {
   readonly log: string[] = [];
-  accept(): void {
+  accepted: number[] = [];
+  accept(protocolVersion: number): void {
+    this.accepted.push(protocolVersion);
     this.log.push("accept");
   }
   deliverToken(token: string): void {
@@ -58,6 +60,9 @@ function setup() {
   return { h, secrets, authenticate, desk, verdicts };
 }
 
+const ACCEPTED = { kind: "accepted", protocolVersion: PROTOCOL_VERSION } as const;
+const rejected = (reason: string) => ({ kind: "rejected", reason });
+
 const hello = (token = "tok", protocolVersion: number = PROTOCOL_VERSION) =>
   ({ kind: "hello", protocolVersion, token }) as const;
 
@@ -65,14 +70,68 @@ describe("AuthenticateConnection", () => {
   it("accepte un app.hello valide : renvoie null, accepte la connexion puis envoie l'instantané", () => {
     const { authenticate } = setup();
     const connection = new RecordingConnection();
-    expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
+    expect(authenticate.execute(hello(), "tok", connection)).toEqual(ACCEPTED);
     expect(connection.log).toEqual(["accept", "SessionsSnapshot"]);
+  });
+
+  it("accepte avec la version négociée, transmise à la connexion", () => {
+    const { authenticate } = setup();
+    const connection = new RecordingConnection();
+    const attempt = {
+      kind: "hello",
+      protocolVersion: 12,
+      maxProtocolVersion: 99,
+      token: "tok",
+    } as const;
+    expect(authenticate.execute(attempt, "tok", connection)).toEqual(ACCEPTED);
+    expect(connection.accepted).toEqual([PROTOCOL_VERSION]);
+    const old = new RecordingConnection();
+    const siteV12 = { kind: "hello", protocolVersion: 12, token: "tok" } as const;
+    expect(authenticate.execute(siteV12, "tok", old)).toEqual({
+      kind: "accepted",
+      protocolVersion: 12,
+    });
+    expect(old.accepted).toEqual([12]);
+  });
+
+  it("bridge trop ancien, max présent, token valide : maintenance, rien n'est accepté ni émis", () => {
+    const { authenticate } = setup();
+    const connection = new RecordingConnection();
+    const attempt = {
+      kind: "hello",
+      protocolVersion: 14,
+      maxProtocolVersion: 15,
+      token: "tok",
+    } as const;
+    expect(authenticate.execute(attempt, "tok", connection)).toEqual({
+      kind: "mismatch",
+      outdated: "bridge",
+      maintenance: true,
+    });
+    expect(connection.log).toEqual([]);
+  });
+
+  it("bridge trop ancien, mauvais token : refus ordinaire sans maintenance", () => {
+    const { authenticate } = setup();
+    const attempt = {
+      kind: "hello",
+      protocolVersion: 14,
+      maxProtocolVersion: 15,
+      token: "faux",
+    } as const;
+    expect(authenticate.execute(attempt, "tok", new RecordingConnection())).toEqual({
+      kind: "mismatch",
+      outdated: "bridge",
+      maintenance: false,
+    });
   });
 
   it("refuse tout autre message : invalid_message, sans comparer le token", () => {
     const { authenticate, secrets } = setup();
     const connection = new RecordingConnection();
-    expect(authenticate.execute({ kind: "other" }, "tok", connection)).toBe("invalid_message");
+    expect(authenticate.execute({ kind: "other" }, "tok", connection)).toEqual(
+      rejected("invalid_message"),
+    );
     expect(secrets.comparisons).toBe(0);
     expect(connection.log).toEqual([]);
   });
@@ -80,9 +139,11 @@ describe("AuthenticateConnection", () => {
   it("refuse une autre version du protocole avant de comparer le token", () => {
     const { authenticate, secrets } = setup();
     const connection = new RecordingConnection();
-    expect(authenticate.execute(hello("tok", PROTOCOL_VERSION + 1), "tok", connection)).toBe(
-      "protocol_mismatch",
-    );
+    expect(authenticate.execute(hello("tok", PROTOCOL_VERSION + 1), "tok", connection)).toEqual({
+      kind: "mismatch",
+      outdated: "bridge",
+      maintenance: false,
+    });
     expect(secrets.comparisons).toBe(0);
     expect(connection.log).toEqual([]);
   });
@@ -95,7 +156,9 @@ describe("AuthenticateConnection", () => {
       h.launcher.launches[0]!.signal,
     );
     const connection = new RecordingConnection();
-    expect(authenticate.execute(hello("faux"), "tok", connection)).toBe("invalid_token");
+    expect(authenticate.execute(hello("faux"), "tok", connection)).toEqual(
+      rejected("invalid_token"),
+    );
     expect(connection.log).toEqual([]);
   });
 
@@ -110,7 +173,7 @@ describe("AuthenticateConnection", () => {
     const published = h.publisher.events.length;
     const connection = new RecordingConnection();
 
-    expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
+    expect(authenticate.execute(hello(), "tok", connection)).toEqual(ACCEPTED);
 
     expect(connection.log).toEqual([
       "accept",
@@ -130,7 +193,7 @@ describe("AuthenticateConnection", () => {
     const published = h.publisher.events.length;
     const connection = new RecordingConnection();
 
-    expect(authenticate.execute(hello(), "tok", connection)).toBeNull();
+    expect(authenticate.execute(hello(), "tok", connection)).toEqual(ACCEPTED);
 
     expect(connection.ofKind("SessionsSnapshot")).toEqual([
       {
@@ -152,7 +215,7 @@ describe("AuthenticateConnection", () => {
       hello("tok", PROTOCOL_VERSION + 1),
     ]) {
       const connection = new RecordingConnection();
-      expect(authenticate.execute(attempt, "tok", connection)).not.toBeNull();
+      expect(authenticate.execute(attempt, "tok", connection)).not.toEqual(ACCEPTED);
       expect(connection.ofKind("SessionsSnapshot")).toEqual([]);
       expect(connection.log).toEqual([]);
     }
@@ -165,7 +228,7 @@ describe("AuthenticateConnection", () => {
     it("succès : accept, puis le token (cette connexion seulement), puis l'instantané", () => {
       const { authenticate, verdicts } = setup();
       const connection = new RecordingConnection();
-      expect(authenticate.execute(pair(), "tok", connection)).toBeNull();
+      expect(authenticate.execute(pair(), "tok", connection)).toEqual(ACCEPTED);
       expect(connection.log).toEqual(["accept", "token:tok", "SessionsSnapshot"]);
       expect(verdicts).toEqual(["paired"]);
     });
@@ -180,7 +243,7 @@ describe("AuthenticateConnection", () => {
       );
       const published = h.publisher.events.length;
       const connection = new RecordingConnection();
-      expect(authenticate.execute(pair(), "tok", connection)).toBeNull();
+      expect(authenticate.execute(pair(), "tok", connection)).toEqual(ACCEPTED);
       expect(connection.log).toEqual([
         "accept",
         "token:tok",
@@ -193,14 +256,18 @@ describe("AuthenticateConnection", () => {
 
     it("le code est à usage unique", () => {
       const { authenticate } = setup();
-      expect(authenticate.execute(pair(), "tok", new RecordingConnection())).toBeNull();
-      expect(authenticate.execute(pair(), "tok", new RecordingConnection())).toBe("invalid_code");
+      expect(authenticate.execute(pair(), "tok", new RecordingConnection())).toEqual(ACCEPTED);
+      expect(authenticate.execute(pair(), "tok", new RecordingConnection())).toEqual(
+        rejected("invalid_code"),
+      );
     });
 
     it("mauvais code : invalid_code, ni token ni instantané", () => {
       const { authenticate, verdicts } = setup();
       const connection = new RecordingConnection();
-      expect(authenticate.execute(pair("ZZZZZZ"), "tok", connection)).toBe("invalid_code");
+      expect(authenticate.execute(pair("ZZZZZZ"), "tok", connection)).toEqual(
+        rejected("invalid_code"),
+      );
       expect(connection.log).toEqual([]);
       expect(verdicts).toEqual(["invalid_code"]);
     });
@@ -208,8 +275,8 @@ describe("AuthenticateConnection", () => {
     it("autre version : protocol_mismatch, sans consommer d'essai ni prévenir la rotation", () => {
       const { authenticate, secrets, verdicts } = setup();
       const connection = new RecordingConnection();
-      expect(authenticate.execute(pair("ABCDEF", PROTOCOL_VERSION + 1), "tok", connection)).toBe(
-        "protocol_mismatch",
+      expect(authenticate.execute(pair("ABCDEF", PROTOCOL_VERSION + 1), "tok", connection)).toEqual(
+        { kind: "mismatch", outdated: "bridge", maintenance: false },
       );
       expect(secrets.comparisons).toBe(0);
       expect(verdicts).toEqual([]);
@@ -218,20 +285,22 @@ describe("AuthenticateConnection", () => {
     it("5 échecs brûlent le code : le bon code reçoit too_many_attempts", () => {
       const { authenticate, verdicts } = setup();
       for (let i = 0; i < 5; i++) {
-        expect(authenticate.execute(pair("ZZZZZZ"), "tok", new RecordingConnection())).toBe(
-          "invalid_code",
+        expect(authenticate.execute(pair("ZZZZZZ"), "tok", new RecordingConnection())).toEqual(
+          rejected("invalid_code"),
         );
       }
       const connection = new RecordingConnection();
-      expect(authenticate.execute(pair(), "tok", connection)).toBe("too_many_attempts");
+      expect(authenticate.execute(pair(), "tok", connection)).toEqual(
+        rejected("too_many_attempts"),
+      );
       expect(connection.log).toEqual([]);
       expect(verdicts.at(-1)).toBe("too_many_attempts");
     });
 
     it("un message autre qu'app.pair ou app.hello ne consomme pas d'essai", () => {
       const { authenticate, verdicts } = setup();
-      expect(authenticate.execute({ kind: "other" }, "tok", new RecordingConnection())).toBe(
-        "invalid_message",
+      expect(authenticate.execute({ kind: "other" }, "tok", new RecordingConnection())).toEqual(
+        rejected("invalid_message"),
       );
       expect(verdicts).toEqual([]);
     });
