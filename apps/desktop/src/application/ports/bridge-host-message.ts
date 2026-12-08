@@ -4,6 +4,7 @@
 import type { ConsentAnswer, ConsentPrompt } from "./consent-presenter";
 
 import type { ClaudeSignInStatus } from "../../domain/shell-state";
+import type { AppUpdatePreparation } from "./app-updater";
 
 export type BridgeHostMessage =
   /** Le serveur WebSocket écoute (la coque vérifie que l'adresse est la boucle locale). */
@@ -36,7 +37,11 @@ export type BridgeHostMessage =
    */
   | { type: "consent-request"; requestId: number; prompt: ConsentPrompt }
   /** La demande `requestId` n'a plus lieu d'être (délai dépassé, bridge arrêté) : fermer l'affichage. */
-  | { type: "consent-cancel"; requestId: number };
+  | { type: "consent-cancel"; requestId: number }
+  /** Mise à jour de l'application demandée depuis le site (#155) : chercher et télécharger. */
+  | { type: "update-prepare"; requestId: number }
+  /** Installer la mise à jour préparée : la coque arrête le bridge puis redémarre l'application. */
+  | { type: "update-install" };
 
 /** Messages que la coque envoie à l'hôte. */
 export type ShellToHostMessage =
@@ -46,4 +51,8 @@ export type ShellToHostMessage =
   /** Demande un contrôle de la session Claude (#157) ; le résultat revient en `claude-sign-in`. */
   | { type: "check-claude-sign-in" }
   /** Réponse à `consent-request` ; porte un secret si l'utilisateur en a saisi un : jamais journalisé. */
-  | { type: "consent-response"; requestId: number; decision: ConsentAnswer };
+  | { type: "consent-response"; requestId: number; decision: ConsentAnswer }
+  /** Avancement du téléchargement d'une mise à jour (#155), entier de 0 à 100. */
+  | { type: "update-progress"; requestId: number; percent: number }
+  /** Résultat de `update-prepare` (#155). */
+  | { type: "update-prepared"; requestId: number; result: AppUpdatePreparation };

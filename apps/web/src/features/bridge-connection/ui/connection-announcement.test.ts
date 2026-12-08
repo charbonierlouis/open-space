@@ -32,10 +32,25 @@ describe("connectionAnnouncement (annonce vocale des changements d'état)", () =
         "connecting",
         state({ status: "rejected", rejection: "protocol_mismatch" }),
       ),
-    ).toBe("Versions différentes");
+    ).toBe("Cette page n'est plus à jour");
     expect(connectionAnnouncement("connecting", state({ status: "rejected" }))).toBe(
       "Connexion refusée par l'assistant",
     );
+  });
+
+  it("annonce qu'une mise à jour de l'assistant est nécessaire", () => {
+    expect(connectionAnnouncement("connecting", state({ status: "update_required" }))).toBe(
+      "Mise à jour de l'assistant nécessaire",
+    );
+  });
+
+  it("annonce le redémarrage après une mise à jour", () => {
+    expect(
+      connectionAnnouncement(
+        "update_required",
+        state({ status: "disconnected", update: { phase: "installing", requestId: "r" } }),
+      ),
+    ).toBe("Redémarrage de l'assistant…");
   });
 
   it("annonce le refus d'un code d'appairage et le trop grand nombre d'essais", () => {

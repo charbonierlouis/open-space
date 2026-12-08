@@ -1,4 +1,5 @@
 import type { BridgeHostMessage } from "./bridge-host-message";
+import type { AppUpdatePreparation } from "./app-updater";
 import type { ConsentAnswer } from "./consent-presenter";
 
 /** Ce que la coque transmet au bridge : jamais l'adresse d'écoute, toujours la boucle locale. */
@@ -22,6 +23,10 @@ export interface BridgeProcess {
   requestClaudeSignInCheck(): void;
   /** Réponse de l'utilisateur à une demande d'accord local (#156) ; ne consigne jamais `decision`. */
   answerConsent(requestId: number, decision: ConsentAnswer): void;
+  /** Avancement du téléchargement d'une mise à jour, renvoyé à l'hôte (#155). */
+  reportUpdateProgress(requestId: number, percent: number): void;
+  /** Résultat de la préparation d'une mise à jour, renvoyé à l'hôte (#155). */
+  reportUpdatePrepared(requestId: number, result: AppUpdatePreparation): void;
   /** Arrêt forcé. */
   kill(): void;
   /** Message valide de l'hôte (les messages invalides sont écartés par l'adapter). */

@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@open-space/shared/contracts";
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@open-space/shared/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { TransportHandlers } from "../application/ports";
 import type { InboundBridgeMessage } from "../domain/bridge-message";
@@ -66,14 +66,24 @@ describe("BrowserWebSocketTransport", () => {
   it("envoie la commande traduite en JSON app.hello", () => {
     transport.open("ws://x", handlers).send({ type: "Authenticate", token: "tok" });
     expect(socket().sent.map((m) => JSON.parse(m))).toEqual([
-      { type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: "tok" },
+      {
+        type: "app.hello",
+        protocolVersion: MIN_PROTOCOL_VERSION,
+        maxProtocolVersion: PROTOCOL_VERSION,
+        token: "tok",
+      },
     ]);
   });
 
   it("envoie Pair en JSON app.pair", () => {
     transport.open("ws://x", handlers).send({ type: "Pair", code: "K7M4QX" });
     expect(socket().sent.map((m) => JSON.parse(m))).toEqual([
-      { type: "app.pair", protocolVersion: PROTOCOL_VERSION, code: "K7M4QX" },
+      {
+        type: "app.pair",
+        protocolVersion: MIN_PROTOCOL_VERSION,
+        maxProtocolVersion: PROTOCOL_VERSION,
+        code: "K7M4QX",
+      },
     ]);
   });
 
@@ -99,11 +109,17 @@ describe("BrowserWebSocketTransport", () => {
         type: "bridge.hello",
         protocolVersion: PROTOCOL_VERSION,
         bridgeVersion: "9.9.9",
+        launchMode: "cli",
       }),
     });
     expect(log).toEqual(["activity"]);
     expect(signals).toEqual([
-      { type: "hello", protocolVersion: PROTOCOL_VERSION, bridgeVersion: "9.9.9" },
+      {
+        type: "hello",
+        protocolVersion: PROTOCOL_VERSION,
+        bridgeVersion: "9.9.9",
+        launchMode: "cli",
+      },
     ]);
   });
 

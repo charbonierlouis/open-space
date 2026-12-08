@@ -6,6 +6,9 @@ import path from "node:path";
 import { neutralizeControlCharacters } from "./domain/text/neutralize";
 import { CheckClaudeSignIn, type ClaudeSignInCheck } from "./application/check-claude-sign-in";
 import { CheckModels } from "./application/check-models";
+import type { LaunchMode } from "@open-space/shared/domain";
+import type { BridgeUpdater } from "./application/ports/bridge-updater";
+import { UpdateBridge } from "./application/update-bridge";
 import type { ClaudeAccountProbe } from "./application/ports/claude-account-probe";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
@@ -116,6 +119,16 @@ export interface ComposeBridgeOptions {
    * y substituent un double : jamais une vraie fenêtre.
    */
   revealer?: FileRevealer;
+  /**
+   * Mode de lancement annoncé au site (`bridge.hello`, refus) : `cli` par défaut ; la coque de
+   * bureau passe `desktop`.
+   */
+  launchMode?: LaunchMode;
+  /**
+   * Programme de mise à jour de l'assistant (#155), fourni par la coque de bureau ; absent (ligne
+   * de commande), `bridge.update` répond `unsupported`.
+   */
+  updater?: BridgeUpdater;
   /** Session Claude expirée (authentification refusée par le SDK) : la coque propose de se reconnecter. */
   onAuthenticationExpired?: () => void;
   /**
@@ -238,6 +251,7 @@ export async function composeBridge(
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
   // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier ».
+  const launchMode: LaunchMode = options.launchMode ?? "cli";
   const readDeliverable = new ReadDeliverable({ fs, workspaceRoot: config.workspaceRoot, logger });
   const revealDeliverable = new RevealDeliverable({
     fs,
@@ -266,7 +280,14 @@ export async function composeBridge(
       readDeliverable,
       revealDeliverable,
       decideCeo,
+      updateBridge: new UpdateBridge({
+        updater: options.updater,
+        launchMode,
+        runningAgents: () => core.activeCount,
+        logger,
+      }),
     }),
+    launchMode,
     pairingSecrets,
     logger,
     scheduler,

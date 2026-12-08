@@ -9,6 +9,7 @@ const STAGES: LinkComputerStage[] = [
   "too_many_attempts",
   "bridge_unreachable",
   "protocol_mismatch",
+  "app_outdated",
   "interrupted",
   "incomplete",
 ];
@@ -25,7 +26,12 @@ describe("linkComputerView : libellés de la page /relier", () => {
       "Open Space ne tourne pas sur cet ordinateur. Lancez l'application, puis « Ouvrir Open Space ».",
       false,
     ],
-    ["protocol_mismatch", "Versions différentes : mettez à jour l'application.", false],
+    [
+      "protocol_mismatch",
+      "Une mise à jour de l'assistant est nécessaire : mettez à jour l'application Open Space.",
+      false,
+    ],
+    ["app_outdated", "Cette page n'est plus à jour : rechargez-la, puis réessayez.", false],
     ["interrupted", "Liaison perdue pendant la connexion : réessayez depuis l'application.", false],
     ["incomplete", "Lien incomplet.", false],
   ] as const satisfies readonly (readonly [LinkOutcome, string, boolean])[])(

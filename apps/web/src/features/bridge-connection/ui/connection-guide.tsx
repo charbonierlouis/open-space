@@ -4,7 +4,9 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CheckIcon } from "@/shared/ui/icons";
 import { currentProtocol, isSafari } from "../infrastructure/browser-environment";
 import { isTokenTooLong } from "../domain/pairing";
+import { needsUpdateScreen } from "../domain/connection-state";
 import { useSharedBridgeConnection } from "./bridge-connection-provider";
+import { UpdateRequiredPanel } from "./update-required-panel";
 import {
   ASSISTANT_COMMAND,
   COPY_MESSAGES,
@@ -174,82 +176,86 @@ export function ConnectionGuide({
       </aside>
 
       <div className="flex min-w-0 flex-col gap-5">
-        <ol className="flex flex-col gap-5">
-          <li className="flex gap-3">
-            <StepBadge index={1} status={steps[0]} />
-            <div className="min-w-0 flex-1">
-              <h3 className="font-bold">{GUIDE_TEXT.step1Title}</h3>
-              <div className="mt-2 flex items-stretch gap-2 max-sm:flex-col">
-                <code
-                  ref={commandRef}
-                  className="min-w-0 flex-1 rounded-xl bg-[#1C1B22] px-3 py-2.5 font-mono text-sm break-all text-white select-all"
-                >
-                  {ASSISTANT_COMMAND}
-                </code>
-                <button type="button" onClick={copyCommand} className={secondary}>
-                  {GUIDE_TEXT.copy}
-                </button>
-              </div>
-              <p role="status" className="mt-1 min-h-5 text-sm font-semibold text-[#166534]">
-                {copy ? COPY_MESSAGES[copy] : ""}
-              </p>
-              <p className="text-sm text-[#5B5A66]">{GUIDE_TEXT.step1Help}</p>
-              <p className="mt-1 text-sm text-[#5B5A66]">{GUIDE_TEXT.commandTip}</p>
-            </div>
-          </li>
-
-          <li className="flex gap-3">
-            <StepBadge index={2} status={steps[1]} />
-            <div className="min-w-0 flex-1">
-              <h3 className="font-bold">{GUIDE_TEXT.step2Title}</h3>
-              <label htmlFor={`${uid}-code`} className="mt-1 mb-1 block text-sm text-[#5B5A66]">
-                {GUIDE_TEXT.codeLabel}
-              </label>
-              <div className="flex items-stretch gap-2">
-                <input
-                  id={`${uid}-code`}
-                  // Un code court se recopie en clair ; un long code (secret durable) est masqué.
-                  type={codeFieldMasked(code, codeShown, { connected }) ? "password" : "text"}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                  placeholder={GUIDE_TEXT.codePlaceholder}
-                  aria-invalid={tooLong}
-                  aria-describedby={tooLong ? `${uid}-code-err` : undefined}
-                  disabled={connected}
-                  className={`min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-[#1C1B22] disabled:bg-zinc-100 ${focusRing}`}
-                />
-                {!connected && !isShortCodeInput(code) && (
-                  <button
-                    type="button"
-                    onClick={() => setCodeShown((shown) => !shown)}
-                    aria-pressed={codeShown}
-                    aria-controls={`${uid}-code`}
-                    className={secondary}
+        {needsUpdateScreen(state) ? (
+          <UpdateRequiredPanel />
+        ) : (
+          <ol className="flex flex-col gap-5">
+            <li className="flex gap-3">
+              <StepBadge index={1} status={steps[0]} />
+              <div className="min-w-0 flex-1">
+                <h3 className="font-bold">{GUIDE_TEXT.step1Title}</h3>
+                <div className="mt-2 flex items-stretch gap-2 max-sm:flex-col">
+                  <code
+                    ref={commandRef}
+                    className="min-w-0 flex-1 rounded-xl bg-[#1C1B22] px-3 py-2.5 font-mono text-sm break-all text-white select-all"
                   >
-                    {codeShown ? GUIDE_TEXT.hideCode : GUIDE_TEXT.showCode}
+                    {ASSISTANT_COMMAND}
+                  </code>
+                  <button type="button" onClick={copyCommand} className={secondary}>
+                    {GUIDE_TEXT.copy}
                   </button>
+                </div>
+                <p role="status" className="mt-1 min-h-5 text-sm font-semibold text-[#166534]">
+                  {copy ? COPY_MESSAGES[copy] : ""}
+                </p>
+                <p className="text-sm text-[#5B5A66]">{GUIDE_TEXT.step1Help}</p>
+                <p className="mt-1 text-sm text-[#5B5A66]">{GUIDE_TEXT.commandTip}</p>
+              </div>
+            </li>
+
+            <li className="flex gap-3">
+              <StepBadge index={2} status={steps[1]} />
+              <div className="min-w-0 flex-1">
+                <h3 className="font-bold">{GUIDE_TEXT.step2Title}</h3>
+                <label htmlFor={`${uid}-code`} className="mt-1 mb-1 block text-sm text-[#5B5A66]">
+                  {GUIDE_TEXT.codeLabel}
+                </label>
+                <div className="flex items-stretch gap-2">
+                  <input
+                    id={`${uid}-code`}
+                    // Un code court se recopie en clair ; un long code (secret durable) est masqué.
+                    type={codeFieldMasked(code, codeShown, { connected }) ? "password" : "text"}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    placeholder={GUIDE_TEXT.codePlaceholder}
+                    aria-invalid={tooLong}
+                    aria-describedby={tooLong ? `${uid}-code-err` : undefined}
+                    disabled={connected}
+                    className={`min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-[#1C1B22] disabled:bg-zinc-100 ${focusRing}`}
+                  />
+                  {!connected && !isShortCodeInput(code) && (
+                    <button
+                      type="button"
+                      onClick={() => setCodeShown((shown) => !shown)}
+                      aria-pressed={codeShown}
+                      aria-controls={`${uid}-code`}
+                      className={secondary}
+                    >
+                      {codeShown ? GUIDE_TEXT.hideCode : GUIDE_TEXT.showCode}
+                    </button>
+                  )}
+                </div>
+                {tooLong && (
+                  <p id={`${uid}-code-err`} role="alert" className="mt-1 text-sm text-red-700">
+                    {tokenTooLongMessage()}
+                  </p>
                 )}
               </div>
-              {tooLong && (
-                <p id={`${uid}-code-err`} role="alert" className="mt-1 text-sm text-red-700">
-                  {tokenTooLongMessage()}
-                </p>
-              )}
-            </div>
-          </li>
+            </li>
 
-          <li
-            className={`flex gap-3 rounded-2xl ${connected ? "bg-emerald-50 p-3 ring-2 ring-emerald-500" : ""}`}
-          >
-            <StepBadge index={3} status={steps[2]} />
-            <div className="min-w-0 flex-1">
-              <h3 className="font-bold">{GUIDE_TEXT.step3Title}</h3>
-              <p className="text-sm text-[#5B5A66]">{GUIDE_TEXT.step3Help}</p>
-            </div>
-          </li>
-        </ol>
+            <li
+              className={`flex gap-3 rounded-2xl ${connected ? "bg-emerald-50 p-3 ring-2 ring-emerald-500" : ""}`}
+            >
+              <StepBadge index={3} status={steps[2]} />
+              <div className="min-w-0 flex-1">
+                <h3 className="font-bold">{GUIDE_TEXT.step3Title}</h3>
+                <p className="text-sm text-[#5B5A66]">{GUIDE_TEXT.step3Help}</p>
+              </div>
+            </li>
+          </ol>
+        )}
 
         {shouldShowSafariHint(state, safari, currentProtocol()) && (
           <p role="note" className="text-sm text-amber-800">

@@ -7,10 +7,12 @@
  *     l'upgrade HTTP et répond `403` si elle n'est pas autorisée (aucun message WebSocket n'est
  *     alors échangé ; côté navigateur, la fermeture apparaît avec le code 1006).
  *  2. L'app envoie, dans les `HANDSHAKE_TIMEOUT_MS` qui suivent l'ouverture, soit `app.hello`
- *     (version du protocole + token d'appairage), soit `app.pair` (version du protocole + code
- *     d'appairage court, à usage unique, affiché dans le terminal du bridge).
- *  3. Le bridge répond soit `bridge.hello` (succès, la session est authentifiée), soit
- *     `bridge.rejected` suivi de la fermeture avec le code `BRIDGE_CLOSE_CODES[reason]`.
+ *     (plage du protocole + token d'appairage), soit `app.pair` (plage du protocole + code
+ *     d'appairage court, à usage unique, affiché dans le terminal du bridge). La plage de l'app est
+ *     [`protocolVersion`, `maxProtocolVersion` (absent = `protocolVersion`)] (#155).
+ *  3. Le bridge répond soit `bridge.hello` (succès, la session est authentifiée, à la plus haute
+ *     version commune aux deux plages), soit `bridge.rejected` suivi de la fermeture avec le code
+ *     `BRIDGE_CLOSE_CODES[reason]` (sauf session de maintenance, voir `bridge.rejected`).
  *     Ordre des refus : `invalid_message`, `protocol_mismatch`, puis `invalid_token` (`app.hello`)
  *     ou `too_many_attempts` puis `invalid_code` (`app.pair`).
  *  4. Une fois authentifié, le bridge émet `bridge.heartbeat` toutes les
@@ -32,7 +34,13 @@
  * seules connexions qui regardent le navigateur de l'agent (`browser.watch`).
  *
  * Avant `bridge.hello`, le bridge n'émet rien d'autre que `bridge.rejected` : aucune information
- * (version, agents…) ne fuit vers un client non authentifié.
+ * (version du bridge, agents…) ne fuit vers un client non authentifié ; le refus
+ * `protocol_mismatch` ne dit que la plage du protocole, le côté trop ancien et le mode de lancement.
+ *
+ * Compatibilité (#155, règles dans `docs/architecture.md`) : chaque côté n'émet un événement et
+ * n'envoie une commande que si la version négociée les contient. Noyau de maintenance figé (aucun
+ * champ retiré, aucun sens changé, seulement des ajouts facultatifs) : `app.hello`, `app.pair`,
+ * `bridge.hello`, `bridge.rejected`, `bridge.heartbeat`, `bridge.update`, `bridge.update_status`.
  *
  * Le code court ne change rien aux protections de la connexion : vérification de l'`Origin` à
  * l'upgrade (403, avant tout message), écoute sur `127.0.0.1` seulement, délai de poignée de main,
@@ -47,10 +55,13 @@ import type {
   BrowserSensitiveReason,
   BrowserSessionState,
   CeoDecision,
+  BridgeUpdateState,
   CeoFailureReason,
   DeliverableOrigin,
   Id,
+  LaunchMode,
   ModelAlias,
+  OutdatedSide,
   PermissionOutcome,
   RejectionReason,
   StepKind,
@@ -72,6 +83,9 @@ export {
   HANDSHAKE_TIMEOUT_MS,
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_TIMEOUT_MS,
+  MAINTENANCE_SESSION_TIMEOUT_MS,
+  BRIDGE_UPDATE_PROTOCOL_VERSION,
+  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
 
@@ -315,7 +329,8 @@ export interface BrowserActionEntry {
 
 /**
  * Codes de fermeture WebSocket (plage applicative 4000–4999) utilisés après `bridge.rejected`.
- * L'app ne doit PAS se reconnecter automatiquement sur `invalid_token`, `protocol_mismatch`,
+ * L'app ne doit PAS se reconnecter automatiquement sur `invalid_token`, `protocol_mismatch` (sauf
+ * après une mise à jour de l'assistant, `bridge.update_status` `installing`),
  * `invalid_code` ni `too_many_attempts` (l'utilisateur doit agir : le code est à usage unique) ; les autres fermetures déclenchent la reconnexion automatique.
  */
 export const BRIDGE_CLOSE_CODES = {
@@ -493,8 +508,15 @@ export const MAX_CEO_BRIEF_FIELD_LENGTH = 255;
 
 /** Messages envoyés par le bridge vers l'app. */
 export type BridgeEvent =
-  /** Réponse à un `app.hello` valide : la session est authentifiée. */
-  | { type: "bridge.hello"; protocolVersion: number; bridgeVersion: string }
+  /**
+   * Réponse à un `app.hello` / `app.pair` valide : la session est authentifiée.
+   *  - `protocolVersion` : version **négociée** (#155), la plus haute commune à la plage de l'app et
+   *    à celle du bridge ; elle règle les messages de toute la session.
+   *  - `bridgeVersion` : version du bridge (semver `X.Y.Z`), comparée par le site à sa version
+   *    minimale imposée.
+   *  - `launchMode` : mode de lancement du bridge (absent chez un bridge ≤ v12).
+   */
+  | { type: "bridge.hello"; protocolVersion: number; bridgeVersion: string; launchMode: LaunchMode }
   /**
    * Envoyé à la seule connexion appairée par `app.pair`, juste après `bridge.hello` et avant
    * `bridge.snapshot`. `token` : token d'appairage du bridge, que l'app conserve (comme un token
@@ -504,12 +526,53 @@ export type BridgeEvent =
   /** Refus d'appairage, toujours suivi de la fermeture de la connexion. */
   | {
       type: "bridge.rejected";
-      reason: RejectionReason;
-      /** Version du protocole du bridge, pour diagnostiquer un `protocol_mismatch`. */
+      reason: Exclude<RejectionReason, "protocol_mismatch">;
+      /** Plus haute version du protocole parlée par le bridge. */
       protocolVersion: number;
+    }
+  /**
+   * Refus pour plages de protocole disjointes (#155). Les champs facultatifs sont absents chez un
+   * bridge ≤ v12 : l'app déduit alors le côté trop ancien de `protocolVersion` et de sa propre plage.
+   *  - `protocolVersion` : plus haute version du bridge (sens inchangé depuis v1) ;
+   *    `minProtocolVersion` : plus basse ; la plage du bridge est [`minProtocolVersion`,
+   *    `protocolVersion`].
+   *  - `outdated` : côté trop ancien (`bridge` si sa plage est entièrement sous celle de l'app).
+   *  - `launchMode` : pour que l'app propose le bouton de mise à jour ou la commande à lancer.
+   *  - `maintenance` : session de maintenance. Seulement après un `app.hello` portant
+   *    `maxProtocolVersion`, avec `outdated: "bridge"` et un token valide. La connexion reste alors
+   *    ouverte (`bridge.heartbeat`) pour la seule commande `bridge.update` (et ses
+   *    `bridge.update_status`) ; toute autre commande la ferme avec le code 4002, et le bridge la
+   *    ferme au bout de `MAINTENANCE_SESSION_TIMEOUT_MS`. Sans ce champ, fermeture immédiate.
+   */
+  | {
+      type: "bridge.rejected";
+      reason: "protocol_mismatch";
+      protocolVersion: number;
+      minProtocolVersion?: number;
+      outdated?: OutdatedSide;
+      launchMode?: LaunchMode;
+      maintenance?: true;
     }
   /** Battement périodique : prouve la réception temps réel et permet de détecter une connexion morte. */
   | { type: "bridge.heartbeat"; timestamp: number }
+  /**
+   * Avancement d'une mise à jour de l'assistant (#155), réponse à `bridge.update` (même
+   * `requestId`), à l'émetteur seul, jamais relayée. Émis seulement si la version négociée est ≥ 13
+   * (ou en session de maintenance).
+   *  - `runningAgents` : présent avec `busy` (agents en cours ; rien n'a été fait).
+   *  - `percent` : présent avec `downloading`, entier de 0 à 100.
+   *  - `version` : version qui va être installée (`installing`), semver `X.Y.Z`.
+   * Après `installing`, la connexion se ferme ; l'app se reconnecte avec son token une fois
+   * l'assistant redémarré.
+   */
+  | {
+      type: "bridge.update_status";
+      requestId: Id;
+      state: BridgeUpdateState;
+      runningAgents?: number;
+      percent?: number;
+      version?: string;
+    }
   /**
    * État des sessions à l'instant de l'authentification, envoyé une seule fois, à la seule connexion
    * qui vient de recevoir `bridge.hello`, avant le rejeu des permissions en attente. Jamais émis à
@@ -801,15 +864,37 @@ export type BridgeEvent =
 
 /** Commandes envoyées par l'app vers le bridge (non fiables côté bridge : toujours valider). */
 export type AppCommand =
-  | { type: "app.hello"; protocolVersion: number; token: string }
+  /**
+   * Premier message de l'app : présentation du token d'appairage.
+   *  - `protocolVersion` : **plus basse** version du protocole parlée par l'app (#155 ; sa seule
+   *    version jusqu'à v12). Un bridge v12, qui compare strictement, accepte donc un site v13 qui
+   *    envoie `12`.
+   *  - `maxProtocolVersion` : plus haute version parlée par l'app ; absent = `protocolVersion`.
+   *    Entier, ≥ `protocolVersion` (sinon `invalid_message`).
+   */
+  | { type: "app.hello"; protocolVersion: number; maxProtocolVersion?: number; token: string }
   /**
    * Premier message possible à la place de `app.hello` : échange du code d'appairage court contre
    * le token. `code` (valeur NON fiable) : forme canonique `PAIRING_CODE_PATTERN` exigée (sinon
    * `invalid_message`). Code valable 10 min, à usage unique, essais limités côté
    * bridge (`too_many_attempts`). Succès : `bridge.hello`, `bridge.paired`, puis la suite de la
-   * séquence. Après authentification : `error`.
+   * séquence. Après authentification : `error`. `protocolVersion` / `maxProtocolVersion` : même
+   * plage que pour `app.hello` (#155) ; un refus `protocol_mismatch` ne consomme jamais le code et
+   * n'ouvre jamais de session de maintenance.
    */
-  | { type: "app.pair"; protocolVersion: number; code: string }
+  | { type: "app.pair"; protocolVersion: number; maxProtocolVersion?: number; code: string }
+  /**
+   * Demande de mise à jour de l'assistant (#155) ; seulement si la version négociée est ≥ 13, ou en
+   * session de maintenance. Ne porte ni source ni version : le bridge (la coque de bureau) choisit
+   * son flux de mise à jour signé. Réponses `bridge.update_status` (même `requestId`) :
+   *  - `unsupported` : bridge en ligne de commande ou sans programme de mise à jour ;
+   *  - `busy` (`runningAgents`) : des agents travaillent et `force` est absent ; rien n'est fait.
+   *    L'app demande confirmation puis renvoie la commande avec `force: true` (les agents seront
+   *    interrompus). La règle est réappliquée juste avant l'installation ;
+   *  - sinon `checking`, puis `up_to_date`, ou `downloading`… puis `installing` (redémarrage), ou
+   *    `failed`. Une seule mise à jour à la fois : une seconde demande reçoit l'état courant.
+   */
+  | { type: "bridge.update"; requestId: Id; force?: boolean }
   /**
    * Confie une tâche à un agent. Réponse : `task.started` puis un flux d'événements terminé par
    * `task.completed` / `task.failed`, ou bien `task.rejected`. Une seule tâche par agent, pas de
@@ -1032,6 +1117,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "browser.stop": true,
   "browser.takeover": true,
   "browser.resume": true,
+  "bridge.update": true,
 };
 export const APP_COMMAND_TYPES = Object.keys(APP_COMMAND_TYPE_RECORD) as readonly AppCommandType[];
 
@@ -1041,6 +1127,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "bridge.paired": true,
   "bridge.rejected": true,
   "bridge.heartbeat": true,
+  "bridge.update_status": true,
   "bridge.snapshot": true,
   "agent.status": true,
   "agent.tool_use": true,

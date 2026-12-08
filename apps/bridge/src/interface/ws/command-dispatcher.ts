@@ -1,4 +1,5 @@
 import type { ClaudeSignInStatus } from "@open-space/shared/contracts";
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import {
   MAX_BROWSER_WATCHES_PER_CONNECTION,
@@ -17,6 +18,8 @@ import type { ListProjects } from "../../application/list-projects";
 import type { RespondToPermission } from "../../application/respond-to-permission";
 import type { StopBrowser } from "../../application/stop-browser";
 import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-browser";
+import { supportsBridgeUpdate } from "../../domain/update/update-policy";
+import type { UpdateBridge } from "../../application/update-bridge";
 import type { BrowserAction, ParseResult } from "./command-parser";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
@@ -39,6 +42,8 @@ export interface CommandDispatcherDeps {
   /** Livrables (#124) : lecture par morceaux et « Voir dans le dossier ». */
   readDeliverable: Pick<ReadDeliverable, "execute">;
   revealDeliverable: Pick<RevealDeliverable, "execute">;
+  /** Mise à jour de l'assistant (#155). */
+  updateBridge: Pick<UpdateBridge, "execute">;
 }
 
 /** Ce que l'on sait de la connexion qui envoie la commande. */
@@ -52,6 +57,11 @@ export interface ConnectionContext {
    * (contre-pression de `deliverable.read`) ; absent : immédiat.
    */
   drained?: () => Promise<void>;
+  /**
+   * Version du protocole négociée pour cette connexion : une commande introduite après elle est
+   * refusée comme inconnue. Absente : la dernière version.
+   */
+  protocolVersion?: number;
 }
 
 /**
@@ -79,6 +89,21 @@ export class CommandDispatcher {
       case "hello":
       case "pair":
         reply({ type: "error", message: "déjà authentifié" });
+        return;
+      case "update":
+        if (!supportsBridgeUpdate(context.protocolVersion ?? PROTOCOL_VERSION)) {
+          // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+          reply({
+            type: "error",
+            message: "type de commande inconnu",
+            requestId: command.requestId,
+          });
+          return;
+        }
+        // Asynchrone (téléchargement) ; les états ne vont qu'à l'émetteur. Ne rejette jamais.
+        void this.deps.updateBridge.execute(command.force, (status) =>
+          reply({ type: "bridge.update_status", requestId: command.requestId, ...status }),
+        );
         return;
       case "listProjects": {
         // Instantané adressé à l'émetteur seul : uniquement des noms.

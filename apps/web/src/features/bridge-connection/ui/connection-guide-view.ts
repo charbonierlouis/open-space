@@ -1,6 +1,6 @@
 import { PAIRING_CODE_LENGTH } from "@open-space/shared/domain";
 import { parsePairingInput } from "../domain/pairing";
-import type { BridgeState } from "../domain/connection-state";
+import { isRestarting, type BridgeState } from "../domain/connection-state";
 
 /**
  * Commande qui lance l'assistant (le programme local qui fait travailler les agents). Le paquet
@@ -55,11 +55,17 @@ export function connectionStatus(
     case "connected":
       return { text: "Relié", tone: "ok" };
     case "connecting":
-      return { text: "Connexion en cours…", tone: "pending" };
+      return isRestarting(state)
+        ? { text: "Redémarrage de l'assistant…", tone: "pending" }
+        : { text: "Connexion en cours…", tone: "pending" };
     case "disconnected":
-      return { text: disconnectedText(state), tone: "problem" };
+      return isRestarting(state)
+        ? { text: "Redémarrage de l'assistant…", tone: "pending" }
+        : { text: disconnectedText(state), tone: "problem" };
     case "rejected":
       return { text: rejectionText(state), tone: "problem" };
+    case "update_required":
+      return { text: "Une mise à jour de l'assistant est nécessaire.", tone: "problem" };
     case "idle":
       return context.hasToken
         ? { text: "Non relié : cliquez sur « Relier ».", tone: "neutral" }
@@ -106,7 +112,10 @@ function rejectionText(state: BridgeState): string {
     case "too_many_attempts":
       return "Trop d'essais : attendez le nouveau code affiché par l'assistant, puis recopiez-le.";
     case "protocol_mismatch":
-      return "Versions différentes : mettez à jour l'assistant et l'application.";
+      // Le site est trop ancien (onglet resté ouvert) ; sans côté connu, on propose les deux.
+      return state.outdated === "app"
+        ? "Cette page n'est plus à jour : rechargez-la."
+        : "Une mise à jour est nécessaire : rechargez la page, puis mettez à jour l'assistant si le problème persiste.";
     default:
       return "Connexion refusée par l'assistant : relancez-le (étape 1), puis réessayez.";
   }
@@ -140,6 +149,7 @@ export function guideSteps(state: BridgeState): [StepStatus, StepStatus, StepSta
       return state.rejection === "protocol_mismatch"
         ? ["current", "upcoming", "upcoming"]
         : ["done", "current", "upcoming"];
+    case "update_required":
     case "idle":
     case "disconnected":
       return ["current", "upcoming", "upcoming"];
@@ -155,7 +165,12 @@ export const OPEN_ADVANCED_SETTINGS_LABEL = "Ouvrir les réglages avancés";
  * de boucle : « Relier » pour réessayer.
  */
 export function guideFooterAction(state: BridgeState): keyof typeof GUIDE_FOOTER_ACTIONS {
-  return state.status === "idle" || state.status === "rejected" ? "connect" : "disconnect";
+  // Refus définitif (ou assistant à mettre à jour, connexion fermée) : « Relier » pour réessayer.
+  const settled =
+    state.status === "idle" ||
+    state.status === "rejected" ||
+    (state.status === "update_required" && !state.maintenance);
+  return settled ? "connect" : "disconnect";
 }
 
 /** Libellé du bouton d'arrêt : « Arrêter d'essayer » pendant les tentatives, « Déconnecter » une fois relié. */

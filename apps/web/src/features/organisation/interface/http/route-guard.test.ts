@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ISOLATION_MATRIX } from "./testing/isolation-matrix";
-import { auditApiRoutes, routeLabel, type RouteSource } from "./testing/route-audit";
+import { PUBLIC_ROUTES, auditApiRoutes, routeLabel, type RouteSource } from "./testing/route-audit";
 
 // Garde-fou automatique (#123) : TOUTES les routes de `src/app/api` passent par un handler protégé
 // (`handle()` : garde d'accès, identité, limitation, entreprise) ET figurent dans la matrice
@@ -59,7 +59,69 @@ describe("garde-fou des routes : le dépôt actuel", () => {
         ...source.matchAll(/export\s+(?:async\s+function|const)\s+(GET|POST|PATCH|PUT|DELETE)\b/g),
       ].map((match) => `${match[1]} ${routeLabel(file)}`),
     );
-    expect(ISOLATION_MATRIX.map((entry) => entry.route).sort()).toEqual([...labels].sort());
+    const protectedLabels = labels.filter((label) => !(label in PUBLIC_ROUTES));
+    expect(ISOLATION_MATRIX.map((entry) => entry.route).sort()).toEqual(
+      [...protectedLabels].sort(),
+    );
+  });
+
+  it("les routes publiques déclarées existent bien (aucune exception périmée)", () => {
+    const labels = realRoutes().flatMap(({ file, source }) =>
+      [
+        ...source.matchAll(/export\s+(?:async\s+function|const)\s+(GET|POST|PATCH|PUT|DELETE)\b/g),
+      ].map((match) => `${match[1]} ${routeLabel(file)}`),
+    );
+    expect(Object.keys(PUBLIC_ROUTES).filter((route) => !labels.includes(route))).toEqual([]);
+  });
+});
+
+describe("garde-fou des routes : routes publiques déclarées (#155)", () => {
+  const PUBLIC = `
+import { siteVersionResponse } from "@/features/site-version/interface/http/compose-version";
+
+export async function GET() {
+  return siteVersionResponse();
+}
+`;
+
+  it("accepte GET /api/version qui ne fait que renvoyer l'identifiant du déploiement", () => {
+    expect(audit([{ file: "version/route.ts", source: PUBLIC }])).toEqual([]);
+  });
+
+  it("refuse une route publique qui fait autre chose que la réponse déclarée", () => {
+    const source = `export async function GET() { return Response.json({ secret: 1 }); }`;
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([
+      expect.stringMatching(/GET \/api\/version.*handler protégé/),
+    ]);
+  });
+
+  it("accepte `await connection();` avant la réponse", () => {
+    const source = PUBLIC.replace("{\n", "{\n  await connection();\n");
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([]);
+  });
+
+  it("refuse un autre return avant la réponse déclarée", () => {
+    const source = PUBLIC.replace(
+      "{\n",
+      "{\n  if (Math.random()) return Response.json({ secret: 1 });\n",
+    );
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([
+      expect.stringMatching(/GET \/api\/version.*handler protégé/),
+    ]);
+  });
+
+  it("refuse du code en plus dans le corps", () => {
+    const source = PUBLIC.replace("return", "console.log(process.env);\n  return");
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([
+      expect.stringMatching(/GET \/api\/version.*handler protégé/),
+    ]);
+  });
+
+  it("refuse une autre méthode sur la route publique", () => {
+    const source = `${PUBLIC}\nexport async function POST() { return Response.json({}); }`;
+    expect(audit([{ file: "version/route.ts", source }])).toEqual([
+      expect.stringMatching(/POST \/api\/version.*handler protégé/),
+    ]);
   });
 });
 

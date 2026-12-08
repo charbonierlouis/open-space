@@ -4,7 +4,7 @@ import { useEffect, useState, type MouseEventHandler, type Ref } from "react";
 import { WatchClaudeSignIn } from "../application/watch-claude-sign-in";
 import type { BridgeChannel } from "../application/bridge-channel";
 import type { ClaudeSignIn } from "../domain/claude-sign-in";
-import type { BridgeState, BridgeStatus } from "../domain/connection-state";
+import { isRestarting, type BridgeState, type BridgeStatus } from "../domain/connection-state";
 import { BrowserScheduler } from "../infrastructure/browser-scheduler";
 import { trackAnnouncement, type TrackedAnnouncement } from "./connection-announcement";
 import { connectionPill, type PillTone } from "./connection-pill-view";
@@ -88,7 +88,7 @@ export function ConnectionPill({
 }) {
   const { state, channel } = useSharedBridgeConnection();
   const claude = useClaudeSignIn(channel, state.status);
-  const pill = connectionPill(state.status, claude);
+  const pill = connectionPill(state.status, claude, isRestarting(state));
   return (
     <>
       {announce && <ConnectionAnnouncer />}

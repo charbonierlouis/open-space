@@ -30,6 +30,8 @@ describe("réglages avancés de la connexion", () => {
   });
 });
 
+const APP_RANGE = { min: 12, max: 13 };
+
 describe("diagnostic de la liaison", () => {
   const base = INITIAL_BRIDGE_STATE;
 
@@ -37,7 +39,7 @@ describe("diagnostic de la liaison", () => {
     const lines = diagnosticLines(
       { ...base, status: "connected", bridgeVersion: "1.2.3", lastHeartbeat: 7_000 },
       10_000,
-      1,
+      APP_RANGE,
     );
     expect(lines).toEqual(["Version de l'assistant : 1.2.3", "Dernier signe de vie : il y a 3 s"]);
   });
@@ -46,18 +48,67 @@ describe("diagnostic de la liaison", () => {
     const lines = diagnosticLines(
       { ...base, status: "rejected", rejection: "protocol_mismatch", bridgeProtocolVersion: 2 },
       0,
-      5,
+      { min: 5, max: 6 },
     );
-    expect(lines).toEqual(["Versions du protocole : assistant 2, application 5"]);
+    expect(lines).toEqual(["Versions du protocole : assistant 2, application 5 à 6"]);
+  });
+
+  it("refus enrichi : la plage de l'assistant et le côté à mettre à jour", () => {
+    const lines = diagnosticLines(
+      {
+        ...base,
+        status: "update_required",
+        rejection: "protocol_mismatch",
+        bridgeProtocolVersion: 11,
+        bridgeMinProtocolVersion: 10,
+        outdated: "bridge",
+      },
+      0,
+      APP_RANGE,
+    );
+    expect(lines).toEqual([
+      "Versions du protocole : assistant 10 à 11, application 12 à 13",
+      "À mettre à jour : l'assistant",
+    ]);
+  });
+
+  it("site trop ancien : le côté à mettre à jour est l'application", () => {
+    const lines = diagnosticLines(
+      {
+        ...base,
+        status: "rejected",
+        rejection: "protocol_mismatch",
+        bridgeProtocolVersion: 20,
+        outdated: "app",
+      },
+      0,
+      APP_RANGE,
+    );
+    expect(lines).toContain("À mettre à jour : cette page (rechargez-la)");
+  });
+
+  it("relié : version du protocole utilisée et mode de lancement", () => {
+    const lines = diagnosticLines(
+      { ...base, status: "connected", negotiatedProtocolVersion: 12, launchMode: "desktop" },
+      0,
+      APP_RANGE,
+    );
+    expect(lines).toEqual([
+      "Version du protocole utilisée : 12",
+      "Mode de lancement : application de bureau",
+    ]);
+    expect(
+      diagnosticLines({ ...base, status: "connected", launchMode: "cli" }, 0, APP_RANGE),
+    ).toEqual(["Mode de lancement : ligne de commande"]);
   });
 
   it("rien à diagnostiquer au repos", () => {
-    expect(diagnosticLines(base, 0, 1)).toEqual([]);
+    expect(diagnosticLines(base, 0, APP_RANGE)).toEqual([]);
   });
 
   it("âge du signe de vie : à l'instant, secondes, minutes", () => {
     const at = (ms: number) =>
-      diagnosticLines({ ...base, status: "connected", lastHeartbeat: 0 }, ms, 1)[0];
+      diagnosticLines({ ...base, status: "connected", lastHeartbeat: 0 }, ms, APP_RANGE)[0];
     expect(at(400)).toBe("Dernier signe de vie : à l'instant");
     expect(at(59_000)).toBe("Dernier signe de vie : il y a 59 s");
     expect(at(120_000)).toBe("Dernier signe de vie : il y a 2 min");
@@ -67,7 +118,7 @@ describe("diagnostic de la liaison", () => {
     const lines = diagnosticLines(
       { ...base, status: "connected", bridgeVersion: "1", lastHeartbeat: 0 },
       5_000,
-      1,
+      APP_RANGE,
     );
     for (const line of lines) expect(line).not.toMatch(/heartbeat|battement/i);
   });

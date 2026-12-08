@@ -5,6 +5,8 @@ import { DisconnectFromBridge } from "../application/disconnect-from-bridge";
 import { ForgetToken } from "../application/forget-token";
 import { ObserveBridgeConnection } from "../application/observe-bridge-connection";
 import { LoadPairing } from "../application/load-pairing";
+import { RequestBridgeUpdate } from "../application/request-bridge-update";
+import { effectiveMinBridgeVersionFromEnv } from "../infrastructure/min-bridge-version";
 import { EnvBridgeEndpoint } from "../infrastructure/bridge-endpoint";
 import { BrowserScheduler } from "../infrastructure/browser-scheduler";
 import { BrowserWebSocketTransport } from "../infrastructure/browser-websocket-transport";
@@ -24,6 +26,7 @@ export function composeBridgeConnection() {
     scheduler: new BrowserScheduler(),
     clock: new SystemClock(),
     random: new MathRandom(),
+    minBridgeVersion: effectiveMinBridgeVersionFromEnv(),
   });
   return {
     channel: connection.channel,
@@ -34,5 +37,6 @@ export function composeBridgeConnection() {
     changeBridgePort: new ChangeBridgePort(connection, store, endpoint),
     disconnectFromBridge: new DisconnectFromBridge(connection),
     forgetToken: new ForgetToken(connection, store),
+    requestBridgeUpdate: new RequestBridgeUpdate(connection, () => crypto.randomUUID()),
   };
 }

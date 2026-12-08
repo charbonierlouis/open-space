@@ -2,6 +2,7 @@ import type {
   BridgeHostMessage,
   ShellToHostMessage,
 } from "../application/ports/bridge-host-message";
+import type { AppUpdatePreparation } from "../application/ports/app-updater";
 import type { BridgeLaunchConfig, BridgeProcess } from "../application/ports/bridge-process";
 import type { ConsentAnswer } from "../application/ports/consent-presenter";
 import type { Logger } from "../application/ports/logger";
@@ -103,6 +104,14 @@ export class ElectronBridgeProcess implements BridgeProcess {
 
   answerConsent(requestId: number, decision: ConsentAnswer): void {
     this.child?.postMessage({ type: "consent-response", requestId, decision });
+  }
+
+  reportUpdateProgress(requestId: number, percent: number): void {
+    this.child?.postMessage({ type: "update-progress", requestId, percent });
+  }
+
+  reportUpdatePrepared(requestId: number, result: AppUpdatePreparation): void {
+    this.child?.postMessage({ type: "update-prepared", requestId, result });
   }
 
   kill(): void {

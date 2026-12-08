@@ -339,3 +339,47 @@ describe("runBridgeHost : session Claude (#157)", () => {
     expect(intervals[0]!.cancelled).toBe(true);
   });
 });
+
+describe("runBridgeHost : mise à jour de l'application (#155)", () => {
+  it("lance le bridge en mode « desktop » avec un programme de mise à jour", async () => {
+    const { done, options } = setup();
+    await done;
+    expect(options()?.launchMode).toBe("desktop");
+    expect(options()?.updater).toBeDefined();
+  });
+
+  it("le programme de mise à jour passe par la coque : update-prepare, progression, résultat", async () => {
+    const { channel, done, options } = setup();
+    await done;
+    const seen: number[] = [];
+    const result = options()!.updater!.prepare((percent) => seen.push(percent));
+    const request = channel.sent.find((m) => m.type === "update-prepare");
+    expect(request).toEqual({ type: "update-prepare", requestId: expect.any(Number) });
+    const requestId = (request as { requestId: number }).requestId;
+    channel.receive({ type: "update-progress", requestId, percent: 42 });
+    channel.receive({
+      type: "update-prepared",
+      requestId,
+      result: { kind: "ready", version: "2.0.0" },
+    });
+    expect(await result).toEqual({ kind: "ready", version: "2.0.0" });
+    expect(seen).toEqual([42]);
+  });
+
+  it("install demande l'installation à la coque", async () => {
+    const { channel, done, options } = setup();
+    await done;
+    await options()!.updater!.install();
+    expect(channel.sent).toContainEqual({ type: "update-install" });
+  });
+
+  it("ignore une progression ou un résultat invalide de la coque", async () => {
+    const { channel, done, options } = setup();
+    await done;
+    const result = options()!.updater!.prepare(() => {});
+    channel.receive({ type: "update-prepared", requestId: 0, result: { kind: "ready" } });
+    channel.receive({ type: "update-progress", requestId: 0, percent: 500 });
+    channel.receive({ type: "update-prepared", requestId: 0, result: { kind: "up_to_date" } });
+    expect(await result).toEqual({ kind: "up_to_date" });
+  });
+});

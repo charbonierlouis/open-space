@@ -1,5 +1,8 @@
-import type { RejectionReason } from "@open-space/shared/domain";
-import { decideHandshake, type HandshakeAttempt } from "../domain/connection/handshake";
+import {
+  decideHandshake,
+  type HandshakeAttempt,
+  type HandshakeDecision,
+} from "../domain/connection/handshake";
 import type { PairingCodeVerdict, PairingDesk } from "../domain/connection/pairing-desk";
 import type { Clock } from "./ports/clock";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
@@ -11,13 +14,16 @@ import type { RotatePairingCode } from "./rotate-pairing-code";
 /** Premier message d'une connexion non authentifiée, tel que l'interface le comprend. */
 export type AuthenticationAttempt =
   | { kind: "other" }
-  | { kind: "hello"; protocolVersion: number; token: string }
-  | { kind: "pair"; protocolVersion: number; code: string };
+  | { kind: "hello"; protocolVersion: number; maxProtocolVersion?: number; token: string }
+  | { kind: "pair"; protocolVersion: number; maxProtocolVersion?: number; code: string };
 
 /** Connexion à authentifier : reçoit l'instantané puis les demandes en attente une fois acceptée. */
 export interface ConnectionToAuthenticate extends DomainEventPublisher {
-  /** Appelée à la réussite (envoie `bridge.hello`), avant l'instantané et la réémission des demandes. */
-  accept(): void;
+  /**
+   * Appelée à la réussite (envoie `bridge.hello`), avant l'instantané et la réémission des demandes.
+   * `protocolVersion` : version négociée, qui règle les messages de toute la session.
+   */
+  accept(protocolVersion: number): void;
   /** Livre le token à cette connexion seulement (`bridge.paired`), après `accept`, pour `app.pair`. */
   deliverToken(token: string): void;
 }
@@ -43,25 +49,25 @@ export class AuthenticateConnection {
     private readonly pairing: PairingGate,
   ) {}
 
-  /** Renvoie le refus à appliquer, ou `null` si la connexion est authentifiée. */
+  /** Renvoie la décision : acceptée (déjà appliquée à la connexion) ou refus à appliquer. */
   execute(
     attempt: AuthenticationAttempt,
     expectedToken: string,
     connection: ConnectionToAuthenticate,
-  ): RejectionReason | null {
+  ): HandshakeDecision {
     const redeemed: { verdict?: PairingCodeVerdict } = {};
-    const refusal = decideHandshake(
+    const decision = decideHandshake(
       this.toHandshake(attempt, expectedToken, (verdict) => (redeemed.verdict = verdict)),
     );
     // Le guichet a compté un essai : renouvelle le code ou annonce le verrouillage.
     if (redeemed.verdict) this.pairing.rotation.afterAttempt(redeemed.verdict);
-    if (refusal) return refusal;
-    connection.accept();
+    if (decision.kind !== "accepted") return decision;
+    connection.accept(decision.protocolVersion);
     // Ordre du protocole : bridge.hello, bridge.paired (app.pair), bridge.snapshot, permissions en attente.
     if (attempt.kind === "pair") connection.deliverToken(expectedToken);
     this.snapshot.execute(connection);
     this.replay.execute(connection);
-    return null;
+    return decision;
   }
 
   private toHandshake(
@@ -74,12 +80,14 @@ export class AuthenticateConnection {
         return {
           kind: "hello",
           protocolVersion: attempt.protocolVersion,
+          ...maxOf(attempt),
           tokenMatches: () => this.secrets.matches(expectedToken, attempt.token),
         };
       case "pair":
         return {
           kind: "pair",
           protocolVersion: attempt.protocolVersion,
+          ...maxOf(attempt),
           redeemCode: () => {
             const verdict = this.pairing.desk.redeem(
               (expected) => this.secrets.matches(expected, attempt.code),
@@ -93,4 +101,10 @@ export class AuthenticateConnection {
         return { kind: "other" };
     }
   }
+}
+
+function maxOf(attempt: { maxProtocolVersion?: number }): { maxProtocolVersion?: number } {
+  return attempt.maxProtocolVersion === undefined
+    ? {}
+    : { maxProtocolVersion: attempt.maxProtocolVersion };
 }

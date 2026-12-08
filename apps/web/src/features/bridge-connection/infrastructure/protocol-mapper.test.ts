@@ -1,5 +1,6 @@
 import {
   BRIDGE_CLOSE_CODES,
+  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   type BridgeEvent,
 } from "@open-space/shared/contracts";
@@ -9,20 +10,22 @@ import { MAX_TOKEN_BYTES } from "../domain/pairing";
 import { toAppCommand, toConnectionSignal } from "./protocol-mapper";
 
 describe("toAppCommand", () => {
-  it("traduit Authenticate en app.hello avec la version du protocole", () => {
+  it("traduit Authenticate en app.hello avec la plage [min, max] du protocole (#155)", () => {
     expect(toAppCommand({ type: "Authenticate", token: "tok" })).toEqual({
       type: "app.hello",
-      protocolVersion: PROTOCOL_VERSION,
+      protocolVersion: MIN_PROTOCOL_VERSION,
+      maxProtocolVersion: PROTOCOL_VERSION,
       token: "tok",
     });
   });
 });
 
 describe("toAppCommand (Pair)", () => {
-  it("traduit Pair en app.pair avec la version du protocole", () => {
+  it("traduit Pair en app.pair avec la plage [min, max] du protocole (#155)", () => {
     expect(toAppCommand({ type: "Pair", code: "K7M4QX" })).toEqual({
       type: "app.pair",
-      protocolVersion: PROTOCOL_VERSION,
+      protocolVersion: MIN_PROTOCOL_VERSION,
+      maxProtocolVersion: PROTOCOL_VERSION,
       code: "K7M4QX",
     });
   });
@@ -68,18 +71,123 @@ describe("toConnectionSignal", () => {
       type: "bridge.hello",
       protocolVersion: PROTOCOL_VERSION,
       bridgeVersion: "1.2.3",
+      launchMode: "desktop",
     };
     expect(toConnectionSignal(event)).toEqual({
       type: "hello",
       protocolVersion: PROTOCOL_VERSION,
       bridgeVersion: "1.2.3",
+      launchMode: "desktop",
+    });
+  });
+
+  it("bridge.hello sans launchMode (bridge ≤ v12) -> launchMode null", () => {
+    const event = {
+      type: "bridge.hello",
+      protocolVersion: 12,
+      bridgeVersion: "1.2.3",
+    } as unknown as BridgeEvent;
+    expect(toConnectionSignal(event)).toMatchObject({
+      type: "hello",
+      protocolVersion: 12,
+      launchMode: null,
+    });
+  });
+
+  it("bridge.hello au launchMode inconnu -> null", () => {
+    const event = {
+      type: "bridge.hello",
+      protocolVersion: 13,
+      bridgeVersion: "1.2.3",
+      launchMode: "autre",
+    } as unknown as BridgeEvent;
+    expect(toConnectionSignal(event)).toMatchObject({ launchMode: null });
+  });
+
+  it("bridge.rejected protocol_mismatch enrichi -> rejected avec plage, côté, mode et maintenance", () => {
+    expect(
+      toConnectionSignal({
+        type: "bridge.rejected",
+        reason: "protocol_mismatch",
+        protocolVersion: 11,
+        minProtocolVersion: 10,
+        outdated: "bridge",
+        launchMode: "cli",
+        maintenance: true,
+      }),
+    ).toEqual({
+      type: "rejected",
+      reason: "protocol_mismatch",
+      protocolVersion: 11,
+      minProtocolVersion: 10,
+      outdated: "bridge",
+      launchMode: "cli",
+      maintenance: true,
+    });
+  });
+
+  it("bridge.rejected protocol_mismatch d'un bridge v12 (champs absents) -> champs nuls", () => {
+    expect(
+      toConnectionSignal({
+        type: "bridge.rejected",
+        reason: "protocol_mismatch",
+        protocolVersion: 11,
+      }),
+    ).toEqual({
+      type: "rejected",
+      reason: "protocol_mismatch",
+      protocolVersion: 11,
+      minProtocolVersion: null,
+      outdated: null,
+      launchMode: null,
+      maintenance: false,
+    });
+  });
+
+  it.each([
+    [{ percent: 150 }, { percent: undefined }],
+    [{ percent: -1 }, { percent: undefined }],
+    [{ percent: 12.5 }, { percent: undefined }],
+    [{ percent: 100 }, { percent: 100 }],
+    [{ runningAgents: -2 }, { runningAgents: undefined }],
+    [{ runningAgents: 1.5 }, { runningAgents: undefined }],
+    [{ runningAgents: 0 }, { runningAgents: 0 }],
+    [{ version: "x".repeat(33) }, { version: undefined }],
+    [{ version: 12 }, { version: undefined }],
+    [{ version: "1.2.0" }, { version: "1.2.0" }],
+  ])("bridge.update_status borne les champs non fiables %j", (extra, expected) => {
+    expect(
+      toConnectionSignal({
+        type: "bridge.update_status",
+        requestId: "r1",
+        state: "downloading",
+        ...extra,
+      } as unknown as BridgeEvent),
+    ).toMatchObject(expected);
+  });
+
+  it("bridge.update_status -> update_status", () => {
+    expect(
+      toConnectionSignal({
+        type: "bridge.update_status",
+        requestId: "r1",
+        state: "busy",
+        runningAgents: 2,
+      }),
+    ).toEqual({
+      type: "update_status",
+      requestId: "r1",
+      state: "busy",
+      runningAgents: 2,
+      percent: undefined,
+      version: undefined,
     });
   });
 
   it("bridge.rejected -> rejected", () => {
     expect(
       toConnectionSignal({ type: "bridge.rejected", reason: "invalid_token", protocolVersion: 3 }),
-    ).toEqual({ type: "rejected", reason: "invalid_token", protocolVersion: 3 });
+    ).toMatchObject({ type: "rejected", reason: "invalid_token", protocolVersion: 3 });
   });
 
   it("bridge.heartbeat -> heartbeat", () => {

@@ -5,11 +5,13 @@ import {
   inertBrowserDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertUpdateDeps,
 } from "./testing/browser-deps";
 
 function setup(answer: Promise<ModelAvailability>) {
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
+    ...inertUpdateDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

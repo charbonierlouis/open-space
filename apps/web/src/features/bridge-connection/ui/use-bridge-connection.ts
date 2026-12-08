@@ -21,6 +21,10 @@ export interface UseBridgeConnection {
   changePort: (port: number) => void;
   /** Se déconnecte et oublie le token enregistré. */
   forget: () => void;
+  /** Demande la mise à jour de l'assistant (écran « mise à jour nécessaire »). */
+  requestUpdate: () => void;
+  /** Confirme la mise à jour malgré les agents au travail (ils seront interrompus). */
+  confirmUpdate: () => void;
   /** Canal neutre vers le bridge (stable) : les autres contextes y lisent et y déposent leurs messages. */
   channel: BridgeChannel;
 }
@@ -67,6 +71,14 @@ export function useBridgeConnection(): UseBridgeConnection {
     setPairing((p) => ({ ...p, token: "" }));
   }, [services]);
 
+  const requestUpdate = useCallback(() => {
+    services.requestBridgeUpdate.execute();
+  }, [services]);
+
+  const confirmUpdate = useCallback(() => {
+    services.requestBridgeUpdate.confirm();
+  }, [services]);
+
   // Lecture du stockage après l'hydratation, puis connexion automatique si un token existe.
   useEffect(() => {
     const saved = services.loadPairing.execute();
@@ -89,6 +101,8 @@ export function useBridgeConnection(): UseBridgeConnection {
     disconnect,
     changePort,
     forget,
+    requestUpdate,
+    confirmUpdate,
     channel: services.channel,
   };
 }

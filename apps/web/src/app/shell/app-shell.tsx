@@ -6,6 +6,7 @@ import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridg
 import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-pill";
 import { AdvancedConnectionSettings } from "@/features/bridge-connection/ui/advanced-connection-settings";
 import { ConnectionGuide } from "@/features/bridge-connection/ui/connection-guide";
+import { SiteVersionBanner } from "@/features/site-version/ui/site-version-banner";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
@@ -190,7 +191,7 @@ export function AppShell() {
   // L'embauche est faite : le message n'est écrit qu'une fois la fenêtre fermée (une fenêtre modale
   // couvre le reste de la page : un message écrit avant ne serait pas annoncé).
   const [arrived, updateArrived] = useReducer(toastAfterPanelChange, null as JoinedToast | null);
-  const { ready, pairing } = useSharedBridgeConnection();
+  const { ready, pairing, state: bridge } = useSharedBridgeConnection();
   // Première connexion : la fenêtre « Votre entreprise est prête » passe avant la proposition de lien.
   const { state: company } = useCompany();
   const welcomePending = company.status === "ready" && company.welcome !== null;
@@ -371,6 +372,9 @@ export function AppShell() {
 
   return (
     <>
+      <SiteVersionBanner
+        refusedByAssistant={bridge.rejection === "protocol_mismatch" && bridge.outdated === "app"}
+      />
       <OfficeFloor cameraCommands={commands} onCreateAt={createOfficeAt} />
       <ShellHeader
         pillRef={pillRef}

@@ -9,7 +9,12 @@ import { BridgeConnection } from "./bridge-connection";
 import type { ChannelSignal } from "./bridge-channel";
 
 const URL = "ws://bridge.test:4317";
-const HELLO = { type: "hello", protocolVersion: PROTOCOL_VERSION, bridgeVersion: "1.0.0" } as const;
+const HELLO = {
+  type: "hello",
+  protocolVersion: PROTOCOL_VERSION,
+  bridgeVersion: "1.0.0",
+  launchMode: "cli",
+} as const;
 const SNAPSHOT = { type: "bridge.snapshot", capacity: 3, running: [], finished: [] };
 
 describe("BridgeConnection.channel", () => {

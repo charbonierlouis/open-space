@@ -20,7 +20,12 @@ type ClaudeChecked = Extract<BridgeEvent, { type: "claude.checked" }>;
 
 export type ClaudeSignInContractTypeTests = [
   // Protocole v12 : un bridge v11 répondrait `error` à `claude.check` ; il est refusé proprement.
-  Expect<Equal<typeof PROTOCOL_VERSION, 12>>,
+  Expect<
+    Equal<
+      Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11>,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<Extract<AppCommandType, `claude.${string}`>, "claude.check">>,
   Expect<Equal<Extract<BridgeEventType, `claude.${string}`>, "claude.checked">>,
   // La demande ne porte rien ; la réponse dit seulement si Claude est connecté (jamais la méthode).

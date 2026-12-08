@@ -28,3 +28,8 @@ export const inertModelDeps: Pick<CommandDispatcherDeps, "checkModels"> = {
 export const inertClaudeSignInDeps: Pick<CommandDispatcherDeps, "checkClaudeSignIn"> = {
   checkClaudeSignIn: { execute: () => Promise.resolve("unknown") },
 };
+
+/** Mise à jour de l'assistant (#155) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertUpdateDeps: Pick<CommandDispatcherDeps, "updateBridge"> = {
+  updateBridge: { execute: () => Promise.resolve() },
+};

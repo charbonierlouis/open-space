@@ -107,11 +107,37 @@ describe("connectionStatus", () => {
     expect(s.tone).toBe("problem");
   });
 
-  it("versions différentes", () => {
+  it("refus de version sans côté connu : recharger la page ou mettre à jour l'assistant", () => {
     const s = connectionStatus(state({ status: "rejected", rejection: "protocol_mismatch" }), {
       hasToken: true,
     });
-    expect(s.text).toBe("Versions différentes : mettez à jour l'assistant et l'application.");
+    expect(s.text).toBe(
+      "Une mise à jour est nécessaire : rechargez la page, puis mettez à jour l'assistant si le problème persiste.",
+    );
+  });
+
+  it("site trop ancien : recharger la page", () => {
+    const s = connectionStatus(
+      state({ status: "rejected", rejection: "protocol_mismatch", outdated: "app" }),
+      { hasToken: true },
+    );
+    expect(s).toEqual({ text: "Cette page n'est plus à jour : rechargez-la.", tone: "problem" });
+  });
+
+  it("assistant trop ancien : une mise à jour de l'assistant est nécessaire", () => {
+    const s = connectionStatus(state({ status: "update_required" }), { hasToken: true });
+    expect(s).toEqual({
+      text: "Une mise à jour de l'assistant est nécessaire.",
+      tone: "problem",
+    });
+  });
+
+  it("redémarrage après mise à jour : message en cours", () => {
+    const s = connectionStatus(
+      state({ status: "disconnected", update: { phase: "installing", requestId: "r" } }),
+      { hasToken: true },
+    );
+    expect(s).toEqual({ text: "Redémarrage de l'assistant…", tone: "pending" });
   });
 
   it("refus sans raison connue : message générique, jamais le texte brut du protocole", () => {
@@ -237,6 +263,10 @@ describe("guideSteps", () => {
     ]);
   });
 
+  it("mise à jour requise : étape 1 courante", () => {
+    expect(steps({ status: "update_required" })).toEqual(["current", "upcoming", "upcoming"]);
+  });
+
   it("relié : les trois étapes sont faites", () => {
     expect(steps({ status: "connected" })).toEqual(["done", "done", "done"]);
   });
@@ -246,6 +276,10 @@ describe("pied du guide", () => {
   it("« Relier » à l'arrêt ou après un refus ; l'arrêt est proposé dans tout état avec une connexion", () => {
     expect(guideFooterAction(state({ status: "idle" }))).toBe("connect");
     expect(guideFooterAction(state({ status: "rejected" }))).toBe("connect");
+    expect(guideFooterAction(state({ status: "update_required" }))).toBe("connect");
+    expect(guideFooterAction(state({ status: "update_required", maintenance: true }))).toBe(
+      "disconnect",
+    );
     expect(guideFooterAction(state({ status: "connecting" }))).toBe("disconnect");
     expect(guideFooterAction(state({ status: "disconnected", attempt: 2 }))).toBe("disconnect");
     expect(guideFooterAction(state({ status: "connected" }))).toBe("disconnect");

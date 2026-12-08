@@ -304,7 +304,7 @@ describe("BridgeConnection", () => {
 
   describe("refus fatal sans fermeture par le bridge", () => {
     const fatal = (reason: "invalid_token" | "protocol_mismatch") =>
-      ({ type: "rejected", reason, protocolVersion: 1 }) as const;
+      ({ type: "rejected", reason, protocolVersion: 1, outdated: "app" }) as const;
 
     it.each(["invalid_token", "protocol_mismatch"] as const)(
       "bridge.rejected %s : rejected tout de suite, socket fermée, aucune minuterie, une seule connexion",

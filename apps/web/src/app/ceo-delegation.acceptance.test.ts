@@ -13,7 +13,12 @@ import { agentFixture, officeFixture, taskFixture } from "../testing/organisatio
 // Acceptation de la composition (#88) : la vraie connexion (`BridgeConnection`) sur un faux
 // transport, la vraie couche anti-corruption et les vrais cas d'usage, sans socket ni serveur.
 
-const HELLO = { type: "hello", protocolVersion: PROTOCOL_VERSION, bridgeVersion: "1.0.0" } as const;
+const HELLO = {
+  type: "hello",
+  protocolVersion: PROTOCOL_VERSION,
+  bridgeVersion: "1.0.0",
+  launchMode: "cli",
+} as const;
 
 function setup(autoAssign = false) {
   const transport = new FakeBridgeTransport();

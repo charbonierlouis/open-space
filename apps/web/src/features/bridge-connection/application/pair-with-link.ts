@@ -14,7 +14,10 @@ export type LinkOutcome =
   | "too_many_attempts"
   /** Aucune réponse de l'application (socket jamais ouvert). */
   | "bridge_unreachable"
+  /** Assistant trop ancien (aucune mise à jour possible sans token : l'application doit se mettre à jour). */
   | "protocol_mismatch"
+  /** Cette page est trop ancienne pour l'assistant : il faut la recharger. */
+  | "app_outdated"
   /** Liaison perdue après l'envoi du code : il n'est jamais renvoyé. */
   | "interrupted"
   /** Fragment absent ou invalide : rien n'a été envoyé. */
@@ -94,7 +97,9 @@ export class PairWithLink {
   private outcomeOf(state: BridgeState, startedAt: number): LinkOutcome | null {
     switch (state.status) {
       case "rejected":
-        return rejectionOutcome(state.rejection);
+        return rejectionOutcome(state);
+      case "update_required":
+        return "protocol_mismatch";
       case "disconnected":
         // Une perte après l'envoi du code est déjà « interrompue » (rejected) : ici, le socket ne
         // s'est jamais ouvert.
@@ -107,14 +112,14 @@ export class PairWithLink {
   }
 }
 
-function rejectionOutcome(rejection: BridgeState["rejection"]): LinkOutcome {
-  switch (rejection) {
+function rejectionOutcome(state: BridgeState): LinkOutcome {
+  switch (state.rejection) {
     case "invalid_code":
       return "expired_or_used";
     case "too_many_attempts":
       return "too_many_attempts";
     case "protocol_mismatch":
-      return "protocol_mismatch";
+      return state.outdated === "app" ? "app_outdated" : "protocol_mismatch";
     default:
       return "interrupted";
   }

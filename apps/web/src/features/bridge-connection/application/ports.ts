@@ -1,5 +1,6 @@
 import type { InboundBridgeMessage } from "../domain/bridge-message";
 import type { BridgeCommand } from "../domain/commands";
+import type { BridgeState } from "../domain/connection-state";
 import type { Pairing, SavedPairing } from "../domain/pairing";
 import type { ConnectionSignal } from "../domain/signals";
 
@@ -72,3 +73,13 @@ export interface LinkFragment {
   /** Renvoie le fragment (dièse compris) et l'efface aussitôt ; `""` aux appels suivants. */
   take(): string;
 }
+
+/** Ce dont la mise à jour de l'assistant a besoin de la connexion : son état et l'envoi de la demande. */
+export interface BridgeUpdatePort {
+  readonly state: BridgeState;
+  /** Envoie `bridge.update` ; `false` si la connexion ne le permet pas. */
+  requestUpdate(requestId: string, force: boolean): boolean;
+}
+
+/** Génère l'identifiant d'une demande de mise à jour. */
+export type NewRequestId = () => string;

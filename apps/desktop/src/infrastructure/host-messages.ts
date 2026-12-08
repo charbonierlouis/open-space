@@ -64,6 +64,15 @@ const answerSchema = z.union([
   z.strictObject({ approved: z.literal(true), credential: credentialSchema.optional() }),
 ]);
 
+/** Version publiée : semver strict `X.Y.Z` (même règle que le bridge). */
+const STRICT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+const updatePreparationSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("up_to_date") }),
+  z.strictObject({ kind: z.literal("ready"), version: z.string().regex(STRICT_VERSION) }),
+  z.strictObject({ kind: z.literal("failed") }),
+]);
+
 const hostMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("listening"),
@@ -104,6 +113,8 @@ const hostMessageSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("consent-request"), requestId, prompt: promptSchema }),
   z.strictObject({ type: z.literal("consent-cancel"), requestId }),
+  z.strictObject({ type: z.literal("update-prepare"), requestId }),
+  z.strictObject({ type: z.literal("update-install") }),
 ]);
 
 const shellToHostSchema = z.discriminatedUnion("type", [
@@ -111,6 +122,16 @@ const shellToHostSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("issue-link-code"), requestId: z.number().int().min(0) }),
   z.strictObject({ type: z.literal("check-claude-sign-in") }),
   z.strictObject({ type: z.literal("consent-response"), requestId, decision: answerSchema }),
+  z.strictObject({
+    type: z.literal("update-progress"),
+    requestId,
+    percent: z.number().int().min(0).max(100),
+  }),
+  z.strictObject({
+    type: z.literal("update-prepared"),
+    requestId,
+    result: updatePreparationSchema,
+  }),
 ]);
 
 /** Message valide de l'hôte, ou `null`. */

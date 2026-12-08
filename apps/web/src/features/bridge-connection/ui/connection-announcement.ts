@@ -1,4 +1,4 @@
-import type { BridgeState, BridgeStatus } from "../domain/connection-state";
+import { isRestarting, type BridgeState, type BridgeStatus } from "../domain/connection-state";
 
 function rejectionAnnouncement(state: BridgeState): string {
   switch (state.rejection) {
@@ -10,7 +10,7 @@ function rejectionAnnouncement(state: BridgeState): string {
     case "too_many_attempts":
       return "Trop d'essais";
     case "protocol_mismatch":
-      return "Versions différentes";
+      return "Cette page n'est plus à jour";
     default:
       return "Connexion refusée par l'assistant";
   }
@@ -27,8 +27,11 @@ export function connectionAnnouncement(previous: BridgeStatus, state: BridgeStat
     case "connected":
       return "Ordinateur relié";
     case "disconnected":
+      return isRestarting(state) ? "Redémarrage de l'assistant…" : "Ordinateur non relié";
     case "idle":
       return "Ordinateur non relié";
+    case "update_required":
+      return "Mise à jour de l'assistant nécessaire";
     case "rejected":
       return rejectionAnnouncement(state);
     case "connecting":
