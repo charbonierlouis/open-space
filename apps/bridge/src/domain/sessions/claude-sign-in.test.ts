@@ -20,6 +20,23 @@ describe("signInOf (#157)", () => {
     expect(signInOf({ apiProvider: "gateway" })).toBe("external");
   });
 
+  it("abonnement sans tokenSource : le compte porte un e-mail, une organisation ou un abonnement (#167)", () => {
+    expect(signInOf({ hasEmail: true, apiProvider: "firstParty" })).toBe("subscription");
+    expect(signInOf({ hasOrganization: true, apiProvider: "firstParty" })).toBe("subscription");
+    expect(signInOf({ subscriptionType: "Claude Max", apiProvider: "firstParty" })).toBe(
+      "subscription",
+    );
+  });
+
+  it("le type « Claude API » renvoyé sans identifiant ne vaut pas connexion (#167)", () => {
+    expect(signInOf({ subscriptionType: "Claude API", apiProvider: "firstParty" })).toBe(
+      "signed_out",
+    );
+    expect(signInOf({ subscriptionType: "", hasEmail: false, hasOrganization: false })).toBe(
+      "signed_out",
+    );
+  });
+
   it("aucun identifiant chez Anthropic : non connecté", () => {
     expect(signInOf({ apiProvider: "firstParty" })).toBe("signed_out");
     expect(signInOf({})).toBe("signed_out");

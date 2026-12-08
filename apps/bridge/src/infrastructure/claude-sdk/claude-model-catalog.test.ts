@@ -130,7 +130,14 @@ describe("ClaudeModelCatalog.readAccount (#157)", () => {
       },
     });
     const account = await new ClaudeModelCatalog(f.startupFn).readAccount();
-    expect(account).toEqual({ tokenSource: "claude.ai", apiProvider: "firstParty" });
+    expect(account).toEqual({
+      tokenSource: "claude.ai",
+      apiProvider: "firstParty",
+      subscriptionType: "max",
+      hasEmail: true,
+      hasOrganization: false,
+    });
+    expect(JSON.stringify(account)).not.toContain("secret@example.com");
     expect(f.prompts()).toBe(0);
     expect(f.queryCloses()).toBe(1);
   });
