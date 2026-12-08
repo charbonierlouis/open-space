@@ -23,3 +23,8 @@ export const inertDeliverableDeps: Pick<
 export const inertModelDeps: Pick<CommandDispatcherDeps, "checkModels"> = {
   checkModels: { execute: () => Promise.resolve({ status: "unknown" }) },
 };
+
+/** `claude.check` (#163) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertClaudeSignInDeps: Pick<CommandDispatcherDeps, "checkClaudeSignIn"> = {
+  checkClaudeSignIn: { execute: () => Promise.resolve("unknown") },
+};

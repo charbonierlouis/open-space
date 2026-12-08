@@ -1,12 +1,14 @@
 import type { BridgeEvent, ModelAvailability } from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
 import { CommandDispatcher } from "./command-dispatcher";
-import { inertBrowserDeps, inertDeliverableDeps } from "./testing/browser-deps";
+import { inertBrowserDeps,
+  inertClaudeSignInDeps, inertDeliverableDeps } from "./testing/browser-deps";
 
 function setup(answer: Promise<ModelAvailability>) {
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
     ...inertBrowserDeps,
+    ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

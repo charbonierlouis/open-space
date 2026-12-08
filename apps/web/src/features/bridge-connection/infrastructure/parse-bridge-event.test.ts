@@ -48,3 +48,12 @@ describe("choix du modèle (#125)", () => {
     expect(parseBridgeEvent(JSON.stringify({ type: "models.check" }))).toBeNull();
   });
 });
+
+describe("connexion de Claude (#163)", () => {
+  it("accepte claude.checked et rejette claude.check (mauvais sens)", () => {
+    expect(
+      parseBridgeEvent(JSON.stringify({ type: "claude.checked", signIn: "signed_out" })),
+    ).toMatchObject({ type: "claude.checked" });
+    expect(parseBridgeEvent(JSON.stringify({ type: "claude.check" }))).toBeNull();
+  });
+});

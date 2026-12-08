@@ -1,0 +1,84 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { ManualScheduler } from "@/testing/manual-scheduler";
+import type { BridgeChannel, ChannelSignal } from "./bridge-channel";
+import type { ClaudeSignIn } from "../domain/claude-sign-in";
+import { CLAUDE_RECHECK_MS, WatchClaudeSignIn } from "./watch-claude-sign-in";
+
+class FakeChannel implements BridgeChannel {
+  readonly posted: string[] = [];
+  open = true;
+  private readonly listeners = new Set<(signal: ChannelSignal) => void>();
+  subscribe(listener: (signal: ChannelSignal) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  post(message: { type: string }): boolean {
+    if (!this.open) return false;
+    this.posted.push(message.type);
+    return true;
+  }
+  receive(message: { type: string; [k: string]: unknown }, replayed = false): void {
+    for (const l of this.listeners) l({ type: "message", message, ...(replayed && { replayed }) });
+  }
+  unlink(): void {
+    for (const l of this.listeners) l({ type: "unlinked" });
+  }
+  get subscribers(): number {
+    return this.listeners.size;
+  }
+}
+
+describe("WatchClaudeSignIn (#163)", () => {
+  let channel: FakeChannel;
+  let scheduler: ManualScheduler;
+  let seen: ClaudeSignIn[];
+  let stop: () => void;
+
+  beforeEach(() => {
+    channel = new FakeChannel();
+    scheduler = new ManualScheduler();
+    seen = [];
+    stop = new WatchClaudeSignIn(channel, scheduler).start((s) => seen.push(s));
+  });
+
+  it("demande l'état à la liaison", () => {
+    expect(channel.posted).toEqual(["claude.check"]);
+  });
+
+  it("non connecté : signalé, puis redemandé toutes les 60 s jusqu'à la reconnexion", () => {
+    channel.receive({ type: "claude.checked", signIn: "signed_out" });
+    expect(seen).toEqual(["signed_out"]);
+    scheduler.advance(CLAUDE_RECHECK_MS);
+    expect(channel.posted).toEqual(["claude.check", "claude.check"]);
+    channel.receive({ type: "claude.checked", signIn: "signed_in" });
+    expect(seen).toEqual(["signed_out", "signed_in"]);
+    scheduler.advance(CLAUDE_RECHECK_MS * 3);
+    expect(channel.posted).toHaveLength(2);
+  });
+
+  it("connecté ou inconnu : aucune nouvelle demande", () => {
+    channel.receive({ type: "claude.checked", signIn: "signed_in" });
+    expect(scheduler.pendingDelays).toEqual([]);
+  });
+
+  it("valeur non fiable hors union : lue comme unknown", () => {
+    channel.receive({ type: "claude.checked", signIn: "api_key" });
+    channel.receive({ type: "claude.checked" });
+    expect(seen).toEqual(["unknown", "unknown"]);
+  });
+
+  it("ignore un message rejoué et les autres messages", () => {
+    channel.receive({ type: "claude.checked", signIn: "signed_out" }, true);
+    channel.receive({ type: "models.checked", models: { status: "unknown" } });
+    expect(seen).toEqual([]);
+  });
+
+  it("déconnexion : unknown et plus de nouvelle demande ; stop désabonne", () => {
+    channel.receive({ type: "claude.checked", signIn: "signed_out" });
+    channel.unlink();
+    expect(seen).toEqual(["signed_out", "unknown"]);
+    expect(scheduler.pendingDelays).toEqual([]);
+    stop();
+    expect(channel.subscribers).toBe(0);
+  });
+});
