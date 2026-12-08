@@ -139,11 +139,17 @@ describe("applyToBrowsers", () => {
   it("ignore les autres outils et événements", () => {
     const board: BrowserBoard = {};
     expect(
-      applyToBrowsers(board, { type: "tool", agentId: "a1", taskId: "t1", toolUseId: "u", tool: "Read" }),
+      applyToBrowsers(board, {
+        type: "tool",
+        agentId: "a1",
+        taskId: "t1",
+        toolUseId: "u",
+        tool: "Read",
+      }),
     ).toBe(board);
-    expect(applyToBrowsers(board, { type: "message", agentId: "a1", taskId: "t1", text: "x" })).toBe(
-      board,
-    );
+    expect(
+      applyToBrowsers(board, { type: "message", agentId: "a1", taskId: "t1", text: "x" }),
+    ).toBe(board);
   });
 
   it("oublie tout quand l'ordinateur n'est plus relié", () => {

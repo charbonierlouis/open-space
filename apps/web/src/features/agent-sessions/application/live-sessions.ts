@@ -1,4 +1,5 @@
 import type { Id } from "@open-space/shared/domain";
+import { applyToBrowsers, type BrowserBoard } from "../domain/browser-session";
 import { applyToJournals, type JournalBoard } from "../domain/activity-journal";
 import { applyToBoard, type LiveBoard } from "../domain/live-activity";
 import {
@@ -16,6 +17,8 @@ export interface LiveSessionsState {
   readonly activities: LiveBoard;
   /** Journal borné de chaque agent (conservé quand l'ordinateur est délié). */
   readonly journals: JournalBoard;
+  /** Navigateur piloté de chaque agent (image, journal des actions, état). */
+  readonly browsers: BrowserBoard;
   /** Demandes d'autorisation en attente de réponse (non expirées), dans l'ordre d'arrivée. */
   readonly permissions: readonly PermissionRequest[];
   /** Plus proche échéance parmi les demandes en attente ; `null` sans demande. Sert à relire l'état à temps. */
@@ -33,10 +36,12 @@ const nextExpiry = (permissions: readonly PermissionRequest[]): number | null =>
 export class LiveSessions {
   private activities: LiveBoard = {};
   private journals: JournalBoard = {};
+  private browsers: BrowserBoard = {};
   private pending: PendingPermissions = EMPTY_PENDING;
   private state: LiveSessionsState = {
     activities: {},
     journals: {},
+    browsers: {},
     permissions: [],
     nextExpiryAt: null,
   };
@@ -53,11 +58,18 @@ export class LiveSessions {
       const now = this.clock.now();
       const activities = applyToBoard(this.activities, event, now);
       const journals = applyToJournals(this.journals, event, now);
+      const browsers = applyToBrowsers(this.browsers, event);
       const pending = applyToPending(this.pending, event);
-      if (activities === this.activities && pending === this.pending && journals === this.journals)
+      if (
+        activities === this.activities &&
+        pending === this.pending &&
+        journals === this.journals &&
+        browsers === this.browsers
+      )
         return;
       this.activities = activities;
       this.journals = journals;
+      this.browsers = browsers;
       this.pending = pending;
       this.publish(true);
     });
@@ -97,6 +109,7 @@ export class LiveSessions {
     this.state = {
       activities: this.activities,
       journals: this.journals,
+      browsers: this.browsers,
       permissions,
       nextExpiryAt: nextExpiry(permissions),
     };

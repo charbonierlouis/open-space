@@ -1,7 +1,9 @@
 import { AnswerPermission } from "../application/answer-permission";
+import { ControlBrowser } from "../application/control-browser";
 import { InterruptAgent } from "../application/interrupt-agent";
 import { LiveSessions } from "../application/live-sessions";
 import type { Clock } from "../application/ports";
+import { WatchBrowserView } from "../application/watch-browser-view";
 import { BridgeSessionLink, type ChannelLike } from "../infrastructure/bridge-session-link";
 import { SystemClock } from "../infrastructure/system-clock";
 
@@ -16,5 +18,7 @@ export function composeLiveSessions(channel: ChannelLike, clock: Clock = new Sys
     sessions,
     answerPermission: new AnswerPermission(link, sessions),
     interruptAgent: new InterruptAgent(link),
+    watchBrowser: new WatchBrowserView(link),
+    controlBrowser: new ControlBrowser(link),
   };
 }

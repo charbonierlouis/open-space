@@ -197,6 +197,9 @@ export function applyToJournals(
       });
     case "snapshot":
     case "unlinked":
+    case "browser_frame":
+    case "browser_action":
+    case "browser_state":
       return board;
   }
 }

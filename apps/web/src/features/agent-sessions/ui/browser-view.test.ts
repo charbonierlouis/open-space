@@ -105,7 +105,11 @@ describe("browserView", () => {
       browser: browser({ state: "taken_over" }),
       permissions: [],
     })!;
-    expect(taken.controls.primary).toEqual({ kind: "resume", label: "Rendre la main", enabled: true });
+    expect(taken.controls.primary).toEqual({
+      kind: "resume",
+      label: "Rendre la main",
+      enabled: true,
+    });
     expect(taken.controls.stop.enabled).toBe(true);
     const stopped = browserView({
       name: "Rémi",
@@ -123,7 +127,12 @@ describe("browserView", () => {
         actions: [
           action("x1", { kind: "navigate", url: "https://boutique-demo.fr/produit/mug" }),
           action("x2", { target: "bouton « Ajouter »" }),
-          action("x3", { kind: "type", typedLength: 12, outcome: "failed", message: "Délai dépassé" }),
+          action("x3", {
+            kind: "type",
+            typedLength: 12,
+            outcome: "failed",
+            message: "Délai dépassé",
+          }),
         ],
       }),
       permissions: [],
@@ -136,7 +145,10 @@ describe("browserView", () => {
       pending: false,
     });
     expect(view.log[1]).toMatchObject({ title: "Clique", detail: "bouton « Ajouter »" });
-    expect(view.log[2]).toMatchObject({ title: "Ouvre la page", detail: "boutique-demo.fr/produit/mug" });
+    expect(view.log[2]).toMatchObject({
+      title: "Ouvre la page",
+      detail: "boutique-demo.fr/produit/mug",
+    });
     expect(view.log[1]!.time).toBe("09:05:07");
   });
 

@@ -70,6 +70,9 @@ export function applyToBoard(board: LiveBoard, event: SessionEvent, now: number)
     case "tool":
     case "permission_requested":
     case "permission_resolved":
+    case "browser_frame":
+    case "browser_action":
+    case "browser_state":
       return board;
   }
 }

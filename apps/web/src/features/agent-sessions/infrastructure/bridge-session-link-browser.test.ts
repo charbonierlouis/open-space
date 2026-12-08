@@ -84,6 +84,7 @@ describe("BridgeSessionLink — navigateur", () => {
     channel.receive({ ...frame, data: "data:image/svg+xml,<svg onload=x>" });
     channel.receive({ ...frame, data: "A".repeat(MAX_BROWSER_FRAME_DATA_LENGTH + 1) });
     channel.receive({ ...frame, width: MAX_BROWSER_FRAME_WIDTH + 1 });
+    channel.receive({ ...frame, height: MAX_BROWSER_FRAME_HEIGHT + 1 });
     channel.receive({ ...frame, height: 0 });
     channel.receive({ ...frame, seq: "4" });
     channel.receive({ ...frame, agentId: "" });
@@ -113,9 +114,9 @@ describe("BridgeSessionLink — navigateur", () => {
 
   it("coupe une cible démesurée et écarte une action invalide", () => {
     channel.receive({ ...action, target: "z".repeat(MAX_BROWSER_ACTION_TARGET_LENGTH + 40) });
-    expect(
-      (events[0] as { action: { target: string } }).action.target.length,
-    ).toBeLessThanOrEqual(MAX_BROWSER_ACTION_TARGET_LENGTH);
+    expect((events[0] as { action: { target: string } }).action.target.length).toBeLessThanOrEqual(
+      MAX_BROWSER_ACTION_TARGET_LENGTH,
+    );
     channel.receive({ ...action, kind: "hack" });
     channel.receive({ ...action, outcome: "oups" });
     channel.receive({ ...action, sensitive: "?" });
