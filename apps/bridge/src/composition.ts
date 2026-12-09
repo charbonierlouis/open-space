@@ -147,6 +147,11 @@ export interface ComposeBridgeOptions {
    * qui le lance au démarrage puis périodiquement. Le CLI ne l'utilise pas.
    */
   onClaudeSignInChecker?: (check: () => Promise<ClaudeSignInCheck>) => void;
+  /**
+   * Reçoit, une fois assemblé, la lecture du nombre d'agents au travail (#81) : réservé à la coque
+   * de bureau, qui ne redémarre jamais pour une mise à jour pendant qu'un agent travaille.
+   */
+  onRunningAgentsReader?: (read: () => number) => void;
   /** Nombre de pages reliées (connexions authentifiées), à chaque changement. */
   onLinkedConnectionsChange?: (count: number) => void;
   /** Appelée quand le serveur écoute, avant l'émission du premier code (bannière du terminal). */
@@ -170,6 +175,9 @@ export async function composeBridge(
   const pairingSecrets = options.pairingSecrets ?? new CryptoPairingSecrets();
   const clock = options.clock ?? new SystemClock();
   const scheduler = options.scheduler ?? new NodeScheduler();
+  // Binaire Claude imposé par la configuration (app de bureau empaquetée, #81), sinon celui du SDK.
+  const claude =
+    config.claudeExecutable === undefined ? {} : { claudeExecutable: config.claudeExecutable };
   const live: { server?: BridgeServer } = {};
   const desk = new PairingDesk();
   const rotation = new RotatePairingCode({
@@ -187,7 +195,7 @@ export async function composeBridge(
   options.onLinkCodeIssuer?.(() => linkCodes.execute());
   // Une seule instance : coque (#157) et pages (`claude.check`, #163) partagent le dédoublonnage.
   const checkClaudeSignIn = new CheckClaudeSignIn(
-    options.claudeAccountProbe ?? new ClaudeModelCatalog(),
+    options.claudeAccountProbe ?? new ClaudeModelCatalog(undefined, undefined, claude),
     logger,
   );
   options.onClaudeSignInChecker?.(() => checkClaudeSignIn.execute());
@@ -200,7 +208,7 @@ export async function composeBridge(
   }, logger);
   // Décision du CEO : hors du pool de sessions (ne consomme pas de capacité, absente du snapshot).
   const decideCeo = new DecideCeo({
-    decider: new ClaudeCeoDecider(options.queryFn),
+    decider: new ClaudeCeoDecider(options.queryFn, claude),
     publisher,
     scheduler,
     logger,
@@ -255,6 +263,7 @@ export async function composeBridge(
     },
     logger,
     launcher: new ClaudeAgentSessionLauncher(options.queryFn, {
+      ...claude,
       ...(options.onAuthenticationExpired
         ? { onAuthenticationFailed: options.onAuthenticationExpired }
         : {}),
@@ -268,6 +277,7 @@ export async function composeBridge(
     maxConcurrentAgents: config.maxConcurrentAgents,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
+  options.onRunningAgentsReader?.(() => core.activeCount);
   // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier ».
   const launchMode: LaunchMode = options.launchMode ?? "cli";
   const readDeliverable = new ReadDeliverable({ fs, workspaceRoot: config.workspaceRoot, logger });
@@ -288,7 +298,11 @@ export async function composeBridge(
       ...core,
       linkTool: tools.linkTool,
       checkTools: tools.checkTools,
-      checkModels: new CheckModels(options.modelCatalog ?? new ClaudeModelCatalog(), clock, logger),
+      checkModels: new CheckModels(
+        options.modelCatalog ?? new ClaudeModelCatalog(undefined, undefined, claude),
+        clock,
+        logger,
+      ),
       checkClaudeSignIn,
       // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
       stopBrowser: core.stopBrowser,

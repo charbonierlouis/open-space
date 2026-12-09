@@ -42,6 +42,8 @@ export interface StartedBridge {
    * (abonnement, clé API, fournisseur externe), absents, ou `unknown` en cas d'échec.
    */
   checkClaudeSignIn(): Promise<ClaudeSignInCheck>;
+  /** Nombre d'agents au travail (#81) : la coque ne redémarre pas pour une mise à jour s'il y en a. */
+  runningAgents(): number;
 }
 
 /**
@@ -59,13 +61,22 @@ export async function startEmbeddedBridge(
   };
   let issue: StartedBridge["issueLinkCode"] | undefined;
   let checkSignIn: StartedBridge["checkClaudeSignIn"] | undefined;
+  let runningAgents: StartedBridge["runningAgents"] | undefined;
   const server = await composeBridge(config, {
     ...compose,
     onLinkCodeIssuer: (issuer) => (issue = issuer),
     onClaudeSignInChecker: (check) => (checkSignIn = check),
+    onRunningAgentsReader: (read) => (runningAgents = read),
     ...(onListening ? { onListening: (listening) => onListening(listening, config) } : {}),
   });
   if (!issue) throw new Error("émetteur de codes de lien non assemblé");
   if (!checkSignIn) throw new Error("contrôle de la session Claude non assemblé");
-  return { server, config, issueLinkCode: issue, checkClaudeSignIn: checkSignIn };
+  if (!runningAgents) throw new Error("lecture des agents au travail non assemblée");
+  return {
+    server,
+    config,
+    issueLinkCode: issue,
+    checkClaudeSignIn: checkSignIn,
+    runningAgents,
+  };
 }

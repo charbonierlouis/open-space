@@ -40,6 +40,8 @@ export class ClaudeModelCatalog implements ModelCatalog, ClaudeAccountProbe {
   constructor(
     private readonly startupFn: StartupFn = (params) => startup(params),
     private readonly removeDir: RemoveDirFn = (path) => rm(path, { recursive: true, force: true }),
+    /** `claudeExecutable` : binaire Claude à lancer (#81) ; absent, celui du SDK. */
+    private readonly options: { claudeExecutable?: string } = {},
   ) {}
 
   listModels(): Promise<ModelRow[]> {
@@ -73,6 +75,9 @@ export class ClaudeModelCatalog implements ModelCatalog, ClaudeAccountProbe {
         strictMcpConfig: true,
         agents: {},
         persistSession: false,
+        ...(this.options.claudeExecutable === undefined
+          ? {}
+          : { pathToClaudeCodeExecutable: this.options.claudeExecutable }),
       };
       let warm: WarmQuery | undefined;
       let query: Query | undefined;

@@ -50,18 +50,22 @@ export interface LauncherOptions {
    * de bureau (#79) propose alors de se reconnecter.
    */
   onAuthenticationFailed?: () => void;
+  /** Binaire Claude à lancer (#81) ; absent, le SDK cherche celui de son paquet de plateforme. */
+  claudeExecutable?: string;
 }
 
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
 export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   private readonly statusWatch: Omit<McpStatusWatchOptions, "isClosed">;
   private readonly onAuthenticationFailed: (() => void) | undefined;
+  private readonly claudeExecutable: string | undefined;
 
   constructor(
     private readonly queryFn: QueryFn = (params) => query(params),
     options: LauncherOptions = {},
   ) {
     this.onAuthenticationFailed = options.onAuthenticationFailed;
+    this.claudeExecutable = options.claudeExecutable;
     this.statusWatch = {
       ...DEFAULT_STATUS_WATCH,
       ...(options.statusRetryDelayMs === undefined
@@ -145,6 +149,9 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     return {
       cwd,
       abortController,
+      ...(this.claudeExecutable === undefined
+        ? {}
+        : { pathToClaudeCodeExecutable: this.claudeExecutable }),
       ...(model ? { model } : {}),
       // Preset claude_code + ajout du prompt de l'agent : garde le prompt système d'origine de
       // Claude Code (qui décrit les outils et leur bon usage) tout en donnant son rôle à l'agent.

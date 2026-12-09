@@ -27,6 +27,12 @@ export interface BridgeConfig {
    * peut être chargé que si son chemin réel est STRICTEMENT à l'intérieur. Chemin absolu normalisé.
    */
   pluginsRoot: string;
+  /**
+   * Binaire Claude à lancer (`OPEN_SPACE_CLAUDE_EXECUTABLE`, chemin absolu normalisé, #81). Absent :
+   * le SDK cherche celui de son paquet de plateforme. L'app de bureau empaquetée le fixe (binaire
+   * embarqué hors de l'archive asar, que le SDK ne sait pas lancer).
+   */
+  claudeExecutable?: string;
 }
 
 /** Dossier des données locales, relatif au dossier personnel. */
@@ -133,6 +139,12 @@ export function loadConfig(
     }
   }
 
+  const rawExecutable = env.OPEN_SPACE_CLAUDE_EXECUTABLE?.trim();
+  if (rawExecutable && !path.isAbsolute(rawExecutable)) {
+    throw new Error(`OPEN_SPACE_CLAUDE_EXECUTABLE doit être un chemin absolu : ${rawExecutable}`);
+  }
+  const claudeExecutable = rawExecutable ? path.resolve(rawExecutable) : undefined;
+
   // Le bridge n'écoute que sur la boucle locale : il ne doit jamais être exposé sur le réseau.
   return {
     port,
@@ -143,5 +155,6 @@ export function loadConfig(
     maxConcurrentAgents,
     dataDir,
     pluginsRoot,
+    ...(claudeExecutable === undefined ? {} : { claudeExecutable }),
   };
 }
