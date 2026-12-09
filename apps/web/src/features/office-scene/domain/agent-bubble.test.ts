@@ -207,7 +207,19 @@ describe("bubbleMode : quand la bulle est lisible en entier", () => {
     )[0]!;
 
   it("vue d'ensemble : seul le picto, pour ne pas surcharger l'étage", () => {
-    expect(bubbleMode(bubble(), { focused: false, zoom: 12 })).toBe("icon");
+    expect(bubbleMode(bubble(), { focused: false, zoom: 20 })).toBe("icon");
+  });
+
+  it("vue d'ensemble très réduite (petit écran) : les pictos sans enjeu sont masqués, pas empilés", () => {
+    expect(bubbleMode(bubble(), { focused: false, zoom: 6 })).toBe("hidden");
+  });
+
+  it("…mais une demande d'accord ou une erreur reste toujours visible, en picto", () => {
+    const plan = computeFloorPlan([room("o1", [{ id: "a1", color: "#111111" }])]);
+    for (const activity of ["waiting_permission", "error"] as const) {
+      const urgent = agentBubbles(plan, { a1: { activity } })[0]!;
+      expect(bubbleMode(urgent, { focused: false, zoom: 6 }), activity).toBe("icon");
+    }
   });
 
   it("pièce ciblée : le texte complet, quel que soit le zoom", () => {
@@ -222,7 +234,7 @@ describe("bubbleMode : quand la bulle est lisible en entier", () => {
     const needs = agentBubbles(computeFloorPlan([room("o1", [{ id: "a1", color: "#111111" }])]), {
       a1: { activity: "waiting_permission" },
     })[0]!;
-    expect(bubbleMode(needs, { focused: false, zoom: 12 })).toBe("icon");
+    expect(bubbleMode(needs, { focused: false, zoom: 20 })).toBe("icon");
     expect(bubbleMode(needs, { focused: true, zoom: 12 })).toBe("full");
   });
 
