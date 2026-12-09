@@ -41,7 +41,9 @@ export type BridgeHostMessage =
   /** Mise à jour de l'application demandée depuis le site (#155) : chercher et télécharger. */
   | { type: "update-prepare"; requestId: number }
   /** Installer la mise à jour préparée : la coque arrête le bridge puis redémarre l'application. */
-  | { type: "update-install" };
+  | { type: "update-install" }
+  /** Réponse à `query-running-agents` (#81) : nombre d'agents au travail. */
+  | { type: "running-agents"; requestId: number; count: number };
 
 /** Messages que la coque envoie à l'hôte. */
 export type ShellToHostMessage =
@@ -55,4 +57,6 @@ export type ShellToHostMessage =
   /** Avancement du téléchargement d'une mise à jour (#155), entier de 0 à 100. */
   | { type: "update-progress"; requestId: number; percent: number }
   /** Résultat de `update-prepare` (#155). */
-  | { type: "update-prepared"; requestId: number; result: AppUpdatePreparation };
+  | { type: "update-prepared"; requestId: number; result: AppUpdatePreparation }
+  /** Combien d'agents travaillent ? (#81) La réponse reprend `requestId`. */
+  | { type: "query-running-agents"; requestId: number };

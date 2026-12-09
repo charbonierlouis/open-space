@@ -38,6 +38,12 @@ export interface ElectronBridgeProcessOptions {
   /** Environnement hérité par l'hôte (celui de la coque). */
   baseEnv: Record<string, string | undefined>;
   logger: Logger;
+  /**
+   * Binaire Claude embarqué dans l'app empaquetée (#81), transmis au bridge
+   * (`OPEN_SPACE_CLAUDE_EXECUTABLE`) : le SDK ne sait pas lancer celui de l'archive asar. Absent
+   * (développement), l'environnement hérité est gardé.
+   */
+  claudeExecutable?: string;
 }
 
 /** Adapter du port `BridgeProcess` : le bridge tourne dans un `utilityProcess` (le Node d'Electron). */
@@ -60,6 +66,9 @@ export class ElectronBridgeProcess implements BridgeProcess {
     ];
     env.OPEN_SPACE_WORKSPACE_ROOT = config.workspaceRoot;
     env.OPEN_SPACE_ALLOWED_ORIGINS = [...new Set(origins)].join(",");
+    if (this.options.claudeExecutable !== undefined) {
+      env.OPEN_SPACE_CLAUDE_EXECUTABLE = this.options.claudeExecutable;
+    }
 
     const child = this.options.fork(this.options.hostPath, [], {
       env,
@@ -96,6 +105,10 @@ export class ElectronBridgeProcess implements BridgeProcess {
 
   requestLinkCode(requestId: number): void {
     this.child?.postMessage({ type: "issue-link-code", requestId });
+  }
+
+  requestRunningAgents(requestId: number): void {
+    this.child?.postMessage({ type: "query-running-agents", requestId });
   }
 
   requestClaudeSignInCheck(): void {
