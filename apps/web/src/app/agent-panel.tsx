@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeftIcon } from "@/shared/ui/icons";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { AgentLivePanel } from "@/features/agent-sessions/ui/agent-live-panel";
 import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/agent-live-view";
+import { BrowserLiveView } from "@/features/agent-sessions/ui/browser-live-view";
+import { browserView } from "@/features/agent-sessions/ui/browser-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
 import type { Agent } from "@/features/organisation/domain/agent";
 import { AgentDeliverables } from "@/features/organisation/ui/agent-deliverables";
@@ -43,7 +45,16 @@ export function AgentPanel({
 }) {
   const { tasks, offices } = useOrganisation();
   const { runs } = useWorkflowRuns();
-  const { activities, journals, linked, interrupt } = useLiveWork();
+  const {
+    activities,
+    journals,
+    browsers,
+    browser,
+    permissions,
+    linked,
+    interrupt,
+    answerPermission,
+  } = useLiveWork();
   const [tab, setTab] = useState<PanelTab>(INITIAL_PANEL_TAB);
   const [seenAttempt, setSeenAttempt] = useState(closeAttempt);
   if (seenAttempt !== closeAttempt) {
@@ -86,6 +97,24 @@ export function AgentPanel({
     ...(journal ? { journal } : {}),
   });
 
+  // Vue du navigateur : le flux n'est demandé que si l'onglet « En direct » est à l'écran.
+  const agentBrowser = browsers[agent.id];
+  const browserModel = agentBrowser
+    ? browserView({ name: agent.name, browser: agentBrowser, permissions })
+    : null;
+  const frames = useMemo(
+    () => ({
+      subscribe: (listener: () => void) => browser.frames.subscribe(agent.id, listener),
+      get: () => browser.frames.get(agent.id),
+    }),
+    [browser, agent.id],
+  );
+  const watchBrowser = useCallback(
+    (watch: boolean) => browser.watch(agent.id, watch),
+    [browser, agent.id],
+  );
+  const noLink = "L'ordinateur n'est pas relié : rien n'a été envoyé.";
+
   // Une seule forme d'arbre : masquer l'enveloppe ne démonte rien (la saisie de la fiche survit).
   return (
     <div hidden={hidden} className="pt-3">
@@ -118,6 +147,30 @@ export function AgentPanel({
                 name={agent.name}
                 view={view}
                 entries={journal?.entries ?? []}
+                browser={
+                  browserModel && (
+                    <BrowserLiveView
+                      name={agent.name}
+                      view={browserModel}
+                      frames={frames}
+                      browserState={agentBrowser?.state ?? "idle"}
+                      tabShown={tab === "live"}
+                      panelHidden={hidden}
+                      onWatchChange={watchBrowser}
+                      onPrimary={(kind) =>
+                        (
+                          kind === "takeover"
+                            ? browser.takeOver(agent.id)
+                            : browser.resume(agent.id)
+                        )
+                          ? null
+                          : noLink
+                      }
+                      onStop={() => (browser.stop(agent.id) ? null : noLink)}
+                      onAnswer={(requestId, allow) => answerPermission(requestId, { allow })}
+                    />
+                  )
+                }
                 onViewTasks={onOpenTasks}
                 onAssignTask={onOpenTasks}
                 onInterrupt={() => {

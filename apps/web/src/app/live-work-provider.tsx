@@ -10,9 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import type { Id } from "@open-space/shared/domain";
+import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
-import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
+import type {
+  BrowserFrame,
+  PermissionRequest,
+} from "@/features/agent-sessions/domain/session-events";
 import { composeLiveSessions } from "@/features/agent-sessions/ui/compose-live-sessions";
 import { useLiveSessions } from "@/features/agent-sessions/ui/use-live-sessions";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
@@ -62,6 +66,9 @@ export interface LiveWork {
   readonly linked: boolean;
   readonly activities: LiveBoard;
   readonly journals: JournalBoard;
+  /** Navigateur piloté de chaque agent (#121) : image, journal des actions, état. */
+  readonly browsers: BrowserBoard;
+  readonly browser: LiveBrowser;
   readonly permissions: readonly PermissionRequest[];
   readonly projectCatalogue: ProjectCatalogue;
   readonly ceo: LiveCeo;
@@ -69,6 +76,22 @@ export interface LiveWork {
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
+}
+
+/**
+ * Ce qu'on peut faire du navigateur d'un agent : `watch` demande (ou arrête) le flux d'images selon
+ * la visibilité de la vue ; les autres renvoient `false` si l'ordinateur n'est pas relié.
+ */
+export interface LiveBrowser {
+  watch: (agentId: Id, visible: boolean) => void;
+  /** Image courante d'un agent, hors du contexte (jusqu'à 8 images par seconde) : lue via `useSyncExternalStore`. */
+  frames: {
+    subscribe: (agentId: Id, listener: () => void) => () => void;
+    get: (agentId: Id) => BrowserFrame | null;
+  };
+  stop: (agentId: Id) => boolean;
+  takeOver: (agentId: Id) => boolean;
+  resume: (agentId: Id) => boolean;
 }
 
 /** États de liaison des outils et les deux demandes possibles ; elles renvoient `false` si rien n'est parti. */
@@ -166,6 +189,25 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   useEffect(() => execution.start(), [execution]);
   useEffect(() => delegation.start(), [delegation]);
   const sessions = useLiveSessions(live.sessions);
+  // Réabonne les vues du navigateur après une reconnexion (l'abonnement est propre à la connexion).
+  useEffect(() => live.watchBrowser.start(), [live]);
+  useEffect(() => live.frames.start(), [live]);
+
+  // Actions du navigateur à identité stable : une vue s'abonne et se désabonne selon sa visibilité, un
+  // changement d'identité à chaque image reçue ferait osciller l'abonnement.
+  const browserActions = useMemo<LiveBrowser>(
+    () => ({
+      watch: (agentId, visible) => live.watchBrowser.setVisible(agentId, visible),
+      frames: {
+        subscribe: (agentId, listener) => live.frames.subscribe(agentId, listener),
+        get: (agentId) => live.frames.get(agentId),
+      },
+      stop: (agentId) => live.controlBrowser.stop(agentId),
+      takeOver: (agentId) => live.controlBrowser.takeOver(agentId),
+      resume: (agentId) => live.controlBrowser.resume(agentId),
+    }),
+    [live],
+  );
 
   // Actions stables (liées au seul bridge) : un nouvel état des liaisons ne les recrée pas.
   const toolLinkActions = useMemo(
@@ -181,6 +223,8 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       linked: state.status === "connected",
       activities: sessions.activities,
       journals: sessions.journals,
+      browsers: sessions.browsers,
+      browser: browserActions,
       permissions: sessions.permissions,
       projectCatalogue,
       ceo: { requests: ceoState.requests, ...ceoActions },
@@ -193,6 +237,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       state.status,
       sessions,
       live,
+      browserActions,
       execution,
       projectCatalogue,
       ceoState,

@@ -22,6 +22,7 @@ import { CompanyToolsHost } from "../company-tools-host";
 import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
 import { DeliverableGallery } from "@/features/organisation/ui/deliverable-gallery";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { afterOpenRequest, requestFromScene, type TeamAgent } from "./team-agent";
 import { AgentPanel } from "../agent-panel";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
@@ -215,11 +216,36 @@ export function AppShell() {
     return true;
   };
 
+  // Agent dont la fiche s'ouvre à l'ouverture du tiroir (clic sur son poste dans la scène) ; `nonce`
+  // remonte le panneau quand le tiroir est déjà ouvert.
+  const [teamAgent, setTeamAgent] = useState<TeamAgent | null>(null);
+
   const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
     // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
-    if (!request({ type: panel === "team" ? "toggle" : "open", panel })) return;
+    const accepted = request({ type: panel === "team" ? "toggle" : "open", panel });
+    // Retenue par la garde : l'agent ciblé (donc la clé du panneau) est gardé, la saisie n'est pas perdue.
+    setTeamAgent((current) => afterOpenRequest(current, accepted));
+    if (!accepted) return;
     setTrigger(event.currentTarget);
     setCreateAt(null);
+  };
+
+  // Clic sur l'indicateur d'écran partagé d'un poste : le panneau de l'agent s'ouvre sur sa vue en
+  // direct. Des modifications non enregistrées de la fiche ouverte sont gardées (avertissement).
+  const openAgentFromScene = (agentId: string) => {
+    const agent = Object.values(organisation.agentsByOffice)
+      .flat()
+      .find((known) => known?.id === agentId);
+    if (!agent) return;
+    const decision = requestFromScene(teamAgent, agent, teamPending);
+    if (decision.type === "warn") {
+      setCloseAttempt((count) => count + 1);
+      return;
+    }
+    if (!request({ type: "open", panel: "team" })) return;
+    setTrigger(null);
+    setCreateAt(null);
+    setTeamAgent(decision.agent);
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
@@ -375,7 +401,11 @@ export function AppShell() {
       <SiteVersionBanner
         refusedByAssistant={bridge.rejection === "protocol_mismatch" && bridge.outdated === "app"}
       />
-      <OfficeFloor cameraCommands={commands} onCreateAt={createOfficeAt} />
+      <OfficeFloor
+        cameraCommands={commands}
+        onCreateAt={createOfficeAt}
+        onSelectAgent={openAgentFromScene}
+      />
       <ShellHeader
         pillRef={pillRef}
         accountRef={accountRef}
@@ -448,6 +478,8 @@ export function AppShell() {
           liveRegion={<ConnectionAnnouncer />}
         >
           <TeamPanel
+            key={teamAgent?.nonce ?? 0}
+            {...(teamAgent ? { initialAgent: { id: teamAgent.id, name: teamAgent.name } } : {})}
             onHire={hireFromTeam}
             onViewPost={viewPost}
             onOpenOffices={openOfficesFromTeam}

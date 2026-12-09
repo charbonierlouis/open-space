@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
-import { isClickWithoutDrag } from "../domain/click";
+import { hasPriorityTarget, isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
+import { SCREEN_SHARE_LABEL, type ScreenShareMarker } from "../domain/screen-share";
 import {
   ACTION_LABEL_SCALE,
   actionLabelMode,
@@ -46,6 +47,16 @@ function useCanvasCursor() {
  * Handlers d'une zone cliquable : R3F appelle `onClick` même après un glissement, on ignore donc un
  * déplacement du pointeur de plus de `CLICK_MAX_DELTA_PX`.
  */
+/**
+ * Une zone non prioritaire laisse passer l'évènement quand un élément prioritaire est aussi sous le
+ * pointeur (sans `stopPropagation`, R3F le transmet à l'impact suivant).
+ */
+function yieldsTo(event: ThreeEvent<MouseEvent | PointerEvent>): boolean {
+  return (
+    !hasPriorityTarget([{ object: event.eventObject }]) && hasPriorityTarget(event.intersections)
+  );
+}
+
 function useClickable(
   onActivate: (() => void) | undefined,
   onHoverChange?: (hovered: boolean) => void,
@@ -54,10 +65,12 @@ function useClickable(
   if (!onActivate) return {};
   return {
     onClick: (event: ThreeEvent<MouseEvent>) => {
+      if (yieldsTo(event)) return;
       event.stopPropagation();
       if (isClickWithoutDrag(event.delta)) onActivate();
     },
     onPointerOver: (event: ThreeEvent<PointerEvent>) => {
+      if (yieldsTo(event)) return;
       event.stopPropagation();
       setCursor(event, "pointer");
       onHoverChange?.(true);
@@ -153,6 +166,37 @@ export function FreeCellView({
         style={mode === "full" ? "action" : "action-compact"}
         position={[0, BUTTON_ELEVATION, -room.depth / 2 + BUTTON_NORTH_INSET]}
       />
+    </group>
+  );
+}
+
+/** Zone cliquable de l'indicateur (volume invisible autour de la bulle). */
+const SCREEN_SHARE_HIT = 0.8;
+
+/**
+ * Indicateur d'écran partagé : une bulle « 🖥 Partage son écran » juste au-dessus de la tête d'un
+ * agent qui pilote un navigateur ; un clic ouvre le panneau de l'agent sur la vue en direct. Elle est
+ * à l'intérieur du volume cliquable de la pièce : `clickPriority` fait céder la pièce.
+ */
+export function ScreenShareMarkerView({
+  marker,
+  onSelect,
+}: {
+  marker: ScreenShareMarker;
+  onSelect: () => void;
+}) {
+  const invalidate = useThree((state) => state.invalidate);
+  const clickable = useClickable(onSelect, () => invalidate());
+  return (
+    <group
+      position={[marker.position.x, 0, marker.position.z]}
+      userData={{ clickPriority: true }}
+      {...clickable}
+    >
+      <mesh visible={false} position={[0, marker.elevation, 0]}>
+        <boxGeometry args={[SCREEN_SHARE_HIT, SCREEN_SHARE_HIT, SCREEN_SHARE_HIT]} />
+      </mesh>
+      <RoomLabel text={SCREEN_SHARE_LABEL} style="action" position={[0, marker.elevation, 0]} />
     </group>
   );
 }

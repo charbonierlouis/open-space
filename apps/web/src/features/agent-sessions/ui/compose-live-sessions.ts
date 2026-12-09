@@ -1,7 +1,10 @@
 import { AnswerPermission } from "../application/answer-permission";
+import { BrowserFrames } from "../application/browser-frames";
+import { ControlBrowser } from "../application/control-browser";
 import { InterruptAgent } from "../application/interrupt-agent";
 import { LiveSessions } from "../application/live-sessions";
 import type { Clock } from "../application/ports";
+import { WatchBrowserView } from "../application/watch-browser-view";
 import { BridgeSessionLink, type ChannelLike } from "../infrastructure/bridge-session-link";
 import { SystemClock } from "../infrastructure/system-clock";
 
@@ -12,9 +15,13 @@ import { SystemClock } from "../infrastructure/system-clock";
 export function composeLiveSessions(channel: ChannelLike, clock: Clock = new SystemClock()) {
   const link = new BridgeSessionLink(channel);
   const sessions = new LiveSessions(link, clock);
+  const frames = new BrowserFrames(link);
   return {
     sessions,
     answerPermission: new AnswerPermission(link, sessions),
     interruptAgent: new InterruptAgent(link),
+    frames,
+    watchBrowser: new WatchBrowserView(link, (agentId) => frames.clear(agentId)),
+    controlBrowser: new ControlBrowser(link),
   };
 }

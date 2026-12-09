@@ -1,12 +1,29 @@
 import {
   MAX_ACTIVITY_DETAIL_LENGTH,
+  MAX_BROWSER_ACTION_MESSAGE_LENGTH,
+  MAX_BROWSER_ACTION_TARGET_LENGTH,
+  MAX_BROWSER_FRAME_DATA_LENGTH,
+  MAX_BROWSER_FRAME_HEIGHT,
+  MAX_BROWSER_FRAME_WIDTH,
+  MAX_BROWSER_URL_LENGTH,
   MAX_EVENT_TEXT_LENGTH,
   MAX_PERMISSION_TITLE_LENGTH,
 } from "@open-space/shared/contracts";
-import type { AgentActivity, PermissionOutcome } from "@open-space/shared/domain";
+import {
+  BROWSER_ACTION_KINDS,
+  BROWSER_ACTION_OUTCOMES,
+  BROWSER_SENSITIVE_REASONS,
+  BROWSER_SESSION_STATES,
+  type AgentActivity,
+  type BrowserActionKind,
+  type BrowserActionOutcome,
+  type BrowserSensitiveReason,
+  type BrowserSessionState,
+  type PermissionOutcome,
+} from "@open-space/shared/domain";
 import type { SessionLink } from "../application/ports";
 import type { SessionCommand } from "../domain/session-commands";
-import type { RunningSession, SessionEvent } from "../domain/session-events";
+import type { BrowserAction, RunningSession, SessionEvent } from "../domain/session-events";
 
 /** Message du canal : enveloppe seulement, le contenu est revalidé ici (jamais supposé conforme). */
 export interface ChannelMessage {
@@ -165,6 +182,94 @@ function toSnapshot(m: ChannelMessage): SessionEvent | null {
   return { type: "snapshot", snapshot: { capacity, running } };
 }
 
+/** Borne haute de la longueur d'une saisie journalisée (valeur d'affichage seulement). */
+const MAX_TYPED_LENGTH = 100_000;
+const isTypedLength = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_TYPED_LENGTH;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const inRange = (value: unknown, max: number): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max;
+const isIn = <T extends string>(list: readonly T[], value: unknown): value is T =>
+  typeof value === "string" && (list as readonly string[]).includes(value);
+const optionalText = (value: unknown, max: number): string | undefined | null =>
+  value === undefined ? undefined : typeof value === "string" ? cut(value, max) : null;
+
+function toBrowserFrame(m: ChannelMessage): SessionEvent | null {
+  const agentId = id(m.agentId);
+  const taskId = id(m.taskId);
+  if (!agentId || !taskId) return null;
+  if (typeof m.seq !== "number" || !Number.isFinite(m.seq)) return null;
+  // Le JPEG n'est jamais interprété : seulement du base64 borné, affiché comme image.
+  if (typeof m.data !== "string" || m.data.length > MAX_BROWSER_FRAME_DATA_LENGTH) return null;
+  if (!BASE64.test(m.data)) return null;
+  if (!inRange(m.width, MAX_BROWSER_FRAME_WIDTH) || !inRange(m.height, MAX_BROWSER_FRAME_HEIGHT))
+    return null;
+  if (typeof m.url !== "string" || typeof m.timestamp !== "number") return null;
+  return {
+    type: "browser_frame",
+    agentId,
+    taskId,
+    frame: {
+      seq: m.seq,
+      data: m.data,
+      width: m.width,
+      height: m.height,
+      url: cut(m.url, MAX_BROWSER_URL_LENGTH),
+      at: m.timestamp,
+    },
+  };
+}
+
+function toBrowserAction(m: ChannelMessage): SessionEvent | null {
+  const agentId = id(m.agentId);
+  const taskId = id(m.taskId);
+  const actionId = id(m.actionId);
+  if (!agentId || !taskId || !actionId) return null;
+  if (!isIn<BrowserActionKind>(BROWSER_ACTION_KINDS, m.kind)) return null;
+  if (!isIn<BrowserActionOutcome>(BROWSER_ACTION_OUTCOMES, m.outcome)) return null;
+  if (
+    m.sensitive !== undefined &&
+    !isIn<BrowserSensitiveReason>(BROWSER_SENSITIVE_REASONS, m.sensitive)
+  )
+    return null;
+  if (typeof m.url !== "string" || typeof m.timestamp !== "number") return null;
+  const target = optionalText(m.target, MAX_BROWSER_ACTION_TARGET_LENGTH);
+  const message = optionalText(m.message, MAX_BROWSER_ACTION_MESSAGE_LENGTH);
+  if (target === null || message === null) return null;
+  if (m.typedLength !== undefined && !isTypedLength(m.typedLength)) return null;
+  if (m.requestId !== undefined && id(m.requestId) === null) return null;
+  const action: BrowserAction = {
+    actionId,
+    kind: m.kind,
+    url: cut(m.url, MAX_BROWSER_URL_LENGTH),
+    outcome: m.outcome,
+    at: m.timestamp,
+    ...(target !== undefined ? { target } : {}),
+    ...(m.sensitive !== undefined ? { sensitive: m.sensitive } : {}),
+    ...(m.typedLength !== undefined ? { typedLength: m.typedLength as number } : {}),
+    ...(m.requestId !== undefined ? { requestId: m.requestId as string } : {}),
+    ...(message !== undefined ? { message } : {}),
+  };
+  return { type: "browser_action", agentId, taskId, action };
+}
+
+function toBrowserState(m: ChannelMessage): SessionEvent | null {
+  const agentId = id(m.agentId);
+  if (!agentId || !isIn<BrowserSessionState>(BROWSER_SESSION_STATES, m.state)) return null;
+  if (m.taskId !== undefined && id(m.taskId) === null) return null;
+  const url = optionalText(m.url, MAX_BROWSER_URL_LENGTH);
+  const message = optionalText(m.message, MAX_BROWSER_ACTION_MESSAGE_LENGTH);
+  if (url === null || message === null) return null;
+  return {
+    type: "browser_state",
+    agentId,
+    state: m.state,
+    ...(m.taskId !== undefined ? { taskId: m.taskId as string } : {}),
+    ...(url !== undefined ? { url } : {}),
+    ...(message !== undefined ? { message } : {}),
+  };
+}
+
 /** Message du bridge (DTO) → événement de session ; `null` si invalide ou sans rapport avec les sessions. */
 export function toSessionEvent(m: ChannelMessage): SessionEvent | null {
   switch (m.type) {
@@ -184,6 +289,12 @@ export function toSessionEvent(m: ChannelMessage): SessionEvent | null {
       return toFinished(m, "failed");
     case "bridge.snapshot":
       return toSnapshot(m);
+    case "browser.frame":
+      return toBrowserFrame(m);
+    case "browser.action":
+      return toBrowserAction(m);
+    case "browser.state":
+      return toBrowserState(m);
     default:
       return null;
   }
@@ -194,6 +305,16 @@ export function toChannelMessage(command: SessionCommand): ChannelMessage {
   switch (command.type) {
     case "InterruptAgent":
       return { type: "agent.interrupt", agentId: command.agentId };
+    case "WatchBrowser":
+      return { type: "browser.watch", agentId: command.agentId };
+    case "UnwatchBrowser":
+      return { type: "browser.unwatch", agentId: command.agentId };
+    case "StopBrowser":
+      return { type: "browser.stop", agentId: command.agentId };
+    case "TakeOverBrowser":
+      return { type: "browser.takeover", agentId: command.agentId };
+    case "ResumeBrowser":
+      return { type: "browser.resume", agentId: command.agentId };
     case "AnswerPermission":
       return {
         type: "permission.response",

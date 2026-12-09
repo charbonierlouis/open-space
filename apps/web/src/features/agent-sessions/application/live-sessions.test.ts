@@ -118,4 +118,13 @@ describe("LiveSessions", () => {
     link.emit({ type: "unlinked" });
     expect(sessions.getState().journals["a1"]?.entries).toHaveLength(1);
   });
+
+  it("expose le navigateur de l'agent et prévient les abonnés", () => {
+    expect(sessions.getState().browsers).toEqual({});
+    link.emit({ type: "browser_state", agentId: "a1", state: "active", url: "https://a.fr/" });
+    expect(sessions.getState().browsers["a1"]?.state).toBe("active");
+    expect(notified).toBe(1);
+    link.emit({ type: "unlinked" });
+    expect(sessions.getState().browsers).toEqual({});
+  });
 });

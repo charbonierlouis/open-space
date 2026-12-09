@@ -18,6 +18,8 @@ export type { Footprint } from "./building-grid";
 export interface RoomOccupant {
   id: string;
   color: string;
+  /** L'agent pilote un navigateur : un indicateur d'écran partagé est posé sur son poste. */
+  sharingScreen?: boolean;
 }
 
 /**

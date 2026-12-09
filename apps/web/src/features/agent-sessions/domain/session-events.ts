@@ -1,4 +1,12 @@
-import type { AgentActivity, Id, PermissionOutcome } from "@open-space/shared/domain";
+import type {
+  AgentActivity,
+  BrowserActionKind,
+  BrowserActionOutcome,
+  BrowserSensitiveReason,
+  BrowserSessionState,
+  Id,
+  PermissionOutcome,
+} from "@open-space/shared/domain";
 
 /** Demande d'autorisation d'un agent (un outil soumis à validation), en attente de réponse. */
 export interface PermissionRequest {
@@ -30,6 +38,33 @@ export interface RunningSession {
 export interface SessionsSnapshot {
   readonly capacity: number;
   readonly running: readonly RunningSession[];
+}
+
+/** Image du navigateur d'un agent (JPEG en base64, sans préfixe), à n'afficher que comme image. */
+export interface BrowserFrame {
+  readonly seq: number;
+  readonly data: string;
+  readonly width: number;
+  readonly height: number;
+  readonly url: string;
+  /** Horloge du bridge (ms epoch). */
+  readonly at: number;
+}
+
+/** Une action du navigateur d'un agent, telle que le journal la montre (texte de la page : brut). */
+export interface BrowserAction {
+  readonly actionId: Id;
+  readonly kind: BrowserActionKind;
+  readonly target?: string;
+  readonly url: string;
+  readonly outcome: BrowserActionOutcome;
+  readonly sensitive?: BrowserSensitiveReason;
+  readonly typedLength?: number;
+  /** La demande d'autorisation (`permission.request`) liée à cette action sensible. */
+  readonly requestId?: Id;
+  readonly message?: string;
+  /** Horloge du bridge (ms epoch). */
+  readonly at: number;
 }
 
 /** Ce que les sessions des agents signalent, en termes du domaine (jamais de DTO du protocole). */
@@ -66,5 +101,25 @@ export type SessionEvent =
       readonly outcome: "completed" | "failed";
     }
   | { readonly type: "snapshot"; readonly snapshot: SessionsSnapshot }
+  | {
+      readonly type: "browser_frame";
+      readonly agentId: Id;
+      readonly taskId: Id;
+      readonly frame: BrowserFrame;
+    }
+  | {
+      readonly type: "browser_action";
+      readonly agentId: Id;
+      readonly taskId: Id;
+      readonly action: BrowserAction;
+    }
+  | {
+      readonly type: "browser_state";
+      readonly agentId: Id;
+      readonly taskId?: Id;
+      readonly state: BrowserSessionState;
+      readonly url?: string;
+      readonly message?: string;
+    }
   /** L'ordinateur n'est plus relié : plus rien de ce qui était en direct n'est sûr. */
   | { readonly type: "unlinked" };
