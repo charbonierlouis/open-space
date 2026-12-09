@@ -153,6 +153,7 @@ describe("binaire Claude et agents en cours (#81)", () => {
         await new Promise<never>((_, reject) =>
           signal?.addEventListener("abort", () => reject(new Error("interrompu"))),
         );
+        yield* [];
       }
       return Object.assign(gen(), { close: () => {} }) as unknown as Query;
     };
