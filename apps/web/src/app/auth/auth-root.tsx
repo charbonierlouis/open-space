@@ -5,7 +5,7 @@ import { AuthModeProvider } from "./auth-mode-context";
 import { chooseAuthMode } from "./auth-mode";
 import { clerkAppearance } from "./clerk-appearance";
 import { openSpaceLocalization } from "./clerk-localization";
-import { AFTER_SIGN_UP_PATH, SIGN_IN_PATH, SIGN_UP_PATH } from "./access-decision";
+import { CLERK_REDIRECTS, SIGN_IN_PATH, SIGN_UP_PATH } from "./access-decision";
 
 /**
  * Racine d'authentification : choisit le mode à chaque requête (les clés sont lues à l'exécution,
@@ -23,8 +23,7 @@ export async function AuthRoot({ children }: { children: ReactNode }) {
       appearance={clerkAppearance}
       signInUrl={SIGN_IN_PATH}
       signUpUrl={SIGN_UP_PATH}
-      signInFallbackRedirectUrl="/"
-      signUpFallbackRedirectUrl={AFTER_SIGN_UP_PATH}
+      {...CLERK_REDIRECTS}
     >
       {content}
     </ClerkProvider>

@@ -2571,6 +2571,12 @@ lien existant ne change : `/relier`, application de bureau, retours Clerk). Déc
   `ClerkProvider` : un nouvel inscrit arrive sur l'écran de téléchargement (#82). La connexion d'un
   utilisateur existant garde `signInFallbackRedirectUrl="/"`. Le « fallback » cède devant un
   `redirect_url` explicite.
+- **D2 bis — liaison sans session** : `/relier` (public) envoie l'utilisateur vers `APP_ENTRY_HREF`
+  (`/connexion?redirect_url=%2F`, `link-computer-view.ts`) après la liaison et pour « Saisir un code » :
+  un visiteur sans session (autre navigateur que celui de l'inscription) tomberait sinon sur la landing
+  page. Avec une session, Clerk renvoie aussitôt vers `/`.
+- **D1 bis — cache** : la réponse réécrite garde la query string (`request.nextUrl.clone()`) et porte
+  `Cache-Control: private, no-store`, car la même URL `/` sert deux contenus selon la session.
 - **D3 — où vit le code** : `src/features/landing/ui/` (présentation pure, composants serveur, sans
   domaine ni application : aucune règle métier). `landing-content.ts` porte tous les textes ;
   `landing-content.test.ts` vérifie la cohérence (ancres, 3 étapes, 6 fonctionnalités), le vocabulaire
@@ -2578,8 +2584,10 @@ lien existant ne change : `/relier`, application de bureau, retours Clerk). Déc
   métadonnées. `src/app/bienvenue/page.tsx` ne fait que composer et déclarer `metadata` (title,
   description, Open Graph).
 - **D4 — rendu** : aucun `auth()`, aucune scène 3D, visuel de l'étage en SVG statique
-  (`floor-illustration.tsx`), menu mobile et accordéon en `<details>` (aucun JavaScript propre à la
-  page), liens d'évitement. La route est préparée en partie statique (◐) comme les autres pages, car
+  (`floor-illustration.tsx`), menu mobile et accordéon en `<details>`, liens d'évitement. Seul le menu
+  est un composant client minimal (`landing-mobile-menu.tsx`, règle pure `shouldCloseMenu` : fermeture à
+  Échap et au clic sur un lien) ; les adresses Clerk sont passées en props par la route (la feature
+  n'importe rien de `app/`). La route est préparée en partie statique (◐) comme les autres pages, car
   `AuthRoot` (racine) lit le mode à l'exécution ; le contenu est tout de même rendu côté serveur.
 
 **Langage ubiquitaire**

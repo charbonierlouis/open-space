@@ -41,8 +41,14 @@ export function createProxy(deps: {
       switch (decision.kind) {
         case "redirect":
           return NextResponse.redirect(new URL(decision.to, request.url));
-        case "rewrite":
-          return NextResponse.rewrite(new URL(decision.to, request.url));
+        case "rewrite": {
+          // Même URL, deux contenus (landing ou application selon la session) : jamais de cache partagé.
+          const target = request.nextUrl.clone();
+          target.pathname = decision.to;
+          const response = NextResponse.rewrite(target);
+          response.headers.set("Cache-Control", "private, no-store");
+          return response;
+        }
         case "allow":
           return undefined;
       }

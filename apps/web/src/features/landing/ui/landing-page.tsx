@@ -18,8 +18,8 @@ import {
   FOOTER,
   FOOTER_LINKS,
   HERO,
+  NAV_ACTIONS,
   SECTION_IDS,
-  SIGN_UP_HREF,
   STEPS,
   STEPS_SECTION,
   TRUST_POINTS,
@@ -52,7 +52,7 @@ function SectionHeading({ id, title, intro }: { id: string; title: string; intro
   );
 }
 
-function Hero() {
+function Hero({ signUpHref }: { signUpHref: string }) {
   return (
     <section
       aria-labelledby="hero-title"
@@ -72,7 +72,7 @@ function Hero() {
           </h1>
           <p className="max-w-xl text-lg text-white/90">{HERO.subtitle}</p>
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-            <a href={SIGN_UP_HREF} className={`${primaryButton} focus-visible:outline-[#5EEAD4]`}>
+            <a href={signUpHref} className={`${primaryButton} focus-visible:outline-[#5EEAD4]`}>
               {HERO.primaryCta}
             </a>
             <a
@@ -92,7 +92,7 @@ function Hero() {
   );
 }
 
-function Steps() {
+function Steps({ signUpHref }: { signUpHref: string }) {
   return (
     <section
       id={SECTION_IDS.steps}
@@ -116,7 +116,7 @@ function Steps() {
           ))}
         </ol>
         <p className="mt-10 flex justify-center">
-          <a href={SIGN_UP_HREF} className={primaryButton}>
+          <a href={signUpHref} className={primaryButton}>
             {HERO.primaryCta}
           </a>
         </p>
@@ -222,7 +222,7 @@ function Faq() {
   );
 }
 
-function FinalCta() {
+function FinalCta({ signUpHref }: { signUpHref: string }) {
   return (
     <section
       aria-labelledby="final-title"
@@ -235,7 +235,7 @@ function FinalCta() {
         </h2>
         <p className="text-lg text-white">{FINAL_CTA.text}</p>
         <a
-          href={SIGN_UP_HREF}
+          href={signUpHref}
           className="inline-flex items-center justify-center rounded-xl bg-white px-6 py-3 text-base font-bold text-[#3730A3] hover:bg-[#EEF2FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white max-sm:w-full"
         >
           {FINAL_CTA.cta}
@@ -245,7 +245,7 @@ function FinalCta() {
   );
 }
 
-function Footer() {
+function Footer({ signUpHref, signInHref }: { signUpHref: string; signInHref: string }) {
   return (
     <footer className="bg-[#1C1B22] px-4 py-10 text-white sm:px-8">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 md:flex-row md:items-center md:justify-between">
@@ -255,7 +255,11 @@ function Footer() {
         </div>
         <nav aria-label={FOOTER.navLabel}>
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
-            {FOOTER_LINKS.map((link) => (
+            {[
+              ...FOOTER_LINKS,
+              { label: NAV_ACTIONS.signIn, href: signInHref },
+              { label: NAV_ACTIONS.signUp, href: signUpHref },
+            ].map((link) => (
               <li key={link.href}>
                 <a
                   href={link.href}
@@ -273,20 +277,27 @@ function Footer() {
   );
 }
 
-/** Landing page : composant serveur, aucune interactivité JavaScript (menu et accordéon en `<details>`). */
-export function LandingPage() {
+/** Landing page : composant serveur, aucune interactivité JavaScript (menu et accordéon en `<details>`, un seul petit composant client pour refermer le menu). */
+export function LandingPage({
+  signUpHref,
+  signInHref,
+}: {
+  /** Adresses des pages Clerk, fournies par la route (`SIGN_UP_PATH`, `SIGN_IN_PATH`). */
+  signUpHref: string;
+  signInHref: string;
+}) {
   return (
     <>
-      <LandingHeader />
+      <LandingHeader signUpHref={signUpHref} signInHref={signInHref} />
       <main id={SECTION_IDS.content} className="flex-1 text-[#1C1B22]">
-        <Hero />
-        <Steps />
+        <Hero signUpHref={signUpHref} />
+        <Steps signUpHref={signUpHref} />
         <Features />
         <Trust />
         <Faq />
-        <FinalCta />
+        <FinalCta signUpHref={signUpHref} />
       </main>
-      <Footer />
+      <Footer signUpHref={signUpHref} signInHref={signInHref} />
     </>
   );
 }

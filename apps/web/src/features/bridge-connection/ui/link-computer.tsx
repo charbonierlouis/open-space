@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { LinkOutcome } from "../application/pair-with-link";
 import { pairWithLinkOnce } from "./compose-link-computer";
 import { DownloadApp } from "./download-app";
-import { linkComputerView, type LinkTone } from "./link-computer-view";
+import { APP_ENTRY_HREF, linkComputerView, type LinkTone } from "./link-computer-view";
 
 const TONE_DOT: Record<LinkTone, string> = {
   ok: "bg-emerald-500",
@@ -26,8 +26,9 @@ const focusRing =
  *
  * Le fragment est effacé de l'URL avant le script de Clerk : les effets s'exécutent des enfants
  * vers les parents, donc celui de `LinkComputer` passe avant celui de `ClerkProvider` (parent dans
- * `AuthRoot`). « Saisir un code » mène à `/`, où le guide de connexion s'ouvre seul : l'onglet n'a
- * pas de token (sinon la liaison aurait abouti).
+ * `AuthRoot`). « Saisir un code » mène à `APP_ENTRY_HREF` (la connexion, qui renvoie vers `/` : la
+ * landing page y attend un visiteur sans session), où le guide de connexion s'ouvre seul : l'onglet
+ * n'a pas de token (sinon la liaison aurait abouti).
  */
 export function LinkComputer() {
   const router = useRouter();
@@ -51,8 +52,9 @@ export function LinkComputer() {
   }, []);
 
   useEffect(() => {
-    // Le token est enregistré : l'accueil se connecte avec lui (Clerk, au besoin, revient sur `/`).
-    if (stage === "paired") router.replace("/");
+    // Le token est enregistré : l'application se connecte avec lui. Sans session (autre navigateur
+    // que celui de l'inscription), la connexion passe d'abord, puis renvoie vers `/`.
+    if (stage === "paired") router.replace(APP_ENTRY_HREF);
   }, [stage, router]);
 
   // Pas de lien de liaison (page ouverte à la main) : on propose de télécharger l'application (#82).
@@ -85,7 +87,7 @@ export function LinkComputer() {
         {view.action !== "none" && (
           <div>
             <Link
-              href="/"
+              href={view.actionHref}
               className={`inline-flex min-h-11 items-center rounded-2xl bg-[#4F46E5] px-5 text-sm font-bold text-white hover:bg-[#4338CA] ${focusRing}`}
             >
               {view.actionLabel}

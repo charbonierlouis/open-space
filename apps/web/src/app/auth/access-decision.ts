@@ -15,6 +15,11 @@ export const LINK_PATH = "/relier";
 export const WELCOME_PATH = "/bienvenue";
 /** Où arrive un nouvel inscrit : l'écran de téléchargement de l'application de bureau (#82). */
 export const AFTER_SIGN_UP_PATH = LINK_PATH;
+/** Redirections de `ClerkProvider` : connexion vers l'application, inscription vers le téléchargement. */
+export const CLERK_REDIRECTS = {
+  signInFallbackRedirectUrl: "/",
+  signUpFallbackRedirectUrl: AFTER_SIGN_UP_PATH,
+} as const;
 
 export type AccessDecision =
   | { readonly kind: "allow" }

@@ -4,10 +4,6 @@
  * sobre « Fonctionne avec Claude » est permise). Vérifié par `landing-content.test.ts`.
  */
 
-/** Adresses des pages d'inscription et de connexion (mêmes valeurs que `SIGN_UP_PATH` / `SIGN_IN_PATH`, vérifié par test). */
-export const SIGN_UP_HREF = "/inscription";
-export const SIGN_IN_HREF = "/connexion";
-
 /** Identifiants des sections : cibles des liens d'ancre de la navigation et du pied de page. */
 export const SECTION_IDS = {
   content: "contenu",
@@ -60,7 +56,7 @@ export const STEPS_SECTION = {
 export const STEPS: readonly Step[] = [
   {
     title: "Installez l'application",
-    text: "Téléchargez l'application de bureau Open Space. Elle relie votre ordinateur toute seule, sans rien à configurer.",
+    text: "Téléchargez l'application de bureau et connectez votre compte Claude : elle relie votre ordinateur toute seule.",
   },
   {
     title: "Embauchez vos agents",
@@ -123,8 +119,8 @@ export const TRUST_POINTS: readonly TrustPoint[] = [
     text: "L'assistant installé sur votre machine n'écoute que votre propre ordinateur, personne d'autre.",
   },
   {
-    title: "Rien ne se fait sans votre accord",
-    text: "Avant d'agir, vos agents vous demandent. Vous pouvez toujours refuser.",
+    title: "Rien de sensible sans votre accord",
+    text: "Avant toute action sensible, vos agents vous demandent votre accord. Vous pouvez toujours refuser.",
   },
 ];
 
@@ -151,7 +147,7 @@ export const FAQ: readonly Question[] = [
   {
     question: "Sur quels ordinateurs ça fonctionne ?",
     answer:
-      "L'application de bureau existe pour Mac, Windows et Linux. Vous pouvez ensuite retrouver votre entreprise depuis n'importe quel navigateur.",
+      "L'application de bureau existe pour Mac, Windows et Linux. Vous retrouvez votre entreprise dans votre navigateur ; vos agents travaillent sur l'ordinateur où l'application est installée et allumée.",
   },
   {
     question: "Un agent peut-il agir sans me prévenir ?",
@@ -173,8 +169,5 @@ export const FOOTER = {
   legal: "© Open Space. Fonctionne avec Claude.",
 } as const;
 
-export const FOOTER_LINKS: readonly NavLink[] = [
-  ...NAV_LINKS,
-  { label: "Se connecter", href: SIGN_IN_HREF },
-  { label: "Commencer", href: SIGN_UP_HREF },
-];
+/** Liens d'ancre du pied de page ; connexion et inscription sont ajoutées à partir des adresses reçues. */
+export const FOOTER_LINKS: readonly NavLink[] = NAV_LINKS;

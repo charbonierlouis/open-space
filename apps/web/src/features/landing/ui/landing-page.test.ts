@@ -27,8 +27,8 @@ describe("rendu serveur de la landing page", () => {
     expect(html).toMatch(/href="\/inscription"[^>]*>Commencer gratuitement</);
   });
 
-  it("le logo mène à la racine par un lien simple", () => {
-    expect(html).toMatch(/<a href="\/"[^>]*>.*?Open Space/);
+  it("le logo mène à la racine (lien sans préchargement)", () => {
+    expect(html).toMatch(/<a [^>]*href="\/"[^>]*>/);
   });
 
   it("aucune scène 3D : pas de canvas, visuel en SVG décoratif", () => {

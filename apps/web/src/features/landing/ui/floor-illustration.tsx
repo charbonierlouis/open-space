@@ -1,6 +1,6 @@
 /**
  * Visuel de l'étage (SVG statique, aucune 3D, aucun script) : trois pièces en vue isométrique avec
- * leurs bureaux et leurs agents. Purement décoratif : le texte voisin porte l'information.
+ * leurs bureaux et leurs agents. Le SVG est masqué aux lecteurs d'écran (`aria-hidden`) ; la légende `sr-only` de `landing-page.tsx` en donne un équivalent texte.
  */
 
 const W = 34; // demi-largeur d'une case
