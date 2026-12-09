@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AFTER_SIGN_UP_PATH,
+  CLERK_REDIRECTS,
   decideAccess,
   SIGN_IN_PATH,
   SIGN_UP_PATH,
@@ -107,13 +108,20 @@ describe("decideAccess : qui voit quelle page", () => {
     expect(decideAccess({ mode: "dev-user", pathname: "/", signedIn: false })).toEqual(allow);
   });
 
-  it("un chemin voisin n'est pas la landing page (/bienvenues reste protégé)", () => {
+  it("/bienvenues, chemin voisin de la landing page, reste protégé par la connexion", () => {
     expect(decideAccess({ mode: "clerk", pathname: `${WELCOME_PATH}s`, signedIn: false })).toEqual(
       toSignIn,
     );
   });
 
-  it("après l'inscription, on arrive sur l'écran de téléchargement (/relier)", () => {
+  it("AFTER_SIGN_UP_PATH vaut /relier (écran de téléchargement)", () => {
     expect(AFTER_SIGN_UP_PATH).toBe("/relier");
+  });
+
+  it("réglages de redirection donnés à ClerkProvider : l'inscription mène à /relier, la connexion à l'application", () => {
+    expect(CLERK_REDIRECTS).toEqual({
+      signInFallbackRedirectUrl: "/",
+      signUpFallbackRedirectUrl: AFTER_SIGN_UP_PATH,
+    });
   });
 });

@@ -70,6 +70,13 @@ describe("proxy avec Clerk", () => {
     expect(response.headers.get("content-security-policy")).toBeTruthy();
   });
 
+  it("la réécriture garde la query string et rend la réponse privée (même URL, deux contenus)", async () => {
+    const proxy = createProxy({ env, withClerk: fakeClerk(null) });
+    const response = await proxy(at("/?a=1"), event);
+    expect(new URL(response.headers.get("x-middleware-rewrite")!).search).toBe("?a=1");
+    expect(response.headers.get("cache-control")).toContain("private");
+  });
+
   it("sans session : la landing page et /connexion passent sans redirection", async () => {
     const proxy = createProxy({ env, withClerk: fakeClerk(null) });
     for (const path of ["/bienvenue", "/connexion"]) {
