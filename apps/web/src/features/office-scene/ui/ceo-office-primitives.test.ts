@@ -6,7 +6,7 @@ import { buildFloorPrimitives, buildWallPrimitives } from "./building-primitives
 import { buildCeoDecorPrimitives, buildCeoScreenDigits } from "./ceo-office-primitives";
 import { CEO_DESK_FOOTPRINT } from "../domain/ceo-office";
 import { buildFurniturePrimitives } from "./furniture-primitives";
-import { characterParts } from "./character-primitives";
+import { agentAvatarParts } from "./character-primitives";
 import { buildScenePrimitives } from "./scene-primitives";
 
 const input = (
@@ -141,7 +141,12 @@ describe("bureau du CEO : mobilier (#89)", () => {
 describe("avatar du CEO : tenue distinctive (#89)", () => {
   it("costume sombre, chemise et cravate : jamais la tenue d'un agent", () => {
     const ceoParts = ceoCharacterParts("#111111");
-    const agentParts = characterParts("#e11d48", "#111111");
+    const agentParts = agentAvatarParts({
+      color: "#e11d48",
+      hairColor: "#111111",
+      skinColor: "#f2c9a0",
+      accessory: "none",
+    });
     const names = ceoParts.map((p) => p.part);
     for (const part of ["torso", "head", "hair", "tie", "shirt", "arm-left", "arm-right"]) {
       expect(names, part).toContain(part);
@@ -152,10 +157,9 @@ describe("avatar du CEO : tenue distinctive (#89)", () => {
     expect(agentParts.some((p) => p.part === "tie")).toBe(false);
   });
 
-  it("n'est pas dessiné par les instances : il est animé à part", () => {
+  it("n'est pas dessiné par les instances : il est animé à part (comme les agents depuis #8)", () => {
     const scene = buildScenePrimitives(plan, null);
     expect(scene.filter((p) => p.owner === "ceo-agent")).toHaveLength(0);
-    // L'agent d'un bureau voisin, lui, est instancié.
-    expect(scene.filter((p) => p.owner === "a1").length).toBeGreaterThan(0);
+    expect(scene.filter((p) => p.owner === "a1")).toHaveLength(0);
   });
 });

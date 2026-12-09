@@ -13,6 +13,32 @@ import { countDistributedToday } from "@/features/organisation/domain/ceo-activi
 import { useCeoStage } from "./use-ceo-stage";
 import { useLiveWork } from "./live-work-provider";
 import { toOfficeRooms } from "./to-office-rooms";
+import {
+  nextPermissionExpiry,
+  sameSceneActivities,
+  toSceneActivities,
+} from "./to-scene-activities";
+import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
+
+/** `toSceneActivities`, avec la même identité tant que les activités affichées sont les mêmes. */
+function useStableActivities(
+  board: Parameters<typeof toSceneActivities>[0],
+  permissions: readonly PermissionRequest[],
+) {
+  // Une demande d'accord expire sans événement : un minuteur réveille la scène à la prochaine échéance.
+  const [now, setNow] = useState(() => Date.now());
+  const expiry = nextPermissionExpiry(permissions, now);
+  useEffect(() => {
+    if (expiry === null) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expiry - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [expiry]);
+  const next = toSceneActivities(board, permissions, now);
+  const [kept, setKept] = useState(next);
+  // Dérivé pendant le rendu : l'état ne change (et la scène ne se redessine) que si l'affichage change.
+  if (!sameSceneActivities(kept, next)) setKept(next);
+  return kept;
+}
 
 /**
  * Composition Organisation → scène : lit les bureaux et agents stockés, les traduit en modèle de
@@ -23,17 +49,20 @@ export function OfficeFloor({
   cameraCommands,
   onCreateAt,
   onSelectAgent,
+  selectedAgentId = null,
 }: {
   cameraCommands?: CameraCommandChannel;
   /** Clic sur « Nouvelle pièce ici » d'un emplacement libre. */
   onCreateAt?: (slot: FloorSlot) => void;
-  /** Clic sur l'indicateur d'écran partagé d'un agent : ouvre son panneau. */
+  /** Clic sur un agent (avatar, bulle d'activité ou d'écran partagé) : ouvre son panneau. */
   onSelectAgent?: (agentId: string) => void;
+  /** Agent dont le panneau est ouvert : mis en évidence dans la scène. */
+  selectedAgentId?: string | null;
 }) {
   const organisation = useOrganisation();
   const { offices, agentsByOffice, focusedOfficeId, focusOffice, tasks } = organisation;
   // Les agents qui pilotent un navigateur portent un indicateur d'écran partagé sur leur poste.
-  const { browsers, ceo: ceoDecisions } = useLiveWork();
+  const { browsers, activities, permissions, ceo: ceoDecisions } = useLiveWork();
   // Le CEO du bureau d'honneur (#89) : il lit pendant qu'il décide, puis fait un geste vers l'agent choisi.
   const ceoStage = useCeoStage(ceoDecisions.requests);
   // L'horloge avance d'une minute à l'autre : le compteur repart de zéro à minuit.
@@ -50,6 +79,9 @@ export function OfficeFloor({
     () => new Set(sharingKey === "" ? [] : sharingKey.split("\u0000")),
     [sharingKey],
   );
+  // Ce que fait chaque agent (#8) : l'avatar prend la pose de son activité en direct. Identité stable
+  // tant que rien d'affiché ne change : un nouveau message de l'agent ne redessine pas la scène.
+  const sceneActivities = useStableActivities(activities, permissions);
   const rooms = useMemo(
     () => toOfficeRooms(offices, agentsByOffice, sharing),
     [offices, agentsByOffice, sharing],
@@ -68,6 +100,8 @@ export function OfficeFloor({
       freeSlots={freeSlots}
       onCreateAt={onCreateAt}
       onSelectAgent={onSelectAgent}
+      activities={sceneActivities}
+      selectedAgentId={selectedAgentId}
       cameraCommands={cameraCommands}
       ceo={ceo}
     />

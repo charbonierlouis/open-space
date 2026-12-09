@@ -34,6 +34,7 @@ export function TeamPanel({
   onViewPost,
   onOpenOffices,
   onPendingChange,
+  onViewChange,
   closeAttempt,
   wrapSheet,
 }: {
@@ -45,6 +46,14 @@ export function TeamPanel({
   onOpenOffices?: () => void;
   /** La fiche ouverte a (ou n'a plus) des modifications non enregistrées. */
   onPendingChange: (pending: boolean) => void;
+  /**
+   * Ce que le panneau affiche (liste, fiche ou confirmation d'un agent) et les agents connus : la
+   * composition en déduit l'agent mis en évidence dans la scène, quelle que soit l'origine de l'ouverture.
+   */
+  onViewChange?: (
+    view: { screen: "list" | "sheet" | "dismiss"; agentId: Id | null },
+    agents: readonly { id: Id }[],
+  ) => void;
   /** Tentatives de fermeture retenues par la garde de la coque. */
   closeAttempt: number;
   /** Habille la fiche d'un agent (onglets « En direct » / « Fiche ») : branché par la composition. */
@@ -78,6 +87,13 @@ export function TeamPanel({
 
   const agents = useMemo(() => Object.values(agentsByOffice).flat(), [agentsByOffice]);
   const agent = agents.find((known) => known.id === screen.agentId);
+  const viewScreen = screen.screen;
+  const viewAgentId = screen.agentId;
+  useEffect(() => {
+    onViewChange?.({ screen: viewScreen, agentId: viewAgentId }, agents);
+  }, [onViewChange, viewScreen, viewAgentId, agents]);
+  // Panneau fermé : plus rien d'affiché.
+  useEffect(() => () => onViewChange?.({ screen: "list", agentId: null }, []), [onViewChange]);
 
   // Éléments à qui rendre le focus (enregistrés par les écrans).
   const targets = useRef({

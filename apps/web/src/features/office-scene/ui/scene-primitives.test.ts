@@ -32,8 +32,11 @@ const FURNITURE_KINDS = new Set(
 );
 const isFurniturePart = (part: string) =>
   [...FURNITURE_KINDS].some((kind) => part === kind || part.startsWith(`${kind}-`));
-/** Formes (pavé, sphère, demi-sphère, cylindre) × matériaux (éclairé, émissif) réellement utilisés. */
-const GROUP_COUNT = 7; // 4 formes × 2 matériaux, sauf la demi-sphère émissive (jamais utilisée)
+/**
+ * Formes (pavé, sphère, cylindre) × matériaux (éclairé, émissif) réellement utilisés. La demi-sphère
+ * n'a servi qu'aux cheveux : les personnages sont animés à part depuis #8.
+ */
+const GROUP_COUNT = 6;
 const ofPart = <T extends { part: string }>(parts: T[], name: string) =>
   parts.filter((p) => p.part === name);
 
@@ -238,9 +241,10 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
     expect(parts.length).toBeLessThan(6000);
   });
 
-  it("construit les personnages des postes occupés", () => {
+  it("n'instancie aucun personnage : chaque agent est un avatar animé à part (#8)", () => {
     const parts = buildScenePrimitives(computeFloorPlan([room("a", 0, 0)]), null);
-    expect(ofPart(parts, "head")).toHaveLength(1);
-    expect(ofPart(parts, "hair")).toHaveLength(1);
+    expect(ofPart(parts, "head")).toHaveLength(0);
+    expect(ofPart(parts, "hair")).toHaveLength(0);
+    expect(parts.some((p) => p.owner === "a-1")).toBe(false);
   });
 });

@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { createConnectionPromptStore } from "@/features/bridge-connection/ui/connection-prompt";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-pill";
@@ -22,7 +30,13 @@ import { CompanyToolsHost } from "../company-tools-host";
 import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
 import { DeliverableGallery } from "@/features/organisation/ui/deliverable-gallery";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
-import { afterOpenRequest, requestFromScene, type TeamAgent } from "./team-agent";
+import {
+  afterOpenRequest,
+  requestFromScene,
+  sceneSelection,
+  shownAgentId,
+  type TeamAgent,
+} from "./team-agent";
 import { AgentPanel } from "../agent-panel";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
@@ -219,6 +233,13 @@ export function AppShell() {
   // Agent dont la fiche s'ouvre à l'ouverture du tiroir (clic sur son poste dans la scène) ; `nonce`
   // remonte le panneau quand le tiroir est déjà ouvert.
   const [teamAgent, setTeamAgent] = useState<TeamAgent | null>(null);
+  // Agent que le panneau d'équipe affiche (ouvert depuis la scène ou la liste) : anneau dans la scène.
+  const [shownAgent, setShownAgent] = useState<string | null>(null);
+  const showAgent = useCallback(
+    (view: Parameters<typeof shownAgentId>[0], agents: Parameters<typeof shownAgentId>[1]) =>
+      setShownAgent(shownAgentId(view, agents)),
+    [],
+  );
 
   const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
     // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
@@ -405,6 +426,7 @@ export function AppShell() {
         cameraCommands={commands}
         onCreateAt={createOfficeAt}
         onSelectAgent={openAgentFromScene}
+        selectedAgentId={sceneSelection(shownAgent, drawerOpen)}
       />
       <ShellHeader
         pillRef={pillRef}
@@ -484,6 +506,7 @@ export function AppShell() {
             onViewPost={viewPost}
             onOpenOffices={openOfficesFromTeam}
             onPendingChange={setTeamPending}
+            onViewChange={showAgent}
             closeAttempt={closeAttempt}
             wrapSheet={({ agent, sheet, hidden, onBack, registry, closeAttempt: attempt }) => (
               <AgentPanel

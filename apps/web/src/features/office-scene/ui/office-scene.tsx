@@ -23,11 +23,18 @@ import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domai
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
 import { zoomBucket, zoomOfBucket } from "../domain/room-label";
 import { IDLE_CEO_STAGE, type CeoStage } from "../domain/ceo-stage";
+import { AgentAvatarLayer } from "./agent-avatar";
+import {
+  agentBubbles,
+  bubbleMode,
+  groupBubblesByRoom,
+  type AgentBubble,
+  type AgentLiveState,
+} from "../domain/agent-bubble";
 import { CeoStageLayer } from "./ceo-avatar";
 import { PrimitiveInstances } from "./primitive-instances";
 import { prefersReducedMotion } from "./reduced-motion";
-import { screenShareMarkers } from "../domain/screen-share";
-import { FreeCellView, PlacedRoomView, ScreenShareMarkerView } from "./room";
+import { AgentBubbleView, FreeCellView, PlacedRoomView, RoomBadgeView } from "./room";
 import { buildCeoScreenDigits } from "./ceo-office-primitives";
 import { buildScenePrimitives } from "./scene-primitives";
 
@@ -40,6 +47,7 @@ export interface CeoSceneState {
   distributedToday: number;
 }
 const NO_CEO: CeoSceneState = { stage: IDLE_CEO_STAGE, distributedToday: 0 };
+const NO_ACTIVITIES: Readonly<Record<string, AgentLiveState>> = {};
 
 export interface OfficeSceneProps {
   /** Bureaux à afficher, une pièce chacun ; vide : le bureau par défaut. Mémoïsé par l'appelant. */
@@ -48,8 +56,12 @@ export interface OfficeSceneProps {
   focusedOfficeId?: string | null;
   /** Clic sur une pièce de la scène. */
   onSelectOffice?: (officeId: string) => void;
-  /** Clic sur l'indicateur d'écran partagé du poste d'un agent (ouvre sa vue en direct). */
+  /** Clic sur un agent (son avatar ou sa bulle) : le sélectionne, ouvre son panneau. */
   onSelectAgent?: (agentId: string) => void;
+  /** Ce que fait chaque agent en ce moment (#8), par identifiant ; un agent absent est au repos. Mémoïsé par l'appelant. */
+  activities?: Readonly<Record<string, AgentLiveState>>;
+  /** Agent dont le panneau est ouvert : un anneau au sol sous lui. */
+  selectedAgentId?: string | null;
   /** Emplacements libres autour du bâtiment, affichés en pointillés ; mémoïsé par l'appelant. */
   freeSlots?: readonly CellSlot[];
   /** Clic sur « Nouvelle pièce ici » d'un emplacement libre. */
@@ -372,6 +384,8 @@ function Floor({
   onCreateAt,
   cameraCommands,
   ceo,
+  activities,
+  selectedAgentId,
 }: Required<Omit<OfficeSceneProps, "cameraCommands">> & { cameraCommands?: CameraCommandChannel }) {
   const plan = useMemo(() => computeFloorPlan(rooms, freeSlots), [rooms, freeSlots]);
   const zoom = useZoomThreshold();
@@ -386,6 +400,23 @@ function Floor({
     [plan, ceo.distributedToday],
   );
   const ceoRoom = plan.rooms.find((room) => room.kind === "ceo");
+  const ceoAgentId = ceoRoom?.workstations.find((station) => station.occupant?.ceo)?.occupant?.id;
+  // Recalculées au changement d'activité ou de disposition seulement (l'état React ne bouge pas par image).
+  const bubbles = useMemo(() => agentBubbles(plan, activities), [plan, activities]);
+  // Texte, picto, ou regroupés par pièce quand tout est trop petit : décidé aux seuils de zoom seulement.
+  const { singles, badges } = useMemo(() => {
+    const singles: { bubble: AgentBubble; mode: "full" | "icon" }[] = [];
+    const grouped: AgentBubble[] = [];
+    for (const bubble of bubbles) {
+      const mode = bubbleMode(bubble, {
+        focused: bubble.officeId !== null && bubble.officeId === focusedOfficeId,
+        zoom,
+      });
+      if (mode === "grouped") grouped.push(bubble);
+      else singles.push({ bubble, mode });
+    }
+    return { singles, badges: groupBubblesByRoom(grouped) };
+  }, [bubbles, focusedOfficeId, zoom]);
 
   return (
     <>
@@ -403,11 +434,21 @@ function Floor({
           />
         );
       })}
-      {screenShareMarkers(plan).map((marker) => (
-        <ScreenShareMarkerView
-          key={marker.agentId}
-          marker={marker}
-          onSelect={() => onSelectAgent(marker.agentId)}
+      {singles.map(({ bubble, mode }) => (
+        <AgentBubbleView
+          key={bubble.agentId}
+          bubble={bubble}
+          mode={mode}
+          onSelect={() => onSelectAgent(bubble.agentId)}
+        />
+      ))}
+      {badges.map((badge) => (
+        <RoomBadgeView
+          key={badge.officeId ?? "default"}
+          badge={badge}
+          onSelect={() => {
+            if (badge.officeId !== null) onSelectOffice(badge.officeId);
+          }}
         />
       ))}
       {plan.freeCells.map((cell) => (
@@ -421,11 +462,21 @@ function Floor({
       ))}
       <PrimitiveInstances primitives={primitives} />
       <PrimitiveInstances primitives={digits} />
+      <AgentAvatarLayer
+        plan={plan}
+        activities={activities}
+        selectedAgentId={selectedAgentId}
+        onSelectAgent={onSelectAgent}
+      />
       <CeoStageLayer
         plan={plan}
         stage={ceo.stage}
         distributedToday={ceo.distributedToday}
         focused={ceoRoom !== undefined && ceoRoom.officeId === focusedOfficeId}
+        selected={ceoAgentId !== undefined && ceoAgentId === selectedAgentId}
+        onSelect={() => {
+          if (ceoAgentId !== undefined) onSelectAgent(ceoAgentId);
+        }}
       />
       <StaticShadows plan={plan} />
       <CameraRig plan={plan} focusedOfficeId={focusedOfficeId} cameraCommands={cameraCommands} />
@@ -446,9 +497,10 @@ const INITIAL_CAMERA_POSITION = orbitPosition(
  * Scène 3D de l'étage : une pièce par bureau, caméra orthographique isométrique, lumières douces,
  * ombres.
  *
- * `frameloop="demand"` : la scène est statique (les avatars animés arrivent avec #8), on ne rend
- * une image que sur interaction, changement de données ou de cadrage (et pendant la transition de
- * caméra), ce qui ménage la batterie. À passer en `always` quand les agents s'animeront.
+ * `frameloop="demand"` : on ne rend une image que sur interaction, changement de données ou de
+ * cadrage, pendant la transition de caméra, et à `AVATAR_FRAME_MS` tant qu'un avatar a une pose
+ * animée (frappe, main levée) : au repos, la scène ne coûte rien. Les poses figées (lecture,
+ * réflexion…) et « moins de mouvement » ne demandent aucune image.
  */
 export function OfficeScene({
   rooms = NO_ROOMS,
@@ -459,6 +511,8 @@ export function OfficeScene({
   onCreateAt = noop,
   cameraCommands,
   ceo = NO_CEO,
+  activities = NO_ACTIVITIES,
+  selectedAgentId = null,
 }: OfficeSceneProps) {
   return (
     <Canvas
@@ -478,6 +532,8 @@ export function OfficeScene({
         onCreateAt={onCreateAt}
         cameraCommands={cameraCommands}
         ceo={ceo}
+        activities={activities}
+        selectedAgentId={selectedAgentId}
       />
     </Canvas>
   );
