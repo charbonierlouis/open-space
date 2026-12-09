@@ -2422,7 +2422,10 @@ Décisions (conception validée par `architect`) :
 - **D6 — lecture du fragment** : `location.hash` lu puis effacé par `history.replaceState`, une seule
   fois par chargement, hors du cycle de vie React (compatible StrictMode) ; un fragment mal formé
   n'envoie rien (aucun échec compté). Erreurs en langage simple (« Ce lien a expiré ou a déjà servi. »,
-  « Trop d'essais… », « Open Space ne tourne pas sur cet ordinateur… », « Lien incomplet. »).
+  « Trop d'essais… », « Open Space ne tourne pas sur cet ordinateur… », « Lien incomplet. »). Depuis
+  #82, un fragment **vide** n'est plus une erreur : issue `no_invitation` (page ouverte à la main), qui
+  mène à l'écran de téléchargement ; `incomplete` ne désigne que le fragment présent mais invalide (ou
+  illisible), qui garde « Lien incomplet. ».
 - **D7 — coque** : si le bridge écoute, `OpenOpenSpace` demande un code de lien (`issueLinkCode`, délai
   de 2 s) et ouvre l'URL de lien ; sinon (verrouillage, bridge pas prêt, délai) il ouvre le site **sans
   code**. La seconde instance et le premier lancement passent par le même cas d'usage. Une URL qui
@@ -2444,6 +2447,56 @@ Répartition : bridge (`PairingDesk.issueLinkCode`, `IssueLinkCode`, `StartedBri
 coque (`buildLinkUrl`, `welcomeShown`, `BridgeSupervisor.issueLinkCode()`, port `Notifier`,
 `OpenOpenSpace` avec repli, accueil dans `DesktopLifecycle`, hôte qui répond à `issue-link-code`) ;
 web (`parseLinkInvitation`, port `LinkFragment`, cas d'usage `PairWithLink`, page `/relier`).
+
+### Télécharger l'application de bureau (#82)
+
+`/relier` sans lien de liaison ne parle plus de terminal ni de code : elle propose de télécharger
+l'application de bureau, puis attend qu'elle ouvre Open Space relié. **Protocole inchangé.** Le
+parcours CLI + code à recopier reste derrière le lien discret « Je suis développeur » (vers `/`, où le
+guide de connexion s'ouvre seul sans token). Décisions :
+
+- **D1 — noms d'installeurs fixes, liens statiques** : les installeurs des utilisateurs n'ont pas de
+  version dans leur nom (`Open-Space-mac-{arm64,x64}.dmg`, `Open-Space-Setup.exe`,
+  `Open-Space-linux-x86_64.AppImage`, `apps/desktop/electron-builder.config.mjs`), donc le site pointe
+  vers `https://github.com/charbonierlouis/open-space/releases/latest/download/<nom>`, sans route
+  serveur, sans appel à l'API GitHub (limite de 60 appels par heure) et sans cache. Les noms et le dépôt
+  sont dans `desktop-downloads.config.ts` ; un test de cohérence côté desktop fige les noms. Le `.zip`
+  macOS de la mise à jour automatique garde la version (jamais le nom du `.dmg`), les `.blockmap` suivent
+  leur installeur ; `electron-updater` lit les noms dans les `latest*.yml`.
+- **D2 — détection du système** (domaine pur `detectPlatform`, port `PlatformProbe`) : Mac Apple Silicon
+  ou Intel, Windows, Linux, mobile (écran tactile compris : un iPad se présente comme un Mac), inconnu.
+  Le navigateur ne dit pas toujours l'architecture : `userAgentData.getHighEntropyValues(["architecture"])`
+  quand il existe, sinon Apple Silicon avec le lien Intel à côté. Mobile : aucun téléchargement.
+  Inconnu : les quatre liens, sans bouton principal. Choix du lien : `downloadOffer`, fonction pure.
+- **D3 — sonde de l'application** (`DetectBridge`) : sans code ni token, une connexion WebSocket vers
+  `127.0.0.1:<port par défaut>` est ouverte puis fermée toutes les 2 s ; si elle s'ouvre, l'application
+  tourne. Pas de sonde avant de connaître l'offre ni sur mobile, et pause quand l'onglet est caché (port
+  `VisibilitySource`). La sonde ne prouve pas la liaison : le message dit seulement que l'application
+  est détectée.
+- **D4 — « relié » entre onglets** (port `LinkedSignal`, adapter `BroadcastChannel("open-space:link")`) :
+  l'application ouvre Open Space dans un **nouvel onglet** (le token est en `sessionStorage`, propre à
+  l'onglet : l'onglet de téléchargement ne le voit jamais). Après `store.save()`, `PairWithLink`
+  diffuse `{ type: "paired" }` — **jamais le token** ; l'onglet de téléchargement écoute et affiche
+  « Ordinateur relié dans l'autre onglet d'Open Space. Vous pouvez fermer celui-ci. » Tout autre message
+  est écarté.
+- **D5 — accessibilité** : région `role="status"` présente dès le départ (vide), puis remplie ; pas de
+  « Liaison en cours » tant que la liaison dure moins de 400 ms (page ouverte sans lien).
+
+Répartition : domaine (`desktop-download.ts`), cas d'usage `ChooseDesktopDownload`, `DetectBridge`,
+`PairWithLink` (+ `LinkedSignal`), adapters `BrowserPlatformProbe`, `BrowserVisibility`,
+`BroadcastLinkedSignal`, configuration `desktop-downloads.config.ts`, modèle de vue
+`download-screen-view.ts`, composant `DownloadApp`.
+
+**Langage ubiquitaire**
+
+| Terme (FR)              | Code                                          | Contexte        | Définition                                                                                                          |
+| ----------------------- | --------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Application de bureau   | `apps/desktop`                                | Coque de bureau | Programme installé sur l'ordinateur de l'utilisateur : il fait tourner l'assistant et ouvre Open Space relié (#78). |
+| Installeur              | `DESKTOP_DOWNLOAD_URLS`                       | Coque de bureau | Fichier à télécharger pour installer l'application ; un par système, au nom fixe et sans version (#82).             |
+| Système                 | `DesktopSystem`, `Platform`, `detectPlatform` | Connexion (web) | Mac Apple Silicon, Mac Intel, Windows ou Linux (un installeur chacun) ; un mobile ou un système inconnu n'en a pas. |
+| Offre de téléchargement | `DownloadOffer`, `downloadOffer`              | Connexion (web) | Ce que l'écran propose : un téléchargement principal et les autres systèmes, tous les systèmes, ou rien (mobile).   |
+| Invitation absente      | `no_invitation` (`LinkOutcome`)               | Connexion (web) | Page `/relier` ouverte sans fragment : écran de téléchargement, pas une erreur.                                     |
+| Signal « relié »        | `LinkedSignal`, `BroadcastLinkedSignal`       | Connexion (web) | Message `{ type: "paired" }` entre onglets, sans token.                                                             |
 
 ### Comptes et entreprises (#76)
 

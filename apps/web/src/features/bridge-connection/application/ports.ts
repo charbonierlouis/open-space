@@ -2,7 +2,7 @@ import type { InboundBridgeMessage } from "../domain/bridge-message";
 import type { BridgeCommand } from "../domain/commands";
 import type { BridgeState } from "../domain/connection-state";
 import type { Pairing, SavedPairing } from "../domain/pairing";
-import type { ReleaseAsset, PlatformSignals } from "../domain/desktop-download";
+import type { PlatformSignals } from "../domain/desktop-download";
 import type { ConnectionSignal } from "../domain/signals";
 
 /** Ce que le transport signale au cœur, en termes du domaine (jamais de DTO du protocole). */
@@ -85,12 +85,24 @@ export interface BridgeUpdatePort {
 /** Génère l'identifiant d'une demande de mise à jour. */
 export type NewRequestId = () => string;
 
-/** Fichiers de la dernière Release de l'application de bureau ; échoue si la source est indisponible. */
-export interface LatestReleaseSource {
-  assets(): Promise<readonly ReleaseAsset[]>;
-}
-
 /** Ce que le navigateur dit de son système (lecture asynchrone : l'architecture est une demande). */
 export interface PlatformProbe {
   read(): Promise<PlatformSignals>;
+}
+
+/**
+ * Signal « l'ordinateur est relié » entre les onglets d'Open Space ouverts sur le même navigateur
+ * (#82). Il ne transporte JAMAIS le token : seul l'événement est signalé, chaque onglet se relie lui-même.
+ */
+export interface LinkedSignal {
+  notifyPaired(): void;
+  /** Écoute les autres onglets ; renvoie l'arrêt. */
+  onPaired(listener: () => void): () => void;
+}
+
+/** Visibilité de l'onglet (la sonde de l'application se met en pause quand il est caché). */
+export interface VisibilitySource {
+  isVisible(): boolean;
+  /** Prévient à chaque changement de visibilité ; renvoie l'arrêt. */
+  onChange(listener: () => void): () => void;
 }

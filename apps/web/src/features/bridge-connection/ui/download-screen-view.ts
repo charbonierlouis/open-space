@@ -19,9 +19,8 @@ export interface DownloadScreenView {
   steps: string[];
 }
 
-const DOWNLOAD_PATH = "/api/desktop/download";
-
-const href = (system: DesktopSystem) => `${DOWNLOAD_PATH}?os=${system}`;
+/** Adresse de téléchargement de chaque système (fichier de configuration, jamais écrite ici). */
+export type DownloadUrls = Readonly<Record<DesktopSystem, string>>;
 
 /** Nom sur le bouton principal : « Mac » pour les deux architectures. */
 const PRIMARY_NAME: Record<DesktopSystem, string> = {
@@ -39,11 +38,6 @@ const LINK_NAME: Record<DesktopSystem, string> = {
   linux: "Linux",
 };
 
-const link = (system: DesktopSystem): DownloadLink => ({
-  label: LINK_NAME[system],
-  href: href(system),
-});
-
 const MAC_HINT: Partial<Record<DesktopSystem, string>> = {
   "mac-arm64": "Mac plus ancien, avec une puce Intel ? Choisissez « Mac (puce Intel) » ci-dessous.",
   "mac-x64": "Mac récent, avec une puce Apple ? Choisissez « Mac (puce Apple) » ci-dessous.",
@@ -56,7 +50,11 @@ const STEPS = [
   "Ouvrez l'application, elle vous ramène ici, relié.",
 ];
 
-export function downloadScreenView(offer: DownloadOffer): DownloadScreenView {
+export function downloadScreenView(offer: DownloadOffer, urls: DownloadUrls): DownloadScreenView {
+  const link = (system: DesktopSystem): DownloadLink => ({
+    label: LINK_NAME[system],
+    href: urls[system],
+  });
   const base = { title: TITLE, notice: "", primary: null, primaryHint: "", steps: STEPS };
   switch (offer.kind) {
     case "mobile":
@@ -78,7 +76,7 @@ export function downloadScreenView(offer: DownloadOffer): DownloadScreenView {
         ...base,
         primary: {
           label: `Télécharger Open Space pour ${PRIMARY_NAME[offer.primary]}`,
-          href: href(offer.primary),
+          href: urls[offer.primary],
         },
         primaryHint: MAC_HINT[offer.primary] ?? "",
         othersTitle: "Autres systèmes",
@@ -93,14 +91,39 @@ export interface WaitingView {
   tone: "pending" | "ok";
 }
 
-/** État d'attente : l'application n'a pas encore répondu, ou elle a été détectée. */
-export function waitingView(detected: boolean): WaitingView {
-  if (!detected) return { message: "En attente de l'application…", hint: "", tone: "pending" };
-  return {
-    message: "Application détectée : elle vous ramène ici, relié.",
-    hint: "Rien ne s'ouvre ? Cliquez sur « Ouvrir Open Space » dans la barre de menus de l'application.",
-    tone: "ok",
-  };
+/** `searching` : rien ne répond ; `detected` : l'application tourne ; `linked` : un autre onglet est relié. */
+export type WaitingStage = "searching" | "detected" | "linked";
+
+/** Où se trouve « Ouvrir Open Space » : la barre de menus (Mac), la zone de notification (Windows). */
+function menuLocation(system: DesktopSystem | null): string {
+  if (system === "mac-arm64" || system === "mac-x64") return "la barre de menus";
+  if (system === "windows") return "la zone de notification";
+  return "le menu de l'application";
+}
+
+/** État d'attente de l'application, annoncé dans une région `aria-live`. */
+export function waitingView(stage: WaitingStage, system: DesktopSystem | null): WaitingView {
+  switch (stage) {
+    case "searching":
+      return { message: "En attente de l'application…", hint: "", tone: "pending" };
+    case "detected":
+      return {
+        message: "Application détectée : Open Space s'ouvre relié dans un nouvel onglet.",
+        hint: `Rien ne s'ouvre ? Cliquez sur « Ouvrir Open Space » dans ${menuLocation(system)}.`,
+        tone: "ok",
+      };
+    case "linked":
+      return {
+        message: "Ordinateur relié dans l'autre onglet d'Open Space. Vous pouvez fermer celui-ci.",
+        hint: "",
+        tone: "ok",
+      };
+  }
+}
+
+/** Sonde seulement quand l'offre est connue et que l'application peut s'installer (pas sur mobile). */
+export function shouldWatchForBridge(offer: DownloadOffer | null): boolean {
+  return offer !== null && offer.kind !== "mobile";
 }
 
 /** Parcours actuel (guide de connexion de l'accueil), discret : réservé aux développeurs. */

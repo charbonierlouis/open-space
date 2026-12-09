@@ -3,7 +3,7 @@ import { OPEN_TIMEOUT_MS } from "../domain/connection-state";
 import { parseLinkInvitation, type LinkInvitation } from "../domain/link-invitation";
 import { createPairing } from "../domain/pairing";
 import type { BridgeConnection } from "./bridge-connection";
-import type { BridgeEndpoint, Clock, LinkFragment, PairingStore } from "./ports";
+import type { BridgeEndpoint, Clock, LinkedSignal, LinkFragment, PairingStore } from "./ports";
 
 /** Issue d'une liaison par lien. */
 export type LinkOutcome =
@@ -20,8 +20,10 @@ export type LinkOutcome =
   | "app_outdated"
   /** Liaison perdue après l'envoi du code : il n'est jamais renvoyé. */
   | "interrupted"
-  /** Fragment absent ou invalide : rien n'a été envoyé. */
-  | "incomplete";
+  /** Fragment présent mais invalide (lien coupé, abîmé) : rien n'a été envoyé. */
+  | "incomplete"
+  /** Aucun fragment : page ouverte à la main, il n'y a rien à relier (écran de téléchargement, #82). */
+  | "no_invitation";
 
 /** Tentatives d'ouverture sans succès au bout desquelles l'application est jugée introuvable. */
 export const MAX_OPEN_ATTEMPTS = 3;
@@ -42,6 +44,7 @@ export class PairWithLink {
     private readonly endpoint: BridgeEndpoint,
     private readonly fragment: LinkFragment,
     private readonly clock: Clock,
+    private readonly linked: LinkedSignal,
   ) {}
 
   execute(): Promise<LinkOutcome> {
@@ -58,6 +61,7 @@ export class PairWithLink {
     } catch {
       return Promise.resolve("incomplete");
     }
+    if (hash === "" || hash === "#") return Promise.resolve("no_invitation");
     const invitation = parseLinkInvitation(hash);
     if (!invitation) return Promise.resolve("incomplete");
     return new Promise((resolve) => this.pair(invitation, resolve));
@@ -87,6 +91,8 @@ export class PairWithLink {
           const pairing = createPairing(token, invitation.port);
           if (!pairing) return finish("interrupted");
           this.store.save(pairing);
+          // Après l'enregistrement : les autres onglets savent que l'ordinateur est relié (jamais le token).
+          this.linked.notifyPaired();
           finish("paired");
         },
       },

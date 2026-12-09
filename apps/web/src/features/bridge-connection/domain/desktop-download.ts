@@ -14,11 +14,6 @@ export interface PlatformSignals {
   maxTouchPoints?: number;
 }
 
-/** Liste fermée : toute autre valeur est refusée. */
-export function parseDesktopSystem(value: string | null | undefined): DesktopSystem | null {
-  return DESKTOP_SYSTEMS.find((system) => system === value) ?? null;
-}
-
 /**
  * Détecte le système. Les mobiles passent en premier (le user agent d'Android contient « Linux »,
  * celui d'iPhone « Mac OS X »). Sur Mac, le navigateur ne dit pas toujours l'architecture : sans
@@ -53,15 +48,4 @@ export function downloadOffer(platform: Platform): DownloadOffer {
     primary: platform,
     others: DESKTOP_SYSTEMS.filter((system) => system !== platform),
   };
-}
-
-/** Fichier d'une Release (nom et adresse de téléchargement). */
-export interface ReleaseAsset {
-  name: string;
-  url: string;
-}
-
-/** Premier fichier dont le nom correspond au motif (les noms portent la version). */
-export function selectAsset(assets: readonly ReleaseAsset[], pattern: RegExp): ReleaseAsset | null {
-  return assets.find((asset) => pattern.test(asset.name)) ?? null;
 }

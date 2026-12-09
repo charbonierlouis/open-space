@@ -125,34 +125,6 @@ export async function GET() {
   });
 });
 
-describe("garde-fou des routes : téléchargement de l'application de bureau (#82)", () => {
-  const DOWNLOAD = `
-import { desktopDownloadResponse } from "@/features/bridge-connection/interface/http/compose-desktop-download";
-
-export async function GET(request: Request) {
-  return desktopDownloadResponse(request);
-}
-`;
-
-  it("accepte GET /api/desktop/download qui ne fait que transmettre la requête à la réponse déclarée", () => {
-    expect(audit([{ file: "desktop/download/route.ts", source: DOWNLOAD }])).toEqual([]);
-  });
-
-  it("refuse un autre argument que la requête", () => {
-    const source = DOWNLOAD.replace("(request);", "(request, process.env);");
-    expect(audit([{ file: "desktop/download/route.ts", source }])).toEqual([
-      expect.stringMatching(/GET \/api\/desktop\/download.*handler protégé/),
-    ]);
-  });
-
-  it("refuse du code en plus dans le corps", () => {
-    const source = DOWNLOAD.replace("return", "console.log(process.env);\n  return");
-    expect(audit([{ file: "desktop/download/route.ts", source }])).toEqual([
-      expect.stringMatching(/GET \/api\/desktop\/download.*handler protégé/),
-    ]);
-  });
-});
-
 describe("garde-fou des routes : démonstration qu'il détecte les oublis", () => {
   it("accepte une route protégée et présente dans la matrice", () => {
     expect(audit([{ file: "offices/route.ts", source: PROTECTED }])).toEqual([]);

@@ -1,6 +1,7 @@
 import { BridgeConnection } from "../application/bridge-connection";
 import { PairWithLink, type LinkOutcome } from "../application/pair-with-link";
 import { EnvBridgeEndpoint } from "../infrastructure/bridge-endpoint";
+import { BroadcastLinkedSignal } from "../infrastructure/broadcast-linked-signal";
 import { BrowserLinkFragment } from "../infrastructure/browser-link-fragment";
 import { BrowserPairingStore } from "../infrastructure/browser-pairing-store";
 import { BrowserScheduler } from "../infrastructure/browser-scheduler";
@@ -23,6 +24,7 @@ function composePairWithLink(): PairWithLink {
     new EnvBridgeEndpoint(),
     new BrowserLinkFragment(),
     clock,
+    new BroadcastLinkedSignal(),
   );
 }
 

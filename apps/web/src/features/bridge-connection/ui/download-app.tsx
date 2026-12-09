@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DownloadOffer } from "../domain/desktop-download";
 import { composeDownloadApp } from "./compose-download-app";
-import { DEVELOPER_LINK, downloadScreenView, waitingView } from "./download-screen-view";
+import { DESKTOP_DOWNLOAD_URLS } from "../infrastructure/desktop-downloads.config";
+import {
+  DEVELOPER_LINK,
+  downloadScreenView,
+  shouldWatchForBridge,
+  waitingView,
+  type WaitingStage,
+} from "./download-screen-view";
 
 const focusRing =
   "focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]";
@@ -17,7 +24,7 @@ const focusRing =
 export function DownloadApp() {
   const [services] = useState(composeDownloadApp);
   const [offer, setOffer] = useState<DownloadOffer | null>(null);
-  const [detected, setDetected] = useState(false);
+  const [stage, setStage] = useState<WaitingStage>("searching");
 
   useEffect(() => {
     let active = true;
@@ -29,10 +36,23 @@ export function DownloadApp() {
     };
   }, [services]);
 
-  useEffect(() => services.detectBridge.watch(() => setDetected(true)), [services]);
+  // Pas de sonde avant de connaître l'offre, ni sur mobile (voir `shouldWatchForBridge`).
+  const watching = shouldWatchForBridge(offer);
+  useEffect(() => {
+    if (!watching) return;
+    // Un onglet relié ailleurs (l'application a ouvert Open Space) l'emporte sur la détection.
+    const stopLinked = services.linkedSignal.onPaired(() => setStage("linked"));
+    const stopDetect = services.detectBridge.watch(() =>
+      setStage((current) => (current === "linked" ? current : "detected")),
+    );
+    return () => {
+      stopLinked();
+      stopDetect();
+    };
+  }, [services, watching]);
 
-  const view = offer ? downloadScreenView(offer) : null;
-  const waiting = waitingView(detected);
+  const view = offer ? downloadScreenView(offer, DESKTOP_DOWNLOAD_URLS) : null;
+  const waiting = waitingView(stage, offer?.kind === "download" ? offer.primary : null);
 
   return (
     <main className="flex min-h-dvh flex-1 items-center justify-center bg-[#2E2A45] px-4 py-10">
@@ -84,22 +104,25 @@ export function DownloadApp() {
           </ol>
         )}
 
-        {view && view.steps.length > 0 && (
-          <div role="status" aria-live="polite" className="flex flex-col gap-1">
-            <p className="flex items-start gap-2 text-base font-semibold">
-              <span
-                aria-hidden="true"
-                className={`mt-2 size-2.5 shrink-0 rounded-full ${
-                  waiting.tone === "ok"
-                    ? "bg-emerald-500"
-                    : "bg-amber-500 motion-safe:animate-pulse"
-                }`}
-              />
-              <span>{waiting.message}</span>
-            </p>
-            {waiting.hint && <p className="text-sm text-[#3F3E4A]">{waiting.hint}</p>}
-          </div>
-        )}
+        {/* Région présente dès le départ (vide) : les lecteurs d'écran annoncent ce qu'on y met ensuite. */}
+        <div role="status" aria-live="polite" className="flex flex-col gap-1">
+          {watching && (
+            <>
+              <p className="flex items-start gap-2 text-base font-semibold">
+                <span
+                  aria-hidden="true"
+                  className={`mt-2 size-2.5 shrink-0 rounded-full ${
+                    waiting.tone === "ok"
+                      ? "bg-emerald-500"
+                      : "bg-amber-500 motion-safe:animate-pulse"
+                  }`}
+                />
+                <span>{waiting.message}</span>
+              </p>
+              {waiting.hint && <p className="text-sm text-[#3F3E4A]">{waiting.hint}</p>}
+            </>
+          )}
+        </div>
 
         <p className="border-t border-zinc-200 pt-4 text-sm">
           <Link
