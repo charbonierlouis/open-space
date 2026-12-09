@@ -25,8 +25,10 @@ import { zoomBucket, zoomOfBucket } from "../domain/room-label";
 import { IDLE_CEO_STAGE, type CeoStage } from "../domain/ceo-stage";
 import { CeoStageLayer } from "./ceo-avatar";
 import { PrimitiveInstances } from "./primitive-instances";
+import { prefersReducedMotion } from "./reduced-motion";
 import { screenShareMarkers } from "../domain/screen-share";
 import { FreeCellView, PlacedRoomView, ScreenShareMarkerView } from "./room";
+import { buildCeoScreenDigits } from "./ceo-office-primitives";
 import { buildScenePrimitives } from "./scene-primitives";
 
 const NO_ROOMS: readonly OfficeRoomInput[] = [];
@@ -57,9 +59,6 @@ export interface OfficeSceneProps {
   /** Le CEO du bureau d'honneur : animation (réfléchit, confie) et compteur de l'écran mural. */
   ceo?: CeoSceneState;
 }
-
-const prefersReducedMotion = () =>
-  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Ombres statiques : la carte d'ombres n'est recalculée qu'au changement de disposition. */
 function StaticShadows({ plan }: { plan: FloorPlan }) {
@@ -378,8 +377,13 @@ function Floor({
   const zoom = useZoomThreshold();
   // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
   const primitives = useMemo(
-    () => buildScenePrimitives(plan, focusedOfficeId, ceo.distributedToday),
-    [plan, focusedOfficeId, ceo.distributedToday],
+    () => buildScenePrimitives(plan, focusedOfficeId),
+    [plan, focusedOfficeId],
+  );
+  // Les chiffres de l'écran mural dans leur propre lot : un nouveau compteur ne reconstruit pas le reste.
+  const digits = useMemo(
+    () => buildCeoScreenDigits(plan, ceo.distributedToday),
+    [plan, ceo.distributedToday],
   );
   const ceoRoom = plan.rooms.find((room) => room.kind === "ceo");
 
@@ -416,6 +420,7 @@ function Floor({
         />
       ))}
       <PrimitiveInstances primitives={primitives} />
+      <PrimitiveInstances primitives={digits} />
       <CeoStageLayer
         plan={plan}
         stage={ceo.stage}

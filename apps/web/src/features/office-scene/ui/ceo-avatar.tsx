@@ -18,29 +18,26 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { ceoScreenCaption } from "../domain/ceo-screen";
 import {
   ceoBubbleText,
+  ceoFrozenSeconds,
+  ceoStageNeedsFrames,
   computeCeoPose,
   createCeoPose,
   findGestureTarget,
-  headingToward,
+  gestureYawFor,
   type CeoStage,
 } from "../domain/ceo-stage";
-import { CEO_FURNITURE } from "../domain/ceo-office";
+import { roomFurnitureOf } from "../domain/ceo-office";
 import { placeCharacters, type PlacedCharacter } from "../domain/characters";
 import type { FloorPlan } from "../domain/floor-plan";
 import { CEO_NECK, CEO_SHOULDERS, ceoCharacterParts } from "./character-primitives";
 import type { LocalPart, Shape } from "./primitives";
+import { prefersReducedMotion } from "./reduced-motion";
 import { RoomLabel } from "./room-label";
 
 /** Hauteur de la bulle au-dessus des hanches du CEO assis. */
 const BUBBLE_ELEVATION = 1.55;
-/** Hauteur de la flèche posée au-dessus du bureau de l'agent choisi. */
+/** Hauteur du diamant posé au-dessus du bureau de l'agent choisi. */
 const MARKER_ELEVATION = 2.3;
-
-/** Angle ramené dans ]-π, π] (le chemin le plus court pour pivoter). */
-function wrapAngle(angle: number): number {
-  const turn = Math.PI * 2;
-  return angle - turn * Math.round(angle / turn);
-}
 
 type Offset = [number, number, number];
 
@@ -91,9 +88,9 @@ function mergeParts(parts: readonly LocalPart[], pivot: Offset): BufferGeometry 
 /**
  * Le CEO, dessiné à part des instances partagées : ses pièces mobiles (tête, bras, document) sont
  * des groupes dont la rotation est écrite dans `useFrame` à partir de `computeCeoPose` (aucune
- * allocation par image). Ressources partagées : une géométrie par forme, un matériau par couleur,
- * créés une fois et libérés au démontage. Hors animation (repos), aucune image n'est demandée : la
- * scène reste à la demande (`frameloop="demand"`).
+ * allocation par image). Repos et lecture sont des poses figées (une image, puis plus rien) ; seul le
+ * geste, de quelques secondes, demande des images en continu. « Moins de mouvement » : toutes les poses
+ * sont figées. Pas d'ombre portée : la carte d'ombres est statique (`autoUpdate = false`).
  */
 function CeoAvatar({
   character,
@@ -145,7 +142,11 @@ function CeoAvatar({
   const pose = useRef(createCeoPose());
   const stageRef = useRef(stage);
   const yawRef = useRef(gestureYaw);
-  const clock = useRef({ mode: stage.mode, since: 0, resting: false });
+  const clock = useRef({ mode: stage.mode, agent: "", since: 0, resting: false });
+  const reducedMotion = useRef(false);
+  useEffect(() => {
+    reducedMotion.current = prefersReducedMotion();
+  }, []);
   useEffect(() => {
     stageRef.current = stage;
     yawRef.current = gestureYaw;
@@ -155,17 +156,20 @@ function CeoAvatar({
   useFrame((state) => {
     const current = stageRef.current;
     const timing = clock.current;
-    if (current.mode !== timing.mode) {
+    const agent = current.mode === "delegating" ? current.agentId : "";
+    if (current.mode !== timing.mode || agent !== timing.agent) {
       timing.mode = current.mode;
+      timing.agent = agent;
       timing.since = state.clock.elapsedTime;
       timing.resting = false;
     }
-    // Au repos et déjà posé : rien à dessiner, la scène n'a pas à redemander d'image.
-    if (current.mode === "idle" && timing.resting) return;
+    // Pose figée déjà posée : rien à redessiner, la scène n'a pas à redemander d'image.
+    if (timing.resting) return;
+    const animated = ceoStageNeedsFrames(current) && !reducedMotion.current;
     const next = computeCeoPose(
       pose.current,
       current,
-      state.clock.elapsedTime - timing.since,
+      reducedMotion.current ? ceoFrozenSeconds(current) : state.clock.elapsedTime - timing.since,
       yawRef.current,
     );
     if (body.current) body.current.rotation.y = next.yaw;
@@ -173,8 +177,9 @@ function CeoAvatar({
     if (armLeft.current) armLeft.current.rotation.x = next.armLeftPitch;
     if (armRight.current) armRight.current.rotation.x = next.armRightPitch;
     if (paper.current) paper.current.visible = next.paper;
-    if (current.mode === "idle") timing.resting = true;
-    state.invalidate();
+    // La image courante affiche cette pose ; seul un geste animé en réclame d'autres.
+    if (animated) state.invalidate();
+    else timing.resting = true;
   });
 
   const { material } = resources;
@@ -184,15 +189,15 @@ function CeoAvatar({
       rotation={[0, character.rotationY, 0]}
     >
       <group ref={body}>
-        <mesh geometry={resources.body} material={material} castShadow />
+        <mesh geometry={resources.body} material={material} />
         <group ref={head} position={CEO_NECK}>
-          <mesh geometry={resources.head} material={material} castShadow />
+          <mesh geometry={resources.head} material={material} />
         </group>
         <group ref={armLeft} position={CEO_SHOULDERS.left}>
-          <mesh geometry={resources.armLeft} material={material} castShadow />
+          <mesh geometry={resources.armLeft} material={material} />
         </group>
         <group ref={armRight} position={CEO_SHOULDERS.right}>
-          <mesh geometry={resources.armRight} material={material} castShadow />
+          <mesh geometry={resources.armRight} material={material} />
         </group>
         {/* Le document que le CEO lit en réfléchissant, tenu à deux mains devant lui. */}
         <mesh
@@ -209,7 +214,7 @@ function CeoAvatar({
   );
 }
 
-/** Flèche dorée qui rebondit au-dessus du bureau de l'agent à qui le CEO confie la tâche. */
+/** Diamant doré qui rebondit au-dessus du bureau de l'agent à qui le CEO confie la tâche. */
 function TargetMarker({ x, z }: { x: number; z: number }) {
   const group = useRef<Group>(null);
   const shared = useMemo(
@@ -226,10 +231,14 @@ function TargetMarker({ x, z }: { x: number; z: number }) {
     },
     [shared],
   );
+  const frozen = useMemo(() => prefersReducedMotion(), []);
+  // Il demande lui-même ses images (`frameloop="demand"`), sans dépendre de celles de l'avatar ;
+  // « moins de mouvement » : immobile.
   useFrame((state) => {
-    if (!group.current) return;
+    if (!group.current || frozen) return;
     group.current.position.y = MARKER_ELEVATION + 0.15 * Math.sin(state.clock.elapsedTime * 6);
     group.current.rotation.y = state.clock.elapsedTime * 2;
+    state.invalidate();
   });
   return (
     <group ref={group} position={[x, MARKER_ELEVATION, z]}>
@@ -263,10 +272,10 @@ export function CeoStageLayer({
   const character = room ? placeCharacters(room.workstations).find((c) => c.ceo) : undefined;
   if (!room || !character) return null;
   const target = stage.mode === "delegating" ? findGestureTarget(plan, stage.agentId) : null;
-  const gestureYaw = target
-    ? wrapAngle(headingToward(character.pivot, target) - character.rotationY)
-    : 0;
-  const screen = CEO_FURNITURE.find((item) => item.kind === "wall-screen");
+  const gestureYaw = gestureYawFor(character, target);
+  const screen = roomFurnitureOf(room).find(
+    (item) => item.kind === "wall-screen" || item.kind === "standing-screen",
+  );
   const bubble = ceoBubbleText(stage);
   return (
     <>

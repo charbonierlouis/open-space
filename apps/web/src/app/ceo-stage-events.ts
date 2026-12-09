@@ -1,4 +1,8 @@
-import type { CeoStageEvent } from "@/features/office-scene/domain/ceo-stage";
+import {
+  IDLE_CEO_STAGE,
+  type CeoStage,
+  type CeoStageEvent,
+} from "@/features/office-scene/domain/ceo-stage";
 
 /**
  * Vue minimale des décisions du CEO (#88) dont la scène a besoin : la phase de chaque demande, et
@@ -13,7 +17,7 @@ export type CeoRequestsSnapshot = Readonly<
   >
 >;
 
-const isThinking = (snapshot: CeoRequestsSnapshot) =>
+export const isThinking = (snapshot: CeoRequestsSnapshot): boolean =>
   Object.values(snapshot).some((entry) => entry.phase === "thinking");
 
 /** Les phases où le CEO vient de choisir un agent : la proposition, ou la tâche confiée sans validation. */
@@ -44,4 +48,9 @@ export function ceoStageEvents(
     events.push({ type: "thinking-stopped" });
   }
   return events;
+}
+
+/** État de départ au montage : en réflexion si une décision est déjà en cours, au repos sinon. */
+export function initialCeoStage(requests: CeoRequestsSnapshot): CeoStage {
+  return isThinking(requests) ? { mode: "thinking" } : IDLE_CEO_STAGE;
 }

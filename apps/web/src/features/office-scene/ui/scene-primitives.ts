@@ -12,14 +12,10 @@ import type { Primitive } from "./primitives";
 import { buildWorkstationPrimitives } from "./workstation-primitives";
 
 /**
- * Toutes les pièces de la scène : sols, murs, mobilier, postes, personnages, cellules libres, et l'habillage du bureau du CEO (baies, écran mural). Elles
+ * Toutes les pièces de la scène : sols, murs, mobilier, postes, personnages, cellules libres, et l'habillage du bureau du CEO (baies ; les chiffres de l'écran sont à part). Elles
  * sont ensuite regroupées par forme et matériau (`groupPrimitives`) : un `InstancedMesh` chacun.
  */
-export function buildScenePrimitives(
-  plan: FloorPlan,
-  focusedOfficeId: string | null,
-  distributedToday = 0,
-): Primitive[] {
+export function buildScenePrimitives(plan: FloorPlan, focusedOfficeId: string | null): Primitive[] {
   return [
     ...plan.rooms.flatMap((room) => [
       ...buildFloorPrimitives(room, room.officeId !== null && room.officeId === focusedOfficeId),
@@ -28,7 +24,7 @@ export function buildScenePrimitives(
       ...buildCharacterPrimitives(placeCharacters(room.workstations)),
     ]),
     ...buildWallPrimitives(plan),
-    ...buildCeoDecorPrimitives(plan, distributedToday),
+    ...buildCeoDecorPrimitives(plan),
     ...buildFreeCellPrimitives(plan.freeCells),
   ];
 }

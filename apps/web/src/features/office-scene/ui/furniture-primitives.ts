@@ -1,5 +1,5 @@
 import { type FurnitureItem, type FurnitureKind } from "../domain/ambiance-furniture";
-import { roomFurnitureOf } from "../domain/ceo-office";
+import { CEO_SCREEN_THICKNESS, roomFurnitureOf } from "../domain/ceo-office";
 import type { PlacedRoom } from "../domain/floor-plan";
 import { placeParts, shade, type LocalPart, type Primitive } from "./primitives";
 
@@ -283,17 +283,45 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
     },
   ],
   // Écran mural (face à +Z) : cadre, dalle sombre ; les chiffres sont posés par `ceo-office-primitives`.
-  "wall-screen": ({ width, depth }) => [
+  "wall-screen": ({ width }) => [
     {
       part: "wall-screen-frame",
       offset: [0, 1.75, 0],
-      size: [width + 0.14, 2.34, depth],
+      size: [width + 0.14, 2.34, CEO_SCREEN_THICKNESS],
       color: "#1f2933",
     },
     {
       part: "wall-screen-panel",
       emissive: true,
-      offset: [0, 1.75, depth / 2 + 0.01],
+      offset: [0, 1.75, CEO_SCREEN_THICKNESS / 2 + 0.01],
+      size: [width, 2.2, 0.02],
+      color: "#0e2a47",
+    },
+  ],
+  // Même écran, sur un pied : à poser devant une cloison basse (le mur n'existe pas de ce côté).
+  "standing-screen": ({ width, depth }) => [
+    {
+      part: "standing-screen-foot",
+      offset: [0, 0.04, 0],
+      size: [width * 0.4, 0.08, depth],
+      color: "#1f2933",
+    },
+    {
+      part: "standing-screen-post",
+      offset: [0, 0.4, 0],
+      size: [0.18, 0.64, 0.18],
+      color: "#1f2933",
+    },
+    {
+      part: "standing-screen-frame",
+      offset: [0, 1.75, 0],
+      size: [width + 0.14, 2.34, CEO_SCREEN_THICKNESS],
+      color: "#1f2933",
+    },
+    {
+      part: "standing-screen-panel",
+      emissive: true,
+      offset: [0, 1.75, CEO_SCREEN_THICKNESS / 2 + 0.01],
       size: [width, 2.2, 0.02],
       color: "#0e2a47",
     },

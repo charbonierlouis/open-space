@@ -1,6 +1,5 @@
 import { WALL_HEIGHT } from "../domain/building-grid";
-import { computeBuildingWalls } from "../domain/building-walls";
-import { CEO_FURNITURE } from "../domain/ceo-office";
+import { CEO_SCREEN_THICKNESS, CEO_WEST_BAYS, roomFurnitureOf } from "../domain/ceo-office";
 import { ceoScreenDigits } from "../domain/ceo-screen";
 import type { FloorPlan, PlacedRoom } from "../domain/floor-plan";
 import { placeParts, type LocalPart, type Primitive } from "./primitives";
@@ -95,10 +94,10 @@ function bays(room: PlacedRoom, side: "north" | "west"): Primitive[] {
     ).flat();
   }
   // Mur ouest : la moitié nord (côté fond) est vitrée, le reste porte l'écran mural.
-  const span = depth * 0.56;
+  const span = CEO_WEST_BAYS.maxZ - CEO_WEST_BAYS.minZ;
   const count = Math.max(1, Math.round(span / 5.4));
   const length = span / count;
-  const start = cz - depth / 2 + 1 + 0.4;
+  const start = cz + CEO_WEST_BAYS.minZ;
   return Array.from({ length: count }, (_, i) =>
     bay("z", start + length * (i + 0.5), cx - width / 2 + T, length, i + 2),
   ).flat();
@@ -106,12 +105,18 @@ function bays(room: PlacedRoom, side: "north" | "west"): Primitive[] {
 
 /** Chiffres lumineux sur l'écran mural : le nombre de tâches réparties aujourd'hui. */
 function screenDigits(room: PlacedRoom, distributedToday: number): Primitive[] {
-  const screen = CEO_FURNITURE.find((item) => item.kind === "wall-screen");
+  const screen = roomFurnitureOf(room).find(
+    (item) => item.kind === "wall-screen" || item.kind === "standing-screen",
+  );
   if (!screen) return [];
   const parts: LocalPart[] = ceoScreenDigits(distributedToday).map((segment) => ({
     part: "screen-digit",
     emissive: true,
-    offset: [segment.x * DIGIT_SCALE.x, 1.75 + segment.y * DIGIT_SCALE.y, screen.depth / 2 + 0.035],
+    offset: [
+      segment.x * DIGIT_SCALE.x,
+      1.75 + segment.y * DIGIT_SCALE.y,
+      CEO_SCREEN_THICKNESS / 2 + 0.035,
+    ],
     size: [segment.w * DIGIT_SCALE.x, segment.h * DIGIT_SCALE.y, 0.02],
     color: SCREEN_DIGIT_COLOR,
   }));
@@ -124,20 +129,21 @@ function screenDigits(room: PlacedRoom, distributedToday: number): Primitive[] {
 
 /**
  * Habillage propre au bureau du CEO (#89) : grandes baies vitrées sur ses murs du fond (là où le mur
- * existe) avec la vue sur la ville, et les chiffres de l'écran mural. Aucune pièce pour un bureau
- * standard.
+ * existe) avec la vue sur la ville. Aucune pièce pour un bureau standard. Fixe : les chiffres de l'écran
+ * sont à part (`buildCeoScreenDigits`), pour que leur changement ne reconstruise pas ces lots.
  */
-export function buildCeoDecorPrimitives(plan: FloorPlan, distributedToday = 0): Primitive[] {
-  const ceoRooms = plan.rooms.filter((room) => room.kind === "ceo");
-  if (ceoRooms.length === 0) return [];
-  const walls = computeBuildingWalls(plan.rooms.map((room) => room.slot));
-  const hasWall = (room: PlacedRoom, side: "north" | "west") =>
-    walls.backWalls.some(
-      (wall) => wall.side === side && wall.slot.x === room.slot.x && wall.slot.y === room.slot.y,
-    );
-  return ceoRooms.flatMap((room) => [
-    ...(hasWall(room, "north") ? bays(room, "north") : []),
-    ...(hasWall(room, "west") ? bays(room, "west") : []),
-    ...screenDigits(room, distributedToday),
-  ]);
+export function buildCeoDecorPrimitives(plan: FloorPlan): Primitive[] {
+  return plan.rooms
+    .filter((room) => room.kind === "ceo")
+    .flatMap((room) => [
+      ...(room.backWalls.north ? bays(room, "north") : []),
+      ...(room.backWalls.west ? bays(room, "west") : []),
+    ]);
+}
+
+/** Les chiffres lumineux de l'écran mural : une pièce émissive par segment allumé, à renouveler seuls. */
+export function buildCeoScreenDigits(plan: FloorPlan, distributedToday: number): Primitive[] {
+  return plan.rooms
+    .filter((room) => room.kind === "ceo")
+    .flatMap((room) => screenDigits(room, distributedToday));
 }

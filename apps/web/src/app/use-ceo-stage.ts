@@ -3,11 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CEO_GESTURE_DURATION_MS,
-  IDLE_CEO_STAGE,
   reduceCeoStage,
   type CeoStage,
 } from "@/features/office-scene/domain/ceo-stage";
-import { ceoStageEvents, type CeoRequestsSnapshot } from "./ceo-stage-events";
+import { ceoStageEvents, initialCeoStage, type CeoRequestsSnapshot } from "./ceo-stage-events";
 
 /**
  * Ce que fait le CEO dans la scène (#89), déduit des décisions en cours (#88) : il lit pendant qu'il
@@ -15,7 +14,7 @@ import { ceoStageEvents, type CeoRequestsSnapshot } from "./ceo-stage-events";
  * de `CEO_GESTURE_DURATION_MS`. L'état React ne change qu'à ces transitions.
  */
 export function useCeoStage(requests: CeoRequestsSnapshot): CeoStage {
-  const [stage, setStage] = useState<CeoStage>(IDLE_CEO_STAGE);
+  const [stage, setStage] = useState<CeoStage>(() => initialCeoStage(requests));
   const previous = useRef<CeoRequestsSnapshot>(requests);
 
   useEffect(() => {

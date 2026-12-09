@@ -27,7 +27,8 @@ export interface OfficeCardView {
   readonly projectLine: string | null;
   readonly ambiance: Ambiance;
   readonly seats: number;
-  readonly seatsLabel: string;
+  /** « 2 / 4 postes » ; `null` pour le bureau du CEO (un seul poste, le sien : le badge suffit). */
+  readonly seatsLabel: string | null;
   readonly avatars: readonly AvatarView[];
   /** Renommer, changer d'ambiance, fermer : jamais pour le bureau du CEO (non personnalisable). */
   readonly editable: boolean;
@@ -87,7 +88,7 @@ export function toOfficeCards(
           : null,
       ambiance: office.ambiance,
       seats: office.seats,
-      seatsLabel: seatsLabel(agents.length, office.seats),
+      seatsLabel: isCeoOffice(office) ? null : seatsLabel(agents.length, office.seats),
       avatars: agents.map(toAvatar),
       // Règle du domaine ; les tâches ne sont connues que du serveur, qui reste l'autorité.
       editable: !isCeoOffice(office),

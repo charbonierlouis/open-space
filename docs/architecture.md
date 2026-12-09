@@ -2789,6 +2789,13 @@ La pièce d'honneur de l'étage (contexte Scène 3D, `features/office-scene`).
   pendant la phase `thinking`, geste de 3 s à l'arrivée de la proposition (ou de l'affectation automatique), pas
   de rejeu à la validation. Le CEO est dessiné hors instances (`ceo-avatar.tsx`, 4 maillages fusionnés) ; hors
   animation la scène reste en `frameloop="demand"`.
+- **Traduction entre contextes** : `src/app/ceo-stage-events.ts` est une couche anti-corruption : il traduit les
+  décisions du CEO (Organisation, phases `thinking` / `proposal` / `assigned`) en événements propres à la scène
+  (`CeoStageEvent`), sans que la scène connaisse les tâches ni Organisation la scène. Le geste a priorité sur la
+  réflexion suivante (`thinkingPending`) ; la pose de lecture est figée (une réflexion peut durer) et seul le
+  geste demande des images en continu. Les chiffres de l'écran forment un lot instancié à part.
+- **Pièces voisines élargies** : leur mobilier mural suit le mur (`anchorFurnitureToWalls`) ; l'écran du CEO est
+  accroché au mur ouest, ou sur pied s'il n'existe pas (voisine à l'ouest).
 - **Panneau** : `officeBadge` -> « Bureau du CEO · ne se modifie pas » sur la carte « Mes bureaux » et la
   pilule du bureau ciblé ; aucune action Renommer / Ambiance / Fermer / Embaucher.
 - **Limites** : les pièces voisines du CEO sont élargies dans sa rangée / colonne ; le compteur se rafraîchit

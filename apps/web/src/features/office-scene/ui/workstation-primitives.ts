@@ -1,3 +1,4 @@
+import { CEO_DESK_FOOTPRINT } from "../domain/ceo-office";
 import { CHAIR_OFFSET_Z } from "../domain/characters";
 import type { Workstation } from "../domain/office-layout";
 import { placeParts, type LocalPart, type Primitive } from "./primitives";
@@ -76,7 +77,12 @@ const GOLD = "#c9a227";
  * personnage) qu'un poste standard.
  */
 const CEO_PARTS: readonly LocalPart[] = [
-  { part: "ceo-desk-top", offset: [0, 0.76, 0], size: [3.2, 0.1, 1.3], color: WALNUT },
+  {
+    part: "ceo-desk-top",
+    offset: [0, 0.76, 0],
+    size: [CEO_DESK_FOOTPRINT.width, 0.1, CEO_DESK_FOOTPRINT.depth],
+    color: WALNUT,
+  },
   { part: "ceo-desk-leg", offset: [-1.5, 0.36, 0], size: [0.1, 0.72, 1.1], color: "#2f3640" },
   { part: "ceo-desk-leg", offset: [1.5, 0.36, 0], size: [0.1, 0.72, 1.1], color: "#2f3640" },
   { part: "ceo-desk-panel", offset: [0, 0.42, -0.5], size: [2.9, 0.6, 0.05], color: "#3d2a1d" },

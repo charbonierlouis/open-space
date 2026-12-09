@@ -9,7 +9,15 @@ import type { FloorPlan } from "./floor-plan";
 export type CeoStage =
   | { readonly mode: "idle" }
   | { readonly mode: "thinking" }
-  | { readonly mode: "delegating"; readonly agentId: string };
+  /**
+   * `thinkingPending` : une autre décision a commencé pendant le geste. Le geste a la priorité et va à
+   * son terme ; la réflexion démarre ensuite.
+   */
+  | {
+      readonly mode: "delegating";
+      readonly agentId: string;
+      readonly thinkingPending: boolean;
+    };
 
 export type CeoStageEvent =
   | { readonly type: "thinking-started" }
@@ -26,13 +34,26 @@ export const CEO_GESTURE_DURATION_MS = 3000;
 export function reduceCeoStage(stage: CeoStage, event: CeoStageEvent): CeoStage {
   switch (event.type) {
     case "thinking-started":
-      return { mode: "thinking" };
+      return stage.mode === "delegating"
+        ? stage.thinkingPending
+          ? stage
+          : { ...stage, thinkingPending: true }
+        : { mode: "thinking" };
     case "decided":
-      return { mode: "delegating", agentId: event.agentId };
+      return {
+        mode: "delegating",
+        agentId: event.agentId,
+        // Une réflexion déjà signalée pendant le geste précédent reste due.
+        thinkingPending: stage.mode === "delegating" && stage.thinkingPending,
+      };
     case "thinking-stopped":
-      return stage.mode === "thinking" ? IDLE_CEO_STAGE : stage;
+      if (stage.mode === "thinking") return IDLE_CEO_STAGE;
+      return stage.mode === "delegating" && stage.thinkingPending
+        ? { ...stage, thinkingPending: false }
+        : stage;
     case "gesture-ended":
-      return stage.mode === "delegating" ? IDLE_CEO_STAGE : stage;
+      if (stage.mode !== "delegating") return stage;
+      return stage.thinkingPending ? { mode: "thinking" } : IDLE_CEO_STAGE;
   }
 }
 
@@ -116,9 +137,11 @@ export function computeCeoPose(
   out.armRightPitch = 0;
   out.paper = false;
   if (stage.mode === "thinking") {
-    out.headPitch = 0.45 + 0.04 * Math.sin(seconds * 2.2);
-    out.armLeftPitch = 0.7 + 0.03 * Math.sin(seconds * 2.2 + 1);
-    out.armRightPitch = 0.7 + 0.03 * Math.sin(seconds * 2.2 + 2);
+    // Pose de lecture figée : une réflexion peut durer longtemps, elle ne doit pas coûter une image
+    // par seconde de plus ; la bulle « Le CEO réfléchit… » dit que le CEO travaille.
+    out.headPitch = 0.45;
+    out.armLeftPitch = 0.7;
+    out.armRightPitch = 0.7;
     out.paper = true;
   } else if (stage.mode === "delegating") {
     const turn = smooth(seconds / TURN_SECONDS);
@@ -126,4 +149,32 @@ export function computeCeoPose(
     out.armRightPitch = turn * (0.35 + 0.04 * Math.sin(seconds * 6));
   }
   return out;
+}
+
+/** Seul le geste (pivot, bras qui bouge) demande des images en continu ; repos et lecture sont figés. */
+export function ceoStageNeedsFrames(stage: CeoStage): boolean {
+  return stage.mode === "delegating";
+}
+
+/** Instant de la pose figée (préférence « moins de mouvement ») : l'arrivée du geste, la lecture. */
+export function ceoFrozenSeconds(stage: CeoStage): number {
+  return stage.mode === "delegating" ? TURN_SECONDS * 2 : 0;
+}
+
+/** Angle ramené dans ]-π, π] : le chemin le plus court pour pivoter. */
+function wrapAngle(angle: number): number {
+  const turn = Math.PI * 2;
+  return angle - turn * Math.round(angle / turn);
+}
+
+/**
+ * Tour du buste (relatif au cap du CEO à son bureau) pour faire face au bureau désigné ; 0 si l'agent
+ * choisi n'est pas dans la scène (`target` nul).
+ */
+export function gestureYawFor(
+  character: { pivot: { x: number; z: number }; rotationY: number },
+  target: { x: number; z: number } | null,
+): number {
+  if (target === null) return 0;
+  return wrapAngle(headingToward(character.pivot, target) - character.rotationY);
 }

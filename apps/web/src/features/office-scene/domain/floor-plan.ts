@@ -1,5 +1,6 @@
 import { DEFAULT_ROOM_AMBIANCE, type RoomAmbiance } from "./ambiance-furniture";
 import { layoutCells, type CellSlot, type Footprint, WALL_HEIGHT } from "./building-grid";
+import { computeBuildingWalls } from "./building-walls";
 import { CEO_DESK } from "./ceo-office";
 import { DEFAULT_SEATS } from "./default-office";
 import { clampWorkstationCount, computeOfficeLayout, type Workstation } from "./office-layout";
@@ -49,6 +50,8 @@ export interface PlacedRoom {
   name: string;
   slot: CellSlot;
   ambiance: RoomAmbiance;
+  /** Murs du fond (nord, ouest) qui existent : sans voisine de ce côté (sinon, une cloison basse). */
+  backWalls: { north: boolean; west: boolean };
   /** Centre de la pièce, au sol. */
   center: { x: number; z: number };
   /**
@@ -126,6 +129,10 @@ export function computeFloorPlan(
     } satisfies RoomDimensions,
   }));
 
+  const walls = computeBuildingWalls(rooms.map((r) => r.slot));
+  const hasBackWall = (slot: CellSlot, side: "north" | "west") =>
+    walls.backWalls.some((w) => w.side === side && w.slot.x === slot.x && w.slot.y === slot.y);
+
   return {
     rooms: rooms.map((input, index): PlacedRoom => {
       const { center, room } = placed[index]!;
@@ -151,6 +158,10 @@ export function computeFloorPlan(
         name: input.name,
         slot: input.slot,
         ambiance: input.ambiance,
+        backWalls: {
+          north: hasBackWall(input.slot, "north"),
+          west: hasBackWall(input.slot, "west"),
+        },
         center,
         room,
         seats: kind === "ceo" ? 1 : clampWorkstationCount(input.seats),

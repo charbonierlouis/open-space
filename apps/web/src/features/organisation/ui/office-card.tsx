@@ -306,7 +306,9 @@ export function OfficeCard({
           ) : (
             <span className="text-sm text-[#5B5A66]">Aucun agent</span>
           )}
-          <span className="text-sm font-bold whitespace-nowrap">{card.seatsLabel}</span>
+          {card.seatsLabel !== null && (
+            <span className="text-sm font-bold whitespace-nowrap">{card.seatsLabel}</span>
+          )}
         </div>
         {notice && (
           <p role="status" className="text-sm font-medium text-green-800">
