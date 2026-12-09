@@ -148,3 +148,60 @@ describe("BrowserSession : demandes d'accord en attente", () => {
     expect(s.pendingRequests()).toEqual(["r2"]);
   });
 });
+
+describe("BrowserSession : prise de main", () => {
+  const active = () => {
+    const s = session();
+    s.beginLaunch();
+    s.markActive("https://example.com/a");
+    return s;
+  };
+
+  it("active → taken_over, l'URL est conservée", () => {
+    const s = active();
+    expect(s.takeOver()).toBe(true);
+    expect(s.state).toBe("taken_over");
+    expect(s.url).toBe("https://example.com/a");
+  });
+
+  it("n'est possible que depuis active", () => {
+    const idle = session();
+    expect(idle.takeOver()).toBe(false);
+    const starting = session();
+    starting.beginLaunch();
+    expect(starting.takeOver()).toBe(false);
+    const s = active();
+    s.takeOver();
+    expect(s.takeOver()).toBe(false);
+    const stopped = active();
+    stopped.stop();
+    expect(stopped.takeOver()).toBe(false);
+  });
+
+  it("taken_over → active à la reprise, seulement depuis taken_over", () => {
+    const s = active();
+    expect(s.resume()).toBe(false);
+    s.takeOver();
+    expect(s.resume()).toBe(true);
+    expect(s.state).toBe("active");
+    expect(s.resume()).toBe(false);
+  });
+
+  it("peut être arrêtée ou close pendant la prise de main", () => {
+    const s = active();
+    s.takeOver();
+    expect(s.stop()).toBe(true);
+    expect(s.state).toBe("stopped");
+    const t = active();
+    t.takeOver();
+    expect(t.end()).toBe("taken_over");
+    expect(t.state).toBe("idle");
+  });
+
+  it("une perte de connexion n'est pas une relance pendant la prise de main", () => {
+    const s = active();
+    s.takeOver();
+    expect(s.connectionLost()).toBe(false);
+    expect(s.state).toBe("taken_over");
+  });
+});

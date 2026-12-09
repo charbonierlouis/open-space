@@ -19,7 +19,10 @@ import { ReplayPendingPermissions } from "./replay-pending-permissions";
 import { RequestPermission } from "./request-permission";
 import { RunBrowserTool } from "./run-browser-tool";
 import { StopBrowser } from "./stop-browser";
-import { UnwatchBrowser, WatchBrowser } from "./watch-browser";
+import { ReleaseBrowserWatcher, UnwatchBrowser, WatchBrowser } from "./watch-browser";
+import { BrowserFrameStream, type BrowserFrameLimits } from "./browser-frame-stream";
+import type { BrowserFrameChannel } from "./ports/browser-frame-channel";
+import { ResumeBrowser, TakeOverBrowser } from "./take-over-browser";
 import { RespondToPermission } from "./respond-to-permission";
 import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
@@ -37,7 +40,13 @@ export interface SessionCoreDeps {
   publisher: DomainEventPublisher;
   logger: Logger;
   /** Navigateur piloté (#120) : pilote du navigateur et connexions qui le regardent. */
-  browser: { driver: BrowserDriver; audience: BrowserAudience };
+  browser: {
+    driver: BrowserDriver;
+    audience: BrowserAudience;
+    frames: BrowserFrameChannel;
+    /** Bornes des images (protocole) : cadence par connexion et taille maximale des données. */
+    frameLimits: BrowserFrameLimits;
+  };
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
   /** Nombre maximal de sessions simultanées. */
@@ -57,6 +66,9 @@ export interface SessionCore {
   stopBrowser: StopBrowser;
   watchBrowser: WatchBrowser;
   unwatchBrowser: UnwatchBrowser;
+  releaseBrowserWatcher: ReleaseBrowserWatcher;
+  takeOverBrowser: TakeOverBrowser;
+  resumeBrowser: ResumeBrowser;
   /** Nombre de sessions actives. */
   readonly activeCount: number;
   /** Nombre de boucles de lecture réellement actives (inclut les sessions interrompues pas encore arrêtées). */
@@ -71,7 +83,15 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
   const finishedLog = new FinishedTaskLog({ now: () => clock.now(), ...deps.finishedLog });
   const browserSessions = new BrowserSessions({
     driver: deps.browser.driver,
+    frames: new BrowserFrameStream({
+      audience: deps.browser.audience,
+      channel: deps.browser.frames,
+      limits: deps.browser.frameLimits,
+      clock,
+      logger: deps.logger,
+    }),
     publisher,
+    scheduler,
     desk,
     logger: deps.logger,
     health: deps.tools.health,
@@ -107,7 +127,10 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     shutdown: new Shutdown(pool, runs, interruptAgent, scheduler),
     stopBrowser: new StopBrowser(browserSessions),
     watchBrowser: new WatchBrowser(browserSessions, deps.browser.audience),
-    unwatchBrowser: new UnwatchBrowser(deps.browser.audience),
+    unwatchBrowser: new UnwatchBrowser(deps.browser.audience, browserSessions),
+    releaseBrowserWatcher: new ReleaseBrowserWatcher(deps.browser.audience, browserSessions),
+    takeOverBrowser: new TakeOverBrowser(browserSessions),
+    resumeBrowser: new ResumeBrowser(browserSessions),
     get activeCount() {
       return pool.activeCount;
     },

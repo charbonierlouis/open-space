@@ -8,8 +8,10 @@ import {
 } from "playwright-core";
 import type {
   BrowserDriver,
+  BrowserFrameImage,
   BrowserLaunchOptions,
   BrowserPage,
+  BrowserPageState,
   BrowserScreenshot,
 } from "../../application/ports/browser-driver";
 import type { BrowserPolicy } from "../../domain/browser/browser-policy";
@@ -29,6 +31,14 @@ const INSPECT_TIMEOUT_MS = 3_000;
 /** Attente après un clic ou une saisie pour que leurs effets différés soient vus du filet. */
 const SETTLE_MS = 150;
 const SCREENSHOT_QUALITY = 60;
+/** Cadence de capture à la source (le cas d'usage borne ensuite chaque connexion à 8 images/s). */
+const SCREENCAST_FPS = 12;
+
+/** Ce que `saveState` met dans `BrowserPageState.storage` : stockage du contexte et hôtes approuvés. */
+interface SavedStorage {
+  storageState: Awaited<ReturnType<BrowserContext["storageState"]>>;
+  approvedHosts: string[];
+}
 
 /**
  * Adapter du port `BrowserDriver` avec `playwright-core` : un processus de navigateur PAR session
@@ -63,7 +73,7 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
   async launch(options: BrowserLaunchOptions): Promise<BrowserPage> {
     const browser = await chromium.launch({
       executablePath: options.executable,
-      headless: true,
+      headless: options.visible !== true,
       timeout: LAUNCH_TIMEOUT_MS,
       // Le bac à sable de Chromium est gardé, sauf pour root (conteneurs) où il ne démarre pas, ou si
       // l'opérateur le désactive explicitement (`OPEN_SPACE_BROWSER_NO_SANDBOX=1`, CI dont le noyau
@@ -76,8 +86,11 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
     this.open.add(browser);
     browser.on("disconnected", () => this.open.delete(browser));
     try {
+      const saved = options.restore ? savedStorageOf(options.restore) : undefined;
       const context = await browser.newContext({
         viewport: VIEWPORT,
+        // Prise de main : cookies et stockage local de la page de l'agent.
+        ...(saved ? { storageState: saved.storageState } : {}),
         acceptDownloads: false,
         permissions: [],
         serviceWorkers: "block",
@@ -91,8 +104,12 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
       // ou un script) n'aboutit jamais ; `navigate` passe par l'approbation de l'hôte demandé.
       // Posé avant l'ouverture de la page, et attendu.
       await context.route("**/*", (route) => guard.handle(route));
+      // Les hôtes que l'utilisateur avait approuvés pour la session le restent dans la fenêtre visible.
+      for (const host of saved?.approvedHosts ?? []) guard.approvedHosts.add(host);
       const page = await context.newPage();
-      return new PlaywrightPage(browser, context, page, guard);
+      const restored = new PlaywrightPage(browser, context, page, guard);
+      if (options.restore) await restored.reopen(options.restore.url);
+      return restored;
     } catch (err) {
       await browser.close().catch(() => {});
       throw err;
@@ -109,12 +126,27 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
  * Les raisons de refus sont gardées en avis pour l'agent. Aucune exception ne doit sortir du
  * gestionnaire (elle ferait quitter Node).
  */
-class NavigationGuard {
+export class NavigationGuard {
   readonly approvedHosts = new Set<string>();
   readonly notices: string[] = [];
   private submissionAllowed = false;
+  private userControls = false;
 
   constructor(readonly policy: BrowserPolicy) {}
+
+  /**
+   * Prise de main : l'utilisateur pilote sa fenêtre, ses navigations (formulaires, SSO, captcha,
+   * autres domaines) ne sont pas filtrées. À la reprise (`false`), les règles de l'agent reviennent ;
+   * aucun hôte visité par l'utilisateur n'est approuvé pour autant.
+   */
+  userInControl(on: boolean): void {
+    this.userControls = on;
+    this.submissionAllowed = false;
+  }
+
+  get isUserInControl(): boolean {
+    return this.userControls;
+  }
 
   allowSubmission(): void {
     this.submissionAllowed = true;
@@ -143,6 +175,10 @@ class NavigationGuard {
   }
 
   private async decide(route: Route): Promise<void> {
+    if (this.userControls) {
+      await route.continue().catch(() => {});
+      return;
+    }
     const request = route.request();
     if (!request.isNavigationRequest() || !isMainFrame(request)) {
       await route.continue().catch(() => {});
@@ -200,12 +236,23 @@ function isMainFrame(request: Request): boolean {
   }
 }
 
+/** `storage` d'un état sauvegardé, relu avec méfiance (venu de `saveState`, mais opaque au cas d'usage). */
+function savedStorageOf(state: BrowserPageState): SavedStorage | undefined {
+  const storage = state.storage as Partial<SavedStorage> | undefined;
+  if (!storage || typeof storage !== "object" || !storage.storageState) return undefined;
+  return {
+    storageState: storage.storageState,
+    approvedHosts: Array.isArray(storage.approvedHosts) ? storage.approvedHosts : [],
+  };
+}
+
 class PlaywrightPage implements BrowserPage {
   private closing = false;
+  private screencasting = false;
 
   constructor(
     private readonly browser: Browser,
-    context: BrowserContext,
+    private readonly context: BrowserContext,
     private readonly page: Page,
     private readonly guard: NavigationGuard,
   ) {
@@ -223,12 +270,67 @@ class PlaywrightPage implements BrowserPage {
     });
     // Un onglet ouvert par la page n'est ni vu ni piloté : fermé aussitôt.
     context.on("page", (other) => {
-      if (other !== page) void other.close().catch(() => {});
+      // (sauf pendant la prise de main : l'utilisateur peut avoir besoin d'une fenêtre d'identification).
+      if (other !== page && !guard.isUserInControl) void other.close().catch(() => {});
     });
   }
 
   currentUrl(): string {
     return this.page.url();
+  }
+
+  /** Prise de main : rouvre l'adresse de la page de l'agent (hors `about:blank`) ; un échec laisse la page vide. */
+  async reopen(url: string): Promise<void> {
+    if (!/^https?:/i.test(url)) return;
+    try {
+      await this.page.goto(url, { waitUntil: "domcontentloaded" });
+    } catch {
+      // Page injoignable : la fenêtre s'ouvre quand même, l'utilisateur voit l'état réel.
+    }
+  }
+
+  async saveState(): Promise<BrowserPageState> {
+    const saved: SavedStorage = {
+      storageState: await this.context.storageState(),
+      approvedHosts: [...this.guard.approvedHosts],
+    };
+    return { url: this.page.url(), storage: saved };
+  }
+
+  async startFrames(onFrame: (frame: BrowserFrameImage) => void): Promise<void> {
+    if (this.screencasting) return;
+    this.screencasting = true;
+    try {
+      await this.page.screencast.start({
+        size: VIEWPORT,
+        quality: SCREENSHOT_QUALITY,
+        fps: SCREENCAST_FPS,
+        onFrame: ({ data, viewportWidth, viewportHeight }) =>
+          onFrame({
+            data: data.toString("base64"),
+            width: Math.min(viewportWidth, VIEWPORT.width),
+            height: Math.min(viewportHeight, VIEWPORT.height),
+          }),
+      });
+    } catch (err) {
+      this.screencasting = false;
+      throw err;
+    }
+  }
+
+  async stopFrames(): Promise<void> {
+    if (!this.screencasting) return;
+    this.screencasting = false;
+    await this.page.screencast.stop();
+  }
+
+  async captureFrame(): Promise<BrowserFrameImage> {
+    const image = await this.page.screenshot({
+      type: "jpeg",
+      quality: SCREENSHOT_QUALITY,
+      scale: "css",
+    });
+    return { data: image.toString("base64"), width: VIEWPORT.width, height: VIEWPORT.height };
   }
 
   async navigate(url: string): Promise<void> {
@@ -258,9 +360,19 @@ class PlaywrightPage implements BrowserPage {
   }
 
   onClosed(listener: () => void): void {
-    this.browser.on("disconnected", () => {
-      if (!this.closing) listener();
-    });
+    // Navigateur disparu OU page fermée (bouton de la fenêtre) : une seule notification.
+    let notified = false;
+    const notify = () => {
+      if (this.closing || notified) return;
+      notified = true;
+      listener();
+    };
+    this.browser.on("disconnected", notify);
+    this.page.on("close", notify);
+  }
+
+  setUserInControl(on: boolean): void {
+    this.guard.userInControl(on);
   }
 
   takeNotices(): string[] {

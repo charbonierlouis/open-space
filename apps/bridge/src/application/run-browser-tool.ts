@@ -116,7 +116,18 @@ class BrowserAction {
   async run(): Promise<BrowserToolResult> {
     const { browser } = this.runtime;
     try {
-      if (browser.state === "stopped") return this.stopped();
+      // Prise de main : l'agent attend la reprise (ou l'arrêt) avant de toucher à la page.
+      await this.deps.sessions.awaitHand(this.runtime, this.signal);
+      if (browser.state === "stopped" || browser.ended) return this.stopped();
+      // Suivie : la prise de main attend la fin de l'action avant de recopier l'état de la page.
+      return await this.deps.sessions.trackAction(this.runtime, this.runOnPage());
+    } catch (err) {
+      return await this.failed(err);
+    }
+  }
+
+  private async runOnPage(): Promise<BrowserToolResult> {
+    try {
       const launched = await this.deps.sessions.ensurePage(this.runtime);
       if (!launched.ok) {
         this.record("failed", launched.message);
@@ -125,7 +136,7 @@ class BrowserAction {
       this.page = launched.page;
       return await this.perform(launched.page);
     } catch (err) {
-      return this.failed(err);
+      return await this.failed(err);
     }
   }
 
@@ -317,9 +328,26 @@ class BrowserAction {
     return { ok: false, message: STOPPED_MESSAGE };
   }
 
-  private failed(err: unknown): BrowserToolResult {
+  /** Arrêté ou terminé (relu à chaque appel : l'état change pendant les attentes). */
+  private isOver(): boolean {
+    const { browser } = this.runtime;
+    return browser.state === "stopped" || browser.ended;
+  }
+
+  private async failed(err: unknown): Promise<BrowserToolResult> {
     const { browser } = this.runtime;
     if (browser.state === "stopped" || browser.ended) return this.stopped();
+    if (browser.state === "taken_over") {
+      // La prise de main a fermé le navigateur de l'agent en pleine action : il attend la reprise.
+      this.record("failed", "interrompue par la prise de main");
+      await this.deps.sessions.awaitHand(this.runtime, this.signal);
+      if (this.isOver()) return this.stopped();
+      return {
+        ok: false,
+        message:
+          "L'utilisateur a pris la main pendant l'action : elle a été interrompue. Fais un nouveau snapshot avant de continuer.",
+      };
+    }
     const timeout = /timeout/i.test(err instanceof Error ? err.message : "");
     // Le message du journal est celui du bridge : jamais le texte d'une page ou d'une trace.
     this.record("failed", timeout ? "délai dépassé" : "l'action a échoué");

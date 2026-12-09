@@ -43,4 +43,23 @@ describe("ConnectionBrowserAudience (qui regarde quel agent)", () => {
     const audience = new ConnectionBrowserAudience();
     expect(() => audience.unwatch("inconnue", "a1")).not.toThrow();
   });
+
+  it("watchers : les connexions qui regardent cet agent", () => {
+    const audience = new ConnectionBrowserAudience();
+    audience.watch("c1", "a1");
+    audience.watch("c2", "a1");
+    audience.watch("c3", "a2");
+    expect(audience.watchers("a1").sort()).toEqual(["c1", "c2"]);
+    expect(audience.watchers("a2")).toEqual(["c3"]);
+    expect(audience.watchers("a9")).toEqual([]);
+  });
+
+  it("release renvoie les agents que la connexion regardait", () => {
+    const audience = new ConnectionBrowserAudience();
+    audience.watch("c1", "a1");
+    audience.watch("c1", "a2");
+    expect(audience.release("c1").sort()).toEqual(["a1", "a2"]);
+    expect(audience.release("c1")).toEqual([]);
+    expect(audience.release("inconnue")).toEqual([]);
+  });
 });
