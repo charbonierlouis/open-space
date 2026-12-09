@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
-import type { ScreenShareMarker } from "../domain/screen-share";
+import { SCREEN_SHARE_LABEL, type ScreenShareMarker } from "../domain/screen-share";
 import {
   ACTION_LABEL_SCALE,
   actionLabelMode,
@@ -158,14 +158,13 @@ export function FreeCellView({
   );
 }
 
-/** Hauteur du bas de l'indicateur d'écran partagé, au-dessus du poste. */
-const SCREEN_SHARE_ELEVATION = 1.5;
-/** Zone cliquable de l'indicateur (volume invisible autour du poste). */
+/** Zone cliquable de l'indicateur (volume invisible autour de l'étiquette, au-dessus des murs). */
 const SCREEN_SHARE_HIT = 1.2;
 
 /**
- * Indicateur d'écran partagé : une petite pastille « 🖥 » au-dessus du poste d'un agent qui pilote un
- * navigateur ; un clic ouvre le panneau de l'agent (où se trouve la vue en direct).
+ * Indicateur d'écran partagé : une bulle « 🖥 Partage son écran » au-dessus du poste d'un agent qui
+ * pilote un navigateur, plus haute que les murs pour que le clic l'atteigne avant la pièce ; un clic
+ * ouvre le panneau de l'agent sur la vue en direct.
  */
 export function ScreenShareMarkerView({
   marker,
@@ -178,10 +177,10 @@ export function ScreenShareMarkerView({
   const clickable = useClickable(onSelect, () => invalidate());
   return (
     <group position={[marker.position.x, 0, marker.position.z]} {...clickable}>
-      <mesh visible={false} position={[0, SCREEN_SHARE_ELEVATION, 0]}>
+      <mesh visible={false} position={[0, marker.elevation, 0]}>
         <boxGeometry args={[SCREEN_SHARE_HIT, SCREEN_SHARE_HIT, SCREEN_SHARE_HIT]} />
       </mesh>
-      <RoomLabel text="🖥" style="action-compact" position={[0, SCREEN_SHARE_ELEVATION, 0]} />
+      <RoomLabel text={SCREEN_SHARE_LABEL} style="action" position={[0, marker.elevation, 0]} />
     </group>
   );
 }
