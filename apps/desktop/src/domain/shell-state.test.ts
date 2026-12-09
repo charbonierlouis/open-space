@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appUpdateCleared,
   appUpdateReady,
   bridgeFailed,
   bridgeListening,
@@ -141,5 +142,11 @@ describe("mise à jour prête (#81)", () => {
     expect(bridgeStarting(ready).updateReady).toBe("1.2.3");
     expect(bridgeFailed(ready, "boum").updateReady).toBe("1.2.3");
     expect(bridgeStopped(ready).updateReady).toBe("1.2.3");
+  });
+});
+
+describe("mise à jour abandonnée (#81)", () => {
+  it("efface la version prête", () => {
+    expect(appUpdateCleared(appUpdateReady(initialShellState, "1.2.3")).updateReady).toBeNull();
   });
 });

@@ -298,3 +298,29 @@ describe("UpdateApp : redémarrer pour mettre à jour (#81)", () => {
     expect(updater.installs).toBe(0);
   });
 });
+
+describe("UpdateApp : préparation du site en échec (#81)", () => {
+  it("une mise à jour prête puis une préparation du site en échec : plus d'entrée « redémarrer » inerte", async () => {
+    const { update, updater, store, scheduler } = setup();
+    update.startPeriodicChecks();
+    scheduler.fireAll();
+    await flush();
+    expect(store.getState().updateReady).toBe("1.2.3");
+    updater.outcome = { kind: "failed" };
+    await update.prepare(4);
+    expect(store.getState().updateReady).toBeNull();
+    // La vérification suivante peut de nouveau télécharger.
+    updater.outcome = { kind: "ready", version: "1.2.3" };
+    scheduler.fireAll();
+    await flush();
+    expect(store.getState().updateReady).toBe("1.2.3");
+  });
+
+  it("une exception pendant la préparation du site efface aussi l'entrée", async () => {
+    const { update, updater, store } = setup();
+    await update.prepare(1);
+    updater.outcome = new Error("réseau coupé");
+    await update.prepare(2);
+    expect(store.getState().updateReady).toBeNull();
+  });
+});
