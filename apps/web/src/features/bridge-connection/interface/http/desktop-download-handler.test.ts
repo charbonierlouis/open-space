@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { DesktopSystem } from "../../domain/desktop-download";
 import { getDesktopDownload } from "./desktop-download-handler";
 
-const request = (query: string) => new Request(`https://open-space.test/api/desktop/download${query}`);
+const request = (query: string) =>
+  new Request(`https://open-space.test/api/desktop/download${query}`);
 
 function resolver() {
   const asked: DesktopSystem[] = [];

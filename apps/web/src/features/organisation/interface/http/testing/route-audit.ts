@@ -8,10 +8,12 @@ const HANDLERS_MODULE = "@/features/organisation/interface/http/handlers";
  * Routes volontairement publiques (aucune identité, aucune donnée d'entreprise), avec l'unique
  * fonction qu'elles peuvent appeler : `return <fonction>()`. Toute autre route doit passer par un
  * handler protégé. `GET /api/version` n'expose que l'identifiant de déploiement (#155), déjà visible
- * dans la page (`data-dpl-id`).
+ * dans la page (`data-dpl-id`). `GET /api/desktop/download?os=…` redirige vers un
+ * installeur de la Release publique (#82) : elle reçoit la requête, et rien d'autre.
  */
 export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/version": "siteVersionResponse",
+  "GET /api/desktop/download": "desktopDownloadResponse",
 };
 
 export interface RouteSource {
@@ -106,7 +108,7 @@ function methodBody(source: string, method: string): string | null {
 }
 
 /**
- * Le corps se réduit à `await connection();` (facultatif) puis `return <fonction>();` : rien
+ * Le corps se réduit à `await connection();` (facultatif) puis `return <fonction>();` (ou `<fonction>(request)`) : rien
  * d'autre (ni autre return, ni code en plus) ne peut s'y glisser.
  */
 function isOnlyPublicResponse(body: string, fn: string): boolean {
@@ -116,7 +118,7 @@ function isOnlyPublicResponse(body: string, fn: string): boolean {
     .map((statement) => statement.replace(/\/\/[^\n]*/g, "").trim())
     .filter((statement) => statement !== "");
   const [first, second, ...rest] = statements;
-  const expectedReturn = new RegExp(`^return\\s+${fn}\\(\\s*\\)$`);
+  const expectedReturn = new RegExp(`^return\\s+${fn}\\(\\s*(?:request\\s*)?\\)$`);
   if (rest.length > 0 || first === undefined) return false;
   if (second === undefined) return expectedReturn.test(first);
   return /^await\s+connection\(\s*\)$/.test(first) && expectedReturn.test(second);

@@ -26,7 +26,9 @@ describe("GithubLatestRelease : fichiers de la dernière Release", () => {
     await release.assets();
     expect(seen).not.toBeNull();
     const call = seen as unknown as { url: string; init: RequestInit };
-    expect(call.url).toBe("https://api.github.com/repos/charbonierlouis/open-space/releases/latest");
+    expect(call.url).toBe(
+      "https://api.github.com/repos/charbonierlouis/open-space/releases/latest",
+    );
     expect(call.init.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.stringify(call.init.headers ?? {})).not.toMatch(/authorization/i);
   });
