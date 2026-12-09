@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
@@ -64,9 +65,16 @@ function normalizeOrigin(value: string): string {
   return url.origin;
 }
 
+/** Vrai si `file` est un fichier existant (lecture synchrone : la configuration se charge d'un bloc). */
+function isExistingFile(file: string): boolean {
+  return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
 export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
+  /** Vérification de l'existence d'un fichier (réglable pour les tests). */
+  fileExists: (file: string) => boolean = isExistingFile,
 ): BridgeConfig {
   // Une variable vide équivaut à une variable absente (sinon Number("") vaudrait 0, port éphémère).
   const rawPort = env.OPEN_SPACE_BRIDGE_PORT?.trim();
@@ -144,6 +152,12 @@ export function loadConfig(
     throw new Error(`OPEN_SPACE_CLAUDE_EXECUTABLE doit être un chemin absolu : ${rawExecutable}`);
   }
   const claudeExecutable = rawExecutable ? path.resolve(rawExecutable) : undefined;
+  // Vérifié dès le chargement : sinon chaque tâche échouerait plus tard, sans cause claire.
+  if (claudeExecutable !== undefined && !fileExists(claudeExecutable)) {
+    throw new Error(
+      `OPEN_SPACE_CLAUDE_EXECUTABLE introuvable (fichier absent) : ${claudeExecutable}`,
+    );
+  }
 
   // Le bridge n'écoute que sur la boucle locale : il ne doit jamais être exposé sur le réseau.
   return {

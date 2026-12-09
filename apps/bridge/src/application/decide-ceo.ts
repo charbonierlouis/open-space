@@ -79,6 +79,11 @@ export class DecideCeo {
     if (this.current === abort) this.current = undefined;
   }
 
+  /** Vrai tant qu'une décision est en cours (jusqu'à la fin réelle de la session du CEO, #81). */
+  get busy(): boolean {
+    return this.current !== undefined;
+  }
+
   /** Arrête la décision en cours (arrêt du bridge) ; sans effet s'il n'y en a pas. */
   abort(): void {
     this.current?.abort();

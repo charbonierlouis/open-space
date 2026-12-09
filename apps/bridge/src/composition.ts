@@ -277,7 +277,11 @@ export async function composeBridge(
     maxConcurrentAgents: config.maxConcurrentAgents,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
-  options.onRunningAgentsReader?.(() => core.activeCount);
+  // Agents au travail pour la coque (#81) : sessions actives, sessions interrompues dont le
+  // sous-processus tourne encore, et décision du CEO en cours (une session Claude elle aussi).
+  options.onRunningAgentsReader?.(
+    () => core.activeCount + core.stoppingCount + (decideCeo.busy ? 1 : 0),
+  );
   // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier ».
   const launchMode: LaunchMode = options.launchMode ?? "cli";
   const readDeliverable = new ReadDeliverable({ fs, workspaceRoot: config.workspaceRoot, logger });

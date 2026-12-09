@@ -71,6 +71,8 @@ export interface SessionCore {
   resumeBrowser: ResumeBrowser;
   /** Nombre de sessions actives. */
   readonly activeCount: number;
+  /** Nombre de sessions interrompues pas encore arrêtées (#81). */
+  readonly stoppingCount: number;
   /** Nombre de boucles de lecture réellement actives (inclut les sessions interrompues pas encore arrêtées). */
   readonly runningCount: number;
 }
@@ -133,6 +135,9 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     resumeBrowser: new ResumeBrowser(browserSessions),
     get activeCount() {
       return pool.activeCount;
+    },
+    get stoppingCount() {
+      return pool.stoppingCount;
     },
     get runningCount() {
       return runs.count;
