@@ -66,7 +66,9 @@ describe("downloadScreenView : écran « Relier mon ordinateur » sans code", ()
       (platform) => collectTexts(downloadScreenView(downloadOffer(platform))),
     );
     for (const text of texts) {
-      expect(text).not.toMatch(/terminal|powershell|commande|ligne de commande|token|bridge|port\b|npm|pnpm|code/i);
+      expect(text).not.toMatch(
+        /terminal|powershell|commande|ligne de commande|token|bridge|port\b|npm|pnpm|code/i,
+      );
     }
   });
 });

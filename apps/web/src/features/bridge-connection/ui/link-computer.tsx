@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { pairWithLinkOnce } from "./compose-link-computer";
+import { DownloadApp } from "./download-app";
 import { linkComputerView, type LinkComputerStage, type LinkTone } from "./link-computer-view";
 
 const TONE_DOT: Record<LinkTone, string> = {
@@ -42,6 +43,9 @@ export function LinkComputer() {
     // Le token est enregistré : l'accueil se connecte avec lui (Clerk, au besoin, revient sur `/`).
     if (stage === "paired") router.replace("/");
   }, [stage, router]);
+
+  // Pas de lien de liaison (page ouverte à la main) : on propose de télécharger l'application (#82).
+  if (stage === "incomplete") return <DownloadApp />;
 
   const view = linkComputerView(stage);
 
