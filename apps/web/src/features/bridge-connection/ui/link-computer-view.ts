@@ -1,7 +1,7 @@
 import type { LinkOutcome } from "../application/pair-with-link";
 
 /** Étape de la page : en cours, ou l'issue de la liaison. */
-export type LinkComputerStage = "pending" | LinkOutcome;
+export type LinkComputerStage = "pending" | Exclude<LinkOutcome, "no_invitation">;
 
 export type LinkTone = "pending" | "ok" | "problem";
 

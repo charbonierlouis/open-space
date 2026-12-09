@@ -7,7 +7,7 @@ import { InMemoryPairingStore } from "../../../testing/in-memory-pairing-store";
 import { ManualScheduler } from "../../../testing/manual-scheduler";
 import { OPEN_TIMEOUT_MS } from "../domain/connection-state";
 import { BridgeConnection } from "./bridge-connection";
-import type { LinkFragment } from "./ports";
+import type { LinkedSignal, LinkFragment } from "./ports";
 import { PairWithLink, type LinkOutcome } from "./pair-with-link";
 
 class FakeLinkFragment implements LinkFragment {
@@ -19,6 +19,20 @@ class FakeLinkFragment implements LinkFragment {
   }
 }
 
+class FakeLinkedSignal implements LinkedSignal {
+  notified = 0;
+  /** Ce que `store.saved` valait quand on a signalé (le signal vient après l'enregistrement). */
+  savedAtNotify: unknown = null;
+  constructor(private readonly store: InMemoryPairingStore) {}
+  notifyPaired(): void {
+    this.notified += 1;
+    this.savedAtNotify = this.store.saved;
+  }
+  onPaired(): () => void {
+    return () => {};
+  }
+}
+
 const VALID = "#code=K7M4QX&port=4400";
 
 describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
@@ -27,10 +41,18 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
   let clock: FakeClock;
   let store: InMemoryPairingStore;
   let connection: BridgeConnection;
+  let linked: FakeLinkedSignal;
 
   const start = (hash: string) => {
     const fragment = new FakeLinkFragment(hash);
-    const useCase = new PairWithLink(connection, store, new FakeBridgeEndpoint(), fragment, clock);
+    const useCase = new PairWithLink(
+      connection,
+      store,
+      new FakeBridgeEndpoint(),
+      fragment,
+      clock,
+      linked,
+    );
     let outcome: LinkOutcome | null = null;
     void useCase.execute().then((result) => (outcome = result));
     return { fragment, useCase, outcome: async () => (await Promise.resolve(), outcome) };
@@ -46,6 +68,7 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
     scheduler = new ManualScheduler();
     clock = new FakeClock(1_000);
     store = new InMemoryPairingStore();
+    linked = new FakeLinkedSignal(store);
     connection = new BridgeConnection({
       transport,
       scheduler,
@@ -81,7 +104,6 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
   });
 
   it.each([
-    ["fragment vide", ""],
     ["code mal formé", "#code=FAUX&port=4400"],
     ["port invalide", "#code=K7M4QX&port=0"],
     ["paramètre en trop", "#code=K7M4QX&port=4400&x=1"],
@@ -94,6 +116,30 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
       expect(store.saved).toEqual({ token: "", port: null });
     },
   );
+
+  it("fragment vide (page ouverte à la main) : aucune invitation, rien d'ouvert ni de signalé", async () => {
+    const run = start("");
+    expect(await run.outcome()).toBe("no_invitation");
+    expect(transport.connections).toHaveLength(0);
+    expect(linked.notified).toBe(0);
+  });
+
+  it("signale « relié » aux autres onglets une fois le token enregistré", async () => {
+    const run = start(VALID);
+    transport.last.open();
+    transport.last.receive({ type: "paired", token: "tok-secret" });
+    await run.outcome();
+    expect(linked.notified).toBe(1);
+    expect(linked.savedAtNotify).toEqual({ token: "tok-secret", port: 4400 });
+  });
+
+  it("ne signale rien quand la liaison échoue", async () => {
+    const run = start(VALID);
+    transport.last.open();
+    transport.last.serverClose(4005);
+    await run.outcome();
+    expect(linked.notified).toBe(0);
+  });
 
   it("prend le fragment une seule fois, même si le cas d'usage est exécuté deux fois (StrictMode)", async () => {
     const run = start(VALID);
@@ -112,7 +158,14 @@ describe("PairWithLink : relier l'ordinateur depuis un lien", () => {
         throw new Error("SecurityError");
       },
     };
-    const useCase = new PairWithLink(connection, store, new FakeBridgeEndpoint(), fragment, clock);
+    const useCase = new PairWithLink(
+      connection,
+      store,
+      new FakeBridgeEndpoint(),
+      fragment,
+      clock,
+      linked,
+    );
     await expect(useCase.execute()).resolves.toBe("incomplete");
     expect(transport.connections).toHaveLength(0);
   });
