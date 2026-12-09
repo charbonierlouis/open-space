@@ -6,6 +6,7 @@ import {
   agentBubbles,
   bubbleLabel,
   bubbleMode,
+  groupBubblesByRoom,
   shortenMiddle,
   type AgentLiveState,
 } from "./agent-bubble";
@@ -210,15 +211,15 @@ describe("bubbleMode : quand la bulle est lisible en entier", () => {
     expect(bubbleMode(bubble(), { focused: false, zoom: 20 })).toBe("icon");
   });
 
-  it("vue d'ensemble très réduite (petit écran) : les pictos sans enjeu sont masqués, pas empilés", () => {
-    expect(bubbleMode(bubble(), { focused: false, zoom: 6 })).toBe("hidden");
+  it("vue d'ensemble très réduite (petit écran) : les pictos sont regroupés par pièce, pas empilés", () => {
+    expect(bubbleMode(bubble(), { focused: false, zoom: 6 })).toBe("grouped");
   });
 
-  it("…mais une demande d'accord ou une erreur reste toujours visible, en picto", () => {
+  it("…y compris une demande d'accord ou une erreur : le regroupement les met en avant", () => {
     const plan = computeFloorPlan([room("o1", [{ id: "a1", color: "#111111" }])]);
     for (const activity of ["waiting_permission", "error"] as const) {
       const urgent = agentBubbles(plan, { a1: { activity } })[0]!;
-      expect(bubbleMode(urgent, { focused: false, zoom: 6 }), activity).toBe("icon");
+      expect(bubbleMode(urgent, { focused: false, zoom: 6 }), activity).toBe("grouped");
     }
   });
 
@@ -240,5 +241,145 @@ describe("bubbleMode : quand la bulle est lisible en entier", () => {
 
   it("l'indicateur d'écran partagé (#121) garde son texte complet en toute circonstance", () => {
     expect(bubbleMode(bubble("screen-share"), { focused: false, zoom: 12 })).toBe("full");
+  });
+});
+
+describe("groupBubblesByRoom : un seul badge par pièce quand tout est trop petit (#8)", () => {
+  const plan = computeFloorPlan([
+    room("o1", [
+      { id: "a1", color: "#111111" },
+      { id: "a2", color: "#222222" },
+      { id: "a3", color: "#333333" },
+    ]),
+    { ...room("o2", [{ id: "b1", color: "#444444" }]), slot: { x: 1, y: 0 } },
+  ]);
+  const bubbles = (live: Record<string, AgentLiveState>) => agentBubbles(plan, live);
+
+  it("un badge par pièce qui a au moins une bulle, avec le nombre d'agents concernés", () => {
+    const badges = groupBubblesByRoom(
+      bubbles({
+        a1: { activity: "editing" },
+        a2: { activity: "reading" },
+        b1: { activity: "thinking" },
+      }),
+    );
+    expect(badges.map((b) => [b.officeId, b.count])).toEqual([
+      ["o1", 2],
+      ["o2", 1],
+    ]);
+  });
+
+  it("l'urgence prime : erreur, puis accord demandé, puis le reste", () => {
+    const [badge] = groupBubblesByRoom(
+      bubbles({
+        a1: { activity: "editing" },
+        a2: { activity: "waiting_permission" },
+        a3: { activity: "error" },
+      }),
+    );
+    expect(badge).toMatchObject({ tone: "error", icon: "⚠️", count: 3 });
+    const [second] = groupBubblesByRoom(
+      bubbles({ a1: { activity: "editing" }, a2: { activity: "waiting_permission" } }),
+    );
+    expect(second).toMatchObject({ tone: "attention", icon: "✋" });
+  });
+
+  it("libellé : le picto seul pour un agent, le picto et le nombre au-delà", () => {
+    const [one] = groupBubblesByRoom(bubbles({ a1: { activity: "editing" } }));
+    expect(one!.label).toBe("⌨️");
+    const [many] = groupBubblesByRoom(
+      bubbles({ a1: { activity: "editing" }, a2: { activity: "editing" } }),
+    );
+    expect(many!.label).toBe("⌨️ 2");
+  });
+
+  it("se pose au-dessus des agents de la pièce, à la hauteur de leurs bulles", () => {
+    const list = bubbles({ a1: { activity: "editing" }, a2: { activity: "editing" } });
+    const [badge] = groupBubblesByRoom(list);
+    const xs = list.map((b) => b.position.x);
+    expect(badge!.position.x).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-9);
+    expect(badge!.position.x).toBeLessThanOrEqual(Math.max(...xs) + 1e-9);
+    expect(badge!.elevation).toBeCloseTo(Math.max(...list.map((b) => b.elevation)));
+  });
+
+  it("aucune bulle, aucun badge", () => {
+    expect(groupBubblesByRoom([])).toEqual([]);
+  });
+});
+
+describe("bulle d'action : chemins (#8)", () => {
+  const text = (detail: string, activity: "reading" | "editing" = "editing") =>
+    activityBubble(activity, detail)?.text;
+
+  it("garde le dossier parent et le fichier d'un chemin POSIX absolu, sans le début du chemin", () => {
+    expect(text("Édite /home/louis/work/open-space/src/app.ts")).toBe("Édite …/src/app.ts");
+    expect(text("Lit /opt/projets/serveur/config/prod.json", "reading")).toBe(
+      "Lit …/config/prod.json",
+    );
+  });
+
+  it("gère un chemin Windows (séparateur \\) et l'affiche avec /", () => {
+    expect(text("Édite C:\\Users\\Jean\\work\\proj\\src\\app.ts")).toBe("Édite …/src/app.ts");
+  });
+
+  it("gère un chemin « ~ »", () => {
+    expect(text("Lit ~/work/proj/src/app.ts", "reading")).toBe("Lit …/src/app.ts");
+  });
+
+  it("n'affiche jamais le nom d'utilisateur d'un chemin court sous le dossier personnel", () => {
+    for (const detail of [
+      "Édite /Users/jdupont/a.ts",
+      "Édite /home/jdupont/a.ts",
+      "Édite C:\\Users\\jdupont\\a.ts",
+    ]) {
+      const shown = text(detail)!;
+      expect(shown, detail).not.toContain("jdupont");
+      expect(shown, detail).toBe("Édite ~/a.ts");
+    }
+    expect(text("Édite /Users/jdupont/proj/a.ts")).toBe("Édite ~/proj/a.ts");
+  });
+
+  it("laisse intacts un chemin relatif court ou un nom de fichier", () => {
+    expect(text("Édite src/app.ts")).toBe("Édite src/app.ts");
+    expect(text("Lit README.md", "reading")).toBe("Lit README.md");
+    expect(text("Lit /etc/hosts", "reading")).toBe("Lit /etc/hosts");
+  });
+
+  it("raccourcit un chemin relatif profond de la même façon", () => {
+    expect(text("Édite src/features/office-scene/ui/room.tsx")).toBe("Édite …/ui/room.tsx");
+  });
+
+  it("n'affiche jamais le motif d'une recherche (Grep / Glob)", () => {
+    expect(text("Cherche password=hunter2", "reading")).toBe("Cherche dans le code");
+    expect(text("Cherche **/*.env", "reading")).toBe("Cherche dans le code");
+    expect(text("Cherche", "reading")).toBe("Cherche dans le code");
+  });
+
+  it("dernier recours : un nom de fichier trop long est coupé au milieu", () => {
+    const shown = text(`Édite ${"a".repeat(60)}.ts`)!;
+    expect([...shown].length).toBeLessThanOrEqual(BUBBLE_MAX_CHARS);
+    expect(shown).toContain("…");
+  });
+});
+
+describe("unicode : normalisation et graphèmes (#8)", () => {
+  it("compose les accents décomposés (NFD) avant de couper", () => {
+    const decomposed = "e\u0301".repeat(50);
+    const short = shortenMiddle(decomposed, 10);
+    expect(short).toBe(short.normalize("NFC"));
+    expect([...new Intl.Segmenter().segment(short)]).toHaveLength(10);
+    expect(short.replaceAll("é", "").replace("…", "")).toBe("");
+  });
+
+  it("ne coupe jamais une séquence emoji (famille 👨‍👩‍👧)", () => {
+    const family = "👨‍👩‍👧";
+    const short = shortenMiddle(family.repeat(20), 10);
+    expect([...new Intl.Segmenter().segment(short)]).toHaveLength(10);
+    expect(short.replaceAll(family, "").replace("…", "")).toBe("");
+  });
+
+  it("le détail d'une bulle est lui aussi composé (NFC) et compté par graphème", () => {
+    const text = activityBubble("editing", "Édite e\u0301.ts")!.text;
+    expect(text).toBe("Édite é.ts");
   });
 });

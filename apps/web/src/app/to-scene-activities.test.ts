@@ -3,7 +3,12 @@ import { applyToBoard, type LiveBoard } from "@/features/agent-sessions/domain/l
 import { agentBubbles } from "@/features/office-scene/domain/agent-bubble";
 import { poseKindFor } from "@/features/office-scene/domain/agent-pose";
 import { computeFloorPlan } from "@/features/office-scene/domain/floor-plan";
-import { sameSceneActivities, toSceneActivities } from "./to-scene-activities";
+import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
+import {
+  nextPermissionExpiry,
+  sameSceneActivities,
+  toSceneActivities,
+} from "./to-scene-activities";
 
 const board: LiveBoard = {
   a1: {
@@ -50,6 +55,91 @@ describe("sameSceneActivities : un nouveau message ne redessine pas la scène", 
   });
 });
 
+const request = (agentId: string, expiresAt = 10_000): PermissionRequest => ({
+  requestId: `r-${agentId}-${expiresAt}`,
+  agentId,
+  taskId: "t1",
+  toolUseId: "u1",
+  tool: "Bash",
+  title: "Exécuter une commande",
+  input: {},
+  truncated: false,
+  expiresAt,
+});
+
+describe("détail : seulement pour la lecture et l'édition", () => {
+  it("ne transmet jamais la commande d'un terminal, ni le détail d'une réflexion", () => {
+    const scene = toSceneActivities({
+      a1: {
+        agentId: "a1",
+        taskId: "t",
+        activity: "running_command",
+        detail: "Exécute : curl -H x",
+        since: 1,
+      },
+      a2: { agentId: "a2", taskId: "t", activity: "thinking", detail: "Utilise mcp__x", since: 1 },
+      a3: { agentId: "a3", taskId: "t", activity: "reading", detail: "Lit a.ts", since: 1 },
+    });
+    expect(scene).toEqual({
+      a1: { activity: "running_command" },
+      a2: { activity: "thinking" },
+      a3: { activity: "reading", detail: "Lit a.ts" },
+    });
+  });
+
+  it("une nouvelle commande ne change pas l'identité des activités (la scène ne se redessine pas)", () => {
+    const at = (detail: string): LiveBoard => ({
+      a1: { agentId: "a1", taskId: "t", activity: "running_command", detail, since: 1 },
+    });
+    expect(
+      sameSceneActivities(
+        toSceneActivities(at("Exécute : ls")),
+        toSceneActivities(at("Exécute : cat .env")),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("demande d'accord : la main levée vient des demandes en attente, pas du seul statut", () => {
+  const waiting: LiveBoard = {
+    a1: { agentId: "a1", taskId: "t", activity: "waiting_permission", since: 1 },
+  };
+
+  it("une demande en attente et valable lève la main, même si le statut n'a pas encore suivi", () => {
+    const editing: LiveBoard = {
+      a1: { agentId: "a1", taskId: "t", activity: "editing", detail: "Édite a.ts", since: 1 },
+    };
+    expect(toSceneActivities(editing, [request("a1")], 5_000).a1).toEqual({
+      activity: "waiting_permission",
+    });
+  });
+
+  it("accord répondu (plus de demande) : un statut resté « attend » ne garde pas la main levée", () => {
+    expect(toSceneActivities(waiting, [], 5_000).a1!.activity).toBe("thinking");
+  });
+
+  it("accord expiré : plus de main levée", () => {
+    expect(toSceneActivities(waiting, [request("a1", 4_000)], 5_000).a1!.activity).toBe("thinking");
+    expect(toSceneActivities(waiting, [request("a1", 5_000)], 5_000).a1!.activity).toBe("thinking");
+  });
+
+  it("la demande d'un autre agent ne lève pas cette main", () => {
+    expect(toSceneActivities(waiting, [request("a2")], 5_000).a1!.activity).toBe("thinking");
+  });
+
+  it("un agent absent du tableau mais qui a une demande valable est en attente", () => {
+    expect(toSceneActivities({}, [request("a9")], 5_000)).toEqual({
+      a9: { activity: "waiting_permission" },
+    });
+  });
+
+  it("prochaine échéance : la plus proche des demandes encore valables, sinon aucune", () => {
+    expect(nextPermissionExpiry([request("a", 9_000), request("b", 7_000)], 5_000)).toBe(7_000);
+    expect(nextPermissionExpiry([request("a", 4_000)], 5_000)).toBeNull();
+    expect(nextPermissionExpiry([], 5_000)).toBeNull();
+  });
+});
+
 describe("temps réel : l'activité reçue change la pose et la bulle de l'agent (#8)", () => {
   const plan = computeFloorPlan([
     {
@@ -79,7 +169,11 @@ describe("temps réel : l'activité reçue change la pose et la bulle de l'agent
       status("waiting_permission"),
     ]) {
       live = applyToBoard(live, event, 0);
-      const scene = toSceneActivities(live);
+      const scene = toSceneActivities(
+        live,
+        event.activity === "waiting_permission" ? [request("a1")] : [],
+        0,
+      );
       seen.push([poseKindFor(scene.a1?.activity), agentBubbles(plan, scene)[0]?.label]);
     }
     expect(seen).toEqual([

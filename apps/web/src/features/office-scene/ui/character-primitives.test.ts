@@ -6,6 +6,7 @@ import {
   agentAvatarParts,
   isHeadPart,
   armSideOf,
+  avatarPartsOf,
 } from "./character-primitives";
 
 const character = (overrides: Partial<PlacedCharacter> = {}): PlacedCharacter => ({
@@ -93,5 +94,53 @@ describe("agentAvatarParts : personnage d'agent animé (#8)", () => {
         expect(isHeadPart(p.part), p.part).toBe(true);
       }
     }
+  });
+});
+
+describe("avatarPartsOf : toutes les pièces d'un avatar instancié, accessoires de pose compris (#8)", () => {
+  const parts = avatarPartsOf(character());
+  const ofJoint = (joint: string) => parts.filter((p) => p.joint === joint);
+
+  it("chaque pièce est rattachée à une articulation : corps fixe, tête, bras gauche, bras droit", () => {
+    expect(ofJoint("fixed").map((p) => p.part)).toEqual(expect.arrayContaining(["torso", "leg"]));
+    expect(ofJoint("head").map((p) => p.part)).toEqual(expect.arrayContaining(["head", "hair"]));
+    expect(ofJoint("armLeft").every((p) => p.part.startsWith("arm-left"))).toBe(true);
+    expect(ofJoint("armRight").every((p) => p.part.startsWith("arm-right"))).toBe(true);
+    expect(ofJoint("armLeft").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("la tête emporte cheveux et accessoire", () => {
+    const withGlasses = avatarPartsOf(character({ accessory: "glasses" }));
+    expect(
+      withGlasses.filter((p) => p.part === "glasses-lens").every((p) => p.joint === "head"),
+    ).toBe(true);
+  });
+
+  it("dossier, terminal et bulles de pensée sont des pièces de pose, masquables une à une", () => {
+    for (const prop of ["folder", "terminal", "thoughts"] as const) {
+      expect(parts.filter((p) => p.prop === prop).length, prop).toBeGreaterThan(0);
+    }
+    expect(parts.filter((p) => p.prop === "thoughts")).toHaveLength(3);
+    expect(parts.filter((p) => p.prop === "terminal").length).toBeGreaterThanOrEqual(3);
+    for (const p of parts.filter((q) => q.prop)) expect(p.joint).toBe("fixed");
+  });
+
+  it("n'utilise que les quatre formes unité partagées (donc au plus 5 groupes instanciés)", () => {
+    expect(new Set(parts.map((p) => p.shape ?? "box"))).toEqual(
+      new Set(["box", "sphere", "hemisphere"]),
+    );
+  });
+
+  it("l'écran et le code du terminal et les bulles de pensée sont émissifs, le dossier est éclairé", () => {
+    expect(parts.filter((p) => p.prop === "thoughts").every((p) => p.emissive)).toBe(true);
+    expect(parts.filter((p) => p.prop === "terminal").every((p) => p.emissive)).toBe(true);
+    expect(parts.find((p) => p.prop === "folder")!.emissive).toBeFalsy();
+  });
+
+  it("le terminal est posé sur le bureau, à droite de l'écran, incliné", () => {
+    const frame = parts.find((p) => p.prop === "terminal")!;
+    expect(frame.offset[0]).toBeGreaterThan(0.4);
+    expect(frame.offset[2]).toBeLessThan(-0.6);
+    expect(frame.rotation?.x).toBeLessThan(0);
   });
 });
