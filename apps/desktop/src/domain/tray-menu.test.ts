@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildTrayMenu, type TrayMenuEntry } from "./tray-menu";
+import { aboutEntries, buildTrayMenu, type AboutInfo, type TrayMenuEntry } from "./tray-menu";
 import { DEFAULT_SHELL_SETTINGS, withLaunchAtLogin, withWorkspaceRoot } from "./shell-settings";
 import {
+  appUpdateReady,
   bridgeFailed,
   bridgeListening,
   claudeApiKeyRejected,
@@ -14,11 +15,17 @@ import {
 } from "./shell-state";
 
 const documents = "/home/ada/Documents";
+const about: AboutInfo = {
+  appVersion: "1.4.0",
+  bridgeVersion: "0.9.2",
+  protocolVersion: 13,
+  minProtocolVersion: 12,
+};
 const build = (
   state = initialShellState,
   settings = DEFAULT_SHELL_SETTINGS,
   launchAtLoginSupported = true,
-) => buildTrayMenu({ state, settings, documentsDir: documents, launchAtLoginSupported });
+) => buildTrayMenu({ state, settings, documentsDir: documents, launchAtLoginSupported, about });
 
 const labels = (menu: readonly TrayMenuEntry[]) =>
   menu.map((entry) => (entry.kind === "separator" ? "---" : entry.text));
@@ -36,6 +43,7 @@ describe("menu de l'icône", () => {
       "Démarrer à l'ouverture de session",
       "---",
       "Afficher les journaux",
+      "À propos d'Open Space",
       "---",
       "Quitter Open Space",
     ]);
@@ -143,5 +151,43 @@ describe("menu de l'icône : session Claude (#157)", () => {
 
   it("session expirée : la reconnexion reste proposée", () => {
     expect(find(build(claudeSessionExpired(listening)), "reconnectClaude")).toBeDefined();
+  });
+});
+
+describe("menu : mise à jour prête (#81)", () => {
+  it("propose de redémarrer pour installer, juste sous l'état", () => {
+    const menu = build(appUpdateReady(bridgeListening(initialShellState, 4317), "1.5.0"));
+    expect(menu[1]).toEqual({
+      kind: "action",
+      id: "installUpdate",
+      text: "Une mise à jour est prête — redémarrer",
+      detail: "Version 1.5.0",
+    });
+  });
+
+  it("rien à installer : pas d'entrée de mise à jour", () => {
+    expect(find(build(bridgeListening(initialShellState, 4317)), "installUpdate")).toBeUndefined();
+  });
+});
+
+describe("menu : À propos (#81)", () => {
+  it("sous-menu avec les versions de l'application, du bridge et du protocole", () => {
+    const entry = build().find((e) => e.kind === "submenu");
+    expect(entry).toEqual({
+      kind: "submenu",
+      text: "À propos d'Open Space",
+      entries: [
+        { kind: "label", text: "Open Space 1.4.0" },
+        { kind: "label", text: "Bridge 0.9.2" },
+        { kind: "label", text: "Protocole v13 (compatible depuis v12)" },
+      ],
+    });
+  });
+
+  it("une plage réduite à une version n'affiche que celle-ci", () => {
+    expect(aboutEntries({ ...about, minProtocolVersion: 13 }).at(-1)).toEqual({
+      kind: "label",
+      text: "Protocole v13",
+    });
   });
 });

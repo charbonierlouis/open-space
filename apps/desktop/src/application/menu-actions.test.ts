@@ -44,7 +44,9 @@ function setup(options: { pick?: string | null; loginSupported?: boolean } = {})
   const pollScheduler = new ManualScheduler();
   const quitter = new FakeQuitter();
   const settings = new InMemorySettingsStore();
+  const updates = { restarts: 0, restartToUpdate: async () => void (updates.restarts += 1) };
   const actions = new MenuActions({
+    updates,
     store,
     supervisor,
     settings,
@@ -65,6 +67,7 @@ function setup(options: { pick?: string | null; loginSupported?: boolean } = {})
     scheduler: pollScheduler,
   });
   return {
+    updates,
     scheduler: pollScheduler,
     bridge,
     store,
@@ -280,5 +283,13 @@ describe("QuitShell", () => {
     await new QuitShell(failing, quitter, logger).execute();
     expect(quitter.exits).toBe(1);
     expect(logger.errors.join()).toContain("boum");
+  });
+});
+
+describe("MenuActions : mise à jour (#81)", () => {
+  it("« Une mise à jour est prête — redémarrer » demande le redémarrage pour mise à jour", async () => {
+    const { actions, updates } = setup();
+    await actions.handle("installUpdate");
+    expect(updates.restarts).toBe(1);
   });
 });

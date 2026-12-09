@@ -63,7 +63,15 @@ function setup(
     new ManualScheduler(),
   );
   const notifier = new FakeNotifier();
+  const updates = { started: 0, startPeriodicChecks: () => void (updates.started += 1) };
   const lifecycle = new DesktopLifecycle({
+    updates,
+    about: {
+      appVersion: "1.4.0",
+      bridgeVersion: "0.9.2",
+      protocolVersion: 13,
+      minProtocolVersion: 12,
+    },
     singleInstance,
     settings,
     store,
@@ -82,6 +90,7 @@ function setup(
     logger,
   });
   return {
+    updates,
     bridge,
     store,
     tray,
@@ -317,5 +326,29 @@ describe("DesktopLifecycle : accueil du premier lancement (#80)", () => {
     listen(bridge);
     await settle();
     expect(logger.errors.join("\n")).toContain("disque plein");
+  });
+});
+
+describe("DesktopLifecycle : mises à jour et À propos (#81)", () => {
+  it("lance la vérification périodique des mises à jour au démarrage", async () => {
+    const { lifecycle, updates } = setup();
+    await lifecycle.start();
+    expect(updates.started).toBe(1);
+  });
+
+  it("une seconde instance, qui se ferme aussitôt, ne vérifie rien", async () => {
+    const { lifecycle, updates } = setup({ lock: false });
+    await lifecycle.start();
+    expect(updates.started).toBe(0);
+  });
+
+  it("le menu affiche les versions de l'application, du bridge et du protocole", async () => {
+    const { lifecycle, tray } = setup();
+    await lifecycle.start();
+    const about = tray.last.find((entry) => entry.kind === "submenu");
+    expect(about && "entries" in about ? about.entries : []).toContainEqual({
+      kind: "label",
+      text: "Open Space 1.4.0",
+    });
   });
 });
