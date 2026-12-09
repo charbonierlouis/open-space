@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { placeCharacters } from "./characters";
 import { computeFloorPlan } from "./floor-plan";
-import { SCREEN_SHARE_LABEL, screenShareMarkers } from "./screen-share";
+import {
+  SCREEN_SHARE_HEAD_CLEARANCE,
+  SCREEN_SHARE_LABEL,
+  screenShareMarkers,
+} from "./screen-share";
 
 const room = (id: string, occupants: { id: string; color: string; sharingScreen?: boolean }[]) => ({
   id,
@@ -22,20 +27,25 @@ describe("screenShareMarkers", () => {
     const markers = screenShareMarkers(plan);
     expect(markers).toHaveLength(1);
     expect(markers[0]).toMatchObject({ agentId: "a2", officeId: "o1" });
-    const station = plan.rooms[0]!.workstations[1]!;
-    expect(markers[0]!.position).toEqual(station.position);
+    // Juste au-dessus de la tête de l'agent : à l'aplomb de sa chaise, pas du centre du bureau.
+    const character = placeCharacters(plan.rooms[0]!.workstations)[1]!;
+    expect(character.agentId).toBe("a2");
+    expect(markers[0]!.position.x).toBeCloseTo(character.pivot.x);
+    expect(markers[0]!.position.z).toBeCloseTo(character.pivot.z);
   });
 
   it("affiche le picto et la phrase « Partage son écran »", () => {
     expect(SCREEN_SHARE_LABEL).toBe("🖥 Partage son écran");
   });
 
-  it("pose l'indicateur au-dessus des murs : la zone cliquable de la pièce ne lui vole pas le clic", () => {
+  it("pose la bulle juste au-dessus de la tête, bien sous le haut des murs", () => {
     const plan = computeFloorPlan([
       room("o1", [{ id: "a1", color: "#111111", sharingScreen: true }]),
     ]);
     const [marker] = screenShareMarkers(plan);
-    expect(marker!.elevation).toBeGreaterThan(plan.rooms[0]!.room.wallHeight);
+    const character = placeCharacters(plan.rooms[0]!.workstations)[0]!;
+    expect(marker!.elevation).toBeCloseTo(character.pivot.y + SCREEN_SHARE_HEAD_CLEARANCE);
+    expect(marker!.elevation).toBeLessThan(plan.rooms[0]!.room.wallHeight);
   });
 
   it("n'en met aucun sans partage d'écran", () => {
