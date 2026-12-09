@@ -249,3 +249,16 @@ describe("DecideCeo", () => {
     expect(publisher.events).toEqual([]);
   });
 });
+
+describe("DecideCeo.busy (#81)", () => {
+  it("vrai pendant une décision, faux avant et après", async () => {
+    const { decider, decide } = setup();
+    expect(decide.busy).toBe(false);
+    const done = decide.execute(request());
+    expect(decide.busy).toBe(true);
+    decider.calls[0]!.resolve({ raw: { kind: "assign", agentId: "a1", reason: "Front" } });
+    await done;
+    await flush();
+    expect(decide.busy).toBe(false);
+  });
+});
