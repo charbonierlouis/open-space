@@ -1,4 +1,4 @@
-import type { startup} from "@anthropic-ai/claude-agent-sdk";
+import type { startup } from "@anthropic-ai/claude-agent-sdk";
 import { type Options, type Query, type WarmQuery } from "@anthropic-ai/claude-agent-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
