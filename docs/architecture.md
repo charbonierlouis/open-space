@@ -599,7 +599,8 @@ apps/desktop/src/
   domain/            shell-state.ts (état : relié / en attente / erreur / session Claude expirée,
                      code d'appairage), shell-settings.ts (racine des espaces de travail, démarrage
                      à l'ouverture de session, `welcomeShown`), link-url.ts (lien d'appairage, #80),
-                     tray-menu.ts (modèle du menu, pur)
+                     tray-menu.ts (modèle du menu, pur, « À propos »), app-update.ts (règle de
+                     redémarrage pour mise à jour, #81)
   application/       bridge-supervisor.ts (démarrer, arrêt propre avec délai puis arrêt forcé,
                      redémarrer, messages de l'hôte), desktop-lifecycle.ts (instance unique, réglages,
                      icône, démarrage), menu-actions.ts, quit-shell.ts, open-open-space.ts,
@@ -609,11 +610,13 @@ apps/desktop/src/
   infrastructure/    electron-bridge-process.ts (utilityProcess), electron-adapters.ts (instance
                      unique, démarrage à l'ouverture de session, dialogue de dossier, shell, icône),
                      tray-menu-template.ts, json-settings-store.ts, file-logger.ts,
-                     terminal-claude-login.ts + claude-binary-locator.ts, host-messages.ts (zod)
+                     terminal-claude-login.ts + claude-binary-locator.ts, host-messages.ts (zod),
+                     shell-paths.ts, electron-app-updater.ts
   interface/
     main/main.ts     racine de composition d'Electron (seul endroit qui connaît tous les adapters)
     host/            bridge-host.ts (script exécuté dans le utilityProcess), run-bridge-host.ts,
                      host-channel.ts (parentPort, ou canal IPC de Node pour les tests)
+    packaging/       stage-claude-binaries.ts (binaire Claude par architecture, avant electron-builder)
   testing/           doubles en mémoire des ports (hors seuil de couverture)
 ```
 
@@ -647,8 +650,9 @@ erreur (port occupé, configuration invalide). Seuil de couverture de 90 % sur `
 **Contrainte d'`exports`** : `open-space-bridge` déclare `"./embedded": "./src/embedded.ts"` (le source
 TypeScript, pas un build). Il n'est consommable que par un outil qui transpile le TS : tsup (la coque
 l'embarque dans `dist/bridge-host.js`) ou `tsx` (tests d'intégration de l'hôte). Un import Node direct
-sans transpilation échouerait ; l'empaquetage (#81) devra soit continuer à embarquer le bridge par
-tsup, soit publier un build.
+sans transpilation échouerait ; l'empaquetage (#81) continue d'embarquer le bridge par tsup (aucun
+build du bridge n'est publié). `open-space-bridge/version` (`src/version.ts`) n'exporte que
+`BRIDGE_VERSION`, pour le menu « À propos » sans la racine de composition.
 
 **Appairage automatique et premier lancement (#80)** : voir la section « Appairage automatique (#80) »
 plus bas. Messages ajoutés (internes à la coque, zod strict) : `ShellToHostMessage`
@@ -716,7 +720,41 @@ désormais dans le domaine) : la coque l'importe sans embarquer la racine de com
   (fenêtre fermée), accord avec clé (outil relié), bac à sable (pas de `require` ni `process` dans la page).
   Non vérifié : macOS et Windows.
 
-**Hors périmètre** : empaquetage, signature, mises à jour (#81).
+**Empaquetage, signature et mises à jour (#81)** : marche à suivre et secrets dans
+[`docs/desktop-release.md`](desktop-release.md).
+
+- **electron-builder** (`apps/desktop/electron-builder.config.mjs`) : dmg + zip (arm64, x64), NSIS,
+  AppImage. Archive asar : `dist/`, `assets/`, `package.json`, dépendances de production ;
+  `shellPaths(dist)` donne les mêmes chemins en développement et dans l'asar (vérifié par un test de
+  cohérence avec la configuration). Signature et notarisation par variables d'environnement de la CI
+  seulement, runtime renforcé et droits JIT (`packaging/entitlements.mac.plist`).
+- **Binaire Claude** : le SDK ne sait pas lancer un binaire de l'archive asar. `stage:claude` copie
+  celui de chaque architecture cible dans `release/staging/claude/<plateforme>-<arch>/`,
+  `extraResources` le place dans `resources/claude/` ; les paquets de plateforme sont exclus de
+  l'asar. Empaquetée, la coque le trouve (`resolveClaudeBinary`) et le transmet au bridge par
+  `OPEN_SPACE_CLAUDE_EXECUTABLE`, nouvelle variable de `loadConfig` (chemin absolu) passée en
+  `pathToClaudeCodeExecutable` aux trois adapters du SDK (sessions, CEO, catalogue).
+- **Workflow** `.github/workflows/desktop-release.yml` sur tag `desktop-vX.Y.Z` : version du tag
+  (`extraMetadata.version`), un job par système (macOS : les deux architectures dans un job, pour un
+  seul `latest-mac.yml`), puis un job `contents: write` qui crée la Release publiée « latest ».
+- **Mises à jour automatiques** (`UpdateApp`) : vérification 1 min après le démarrage puis toutes les
+  4 h (`startPeriodicChecks`, lancée par `DesktopLifecycle`), téléchargement en arrière-plan,
+  `ShellState.updateReady`, entrée « Une mise à jour est prête — redémarrer » et notification (une
+  par version). `restartToUpdate` applique la règle du domaine `decideUpdateRestart` : jamais de
+  redémarrage tant qu'un agent travaille (nombre inconnu = attendre). Le nombre vient de l'hôte :
+  messages internes `query-running-agents { requestId }` / `running-agents { requestId, count }`
+  (zod strict), `BridgeSupervisor.runningAgents()` (0 sans hôte ou s'il s'arrête, `null` sans
+  réponse sous 2 s), `StartedBridge.runningAgents()` côté bridge (crochet `onRunningAgentsReader`).
+  Une préparation demandée par le site (#155) apparaît aussi dans le menu.
+- **À propos** : sous-menu (`TrayMenuEntry` `submenu`) avec la version de l'application
+  (`app.getVersion()`), du bridge (`BRIDGE_VERSION`) et la plage `MIN_PROTOCOL_VERSION`–
+  `PROTOCOL_VERSION` ; le protocole web ↔ bridge est inchangé.
+- **Vérifié** dans le conteneur (Linux, Electron réel sous xvfb) : AppImage construit, asar listé,
+  bridge à l'écoute sur `127.0.0.1` depuis l'asar, binaire Claude lancé depuis `resources/claude`,
+  fenêtre d'accord local affichée depuis l'asar, recherche et téléchargement d'une version N+1
+  (fournisseur générique local) puis installation (AppImage remplacé). Non vérifié : macOS et
+  Windows (signature, notarisation, dmg, NSIS), relance automatique après installation (FUSE absent
+  du conteneur).
 
 ## Organisation (#5)
 
