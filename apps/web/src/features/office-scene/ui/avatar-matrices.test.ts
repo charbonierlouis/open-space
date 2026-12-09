@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Group, Mesh, Object3D } from "three";
 import { createAgentPose, computeAgentPose, type AgentPose } from "../domain/agent-pose";
 import type { PlacedCharacter } from "../domain/characters";
-import { writePartMatrix, partVisible, layoutAvatars } from "./avatar-matrices";
+import { layoutAvatars, partVisible, writePartMatrix } from "./avatar-matrices";
 import {
   AGENT_NECK,
   AGENT_SHOULDERS,
@@ -64,7 +64,8 @@ describe("writePartMatrix : pivot × cap × articulation × pose × pièce", () 
   it("donne la même matrice monde que la hiérarchie d'objets, pour chaque pièce et chaque pose", () => {
     const c = character("a");
     for (const pose of poses) {
-      for (const part of parts) {
+      // Une pièce masquée par la pose est écrite à l'échelle nulle (test suivant) : rien à comparer.
+      for (const part of parts.filter((candidate) => partVisible(candidate, pose))) {
         const out = new Float32Array(32);
         writePartMatrix(out, 16, c, part, pose);
         const expected = reference(c, part, pose);
