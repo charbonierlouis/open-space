@@ -30,6 +30,55 @@ export const CELL_WIDTH = computeOfficeLayout({ seats: MAX_WORKSTATIONS }).room.
 export const CELL_DEPTH = computeOfficeLayout({ seats: MAX_WORKSTATIONS }).room.depth;
 export const WALL_HEIGHT = computeOfficeLayout({ seats: MAX_WORKSTATIONS }).room.wallHeight;
 
+/** Rapport de taille du bureau du CEO (#89) : une fois et demie un bureau standard, dans les deux sens. */
+export const CEO_ROOM_SCALE = 1.5;
+
+/** Cellule à placer : son emplacement, et si c'est celle du bureau du CEO (rangée et colonne élargies). */
+export interface CellSpec {
+  readonly slot: CellSlot;
+  readonly wide?: boolean;
+}
+
+/** Cellule posée : centre au sol (avant recentrage du bâtiment) et dimensions. */
+export interface CellRect {
+  center: { x: number; z: number };
+  width: number;
+  depth: number;
+}
+
+/**
+ * Pose les cellules sur la grille. Toutes ont la taille de la plus grande pièce standard, sauf que la
+ * colonne et la rangée d'un bureau du CEO (`wide`) sont élargies à `CEO_ROOM_SCALE` : la grille reste
+ * jointive (aucun chevauchement) et les voisines du bureau du CEO partagent exactement son côté
+ * commun. Sans cellule élargie, le résultat est celui de `cellCenter` (grille uniforme). La cellule
+ * (0, 0) reste à l'origine ; le recentrage du bâtiment est fait par l'appelant.
+ */
+export function layoutCells(cells: readonly CellSpec[]): CellRect[] {
+  if (cells.length === 0) return [];
+  const wideColumns = new Set(cells.filter((c) => c.wide).map((c) => c.slot.x));
+  const wideRows = new Set(cells.filter((c) => c.wide).map((c) => c.slot.y));
+  const extraWidth = CELL_WIDTH * (CEO_ROOM_SCALE - 1);
+  const extraDepth = CELL_DEPTH * (CEO_ROOM_SCALE - 1);
+  const minX = Math.min(...cells.map((c) => c.slot.x));
+  const minY = Math.min(...cells.map((c) => c.slot.y));
+  /** Décalage du centre d'une colonne (rangée) par rapport à la grille uniforme. */
+  const bias = (index: number, min: number, wide: Set<number>, extra: number) => {
+    let total = wide.has(index) ? extra / 2 : 0;
+    for (let k = min; k < index; k += 1) if (wide.has(k)) total += extra;
+    return total;
+  };
+  const biasX = (x: number) => bias(x, minX, wideColumns, extraWidth);
+  const biasZ = (y: number) => bias(y, minY, wideRows, extraDepth);
+  return cells.map(({ slot }) => ({
+    center: {
+      x: slot.x * CELL_WIDTH + biasX(slot.x) - biasX(0) + 0,
+      z: slot.y * CELL_DEPTH + biasZ(slot.y) - biasZ(0) + 0,
+    },
+    width: CELL_WIDTH + (wideColumns.has(slot.x) ? extraWidth : 0),
+    depth: CELL_DEPTH + (wideRows.has(slot.y) ? extraDepth : 0),
+  }));
+}
+
 /** Largeur de l'ouverture d'une porte, centrée sur le côté commun de deux pièces. */
 export const DOOR_WIDTH = 2.4;
 /** Profondeur (dans chaque pièce) laissée libre devant une porte. */
@@ -79,13 +128,16 @@ export function slotsFootprint(slots: readonly CellSlot[]): Footprint | null {
 }
 
 /**
- * Zones à laisser libres devant chaque porte, relatives au centre de la cellule : les quatre côtés
- * ont une porte potentielle (au milieu), le mobilier ne doit jamais la boucher.
+ * Zones à laisser libres devant chaque porte, relatives au centre de la cellule (de la taille d'une
+ * cellule standard par défaut, ou de `dimensions`) : les quatre côtés ont une porte potentielle (au
+ * milieu), le mobilier ne doit jamais la boucher.
  */
-export function doorZones(): Record<Side, Footprint> {
+export function doorZones(
+  dimensions: { width: number; depth: number } = { width: CELL_WIDTH, depth: CELL_DEPTH },
+): Record<Side, Footprint> {
   const halfDoor = DOOR_WIDTH / 2 + 0.3;
-  const halfWidth = CELL_WIDTH / 2;
-  const halfDepth = CELL_DEPTH / 2;
+  const halfWidth = dimensions.width / 2;
+  const halfDepth = dimensions.depth / 2;
   return {
     north: { minX: -halfDoor, maxX: halfDoor, minZ: -halfDepth, maxZ: -halfDepth + DOOR_CLEARANCE },
     south: { minX: -halfDoor, maxX: halfDoor, minZ: halfDepth - DOOR_CLEARANCE, maxZ: halfDepth },

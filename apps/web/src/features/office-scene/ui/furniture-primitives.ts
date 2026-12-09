@@ -1,8 +1,5 @@
-import {
-  FURNITURE_CATALOG,
-  type FurnitureItem,
-  type FurnitureKind,
-} from "../domain/ambiance-furniture";
+import { type FurnitureItem, type FurnitureKind } from "../domain/ambiance-furniture";
+import { CEO_SCREEN_THICKNESS, roomFurnitureOf } from "../domain/ceo-office";
 import type { PlacedRoom } from "../domain/floor-plan";
 import { placeParts, shade, type LocalPart, type Primitive } from "./primitives";
 
@@ -213,6 +210,122 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       color: "#6b7280",
     },
   ],
+  armchair: ({ width, depth, color }) => {
+    const base = color ?? "#3d4a63";
+    return [
+      {
+        part: "armchair-seat",
+        offset: [0, 0.3, 0.05],
+        size: [width, 0.34, depth - 0.1],
+        color: base,
+      },
+      {
+        part: "armchair-cushion",
+        offset: [0, 0.52, 0.1],
+        size: [width - 0.3, 0.12, depth - 0.4],
+        color: shade(base, 1.15),
+      },
+      {
+        part: "armchair-back",
+        offset: [0, 0.78, -(depth / 2 - 0.1)],
+        size: [width, 0.8, 0.2],
+        color: shade(base, 0.9),
+      },
+      {
+        part: "armchair-arm",
+        offset: [-(width / 2 - 0.1), 0.55, 0.05],
+        size: [0.2, 0.3, depth - 0.1],
+        color: shade(base, 0.85),
+      },
+      {
+        part: "armchair-arm",
+        offset: [width / 2 - 0.1, 0.55, 0.05],
+        size: [0.2, 0.3, depth - 0.1],
+        color: shade(base, 0.85),
+      },
+      {
+        part: "armchair-foot",
+        offset: [0, 0.07, 0.05],
+        size: [width - 0.2, 0.14, depth - 0.3],
+        color: "#2a2f3a",
+      },
+    ];
+  },
+  "coffee-table": ({ width, depth }) => [
+    {
+      part: "coffee-table-top",
+      offset: [0, 0.42, 0],
+      size: [width, 0.06, depth],
+      color: "#f3f4f6",
+    },
+    {
+      part: "coffee-table-shelf",
+      offset: [0, 0.16, 0],
+      size: [width - 0.2, 0.04, depth - 0.2],
+      color: "#7c5a3a",
+    },
+    ...[
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ].map(([sx, sz]): LocalPart => ({
+      part: "coffee-table-leg",
+      offset: [sx! * (width / 2 - 0.08), 0.2, sz! * (depth / 2 - 0.08)],
+      size: [0.06, 0.4, 0.06],
+      color: "#2a2f3a",
+    })),
+    {
+      part: "coffee-table-book",
+      offset: [0.1, 0.48, 0.3],
+      size: [0.3, 0.05, 0.4],
+      color: "#c0392b",
+    },
+  ],
+  // Écran mural (face à +Z) : cadre, dalle sombre ; les chiffres sont posés par `ceo-office-primitives`.
+  "wall-screen": ({ width }) => [
+    {
+      part: "wall-screen-frame",
+      offset: [0, 1.75, 0],
+      size: [width + 0.14, 2.34, CEO_SCREEN_THICKNESS],
+      color: "#1f2933",
+    },
+    {
+      part: "wall-screen-panel",
+      emissive: true,
+      offset: [0, 1.75, CEO_SCREEN_THICKNESS / 2 + 0.01],
+      size: [width, 2.2, 0.02],
+      color: "#0e2a47",
+    },
+  ],
+  // Même écran, sur un pied : à poser devant une cloison basse (le mur n'existe pas de ce côté).
+  "standing-screen": ({ width, depth }) => [
+    {
+      part: "standing-screen-foot",
+      offset: [0, 0.04, 0],
+      size: [width * 0.4, 0.08, depth],
+      color: "#1f2933",
+    },
+    {
+      part: "standing-screen-post",
+      offset: [0, 0.4, 0],
+      size: [0.18, 0.64, 0.18],
+      color: "#1f2933",
+    },
+    {
+      part: "standing-screen-frame",
+      offset: [0, 1.75, 0],
+      size: [width + 0.14, 2.34, CEO_SCREEN_THICKNESS],
+      color: "#1f2933",
+    },
+    {
+      part: "standing-screen-panel",
+      emissive: true,
+      offset: [0, 1.75, CEO_SCREEN_THICKNESS / 2 + 0.01],
+      size: [width, 2.2, 0.02],
+      color: "#0e2a47",
+    },
+  ],
   bookshelf: ({ width, depth }) => {
     const books: LocalPart[] = [];
     for (const [row, y] of [0.5, 1.0, 1.5].entries()) {
@@ -232,9 +345,9 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
   },
 };
 
-/** Pièces du mobilier de l'ambiance de la pièce (catalogue du domaine), dans le repère de la scène. */
+/** Pièces du mobilier de la pièce : celui de son ambiance, ou le mobilier fixe du bureau du CEO, dans le repère de la scène. */
 export function buildFurniturePrimitives(room: PlacedRoom): Primitive[] {
-  return FURNITURE_CATALOG[room.ambiance].flatMap((item) =>
+  return roomFurnitureOf(room).flatMap((item) =>
     placeParts(
       { x: room.center.x + item.x, z: room.center.z + item.z },
       item.rotationY,

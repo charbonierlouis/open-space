@@ -6,3 +6,6 @@ export interface RoomDimensions {
   depth: number;
   wallHeight: number;
 }
+
+/** Type de pièce : le bureau du CEO (#89, pièce d'honneur) ou un bureau standard. */
+export type RoomKind = "standard" | "ceo";

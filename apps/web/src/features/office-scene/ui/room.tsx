@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
+import { CELL_WIDTH } from "../domain/building-grid";
 import { hasPriorityTarget, isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
 import { SCREEN_SHARE_LABEL, type ScreenShareMarker } from "../domain/screen-share";
@@ -111,6 +112,9 @@ export function PlacedRoomView({ room, focused, zoom, onSelect }: PlacedRoomView
           seats: room.seats,
           focused,
           zoom,
+          // Le bureau du CEO n'a qu'un poste, le sien : « Bureau du CEO », sans décompte.
+          showSeats: room.kind !== "ceo",
+          widthScale: room.room.width / CELL_WIDTH,
         });
   return (
     <group position={[room.center.x, 0, room.center.z]} {...clickable}>

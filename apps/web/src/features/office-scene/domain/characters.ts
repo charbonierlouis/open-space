@@ -16,6 +16,8 @@ export interface PlacedCharacter {
   hairColor: string;
   pivot: { x: number; y: number; z: number };
   rotationY: number;
+  /** Le CEO (#89) : tenue distinctive, dessiné et animé à part (pas dans les instances). */
+  ceo?: true;
 }
 
 const HAIR_COLORS = ["#2b1d14", "#4a2f1d", "#1c1c24", "#7a4b25", "#a9743a", "#5a3a52"];
@@ -45,6 +47,7 @@ export function placeCharacters(workstations: readonly PlacedWorkstation[]): Pla
           z: workstation.position.z + CHAIR_OFFSET_Z * Math.cos(rotationY),
         },
         rotationY,
+        ...(occupant.ceo ? { ceo: true as const } : {}),
       },
     ];
   });

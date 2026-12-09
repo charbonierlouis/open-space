@@ -306,7 +306,9 @@ export function OfficeCard({
           ) : (
             <span className="text-sm text-[#5B5A66]">Aucun agent</span>
           )}
-          <span className="text-sm font-bold whitespace-nowrap">{card.seatsLabel}</span>
+          {card.seatsLabel !== null && (
+            <span className="text-sm font-bold whitespace-nowrap">{card.seatsLabel}</span>
+          )}
         </div>
         {notice && (
           <p role="status" className="text-sm font-medium text-green-800">
@@ -316,6 +318,11 @@ export function OfficeCard({
         {error && mode === null && (
           <p role="alert" className="text-sm font-medium text-red-700">
             {error}
+          </p>
+        )}
+        {card.badge !== null && (
+          <p className="self-start rounded-full bg-[#FEF3C7] px-3 py-1.5 text-xs font-bold text-[#92400E]">
+            {card.badge}
           </p>
         )}
         <div className="mt-auto flex items-center gap-2 pt-2">

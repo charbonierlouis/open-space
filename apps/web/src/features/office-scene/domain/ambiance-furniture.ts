@@ -1,4 +1,4 @@
-import type { Footprint } from "./building-grid";
+import { CELL_DEPTH, CELL_WIDTH, type Footprint } from "./building-grid";
 import type { Workstation } from "./office-layout";
 
 /**
@@ -21,6 +21,8 @@ export interface AmbianceStyle {
   windows: boolean;
   /** Bandeaux lumineux sur les murs du fond (couleur par mur) ; `null` : aucun. */
   wallNeon: { north: string; west: string } | null;
+  /** Grandes baies vitrées sur les murs du fond, avec vue sur la ville (bureau du CEO, #89). */
+  glassBays?: boolean;
 }
 
 export const AMBIANCE_STYLES: Record<RoomAmbiance, AmbianceStyle> = {
@@ -55,7 +57,20 @@ export const AMBIANCE_STYLES: Record<RoomAmbiance, AmbianceStyle> = {
 };
 
 export type FurnitureKind =
-  "plant" | "lamp" | "arcade" | "neon-post" | "sofa" | "rug" | "bench" | "whiteboard" | "bookshelf";
+  | "plant"
+  | "lamp"
+  | "arcade"
+  | "neon-post"
+  | "sofa"
+  | "rug"
+  | "bench"
+  | "whiteboard"
+  | "bookshelf"
+  // Mobilier du bureau du CEO (#89).
+  | "armchair"
+  | "coffee-table"
+  | "wall-screen"
+  | "standing-screen";
 
 /**
  * Meuble placé dans la cellule : `x` / `z` relatifs au centre de la pièce, `width` × `depth`
@@ -203,4 +218,32 @@ export function workstationFootprint(workstation: Workstation): Footprint {
     minZ: Math.min(...zs),
     maxZ: Math.max(...zs),
   };
+}
+
+/** Distance au mur (dans la cellule standard) en dessous de laquelle un meuble est considéré adossé. */
+const WALL_ANCHOR_RANGE = 1;
+
+/**
+ * Mobilier d'une pièce plus grande que la cellule standard (voisine du bureau du CEO, #89) : un meuble
+ * à moins d'1 m d'un mur dans la cellule standard suit ce mur (décalage de la moitié de
+ * l'agrandissement, du côté où il se trouve, sur chaque axe) au lieu de flotter. Les autres restent au
+ * centre, groupés avec les postes. Taille standard : le catalogue lui-même.
+ */
+export function anchorFurnitureToWalls(
+  items: readonly FurnitureItem[],
+  dimensions: { width: number; depth: number },
+): readonly FurnitureItem[] {
+  const shiftX = (dimensions.width - CELL_WIDTH) / 2;
+  const shiftZ = (dimensions.depth - CELL_DEPTH) / 2;
+  if (shiftX === 0 && shiftZ === 0) return items;
+  return items.map((item) => {
+    const fp = furnitureFootprint(item);
+    const nearX = Math.min(fp.minX + CELL_WIDTH / 2, CELL_WIDTH / 2 - fp.maxX) < WALL_ANCHOR_RANGE;
+    const nearZ = Math.min(fp.minZ + CELL_DEPTH / 2, CELL_DEPTH / 2 - fp.maxZ) < WALL_ANCHOR_RANGE;
+    return {
+      ...item,
+      x: nearX ? item.x + Math.sign(item.x) * shiftX : item.x,
+      z: nearZ ? item.z + Math.sign(item.z) * shiftZ : item.z,
+    };
+  });
 }
