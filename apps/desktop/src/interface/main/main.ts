@@ -19,6 +19,8 @@ import {
   utilityProcess,
 } from "electron";
 import electronUpdater from "electron-updater";
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { BRIDGE_VERSION } from "open-space-bridge/version";
 import { BridgeSupervisor } from "../../application/bridge-supervisor";
 import { DesktopLifecycle } from "../../application/desktop-lifecycle";
 import { MenuActions } from "../../application/menu-actions";
@@ -61,9 +63,9 @@ function documentsDirectory(): string {
 const STOP_TIMEOUT_MS = 8_000;
 
 /**
- * Programme de mise à jour d'`electron-updater`. Le flux de publication (Releases GitHub, signature)
- * est configuré par #81 : tant qu'il manque, ou en développement, la recherche rend « à jour » ou
- * « échec ». Un programme qui ne s'initialise pas ne doit jamais empêcher la coque de démarrer.
+ * Programme de mise à jour d'`electron-updater`, sur les Releases GitHub (`app-update.yml`, généré
+ * par electron-builder à l'empaquetage, #81). En développement, la recherche rend « à jour ». Un
+ * programme qui ne s'initialise pas ne doit jamais empêcher la coque de démarrer.
  */
 function createAppUpdater(logger: FileLogger, beforeQuitAndInstall: () => void): AppUpdater {
   try {
@@ -165,7 +167,14 @@ async function main(): Promise<void> {
   // « Quitter » avant l'installation. Une fois l'installation lancée, Electron quitte normalement
   // (sans le détour de `before-quit`), pour ne pas gêner l'installeur.
   let installing = false;
+  const notifier = new ElectronNotifier(Notification);
   const updateApp = new UpdateApp({
+    // Mises à jour automatiques (#81) : vérifiées par la coque, annoncées dans le menu, jamais
+    // installées pendant qu'un agent travaille.
+    store,
+    notifier,
+    scheduler: new SystemScheduler(),
+    runningAgents: () => supervisor.runningAgents(),
     updater: createAppUpdater(logger, () => {
       installing = true;
     }),
@@ -207,6 +216,7 @@ async function main(): Promise<void> {
 
   const settings = new JsonSettingsStore(path.join(app.getPath("userData"), "settings.json"));
   const actions = new MenuActions({
+    updates: updateApp,
     store,
     supervisor,
     settings,
@@ -243,6 +253,13 @@ async function main(): Promise<void> {
   };
 
   const lifecycle = new DesktopLifecycle({
+    updates: updateApp,
+    about: {
+      appVersion: app.getVersion(),
+      bridgeVersion: BRIDGE_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
+      minProtocolVersion: MIN_PROTOCOL_VERSION,
+    },
     singleInstance: new ElectronSingleInstance(app),
     settings,
     store,
@@ -258,7 +275,7 @@ async function main(): Promise<void> {
     quitter: new ElectronAppQuitter(app),
     openOpenSpace,
     loginItems: new ElectronLoginItems(app, process.platform),
-    notifier: new ElectronNotifier(Notification),
+    notifier,
     scheduler: new SystemScheduler(),
     platform: process.platform,
     documentsDir: documentsDirectory(),

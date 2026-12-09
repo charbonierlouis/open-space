@@ -10,13 +10,26 @@ export type TrayMenuActionId =
   | "showLogs"
   | "reconnectClaude"
   | "restartBridge"
+  | "installUpdate"
   | "quit";
 
 export type TrayMenuEntry =
   | { kind: "label"; text: string }
   | { kind: "action"; id: TrayMenuActionId; text: string; detail?: string }
   | { kind: "checkbox"; id: TrayMenuActionId; text: string; checked: boolean }
+  | { kind: "submenu"; text: string; entries: readonly TrayMenuEntry[] }
   | { kind: "separator" };
+
+/** Versions montrées dans « À propos » (#81). */
+export interface AboutInfo {
+  /** Version de l'application de bureau. */
+  appVersion: string;
+  /** Version du bridge embarqué. */
+  bridgeVersion: string;
+  /** Plage du protocole web ↔ bridge parlée par ce build : [`minProtocolVersion`, `protocolVersion`]. */
+  protocolVersion: number;
+  minProtocolVersion: number;
+}
 
 export interface TrayMenuInput {
   state: ShellState;
@@ -25,6 +38,7 @@ export interface TrayMenuInput {
   documentsDir: string;
   /** Faux sous Linux : le système n'y gère pas le démarrage à l'ouverture de session. */
   launchAtLoginSupported: boolean;
+  about: AboutInfo;
 }
 
 /** Longueur maximale d'un message d'erreur dans le menu. */
@@ -61,10 +75,31 @@ function pairingLabel(state: ShellState): string | null {
   return state.pairing ? `Code d'appairage : ${formatPairingCode(state.pairing.code)}` : null;
 }
 
+/** Entrées du sous-menu « À propos » : versions de l'application, du bridge et du protocole. */
+export function aboutEntries(about: AboutInfo): TrayMenuEntry[] {
+  const protocol =
+    about.minProtocolVersion < about.protocolVersion
+      ? `Protocole v${about.protocolVersion} (compatible depuis v${about.minProtocolVersion})`
+      : `Protocole v${about.protocolVersion}`;
+  return [
+    { kind: "label", text: `Open Space ${about.appVersion}` },
+    { kind: "label", text: `Bridge ${about.bridgeVersion}` },
+    { kind: "label", text: protocol },
+  ];
+}
+
 /** Construit le menu de l'icône : état, code, actions, réglages, journaux, quitter. */
 export function buildTrayMenu(input: TrayMenuInput): TrayMenuEntry[] {
   const { state, settings } = input;
   const menu: TrayMenuEntry[] = [{ kind: "label", text: statusLabel(state) }];
+  if (state.updateReady !== null) {
+    menu.push({
+      kind: "action",
+      id: "installUpdate",
+      text: "Une mise à jour est prête — redémarrer",
+      detail: `Version ${state.updateReady}`,
+    });
+  }
   const pairing = pairingLabel(state);
   if (pairing) menu.push({ kind: "label", text: pairing });
   menu.push(separator);
@@ -94,6 +129,7 @@ export function buildTrayMenu(input: TrayMenuInput): TrayMenuEntry[] {
   menu.push(
     separator,
     { kind: "action", id: "showLogs", text: "Afficher les journaux" },
+    { kind: "submenu", text: "À propos d'Open Space", entries: aboutEntries(input.about) },
     separator,
     { kind: "action", id: "quit", text: "Quitter Open Space" },
   );
