@@ -86,6 +86,12 @@ export interface BrowserPage {
   stopFrames(): Promise<void>;
   /** Image de la page à l'instant même (pour qui commence à regarder une page qui ne change pas). */
   captureFrame(): Promise<BrowserFrameImage>;
+  /**
+   * Mode « utilisateur aux commandes » (prise de main) : les règles de navigation de l'agent (domaines,
+   * envois de formulaire…) ne s'appliquent plus à ce que fait l'utilisateur dans sa fenêtre. Désactivé
+   * à la reprise : les règles de l'agent sont ré-armées, sans que les hôtes visités soient approuvés.
+   */
+  setUserInControl(on: boolean): void;
   /** État de la page, pour l'ouvrir dans une fenêtre visible (prise de main). */
   saveState(): Promise<BrowserPageState>;
   /** Ferme le navigateur (processus et profil temporaire). Les actions en cours échouent aussitôt. */

@@ -8,6 +8,7 @@ import WebSocket from "ws";
 import type { QueryFn } from "../../infrastructure/claude-sdk/claude-agent-session-launcher";
 import { loadConfig } from "../../infrastructure/config/load-config";
 import { FakeBrowserDriver, FakeBrowserLocator } from "../../testing/fake-browser-ports";
+import { FakeClock } from "../../testing/fake-clock";
 import type { BridgeServer } from "./bridge-server";
 import { createTestBridgeServer } from "./testing/test-bridge-server";
 
@@ -45,10 +46,11 @@ async function start(
   locator = new FakeBrowserLocator(null),
   driver = new FakeBrowserDriver(),
   log: (line: string) => void = () => {},
+  clock?: FakeClock,
 ): Promise<BridgeServer> {
   server = await createTestBridgeServer(
     { ...loadConfig({}), port: 0, token: TOKEN, workspaceRoot: root },
-    { queryFn, log, browser: { locator, driver } },
+    { queryFn, log, browser: { locator, driver }, ...(clock ? { clock } : {}) },
   );
   return server;
 }
@@ -191,7 +193,7 @@ describe("navigateur piloté via WebSocket (#120)", () => {
     expect(a.messages.filter((m) => m.type === "browser.frame")).toEqual([]);
   });
 
-  describe("flux d'images (#170)", () => {
+  describe("flux d'images (#170)", { timeout: 15_000 }, () => {
     /** Appelle un outil du navigateur comme le ferait l'agent (serveur MCP en processus). */
     const callTool = async (name: string, input: Record<string, unknown>) => {
       const mcp = captured.at(-1)!.mcpServers!.open_space_browser as unknown as {
@@ -209,26 +211,31 @@ describe("navigateur piloté via WebSocket (#120)", () => {
     async function watched() {
       const driver = new FakeBrowserDriver();
       const lines: string[] = [];
-      const s = await start(new FakeBrowserLocator("/usr/bin/chromium"), driver, (l) =>
-        lines.push(l),
+      // Horloge de test : la cadence (125 ms) se franchit en l'avançant, sans attente réelle.
+      const clock = new FakeClock(1_000);
+      const s = await start(
+        new FakeBrowserLocator("/usr/bin/chromium"),
+        driver,
+        (l) => lines.push(l),
+        clock,
       );
       const a = await connect(s.port);
       const b = await connect(s.port);
       a.send(assign({ tools: [BROWSER] }));
-      await vi.waitFor(() => expect(captured).toHaveLength(1));
+      await vi.waitFor(() => expect(captured).toHaveLength(1), { timeout: 3_000 });
       await callTool("navigate", { url: "https://example.com/a" });
       a.messages.length = 0;
       b.messages.length = 0;
-      return { driver, lines, a, b };
+      return { driver, lines, a, b, clock };
     }
 
     it("n'envoie browser.frame qu'à la connexion qui regarde, jamais au journal", async () => {
-      const { driver, lines, a, b } = await watched();
+      const { driver, lines, a, b, clock } = await watched();
       const page = driver.pages[0]!;
       expect(page.framesRunning).toBe(false);
 
       b.send({ type: "browser.watch", agentId: "a1" });
-      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(1));
+      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(1), { timeout: 3_000 });
       expect(frames(b.messages)[0]).toMatchObject({
         type: "browser.frame",
         agentId: "a1",
@@ -238,9 +245,9 @@ describe("navigateur piloté via WebSocket (#120)", () => {
       });
       expect(page.framesRunning).toBe(true);
 
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      clock.advance(150);
       page.emitFrame({ data: "TkVXLUZSQU1F" });
-      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(2));
+      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(2), { timeout: 3_000 });
       expect(frames(a.messages)).toEqual([]);
       expect(lines.join("\n")).not.toContain("TkVXLUZSQU1F");
       expect(lines.join("\n")).not.toContain("SU1BR0U=");
@@ -251,12 +258,12 @@ describe("navigateur piloté via WebSocket (#120)", () => {
       const page = driver.pages[0]!;
       a.send({ type: "browser.watch", agentId: "a1" });
       b.send({ type: "browser.watch", agentId: "a1" });
-      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(1));
+      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(1), { timeout: 3_000 });
       a.send({ type: "browser.unwatch", agentId: "a1" });
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(page.framesRunning).toBe(true);
       b.ws.close();
-      await vi.waitFor(() => expect(page.framesRunning).toBe(false));
+      await vi.waitFor(() => expect(page.framesRunning).toBe(false), { timeout: 3_000 });
     });
   });
 });

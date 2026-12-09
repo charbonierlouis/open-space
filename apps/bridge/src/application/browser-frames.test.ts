@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FRAME_LIMITS,
   createHarness,
@@ -41,7 +41,7 @@ describe("flux d'images : démarrage et arrêt selon les spectateurs", () => {
     const h = createHarness();
     const { page } = await activeBrowser(h);
     await watch(h, "c1");
-    expect(page.framesRunning).toBe(true);
+    await vi.waitFor(() => expect(page.framesRunning).toBe(true));
     await watch(h, "c2");
     await watch(h, "c1");
     expect(callsOf(h, "startFrames")).toBe(1);
@@ -54,7 +54,7 @@ describe("flux d'images : démarrage et arrêt selon les spectateurs", () => {
     expect(h.driver.pages).toHaveLength(0);
     await run("navigate", { url: "https://example.com/a" });
     await settle();
-    expect(h.driver.pages[0]!.framesRunning).toBe(true);
+    await vi.waitFor(() => expect(h.driver.pages[0]!.framesRunning).toBe(true));
   });
 
   it("s'arrête au dernier spectateur, pas avant", async () => {
@@ -63,9 +63,9 @@ describe("flux d'images : démarrage et arrêt selon les spectateurs", () => {
     await watch(h, "c1");
     await watch(h, "c2");
     await unwatch(h, "c1");
-    expect(page.framesRunning).toBe(true);
+    await vi.waitFor(() => expect(page.framesRunning).toBe(true));
     await unwatch(h, "c2");
-    expect(page.framesRunning).toBe(false);
+    await vi.waitFor(() => expect(page.framesRunning).toBe(false));
     expect(callsOf(h, "stopFrames")).toBe(1);
   });
 
@@ -75,7 +75,7 @@ describe("flux d'images : démarrage et arrêt selon les spectateurs", () => {
     await watch(h, "c1");
     h.core.releaseBrowserWatcher.execute("c1");
     await settle();
-    expect(page.framesRunning).toBe(false);
+    await vi.waitFor(() => expect(page.framesRunning).toBe(false));
   });
 
   it("une image produite après l'arrêt n'est pas envoyée", async () => {
@@ -95,14 +95,14 @@ describe("flux d'images : démarrage et arrêt selon les spectateurs", () => {
     await watch(h, "c1");
     await h.core.stopBrowser.execute("a1");
     await settle();
-    expect(page.framesRunning).toBe(false);
+    await vi.waitFor(() => expect(page.framesRunning).toBe(false));
 
     const h2 = createHarness();
     const task = await activeBrowser(h2);
     await watch(h2, "c1");
     h2.core.interruptAgent.execute("a1");
     await settle();
-    expect(task.page.framesRunning).toBe(false);
+    await vi.waitFor(() => expect(task.page.framesRunning).toBe(false));
     expect(task.page.closed).toBe(true);
   });
 
@@ -143,6 +143,37 @@ describe("flux d'images : envoi aux seules connexions qui regardent", () => {
     await watch(h, "c2");
     expect(h.frames.to("c2")).toHaveLength(1);
     expect(callsOf(h, "startFrames")).toBe(1);
+  });
+
+  it("un browser.watch répété ne relance ni capture ni cadence", async () => {
+    const h = createHarness();
+    const { page } = await activeBrowser(h);
+    await watch(h, "c1");
+    for (let i = 0; i < 5; i += 1) await watch(h, "c1");
+    expect(page.calls.filter((c) => c === "captureFrame")).toHaveLength(1);
+    expect(h.frames.to("c1")).toHaveLength(1);
+  });
+
+  it("reconnexion rapide : la nouvelle connexion reçoit tout de suite son image", async () => {
+    const h = createHarness();
+    await activeBrowser(h);
+    await watch(h, "c1");
+    h.core.releaseBrowserWatcher.execute("c1");
+    await settle();
+    await watch(h, "c1");
+    expect(h.frames.to("c1")).toHaveLength(2);
+  });
+
+  it("une erreur du flux est journalisée et ne bloque pas les mises à jour suivantes", async () => {
+    const h = createHarness();
+    const { page } = await activeBrowser(h);
+    vi.spyOn(h.audience, "isWatched").mockImplementationOnce(() => {
+      throw new Error("registre en panne");
+    });
+    await watch(h, "c1");
+    expect(h.logger.errors.join("\n")).toContain("registre en panne");
+    await watch(h, "c2");
+    await vi.waitFor(() => expect(page.framesRunning).toBe(true));
   });
 
   it("sans navigateur lancé, regarder n'envoie aucune image", async () => {

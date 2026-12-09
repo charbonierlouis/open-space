@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createHarness,
   settle,
@@ -63,7 +63,7 @@ describe("TakeOverBrowser : prendre la main", () => {
     const h3 = createHarness();
     await activeBrowser(h3);
     await h3.core.takeOverBrowser.execute("a1");
-    expect(await h3.core.takeOverBrowser.execute("a1")).toBe("not_active");
+    expect(await h3.core.takeOverBrowser.execute("a1")).toBe("already_taken_over");
     expect(h3.driver.launches).toHaveLength(2);
   });
 
@@ -114,7 +114,11 @@ describe("TakeOverBrowser : prendre la main", () => {
     page.clickGate = new Promise<void>(() => {});
     const pending = run("click", { ref: "e1" });
     await settle();
-    await h.core.takeOverBrowser.execute("a1");
+    const taking = h.core.takeOverBrowser.execute("a1");
+    await settle();
+    // L'action ne finit pas : la prise de main n'attend qu'un délai borné, puis ferme le navigateur.
+    h.scheduler.fireAll();
+    await taking;
     let done = false;
     void pending.then(() => (done = true));
     await settle();
@@ -198,10 +202,127 @@ describe("flux d'images et prise de main", () => {
     await h.core.takeOverBrowser.execute("a1");
     await settle();
     const visible = h.driver.pages[1]!;
-    expect(visible.framesRunning).toBe(false);
+    await vi.waitFor(() => expect(visible.framesRunning).toBe(false));
     expect(h.driver.pages[0]!.calls).toContain("stopFrames");
     h.core.resumeBrowser.execute("a1");
     await settle();
-    expect(visible.framesRunning).toBe(true);
+    await vi.waitFor(() => expect(visible.framesRunning).toBe(true));
+  });
+});
+
+describe("prise de main : courses et robustesse (#170)", () => {
+  const blocker = () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    return { gate, release };
+  };
+  const taken = (h: SessionHarness) =>
+    h.publisher
+      .ofKind("BrowserStateChanged")
+      .map((e) => e.state)
+      .join(",");
+
+  it("« Arrêter » puis la fin de tâche pendant l'arrêt du flux : aucune fenêtre orpheline, pas de taken_over après stopped", async () => {
+    const h = createHarness();
+    const { page } = await activeBrowser(h);
+    h.core.watchBrowser.execute("c1", "a1", () => {});
+    await vi.waitFor(() => expect(page.framesRunning).toBe(true));
+    const { gate, release } = blocker();
+    page.stopFramesGate = gate;
+    const taking = h.core.takeOverBrowser.execute("a1");
+    await settle();
+    await h.core.stopBrowser.execute("a1");
+    h.core.interruptAgent.execute("a1");
+    release();
+    await taking;
+    await vi.waitFor(() => expect(h.driver.pages.every((p) => p.closed)).toBe(true));
+    expect(taken(h)).not.toMatch(/stopped.*taken_over/);
+  });
+
+  it("« Arrêter » puis la fin de tâche pendant la fermeture du navigateur invisible : la fenêtre visible est fermée, pas de taken_over après stopped", async () => {
+    const h = createHarness();
+    const { page } = await activeBrowser(h);
+    const { gate, release } = blocker();
+    page.closeGate = gate;
+    const taking = h.core.takeOverBrowser.execute("a1");
+    await vi.waitFor(() => expect(h.driver.pages).toHaveLength(2));
+    await h.core.stopBrowser.execute("a1");
+    h.core.interruptAgent.execute("a1");
+    release();
+    await taking;
+    await vi.waitFor(() => expect(h.driver.pages.every((p) => p.closed)).toBe(true));
+    expect(taken(h)).not.toMatch(/stopped.*taken_over/);
+  });
+
+  it("fin de tâche pendant l'ouverture de la fenêtre : la fenêtre toute neuve est refermée", async () => {
+    const h = createHarness();
+    await activeBrowser(h);
+    const { gate, release } = blocker();
+    h.driver.launchGate = gate;
+    const taking = h.core.takeOverBrowser.execute("a1");
+    await settle();
+    h.core.interruptAgent.execute("a1");
+    release();
+    await taking;
+    await vi.waitFor(() => expect(h.driver.pages.every((p) => p.closed)).toBe(true));
+    expect(taken(h)).not.toContain("taken_over");
+  });
+
+  it("fenêtre non ouverte : l'agent reprend la main sur son navigateur ET le flux d'images repart", async () => {
+    const h = createHarness();
+    const { page } = await activeBrowser(h);
+    h.core.watchBrowser.execute("c1", "a1", () => {});
+    await vi.waitFor(() => expect(page.framesRunning).toBe(true));
+    h.driver.visibleLaunchError = new Error("pas d'écran");
+    expect(await h.core.takeOverBrowser.execute("a1")).toBe("failed");
+    await vi.waitFor(() => expect(page.framesRunning).toBe(true));
+    expect(page.closed).toBe(false);
+  });
+
+  it("une action en vol est attendue avant de recopier l'état : elle aboutit vraiment", async () => {
+    const h = createHarness();
+    const { run, page } = await activeBrowser(h);
+    page.elements.set("e1", {
+      tag: "button",
+      type: "button",
+      role: "button",
+      name: "Menu",
+      inForm: false,
+      download: false,
+    });
+    const { gate, release } = blocker();
+    page.clickGate = gate;
+    const pending = run("click", { ref: "e1" });
+    await vi.waitFor(() => expect(page.calls).toContain("click e1"));
+    let taken_over = false;
+    const taking = h.core.takeOverBrowser.execute("a1").then((r) => {
+      taken_over = true;
+      return r;
+    });
+    await settle();
+    expect(taken_over).toBe(false);
+    expect(page.calls).not.toContain("saveState");
+    release();
+    expect((await pending).ok).toBe(true);
+    expect(await taking).toBe("ok");
+    expect(page.calls.indexOf("saveState")).toBeGreaterThan(page.calls.indexOf("click e1"));
+  });
+
+  it("l'utilisateur est aux commandes dans la fenêtre visible, les règles de l'agent reviennent à la reprise", async () => {
+    const h = createHarness();
+    await activeBrowser(h);
+    await h.core.takeOverBrowser.execute("a1");
+    const visible = h.driver.pages[1]!;
+    expect(visible.calls).toContain("userInControl true");
+    h.core.resumeBrowser.execute("a1");
+    expect(visible.calls.at(-1)).toBe("userInControl false");
+  });
+
+  it("une prise de main déjà en cours est distinguée d'un navigateur inactif", async () => {
+    const h = createHarness();
+    await activeBrowser(h);
+    const first = h.core.takeOverBrowser.execute("a1");
+    expect(await h.core.takeOverBrowser.execute("a1")).toBe("already_taken_over");
+    expect(await first).toBe("ok");
   });
 });

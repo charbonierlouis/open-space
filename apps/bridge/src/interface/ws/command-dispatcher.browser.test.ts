@@ -18,7 +18,7 @@ function setup(
       send: (e: BrowserEvent) => void,
     ) => "ok" | "limit_reached";
     stop?: (agentId: string) => Promise<boolean>;
-    takeOver?: (agentId: string) => Promise<"ok" | "not_active" | "failed">;
+    takeOver?: (agentId: string) => Promise<"ok" | "not_active" | "already_taken_over" | "failed">;
     resume?: (agentId: string) => "ok" | "not_taken_over";
   } = {},
 ) {
@@ -157,6 +157,7 @@ describe("CommandDispatcher — navigateur (#120)", () => {
 
   it.each([
     ["not_active", /actif/],
+    ["already_taken_over", /déjà/],
     ["failed", /fenêtre/],
   ] as const)("takeover %s : error avec l'agent", async (outcome, message) => {
     const { dispatch, replies } = setup({ takeOver: () => Promise.resolve(outcome) });

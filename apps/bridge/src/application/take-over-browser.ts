@@ -3,13 +3,13 @@ import type { BrowserSessions } from "./browser-sessions";
 
 /**
  * « Prendre la main » (`browser.takeover`) : le navigateur de l'agent s'ouvre dans une fenêtre visible
- * sur l'ordinateur et l'agent attend. `not_active` : pas de navigateur actif ; `failed` : la fenêtre
+ * sur l'ordinateur et l'agent attend. `not_active` : pas de navigateur actif ; `already_taken_over` : la main est déjà prise ; `failed` : la fenêtre
  * n'a pas pu s'ouvrir (l'agent garde son navigateur).
  */
 export class TakeOverBrowser {
   constructor(private readonly sessions: BrowserSessions) {}
 
-  execute(agentId: Id): Promise<"ok" | "not_active" | "failed"> {
+  execute(agentId: Id): Promise<"ok" | "not_active" | "already_taken_over" | "failed"> {
     return this.sessions.takeOver(agentId);
   }
 }

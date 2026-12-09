@@ -146,7 +146,7 @@ export class BrowserSessions {
    * simple et plus sûr que de rouvrir un navigateur invisible (la page vue par l'utilisateur est
    * exactement celle de l'agent).
    */
-  async takeOver(agentId: Id): Promise<"ok" | "not_active" | "failed"> {
+  async takeOver(agentId: Id): Promise<"ok" | "not_active" | "already_taken_over" | "failed"> {
     const runtime = this.runtimes.get(agentId);
     const hidden = runtime?.page;
     if (!runtime || !hidden || !runtime.browser.takeOver()) return "not_active";

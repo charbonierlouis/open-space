@@ -59,6 +59,10 @@ export class FakePage implements BrowserPage {
   framesRunning = false;
   /** Image rendue par `captureFrame`. */
   frameImage: BrowserFrameImage = { data: "SU1BR0U=", width: 1280, height: 800 };
+  /** Si défini, `stopFrames` attend cette promesse (arrêt du flux lent). */
+  stopFramesGate: Promise<void> | undefined;
+  /** Si défini, `close` attend cette promesse (fermeture lente). */
+  closeGate: Promise<void> | undefined;
   /** Si défini, `startFrames` échoue avec cette erreur. */
   startFramesError: Error | undefined;
   /** État rendu par `saveState` (cookies, stockage). */
@@ -167,11 +171,15 @@ export class FakePage implements BrowserPage {
     return Promise.resolve();
   }
 
-  stopFrames(): Promise<void> {
+  async stopFrames(): Promise<void> {
     this.calls.push("stopFrames");
+    await this.stopFramesGate;
     this.framesRunning = false;
     this.frameListener = undefined;
-    return Promise.resolve();
+  }
+
+  setUserInControl(on: boolean): void {
+    this.calls.push(`userInControl ${on}`);
   }
 
   captureFrame(): Promise<BrowserFrameImage> {
@@ -189,13 +197,13 @@ export class FakePage implements BrowserPage {
     return Promise.resolve({ url: this.url, storage: this.storage });
   }
 
-  close(): Promise<void> {
-    this.closed = true;
-    this.framesRunning = false;
+  async close(): Promise<void> {
     this.calls.push("close");
     // Fermer le navigateur fait échouer l'action en cours.
     this.rejectGate?.(new Error("navigateur fermé"));
-    return Promise.resolve();
+    await this.closeGate;
+    this.closed = true;
+    this.framesRunning = false;
   }
 }
 

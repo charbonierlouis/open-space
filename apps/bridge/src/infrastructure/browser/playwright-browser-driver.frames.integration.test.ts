@@ -29,6 +29,24 @@ const STATIC = `<!doctype html><html><body><h1>Page fixe</h1>
 const ANIMATED = `<!doctype html><html><body style="margin:0"><div id="b" style="width:100vw;height:100vh"></div>
 <script>let i = 0; setInterval(() => { document.getElementById("b").style.background = "hsl(" + ((i++ * 25) % 360) + ",80%,50%)"; }, 20);</script></body></html>`;
 
+/** Page de la fenêtre ouverte par la prise de main (unique navigateur encore ouvert). */
+const visiblePageOf = (driver: PlaywrightBrowserDriver) => {
+  const [browser] = (
+    driver as unknown as {
+      open: Set<{
+        contexts(): Array<{
+          pages(): Array<{
+            url(): string;
+            close(): Promise<void>;
+            goto(url: string): Promise<unknown>;
+          }>;
+        }>;
+      }>;
+    }
+  ).open;
+  return browser!.contexts()[0]!.pages()[0]!;
+};
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe.skipIf(!available)("flux d'images — Chromium réel", { timeout: 40_000 }, () => {
@@ -55,6 +73,8 @@ describe.skipIf(!available)("flux d'images — Chromium réel", { timeout: 40_00
     await vi.waitFor(() => expect(driver.openBrowsers).toBe(0), { timeout: 10_000 });
     cookies.length = 0;
   });
+
+  const visiblePage = () => visiblePageOf(driver);
 
   function start() {
     driver = new PlaywrightBrowserDriver();
@@ -119,6 +139,20 @@ describe.skipIf(!available)("flux d'images — Chromium réel", { timeout: 40_00
     expect(h.frames.sent).toEqual([]);
   });
 
+  it("le navigateur invisible fermé de l'extérieur (page fermée) : état idle, sans attendre la déconnexion", async () => {
+    const { run } = start();
+    await run("navigate", { url: `${origin}/` });
+    const [browser] = (
+      driver as unknown as {
+        open: Set<{ contexts(): Array<{ pages(): Array<{ close(): Promise<void> }> }> }>;
+      }
+    ).open;
+    await browser!.contexts()[0]!.pages()[0]!.close();
+    await vi.waitFor(() =>
+      expect(h.publisher.ofKind("BrowserStateChanged").at(-1)?.state).toBe("idle"),
+    );
+  });
+
   describe.skipIf(!hasDisplay)("prise de main (fenêtre visible)", () => {
     it("rouvre la page avec ses cookies, l'agent attend puis reprend ; fermer la fenêtre arrête", async () => {
       const { run } = start();
@@ -144,10 +178,21 @@ describe.skipIf(!available)("flux d'images — Chromium réel", { timeout: 40_00
       expect(h.core.resumeBrowser.execute("a1")).toBe("ok");
       expect(await waiting).toMatchObject({ ok: true });
 
+      // L'utilisateur est aux commandes : une navigation hors liste (autre hôte) aboutit dans sa fenêtre ;
+      // à la reprise, les règles de l'agent reviennent (la même navigation est refusée).
+      expect(await h.core.takeOverBrowser.execute("a1")).toBe("ok");
+      const visible = visiblePage();
+      await visible.goto(`http://localhost:${new URL(origin).port}/ailleurs`);
+      expect(visible.url()).toContain("localhost");
+      h.core.resumeBrowser.execute("a1");
+      await expect(
+        visible.goto(`http://localhost:${new URL(origin).port}/encore`),
+      ).rejects.toThrow();
+
       // Fermer la fenêtre vaut « Arrêter ».
       expect(await h.core.takeOverBrowser.execute("a1")).toBe("ok");
-      const [browser] = (driver as unknown as { open: Set<{ close(): Promise<void> }> }).open;
-      await browser!.close();
+      // Fermer la page de la fenêtre (le bouton de la fenêtre), pas le processus.
+      await visiblePage().close();
       await vi.waitFor(() =>
         expect(h.publisher.ofKind("BrowserStateChanged").at(-1)?.state).toBe("stopped"),
       );
