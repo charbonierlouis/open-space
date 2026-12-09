@@ -5,8 +5,14 @@ export type LinkComputerStage = "pending" | Exclude<LinkOutcome, "no_invitation"
 
 export type LinkTone = "pending" | "ok" | "problem";
 
-/** `enter-code` : retour à l'accueil pour saisir un code ; `go-home` : aller à Open Space. */
+/** `enter-code` : saisir un code dans l'application ; `go-home` : aller à Open Space. */
 export type LinkAction = "none" | "enter-code" | "go-home";
+
+/**
+ * Entrée dans l'application depuis `/relier` : par la connexion, car `/` montre la landing page à
+ * un visiteur sans session (#77). Clerk renvoie tout de suite vers `/` si une session existe déjà.
+ */
+export const APP_ENTRY_HREF = "/connexion?redirect_url=%2F";
 
 export interface LinkComputerView {
   title: string;
@@ -15,6 +21,8 @@ export interface LinkComputerView {
   tone: LinkTone;
   action: LinkAction;
   actionLabel: string;
+  /** Cible de l'action (toujours `APP_ENTRY_HREF`) ; vide sans action. */
+  actionHref: string;
 }
 
 const TITLE = "Relier mon ordinateur";
@@ -31,8 +39,10 @@ const view = (
   hint: "",
   action: "none",
   actionLabel: "",
+  actionHref: "",
   tone,
   ...extra,
+  ...(extra.action && extra.action !== "none" ? { actionHref: APP_ENTRY_HREF } : {}),
 });
 
 const ENTER_CODE = { action: "enter-code", actionLabel: "Saisir un code" } as const;

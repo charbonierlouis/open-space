@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LinkOutcome } from "../application/pair-with-link";
-import { linkComputerView, type LinkComputerStage } from "./link-computer-view";
+import { APP_ENTRY_HREF, linkComputerView, type LinkComputerStage } from "./link-computer-view";
 
 const STAGES: LinkComputerStage[] = [
   "pending",
@@ -79,6 +79,17 @@ describe("linkComputerView : libellés de la page /relier", () => {
       const view = linkComputerView(stage);
       const text = [view.title, view.message, view.hint, view.actionLabel].join(" ");
       expect(text).not.toMatch(/\b(token|bridge|port|appairage)\b/i);
+    }
+  });
+
+  it("l'entrée dans l'application passe par la connexion : sans session, `/` montrerait la landing page", () => {
+    expect(APP_ENTRY_HREF).toBe("/connexion?redirect_url=%2F");
+  });
+
+  it("toute action proposée mène à APP_ENTRY_HREF", () => {
+    for (const stage of STAGES) {
+      const view = linkComputerView(stage);
+      if (view.action !== "none") expect(view.actionHref).toBe(APP_ENTRY_HREF);
     }
   });
 });

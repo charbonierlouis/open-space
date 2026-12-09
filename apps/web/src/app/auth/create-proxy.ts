@@ -22,7 +22,7 @@ export type WithClerk = (
 /**
  * Proxy de l'application (Next 16 : l'ancien middleware). Le mode est relu à chaque requête :
  * - Clerk : `clerkMiddleware` initialise la session de toutes les requêtes ; une page sans session
- *   redirige vers la connexion, `/api/*` n'est jamais redirigée (401 JSON par le handler) ;
+ *   redirige vers la connexion (sauf `/`, réécrite vers la landing page), `/api/*` n'est jamais redirigée (401 JSON par le handler) ;
  * - sans Clerk : Clerk n'est jamais appelé (aucune clé requise), `decideAccess` seul décide.
  */
 export function createProxy(deps: {
@@ -38,9 +38,20 @@ export function createProxy(deps: {
         pathname: request.nextUrl.pathname,
         signedIn: userId !== null,
       });
-      return decision.kind === "redirect"
-        ? NextResponse.redirect(new URL(decision.to, request.url))
-        : undefined;
+      switch (decision.kind) {
+        case "redirect":
+          return NextResponse.redirect(new URL(decision.to, request.url));
+        case "rewrite": {
+          // Même URL, deux contenus (landing ou application selon la session) : jamais de cache partagé.
+          const target = request.nextUrl.clone();
+          target.pathname = decision.to;
+          const response = NextResponse.rewrite(target);
+          response.headers.set("Cache-Control", "private, no-store");
+          return response;
+        }
+        case "allow":
+          return undefined;
+      }
     };
 
   const route = async (request: NextRequest, event: NextFetchEvent): Promise<Response> => {

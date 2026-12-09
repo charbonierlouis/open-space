@@ -52,12 +52,38 @@ describe("proxy avec Clerk", () => {
 
   it("sans session : redirige les pages vers la connexion, mais initialise Clerk pour /api/*", async () => {
     const proxy = createProxy({ env, withClerk: fakeClerk(null) });
-    const page = await proxy(at("/"), event);
+    const page = await proxy(at("/offices/x"), event);
     expect(page.status).toBe(307);
     expect(new URL(page.headers.get("location")!).pathname).toBe("/connexion");
     const api = await proxy(at("/api/company"), event);
     expect(api.status).toBe(200);
     expect(api.headers.get("x-clerk-passed")).toBe("1");
+  });
+
+  it("sans session : `/` est réécrite vers la landing page (200 interne, pas de redirection) avec les en-têtes de sécurité", async () => {
+    const proxy = createProxy({ env, withClerk: fakeClerk(null) });
+    const response = await proxy(at("/"), event);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    const rewrite = response.headers.get("x-middleware-rewrite");
+    expect(new URL(rewrite!).pathname).toBe("/bienvenue");
+    expect(response.headers.get("content-security-policy")).toBeTruthy();
+  });
+
+  it("la réécriture garde la query string et rend la réponse privée (même URL, deux contenus)", async () => {
+    const proxy = createProxy({ env, withClerk: fakeClerk(null) });
+    const response = await proxy(at("/?a=1"), event);
+    expect(new URL(response.headers.get("x-middleware-rewrite")!).search).toBe("?a=1");
+    expect(response.headers.get("cache-control")).toContain("private");
+  });
+
+  it("sans session : la landing page et /connexion passent sans redirection", async () => {
+    const proxy = createProxy({ env, withClerk: fakeClerk(null) });
+    for (const path of ["/bienvenue", "/connexion"]) {
+      const response = await proxy(at(path), event);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-clerk-passed")).toBe("1");
+    }
   });
 
   it("avec session : les pages passent par Clerk sans redirection", async () => {

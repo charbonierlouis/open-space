@@ -2555,6 +2555,47 @@ build` et la CI n'ont besoin d'aucune clé (`ClerkProvider` n'est monté que si 
   `RenameMyCompany`, mention que l'appairage reste propre à l'appareil). Le menu du compte
   (`AccountMenu`, modèle de vue `accountMenuView`) est alimenté par Clerk (`ClerkAccountMenu`).
 
+### Landing page (#77)
+
+Un visiteur sans session voit une page de présentation à `/` ; l'application **reste sur `/`** (aucun
+lien existant ne change : `/relier`, application de bureau, retours Clerk). Décisions :
+
+- **D1 — réécriture, pas redirection** : `decideAccess` gagne la décision `{ kind: "rewrite"; to }`.
+  En mode `clerk`, `/` (exactement) sans session est réécrite vers `/bienvenue` (`WELCOME_PATH`) par
+  `NextResponse.rewrite` dans `createProxy` : l'URL ne change pas, les en-têtes de sécurité sont posés
+  comme pour toute réponse. Les autres pages protégées gardent la redirection vers `/connexion`.
+  `/bienvenue` est publique dans tous les modes. Sans Clerk (`unconfigured`), `/` n'est **pas**
+  réécrite : elle mène toujours à « Configurez Clerk », car c'est ce que doit voir la personne qui
+  déploie ; la landing reste visible sur `/bienvenue`. En `dev-user`, `/` reste l'application.
+- **D2 — après l'inscription** : `AFTER_SIGN_UP_PATH` (`/relier`) est le `signUpFallbackRedirectUrl` de
+  `ClerkProvider` : un nouvel inscrit arrive sur l'écran de téléchargement (#82). La connexion d'un
+  utilisateur existant garde `signInFallbackRedirectUrl="/"`. Le « fallback » cède devant un
+  `redirect_url` explicite.
+- **D2 bis — liaison sans session** : `/relier` (public) envoie l'utilisateur vers `APP_ENTRY_HREF`
+  (`/connexion?redirect_url=%2F`, `link-computer-view.ts`) après la liaison et pour « Saisir un code » :
+  un visiteur sans session (autre navigateur que celui de l'inscription) tomberait sinon sur la landing
+  page. Avec une session, Clerk renvoie aussitôt vers `/`.
+- **D1 bis — cache** : la réponse réécrite garde la query string (`request.nextUrl.clone()`) et porte
+  `Cache-Control: private, no-store`, car la même URL `/` sert deux contenus selon la session.
+- **D3 — où vit le code** : `src/features/landing/ui/` (présentation pure, composants serveur, sans
+  domaine ni application : aucune règle métier). `landing-content.ts` porte tous les textes ;
+  `landing-content.test.ts` vérifie la cohérence (ancres, 3 étapes, 6 fonctionnalités), le vocabulaire
+  grand public (aucun terme technique ni marque tierce hors « Fonctionne avec Claude ») et les
+  métadonnées. `src/app/bienvenue/page.tsx` ne fait que composer et déclarer `metadata` (title,
+  description, Open Graph).
+- **D4 — rendu** : aucun `auth()`, aucune scène 3D, visuel de l'étage en SVG statique
+  (`floor-illustration.tsx`), menu mobile et accordéon en `<details>`, liens d'évitement. Seul le menu
+  est un composant client minimal (`landing-mobile-menu.tsx`, règle pure `shouldCloseMenu` : fermeture à
+  Échap et au clic sur un lien) ; les adresses Clerk sont passées en props par la route (la feature
+  n'importe rien de `app/`). La route est préparée en partie statique (◐) comme les autres pages, car
+  `AuthRoot` (racine) lit le mode à l'exécution ; le contenu est tout de même rendu côté serveur.
+
+**Langage ubiquitaire**
+
+| Terme (FR)   | Code                         | Contexte | Définition                                                                                   |
+| ------------ | ---------------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| Landing page | `WELCOME_PATH`, `/bienvenue` | Comptes  | Page de présentation publique, servie à `/` aux visiteurs sans session par réécriture (#77). |
+
 ### Bureau et agent CEO (#87)
 
 Chaque entreprise a **exactement un bureau du CEO** et un **agent CEO** (épopée #86 ; la répartition
