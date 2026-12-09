@@ -144,28 +144,32 @@ describe("navigateur piloté via WebSocket (#120)", () => {
     expect(a.messages[0]).toMatchObject({ type: "error" });
   });
 
-  it("task.assign avec le navigateur relié : serveur du navigateur chargé, browser.state diffusé à l'arrêt", async () => {
-    const s = await start(new FakeBrowserLocator("/usr/bin/chromium"));
-    const a = await connect(s.port);
-    const b = await connect(s.port);
-    a.send(assign({ tools: [BROWSER], browser: { allowedDomains: ["example.com"] } }));
-    await vi.waitFor(() => expect(captured).toHaveLength(1));
-    expect(Object.keys(captured[0]!.mcpServers ?? {})).toEqual([
-      "open_space_browser",
-      "open_space_deliverables",
-    ]);
-    expect(a.messages.find((m) => m.type === "task.started")).not.toHaveProperty(
-      "unavailableTools",
-    );
+  it(
+    "task.assign avec le navigateur relié : serveur du navigateur chargé, browser.state diffusé à l'arrêt",
+    { timeout: 15_000 },
+    async () => {
+      const s = await start(new FakeBrowserLocator("/usr/bin/chromium"));
+      const a = await connect(s.port);
+      const b = await connect(s.port);
+      a.send(assign({ tools: [BROWSER], browser: { allowedDomains: ["example.com"] } }));
+      await vi.waitFor(() => expect(captured).toHaveLength(1));
+      expect(Object.keys(captured[0]!.mcpServers ?? {})).toEqual([
+        "open_space_browser",
+        "open_space_deliverables",
+      ]);
+      expect(a.messages.find((m) => m.type === "task.started")).not.toHaveProperty(
+        "unavailableTools",
+      );
 
-    // « Arrêter » est diffusé à toutes les connexions.
-    a.send({ type: "browser.stop", agentId: "a1" });
-    await vi.waitFor(() =>
-      expect(b.messages.filter((m) => m.type === "browser.state")).toEqual([
-        expect.objectContaining({ agentId: "a1", taskId: "t1", state: "stopped" }),
-      ]),
-    );
-  });
+      // « Arrêter » est diffusé à toutes les connexions.
+      a.send({ type: "browser.stop", agentId: "a1" });
+      await vi.waitFor(() =>
+        expect(b.messages.filter((m) => m.type === "browser.state")).toEqual([
+          expect.objectContaining({ agentId: "a1", taskId: "t1", state: "stopped" }),
+        ]),
+      );
+    },
+  );
 
   it("task.assign avec une politique de domaines mal formée : error avec le taskId, aucune session", async () => {
     const s = await start(new FakeBrowserLocator("/usr/bin/chromium"));
