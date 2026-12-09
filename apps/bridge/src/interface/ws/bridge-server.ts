@@ -33,8 +33,9 @@ export const REFUSAL_GRACE_MS = 1_000;
 /** Tampon d'envoi (octets) au-delà duquel `deliverable.read` attend avant le morceau suivant. */
 export const DRAIN_HIGH_WATER_BYTES = 1024 * 1024;
 /**
- * Tampon d'envoi (octets) au-delà duquel les images du navigateur sont sautées pour cette connexion
- * (une image encore en attente d'écoulement suffit : jamais de file d'images).
+ * Tampon d'envoi (octets) au-delà duquel les images du navigateur sont sautées pour cette connexion.
+ * 256 Ko ≈ la taille maximale d'une image (`MAX_BROWSER_FRAME_DATA_LENGTH`) : quand une image entière
+ * attend encore d'être écoulée, on saute, il n'y a donc jamais de file d'images.
  */
 export const FRAME_HIGH_WATER_BYTES = 256 * 1024;
 /** Intervalle de contrôle du tampon d'envoi pendant l'attente. */

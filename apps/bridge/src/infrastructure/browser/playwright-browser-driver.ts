@@ -126,12 +126,27 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
  * Les raisons de refus sont gardées en avis pour l'agent. Aucune exception ne doit sortir du
  * gestionnaire (elle ferait quitter Node).
  */
-class NavigationGuard {
+export class NavigationGuard {
   readonly approvedHosts = new Set<string>();
   readonly notices: string[] = [];
   private submissionAllowed = false;
+  private userControls = false;
 
   constructor(readonly policy: BrowserPolicy) {}
+
+  /**
+   * Prise de main : l'utilisateur pilote sa fenêtre, ses navigations (formulaires, SSO, captcha,
+   * autres domaines) ne sont pas filtrées. À la reprise (`false`), les règles de l'agent reviennent ;
+   * aucun hôte visité par l'utilisateur n'est approuvé pour autant.
+   */
+  userInControl(on: boolean): void {
+    this.userControls = on;
+    this.submissionAllowed = false;
+  }
+
+  get isUserInControl(): boolean {
+    return this.userControls;
+  }
 
   allowSubmission(): void {
     this.submissionAllowed = true;
@@ -160,6 +175,10 @@ class NavigationGuard {
   }
 
   private async decide(route: Route): Promise<void> {
+    if (this.userControls) {
+      await route.continue().catch(() => {});
+      return;
+    }
     const request = route.request();
     if (!request.isNavigationRequest() || !isMainFrame(request)) {
       await route.continue().catch(() => {});
@@ -251,7 +270,8 @@ class PlaywrightPage implements BrowserPage {
     });
     // Un onglet ouvert par la page n'est ni vu ni piloté : fermé aussitôt.
     context.on("page", (other) => {
-      if (other !== page) void other.close().catch(() => {});
+      // (sauf pendant la prise de main : l'utilisateur peut avoir besoin d'une fenêtre d'identification).
+      if (other !== page && !guard.isUserInControl) void other.close().catch(() => {});
     });
   }
 
@@ -340,9 +360,19 @@ class PlaywrightPage implements BrowserPage {
   }
 
   onClosed(listener: () => void): void {
-    this.browser.on("disconnected", () => {
-      if (!this.closing) listener();
-    });
+    // Navigateur disparu OU page fermée (bouton de la fenêtre) : une seule notification.
+    let notified = false;
+    const notify = () => {
+      if (this.closing || notified) return;
+      notified = true;
+      listener();
+    };
+    this.browser.on("disconnected", notify);
+    this.page.on("close", notify);
+  }
+
+  setUserInControl(on: boolean): void {
+    this.guard.userInControl(on);
   }
 
   takeNotices(): string[] {

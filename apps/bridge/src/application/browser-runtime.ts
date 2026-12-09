@@ -16,6 +16,8 @@ export interface BrowserRuntime {
   launching?: Promise<LaunchResult>;
   /** Agent qui attend la fin d'une prise de main (réveillés à la reprise, à l'arrêt ou à la fin). */
   handWaiters?: Set<() => void>;
+  /** Actions en cours sur la page (la prise de main les attend avant de recopier l'état). */
+  inFlight?: Set<Promise<unknown>>;
 }
 
 export type LaunchResult = { ok: true; page: BrowserPage } | { ok: false; message: string };

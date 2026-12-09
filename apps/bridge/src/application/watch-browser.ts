@@ -19,9 +19,11 @@ export class WatchBrowser {
     agentId: Id,
     send: (event: BrowserEvent) => void,
   ): "ok" | "limit_reached" {
-    if (this.audience.watch(watcherId, agentId) === "limit_reached") return "limit_reached";
-    // Capture démarrée au premier spectateur ; la nouvelle connexion reçoit tout de suite une image.
-    this.sessions.watchersChanged(agentId, watcherId);
+    const added = this.audience.watch(watcherId, agentId);
+    if (added === "limit_reached") return "limit_reached";
+    // Capture démarrée au premier spectateur ; la NOUVELLE connexion reçoit tout de suite une image
+    // (un `browser.watch` répété ne redemande ni capture ni cadence neuve : pas de contournement des 8 i/s).
+    this.sessions.watchersChanged(agentId, added === "added" ? watcherId : undefined);
     const browser = this.sessions.forAgent(agentId)?.browser;
     if (!browser) {
       send({ kind: "BrowserStateChanged", agentId, state: "idle" });
@@ -51,7 +53,7 @@ export class UnwatchBrowser {
   execute(watcherId: string, agentId: Id): void {
     this.audience.unwatch(watcherId, agentId);
     // Capture arrêtée dès qu'il n'y a plus de spectateur.
-    this.sessions.watchersChanged(agentId);
+    this.sessions.watcherLeft(agentId, watcherId);
   }
 }
 
@@ -63,6 +65,8 @@ export class ReleaseBrowserWatcher {
   ) {}
 
   execute(watcherId: string): void {
-    for (const agentId of this.audience.release(watcherId)) this.sessions.watchersChanged(agentId);
+    for (const agentId of this.audience.release(watcherId)) {
+      this.sessions.watcherLeft(agentId, watcherId);
+    }
   }
 }

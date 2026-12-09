@@ -119,6 +119,15 @@ class BrowserAction {
       // Prise de main : l'agent attend la reprise (ou l'arrêt) avant de toucher à la page.
       await this.deps.sessions.awaitHand(this.runtime, this.signal);
       if (browser.state === "stopped" || browser.ended) return this.stopped();
+      // Suivie : la prise de main attend la fin de l'action avant de recopier l'état de la page.
+      return await this.deps.sessions.trackAction(this.runtime, this.runOnPage());
+    } catch (err) {
+      return await this.failed(err);
+    }
+  }
+
+  private async runOnPage(): Promise<BrowserToolResult> {
+    try {
       const launched = await this.deps.sessions.ensurePage(this.runtime);
       if (!launched.ok) {
         this.record("failed", launched.message);

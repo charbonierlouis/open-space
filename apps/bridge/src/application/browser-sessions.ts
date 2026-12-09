@@ -12,6 +12,10 @@ import type { BrowserFrameStream } from "./browser-frame-stream";
 import type { BrowserDriver, BrowserPage } from "./ports/browser-driver";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { Logger } from "./ports/logger";
+import type { Scheduler } from "./ports/scheduler";
+
+/** Durée maximale d'attente des actions en cours avant de prendre la main (une action bloquée ne retient pas l'utilisateur). */
+export const TAKEOVER_ACTION_GRACE_MS = 10_000;
 
 export { shownUrl, type BrowserRuntime, type LaunchResult };
 
@@ -22,6 +26,7 @@ export interface BrowserSessionsDeps {
   publisher: DomainEventPublisher;
   desk: PendingPermissionDesk;
   logger: Logger;
+  scheduler: Scheduler;
   /** Panne connue des outils : l'échec du lancement du navigateur y est mémorisé (`tools.check`). */
   health: ToolHealth;
 }
@@ -139,18 +144,64 @@ export class BrowserSessions {
     if (runtime) void this.deps.frames.refresh(runtime, newWatcher);
   }
 
+  /** Une connexion ne regarde plus : sa cadence est oubliée, la capture s'arrête si personne d'autre ne regarde. */
+  watcherLeft(agentId: Id, watcherId: string): void {
+    const runtime = this.runtimes.get(agentId);
+    if (!runtime) return;
+    this.deps.frames.forget(runtime, watcherId);
+    void this.deps.frames.refresh(runtime);
+  }
+
+  /** Suit une action en cours sur la page : la prise de main l'attend (délai borné). */
+  trackAction<T>(runtime: BrowserRuntime, action: Promise<T>): Promise<T> {
+    const inFlight = (runtime.inFlight ??= new Set());
+    inFlight.add(action);
+    const done = () => inFlight.delete(action);
+    action.then(done, done);
+    return action;
+  }
+
+  /** La main est-elle toujours prise (ni arrêt, ni fin de tâche depuis) ? */
+  private holdsHand(runtime: BrowserRuntime): boolean {
+    return runtime.browser.state === "taken_over" && !runtime.browser.ended;
+  }
+
+  /** Attend les actions en cours, au plus `TAKEOVER_ACTION_GRACE_MS`. */
+  private async awaitActions(runtime: BrowserRuntime): Promise<void> {
+    const pending = [...(runtime.inFlight ?? [])];
+    if (pending.length === 0) return;
+    let cancel = () => {};
+    const timeout = new Promise<void>((resolve) => {
+      cancel = this.deps.scheduler.schedule(TAKEOVER_ACTION_GRACE_MS, resolve);
+    });
+    await Promise.race([Promise.allSettled(pending), timeout]);
+    cancel();
+  }
+
   /**
-   * « Prendre la main » : l'état de la page (cookies, stockage, URL) est rouvert dans une fenêtre
-   * VISIBLE, puis le navigateur invisible est fermé ; l'agent attend (`taken_over`). Si la fenêtre ne
-   * s'ouvre pas, l'agent garde son navigateur. L'agent reprendra dans la fenêtre visible : plus
-   * simple et plus sûr que de rouvrir un navigateur invisible (la page vue par l'utilisateur est
-   * exactement celle de l'agent).
+   * « Prendre la main » : l'agent est mis en pause (ses nouvelles actions attendent, celles en cours
+   * sont attendues, au plus `TAKEOVER_ACTION_GRACE_MS`), l'état de la page (cookies, stockage, URL)
+   * est rouvert dans une fenêtre VISIBLE, puis le navigateur invisible est fermé (`taken_over`). Si
+   * la fenêtre ne s'ouvre pas, l'agent garde son navigateur. L'agent reprendra dans la fenêtre
+   * visible : plus simple et plus sûr que de rouvrir un navigateur invisible (la page vue par
+   * l'utilisateur est exactement celle de l'agent). Pendant la prise de main, l'utilisateur est aux
+   * commandes : les règles de navigation de l'agent ne le gênent pas.
+   * Chaque attente est suivie d'une revérification : un arrêt ou une fin de tâche entre-temps ferme
+   * tout ce qui a été ouvert et rien n'est annoncé.
    */
   async takeOver(agentId: Id): Promise<"ok" | "not_active" | "already_taken_over" | "failed"> {
     const runtime = this.runtimes.get(agentId);
+    if (runtime?.browser.state === "taken_over" && !runtime.browser.ended) {
+      return "already_taken_over";
+    }
     const hidden = runtime?.page;
     if (!runtime || !hidden || !runtime.browser.takeOver()) return "not_active";
     const { browser } = runtime;
+    await this.awaitActions(runtime);
+    if (!this.holdsHand(runtime)) return "not_active";
+    // Le flux d'images du navigateur invisible s'arrête (l'état n'est plus `active`).
+    await this.deps.frames.refresh(runtime);
+    if (!this.holdsHand(runtime)) return "not_active";
     let visible: BrowserPage;
     try {
       const state = await hidden.saveState();
@@ -163,19 +214,25 @@ export class BrowserSessions {
     } catch (err) {
       // La cause (affichage absent, chemin…) reste dans le journal local, jamais diffusée.
       this.deps.logger.error(`navigateur : prise de main impossible (${errorMessage(err)})`, err);
-      if (browser.resume()) this.releaseWaiters(runtime);
+      if (browser.resume()) {
+        this.releaseWaiters(runtime);
+        // L'agent garde son navigateur : le flux d'images repart s'il y a des spectateurs.
+        void this.deps.frames.refresh(runtime);
+      }
       return "failed";
     }
     // Arrêt ou fin de tâche pendant l'ouverture : la fenêtre toute neuve est refermée.
-    if (browser.state !== "taken_over") {
+    if (!this.holdsHand(runtime)) {
       await this.closeQuietly(visible);
       return "not_active";
     }
-    // L'ancien flux d'images s'arrête avant que le navigateur invisible ne soit fermé.
-    await this.deps.frames.refresh(runtime);
+    // Installée aussitôt (aucune attente entre le contrôle et ici) : un arrêt ou une fin de tâche
+    // ferment désormais la fenêtre visible, jamais une fenêtre orpheline.
     runtime.page = visible;
+    visible.setUserInControl(true);
     visible.onClosed(() => this.lost(runtime, visible));
     await this.closeQuietly(hidden);
+    if (!this.holdsHand(runtime)) return "not_active";
     this.announce(runtime, "taken_over", "Prise de main : fenêtre ouverte sur l'ordinateur");
     return "ok";
   }
@@ -184,6 +241,8 @@ export class BrowserSessions {
   resume(agentId: Id): "ok" | "not_taken_over" {
     const runtime = this.runtimes.get(agentId);
     if (!runtime || !runtime.browser.resume()) return "not_taken_over";
+    // Les règles de l'agent reviennent ; les hôtes visités par l'utilisateur ne sont pas approuvés.
+    runtime.page?.setUserInControl(false);
     runtime.browser.navigatedTo(shownUrl(runtime));
     this.announce(runtime, "active");
     this.releaseWaiters(runtime);
@@ -225,6 +284,8 @@ export class BrowserSessions {
   private lost(runtime: BrowserRuntime, page: BrowserPage): void {
     if (runtime.page !== page) return;
     runtime.page = undefined;
+    // Le processus du navigateur est fermé aussi (une page fermée seule le laisserait tourner).
+    void this.closeQuietly(page);
     // Fenêtre visible fermée par l'utilisateur : vaut « Arrêter ».
     if (runtime.browser.state === "taken_over") {
       void this.stop(runtime.browser.agentId).catch(() => {});
@@ -258,10 +319,11 @@ export class BrowserSessions {
   }
 
   private async closePage(runtime: BrowserRuntime): Promise<void> {
+    // Lu au dernier moment : une fenêtre visible installée entre-temps est celle qu'on ferme.
     const { page } = runtime;
-    // La capture s'arrête avant la fermeture (l'état n'est plus `active`).
-    await this.deps.frames.refresh(runtime);
     runtime.page = undefined;
+    // La capture s'arrête avec la page ; sans attendre : un arrêt de flux lent ne retient pas la fermeture.
+    void this.deps.frames.refresh(runtime);
     if (page) await this.closeQuietly(page);
   }
 

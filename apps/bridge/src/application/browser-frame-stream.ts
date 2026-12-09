@@ -50,8 +50,18 @@ export class BrowserFrameStream {
    */
   refresh(runtime: BrowserRuntime, newWatcher?: string): Promise<void> {
     const stream = this.streamOf(runtime);
-    stream.chain = stream.chain.then(() => this.apply(runtime, stream, newWatcher));
+    // Un rejet est journalisé et ne bloque pas les mises à jour suivantes.
+    stream.chain = stream.chain
+      .then(() => this.apply(runtime, stream, newWatcher))
+      .catch((err: unknown) => {
+        this.deps.logger.error(`navigateur : flux d'images en erreur (${errorMessage(err)})`, err);
+      });
     return stream.chain;
+  }
+
+  /** La connexion ne regarde plus : sa cadence est oubliée. */
+  forget(runtime: BrowserRuntime, watcherId: string): void {
+    this.streams.get(runtime)?.cadence.forget(watcherId);
   }
 
   private streamOf(runtime: BrowserRuntime): Stream {

@@ -236,6 +236,12 @@ export class CommandDispatcher {
                 message: "browser.takeover : le navigateur de cet agent n'est pas actif",
                 agentId,
               });
+            } else if (outcome === "already_taken_over") {
+              reply({
+                type: "error",
+                message: "browser.takeover : la main est déjà prise (fenêtre déjà ouverte)",
+                agentId,
+              });
             } else if (outcome === "failed") {
               reply({
                 type: "error",

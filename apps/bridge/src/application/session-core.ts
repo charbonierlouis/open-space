@@ -91,6 +91,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       logger: deps.logger,
     }),
     publisher,
+    scheduler,
     desk,
     logger: deps.logger,
     health: deps.tools.health,
