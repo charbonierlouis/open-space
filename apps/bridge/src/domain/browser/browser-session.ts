@@ -25,7 +25,7 @@ export interface BrowserJournalEntry {
 
 /**
  * Session de navigation d'un agent, pour la durée d'une tâche. Agrégat : porte la machine à états
- * (`idle` → `starting` → `active` ; `stopped` ne repart plus ; la fin de la tâche la clôt
+ * (`idle` → `starting` → `active` ⇄ `taken_over` ; `stopped` ne repart plus ; la fin de la tâche la clôt
  * définitivement), le journal borné des actions et les demandes d'accord en attente.
  */
 export class BrowserSession {
@@ -86,6 +86,20 @@ export class BrowserSession {
     if (this.current !== "active") return false;
     this.current = "idle";
     this.currentUrl = undefined;
+    return true;
+  }
+
+  /** « Prendre la main » : `active` → `taken_over` ; `false` depuis tout autre état. L'URL est conservée. */
+  takeOver(): boolean {
+    if (this.current !== "active") return false;
+    this.current = "taken_over";
+    return true;
+  }
+
+  /** « Rendre la main » : `taken_over` → `active` ; `false` depuis tout autre état. */
+  resume(): boolean {
+    if (this.current !== "taken_over") return false;
+    this.current = "active";
     return true;
   }
 
