@@ -70,8 +70,14 @@
  *    les deux sens (`MIN_PROTOCOL_VERSION = 12`) : un site v13 envoie `protocolVersion: 12`, que la
  *    comparaison stricte d'un bridge v12 accepte. À partir de v13, un ajout ne refuse plus le pair
  *    plus ancien : chaque côté n'utilise une fonction que si la version négociée la contient.
+ *  - v14 (#15) : utilisation de Claude. Événement `claude.usage` (`ClaudeUsage` : fenêtres
+ *    `session` et `week`, pourcentage, remise à zéro, niveau), diffusé à chaque changement et rejoué
+ *    à la connexion juste après `bridge.snapshot` ; raison d'échec `usage_limit` (limite atteinte
+ *    pendant une tâche, au lieu de `execution_error`). Aucune commande. Ajout pur, négocié
+ *    (`CLAUDE_USAGE_PROTOCOL_VERSION`) : un bridge v14 n'émet ni l'un ni l'autre vers un site
+ *    v12 / v13 ; un site v14 face à un bridge v12 / v13 n'a simplement pas de jauge.
  */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -118,6 +124,13 @@ export const MAINTENANCE_SESSION_TIMEOUT_MS = 10 * 60_000;
  * n'est envoyée, et acceptée, que si la version négociée l'atteint (hors session de maintenance).
  */
 export const BRIDGE_UPDATE_PROTOCOL_VERSION = 13;
+
+/**
+ * Version du protocole qui introduit l'utilisation de Claude (#15) : `claude.usage` et la raison
+ * d'échec `usage_limit` ne sont émis que si la version négociée l'atteint ; en dessous, le site
+ * n'affiche pas de jauge et le bridge rend `execution_error`.
+ */
+export const CLAUDE_USAGE_PROTOCOL_VERSION = 14;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

@@ -18,7 +18,7 @@ import type {
   UsageWindow,
   UsageWindowKind,
 } from "../domain";
-import { USAGE_LEVELS, USAGE_WINDOW_KINDS } from "../domain";
+import type { USAGE_LEVELS, USAGE_WINDOW_KINDS } from "../domain";
 import type { AppCommandType, BridgeEvent, BridgeEventType } from "./protocol";
 import { BRIDGE_EVENT_TYPES } from "./protocol";
 
