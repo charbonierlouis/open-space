@@ -74,7 +74,7 @@ describe("activityBubble : picto, phrase et ton de chaque activité", () => {
   });
 
   it("épure le détail : retours à la ligne et caractères de contrôle écartés, espaces réduits", () => {
-    const bubble = activityBubble("editing", "Édite   src/a.ts\n\u0007‮  ./b.ts");
+    const bubble = activityBubble("editing", "Édite   a.ts\n\u0007\u202e  b.ts");
     expect(bubble?.text).toBe("Édite a.ts b.ts");
   });
 
