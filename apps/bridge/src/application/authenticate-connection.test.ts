@@ -59,6 +59,7 @@ function setup() {
     h.core.snapshotSessions,
     h.core.replayPendingPermissions,
     { desk, rotation, clock },
+    h.core.usage,
   );
   return { h, secrets, authenticate, desk, verdicts };
 }
@@ -74,7 +75,21 @@ describe("AuthenticateConnection", () => {
     const { authenticate } = setup();
     const connection = new RecordingConnection();
     expect(authenticate.execute(hello(), "tok", connection)).toEqual(ACCEPTED);
-    expect(connection.log).toEqual(["accept", "SessionsSnapshot"]);
+    expect(connection.log).toEqual(["accept", "SessionsSnapshot", "ClaudeUsageChanged"]);
+  });
+
+  it("rejoue l'utilisation de Claude après l'instantané : dernier état connu, « inconnu » sinon", () => {
+    const { h, authenticate } = setup();
+    const first = new RecordingConnection();
+    authenticate.execute(hello(), "tok", first);
+    expect(first.ofKind("ClaudeUsageChanged")[0]?.usage).toEqual({ status: "unknown" });
+    h.core.usage.observe([{ limit: "five_hour", utilization: 0.5 }]);
+    const second = new RecordingConnection();
+    authenticate.execute(hello(), "tok", second);
+    expect(second.ofKind("ClaudeUsageChanged")[0]?.usage).toMatchObject({
+      status: "available",
+      session: { percent: 50 },
+    });
   });
 
   it("accepte avec la version négociée, transmise à la connexion", () => {
@@ -181,6 +196,7 @@ describe("AuthenticateConnection", () => {
     expect(connection.log).toEqual([
       "accept",
       "SessionsSnapshot",
+      "ClaudeUsageChanged",
       "AgentActivityChanged",
       "PermissionRequested",
     ]);
@@ -232,7 +248,12 @@ describe("AuthenticateConnection", () => {
       const { authenticate, verdicts } = setup();
       const connection = new RecordingConnection();
       expect(authenticate.execute(pair(), "tok", connection)).toEqual(ACCEPTED);
-      expect(connection.log).toEqual(["accept", "token:tok", "SessionsSnapshot"]);
+      expect(connection.log).toEqual([
+        "accept",
+        "token:tok",
+        "SessionsSnapshot",
+        "ClaudeUsageChanged",
+      ]);
       expect(verdicts).toEqual(["paired"]);
     });
 
@@ -251,6 +272,7 @@ describe("AuthenticateConnection", () => {
         "accept",
         "token:tok",
         "SessionsSnapshot",
+        "ClaudeUsageChanged",
         "AgentActivityChanged",
         "PermissionRequested",
       ]);
