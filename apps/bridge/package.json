@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     "./embedded": "./src/embedded.ts",
-    "./consent": "./src/consent.ts"
+    "./consent": "./src/consent.ts",
+    "./version": "./src/version.ts"
   },
   "bin": {
     "open-space-bridge": "./dist/index.js"

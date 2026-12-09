@@ -145,3 +145,15 @@ describe("startEmbeddedBridge", () => {
     }
   });
 });
+
+describe("startEmbeddedBridge : agents en cours (#81)", () => {
+  it("runningAgents vaut 0 sans tâche en cours", async () => {
+    const started = await startEmbeddedBridge({
+      env: { OPEN_SPACE_BRIDGE_PORT: "0" },
+      home,
+      ...doubles(),
+    });
+    server = started.server;
+    expect(started.runningAgents()).toBe(0);
+  });
+});

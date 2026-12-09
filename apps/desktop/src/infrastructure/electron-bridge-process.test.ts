@@ -56,7 +56,10 @@ class FakeUtilityProcess implements UtilityProcessLike {
   }
 }
 
-function setup(baseEnv: Record<string, string | undefined> = { PATH: "/usr/bin" }) {
+function setup(
+  baseEnv: Record<string, string | undefined> = { PATH: "/usr/bin" },
+  claudeExecutable?: string,
+) {
   const child = new FakeUtilityProcess();
   const forks: Array<{ modulePath: string; args: string[]; options: ForkOptions }> = [];
   const fork: ForkFn = (modulePath, args, options) => {
@@ -69,6 +72,7 @@ function setup(baseEnv: Record<string, string | undefined> = { PATH: "/usr/bin" 
     hostPath: "/app/dist/bridge-host.js",
     baseEnv,
     logger,
+    ...(claudeExecutable === undefined ? {} : { claudeExecutable }),
   });
   const messages: BridgeHostMessage[] = [];
   const exits: Array<number | null> = [];
@@ -100,6 +104,30 @@ describe("ElectronBridgeProcess", () => {
     expect(forks[0]?.options.env.OPEN_SPACE_ALLOWED_ORIGINS).toBe(
       "https://app.example.com,http://localhost:3000",
     );
+  });
+
+  it("transmet le binaire Claude embarqué (#81) à l'hôte, prioritaire sur l'environnement", () => {
+    const { process, forks } = setup(
+      { OPEN_SPACE_CLAUDE_EXECUTABLE: "/ailleurs/claude" },
+      "/opt/Open Space/resources/claude/claude",
+    );
+    process.launch(config);
+    expect(forks[0]?.options.env.OPEN_SPACE_CLAUDE_EXECUTABLE).toBe(
+      "/opt/Open Space/resources/claude/claude",
+    );
+  });
+
+  it("sans binaire embarqué (développement), l'environnement hérité est gardé tel quel", () => {
+    const { process, forks } = setup({ PATH: "/usr/bin" });
+    process.launch(config);
+    expect(forks[0]?.options.env).not.toHaveProperty("OPEN_SPACE_CLAUDE_EXECUTABLE");
+  });
+
+  it("demande le nombre d'agents au travail par un message (requestId) (#81)", () => {
+    const { process, child } = setup();
+    process.launch(config);
+    process.requestRunningAgents(3);
+    expect(child.posted).toEqual([{ type: "query-running-agents", requestId: 3 }]);
   });
 
   it("refuse de lancer un second hôte tant que le premier tourne", () => {

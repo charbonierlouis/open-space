@@ -36,6 +36,11 @@ export interface ShellState {
   readonly pairing: PairingCode | null;
   /** Instant jusqu'auquel l'appairage est verrouillé (trop d'essais), sinon `null`. */
   readonly pairingLockedUntil: number | null;
+  /**
+   * Version de l'application téléchargée et prête à être installée (#81), sinon `null`. Propre à la
+   * coque : survit aux redémarrages et aux pannes du bridge.
+   */
+  readonly updateReady: string | null;
 }
 
 export const initialShellState: ShellState = {
@@ -47,6 +52,7 @@ export const initialShellState: ShellState = {
   claudeReconnecting: false,
   pairing: null,
   pairingLockedUntil: null,
+  updateReady: null,
 };
 
 /** État résumé montré à l'utilisateur : relié / en attente / erreur (+ session Claude expirée). */
@@ -97,6 +103,16 @@ export function pairingCodeIssued(state: ShellState, pairing: PairingCode): Shel
 
 export function pairingLocked(state: ShellState, until: number): ShellState {
   return { ...state, pairingLockedUntil: until };
+}
+
+/** Une mise à jour de l'application est téléchargée (#81) : le menu propose de redémarrer. */
+export function appUpdateReady(state: ShellState, version: string): ShellState {
+  return { ...state, updateReady: version };
+}
+
+/** La mise à jour prête n'est plus disponible (nouvelle préparation en échec, #81). */
+export function appUpdateCleared(state: ShellState): ShellState {
+  return { ...state, updateReady: null };
 }
 
 export function claudeSessionExpired(state: ShellState): ShellState {

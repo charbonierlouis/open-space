@@ -112,7 +112,11 @@ export async function runBridgeHost(channel: HostChannel, deps: BridgeHostDeps):
     if (message?.type === "stop") void stop();
     else if (message?.type === "issue-link-code") issueLinkCode(message.requestId);
     else if (message?.type === "check-claude-sign-in") void checkClaudeSignIn();
-    else if (message?.type === "consent-response") {
+    else if (message?.type === "query-running-agents") {
+      // Avant la fin du démarrage, aucun agent ne peut encore travailler.
+      const count = started ? started.runningAgents() : 0;
+      void channel.send({ type: "running-agents", requestId: message.requestId, count });
+    } else if (message?.type === "consent-response") {
       consent.handleResponse(message.requestId, message.decision);
     } else if (message?.type === "update-progress") {
       updater.handleProgress(message.requestId, message.percent);

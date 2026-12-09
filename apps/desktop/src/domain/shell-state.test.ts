@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  appUpdateCleared,
+  appUpdateReady,
   bridgeFailed,
   bridgeListening,
   bridgeStarting,
@@ -129,5 +131,22 @@ describe("contrôle de la session Claude (#157)", () => {
   it("une panne du bridge reste prioritaire", () => {
     const signedOut = claudeSignInChecked(listening, "signed_out");
     expect(statusOf(bridgeFailed(signedOut, "boum"))).toEqual({ kind: "error", message: "boum" });
+  });
+});
+
+describe("mise à jour prête (#81)", () => {
+  it("retient la version téléchargée, même quand le bridge redémarre ou tombe", () => {
+    const ready = appUpdateReady(initialShellState, "1.2.3");
+    expect(initialShellState.updateReady).toBeNull();
+    expect(ready.updateReady).toBe("1.2.3");
+    expect(bridgeStarting(ready).updateReady).toBe("1.2.3");
+    expect(bridgeFailed(ready, "boum").updateReady).toBe("1.2.3");
+    expect(bridgeStopped(ready).updateReady).toBe("1.2.3");
+  });
+});
+
+describe("mise à jour abandonnée (#81)", () => {
+  it("efface la version prête", () => {
+    expect(appUpdateCleared(appUpdateReady(initialShellState, "1.2.3")).updateReady).toBeNull();
   });
 });

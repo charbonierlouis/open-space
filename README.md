@@ -51,6 +51,7 @@ Variables d'environnement du bridge :
 | `OPEN_SPACE_WORKSPACE_ROOT`        | Racine autorisée des dossiers de travail des agents (défaut `~/OpenSpace`, créée au démarrage ; `/`, le dossier personnel et ses ancêtres sont refusés)                                                  |
 | `OPEN_SPACE_MAX_CONCURRENT_AGENTS` | Nombre maximal d'agents exécutés en parallèle (entier ≥ 1, défaut `3`)                                                                                                                                   |
 | `OPEN_SPACE_PLUGINS_ROOT`          | Dossier des plugins reliables (défaut `~/.open-space/plugins` ; ne doit pas chevaucher `OPEN_SPACE_WORKSPACE_ROOT`)                                                                                      |
+| `OPEN_SPACE_CLAUDE_EXECUTABLE`     | Chemin absolu du binaire Claude à lancer (doit exister, vérifié au démarrage) ; sinon celui du paquet de plateforme du SDK (l'app de bureau empaquetée le fixe sur son binaire embarqué)                 |
 | `OPEN_SPACE_BROWSER_EXECUTABLE`    | Chemin du Chrome / Chromium / Edge que pilotent les agents (outil « Navigateur ») ; sinon détecté sur la machine, puis dans `~/.open-space/browsers`                                                     |
 | `OPEN_SPACE_BROWSER_NO_SANDBOX`    | `1` désactive le bac à sable de Chromium (CI dont le noyau interdit les espaces de noms utilisateur) ; jamais par défaut (déjà désactivé si le bridge tourne en root)                                    |
 

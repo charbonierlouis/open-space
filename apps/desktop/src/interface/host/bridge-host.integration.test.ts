@@ -1,7 +1,8 @@
 // Intégration : l'hôte du bridge tourne dans un VRAI processus Node (fork avec canal IPC, qui imite
 // `parentPort` du processus utilitaire d'Electron), avec la vraie racine de composition du bridge.
 import { fork, type ChildProcess } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
@@ -18,6 +19,8 @@ const ORIGIN = "http://localhost:3000";
 
 let home: string;
 const children: ChildProcess[] = [];
+/** Fin réelle de chaque processus hôte : le dossier temporaire n'est supprimé qu'après. */
+const exits: Array<Promise<unknown>> = [];
 const servers: Server[] = [];
 const sockets: WebSocket[] = [];
 
@@ -27,8 +30,10 @@ beforeEach(() => {
 afterEach(async () => {
   for (const socket of sockets.splice(0)) socket.terminate();
   for (const child of children.splice(0)) child.kill("SIGKILL");
+  await Promise.all(exits.splice(0));
   for (const server of servers.splice(0)) await new Promise((r) => server.close(r));
-  rmSync(home, { recursive: true, force: true });
+  // L'hôte (ou un sous-processus) peut encore écrire dans le dossier : nouvelles tentatives (ENOTEMPTY).
+  await rm(home, { recursive: true, force: true, maxRetries: 3 });
 });
 
 interface Host {
@@ -66,6 +71,7 @@ function startHost(env: Record<string, string> = {}): Host {
   const exited = new Promise<number | null>((resolve) =>
     child.once("exit", (code) => resolve(code)),
   );
+  exits.push(exited);
   return {
     child,
     messages,

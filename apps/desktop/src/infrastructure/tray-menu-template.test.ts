@@ -34,3 +34,31 @@ describe("toMenuTemplate", () => {
     expect(toMenuTemplate(entries, () => {})[0]?.click).toBeUndefined();
   });
 });
+
+describe("toMenuTemplate : sous-menu (#81)", () => {
+  it("traduit un sous-menu et ses entrées, clics compris", () => {
+    const onAction = vi.fn();
+    const template = toMenuTemplate(
+      [
+        {
+          kind: "submenu",
+          text: "À propos d'Open Space",
+          entries: [
+            { kind: "label", text: "Open Space 1.4.0" },
+            { kind: "action", id: "showLogs", text: "Journaux" },
+          ],
+        },
+      ],
+      onAction,
+    );
+    expect(template).toMatchObject([
+      {
+        label: "À propos d'Open Space",
+        submenu: [{ label: "Open Space 1.4.0", enabled: false }, { label: "Journaux" }],
+      },
+    ]);
+    const submenu = template[0]?.submenu as Array<{ click?: (...args: never[]) => void }>;
+    submenu[1]?.click?.();
+    expect(onAction.mock.calls).toEqual([["showLogs"]]);
+  });
+});

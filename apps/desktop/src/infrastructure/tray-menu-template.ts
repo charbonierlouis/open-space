@@ -18,6 +18,8 @@ export function toMenuTemplate(
           ...(entry.detail === undefined ? {} : { sublabel: entry.detail }),
           click: () => onAction(entry.id),
         };
+      case "submenu":
+        return { label: entry.text, submenu: toMenuTemplate(entry.entries, onAction) };
       case "checkbox":
         return {
           label: entry.text,

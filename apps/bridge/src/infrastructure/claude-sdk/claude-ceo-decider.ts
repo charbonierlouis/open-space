@@ -44,7 +44,11 @@ function parseJsonText(text: string): unknown {
  * lancement du bridge.
  */
 export class ClaudeCeoDecider implements CeoDecider {
-  constructor(private readonly queryFn: QueryFn = (params) => query(params)) {}
+  constructor(
+    private readonly queryFn: QueryFn = (params) => query(params),
+    /** `claudeExecutable` : binaire Claude à lancer (#81) ; absent, celui du SDK. */
+    private readonly options: { claudeExecutable?: string } = {},
+  ) {}
 
   async decide(request: CeoRequest, signal: AbortSignal): Promise<CeoAnswer> {
     const cwd = await mkdtemp(join(tmpdir(), "open-space-ceo-"));
@@ -56,7 +60,12 @@ export class ClaudeCeoDecider implements CeoDecider {
     try {
       q = this.queryFn({
         prompt: buildCeoPrompt(request),
-        options: buildCeoOptions({ model: request.model, cwd, abortController: abort }),
+        options: {
+          ...buildCeoOptions({ model: request.model, cwd, abortController: abort }),
+          ...(this.options.claudeExecutable === undefined
+            ? {}
+            : { pathToClaudeCodeExecutable: this.options.claudeExecutable }),
+        },
       });
       for await (const message of q) {
         if (message.type !== "result") continue;

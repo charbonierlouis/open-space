@@ -142,3 +142,24 @@ describe("ClaudeCeoDecider", () => {
     expect(q.calls[0]!.options!.abortController!.signal.aborted).toBe(true);
   });
 });
+
+describe("ClaudeCeoDecider : binaire Claude (#81)", () => {
+  it("transmet le binaire Claude configuré au SDK", async () => {
+    const q = fakeQuery([
+      success({ structured_output: { kind: "hire", suggestedRole: "x", reason: "y" } }),
+    ]);
+    await new ClaudeCeoDecider(q.queryFn, { claudeExecutable: "/app/claude" }).decide(
+      request,
+      new AbortController().signal,
+    );
+    expect(q.calls[0]!.options?.pathToClaudeCodeExecutable).toBe("/app/claude");
+  });
+
+  it("sans binaire configuré, laisse le SDK le trouver", async () => {
+    const q = fakeQuery([
+      success({ structured_output: { kind: "hire", suggestedRole: "x", reason: "y" } }),
+    ]);
+    await decide(q);
+    expect(q.calls[0]!.options).not.toHaveProperty("pathToClaudeCodeExecutable");
+  });
+});

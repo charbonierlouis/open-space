@@ -124,3 +124,154 @@ describe("onAuthenticationExpired", () => {
     await vi.waitFor(() => expect(onAuthenticationExpired).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("binaire Claude et agents en cours (#81)", () => {
+  const assign = JSON.stringify({
+    type: "task.assign",
+    taskId: "t1",
+    attemptId: "att-1",
+    agent: {
+      id: "a1",
+      name: "Ada",
+      systemPrompt: "x",
+      allowedTools: ["Read"],
+      toolApproval: "ask_always",
+      model: "",
+    },
+    workingDirectory: "projet",
+    prompt: "go",
+  });
+
+  /** Faux `query()` qui ne finit jamais (un agent au travail) et garde ses options. */
+  const hanging = () => {
+    const options: unknown[] = [];
+    const queryFn: QueryFn = (params) => {
+      options.push(params.options);
+      // Finit seulement à l'interruption (arrêt du serveur) : la fermeture du test reste rapide.
+      const signal = params.options?.abortController?.signal;
+      async function* gen(): AsyncGenerator<SDKMessage> {
+        await new Promise<never>((_, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("interrompu"))),
+        );
+        yield* [];
+      }
+      return Object.assign(gen(), { close: () => {} }) as unknown as Query;
+    };
+    return { queryFn, options };
+  };
+
+  it("onRunningAgentsReader donne le nombre d'agents au travail", async () => {
+    const q = hanging();
+    let read: () => number = () => -1;
+    server = await createTestBridgeServer(config(), {
+      queryFn: q.queryFn,
+      onRunningAgentsReader: (reader) => (read = reader),
+    });
+    expect(read()).toBe(0);
+    const c = connect(server.port);
+    await c.opened;
+    c.ws.send(hello);
+    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    c.ws.send(assign);
+    await vi.waitFor(() => expect(read()).toBe(1));
+  });
+
+  it("le binaire Claude de la configuration est transmis au SDK", async () => {
+    const q = hanging();
+    server = await createTestBridgeServer(
+      { ...config(), claudeExecutable: "/app/claude" },
+      { queryFn: q.queryFn },
+    );
+    const c = connect(server.port);
+    await c.opened;
+    c.ws.send(hello);
+    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    c.ws.send(assign);
+    await vi.waitFor(() => expect(q.options).toHaveLength(1));
+    expect(q.options[0]).toMatchObject({ pathToClaudeCodeExecutable: "/app/claude" });
+  });
+});
+
+describe("onRunningAgentsReader : sessions en arrêt et décision du CEO (#81)", () => {
+  const assign = JSON.stringify({
+    type: "task.assign",
+    taskId: "t1",
+    attemptId: "att-1",
+    agent: {
+      id: "a1",
+      name: "Ada",
+      systemPrompt: "x",
+      allowedTools: ["Read"],
+      toolApproval: "ask_always",
+      model: "",
+    },
+    workingDirectory: "projet",
+    prompt: "go",
+  });
+
+  /** Faux `query()` qui ne s'arrête qu'à `release()`, même interrompu (arrêt lent). */
+  const slow = () => {
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const queryFn: QueryFn = () => {
+      async function* gen(): AsyncGenerator<SDKMessage> {
+        await released;
+        yield* [];
+      }
+      return Object.assign(gen(), { close: () => {} }) as unknown as Query;
+    };
+    return { queryFn, release: () => release() };
+  };
+
+  it("une session interrompue pas encore arrêtée compte toujours", async () => {
+    const q = slow();
+    let read: () => number = () => -1;
+    server = await createTestBridgeServer(config(), {
+      queryFn: q.queryFn,
+      onRunningAgentsReader: (reader) => (read = reader),
+    });
+    const c = connect(server.port);
+    await c.opened;
+    c.ws.send(hello);
+    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    c.ws.send(assign);
+    await vi.waitFor(() => expect(read()).toBe(1));
+    c.ws.send(JSON.stringify({ type: "agent.interrupt", agentId: "a1" }));
+    await vi.waitFor(() => expect(c.messages.some((m) => m.type === "task.failed")).toBe(true));
+    try {
+      expect(read()).toBe(1);
+    } finally {
+      q.release();
+    }
+    await vi.waitFor(() => expect(read()).toBe(0));
+  });
+
+  it("une décision du CEO en cours compte comme un agent au travail", async () => {
+    const q = slow();
+    let read: () => number = () => -1;
+    server = await createTestBridgeServer(config(), {
+      queryFn: q.queryFn,
+      onRunningAgentsReader: (reader) => (read = reader),
+    });
+    const c = connect(server.port);
+    await c.opened;
+    c.ws.send(hello);
+    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    c.ws.send(
+      JSON.stringify({
+        type: "ceo.decide",
+        requestId: "req-1",
+        task: { id: "t1", title: "Corriger", description: "" },
+        team: [],
+        model: "",
+      }),
+    );
+    await vi.waitFor(() => expect(c.messages.some((m) => m.type === "ceo.thinking")).toBe(true));
+    try {
+      expect(read()).toBe(1);
+    } finally {
+      q.release();
+    }
+    await vi.waitFor(() => expect(read()).toBe(0));
+  });
+});

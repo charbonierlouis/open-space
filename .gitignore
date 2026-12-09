@@ -2,6 +2,8 @@
 node_modules/
 
 # builds
+# installeurs de l'app de bureau (#81)
+apps/desktop/release/
 .next/
 out/
 dist/

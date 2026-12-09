@@ -163,3 +163,45 @@ describe("loadConfig : outils (#117)", () => {
     ).not.toThrow();
   });
 });
+
+describe("loadConfig : binaire Claude (#81)", () => {
+  it("absent par défaut, ou variable vide : le SDK cherche son binaire lui-même", () => {
+    expect(loadConfig({}, "/home/u").claudeExecutable).toBeUndefined();
+    expect(
+      loadConfig({ OPEN_SPACE_CLAUDE_EXECUTABLE: "  " }, "/home/u").claudeExecutable,
+    ).toBeUndefined();
+  });
+
+  it("OPEN_SPACE_CLAUDE_EXECUTABLE : chemin absolu normalisé (binaire embarqué par l'app de bureau)", () => {
+    expect(
+      loadConfig(
+        { OPEN_SPACE_CLAUDE_EXECUTABLE: " /opt/Open Space/resources/claude/../claude/claude " },
+        "/home/u",
+        (file) => file === "/opt/Open Space/resources/claude/claude",
+      ).claudeExecutable,
+    ).toBe("/opt/Open Space/resources/claude/claude");
+  });
+
+  it("refuse un binaire introuvable au chargement, avec un message clair", () => {
+    const checked: string[] = [];
+    expect(() =>
+      loadConfig({ OPEN_SPACE_CLAUDE_EXECUTABLE: "/opt/absent/claude" }, "/home/u", (file) => {
+        checked.push(file);
+        return false;
+      }),
+    ).toThrow("OPEN_SPACE_CLAUDE_EXECUTABLE introuvable (fichier absent) : /opt/absent/claude");
+    expect(checked).toEqual(["/opt/absent/claude"]);
+  });
+
+  it("par défaut, vérifie sur le disque", () => {
+    expect(() =>
+      loadConfig({ OPEN_SPACE_CLAUDE_EXECUTABLE: "/chemin/qui/n-existe/pas/claude" }, "/home/u"),
+    ).toThrow(/introuvable/);
+  });
+
+  it("refuse un chemin relatif (il dépendrait du dossier courant)", () => {
+    expect(() => loadConfig({ OPEN_SPACE_CLAUDE_EXECUTABLE: "claude" }, "/home/u")).toThrow(
+      /OPEN_SPACE_CLAUDE_EXECUTABLE/,
+    );
+  });
+});

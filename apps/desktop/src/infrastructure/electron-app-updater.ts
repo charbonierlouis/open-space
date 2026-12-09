@@ -26,10 +26,16 @@ export interface ElectronAppUpdaterOptions {
 const STRICT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 /**
- * Adapter du port `AppUpdater` sur `electron-updater`. Téléchargement et installation ne sont
- * jamais automatiques : le site demande, la coque décide quand. Le flux de publication (Releases
- * GitHub, signature) est configuré par #81 ; sans configuration (ou en développement), la recherche
- * rend « à jour » ou « échec », jamais une exception.
+ * Adapter du port `AppUpdater` sur `electron-updater`, alimenté par les Releases GitHub
+ * (`app-update.yml` généré à l'empaquetage, #81). Recherche et téléchargement sont lancés par la coque
+ * (vérification périodique) ou par le site ; l'installation n'a lieu que sur `quitAndInstall`
+ * (entrée du menu ou site), jamais d'office. En développement, la recherche rend « à jour » ; un
+ * échec rend « échec », jamais une exception.
+ *
+ * `autoInstallOnAppQuit` reste faux : « Quitter » se termine par l'arrêt propre du bridge puis
+ * `app.exit()` (ni `before-quit` ni `will-quit`), chemin sur lequel l'installation à la sortie
+ * d'electron-updater n'est pas garantie ; et une installation déclenchée par une simple fermeture
+ * (fin de session) ne serait pas voulue. Installer passe par le menu ou le site.
  */
 export class ElectronAppUpdater implements AppUpdater {
   constructor(private readonly options: ElectronAppUpdaterOptions) {

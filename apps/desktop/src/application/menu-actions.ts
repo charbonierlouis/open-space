@@ -19,6 +19,8 @@ import type { QuitShell } from "./quit-shell";
 import type { ShellStore } from "./shell-store";
 
 export interface MenuActionsDeps {
+  /** Redémarrage pour installer la mise à jour téléchargée (#81). */
+  updates: { restartToUpdate(): Promise<void> };
   store: ShellStore;
   supervisor: BridgeSupervisor;
   settings: SettingsStore;
@@ -58,6 +60,8 @@ export class MenuActions {
         return this.reconnectClaude();
       case "restartBridge":
         return this.deps.supervisor.restart();
+      case "installUpdate":
+        return this.deps.updates.restartToUpdate();
       case "quit":
         return this.deps.quit.execute();
     }

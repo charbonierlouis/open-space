@@ -1,0 +1,202 @@
+# Publication de l'application de bureau (#81) : un tag `desktop-vX.Y.Z` construit les installeurs
+# (macOS dmg + zip Apple Silicon et Intel, Windows NSIS, Linux AppImage) et les publie dans une
+# Release GitHub, avec les fichiers `latest*.yml` lus par electron-updater.
+# Signature et notarisation : seulement si les secrets existent (voir docs/desktop-release.md) ;
+# sans eux, les installeurs sont construits non signés, sans échec. Aucun secret dans le dépôt.
+name: Desktop release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Pas d'installeur publié sans que le code de la coque et du bridge passe lint, types et tests.
+  verify:
+    name: Vérifications (coque et bridge)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      # Les tests de la coque n'ont pas besoin du binaire Electron.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter desktop --filter open-space-bridge lint
+      - run: pnpm --filter desktop --filter open-space-bridge typecheck
+      - run: pnpm --filter desktop test:unit
+      # Même réglage que la CI pour l'essai avec un vrai navigateur (Chrome préinstallé).
+      - run: pnpm --filter open-space-bridge test:unit
+        env:
+          OPEN_SPACE_BROWSER_EXECUTABLE: /usr/bin/google-chrome
+          OPEN_SPACE_BROWSER_NO_SANDBOX: "1"
+
+  build:
+    name: Installeurs (${{ matrix.name }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    # La notarisation Apple peut prendre plusieurs dizaines de minutes.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            # Les deux architectures dans un seul job : un seul latest-mac.yml les liste toutes deux.
+            stage: --platform darwin --arch arm64 --arch x64
+            target: --mac
+          - name: Windows
+            os: windows-latest
+            stage: --platform win32 --arch x64
+            target: --win
+          - name: Linux
+            os: ubuntu-latest
+            stage: --platform linux --arch x64
+            target: --linux
+    defaults:
+      run:
+        shell: bash
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Version depuis le tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#desktop-v}"
+          # Semver strict : electron-updater (et la coque) n'installent jamais une préversion.
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Tag invalide « $GITHUB_REF_NAME » : desktop-vX.Y.Z attendu."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      # macOS : les binaires Claude arm64 ET x64 du SDK (dépendances optionnelles) sont installés,
+      # pour embarquer celui de chaque architecture.
+      - name: Architectures du binaire Claude (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          {
+            echo ""
+            echo "supportedArchitectures:"
+            echo "  os: [current]"
+            echo "  cpu: [arm64, x64]"
+          } >> pnpm-workspace.yaml
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm --filter desktop build
+
+      - name: Binaire Claude de chaque architecture
+        run: pnpm --filter desktop stage:claude ${{ matrix.stage }}
+
+      - name: Empaquetage
+        working-directory: apps/desktop
+        env:
+          # Certificat (.p12 en base64) et mot de passe : macOS (Developer ID Application) ou
+          # Windows (signature de code), selon le système du job.
+          CSC_LINK: ${{ (runner.os == 'macOS' && secrets.CSC_LINK) || (runner.os == 'Windows' && secrets.WIN_CSC_LINK) || '' }}
+          CSC_KEY_PASSWORD: ${{ (runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD) || (runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD) || '' }}
+          # Notarisation Apple (macOS seulement).
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Secrets absents : build non signé (et non notarisé), sans échec.
+          if [ -z "$CSC_LINK" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            if [ "$RUNNER_OS" != "Linux" ]; then
+              echo "::warning::Aucun certificat de signature : installeurs $RUNNER_OS non signés."
+            fi
+          fi
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            if [ "$RUNNER_OS" = "macOS" ]; then
+              echo "::warning::Identifiants Apple absents : application non notarisée."
+            fi
+          fi
+          # La version de l'application vient du tag (le package.json garde 0.0.0).
+          pnpm exec electron-builder --config electron-builder.config.mjs ${{ matrix.target }} \
+            --publish never -c.extraMetadata.version="$VERSION"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
+
+  release:
+    name: Release GitHub
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Seul job autorisé à écrire : créer la Release et y déposer les fichiers.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+
+      # Sans ces fichiers, electron-updater ne verrait pas la version sur l'une des plateformes.
+      - name: Fichiers de mise à jour présents
+        run: |
+          ls -la dist
+          for file in latest.yml latest-mac.yml latest-linux.yml; do
+            if [ ! -f "dist/$file" ]; then
+              echo "::error::Fichier de mise à jour manquant : $file"
+              exit 1
+            fi
+          done
+
+      # Relançable : si la Release du tag existe déjà (relance d'un job), ses fichiers sont remplacés.
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#desktop-v}"
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$REPO" --clobber
+          else
+            # Release publiée (ni brouillon ni préversion) et marquée « latest » : electron-updater
+            # lit la dernière Release du dépôt, puis ses fichiers latest*.yml.
+            gh release create "$TAG" dist/* \
+              --repo "$REPO" \
+              --verify-tag \
+              --latest \
+              --title "Open Space (bureau) $version" \
+              --notes "Application de bureau Open Space $version : installeurs macOS (Apple Silicon et Intel), Windows et Linux. Les versions installées se mettent à jour automatiquement."
+          fi

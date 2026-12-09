@@ -115,6 +115,11 @@ const hostMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("consent-cancel"), requestId }),
   z.strictObject({ type: z.literal("update-prepare"), requestId }),
   z.strictObject({ type: z.literal("update-install") }),
+  z.strictObject({
+    type: z.literal("running-agents"),
+    requestId,
+    count: z.number().int().min(0),
+  }),
 ]);
 
 const shellToHostSchema = z.discriminatedUnion("type", [
@@ -132,6 +137,7 @@ const shellToHostSchema = z.discriminatedUnion("type", [
     requestId,
     result: updatePreparationSchema,
   }),
+  z.strictObject({ type: z.literal("query-running-agents"), requestId }),
 ]);
 
 /** Message valide de l'hôte, ou `null`. */

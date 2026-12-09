@@ -119,6 +119,19 @@ describe("ClaudeModelCatalog", () => {
   });
 });
 
+describe("ClaudeModelCatalog : binaire Claude (#81)", () => {
+  it("transmet le binaire Claude configuré au SDK, sinon laisse le SDK le trouver", async () => {
+    const withBinary = fakeStartup({ models: [] });
+    await new ClaudeModelCatalog(withBinary.startupFn, undefined, {
+      claudeExecutable: "/app/claude",
+    }).listModels();
+    expect(withBinary.calls[0]!.options?.pathToClaudeCodeExecutable).toBe("/app/claude");
+    const without = fakeStartup({ models: [] });
+    await new ClaudeModelCatalog(without.startupFn).listModels();
+    expect(without.calls[0]!.options).not.toHaveProperty("pathToClaudeCodeExecutable");
+  });
+});
+
 describe("ClaudeModelCatalog.readAccount (#157)", () => {
   it("lit les champs d'identification du compte sans prompt ni e-mail, puis ferme", async () => {
     const f = fakeStartup({

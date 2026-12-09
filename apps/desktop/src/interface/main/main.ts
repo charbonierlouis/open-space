@@ -2,6 +2,7 @@
 // connaît tous les adapters. La coque n'a pas de fenêtre : une icône dans la barre de menus
 // (macOS) ou la zone de notification (Windows), et le bridge dans un processus utilitaire.
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +19,8 @@ import {
   utilityProcess,
 } from "electron";
 import electronUpdater from "electron-updater";
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { BRIDGE_VERSION } from "open-space-bridge/version";
 import { BridgeSupervisor } from "../../application/bridge-supervisor";
 import { DesktopLifecycle } from "../../application/desktop-lifecycle";
 import { MenuActions } from "../../application/menu-actions";
@@ -26,7 +29,7 @@ import type { AppUpdater } from "../../application/ports/app-updater";
 import { QuitShell } from "../../application/quit-shell";
 import { UpdateApp } from "../../application/update-app";
 import { ShellStore } from "../../application/shell-store";
-import { locateClaudeBinary } from "../../infrastructure/claude-binary-locator";
+import { resolveClaudeBinary } from "../../infrastructure/claude-binary-locator";
 import {
   ElectronAppQuitter,
   ElectronFolderPicker,
@@ -42,6 +45,7 @@ import { ElectronConsentWindow } from "../../infrastructure/electron-consent-win
 import { ElectronBridgeProcess } from "../../infrastructure/electron-bridge-process";
 import { FileLogger } from "../../infrastructure/file-logger";
 import { JsonSettingsStore } from "../../infrastructure/json-settings-store";
+import { shellPaths } from "../../infrastructure/shell-paths";
 import { TerminalClaudeLogin } from "../../infrastructure/terminal-claude-login";
 
 /** URL de l'app web : `OPEN_SPACE_WEB_URL`, sinon le serveur de développement local. */
@@ -59,9 +63,9 @@ function documentsDirectory(): string {
 const STOP_TIMEOUT_MS = 8_000;
 
 /**
- * Programme de mise à jour d'`electron-updater`. Le flux de publication (Releases GitHub, signature)
- * est configuré par #81 : tant qu'il manque, ou en développement, la recherche rend « à jour » ou
- * « échec ». Un programme qui ne s'initialise pas ne doit jamais empêcher la coque de démarrer.
+ * Programme de mise à jour d'`electron-updater`, sur les Releases GitHub (`app-update.yml`, généré
+ * par electron-builder à l'empaquetage, #81). En développement, la recherche rend « à jour ». Un
+ * programme qui ne s'initialise pas ne doit jamais empêcher la coque de démarrer.
  */
 function createAppUpdater(logger: FileLogger, beforeQuitAndInstall: () => void): AppUpdater {
   try {
@@ -78,6 +82,26 @@ function createAppUpdater(logger: FileLogger, beforeQuitAndInstall: () => void):
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// Mêmes chemins en développement et dans l'archive asar de l'app empaquetée (#81).
+const paths = shellPaths(here);
+
+/**
+ * Binaire Claude : celui embarqué dans les ressources de l'app empaquetée (#81), sinon celui du
+ * paquet de plateforme du SDK (développement). `null` si introuvable.
+ */
+function claudeBinary(): string | null {
+  return resolveClaudeBinary({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    platform: process.platform,
+    arch: process.arch,
+    resolve: (id) => {
+      const sdkEntry = fileURLToPath(import.meta.resolve("@anthropic-ai/claude-agent-sdk"));
+      return createRequire(sdkEntry).resolve(id);
+    },
+    exists: existsSync,
+  });
+}
 
 async function main(): Promise<void> {
   // Pas d'icône dans le Dock : la coque n'a que son icône de barre de menus.
@@ -90,6 +114,11 @@ async function main(): Promise<void> {
   const webUrl = process.env.OPEN_SPACE_WEB_URL?.trim() || DEFAULT_WEB_URL;
 
   const store = new ShellStore();
+  // Empaquetée : le SDK ne sait pas lancer le binaire de l'archive asar, le bridge reçoit le nôtre.
+  const embeddedClaude = app.isPackaged ? claudeBinary() : null;
+  if (app.isPackaged && embeddedClaude === null) {
+    logger.error("Binaire Claude embarqué introuvable : les agents ne pourront pas démarrer.");
+  }
   const bridge = new ElectronBridgeProcess({
     fork: (modulePath, args, options) => {
       const child = utilityProcess.fork(modulePath, args, { ...options, stdio: "pipe" });
@@ -105,9 +134,10 @@ async function main(): Promise<void> {
         onStderr: (listener) => void child.stderr?.on("data", (c) => listener(String(c))),
       };
     },
-    hostPath: path.join(here, "bridge-host.js"),
+    hostPath: paths.hostPath,
     baseEnv: process.env,
     logger,
+    ...(embeddedClaude === null ? {} : { claudeExecutable: embeddedClaude }),
   });
   // Accord local (#156) : petite fenêtre dédiée et durcie (accord seul ou saisie masquée).
   // macOS : l'app n'a pas d'icône dans le Dock, il faut la mettre au premier plan pour la demande.
@@ -117,8 +147,8 @@ async function main(): Promise<void> {
   const consent = new ElectronConsentWindow({
     createWindow: (options) => new BrowserWindow(options),
     ipc: ipcMain,
-    htmlPath: path.join(here, "..", "assets", "consent", "consent.html"),
-    preloadPath: path.join(here, "consent-preload.cjs"),
+    htmlPath: paths.consentHtmlPath,
+    preloadPath: paths.consentPreloadPath,
     activate,
   });
   const supervisor = new BridgeSupervisor({
@@ -137,7 +167,14 @@ async function main(): Promise<void> {
   // « Quitter » avant l'installation. Une fois l'installation lancée, Electron quitte normalement
   // (sans le détour de `before-quit`), pour ne pas gêner l'installeur.
   let installing = false;
+  const notifier = new ElectronNotifier(Notification);
   const updateApp = new UpdateApp({
+    // Mises à jour automatiques (#81) : vérifiées par la coque, annoncées dans le menu, jamais
+    // installées pendant qu'un agent travaille.
+    store,
+    notifier,
+    scheduler: new SystemScheduler(),
+    runningAgents: () => supervisor.runningAgents(),
     updater: createAppUpdater(logger, () => {
       installing = true;
     }),
@@ -161,12 +198,7 @@ async function main(): Promise<void> {
 
   const claudeLogin = new TerminalClaudeLogin({
     platform: process.platform,
-    resolveBinary: () => {
-      // Le binaire Claude est livré avec le SDK : on le cherche à partir du dossier du SDK.
-      const sdkEntry = fileURLToPath(import.meta.resolve("@anthropic-ai/claude-agent-sdk"));
-      const fromSdk = createRequire(sdkEntry);
-      return locateClaudeBinary(process.platform, process.arch, (id) => fromSdk.resolve(id));
-    },
+    resolveBinary: claudeBinary,
     run: (command, args) =>
       new Promise<boolean>((resolve) => {
         const child = spawn(command, args, {
@@ -184,6 +216,7 @@ async function main(): Promise<void> {
 
   const settings = new JsonSettingsStore(path.join(app.getPath("userData"), "settings.json"));
   const actions = new MenuActions({
+    updates: updateApp,
     store,
     supervisor,
     settings,
@@ -202,7 +235,7 @@ async function main(): Promise<void> {
 
   // Icône « modèle » sous macOS (suit le thème clair/sombre), icône colorée ailleurs. L'icône n'est
   // créée qu'au premier rendu : une seconde instance (qui se ferme aussitôt) n'en montre aucune.
-  const assets = path.join(here, "..", "assets");
+  const assets = paths.assetsDir;
   const isMac = process.platform === "darwin";
   let tray: Tray | undefined;
   const lazyTray = {
@@ -220,6 +253,13 @@ async function main(): Promise<void> {
   };
 
   const lifecycle = new DesktopLifecycle({
+    updates: updateApp,
+    about: {
+      appVersion: app.getVersion(),
+      bridgeVersion: BRIDGE_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
+      minProtocolVersion: MIN_PROTOCOL_VERSION,
+    },
     singleInstance: new ElectronSingleInstance(app),
     settings,
     store,
@@ -235,7 +275,7 @@ async function main(): Promise<void> {
     quitter: new ElectronAppQuitter(app),
     openOpenSpace,
     loginItems: new ElectronLoginItems(app, process.platform),
-    notifier: new ElectronNotifier(Notification),
+    notifier,
     scheduler: new SystemScheduler(),
     platform: process.platform,
     documentsDir: documentsDirectory(),

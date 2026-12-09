@@ -24,7 +24,7 @@ import type { ShellStore } from "./shell-store";
 /** Seule adresse acceptée : le bridge ne doit jamais être exposé sur le réseau. */
 const LOOPBACK = "127.0.0.1";
 
-/** Attente maximale de la réponse de l'hôte à une demande de code de lien. */
+/** Attente maximale de la réponse de l'hôte à une demande (code de lien, agents au travail). */
 const LINK_CODE_TIMEOUT_MS = 2_000;
 
 /** Demandes de mise à jour de l'application venues de l'hôte du bridge (#155). */
@@ -66,6 +66,7 @@ export class BridgeSupervisor {
     (issued: { code: string; expiresAt: number } | null) => void
   >();
   private nextRequestId = 0;
+  private readonly runningAgentsRequests = new Map<number, (count: number | null) => void>();
   private updateHandler: UpdateRequestHandler | null = null;
   private readonly consent: AnswerConsentRequests;
 
@@ -128,6 +129,29 @@ export class BridgeSupervisor {
       );
       cancel = scheduler.schedule(LINK_CODE_TIMEOUT_MS, () => settle({ kind: "unavailable" }));
       bridge.requestLinkCode(requestId);
+    });
+  }
+
+  /**
+   * Nombre d'agents au travail (#81), demandé à l'hôte : 0 quand aucun hôte ne tourne (ou s'il
+   * s'arrête avant de répondre : ses sessions sont interrompues), `null` (inconnu) sans réponse
+   * sous 2 s.
+   */
+  runningAgents(): Promise<number | null> {
+    const { bridge, scheduler } = this.deps;
+    if (!bridge.isRunning()) return Promise.resolve(0);
+    const requestId = this.nextRequestId++;
+    return new Promise<number | null>((resolve) => {
+      let cancel = () => {};
+      this.runningAgentsRequests.set(requestId, (count) => {
+        if (!this.runningAgentsRequests.delete(requestId)) return;
+        cancel();
+        resolve(count);
+      });
+      cancel = scheduler.schedule(LINK_CODE_TIMEOUT_MS, () =>
+        this.runningAgentsRequests.get(requestId)?.(null),
+      );
+      bridge.requestRunningAgents(requestId);
     });
   }
 
@@ -242,6 +266,9 @@ export class BridgeSupervisor {
       case "update-install":
         this.updateHandler?.install();
         return;
+      case "running-agents":
+        this.runningAgentsRequests.get(message.requestId)?.(message.count);
+        return;
       case "stopped":
         // La fin du processus (et non ce message) fait foi pour l'état.
         return;
@@ -254,6 +281,8 @@ export class BridgeSupervisor {
     this.consent.cancelAll();
     // Plus personne pour répondre : les demandes de code de lien en attente se replient.
     for (const answer of [...this.linkCodeRequests.values()]) answer(null);
+    // Ses sessions d'agents sont terminées avec lui.
+    for (const answer of [...this.runningAgentsRequests.values()]) answer(0);
     const { phase } = store.getState();
     if (phase === "stopping") store.update(bridgeStopped);
     else if (phase === "starting" || phase === "listening") {

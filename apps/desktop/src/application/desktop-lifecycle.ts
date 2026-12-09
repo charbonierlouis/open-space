@@ -1,5 +1,5 @@
 import { withLaunchAtLogin, withWelcomeShown } from "../domain/shell-settings";
-import { buildTrayMenu } from "../domain/tray-menu";
+import { buildTrayMenu, type AboutInfo } from "../domain/tray-menu";
 import type { BridgeSupervisor } from "./bridge-supervisor";
 import { errorMessage } from "./error-message";
 import type { OpenOpenSpace } from "./open-open-space";
@@ -14,6 +14,10 @@ import type { TrayView } from "./ports/tray-view";
 import type { ShellStore } from "./shell-store";
 
 export interface DesktopLifecycleDeps {
+  /** Vérification des mises à jour de l'application (#81), lancée une fois la coque démarrée. */
+  updates: { startPeriodicChecks(): void };
+  /** Versions affichées dans « À propos » (#81). */
+  about: AboutInfo;
   singleInstance: SingleInstance;
   settings: SettingsStore;
   store: ShellStore;
@@ -65,11 +69,13 @@ export class DesktopLifecycle {
           settings: store.getSettings(),
           documentsDir: this.deps.documentsDir,
           launchAtLoginSupported: this.deps.loginItems.isSupported(),
+          about: this.deps.about,
         }),
       );
     store.subscribe(render);
     render();
     supervisor.start();
+    this.deps.updates.startPeriodicChecks();
     // L'accueil ne bloque pas le démarrage : il attend l'écoute du bridge en arrière-plan.
     if (!store.getSettings().welcomeShown) void this.welcome();
     return "started";
