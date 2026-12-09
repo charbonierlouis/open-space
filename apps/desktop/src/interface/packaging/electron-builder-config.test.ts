@@ -30,7 +30,10 @@ interface BuilderConfig {
     entitlementsInherit: string;
   };
   win: { target: Array<{ target: string; arch: string[] }> };
-  linux: { target: Array<{ target: string; arch: string[] }> };
+  linux: { target: Array<{ target: string; arch: string[] }>; artifactName?: string };
+  artifactName: string;
+  dmg: { artifactName: string };
+  nsis: { artifactName: string };
 }
 
 const config = (
@@ -100,6 +103,20 @@ describe("configuration d'electron-builder", () => {
       repo: "open-space",
       releaseType: "release",
     });
+  });
+
+  it("installeurs téléchargés par les utilisateurs : noms fixes, sans version (#82)", () => {
+    // Le site pointe vers `releases/latest/download/<nom>` : ces noms ne doivent jamais changer
+    // (ils sont aussi dans `apps/web/.../desktop-downloads.config.ts`).
+    expect(config.dmg.artifactName).toBe("Open-Space-mac-${arch}.${ext}");
+    expect(config.nsis.artifactName).toBe("Open-Space-Setup.${ext}");
+    expect(config.linux.artifactName).toBe("Open-Space-linux-x86_64.${ext}");
+  });
+
+  it("fichiers de mise à jour : le zip macOS garde la version, donc jamais le nom du dmg", () => {
+    // Deux fichiers de même nom dans une Release feraient échouer la publication.
+    expect(config.artifactName).toContain("${version}");
+    expect(config.artifactName).toContain("${ext}");
   });
 
   it("aucun secret dans la configuration (certificats et mots de passe viennent de la CI)", () => {
