@@ -20,6 +20,8 @@ export class WatchBrowser {
     send: (event: BrowserEvent) => void,
   ): "ok" | "limit_reached" {
     if (this.audience.watch(watcherId, agentId) === "limit_reached") return "limit_reached";
+    // Capture démarrée au premier spectateur ; la nouvelle connexion reçoit tout de suite une image.
+    this.sessions.watchersChanged(agentId, watcherId);
     const browser = this.sessions.forAgent(agentId)?.browser;
     if (!browser) {
       send({ kind: "BrowserStateChanged", agentId, state: "idle" });
@@ -41,9 +43,26 @@ export class WatchBrowser {
 
 /** Cesse de regarder (`browser.unwatch`) ; sans effet si l'agent n'était pas regardé. */
 export class UnwatchBrowser {
-  constructor(private readonly audience: BrowserAudience) {}
+  constructor(
+    private readonly audience: BrowserAudience,
+    private readonly sessions: BrowserSessions,
+  ) {}
 
   execute(watcherId: string, agentId: Id): void {
     this.audience.unwatch(watcherId, agentId);
+    // Capture arrêtée dès qu'il n'y a plus de spectateur.
+    this.sessions.watchersChanged(agentId);
+  }
+}
+
+/** Une connexion s'est fermée : elle cesse de regarder, la capture s'arrête si personne d'autre ne regarde. */
+export class ReleaseBrowserWatcher {
+  constructor(
+    private readonly audience: BrowserAudience,
+    private readonly sessions: BrowserSessions,
+  ) {}
+
+  execute(watcherId: string): void {
+    for (const agentId of this.audience.release(watcherId)) this.sessions.watchersChanged(agentId);
   }
 }

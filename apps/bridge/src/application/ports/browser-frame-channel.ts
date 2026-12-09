@@ -9,4 +9,3 @@ export interface BrowserFrameChannel {
   isCongested(watcherId: string): boolean;
   send(watcherId: string, frame: BrowserFrame): void;
 }
-

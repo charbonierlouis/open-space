@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createHarness, startBrowserTask, type SessionHarness } from "../testing/session-harness";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-const states = (h: SessionHarness) =>
-  h.publisher.ofKind("BrowserStateChanged").map((e) => e.state);
+const states = (h: SessionHarness) => h.publisher.ofKind("BrowserStateChanged").map((e) => e.state);
 
 async function activeBrowser(h: SessionHarness) {
   const task = startBrowserTask(h);
@@ -22,7 +21,10 @@ describe("TakeOverBrowser : prendre la main", () => {
     expect(h.driver.launches).toHaveLength(2);
     expect(h.driver.launches[1]).toMatchObject({
       visible: true,
-      restore: { url: "https://example.com/a", storage: { cookies: [{ name: "sid", value: "x" }] } },
+      restore: {
+        url: "https://example.com/a",
+        storage: { cookies: [{ name: "sid", value: "x" }] },
+      },
     });
     expect(h.driver.launches[0]!.visible).toBeUndefined();
     expect(page.closed).toBe(true);

@@ -3,7 +3,11 @@ import { createSessionCore, type SessionCore } from "../application/session-core
 import type { BrowserDriver } from "../application/ports/browser-driver";
 import type { AssignTaskCommand } from "../application/assign-task";
 import { FakeAgentSessionLauncher, type FakeLaunch } from "./fake-agent-session-launcher";
-import { FakeBrowserAudience, FakeBrowserDriver, FakeBrowserFrameChannel } from "./fake-browser-ports";
+import {
+  FakeBrowserAudience,
+  FakeBrowserDriver,
+  FakeBrowserFrameChannel,
+} from "./fake-browser-ports";
 import { FakeLogger } from "./fake-logger";
 import { FakeClock } from "./fake-clock";
 import { FakeIdGenerator } from "./fake-id-generator";
@@ -57,7 +61,19 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
     maxConcurrentAgents: options.maxConcurrentAgents ?? 3,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
-  return { core, launcher, publisher, clock, scheduler, fs, tools, driver, audience, frames, logger };
+  return {
+    core,
+    launcher,
+    publisher,
+    clock,
+    scheduler,
+    fs,
+    tools,
+    driver,
+    audience,
+    frames,
+    logger,
+  };
 }
 
 /** Référence de l'outil navigateur, telle que la reçoit `task.assign`. */
