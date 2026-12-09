@@ -8,7 +8,11 @@ import {
   MAX_BROWSER_FRAMES_PER_SECOND,
 } from "@open-space/shared/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { createHarness, startBrowserTask, type SessionHarness } from "../../testing/session-harness";
+import {
+  createHarness,
+  startBrowserTask,
+  type SessionHarness,
+} from "../../testing/session-harness";
 import { PlaywrightBrowserDriver } from "./playwright-browser-driver";
 
 /**
@@ -68,7 +72,9 @@ describe.skipIf(!available)("flux d'images — Chromium réel", { timeout: 40_00
     expect(h.frames.sent).toEqual([]);
 
     watch();
-    await vi.waitFor(() => expect(h.frames.to("c1").length).toBeGreaterThan(3), { timeout: 10_000 });
+    await vi.waitFor(() => expect(h.frames.to("c1").length).toBeGreaterThan(3), {
+      timeout: 10_000,
+    });
     const frames = h.frames.to("c1");
     for (const frame of frames) {
       expect(frame.data.startsWith("/9j/")).toBe(true); // signature JPEG en base64
@@ -118,7 +124,9 @@ describe.skipIf(!available)("flux d'images — Chromium réel", { timeout: 40_00
       const { run } = start();
       await run("navigate", { url: `${origin}/` });
       const snapshot = await run("snapshot");
-      const ref = /"Poser un témoin" \[ref=([A-Za-z0-9]+)\]/.exec(snapshot.ok ? snapshot.text : "")![1]!;
+      const ref = /"Poser un témoin" \[ref=([A-Za-z0-9]+)\]/.exec(
+        snapshot.ok ? snapshot.text : "",
+      )![1]!;
       await run("click", { ref });
 
       expect(await h.core.takeOverBrowser.execute("a1")).toBe("ok");
