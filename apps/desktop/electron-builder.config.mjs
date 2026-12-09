@@ -7,7 +7,7 @@
 const config = {
   appId: "app.openspace.desktop",
   productName: "Open Space",
-  // Sans espace : electron-updater remplace les espaces par des tirets dans les URL des Releases.
+  // Fichiers de mise à jour (zip) : avec la version. Sans espace : electron-updater remplace les espaces par des tirets dans les URL des Releases.
   artifactName: "Open-Space-${version}-${os}-${arch}.${ext}",
   // `packaging/` : icône de l'application (`icon.png`, 1024 px) et droits macOS.
   directories: { output: "release", buildResources: "packaging" },
@@ -48,15 +48,19 @@ const config = {
     // Pas d'icône dans le Dock : la coque vit dans la barre de menus (`app.dock.hide()`).
     extendInfo: { LSUIElement: true },
   },
-  dmg: { artifactName: "Open-Space-${version}-mac-${arch}.${ext}" },
+  // Installeurs téléchargés par les utilisateurs (#82) : noms FIXES, sans version, pour que le site
+  // pointe vers `releases/latest/download/<nom>`. Les `.blockmap` suivent le nom de leur installeur.
+  // Les fichiers de mise à jour (`.zip` macOS) gardent la version : jamais le nom d'un installeur.
+  dmg: { artifactName: "Open-Space-mac-${arch}.${ext}" },
   win: { target: [{ target: "nsis", arch: ["x64"] }] },
   nsis: {
     oneClick: true,
     perMachine: false,
-    artifactName: "Open-Space-Setup-${version}.${ext}",
+    artifactName: "Open-Space-Setup.${ext}",
   },
   linux: {
     target: [{ target: "AppImage", arch: ["x64"] }],
+    artifactName: "Open-Space-linux-x86_64.${ext}",
     executableName: "open-space",
     category: "Development",
   },

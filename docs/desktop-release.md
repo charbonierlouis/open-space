@@ -6,11 +6,19 @@ Les versions installées se mettent à jour seules à partir de ces Releases (`e
 
 ## Ce qui est produit
 
-| Système                      | Installeur                               | Fichier de mise à jour       |
-| ---------------------------- | ---------------------------------------- | ---------------------------- |
-| macOS Apple Silicon et Intel | `Open-Space-X.Y.Z-mac-{arm64,x64}.dmg`   | `.zip` + `latest-mac.yml`    |
-| Windows x64                  | `Open-Space-Setup-X.Y.Z.exe` (NSIS)      | `latest.yml` (+ `.blockmap`) |
-| Linux x64 (bonus)            | `Open-Space-X.Y.Z-linux-x86_64.AppImage` | `latest-linux.yml`           |
+| Système                      | Installeur                         | Fichier de mise à jour       |
+| ---------------------------- | ---------------------------------- | ---------------------------- |
+| macOS Apple Silicon et Intel | `Open-Space-mac-{arm64,x64}.dmg`   | `.zip` + `latest-mac.yml`    |
+| Windows x64                  | `Open-Space-Setup.exe` (NSIS)      | `latest.yml` (+ `.blockmap`) |
+| Linux x64 (bonus)            | `Open-Space-linux-x86_64.AppImage` | `latest-linux.yml`           |
+
+**Les noms des installeurs ne portent pas de version** : le site d'Open Space pointe vers
+`https://github.com/charbonierlouis/open-space/releases/latest/download/<nom>` (liste dans
+`apps/web/src/features/bridge-connection/infrastructure/desktop-downloads.config.ts`). Les renommer
+casse le bouton « Télécharger » du site : changer les deux ensemble. Le `.zip` macOS, lu par la mise
+à jour automatique, garde `Open-Space-X.Y.Z-mac-{arm64,x64}.zip` (jamais le nom du `.dmg`) ;
+`electron-updater` lit les noms dans les `latest*.yml`, pas dans la configuration. Les `.blockmap`
+suivent le nom de leur installeur.
 
 Chaque installeur embarque :
 
