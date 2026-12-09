@@ -334,6 +334,15 @@ describe("taskBoardView : motifs d'échec lisibles et « Relancer »", () => {
     expect(c.actions.retry).toBe(true);
   });
 
+  it("limite d'utilisation atteinte : en mots simples, reprise automatique, pas de « Relancer »", () => {
+    const c = failed({ kind: "failed", reason: "usage_limit", message: "limite" });
+    expect(c.line).toEqual({
+      tone: "info",
+      text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
+    });
+    expect(c.actions.retry).toBe(false);
+  });
+
   it("interrompue et erreur d'exécution", () => {
     expect(failed({ kind: "failed", reason: "interrupted", message: "" }).line?.text).toBe(
       "Interrompue avant la fin.",

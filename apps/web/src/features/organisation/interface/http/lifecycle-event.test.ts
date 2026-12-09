@@ -89,3 +89,24 @@ describe("livrables dans task.completed (#124)", () => {
     }
   });
 });
+
+describe("limite d'utilisation (#15)", () => {
+  const failed = {
+    type: "task.failed",
+    taskId: ID,
+    agentId: ID,
+    attemptId: ID,
+    reason: "usage_limit",
+    message: "limite atteinte",
+    usage: null,
+  };
+
+  it("accepte task.failed usage_limit et le traduit en événement du domaine", () => {
+    const parsed = bridgeEventSchema.safeParse(failed);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && toLifecycleEvent(parsed.data)).toMatchObject({
+      type: "failed",
+      reason: "usage_limit",
+    });
+  });
+});

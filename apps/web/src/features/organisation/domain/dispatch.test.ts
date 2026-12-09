@@ -35,6 +35,22 @@ describe("isClaimLive", () => {
   });
 });
 
+describe("limite d'utilisation (#15)", () => {
+  it("une tâche remise en attente par la limite est répartissable (sans « Relancer »)", () => {
+    const paused = todo("t1", {
+      failure: { kind: "failed", reason: "usage_limit", message: "limite" },
+    });
+    expect(select([paused])).toEqual(["t1"]);
+  });
+
+  it("un autre échec reste bloquant", () => {
+    const failed = todo("t1", {
+      failure: { kind: "failed", reason: "execution_error", message: "boum" },
+    });
+    expect(select([failed])).toEqual([]);
+  });
+});
+
 describe("bureau sans projet (#138)", () => {
   const noProject = [officeFixture({ id: "o1", workingDirectory: "" })];
 

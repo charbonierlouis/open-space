@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyToBoard, type LiveBoard } from "./live-activity";
+import { applyToBoard, countWorkingAgents, type LiveBoard } from "./live-activity";
 import type { SessionEvent } from "./session-events";
 
 const status = (
@@ -109,5 +109,25 @@ describe("applyToBoard", () => {
     const board: LiveBoard = Object.freeze({});
     expect(() => applyToBoard(board, status("a1", "thinking", { taskId: "t1" }), 1)).not.toThrow();
     expect(board).toEqual({});
+  });
+});
+
+describe("countWorkingAgents (barre du haut, #15)", () => {
+  const board = (...activities: Array<[string, "idle" | "done" | "error" | "reading" | "thinking" | "waiting_permission"]>): LiveBoard =>
+    Object.fromEntries(
+      activities.map(([id, activity]) => [id, { agentId: id, taskId: "t", activity, since: 0 }]),
+    );
+
+  it("compte les agents qui réfléchissent, lisent, modifient, lancent ou attendent votre accord", () => {
+    expect(
+      countWorkingAgents(
+        board(["a1", "reading"], ["a2", "thinking"], ["a3", "waiting_permission"], ["a4", "idle"]),
+      ),
+    ).toBe(3);
+  });
+
+  it("un agent qui a terminé ou en erreur ne travaille plus ; rien en direct : zéro", () => {
+    expect(countWorkingAgents(board(["a1", "done"], ["a2", "error"]))).toBe(0);
+    expect(countWorkingAgents({})).toBe(0);
   });
 });

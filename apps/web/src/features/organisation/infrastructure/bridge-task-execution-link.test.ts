@@ -369,6 +369,18 @@ describe("BridgeTaskExecutionLink", () => {
       expect(notices).toMatchObject([{ type: "failed", usage: null }]);
     });
 
+    it("traduit task.failed usage_limit (#15), sinon la fin serait rejetée", () => {
+      channel.receive({
+        type: "task.failed",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        reason: "usage_limit",
+        message: "limite",
+      });
+      expect(notices).toMatchObject([{ type: "failed", reason: "usage_limit" }]);
+    });
+
     it("écarte un task.failed à la raison inconnue ou au message absent", () => {
       const base = { type: "task.failed", taskId: "t1", agentId: "a1", attemptId: "x1" };
       channel.receive({ ...base, reason: "magie", message: "m" });

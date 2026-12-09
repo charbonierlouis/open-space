@@ -21,6 +21,7 @@ import {
   RECONCILE_GRACE_MS,
   retryTask,
   isTransientRejection,
+  isUsageLimitPause,
   LOST_SESSION_MESSAGE,
   rejectTask,
   reworkTask,
@@ -858,6 +859,27 @@ describe("machine à états", () => {
       isTransientRejection({ kind: "rejected", reason: "capacity_reached", message: "m" }),
     ).toBe(true);
     expect(isTransientRejection(failures.failed)).toBe(false);
+  });
+
+  it("limite d'utilisation atteinte (#15) : une remise en attente, pas un échec bloquant", () => {
+    const paused = { kind: "failed", reason: "usage_limit", message: "limite" } as const;
+    expect(isBlockingFailure(paused)).toBe(false);
+    expect(isTransientRejection(paused)).toBe(false);
+    expect(isUsageLimitPause(paused)).toBe(true);
+    expect(isUsageLimitPause(failures.failed)).toBe(false);
+  });
+
+  it("limite d'utilisation : la tâche remise en attente est de nouveau démarrable et répartissable", () => {
+    const failed = value(
+      failTask(
+        running(),
+        { agentId: "a1", attemptId: ATT, reason: "usage_limit", message: "limite", usage: null },
+        40,
+      ),
+    );
+    expect(failed).toMatchObject({ status: "todo", failure: { reason: "usage_limit" } });
+    const claimed = value(claimTask(failed, "att-2", 50));
+    expect(startTask(claimed, { id: "a1", officeId: "o1" }, "att-2", 60).ok).toBe(true);
   });
 
   describe("isSessionLost : délai de grâce de la réconciliation", () => {
