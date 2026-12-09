@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeFloorPlan } from "./floor-plan";
-import { screenShareMarkers } from "./screen-share";
+import { SCREEN_SHARE_LABEL, screenShareMarkers } from "./screen-share";
 
 const room = (id: string, occupants: { id: string; color: string; sharingScreen?: boolean }[]) => ({
   id,
@@ -24,6 +24,18 @@ describe("screenShareMarkers", () => {
     expect(markers[0]).toMatchObject({ agentId: "a2", officeId: "o1" });
     const station = plan.rooms[0]!.workstations[1]!;
     expect(markers[0]!.position).toEqual(station.position);
+  });
+
+  it("affiche le picto et la phrase « Partage son écran »", () => {
+    expect(SCREEN_SHARE_LABEL).toBe("🖥 Partage son écran");
+  });
+
+  it("pose l'indicateur au-dessus des murs : la zone cliquable de la pièce ne lui vole pas le clic", () => {
+    const plan = computeFloorPlan([
+      room("o1", [{ id: "a1", color: "#111111", sharingScreen: true }]),
+    ]);
+    const [marker] = screenShareMarkers(plan);
+    expect(marker!.elevation).toBeGreaterThan(plan.rooms[0]!.room.wallHeight);
   });
 
   it("n'en met aucun sans partage d'écran", () => {
