@@ -18,6 +18,8 @@ function setup(
       send: (e: BrowserEvent) => void,
     ) => "ok" | "limit_reached";
     stop?: (agentId: string) => Promise<boolean>;
+    takeOver?: (agentId: string) => Promise<"ok" | "not_active" | "failed">;
+    resume?: (agentId: string) => "ok" | "not_taken_over";
   } = {},
 ) {
   const calls: string[] = [];
@@ -42,6 +44,18 @@ function setup(
       },
     },
     unwatchBrowser: { execute: (watcher, agent) => void calls.push(`unwatch ${watcher} ${agent}`) },
+    takeOverBrowser: {
+      execute: (agent) => {
+        calls.push(`takeover ${agent}`);
+        return over.takeOver ? over.takeOver(agent) : Promise.resolve("ok");
+      },
+    },
+    resumeBrowser: {
+      execute: (agent) => {
+        calls.push(`resume ${agent}`);
+        return over.resume ? over.resume(agent) : "ok";
+      },
+    },
     stopBrowser: {
       execute: (agent) => {
         calls.push(`stop ${agent}`);
@@ -133,15 +147,51 @@ describe("CommandDispatcher — navigateur (#120)", () => {
     );
   });
 
-  it.each(["takeover", "resume"] as const)(
-    "%s : error « bientôt disponible », rien n'est exécuté",
-    (action) => {
-      const { dispatch, calls, replies } = setup();
-      dispatch(action);
-      expect(calls).toEqual([]);
+  it("takeover : exécuté pour l'agent visé, aucune réponse (l'état est diffusé par les événements)", async () => {
+    const { dispatch, calls, replies } = setup();
+    dispatch("takeover");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(calls).toEqual(["takeover a1"]);
+    expect(replies).toEqual([]);
+  });
+
+  it.each([
+    ["not_active", /actif/],
+    ["failed", /fenêtre/],
+  ] as const)("takeover %s : error avec l'agent", async (outcome, message) => {
+    const { dispatch, replies } = setup({ takeOver: () => Promise.resolve(outcome) });
+    dispatch("takeover");
+    await vi.waitFor(() =>
       expect(replies).toEqual([
-        { type: "error", agentId: "a1", message: expect.stringMatching(/bientôt disponible/) },
-      ]);
-    },
-  );
+        { type: "error", agentId: "a1", message: expect.stringMatching(message) },
+      ]),
+    );
+  });
+
+  it("takeover dont l'exécution échoue : error avec l'agent", async () => {
+    const { dispatch, replies } = setup({ takeOver: () => Promise.reject(new Error("boom")) });
+    dispatch("takeover");
+    await vi.waitFor(() =>
+      expect(replies).toEqual([expect.objectContaining({ type: "error", agentId: "a1" })]),
+    );
+  });
+
+  it("resume : exécuté pour l'agent visé, aucune réponse", () => {
+    const { dispatch, calls, replies } = setup();
+    dispatch("resume");
+    expect(calls).toEqual(["resume a1"]);
+    expect(replies).toEqual([]);
+  });
+
+  it("resume hors prise de main : error avec l'agent", () => {
+    const { dispatch, replies } = setup({ resume: () => "not_taken_over" });
+    dispatch("resume");
+    expect(replies).toEqual([
+      {
+        type: "error",
+        agentId: "a1",
+        message: expect.stringMatching(/pris la main|prise de main/),
+      },
+    ]);
+  });
 });

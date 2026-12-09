@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import type { QueryFn } from "../../infrastructure/claude-sdk/claude-agent-session-launcher";
 import { loadConfig } from "../../infrastructure/config/load-config";
-import { FakeBrowserLocator } from "../../testing/fake-browser-ports";
+import { FakeBrowserDriver, FakeBrowserLocator } from "../../testing/fake-browser-ports";
 import type { BridgeServer } from "./bridge-server";
 import { createTestBridgeServer } from "./testing/test-bridge-server";
 
@@ -41,10 +41,14 @@ const queryFn: QueryFn = (params) => {
   return Object.assign(gen(), { close: () => {} }) as unknown as Query;
 };
 
-async function start(locator = new FakeBrowserLocator(null)): Promise<BridgeServer> {
+async function start(
+  locator = new FakeBrowserLocator(null),
+  driver = new FakeBrowserDriver(),
+  log: (line: string) => void = () => {},
+): Promise<BridgeServer> {
   server = await createTestBridgeServer(
     { ...loadConfig({}), port: 0, token: TOKEN, workspaceRoot: root },
-    { queryFn, log: () => {}, browser: { locator } },
+    { queryFn, log, browser: { locator, driver } },
   );
   return server;
 }
@@ -111,14 +115,14 @@ describe("navigateur piloté via WebSocket (#120)", () => {
   });
 
   it.each(["browser.takeover", "browser.resume"])(
-    "%s : error « bientôt disponible »",
+    "%s sans navigateur approprié : error avec l'agent",
     async (type) => {
       const s = await start();
       const a = await connect(s.port);
       a.send({ type, agentId: "a1" });
       await vi.waitFor(() => expect(a.messages).toHaveLength(1));
       expect(a.messages[0]).toMatchObject({ type: "error", agentId: "a1" });
-      expect((a.messages[0] as { message: string }).message).toMatch(/bientôt disponible/);
+      expect((a.messages[0] as { message: string }).message).not.toMatch(/bientôt disponible/);
     },
   );
 
@@ -185,5 +189,74 @@ describe("navigateur piloté via WebSocket (#120)", () => {
     await vi.waitFor(() => expect(captured).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(a.messages.filter((m) => m.type === "browser.frame")).toEqual([]);
+  });
+
+  describe("flux d'images (#170)", () => {
+    /** Appelle un outil du navigateur comme le ferait l'agent (serveur MCP en processus). */
+    const callTool = async (name: string, input: Record<string, unknown>) => {
+      const mcp = captured.at(-1)!.mcpServers!.open_space_browser as unknown as {
+        instance: {
+          _registeredTools: Record<
+            string,
+            { handler: (input: unknown, extra: unknown) => Promise<unknown> }
+          >;
+        };
+      };
+      return mcp.instance._registeredTools[name]!.handler(input, {});
+    };
+    const frames = (messages: BridgeEvent[]) => messages.filter((m) => m.type === "browser.frame");
+
+    async function watched() {
+      const driver = new FakeBrowserDriver();
+      const lines: string[] = [];
+      const s = await start(new FakeBrowserLocator("/usr/bin/chromium"), driver, (l) =>
+        lines.push(l),
+      );
+      const a = await connect(s.port);
+      const b = await connect(s.port);
+      a.send(assign({ tools: [BROWSER] }));
+      await vi.waitFor(() => expect(captured).toHaveLength(1));
+      await callTool("navigate", { url: "https://example.com/a" });
+      a.messages.length = 0;
+      b.messages.length = 0;
+      return { driver, lines, a, b };
+    }
+
+    it("n'envoie browser.frame qu'à la connexion qui regarde, jamais au journal", async () => {
+      const { driver, lines, a, b } = await watched();
+      const page = driver.pages[0]!;
+      expect(page.framesRunning).toBe(false);
+
+      b.send({ type: "browser.watch", agentId: "a1" });
+      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(1));
+      expect(frames(b.messages)[0]).toMatchObject({
+        type: "browser.frame",
+        agentId: "a1",
+        taskId: "t1",
+        data: "SU1BR0U=",
+        url: "https://example.com/a",
+      });
+      expect(page.framesRunning).toBe(true);
+
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      page.emitFrame({ data: "TkVXLUZSQU1F" });
+      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(2));
+      expect(frames(a.messages)).toEqual([]);
+      expect(lines.join("\n")).not.toContain("TkVXLUZSQU1F");
+      expect(lines.join("\n")).not.toContain("SU1BR0U=");
+    });
+
+    it("browser.unwatch puis la fermeture de la connexion arrêtent la capture", async () => {
+      const { driver, a, b } = await watched();
+      const page = driver.pages[0]!;
+      a.send({ type: "browser.watch", agentId: "a1" });
+      b.send({ type: "browser.watch", agentId: "a1" });
+      await vi.waitFor(() => expect(frames(b.messages)).toHaveLength(1));
+      a.send({ type: "browser.unwatch", agentId: "a1" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(page.framesRunning).toBe(true);
+      b.ws.close();
+      await vi.waitFor(() => expect(page.framesRunning).toBe(false));
+    });
   });
 });
