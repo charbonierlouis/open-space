@@ -7,12 +7,12 @@ describe("AssignTask : limite d'utilisation de Claude (#15)", () => {
     h.core.assignTask.execute(assignCommand());
     h.launcher.launches[0]!.push({
       kind: "rate_limit",
-      readings: [{ limit: "five_hour", utilization: 0.85, resetsAt: 2_000_000 }],
+      readings: [{ limit: "five_hour", utilization: 0.85, resetsAt: 1_000 }],
     });
     await vi.waitFor(() => expect(h.publisher.ofKind("ClaudeUsageChanged")).toHaveLength(1));
     expect(h.publisher.ofKind("ClaudeUsageChanged")[0]?.usage).toMatchObject({
       status: "available",
-      session: { percent: 85, resetsAt: 2_000_000_000, level: "near_limit" },
+      session: { percent: 85, resetsAt: 1_000_000, level: "near_limit" },
     });
     expect(h.core.activeCount).toBe(1);
     expect(h.publisher.ofKind("TaskFailed")).toHaveLength(0);
