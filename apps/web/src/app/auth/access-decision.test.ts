@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { decideAccess, SIGN_IN_PATH, SIGN_UP_PATH } from "./access-decision";
+import {
+  AFTER_SIGN_UP_PATH,
+  decideAccess,
+  SIGN_IN_PATH,
+  SIGN_UP_PATH,
+  WELCOME_PATH,
+} from "./access-decision";
 
 const allow = { kind: "allow" };
 const toSignIn = { kind: "redirect", to: SIGN_IN_PATH };
 
 describe("decideAccess : qui voit quelle page", () => {
   it("Clerk, sans session : toute page protégée renvoie vers la connexion", () => {
-    for (const pathname of ["/", "/une-page", "/offices/x"]) {
+    for (const pathname of ["/une-page", "/offices/x"]) {
       expect(decideAccess({ mode: "clerk", pathname, signedIn: false })).toEqual(toSignIn);
     }
   });
@@ -70,5 +76,44 @@ describe("decideAccess : qui voit quelle page", () => {
     expect(decideAccess({ mode: "clerk", pathname: "/reliers", signedIn: false })).toEqual(
       toSignIn,
     );
+  });
+
+  it("Clerk, sans session : `/` (et seulement `/`) est réécrite vers la landing page, sans redirection", () => {
+    expect(decideAccess({ mode: "clerk", pathname: "/", signedIn: false })).toEqual({
+      kind: "rewrite",
+      to: WELCOME_PATH,
+    });
+    expect(decideAccess({ mode: "clerk", pathname: "/une-page", signedIn: false })).toEqual(
+      toSignIn,
+    );
+  });
+
+  it("Clerk, avec session : `/` reste l'application", () => {
+    expect(decideAccess({ mode: "clerk", pathname: "/", signedIn: true })).toEqual(allow);
+  });
+
+  it("la landing page est publique dans tous les modes, avec ou sans session", () => {
+    for (const mode of ["clerk", "unconfigured", "dev-user"] as const) {
+      for (const signedIn of [true, false]) {
+        expect(decideAccess({ mode, pathname: WELCOME_PATH, signedIn })).toEqual(allow);
+      }
+    }
+  });
+
+  it("sans Clerk, `/` n'est pas réécrite : elle mène à « Configurez Clerk » ; en développement elle reste l'application", () => {
+    expect(decideAccess({ mode: "unconfigured", pathname: "/", signedIn: false })).toEqual(
+      toSignIn,
+    );
+    expect(decideAccess({ mode: "dev-user", pathname: "/", signedIn: false })).toEqual(allow);
+  });
+
+  it("un chemin voisin n'est pas la landing page (/bienvenues reste protégé)", () => {
+    expect(decideAccess({ mode: "clerk", pathname: `${WELCOME_PATH}s`, signedIn: false })).toEqual(
+      toSignIn,
+    );
+  });
+
+  it("après l'inscription, on arrive sur l'écran de téléchargement (/relier)", () => {
+    expect(AFTER_SIGN_UP_PATH).toBe("/relier");
   });
 });
