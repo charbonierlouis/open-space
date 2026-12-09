@@ -177,7 +177,9 @@ describe("UpdateApp : installation en cours et échec (#155)", () => {
 });
 
 /** Laisse s'exécuter les promesses en attente (vérification lancée par une minuterie). */
-const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+const flush = async () => {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+};
 
 describe("UpdateApp : vérification périodique (#81)", () => {
   it("première vérification peu après le démarrage, puis à intervalle régulier", async () => {
