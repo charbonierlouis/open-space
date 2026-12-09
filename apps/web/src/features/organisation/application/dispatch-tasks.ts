@@ -3,6 +3,8 @@ import type { SerialQueue } from "./serial-queue";
 import {
   DISPATCH_POLL_MS,
   MAX_DISPATCH_CAPACITY,
+  OPEN_GATE,
+  type DispatchGate,
   type Scheduler,
   type TaskExecutionLink,
 } from "./task-execution";
@@ -18,6 +20,9 @@ import {
  * attente ou rejoué (réserver sous une tentative neuve alors qu'un `task.started` n'est pas écrit
  * mène à une double exécution). La capacité est plafonnée à `MAX_DISPATCH_CAPACITY`.
  *
+ * `gate` (pause de l'utilisation de Claude) : fermée, un passage ne réserve rien ; la reprise a lieu
+ * au passage suivant (périodique, ou demandé par la composition à la remise à zéro).
+ *
  * Si `launch` refuse (ordinateur déconnecté), rien n'est tenté de plus : la réservation expirera
  * côté serveur et la tâche redeviendra disponible.
  */
@@ -32,6 +37,7 @@ export class DispatchTasks {
     private readonly link: Pick<TaskExecutionLink, "launch">,
     private readonly scheduler: Scheduler,
     private readonly queue: SerialQueue,
+    private readonly gate: DispatchGate = OPEN_GATE,
   ) {}
 
   /** Ouvre la répartition avec la capacité annoncée par l'ordinateur et démarre le passage périodique. */
@@ -72,6 +78,8 @@ export class DispatchTasks {
       // Lue une fois la file libre : une fermeture entre-temps annule le passage.
       const capacity = this.capacity;
       if (capacity === null) return;
+      // Limite d'utilisation atteinte (#15) : rien n'est réservé, le prochain passage réessaie.
+      if (this.gate.isPaused()) return;
       const claimed = await this.api.claimTasks(capacity).catch(() => null);
       if (!claimed || !claimed.ok) return;
       for (const assignment of claimed.value) {

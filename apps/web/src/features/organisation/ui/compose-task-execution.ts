@@ -1,4 +1,5 @@
 import { DispatchTasks } from "../application/dispatch-tasks";
+import { OPEN_GATE, type DispatchGate } from "../application/task-execution";
 import type { OrganisationSession } from "../application/organisation-session";
 import { ReconcileTaskExecution } from "../application/reconcile-task-execution";
 import { RelayTaskLifecycle } from "../application/relay-task-lifecycle";
@@ -20,6 +21,7 @@ import { browserFetch } from "./browser-fetch";
 export function composeTaskExecution(
   channel: ChannelLike,
   session: Pick<OrganisationSession, "refresh">,
+  gate: DispatchGate = OPEN_GATE,
 ): RunTaskExecution {
   const api = new HttpOrganisationApi(browserFetch);
   const link = new BridgeTaskExecutionLink(channel);
@@ -31,7 +33,7 @@ export function composeTaskExecution(
     link,
     relay,
     new ReconcileTaskExecution(api, reload, relay),
-    new DispatchTasks(api, link, scheduler, queue),
+    new DispatchTasks(api, link, scheduler, queue, gate),
     queue,
   );
 }
