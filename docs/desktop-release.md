@@ -6,11 +6,11 @@ Les versions installées se mettent à jour seules à partir de ces Releases (`e
 
 ## Ce qui est produit
 
-| Système                       | Installeur                               | Fichier de mise à jour       |
-| ----------------------------- | ---------------------------------------- | ---------------------------- |
-| macOS Apple Silicon et Intel  | `Open-Space-X.Y.Z-mac-{arm64,x64}.dmg`   | `.zip` + `latest-mac.yml`    |
-| Windows x64                   | `Open-Space-Setup-X.Y.Z.exe` (NSIS)      | `latest.yml` (+ `.blockmap`) |
-| Linux x64 (en plus du besoin) | `Open-Space-X.Y.Z-linux-x86_64.AppImage` | `latest-linux.yml`           |
+| Système                      | Installeur                               | Fichier de mise à jour       |
+| ---------------------------- | ---------------------------------------- | ---------------------------- |
+| macOS Apple Silicon et Intel | `Open-Space-X.Y.Z-mac-{arm64,x64}.dmg`   | `.zip` + `latest-mac.yml`    |
+| Windows x64                  | `Open-Space-Setup-X.Y.Z.exe` (NSIS)      | `latest.yml` (+ `.blockmap`) |
+| Linux x64 (bonus)            | `Open-Space-X.Y.Z-linux-x86_64.AppImage` | `latest-linux.yml`           |
 
 Chaque installeur embarque :
 
@@ -39,6 +39,10 @@ Chromium (outil « Navigateur ») n'est pas embarqué : le bridge le télécharg
 3. Le workflow [`Desktop release`](../.github/workflows/desktop-release.yml) construit les
    installeurs sur macOS, Windows et Linux, puis crée la Release `desktop-vX.Y.Z`, **publiée** et
    marquée « latest », avec les installeurs et les fichiers `latest*.yml`.
+   Avant toute construction, un job vérifie la coque et le bridge (lint, types, tests). Juste avant
+   de publier, la présence de `latest.yml`, `latest-mac.yml` et `latest-linux.yml` est contrôlée.
+   La publication est **relançable** : si la Release du tag existe déjà (job relancé), ses fichiers
+   sont remplacés (`gh release upload --clobber`). Les actions sont épinglées par SHA.
 
 La version de l'application vient du tag (`-c.extraMetadata.version`) : `apps/desktop/package.json`
 garde `0.0.0`. Un tag mal formé fait échouer le workflow avant toute construction.
@@ -103,6 +107,14 @@ Sans signature, SmartScreen avertit au premier lancement ; les mises à jour fon
   S'il y en a (ou si le bridge ne répond pas), elle ne redémarre pas et prévient l'utilisateur ; sinon
   elle arrête proprement le bridge, installe et relance l'application. Le site peut aussi déclencher
   la mise à jour (#155), avec sa propre confirmation quand des agents travaillent.
+  Les sessions interrompues pas encore arrêtées et une décision du CEO en cours comptent comme des
+  agents au travail. Si une nouvelle préparation demandée par le site échoue, l'entrée disparaît
+  jusqu'à la vérification suivante.
+- **« Quitter » n'installe pas** une mise à jour téléchargée : l'installation passe uniquement par
+  l'entrée du menu ou par le site. `autoInstallOnAppQuit` reste désactivé, car « Quitter » se termine
+  par `app.exit()` après l'arrêt du bridge (installation à la sortie non garantie), et une fermeture
+  de session ne doit pas installer à l'insu de l'utilisateur. La mise à jour reste proposée au
+  prochain lancement (nouvelle vérification, téléchargement repris du cache).
 - **À propos** : le menu de l'icône montre la version de l'application, du bridge et la plage du
   protocole web ↔ bridge.
 

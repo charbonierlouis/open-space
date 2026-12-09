@@ -732,7 +732,8 @@ désormais dans le domaine) : la coque l'importe sans embarquer la racine de com
   celui de chaque architecture cible dans `release/staging/claude/<plateforme>-<arch>/`,
   `extraResources` le place dans `resources/claude/` ; les paquets de plateforme sont exclus de
   l'asar. Empaquetée, la coque le trouve (`resolveClaudeBinary`) et le transmet au bridge par
-  `OPEN_SPACE_CLAUDE_EXECUTABLE`, nouvelle variable de `loadConfig` (chemin absolu) passée en
+  `OPEN_SPACE_CLAUDE_EXECUTABLE`, nouvelle variable de `loadConfig` (chemin absolu d'un fichier
+  existant, vérifié au chargement) passée en
   `pathToClaudeCodeExecutable` aux trois adapters du SDK (sessions, CEO, catalogue).
 - **Workflow** `.github/workflows/desktop-release.yml` sur tag `desktop-vX.Y.Z` : version du tag
   (`extraMetadata.version`), un job par système (macOS : les deux architectures dans un job, pour un
@@ -745,7 +746,11 @@ désormais dans le domaine) : la coque l'importe sans embarquer la racine de com
   messages internes `query-running-agents { requestId }` / `running-agents { requestId, count }`
   (zod strict), `BridgeSupervisor.runningAgents()` (0 sans hôte ou s'il s'arrête, `null` sans
   réponse sous 2 s), `StartedBridge.runningAgents()` côté bridge (crochet `onRunningAgentsReader`).
-  Une préparation demandée par le site (#155) apparaît aussi dans le menu.
+  Une préparation demandée par le site (#155) apparaît aussi dans le menu ; si elle échoue,
+  `appUpdateCleared` retire l'entrée. Le nombre lu par la coque compte aussi les sessions en arrêt
+  (`stoppingCount`) et une décision du CEO en cours (`DecideCeo.busy`). Le chemin site
+  (`update-install`) garde sa propre règle (`decideUpdateInstall` côté bridge, `force` après
+  confirmation). « Quitter » n'installe pas (`autoInstallOnAppQuit` faux).
 - **À propos** : sous-menu (`TrayMenuEntry` `submenu`) avec la version de l'application
   (`app.getVersion()`), du bridge (`BRIDGE_VERSION`) et la plage `MIN_PROTOCOL_VERSION`–
   `PROTOCOL_VERSION` ; le protocole web ↔ bridge est inchangé.
