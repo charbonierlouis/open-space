@@ -318,6 +318,11 @@ export function OfficeCard({
             {error}
           </p>
         )}
+        {card.badge !== null && (
+          <p className="self-start rounded-full bg-[#FEF3C7] px-3 py-1.5 text-xs font-bold text-[#92400E]">
+            {card.badge}
+          </p>
+        )}
         <div className="mt-auto flex items-center gap-2 pt-2">
           <button
             type="button"

@@ -6,6 +6,7 @@ import type { Roster } from "../domain/roster";
 import { ensureOfficeNotCeo, isCeoOffice } from "../domain/ceo";
 import type { OfficeKind } from "../domain/office";
 import { ensureOfficeCanClose } from "../domain/staffing";
+import { officeBadge } from "./ceo-office-badge";
 
 /** Avatar d'un agent dans la pile de la carte : initiale sur fond pastel de sa couleur. */
 export interface AvatarView {
@@ -30,6 +31,8 @@ export interface OfficeCardView {
   readonly avatars: readonly AvatarView[];
   /** Renommer, changer d'ambiance, fermer : jamais pour le bureau du CEO (non personnalisable). */
   readonly editable: boolean;
+  /** Badge du bureau du CEO (« Bureau du CEO · ne se modifie pas ») à la place des actions ; `null` sinon. */
+  readonly badge: string | null;
   /** Bureau standard sans projet (#138) : la carte propose « Choisir un projet » (jamais pour le CEO). */
   readonly needsProject: boolean;
   /** Fermer est possible côté navigateur : aucun agent (les tâches ne sont connues que du serveur). */
@@ -88,6 +91,7 @@ export function toOfficeCards(
       avatars: agents.map(toAvatar),
       // Règle du domaine ; les tâches ne sont connues que du serveur, qui reste l'autorité.
       editable: !isCeoOffice(office),
+      badge: officeBadge(office),
       needsProject: !isCeoOffice(office) && !hasProject(office),
       canClose:
         ensureOfficeNotCeo(office).ok &&

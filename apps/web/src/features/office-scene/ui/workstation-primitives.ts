@@ -66,8 +66,92 @@ const PARTS: readonly LocalPart[] = [
   })),
 ];
 
+const WALNUT = "#5b3e2b";
+const LEATHER = "#262b36";
+const GOLD = "#c9a227";
+
+/**
+ * Bureau design du CEO (#89) : plateau en noyer de 3,2 m sur deux pieds-panneaux, grand écran
+ * incurvé, lampe, plaque dorée et fauteuil à haut dossier. Même repère et même chaise (pivot du
+ * personnage) qu'un poste standard.
+ */
+const CEO_PARTS: readonly LocalPart[] = [
+  { part: "ceo-desk-top", offset: [0, 0.76, 0], size: [3.2, 0.1, 1.3], color: WALNUT },
+  { part: "ceo-desk-leg", offset: [-1.5, 0.36, 0], size: [0.1, 0.72, 1.1], color: "#2f3640" },
+  { part: "ceo-desk-leg", offset: [1.5, 0.36, 0], size: [0.1, 0.72, 1.1], color: "#2f3640" },
+  { part: "ceo-desk-panel", offset: [0, 0.42, -0.5], size: [2.9, 0.6, 0.05], color: "#3d2a1d" },
+  { part: "ceo-monitor-neck", offset: [0, 0.95, -0.3], size: [0.08, 0.3, 0.08], color: DARK },
+  { part: "ceo-monitor-frame", offset: [0, 1.28, -0.3], size: [1.5, 0.64, 0.05], color: DARK },
+  {
+    part: "ceo-monitor-screen",
+    emissive: true,
+    offset: [0, 1.28, -0.272],
+    size: [1.42, 0.56, 0.01],
+    color: "#9bd6ff",
+  },
+  { part: "ceo-keyboard", offset: [0, 0.82, 0.2], size: [0.55, 0.02, 0.18], color: "#d1d5db" },
+  { part: "ceo-nameplate", offset: [-0.9, 0.84, 0.4], size: [0.45, 0.06, 0.1], color: GOLD },
+  {
+    part: "ceo-lamp-base",
+    shape: "cylinder",
+    offset: [1.2, 0.83, -0.2],
+    size: [0.2, 0.04, 0.2],
+    color: DARK,
+  },
+  { part: "ceo-lamp-arm", offset: [1.2, 1.05, -0.2], size: [0.04, 0.4, 0.04], color: DARK },
+  {
+    part: "ceo-lamp-shade",
+    emissive: true,
+    offset: [1.2, 1.28, -0.2],
+    size: [0.3, 0.1, 0.3],
+    color: "#ffe9a8",
+  },
+  {
+    part: "ceo-chair-seat",
+    offset: [0, 0.5, CHAIR_OFFSET_Z],
+    size: [0.66, 0.1, 0.6],
+    color: LEATHER,
+  },
+  { part: "ceo-chair-back", offset: [0, 1.0, 1.28], size: [0.66, 0.9, 0.1], color: LEATHER },
+  { part: "ceo-chair-headrest", offset: [0, 1.58, 1.3], size: [0.4, 0.22, 0.1], color: LEATHER },
+  {
+    part: "ceo-chair-arm",
+    offset: [-0.38, 0.68, CHAIR_OFFSET_Z],
+    size: [0.06, 0.05, 0.4],
+    color: METAL,
+  },
+  {
+    part: "ceo-chair-arm",
+    offset: [0.38, 0.68, CHAIR_OFFSET_Z],
+    size: [0.06, 0.05, 0.4],
+    color: METAL,
+  },
+  {
+    part: "ceo-chair-pole",
+    offset: [0, 0.26, CHAIR_OFFSET_Z],
+    size: [0.07, 0.4, 0.07],
+    color: METAL,
+  },
+  {
+    part: "ceo-chair-base",
+    offset: [0, 0.05, CHAIR_OFFSET_Z],
+    size: [0.7, 0.04, 0.09],
+    color: METAL,
+  },
+  {
+    part: "ceo-chair-base",
+    offset: [0, 0.05, CHAIR_OFFSET_Z],
+    size: [0.09, 0.04, 0.7],
+    color: METAL,
+  },
+];
+
 /** Poste, éventuellement occupé : l'occupant est dessiné à part (`character-primitives`). */
-export type OccupiedWorkstation = Workstation & { occupant?: { color: string } | null };
+export type OccupiedWorkstation = Workstation & {
+  occupant?: { color: string } | null;
+  /** `ceo` : le bureau design du CEO (#89) au lieu d'un poste standard. */
+  design?: "ceo";
+};
 
 const CHAIR_COLORS = ["#ef6f6c", "#5b8def", "#4fb286", "#f2b84b", "#9b72cf", "#e98a4b"];
 
@@ -76,6 +160,9 @@ export function buildWorkstationPrimitives(
   workstations: readonly OccupiedWorkstation[],
 ): Primitive[] {
   return workstations.flatMap((workstation, index) => {
+    if (workstation.design === "ceo") {
+      return placeParts(workstation.position, workstation.rotationY, CEO_PARTS);
+    }
     const chairColor = CHAIR_COLORS[index % CHAIR_COLORS.length]!;
     const parts = PARTS.map((part) =>
       part.color === CHAIR ? { ...part, color: chairColor } : part,

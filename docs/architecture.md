@@ -2766,6 +2766,34 @@ consigne?)` (« Modifier » : consigne éditée, vide = sans reformulation) → 
   tests de types (`*.typetest.ts`, `Expect<Equal<…>>` et `@ts-expect-error`) : `shared` n'a ni
   fonction ni dépendance de test.
 
+### Bureau du CEO dans la scène (#89)
+
+La pièce d'honneur de l'étage (contexte Scène 3D, `features/office-scene`).
+
+- **Taille et placement** : `OfficeRoomInput.kind === "ceo"` (traduit par `toOfficeRooms`) rend la pièce
+  `CEO_ROOM_SCALE = 1,5` fois plus grande dans les deux sens. La grille reste jointive : `layoutCells`
+  élargit la **colonne et la rangée** du bureau du CEO ; ses voisines de rangée ou de colonne s'élargissent
+  d'autant (leur mobilier garde ses positions), les cloisons se posent sur le côté commun. Il reste relié
+  par les mêmes portes que les autres pièces. Emplacement : celui réservé par #87 (premier libre, l'origine
+  pour une entreprise neuve). Un seul étage existe : la pièce y est toujours visible.
+- **Ambiance fixe** (`ceo-office.ts`) : `roomStyleOf` / `roomFurnitureOf` ignorent l'ambiance stockée pour le
+  CEO : parquet clair, baies vitrées avec silhouette de ville (`ceo-office-primitives.ts`), bureau design
+  (un seul poste, `PlacedWorkstation.design = "ceo"`), tapis, coin salon (canapé, table basse, fauteuils),
+  plantes, écran mural. Tout est en primitives instanciées partagées.
+- **Écran mural** : `countDistributedToday` (Organisation) compte les tâches dont `ceoDecision.decidedAt` est
+  du jour local (décision du CEO ou choix de l'utilisateur à sa place), dérivé des tâches déjà chargées.
+  `ceoScreenDigits` (chiffres à segments) et `ceoScreenCaption` (légende, affichée quand la pièce est ciblée).
+- **Animation** : machine `CeoStage` (`idle` -> `thinking` -> `delegating(agentId)` -> `idle`,
+  `reduceCeoStage`), pose pure `computeCeoPose` (sans allocation), cap `headingToward` vers le poste de l'agent
+  choisi. `src/app/ceo-stage-events.ts` déduit les événements des décisions de #88 (`ceo.requests`) : « réfléchit »
+  pendant la phase `thinking`, geste de 3 s à l'arrivée de la proposition (ou de l'affectation automatique), pas
+  de rejeu à la validation. Le CEO est dessiné hors instances (`ceo-avatar.tsx`, 4 maillages fusionnés) ; hors
+  animation la scène reste en `frameloop="demand"`.
+- **Panneau** : `officeBadge` -> « Bureau du CEO · ne se modifie pas » sur la carte « Mes bureaux » et la
+  pilule du bureau ciblé ; aucune action Renommer / Ambiance / Fermer / Embaucher.
+- **Limites** : les pièces voisines du CEO sont élargies dans sa rangée / colonne ; le compteur se rafraîchit
+  chaque minute.
+
 ### Sécurité de l'API (#123)
 
 **Modèle de menace.** Plusieurs personnes (l'utilisateur et ses proches, MVP privé) partagent la

@@ -21,6 +21,8 @@ export interface AmbianceStyle {
   windows: boolean;
   /** Bandeaux lumineux sur les murs du fond (couleur par mur) ; `null` : aucun. */
   wallNeon: { north: string; west: string } | null;
+  /** Grandes baies vitrées sur les murs du fond, avec vue sur la ville (bureau du CEO, #89). */
+  glassBays?: boolean;
 }
 
 export const AMBIANCE_STYLES: Record<RoomAmbiance, AmbianceStyle> = {
@@ -55,7 +57,19 @@ export const AMBIANCE_STYLES: Record<RoomAmbiance, AmbianceStyle> = {
 };
 
 export type FurnitureKind =
-  "plant" | "lamp" | "arcade" | "neon-post" | "sofa" | "rug" | "bench" | "whiteboard" | "bookshelf";
+  | "plant"
+  | "lamp"
+  | "arcade"
+  | "neon-post"
+  | "sofa"
+  | "rug"
+  | "bench"
+  | "whiteboard"
+  | "bookshelf"
+  // Mobilier du bureau du CEO (#89).
+  | "armchair"
+  | "coffee-table"
+  | "wall-screen";
 
 /**
  * Meuble placé dans la cellule : `x` / `z` relatifs au centre de la pièce, `width` × `depth`

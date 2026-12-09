@@ -1,10 +1,13 @@
-import { AMBIANCE_STYLES } from "../domain/ambiance-furniture";
 import { CELL_DEPTH, CELL_WIDTH, DOOR_WIDTH, WALL_HEIGHT } from "../domain/building-grid";
+import { roomStyleOf } from "../domain/ceo-office";
 import { computeBuildingWalls } from "../domain/building-walls";
 import type { FloorPlan, FreeCell, PlacedRoom } from "../domain/floor-plan";
 import { shade, type Primitive } from "./primitives";
 
 const FLOOR_THICKNESS = 0.2;
+/** Taille d'un carreau (celle d'une cellule standard : 7 × 6 carreaux) et d'une lame de parquet. */
+const TILE_WIDTH = CELL_WIDTH / 7;
+const TILE_DEPTH = CELL_DEPTH / 6;
 const WALL_THICKNESS = 0.15;
 const PARTITION_HEIGHT = 0.9;
 const PARTITION_THICKNESS = 0.12;
@@ -24,7 +27,8 @@ const box = (
 
 /** Sol de la pièce : lames de parquet, bloc de moquette ou damier, dessus à y = 0, toute la cellule. */
 export function buildFloorPrimitives(room: PlacedRoom, focused: boolean): Primitive[] {
-  const { pattern, colors } = AMBIANCE_STYLES[room.ambiance].floor;
+  const { pattern, colors } = roomStyleOf(room).floor;
+  const { width: W, depth: D } = room.room;
   const tint = (index: number) => {
     const color = colors[index % colors.length]!;
     return focused ? shade(color, FOCUS_BRIGHTNESS) : color;
@@ -34,37 +38,37 @@ export function buildFloorPrimitives(room: PlacedRoom, focused: boolean): Primit
   const floorBox = (x: number, z: number, width: number, depth: number, color: string) =>
     box("floor", [x, y, z], [width, FLOOR_THICKNESS, depth], color);
 
-  if (pattern === "plain") return [floorBox(cx, cz, CELL_WIDTH, CELL_DEPTH, tint(0))];
+  if (pattern === "plain") return [floorBox(cx, cz, W, D, tint(0))];
 
   if (pattern === "planks") {
     // Lames le long de Z, chacune coupée en deux à une hauteur décalée d'une lame à l'autre.
-    const count = 14;
-    const plankWidth = CELL_WIDTH / count;
+    const count = Math.round(W);
+    const plankWidth = W / count;
     return Array.from({ length: count }, (_, i) => {
-      const x = cx - CELL_WIDTH / 2 + plankWidth * (i + 0.5);
-      const cut = CELL_DEPTH * (i % 2 === 0 ? 0.4 : 0.6);
-      const first = floorBox(x, cz - CELL_DEPTH / 2 + cut / 2, plankWidth, cut, tint(i));
+      const x = cx - W / 2 + plankWidth * (i + 0.5);
+      const cut = D * (i % 2 === 0 ? 0.4 : 0.6);
+      const first = floorBox(x, cz - D / 2 + cut / 2, plankWidth, cut, tint(i));
       const second = floorBox(
         x,
-        cz - CELL_DEPTH / 2 + cut + (CELL_DEPTH - cut) / 2,
+        cz - D / 2 + cut + (D - cut) / 2,
         plankWidth,
-        CELL_DEPTH - cut,
+        D - cut,
         tint(i + 1),
       );
       return [first, second];
     }).flat();
   }
 
-  const columns = 7;
-  const rows = 6;
-  const tileWidth = CELL_WIDTH / columns;
-  const tileDepth = CELL_DEPTH / rows;
+  const columns = Math.round(W / TILE_WIDTH);
+  const rows = Math.round(D / TILE_DEPTH);
+  const tileWidth = W / columns;
+  const tileDepth = D / rows;
   return Array.from({ length: columns * rows }, (_, index) => {
     const column = index % columns;
     const row = Math.floor(index / columns);
     return floorBox(
-      cx - CELL_WIDTH / 2 + tileWidth * (column + 0.5),
-      cz - CELL_DEPTH / 2 + tileDepth * (row + 0.5),
+      cx - W / 2 + tileWidth * (column + 0.5),
+      cz - D / 2 + tileDepth * (row + 0.5),
       tileWidth,
       tileDepth,
       tint(column + row),
@@ -88,24 +92,18 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
 
   for (const { slot, side } of walls.backWalls) {
     const room = roomAt.get(`${slot.x},${slot.y}`)!;
-    const style = AMBIANCE_STYLES[room.ambiance];
+    const style = roomStyleOf(room);
     const { x: cx, z: cz } = room.center;
+    const { width: CW, depth: CD } = room.room;
     if (side === "north") {
       const west = hasWall(room, "west");
-      const inner = cz - CELL_DEPTH / 2 + T;
-      out.push(
-        box(
-          "wall-back",
-          [cx, H / 2, cz - CELL_DEPTH / 2 + T / 2],
-          [CELL_WIDTH, H, T],
-          style.wallColor,
-        ),
-      );
+      const inner = cz - CD / 2 + T;
+      out.push(box("wall-back", [cx, H / 2, cz - CD / 2 + T / 2], [CW, H, T], style.wallColor));
       out.push(
         box(
           "baseboard",
           [cx + (west ? T / 2 : 0), BASEBOARD_HEIGHT / 2, inner + 0.02],
-          [CELL_WIDTH - (west ? T : 0), BASEBOARD_HEIGHT, 0.04],
+          [CW - (west ? T : 0), BASEBOARD_HEIGHT, 0.04],
           style.baseboardColor,
         ),
       );
@@ -124,7 +122,7 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
           box(
             "wall-neon",
             [cx, 2.5, inner + 0.03],
-            [CELL_WIDTH - 2, 0.08, 0.05],
+            [CW - 2, 0.08, 0.05],
             style.wallNeon.north,
             true,
           ),
@@ -132,16 +130,11 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
       }
     } else {
       const north = hasWall(room, "north");
-      const length = CELL_DEPTH - (north ? T : 0);
+      const length = CD - (north ? T : 0);
       const centerZ = cz + (north ? T / 2 : 0);
-      const inner = cx - CELL_WIDTH / 2 + T;
+      const inner = cx - CW / 2 + T;
       out.push(
-        box(
-          "wall-back",
-          [cx - CELL_WIDTH / 2 + T / 2, H / 2, centerZ],
-          [T, H, length],
-          style.wallColor,
-        ),
+        box("wall-back", [cx - CW / 2 + T / 2, H / 2, centerZ], [T, H, length], style.wallColor),
       );
       out.push(
         box(
@@ -166,7 +159,7 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
           box(
             "wall-neon",
             [inner + 0.03, 2.5, cz],
-            [0.05, 0.08, CELL_DEPTH - 2],
+            [0.05, 0.08, CD - 2],
             style.wallNeon.west,
             true,
           ),
@@ -175,15 +168,16 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
     }
   }
 
-  for (const { from, to, direction } of walls.partitions) {
+  for (const { from, direction } of walls.partitions) {
     const a = roomAt.get(`${from.x},${from.y}`)!;
-    const b = roomAt.get(`${to.x},${to.y}`)!;
-    const color = AMBIANCE_STYLES[a.ambiance].wallColor;
-    const x = (a.center.x + b.center.x) / 2;
-    const z = (a.center.z + b.center.z) / 2;
+    const color = roomStyleOf(a).wallColor;
+    // Sur le côté commun (et non au milieu des centres : les deux pièces peuvent avoir des tailles
+    // différentes le long de l'axe de la cloison perpendiculaire, le bureau du CEO étant plus grand).
+    const x = direction === "east" ? a.center.x + a.room.width / 2 : a.center.x;
+    const z = direction === "south" ? a.center.z + a.room.depth / 2 : a.center.z;
     // `along` : axe le long duquel court la cloison (Z pour une cloison entre voisines en X).
     const alongZ = direction === "east";
-    const length = alongZ ? CELL_DEPTH : CELL_WIDTH;
+    const length = alongZ ? a.room.depth : a.room.width;
     const segment = (length - DOOR_WIDTH) / 2;
     const at = (along: number, across: number): [number, number] =>
       alongZ ? [x + across, z + along] : [x + along, z + across];
@@ -237,25 +231,25 @@ const DASH_COLOR = "#b9b0ff";
 
 /** Cellules libres : sol fantôme et tirets sur le pourtour (pas de mur), émissifs, au ras du sol. */
 export function buildFreeCellPrimitives(cells: readonly FreeCell[]): Primitive[] {
-  const spanX = CELL_WIDTH - 2 * DASH_INSET;
-  const spanZ = CELL_DEPTH - 2 * DASH_INSET;
-  const countX = Math.floor((spanX + DASH_GAP) / (DASH_LENGTH + DASH_GAP));
-  const countZ = Math.floor((spanZ + DASH_GAP) / (DASH_LENGTH + DASH_GAP));
-  const offsetsFor = (span: number, count: number) => {
-    const used = count * DASH_LENGTH + (count - 1) * DASH_GAP;
-    return Array.from(
-      { length: count },
-      (_, i) => -span / 2 + (span - used) / 2 + DASH_LENGTH / 2 + i * (DASH_LENGTH + DASH_GAP),
-    );
-  };
-  const xs = offsetsFor(spanX, countX);
-  const zs = offsetsFor(spanZ, countZ);
-  return cells.flatMap(({ center }) => {
+  return cells.flatMap(({ center, room }) => {
+    const spanX = room.width - 2 * DASH_INSET;
+    const spanZ = room.depth - 2 * DASH_INSET;
+    const countX = Math.floor((spanX + DASH_GAP) / (DASH_LENGTH + DASH_GAP));
+    const countZ = Math.floor((spanZ + DASH_GAP) / (DASH_LENGTH + DASH_GAP));
+    const offsetsFor = (span: number, count: number) => {
+      const used = count * DASH_LENGTH + (count - 1) * DASH_GAP;
+      return Array.from(
+        { length: count },
+        (_, i) => -span / 2 + (span - used) / 2 + DASH_LENGTH / 2 + i * (DASH_LENGTH + DASH_GAP),
+      );
+    };
+    const xs = offsetsFor(spanX, countX);
+    const zs = offsetsFor(spanZ, countZ);
     const out: Primitive[] = [
       box(
         "free-cell-floor",
         [center.x, 0.01, center.z],
-        [CELL_WIDTH - 0.6, 0.02, CELL_DEPTH - 0.6],
+        [room.width - 0.6, 0.02, room.depth - 0.6],
         GHOST_FLOOR,
         true,
       ),

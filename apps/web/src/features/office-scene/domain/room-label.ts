@@ -85,11 +85,15 @@ export function roomLabelDisplay(input: {
   seats: number;
   focused: boolean;
   zoom: number;
+  /** Faux (bureau du CEO, un seul poste) : le nom seul, sans « n/m ». Vrai par défaut. */
+  showSeats?: boolean;
+  /** Largeur de la pièce relativement à une cellule standard (1,5 pour le bureau du CEO) : plus de place. */
+  widthScale?: number;
 }): string | null {
-  const { name, occupied, seats, focused, zoom } = input;
-  const full = roomTitle(name, occupied, seats);
+  const { name, occupied, seats, focused, zoom, showSeats = true, widthScale = 1 } = input;
+  const full = showSeats ? roomTitle(name, occupied, seats) : roomLabelText(name);
   if (focused) return full;
-  const available = projectedCellWidthPx(zoom) - LABEL_MARGIN_PX;
+  const available = projectedCellWidthPx(zoom) * widthScale - LABEL_MARGIN_PX;
   if (estimateLabelWidthPx(full) <= available) return full;
   const short = roomLabelText(name);
   if (estimateLabelWidthPx(short) <= available) return short;

@@ -187,6 +187,16 @@ describe("bureau du CEO : ambiance fixe et moderne (#89)", () => {
   });
 });
 
+describe("étiquette du bureau du CEO : la place d'une pièce 1,5 fois plus large", () => {
+  it("le nom complet tient à un zoom où il serait abrégé dans une cellule standard", () => {
+    const base = { name: "Bureau du CEO", occupied: 1, seats: 1, focused: false, zoom: 13 };
+    expect(roomLabelDisplay({ ...base, showSeats: false })).not.toBe("Bureau du CEO");
+    expect(roomLabelDisplay({ ...base, showSeats: false, widthScale: CEO_ROOM_SCALE })).toBe(
+      "Bureau du CEO",
+    );
+  });
+});
+
 describe("étiquette du bureau du CEO : le nom seul", () => {
   it("sans décompte de postes quand showSeats est faux", () => {
     expect(

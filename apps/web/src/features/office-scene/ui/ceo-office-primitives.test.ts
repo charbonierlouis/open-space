@@ -30,7 +30,7 @@ const plan = computeFloorPlan([
   input("est", 1, 0, undefined, [{ id: "a1", color: "#e11d48" }]),
 ]);
 const ceo = plan.rooms[0]!;
-const parts = (primitives: { part: string }[], name: string) =>
+const parts = <T extends { part: string }>(primitives: T[], name: string) =>
   primitives.filter((p) => p.part === name);
 
 describe("bureau du CEO : sol, murs, baies (#89)", () => {
@@ -54,7 +54,9 @@ describe("bureau du CEO : sol, murs, baies (#89)", () => {
     expect(parts(all, "skyline").length).toBeGreaterThanOrEqual(6);
     expect(parts(all, "bay-frame").length).toBeGreaterThan(0);
     // Les baies sont bien plus grandes que les fenêtres d'un bureau standard (2,2 × 1,1).
-    const largest = Math.max(...parts(all, "bay-glass").map((p) => p.size[0] * p.size[2]));
+    const largest = Math.max(
+      ...parts(all, "bay-glass").map((p) => Math.max(p.size[0], p.size[2]) * p.size[1]),
+    );
     expect(largest).toBeGreaterThan(5);
   });
 

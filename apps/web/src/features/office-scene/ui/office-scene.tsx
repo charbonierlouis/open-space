@@ -22,6 +22,8 @@ import type { CellSlot } from "../domain/building-grid";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
 import { zoomBucket, zoomOfBucket } from "../domain/room-label";
+import { IDLE_CEO_STAGE, type CeoStage } from "../domain/ceo-stage";
+import { CeoStageLayer } from "./ceo-avatar";
 import { PrimitiveInstances } from "./primitive-instances";
 import { screenShareMarkers } from "../domain/screen-share";
 import { FreeCellView, PlacedRoomView, ScreenShareMarkerView } from "./room";
@@ -29,6 +31,13 @@ import { buildScenePrimitives } from "./scene-primitives";
 
 const NO_ROOMS: readonly OfficeRoomInput[] = [];
 const NO_SLOTS: readonly CellSlot[] = [];
+
+/** Ce que la scène sait du CEO (#89) : ce qu'il fait, et les tâches qu'il a réparties aujourd'hui. */
+export interface CeoSceneState {
+  stage: CeoStage;
+  distributedToday: number;
+}
+const NO_CEO: CeoSceneState = { stage: IDLE_CEO_STAGE, distributedToday: 0 };
 
 export interface OfficeSceneProps {
   /** Bureaux à afficher, une pièce chacun ; vide : le bureau par défaut. Mémoïsé par l'appelant. */
@@ -45,6 +54,8 @@ export interface OfficeSceneProps {
   onCreateAt?: (slot: CellSlot) => void;
   /** Canal des commandes de caméra (zoom +/−, tout l'étage), émises par les boutons de la page. */
   cameraCommands?: CameraCommandChannel;
+  /** Le CEO du bureau d'honneur : animation (réfléchit, confie) et compteur de l'écran mural. */
+  ceo?: CeoSceneState;
 }
 
 const prefersReducedMotion = () =>
@@ -361,14 +372,16 @@ function Floor({
   onSelectAgent,
   onCreateAt,
   cameraCommands,
+  ceo,
 }: Required<Omit<OfficeSceneProps, "cameraCommands">> & { cameraCommands?: CameraCommandChannel }) {
   const plan = useMemo(() => computeFloorPlan(rooms, freeSlots), [rooms, freeSlots]);
   const zoom = useZoomThreshold();
   // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
   const primitives = useMemo(
-    () => buildScenePrimitives(plan, focusedOfficeId),
-    [plan, focusedOfficeId],
+    () => buildScenePrimitives(plan, focusedOfficeId, ceo.distributedToday),
+    [plan, focusedOfficeId, ceo.distributedToday],
   );
+  const ceoRoom = plan.rooms.find((room) => room.kind === "ceo");
 
   return (
     <>
@@ -397,12 +410,18 @@ function Floor({
         <FreeCellView
           key={`${cell.slot.x},${cell.slot.y}`}
           cell={cell}
-          room={plan.rooms[0]!.room}
+          room={cell.room}
           zoom={zoom}
           onCreate={() => onCreateAt(cell.slot)}
         />
       ))}
       <PrimitiveInstances primitives={primitives} />
+      <CeoStageLayer
+        plan={plan}
+        stage={ceo.stage}
+        distributedToday={ceo.distributedToday}
+        focused={ceoRoom !== undefined && ceoRoom.officeId === focusedOfficeId}
+      />
       <StaticShadows plan={plan} />
       <CameraRig plan={plan} focusedOfficeId={focusedOfficeId} cameraCommands={cameraCommands} />
     </>
@@ -434,6 +453,7 @@ export function OfficeScene({
   onSelectAgent = noop,
   onCreateAt = noop,
   cameraCommands,
+  ceo = NO_CEO,
 }: OfficeSceneProps) {
   return (
     <Canvas
@@ -452,6 +472,7 @@ export function OfficeScene({
         onSelectAgent={onSelectAgent}
         onCreateAt={onCreateAt}
         cameraCommands={cameraCommands}
+        ceo={ceo}
       />
     </Canvas>
   );
