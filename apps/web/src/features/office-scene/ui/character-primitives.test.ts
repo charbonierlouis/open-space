@@ -1,56 +1,97 @@
 import { describe, expect, it } from "vitest";
 import type { PlacedCharacter } from "../domain/characters";
-import { buildCharacterPrimitives } from "./character-primitives";
+import {
+  AGENT_NECK,
+  AGENT_SHOULDERS,
+  agentAvatarParts,
+  isHeadPart,
+  armSideOf,
+} from "./character-primitives";
 
-const character = (agentId: string, color: string, rotationY = 0): PlacedCharacter => ({
-  agentId,
-  color,
+const character = (overrides: Partial<PlacedCharacter> = {}): PlacedCharacter => ({
+  agentId: "a",
+  color: "#e11d48",
   hairColor: "#2b1d14",
+  skinColor: "#f2c9a0",
+  accessory: "none",
   pivot: { x: 4, y: 0.54, z: 5 },
-  rotationY,
+  rotationY: 0,
+  ...overrides,
 });
 
-describe("buildCharacterPrimitives : personnages simples", () => {
-  const parts = buildCharacterPrimitives([character("a", "#e11d48")]);
+describe("agentAvatarParts : personnage d'agent animé (#8)", () => {
+  const parts = agentAvatarParts(character());
   const named = (part: string) => parts.filter((p) => p.part === part);
 
-  it("tête (sphère), cheveux (demi-sphère sombre), corps et bras à la couleur de l'agent", () => {
+  it("tête (sphère) au teint de l'agent, cheveux (demi-sphère), corps à la couleur de l'agent", () => {
     expect(named("head")[0]!.shape).toBe("sphere");
+    expect(named("head")[0]!.color).toBe("#f2c9a0");
     expect(named("hair")[0]!.shape).toBe("hemisphere");
     expect(named("hair")[0]!.color).toBe("#2b1d14");
     expect(named("torso")[0]!.color).toBe("#e11d48");
-    expect(named("arm").every((p) => p.color === "#e11d48")).toBe(true);
-    expect(named("arm")).toHaveLength(2);
-    expect(named("leg").length).toBeGreaterThanOrEqual(2);
   });
 
-  it("chaque pièce garde l'agent auquel elle appartient (prêt pour les animations de #8)", () => {
-    const two = buildCharacterPrimitives([character("a", "#111111"), character("b", "#222222")]);
-    expect(new Set(two.map((p) => p.owner))).toEqual(new Set(["a", "b"]));
-    const firstB = two.findIndex((p) => p.owner === "b");
-    expect(two.slice(0, firstB).every((p) => p.owner === "a")).toBe(true);
-    expect(two.slice(firstB).every((p) => p.owner === "b")).toBe(true);
+  it("le teint choisi se retrouve sur la tête et les mains", () => {
+    const tanned = agentAvatarParts(character({ skinColor: "#8d5a3b" }));
+    expect(tanned.find((p) => p.part === "head")!.color).toBe("#8d5a3b");
+    expect(tanned.filter((p) => p.part.endsWith("-hand")).every((p) => p.color === "#8d5a3b")).toBe(
+      true,
+    );
   });
 
-  it("est assis : tête au-dessus de l'assise, jambes vers l'avant (-Z), tout près du pivot", () => {
-    const head = named("head")[0]!;
-    expect(head.position[1]).toBeGreaterThan(0.54 + 0.5);
-    for (const leg of named("leg").slice(0, 2)) expect(leg.position[2]).toBeLessThan(5);
-    for (const p of parts) {
-      expect(Math.hypot(p.position[0] - 4, p.position[2] - 5)).toBeLessThan(0.9);
-      expect(p.position[1] - p.size[1] / 2).toBeGreaterThanOrEqual(-1e-9);
+  it("deux bras mobiles (manche et main) pour animer chacun autour de son épaule", () => {
+    for (const side of ["left", "right"]) {
+      const arm = named(`arm-${side}`);
+      expect(arm).toHaveLength(1);
+      expect(arm[0]!.color).toBe("#e11d48");
+      expect(named(`arm-${side}-hand`)).toHaveLength(1);
+      expect(arm[0]!.offset[0]).toBeCloseTo(AGENT_SHOULDERS[side as "left" | "right"][0]);
     }
   });
 
-  it("tourne avec le poste : face à l'autre côté après un demi-tour", () => {
-    const turned = buildCharacterPrimitives([character("a", "#e11d48", Math.PI)]);
-    const leg = parts.find((p) => p.part === "leg")!;
-    const legTurned = turned.find((p) => p.part === "leg")!;
-    expect(legTurned.position[2] - 5).toBeCloseTo(-(leg.position[2] - 5));
-    expect(legTurned.rotationY).toBeCloseTo(Math.PI);
+  it("classe les pièces : tête, bras gauche, bras droit, le reste est le corps fixe", () => {
+    expect(isHeadPart("head")).toBe(true);
+    expect(isHeadPart("hair")).toBe(true);
+    expect(isHeadPart("glasses-lens")).toBe(true);
+    expect(isHeadPart("cap-visor")).toBe(true);
+    expect(isHeadPart("headset-band")).toBe(true);
+    expect(isHeadPart("torso")).toBe(false);
+    expect(armSideOf("arm-left")).toBe("left");
+    expect(armSideOf("arm-right-hand")).toBe("right");
+    expect(armSideOf("leg")).toBeNull();
   });
 
-  it("aucun agent : aucune pièce", () => {
-    expect(buildCharacterPrimitives([])).toEqual([]);
+  it("est assis : tête au-dessus de l'assise, jambes vers l'avant (-Z), près du pivot", () => {
+    expect(named("head")[0]!.offset[1]).toBeGreaterThan(0.5);
+    for (const leg of named("leg").slice(0, 2)) expect(leg.offset[2]).toBeLessThan(0);
+    expect(AGENT_NECK[1]).toBeGreaterThan(0.4);
+    for (const p of parts) expect(Math.hypot(p.offset[0], p.offset[2])).toBeLessThan(0.9);
+  });
+
+  it("aucun accessoire par défaut", () => {
+    for (const prefix of ["glasses", "cap", "headset"]) {
+      expect(
+        parts.some((p) => p.part.startsWith(prefix)),
+        prefix,
+      ).toBe(false);
+    }
+  });
+
+  it("chaque accessoire ajoute ses pièces à la tête, sur le devant pour les lunettes", () => {
+    const glasses = agentAvatarParts(character({ accessory: "glasses" }));
+    const lenses = glasses.filter((p) => p.part === "glasses-lens");
+    expect(lenses).toHaveLength(2);
+    for (const lens of lenses) expect(lens.offset[2]).toBeLessThan(-0.1);
+    const cap = agentAvatarParts(character({ accessory: "cap" }));
+    expect(cap.find((p) => p.part === "cap-crown")!.color).toBe("#e11d48");
+    expect(cap.some((p) => p.part === "cap-visor")).toBe(true);
+    const headset = agentAvatarParts(character({ accessory: "headset" }));
+    expect(headset.filter((p) => p.part === "headset-pad")).toHaveLength(2);
+    expect(headset.some((p) => p.part === "headset-band")).toBe(true);
+    for (const accessory of [glasses, cap, headset]) {
+      for (const p of accessory.filter((q) => !parts.some((base) => base.part === q.part))) {
+        expect(isHeadPart(p.part), p.part).toBe(true);
+      }
+    }
   });
 });

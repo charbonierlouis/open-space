@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CHAIR_OFFSET_Z, SEAT_TOP_Y, hairColorFor, placeCharacters } from "./characters";
+import {
+  CHAIR_OFFSET_Z,
+  SEAT_TOP_Y,
+  characterHitVolume,
+  hairColorFor,
+  placeCharacters,
+} from "./characters";
 
 const seat = (rotationY = 0, occupant: { id: string; color: string } | null = null) => ({
   id: "w",
@@ -46,5 +52,26 @@ describe("placeCharacters : personnages assis à leur poste", () => {
     const colors = new Set(Array.from({ length: 12 }, (_, i) => hairColorFor(`agent-${i}`)));
     expect(colors.size).toBeGreaterThan(1);
     for (const color of colors) expect(color).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe("characterHitVolume : zone cliquable d'un agent assis (#8)", () => {
+  const [character] = placeCharacters([seat(0, { id: "a", color: "#111111" })]);
+
+  it("enveloppe le personnage de l'assise au-dessus des cheveux, centrée sur son pivot", () => {
+    const volume = characterHitVolume(character!);
+    expect(volume.center.x).toBeCloseTo(character!.pivot.x);
+    expect(volume.center.z).toBeCloseTo(character!.pivot.z);
+    const bottom = volume.center.y - volume.size.y / 2;
+    const top = volume.center.y + volume.size.y / 2;
+    expect(bottom).toBeLessThanOrEqual(character!.pivot.y);
+    expect(top).toBeGreaterThanOrEqual(character!.pivot.y + 0.95);
+  });
+
+  it("reste dans la pièce : plus étroite qu'un poste, sous la hauteur des murs", () => {
+    const volume = characterHitVolume(character!);
+    expect(volume.size.x).toBeLessThan(1.2);
+    expect(volume.size.z).toBeLessThan(1.2);
+    expect(volume.center.y + volume.size.y / 2).toBeLessThan(2.5);
   });
 });
