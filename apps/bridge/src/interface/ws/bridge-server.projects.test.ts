@@ -58,6 +58,7 @@ async function authenticated(workspaceRoot = root) {
   ws.send(JSON.stringify({ type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: TOKEN }));
   await next();
   await next();
+  await next();
   return { ws, next, messages };
 }
 

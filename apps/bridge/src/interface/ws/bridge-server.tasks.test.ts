@@ -130,8 +130,8 @@ async function authed(port: number) {
   const c = connect(port);
   await c.opened;
   c.ws.send(JSON.stringify({ type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: TOKEN }));
-  await vi.waitFor(() => expect(c.messages).toHaveLength(2));
-  expect(types(c.messages)).toEqual(["bridge.hello", "bridge.snapshot"]);
+  await vi.waitFor(() => expect(c.messages).toHaveLength(3));
+  expect(types(c.messages)).toEqual(["bridge.hello", "bridge.snapshot", "claude.usage"]);
   c.messages.length = 0;
   return c;
 }

@@ -208,7 +208,8 @@ describe("createBridgeServer", () => {
     const c = connect(s.port);
     await c.opened;
     c.ws.send(hello());
-    // bridge.hello puis bridge.snapshot.
+    // bridge.hello, bridge.snapshot puis claude.usage.
+    await c.nextMessage();
     await c.nextMessage();
     await c.nextMessage();
     c.ws.send("{cassé");
@@ -224,7 +225,8 @@ describe("createBridgeServer", () => {
     const anonymous = connect(s.port);
     await Promise.all([authed.opened, anonymous.opened]);
     authed.ws.send(hello());
-    // bridge.hello puis bridge.snapshot.
+    // bridge.hello, bridge.snapshot puis claude.usage.
+    await authed.nextMessage();
     await authed.nextMessage();
     await authed.nextMessage();
 
