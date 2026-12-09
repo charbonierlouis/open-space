@@ -405,6 +405,7 @@ export function AppShell() {
         cameraCommands={commands}
         onCreateAt={createOfficeAt}
         onSelectAgent={openAgentFromScene}
+        selectedAgentId={openPanel === "team" && teamAgent ? teamAgent.id : null}
       />
       <ShellHeader
         pillRef={pillRef}

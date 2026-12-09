@@ -2,19 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import {
-  BoxGeometry,
-  BufferAttribute,
-  Color,
-  CylinderGeometry,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  SphereGeometry,
-  type BufferGeometry,
-  type Group,
-  type Mesh,
-} from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, type Group, type Mesh } from "three";
 import { ceoScreenCaption } from "../domain/ceo-screen";
 import {
   ceoBubbleText,
@@ -27,63 +15,20 @@ import {
   type CeoStage,
 } from "../domain/ceo-stage";
 import { roomFurnitureOf } from "../domain/ceo-office";
-import { placeCharacters, type PlacedCharacter } from "../domain/characters";
+import { characterHitVolume, placeCharacters, type PlacedCharacter } from "../domain/characters";
 import type { FloorPlan } from "../domain/floor-plan";
 import { CEO_NECK, CEO_SHOULDERS, ceoCharacterParts } from "./character-primitives";
-import type { LocalPart, Shape } from "./primitives";
+import { mergeParts } from "./merged-parts";
+import type { LocalPart } from "./primitives";
 import { prefersReducedMotion } from "./reduced-motion";
+import { AgentHitZone } from "./room";
+import { SelectionRing } from "./agent-avatar";
 import { RoomLabel } from "./room-label";
 
 /** Hauteur de la bulle au-dessus des hanches du CEO assis. */
 const BUBBLE_ELEVATION = 1.55;
 /** Hauteur du diamant posé au-dessus du bureau de l'agent choisi. */
 const MARKER_ELEVATION = 2.3;
-
-type Offset = [number, number, number];
-
-/** Forme unité de chaque pièce du personnage (celle de `PrimitiveInstances`). */
-function unitGeometry(shape: Shape): BufferGeometry {
-  switch (shape) {
-    case "sphere":
-      return new SphereGeometry(0.5, 14, 10);
-    case "hemisphere": {
-      const geometry = new SphereGeometry(0.5, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-      geometry.translate(0, -0.25, 0);
-      geometry.scale(1, 2, 1);
-      return geometry;
-    }
-    case "cylinder":
-      return new CylinderGeometry(0.5, 0.5, 1, 14);
-    case "box":
-      return new BoxGeometry(1, 1, 1);
-  }
-}
-
-/**
- * Fusionne des pièces en une seule géométrie (couleur par sommet), dans le repère d'un pivot : les
- * décalages des pièces, donnés dans le repère du personnage, sont ramenés à `pivot`.
- */
-function mergeParts(parts: readonly LocalPart[], pivot: Offset): BufferGeometry {
-  const color = new Color();
-  const geometries = parts.map((part) => {
-    const geometry = unitGeometry(part.shape ?? "box");
-    geometry.scale(...part.size);
-    geometry.translate(
-      part.offset[0] - pivot[0],
-      part.offset[1] - pivot[1],
-      part.offset[2] - pivot[2],
-    );
-    color.set(part.color);
-    const count = geometry.getAttribute("position").count;
-    const colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i += 1) color.toArray(colors, i * 3);
-    geometry.setAttribute("color", new BufferAttribute(colors, 3));
-    return geometry;
-  });
-  const merged = mergeGeometries(geometries)!;
-  for (const geometry of geometries) geometry.dispose();
-  return merged;
-}
 
 /**
  * Le CEO, dessiné à part des instances partagées : ses pièces mobiles (tête, bras, document) sont
@@ -262,11 +207,17 @@ export function CeoStageLayer({
   stage,
   distributedToday,
   focused,
+  selected,
+  onSelect,
 }: {
   plan: FloorPlan;
   stage: CeoStage;
   distributedToday: number;
   focused: boolean;
+  /** Le panneau du CEO est ouvert : un anneau au sol sous lui. */
+  selected: boolean;
+  /** Clic sur le CEO : ouvre son panneau, comme pour un agent. */
+  onSelect: () => void;
 }) {
   const room = plan.rooms.find((candidate) => candidate.kind === "ceo");
   const character = room ? placeCharacters(room.workstations).find((c) => c.ceo) : undefined;
@@ -280,6 +231,8 @@ export function CeoStageLayer({
   return (
     <>
       <CeoAvatar character={character} stage={stage} gestureYaw={gestureYaw} />
+      <AgentHitZone volume={characterHitVolume(character)} onSelect={onSelect} />
+      {selected && <SelectionRing x={character.pivot.x} z={character.pivot.z} />}
       {bubble !== null && (
         <RoomLabel
           text={bubble}

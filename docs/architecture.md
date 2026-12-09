@@ -168,6 +168,9 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Entreprise héritée                        | `createLegacyCompany`, `claimLegacyCompany`, `claimedLegacy`                                                            | Organisation                                   | Entreprise sans propriétaire qui reçoit les données d'avant les comptes (migration 0005) ; le premier compte qui se connecte en hérite, une seule fois                                                                                                                                                                                                                                                                                                                                                                                |
 | Bureau du CEO                             | `Office.kind === "ceo"`, `openCeoOffice`, `ensureOfficeNotCeo`, `ensureOfficeAcceptsHires`                              | Organisation                                   | Pièce d'honneur unique de chaque entreprise, créée avec elle : sans projet, non personnalisable (ni renommer, ni ambiance, ni déplacer, ni supprimer) et fermée à l'embauche. Les autres bureaux sont `standard`.                                                                                                                                                                                                                                                                                                                     |
 | Agent CEO                                 | `Agent.kind === "ceo"`, `engageCeo`, `ensureAgentNotCeo`                                                                | Organisation                                   | Agent système unique de chaque entreprise, dans son bureau du CEO : sans outil ni projet, ni modifiable, ni déplaçable, ni renvoyable. Il ne lance aucune session de travail (il répartira les tâches, #88). Les autres agents sont `hired`.                                                                                                                                                                                                                                                                                          |
+| Pose d'un agent                           | `PoseKind`, `poseKindFor`, `AgentPose`, `computeAgentPose`, `advancePose` (`PoseMachine`)                               | Scène du bureau                                |
+| Bulle d'action                            | `AgentBubble`, `activityBubble`, `agentBubbles`, `bubbleMode` (`full` \| `icon` \| `hidden`)                            | Scène du bureau                                |
+| Apparence d'un agent                      | `accessoryFor`, `skinToneFor`, `hairColorFor` (stables, dérivés de l'identifiant)                                       | Scène du bureau                                |
 | Outil de l'entreprise                     | `ToolRef`, `ToolKind` (`connector` \| `plugin` \| `browser`), `ToolTransport` (`stdio` \| `http` \| `sse`), `addTool`   | Organisation                                   | Capacité ajoutée à l'entreprise (#116), distincte des outils intégrés du SDK (`allowedTools`, contexte Permissions) : connecteur (serveur MCP), plugin local ou navigateur (un seul, identifiant `browser`). Objet-valeur identifié par un slug unique par entreprise ; **jamais de secret** (ni jeton, ni clé, ni en-tête, ni variable d'environnement, ni identifiants dans l'URL)                                                                                                                                                  |
 | Connecteur / plugin                       | `kind: "connector"`, `kind: "plugin"`                                                                                   | Organisation                                   | Connecteur : `stdio` (commande et arguments), `http` ou `sse` (URL https, ou http vers 127.0.0.1 / localhost). Plugin : chemin local. Les secrets restent sur l'ordinateur de l'utilisateur (#117/#118)                                                                                                                                                                                                                                                                                                                               |
 | Accès hérité / explicite                  | `ToolAccess` (`inherit` \| `explicit(toolIds)`), `INHERIT_TOOL_ACCESS`, `Office.toolAccess`, `Agent.toolAccess`         | Organisation                                   | Ce qu'un bureau ou un agent prend du niveau supérieur : `inherit` = tous ses outils (y compris ceux ajoutés plus tard), `explicit` = une sélection fermée d'identifiants. La sélection d'un niveau est incluse dans celle du niveau supérieur ; retirer un outil le retire des niveaux inférieurs                                                                                                                                                                                                                                     |
@@ -2800,6 +2803,44 @@ La pièce d'honneur de l'étage (contexte Scène 3D, `features/office-scene`).
   pilule du bureau ciblé ; aucune action Renommer / Ambiance / Fermer / Embaucher.
 - **Limites** : les pièces voisines du CEO sont élargies dans sa rangée / colonne ; le compteur se rafraîchit
   chaque minute.
+
+### Avatars d'agents animés dans la scène (#8)
+
+Contexte Scène 3D (`features/office-scene`) ; l'activité vient de `agent-sessions` (#56) via la composition.
+
+- **Pas de glTF** : les personnages restent des primitives (`agentAvatarParts`), animées de façon procédurale
+  comme le CEO (#89). Un avatar = 4 maillages fusionnés (corps, tête, 2 bras, couleurs par sommet) et 3
+  accessoires de pose (dossier, terminal, bulles de pensée) ; matériaux et géométries d'accessoires partagés.
+  Plus aucun personnage n'est instancié : `buildScenePrimitives` n'en produit plus (agents et CEO sont dessinés
+  par `AgentAvatarLayer` / `CeoStageLayer`). Ils ne projettent plus d'ombre (carte d'ombres statique).
+- **Activité -> pose** (`agent-pose.ts`, pur) : `editing` = frappe au clavier (`typing`), `running_command` =
+  `terminal` (frappe plus vive + fenêtre de terminal), `reading` = dossier tenu à deux mains, `thinking` = main au
+  menton + bulles de pensée, `waiting_permission` = main levée qui s'agite, `done` = bras levés, `error` = tête
+  dans la main, `idle` / sans tâche = repos. Huit activités, huit poses distinctes.
+- **Machine de pose** : `advancePose` fusionne en 0,3 s de la pose affichée vers la nouvelle (pas de saut, même
+  si l'activité change en pleine fusion). Seules frappe, terminal et main levée sont animées ; les autres poses
+  sont figées. Avec `frameloop="demand"`, un avatar ne demande une image (cadence `AVATAR_FRAME_MS`, 15 Hz,
+  un seul minuteur pour tous) que pendant une fusion ou une pose animée ; « moins de mouvement » : poses figées,
+  aucune image.
+- **Bulle d'action** (`agent-bubble.ts`) : picto + phrase (« Édite src/app.ts », « Lit README.md », « Lance une
+  commande », « Réfléchit… », « Attend votre accord »). Le détail du bridge n'est repris que pour lecture et
+  édition, épuré (contrôle, espaces) et coupé au milieu à 30 caractères ; jamais la commande d'un terminal ni un
+  texte libre. Texte dessiné sur un canvas, jamais du HTML. **Une seule bulle par agent** : demande d'accord >
+  écran partagé (#121) > activité ; pas de bulle au repos ni pour le CEO (sa bulle est celle de #89).
+- **Visibilité** (`bubbleMode`) : picto seul en vue d'ensemble (vingt agents au travail ne couvrent pas
+  l'étage), texte complet dans la pièce ciblée ou quand deux bulles tiennent dans la largeur projetée d'une
+  cellule ; sous 90 px de cellule (petit écran) seuls restent les pictos d'accord et d'erreur.
+- **Apparence** : tenue = `appearance.color` de l'agent ; cheveux, teint et accessoire (aucun, lunettes,
+  casquette, casque audio) dérivés de l'identifiant par hachage salé : stables et indépendants.
+- **Sélection** : un clic sur l'avatar (`characterHitVolume`) ou sa bulle appelle `onSelectAgent` ; ces zones
+  portent `clickPriority` et priment sur la pièce (comme #121). Le CEO est aussi cliquable (cohérence : son
+  panneau est celui d'un agent). Un anneau au sol marque l'agent dont le panneau d'équipe est ouvert.
+- **Composition** (`src/app/to-scene-activities.ts`) : réduit `LiveBoard` à `{ activity, detail }` et garde la
+  même identité tant que rien d'affiché ne change (un message de l'agent ne redessine pas la scène).
+- **« Walking » non fait** : les agents sont toujours assis à leur poste, la scène n'a ni chemin ni circulation ;
+  une marche n'aurait aucun sens dans ce modèle.
+- **Limites** : ~4 appels de dessin par agent (80 pour 20) ; le panneau ouvert depuis la liste d'équipe (et non
+  la scène) ne met pas l'agent en évidence.
 
 ### Sécurité de l'API (#123)
 

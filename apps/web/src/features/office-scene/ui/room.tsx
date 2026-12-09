@@ -5,7 +5,8 @@ import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { CELL_WIDTH } from "../domain/building-grid";
 import { hasPriorityTarget, isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
-import { SCREEN_SHARE_LABEL, type ScreenShareMarker } from "../domain/screen-share";
+import type { AgentBubble } from "../domain/agent-bubble";
+import type { HitVolume } from "../domain/characters";
 import {
   ACTION_LABEL_SCALE,
   actionLabelMode,
@@ -13,7 +14,7 @@ import {
   roomLabelDisplay,
   roomLabelElevation,
 } from "../domain/room-label";
-import { RoomLabel } from "./room-label";
+import { RoomLabel, type LabelStyle } from "./room-label";
 
 /** Texte du bouton posé sur un emplacement libre. */
 export const NEW_ROOM_LABEL = "+ Nouvelle pièce ici";
@@ -174,33 +175,60 @@ export function FreeCellView({
   );
 }
 
-/** Zone cliquable de l'indicateur (volume invisible autour de la bulle). */
-const SCREEN_SHARE_HIT = 0.8;
+/** Zone cliquable d'une bulle (volume invisible autour d'elle). */
+const BUBBLE_HIT = 0.8;
 
 /**
- * Indicateur d'écran partagé : une bulle « 🖥 Partage son écran » juste au-dessus de la tête d'un
- * agent qui pilote un navigateur ; un clic ouvre le panneau de l'agent sur la vue en direct. Elle est
- * à l'intérieur du volume cliquable de la pièce : `clickPriority` fait céder la pièce.
+ * Bulle au-dessus de la tête d'un agent : l'indicateur d'écran partagé (#121) ou l'action courante
+ * (#8), en texte complet ou réduite à son picto. Un clic sélectionne l'agent (ouvre son panneau). Elle
+ * est à l'intérieur du volume cliquable de la pièce : `clickPriority` fait céder la pièce.
  */
-export function ScreenShareMarkerView({
-  marker,
+export function AgentBubbleView({
+  bubble,
+  mode,
   onSelect,
 }: {
-  marker: ScreenShareMarker;
+  bubble: AgentBubble;
+  mode: "full" | "icon";
   onSelect: () => void;
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const clickable = useClickable(onSelect, () => invalidate());
+  const style: LabelStyle =
+    bubble.kind === "screen-share"
+      ? "action"
+      : mode === "icon"
+        ? `bubble-icon-${bubble.tone}`
+        : `bubble-${bubble.tone}`;
   return (
     <group
-      position={[marker.position.x, 0, marker.position.z]}
+      position={[bubble.position.x, 0, bubble.position.z]}
       userData={{ clickPriority: true }}
       {...clickable}
     >
-      <mesh visible={false} position={[0, marker.elevation, 0]}>
-        <boxGeometry args={[SCREEN_SHARE_HIT, SCREEN_SHARE_HIT, SCREEN_SHARE_HIT]} />
+      <mesh visible={false} position={[0, bubble.elevation, 0]}>
+        <boxGeometry args={[BUBBLE_HIT, BUBBLE_HIT, BUBBLE_HIT]} />
       </mesh>
-      <RoomLabel text={SCREEN_SHARE_LABEL} style="action" position={[0, marker.elevation, 0]} />
+      <RoomLabel
+        text={mode === "icon" && bubble.kind === "activity" ? bubble.icon : bubble.label}
+        style={style}
+        position={[0, bubble.elevation, 0]}
+      />
+    </group>
+  );
+}
+
+/**
+ * Zone cliquable d'un agent assis (#8) : un clic le sélectionne (ouvre son panneau). Elle prime sur la
+ * pièce (`clickPriority`), comme les bulles.
+ */
+export function AgentHitZone({ volume, onSelect }: { volume: HitVolume; onSelect: () => void }) {
+  const clickable = useClickable(onSelect);
+  return (
+    <group userData={{ clickPriority: true }} {...clickable}>
+      <mesh visible={false} position={[volume.center.x, volume.center.y, volume.center.z]}>
+        <boxGeometry args={[volume.size.x, volume.size.y, volume.size.z]} />
+      </mesh>
     </group>
   );
 }
