@@ -1,9 +1,11 @@
-import { MAX_BROWSER_FRAME_DATA_LENGTH } from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
-import { createHarness, startBrowserTask, type SessionHarness } from "../testing/session-harness";
-
-/** Laisse s'achever les démarrages et arrêts de flux (asynchrones, hors de la réponse à la commande). */
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+import {
+  FRAME_LIMITS,
+  createHarness,
+  settle,
+  startBrowserTask,
+  type SessionHarness,
+} from "../testing/session-harness";
 
 const watch = async (h: SessionHarness, watcher: string, agent = "a1") => {
   h.core.watchBrowser.execute(watcher, agent, () => {});
@@ -216,16 +218,16 @@ describe("flux d'images : cadence, taille et retard", () => {
     expect(h.frames.to("c2")).toHaveLength(1);
   });
 
-  it("saute une image plus grosse que MAX_BROWSER_FRAME_DATA_LENGTH", async () => {
+  it("saute une image plus grosse que FRAME_LIMITS.maxDataLength", async () => {
     const h = createHarness();
     const { page } = await activeBrowser(h);
     await watch(h, "c1");
     const before = h.frames.sent.length;
     h.clock.advance(1_000);
-    page.emitFrame({ data: "A".repeat(MAX_BROWSER_FRAME_DATA_LENGTH + 1) });
+    page.emitFrame({ data: "A".repeat(FRAME_LIMITS.maxDataLength + 1) });
     expect(h.frames.sent).toHaveLength(before);
     h.clock.advance(1_000);
-    page.emitFrame({ data: "A".repeat(MAX_BROWSER_FRAME_DATA_LENGTH) });
+    page.emitFrame({ data: "A".repeat(FRAME_LIMITS.maxDataLength) });
     expect(h.frames.sent).toHaveLength(before + 1);
   });
 
@@ -234,7 +236,7 @@ describe("flux d'images : cadence, taille et retard", () => {
     const { page } = await activeBrowser(h);
     await watch(h, "c1");
     h.clock.advance(125);
-    page.emitFrame({ data: "A".repeat(MAX_BROWSER_FRAME_DATA_LENGTH + 1) });
+    page.emitFrame({ data: "A".repeat(FRAME_LIMITS.maxDataLength + 1) });
     const before = h.frames.sent.length;
     page.emitFrame();
     expect(h.frames.sent).toHaveLength(before + 1);

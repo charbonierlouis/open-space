@@ -20,7 +20,7 @@ import { RequestPermission } from "./request-permission";
 import { RunBrowserTool } from "./run-browser-tool";
 import { StopBrowser } from "./stop-browser";
 import { ReleaseBrowserWatcher, UnwatchBrowser, WatchBrowser } from "./watch-browser";
-import { BrowserFrameStream } from "./browser-frame-stream";
+import { BrowserFrameStream, type BrowserFrameLimits } from "./browser-frame-stream";
 import type { BrowserFrameChannel } from "./ports/browser-frame-channel";
 import { ResumeBrowser, TakeOverBrowser } from "./take-over-browser";
 import { RespondToPermission } from "./respond-to-permission";
@@ -40,7 +40,13 @@ export interface SessionCoreDeps {
   publisher: DomainEventPublisher;
   logger: Logger;
   /** Navigateur piloté (#120) : pilote du navigateur et connexions qui le regardent. */
-  browser: { driver: BrowserDriver; audience: BrowserAudience; frames: BrowserFrameChannel };
+  browser: {
+    driver: BrowserDriver;
+    audience: BrowserAudience;
+    frames: BrowserFrameChannel;
+    /** Bornes des images (protocole) : cadence par connexion et taille maximale des données. */
+    frameLimits: BrowserFrameLimits;
+  };
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
   /** Nombre maximal de sessions simultanées. */
@@ -80,6 +86,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     frames: new BrowserFrameStream({
       audience: deps.browser.audience,
       channel: deps.browser.frames,
+      limits: deps.browser.frameLimits,
       clock,
       logger: deps.logger,
     }),

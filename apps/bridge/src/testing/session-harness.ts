@@ -1,4 +1,9 @@
-import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
+import {
+  FINISH_RETENTION_MS,
+  MAX_BROWSER_FRAME_DATA_LENGTH,
+  MAX_BROWSER_FRAMES_PER_SECOND,
+  MAX_REPLAYED_FINISHES,
+} from "@open-space/shared/contracts";
 import { createSessionCore, type SessionCore } from "../application/session-core";
 import type { BrowserDriver } from "../application/ports/browser-driver";
 import type { AssignTaskCommand } from "../application/assign-task";
@@ -15,6 +20,17 @@ import { InMemoryWorkspaceFileSystem } from "./in-memory-workspace-file-system";
 import { ManualScheduler } from "./manual-scheduler";
 import { RecordingEventPublisher } from "./recording-event-publisher";
 import { createToolHarness, type ToolHarness } from "./tool-harness";
+
+/** Bornes des images du navigateur, telles que la composition les fournit au cœur. */
+export const FRAME_LIMITS = {
+  maxPerSecond: MAX_BROWSER_FRAMES_PER_SECOND,
+  maxDataLength: MAX_BROWSER_FRAME_DATA_LENGTH,
+} as const;
+
+/** Laisse s'achever les tâches asynchrones en attente (démarrage et arrêt des flux d'images). */
+export async function settle(): Promise<void> {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
+}
 
 /** Cœur des sessions câblé sur des doubles en mémoire de tous les ports. */
 export interface SessionHarness<D extends BrowserDriver = FakeBrowserDriver> {
@@ -49,7 +65,7 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
   const logger = new FakeLogger();
   const core = createSessionCore({
     tools: tools.core,
-    browser: { driver, audience, frames },
+    browser: { driver, audience, frames, frameLimits: FRAME_LIMITS },
     logger,
     launcher,
     fs,

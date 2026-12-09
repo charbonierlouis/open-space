@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createHarness, startBrowserTask, type SessionHarness } from "../testing/session-harness";
+import {
+  createHarness,
+  settle,
+  startBrowserTask,
+  type SessionHarness,
+} from "../testing/session-harness";
 
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const states = (h: SessionHarness) => h.publisher.ofKind("BrowserStateChanged").map((e) => e.state);
 
 async function activeBrowser(h: SessionHarness) {

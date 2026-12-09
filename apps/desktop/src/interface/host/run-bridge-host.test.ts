@@ -50,7 +50,15 @@ function setup(
     startOptions = options;
     if (start?.hold) await new Promise<void>((resolve) => (release = resolve));
     if (start?.failure) throw start.failure;
-    const server = { host: "127.0.0.1", port: 4317, token: "t", broadcast: () => {}, close };
+    const server = {
+      host: "127.0.0.1",
+      port: 4317,
+      token: "t",
+      broadcast: () => {},
+      sendTo: () => {},
+      isCongested: () => false,
+      close,
+    };
     const config = { host: "127.0.0.1" } as never;
     options.onListening?.(server, config);
     options.pairingDisplay?.show({ code: "ABC123", expiresAt: 42 });

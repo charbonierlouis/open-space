@@ -21,7 +21,12 @@ import { RotatePairingCode } from "./application/rotate-pairing-code";
 import type { PairingCodeDisplay } from "./application/ports/pairing-code-display";
 import { PairingDesk } from "./domain/connection/pairing-desk";
 import { ConsolePairingCodeDisplay } from "./interface/cli/console-pairing-code-display";
-import { FINISH_RETENTION_MS, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
+import {
+  FINISH_RETENTION_MS,
+  MAX_BROWSER_FRAME_DATA_LENGTH,
+  MAX_BROWSER_FRAMES_PER_SECOND,
+  MAX_REPLAYED_FINISHES,
+} from "@open-space/shared/contracts";
 import type { BrowserDriver } from "./application/ports/browser-driver";
 import type { BrowserInstaller } from "./application/ports/browser-installer";
 import type { BrowserLocator } from "./application/ports/browser-locator";
@@ -238,6 +243,10 @@ export async function composeBridge(
     browser: {
       driver: browserAdapters.driver,
       audience,
+      frameLimits: {
+        maxPerSecond: MAX_BROWSER_FRAMES_PER_SECOND,
+        maxDataLength: MAX_BROWSER_FRAME_DATA_LENGTH,
+      },
       // Images du navigateur : adressées à une connexion précise (le serveur n'existe qu'après le cœur).
       frames: new ServerBrowserFrameChannel({
         sendTo: (connectionId, event) => live.server?.sendTo(connectionId, event),

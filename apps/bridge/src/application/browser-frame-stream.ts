@@ -1,7 +1,3 @@
-import {
-  MAX_BROWSER_FRAME_DATA_LENGTH,
-  MAX_BROWSER_FRAMES_PER_SECOND,
-} from "@open-space/shared/contracts";
 import { errorMessage } from "../domain/errors";
 import { FrameCadence } from "../domain/browser/frame-cadence";
 import { shownUrl, type BrowserRuntime } from "./browser-runtime";
@@ -21,7 +17,14 @@ interface Stream {
   chain: Promise<void>;
 }
 
+/** Bornes du protocole (`MAX_BROWSER_FRAMES_PER_SECOND`, `this.deps.limits.maxDataLength`), fournies par la composition. */
+export interface BrowserFrameLimits {
+  maxPerSecond: number;
+  maxDataLength: number;
+}
+
 export interface BrowserFrameStreamDeps {
+  limits: BrowserFrameLimits;
   audience: BrowserAudience;
   channel: BrowserFrameChannel;
   clock: Clock;
@@ -31,8 +34,8 @@ export interface BrowserFrameStreamDeps {
 /**
  * Flux d'images du navigateur d'un agent vers les connexions qui le regardent. La capture ne tourne
  * que si la page est `active` ET qu'au moins une connexion regarde : elle démarre au premier
- * spectateur et s'arrête au dernier. Chaque connexion reçoit au plus `MAX_BROWSER_FRAMES_PER_SECOND`
- * images par seconde ; une image trop grosse, ou destinée à une connexion en retard, est sautée
+ * spectateur et s'arrête au dernier. Chaque connexion reçoit au plus `limits.maxPerSecond`
+ * images par seconde (`limits`) ; une image trop grosse, ou destinée à une connexion en retard, est sautée
  * (jamais mise en file). Les images ne passent jamais par le publieur d'événements (ni diffusion, ni
  * journal, ni serveur).
  */
@@ -56,7 +59,7 @@ export class BrowserFrameStream {
     if (!stream) {
       stream = {
         page: undefined,
-        cadence: new FrameCadence(MAX_BROWSER_FRAMES_PER_SECOND),
+        cadence: new FrameCadence(this.deps.limits.maxPerSecond),
         seq: 0,
         chain: Promise.resolve(),
       };
@@ -137,7 +140,7 @@ export class BrowserFrameStream {
     watchers: readonly string[],
     image: BrowserFrameImage,
   ): void {
-    if (watchers.length === 0 || image.data.length > MAX_BROWSER_FRAME_DATA_LENGTH) return;
+    if (watchers.length === 0 || image.data.length > this.deps.limits.maxDataLength) return;
     const { channel, clock } = this.deps;
     const { browser } = runtime;
     const now = clock.now();
