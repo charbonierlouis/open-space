@@ -36,6 +36,7 @@ function setup(
     link: LinkResult;
     linkFailure: Error;
     signIn: Array<"subscription" | "api_key" | "external" | "signed_out" | "unknown">;
+    runningAgents: number;
   }>,
 ) {
   const channel = new FakeChannel();
@@ -75,7 +76,8 @@ function setup(
     const answers = start?.signIn ?? ["subscription"];
     let checks = 0;
     const checkClaudeSignIn = vi.fn(async () => answers[Math.min(checks++, answers.length - 1)]!);
-    return { server, config, issueLinkCode, checkClaudeSignIn };
+    const runningAgents = () => start?.runningAgents ?? 0;
+    return { server, config, issueLinkCode, checkClaudeSignIn, runningAgents };
   };
   const intervals: Array<{ ms: number; task: () => void; cancelled: boolean }> = [];
   const every = (ms: number, task: () => void) => {
@@ -175,6 +177,25 @@ describe("runBridgeHost", () => {
     await flush();
     expect(channel.sent.at(-1)).toEqual({ type: "failed", message: "fermeture impossible" });
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  describe("agents au travail (#81)", () => {
+    it("répond à query-running-agents par le nombre d'agents au travail, avec le même requestId", async () => {
+      const { channel, done } = setup({ runningAgents: 2 });
+      await done;
+      channel.receive({ type: "query-running-agents", requestId: 4 });
+      await flush();
+      expect(channel.sent.at(-1)).toEqual({ type: "running-agents", requestId: 4, count: 2 });
+    });
+
+    it("avant la fin du démarrage, aucun agent ne travaille encore : 0", async () => {
+      const { channel, done, release } = setup({ hold: true, runningAgents: 3 });
+      channel.receive({ type: "query-running-agents", requestId: 1 });
+      await flush();
+      expect(channel.sent).toEqual([{ type: "running-agents", requestId: 1, count: 0 }]);
+      release();
+      await done;
+    });
   });
 
   describe("code de lien (#80)", () => {

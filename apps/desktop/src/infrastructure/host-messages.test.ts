@@ -312,3 +312,31 @@ describe("parseShellToHostMessage : mise à jour (#155)", () => {
     expect(parseShellToHostMessage(message)).toBeNull();
   });
 });
+
+describe("agents au travail (#81)", () => {
+  it("accepte la question de la coque et la réponse de l'hôte", () => {
+    expect(parseShellToHostMessage({ type: "query-running-agents", requestId: 3 })).toEqual({
+      type: "query-running-agents",
+      requestId: 3,
+    });
+    expect(parseHostMessage({ type: "running-agents", requestId: 3, count: 2 })).toEqual({
+      type: "running-agents",
+      requestId: 3,
+      count: 2,
+    });
+  });
+
+  it.each([
+    ["un nombre négatif", { type: "running-agents", requestId: 1, count: -1 }],
+    ["un nombre fractionnaire", { type: "running-agents", requestId: 1, count: 1.5 }],
+    ["sans requestId", { type: "running-agents", count: 0 }],
+    ["un champ en trop", { type: "running-agents", requestId: 1, count: 0, agents: [] }],
+  ])("refuse une réponse avec %s", (_name, message) => {
+    expect(parseHostMessage(message)).toBeNull();
+  });
+
+  it("refuse une question sans requestId valide", () => {
+    expect(parseShellToHostMessage({ type: "query-running-agents" })).toBeNull();
+    expect(parseShellToHostMessage({ type: "query-running-agents", requestId: -1 })).toBeNull();
+  });
+});

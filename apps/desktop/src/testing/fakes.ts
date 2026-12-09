@@ -59,6 +59,11 @@ export class FakeBridgeProcess implements BridgeProcess {
   requestLinkCode(requestId: number): void {
     this.linkCodeRequests.push(requestId);
   }
+  /** `requestId` des questions « agents au travail » reçues (#81). */
+  readonly runningAgentsRequests: number[] = [];
+  requestRunningAgents(requestId: number): void {
+    this.runningAgentsRequests.push(requestId);
+  }
   /** Réponses d'accord local renvoyées à l'hôte. */
   readonly consentAnswers: Array<{ requestId: number; decision: ConsentAnswer }> = [];
   answerConsent(requestId: number, decision: ConsentAnswer): void {

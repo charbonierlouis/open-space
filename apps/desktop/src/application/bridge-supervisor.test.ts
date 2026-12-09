@@ -478,3 +478,49 @@ describe("BridgeSupervisor : mise à jour de l'application (#155)", () => {
     expect(bridge.updatePrepared).toEqual([{ requestId: 5, result: { kind: "failed" } }]);
   });
 });
+
+describe("BridgeSupervisor : agents au travail (#81)", () => {
+  it("aucun hôte ne tourne : aucun agent ne travaille, sans rien demander", async () => {
+    const { bridge, supervisor } = setup();
+    expect(await supervisor.runningAgents()).toBe(0);
+    expect(bridge.runningAgentsRequests).toEqual([]);
+  });
+
+  it("demande le nombre à l'hôte et rend sa réponse, appariée par requestId", async () => {
+    const { bridge, scheduler, supervisor } = setup();
+    supervisor.start();
+    const first = supervisor.runningAgents();
+    const second = supervisor.runningAgents();
+    const [a, b] = bridge.runningAgentsRequests;
+    bridge.emit({ type: "running-agents", requestId: 999, count: 7 });
+    bridge.emit({ type: "running-agents", requestId: b!, count: 1 });
+    bridge.emit({ type: "running-agents", requestId: a!, count: 2 });
+    expect(await first).toBe(2);
+    expect(await second).toBe(1);
+    expect(scheduler.pendingDelays).toEqual([]);
+  });
+
+  it("inconnu (null) après 2 s sans réponse", async () => {
+    const { bridge, scheduler, supervisor } = setup();
+    supervisor.start();
+    const pending = supervisor.runningAgents();
+    expect(scheduler.pendingDelays).toEqual([2_000]);
+    scheduler.fireAll();
+    expect(await pending).toBeNull();
+    expect(() =>
+      bridge.emit({
+        type: "running-agents",
+        requestId: bridge.runningAgentsRequests[0]!,
+        count: 0,
+      }),
+    ).not.toThrow();
+  });
+
+  it("le processus s'arrête avant de répondre : plus aucun agent ne travaille", async () => {
+    const { bridge, supervisor } = setup();
+    supervisor.start();
+    const pending = supervisor.runningAgents();
+    bridge.exit(1);
+    expect(await pending).toBe(0);
+  });
+});
