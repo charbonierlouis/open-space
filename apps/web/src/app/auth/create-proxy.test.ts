@@ -52,7 +52,7 @@ describe("proxy avec Clerk", () => {
 
   it("sans session : redirige les pages vers la connexion, mais initialise Clerk pour /api/*", async () => {
     const proxy = createProxy({ env, withClerk: fakeClerk(null) });
-    const page = await proxy(at("/"), event);
+    const page = await proxy(at("/offices/x"), event);
     expect(page.status).toBe(307);
     expect(new URL(page.headers.get("location")!).pathname).toBe("/connexion");
     const api = await proxy(at("/api/company"), event);

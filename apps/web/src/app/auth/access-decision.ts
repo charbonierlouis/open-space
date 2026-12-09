@@ -8,11 +8,21 @@ export const SIGN_UP_PATH = "/inscription";
  * redirection serveur ne doit toucher cette route.
  */
 export const LINK_PATH = "/relier";
+/**
+ * Landing page (#77) : publique dans tous les modes (elle ne lit aucune donnée). Pour un visiteur
+ * sans session, `/` y est réécrite (URL inchangée) ; l'application reste sur `/`.
+ */
+export const WELCOME_PATH = "/bienvenue";
+/** Où arrive un nouvel inscrit : l'écran de téléchargement de l'application de bureau (#82). */
+export const AFTER_SIGN_UP_PATH = LINK_PATH;
 
 export type AccessDecision =
-  { readonly kind: "allow" } | { readonly kind: "redirect"; readonly to: string };
+  | { readonly kind: "allow" }
+  | { readonly kind: "redirect"; readonly to: string }
+  | { readonly kind: "rewrite"; readonly to: string };
 
 const ALLOW: AccessDecision = { kind: "allow" };
+const rewriteTo = (to: string): AccessDecision => ({ kind: "rewrite", to });
 const redirectTo = (to: string): AccessDecision => ({ kind: "redirect", to });
 
 const isUnder = (pathname: string, base: string) =>
@@ -29,7 +39,13 @@ export function decideAccess(input: {
   signedIn: boolean;
 }): AccessDecision {
   const { mode, pathname, signedIn } = input;
-  if (isUnder(pathname, "/api") || isUnder(pathname, LINK_PATH)) return ALLOW;
+  if (
+    isUnder(pathname, "/api") ||
+    isUnder(pathname, LINK_PATH) ||
+    isUnder(pathname, WELCOME_PATH)
+  ) {
+    return ALLOW;
+  }
   const signInPage = isUnder(pathname, SIGN_IN_PATH);
   const signUpPage = isUnder(pathname, SIGN_UP_PATH);
   switch (mode) {
@@ -40,6 +56,8 @@ export function decideAccess(input: {
       // Aucune donnée : toute page mène à « Configurez Clerk » (servie par la page de connexion).
       return signInPage ? ALLOW : redirectTo(SIGN_IN_PATH);
     case "clerk":
-      return signedIn || signInPage || signUpPage ? ALLOW : redirectTo(SIGN_IN_PATH);
+      if (signedIn || signInPage || signUpPage) return ALLOW;
+      // Visiteur à la racine : la landing page, à la même adresse ; ailleurs, la connexion.
+      return pathname === "/" ? rewriteTo(WELCOME_PATH) : redirectTo(SIGN_IN_PATH);
   }
 }
