@@ -98,7 +98,6 @@ describe("limite d'utilisation (#15)", () => {
     attemptId: ID,
     reason: "usage_limit",
     message: "limite atteinte",
-    usage: null,
   };
 
   it("accepte task.failed usage_limit et le traduit en événement du domaine", () => {
