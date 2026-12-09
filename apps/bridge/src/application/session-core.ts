@@ -28,6 +28,8 @@ import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
 import type { SessionToolsPort } from "./tool-core";
 import { Shutdown } from "./shutdown";
+import type { ClaudeUsageSource } from "./ports/claude-usage-source";
+import { TrackClaudeUsage } from "./track-claude-usage";
 
 export interface SessionCoreDeps {
   launcher: AgentSessionLauncher;
@@ -51,6 +53,8 @@ export interface SessionCoreDeps {
   workspaceRoot: string;
   /** Nombre maximal de sessions simultanées. */
   maxConcurrentAgents: number;
+  /** Lecture de l'utilisation de Claude hors tâche (#15) ; absente, seules les sessions l'alimentent. */
+  usageSource?: ClaudeUsageSource;
   /** Bornes du journal des fins rejouées à une connexion tardive (nombre, durée en ms). */
   finishedLog: { maxEntries: number; retentionMs: number };
 }
@@ -63,6 +67,8 @@ export interface SessionCore {
   replayPendingPermissions: ReplayPendingPermissions;
   snapshotSessions: SnapshotSessions;
   shutdown: Shutdown;
+  /** Utilisation de l'abonnement Claude (#15) : état, diffusion, remise à zéro. */
+  usage: TrackClaudeUsage;
   stopBrowser: StopBrowser;
   watchBrowser: WatchBrowser;
   unwatchBrowser: UnwatchBrowser;
@@ -106,7 +112,14 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     publisher,
     clock,
   });
-  const handleMessage = new HandleSessionMessage(publisher, desk, finish, fs);
+  const usage = new TrackClaudeUsage({
+    publisher,
+    clock,
+    scheduler,
+    logger: deps.logger,
+    ...(deps.usageSource ? { source: deps.usageSource } : {}),
+  });
+  const handleMessage = new HandleSessionMessage(publisher, desk, finish, fs, usage);
   const interruptAgent = new InterruptAgent(pool, runs, finish, publisher);
   return {
     assignTask: new AssignTask({
@@ -127,6 +140,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     replayPendingPermissions: new ReplayPendingPermissions(desk),
     snapshotSessions: new SnapshotSessions(pool, finishedLog),
     shutdown: new Shutdown(pool, runs, interruptAgent, scheduler),
+    usage,
     stopBrowser: new StopBrowser(browserSessions),
     watchBrowser: new WatchBrowser(browserSessions, deps.browser.audience),
     unwatchBrowser: new UnwatchBrowser(deps.browser.audience, browserSessions),

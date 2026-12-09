@@ -1,4 +1,5 @@
 import type { TaskFailureReason, TaskUsage } from "@open-space/shared/domain";
+import type { LimitReading } from "../usage/claude-usage";
 
 /** Ce que dit l'agent. */
 export interface AgentText {
@@ -41,5 +42,15 @@ export interface SessionFailed {
   usage?: TaskUsage;
 }
 
+/**
+ * Limites d'utilisation de Claude observées par le moteur (#15) : ne change rien à la tâche, alimente
+ * l'état de l'utilisation. Une coupure par la limite finit ensuite par `failed` / `usage_limit`.
+ */
+export interface RateLimitObserved {
+  kind: "rate_limit";
+  readings: LimitReading[];
+}
+
 /** Message d'une session d'agent, exprimé en termes du domaine (jamais en `SDKMessage`). */
-export type SessionMessage = AgentText | ToolUse | ToolResults | SessionCompleted | SessionFailed;
+export type SessionMessage =
+  AgentText | ToolUse | ToolResults | SessionCompleted | SessionFailed | RateLimitObserved;

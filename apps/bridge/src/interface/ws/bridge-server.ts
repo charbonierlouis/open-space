@@ -27,6 +27,7 @@ import { refusalAdvice } from "../cli/refusal-advice";
 import { toBridgeEvent } from "./event-mapper";
 import type { CommandDispatcher } from "./command-dispatcher";
 import { parseAppCommand } from "./command-parser";
+import { adaptForProtocol } from "./protocol-compat";
 
 /** Délai laissé au client pour accuser une fermeture initiée par le bridge, avant coupure sèche. */
 export const REFUSAL_GRACE_MS = 1_000;
@@ -116,6 +117,8 @@ export function createBridgeServer(
   const authenticated = new Set<WebSocket>();
   // Connexions authentifiées par identifiant (envois ciblés : images du navigateur).
   const byId = new Map<string, WebSocket>();
+  // Version du protocole négociée par connexion authentifiée : adapte chaque événement envoyé (#15).
+  const versions = new Map<WebSocket, number>();
   // Connexions admises mais pas encore authentifiées (limitées par `admitConnection`).
   const pending = new Set<WebSocket>();
   let connectionCount = 0;
@@ -133,6 +136,12 @@ export function createBridgeServer(
 
   const send = (ws: WebSocket, event: BridgeEvent): void => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
+  };
+
+  /** Événement du domaine du bridge, adapté à la version négociée de CETTE connexion (rien si inconnu d'elle). */
+  const sendAdapted = (ws: WebSocket, event: BridgeEvent): void => {
+    const adapted = adaptForProtocol(event, versions.get(ws) ?? PROTOCOL_VERSION);
+    if (adapted) send(ws, adapted);
   };
 
   /**
@@ -291,6 +300,7 @@ export function createBridgeServer(
               negotiated = protocolVersion;
               pending.delete(ws);
               authenticated.add(ws);
+              versions.set(ws, protocolVersion);
               byId.set(connectionId, ws);
               deps.linkedConnectionsChanged?.(authenticated.size);
               send(ws, {
@@ -303,7 +313,7 @@ export function createBridgeServer(
             // Le token n'est livré qu'à la connexion appairée par code (jamais diffusé ni journalisé).
             deliverToken: (paired) => send(ws, { type: "bridge.paired", token: paired }),
             // Un onglet rechargé ou rouvert retrouve les demandes en cours (cette connexion seulement).
-            publish: (event) => send(ws, toBridgeEvent(event)),
+            publish: (event) => sendAdapted(ws, toBridgeEvent(event)),
           },
         );
         if (decision.kind === "rejected") {
@@ -333,6 +343,7 @@ export function createBridgeServer(
       clearTimeout(handshakeTimer);
       cancelMaintenanceTimeout();
       if (heartbeat) clearInterval(heartbeat);
+      versions.delete(ws);
       if (authenticated.delete(ws)) deps.linkedConnectionsChanged?.(authenticated.size);
       pending.delete(ws);
     });
@@ -348,7 +359,7 @@ export function createBridgeServer(
         port: (wss.address() as AddressInfo).port,
         token,
         broadcast(event) {
-          for (const ws of authenticated) send(ws, event);
+          for (const ws of authenticated) sendAdapted(ws, event);
         },
         sendTo(connectionId, event) {
           const ws = byId.get(connectionId);

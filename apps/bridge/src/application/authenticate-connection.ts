@@ -10,6 +10,7 @@ import type { PairingSecrets } from "./ports/pairing-secrets";
 import type { SnapshotSessions } from "./snapshot-sessions";
 import type { ReplayPendingPermissions } from "./replay-pending-permissions";
 import type { RotatePairingCode } from "./rotate-pairing-code";
+import type { TrackClaudeUsage } from "./track-claude-usage";
 
 /** Premier message d'une connexion non authentifiée, tel que l'interface le comprend. */
 export type AuthenticationAttempt =
@@ -38,7 +39,7 @@ export interface PairingGate {
 
 /**
  * Authentifie une connexion (poignée de main, règle du domaine) : refus typé, ou acceptation puis,
- * pour cette connexion seulement, instantané des sessions et réémission des demandes de permission
+ * pour cette connexion seulement, instantané des sessions, utilisation de Claude et réémission des demandes de permission
  * en attente (un onglet rechargé retrouve l'état et les demandes). Rien n'est émis avant l'acceptation.
  */
 export class AuthenticateConnection {
@@ -47,6 +48,8 @@ export class AuthenticateConnection {
     private readonly snapshot: SnapshotSessions,
     private readonly replay: ReplayPendingPermissions,
     private readonly pairing: PairingGate,
+    /** Utilisation de Claude (#15) : rejouée à la connexion, juste après l'instantané. */
+    private readonly usage: Pick<TrackClaudeUsage, "replayTo">,
   ) {}
 
   /** Renvoie la décision : acceptée (déjà appliquée à la connexion) ou refus à appliquer. */
@@ -63,9 +66,10 @@ export class AuthenticateConnection {
     if (redeemed.verdict) this.pairing.rotation.afterAttempt(redeemed.verdict);
     if (decision.kind !== "accepted") return decision;
     connection.accept(decision.protocolVersion);
-    // Ordre du protocole : bridge.hello, bridge.paired (app.pair), bridge.snapshot, permissions en attente.
+    // Ordre du protocole : bridge.hello, bridge.paired (app.pair), bridge.snapshot, claude.usage, permissions en attente.
     if (attempt.kind === "pair") connection.deliverToken(expectedToken);
     this.snapshot.execute(connection);
+    this.usage.replayTo(connection);
     this.replay.execute(connection);
     return decision;
   }

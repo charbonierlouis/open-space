@@ -12,6 +12,7 @@ import {
   FakeProgramResolver,
   FakeToolApprovalRegistry,
 } from "../../../testing/fake-tool-ports";
+import { FakeClaudeUsageSource } from "../../../testing/fake-claude-usage-source";
 import { FakeFileRevealer } from "../../../testing/fake-deliverable-ports";
 import type { BridgeServer } from "../bridge-server";
 
@@ -27,6 +28,8 @@ export function createTestBridgeServer(
   const locator = new FakeBrowserLocator(null);
   return composeBridge(config, {
     ...options,
+    // Jamais une vraie CLI Claude pour lire l'utilisation (#15).
+    usageSource: options.usageSource ?? new FakeClaudeUsageSource(),
     // Jamais le vrai explorateur de fichiers.
     revealer: options.revealer ?? new FakeFileRevealer(),
     // Jamais le vrai navigateur ni un vrai téléchargement.
