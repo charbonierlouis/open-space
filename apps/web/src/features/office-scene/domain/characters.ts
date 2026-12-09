@@ -7,7 +7,7 @@ export const CHAIR_OFFSET_Z = 0.95;
 export const SEAT_TOP_Y = 0.54;
 
 /**
- * Personnage assis : tout ce qu'il faut pour le dessiner et, plus tard (#8), l'animer. `pivot` est
+ * Personnage assis : tout ce qu'il faut pour le dessiner et l'animer (#8). `pivot` est
  * le point fixe (hanches, sur l'assise) autour duquel les pièces sont placées ; `rotationY` est le
  * cap (son avant est -Z local, vers l'écran).
  */
@@ -20,7 +20,7 @@ export interface PlacedCharacter {
   accessory: Accessory;
   pivot: { x: number; y: number; z: number };
   rotationY: number;
-  /** Le CEO (#89) : tenue distinctive, dessiné et animé à part (pas dans les instances). */
+  /** Le CEO (#89) : tenue distinctive, dessiné et animé à part (`CeoStageLayer`) ; les autres agents sont instanciés (`AgentAvatarLayer`, #8). */
   ceo?: true;
 }
 

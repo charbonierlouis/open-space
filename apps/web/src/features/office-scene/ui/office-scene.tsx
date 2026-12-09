@@ -24,11 +24,17 @@ import { computeFraming, framingAreaKey } from "../domain/floor-framing";
 import { zoomBucket, zoomOfBucket } from "../domain/room-label";
 import { IDLE_CEO_STAGE, type CeoStage } from "../domain/ceo-stage";
 import { AgentAvatarLayer } from "./agent-avatar";
-import { agentBubbles, bubbleMode, type AgentLiveState } from "../domain/agent-bubble";
+import {
+  agentBubbles,
+  bubbleMode,
+  groupBubblesByRoom,
+  type AgentBubble,
+  type AgentLiveState,
+} from "../domain/agent-bubble";
 import { CeoStageLayer } from "./ceo-avatar";
 import { PrimitiveInstances } from "./primitive-instances";
 import { prefersReducedMotion } from "./reduced-motion";
-import { AgentBubbleView, FreeCellView, PlacedRoomView } from "./room";
+import { AgentBubbleView, FreeCellView, PlacedRoomView, RoomBadgeView } from "./room";
 import { buildCeoScreenDigits } from "./ceo-office-primitives";
 import { buildScenePrimitives } from "./scene-primitives";
 
@@ -397,6 +403,20 @@ function Floor({
   const ceoAgentId = ceoRoom?.workstations.find((station) => station.occupant?.ceo)?.occupant?.id;
   // Recalculées au changement d'activité ou de disposition seulement (l'état React ne bouge pas par image).
   const bubbles = useMemo(() => agentBubbles(plan, activities), [plan, activities]);
+  // Texte, picto, ou regroupés par pièce quand tout est trop petit : décidé aux seuils de zoom seulement.
+  const { singles, badges } = useMemo(() => {
+    const singles: { bubble: AgentBubble; mode: "full" | "icon" }[] = [];
+    const grouped: AgentBubble[] = [];
+    for (const bubble of bubbles) {
+      const mode = bubbleMode(bubble, {
+        focused: bubble.officeId !== null && bubble.officeId === focusedOfficeId,
+        zoom,
+      });
+      if (mode === "grouped") grouped.push(bubble);
+      else singles.push({ bubble, mode });
+    }
+    return { singles, badges: groupBubblesByRoom(grouped) };
+  }, [bubbles, focusedOfficeId, zoom]);
 
   return (
     <>
@@ -414,20 +434,23 @@ function Floor({
           />
         );
       })}
-      {bubbles.map((bubble) => {
-        const mode = bubbleMode(bubble, {
-          focused: bubble.officeId !== null && bubble.officeId === focusedOfficeId,
-          zoom,
-        });
-        return mode === "hidden" ? null : (
-          <AgentBubbleView
-            key={bubble.agentId}
-            bubble={bubble}
-            mode={mode}
-            onSelect={() => onSelectAgent(bubble.agentId)}
-          />
-        );
-      })}
+      {singles.map(({ bubble, mode }) => (
+        <AgentBubbleView
+          key={bubble.agentId}
+          bubble={bubble}
+          mode={mode}
+          onSelect={() => onSelectAgent(bubble.agentId)}
+        />
+      ))}
+      {badges.map((badge) => (
+        <RoomBadgeView
+          key={badge.officeId ?? "default"}
+          badge={badge}
+          onSelect={() => {
+            if (badge.officeId !== null) onSelectOffice(badge.officeId);
+          }}
+        />
+      ))}
       {plan.freeCells.map((cell) => (
         <FreeCellView
           key={`${cell.slot.x},${cell.slot.y}`}

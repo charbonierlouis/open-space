@@ -76,6 +76,95 @@ function accessoryParts(look: AgentLook): LocalPart[] {
   }
 }
 
+/** Articulation à laquelle une pièce est attachée : fixe (buste, jambes), tête, ou l'un des bras. */
+export type AvatarJoint = "fixed" | "head" | "armLeft" | "armRight";
+/** Accessoire de pose : affiché seulement dans la pose qui le demande. */
+export type AvatarProp = "folder" | "terminal" | "thoughts";
+
+/**
+ * Pièce d'un avatar instancié : sa forme unité, son articulation, l'accessoire de pose dont elle fait
+ * partie et son inclinaison propre (radians autour de X puis de Y, repère du pivot).
+ */
+export interface AvatarPart extends LocalPart {
+  joint: AvatarJoint;
+  prop?: AvatarProp;
+  rotation?: { x: number; y: number };
+}
+
+const rotatedOffset = (
+  group: [number, number, number],
+  rotation: { x: number; y: number },
+  child: [number, number, number],
+): [number, number, number] => {
+  const [x, y, z] = child;
+  // Rx · Ry appliqué à `child` (même ordre qu'un Euler XYZ de Three), puis décalage du groupe.
+  const cy = Math.cos(rotation.y);
+  const sy = Math.sin(rotation.y);
+  const rx = x * cy + z * sy;
+  const rz = -x * sy + z * cy;
+  const cx = Math.cos(rotation.x);
+  const sx = Math.sin(rotation.x);
+  return [group[0] + rx, group[1] + y * cx - rz * sx, group[2] + y * sx + rz * cx];
+};
+
+const TERMINAL_AT: [number, number, number] = [0.68, 0.38, -0.95];
+const TERMINAL_TILT = { x: -0.25, y: -0.2 };
+const TERMINAL_LINES: readonly { y: number; width: number }[] = [
+  { y: 0.06, width: 0.18 },
+  { y: 0, width: 0.14 },
+  { y: -0.06, width: 0.1 },
+];
+
+/** Dossier, terminal et bulles de pensée : posés une fois, montrés ou masqués selon la pose. */
+function propParts(): AvatarPart[] {
+  const thoughts: [number, number, number, number][] = [
+    [0.17, 1.0, -0.02, 0.07],
+    [0.25, 1.1, -0.02, 0.1],
+    [0.35, 1.22, -0.02, 0.14],
+  ];
+  return [
+    {
+      part: "folder",
+      offset: [0, 0.6, -0.5],
+      size: [0.34, 0.03, 0.26],
+      color: "#f2b43a",
+      joint: "fixed",
+      prop: "folder",
+      rotation: { x: -0.5, y: 0 },
+    },
+    {
+      part: "terminal-frame",
+      emissive: true,
+      offset: TERMINAL_AT,
+      size: [0.32, 0.22, 0.02],
+      color: "#0b1220",
+      joint: "fixed",
+      prop: "terminal",
+      rotation: TERMINAL_TILT,
+    },
+    ...TERMINAL_LINES.map(({ y, width }, index): AvatarPart => ({
+      part: "terminal-code",
+      emissive: true,
+      offset: rotatedOffset(TERMINAL_AT, TERMINAL_TILT, [-0.04 + index * 0.02, y, 0.012]),
+      size: [width, 0.02, 0.005],
+      color: "#4ade80",
+      joint: "fixed",
+      prop: "terminal",
+      rotation: TERMINAL_TILT,
+    })),
+    ...thoughts.map(([x, y, z, diameter]): AvatarPart => ({
+      part: "thought",
+      shape: "sphere",
+      emissive: true,
+      offset: [x, y, z],
+      size: [diameter, diameter, diameter],
+      color: "#ffffff",
+      joint: "fixed",
+      prop: "thoughts",
+    })),
+  ];
+}
+
 /** Les pièces qui suivent la tête : crâne, cheveux et accessoire. */
 export const isHeadPart = (part: string): boolean =>
   part === "head" ||
@@ -92,10 +181,31 @@ export function armSideOf(part: string): "left" | "right" | null {
 }
 
 /**
+ * Toutes les pièces d'un avatar instancié : le personnage (`agentAvatarParts`, chaque pièce rattachée à
+ * son articulation) puis les accessoires de pose. Le nombre de pièces ne dépend que de l'apparence :
+ * `layoutAvatars` les regroupe par forme et matériau, donc le nombre d'appels de dessin ne dépend pas du
+ * nombre d'agents.
+ */
+export function avatarPartsOf(look: AgentLook): AvatarPart[] {
+  const body = agentAvatarParts(look).map((part): AvatarPart => {
+    const side = armSideOf(part.part);
+    const joint: AvatarJoint = isHeadPart(part.part)
+      ? "head"
+      : side === "left"
+        ? "armLeft"
+        : side === "right"
+          ? "armRight"
+          : "fixed";
+    return { ...part, joint };
+  });
+  return [...body, ...propParts()];
+}
+
+/**
  * Modèle d'un personnage assis, dans le repère de son **pivot** (les hanches, sur l'assise) : avant =
  * -Z (vers l'écran), y vers le haut. Les pièces mobiles sont nommées : `head`, `hair` et l'accessoire
  * (tête), `arm-left*` et `arm-right*` (manche et main) ; le reste (buste, jambes) est fixe. Dessiné et
- * animé par la scène (`AgentAvatar`), hors des instances partagées.
+ * animé par la scène (`AgentAvatarLayer`), hors des instances partagées.
  */
 export function agentAvatarParts(look: AgentLook): LocalPart[] {
   const { color, hairColor, skinColor } = look;
@@ -147,7 +257,7 @@ export const CEO_NECK = AGENT_NECK;
 export const CEO_SHOULDERS = AGENT_SHOULDERS;
 
 /**
- * Tenue distinctive du CEO (#89), même repère que `characterParts` : costume bleu nuit, chemise
+ * Tenue distinctive du CEO (#89), même repère que `agentAvatarParts` : costume bleu nuit, chemise
  * blanche et cravate dorée. Les pièces mobiles sont nommées : `head` et `hair` (tête), `arm-left*` et
  * `arm-right*` (bras, manche et main) ; le reste est le buste, fixe. Dessiné et animé par la scène, hors des
  * instances partagées.

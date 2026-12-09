@@ -34,7 +34,7 @@ const GEOMETRIES: Record<Shape, () => BufferGeometry> = {
 };
 
 /** Une géométrie par forme, un matériau éclairé et un matériau émissif : partagés par tous les groupes. */
-function useSharedResources() {
+export function useSharedResources() {
   const resources = useMemo(() => {
     const geometries = Object.fromEntries(
       (Object.keys(GEOMETRIES) as Shape[]).map((shape) => [shape, GEOMETRIES[shape]()]),

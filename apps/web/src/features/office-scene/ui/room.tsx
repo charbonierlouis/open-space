@@ -5,7 +5,7 @@ import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { CELL_WIDTH } from "../domain/building-grid";
 import { hasPriorityTarget, isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
-import type { AgentBubble } from "../domain/agent-bubble";
+import type { AgentBubble, RoomBadge } from "../domain/agent-bubble";
 import type { HitVolume } from "../domain/characters";
 import {
   ACTION_LABEL_SCALE,
@@ -229,6 +229,31 @@ export function AgentHitZone({ volume, onSelect }: { volume: HitVolume; onSelect
       <mesh visible={false} position={[volume.center.x, volume.center.y, volume.center.z]}>
         <boxGeometry args={[volume.size.x, volume.size.y, volume.size.z]} />
       </mesh>
+    </group>
+  );
+}
+
+/**
+ * Badge d'une pièce (#8) : quand les bulles de ses agents ne tiennent plus une à une (petit écran, vue
+ * d'ensemble), un seul picto, avec le nombre d'agents. Un clic cible la pièce.
+ */
+export function RoomBadgeView({ badge, onSelect }: { badge: RoomBadge; onSelect: () => void }) {
+  const invalidate = useThree((state) => state.invalidate);
+  const clickable = useClickable(onSelect, () => invalidate());
+  return (
+    <group
+      position={[badge.position.x, 0, badge.position.z]}
+      userData={{ clickPriority: true }}
+      {...clickable}
+    >
+      <mesh visible={false} position={[0, badge.elevation, 0]}>
+        <boxGeometry args={[BUBBLE_HIT, BUBBLE_HIT, BUBBLE_HIT]} />
+      </mesh>
+      <RoomLabel
+        text={badge.label}
+        style={badge.count > 1 ? `bubble-${badge.tone}` : `bubble-icon-${badge.tone}`}
+        position={[0, badge.elevation, 0]}
+      />
     </group>
   );
 }
