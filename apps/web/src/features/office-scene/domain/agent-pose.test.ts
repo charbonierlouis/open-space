@@ -170,6 +170,7 @@ describe("advancePose : transitions en temps réel quand l'activité change", ()
   it("entre les deux, l'angle est intermédiaire (mouvement continu, pas de saut)", () => {
     const machine = createPoseMachine("rest", 0);
     settle(machine, "rest", 5);
+    settle(machine, "done", 5);
     const middle = settle(machine, "done", 5 + BLEND_SECONDS / 2);
     const target = computeAgentPose(createAgentPose(), "done", BLEND_SECONDS / 2);
     expect(middle.armLeftPitch).toBeGreaterThan(0);
@@ -186,7 +187,9 @@ describe("advancePose : transitions en temps réel quand l'activité change", ()
   it("une activité qui change pendant la fusion repart de la pose affichée, sans saut", () => {
     const machine = createPoseMachine("rest", 0);
     settle(machine, "rest", 5);
+    settle(machine, "done", 5);
     const half = settle(machine, "done", 5 + BLEND_SECONDS / 2);
+    expect(half.armLeftPitch).toBeGreaterThan(0);
     const switched = settle(machine, "error", 5 + BLEND_SECONDS / 2);
     expect(switched.armLeftPitch).toBeCloseTo(half.armLeftPitch);
     expect(switched.headPitch).toBeCloseTo(half.headPitch);

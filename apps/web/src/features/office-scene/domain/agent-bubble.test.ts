@@ -192,7 +192,8 @@ describe("agentBubbles : une seule bulle lisible par agent (priorité)", () => {
   });
 
   it("ignore les agents qui ne sont pas dans la scène", () => {
-    expect(agentBubbles(plan, { inconnu: { activity: "editing" } })).toEqual([]);
+    const quiet = computeFloorPlan([room("o1", [{ id: "a1", color: "#111111" }])]);
+    expect(agentBubbles(quiet, { inconnu: { activity: "editing" } })).toEqual([]);
   });
 });
 
