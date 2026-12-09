@@ -3,7 +3,7 @@ import { createSessionCore, type SessionCore } from "../application/session-core
 import type { BrowserDriver } from "../application/ports/browser-driver";
 import type { AssignTaskCommand } from "../application/assign-task";
 import { FakeAgentSessionLauncher, type FakeLaunch } from "./fake-agent-session-launcher";
-import { FakeBrowserAudience, FakeBrowserDriver } from "./fake-browser-ports";
+import { FakeBrowserAudience, FakeBrowserDriver, FakeBrowserFrameChannel } from "./fake-browser-ports";
 import { FakeLogger } from "./fake-logger";
 import { FakeClock } from "./fake-clock";
 import { FakeIdGenerator } from "./fake-id-generator";
@@ -25,6 +25,8 @@ export interface SessionHarness<D extends BrowserDriver = FakeBrowserDriver> {
   /** Navigateur piloté (#120) : pilote et registre des spectateurs en mémoire. */
   driver: D;
   audience: FakeBrowserAudience;
+  /** Images envoyées à chaque connexion qui regarde. */
+  frames: FakeBrowserFrameChannel;
   logger: FakeLogger;
 }
 
@@ -39,10 +41,11 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
   const tools = createToolHarness({ fs, publisher });
   const driver = (options.driver ?? new FakeBrowserDriver()) as D;
   const audience = new FakeBrowserAudience();
+  const frames = new FakeBrowserFrameChannel();
   const logger = new FakeLogger();
   const core = createSessionCore({
     tools: tools.core,
-    browser: { driver, audience },
+    browser: { driver, audience, frames },
     logger,
     launcher,
     fs,
@@ -54,7 +57,7 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
     maxConcurrentAgents: options.maxConcurrentAgents ?? 3,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
-  return { core, launcher, publisher, clock, scheduler, fs, tools, driver, audience, logger };
+  return { core, launcher, publisher, clock, scheduler, fs, tools, driver, audience, frames, logger };
 }
 
 /** Référence de l'outil navigateur, telle que la reçoit `task.assign`. */

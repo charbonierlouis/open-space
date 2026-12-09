@@ -1,9 +1,13 @@
 import type {
   BrowserDriver,
+  BrowserFrameImage,
   BrowserLaunchOptions,
   BrowserPage,
+  BrowserPageState,
   BrowserScreenshot,
 } from "../application/ports/browser-driver";
+import type { BrowserFrameChannel } from "../application/ports/browser-frame-channel";
+import type { BrowserFrame } from "../domain/browser/frame";
 import type { BrowserAudience } from "../application/ports/browser-audience";
 import type {
   BrowserInstaller,
@@ -51,6 +55,15 @@ export class FakePage implements BrowserPage {
   /** Valeurs saisies (pour vérifier qu'elles arrivent à la page, jamais au journal). */
   readonly typed: string[] = [];
   closed = false;
+  /** Le flux d'images est démarré (`startFrames` sans `stopFrames` depuis). */
+  framesRunning = false;
+  /** Image rendue par `captureFrame`. */
+  frameImage: BrowserFrameImage = { data: "SU1BR0U=", width: 1280, height: 800 };
+  /** Si défini, `startFrames` échoue avec cette erreur. */
+  startFramesError: Error | undefined;
+  /** État rendu par `saveState` (cookies, stockage). */
+  storage: unknown = { cookies: [{ name: "sid" }] };
+  private frameListener: ((frame: BrowserFrameImage) => void) | undefined;
   /** Appelée au `focus` d'un élément : permet à la page de changer le champ (type `password`…). */
   onFocus: ((ref: string) => void) | undefined;
   /** Avis de la page à rapporter à l'agent (téléchargement annulé, navigation bloquée…). */
@@ -146,8 +159,39 @@ export class FakePage implements BrowserPage {
     return this.screenshotData;
   }
 
+  startFrames(onFrame: (frame: BrowserFrameImage) => void): Promise<void> {
+    this.calls.push("startFrames");
+    if (this.startFramesError) return Promise.reject(this.startFramesError);
+    this.framesRunning = true;
+    this.frameListener = onFrame;
+    return Promise.resolve();
+  }
+
+  stopFrames(): Promise<void> {
+    this.calls.push("stopFrames");
+    this.framesRunning = false;
+    this.frameListener = undefined;
+    return Promise.resolve();
+  }
+
+  captureFrame(): Promise<BrowserFrameImage> {
+    this.calls.push("captureFrame");
+    return Promise.resolve({ ...this.frameImage });
+  }
+
+  /** La page produit une image (ignorée si le flux n'est pas démarré, comme un vrai navigateur). */
+  emitFrame(image: Partial<BrowserFrameImage> = {}): void {
+    this.frameListener?.({ ...this.frameImage, ...image });
+  }
+
+  saveState(): Promise<BrowserPageState> {
+    this.calls.push("saveState");
+    return Promise.resolve({ url: this.url, storage: this.storage });
+  }
+
   close(): Promise<void> {
     this.closed = true;
+    this.framesRunning = false;
     this.calls.push("close");
     // Fermer le navigateur fait échouer l'action en cours.
     this.rejectGate?.(new Error("navigateur fermé"));
@@ -163,6 +207,8 @@ export class FakeBrowserDriver implements BrowserDriver {
   launchError: Error | undefined;
   /** Prépare la page avant de la rendre (éléments connus…). */
   setup: ((page: FakePage) => void) | undefined;
+  /** Si défini, l'ouverture d'une fenêtre visible échoue (le navigateur sans fenêtre se lance). */
+  visibleLaunchError: Error | undefined;
   /** Si défini, le lancement attend cette promesse. */
   launchGate: Promise<void> | undefined;
 
@@ -170,7 +216,12 @@ export class FakeBrowserDriver implements BrowserDriver {
     this.launches.push(options);
     await this.launchGate;
     if (this.launchError) throw this.launchError;
+    if (options.visible && this.visibleLaunchError) throw this.visibleLaunchError;
     const page = new FakePage();
+    if (options.restore) {
+      page.url = options.restore.url;
+      page.storage = options.restore.storage;
+    }
     this.setup?.(page);
     this.pages.push(page);
     return page;
@@ -193,5 +244,34 @@ export class FakeBrowserAudience implements BrowserAudience {
 
   isWatched(agentId: string): boolean {
     return [...this.lists.values()].some((list) => list.isWatching(agentId));
+  }
+
+  watchers(agentId: string): string[] {
+    return [...this.lists].filter(([, list]) => list.isWatching(agentId)).map(([id]) => id);
+  }
+
+  release(watcherId: string): string[] {
+    const agents = this.lists.get(watcherId)?.agents() ?? [];
+    this.lists.delete(watcherId);
+    return agents;
+  }
+}
+
+/** Canal des images en mémoire : garde ce qui est envoyé à chaque connexion. */
+export class FakeBrowserFrameChannel implements BrowserFrameChannel {
+  readonly sent: Array<{ watcherId: string; frame: BrowserFrame }> = [];
+  /** Connexions en retard (tampon d'envoi plein). */
+  readonly congested = new Set<string>();
+
+  isCongested(watcherId: string): boolean {
+    return this.congested.has(watcherId);
+  }
+
+  send(watcherId: string, frame: BrowserFrame): void {
+    this.sent.push({ watcherId, frame });
+  }
+
+  to(watcherId: string): BrowserFrame[] {
+    return this.sent.filter((s) => s.watcherId === watcherId).map((s) => s.frame);
   }
 }
