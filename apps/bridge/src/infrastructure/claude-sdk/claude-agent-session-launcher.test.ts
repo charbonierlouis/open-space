@@ -85,6 +85,25 @@ const launch = (
 };
 
 describe("ClaudeAgentSessionLauncher — options du SDK", () => {
+  it("transmet le binaire Claude configuré (#81), sinon laisse le SDK le trouver", () => {
+    expect(launch(fakeQuery([])).options).not.toHaveProperty("pathToClaudeCodeExecutable");
+    const q = fakeQuery([]);
+    new ClaudeAgentSessionLauncher(q.queryFn, { claudeExecutable: "/app/claude" }).launch(
+      {
+        spec: spec(),
+        prompt: "go",
+        stepKind: "work",
+        cwd: "/ws/projet",
+        tools: [],
+        unavailableTools: [],
+        browser: false,
+      },
+      callbacks(),
+      new AbortController().signal,
+    );
+    expect(q.calls[0]!.options!.pathToClaudeCodeExecutable).toBe("/app/claude");
+  });
+
   it("appelle query tout de suite avec le prompt et des options sûres", () => {
     const q = fakeQuery([]);
     const { options } = launch(q);

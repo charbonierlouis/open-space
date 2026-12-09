@@ -124,3 +124,69 @@ describe("onAuthenticationExpired", () => {
     await vi.waitFor(() => expect(onAuthenticationExpired).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("binaire Claude et agents en cours (#81)", () => {
+  const assign = JSON.stringify({
+    type: "task.assign",
+    taskId: "t1",
+    attemptId: "att-1",
+    agent: {
+      id: "a1",
+      name: "Ada",
+      systemPrompt: "x",
+      allowedTools: ["Read"],
+      toolApproval: "ask_always",
+      model: "",
+    },
+    workingDirectory: "projet",
+    prompt: "go",
+  });
+
+  /** Faux `query()` qui ne finit jamais (un agent au travail) et garde ses options. */
+  const hanging = () => {
+    const options: unknown[] = [];
+    const queryFn: QueryFn = (params) => {
+      options.push(params.options);
+      // Finit seulement à l'interruption (arrêt du serveur) : la fermeture du test reste rapide.
+      const signal = params.options?.abortController?.signal;
+      async function* gen(): AsyncGenerator<SDKMessage> {
+        await new Promise<never>((_, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("interrompu"))),
+        );
+      }
+      return Object.assign(gen(), { close: () => {} }) as unknown as Query;
+    };
+    return { queryFn, options };
+  };
+
+  it("onRunningAgentsReader donne le nombre d'agents au travail", async () => {
+    const q = hanging();
+    let read: () => number = () => -1;
+    server = await createTestBridgeServer(config(), {
+      queryFn: q.queryFn,
+      onRunningAgentsReader: (reader) => (read = reader),
+    });
+    expect(read()).toBe(0);
+    const c = connect(server.port);
+    await c.opened;
+    c.ws.send(hello);
+    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    c.ws.send(assign);
+    await vi.waitFor(() => expect(read()).toBe(1));
+  });
+
+  it("le binaire Claude de la configuration est transmis au SDK", async () => {
+    const q = hanging();
+    server = await createTestBridgeServer(
+      { ...config(), claudeExecutable: "/app/claude" },
+      { queryFn: q.queryFn },
+    );
+    const c = connect(server.port);
+    await c.opened;
+    c.ws.send(hello);
+    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    c.ws.send(assign);
+    await vi.waitFor(() => expect(q.options).toHaveLength(1));
+    expect(q.options[0]).toMatchObject({ pathToClaudeCodeExecutable: "/app/claude" });
+  });
+});
