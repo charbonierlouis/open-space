@@ -29,8 +29,14 @@ export class ConnectionBrowserAudience implements BrowserAudience {
     return [...this.lists.values()].some((list) => list.isWatching(agentId));
   }
 
-  /** Connexion fermée : elle ne regarde plus rien. */
-  release(watcherId: string): void {
+  watchers(agentId: Id): string[] {
+    return [...this.lists].filter(([, list]) => list.isWatching(agentId)).map(([id]) => id);
+  }
+
+  /** Connexion fermée : elle ne regarde plus rien ; renvoie les agents qu'elle regardait. */
+  release(watcherId: string): Id[] {
+    const agents = this.lists.get(watcherId)?.agents() ?? [];
     this.lists.delete(watcherId);
+    return agents;
   }
 }

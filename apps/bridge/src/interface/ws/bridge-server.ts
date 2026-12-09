@@ -32,6 +32,11 @@ import { parseAppCommand } from "./command-parser";
 export const REFUSAL_GRACE_MS = 1_000;
 /** Tampon d'envoi (octets) au-delà duquel `deliverable.read` attend avant le morceau suivant. */
 export const DRAIN_HIGH_WATER_BYTES = 1024 * 1024;
+/**
+ * Tampon d'envoi (octets) au-delà duquel les images du navigateur sont sautées pour cette connexion
+ * (une image encore en attente d'écoulement suffit : jamais de file d'images).
+ */
+export const FRAME_HIGH_WATER_BYTES = 256 * 1024;
 /** Intervalle de contrôle du tampon d'envoi pendant l'attente. */
 const DRAIN_POLL_MS = 10;
 /** Intervalle minimal entre deux messages de journal « saturé ». */
@@ -46,6 +51,10 @@ export interface BridgeServer {
   token: string;
   /** Diffuse un événement à toutes les sessions authentifiées. */
   broadcast(event: BridgeEvent): void;
+  /** Envoie un événement à UNE connexion authentifiée (images du navigateur) ; sans effet si elle n'existe plus. */
+  sendTo(connectionId: string, event: BridgeEvent): void;
+  /** La connexion n'a pas écoulé ce qu'on lui a envoyé (ou n'est plus authentifiée) : sauter l'image. */
+  isCongested(connectionId: string): boolean;
   close(): Promise<void>;
 }
 
@@ -104,6 +113,8 @@ export function createBridgeServer(
   const token = config.token ?? deps.pairingSecrets.generateToken();
   const allowedOrigins = new Set(config.allowedOrigins);
   const authenticated = new Set<WebSocket>();
+  // Connexions authentifiées par identifiant (envois ciblés : images du navigateur).
+  const byId = new Map<string, WebSocket>();
   // Connexions admises mais pas encore authentifiées (limitées par `admitConnection`).
   const pending = new Set<WebSocket>();
   let connectionCount = 0;
@@ -279,6 +290,7 @@ export function createBridgeServer(
               negotiated = protocolVersion;
               pending.delete(ws);
               authenticated.add(ws);
+              byId.set(connectionId, ws);
               deps.linkedConnectionsChanged?.(authenticated.size);
               send(ws, {
                 type: "bridge.hello",
@@ -315,6 +327,7 @@ export function createBridgeServer(
     });
 
     ws.on("close", () => {
+      byId.delete(connectionId);
       deps.connectionClosed?.(connectionId);
       clearTimeout(handshakeTimer);
       cancelMaintenanceTimeout();
@@ -335,6 +348,19 @@ export function createBridgeServer(
         token,
         broadcast(event) {
           for (const ws of authenticated) send(ws, event);
+        },
+        sendTo(connectionId, event) {
+          const ws = byId.get(connectionId);
+          if (ws && authenticated.has(ws)) send(ws, event);
+        },
+        isCongested(connectionId) {
+          const ws = byId.get(connectionId);
+          return (
+            !ws ||
+            !authenticated.has(ws) ||
+            ws.readyState !== ws.OPEN ||
+            ws.bufferedAmount > FRAME_HIGH_WATER_BYTES
+          );
         },
         close: async () => {
           // Interrompt les sessions d'agents (événements finaux diffusés avant la coupure).

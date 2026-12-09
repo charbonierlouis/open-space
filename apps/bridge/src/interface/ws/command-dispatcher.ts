@@ -17,6 +17,7 @@ import type { LinkTool } from "../../application/link-tool";
 import type { ListProjects } from "../../application/list-projects";
 import type { RespondToPermission } from "../../application/respond-to-permission";
 import type { StopBrowser } from "../../application/stop-browser";
+import type { ResumeBrowser, TakeOverBrowser } from "../../application/take-over-browser";
 import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-browser";
 import { supportsBridgeUpdate } from "../../domain/update/update-policy";
 import type { UpdateBridge } from "../../application/update-bridge";
@@ -39,6 +40,8 @@ export interface CommandDispatcherDeps {
   watchBrowser: Pick<WatchBrowser, "execute">;
   unwatchBrowser: Pick<UnwatchBrowser, "execute">;
   stopBrowser: Pick<StopBrowser, "execute">;
+  takeOverBrowser: Pick<TakeOverBrowser, "execute">;
+  resumeBrowser: Pick<ResumeBrowser, "execute">;
   /** Livrables (#124) : lecture par morceaux et « Voir dans le dossier ». */
   readDeliverable: Pick<ReadDeliverable, "execute">;
   revealDeliverable: Pick<RevealDeliverable, "execute">;
@@ -223,12 +226,41 @@ export class CommandDispatcher {
           });
         return;
       case "takeover":
+        // Asynchrone (ouverture de la fenêtre) : l'état `taken_over` est diffusé par les événements.
+        void this.deps.takeOverBrowser
+          .execute(agentId)
+          .then((outcome) => {
+            if (outcome === "not_active") {
+              reply({
+                type: "error",
+                message: "browser.takeover : le navigateur de cet agent n'est pas actif",
+                agentId,
+              });
+            } else if (outcome === "failed") {
+              reply({
+                type: "error",
+                message: "browser.takeover : la fenêtre n'a pas pu s'ouvrir sur l'ordinateur",
+                agentId,
+              });
+            }
+          })
+          .catch(() => {
+            reply({
+              type: "error",
+              message: "browser.takeover : la fenêtre n'a pas pu s'ouvrir sur l'ordinateur",
+              agentId,
+            });
+          });
+        return;
       case "resume":
-        reply({
-          type: "error",
-          message: `browser.${action} : prise de main bientôt disponible`,
-          agentId,
-        });
+        if (this.deps.resumeBrowser.execute(agentId) === "not_taken_over") {
+          reply({
+            type: "error",
+            message:
+              "browser.resume : l'agent n'a pas cédé la main (pas de prise de main en cours)",
+            agentId,
+          });
+        }
         return;
     }
   }

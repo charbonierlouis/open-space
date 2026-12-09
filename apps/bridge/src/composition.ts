@@ -61,6 +61,7 @@ import { CryptoPairingSecrets } from "./infrastructure/system/crypto-pairing-sec
 import { NodeScheduler } from "./infrastructure/system/node-scheduler";
 import { SystemClock } from "./infrastructure/system/system-clock";
 import { formatEventLog } from "./interface/log/event-log";
+import { ServerBrowserFrameChannel } from "./interface/ws/browser-frame-channel";
 import { ConnectionBrowserAudience } from "./interface/ws/connection-browser-audience";
 import { BridgeEventPublisher } from "./interface/ws/bridge-event-publisher";
 import { createBridgeServer, type BridgeServer } from "./interface/ws/bridge-server";
@@ -234,7 +235,15 @@ export async function composeBridge(
   });
   const core = createSessionCore({
     tools,
-    browser: { driver: browserAdapters.driver, audience },
+    browser: {
+      driver: browserAdapters.driver,
+      audience,
+      // Images du navigateur : adressées à une connexion précise (le serveur n'existe qu'après le cœur).
+      frames: new ServerBrowserFrameChannel({
+        sendTo: (connectionId, event) => live.server?.sendTo(connectionId, event),
+        isCongested: (connectionId) => live.server?.isCongested(connectionId) ?? true,
+      }),
+    },
     logger,
     launcher: new ClaudeAgentSessionLauncher(options.queryFn, {
       ...(options.onAuthenticationExpired
@@ -276,6 +285,8 @@ export async function composeBridge(
       stopBrowser: core.stopBrowser,
       watchBrowser: core.watchBrowser,
       unwatchBrowser: core.unwatchBrowser,
+      takeOverBrowser: core.takeOverBrowser,
+      resumeBrowser: core.resumeBrowser,
       listProjects: new ListProjects(fs, config.workspaceRoot, logger),
       readDeliverable,
       revealDeliverable,
@@ -296,7 +307,8 @@ export async function composeBridge(
       ? { linkedConnectionsChanged: options.onLinkedConnectionsChange }
       : {}),
     connectionClosed: (connectionId) => {
-      audience.release(connectionId);
+      // La connexion ne regarde plus rien ; la capture s'arrête si personne d'autre ne regarde.
+      core.releaseBrowserWatcher.execute(connectionId);
       // Lecture et ouverture de livrable en cours : abandonnées avec la connexion.
       readDeliverable.release(connectionId);
       revealDeliverable.release(connectionId);
