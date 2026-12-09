@@ -4,6 +4,7 @@ import type {
   BridgeEndpoint,
   BridgeTransport,
   Scheduler,
+  VisibilitySource,
   TransportHandle,
   TransportHandlers,
 } from "./ports";
@@ -43,18 +44,39 @@ class FakeScheduler implements Scheduler {
   }
 }
 
+class FakeVisibility implements VisibilitySource {
+  visible = true;
+  private listeners = new Set<() => void>();
+  isVisible(): boolean {
+    return this.visible;
+  }
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  set(visible: boolean): void {
+    this.visible = visible;
+    for (const listener of [...this.listeners]) listener();
+  }
+  get listening(): number {
+    return this.listeners.size;
+  }
+}
+
 const endpoint: BridgeEndpoint = {
   defaultPort: () => 4317,
   urlFor: (port) => `ws://127.0.0.1:${port}`,
 };
 
-function setup() {
+function setup(visible = true) {
   const transport = new FakeTransport();
   const scheduler = new FakeScheduler();
-  const detect = new DetectBridge(transport, scheduler, endpoint);
+  const visibility = new FakeVisibility();
+  visibility.visible = visible;
+  const detect = new DetectBridge(transport, scheduler, endpoint, visibility);
   const found: string[] = [];
   const stop = detect.watch(() => found.push("found"));
-  return { transport, scheduler, found, stop };
+  return { transport, scheduler, found, stop, visibility };
 }
 
 describe("DetectBridge : l'application répond-elle sur cet ordinateur ?", () => {
@@ -105,5 +127,34 @@ describe("DetectBridge : l'application répond-elle sur cet ordinateur ?", () =>
     expect(scheduler.pending()).toBe(0);
     transport.opened[0]?.handlers.onOpen();
     expect(found).toEqual([]);
+  });
+
+  it("ne sonde pas tant que l'onglet est caché, et reprend dès qu'il redevient visible", () => {
+    const { transport, scheduler, visibility } = setup(false);
+    expect(transport.opened).toHaveLength(0);
+    expect(scheduler.pending()).toBe(0);
+    visibility.set(true);
+    expect(transport.opened).toHaveLength(1);
+  });
+
+  it("met la sonde en pause quand l'onglet se cache (connexion fermée, aucun délai en attente)", () => {
+    const { transport, scheduler, visibility } = setup();
+    visibility.set(false);
+    expect(transport.opened[0]?.closed).toBe(true);
+    expect(scheduler.pending()).toBe(0);
+    visibility.set(true);
+    expect(transport.opened).toHaveLength(2);
+  });
+
+  it("ne démarre pas deux sondes si la visibilité est signalée deux fois", () => {
+    const { transport, visibility } = setup();
+    visibility.set(true);
+    expect(transport.opened).toHaveLength(1);
+  });
+
+  it("cesse d'écouter la visibilité à l'arrêt", () => {
+    const { visibility, stop } = setup();
+    stop();
+    expect(visibility.listening).toBe(0);
   });
 });

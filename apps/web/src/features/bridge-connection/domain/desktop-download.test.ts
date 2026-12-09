@@ -3,8 +3,6 @@ import {
   DESKTOP_SYSTEMS,
   detectPlatform,
   downloadOffer,
-  parseDesktopSystem,
-  selectAsset,
   type PlatformSignals,
 } from "./desktop-download";
 
@@ -79,36 +77,5 @@ describe("downloadOffer : téléchargement principal et autres systèmes", () =>
 
   it("ne propose aucun téléchargement sur mobile", () => {
     expect(downloadOffer("mobile")).toEqual({ kind: "mobile" });
-  });
-});
-
-describe("parseDesktopSystem : liste fermée", () => {
-  it("accepte les quatre systèmes", () => {
-    for (const system of DESKTOP_SYSTEMS) expect(parseDesktopSystem(system)).toBe(system);
-  });
-
-  it("refuse tout le reste", () => {
-    for (const value of ["", "MAC-ARM64", "mac", "../etc", "windows ", null, undefined]) {
-      expect(parseDesktopSystem(value)).toBeNull();
-    }
-  });
-});
-
-describe("selectAsset : choix de l'installeur dans une Release", () => {
-  const assets = [
-    { name: "Open-Space-1.2.0-mac-arm64.dmg.blockmap", url: "https://x/arm.blockmap" },
-    { name: "Open-Space-1.2.0-mac-arm64.dmg", url: "https://x/arm.dmg" },
-    { name: "Open-Space-1.2.0-mac-arm64.zip", url: "https://x/arm.zip" },
-    { name: "Open-Space-1.2.0-mac-x64.dmg", url: "https://x/x64.dmg" },
-  ];
-
-  it("renvoie le premier fichier dont le nom correspond au motif", () => {
-    expect(selectAsset(assets, /-mac-arm64\.dmg$/)?.url).toBe("https://x/arm.dmg");
-    expect(selectAsset(assets, /-mac-x64\.dmg$/)?.url).toBe("https://x/x64.dmg");
-  });
-
-  it("renvoie null quand aucun fichier ne correspond", () => {
-    expect(selectAsset(assets, /\.exe$/)).toBeNull();
-    expect(selectAsset([], /\.dmg$/)).toBeNull();
   });
 });
