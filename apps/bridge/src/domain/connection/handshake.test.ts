@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { decideHandshake, negotiateProtocol } from "./handshake";
 import type { PairingCodeVerdict } from "./pairing-desk";
 
+/** Version qu'aucun bridge de ce build ne parle encore : une app qui l'exige le trouve trop ancien. */
+const TOO_NEW = PROTOCOL_VERSION + 1;
+
 const BRIDGE_V12 = { min: 12, max: 12 };
 
 describe("negotiateProtocol : plage négociée", () => {
@@ -32,7 +35,9 @@ describe("negotiateProtocol : plage négociée", () => {
   });
 
   it("hors plage, app trop récente : le bridge est trop ancien", () => {
-    expect(negotiateProtocol({ protocolVersion: 14, maxProtocolVersion: 15 })).toEqual({
+    expect(
+      negotiateProtocol({ protocolVersion: TOO_NEW, maxProtocolVersion: TOO_NEW + 1 }),
+    ).toEqual({
       ok: false,
       outdated: "bridge",
     });
@@ -143,7 +148,9 @@ describe("decideHandshake : ordre des refus", () => {
   });
 
   it("bridge trop ancien, max présent, token valide : session de maintenance", () => {
-    expect(decideHandshake(hello({ protocolVersion: 14, maxProtocolVersion: 15 }))).toEqual({
+    expect(
+      decideHandshake(hello({ protocolVersion: TOO_NEW, maxProtocolVersion: TOO_NEW + 1 })),
+    ).toEqual({
       kind: "mismatch",
       outdated: "bridge",
       maintenance: true,
@@ -153,7 +160,11 @@ describe("decideHandshake : ordre des refus", () => {
   it("bridge trop ancien, max présent, mauvais token : refus ordinaire, rien de plus", () => {
     expect(
       decideHandshake(
-        hello({ protocolVersion: 14, maxProtocolVersion: 15, tokenMatches: () => false }),
+        hello({
+          protocolVersion: TOO_NEW,
+          maxProtocolVersion: TOO_NEW + 1,
+          tokenMatches: () => false,
+        }),
       ),
     ).toEqual({ kind: "mismatch", outdated: "bridge", maintenance: false });
   });
@@ -197,7 +208,7 @@ describe("decideHandshake : app.pair", () => {
 
   it("une plage disjointe : désaccord sans maintenance ni essai consommé, même avec max", () => {
     const calls: string[] = [];
-    expect(pair({ protocolVersion: 14, maxProtocolVersion: 15 }, calls)).toEqual({
+    expect(pair({ protocolVersion: TOO_NEW, maxProtocolVersion: TOO_NEW + 1 }, calls)).toEqual({
       kind: "mismatch",
       outdated: "bridge",
       maintenance: false,

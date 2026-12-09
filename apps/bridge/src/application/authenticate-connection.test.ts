@@ -9,6 +9,9 @@ import { AuthenticateConnection, type ConnectionToAuthenticate } from "./authent
 import type { PairingSecrets } from "./ports/pairing-secrets";
 import type { RotatePairingCode } from "./rotate-pairing-code";
 
+/** Version qu'aucun bridge de ce build ne parle encore : une app qui l'exige le trouve trop ancien. */
+const TOO_NEW = PROTOCOL_VERSION + 1;
+
 /** Secrets de test : les tokens sont égaux ou non, et on compte les comparaisons. */
 class FakeSecrets implements PairingSecrets {
   comparisons = 0;
@@ -99,8 +102,8 @@ describe("AuthenticateConnection", () => {
     const connection = new RecordingConnection();
     const attempt = {
       kind: "hello",
-      protocolVersion: 14,
-      maxProtocolVersion: 15,
+      protocolVersion: TOO_NEW,
+      maxProtocolVersion: TOO_NEW + 1,
       token: "tok",
     } as const;
     expect(authenticate.execute(attempt, "tok", connection)).toEqual({
@@ -115,8 +118,8 @@ describe("AuthenticateConnection", () => {
     const { authenticate } = setup();
     const attempt = {
       kind: "hello",
-      protocolVersion: 14,
-      maxProtocolVersion: 15,
+      protocolVersion: TOO_NEW,
+      maxProtocolVersion: TOO_NEW + 1,
       token: "faux",
     } as const;
     expect(authenticate.execute(attempt, "tok", new RecordingConnection())).toEqual({

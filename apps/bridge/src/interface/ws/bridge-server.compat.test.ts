@@ -16,6 +16,9 @@ import type { ComposeBridgeOptions } from "../../composition";
 import { createTestBridgeServer } from "./testing/test-bridge-server";
 import type { BridgeServer } from "./bridge-server";
 
+/** Version qu'aucun bridge de ce build ne parle encore : une app qui l'exige le trouve trop ancien. */
+const TOO_NEW = PROTOCOL_VERSION + 1;
+
 const ORIGIN = "http://localhost:3000";
 const TOKEN = "test-token";
 
@@ -170,8 +173,8 @@ describe("refus protocol_mismatch enrichi", () => {
     c.ws.send(
       JSON.stringify({
         type: "app.pair",
-        protocolVersion: 14,
-        maxProtocolVersion: 15,
+        protocolVersion: TOO_NEW,
+        maxProtocolVersion: TOO_NEW + 1,
         code: "ABCDEF",
       }),
     );
@@ -183,7 +186,7 @@ describe("refus protocol_mismatch enrichi", () => {
 
   it("mauvais token avec un bridge trop ancien : refus ordinaire et fermeture, sans maintenance", async () => {
     const s = await start();
-    const c = await open(s.port, hello(14, 15, "faux"));
+    const c = await open(s.port, hello(TOO_NEW, TOO_NEW + 1, "faux"));
     const rejected = await c.nextMessage();
     expect(rejected).toMatchObject({ reason: "protocol_mismatch", outdated: "bridge" });
     expect(rejected).not.toHaveProperty("maintenance");
@@ -192,7 +195,7 @@ describe("refus protocol_mismatch enrichi", () => {
 });
 
 describe("session de maintenance", () => {
-  const maintenanceHello = () => hello(14, 15);
+  const maintenanceHello = () => hello(TOO_NEW, TOO_NEW + 1);
 
   it("token valide + bridge trop ancien : refus maintenance, socket gardée, rien d'autre révélé", async () => {
     const s = await start();
@@ -356,7 +359,7 @@ describe("refus : marche à suivre dans la console du bridge en ligne de command
   it("bridge trop ancien : git pull && pnpm install, sans jamais journaliser le token", async () => {
     const logger = new FakeLogger();
     const s = await start({ logger });
-    const c = await open(s.port, hello(14, 15));
+    const c = await open(s.port, hello(TOO_NEW, TOO_NEW + 1));
     await c.nextMessage();
     expect(logger.infos.join("\n")).toContain(
       "Ce bridge est trop ancien : git pull && pnpm install, puis relancez pnpm dev",
@@ -375,7 +378,7 @@ describe("refus : marche à suivre dans la console du bridge en ligne de command
   it("application de bureau : pas de commande de terminal dans le journal", async () => {
     const logger = new FakeLogger();
     const s = await start({ logger, launchMode: "desktop" });
-    const c = await open(s.port, hello(14, 15));
+    const c = await open(s.port, hello(TOO_NEW, TOO_NEW + 1));
     await c.nextMessage();
     expect(logger.infos.join("\n")).not.toContain("git pull");
   });
