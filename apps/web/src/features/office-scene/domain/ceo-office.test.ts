@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { AMBIANCE_STYLES, furnitureFootprint, workstationFootprint } from "./ambiance-furniture";
+import { AMBIANCE_STYLES, furnitureFootprint } from "./ambiance-furniture";
 import { CELL_DEPTH, CELL_WIDTH, doorZones, layoutCells, type Footprint } from "./building-grid";
 import {
   CEO_DESK,
+  CEO_DESK_FOOTPRINT,
   CEO_FURNITURE,
+  CEO_WEST_BAYS,
+  ceoDeskFootprint,
   CEO_ROOM_SCALE,
   CEO_STYLE,
   roomFurnitureOf,
@@ -162,7 +165,7 @@ describe("bureau du CEO : ambiance fixe et moderne (#89)", () => {
   const dims = { width: CELL_WIDTH * 1.5, depth: CELL_DEPTH * 1.5 };
 
   it("le mobilier reste dans la pièce, hors du bureau et des portes, sans chevauchement", () => {
-    const desk = workstationFootprint({ id: "d", position: CEO_DESK, rotationY: 0 });
+    const desk = ceoDeskFootprint();
     const solid = CEO_FURNITURE.filter((item) => item.kind !== "rug");
     for (const item of CEO_FURNITURE) {
       const fp = furnitureFootprint(item);
@@ -212,5 +215,69 @@ describe("étiquette du bureau du CEO : le nom seul", () => {
     expect(
       roomLabelDisplay({ name: "Studio", occupied: 1, seats: 4, focused: true, zoom: 50 }),
     ).toBe("Studio · 1/4");
+  });
+});
+
+describe("bureau design : emprise partagée (#89)", () => {
+  it("3,2 × 1,3 m ; l'emprise avec le fauteuil englobe le plateau et le recul de la chaise", () => {
+    expect(CEO_DESK_FOOTPRINT).toEqual({ width: 3.2, depth: 1.3 });
+    const fp = ceoDeskFootprint();
+    expect(fp.maxX - fp.minX).toBeCloseTo(3.2);
+    expect(fp.minZ).toBeCloseTo(CEO_DESK.z - 0.65);
+    expect(fp.maxZ).toBeGreaterThan(CEO_DESK.z + 1.3);
+  });
+});
+
+describe("écran mural : jamais flottant, jamais sur les baies (#89)", () => {
+  const dims = { width: CELL_WIDTH * 1.5, depth: CELL_DEPTH * 1.5 };
+  const screenOf = (west: boolean) =>
+    roomFurnitureOf({
+      kind: "ceo",
+      ambiance: "carpet",
+      backWalls: { north: true, west },
+    }).find((item) => item.kind === "wall-screen" || item.kind === "standing-screen")!;
+
+  it("mur ouest présent : écran accroché au mur", () => {
+    expect(screenOf(true).kind).toBe("wall-screen");
+  });
+
+  it("pas de mur ouest (voisine, cloison basse) : écran sur pied, loin de la cloison", () => {
+    const screen = screenOf(false);
+    expect(screen.kind).toBe("standing-screen");
+    expect(furnitureFootprint(screen).minX).toBeGreaterThan(-dims.width / 2 + 0.3);
+  });
+
+  it("l'écran ne touche pas les baies de l'ouest (au moins 0,5 m d'écart)", () => {
+    const fp = furnitureFootprint(screenOf(true));
+    expect(CEO_WEST_BAYS.maxZ + 0.5).toBeLessThanOrEqual(fp.minZ - 0.07);
+    expect(CEO_WEST_BAYS.minZ).toBeLessThan(CEO_WEST_BAYS.maxZ);
+  });
+
+  it("le mobilier de la variante sur pied reste dans la pièce, hors portes et bureau", () => {
+    const items = roomFurnitureOf({
+      kind: "ceo",
+      ambiance: "carpet",
+      backWalls: { north: true, west: false },
+    });
+    const desk = ceoDeskFootprint();
+    for (const item of items.filter((i) => i.kind !== "rug")) {
+      const fp = furnitureFootprint(item);
+      expect(fp.minX).toBeGreaterThanOrEqual(-dims.width / 2 + 0.1);
+      expect(overlaps(fp, desk)).toBe(false);
+      for (const zone of Object.values(doorZones(dims))) expect(overlaps(fp, zone)).toBe(false);
+    }
+  });
+
+  it("la disposition de l'étage dit quels murs du fond existent", () => {
+    const plan = computeFloorPlan([
+      room("ceo", { x: 0, y: 0 }, "ceo"),
+      room("ouest", { x: -1, y: 0 }),
+    ]);
+    const ceo = plan.rooms.find((r) => r.kind === "ceo")!;
+    expect(ceo.backWalls).toEqual({ north: true, west: false });
+    expect(plan.rooms.find((r) => r.kind === "standard")!.backWalls).toEqual({
+      north: true,
+      west: true,
+    });
   });
 });

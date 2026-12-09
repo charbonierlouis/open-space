@@ -3,7 +3,8 @@ import { CELL_DEPTH, CELL_WIDTH, DOOR_WIDTH } from "../domain/building-grid";
 import { ceoCharacterParts } from "./character-primitives";
 import { computeFloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { buildFloorPrimitives, buildWallPrimitives } from "./building-primitives";
-import { buildCeoDecorPrimitives } from "./ceo-office-primitives";
+import { buildCeoDecorPrimitives, buildCeoScreenDigits } from "./ceo-office-primitives";
+import { CEO_DESK_FOOTPRINT } from "../domain/ceo-office";
 import { buildFurniturePrimitives } from "./furniture-primitives";
 import { characterParts } from "./character-primitives";
 import { buildScenePrimitives } from "./scene-primitives";
@@ -101,11 +102,39 @@ describe("bureau du CEO : mobilier (#89)", () => {
   });
 
   it("les chiffres de l'écran mural suivent le nombre de tâches réparties", () => {
-    const with3 = buildCeoDecorPrimitives(plan, 3).filter((p) => p.part === "screen-digit");
-    const with8 = buildCeoDecorPrimitives(plan, 8).filter((p) => p.part === "screen-digit");
+    const with3 = buildCeoScreenDigits(plan, 3);
+    const with8 = buildCeoScreenDigits(plan, 8);
     expect(with3).toHaveLength(5);
     expect(with8).toHaveLength(7);
-    expect(with3.every((p) => p.emissive)).toBe(true);
+    expect(with3.every((p) => p.emissive && p.part === "screen-digit")).toBe(true);
+  });
+
+  it("les chiffres ne sont dans aucun lot instancié partagé : leur changement ne le reconstruit pas", () => {
+    expect(parts(buildScenePrimitives(plan, null), "screen-digit")).toHaveLength(0);
+    expect(parts(buildCeoDecorPrimitives(plan), "screen-digit")).toHaveLength(0);
+  });
+
+  it("sans bureau du CEO, aucun chiffre", () => {
+    expect(buildCeoScreenDigits(computeFloorPlan([input("a", 0, 0)]), 5)).toEqual([]);
+  });
+
+  it("le plateau du bureau design a l'emprise du domaine (3,2 × 1,3)", () => {
+    const top = buildScenePrimitives(plan, null).find((p) => p.part === "ceo-desk-top")!;
+    expect(CEO_DESK_FOOTPRINT).toEqual({ width: 3.2, depth: 1.3 });
+    expect(top.size[0]).toBeCloseTo(CEO_DESK_FOOTPRINT.width);
+    expect(top.size[2]).toBeCloseTo(CEO_DESK_FOOTPRINT.depth);
+  });
+
+  it("sans voisine à l'ouest l'écran est un écran sur pied (pas flottant sur une cloison basse)", () => {
+    const west = computeFloorPlan([
+      input("ceo", 0, 0, "ceo", [ceoOccupant]),
+      input("ouest", -1, 0),
+    ]);
+    const names = new Set(
+      buildFurniturePrimitives(west.rooms.find((r) => r.kind === "ceo")!).map((p) => p.part),
+    );
+    expect(names).toContain("standing-screen-foot");
+    expect(names).not.toContain("wall-screen-panel");
   });
 });
 

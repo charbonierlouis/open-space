@@ -5,7 +5,10 @@ import {
   ceoBubbleText,
   computeCeoPose,
   createCeoPose,
+  ceoFrozenSeconds,
+  ceoStageNeedsFrames,
   findGestureTarget,
+  gestureYawFor,
   headingToward,
   reduceCeoStage,
   type CeoStage,
@@ -26,7 +29,7 @@ describe("machine d'états du CEO : idle → réfléchit → confie → idle", (
   it("confie à l'agent choisi quand la décision tombe, puis revient au repos", () => {
     const thinking: CeoStage = { mode: "thinking" };
     const delegating = reduceCeoStage(thinking, { type: "decided", agentId: "camille" });
-    expect(delegating).toEqual({ mode: "delegating", agentId: "camille" });
+    expect(delegating).toEqual({ mode: "delegating", agentId: "camille", thinkingPending: false });
     expect(reduceCeoStage(delegating, { type: "gesture-ended" })).toEqual({ mode: "idle" });
   });
 
@@ -34,13 +37,31 @@ describe("machine d'états du CEO : idle → réfléchit → confie → idle", (
     expect(reduceCeoStage(IDLE_CEO_STAGE, { type: "decided", agentId: "a" })).toEqual({
       mode: "delegating",
       agentId: "a",
+      thinkingPending: false,
     });
   });
 
-  it("une nouvelle réflexion interrompt le geste en cours", () => {
-    expect(
-      reduceCeoStage({ mode: "delegating", agentId: "a" }, { type: "thinking-started" }),
-    ).toEqual({ mode: "thinking" });
+  it("le geste a la priorité : une réflexion qui démarre pendant le geste attend sa fin", () => {
+    const delegating: CeoStage = { mode: "delegating", agentId: "a", thinkingPending: false };
+    const pending = reduceCeoStage(delegating, { type: "thinking-started" });
+    expect(pending).toEqual({ mode: "delegating", agentId: "a", thinkingPending: true });
+    expect(reduceCeoStage(pending, { type: "gesture-ended" })).toEqual({ mode: "thinking" });
+  });
+
+  it("la réflexion en attente abandonnée pendant le geste : retour au repos à la fin du geste", () => {
+    const pending: CeoStage = { mode: "delegating", agentId: "a", thinkingPending: true };
+    const cleared = reduceCeoStage(pending, { type: "thinking-stopped" });
+    expect(cleared).toEqual({ mode: "delegating", agentId: "a", thinkingPending: false });
+    expect(reduceCeoStage(cleared, { type: "gesture-ended" })).toEqual({ mode: "idle" });
+  });
+
+  it("[décision, réflexion suivante] dans le même rendu : le geste est joué, puis la réflexion", () => {
+    const stage = [{ type: "decided", agentId: "camille" }, { type: "thinking-started" }].reduce(
+      reduceCeoStage as (s: CeoStage, e: unknown) => CeoStage,
+      { mode: "thinking" } as CeoStage,
+    );
+    expect(stage).toMatchObject({ mode: "delegating", agentId: "camille", thinkingPending: true });
+    expect(reduceCeoStage(stage, { type: "gesture-ended" })).toEqual({ mode: "thinking" });
   });
 
   it("la réflexion abandonnée (échec, embauche suggérée) ramène au repos", () => {
@@ -50,7 +71,7 @@ describe("machine d'états du CEO : idle → réfléchit → confie → idle", (
   });
 
   it("la fin d'une réflexion ne coupe pas un geste, la fin d'un geste ne coupe pas une réflexion", () => {
-    const delegating: CeoStage = { mode: "delegating", agentId: "a" };
+    const delegating: CeoStage = { mode: "delegating", agentId: "a", thinkingPending: false };
     expect(reduceCeoStage(delegating, { type: "thinking-stopped" })).toBe(delegating);
     const thinking: CeoStage = { mode: "thinking" };
     expect(reduceCeoStage(thinking, { type: "gesture-ended" })).toBe(thinking);
@@ -66,7 +87,9 @@ describe("machine d'états du CEO : idle → réfléchit → confie → idle", (
 describe("bulle du CEO", () => {
   it("« Le CEO réfléchit… » pendant la réflexion, rien au repos", () => {
     expect(ceoBubbleText({ mode: "thinking" })).toBe("Le CEO réfléchit…");
-    expect(ceoBubbleText({ mode: "delegating", agentId: "a" })).toBe("Tâche confiée !");
+    expect(ceoBubbleText({ mode: "delegating", agentId: "a", thinkingPending: false })).toBe(
+      "Tâche confiée !",
+    );
     expect(ceoBubbleText(IDLE_CEO_STAGE)).toBeNull();
   });
 });
@@ -134,7 +157,7 @@ describe("pose du CEO (fonction pure, sans allocation par image)", () => {
   });
 
   it("confie : pivote vers le bureau choisi (progressivement) et tend le bras droit", () => {
-    const stage: CeoStage = { mode: "delegating", agentId: "a" };
+    const stage: CeoStage = { mode: "delegating", agentId: "a", thinkingPending: false };
     const start = computeCeoPose(createCeoPose(), stage, 0, 1.2);
     expect(start.yaw).toBeCloseTo(0);
     const settled = computeCeoPose(createCeoPose(), stage, 1, 1.2);
@@ -156,8 +179,51 @@ describe("pose du CEO (fonction pure, sans allocation par image)", () => {
     const poses = [
       computeCeoPose(createCeoPose(), { mode: "idle" }, 1, 1),
       computeCeoPose(createCeoPose(), { mode: "thinking" }, 1, 1),
-      computeCeoPose(createCeoPose(), { mode: "delegating", agentId: "a" }, 1, 1),
+      computeCeoPose(
+        createCeoPose(),
+        { mode: "delegating", agentId: "a", thinkingPending: false },
+        1,
+        1,
+      ),
     ].map((p) => JSON.stringify(p));
     expect(new Set(poses).size).toBe(3);
+  });
+});
+
+describe("lecture figée, mouvement réduit et cap relatif (#89)", () => {
+  it("la pose de lecture ne dépend pas du temps : aucune image continue pendant une longue réflexion", () => {
+    const at = (seconds: number) =>
+      JSON.stringify(computeCeoPose(createCeoPose(), { mode: "thinking" }, seconds, 1));
+    expect(at(0)).toBe(at(7.3));
+  });
+
+  it("seul le geste demande des images en continu", () => {
+    expect(ceoStageNeedsFrames({ mode: "idle" })).toBe(false);
+    expect(ceoStageNeedsFrames({ mode: "thinking" })).toBe(false);
+    expect(ceoStageNeedsFrames({ mode: "delegating", agentId: "a", thinkingPending: false })).toBe(
+      true,
+    );
+  });
+
+  it("mouvement réduit : la pose figée du geste est la pose d'arrivée, face au bureau choisi", () => {
+    const stage: CeoStage = { mode: "delegating", agentId: "a", thinkingPending: false };
+    const frozen = computeCeoPose(createCeoPose(), stage, ceoFrozenSeconds(stage), 1.2);
+    expect(frozen.yaw).toBeCloseTo(1.2);
+    expect(frozen.armRightPitch).toBeGreaterThan(0.2);
+    expect(ceoFrozenSeconds({ mode: "thinking" })).toBe(0);
+  });
+
+  it("gestureYawFor : angle relatif au cap du bureau, par le plus court chemin", () => {
+    const character = { pivot: { x: 0, z: 0 }, rotationY: 0 };
+    expect(gestureYawFor(character, { x: 5, z: 0 })).toBeCloseTo(-Math.PI / 2);
+    // Cap 3 rad, bureau à cap -3 rad : la différence brute (-6) est ramenée à 2π - 6.
+    const target = { x: -Math.sin(-3) * 4, z: -Math.cos(-3) * 4 };
+    expect(gestureYawFor({ pivot: { x: 0, z: 0 }, rotationY: 3 }, target)).toBeCloseTo(
+      2 * Math.PI - 6,
+    );
+  });
+
+  it("gestureYawFor : agent choisi absent de la scène, le CEO ne pivote pas", () => {
+    expect(gestureYawFor({ pivot: { x: 0, z: 0 }, rotationY: 1 }, null)).toBe(0);
   });
 });
