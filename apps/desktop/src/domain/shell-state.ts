@@ -110,6 +110,11 @@ export function appUpdateReady(state: ShellState, version: string): ShellState {
   return { ...state, updateReady: version };
 }
 
+/** La mise à jour prête n'est plus disponible (nouvelle préparation en échec, #81). */
+export function appUpdateCleared(state: ShellState): ShellState {
+  return { ...state, updateReady: null };
+}
+
 export function claudeSessionExpired(state: ShellState): ShellState {
   return { ...state, claude: "session_expired", claudeReconnecting: false };
 }

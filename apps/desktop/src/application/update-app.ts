@@ -1,5 +1,5 @@
 import { decideUpdateRestart } from "../domain/app-update";
-import { appUpdateReady } from "../domain/shell-state";
+import { appUpdateCleared, appUpdateReady } from "../domain/shell-state";
 import { errorMessage } from "./error-message";
 import type { AppUpdater } from "./ports/app-updater";
 import type { BridgeProcess } from "./ports/bridge-process";
@@ -61,11 +61,14 @@ export class UpdateApp {
         bridge.reportUpdateProgress(requestId, percent),
       );
       this.ready = result.kind === "ready";
-      // Le site pilote l'installation ; le menu la propose aussi.
+      // Le site pilote l'installation ; le menu la propose aussi. Sinon, plus rien à installer :
+      // l'entrée « redémarrer » disparaît (elle serait inerte) et la vérification suivante repart.
       if (result.kind === "ready") this.markReady(result.version);
+      else this.clearReady();
       bridge.reportUpdatePrepared(requestId, result);
     } catch (error) {
       logger.error(`Préparation de la mise à jour en échec : ${errorMessage(error)}`);
+      this.clearReady();
       bridge.reportUpdatePrepared(requestId, { kind: "failed" });
     } finally {
       this.preparing = false;
@@ -103,6 +106,12 @@ export class UpdateApp {
     await this.install();
   }
 
+  /**
+   * Installation. Appelée directement pour `update-install` (site, #155) : la règle « pas pendant
+   * qu'un agent travaille » y est déjà appliquée par le bridge (`decideUpdateInstall`, avant le
+   * téléchargement et juste avant l'installation), qui ne l'envoie qu'après confirmation explicite
+   * de l'utilisateur sur le site (`force`). Le menu, lui, passe par `restartToUpdate`.
+   */
   async install(): Promise<void> {
     if (!this.ready || this.installing) return;
     this.installing = true;
@@ -141,6 +150,10 @@ export class UpdateApp {
     } finally {
       this.preparing = false;
     }
+  }
+
+  private clearReady(): void {
+    this.deps.store.update(appUpdateCleared);
   }
 
   private markReady(version: string): void {
