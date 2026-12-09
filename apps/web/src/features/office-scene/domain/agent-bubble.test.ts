@@ -75,7 +75,7 @@ describe("activityBubble : picto, phrase et ton de chaque activité", () => {
 
   it("épure le détail : retours à la ligne et caractères de contrôle écartés, espaces réduits", () => {
     const bubble = activityBubble("editing", "Édite   src/a.ts\n\u0007‮  ./b.ts");
-    expect(bubble?.text).toBe("Édite src/a.ts ./b.ts");
+    expect(bubble?.text).toBe("Édite a.ts b.ts");
   });
 
   it("coupe le détail trop long à la limite de la bulle", () => {
