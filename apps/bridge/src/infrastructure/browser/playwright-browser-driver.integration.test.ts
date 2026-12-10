@@ -337,7 +337,11 @@ describe.skipIf(!available)("PlaywrightBrowserDriver — Chromium réel", { time
     h.tools.locator.executable = executable!;
     const { run } = startBrowserTask(h, {});
     const pending = run("navigate", { url: `${origin}/` });
-    await vi.waitFor(() => expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1));
+    // C'est ici le premier lancement de Chrome (à froid, il dépasse la seconde par défaut de
+    // `waitFor` sur les runners) : l'accord n'est demandé qu'une fois la page ouverte.
+    await vi.waitFor(() => expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1), {
+      timeout: 10_000,
+    });
     expect(h.publisher.ofKind("PermissionRequested")[0]!.decisionReason).toMatch(/domaine/i);
     expect(hits).toEqual([]);
     h.core.respondToPermission.execute("req-1", true);
