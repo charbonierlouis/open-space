@@ -33,3 +33,21 @@ export function imageDataUrl(file: {
   if (file.kind !== "image" || !IMAGE_MIMES.has(file.mime)) return null;
   return `data:${file.mime};base64,${toBase64(file.data)}`;
 }
+
+/** Types MIME lisibles, par élément : ceux de la table partagée pour l'audio et la vidéo. */
+const PLAYABLE_MIMES: Readonly<Record<"audio" | "video", ReadonlySet<string>>> = {
+  audio: new Set(["audio/mpeg", "audio/wav"]),
+  video: new Set(["video/mp4", "video/webm"]),
+};
+
+/**
+ * Lecteur d'un livrable audio ou vidéo (#153) : l'élément et le type MIME du `Blob`, pris dans la
+ * table partagée (jamais reniflé dans le contenu) ; `null` si le type et le MIME ne vont pas ensemble.
+ */
+export function mediaPlayback(file: {
+  kind: DeliverableKind;
+  mime: string;
+}): { element: "audio" | "video"; mime: string } | null {
+  if (file.kind !== "audio" && file.kind !== "video") return null;
+  return PLAYABLE_MIMES[file.kind].has(file.mime) ? { element: file.kind, mime: file.mime } : null;
+}

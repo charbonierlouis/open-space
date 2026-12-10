@@ -93,8 +93,11 @@ describe("convertDocx : mammoth puis assainissement (#153)", () => {
     );
     expect(result.ok).toBe(true);
     const html = result.ok ? result.value : "";
-    expect(html).not.toMatch(/javascript:|<script|onerror=/i);
-    expect(html).toContain("piège");
+    // Le texte « <img onerror=…> » du document reste du texte : aucun élément n'est créé.
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(doc.querySelector("script, img, [onerror]")).toBeNull();
+    expect(html).not.toMatch(/javascript:/i);
+    expect(doc.body.textContent).toContain("piège");
   });
 
   it("pas un document : échec avec un message, sans lever", async () => {
