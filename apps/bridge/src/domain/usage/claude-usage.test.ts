@@ -116,6 +116,12 @@ describe("observeUsage : une fenêtre observée (#15)", () => {
     expect(observeUsage(UNAVAILABLE_USAGE, [], NOW)).toBe(UNAVAILABLE_USAGE);
   });
 
+  it("un refus sans aucune donnée de fenêtre ne fait jamais sortir de « indisponible »", () => {
+    expect(observeUsage(UNAVAILABLE_USAGE, [{ limit: "five_hour", status: "rejected" }], NOW)).toBe(
+      UNAVAILABLE_USAGE,
+    );
+  });
+
   it("une limite d'abonnement observée remplace « indisponible »", () => {
     const usage = observeUsage(UNAVAILABLE_USAGE, [{ limit: "five_hour", utilization: 0.1 }], NOW);
     expect(usage.status).toBe("available");

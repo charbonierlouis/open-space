@@ -133,11 +133,9 @@ describe("mapSdkMessage — message assistant en erreur rate_limit (#15)", () =>
     });
   });
 
-  it("sans aucune indication : la session", () => {
-    expect(sdk(limited())[0]).toEqual({
-      kind: "rate_limit",
-      readings: [{ limit: "five_hour", status: "rejected" }],
-    });
+  it("sans indication d'abonnement (429 d'une clé d'API) : ni limite ni usage_limit", () => {
+    const out = sdk(limited());
+    expect(out.some((m) => m.kind === "rate_limit" || m.kind === "failed")).toBe(false);
   });
 
   it("une erreur d'un sous-agent n'arrête pas la tâche", () => {

@@ -144,6 +144,48 @@ describe("TrackClaudeUsage : rejeu à une connexion (#15)", () => {
   });
 });
 
+describe("TrackClaudeUsage : limite atteinte sans remise à zéro connue (#15)", () => {
+  it("chaque coupure est rediffusée (le site doit se remettre en pause), même état identique", () => {
+    const { usage, clock, published } = setup(false);
+    const cut = [{ limit: "five_hour", status: "rejected" }] as const;
+    usage.observe(cut);
+    clock.advance(1000);
+    usage.observe(cut);
+    expect(published()).toHaveLength(2);
+    expect(published()[1]).toMatchObject({ observedAt: NOW + 1000 });
+  });
+
+  it("un état inchangé avec remise à zéro connue ne se rediffuse toujours pas", () => {
+    const { usage, published } = setup(false);
+    const cut = [
+      { limit: "five_hour", status: "rejected", resetsAt: (NOW + HOUR) / 1000 },
+    ] as const;
+    usage.observe(cut);
+    usage.observe(cut);
+    expect(published()).toHaveLength(1);
+  });
+});
+
+describe("TrackClaudeUsage : source et arrêt (#15)", () => {
+  it("« indisponible » de la source n'écrase pas une utilisation observée dans une session", async () => {
+    const { usage, source, published } = setup();
+    usage.observe([session(0.5)]);
+    source.next = { kind: "unavailable" };
+    await usage.refresh({ force: true });
+    expect(usage.current.status).toBe("available");
+    expect(published()).toHaveLength(1);
+  });
+
+  it("stop : interrompt la lecture en cours", async () => {
+    const { usage, source } = setup();
+    source.gate = new Promise(() => {});
+    void usage.refresh({ force: true });
+    await Promise.resolve();
+    usage.stop();
+    expect(source.signals[0]?.aborted).toBe(true);
+  });
+});
+
 describe("TrackClaudeUsage : lecture de l'API /usage (#15)", () => {
   it("applique les lectures de la source", async () => {
     const { usage, source, published } = setup();

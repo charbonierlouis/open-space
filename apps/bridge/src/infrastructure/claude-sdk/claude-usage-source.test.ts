@@ -69,11 +69,39 @@ describe("ClaudeUsageApiSource (#15)", () => {
     expect(f.queryCloses()).toBe(1);
   });
 
-  it("rate_limits_available faux : aucune limite d'abonnement", async () => {
+  it("abonnement avec rate_limits_available faux (jeton setup-token) : rien appris, pas « indisponible »", async () => {
     const f = fakeStartup({ usage: { rate_limits_available: false, rate_limits: null } });
-    expect(await new ClaudeUsageApiSource(f.startupFn, noRemove).read()).toEqual({
-      kind: "unavailable",
-    });
+    await expect(new ClaudeUsageApiSource(f.startupFn, noRemove).read()).rejects.toThrow();
+  });
+
+  it("arrêt demandé pendant la lecture : la CLI est fermée et la lecture rejette", async () => {
+    const stop = new AbortController();
+    let queryCloses = 0;
+    const startupFn: StartupFn = async () =>
+      ({
+        close: () => {},
+        query: () => ({
+          close: () => {
+            queryCloses += 1;
+          },
+          initializationResult: () => new Promise(() => {}),
+        }),
+      }) as unknown as WarmQuery;
+    const read = new ClaudeUsageApiSource(startupFn, noRemove).read(stop.signal);
+    await new Promise((r) => setTimeout(r, 10));
+    stop.abort();
+    await expect(read).rejects.toThrow();
+    expect(queryCloses).toBe(1);
+  });
+
+  it("le dossier temporaire porte le préfixe open-space-idle-", async () => {
+    let cwd: string | undefined;
+    const startupFn: StartupFn = async (params) => {
+      cwd = params?.options?.cwd;
+      throw new Error("stop");
+    };
+    await new ClaudeUsageApiSource(startupFn, noRemove).read().catch(() => {});
+    expect(cwd).toContain("open-space-idle-");
   });
 
   it("clé d'API ou fournisseur externe : indisponible, sans interroger l'API /usage", async () => {
