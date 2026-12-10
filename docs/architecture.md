@@ -3517,6 +3517,11 @@ inchangé à 12) : `tools.discover` (sans champ) → `tools.discovered` (`source
 - Clé de doublon : `connector|stdio|<commande>`, `connector|<transport>|<URL nettoyée>`,
   `plugin|<chemin relatif>`. Les plugins de `~/.claude/plugins` sont listés mais
   `outside_plugins_root` (import réel renvoyé à une issue de suivi).
+- Clé déjà rangée (import, #148) : la demande de liaison le dit (« Entrée pour la garder, ou saisissez-en
+  une nouvelle ») seulement si une clé existe pour cet outil ET cette empreinte ; une saisie vide la
+  garde, une nouvelle saisie la remplace, une clé d'une autre empreinte n'est jamais proposée. Pas de
+  geste de suppression dédié : relier avec une nouvelle clé la remplace, ou retirer l'entrée de
+  `~/.open-space/credentials.json`.
 - #117 : le fragment vide (`https://x/#`) est accepté par le bridge comme par le web, et le chemin de
   plugin du bridge adopte les règles partagées (`~`, rognage, séparateurs).
 
