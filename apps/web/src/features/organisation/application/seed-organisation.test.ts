@@ -124,6 +124,8 @@ describe("SeedOrganisation", () => {
       customProfiles: [],
       workflows: [],
       workflowRuns: [],
+      routines: [],
+      routineSkips: [],
       tools: [],
       tasks: [],
       activity: [],

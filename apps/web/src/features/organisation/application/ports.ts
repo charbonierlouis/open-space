@@ -6,6 +6,7 @@ import type { DeliverableKind } from "@open-space/shared/domain";
 import type { TaskDeliverable } from "../domain/deliverable";
 import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
+import type { Routine, RoutineSkip } from "../domain/routine";
 import type { Task, TaskStatus } from "../domain/task";
 import type { ToolRef } from "../domain/tool";
 import type { Workflow } from "../domain/workflow";
@@ -66,6 +67,7 @@ export interface OrganisationTransaction {
   customProfiles: CustomProfileRepository;
   workflows: WorkflowRepository;
   workflowRuns: WorkflowRunRepository;
+  routines: RoutineRepository;
   tasks: TaskRepository;
   activity: ActivityLogRepository;
   tools: CompanyToolRepository;
@@ -192,6 +194,30 @@ export interface WorkflowRunRepository {
   save(run: WorkflowRun): Promise<void>;
 }
 
+/**
+ * Routines (#122) et trace de leurs échéances sautées. Supprimer une routine supprime ses échéances
+ * sautées et détache ses tâches (elles survivent, sans lien) ; congédier son agent ou fermer son
+ * bureau la supprime. L'unicité (routine, échéance) des tâches est portée par `TaskRepository.save`.
+ */
+export interface RoutineRepository {
+  get(id: Id): Promise<Routine | null>;
+  /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
+  getForUpdate(id: Id): Promise<Routine | null>;
+  /** Ordre de création. */
+  list(): Promise<Routine[]>;
+  /** Routines actives dont la prochaine échéance est arrivée (`nextDueAt <= now`), la plus ancienne d'abord. */
+  listDue(now: number): Promise<Routine[]>;
+  /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
+  save(routine: Routine): Promise<void>;
+  delete(id: Id): Promise<void>;
+  /** Trace une échéance sautée ; sans effet si cette échéance l'est déjà (idempotent). */
+  recordSkip(routineId: Id, skip: RoutineSkip): Promise<void>;
+  /** La plus récente (par échéance). */
+  latestSkip(routineId: Id): Promise<RoutineSkip | null>;
+  /** Plus récente d'abord. */
+  listSkips(routineId: Id, limit: number): Promise<RoutineSkip[]>;
+}
+
 export interface TaskFilter {
   officeId?: Id;
   agentId?: Id;
@@ -214,6 +240,11 @@ export interface TaskRepository {
   lockDispatch(): Promise<void>;
   /** Ordre de création ; `limit` / `offset` paginent (tout si `limit` est absent). */
   list(filter?: TaskFilter): Promise<Task[]>;
+  /**
+   * Tâches créées par une routine (#122), échéance la plus récente d'abord, au plus `limit`.
+   * L'unicité (routine, échéance) est un filet : `save` d'un doublon lève une erreur.
+   */
+  listByRoutine(routineId: Id, limit: number): Promise<Task[]>;
   /** Tâches `todo` + `in_progress`. */
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;

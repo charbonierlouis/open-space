@@ -14,6 +14,8 @@ export const TABLES = [
   "deliverables",
   "workflow_runs",
   "tasks",
+  "routine_skips",
+  "routines",
   "agents",
   "custom_profiles",
   "workflows",

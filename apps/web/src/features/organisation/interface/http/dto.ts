@@ -98,6 +98,8 @@ export const taskDto = (task: Task) => ({
   reviewedResult: task.reviewedResult,
   reviewedResultTruncated: task.reviewedResultTruncated,
   ceoDecision: task.ceoDecision,
+  /** Routine (#122) qui a créé la tâche : `{ routineId, dueAt, manual }`, ou `null`. */
+  routine: task.routine,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });

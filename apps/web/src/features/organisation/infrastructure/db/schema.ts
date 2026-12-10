@@ -23,6 +23,8 @@ import { TOOL_KINDS, TOOL_TRANSPORTS } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
 import type { WorkflowStep } from "../../domain/workflow";
 import type { StepRecord } from "../../domain/workflow-run";
+import { MISSED_POLICIES } from "../../domain/routine";
+import type { RoutineSchedule } from "../../domain/routine-schedule";
 import type { CeoDecisionSource, TaskCeoDecision, TaskFailure } from "../../domain/task";
 
 // Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
@@ -243,6 +245,96 @@ export const workflows = pgTable(
   ],
 );
 
+/**
+ * Routines (#122) : tâches programmées ou répétées. Le planning est un tout (jamais interrogé champ par
+ * champ) : une colonne `jsonb` validée par le domaine. Destinataire en trois colonnes (agent, CEO ou
+ * workflow) dont la cohérence est un CHECK ; clés composites vers le bureau et l'agent de la MÊME
+ * entreprise. `next_due_at` : prochaine échéance pas encore matérialisée (nul : terminée), lue par la
+ * répartition à chaque appel (index partiel). Supprimer un bureau ou un agent supprime ses routines
+ * (dans le dépôt : la clé étrangère composite ne peut pas cascader sans toucher à `company_id`).
+ */
+export const routines = pgTable(
+  "routines",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    officeId: uuid("office_id").notNull(),
+    assigneeKind: text("assignee_kind").notNull(),
+    assigneeAgentId: uuid("assignee_agent_id"),
+    assigneeWorkflowId: text("assignee_workflow_id"),
+    schedule: jsonb("schedule").$type<RoutineSchedule>().notNull(),
+    timeZone: text("time_zone").notNull(),
+    startsAt: instant("starts_at"),
+    endsAt: timestamp("ends_at", { withTimezone: true, mode: "date" }),
+    missedPolicy: text("missed_policy").notNull(),
+    status: text("status").notNull(),
+    nextDueAt: timestamp("next_due_at", { withTimezone: true, mode: "date" }),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "routines_company_office_fk",
+      columns: [table.companyId, table.officeId],
+      foreignColumns: [offices.companyId, offices.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "routines_company_agent_fk",
+      columns: [table.companyId, table.assigneeAgentId],
+      foreignColumns: [agents.companyId, agents.id],
+    }).onDelete("restrict"),
+    // Cible des clés composites des tâches et des échéances sautées.
+    unique("routines_company_id_id_unique").on(table.companyId, table.id),
+    index("routines_company_id_idx").on(table.companyId),
+    index("routines_due_idx")
+      .on(table.nextDueAt)
+      .where(sql`${table.status} = 'active' AND ${table.nextDueAt} IS NOT NULL`),
+    check("routines_status_check", sql`${table.status} IN ('active', 'paused')`),
+    check(
+      "routines_missed_policy_check",
+      sql`${table.missedPolicy} IN (${sql.raw(MISSED_POLICIES.map((policy) => `'${policy}'`).join(", "))})`,
+    ),
+    check(
+      "routines_assignee_check",
+      sql`(${table.assigneeKind} = 'agent' AND ${table.assigneeAgentId} IS NOT NULL AND ${table.assigneeWorkflowId} IS NULL)
+        OR (${table.assigneeKind} = 'ceo' AND ${table.assigneeAgentId} IS NULL AND ${table.assigneeWorkflowId} IS NULL)
+        OR (${table.assigneeKind} = 'workflow' AND ${table.assigneeAgentId} IS NULL AND ${table.assigneeWorkflowId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Échéances sautées d'une routine (#122) : ordinateur éteint avec la politique « ignorer », ou
+ * exécution précédente pas finie. Servent à afficher « ignorée » comme dernier résultat. Une ligne
+ * par échéance (clé primaire) : rejouer la matérialisation ne duplique rien.
+ */
+export const routineSkips = pgTable(
+  "routine_skips",
+  {
+    companyId: companyId(),
+    routineId: uuid("routine_id").notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }).notNull(),
+    reason: text("reason").notNull(),
+    missedCount: integer("missed_count").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ name: "routine_skips_pk", columns: [table.routineId, table.dueAt] }),
+    foreignKey({
+      name: "routine_skips_company_routine_fk",
+      columns: [table.companyId, table.routineId],
+      foreignColumns: [routines.companyId, routines.id],
+    }).onDelete("cascade"),
+    check(
+      "routine_skips_reason_check",
+      sql`${table.reason} IN ('computer_off', 'previous_running')`,
+    ),
+    check("routine_skips_missed_count_check", sql`${table.missedCount} >= 1`),
+  ],
+);
+
 export const tasks = pgTable(
   "tasks",
   {
@@ -269,6 +361,12 @@ export const tasks = pgTable(
     reviewedResultTruncated: boolean("reviewed_result_truncated").notNull().default(false),
     // Décision du CEO qui a confié la tâche à son agent (#88) ; nul si elle n'est pas passée par lui.
     ceoDecision: jsonb("ceo_decision").$type<StoredCeoDecision>(),
+    // Routine (#122) qui a créé la tâche et échéance qu'elle matérialise : vont ensemble ; l'unicité
+    // (routine, échéance) garantit qu'une échéance ne crée jamais deux tâches. `routine_manual` :
+    // lancée à la main, l'échéance est alors l'instant du lancement.
+    routineId: uuid("routine_id"),
+    routineDueAt: timestamp("routine_due_at", { withTimezone: true, mode: "date" }),
+    routineManual: boolean("routine_manual").notNull().default(false),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -286,6 +384,19 @@ export const tasks = pgTable(
     }).onDelete("restrict"),
     // Cible de la clé étrangère composite des exécutions de workflow (#73).
     unique("tasks_company_id_id_unique").on(table.companyId, table.id),
+    foreignKey({
+      name: "tasks_company_routine_fk",
+      columns: [table.companyId, table.routineId],
+      foreignColumns: [routines.companyId, routines.id],
+    }).onDelete("restrict"),
+    check(
+      "tasks_routine_check",
+      sql`(${table.routineId} IS NULL) = (${table.routineDueAt} IS NULL)`,
+    ),
+    uniqueIndex("tasks_routine_due_unique")
+      .on(table.routineId, table.routineDueAt)
+      .where(sql`${table.routineId} IS NOT NULL`),
+    index("tasks_routine_id_idx").on(table.routineId),
     check(
       "tasks_attempt_check",
       sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,

@@ -271,7 +271,7 @@ export function describeRoutineIsolationContract(
         expect(await routines.get(uid("routine-1"))).toBeNull();
         expect(await routines.getForUpdate(uid("routine-1"))).toBeNull();
         expect(await routines.list()).toEqual([]);
-        expect(await routines.listDue(Number.MAX_SAFE_INTEGER)).toEqual([]);
+        expect(await routines.listDue(4_000_000_000_000)).toEqual([]);
         expect(await routines.listSkips(uid("routine-1"), 10)).toEqual([]);
         expect(await routines.latestSkip(uid("routine-1"))).toBeNull();
         expect(await tasks.listByRoutine(uid("routine-1"), 10)).toEqual([]);

@@ -6,6 +6,7 @@ import type { Workflow } from "@/features/organisation/domain/workflow";
 import { isRunActive, type WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { Office } from "@/features/organisation/domain/office";
+import type { Routine, RoutineSkip } from "@/features/organisation/domain/routine";
 import type { Task } from "@/features/organisation/domain/task";
 import type { ToolRef } from "@/features/organisation/domain/tool";
 import {
@@ -19,6 +20,7 @@ import {
   type WorkflowRepository,
   type WorkflowRunRepository,
   type OfficeRepository,
+  type RoutineRepository,
   type OrganisationStore,
   type OrganisationTransaction,
   type OrganisationUnitOfWork,
@@ -31,6 +33,8 @@ interface State {
   customProfiles: Map<Id, CustomProfile>;
   workflows: Map<Id, Workflow>;
   workflowRuns: Map<Id, WorkflowRun>;
+  routines: Map<Id, Routine>;
+  routineSkips: (RoutineSkip & { routineId: Id })[];
   tasks: Map<Id, Task>;
   tools: Map<string, ToolRef>;
   activity: ActivityEntry[];
@@ -46,12 +50,34 @@ const byCreation = <T extends { createdAt: number }>(items: Iterable<T>): T[] =>
 const byId = (tools: Iterable<ToolRef>): ToolRef[] =>
   [...tools].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
+/** Supprime les routines choisies : leurs tâches survivent sans lien, leurs échéances sautées partent. */
+function removeRoutines(state: State, doomed: (routine: Routine) => boolean): void {
+  for (const routine of [...state.routines.values()].filter(doomed)) {
+    for (const task of state.tasks.values()) {
+      if (task.routine?.routineId === routine.id)
+        state.tasks.set(task.id, { ...task, routine: null });
+    }
+    state.routineSkips = state.routineSkips.filter((skip) => skip.routineId !== routine.id);
+    state.routines.delete(routine.id);
+  }
+}
+
+function latestSkips(state: State, routineId: Id, limit: number): RoutineSkip[] {
+  return state.routineSkips
+    .filter((skip) => skip.routineId === routineId)
+    .sort((a, b) => b.dueAt - a.dueAt)
+    .slice(0, limit)
+    .map(({ dueAt, reason, missedCount }) => ({ dueAt, reason, missedCount }));
+}
+
 const emptyState = (): State => ({
   offices: new Map(),
   agents: new Map(),
   customProfiles: new Map(),
   workflows: new Map(),
   workflowRuns: new Map(),
+  routines: new Map(),
+  routineSkips: [],
   tasks: new Map(),
   tools: new Map(),
   activity: [],
@@ -143,6 +169,8 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     customProfiles: CustomProfile[];
     workflows: Workflow[];
     workflowRuns: WorkflowRun[];
+    routines: Routine[];
+    routineSkips: (RoutineSkip & { routineId: Id })[];
     tasks: Task[];
     tools: ToolRef[];
     activity: ActivityEntry[];
@@ -155,6 +183,8 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
       customProfiles: [...committed.customProfiles.values()],
       workflows: byCreation(committed.workflows.values()),
       workflowRuns: byCreation(committed.workflowRuns.values()),
+      routines: byCreation(committed.routines.values()),
+      routineSkips: [...committed.routineSkips],
       tasks: [...committed.tasks.values()],
       tools: byId(committed.tools.values()),
       activity: [...committed.activity],
@@ -179,6 +209,7 @@ class Session {
       customProfiles: this.customProfileRepository(),
       workflows: this.workflowRepository(),
       workflowRuns: this.workflowRunRepository(),
+      routines: this.routineRepository(),
       tasks: this.taskRepository(),
       activity: this.activityRepository(),
       tools: this.toolRepository(),
@@ -249,6 +280,8 @@ class Session {
             [...s.tasks.values()].some((t) => t.officeId === id) ||
             s.deliverables.some((d) => d.officeId === id);
           if (used) throw new Error("Clé étrangère : le bureau est encore référencé (RESTRICT).");
+          // Les routines du bureau partent avec lui (comme `removeRoutines` du dépôt Drizzle).
+          removeRoutines(s, (routine) => routine.officeId === id);
           s.offices.delete(id);
         }),
     };
@@ -282,6 +315,10 @@ class Session {
       delete: async (id) =>
         this.write((s) => {
           s.agents.delete(id);
+          removeRoutines(
+            s,
+            (routine) => routine.assignee.kind === "agent" && routine.assignee.agentId === id,
+          );
           for (const task of s.tasks.values()) {
             if (task.agentId === id) s.tasks.set(task.id, { ...task, agentId: null });
           }
@@ -340,6 +377,46 @@ class Session {
     };
   }
 
+  private routineRepository(): RoutineRepository {
+    const dueFirst = (a: Routine, b: Routine) =>
+      (a.nextDueAt as number) - (b.nextDueAt as number) || (a.id < b.id ? -1 : 1);
+    return {
+      get: async (id) => this.view().routines.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("routine", id);
+        return this.view().routines.get(id) ?? null;
+      },
+      list: async () => byCreation(this.view().routines.values()),
+      listDue: async (now) =>
+        [...this.view().routines.values()]
+          .filter(
+            (routine) =>
+              routine.status === "active" && routine.nextDueAt !== null && routine.nextDueAt <= now,
+          )
+          .sort(dueFirst),
+      save: async (routine) =>
+        this.write((s) => {
+          if (!s.offices.has(routine.officeId))
+            throw new Error("Clé étrangère : bureau inexistant.");
+          if (routine.assignee.kind === "agent" && !s.agents.has(routine.assignee.agentId)) {
+            throw new Error("Clé étrangère : agent inexistant.");
+          }
+          s.routines.set(routine.id, routine);
+        }),
+      delete: async (id) => this.write((s) => removeRoutines(s, (routine) => routine.id === id)),
+      recordSkip: async (routineId, skip) =>
+        this.write((s) => {
+          if (!s.routines.has(routineId)) throw new Error("Clé étrangère : routine inexistante.");
+          const known = s.routineSkips.some(
+            (other) => other.routineId === routineId && other.dueAt === skip.dueAt,
+          );
+          if (!known) s.routineSkips.push({ routineId, ...skip });
+        }),
+      latestSkip: async (routineId) => latestSkips(this.view(), routineId, 1)[0] ?? null,
+      listSkips: async (routineId, limit) => latestSkips(this.view(), routineId, limit),
+    };
+  }
+
   private taskRepository(): TaskRepository {
     return {
       get: async (id) => this.view().tasks.get(id) ?? null,
@@ -360,6 +437,14 @@ class Session {
           ? matching.slice(offset)
           : matching.slice(offset, offset + filter.limit);
       },
+      listByRoutine: async (routineId, limit) =>
+        [...this.view().tasks.values()]
+          .filter((t) => t.routine?.routineId === routineId)
+          .sort(
+            (a, b) =>
+              (b.routine?.dueAt as number) - (a.routine?.dueAt as number) || (a.id < b.id ? 1 : -1),
+          )
+          .slice(0, limit),
       countOpenByAgent: async (agentId) =>
         [...this.view().tasks.values()].filter(
           (t) => t.agentId === agentId && (t.status === "todo" || t.status === "in_progress"),
@@ -377,6 +462,20 @@ class Session {
           if (!s.offices.has(task.officeId)) throw new Error("Clé étrangère : bureau inexistant.");
           if (task.agentId !== null && !s.agents.has(task.agentId)) {
             throw new Error("Clé étrangère : agent inexistant.");
+          }
+          if (task.routine) {
+            if (!s.routines.has(task.routine.routineId)) {
+              throw new Error("Clé étrangère : routine inexistante.");
+            }
+            // Comme l'index unique `tasks_routine_due_unique` : une échéance, une tâche.
+            const { routineId, dueAt } = task.routine;
+            const duplicate = [...s.tasks.values()].some(
+              (other) =>
+                other.id !== task.id &&
+                other.routine?.routineId === routineId &&
+                other.routine.dueAt === dueAt,
+            );
+            if (duplicate) throw new Error("Contrainte d'unicité : une échéance, une tâche.");
           }
           s.tasks.set(task.id, task);
         }),

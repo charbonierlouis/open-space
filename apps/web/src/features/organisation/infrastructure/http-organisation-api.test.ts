@@ -1016,7 +1016,7 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
       json(200, {
         tasks: [
           { ...taskDto, routine },
-          { ...taskDto, routine: undefined },
+          { ...taskDto, id: "00000000-0000-4000-8000-0000000000c2", routine: undefined },
         ],
         nextOffset: null,
       }),

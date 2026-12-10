@@ -7,6 +7,14 @@ import { readCeoDecisionSource } from "../../domain/ceo-decision";
 import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
+import {
+  MISSED_POLICIES,
+  type Routine,
+  type RoutineAssignee,
+  type RoutineSkip,
+  type RoutineSkipReason,
+  type RoutineStatus,
+} from "../../domain/routine";
 import type { Task } from "../../domain/task";
 import { TOOL_KINDS, TOOL_TRANSPORTS, type ToolRef } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
@@ -18,6 +26,8 @@ import type {
   customProfiles,
   deliverables,
   offices,
+  routines,
+  routineSkips,
   tasks,
   workflowRuns,
   workflows,
@@ -130,6 +140,15 @@ function toAttempt(row: Row<typeof tasks>): Task["attempt"] {
   return { id: row.attemptId, claimedAt: ms(row.attemptClaimedAt) };
 }
 
+/** Routine, échéance et mode manuel vont ensemble (CHECK) ; une ligne incohérente est un défaut de données. */
+function toRoutineLink(row: Row<typeof tasks>): Task["routine"] {
+  if (row.routineId === null && row.routineDueAt === null) return null;
+  if (row.routineId === null || row.routineDueAt === null) {
+    throw new Error(`Lien de routine incohérent en base pour la tâche ${row.id}.`);
+  }
+  return { routineId: row.routineId, dueAt: ms(row.routineDueAt), manual: row.routineManual };
+}
+
 export const toTask = (row: Row<typeof tasks>): Task => ({
   id: row.id,
   title: row.title,
@@ -148,12 +167,16 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   ceoDecision: row.ceoDecision
     ? { ...row.ceoDecision, source: readCeoDecisionSource(row.ceoDecision) }
     : null,
+  routine: toRoutineLink(row),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
 
-export const fromTask = ({ attempt, ...task }: Task): Row<typeof tasks> => ({
+export const fromTask = ({ attempt, routine, ...task }: Task): Row<typeof tasks> => ({
   ...task,
+  routineId: routine?.routineId ?? null,
+  routineDueAt: routine === null ? null : date(routine.dueAt),
+  routineManual: routine?.manual ?? false,
   attemptId: attempt?.id ?? null,
   attemptClaimedAt: attempt === null ? null : date(attempt.claimedAt),
   createdAt: date(task.createdAt),
@@ -314,4 +337,69 @@ export const fromTool = (tool: ToolRef): Row<typeof companyTools> => ({
   url: tool.url ?? null,
   command: tool.command ?? null,
   path: tool.path ?? null,
+});
+
+const ROUTINE_STATUSES: readonly RoutineStatus[] = ["active", "paused"];
+const SKIP_REASONS: readonly RoutineSkipReason[] = ["computer_off", "previous_running"];
+
+/** Destinataire lu en base : les trois colonnes sont cohérentes par CHECK ; sinon défaut de données. */
+function toAssignee(row: Row<typeof routines>): RoutineAssignee {
+  switch (row.assigneeKind) {
+    case "agent":
+      if (row.assigneeAgentId === null) throw new Error(`Routine ${row.id} : agent manquant.`);
+      return { kind: "agent", agentId: row.assigneeAgentId };
+    case "ceo":
+      return { kind: "ceo" };
+    case "workflow":
+      if (row.assigneeWorkflowId === null) {
+        throw new Error(`Routine ${row.id} : workflow manquant.`);
+      }
+      return { kind: "workflow", workflowId: row.assigneeWorkflowId };
+    default:
+      throw new Error(`Destinataire de routine inconnu en base : « ${row.assigneeKind} ».`);
+  }
+}
+
+export const toRoutine = (row: Row<typeof routines>): Routine => ({
+  id: row.id,
+  title: row.title,
+  description: row.description,
+  officeId: row.officeId,
+  assignee: toAssignee(row),
+  schedule: row.schedule,
+  timeZone: row.timeZone,
+  startsAt: ms(row.startsAt),
+  endsAt: row.endsAt === null ? null : ms(row.endsAt),
+  missedPolicy: toKind(row.missedPolicy, MISSED_POLICIES, "politique de routine"),
+  status: toKind(row.status, ROUTINE_STATUSES, "état de routine"),
+  nextDueAt: row.nextDueAt === null ? null : ms(row.nextDueAt),
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromRoutine = (routine: Routine): Row<typeof routines> => ({
+  id: routine.id,
+  title: routine.title,
+  description: routine.description,
+  officeId: routine.officeId,
+  assigneeKind: routine.assignee.kind,
+  assigneeAgentId: routine.assignee.kind === "agent" ? routine.assignee.agentId : null,
+  assigneeWorkflowId: routine.assignee.kind === "workflow" ? routine.assignee.workflowId : null,
+  schedule: structuredClone(routine.schedule) as Row<typeof routines>["schedule"],
+  timeZone: routine.timeZone,
+  startsAt: date(routine.startsAt),
+  endsAt: routine.endsAt === null ? null : date(routine.endsAt),
+  missedPolicy: routine.missedPolicy,
+  status: routine.status,
+  nextDueAt: routine.nextDueAt === null ? null : date(routine.nextDueAt),
+  createdAt: date(routine.createdAt),
+  updatedAt: date(routine.updatedAt),
+});
+
+export const toRoutineSkip = (
+  row: Pick<Row<typeof routineSkips>, "dueAt" | "reason" | "missedCount">,
+): RoutineSkip => ({
+  dueAt: ms(row.dueAt),
+  reason: toKind(row.reason, SKIP_REASONS, "échéance sautée"),
+  missedCount: row.missedCount,
 });
