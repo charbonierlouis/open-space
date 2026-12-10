@@ -49,6 +49,7 @@ describe("rendererFor : le rendu choisi selon le type", () => {
     ["text", "text"],
     ["other", "download"],
     ["document", "docx"],
+    ["spreadsheet", "xlsx"],
     ["notebook", "notebook"],
     ["audio", "audio"],
     ["video", "video"],
@@ -101,6 +102,16 @@ describe("previewView : formats avancés (#153)", () => {
     expect(
       view(EMPTY_LOAD, { kind: "document", path: "a.docx", bytes: 10 * 1024 * 1024 }),
     ).toMatchObject({ type: "loading" });
+  });
+
+  it("un classeur Excel de plus de 10 Mio n'est pas converti non plus", () => {
+    expect(
+      view(EMPTY_LOAD, { kind: "spreadsheet", path: "a.xlsx", bytes: 11 * 1024 * 1024 }),
+    ).toMatchObject({
+      type: "message",
+      title: "Classeur trop gros pour l'aperçu",
+      canReveal: true,
+    });
   });
 
   it("l'audio et la vidéo de plus de 20 Mio gardent le refus du socle", () => {
