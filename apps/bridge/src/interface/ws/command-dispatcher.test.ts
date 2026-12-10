@@ -17,6 +17,7 @@ import {
   inertDeliverableDeps,
   inertModelDeps,
   inertUpdateDeps,
+  inertDiscoveryDeps,
 } from "./testing/browser-deps";
 import type { ParsedCommand } from "./command-parser";
 
@@ -41,6 +42,7 @@ function setup(
   const calls: unknown[][] = [];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
+    ...inertDiscoveryDeps,
     ...inertUpdateDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,

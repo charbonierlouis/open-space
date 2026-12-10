@@ -7,12 +7,14 @@ import {
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertModelDeps,
+  inertDiscoveryDeps,
 } from "./testing/browser-deps";
 
 function setup(statuses: UpdateStatus[]) {
   const calls: boolean[] = [];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
+    ...inertDiscoveryDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
     ...inertModelDeps,

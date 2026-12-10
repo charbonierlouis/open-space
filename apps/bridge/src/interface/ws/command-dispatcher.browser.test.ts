@@ -8,6 +8,7 @@ import {
   inertDeliverableDeps,
   inertModelDeps,
   inertUpdateDeps,
+  inertDiscoveryDeps,
 } from "./testing/browser-deps";
 
 function setup(
@@ -25,6 +26,7 @@ function setup(
   const calls: string[] = [];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
+    ...inertDiscoveryDeps,
     ...inertUpdateDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

@@ -35,3 +35,12 @@ export const inertClaudeSignInDeps: Pick<CommandDispatcherDeps, "checkClaudeSign
 export const inertUpdateDeps: Pick<CommandDispatcherDeps, "updateBridge"> = {
   updateBridge: { execute: () => Promise.resolve() },
 };
+
+/** Découverte des outils installés dans Claude (#148) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertDiscoveryDeps: Pick<CommandDispatcherDeps, "discoverTools" | "storeToolSecrets"> =
+  {
+    discoverTools: {
+      execute: () => Promise.resolve({ sources: [], entries: [], truncated: false }),
+    },
+    storeToolSecrets: { execute: () => Promise.resolve([]) },
+  };
