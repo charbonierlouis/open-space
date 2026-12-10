@@ -108,27 +108,6 @@ function lockForCompany(db: Database, resource: string, companyId: Id): Promise<
   );
 }
 
-/**
- * Supprime les routines qui répondent à `condition` (de cette entreprise) : leurs tâches survivent,
- * détachées (la clé étrangère composite company_id + routine_id ne peut pas faire « SET NULL » sans
- * toucher à company_id) ; leurs échéances sautées partent en cascade.
- */
-async function removeRoutines(db: Database, companyId: Id, condition: SQL): Promise<void> {
-  const doomed = await db
-    .select({ id: routines.id })
-    .from(routines)
-    .where(and(eq(routines.companyId, companyId), condition));
-  if (doomed.length === 0) return;
-  const ids = doomed.map((row) => row.id);
-  await db
-    .update(tasks)
-    .set({ routineId: null, routineDueAt: null, routineManual: false })
-    .where(and(eq(tasks.companyId, companyId), inArray(tasks.routineId, ids)));
-  await db
-    .delete(routines)
-    .where(and(eq(routines.companyId, companyId), inArray(routines.id, ids)));
-}
-
 const SLOT_UNIQUE_CONSTRAINT = "offices_slot_unique";
 const SINGLE_CEO_OFFICE_INDEX = "offices_single_ceo";
 
@@ -212,8 +191,8 @@ export class DrizzleOfficeRepository implements OfficeRepository {
   }
 
   async delete(id: Id): Promise<void> {
-    // Les routines du bureau partent avec lui (la clé composite ne cascade pas : voir `removeRoutines`).
-    await removeRoutines(this.db, this.companyId, eq(routines.officeId, id));
+    // Les routines du bureau sont supprimées avant par `CloseOffice` (verrouillées, tâches détachées) :
+    // la clé étrangère les refuse sinon, il n'y a pas de cascade cachée ici.
     await this.db.delete(offices).where(this.mine(id));
   }
 }
@@ -488,8 +467,8 @@ export class DrizzleAgentRepository implements AgentRepository {
       .update(deliverables)
       .set({ agentId: null })
       .where(and(eq(deliverables.companyId, this.companyId), eq(deliverables.agentId, id)));
-    // Ses routines (celles qu'il devait exécuter) partent avec lui ; leurs tâches survivent.
-    await removeRoutines(this.db, this.companyId, eq(routines.assigneeAgentId, id));
+    // Ses routines sont supprimées avant par `DismissAgent` (verrouillées, tâches détachées) :
+    // la clé étrangère les refuse sinon.
     await this.db.delete(agents).where(this.mine(id));
   }
 }
@@ -542,6 +521,15 @@ export class DrizzleTaskRepository implements TaskRepository {
       .orderBy(desc(tasks.routineDueAt), desc(tasks.id))
       .limit(limit);
     return rows.map(toTask);
+  }
+
+  async detachRoutine(routineId: Id): Promise<void> {
+    // La clé composite (company_id, routine_id) ne peut pas faire « SET NULL » sans toucher à
+    // company_id : on vide le lien à la main.
+    await this.db
+      .update(tasks)
+      .set({ routineId: null, routineDueAt: null, routineManual: false })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.routineId, routineId)));
   }
 
   async countOpenByAgent(agentId: Id): Promise<number> {
@@ -665,8 +653,40 @@ export class DrizzleRoutineRepository implements RoutineRepository {
     assertWritten(written, "routine", routine.id);
   }
 
+  async listByOffice(officeId: Id): Promise<Routine[]> {
+    const rows = await this.db
+      .select()
+      .from(routines)
+      .where(and(eq(routines.companyId, this.companyId), eq(routines.officeId, officeId)))
+      .orderBy(asc(routines.createdAt), asc(routines.id));
+    return rows.map(toRoutine);
+  }
+
+  async listByAssignedAgent(agentId: Id): Promise<Routine[]> {
+    const rows = await this.db
+      .select()
+      .from(routines)
+      .where(and(eq(routines.companyId, this.companyId), eq(routines.assigneeAgentId, agentId)))
+      .orderBy(asc(routines.createdAt), asc(routines.id));
+    return rows.map(toRoutine);
+  }
+
   async delete(id: Id): Promise<void> {
-    await removeRoutines(this.db, this.companyId, eq(routines.id, id));
+    // Les échéances sautées partent en cascade ; une tâche liée refuse (RESTRICT) : détachez d'abord.
+    await this.db.delete(routines).where(this.mine(id));
+  }
+
+  async mergeSkip(routineId: Id, previousDueAt: number, skip: RoutineSkip): Promise<void> {
+    await this.db
+      .update(routineSkips)
+      .set({ dueAt: new Date(skip.dueAt), missedCount: skip.missedCount })
+      .where(
+        and(
+          eq(routineSkips.companyId, this.companyId),
+          eq(routineSkips.routineId, routineId),
+          eq(routineSkips.dueAt, new Date(previousDueAt)),
+        ),
+      );
   }
 
   async recordSkip(routineId: Id, skip: RoutineSkip): Promise<void> {

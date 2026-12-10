@@ -1,3 +1,4 @@
+import { estimateRunsPerWeek } from "../domain/routine-summary";
 import {
   nextOccurrences,
   routineLastResult,
@@ -15,6 +16,8 @@ export interface RoutineView {
   /** Les prochaines exécutions (ms) ; vide quand la routine est en pause ou terminée. */
   readonly nextRuns: readonly number[];
   readonly lastResult: RoutineLastResult | null;
+  /** Exécutions par semaine en moyenne, mesurées sur les 28 jours qui suivent `now`. */
+  readonly runsPerWeek: number;
 }
 
 export async function routineView(
@@ -27,5 +30,6 @@ export async function routineView(
     routine,
     nextRuns: routine.status === "active" ? nextOccurrences(routine, now, PREVIEW_RUNS) : [],
     lastResult: routineLastResult(lastTask ?? null, await tx.routines.latestSkip(routine.id)),
+    runsPerWeek: estimateRunsPerWeek(routine.schedule, routine.timeZone, now),
   };
 }

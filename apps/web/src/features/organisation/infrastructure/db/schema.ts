@@ -395,7 +395,7 @@ export const tasks = pgTable(
     ),
     uniqueIndex("tasks_routine_due_unique")
       .on(table.routineId, table.routineDueAt)
-      .where(sql`${table.routineId} IS NOT NULL`),
+      .where(sql`${table.routineId} IS NOT NULL AND NOT ${table.routineManual}`),
     index("tasks_routine_id_idx").on(table.routineId),
     check(
       "tasks_attempt_check",

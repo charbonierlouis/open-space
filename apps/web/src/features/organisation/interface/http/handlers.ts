@@ -178,6 +178,16 @@ const created = (location: string, body: unknown) =>
 const noContent = () =>
   new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 
+/**
+ * 204 d'un congé ou d'une fermeture : l'en-tête `X-Routines-Deleted` dit combien de routines sont
+ * parties avec l'agent ou le bureau (#122), pour que l'interface puisse le signaler.
+ */
+const noContentWithRoutines = ({ routinesDeleted }: { routinesDeleted: number }) =>
+  new Response(null, {
+    status: 204,
+    headers: { "Cache-Control": "no-store", "X-Routines-Deleted": String(routinesDeleted) },
+  });
+
 // --- Entreprise (#76) ----------------------------------------------------------------------------
 
 /**
@@ -393,7 +403,7 @@ export const deleteOffice = (
   handle(request, deps, async (cases) => {
     const id = pathId(params.officeId);
     if (!id.ok) return id.response;
-    return respond(await cases.closeOffice.execute(id.value), noContent);
+    return respond(await cases.closeOffice.execute(id.value), noContentWithRoutines);
   });
 
 // --- Catalogue personnel -------------------------------------------------------------------------
@@ -583,7 +593,7 @@ export const deleteAgent = (
   handle(request, deps, async (cases) => {
     const id = pathId(params.agentId);
     if (!id.ok) return id.response;
-    return respond(await cases.dismissAgent.execute(id.value), noContent);
+    return respond(await cases.dismissAgent.execute(id.value), noContentWithRoutines);
   });
 
 // --- Tâches --------------------------------------------------------------------------------------

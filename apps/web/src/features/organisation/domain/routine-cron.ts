@@ -146,6 +146,13 @@ export function cronMinutesOfDay(fields: CronFields): number[] {
 /**
  * Plus petit écart, en minutes, entre deux passages (d'une même journée, ou de la fin d'une journée
  * au début de la suivante : l'écart est minoré, jamais surestimé).
+ *
+ * Tolérance assumée : l'écart est mesuré à l'heure MURALE. Le jour du passage à l'heure d'été, une
+ * heure disparaît : `0,55 1,3 * * *` (écart mural de 65 minutes entre 1:55 et 3:00) ne laisse que
+ * 5 minutes réelles ce jour-là. Le simuler demanderait de rejouer le calendrier de chaque fuseau
+ * pour une dérive d'au plus une heure, une ou deux fois par an, sur une routine qui reste
+ * limitée par la répartition (une tâche à la fois) : le garde-fou de coût reste correct en régime
+ * normal (voir `docs/architecture.md`, « Routines »).
  */
 export function cronMinGapMinutes(fields: CronFields): number {
   const times = cronMinutesOfDay(fields);

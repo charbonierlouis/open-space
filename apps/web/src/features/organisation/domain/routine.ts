@@ -4,7 +4,7 @@ import type { Creation, Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 import { scheduleOccurrences, validateSchedule, type RoutineSchedule } from "./routine-schedule";
-import { isValidTimeZone } from "./routine-time";
+import { DAY_MS, canonicalTimeZone } from "./routine-time";
 import {
   createTask,
   isBlockingFailure,
@@ -97,6 +97,13 @@ export interface RoutineSkip {
  */
 export const ON_TIME_TOLERANCE_MS = 5 * 60_000;
 
+/**
+ * Horizon des dates saisies (exécution unique, fin) : dix ans après maintenant. Au-delà, une date
+ * n'a pas de sens pour une routine et des valeurs extrêmes (9e15) feraient échouer le calendrier ou
+ * la base.
+ */
+export const MAX_HORIZON_MS = 10 * 366 * DAY_MS;
+
 /** Plafond d'échéances renvoyées par un appel (aperçu, lot de matérialisation). */
 export const MAX_OCCURRENCES_PER_CALL = 500;
 
@@ -159,11 +166,16 @@ function validateFields(
 ): Result<Fields, OrganisationError> {
   const text = validateTaskDraft({ title: draft.title, description: draft.description });
   if (!text.ok) return text;
-  if (typeof draft.timeZone !== "string" || !isValidTimeZone(draft.timeZone)) {
+  const timeZone = typeof draft.timeZone === "string" ? canonicalTimeZone(draft.timeZone) : null;
+  if (timeZone === null) {
     return invalid("timeZone", "Fuseau horaire inconnu (attendu : un identifiant IANA).");
   }
   const schedule = validateSchedule(draft.schedule);
   if (!schedule.ok) return schedule;
+  const horizon = check.now + MAX_HORIZON_MS;
+  if (schedule.value.kind === "once" && schedule.value.at > horizon) {
+    return invalid("schedule", "La date d'exécution est trop lointaine (dix ans au plus).");
+  }
   if (check.future && schedule.value.kind === "once" && schedule.value.at <= check.now) {
     return invalid("schedule", "La date d'exécution doit être dans le futur.");
   }
@@ -172,6 +184,9 @@ function validateFields(
   const endsAt = draft.endsAt ?? null;
   if (endsAt !== null && (!Number.isSafeInteger(endsAt) || endsAt <= startsAt)) {
     return invalid("endsAt", "La date de fin doit être postérieure au début de la routine.");
+  }
+  if (endsAt !== null && endsAt > horizon) {
+    return invalid("endsAt", "La date de fin est trop lointaine (dix ans au plus).");
   }
   const missedPolicy = draft.missedPolicy ?? "run_once";
   if (!MISSED_POLICIES.includes(missedPolicy)) {
@@ -183,7 +198,7 @@ function validateFields(
     officeId: draft.officeId,
     assignee: assignee.value,
     schedule: schedule.value,
-    timeZone: draft.timeZone,
+    timeZone,
     startsAt,
     endsAt,
     missedPolicy,
@@ -220,7 +235,32 @@ export function createRoutine(
   return next.ok ? ok({ ...routine, nextDueAt: next.value }) : next;
 }
 
-const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Deux plannings identiques, champ par champ : l'ordre des clés d'un `jsonb` relu de la base n'est
+ * pas celui du client, une comparaison de textes JSON y verrait une modification.
+ */
+function sameSchedule(a: RoutineSchedule, b: RoutineSchedule): boolean {
+  switch (a.kind) {
+    case "once":
+      return b.kind === "once" && a.at === b.at;
+    case "daily":
+      return b.kind === "daily" && sameTime(a.time, b.time);
+    case "weekly":
+      return (
+        b.kind === "weekly" &&
+        sameTime(a.time, b.time) &&
+        a.days.length === b.days.length &&
+        a.days.every((day, index) => day === b.days[index])
+      );
+    case "monthly":
+      return b.kind === "monthly" && a.dayOfMonth === b.dayOfMonth && sameTime(a.time, b.time);
+    case "cron":
+      return b.kind === "cron" && a.expression === b.expression;
+  }
+}
+
+const sameTime = (a: { hour: number; minute: number }, b: { hour: number; minute: number }) =>
+  a.hour === b.hour && a.minute === b.minute;
 
 /**
  * Modification (champs partiels, ensemble revalidé). Changer le planning, le fuseau ou la fin
@@ -249,7 +289,7 @@ export function reviseRoutine(
   if (!fields.ok) return fields;
   const revised: Routine = { ...routine, ...fields.value, updatedAt: now };
   if (!retimed) return ok(revised);
-  if (sameJson(revised.schedule, routine.schedule) && revised.timeZone === routine.timeZone) {
+  if (sameSchedule(revised.schedule, routine.schedule) && revised.timeZone === routine.timeZone) {
     if (revised.endsAt === routine.endsAt) return ok(revised);
   }
   const next = ensureSomeOccurrence(revised, firstAfter(revised, now));

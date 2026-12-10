@@ -1,5 +1,5 @@
 {
-  "id": "25ffbafa-1e16-49f7-b0e3-db4b663ade36",
+  "id": "902a623a-31f4-4f52-bcef-aa29146369c4",
   "prevId": "141ddd09-2eae-479d-b9ff-ec69c1f160b0",
   "version": "7",
   "dialect": "postgresql",
@@ -1542,7 +1542,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"tasks\".\"routine_id\" IS NOT NULL",
+          "where": "\"tasks\".\"routine_id\" IS NOT NULL AND NOT \"tasks\".\"routine_manual\"",
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -12,12 +12,7 @@ import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { RoutineHistoryEntry } from "../../application/get-routine-history";
 import type { RoutineView } from "../../application/routine-view";
-import {
-  approximateTimeLabel,
-  estimateRunsPerWeek,
-  isCostly,
-  summarizeSchedule,
-} from "../../domain/routine-summary";
+import { approximateTimeLabel, isCostly, summarizeSchedule } from "../../domain/routine-summary";
 import type { ToolRef } from "../../domain/tool";
 import { toSessionToolRefs } from "../../infrastructure/session-tool-ref";
 import type { ToolAccess } from "../../domain/tool-access";
@@ -313,8 +308,7 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
  * pause), le dernier résultat, l'estimation d'exécutions par semaine et l'alerte de coût. Tout vient
  * du domaine : le navigateur peut recalculer les mêmes valeurs pendant le réglage.
  */
-export const routineDto = ({ routine, nextRuns, lastResult }: RoutineView) => {
-  const runsPerWeek = estimateRunsPerWeek(routine.schedule, routine.timeZone, routine.startsAt);
+export const routineDto = ({ routine, nextRuns, lastResult, runsPerWeek }: RoutineView) => {
   return {
     id: routine.id,
     title: routine.title,

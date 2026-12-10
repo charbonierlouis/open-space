@@ -209,9 +209,26 @@ export interface RoutineRepository {
   listDue(now: number): Promise<Routine[]>;
   /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
   save(routine: Routine): Promise<void>;
+  /**
+   * Les routines rangées dans ce bureau (ordre de création) : celles d'un bureau qui ferme, à
+   * supprimer ou, pour un agent parti dans un autre bureau, à y rattacher.
+   */
+  listByOffice(officeId: Id): Promise<Routine[]>;
+  /** Les routines confiées à cet agent (ordre de création) : celles d'un agent qu'on congédie. */
+  listByAssignedAgent(agentId: Id): Promise<Routine[]>;
+  /**
+   * Suppression simple : refusée tant qu'une tâche référence la routine (clé étrangère), sans
+   * cascade cachée. Le cas d'usage verrouille la routine, appelle `TaskRepository.detachRoutine`,
+   * puis supprime ; les échéances sautées partent avec elle.
+   */
   delete(id: Id): Promise<void>;
   /** Trace une échéance sautée ; sans effet si cette échéance l'est déjà (idempotent). */
   recordSkip(routineId: Id, skip: RoutineSkip): Promise<void>;
+  /**
+   * Fusionne un saut consécutif de même raison : la ligne tracée à `previousDueAt` prend
+   * l'échéance et le compte de `skip` (l'historique ne grossit pas à chaque échéance manquée).
+   */
+  mergeSkip(routineId: Id, previousDueAt: number, skip: RoutineSkip): Promise<void>;
   /** La plus récente (par échéance). */
   latestSkip(routineId: Id): Promise<RoutineSkip | null>;
   /** Plus récente d'abord. */
@@ -242,9 +259,12 @@ export interface TaskRepository {
   list(filter?: TaskFilter): Promise<Task[]>;
   /**
    * Tâches créées par une routine (#122), échéance la plus récente d'abord, au plus `limit`.
-   * L'unicité (routine, échéance) est un filet : `save` d'un doublon lève une erreur.
+   * L'unicité (routine, échéance) des exécutions programmées (pas des manuelles) est un filet :
+   * `save` d'un doublon lève une erreur.
    */
   listByRoutine(routineId: Id, limit: number): Promise<Task[]>;
+  /** Détache toutes les tâches de la routine (elles survivent, sans lien) : avant de la supprimer. */
+  detachRoutine(routineId: Id): Promise<void>;
   /** Tâches `todo` + `in_progress`. */
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;

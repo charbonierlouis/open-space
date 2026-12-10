@@ -286,7 +286,12 @@ const routineSchedule = z.discriminatedUnion("kind", [
 const routineAssignee = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("agent"), agentId: id }),
   z.strictObject({ kind: z.literal("ceo") }),
-  z.strictObject({ kind: z.literal("workflow"), workflowId: z.string() }),
+  // UUID ou identifiant d'un workflow par défaut : tout autre texte ne peut pas exister (et une
+  // colonne `uuid` le refuserait en erreur SQL) ; c'est une erreur de forme, comme un `agentId`.
+  z.strictObject({
+    kind: z.literal("workflow"),
+    workflowId: z.string().refine((value) => parseWorkflowId(value) !== null),
+  }),
 ]);
 const routineFields = {
   title: z.string(),

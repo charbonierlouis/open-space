@@ -47,6 +47,6 @@ ALTER TABLE "routines" ADD CONSTRAINT "routines_company_agent_fk" FOREIGN KEY ("
 CREATE INDEX "routines_company_id_idx" ON "routines" USING btree ("company_id");--> statement-breakpoint
 CREATE INDEX "routines_due_idx" ON "routines" USING btree ("next_due_at") WHERE "routines"."status" = 'active' AND "routines"."next_due_at" IS NOT NULL;--> statement-breakpoint
 ALTER TABLE "tasks" ADD CONSTRAINT "tasks_company_routine_fk" FOREIGN KEY ("company_id","routine_id") REFERENCES "public"."routines"("company_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "tasks_routine_due_unique" ON "tasks" USING btree ("routine_id","routine_due_at") WHERE "tasks"."routine_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "tasks_routine_due_unique" ON "tasks" USING btree ("routine_id","routine_due_at") WHERE "tasks"."routine_id" IS NOT NULL AND NOT "tasks"."routine_manual";--> statement-breakpoint
 CREATE INDEX "tasks_routine_id_idx" ON "tasks" USING btree ("routine_id");--> statement-breakpoint
 ALTER TABLE "tasks" ADD CONSTRAINT "tasks_routine_check" CHECK (("tasks"."routine_id" IS NULL) = ("tasks"."routine_due_at" IS NULL));

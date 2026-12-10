@@ -50,18 +50,6 @@ const byCreation = <T extends { createdAt: number }>(items: Iterable<T>): T[] =>
 const byId = (tools: Iterable<ToolRef>): ToolRef[] =>
   [...tools].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-/** Supprime les routines choisies : leurs tâches survivent sans lien, leurs échéances sautées partent. */
-function removeRoutines(state: State, doomed: (routine: Routine) => boolean): void {
-  for (const routine of [...state.routines.values()].filter(doomed)) {
-    for (const task of state.tasks.values()) {
-      if (task.routine?.routineId === routine.id)
-        state.tasks.set(task.id, { ...task, routine: null });
-    }
-    state.routineSkips = state.routineSkips.filter((skip) => skip.routineId !== routine.id);
-    state.routines.delete(routine.id);
-  }
-}
-
 function latestSkips(state: State, routineId: Id, limit: number): RoutineSkip[] {
   return state.routineSkips
     .filter((skip) => skip.routineId === routineId)
@@ -279,9 +267,10 @@ class Session {
             [...s.agents.values()].some((a) => a.officeId === id) ||
             [...s.tasks.values()].some((t) => t.officeId === id) ||
             s.deliverables.some((d) => d.officeId === id);
-          if (used) throw new Error("Clé étrangère : le bureau est encore référencé (RESTRICT).");
-          // Les routines du bureau partent avec lui (comme `removeRoutines` du dépôt Drizzle).
-          removeRoutines(s, (routine) => routine.officeId === id);
+          const hosted = [...s.routines.values()].some((routine) => routine.officeId === id);
+          if (used || hosted) {
+            throw new Error("Clé étrangère : le bureau est encore référencé (RESTRICT).");
+          }
           s.offices.delete(id);
         }),
     };
@@ -314,11 +303,11 @@ class Session {
         }),
       delete: async (id) =>
         this.write((s) => {
-          s.agents.delete(id);
-          removeRoutines(
-            s,
+          const assigned = [...s.routines.values()].some(
             (routine) => routine.assignee.kind === "agent" && routine.assignee.agentId === id,
           );
+          if (assigned) throw new Error("Clé étrangère : l'agent est encore assigné (RESTRICT).");
+          s.agents.delete(id);
           for (const task of s.tasks.values()) {
             if (task.agentId === id) s.tasks.set(task.id, { ...task, agentId: null });
           }
@@ -403,7 +392,27 @@ class Session {
           }
           s.routines.set(routine.id, routine);
         }),
-      delete: async (id) => this.write((s) => removeRoutines(s, (routine) => routine.id === id)),
+      listByOffice: async (officeId) =>
+        byCreation(this.view().routines.values()).filter((r) => r.officeId === officeId),
+      listByAssignedAgent: async (agentId) =>
+        byCreation(this.view().routines.values()).filter(
+          (r) => r.assignee.kind === "agent" && r.assignee.agentId === agentId,
+        ),
+      delete: async (id) =>
+        this.write((s) => {
+          const referenced = [...s.tasks.values()].some((t) => t.routine?.routineId === id);
+          if (referenced)
+            throw new Error("Clé étrangère : la routine a encore des tâches (RESTRICT).");
+          s.routineSkips = s.routineSkips.filter((skip) => skip.routineId !== id);
+          s.routines.delete(id);
+        }),
+      mergeSkip: async (routineId, previousDueAt, skip) =>
+        this.write((s) => {
+          s.routineSkips = s.routineSkips.filter(
+            (other) => !(other.routineId === routineId && other.dueAt === previousDueAt),
+          );
+          s.routineSkips.push({ routineId, ...skip });
+        }),
       recordSkip: async (routineId, skip) =>
         this.write((s) => {
           if (!s.routines.has(routineId)) throw new Error("Clé étrangère : routine inexistante.");
@@ -467,17 +476,28 @@ class Session {
             if (!s.routines.has(task.routine.routineId)) {
               throw new Error("Clé étrangère : routine inexistante.");
             }
-            // Comme l'index unique `tasks_routine_due_unique` : une échéance, une tâche.
-            const { routineId, dueAt } = task.routine;
-            const duplicate = [...s.tasks.values()].some(
-              (other) =>
-                other.id !== task.id &&
-                other.routine?.routineId === routineId &&
-                other.routine.dueAt === dueAt,
-            );
+            // Comme l'index unique partiel `tasks_routine_due_unique` : une échéance programmée,
+            // une tâche (les exécutions manuelles n'y comptent pas).
+            const { routineId, dueAt, manual } = task.routine;
+            const duplicate =
+              !manual &&
+              [...s.tasks.values()].some(
+                (other) =>
+                  other.id !== task.id &&
+                  other.routine?.routineId === routineId &&
+                  !other.routine.manual &&
+                  other.routine.dueAt === dueAt,
+              );
             if (duplicate) throw new Error("Contrainte d'unicité : une échéance, une tâche.");
           }
           s.tasks.set(task.id, task);
+        }),
+      detachRoutine: async (routineId) =>
+        this.write((s) => {
+          for (const task of s.tasks.values()) {
+            if (task.routine?.routineId === routineId)
+              s.tasks.set(task.id, { ...task, routine: null });
+          }
         }),
       delete: async (id) =>
         this.write((s) => {

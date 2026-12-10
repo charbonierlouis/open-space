@@ -22,34 +22,49 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 const MAX_TIME_ZONE_LENGTH = 64;
 const TIME_ZONE_SHAPE = /^[A-Za-z][A-Za-z0-9_+\-/]*$/;
 
-const formatters = new Map<string, Intl.DateTimeFormat | null>();
+/**
+ * Formateurs des seuls fuseaux VALIDES (un fuseau refusé n'est jamais mémorisé : une entrée
+ * hostile ne peut pas faire grossir la table) ; la table est de toute façon plafonnée, car la
+ * clé est la saisie telle quelle (`europe/paris` et `Europe/Paris` : deux entrées).
+ */
+const MAX_CACHED_ZONES = 256;
+const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function formatterFor(timeZone: string): Intl.DateTimeFormat | null {
   const cached = formatters.get(timeZone);
   if (cached !== undefined) return cached;
-  let formatter: Intl.DateTimeFormat | null = null;
-  if (timeZone.length <= MAX_TIME_ZONE_LENGTH && TIME_ZONE_SHAPE.test(timeZone)) {
-    try {
-      formatter = new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        hourCycle: "h23",
-        year: "numeric",
-        month: "numeric",
-        day: "numeric",
-        hour: "numeric",
-        minute: "numeric",
-        weekday: "short",
-      });
-    } catch {
-      formatter = null;
-    }
+  if (timeZone.length > MAX_TIME_ZONE_LENGTH || !TIME_ZONE_SHAPE.test(timeZone)) return null;
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      weekday: "short",
+    });
+  } catch {
+    return null;
   }
+  if (formatters.size >= MAX_CACHED_ZONES) formatters.clear();
   formatters.set(timeZone, formatter);
   return formatter;
 }
 
 /** Fuseau IANA connu de la plateforme (`Europe/Paris`, `UTC`…) ; jamais d'exception. */
 export const isValidTimeZone = (timeZone: string): boolean => formatterFor(timeZone) !== null;
+
+/**
+ * Nom canonique d'un fuseau (`europe/paris` → `Europe/Paris`), ou `null` s'il est inconnu. C'est ce
+ * nom qu'on enregistre : une seule graphie par fuseau en base et dans les comparaisons.
+ */
+export function canonicalTimeZone(timeZone: string): string | null {
+  const formatter = formatterFor(timeZone);
+  return formatter ? formatter.resolvedOptions().timeZone : null;
+}
 
 const WEEKDAYS: Readonly<Record<string, number>> = {
   Sun: 0,

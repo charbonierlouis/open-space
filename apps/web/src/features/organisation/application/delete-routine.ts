@@ -2,6 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { OrganisationUnitOfWork } from "./ports";
+import { removeRoutines } from "./remove-routines";
 
 /** Cas d'usage : supprimer une routine. Ses tâches restent, détachées ; son historique de sauts disparaît. */
 export class DeleteRoutine {
@@ -9,8 +10,9 @@ export class DeleteRoutine {
 
   execute(id: Id): Promise<Result<void, OrganisationError>> {
     return this.uow.run(async (tx) => {
-      if (!(await tx.routines.getForUpdate(id))) return notFound("Routine introuvable.");
-      await tx.routines.delete(id);
+      // Même ordre de verrous que la matérialisation : répartition, puis routine, puis tâches.
+      await tx.tasks.lockDispatch();
+      if ((await removeRoutines(tx, [id])) === 0) return notFound("Routine introuvable.");
       return ok(undefined);
     });
   }

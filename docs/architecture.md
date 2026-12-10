@@ -4007,9 +4007,31 @@ routine_due_at)`. `planMaterialization(routine, now, previousRunFinished)` conso
 - **Stockage** (migration `0016_routines`) : `routines` (planning en `jsonb`, destinataire en trois
   colonnes avec `CHECK` de cohérence, clés composites vers le bureau et l'agent de la même entreprise,
   index partiel des échéances), `routine_skips`, et sur `tasks` : `routine_id`, `routine_due_at`,
-  `routine_manual` (`CHECK` « les deux vont ensemble », clé composite, index unique partiel). Congédier un
-  agent ou fermer un bureau supprime ses routines (dans le dépôt, comme pour les tâches : la clé composite
-  ne peut pas cascader) ; supprimer une routine détache ses tâches, qui survivent.
+  `routine_manual` (`CHECK` « les deux vont ensemble », clé composite, index unique partiel **hors
+  exécutions manuelles** : `WHERE routine_id IS NOT NULL AND NOT routine_manual`, car un « lancer
+  maintenant » ne doit jamais pouvoir bloquer la répartition en heurtant une échéance).
+- **Suppression** : les dépôts ne cascadent rien (clés `RESTRICT`). `DismissAgent` et `CloseOffice`
+  décident : verrou de répartition d'abord, puis l'agent / le bureau, puis chaque routine `FOR UPDATE`
+  (ordre de la matérialisation : répartition, routine, tâches), puis `tasks.detachRoutine` (les tâches
+  survivent, sans lien) et `routines.delete` (les échéances sautées partent avec). Les routines d'un
+  agent sont celles qui lui sont **confiées** (`listByAssignedAgent`) ; à la fermeture d'un bureau, celle
+  d'un agent suit le bureau **actuel** de l'agent : si l'agent est parti ailleurs, elle y est rattachée
+  et survit, seules les routines sans agent (workflow) du bureau sont supprimées. Les deux cas d'usage
+  renvoient `{ routinesDeleted }` ; `DELETE /api/agents/:id` et `DELETE /api/offices/:id` restent des
+  `204` et l'annoncent dans l'en-tête `X-Routines-Deleted`. `DeleteRoutine` suit la même séquence.
+- **Robustesse** : le fuseau est enregistré sous son nom **canonique** (`europe/paris` →
+  `Europe/Paris`, `canonicalTimeZone`) et la table de formateurs ne mémorise que les fuseaux valides
+  (plafonnée). Une exécution unique et une fin sont bornées à dix ans (`MAX_HORIZON_MS`, `422`). Deux
+  plannings sont comparés champ par champ (l'ordre des clés d'un `jsonb` ne recalcule pas
+  `nextDueAt`). Une échéance qui a déjà sa tâche (filet de l'unicité) n'est pas une erreur : la routine
+  avance et `Materialization.duplicates` la signale. Les sauts consécutifs de même raison, sans
+  exécution entre eux, se fondent en une ligne (`mergeSkip` : échéance la plus récente, comptes
+  additionnés) : l'historique ne grossit pas tant que l'ordinateur reste éteint.
+- **Tolérance assumée (garde-fou des 15 minutes)** : l'écart minimal d'une expression cron est mesuré
+  en heure **murale** (`cronMinGapMinutes`). Le jour du passage à l'heure d'été, une heure disparaît :
+  `0,55 1,3 * * *` (65 minutes murales entre 1:55 et 3:00) n'a que 5 minutes réelles ce jour-là. Le
+  simuler demanderait de rejouer le calendrier de chaque fuseau pour une dérive d'au plus une heure, une
+  fois par an, sur des tâches que la répartition sérialise de toute façon.
 - **API** (toutes derrière `handle()` : garde, identité, limitation, entreprise ; 401 sans session, 404 pour
   la ressource d'une autre entreprise ; corps JSON plafonné à 64 Kio, clés inconnues refusées) :
 
@@ -4027,7 +4049,8 @@ routine_due_at)`. `planMaterialization(routine, now, previousRunFinished)` conso
   (« vers 8:00 », `null` en cron), `nextRuns` (3 prochaines exécutions en ms, vide en pause),
   `lastResult` (`{ kind, dueAt }` ou `null`), `runsPerWeek` et `costly` (plus d'une exécution par
   heure). `entries` : `{ kind: "task", dueAt, task }` ou `{ kind: "skipped", dueAt, reason, missedCount }`.
-  Erreurs : `400 bad_request` (forme, type de planning ou de destinataire inconnu, clé inconnue),
+  Erreurs : `400 bad_request` (forme, type de planning ou de destinataire inconnu, `workflowId` qui n'est ni un
+  UUID ni un workflow par défaut, clé inconnue),
   `422 invalid` avec `field` (`title`, `timeZone`, `schedule`, `endsAt`, `assignee`, `officeId`,
   `limit`…), `422 unknown_reference` (agent, workflow ou bureau introuvable), `422
 agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent ou du CEO ; il est
