@@ -89,9 +89,12 @@ describe.skipIf(!available)("composant React compilé dans le cadre isolé — C
 import { createRoot } from "react-dom/client";
 import { createElement } from "react";
 import Compteur from "./component";
-const host = document.createElement("div");
-document.body.append(host);
-createRoot(host).render(createElement(Compteur));`,
+// Le script s'exécute avant que le corps du document existe (srcdoc : doctype, CSP, script).
+addEventListener("DOMContentLoaded", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  createRoot(host).render(createElement(Compteur));
+});`,
         resolveDir: fileURLToPath(new URL("../../../../", import.meta.url)),
         loader: "tsx",
       },

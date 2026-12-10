@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeZip } from "@/testing/zip";
-import {
-  MAX_ZIP_ENTRIES,
-  MAX_ZIP_UNCOMPRESSED_BYTES,
-  inspectZip,
-} from "./deliverable-zip";
+import { MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES, inspectZip } from "./deliverable-zip";
 
 describe("inspectZip : garde contre les archives piégées (#153)", () => {
   it("compte les entrées et la taille décompressée annoncée", () => {
@@ -29,7 +25,9 @@ describe("inspectZip : garde contre les archives piégées (#153)", () => {
   });
 
   it("taille décompressée démesurée (bombe) : too_large", () => {
-    const zip = makeZip([{ name: "bombe.xml", data: "x", declaredSize: MAX_ZIP_UNCOMPRESSED_BYTES + 1 }]);
+    const zip = makeZip([
+      { name: "bombe.xml", data: "x", declaredSize: MAX_ZIP_UNCOMPRESSED_BYTES + 1 },
+    ]);
     expect(inspectZip(zip)).toEqual({ ok: false, error: "too_large" });
   });
 
@@ -43,7 +41,9 @@ describe("inspectZip : garde contre les archives piégées (#153)", () => {
   });
 
   it("trop d'entrées : too_many_entries", () => {
-    const zip = makeZip(Array.from({ length: MAX_ZIP_ENTRIES + 1 }, (_, i) => ({ name: `f${i}`, data: "" })));
+    const zip = makeZip(
+      Array.from({ length: MAX_ZIP_ENTRIES + 1 }, (_, i) => ({ name: `f${i}`, data: "" })),
+    );
     expect(inspectZip(zip)).toEqual({ ok: false, error: "too_many_entries" });
   });
 });

@@ -45,7 +45,7 @@ describe("describeJson : un nœud de l'arbre", () => {
   });
 
   it("valeurs simples : texte tel qu'en JSON", () => {
-    expect(describeJson("a\"b")).toEqual({ kind: "string", text: '"a\\"b"' });
+    expect(describeJson('a"b')).toEqual({ kind: "string", text: '"a\\"b"' });
     expect(describeJson(12.5)).toEqual({ kind: "number", text: "12.5" });
     expect(describeJson(true)).toEqual({ kind: "boolean", text: "true" });
     expect(describeJson(null)).toEqual({ kind: "null", text: "null" });

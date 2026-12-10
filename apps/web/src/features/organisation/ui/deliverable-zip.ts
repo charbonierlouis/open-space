@@ -46,7 +46,8 @@ export function inspectZip(
   let uncompressedBytes = 0;
   let at = directoryOffset;
   for (let index = 0; index < entries; index += 1) {
-    if (at + ENTRY_SIZE > end || view.getUint32(at, true) !== ENTRY_SIGNATURE) return err("not_zip");
+    if (at + ENTRY_SIZE > end || view.getUint32(at, true) !== ENTRY_SIGNATURE)
+      return err("not_zip");
     uncompressedBytes += view.getUint32(at + 24, true);
     if (uncompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) return err("too_large");
     at +=

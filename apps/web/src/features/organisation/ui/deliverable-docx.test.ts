@@ -13,7 +13,9 @@ describe("sanitizeDocumentHtml : le HTML d'un .docx est assaini (#153)", () => {
       '<iframe src="https://evil.test"></iframe><form action="/x"><input></form><style>p{}</style>' +
       '<svg onload="x()"><circle/></svg><object data="x"></object><a href="javascript:alert(1)">lien</a>';
     const clean = await sanitizeDocumentHtml(dirty);
-    expect(clean).not.toMatch(/<script|onclick|onerror|onload|<iframe|<form|<style|<svg|<object|javascript:/i);
+    expect(clean).not.toMatch(
+      /<script|onclick|onerror|onload|<iframe|<form|<style|<svg|<object|javascript:/i,
+    );
     expect(clean).toContain("<p>a</p>");
     expect(clean).toContain('alt="ok"');
   });

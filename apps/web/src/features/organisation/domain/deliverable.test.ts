@@ -261,9 +261,12 @@ describe("readModeFor : quand lire un composant compilé (#153)", () => {
     expect(readModeFor(path, 16)).toBe("compiled");
   });
 
-  it.each([14, 12, null, undefined])("protocole %s : raw (le bridge ignorerait mode)", (version) => {
-    expect(readModeFor("a.jsx", version)).toBe("raw");
-  });
+  it.each([14, 12, null, undefined])(
+    "protocole %s : raw (le bridge ignorerait mode)",
+    (version) => {
+      expect(readModeFor("a.jsx", version)).toBe("raw");
+    },
+  );
 
   it.each(["a.js", "a.ts", "a.md", "jsx", ".jsx", "a.jsx.txt"])("%s : raw", (path) => {
     expect(readModeFor(path, 15)).toBe("raw");

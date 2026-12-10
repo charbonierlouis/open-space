@@ -48,8 +48,12 @@ describe("parseNotebook : cellules (#153)", () => {
   });
 
   it("une cellule de type inconnue est ignorée", () => {
-    expect(parse([{ cell_type: "magic", source: "x" }, { cell_type: "raw", source: "y" }]).cells)
-      .toHaveLength(1);
+    expect(
+      parse([
+        { cell_type: "magic", source: "x" },
+        { cell_type: "raw", source: "y" },
+      ]).cells,
+    ).toHaveLength(1);
   });
 
   it.each([
@@ -80,7 +84,12 @@ describe("parseNotebook : sorties (#153)", () => {
       code([
         { output_type: "stream", name: "stdout", text: ["a\n", "b"] },
         { output_type: "stream", name: "stderr", text: "e" },
-        { output_type: "error", ename: "ValueError", evalue: "mauvais", traceback: ["\u001b[31mtrace\u001b[0m"] },
+        {
+          output_type: "error",
+          ename: "ValueError",
+          evalue: "mauvais",
+          traceback: ["\u001b[31mtrace\u001b[0m"],
+        },
       ]),
     ]);
     const cell = value.cells[0];
@@ -145,7 +154,9 @@ describe("parseNotebook : sorties (#153)", () => {
   });
 
   it("une longue sortie texte est tronquée", () => {
-    const value = parse([code([{ output_type: "stream", name: "stdout", text: "x".repeat(100_000) }])]);
+    const value = parse([
+      code([{ output_type: "stream", name: "stdout", text: "x".repeat(100_000) }]),
+    ]);
     const cell = value.cells[0];
     const output = cell?.kind === "code" ? cell.outputs[0] : undefined;
     expect(output?.kind === "text" && output.text.length).toBeLessThan(25_000);

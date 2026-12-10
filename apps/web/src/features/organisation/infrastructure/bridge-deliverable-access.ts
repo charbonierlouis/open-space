@@ -229,8 +229,11 @@ export class BridgeDeliverableAccess implements DeliverableAccess {
           (BRIDGE_REASONS.has(message.reason) || (compiled && COMPILE_REASONS.has(message.reason)));
         const reason = isKnown ? (message.reason as DeliverableAccessReason) : "unreadable";
         if (reason === "unsupported_import") {
-          const module = boundedText(message.module, MAX_IMPORT_SPECIFIER_LENGTH);
-          this.finish(requestId, err(module === undefined ? { reason } : { reason, module }));
+          const specifier = boundedText(message.module, MAX_IMPORT_SPECIFIER_LENGTH);
+          this.finish(
+            requestId,
+            err(specifier === undefined ? { reason } : { reason, module: specifier }),
+          );
           return;
         }
         if (reason === "compile_error") {

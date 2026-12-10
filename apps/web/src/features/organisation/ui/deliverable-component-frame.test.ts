@@ -41,6 +41,8 @@ describe("cadre isolé d'un composant React compilé (#153, contenu non fiable)"
 
   it("titre accessible, sans caractère de contrôle", () => {
     expect(frame().title).toBe("Aperçu isolé de « Compteur »");
-    expect(componentFrame({ bundle: BUNDLE, title: "a\nb" })?.title).toBe("Aperçu isolé de « a b »");
+    expect(componentFrame({ bundle: BUNDLE, title: "a\nb" })?.title).toBe(
+      "Aperçu isolé de « a b »",
+    );
   });
 });

@@ -225,7 +225,7 @@ describe("BridgeDeliverableAccess", () => {
         type: "deliverable.failed",
         requestId: lastId(),
         reason: "compile_error",
-        message: "ligne 12, colonne 5 : Expected \"}\"",
+        message: 'ligne 12, colonne 5 : Expected "}"',
       });
       expect(await pending).toEqual(
         err({ reason: "compile_error", message: 'ligne 12, colonne 5 : Expected "}"' }),

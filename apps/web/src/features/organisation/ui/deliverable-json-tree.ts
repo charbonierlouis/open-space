@@ -64,8 +64,7 @@ export function describeJson(value: unknown): JsonNodeView {
     const text = JSON.stringify(value);
     return {
       kind: "string",
-      text:
-        text.length > JSON_STRING_LIMIT ? `${text.slice(0, JSON_STRING_LIMIT)}…"` : text,
+      text: text.length > JSON_STRING_LIMIT ? `${text.slice(0, JSON_STRING_LIMIT)}…"` : text,
     };
   }
   if (typeof value === "number") return { kind: "number", text: String(value) };

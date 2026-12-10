@@ -7,9 +7,13 @@ import type { DeliverableFile } from "../application/read-deliverable";
 import { escapeHtml, highlightCode, languageOf } from "./deliverable-code";
 import { CSV_PREVIEW_ROWS, parseCsv } from "./deliverable-csv";
 import { HTML_FRAME_VIEWPORTS, htmlFrame, type HtmlFrameViewport } from "./deliverable-html-frame";
-import { imageDataUrl } from "./deliverable-media";
+import { componentFrame } from "./deliverable-component-frame";
+import { convertDocx } from "./deliverable-docx";
+import { describeJson, parseJsonDocument, type JsonNodeView } from "./deliverable-json-tree";
+import { imageDataUrl, mediaPlayback } from "./deliverable-media";
+import { parseNotebook, type NotebookOutput } from "./deliverable-notebook";
 import { renderMermaid } from "./deliverable-mermaid";
-import { rendererFor } from "./deliverable-preview-view";
+import { componentFailureText, rendererFor } from "./deliverable-preview-view";
 import { parseSubtitles } from "./deliverable-subtitles";
 import { decodeText, prettyJson } from "./deliverable-text";
 
@@ -346,8 +350,301 @@ function TextPreview({
     () => (renderer === "json" ? prettyJson(text).text : text),
     [renderer, text],
   );
+  const tree = useMemo(
+    () => (renderer === "json" ? parseJsonDocument(text) : null),
+    [renderer, text],
+  );
+  const [tab, setTab] = useState<"tree" | "text">("tree");
+  if (tree?.ok) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <div role="group" aria-label="Affichage" className="flex gap-1">
+          <button
+            type="button"
+            aria-pressed={tab === "tree"}
+            onClick={() => setTab("tree")}
+            className={TOGGLE}
+          >
+            Arbre
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "text"}
+            onClick={() => setTab("text")}
+            className={TOGGLE}
+          >
+            Texte
+          </button>
+        </div>
+        {tab === "tree" ? (
+          <Scroller label="Arbre JSON">
+            <div className="p-3 font-mono text-[13px]">
+              <JsonNode name={null} value={tree.value} open />
+            </div>
+          </Scroller>
+        ) : (
+          <CodeBlock code={content} language="json" label="Contenu du fichier" />
+        )}
+      </div>
+    );
+  }
   const language = renderer === "json" ? "json" : renderer === "code" ? languageOf(path) : null;
   return <CodeBlock code={content} language={language} label="Contenu du fichier" />;
+}
+
+const JSON_COLORS: Record<string, string> = {
+  string: "text-[#15803D]",
+  number: "text-[#B45309]",
+  boolean: "text-[#7C3AED]",
+  null: "text-[#5B5A66]",
+};
+
+/** Nœud d'arbre JSON : `<details>` natif (clavier : Entrée / Espace), enfants construits à l'ouverture. */
+function JsonNode({
+  name,
+  value,
+  open = false,
+}: {
+  name: string | null;
+  value: unknown;
+  open?: boolean;
+}) {
+  const node: JsonNodeView = useMemo(() => describeJson(value), [value]);
+  const [expanded, setExpanded] = useState(open);
+  const label = name === null ? null : <span className="font-bold text-[#1D4ED8]">{name}</span>;
+  if (!("entries" in node)) {
+    return (
+      <div className="py-0.5 pl-5 break-words">
+        {label}
+        {label && ": "}
+        <span className={JSON_COLORS[node.kind]}>{node.text}</span>
+      </div>
+    );
+  }
+  return (
+    <details
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+      className="py-0.5"
+    >
+      <summary className={`cursor-pointer rounded ${FOCUS_RING}`}>
+        {label}
+        {label && ": "}
+        <span className="text-[#4B4A55]">
+          {node.kind === "array" ? "[" : "{"} {node.summary} {node.kind === "array" ? "]" : "}"}
+        </span>
+      </summary>
+      {expanded && (
+        <div className="ml-4 border-l border-[#E6E3DC] pl-2">
+          {node.entries.map((entry) => (
+            <JsonNode key={entry.key} name={entry.key} value={entry.value} />
+          ))}
+          {node.hidden > 0 && (
+            <p className="py-0.5 pl-5 text-[#92400E]">… {node.hidden} autres non affichés</p>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function ComponentPreview({ file, title }: { file: DeliverableFile; title: string }) {
+  const [tab, setTab] = useState<"preview" | "code">("preview");
+  const source = useMemo(() => decodeText(file.data), [file]);
+  const component = file.component;
+  const frame = useMemo(
+    () =>
+      component?.status === "compiled" ? componentFrame({ bundle: component.bundle, title }) : null,
+    [component, title],
+  );
+  const failure =
+    component?.status === "failed"
+      ? componentFailureText(component.error)
+      : component?.status === "compiled" && frame === null
+        ? componentFailureText({ reason: "corrupted" })
+        : null;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div role="group" aria-label="Affichage" className="flex gap-1">
+        <button
+          type="button"
+          aria-pressed={tab === "preview"}
+          onClick={() => setTab("preview")}
+          className={TOGGLE}
+        >
+          Aperçu
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "code"}
+          onClick={() => setTab("code")}
+          className={TOGGLE}
+        >
+          Code
+        </button>
+      </div>
+      {tab === "code" ? (
+        <CodeBlock code={source} language="typescript" label="Code du composant" />
+      ) : frame ? (
+        <div className="flex min-h-[20rem] flex-1 overflow-auto rounded-2xl border border-[#E6E3DC] bg-white">
+          <iframe
+            title={frame.title}
+            sandbox={frame.sandbox}
+            srcDoc={frame.srcdoc}
+            referrerPolicy={frame.referrerPolicy}
+            className="h-full min-h-[18rem] w-full"
+          />
+        </div>
+      ) : (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900">
+          <p className="text-base font-bold">{failure?.title}</p>
+          <p className="mt-1 text-sm break-words whitespace-pre-wrap">{failure?.text}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DocxPreview({ file, title }: { file: DeliverableFile; title: string }) {
+  const [done, setDone] = useState<{
+    file: DeliverableFile;
+    result: { ok: true; value: string } | { ok: false; error: string };
+  } | null>(null);
+  useEffect(() => {
+    let active = true;
+    // mammoth et DOMPurify ne sont chargés qu'ici, à l'ouverture d'un document Word.
+    void convertDocx(file.data).then((result) => {
+      if (active) setDone({ file, result });
+    });
+    return () => {
+      active = false;
+    };
+  }, [file]);
+  const result = done?.file === file ? done.result : null;
+  if (result === null)
+    return (
+      <p role="status" className="text-sm">
+        Conversion du document…
+      </p>
+    );
+  if (!result.ok)
+    return (
+      <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+        {result.error}
+      </p>
+    );
+  return (
+    <Scroller label={`Document : ${title}`}>
+      <div
+        className="p-5 text-sm leading-relaxed break-words text-[#1C1B22] [&_a]:font-bold [&_a]:text-[#4338CA] [&_a]:underline [&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:font-bold [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_table]:my-3 [&_table]:border-collapse [&_td]:border [&_td]:border-[#D4D4DE] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[#D4D4DE] [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-6"
+        // HTML produit par mammoth puis assaini par DOMPurify (liste fermée de balises, aucun script).
+        dangerouslySetInnerHTML={{ __html: result.value }}
+      />
+    </Scroller>
+  );
+}
+
+function NotebookOutputView({ output }: { output: NotebookOutput }) {
+  if (output.kind === "text") {
+    return (
+      <pre
+        className={`overflow-x-auto rounded-lg p-2 font-mono text-xs whitespace-pre-wrap ${
+          output.stream === "stderr" || output.stream === "error"
+            ? "bg-red-50 text-red-900"
+            : "bg-[#F5F3EF] text-[#1C1B22]"
+        }`}
+      >
+        {output.text}
+      </pre>
+    );
+  }
+  if (output.kind === "image") {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={output.src} alt="Sortie graphique de la cellule" className="max-w-full" />;
+  }
+  // Sortie HTML : uniquement dans le cadre isolé (sandbox sans allow-same-origin, CSP sans réseau).
+  const frame = htmlFrame({
+    html: output.html,
+    title: "Sortie HTML de la cellule",
+    viewport: "desktop",
+  });
+  return (
+    <iframe
+      title={frame.title}
+      sandbox={frame.sandbox}
+      srcDoc={frame.srcdoc}
+      referrerPolicy={frame.referrerPolicy}
+      className="h-64 w-full rounded-lg border border-[#E6E3DC] bg-white"
+    />
+  );
+}
+
+function NotebookPreview({ file }: { file: DeliverableFile }) {
+  const parsed = useMemo(() => parseNotebook(decodeText(file.data)), [file]);
+  if (!parsed.ok) {
+    return (
+      <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+        {parsed.error}
+      </p>
+    );
+  }
+  const { cells, language, truncated } = parsed.value;
+  return (
+    <Scroller label="Notebook">
+      <ol className="flex flex-col gap-3 p-4">
+        {cells.map((cell, index) => (
+          <li key={index} className="flex flex-col gap-2">
+            {cell.kind === "markdown" ? (
+              <div className="text-sm leading-relaxed break-words [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:text-xl [&_h2]:font-bold [&_ul]:list-disc [&_ul]:pl-6">
+                <MarkdownBody source={cell.source} />
+              </div>
+            ) : (
+              <>
+                <pre className="overflow-x-auto rounded-lg bg-[#F1EFEA] p-2 font-mono text-xs whitespace-pre-wrap">
+                  <code>{cell.source}</code>
+                </pre>
+                {cell.kind === "code" &&
+                  cell.outputs.map((output, outputIndex) => (
+                    <NotebookOutputView key={outputIndex} output={output} />
+                  ))}
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+      {language && <p className="px-4 pb-3 text-xs text-[#4B4A55]">Langage : {language}</p>}
+      {truncated && (
+        <p role="status" className="px-4 pb-3 text-sm font-medium text-[#92400E]">
+          Les premières cellules seulement sont affichées.
+        </p>
+      )}
+    </Scroller>
+  );
+}
+
+function MediaPreview({ file, title }: { file: DeliverableFile; title: string }) {
+  const playback = mediaPlayback(file);
+  // Adresse `blob:` créée à la pose du lecteur et révoquée à son retrait (fermeture de l'aperçu) ;
+  // type MIME de la table partagée. Mémoïsé sur `file` pour ne pas recharger le lecteur.
+  const attach = useCallback(
+    (element: HTMLMediaElement | null) => {
+      if (!element || !playback) return;
+      const url = URL.createObjectURL(new Blob([file.data as BlobPart], { type: playback.mime }));
+      element.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [file, playback],
+  );
+  if (!playback) return <p className="text-sm">Ce média ne peut pas être lu.</p>;
+  return (
+    <div className={`${PANE} flex items-center justify-center bg-[#F1EFEA] p-3`}>
+      {playback.element === "audio" ? (
+        <audio controls ref={attach} aria-label={title} className="w-full max-w-xl" />
+      ) : (
+        <video controls ref={attach} aria-label={title} className="max-h-full max-w-full" />
+      )}
+    </div>
+  );
 }
 
 /** Fiche des types sans aperçu : un seul geste, « Télécharger ». */
@@ -388,7 +685,7 @@ export function DeliverableContent({
   path: string;
   title: string;
 }) {
-  const renderer = rendererFor(file.kind);
+  const renderer = rendererFor(file.kind, file);
   switch (renderer) {
     case "html":
       return <HtmlPreview file={file} title={title} />;
@@ -408,6 +705,15 @@ export function DeliverableContent({
     case "code":
     case "text":
       return <TextPreview file={file} path={path} renderer={renderer} />;
+    case "docx":
+      return <DocxPreview file={file} title={title} />;
+    case "notebook":
+      return <NotebookPreview file={file} />;
+    case "audio":
+    case "video":
+      return <MediaPreview file={file} title={title} />;
+    case "component":
+      return <ComponentPreview file={file} title={title} />;
     case "download":
       return null;
   }

@@ -44,7 +44,6 @@ export interface Notebook {
 const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 // Séquences d'échappement ANSI (couleurs des traces d'erreur).
-// eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -151,7 +150,11 @@ export function parseNotebook(text: string): Result<Notebook, string> {
   const info = isRecord(metadata.language_info) ? metadata.language_info : {};
   const kernel = isRecord(metadata.kernelspec) ? metadata.kernelspec : {};
   const language =
-    typeof info.name === "string" ? info.name : typeof kernel.language === "string" ? kernel.language : null;
+    typeof info.name === "string"
+      ? info.name
+      : typeof kernel.language === "string"
+        ? kernel.language
+        : null;
   const cells = parsed.cells
     .slice(0, MAX_NOTEBOOK_CELLS)
     .map(cellOf)
