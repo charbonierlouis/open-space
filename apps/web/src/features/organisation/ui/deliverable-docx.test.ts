@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { makeZip } from "@/testing/zip";
+import { makeZip } from "./zip-fixtures";
 import { convertDocx, sanitizeDocumentHtml } from "./deliverable-docx";
 
 const render = async (html: string): Promise<Document> =>

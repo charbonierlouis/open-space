@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeZip } from "@/testing/zip";
+import { makeZip } from "./zip-fixtures";
 import {
   XLSX_PREVIEW_COLUMNS,
   XLSX_PREVIEW_ROWS,

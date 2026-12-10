@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { makeZip } from "@/testing/zip";
-import { MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES, inspectZip } from "./deliverable-zip";
+import { makeZip } from "./zip-fixtures";
+import {
+  MAX_ZIP_ENTRIES,
+  MAX_ZIP_ENTRY_BYTES,
+  MAX_ZIP_UNCOMPRESSED_BYTES,
+  inspectZip,
+} from "./deliverable-zip";
 
 describe("inspectZip : garde contre les archives piégées (#153)", () => {
   it("compte les entrées et la taille décompressée annoncée", () => {
