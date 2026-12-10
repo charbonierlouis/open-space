@@ -59,6 +59,7 @@ class FakeUtilityProcess implements UtilityProcessLike {
 function setup(
   baseEnv: Record<string, string | undefined> = { PATH: "/usr/bin" },
   claudeExecutable?: string,
+  esbuildExecutable?: string,
 ) {
   const child = new FakeUtilityProcess();
   const forks: Array<{ modulePath: string; args: string[]; options: ForkOptions }> = [];
@@ -73,6 +74,7 @@ function setup(
     baseEnv,
     logger,
     ...(claudeExecutable === undefined ? {} : { claudeExecutable }),
+    ...(esbuildExecutable === undefined ? {} : { esbuildExecutable }),
   });
   const messages: BridgeHostMessage[] = [];
   const exits: Array<number | null> = [];
@@ -82,6 +84,26 @@ function setup(
 }
 
 const config = { workspaceRoot: "/work/os", allowedOrigins: ["http://localhost:3000"] };
+
+describe("ElectronBridgeProcess — esbuild embarqué (#153)", () => {
+  it("transmet le binaire d'esbuild hors asar par ESBUILD_BINARY_PATH", () => {
+    const { process, forks } = setup(
+      { PATH: "/usr/bin" },
+      undefined,
+      "/r/app.asar.unpacked/esbuild",
+    );
+    process.launch(config);
+    expect(forks[0]!.options.env).toMatchObject({
+      ESBUILD_BINARY_PATH: "/r/app.asar.unpacked/esbuild",
+    });
+  });
+
+  it("sans binaire embarqué (développement) : l'environnement hérité est gardé", () => {
+    const { process, forks } = setup({ PATH: "/usr/bin", ESBUILD_BINARY_PATH: "/mien" });
+    process.launch(config);
+    expect(forks[0]!.options.env).toMatchObject({ ESBUILD_BINARY_PATH: "/mien" });
+  });
+});
 
 describe("ElectronBridgeProcess", () => {
   it("lance le script hôte dans un processus utilitaire avec la racine et les origins en environnement", () => {
