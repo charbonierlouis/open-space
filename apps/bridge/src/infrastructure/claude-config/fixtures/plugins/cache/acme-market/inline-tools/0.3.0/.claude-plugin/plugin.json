@@ -1,0 +1,11 @@
+{
+  "name": "inline-tools",
+  "version": "0.3.0",
+  "mcpServers": {
+    "inline-http": {
+      "type": "http",
+      "url": "https://inline.example.invalid/mcp",
+      "headers": { "Authorization": "Bearer ghp_FAUXFAUXFAUXFAUXFAUXFAUXFAUXFAUX0018" }
+    }
+  }
+}

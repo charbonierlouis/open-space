@@ -1,0 +1,15 @@
+{
+  "name": "acme-tools",
+  "displayName": "Acme Tools",
+  "version": "1.2.0",
+  "description": "Plugin fictif pour les tests",
+  "author": { "name": "Acme (fictif)" },
+  "userConfig": {
+    "api_token": {
+      "type": "string",
+      "title": "API token",
+      "description": "Jeton fictif",
+      "sensitive": true
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "env-secret": {
+      "command": "npx",
+      "args": ["-y", "@acme/mcp-server"],
+      "env": { "ACME_TOKEN": "${ACME_TOKEN}", "OTHER_TOKEN": "glpat-FAUXFAUXFAUXFAUX0011" }
+    },
+    "header-secret": {
+      "type": "http",
+      "url": "https://h.example.invalid/mcp",
+      "headers": {
+        "Authorization": "Bearer ${TEAM_TOKEN}",
+        "X-Auth": "Bearer eyJFAUX.FAUX.FAUX0012"
+      }
+    },
+    "query-secret": {
+      "type": "http",
+      "url": "https://q.example.invalid/mcp?token=FAUXQUERYTOKEN0013&v=2"
+    },
+    "userinfo-secret": {
+      "type": "sse",
+      "url": "https://bob:FAUXPASSWORD0014@u.example.invalid/sse"
+    },
+    "args-secret": { "command": "mcp-cli", "args": ["--password", "FAUXPASSWORD0015"] },
+    "args-metachar": {
+      "command": "sh",
+      "args": ["-c", "mcp-server > /tmp/out; echo done | tee log"]
+    }
+  }
+}

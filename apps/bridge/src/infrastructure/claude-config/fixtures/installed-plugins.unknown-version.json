@@ -1,0 +1,4 @@
+{
+  "version": 99,
+  "plugins": { "x@y": [{ "scope": "user", "installPath": "/nowhere", "version": "1" }] }
+}

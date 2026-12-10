@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "acme-api": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/servers/api-server",
+      "args": ["--config", "${CLAUDE_PLUGIN_ROOT}/config.json"],
+      "env": { "ACME_TOKEN": "${user_config.api_token}" }
+    }
+  }
+}

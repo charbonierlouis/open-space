@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_FAUXFAUXFAUXFAUXFAUXFAUXFAUXFAUX0019" }
+    },
+    "remote-headers": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://r.example.invalid/sse",
+        "--header",
+        "Authorization: Bearer FAUXFAUXFAUXFAUXFAUXFAUX0020"
+      ]
+    },
+    "remote-query": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://r.example.invalid/mcp?api_key=FAUXQUERYTOKEN0021"]
+    },
+    "metachar": { "command": "sh", "args": ["-c", "run-server $(cat ~/.secret) | tee /tmp/log"] },
+    "url-style": { "url": "https://alice:FAUXPASSWORD0022@w.example.invalid/mcp" }
+  }
+}
