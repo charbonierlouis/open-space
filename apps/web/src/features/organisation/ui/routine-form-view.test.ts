@@ -12,6 +12,7 @@ import {
   routineChanges,
   routinePreview,
   toggleDay,
+  withScheduleKind,
   type RoutineFormContext,
   type RoutineFormValues,
 } from "./routine-form-view";
@@ -483,6 +484,28 @@ describe("routinePreview : les prochaines exécutions pendant le réglage", () =
 
     it("une exécution par heure exactement ne déclenche pas l'alerte", () => {
       expect(costOf({ scheduleKind: "cron", cron: "0 * * * *" })?.alert).toBeNull();
+    });
+  });
+});
+
+describe("withScheduleKind : changer de planning", () => {
+  it("« Une fois » propose demain quand aucune date n'est saisie", () => {
+    const weekly = form({ date: "" });
+    expect(withScheduleKind(weekly, "once", NOW)).toMatchObject({
+      scheduleKind: "once",
+      date: "2026-12-11",
+    });
+  });
+
+  it("garde la date déjà saisie et ne touche pas aux autres champs", () => {
+    const values = form({ date: "2027-01-05", title: "Rapport" });
+    expect(withScheduleKind(values, "once", NOW)).toMatchObject({
+      date: "2027-01-05",
+      title: "Rapport",
+    });
+    expect(withScheduleKind(values, "daily", NOW)).toMatchObject({
+      scheduleKind: "daily",
+      days: [1],
     });
   });
 });

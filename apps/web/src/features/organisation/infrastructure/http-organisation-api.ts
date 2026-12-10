@@ -307,7 +307,7 @@ function toRoutineLink(raw: unknown): TaskRoutineLink | undefined {
 }
 
 /** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
-function toTask(raw: unknown): TaskView | null {
+export function toTask(raw: unknown): TaskView | null {
   if (!isObject(raw)) return null;
   const { id, title, description, status, officeId, agentId, result, feedback, reviewedResult } =
     raw;

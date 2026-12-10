@@ -16,6 +16,7 @@ import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
 import type { UnavailableToolView } from "./tool-link-view";
 import { runCardLine } from "./workflow-run-view";
+import { routineCardLabel, type RoutineLabelSource } from "./routine-list-view";
 
 /**
  * Modèle de vue du tableau des tâches : fonctions pures, sans React ni navigateur. Le tableau a
@@ -61,6 +62,7 @@ export interface BoardCeoInfo {
 
 const NO_CEO: BoardCeoInfo = { officeId: null, agentId: null, requests: {} };
 const NO_RUNS: Readonly<Record<Id, WorkflowRunView>> = {};
+const NO_ROUTINES: Readonly<Record<Id, RoutineLabelSource>> = {};
 
 /** Action de la carte envers le CEO : lui confier la tâche, ou rouvrir sa proposition / son repli. */
 export type CeoCardAction =
@@ -127,6 +129,8 @@ export interface CardView {
   /** Outils que la session de la tâche n'a pas chargés (#117) ; vide hors exécution. */
   readonly unavailableTools: readonly UnavailableToolView[];
   readonly ceo: { readonly action: CeoCardAction | null };
+  /** Tâche créée par une routine (#122) : badge ↻, étiquette et lien vers la routine ; `null` sinon. */
+  readonly routine: { readonly routineId: Id; readonly label: string } | null;
 }
 
 export interface ColumnView {
@@ -360,6 +364,7 @@ function toCard(
     live: BoardLive;
     ceo: BoardCeoInfo;
     runs: Readonly<Record<Id, WorkflowRunView>>;
+    routines: Readonly<Record<Id, RoutineLabelSource>>;
   },
 ): CardView {
   const run = input.runs[task.id];
@@ -410,6 +415,12 @@ function toCard(
         ? decisionTrace(task.ceoDecision, assigneeName(task.ceoDecision.agentId))
         : null,
     ceo: { action: ceoActionFor(task, input.ceo, entry) },
+    routine: task.routine
+      ? {
+          routineId: task.routine.routineId,
+          label: routineCardLabel(task.routine, input.routines[task.routine.routineId]),
+        }
+      : null,
   };
 }
 
@@ -431,10 +442,13 @@ export function taskBoardView(input: {
   ceo?: BoardCeoInfo;
   /** Les exécutions de workflow connues, par tâche (#75). */
   runs?: Readonly<Record<Id, WorkflowRunView>>;
+  /** Les routines connues, par identifiant : de quoi écrire « Routine · chaque lundi à 8:00 » (#122). */
+  routines?: Readonly<Record<Id, RoutineLabelSource>>;
 }): BoardView {
   const { tasks, offices, officeFilter } = input;
   const ceo = input.ceo ?? NO_CEO;
   const runs = input.runs ?? NO_RUNS;
+  const routines = input.routines ?? NO_ROUTINES;
   const shown = tasks.filter((task) => officeFilter === null || task.officeId === officeFilter);
   return {
     filters:
@@ -453,7 +467,7 @@ export function taskBoardView(input: {
       const cards = shown
         .filter((task) => task.status === status)
         .sort(order(status))
-        .map((task) => toCard(task, { ...input, tasks, ceo, runs }));
+        .map((task) => toCard(task, { ...input, tasks, ceo, runs, routines }));
       return {
         status,
         title,

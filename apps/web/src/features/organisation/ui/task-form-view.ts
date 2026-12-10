@@ -10,6 +10,7 @@ import {
   type TaskView,
 } from "../domain/task";
 import { clockLabel } from "./task-board-view";
+import type { ScheduleChoice } from "./routine-form-view";
 
 export const TASK_TITLE_MAX = MAX_TASK_TITLE_LENGTH;
 export const TASK_DESCRIPTION_MAX = MAX_TASK_DESCRIPTION_LENGTH;
@@ -129,4 +130,33 @@ export function officeProjectNotice(
   return office && office.kind === "standard" && !hasProject(office)
     ? "Ce bureau n'a pas encore de projet : ses tâches attendront qu'il soit choisi."
     : null;
+}
+
+/** « Quand ? » (#122) : tout de suite, à une date (routine à exécution unique) ou régulièrement. */
+export type WhenChoice = "asap" | "date" | "recurring";
+
+export const WHEN_CHOICES: readonly { value: WhenChoice; label: string }[] = [
+  { value: "asap", label: "Dès que possible" },
+  { value: "date", label: "À une date" },
+  { value: "recurring", label: "↻ Régulièrement" },
+];
+
+/**
+ * Ce que le formulaire propose selon « Quand ? » : une tâche programmée naît à l'heure prévue, elle
+ * ne peut donc pas être mise au Backlog ; il faut dire à qui la confier.
+ */
+export function whenActions(when: WhenChoice): { backlog: boolean; scheduled: boolean } {
+  return { backlog: when === "asap", scheduled: when !== "asap" };
+}
+
+/** Le planning que « Quand ? » impose : une date = exécution unique, régulièrement = jamais « Une fois ». */
+export function scheduleKindFor(when: WhenChoice, current: ScheduleChoice): ScheduleChoice {
+  if (when === "date") return "once";
+  if (when === "recurring") return current === "once" ? "weekly" : current;
+  return current;
+}
+
+/** « « Rapport » est programmée : chaque lundi à 8:00. » */
+export function scheduledMessage(title: string, summary: string): string {
+  return `« ${title} » est programmée : ${summary.charAt(0).toLowerCase()}${summary.slice(1)}.`;
 }
