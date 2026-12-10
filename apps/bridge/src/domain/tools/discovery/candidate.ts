@@ -5,7 +5,6 @@ import {
   MAX_TOOL_NAME_LENGTH,
   MAX_TOOL_PATH_LENGTH,
   PARENT_PATH_SEGMENT,
-  TOOL_TRANSPORTS,
   type DiscoveryRefusal,
   type ToolTransport,
 } from "@open-space/shared/domain";
@@ -62,9 +61,6 @@ function displayName(raw: string): string {
 }
 
 const capped = (count: number): number => Math.min(count, MAX_DISCOVERED_SECRET_COUNT);
-
-const isTransport = (value: string): value is ToolTransport =>
-  (TOOL_TRANSPORTS as readonly string[]).includes(value);
 
 interface Refusal {
   refusal: DiscoveryRefusal;
