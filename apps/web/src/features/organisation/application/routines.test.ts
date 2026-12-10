@@ -7,7 +7,6 @@ import {
   workflowFixture,
 } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
-import type { RoutineDraft } from "../domain/routine";
 import { CreateRoutine, type CreateRoutineInput } from "./create-routine";
 import { DeleteRoutine } from "./delete-routine";
 import { GetRoutine } from "./get-routine";

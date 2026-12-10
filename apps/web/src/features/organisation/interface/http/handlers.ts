@@ -17,6 +17,8 @@ import {
   deliverableDto,
   officeDto,
   profileDto,
+  routineDto,
+  routineHistoryEntryDto,
   slotDto,
   taskDto,
   toolDto,
@@ -37,6 +39,7 @@ import { readJsonBody } from "./read-json-body";
 import { redactSecrets, requestSecrets } from "./redact";
 import {
   DEFAULT_ACTIVITY_LIMIT,
+  DEFAULT_ROUTINE_HISTORY_LIMIT,
   activityQuerySchema,
   agentCreateSchema,
   agentUpdateSchema,
@@ -53,6 +56,10 @@ import {
   parseToolId,
   parseWorkflowId,
   reconcileSchema,
+  routineCreateSchema,
+  routineHistoryQuerySchema,
+  routineRunSchema,
+  routineUpdateSchema,
   taskCreateSchema,
   taskTransitionSchema,
   taskUpdateSchema,
@@ -757,6 +764,126 @@ export const getCeoTeam = (request: Request, deps: OrganisationHttpDeps) =>
       jsonResponse(200, { team: ceoTeamDto(team) }),
     ),
   );
+
+// --- Routines (#122) -------------------------------------------------------------------------------
+
+/** `GET /api/routines` : les routines de l'entreprise, avec prochaines exécutions et dernier résultat. */
+export const listRoutines = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listRoutines.execute(), (views) =>
+      jsonResponse(200, { routines: views.map(routineDto) }),
+    ),
+  );
+
+/**
+ * `POST /api/routines` : crée une routine (422 : planning, fuseau ou dates invalides, cron plus
+ * fréquent que toutes les 15 minutes, agent ou workflow introuvable).
+ */
+export const createRoutine = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, routineCreateSchema);
+      if (!body.ok) return body.response;
+      const result = await cases.createRoutine.execute(body.value);
+      if (!result.ok) return organisationErrorResponse(result.error);
+      return respond(await cases.getRoutine.execute(result.value.id), (view) =>
+        created(`/api/routines/${view.routine.id}`, { routine: routineDto(view) }),
+      );
+    },
+    "creation",
+  );
+
+export const getRoutine = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { routineId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.routineId);
+    if (!id.ok) return id.response;
+    return respond(await cases.getRoutine.execute(id.value), (view) =>
+      jsonResponse(200, { routine: routineDto(view) }),
+    );
+  });
+
+/** `PATCH /api/routines/:id` : champs partiels, ensemble revalidé ; `status` met en pause ou reprend. */
+export const updateRoutine = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { routineId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.routineId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, routineUpdateSchema);
+    if (!body.ok) return body.response;
+    const result = await cases.reviseRoutine.execute(id.value, body.value);
+    if (!result.ok) return organisationErrorResponse(result.error);
+    return respond(await cases.getRoutine.execute(id.value), (view) =>
+      jsonResponse(200, { routine: routineDto(view) }),
+    );
+  });
+
+/** `DELETE /api/routines/:id` : 204 ; ses tâches restent, détachées. */
+export const deleteRoutine = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { routineId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.routineId);
+    if (!id.ok) return id.response;
+    return respond(await cases.deleteRoutine.execute(id.value), noContent);
+  });
+
+/**
+ * `POST /api/routines/:id/run` `{}` : « Lancer une fois pour essayer » ; 201 avec la tâche créée
+ * (liée à la routine, `routine.manual: true`). 422 si le destinataire n'est plus disponible.
+ */
+export const runRoutine = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { routineId: string },
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const id = pathId(params.routineId);
+      if (!id.ok) return id.response;
+      const body = await validateBody(request, routineRunSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.runRoutineNow.execute(id.value), (task) =>
+        created(`/api/tasks/${task.id}`, { task: taskDto(task) }),
+      );
+    },
+    "creation",
+  );
+
+/**
+ * `GET /api/routines/:id/history?limit=` : exécutions (tâches liées) et échéances sautées, la plus
+ * récente échéance d'abord (20 par défaut, 100 au plus).
+ */
+export const getRoutineHistory = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { routineId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.routineId);
+    if (!id.ok) return id.response;
+    const query = validateQuery(request, routineHistoryQuerySchema);
+    if (!query.ok) return query.response;
+    return respond(
+      await cases.getRoutineHistory.execute(
+        id.value,
+        query.value.limit ?? DEFAULT_ROUTINE_HISTORY_LIMIT,
+      ),
+      (entries) => jsonResponse(200, { entries: entries.map(routineHistoryEntryDto) }),
+    );
+  });
 
 // --- Répartition et réconciliation (#56) ---------------------------------------------------------
 

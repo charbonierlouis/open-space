@@ -10,6 +10,14 @@ import type { CompanyTemplate } from "../../domain/company-template";
 import { findRecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
+import type { RoutineHistoryEntry } from "../../application/get-routine-history";
+import type { RoutineView } from "../../application/routine-view";
+import {
+  approximateTimeLabel,
+  estimateRunsPerWeek,
+  isCostly,
+  summarizeSchedule,
+} from "../../domain/routine-summary";
 import type { ToolRef } from "../../domain/tool";
 import { toSessionToolRefs } from "../../infrastructure/session-tool-ref";
 import type { ToolAccess } from "../../domain/tool-access";
@@ -298,3 +306,45 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
   createdAt: run.createdAt,
   updatedAt: run.updatedAt,
 });
+
+/**
+ * Routine (#122) : ses champs, plus ce que la liste affiche — résumé du planning en français
+ * (`summary`, `approximateTime` « vers 8:00 »), les trois prochaines exécutions (`nextRuns`, vide en
+ * pause), le dernier résultat, l'estimation d'exécutions par semaine et l'alerte de coût. Tout vient
+ * du domaine : le navigateur peut recalculer les mêmes valeurs pendant le réglage.
+ */
+export const routineDto = ({ routine, nextRuns, lastResult }: RoutineView) => {
+  const runsPerWeek = estimateRunsPerWeek(routine.schedule, routine.timeZone, routine.startsAt);
+  return {
+    id: routine.id,
+    title: routine.title,
+    description: routine.description,
+    officeId: routine.officeId,
+    assignee: routine.assignee,
+    schedule: routine.schedule,
+    timeZone: routine.timeZone,
+    startsAt: routine.startsAt,
+    endsAt: routine.endsAt,
+    missedPolicy: routine.missedPolicy,
+    status: routine.status,
+    nextDueAt: routine.nextDueAt,
+    summary: summarizeSchedule(routine.schedule, routine.timeZone),
+    approximateTime: approximateTimeLabel(routine.schedule, routine.timeZone),
+    nextRuns,
+    lastResult,
+    runsPerWeek,
+    costly: isCostly(runsPerWeek),
+    createdAt: routine.createdAt,
+    updatedAt: routine.updatedAt,
+  };
+};
+
+export const routineHistoryEntryDto = (entry: RoutineHistoryEntry) =>
+  entry.kind === "task"
+    ? { kind: entry.kind, dueAt: entry.dueAt, task: taskDto(entry.task) }
+    : {
+        kind: entry.kind,
+        dueAt: entry.dueAt,
+        reason: entry.reason,
+        missedCount: entry.missedCount,
+      };

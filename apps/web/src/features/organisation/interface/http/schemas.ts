@@ -2,6 +2,7 @@ import { DELIVERABLE_KINDS, type Id, type ToolApprovalPolicy } from "@open-space
 import { z } from "zod";
 import { MAX_DELIVERABLE_SEARCH_LENGTH } from "../../application/list-deliverables";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
+import { MISSED_POLICIES } from "../../domain/routine";
 import {
   MAX_TOOL_ID_LENGTH,
   TOOL_ID_PATTERN,
@@ -269,3 +270,48 @@ export const workflowUpdateSchema = z
   .refine(nonEmpty, NON_EMPTY);
 /** Nom de la copie (facultatif) : longueur validée par le domaine. */
 export const workflowDuplicateSchema = z.strictObject({ name: z.string().optional() });
+
+// --- Routines (#122) -----------------------------------------------------------------------------
+
+// Seulement la forme : bornes des heures, jours, fuseau, cron, fréquence minimale et dates sont des
+// règles du domaine (422). Un type de planning ou de destinataire inconnu est refusé (400).
+const timeOfDay = z.strictObject({ hour: z.number(), minute: z.number() });
+const routineSchedule = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("once"), at: z.number() }),
+  z.strictObject({ kind: z.literal("daily"), time: timeOfDay }),
+  z.strictObject({ kind: z.literal("weekly"), days: z.array(z.number()), time: timeOfDay }),
+  z.strictObject({ kind: z.literal("monthly"), dayOfMonth: z.number(), time: timeOfDay }),
+  z.strictObject({ kind: z.literal("cron"), expression: z.string() }),
+]);
+const routineAssignee = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("agent"), agentId: id }),
+  z.strictObject({ kind: z.literal("ceo") }),
+  z.strictObject({ kind: z.literal("workflow"), workflowId: z.string() }),
+]);
+const routineFields = {
+  title: z.string(),
+  description: z.string(),
+  officeId: id,
+  assignee: routineAssignee,
+  schedule: routineSchedule,
+  timeZone: z.string(),
+  endsAt: z.number().nullable(),
+  missedPolicy: z.enum(MISSED_POLICIES),
+};
+/** `officeId` (déduit de l'agent ou du CEO), `endsAt` (sans fin) et `missedPolicy` (`run_once`) sont facultatifs. */
+export const routineCreateSchema = z.strictObject({
+  ...routineFields,
+  officeId: routineFields.officeId.optional(),
+  endsAt: routineFields.endsAt.optional(),
+  missedPolicy: routineFields.missedPolicy.optional(),
+});
+export const routineUpdateSchema = z
+  .strictObject({ ...routineFields, status: z.enum(["active", "paused"]) })
+  .partial()
+  .refine(nonEmpty, NON_EMPTY);
+/** « Lancer une fois » : aucun paramètre (un corps `{}` est requis comme pour toute écriture). */
+export const routineRunSchema = z.strictObject({});
+export const routineHistoryQuerySchema = z.strictObject({
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+export const DEFAULT_ROUTINE_HISTORY_LIMIT = 20;
