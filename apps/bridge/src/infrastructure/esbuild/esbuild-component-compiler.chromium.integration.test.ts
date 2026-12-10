@@ -23,6 +23,9 @@ const HTML_FRAME_CSP = [
   "form-action 'none'",
 ].join("; ");
 
+// Origine fictive de la page hôte, servie par `page.route` : aucun réseau.
+const HOST_ORIGIN = "http://open-space.test";
+
 const SOURCE = `
 import { useState } from "react";
 export default function Compteur() {
@@ -57,7 +60,13 @@ describe.skipIf(!available)("composant compilé — Chromium réel", { timeout: 
     const page = await browser.newPage();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.setContent("<!doctype html><body></body>");
+    // Page hôte servie depuis une vraie origine, comme l'application : un iframe sandboxé créé
+    // dans `about:blank` (`page.setContent`) fait planter Chrome 158 de la CI
+    // (« Check failed: has_site_ », SIGABRT).
+    await page.route(`${HOST_ORIGIN}/**`, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }),
+    );
+    await page.goto(`${HOST_ORIGIN}/`);
     await page.evaluate((doc) => {
       const frame = document.createElement("iframe");
       frame.setAttribute("sandbox", "allow-scripts");
