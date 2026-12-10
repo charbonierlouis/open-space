@@ -31,16 +31,6 @@ jobs:
       # Essai avec un vrai navigateur (#120) : Chrome est préinstallé sur ubuntu-latest. Le noyau des
       # runners Ubuntu récents interdit les espaces de noms utilisateur non privilégiés dont le bac à
       # sable de Chromium a besoin : il est désactivé ici seulement (jamais par défaut).
-      # DIAGNOSTIC TEMPORAIRE (#178) : à retirer.
-      - name: Diagnostic Chrome (C5)
-        continue-on-error: true
-        working-directory: apps/bridge
-        run: |
-          google-chrome --version
-          DEBUG=pw:api,pw:browser pnpm exec vitest run src/infrastructure/browser/playwright-browser-driver.integration.test.ts -t "réseau local demande l'accord" 2>&1 | tail -150
-        env:
-          OPEN_SPACE_BROWSER_EXECUTABLE: /usr/bin/google-chrome
-          OPEN_SPACE_BROWSER_NO_SANDBOX: "1"
       - run: pnpm test
         env:
           OPEN_SPACE_BROWSER_EXECUTABLE: /usr/bin/google-chrome
