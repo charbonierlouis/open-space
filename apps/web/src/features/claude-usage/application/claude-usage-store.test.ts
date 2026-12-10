@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeClock } from "../../../testing/fake-clock";
 import type { UsageState, WindowUsage } from "../domain/claude-usage";
+import type { Dismissals } from "../domain/usage-alert";
+import { UNKNOWN_RESET_RETRY_MS } from "../domain/usage-pause";
 import { ClaudeUsageStore } from "./claude-usage-store";
-import type { UsageLink, UsageNotice } from "./ports";
+import type { DismissalStore, UsageLink, UsageNotice } from "./ports";
 
 class FakeUsageLink implements UsageLink {
   private readonly listeners = new Set<(n: UsageNotice) => void>();
@@ -128,5 +130,106 @@ describe("ClaudeUsageStore", () => {
     expect(store.getState().nextChangeAt).toBe(70_000);
     link.emit({ type: "usage", usage: { kind: "unavailable" } });
     expect(store.getState().nextChangeAt).toBeNull();
+  });
+  it("limite atteinte sans remise à zéro connue : prochaine échéance = observation + délai de nouvel essai (#15)", () => {
+    link.emit({
+      type: "usage",
+      usage: usage(win({ percent: 100, level: "limit_reached", resetsAt: null })),
+    });
+    expect(store.getState().nextChangeAt).toBe(1_000 + UNKNOWN_RESET_RETRY_MS);
+  });
+
+  describe("coupure par la limite sans remise à zéro future connue (boucle de relance)", () => {
+    it("une coupure réarme la pause : maintenant + délai de nouvel essai", () => {
+      link.emit({ type: "limit_hit" });
+      expect(store.getState().pause).toEqual({
+        window: "session",
+        resumesAt: 2_000 + UNKNOWN_RESET_RETRY_MS,
+      });
+      expect(store.isPaused()).toBe(true);
+    });
+
+    it("pause → reprise → nouvelle coupure : de nouveau en pause, une seule relance par période", () => {
+      link.emit({ type: "limit_hit" });
+      clock.advance(UNKNOWN_RESET_RETRY_MS);
+      store.refresh();
+      expect(store.isPaused()).toBe(false);
+      expect(store.getState().pause).toBeNull();
+      link.emit({ type: "limit_hit" });
+      expect(store.isPaused()).toBe(true);
+      expect(store.getState().pause?.resumesAt).toBe(2_000 + 2 * UNKNOWN_RESET_RETRY_MS);
+      // Une deuxième coupure pendant la période ne repousse pas la reprise.
+      clock.advance(10_000);
+      link.emit({ type: "limit_hit" });
+      expect(store.getState().pause?.resumesAt).toBe(2_000 + 2 * UNKNOWN_RESET_RETRY_MS);
+    });
+
+    it("une remise à zéro future connue prime : la coupure ne la rallonge ni ne la raccourcit", () => {
+      link.emit({
+        type: "usage",
+        usage: usage(win({ percent: 100, level: "limit_reached", resetsAt: 900_000 })),
+      });
+      link.emit({ type: "limit_hit" });
+      expect(store.getState().pause?.resumesAt).toBe(900_000);
+    });
+
+    it("une nouvelle observation remplace le réarmement local", () => {
+      link.emit({ type: "limit_hit" });
+      link.emit({ type: "usage", usage: usage(win({ percent: 10, level: "normal" })) });
+      expect(store.isPaused()).toBe(false);
+    });
+  });
+});
+
+class MemoryDismissals implements DismissalStore {
+  saved: Dismissals[] = [];
+  constructor(public current: Dismissals = {}) {}
+  load(): Dismissals {
+    return this.current;
+  }
+  save(dismissals: Dismissals): void {
+    this.current = dismissals;
+    this.saved.push(dismissals);
+  }
+}
+
+describe("ClaudeUsageStore : « Compris » mémorisé (#15)", () => {
+  const setup = (memory: MemoryDismissals) => {
+    const link = new FakeUsageLink();
+    const store = new ClaudeUsageStore(link, new FakeClock(2_000), memory);
+    store.start();
+    return { link, store };
+  };
+
+  it("« Compris » est enregistré, par fenêtre et remise à zéro", () => {
+    const memory = new MemoryDismissals();
+    const { link, store } = setup(memory);
+    link.emit({ type: "usage", usage: usage(win()) });
+    store.acknowledgeAlert();
+    expect(memory.current).toEqual({ session: { level: "near_limit", resetsAt: 100_000 } });
+  });
+
+  it("après un rechargement, l'alerte acquittée ne revient pas", () => {
+    const memory = new MemoryDismissals({ session: { level: "near_limit", resetsAt: 100_000 } });
+    const { link, store } = setup(memory);
+    link.emit({ type: "usage", usage: usage(win()) });
+    expect(store.getState().alert).toBeNull();
+  });
+
+  it("l'acquittement survit à la perte du lien et à l'absence de mesure", () => {
+    const memory = new MemoryDismissals({ session: { level: "near_limit", resetsAt: 100_000 } });
+    const { link, store } = setup(memory);
+    link.emit({ type: "unlinked" });
+    link.emit({ type: "usage", usage: { kind: "unknown" } });
+    expect(memory.current).toEqual({ session: { level: "near_limit", resetsAt: 100_000 } });
+    link.emit({ type: "usage", usage: usage(win()) });
+    expect(store.getState().alert).toBeNull();
+  });
+
+  it("une remise à zéro efface l'acquittement enregistré", () => {
+    const memory = new MemoryDismissals({ session: { level: "near_limit", resetsAt: 100_000 } });
+    const { link } = setup(memory);
+    link.emit({ type: "usage", usage: usage(win({ percent: 3, level: "normal" })) });
+    expect(memory.current).toEqual({});
   });
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UsageState, WindowUsage } from "../domain/claude-usage";
 import {
-  PAUSED_AGENT_LABEL,
   USAGE_ALERT_ACTIONS,
   alertView,
   gaugeView,
@@ -176,9 +175,5 @@ describe("bannières", () => {
     expect(pauseView({ window: "week", resumesAt: at(6, 9, 0) }, NOW).message).toContain(
       "reprendront seuls demain à 9 h 00",
     );
-  });
-
-  it("libellé d'un agent en pause", () => {
-    expect(PAUSED_AGENT_LABEL).toBe("En pause : limite d'utilisation");
   });
 });

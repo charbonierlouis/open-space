@@ -34,10 +34,11 @@ describe("HttpActivityHistory", () => {
       { entries: [entry("e3", 300), entry("e2", 200)], nextCursor: "e2" },
       { entries: [entry("e1", 50)], nextCursor: null },
     ]);
-    const records = await new HttpActivityHistory(fn).since(250);
+    const result = await new HttpActivityHistory(fn).since(250);
     expect(urls).toHaveLength(1);
     expect(urls[0]).toBe("/api/activity?limit=100");
-    expect(records?.map((r) => r.at)).toEqual([300]);
+    expect(result?.records.map((r) => r.at)).toEqual([300]);
+    expect(result?.truncated).toBe(false);
   });
 
   it("suit le curseur tant que la borne n'est pas atteinte", async () => {
@@ -45,14 +46,15 @@ describe("HttpActivityHistory", () => {
       { entries: [entry("e3", 300)], nextCursor: "e3" },
       { entries: [entry("e2", 200), entry("e1", 100)], nextCursor: null },
     ]);
-    const records = await new HttpActivityHistory(fn).since(0);
+    const result = await new HttpActivityHistory(fn).since(0);
     expect(urls[1]).toBe("/api/activity?limit=100&before=e3");
-    expect(records).toHaveLength(3);
+    expect(result?.records).toHaveLength(3);
+    expect(result?.truncated).toBe(false);
   });
 
   it("garde l'essentiel de chaque entrée", async () => {
     const { fn } = fakeFetch([{ entries: [entry("e1", 5, "task.started")], nextCursor: null }]);
-    expect(await new HttpActivityHistory(fn).since(0)).toEqual([
+    expect((await new HttpActivityHistory(fn).since(0))?.records).toEqual([
       { at: 5, kind: "task.started", agentId: "a1", taskId: "t1" },
     ]);
   });
@@ -63,8 +65,9 @@ describe("HttpActivityHistory", () => {
       nextCursor: `e${i}`,
     }));
     const { fn, urls } = fakeFetch(pages);
-    await new HttpActivityHistory(fn).since(0);
+    const result = await new HttpActivityHistory(fn).since(0);
     expect(urls).toHaveLength(MAX_ACTIVITY_PAGES);
+    expect(result?.truncated).toBe(true);
   });
 
   it("réponse illisible, refus ou panne réseau : null", async () => {
@@ -83,6 +86,6 @@ describe("HttpActivityHistory", () => {
 
   it("ignore une entrée mal formée sans perdre les autres", async () => {
     const { fn } = fakeFetch([{ entries: [{ id: "x" }, entry("e1", 5)], nextCursor: null }]);
-    expect(await new HttpActivityHistory(fn).since(0)).toHaveLength(1);
+    expect((await new HttpActivityHistory(fn).since(0))?.records).toHaveLength(1);
   });
 });

@@ -8,10 +8,11 @@ const NOW = at(16);
 
 class FakeHistory implements ActivityHistory {
   records: JournalRecord[] | null = [];
+  truncated = false;
   requestedSince: number[] = [];
-  async since(from: number): Promise<JournalRecord[] | null> {
+  async since(from: number): Promise<{ records: JournalRecord[]; truncated: boolean } | null> {
     this.requestedSince.push(from);
-    return this.records;
+    return this.records === null ? null : { records: this.records, truncated: this.truncated };
   }
 }
 const done = (hour: number, taskId: string): JournalRecord => ({
@@ -78,5 +79,14 @@ describe("MyDayStore", () => {
     const second = store.refresh(NOW, []);
     await Promise.all([first, second]);
     expect(history.requestedSince).toHaveLength(2);
+  });
+  it("journal tronqué : le résumé est marqué partiel, puis complet à la lecture suivante", async () => {
+    history.records = [done(9, "t1")];
+    history.truncated = true;
+    await store.refresh(NOW, []);
+    expect(store.getState().partial).toBe(true);
+    history.truncated = false;
+    await store.refresh(NOW, []);
+    expect(store.getState().partial).toBe(false);
   });
 });

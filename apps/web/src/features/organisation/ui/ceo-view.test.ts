@@ -86,6 +86,10 @@ describe("ligne d'état de la carte", () => {
   });
   it("en file : il traite d'abord une autre tâche", () => {
     expect(ceoEntryLine({ phase: "queued", taskId: "t1", brief })).toMatchObject({ tone: "live" });
+    expect(ceoEntryLine({ phase: "queued", taskId: "t1", brief, paused: true })).toEqual({
+      tone: "waiting",
+      text: "En pause : limite d'utilisation",
+    });
   });
   it("proposition à valider", () => {
     expect(ceoEntryLine(proposal())).toEqual({
