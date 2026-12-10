@@ -76,8 +76,15 @@
  *    pendant une tâche, au lieu de `execution_error`). Aucune commande. Ajout pur, négocié
  *    (`CLAUDE_USAGE_PROTOCOL_VERSION`) : un bridge v14 n'émet ni l'un ni l'autre vers un site
  *    v12 / v13 ; un site v14 face à un bridge v12 / v13 n'a simplement pas de jauge.
+ *  - v15 (#153) : composants React compilés. `deliverable.read.mode` facultatif (`raw` par défaut,
+ *    `compiled` : le bridge compile localement un `.jsx` / `.tsx` en un bundle autonome, renvoyé dans
+ *    les `deliverable.chunk` existants) ; raisons d'échec `unsupported_import` (`module`) et
+ *    `compile_error` (`message`) de `deliverable.failed`. Ajout pur, négocié
+ *    (`REACT_COMPONENT_PROTOCOL_VERSION`) : un site v15 n'envoie `mode` qu'à un bridge v15 (un bridge
+ *    v14 l'ignorerait et rendrait la source) ; un bridge v15 refuse `compiled` (`invalid_request`)
+ *    d'une connexion négociée plus bas. Audio, vidéo et bureautique : lecture brute inchangée.
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -131,6 +138,13 @@ export const BRIDGE_UPDATE_PROTOCOL_VERSION = 13;
  * n'affiche pas de jauge et le bridge rend `execution_error`.
  */
 export const CLAUDE_USAGE_PROTOCOL_VERSION = 14;
+
+/**
+ * Version du protocole qui introduit la lecture compilée d'un composant React (#153) :
+ * `deliverable.read.mode` n'est envoyé que si la version négociée l'atteint (en dessous, le site
+ * garde l'onglet Code), et le bridge refuse `compiled` (`invalid_request`) en dessous.
+ */
+export const REACT_COMPONENT_PROTOCOL_VERSION = 15;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

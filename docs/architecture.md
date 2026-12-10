@@ -155,6 +155,8 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Origine d'un livrable                           | `DeliverableOrigin` (`created`, `declared`)                                                                                                                                                                                                                      | shared kernel                                  | Créé par `Write` pendant la tâche, ou déclaré par l'agent avec `declare_deliverable` (prioritaire)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Chemin sensible                                 | `SENSITIVE_PATH_SEGMENTS`, `SENSITIVE_FILE_PATTERNS`                                                                                                                                                                                                             | Espace de travail                              | Fichier jamais livrable, jamais lu ni révélé (`.env*`, clés, `id_rsa`, `.git/`, `.ssh/`…)                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Révéler un livrable                             | `deliverable.reveal`, `FileRevealer`                                                                                                                                                                                                                             | Espace de travail (bridge)                     | Ouvrir l'explorateur de fichiers de l'ordinateur sur le livrable (« Voir dans le dossier »)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Lecture compilée / composant React compilé      | `DeliverableReadMode` (`raw` \| `compiled`), `deliverable.read.mode`, `REACT_COMPONENT_EXTENSIONS`, `REACT_COMPONENT_MODULES`, `REACT_COMPONENT_PROTOCOL_VERSION`                                                                                                | Espace de travail (bridge), Organisation (web) | Un `.jsx` / `.tsx` compilé localement par le bridge (esbuild, sans réseau) en un bundle autonome, injecté dans le cadre isolé ; seules les bibliothèques admises (React, lucide-react, recharts ; Tailwind généré localement) (#153)                                                                                                                                                                                                                                                                                                  |
+| Importation refusée / erreur de compilation     | `DeliverableAccessFailure` `unsupported_import` (`module`), `compile_error` (`message`)                                                                                                                                                                          | Espace de travail (bridge), Organisation (web) | Échecs typés de la lecture compilée ; le site garde l'onglet Code en repli (#153)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Emplacement                                     | `FloorSlot { x, y }`, `slot`, `MAX_SLOT_COORDINATE`, `ORIGIN_SLOT`                                                                                                                                                                                               | Organisation                                   | Cellule de l'étage occupée par un bureau (objet-valeur, coordonnées entières, \|x\|, \|y\| ≤ 50). Une pièce occupe exactement une cellule, quelle que soit sa taille (3 à 6 postes). Invariant : deux bureaux n'ont jamais le même emplacement                                                                                                                                                                                                                                                                                        |
 | Voisinage / emplacements libres                 | `adjacentSlots`, `areAdjacent`, `freeSlots`, `chooseSlot`                                                                                                                                                                                                        | Organisation                                   | Voisinage à 4 (côté commun, pas de diagonale : une porte relie deux pièces voisines). `freeSlots(occupied)` = cellules voisines d'au moins un bureau, non occupées, dans les bornes ; étage vide : l'origine. Ordre : distance de Manhattan à l'origine croissante, puis `y`, puis `x` (étage compact). Un nouveau bureau prend l'emplacement demandé (libre et voisin) ou le premier libre ; refus `slot_taken` (409), `slot_not_adjacent` (422) ou, sans demande et étage plein, `floor_full` (409)                                 |
 | Ambiance                                        | `Ambiance`, `AMBIANCES`, `DEFAULT_AMBIANCE`                                                                                                                                                                                                                      | Organisation                                   | Habillage d'un bureau, liste fermée : `light_wood` (Parquet clair, défaut), `gaming` (Salle gaming), `garden` (Jardin), `carpet` (Moquette). Modifiable après création                                                                                                                                                                                                                                                                                                                                                                |
@@ -298,7 +300,11 @@ packages/shared/src/
                      HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS, MIN_PROTOCOL_VERSION,
                      LaunchMode, OutdatedSide, BridgeUpdateState,
                      MAINTENANCE_SESSION_TIMEOUT_MS, BRIDGE_UPDATE_PROTOCOL_VERSION (#155),
-                     CLAUDE_USAGE_PROTOCOL_VERSION (#15)
+                     CLAUDE_USAGE_PROTOCOL_VERSION (#15), REACT_COMPONENT_PROTOCOL_VERSION (#153)
+    deliverables.ts  DeliverableKind, DELIVERABLE_TYPES_BY_EXTENSION, chemins sensibles, bornes (#124),
+                     DeliverableReadMode, REACT_COMPONENT_EXTENSIONS, REACT_COMPONENT_MODULES,
+                     MAX_REACT_COMPONENT_SOURCE_BYTES, MAX_COMPILED_COMPONENT_BYTES,
+                     MAX_COMPILE_ERROR_LENGTH, MAX_IMPORT_SPECIFIER_LENGTH (#153)
     index.ts
   contracts/       → @open-space/shared/contracts  (DTO du protocole WebSocket)
     protocol.ts      BridgeEvent, AppCommand, BridgeEventType, AppCommandType, AgentSessionConfig,
@@ -383,8 +389,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   `minProtocolVersion` avant toute vérification du token ; risque jugé faible (`Origin` déjà vérifiée,
   aucune donnée de session ni version du bridge divulguée).
 - **Version d'introduction** : une fonction ajoutée en N a sa constante `…_PROTOCOL_VERSION = N`
-  (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14), comparée à la version
-  négociée des deux côtés. Protocole actuel : v14, `MIN_PROTOCOL_VERSION = 12` (#15).
+  (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
+  `REACT_COMPONENT_PROTOCOL_VERSION` 15), comparée à la version négociée des deux côtés. Protocole
+  actuel : v15, `MIN_PROTOCOL_VERSION = 12` (#153).
 - **Noyau de maintenance figé** : `app.hello`, `app.pair`, `bridge.hello`, `bridge.rejected`,
   `bridge.heartbeat`, `bridge.update`, `bridge.update_status` ne perdent jamais un champ ni ne
   changent de sens ; seulement des ajouts facultatifs.
@@ -3743,6 +3750,48 @@ texte brut. Rendu web : HTML dans une `iframe` `sandbox` sans `allow-same-origin
 sa CSP ; Markdown assaini ; SVG uniquement en `<img>` `data:`.
 
 **Versions** : `PROTOCOL_VERSION` 11.
+
+#### Formats avancés (#153)
+
+Décision postée sur l'issue (commentaire de l'architecte). **Protocole v15**, ajout pur négocié
+(`REACT_COMPONENT_PROTOCOL_VERSION`), `MIN_PROTOCOL_VERSION` reste 12.
+
+- **Lecture compilée** : `deliverable.read.mode` facultatif (`DeliverableReadMode` : absent ou `raw`,
+  octets du fichier ; `compiled`, composant React). Un mode sur la lecture existante plutôt qu'une
+  commande : même confinement, même `requestId`, même règle « une lecture à la fois » (`superseded`
+  arrête la compilation), même réponse en `deliverable.chunk` (le bundle, `bytes` = sa taille). Échecs
+  ajoutés à `DeliverableAccessFailure` : `unsupported_import` (`module`, ≤
+  `MAX_IMPORT_SPECIFIER_LENGTH`) et `compile_error` (`message` court sans chemin, ≤
+  `MAX_COMPILE_ERROR_LENGTH`) ; `too_large` pour une source > `MAX_REACT_COMPONENT_SOURCE_BYTES` (1 Mio)
+  ou un bundle > `MAX_COMPILED_COMPONENT_BYTES` (5 Mio) ; `invalid_request` pour un mode inconnu, une
+  extension hors `REACT_COMPONENT_EXTENSIONS` ou `compiled` d'une connexion négociée < 15.
+- **Bridge** (Espace de travail) : cas d'usage de compilation derrière un port `ComponentCompiler`,
+  adapter esbuild en `infrastructure`. Source par `stdin` (le bridge ne lit que le fichier demandé),
+  `resolveDir` dans le bridge, aucune configuration du projet, résolution fermée sur
+  `REACT_COMPONENT_MODULES` (copies du bridge ; relatif, absolu, `node:`, URL ⇒ `unsupported_import`),
+  Tailwind généré localement, aucun réseau, délai de compilation. Bundle IIFE autonome (CSS injecté,
+  conteneur créé, export par défaut monté sous une limite d'erreur), sans `</script` ni `<!--`.
+- **Web** (Organisation) : lecture `compiled` seulement si la version négociée l'atteint (un bridge v14
+  ignorerait `mode` et rendrait la source) ; bundle revérifié puis injecté dans le `srcdoc` du cadre
+  isolé (même `sandbox="allow-scripts"` et même CSP que le HTML) ; onglet Code en repli. `module` et
+  `message` revalidés et affichés en texte brut.
+- **Audio et vidéo : pas de plage.** MediaSource ne lit pas le `.wav`, exige un `.mp4` fragmenté et
+  est inégal pour le `.mp3` ; la lecture brute est déjà découpée (`deliverable.chunk`, contre-pression)
+  et bornée à `MAX_DELIVERABLE_READ_BYTES` (20 Mio, la borne voulue), lue en moins d'une seconde en
+  local. Le web assemble un `Blob` (type MIME de la table partagée, jamais reniflé) lu par
+  `<audio>` / `<video>` via `blob:` (CSP de l'app : `media-src 'self' blob:`), progression par
+  `seq / total`. Au-delà de 20 Mio : « Voir dans le dossier ». Une lecture au-delà demanderait une plage
+  et un Service Worker (requêtes `Range`), pas MediaSource : autre issue.
+- **Docx, xlsx, ipynb, JSON, pptx** : aucun changement de protocole, lecture brute puis conversion dans
+  le navigateur (dépendances chargées à la demande) ; sorties HTML de notebook seulement dans le cadre
+  isolé.
+- **Types de livrables à venir** (shared kernel, hors protocole) : `document` (`docx`), `spreadsheet`
+  (`xlsx`), `presentation` (`pptx`), `notebook` (`ipynb`), `audio` (`mp3`, `wav`), `video` (`mp4`,
+  `webm`) dans `DELIVERABLE_KINDS` et la table des extensions ; `jsx` / `tsx` restent `code`. Appliqués
+  avec la partie web, car `DELIVERABLE_KINDS` alimente la contrainte `CHECK` de la table des livrables
+  (migration et reclassement des lignes `other` existantes).
+
+**Versions** : `PROTOCOL_VERSION` 15.
 
 ### Utilisation de Claude (#15)
 
