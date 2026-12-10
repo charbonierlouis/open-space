@@ -6,7 +6,11 @@
  * docs/architecture.md, « Livrables (#124) »).
  */
 
-/** Types de livrables du socle (liste fermée) ; `other` : fiche avec « Télécharger ». */
+/**
+ * Types de livrables (liste fermée) : ceux du socle (#124) et les formats avancés (#153 : Word,
+ * Excel, PowerPoint, notebook, audio, vidéo) ; `other` : fiche avec « Télécharger ». Alimente la
+ * contrainte `CHECK` de la table des livrables : tout ajout passe par une migration.
+ */
 export const DELIVERABLE_KINDS = [
   "html",
   "markdown",
@@ -18,6 +22,12 @@ export const DELIVERABLE_KINDS = [
   "json",
   "code",
   "text",
+  "document",
+  "spreadsheet",
+  "presentation",
+  "notebook",
+  "audio",
+  "video",
   "other",
 ] as const;
 export type DeliverableKind = (typeof DELIVERABLE_KINDS)[number];
@@ -63,6 +73,23 @@ export const DELIVERABLE_TYPES_BY_EXTENSION: Readonly<Record<string, Deliverable
   json: { kind: "json", mime: "application/json" },
   txt: { kind: "text", mime: "text/plain" },
   log: { kind: "text", mime: "text/plain" },
+  docx: {
+    kind: "document",
+    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  },
+  xlsx: {
+    kind: "spreadsheet",
+    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  },
+  pptx: {
+    kind: "presentation",
+    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  },
+  ipynb: { kind: "notebook", mime: "application/x-ipynb+json" },
+  mp3: { kind: "audio", mime: "audio/mpeg" },
+  wav: { kind: "audio", mime: "audio/wav" },
+  mp4: { kind: "video", mime: "video/mp4" },
+  webm: { kind: "video", mime: "video/webm" },
   ts: CODE,
   tsx: CODE,
   js: CODE,

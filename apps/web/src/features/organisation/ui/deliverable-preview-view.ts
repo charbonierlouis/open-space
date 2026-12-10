@@ -1,6 +1,9 @@
 import { MAX_DELIVERABLE_READ_BYTES, type DeliverableKind } from "@open-space/shared/domain";
-import type { DeliverableAccessReason } from "../application/deliverable-access";
-import type { DeliverableFile } from "../application/read-deliverable";
+import type {
+  DeliverableAccessError,
+  DeliverableAccessReason,
+} from "../application/deliverable-access";
+import type { ComponentCompilation, DeliverableFile } from "../application/read-deliverable";
 import { isSensitiveDeliverablePath } from "../domain/deliverable";
 
 /** Rendu choisi selon le type du livrable ; `download` : fiche avec « Télécharger ». */
@@ -15,6 +18,11 @@ export type DeliverableRenderer =
   | "json"
   | "code"
   | "text"
+  | "docx"
+  | "notebook"
+  | "audio"
+  | "video"
+  | "component"
   | "download";
 
 const RENDERERS: Readonly<Record<DeliverableKind, DeliverableRenderer>> = {
@@ -28,15 +36,35 @@ const RENDERERS: Readonly<Record<DeliverableKind, DeliverableRenderer>> = {
   json: "json",
   code: "code",
   text: "text",
+  document: "docx",
+  // Classeur Excel : la conversion SheetJS n'est pas encore branchée, la fiche suffit en attendant.
+  spreadsheet: "download",
+  // PowerPoint : la fiche suffit en version 1 (#153).
+  presentation: "download",
+  notebook: "notebook",
+  audio: "audio",
+  video: "video",
   other: "download",
 };
 
-export const rendererFor = (kind: DeliverableKind): DeliverableRenderer => RENDERERS[kind];
+/**
+ * Rendu d'un livrable. Un code lu avec un composant compilé (`component`, présent même si la
+ * compilation a échoué : le rendu montre alors le message et l'onglet Code) s'affiche en composant.
+ */
+export const rendererFor = (
+  kind: DeliverableKind,
+  file?: { readonly component?: ComponentCompilation },
+): DeliverableRenderer =>
+  kind === "code" && file?.component !== undefined ? "component" : RENDERERS[kind];
 
 /** État de lecture du contenu d'un livrable. */
 export type DeliverableLoad =
   | { readonly status: "idle" }
-  | { readonly status: "loading" }
+  | {
+      readonly status: "loading";
+      /** Avancement de la réception (0 à 1), quand l'adapter le connaît. */
+      readonly progress?: number;
+    }
   | { readonly status: "ready"; readonly file: DeliverableFile }
   | {
       readonly status: "failed";
@@ -48,7 +76,7 @@ export const EMPTY_LOAD: DeliverableLoad = { status: "idle" };
 
 /** Ce que l'aperçu affiche : un message (avec ses actions possibles), le chargement, ou le contenu. */
 export type PreviewView =
-  | { readonly type: "loading"; readonly label: string }
+  | { readonly type: "loading"; readonly label: string; readonly progress?: number }
   | { readonly type: "content"; readonly renderer: DeliverableRenderer }
   | {
       readonly type: "message";
@@ -70,6 +98,14 @@ export function formatBytes(bytes: number): string {
 }
 
 const LIMIT_LABEL = formatBytes(MAX_DELIVERABLE_READ_BYTES);
+
+/**
+ * Taille maximale (octets) d'un document converti dans le navigateur (Word). Choix : une borne plutôt
+ * qu'un Worker. La conversion se fait sur le fil principal ; au-delà, un fichier de 20 Mio figerait
+ * l'onglet (voir `deliverable-zip.ts` pour la protection contre les archives piégées).
+ */
+export const MAX_CONVERTED_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const CONVERTED_LIMIT_LABEL = formatBytes(MAX_CONVERTED_DOCUMENT_BYTES);
 
 export const NOT_LINKED_TITLE = "Reliez votre ordinateur pour afficher ce livrable";
 
@@ -110,6 +146,41 @@ const tooLarge = (bytes: number | undefined, linked: boolean) =>
       : `Ce livrable fait ${formatBytes(bytes)} : l'aperçu est limité à ${LIMIT_LABEL}. Ouvrez-le depuis votre dossier.`,
     { canReveal: linked },
   );
+
+const documentTooLarge = (bytes: number, linked: boolean) =>
+  message(
+    "info",
+    "Document trop gros pour l'aperçu",
+    `Ce document fait ${formatBytes(bytes)} : l'aperçu des documents Word est limité à ${CONVERTED_LIMIT_LABEL}. Ouvrez-le depuis votre dossier.`,
+    { canReveal: linked },
+  );
+
+/** Message d'un composant React qui n'a pas pu être compilé (affiché avec l'onglet Code en repli). */
+export function componentFailureText(error: DeliverableAccessError): {
+  title: string;
+  text: string;
+} {
+  if (error.reason === "unsupported_import") {
+    const subject =
+      error.module === undefined
+        ? "Une importation de ce composant n'est pas prise en charge."
+        : `L'importation « ${error.module} » n'est pas prise en charge.`;
+    return {
+      title: "Bibliothèque non prise en charge",
+      text: `${subject} Bibliothèques prises en charge : React, Tailwind, lucide-react et recharts. Le code reste visible dans l'onglet Code.`,
+    };
+  }
+  if (error.reason === "compile_error") {
+    return {
+      title: "Le composant ne se compile pas",
+      text: error.message ?? "Une erreur empêche de compiler ce composant.",
+    };
+  }
+  return {
+    title: "Aperçu du composant indisponible",
+    text: "Ce composant n'a pas pu être préparé pour l'aperçu. Le code reste visible dans l'onglet Code.",
+  };
+}
 
 function failure(
   reason: DeliverableAccessReason,
@@ -179,12 +250,23 @@ export function previewView(input: {
   const { deliverable, linked, load } = input;
   if (isSensitiveDeliverablePath(deliverable.path)) return sensitive();
   if (deliverable.bytes > MAX_DELIVERABLE_READ_BYTES) return tooLarge(deliverable.bytes, linked);
+  if (deliverable.kind === "document" && deliverable.bytes > MAX_CONVERTED_DOCUMENT_BYTES) {
+    return documentTooLarge(deliverable.bytes, linked);
+  }
   if (!linked) return notLinked();
   if (load.status === "failed") return failure(load.reason, load.bytes, linked);
-  const renderer = rendererFor(deliverable.kind);
-  if (renderer === "download") return { type: "content", renderer };
-  if (load.status === "ready") return { type: "content", renderer };
-  return { type: "loading", label: "Chargement du livrable…" };
+  if (load.status === "ready") {
+    const renderer = rendererFor(deliverable.kind, load.file);
+    return { type: "content", renderer };
+  }
+  if (rendererFor(deliverable.kind) === "download") {
+    return { type: "content", renderer: "download" };
+  }
+  return {
+    type: "loading",
+    label: "Chargement du livrable…",
+    ...(load.status === "loading" && load.progress !== undefined && { progress: load.progress }),
+  };
 }
 
 /** Message affiché quand « Voir dans le dossier » échoue. */

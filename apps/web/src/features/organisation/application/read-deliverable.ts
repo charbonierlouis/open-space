@@ -11,11 +11,24 @@ import type { DeliverableAccess, DeliverableAccessError } from "./deliverable-ac
 /** Ce dont les cas d'usage ont besoin d'un livrable : où il est, et la taille connue du serveur. */
 export type DeliverableRef = Pick<TaskDeliverable, "workingDirectory" | "path" | "bytes">;
 
-/** Contenu lu : type et MIME déduits de l'extension (jamais du contenu), octets bruts. */
+/**
+ * Composant React compilé par le bridge (#153) : le bundle JavaScript autonome (texte, déjà contrôlé :
+ * ni `</script` ni `<!--`), ou la raison pour laquelle il n'a pas pu l'être. La source reste lisible
+ * dans `DeliverableFile.data` (onglet Code).
+ */
+export type ComponentCompilation =
+  | { readonly status: "compiled"; readonly bundle: string }
+  | { readonly status: "failed"; readonly error: DeliverableAccessError };
+
+/**
+ * Contenu lu : type et MIME déduits de l'extension (jamais du contenu), octets bruts. `component`
+ * n'existe que pour un `.jsx` / `.tsx` lu sur un bridge qui sait compiler (protocole 15).
+ */
 export interface DeliverableFile {
   readonly kind: DeliverableKind;
   readonly mime: string;
   readonly data: Uint8Array;
+  readonly component?: ComponentCompilation;
 }
 
 /**

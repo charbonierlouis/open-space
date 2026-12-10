@@ -17,12 +17,18 @@ export type DeliverableAccessReason =
   | "not_a_file"
   | "too_large"
   | "unreadable"
-  | "reveal_unavailable";
+  | "reveal_unavailable"
+  | "unsupported_import"
+  | "compile_error";
 
 export interface DeliverableAccessError {
   readonly reason: DeliverableAccessReason;
   /** Taille du fichier, quand elle est connue (`too_large`). */
   readonly bytes?: number;
+  /** Spécificateur d'importation refusé (`unsupported_import`), texte brut borné. */
+  readonly module?: string;
+  /** Message d'erreur de compilation (`compile_error`), texte brut borné. */
+  readonly message?: string;
 }
 
 /** Où se trouve le fichier : dossier de travail du projet et chemin relatif (le bridge est sans état). */
