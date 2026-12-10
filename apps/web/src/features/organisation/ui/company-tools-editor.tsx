@@ -24,6 +24,8 @@ import {
   type ConnectorForm,
   type PluginForm,
 } from "./connector-form-view";
+import type { ClaudeImportAccess } from "./claude-import-access";
+import { ClaudeImportSection } from "./claude-import-section";
 import type { ToolLinkView } from "./tool-link-view";
 import { ToolBadge, ToolSwitch } from "./tool-switch";
 
@@ -440,6 +442,7 @@ export function CompanyToolsEditor({
   onAdd,
   onRemove,
   confirmRemoval = false,
+  claudeImport,
 }: {
   tools: readonly ToolRef[];
   /** Liaison des outils à l'ordinateur (réglages) ; absente à la création : aucun statut. */
@@ -450,6 +453,8 @@ export function CompanyToolsEditor({
   onRemove: RemoveTool;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
   confirmRemoval?: boolean;
+  /** « Importer depuis mon Claude » (#148) : absent, aucun bouton ; le bouton n'apparaît que si `available`. */
+  claudeImport?: ClaudeImportAccess;
 }) {
   const uid = useId();
   const view = companyToolsView({ tools, links });
@@ -610,6 +615,14 @@ export function CompanyToolsEditor({
               Ajouter un connecteur
             </button>
           </div>
+        )}
+        {claudeImport && (
+          <ClaudeImportSection
+            access={claudeImport}
+            existing={tools}
+            target={{ add: onAdd }}
+            disabled={pending}
+          />
         )}
       </section>
 

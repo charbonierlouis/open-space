@@ -7,6 +7,7 @@ import { ModalWindow } from "@/shared/ui/modal-window";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import type { CompanyTemplateView } from "../application/company-template-api";
 import type { ToolRef } from "../domain/tool";
+import type { ClaudeImportAccess } from "./claude-import-access";
 import { CompanyToolsEditor } from "./company-tools-editor";
 import { composeCompanyTemplates } from "./compose-company-template";
 import { useCompany } from "./company-provider";
@@ -64,10 +65,12 @@ function Card({
 function TemplateWindow({
   catalogue,
   linked,
+  claudeImport,
   onClose,
 }: {
   catalogue: ProjectCatalogue | null;
   linked: boolean;
+  claudeImport?: ClaudeImportAccess;
   onClose: () => void;
 }) {
   const { reload } = useOrganisation();
@@ -199,6 +202,7 @@ function TemplateWindow({
           <p className="text-sm text-[#3F3E4A]">{TEMPLATE_TEXT.toolsIntro}</p>
           <CompanyToolsEditor
             tools={tools}
+            claudeImport={claudeImport}
             onAdd={async (_draft, tool) => {
               setTools((current) => [...current, tool]);
               return null;
@@ -323,9 +327,12 @@ function TemplateWindow({
 export function CompanyTemplateDialog({
   catalogue,
   linked,
+  claudeImport,
 }: {
   catalogue: ProjectCatalogue | null;
   linked: boolean;
+  /** « Importer depuis mon Claude » (#148) à l'étape « 3 · Outils », fourni par la composition. */
+  claudeImport?: ClaudeImportAccess;
 }) {
   const { state } = useCompany();
   const { status, offices } = useOrganisation();
@@ -339,6 +346,11 @@ export function CompanyTemplateDialog({
   });
   if (!offer) return null;
   return (
-    <TemplateWindow catalogue={catalogue} linked={linked} onClose={() => setDismissed(true)} />
+    <TemplateWindow
+      catalogue={catalogue}
+      linked={linked}
+      claudeImport={claudeImport}
+      onClose={() => setDismissed(true)}
+    />
   );
 }
