@@ -1,3 +1,4 @@
+import { TOOL_CONTROL_CHARACTERS as CONTROL } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
   MAX_DISCOVERED_SECRET_COUNT,
@@ -263,7 +264,7 @@ describe("candidateOf — nom", () => {
       candidateOf(declare({ name: `  a\u0007${"b".repeat(200)} `, command: "node" })),
     );
     expect(candidate.ref.name.length).toBeLessThanOrEqual(MAX_TOOL_NAME_LENGTH);
-    expect(candidate.ref.name).not.toMatch(/[\u0000-\u001f]/);
+    expect(candidate.ref.name).not.toMatch(CONTROL);
     expect(candidate.ref.name.startsWith("a[U+0007]")).toBe(true);
   });
 

@@ -1,4 +1,5 @@
 import {
+  ABSOLUTE_TOOL_PATH_PATTERN,
   BROWSER_TOOL_ID,
   COMMAND_ARGUMENT_SEPARATOR,
   COMMAND_QUOTING_CHARACTERS,
@@ -8,12 +9,14 @@ import {
   MAX_TOOL_NAME_LENGTH,
   MAX_TOOL_PATH_LENGTH,
   MAX_TOOL_URL_LENGTH,
+  PARENT_PATH_SEGMENT,
   SECRET_IN_COMMAND,
   SECRET_PARAMETER_NAME,
   SHELL_METACHARACTERS,
   STDIO_PROGRAM_PATTERN,
   TOOL_CONTROL_CHARACTERS,
   TOOL_ID_PATTERN,
+  TOOL_PATH_SEPARATOR,
 } from "@open-space/shared/domain";
 
 // Contexte « Liaison des outils » : référence d'outil reçue du web (NON fiable) et sa validation
@@ -96,13 +99,14 @@ function validateUrl(
     return refuse("adresse (URL) invalide");
   }
   const local = url.protocol === "http:" && LOCAL_TOOL_HOSTS.includes(url.hostname);
-  if (url.protocol !== "https:" && !local) {
+  if (url.hostname === "" || (url.protocol !== "https:" && !local)) {
     return refuse("adresse : https exigé (http seulement vers cet ordinateur)");
   }
   if (url.username !== "" || url.password !== "") {
     return refuse("adresse : identifiants dans l'URL refusés");
   }
-  if (url.hash !== "" || raw.includes("#")) return refuse("adresse : fragment refusé");
+  // Fragment vide (`https://x/#`) accepté, comme dans le web : il ne porte aucun jeton.
+  if (url.hash !== "") return refuse("adresse : fragment refusé");
   for (const key of url.searchParams.keys()) {
     if (SECRET_PARAMETER_NAME.test(key)) {
       return refuse("adresse : paramètre nommé comme un secret refusé");
@@ -111,16 +115,19 @@ function validateUrl(
   return { ok: true, tool: { kind: "remote", id, name, transport, url: url.href } };
 }
 
-function validatePath(id: string, name: string, path: string): ToolValidation {
-  if (typeof path !== "string" || path.length > MAX_TOOL_PATH_LENGTH) {
+function validatePath(id: string, name: string, raw: string): ToolValidation {
+  if (typeof raw !== "string" || raw.length > MAX_TOOL_PATH_LENGTH) {
     return refuse("chemin du plugin trop long");
   }
+  // Rogné avant d'être jugé, comme dans le web (règles partagées : `shared/domain/tools.ts`).
+  const path = raw.trim();
   if (TOOL_CONTROL_CHARACTERS.test(path)) return refuse("chemin du plugin : caractère de contrôle");
-  if (/^[/\\]|^[A-Za-z]:/.test(path)) {
+  if (ABSOLUTE_TOOL_PATH_PATTERN.test(path)) {
     return refuse("chemin du plugin : relatif au dossier des plugins exigé");
   }
-  const parts = path.split(/[/\\]/);
-  if (parts.includes("..")) return refuse("chemin du plugin : segment « .. » refusé");
+  const parts = path.split(TOOL_PATH_SEPARATOR);
+  if (parts.includes(PARENT_PATH_SEGMENT))
+    return refuse("chemin du plugin : segment « .. » refusé");
   const segments = parts.map((part) => part.trim()).filter((part) => part !== "" && part !== ".");
   if (segments.length === 0) return refuse("chemin du plugin vide");
   return { ok: true, tool: { kind: "plugin", id, name, segments } };

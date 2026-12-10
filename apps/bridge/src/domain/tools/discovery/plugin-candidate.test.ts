@@ -1,3 +1,4 @@
+import { TOOL_CONTROL_CHARACTERS as CONTROL } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { MAX_PLUGIN_VERSION_LENGTH, MAX_TOOL_PATH_LENGTH } from "@open-space/shared/domain";
 import { validateToolRef } from "../tool-ref";
@@ -88,7 +89,7 @@ describe("pluginCandidateOf — plugin installé dans Claude Code", () => {
       INSIDE,
     );
     expect(candidate.pluginVersion?.length).toBeLessThanOrEqual(MAX_PLUGIN_VERSION_LENGTH);
-    expect(candidate.pluginVersion).not.toMatch(/[\u0000-\u001f]/);
+    expect(candidate.pluginVersion).not.toMatch(CONTROL);
     expect(
       pluginCandidateOf({ plugin: install.plugin, installPath: install.installPath }, INSIDE),
     ).not.toHaveProperty("pluginVersion");

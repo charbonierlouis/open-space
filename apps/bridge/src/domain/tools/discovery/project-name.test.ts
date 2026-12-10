@@ -1,3 +1,4 @@
+import { TOOL_CONTROL_CHARACTERS as CONTROL } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { projectNameOf } from "./project-name";
 
@@ -17,7 +18,8 @@ describe("projectNameOf — nom d'un projet (jamais son chemin)", () => {
 
   it("neutralise les caractères de contrôle et de direction", () => {
     const name = projectNameOf("/work/a\u0007b\u202ec");
-    expect(name).not.toMatch(/[\u0000-\u001f\u202e]/);
+    expect(name).not.toMatch(CONTROL);
+    expect(name).not.toContain("\u202e");
   });
 
   it("coupe à 255 caractères", () => {
