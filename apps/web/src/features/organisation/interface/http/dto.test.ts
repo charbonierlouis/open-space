@@ -100,9 +100,15 @@ describe("DTO JSON", () => {
       reviewedResult: null,
       reviewedResultTruncated: false,
       ceoDecision: null,
+      routine: null,
       createdAt: 1,
       updatedAt: 1,
     });
+  });
+
+  it("expose le lien d'une tâche avec sa routine (#122)", () => {
+    const routine = { routineId: "routine-1", dueAt: 7_000, manual: true };
+    expect(taskDto(taskFixture({ routine }))).toMatchObject({ routine });
   });
 
   it("expose la décision du CEO (justification, consigne reformulée, date)", () => {

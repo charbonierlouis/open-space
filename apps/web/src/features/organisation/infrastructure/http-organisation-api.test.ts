@@ -919,10 +919,12 @@ const taskDto = {
   reviewedResult: "avant",
   reviewedResultTruncated: true,
   ceoDecision: null,
+  routine: null,
   createdAt: 10,
   updatedAt: 20,
   extra: "ignoré",
 };
+const ROUTINE_ID = "00000000-0000-4000-8000-0000000000b1";
 const taskEntity = {
   id: TASK,
   title: "Écrire",
@@ -938,6 +940,7 @@ const taskEntity = {
   reviewedResult: "avant",
   reviewedResultTruncated: true,
   ceoDecision: null,
+  routine: null,
   createdAt: 10,
   updatedAt: 20,
 };
@@ -1007,8 +1010,25 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
     expect(result.ok && result.value.tasks[0]?.ceoDecision).toEqual(ceoDecision);
   });
 
+  it("lit le lien d'une tâche avec sa routine (#122) ; absent, c'est une tâche sans routine", async () => {
+    const routine = { routineId: ROUTINE_ID, dueAt: 7_000, manual: false };
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        tasks: [
+          { ...taskDto, routine },
+          { ...taskDto, routine: undefined },
+        ],
+        nextOffset: null,
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(result.ok && result.value.tasks.map((task) => task.routine)).toEqual([routine, null]);
+  });
+
   it.each([
     ["statut inconnu", { ...taskDto, status: "bizarre" }],
+    ["lien de routine malformé", { ...taskDto, routine: { routineId: 3 } }],
+    ["lien de routine sans échéance", { ...taskDto, routine: { routineId: "r", manual: true } }],
     ["décision du CEO absente", { ...taskDto, ceoDecision: undefined }],
     ["décision du CEO malformée", { ...taskDto, ceoDecision: { agentId: 3 } }],
     [
