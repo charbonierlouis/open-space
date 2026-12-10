@@ -157,6 +157,10 @@ describe("navigateur piloté via WebSocket (#120)", () => {
         "open_space_browser",
         "open_space_deliverables",
       ]);
+      // task.started voyage par le socket : il peut arriver après la capture des options.
+      await vi.waitFor(() =>
+        expect(a.messages.find((m) => m.type === "task.started")).toBeDefined(),
+      );
       expect(a.messages.find((m) => m.type === "task.started")).not.toHaveProperty(
         "unavailableTools",
       );
