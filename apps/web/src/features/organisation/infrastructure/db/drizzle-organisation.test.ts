@@ -7,6 +7,10 @@ import {
   describeCrossCompanyIdCollisionContract,
   describeOrganisationRepositoryContract,
 } from "../../../../testing/organisation-repository-contract";
+import {
+  describeRoutineIsolationContract,
+  describeRoutineRepositoryContract,
+} from "../../../../testing/routine-repository-contract";
 import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
 import { FakeClock } from "../../../../testing/fake-clock";
 import { describeRateLimiterContract } from "../../../../testing/rate-limiter-contract";
@@ -52,6 +56,22 @@ afterAll(async () => {
 describeOrganisationRepositoryContract("Drizzle/PGlite", async () => {
   await database.reset();
   return new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
+});
+
+describeRoutineRepositoryContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  return new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
+});
+
+describeRoutineIsolationContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  await insertCompany(database.db.$client, TEST_COMPANY_A);
+  await insertCompany(database.db.$client, TEST_COMPANY_B);
+  return {
+    store: new DrizzleOrganisationStore(database.db),
+    companyA: TEST_COMPANY_A,
+    companyB: TEST_COMPANY_B,
+  };
 });
 
 describeRateLimiterContract("Drizzle/PGlite", async () => {
