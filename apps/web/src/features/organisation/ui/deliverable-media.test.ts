@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageDataUrl, toBase64 } from "./deliverable-media";
+import { imageDataUrl, mediaPlayback, toBase64 } from "./deliverable-media";
 
 const text = (value: string) => new TextEncoder().encode(value);
 
@@ -39,5 +39,27 @@ describe("imageDataUrl", () => {
     expect(imageDataUrl({ kind: "image", mime: "text/html", data })).toBeNull();
     expect(imageDataUrl({ kind: "image", mime: "image/png;text/html", data })).toBeNull();
     expect(imageDataUrl({ kind: "pdf", mime: "application/pdf", data })).toBeNull();
+  });
+});
+
+describe("mediaPlayback : lecteur audio ou vidéo (#153)", () => {
+  it.each([
+    ["audio", "audio/mpeg", "audio"],
+    ["audio", "audio/wav", "audio"],
+    ["video", "video/mp4", "video"],
+    ["video", "video/webm", "video"],
+  ] as const)("%s %s : élément <%s>, type MIME de la table", (kind, mime, element) => {
+    expect(mediaPlayback({ kind, mime })).toEqual({ element, mime });
+  });
+
+  it.each([
+    ["audio", "video/mp4"],
+    ["video", "audio/mpeg"],
+    ["audio", "text/html"],
+    ["video", "application/octet-stream"],
+    ["image", "image/png"],
+    ["other", "audio/mpeg"],
+  ] as const)("%s avec %s : pas de lecteur (le contenu n'est jamais reniflé)", (kind, mime) => {
+    expect(mediaPlayback({ kind, mime })).toBeNull();
   });
 });
