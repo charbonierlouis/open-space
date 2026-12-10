@@ -187,6 +187,9 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Autorisation locale                             | `LocalConsent`, `ToolApprovalRegistry`                                                                                                                                                                                                                           | Liaison des outils                             | Accord donné SUR L'ORDINATEUR (terminal du bridge), jamais depuis la page web, pour une empreinte exacte ; liste d'autorisation dans `~/.open-space/`                                                                                                                                                                                                                                                                                                                                                                                 |
 | Liaison / état de liaison                       | `tool.link`, `ToolLinkStatus`, `ToolLinkReport`                                                                                                                                                                                                                  | Liaison des outils                             | Ce qu'un outil est sur cet ordinateur (`linked`, `unlinked`, `changed`, `awaiting_local_approval`, `expired`, `unreachable`, `invalid`, `unsupported`). Le navigateur ne peut que demander une liaison                                                                                                                                                                                                                                                                                                                                |
 | Identifiant local / coffre                      | `Credential`, `CredentialStore`                                                                                                                                                                                                                                  | Liaison des outils                             | Clé d'accès (en-tête d'un connecteur distant) ou variables d'environnement secrètes (commande locale), saisies dans le terminal du bridge, rangées par empreinte ; jamais dans le protocole, les journaux ni les messages d'erreur                                                                                                                                                                                                                                                                                                    |
+| Source de découverte / état de source           | `ToolDiscoverySource`, `DiscoverySourceState`, `DiscoverySourceReport`                                                                                                                                                                                           | Liaison des outils (découverte)                | Configuration de Claude lue en lecture seule par le bridge (`claude_code_user`, `claude_code_project`, `claude_code_plugins`, `claude_desktop`) et son état (`ok`, `absent`, `unreadable`, `invalid`, `too_large`), sans extrait du fichier (shared kernel, #148)                                                                                                                                                                                                                                                                     |
+| Entrée découverte / candidat à l'import         | `DiscoveredTool`, `DiscoveredToolRef`, `entryId`                                                                                                                                                                                                                 | Liaison des outils (découverte)                | Serveur MCP ou plugin trouvé dans Claude : référence sans secret (`SessionToolRef`), identifiant suggéré, origines fusionnées, nombre de secrets laissés sur l'ordinateur ; ou entrée non importable avec son motif (`DiscoveryRefusal`), sans commande, URL ni chemin                                                                                                                                                                                                                                                                |
+| Rangement des secrets importés                  | `tools.store_secrets`, `ToolSecretsOutcome`                                                                                                                                                                                                                      | Liaison des outils (découverte)                | Copie, à la demande de l'utilisateur, des secrets d'une entrée découverte dans le coffre, relus par le bridge, sous l'outil créé ET l'empreinte de la référence découverte ; ne relie pas l'outil (confirmation locale de #117 toujours exigée)                                                                                                                                                                                                                                                                                       |
 | Session de navigation                           | `BrowserSession`, `BrowserSessionState`, `browser.state`                                                                                                                                                                                                         | Navigateur piloté                              | Navigateur d'un agent pendant une tâche : lancé à la première utilisation, contexte isolé sans profil, détruit à la fin de la session ; `idle`, `starting`, `active`, `taken_over`, `stopped`                                                                                                                                                                                                                                                                                                                                         |
 | Action sensible                                 | `BrowserSensitiveReason`, `classifyBrowserAction`                                                                                                                                                                                                                | Navigateur piloté                              | Action du navigateur soumise à l'accord de l'utilisateur (envoi de formulaire, paiement ou commande, téléchargement, domaine hors liste) ou refusée (mot de passe, URL bloquée, envoi de fichier)                                                                                                                                                                                                                                                                                                                                     |
 | Journal des actions                             | `BrowserActionEntry`, `browser.action`                                                                                                                                                                                                                           | Navigateur piloté                              | Une entrée par action de l'agent : sorte, cible lisible, URL affichable, issue ; jamais la valeur saisie (seulement sa longueur)                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -3458,6 +3461,47 @@ réponse est abandonnée après 120 s (`unlinked`, « délai dépassé : relance
 tapée d'avance (300 ms après l'affichage) est ignorée.
 
 **Versions** : `PROTOCOL_VERSION` 8 (un bridge v7 ignorerait `tools` sans erreur : refusé proprement).
+
+### Découverte des outils installés dans Claude (#148)
+
+**Bounded context** : « Liaison des outils », sous-domaine « découverte » côté bridge
+(`apps/bridge/src/domain/tools/`, cas d'usage `DiscoverInstalledTools`, port de lecture des
+configurations, adapters `infrastructure/claude-config/`). Le vocabulaire partagé (sources, états,
+motifs de refus, issues du rangement, bornes) est dans le shared kernel
+(`shared/domain/tool-discovery.ts`), sans fonction ; côté web, contexte Organisation (liste d'import,
+ajout par `add-company-tool`) et contexte de connexion au bridge (envoi, réception), raccordés dans
+`src/app`.
+
+**Protocole v16** (ajout pur, négocié par `TOOL_DISCOVERY_PROTOCOL_VERSION`, `MIN_PROTOCOL_VERSION`
+inchangé à 12) : `tools.discover` (sans champ) → `tools.discovered` (`sources`, `entries`,
+`truncated`) et `tools.store_secrets` (`requestId`, couples `entryId` → `toolId`) →
+`tools.secrets_stored` (issue par couple). Toutes à l'émetteur seul, jamais relayées au serveur.
+
+**Règles** :
+
+- Lecture seule, taille bornée par fichier ; une source en échec n'empêche pas les autres ; aucun
+  message de `JSON.parse` relayé ni journalisé.
+- Rien de secret ni de personnel ne part : `env` et `headers` sont mis à part et seulement comptés ;
+  l'URL est nettoyée (identifiants, fragment, paramètres nommés comme un secret) ; une entrée refusée
+  ne transporte ni commande, ni URL, ni chemin ; un projet n'est désigné que par son nom ; un plugin
+  par `nom@marketplace`, jamais par `installPath`.
+- Les références `${VAR}` ne sont jamais expansées : dans `env` / `headers`, ce sont des secrets ;
+  dans `command` / `args`, `$` est un métacaractère (`shell_metacharacter`). `headersHelper` est une
+  exécution de commande (`headers_helper`). Les serveurs `sdk` ne sont pas listés.
+- Un plugin n'est importable que si son dossier réel est dans le dossier des plugins du bridge (la
+  référence de plugin de #117 y est relative) ; sinon `outside_plugins_root`.
+- Doublons fusionnés par le bridge entre sources (même URL nettoyée, même commande, même chemin) ; le
+  doublon face aux outils de l'entreprise est calculé par le web avec la même clé.
+- Rangement : le bridge relit la source (aucun secret sur le fil) et range sous l'outil ET l'empreinte
+  de la référence découverte ; un `toolId` qui désigne une autre référence n'en hérite pas. Ranger
+  n'est pas relier.
+
+**Règles partagées remontées** : les motifs de détection des secrets et des métacaractères
+(`SECRET_IN_COMMAND`, `SECRET_PARAMETER_NAME`, `SHELL_METACHARACTERS`, `COMMAND_QUOTING_CHARACTERS`…)
+sont dans le shared kernel depuis #117 ; #148 y ajoute les règles de chemin de plugin encore écrites
+dans le web (`ABSOLUTE_TOOL_PATH_PATTERN`, `TOOL_PATH_SEPARATOR`, `PARENT_PATH_SEGMENT`). Le shared
+kernel n'ayant pas de lanceur de tests, ces motifs sont testés côté web
+(`organisation/domain/tool-rules.test.ts`). Les fonctions de validation restent dans chaque app.
 
 ### Navigateur piloté par les agents (#120)
 

@@ -1,4 +1,5 @@
 import {
+  ABSOLUTE_TOOL_PATH_PATTERN,
   BROWSER_TOOL_ID,
   COMMAND_ARGUMENT_SEPARATOR,
   COMMAND_QUOTING_CHARACTERS,
@@ -9,6 +10,7 @@ import {
   MAX_TOOL_NAME_LENGTH,
   MAX_TOOL_PATH_LENGTH,
   MAX_TOOL_URL_LENGTH,
+  PARENT_PATH_SEGMENT,
   SECRET_IN_COMMAND,
   SECRET_PARAMETER_NAME,
   SHELL_METACHARACTERS,
@@ -16,6 +18,7 @@ import {
   TOOL_CONTROL_CHARACTERS,
   TOOL_ID_PATTERN,
   TOOL_KINDS,
+  TOOL_PATH_SEPARATOR,
   TOOL_TRANSPORTS,
   type ToolKind,
   type ToolTransport,
@@ -171,8 +174,8 @@ function validatePath(raw: string): Result<string, OrganisationError> {
       `Le chemin doit tenir sur une ligne, de 1 à ${MAX_TOOL_PATH_LENGTH} caractères.`,
     );
   }
-  const absolute = /^(?:[\\/~]|[A-Za-z]:)/.test(path);
-  if (absolute || path.split(/[\\/]/).includes("..")) {
+  const absolute = ABSOLUTE_TOOL_PATH_PATTERN.test(path);
+  if (absolute || path.split(TOOL_PATH_SEPARATOR).includes(PARENT_PATH_SEGMENT)) {
     return field("path", "Le chemin doit être relatif au dossier des plugins, sans « .. ».");
   }
   return ok(path);

@@ -379,6 +379,11 @@ export function parseAppCommand(raw: string): ParseResult {
       if (!tools.ok) return { ok: false, error: `tools.check : ${tools.message}` };
       return { ok: true, command: { kind: "checkTools", tools: tools.tools } };
     }
+    case "tools.discover":
+    case "tools.store_secrets":
+      // TODO(#148) : découverte des outils installés dans Claude (bridge-engineer). D'ici là, refus
+      // explicite (`error`), comme un bridge qui ne connaît pas la commande.
+      return { ok: false, error: `${data.type} : pas encore pris en charge par ce bridge` };
     case "browser.watch":
     case "browser.unwatch":
     case "browser.stop":
