@@ -18,6 +18,12 @@ import {
   type ZoomRange,
 } from "../domain/camera-transition";
 import { computeShadowFrustum } from "../domain/shadow-frustum";
+import {
+  DAY_LIGHTING,
+  isNoticeableChange,
+  lightingAt,
+  type DayLighting,
+} from "../domain/day-lighting";
 import type { CellSlot } from "../domain/building-grid";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
@@ -70,6 +76,11 @@ export interface OfficeSceneProps {
   cameraCommands?: CameraCommandChannel;
   /** Le CEO du bureau d'honneur : animation (réfléchit, confie) et compteur de l'écran mural. */
   ceo?: CeoSceneState;
+  /**
+   * Heure courante (ms depuis l'epoch) : la lumière de l'étage suit l'heure locale (#15, cosmétique).
+   * Absente : plein jour. Rafraîchie par l'appelant (au plus une fois par demi-minute).
+   */
+  now?: number;
 }
 
 /** Ombres statiques : la carte d'ombres n'est recalculée qu'au changement de disposition. */
@@ -331,7 +342,7 @@ function CameraRig({
  * ou un frustum trop petit couperait les ombres des pièces éloignées) ; la matrice de projection
  * doit être recalculée à la main quand il change. La taille de la carte reste fixe (2048).
  */
-function Sun({ plan }: { plan: FloorPlan }) {
+function Sun({ plan, lighting }: { plan: FloorPlan; lighting: DayLighting }) {
   const lightRef = useRef<DirectionalLight>(null);
   const frustum = useMemo(() => computeShadowFrustum(plan.footprint), [plan]);
   useLayoutEffect(() => {
@@ -342,7 +353,8 @@ function Sun({ plan }: { plan: FloorPlan }) {
     <directionalLight
       ref={lightRef}
       position={position}
-      intensity={1.9}
+      color={lighting.sunColor}
+      intensity={lighting.sunIntensity}
       castShadow
       shadow-mapSize={[2048, 2048]}
       shadow-camera-left={-halfSize}
@@ -355,6 +367,19 @@ function Sun({ plan }: { plan: FloorPlan }) {
       shadow-normalBias={0.03}
     />
   );
+}
+
+/**
+ * Lumière retenue pour l'affichage : ne suit `lighting` que lorsque l'écart devient visible
+ * (`isNoticeableChange`). Entre deux changements, la scène ne se redessine pas ; à chaque
+ * changement, un seul rendu. Pas de fondu : un pas d'une demi-minute est déjà imperceptible, ce qui
+ * satisfait aussi `prefers-reduced-motion`. La direction du soleil étant fixe, la carte d'ombres
+ * statique n'est jamais recalculée pour la lumière.
+ */
+function useAppliedLighting(lighting: DayLighting): DayLighting {
+  const [applied, setApplied] = useState(lighting);
+  if (isNoticeableChange(applied, lighting)) setApplied(lighting);
+  return applied;
 }
 
 /**
@@ -386,7 +411,13 @@ function Floor({
   ceo,
   activities,
   selectedAgentId,
-}: Required<Omit<OfficeSceneProps, "cameraCommands">> & { cameraCommands?: CameraCommandChannel }) {
+  now,
+}: Required<Omit<OfficeSceneProps, "cameraCommands" | "now">> & {
+  cameraCommands?: CameraCommandChannel;
+  now?: number;
+}) {
+  const target = useMemo(() => (now === undefined ? DAY_LIGHTING : lightingAt(now)), [now]);
+  const lighting = useAppliedLighting(target);
   const plan = useMemo(() => computeFloorPlan(rooms, freeSlots), [rooms, freeSlots]);
   const zoom = useZoomThreshold();
   // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
@@ -420,8 +451,13 @@ function Floor({
 
   return (
     <>
-      <hemisphereLight args={["#ffffff", "#b8ad98", 1.1]} />
-      <Sun plan={plan} />
+      <color attach="background" args={[lighting.background]} />
+      <hemisphereLight
+        color={lighting.skyColor}
+        groundColor={lighting.groundColor}
+        intensity={lighting.ambientIntensity}
+      />
+      <Sun plan={plan} lighting={lighting} />
       {plan.rooms.map((placed) => {
         const officeId = placed.officeId;
         return (
@@ -485,8 +521,6 @@ function Floor({
 }
 
 const noop = () => {};
-/** Fond sombre autour de l'étage (le sol et les pièces gardent leurs couleurs). */
-const SCENE_BACKGROUND = "#2E2A45";
 const INITIAL_CAMERA_POSITION = orbitPosition(
   Math.PI / 4,
   Math.acos(1 / Math.sqrt(3)),
@@ -513,6 +547,7 @@ export function OfficeScene({
   ceo = NO_CEO,
   activities = NO_ACTIVITIES,
   selectedAgentId = null,
+  now,
 }: OfficeSceneProps) {
   return (
     <Canvas
@@ -522,7 +557,6 @@ export function OfficeScene({
       dpr={[1, 2]}
       camera={{ position: INITIAL_CAMERA_POSITION, zoom: 50, near: 0.1, far: 200 }}
     >
-      <color attach="background" args={[SCENE_BACKGROUND]} />
       <Floor
         rooms={rooms}
         freeSlots={freeSlots}
@@ -534,6 +568,7 @@ export function OfficeScene({
         ceo={ceo}
         activities={activities}
         selectedAgentId={selectedAgentId}
+        now={now}
       />
     </Canvas>
   );

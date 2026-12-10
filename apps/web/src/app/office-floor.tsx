@@ -10,6 +10,7 @@ import type { CameraCommandChannel } from "@/features/office-scene/domain/camera
 import { OfficeSceneBackdrop } from "@/features/office-scene/ui/office-scene-backdrop";
 import { browserDrivingAgentIds } from "@/features/agent-sessions/domain/browser-session";
 import { countDistributedToday } from "@/features/organisation/domain/ceo-activity";
+import { useMyDay } from "./my-day-provider";
 import { useCeoStage } from "./use-ceo-stage";
 import { useLiveWork } from "./live-work-provider";
 import { toOfficeRooms } from "./to-office-rooms";
@@ -60,6 +61,8 @@ export function OfficeFloor({
   selectedAgentId?: string | null;
 }) {
   const organisation = useOrganisation();
+  // L'heure de « Ma journée » : la lumière de l'étage la suit (cosmétique, #15).
+  const { now: dayNow } = useMyDay();
   const { offices, agentsByOffice, focusedOfficeId, focusOffice, tasks } = organisation;
   // Les agents qui pilotent un navigateur portent un indicateur d'écran partagé sur leur poste.
   const { browsers, activities, permissions, ceo: ceoDecisions } = useLiveWork();
@@ -104,6 +107,7 @@ export function OfficeFloor({
       selectedAgentId={selectedAgentId}
       cameraCommands={cameraCommands}
       ceo={ceo}
+      now={dayNow}
     />
   );
 }

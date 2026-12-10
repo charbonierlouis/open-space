@@ -3875,6 +3875,16 @@ bridge**.
   80 % (« Voir le détail », « Compris ») et 100 % (pause), `role="status"` ; onglet « En direct » :
   statut « En pause : limite d'utilisation » et ligne « Aujourd'hui : … de travail · N % de
   l'utilisation ». Le « +1 » respecte `prefers-reduced-motion` (affiché sans animation).
+- **Lumière de la journée** (cosmétique) : `office-scene/domain/day-lighting.ts` (`lightingAt(now)`, pur,
+  heure locale) donne couleurs et intensités de l'ambiante, du soleil et du fond : matin doux dès
+  7 h 30, plein jour de 9 h à 16 h 30 (la lumière d'origine), chaude vers 18 h, crépuscule puis nuit
+  tamisée dès 21 h 30, interpolation linéaire entre points de passage (jamais de saut, la nuit se
+  boucle). Plancher de lisibilité testé (`MIN_AMBIENT_INTENSITY`, `MIN_SUN_INTENSITY`, fond jamais
+  noir). **Direction du soleil fixe** : la carte d'ombres statique n'est jamais recalculée pour la
+  lumière. `OfficeFloor` passe `useMyDay().now` (rafraîchi toutes les 30 s) à la scène (prop `now`) ;
+  la scène n'adopte une nouvelle lumière que si `isNoticeableChange` (au plus quelques rendus par
+  heure, au repos sinon) ; pas de fondu, donc rien à adapter pour `prefers-reduced-motion`. Les lampes
+  du décor n'émettent pas de lumière (pas de lampes d'appoint).
 - **Versions** : négociée < 14 ⇒ jauge neutre et « Mettez à jour l'assistant pour voir l'utilisation » ;
   `unavailable` ⇒ « Utilisation non suivie avec ce type de compte » ; `unknown` ⇒ attente discrète.
 
