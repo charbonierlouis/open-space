@@ -1,7 +1,12 @@
 import { MAX_USAGE_RESET_HORIZON_MS } from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { UsageNotice } from "../application/ports";
-import { BridgeUsageLink, toUsageState, type ChannelLike } from "./bridge-usage-link";
+import {
+  BridgeUsageLink,
+  MAX_OBSERVED_AHEAD_MS,
+  toUsageState,
+  type ChannelLike,
+} from "./bridge-usage-link";
 
 type Signal = Parameters<Parameters<ChannelLike["subscribe"]>[0]>[0];
 
@@ -118,6 +123,25 @@ describe("toUsageState (valeurs non fiables du bridge)", () => {
   });
 });
 
+describe("observedAt borné (#15)", () => {
+  it("une observation datée du futur lointain est inconnue", () => {
+    const now = OBSERVED;
+    expect(toUsageState(available({ observedAt: now + MAX_OBSERVED_AHEAD_MS + 1 }), now)).toEqual({
+      kind: "unknown",
+    });
+  });
+
+  it("une marge d'horloge est tolérée ; le passé aussi", () => {
+    const now = OBSERVED;
+    expect(toUsageState(available({ observedAt: now + MAX_OBSERVED_AHEAD_MS }), now)).toMatchObject(
+      {
+        kind: "available",
+      },
+    );
+    expect(toUsageState(available({ observedAt: 1 }), now)).toMatchObject({ kind: "available" });
+  });
+});
+
 describe("BridgeUsageLink", () => {
   let channel: FakeChannel;
   let notices: UsageNotice[];
@@ -136,6 +160,12 @@ describe("BridgeUsageLink", () => {
   it("un claude.usage sans usage lisible vaut unknown", () => {
     channel.receive({ type: "claude.usage" });
     expect(notices).toEqual([{ type: "usage", usage: { kind: "unknown" } }]);
+  });
+
+  it("une fin de tâche par la limite d'utilisation signale une coupure", () => {
+    channel.receive({ type: "task.failed", reason: "usage_limit", taskId: "t", agentId: "a" });
+    channel.receive({ type: "task.failed", reason: "execution_error" });
+    expect(notices).toEqual([{ type: "limit_hit" }]);
   });
 
   it("ignore les autres messages et signale la perte du lien", () => {
