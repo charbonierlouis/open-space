@@ -3,6 +3,8 @@ import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { Office } from "@/features/organisation/domain/office";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
+import type { Routine } from "@/features/organisation/domain/routine";
+import type { RoutineListing } from "@/features/organisation/application/routine-api";
 import type { Task } from "@/features/organisation/domain/task";
 import type { ToolRef } from "@/features/organisation/domain/tool";
 import type { Workflow } from "@/features/organisation/domain/workflow";
@@ -70,6 +72,7 @@ export const taskFixture = (override: Partial<Task> = {}): Task => ({
   reviewedResult: null,
   reviewedResultTruncated: false,
   ceoDecision: null,
+  routine: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -262,5 +265,36 @@ export const deliverableFixture = (override: Partial<TaskDeliverable> = {}): Tas
   bytes: 120,
   origin: "created",
   createdAt: 1,
+  ...override,
+});
+
+/** Routine valide : chaque lundi à 8:00 (Paris), confiée à l'agent `agent-1`. */
+export const routineFixture = (override: Partial<Routine> = {}): Routine => ({
+  id: "routine-1",
+  title: "Rapport hebdomadaire",
+  description: "Prépare le rapport de la semaine.",
+  officeId: "office-1",
+  assignee: { kind: "agent", agentId: "agent-1" },
+  schedule: { kind: "weekly", days: [1], time: { hour: 8, minute: 0 } },
+  timeZone: "Europe/Paris",
+  startsAt: 1,
+  endsAt: null,
+  missedPolicy: "run_once",
+  status: "active",
+  nextDueAt: 1_000,
+  createdAt: 1,
+  updatedAt: 1,
+  ...override,
+});
+
+/** Routine telle que l'API la liste : ses champs, le résumé en français, les prochaines exécutions et le coût. */
+export const routineListingFixture = (override: Partial<RoutineListing> = {}): RoutineListing => ({
+  ...routineFixture(),
+  summary: "Chaque lundi à 8:00",
+  approximateTime: "vers 8:00",
+  nextRuns: [],
+  lastResult: null,
+  runsPerWeek: 1,
+  costly: false,
   ...override,
 });

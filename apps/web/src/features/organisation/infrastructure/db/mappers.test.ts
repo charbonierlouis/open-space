@@ -65,6 +65,9 @@ const taskRow = {
   reviewedResult: null,
   reviewedResultTruncated: false,
   ceoDecision: null,
+  routineId: null,
+  routineDueAt: null,
+  routineManual: false,
   createdAt: new Date(10),
   updatedAt: new Date(20),
 };

@@ -25,7 +25,7 @@ import { CeoDialog } from "./ceo-dialog";
 import { ceoAnnouncement, findCeo } from "./ceo-view";
 import { TaskAssignPanel } from "./task-assign-panel";
 import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
-import type { BoardActions, BoardCeo, BoardWorkflows } from "./task-board-actions";
+import type { BoardActions, BoardCeo, BoardRoutines, BoardWorkflows } from "./task-board-actions";
 import { planCardFocus, readyToFocus, type PendingFocus } from "./task-board-focus";
 import {
   describeTaskFailure,
@@ -54,7 +54,8 @@ import { TaskCard } from "./task-card";
 import { TaskColumn } from "./task-column";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { TaskFormDialog, type TaskFormSubmission } from "./task-form-dialog";
-import { defaultOfficeId, taskResultView } from "./task-form-view";
+import { defaultOfficeId, scheduledMessage, taskResultView } from "./task-form-view";
+import { routinesButton, taskRoutineLink } from "./routine-list-view";
 import { TaskMenu } from "./task-menu";
 import { menuItems, type MenuKey } from "./task-menu-view";
 import { TaskResultDialog } from "./task-result-dialog";
@@ -103,6 +104,7 @@ export function TaskBoard({
   actions,
   ceo,
   workflows,
+  routines,
   onOpenShop,
   onReload,
 }: {
@@ -119,6 +121,8 @@ export function TaskBoard({
   ceo: BoardCeo;
   /** Le suivi des workflows (#75) : exécutions connues, lancement, relance, arrêt. */
   workflows: BoardWorkflows;
+  /** Les routines (#122) : bouton « ↻ Routines », badge des cartes, « Quand ? » de la nouvelle tâche. */
+  routines: BoardRoutines;
   /** Ouvre la Boutique (suggestion d'embauche du CEO). */
   onOpenShop: () => void;
   onReload: () => void;
@@ -168,8 +172,9 @@ export function TaskBoard({
         live,
         ceo: ceoInfo,
         runs: workflows.runs,
+        routines: routines.byId,
       }),
-    [tasks, offices, agents, officeFilter, live, ceoInfo, workflows.runs],
+    [tasks, offices, agents, officeFilter, live, ceoInfo, workflows.runs, routines.byId],
   );
   const cards = view.columns.flatMap((column) => column.cards);
 
@@ -364,6 +369,26 @@ export function TaskBoard({
   };
 
   const submitForm = async (submission: TaskFormSubmission) => {
+    // « À une date » ou « Régulièrement » : une routine, qui crée la tâche à l'heure prévue.
+    if (submission.schedule) {
+      pendingFocus.current = null;
+      setBusy(true);
+      setNotice(null);
+      setInfo(null);
+      const created = await routines
+        .create({
+          ...submission.schedule,
+          title: submission.title,
+          description: submission.description,
+          officeId: submission.officeId,
+          assignee: submission.ceo ? "ceo" : "agent",
+          agentId: submission.agentId ?? "",
+        })
+        .finally(() => setBusy(false));
+      if (!created.ok) return setDialogError(created.error);
+      close();
+      return setInfo(scheduledMessage(created.value.title, created.value.summary));
+    }
     if (submission.ceo && ceoRef) {
       const created = await run(
         actions.createTask({
@@ -497,6 +522,7 @@ export function TaskBoard({
       onViewWorkflow={() =>
         show({ type: "workflow-run", taskId: card.id }, `workflow-run:${card.id}`)
       }
+      onOpenRoutine={(routineId) => routines.open(routineId)}
       onCeo={() =>
         card.ceo.action?.kind === "open"
           ? show({ type: "ceo", taskId: card.id }, `ceo:${card.id}`)
@@ -547,6 +573,18 @@ export function TaskBoard({
       className={`min-h-11 shrink-0 rounded-[14px] bg-[#4F46E5] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 max-[819px]:w-full ${FOCUS_RING}`}
     >
       + Nouvelle tâche
+    </button>
+  );
+
+  const routinesLabel = routinesButton(routines.count);
+  const routinesToolbarButton = (
+    <button
+      type="button"
+      aria-label={routinesLabel.label}
+      onClick={() => routines.open(null)}
+      className={`min-h-11 shrink-0 rounded-[14px] border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold text-[#1C1B22] hover:bg-zinc-100 max-[819px]:flex-1 ${FOCUS_RING}`}
+    >
+      {routinesLabel.text}
     </button>
   );
 
@@ -641,7 +679,10 @@ export function TaskBoard({
             ) : (
               <span />
             )}
-            {layout === "columns" && newTaskButton}
+            <div className="flex flex-wrap items-center gap-2 max-[819px]:w-full max-[819px]:justify-end">
+              {routinesToolbarButton}
+              {layout === "columns" && newTaskButton}
+            </div>
           </div>
 
           {/* Une région vocale toujours montée : l'annonce n'est lue que si elle existe déjà au changement. */}
@@ -779,6 +820,7 @@ export function TaskBoard({
           offices={offices}
           initial={{ title: "", description: "", officeId: overlay.officeId }}
           choicesFor={choicesFor}
+          routines={{ timeZone: routines.timeZone }}
           ceo={
             ceoRef
               ? {
@@ -804,6 +846,13 @@ export function TaskBoard({
             officeId: overlayTask.officeId,
           }}
           choicesFor={choicesFor}
+          routineLink={(() => {
+            const link = taskRoutineLink(
+              overlayTask.routine,
+              overlayTask.routine ? routines.byId[overlayTask.routine.routineId] : undefined,
+            );
+            return link ? { ...link, onOpen: () => routines.open(link.routineId) } : null;
+          })()}
           pending={busy}
           error={dialogError}
           onSubmit={(submission) => void submitForm(submission)}
@@ -834,6 +883,11 @@ export function TaskBoard({
           pending={busy}
           error={dialogError}
           labels={reviewLabels(resultOf)}
+          routine={taskRoutineLink(
+            overlayTask.routine,
+            overlayTask.routine ? routines.byId[overlayTask.routine.routineId] : undefined,
+          )}
+          onOpenRoutine={(routineId) => routines.open(routineId)}
           history={
             resultOf ? (
               <section aria-labelledby={`${uid}-result-history`} className="flex flex-col gap-2">

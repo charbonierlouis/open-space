@@ -38,6 +38,13 @@ import type {
 import { ResolveCompany, type ResolveCompanyPolicy } from "../../application/resolve-company";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { RemoveCompanyTool } from "../../application/remove-company-tool";
+import { CreateRoutine } from "../../application/create-routine";
+import { DeleteRoutine } from "../../application/delete-routine";
+import { GetRoutine } from "../../application/get-routine";
+import { GetRoutineHistory } from "../../application/get-routine-history";
+import { ListRoutines } from "../../application/list-routines";
+import { ReviseRoutine } from "../../application/revise-routine";
+import { RunRoutineNow } from "../../application/run-routine-now";
 import { ReviseAgent } from "../../application/revise-agent";
 import { SetAgentToolAccess } from "../../application/set-agent-tool-access";
 import { SetOfficeToolAccess } from "../../application/set-office-tool-access";
@@ -151,6 +158,14 @@ export interface OrganisationUseCases {
   readonly getWorkflowRun: GetWorkflowRun;
   readonly retryWorkflowRun: RetryWorkflowRun;
   readonly stopWorkflowRun: StopWorkflowRun;
+  /** Routines : tâches programmées ou répétées (`/api/routines`, #122). */
+  readonly listRoutines: ListRoutines;
+  readonly getRoutine: GetRoutine;
+  readonly createRoutine: CreateRoutine;
+  readonly reviseRoutine: ReviseRoutine;
+  readonly deleteRoutine: DeleteRoutine;
+  readonly runRoutineNow: RunRoutineNow;
+  readonly getRoutineHistory: GetRoutineHistory;
 }
 
 export function createOrganisationHttpDeps(
@@ -224,5 +239,12 @@ function createUseCases(
     getWorkflowRun: new GetWorkflowRun(uow),
     retryWorkflowRun: new RetryWorkflowRun(uow, ids, clock),
     stopWorkflowRun: new StopWorkflowRun(uow, ids, clock),
+    listRoutines: new ListRoutines(uow, clock),
+    getRoutine: new GetRoutine(uow, clock),
+    createRoutine: new CreateRoutine(uow, ids, clock),
+    reviseRoutine: new ReviseRoutine(uow, ids, clock),
+    deleteRoutine: new DeleteRoutine(uow),
+    runRoutineNow: new RunRoutineNow(uow, ids, clock),
+    getRoutineHistory: new GetRoutineHistory(uow),
   };
 }

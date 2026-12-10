@@ -128,7 +128,7 @@ contrats) : le cœur importe `@open-space/shared/domain`.
 | **Utilisation de Claude**      | Utilisation de l'abonnement Claude de l'ordinateur par fenêtre de limite (session 5 h, semaine), niveau (normal, proche, atteinte), alerte à 80 %, pause à 100 % et reprise à la remise à zéro — section « Utilisation de Claude (#15) »                                            | bridge (observation, niveau), web (jauge, « Ma journée », politique de pause), vocabulaire dans le shared kernel |
 | **Mise à jour de l'assistant** | Mise à jour du bridge demandée depuis le site (`bridge.update`) : règle « pas de redémarrage pendant qu'un agent travaille sans confirmation », version minimale du bridge imposée par le site, installation par la coque de bureau — section « Compatibilité du protocole (#155) » | bridge (règle, port `BridgeUpdater`), coque (electron-updater), web (version minimale, écran)                    |
 | **Version du site**            | Détecter qu'un onglet ouvert sert un déploiement remplacé et proposer de recharger (#155)                                                                                                                                                                                           | web (`features/site-version`)                                                                                    |
-| **Organisation**               | Bureaux, agents, tâches et workflows côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — sections « Organisation (#5) » et « Workflows (#71) »                                                                                                        | web (`features/organisation`)                                                                                    |
+| **Organisation**               | Bureaux, agents, tâches et workflows côté app (recrutement, affectation, cycle de vie, journal d'activité, stockage) — sections « Organisation (#5) », « Workflows (#71) » et « Routines (#122) »                                                                                   | web (`features/organisation`)                                                                                    |
 | **Scène du bureau**            | Présentation 3D de l'Organisation : disposition des postes d'un bureau, pièce, bornes de la caméra isométrique                                                                                                                                                                      | web (`features/office-scene`)                                                                                    |
 | **Sessions d'agents (web)**    | Travail en direct vu du navigateur : activité de chaque agent, demandes d'autorisation en attente, réponse et interruption — section « Travail en direct (#56) »                                                                                                                    | web (`features/agent-sessions`)                                                                                  |
 
@@ -201,6 +201,14 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Bornes de caméra                                | `CameraBounds`, `computeCameraBounds`, `panCorrection`                                                                                                                                                                                                           | Scène du bureau                                | Zoom, déplacement (limité à la pièce) et rotation permis à la caméra isométrique                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Règle 3 à 6 postes                              | `clampWorkstationCount`                                                                                                                                                                                                                                          | Scène du bureau                                | Le nombre de postes affichés est **borné** (jamais d'erreur) entre `MIN_WORKSTATIONS` et `MAX_WORKSTATIONS`                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Tâche                                           | `Task`, `taskId`                                                                                                                                                                                                                                                 | Sessions                                       | Travail confié à un agent par un prompt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Routine                                         | `Routine` (`organisation/domain/routine.ts`), table `routines`                                                                                                                                                                                                   | Organisation                                   | Tâche programmée (une fois) ou répétée (chaque jour, semaine, mois, expression cron) : titre, consigne, bureau, destinataire (agent, CEO ou workflow), planning, fuseau horaire, fin facultative, état actif ou en pause. Chaque exécution crée une tâche ordinaire.                                                                                                                                                                                                                                                                  |
+| Planning                                        | `RoutineSchedule` (`once` \| `daily` \| `weekly` \| `monthly` \| `cron`), `MIN_INTERVAL_MINUTES`                                                                                                                                                                 | Organisation                                   | Quand la routine s'exécute, en heure murale du fuseau de la routine ; jamais plus d'une fois toutes les 15 minutes.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Échéance                                        | `nextOccurrences`, `dueOccurrences`, `Routine.nextDueAt`                                                                                                                                                                                                         | Organisation                                   | Instant où une exécution est prévue. `nextDueAt` : la prochaine échéance pas encore matérialisée (nulle : terminée).                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Exécution (d'une routine)                       | `Task.routine` (`TaskRoutineLink { routineId, dueAt, manual }`), `routineTask`, `isRoutineRunFinished`                                                                                                                                                           | Organisation                                   | La tâche créée pour une échéance, liée à sa routine (clé d'unicité routine + échéance) ; « finie » : à valider, validée ou échouée (motif bloquant).                                                                                                                                                                                                                                                                                                                                                                                  |
+| Matérialisation                                 | `materializeDueRoutines`, `planMaterialization`                                                                                                                                                                                                                  | Organisation                                   | Création des tâches des routines arrivées à échéance, dans la transaction de `dispatch` ou `reconcile`, sous le verrou de répartition.                                                                                                                                                                                                                                                                                                                                                                                                |
+| Politique de rattrapage                         | `MissedPolicy` (`run_once` \| `skip`), `ON_TIME_TOLERANCE_MS`                                                                                                                                                                                                    | Organisation                                   | Que faire d'une échéance arrivée alors que l'ordinateur était éteint : la lancer une seule fois au retour (défaut), ou l'ignorer jusqu'à la prochaine.                                                                                                                                                                                                                                                                                                                                                                                |
+| Échéance sautée                                 | `RoutineSkip`, `RoutineSkipReason` (`computer_off` \| `previous_running` \| `assignee_unavailable`), table `routine_skips`                                                                                                                                       | Organisation                                   | Trace d'une échéance non exécutée, affichée comme dernier résultat (« ignorée car l'ordinateur était éteint »).                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Lancer une fois (essai)                         | `RunRoutineNow`, `TaskRoutineLink.manual`                                                                                                                                                                                                                        | Organisation                                   | Exécution immédiate à la demande de l'utilisateur, sans effet sur la prochaine échéance.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Spécification de session                        | `SessionSpec` (DTO : `AgentSessionConfig`)                                                                                                                                                                                                                       | Sessions                                       | Ce que le bridge sait d'un agent (il est sans état) : reçu avec chaque affectation, traduit du DTO par le parseur                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Session d'agent                                 | `AgentSession`                                                                                                                                                                                                                                                   | Sessions                                       | Exécution d'une tâche par un agent via le SDK ; au plus une par agent                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Affecter / refus d'affectation                  | `assign`, `TaskRejectionReason`                                                                                                                                                                                                                                  | Sessions                                       | Démarrer une session ; refus typé (`agent_busy`, `task_already_running`, `capacity_reached`, `invalid_working_directory`)                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -3921,6 +3929,156 @@ pas de jauge (indication neutre « mettez à jour l'assistant pour voir l'utilis
 face à un site v12 / v13 : ni `claude.usage` ni `usage_limit`.
 
 **Versions** : `PROTOCOL_VERSION` 14.
+
+### Routines (#122)
+
+- **Statut** : accepté et implémenté pour le domaine, la migration, la matérialisation et l'API
+  (cases 1 à 4 de l'issue) ; l'interface est faite à part (agent web).
+- **Décision de contexte : sous-domaine d'`organisation`, pas un nouveau contexte `routines`.** Même
+  raisonnement que pour les workflows (#71) : les contextes sont étanches, or une routine ne fait que
+  _fabriquer des tâches_ de l'Organisation, pour des agents, des bureaux, le CEO (#88) ou un workflow
+  (#73) de l'entreprise, dans **la même transaction** que la répartition (verrou `pg_advisory_xact_lock`,
+  unité de travail cloisonnée par entreprise, matrice d'isolation, `handle()`). Un contexte séparé aurait
+  dû dupliquer tout cela derrière des ports pour aucun vocabulaire ni invariant indépendants. Le
+  domaine reste découpé en fichiers : `routine-time.ts` (calendrier, fuseaux), `routine-cron.ts`,
+  `routine-schedule.ts` (planning, échéances), `routine.ts` (agrégat, matérialisation, dernier résultat),
+  `routine-summary.ts` (résumé français, estimation, alerte de coût).
+- **Bibliothèque : aucune.** Le lint interdit toute bibliothèque dans `domain`, et le même code doit
+  servir le serveur et l'aperçu du navigateur sans port ni adapter. `Temporal` n'est pas disponible
+  dans Node 22 (ni dans tous les navigateurs) ; un polyfill ou `cron-parser` + `luxon` / `date-fns-tz`
+  (tous absents du dépôt) auraient alourdi le bundle du navigateur pour un besoin étroit. Les fuseaux
+  s'appuient sur `Intl.DateTimeFormat` (base IANA de la plateforme, `formatToParts`) ; le cron à cinq
+  champs (nombres, `*`, intervalles, listes, pas, noms de jours et de mois) est un petit analyseur
+  strict (tout le reste est refusé avec un message). L'exactitude autour des changements d'heure est
+  prouvée par des tests (Paris, New York, Sydney) et non déléguée.
+- **Modèle** : `Routine { id, title, description, officeId, assignee, schedule, timeZone, startsAt,
+endsAt, missedPolicy, status, nextDueAt }`. `assignee` : `{ kind: "agent", agentId }`, `{ kind: "ceo" }`
+  ou `{ kind: "workflow", workflowId }`. Planning : `once { at }` (instant), `daily { time }`, `weekly
+{ days (0 = dimanche … 6), time }`, `monthly { dayOfMonth, time }`, `cron { expression }` ; `time` =
+  `{ hour, minute }` en heure murale du fuseau. Invariants (domaine) : titre et consigne comme une tâche,
+  fuseau IANA connu, planning valide, **cron jamais plus fréquent que toutes les 15 minutes**, fin
+  postérieure au début, au moins une exécution avant la fin, exécution unique dans le futur.
+- **Échéances** : `nextOccurrences(routine, from, n)` (après `from`, avant la fin, indépendamment de
+  l'état) et `dueOccurrences(routine, now)` (de `nextDueAt` à `now`, rien en pause), fonctions pures.
+  Heures murales énumérées jour par jour, converties en instants :
+  _heure inexistante_ (passage à l'heure d'été) → **la première heure valide** (2 h 30 devient 3 h 00,
+  l'instant du changement) ; _heure qui existe deux fois_ (retour à l'heure d'hiver) → **une seule
+  exécution**, à la première occurrence ; deux échéances ne tombent jamais sur le même instant. Mensuel :
+  le 29, 30 ou 31 s'exécute le **dernier jour** des mois plus courts ; une expression cron « le 31 »
+  saute, elle, ces mois. Jour du mois et jour de la semaine tous deux restreints : l'un OU l'autre
+  (comme cron).
+- **Matérialisation** (`application/materialize-routines.ts`) : à chaque `POST /api/tasks/dispatch` et
+  `POST /api/tasks/reconcile`, **dans la transaction**, après `tasks.lockDispatch()` (verrou consultatif
+  de l'entreprise ; la réconciliation le prend désormais aussi, au même rang : répartition, routine,
+  tâches), les routines actives dont `nextDueAt ≤ now` créent leurs tâches puis avancent `nextDueAt`.
+  Le passage de dispatch les voit donc et peut les réserver aussitôt. Triple protection contre les
+  doublons : verrou consultatif, `getForUpdate` de la routine (relue sous verrou : c'est l'état
+  verrouillé qui fait foi), et l'index unique partiel `tasks_routine_due_unique (routine_id,
+routine_due_at)`. `planMaterialization(routine, now, previousRunFinished)` consomme **toutes** les
+  échéances arrivées d'un coup et en tire **au plus une** exécution, pour la plus récente :
+  - exécution précédente pas finie → rien n'est lancé, échéance tracée `previous_running` ;
+  - échéance manquée (en retard de plus de `ON_TIME_TOLERANCE_MS` = 5 min : le navigateur appelle
+    dispatch régulièrement, un petit retard est normal) avec la politique `skip` → tracée `computer_off` ;
+  - sinon une exécution (`run_once`, défaut : « dès son retour, une seule fois »).
+    Un destinataire devenu indisponible (workflow supprimé, CEO absent) → tracée `assignee_unavailable`,
+    la routine continue.
+- **« Exécution précédente finie »** (`isRoutineRunFinished`) : « à valider » et « validée » sont
+  finies (la validation est humaine ; attendre qu'on relise bloquerait une routine que personne ne
+  consulte), une tâche **échouée** avec un motif bloquant l'est aussi (sinon un échec bloquerait la
+  routine à jamais) ; backlog, à faire et en cours ne le sont pas. Une pause de limite d'utilisation
+  (#15) ou un refus passager n'est pas un échec. Les 20 exécutions les plus récentes sont examinées.
+- **Tâche créée** (`application/routine-run.ts`) : agent → tâche « à faire » dans son bureau actuel ;
+  CEO → « à faire » chez le CEO dans son bureau, il décidera (#88, le navigateur déroule le parcours
+  habituel) ; workflow → tâche créée au backlog du bureau de la routine puis lancée dans le workflow
+  comme `StartWorkflowRun` (#73), première étape en attente de la répartition. Le parcours
+  (réservation, exécution, permissions, validation) est ensuite exactement celui d'une tâche saisie à
+  la main.
+- **DispatchGate (#15)** : la pause sur limite d'utilisation est une politique **du navigateur**
+  (la répartition ne réserve plus rien) ; le serveur ne la connaît pas. Une routine arrivée à échéance
+  pendant la pause **crée sa tâche** (via `reconcile`, que le navigateur continue d'appeler ; `dispatch`
+  n'est pas appelé tant que la pause tient), qui attend comme toutes les autres « à faire » et part à la
+  reprise. Rien n'est sauté à cause de la pause.
+- **Trace des échéances sautées** : table `routine_skips` (clé primaire routine + échéance, `reason`,
+  `missed_count`), écrite sans doublon (`ON CONFLICT DO NOTHING`). Dernier résultat d'une routine
+  (`routineLastResult`) : le plus récent (par échéance) entre sa dernière tâche (`validated`,
+  `to_validate`, `running`, `failed`) et sa dernière échéance sautée (`skipped_computer_off`,
+  `skipped_previous_running`, `skipped_assignee_unavailable`). Un rattrapage se reconnaît à
+  l'échéance de la tâche, bien antérieure à sa création.
+- **Stockage** (migration `0016_routines`) : `routines` (planning en `jsonb`, destinataire en trois
+  colonnes avec `CHECK` de cohérence, clés composites vers le bureau et l'agent de la même entreprise,
+  index partiel des échéances), `routine_skips`, et sur `tasks` : `routine_id`, `routine_due_at`,
+  `routine_manual` (`CHECK` « les deux vont ensemble », clé composite, index unique partiel **hors
+  exécutions manuelles** : `WHERE routine_id IS NOT NULL AND NOT routine_manual`, car un « lancer
+  maintenant » ne doit jamais pouvoir bloquer la répartition en heurtant une échéance).
+- **Suppression** : les dépôts ne cascadent rien (clés `RESTRICT`). `DismissAgent` et `CloseOffice`
+  décident : verrou de répartition d'abord, puis l'agent / le bureau, puis chaque routine `FOR UPDATE`
+  (ordre de la matérialisation : répartition, routine, tâches), puis `tasks.detachRoutine` (les tâches
+  survivent, sans lien) et `routines.delete` (les échéances sautées partent avec). Les routines d'un
+  agent sont celles qui lui sont **confiées** (`listByAssignedAgent`) ; à la fermeture d'un bureau, celle
+  d'un agent suit le bureau **actuel** de l'agent : si l'agent est parti ailleurs, elle y est rattachée
+  et survit, seules les routines sans agent (workflow) du bureau sont supprimées. Les deux cas d'usage
+  renvoient `{ routinesDeleted }` ; `DELETE /api/agents/:id` et `DELETE /api/offices/:id` restent des
+  `204` et l'annoncent dans l'en-tête `X-Routines-Deleted`. `DeleteRoutine` suit la même séquence.
+- **Robustesse** : le fuseau est enregistré sous son nom **canonique** (`europe/paris` →
+  `Europe/Paris`, `canonicalTimeZone`) et la table de formateurs ne mémorise que les fuseaux valides
+  (plafonnée). Une exécution unique et une fin sont bornées à dix ans (`MAX_HORIZON_MS`, `422`). Deux
+  plannings sont comparés champ par champ (l'ordre des clés d'un `jsonb` ne recalcule pas
+  `nextDueAt`). Une échéance qui a déjà sa tâche (filet de l'unicité) n'est pas une erreur : la routine
+  avance et `Materialization.duplicates` la signale. Les sauts consécutifs de même raison, sans
+  exécution entre eux, se fondent en une ligne (`mergeSkip` : échéance la plus récente, comptes
+  additionnés) : l'historique ne grossit pas tant que l'ordinateur reste éteint.
+- **Tolérance assumée (garde-fou des 15 minutes)** : l'écart minimal d'une expression cron est mesuré
+  en heure **murale** (`cronMinGapMinutes`). Le jour du passage à l'heure d'été, une heure disparaît :
+  `0,55 1,3 * * *` (65 minutes murales entre 1:55 et 3:00) n'a que 5 minutes réelles ce jour-là. Le
+  simuler demanderait de rejouer le calendrier de chaque fuseau pour une dérive d'au plus une heure, une
+  fois par an, sur des tâches que la répartition sérialise de toute façon.
+- **API** (toutes derrière `handle()` : garde, identité, limitation, entreprise ; 401 sans session, 404 pour
+  la ressource d'une autre entreprise ; corps JSON plafonné à 64 Kio, clés inconnues refusées) :
+
+  | Route                           | Corps / requête                                                                            | Réponse                                             |
+  | ------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+  | `GET /api/routines`             | —                                                                                          | `200 { routines: Routine[] }`                       |
+  | `POST /api/routines`            | `{ title, description, assignee, schedule, timeZone, officeId?, endsAt?, missedPolicy? }`  | `201 { routine }` + `Location`                      |
+  | `GET /api/routines/:id`         | —                                                                                          | `200 { routine }`                                   |
+  | `PATCH /api/routines/:id`       | un ou plusieurs champs de la création, et `status: "active" \| "paused"` (pause / reprise) | `200 { routine }`                                   |
+  | `DELETE /api/routines/:id`      | —                                                                                          | `204`                                               |
+  | `POST /api/routines/:id/run`    | `{}`                                                                                       | `201 { task }` (tâche liée, `routine.manual`)       |
+  | `GET /api/routines/:id/history` | `?limit=` (1 à 100, 20 par défaut)                                                         | `200 { entries }`, échéance la plus récente d'abord |
+
+  `Routine` (JSON) = champs de l'agrégat + `summary` (« Chaque lundi à 8:00 »), `approximateTime`
+  (« vers 8:00 », `null` en cron), `nextRuns` (3 prochaines exécutions en ms, vide en pause),
+  `lastResult` (`{ kind, dueAt }` ou `null`), `runsPerWeek` et `costly` (plus d'une exécution par
+  heure). `entries` : `{ kind: "task", dueAt, task }` ou `{ kind: "skipped", dueAt, reason, missedCount }`.
+  Erreurs : `400 bad_request` (forme, type de planning ou de destinataire inconnu, `workflowId` qui n'est ni un
+  UUID ni un workflow par défaut, clé inconnue),
+  `422 invalid` avec `field` (`title`, `timeZone`, `schedule`, `endsAt`, `assignee`, `officeId`,
+  `limit`…), `422 unknown_reference` (agent, workflow ou bureau introuvable), `422
+agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent ou du CEO ; il est
+  **obligatoire pour un workflow**. Toute tâche expose en plus `routine: { routineId, dueAt, manual } | null`
+  (`GET /api/tasks`, `GET /api/tasks/:id`…).
+
+- **Réutilisable côté navigateur** (`domain/` pur, importable depuis `ui`) : `nextOccurrences` et
+  `createRoutine` / `reviseRoutine` (aperçu des trois prochaines exécutions pendant le réglage, y compris
+  autour d'un changement d'heure, avec le même calcul que le serveur), `validateSchedule`,
+  `parseCron`, `isValidTimeZone`, `summarizeSchedule`, `approximateTimeLabel`, `estimateRunsPerWeek`,
+  `isCostly` / `COST_ALERT_RUNS_PER_WEEK`, `routineLastResult`.
+- **Interface** (`organisation/ui`, modèles de vue purs testés, composants fins) : port `RoutineApi`
+  (`application/routine-api.ts`) et adapter `HttpRoutineApi` (`infrastructure/http-routine-api.ts`) ;
+  `routine-form-view.ts` traduit la saisie en demande puis la fait valider par `createRoutine` /
+  `reviseRoutine`, et calcule l'aperçu avec `nextOccurrences` (mêmes échéances que le serveur, changements
+  d'heure compris, test dédié) ; `routine-list-view.ts` (cartes, dernier résultat, coût, étiquette
+  « Routine · chaque lundi à 8:00 »), `routine-history-view.ts`, `routine-save.ts` (refus 422 replacés sur
+  le champ). Fenêtre « Routines » (`routines-window.tsx`, ouverte depuis le bouton « ↻ Routines » du
+  tableau ou le lien de la carte d'une tâche), éditeur en fenêtre secondaire, et choix « Quand ? » de
+  « Nouvelle tâche » : « Dès que possible » garde le comportement actuel ; « À une date » (routine à
+  exécution unique) et « ↻ Régulièrement » remplacent « Mettre dans le Backlog » (une tâche programmée
+  naît à l'heure prévue) par le choix de l'agent ou du CEO, puis créent une routine. Le fuseau proposé est
+  celui du navigateur.
+- **Limites connues** : granularité de la minute, avec un retard jusqu'au prochain appel de dispatch ou
+  reconcile (donc rien ne tourne si aucun onglet n'est ouvert : c'est la condition « Open Space ouvert
+  ou application de bureau en arrière-plan ») ; supprimer un workflow utilisé par une routine n'est
+  pas refusé (ses échéances sont tracées `assignee_unavailable`) ; congédier un agent supprime ses
+  routines.
 
 ### Découpage
 

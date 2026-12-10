@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { officeFixture } from "../../../testing/organisation-fixtures";
 import {
+  WHEN_CHOICES,
+  scheduleKindFor,
+  scheduledMessage,
+  whenActions,
   TASK_DESCRIPTION_MAX,
   TASK_TITLE_MAX,
   checkTaskForm,
@@ -182,5 +186,40 @@ describe("officeProjectNotice : bureau sans projet (#138)", () => {
   });
   it("rien sans bureau choisi", () => {
     expect(officeProjectNotice(undefined)).toBeNull();
+  });
+});
+
+describe("« Quand ? » : dès que possible, à une date ou régulièrement", () => {
+  it("propose les trois choix dans l'ordre de la maquette", () => {
+    expect(WHEN_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([
+      ["asap", "Dès que possible"],
+      ["date", "À une date"],
+      ["recurring", "↻ Régulièrement"],
+    ]);
+  });
+
+  it("« Dès que possible » garde le comportement actuel : Backlog ou agent", () => {
+    expect(whenActions("asap")).toEqual({ backlog: true, scheduled: false });
+  });
+
+  it("une tâche programmée ne va pas au Backlog : elle naît à l'heure prévue", () => {
+    expect(whenActions("date")).toEqual({ backlog: false, scheduled: true });
+    expect(whenActions("recurring")).toEqual({ backlog: false, scheduled: true });
+  });
+
+  it("« À une date » est une exécution unique ; « Régulièrement » un planning répété", () => {
+    expect(scheduleKindFor("date", "weekly")).toBe("once");
+    expect(scheduleKindFor("recurring", "once")).toBe("weekly");
+    expect(scheduleKindFor("recurring", "monthly")).toBe("monthly");
+    expect(scheduleKindFor("asap", "daily")).toBe("daily");
+  });
+
+  it("dit que la tâche est programmée, avec le résumé du planning", () => {
+    expect(scheduledMessage("Rapport", "Chaque lundi à 8:00")).toBe(
+      "« Rapport » est programmée : chaque lundi à 8:00.",
+    );
+    expect(scheduledMessage("Bilan", "Le 14 décembre 2026 à 9:30")).toBe(
+      "« Bilan » est programmée : le 14 décembre 2026 à 9:30.",
+    );
   });
 });

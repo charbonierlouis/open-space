@@ -5,6 +5,9 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import { OfficeCard } from "./office-card";
+import { routinesRemovedByOfficeClosure } from "../domain/routine-removal";
+import { removalNotice } from "./routine-removal-view";
+import { useRoutines } from "./use-routines";
 import { toOfficeCards } from "./office-cards-view";
 import { useOrganisation } from "./organisation-provider";
 import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
@@ -34,6 +37,10 @@ export function OfficesWindow({
     useOrganisation();
   const newButton = useRef<HTMLButtonElement>(null);
   const cards = toOfficeCards(offices, agentsByOffice);
+  const { state: routinesState, retry: reloadRoutines } = useRoutines();
+  const knownAgents = Object.values(agentsByOffice)
+    .flat()
+    .map((agent) => ({ id: agent.id, officeId: agent.officeId }));
   // Échec d'une action dont la carte a disparu : affiché ici, la fenêtre survit à la carte.
   const [actionFailure, setActionFailure] = useState<string | null>(null);
   // Cartes en cours d'enregistrement (une seule en pratique) : la fenêtre ne se ferme pas avant la fin.
@@ -106,7 +113,18 @@ export function OfficesWindow({
                 }}
                 onUpdate={(changes) => updateOffice(card.id, changes)}
                 onClose={() => closeOffice(card.id)}
-                onClosed={() => newButton.current?.focus()}
+                closeNotice={removalNotice(
+                  routinesRemovedByOfficeClosure(
+                    routinesState.status === "ready" ? routinesState.routines : [],
+                    card.id,
+                    knownAgents,
+                  ),
+                )}
+                onClosed={() => {
+                  // Les routines du bureau sont parties avec lui : la liste (et le compteur) sont relus.
+                  reloadRoutines();
+                  newButton.current?.focus();
+                }}
                 onVanished={() => newButton.current?.focus()}
                 onActionFailed={setActionFailure}
                 onBusyChange={(busy) => cardBusy(card.id, busy)}

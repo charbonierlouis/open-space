@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentFixture,
   officeFixture,
+  routineListingFixture,
   runHistoryFixture,
   taskFixture,
   workflowRunViewFixture,
@@ -768,5 +769,50 @@ describe("workflows sur le tableau (#75)", () => {
     });
     expect(c.actions.viewWorkflow).toBe(false);
     expect(c.workflow).toBeNull();
+  });
+});
+
+describe("taskBoardView : tâche issue d'une routine (#122)", () => {
+  const link = { routineId: "routine-1", dueAt: 5, manual: false };
+  const cardOf = (routines: Parameters<typeof taskBoardView>[0]["routines"], manual = false) =>
+    taskBoardView({
+      tasks: [
+        taskFixture({ id: "t", status: "todo", officeId: "a", routine: { ...link, manual } }),
+      ],
+      offices: [studio],
+      agents,
+      officeFilter: null,
+      live: offline,
+      routines,
+    }).columns.flatMap((column) => column.cards)[0]!;
+
+  it("porte le badge ↻ et « Routine · chaque lundi à 8:00 », avec le lien vers la routine", () => {
+    const card = cardOf({ "routine-1": routineListingFixture() });
+    expect(card.routine).toEqual({
+      routineId: "routine-1",
+      label: "Routine · chaque lundi à 8:00",
+    });
+  });
+
+  it("une exécution lancée à la main le dit", () => {
+    expect(cardOf({ "routine-1": routineListingFixture() }, true).routine?.label).toBe(
+      "Routine · lancée à la main",
+    );
+  });
+
+  it("une routine pas encore chargée garde le lien, sans résumé", () => {
+    expect(cardOf({}).routine).toEqual({ routineId: "routine-1", label: "Routine" });
+    expect(cardOf(undefined).routine).toEqual({ routineId: "routine-1", label: "Routine" });
+  });
+
+  it("une tâche saisie à la main n'a pas de routine", () => {
+    const card = taskBoardView({
+      tasks: [taskFixture({ id: "t", status: "todo", officeId: "a" })],
+      offices: [studio],
+      agents,
+      officeFilter: null,
+      live: offline,
+    }).columns.flatMap((column) => column.cards)[0]!;
+    expect(card.routine).toBeNull();
   });
 });

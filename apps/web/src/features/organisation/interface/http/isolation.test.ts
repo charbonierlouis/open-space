@@ -294,6 +294,47 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
           d,
         ),
     ],
+    ["GET /api/routines", (d) => handlers.listRoutines(request("/api/routines", "GET"), d)],
+    ["POST /api/routines", (d) => handlers.createRoutine(request("/api/routines", "POST", {}), d)],
+    [
+      "GET /api/routines/:id",
+      (d) =>
+        handlers.getRoutine(request(`/api/routines/${UNKNOWN}`, "GET"), d, {
+          routineId: UNKNOWN,
+        }),
+    ],
+    [
+      "PATCH /api/routines/:id",
+      (d) =>
+        handlers.updateRoutine(
+          request(`/api/routines/${UNKNOWN}`, "PATCH", { status: "paused" }),
+          d,
+          {
+            routineId: UNKNOWN,
+          },
+        ),
+    ],
+    [
+      "DELETE /api/routines/:id",
+      (d) =>
+        handlers.deleteRoutine(request(`/api/routines/${UNKNOWN}`, "DELETE"), d, {
+          routineId: UNKNOWN,
+        }),
+    ],
+    [
+      "POST /api/routines/:id/run",
+      (d) =>
+        handlers.runRoutine(request(`/api/routines/${UNKNOWN}/run`, "POST", {}), d, {
+          routineId: UNKNOWN,
+        }),
+    ],
+    [
+      "GET /api/routines/:id/history",
+      (d) =>
+        handlers.getRoutineHistory(request(`/api/routines/${UNKNOWN}/history`, "GET"), d, {
+          routineId: UNKNOWN,
+        }),
+    ],
     ["GET /api/workflows", (d) => handlers.listWorkflows(request("/api/workflows", "GET"), d)],
     [
       "POST /api/workflows",

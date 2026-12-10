@@ -16,6 +16,7 @@ import {
 } from "../domain/workflow-run";
 import { claimWorkflowStep, workflowDispatchView } from "../domain/workflow-task";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
+import { materializeDueRoutines } from "./materialize-routines";
 import { recordActivity } from "./record-activity";
 
 /**
@@ -25,6 +26,10 @@ import { recordActivity } from "./record-activity";
  * Chaque tâche choisie est ensuite verrouillée et revalidée (modifiée ou supprimée entre-temps :
  * elle est sautée). Seule la réservation est écrite ; l'état de la tâche ne change qu'au
  * `task.started` relayé par le navigateur.
+ *
+ * Routines (#122) : avant toute sélection, les routines arrivées à échéance créent leurs tâches
+ * (`materializeDueRoutines`), dans la même transaction et sous le même verrou : plusieurs onglets ne
+ * créent jamais de doublon.
  *
  * Étapes de workflow (#73) : la tâche d'un workflow reste « En cours ». Quand son étape attend la
  * répartition, elle est présentée à la sélection comme une tâche à faire (mêmes règles : agent libre,
@@ -43,6 +48,9 @@ export class ClaimTasksForDispatch {
     return this.uow.run(async (tx) => {
       await tx.tasks.lockDispatch();
       const now = this.clock.now();
+      // Routines arrivées à échéance (#122) : leurs tâches sont créées ici, sous le même verrou, et
+      // peuvent donc être réservées dès ce passage.
+      await materializeDueRoutines(tx, this.ids, now);
       const agents = await tx.agents.list();
       const runs = new Map<string, WorkflowRun>(
         (await tx.workflowRuns.listActive()).map((run) => [run.taskId, run]),

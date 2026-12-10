@@ -10,6 +10,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   or,
   sql,
   type SQL,
@@ -27,6 +28,7 @@ import {
   type WorkflowRepository,
   type WorkflowRunRepository,
   type OfficeRepository,
+  type RoutineRepository,
   type TaskFilter,
   type TaskRepository,
 } from "../../application/ports";
@@ -36,6 +38,7 @@ import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Company } from "../../domain/company";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
+import type { Routine, RoutineSkip } from "../../domain/routine";
 import type { Task } from "../../domain/task";
 import type { ToolRef } from "../../domain/tool";
 import type { Workflow } from "../../domain/workflow";
@@ -51,6 +54,7 @@ import {
   fromWorkflow,
   fromWorkflowRun,
   fromOffice,
+  fromRoutine,
   fromTask,
   toActivityEntry,
   toAgent,
@@ -61,6 +65,8 @@ import {
   toWorkflow,
   toWorkflowRun,
   toOffice,
+  toRoutine,
+  toRoutineSkip,
   toTask,
 } from "./mappers";
 import {
@@ -71,6 +77,8 @@ import {
   customProfiles,
   deliverables,
   offices,
+  routines,
+  routineSkips,
   tasks,
   workflowRuns,
   workflows,
@@ -183,6 +191,8 @@ export class DrizzleOfficeRepository implements OfficeRepository {
   }
 
   async delete(id: Id): Promise<void> {
+    // Les routines du bureau sont supprimées avant par `CloseOffice` (verrouillées, tâches détachées) :
+    // la clé étrangère les refuse sinon, il n'y a pas de cascade cachée ici.
     await this.db.delete(offices).where(this.mine(id));
   }
 }
@@ -457,6 +467,8 @@ export class DrizzleAgentRepository implements AgentRepository {
       .update(deliverables)
       .set({ agentId: null })
       .where(and(eq(deliverables.companyId, this.companyId), eq(deliverables.agentId, id)));
+    // Ses routines sont supprimées avant par `DismissAgent` (verrouillées, tâches détachées) :
+    // la clé étrangère les refuse sinon.
     await this.db.delete(agents).where(this.mine(id));
   }
 }
@@ -499,6 +511,25 @@ export class DrizzleTaskRepository implements TaskRepository {
     const limited = filter?.limit === undefined ? ordered : ordered.limit(filter.limit).$dynamic();
     const rows = await (filter?.offset === undefined ? limited : limited.offset(filter.offset));
     return rows.map(toTask);
+  }
+
+  async listByRoutine(routineId: Id, limit: number): Promise<Task[]> {
+    const rows = await this.db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.routineId, routineId)))
+      .orderBy(desc(tasks.routineDueAt), desc(tasks.id))
+      .limit(limit);
+    return rows.map(toTask);
+  }
+
+  async detachRoutine(routineId: Id): Promise<void> {
+    // La clé composite (company_id, routine_id) ne peut pas faire « SET NULL » sans toucher à
+    // company_id : on vide le lien à la main.
+    await this.db
+      .update(tasks)
+      .set({ routineId: null, routineDueAt: null, routineManual: false })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.routineId, routineId)));
   }
 
   async countOpenByAgent(agentId: Id): Promise<number> {
@@ -561,6 +592,131 @@ export class DrizzleTaskRepository implements TaskRepository {
 
 /** Texte littéral pour un `LIKE` : `\`, `%` et `_` perdent leur sens de joker. */
 const likeContains = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+
+export class DrizzleRoutineRepository implements RoutineRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  /** Une ligne n'est visible que dans son entreprise : l'identifiant d'une autre est introuvable. */
+  private mine(id: Id): SQL | undefined {
+    return and(eq(routines.id, id), eq(routines.companyId, this.companyId));
+  }
+
+  async get(id: Id): Promise<Routine | null> {
+    const [row] = await this.db.select().from(routines).where(this.mine(id));
+    return row ? toRoutine(row) : null;
+  }
+
+  async getForUpdate(id: Id): Promise<Routine | null> {
+    const [row] = await this.db.select().from(routines).where(this.mine(id)).for("update");
+    return row ? toRoutine(row) : null;
+  }
+
+  async list(): Promise<Routine[]> {
+    const rows = await this.db
+      .select()
+      .from(routines)
+      .where(eq(routines.companyId, this.companyId))
+      .orderBy(asc(routines.createdAt), asc(routines.id));
+    return rows.map(toRoutine);
+  }
+
+  async listDue(now: number): Promise<Routine[]> {
+    const rows = await this.db
+      .select()
+      .from(routines)
+      .where(
+        and(
+          eq(routines.companyId, this.companyId),
+          eq(routines.status, "active"),
+          isNotNull(routines.nextDueAt),
+          lte(routines.nextDueAt, new Date(now)),
+        ),
+      )
+      .orderBy(asc(routines.nextDueAt), asc(routines.id));
+    return rows.map(toRoutine);
+  }
+
+  async save(routine: Routine): Promise<void> {
+    const row = { ...fromRoutine(routine), companyId: this.companyId };
+    const written = await this.db
+      .insert(routines)
+      .values(row)
+      .onConflictDoUpdate({
+        target: routines.id,
+        set: withoutIdentity(row),
+        setWhere: eq(routines.companyId, this.companyId),
+      })
+      .returning({ id: routines.id });
+    assertWritten(written, "routine", routine.id);
+  }
+
+  async listByOffice(officeId: Id): Promise<Routine[]> {
+    const rows = await this.db
+      .select()
+      .from(routines)
+      .where(and(eq(routines.companyId, this.companyId), eq(routines.officeId, officeId)))
+      .orderBy(asc(routines.createdAt), asc(routines.id));
+    return rows.map(toRoutine);
+  }
+
+  async listByAssignedAgent(agentId: Id): Promise<Routine[]> {
+    const rows = await this.db
+      .select()
+      .from(routines)
+      .where(and(eq(routines.companyId, this.companyId), eq(routines.assigneeAgentId, agentId)))
+      .orderBy(asc(routines.createdAt), asc(routines.id));
+    return rows.map(toRoutine);
+  }
+
+  async delete(id: Id): Promise<void> {
+    // Les échéances sautées partent en cascade ; une tâche liée refuse (RESTRICT) : détachez d'abord.
+    await this.db.delete(routines).where(this.mine(id));
+  }
+
+  async mergeSkip(routineId: Id, previousDueAt: number, skip: RoutineSkip): Promise<void> {
+    await this.db
+      .update(routineSkips)
+      .set({ dueAt: new Date(skip.dueAt), missedCount: skip.missedCount })
+      .where(
+        and(
+          eq(routineSkips.companyId, this.companyId),
+          eq(routineSkips.routineId, routineId),
+          eq(routineSkips.dueAt, new Date(previousDueAt)),
+        ),
+      );
+  }
+
+  async recordSkip(routineId: Id, skip: RoutineSkip): Promise<void> {
+    // La clé étrangère composite refuse la routine d'une autre entreprise.
+    await this.db
+      .insert(routineSkips)
+      .values({
+        companyId: this.companyId,
+        routineId,
+        dueAt: new Date(skip.dueAt),
+        reason: skip.reason,
+        missedCount: skip.missedCount,
+      })
+      .onConflictDoNothing();
+  }
+
+  async latestSkip(routineId: Id): Promise<RoutineSkip | null> {
+    return (await this.listSkips(routineId, 1))[0] ?? null;
+  }
+
+  async listSkips(routineId: Id, limit: number): Promise<RoutineSkip[]> {
+    const rows = await this.db
+      .select()
+      .from(routineSkips)
+      .where(and(eq(routineSkips.companyId, this.companyId), eq(routineSkips.routineId, routineId)))
+      .orderBy(desc(routineSkips.dueAt))
+      .limit(limit);
+    return rows.map(toRoutineSkip);
+  }
+}
 
 export class DrizzleDeliverableRepository implements DeliverableRepository {
   constructor(

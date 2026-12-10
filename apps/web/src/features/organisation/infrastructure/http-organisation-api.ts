@@ -35,6 +35,7 @@ import { err, ok, type Result } from "../domain/result";
 import type {
   AliveSession,
   TaskCeoDecision,
+  TaskRoutineLink,
   TaskDraft,
   TaskFailure,
   TaskStatus,
@@ -297,8 +298,16 @@ function toCeoDecision(raw: unknown): TaskCeoDecision | undefined {
   return { agentId, reason, reformulatedPrompt, source, decidedAt };
 }
 
+/** Lien d'une tâche avec sa routine (#122) ; `undefined` si la forme est invalide. */
+function toRoutineLink(raw: unknown): TaskRoutineLink | undefined {
+  if (!isObject(raw)) return undefined;
+  const { routineId, dueAt, manual } = raw;
+  if (!isString(routineId) || !isNumber(dueAt) || typeof manual !== "boolean") return undefined;
+  return { routineId, dueAt, manual };
+}
+
 /** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
-function toTask(raw: unknown): TaskView | null {
+export function toTask(raw: unknown): TaskView | null {
   if (!isObject(raw)) return null;
   const { id, title, description, status, officeId, agentId, result, feedback, reviewedResult } =
     raw;
@@ -314,6 +323,9 @@ function toTask(raw: unknown): TaskView | null {
   if (!isNumber(raw.createdAt) || !isNumber(raw.updatedAt)) return null;
   const ceoDecision = raw.ceoDecision === null ? null : toCeoDecision(raw.ceoDecision);
   if (ceoDecision === undefined) return null;
+  // Absent (serveur plus ancien) : tâche saisie à la main.
+  const routine = raw.routine == null ? null : toRoutineLink(raw.routine);
+  if (routine === undefined) return null;
   const failure = raw.failure === null ? null : toFailure(raw.failure);
   const usage = raw.usage === null ? null : toUsage(raw.usage);
   if (failure === undefined || (raw.usage !== null && usage === null)) return null;
@@ -332,6 +344,7 @@ function toTask(raw: unknown): TaskView | null {
     reviewedResult,
     reviewedResultTruncated: raw.reviewedResultTruncated,
     ceoDecision,
+    routine,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };

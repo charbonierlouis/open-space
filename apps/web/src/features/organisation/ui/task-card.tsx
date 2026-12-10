@@ -36,6 +36,7 @@ export function TaskCard({
   onCeo,
   onUseWorkflow,
   onViewWorkflow,
+  onOpenRoutine,
   onOpenMenu,
 }: {
   card: CardView;
@@ -50,6 +51,8 @@ export function TaskCard({
   onCeo: () => void;
   onUseWorkflow: (button: HTMLElement) => void;
   onViewWorkflow: (button: HTMLElement) => void;
+  /** Ouvre la routine qui a créé la tâche (#122). */
+  onOpenRoutine: (routineId: string) => void;
   onOpenMenu: (button: HTMLElement) => void;
 }) {
   const titleId = useId();
@@ -72,6 +75,7 @@ export function TaskCard({
           <GripIcon />
         </span>
         <strong id={titleId} className="min-w-0 flex-1 text-sm leading-snug break-words">
+          {card.routine && <span aria-hidden="true">↻ </span>}
           {card.title}
         </strong>
         {hasMenu && (
@@ -88,6 +92,19 @@ export function TaskCard({
           </button>
         )}
       </div>
+
+      {card.routine && (
+        <button
+          type="button"
+          data-focus-key={`routine:${card.id}`}
+          aria-label={`${card.routine.label} (voir la routine)`}
+          disabled={busy}
+          onClick={() => card.routine && onOpenRoutine(card.routine.routineId)}
+          className={`-mt-1 min-h-11 self-start rounded-lg px-1 text-left text-xs font-bold text-[#4338CA] underline enabled:hover:bg-[#EEF2FF] disabled:opacity-50 ${FOCUS_RING}`}
+        >
+          {card.routine.label}
+        </button>
+      )}
 
       {card.line && (
         <p

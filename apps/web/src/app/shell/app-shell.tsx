@@ -28,6 +28,7 @@ import { CompanyTemplateDialog } from "@/features/organisation/ui/company-templa
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { CompanyToolsHost } from "../company-tools-host";
 import { WorkflowsWindow } from "@/features/organisation/ui/workflows-window";
+import { RoutinesWindow } from "@/features/organisation/ui/routines-window";
 import { DeliverableGallery } from "@/features/organisation/ui/deliverable-gallery";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
 import {
@@ -48,6 +49,7 @@ import {
   DeskIcon,
   FolderIcon,
   GearIcon,
+  RepeatIcon,
   ToolsIcon,
   LinkIcon,
   ShopIcon,
@@ -93,6 +95,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
   tasks: { icon: <ClipboardIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   workflows: { icon: <WorkflowIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
+  routines: { icon: <RepeatIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
   tools: { icon: <ToolsIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
   deliverables: { icon: <FolderIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
   day: { icon: <SunIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
@@ -113,6 +116,8 @@ function PanelContent({
   onOpenSettings,
   onOpenShop,
   onOpenTasks,
+  routineId,
+  onOpenRoutines,
   start,
   onStart,
 }: {
@@ -130,6 +135,9 @@ function PanelContent({
   onOpenSettings: () => void;
   onOpenShop: () => void;
   onOpenTasks: () => void;
+  /** Routine à ouvrir d'emblée dans la fenêtre « Routines » (lien depuis la carte d'une tâche). */
+  routineId: string | null;
+  onOpenRoutines: (routineId: string | null) => void;
   start: StartAction;
   onStart: () => void;
 }) {
@@ -166,9 +174,11 @@ function PanelContent({
         />
       );
     case "tasks":
-      return <TasksWindow onOpenShop={onOpenShop} />;
+      return <TasksWindow onOpenShop={onOpenShop} onOpenRoutines={onOpenRoutines} />;
     case "workflows":
       return <WorkflowsWindow />;
+    case "routines":
+      return <RoutinesWindow openRoutineId={routineId} onOpenTasks={onOpenTasks} />;
     case "tools":
       return <CompanyToolsHost />;
     case "deliverables":
@@ -201,6 +211,8 @@ export function AppShell() {
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   // Emplacement choisi par « Nouvelle pièce ici » : présélectionné dans la fenêtre Bureaux.
   const [createAt, setCreateAt] = useState<FloorSlot | null>(null);
+  // Routine à ouvrir d'emblée dans « Routines » : le lien de la carte d'une tâche (#122).
+  const [routineId, setRoutineId] = useState<string | null>(null);
   // Une pièce se construit : la fenêtre « Construire une pièce » ne se ferme pas avant le résultat.
   const [building, setBuilding] = useState(false);
   // Une carte de « Mes bureaux » enregistre une action : la fenêtre ne se ferme pas avant le résultat.
@@ -570,6 +582,11 @@ export function AppShell() {
             onOpenSettings={() => dispatch({ type: "open", panel: "settings" })}
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
             onOpenTasks={() => dispatch({ type: "open", panel: "tasks" })}
+            routineId={routineId}
+            onOpenRoutines={(id) => {
+              setRoutineId(id);
+              dispatch({ type: "open", panel: "routines" });
+            }}
             start={start}
             onStart={() => dispatch(start.action)}
           />

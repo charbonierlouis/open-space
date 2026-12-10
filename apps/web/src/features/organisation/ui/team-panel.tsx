@@ -6,6 +6,9 @@ import type { Agent } from "../domain/agent";
 import { AgentSheet } from "./agent-sheet";
 import { describeAgentFailure, dismissedMessage } from "./agent-sheet-view";
 import { DismissConfirmation } from "./dismiss-confirmation";
+import { routinesRemovedByDismissal } from "../domain/routine-removal";
+import { removalNotice } from "./routine-removal-view";
+import { useRoutines } from "./use-routines";
 import { useOrganisation } from "./organisation-provider";
 import type { TeamFocusRegistry } from "./team-focus";
 import { TeamList } from "./team-list";
@@ -80,6 +83,7 @@ export function TeamPanel({
   const [chosenFilter, setFilter] = useState<TeamFilter>(NO_FILTER);
   // Un bureau fermé entre-temps ne filtre plus rien (le champ revient à « Tous les bureaux »).
   const filter = reconcileFilter(chosenFilter, offices);
+  const { state: routinesState, retry: reloadRoutines } = useRoutines();
   const [dismissal, setDismissal] = useState<Dismissal | null>(null);
   const [dismissFailure, setDismissFailure] = useState<string | null>(null);
   // Un renvoi est en vol : l'agent peut quitter l'état avant que le résultat ne soit traité.
@@ -164,6 +168,8 @@ export function TeamPanel({
     setDismissFailure(null);
     const result = await dismissAgent(dismissal.agent.id);
     if (result.ok) {
+      // Ses routines sont parties avec lui : la liste (et le compteur) sont relus.
+      reloadRoutines();
       dispatch({
         type: "dismissed",
         message: dismissedMessage(dismissal.agent.name, dismissal.officeName),
@@ -227,6 +233,12 @@ export function TeamPanel({
           officeName={dismissal.officeName}
           pending={dismissing}
           failure={dismissFailure}
+          notice={removalNotice(
+            routinesRemovedByDismissal(
+              routinesState.status === "ready" ? routinesState.routines : [],
+              dismissal.agent.id,
+            ),
+          )}
           onConfirm={() => void confirmDismiss()}
           onCancel={() => dispatch({ type: "back" })}
           registry={registry}

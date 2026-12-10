@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import { AgentDot } from "./agent-dot";
+import { RoutineLinkButton } from "./routine-link-button";
 import { DeliverableChips } from "./deliverable-chips";
 import type { AgentChip } from "./task-board-view";
 import { reviewDecision, TASK_FEEDBACK_MAX, type TaskResultView } from "./task-form-view";
@@ -23,6 +24,8 @@ export function TaskResultDialog({
   error,
   labels = DEFAULT_LABELS,
   history = null,
+  routine = null,
+  onOpenRoutine,
   onApprove,
   onRework,
   onClose,
@@ -37,6 +40,9 @@ export function TaskResultDialog({
   labels?: { approveLabel: string; reworkLabel: string; note: string | null };
   /** Étapes du workflow qui a produit ce résultat, verdicts et remarques des relecteurs compris. */
   history?: ReactNode;
+  /** La routine qui a créé la tâche (#122) : lien vers elle. */
+  routine?: { routineId: string; label: string } | null;
+  onOpenRoutine?: (routineId: string) => void;
   onApprove: () => void;
   onRework: (feedback: string) => void;
   onClose: () => void;
@@ -54,6 +60,12 @@ export function TaskResultDialog({
       width="34rem"
     >
       <div className="flex flex-col gap-3">
+        {routine && onOpenRoutine && (
+          <RoutineLinkButton
+            label={routine.label}
+            onOpen={() => onOpenRoutine(routine.routineId)}
+          />
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#78350F]">
             À valider

@@ -6,6 +6,10 @@ import {
   InMemoryOrganisationUnitOfWork,
 } from "./in-memory-organisation";
 import {
+  describeRoutineIsolationContract,
+  describeRoutineRepositoryContract,
+} from "./routine-repository-contract";
+import {
   describeCompanyIsolationContract,
   describeOrganisationRepositoryContract,
   uid,
@@ -17,6 +21,17 @@ describeOrganisationRepositoryContract(
 );
 
 describeCompanyIsolationContract("InMemoryOrganisationStore", () => ({
+  store: new InMemoryOrganisationStore(),
+  companyA: uid("company-a"),
+  companyB: uid("company-b"),
+}));
+
+describeRoutineRepositoryContract(
+  "InMemoryOrganisationUnitOfWork",
+  () => new InMemoryOrganisationUnitOfWork(),
+);
+
+describeRoutineIsolationContract("InMemoryOrganisationStore", () => ({
   store: new InMemoryOrganisationStore(),
   companyA: uid("company-a"),
   companyB: uid("company-b"),
