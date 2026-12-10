@@ -85,6 +85,19 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     "/api/bridge-events",
     (d, r) => handlers.relayBridgeEvent(r, d),
   ],
+  ["POST /api/routines", "POST", "/api/routines", (d, r) => handlers.createRoutine(r, d)],
+  [
+    "PATCH /api/routines/:id",
+    "PATCH",
+    `/api/routines/${ID}`,
+    (d, r) => handlers.updateRoutine(r, d, { routineId: ID }),
+  ],
+  [
+    "POST /api/routines/:id/run",
+    "POST",
+    `/api/routines/${ID}/run`,
+    (d, r) => handlers.runRoutine(r, d, { routineId: ID }),
+  ],
   ["POST /api/workflows", "POST", "/api/workflows", (d, r) => handlers.createWorkflow(r, d)],
   [
     "PATCH /api/workflows/:id",
