@@ -20,6 +20,9 @@ import {
   STEP_KINDS,
   type StepKind,
   TOOL_NAME_PATTERN,
+  DISCOVERY_ENTRY_ID_PATTERN,
+  MAX_STORED_SECRETS_ENTRIES,
+  TOOL_SECRETS_REQUEST_ID_PATTERN,
   type Id,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -47,6 +50,10 @@ export type ParsedCommand =
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
   | { kind: "linkTool"; tool: ToolRef }
   | { kind: "checkTools"; tools: ToolRef[] }
+  /** Connecteurs et plugins déjà installés dans Claude (#148) : aucun champ lu. */
+  | { kind: "discoverTools" }
+  /** Ranger les secrets d'entrées importées dans le coffre local (#148) : le bridge relit la source. */
+  | { kind: "storeToolSecrets"; requestId: Id; entries: Array<{ entryId: string; toolId: string }> }
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
   | { kind: "checkClaudeSignIn" }
@@ -60,8 +67,11 @@ export type BrowserAction = "watch" | "unwatch" | "stop" | "takeover" | "resume"
 
 export type ParseResult =
   | { ok: true; command: ParsedCommand }
-  /** `taskId` : tâche visée par la commande invalide, lorsqu'elle est identifiable. */
-  | { ok: false; error: string; taskId?: Id };
+  /**
+   * `taskId` : tâche visée par la commande invalide, lorsqu'elle est identifiable ; `requestId` :
+   * demande visée (`tools.store_secrets`), lorsqu'elle est lisible.
+   */
+  | { ok: false; error: string; taskId?: Id; requestId?: Id };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -234,6 +244,48 @@ function parseCeoDecide(data: Record<string, unknown>): ParseResult {
   };
 }
 
+/**
+ * `tools.store_secrets` (#148) : `requestId` lisible, de 1 à `MAX_STORED_SECRETS_ENTRIES` couples
+ * `entryId` → `toolId`, `entryId` conformes à `DISCOVERY_ENTRY_ID_PATTERN` et sans doublon. Le
+ * `toolId` n'est pas jugé ici (`invalid_tool_id` pour ce couple, par le cas d'usage). Champs
+ * superflus retirés.
+ */
+function parseStoreSecrets(data: Record<string, unknown>): ParseResult {
+  const { requestId, entries } = data;
+  if (typeof requestId !== "string" || !TOOL_SECRETS_REQUEST_ID_PATTERN.test(requestId)) {
+    return { ok: false, error: "tools.store_secrets : requestId invalide" };
+  }
+  const refuse = (message: string): ParseResult => ({
+    ok: false,
+    error: `tools.store_secrets : ${message}`,
+    requestId,
+  });
+  if (
+    !Array.isArray(entries) ||
+    entries.length < 1 ||
+    entries.length > MAX_STORED_SECRETS_ENTRIES
+  ) {
+    return refuse(`de 1 à ${MAX_STORED_SECRETS_ENTRIES} couples attendus`);
+  }
+  const pairs: Array<{ entryId: string; toolId: string }> = [];
+  for (const raw of entries as unknown[]) {
+    if (!isRecord(raw)) return refuse("couple mal formé");
+    const { entryId, toolId } = raw;
+    if (
+      typeof entryId !== "string" ||
+      !DISCOVERY_ENTRY_ID_PATTERN.test(entryId) ||
+      typeof toolId !== "string"
+    ) {
+      return refuse("couple mal formé");
+    }
+    pairs.push({ entryId, toolId });
+  }
+  if (new Set(pairs.map((pair) => pair.entryId)).size !== pairs.length) {
+    return refuse("entryId en double");
+  }
+  return { ok: true, command: { kind: "storeToolSecrets", requestId, entries: pairs } };
+}
+
 /** Longueur maximale de `bridge.update.requestId` (renvoyé tel quel dans les réponses). */
 const MAX_UPDATE_REQUEST_ID = 200;
 
@@ -380,10 +432,11 @@ export function parseAppCommand(raw: string): ParseResult {
       return { ok: true, command: { kind: "checkTools", tools: tools.tools } };
     }
     case "tools.discover":
+      // Aucun champ lu : le site ne désigne aucun fichier. Le refus d'une connexion négociée en
+      // dessous de la v16 est fait par le dispatcher.
+      return { ok: true, command: { kind: "discoverTools" } };
     case "tools.store_secrets":
-      // TODO(#148) : découverte des outils installés dans Claude (bridge-engineer). D'ici là, refus
-      // explicite (`error`), comme un bridge qui ne connaît pas la commande.
-      return { ok: false, error: `${data.type} : pas encore pris en charge par ce bridge` };
+      return parseStoreSecrets(data);
     case "browser.watch":
     case "browser.unwatch":
     case "browser.stop":
