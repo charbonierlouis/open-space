@@ -143,9 +143,20 @@ function PreviewPane({
         </p>
       )}
       {view.type === "loading" && (
-        <p role="status" className="flex flex-1 items-center justify-center text-sm text-[#4B4A55]">
-          {view.label}
-        </p>
+        <div
+          role="status"
+          className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-[#4B4A55]"
+        >
+          <p>{view.label}</p>
+          {(view.progress !== undefined || view.indeterminate === true) && (
+            <progress
+              {...(view.progress !== undefined && { value: Math.round(view.progress * 100) })}
+              max={100}
+              aria-label="Avancement de la lecture"
+              className="h-2 w-64 max-w-full"
+            />
+          )}
+        </div>
       )}
       {view.type === "message" && (
         <Message view={view} onRetry={retry} onReveal={() => void showInFolder()} />

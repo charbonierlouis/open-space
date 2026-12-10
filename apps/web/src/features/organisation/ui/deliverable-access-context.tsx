@@ -13,7 +13,13 @@ import { err, type Result } from "../domain/result";
 export interface DeliverableAccessValue {
   /** L'ordinateur est relié : sinon le contenu n'est pas lisible (les fiches le restent). */
   readonly linked: boolean;
-  read: (deliverable: DeliverableRef) => Promise<Result<DeliverableFile, DeliverableAccessError>>;
+  read: (
+    deliverable: DeliverableRef,
+    options?: {
+      readonly onProgress?: (fraction: number) => void;
+      readonly onCompiling?: () => void;
+    },
+  ) => Promise<Result<DeliverableFile, DeliverableAccessError>>;
   reveal: (deliverable: DeliverableRef) => Promise<Result<void, DeliverableAccessError>>;
 }
 

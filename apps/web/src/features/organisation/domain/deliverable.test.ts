@@ -8,7 +8,9 @@ import {
   createDeliverable,
   deliverableKindOf,
   deliverableMimeOf,
+  isInjectableScript,
   isSensitiveDeliverablePath,
+  readModeFor,
   selectDeliverables,
 } from "./deliverable";
 
@@ -39,6 +41,16 @@ describe("deliverableKindOf : le type vient de l'extension, jamais du contenu", 
     ["config.json", "json"],
     ["src/app.ts", "code"],
     ["notes.txt", "text"],
+    ["rapport.DOCX", "document"],
+    ["budget.xlsx", "spreadsheet"],
+    ["pitch.pptx", "presentation"],
+    ["analyse.ipynb", "notebook"],
+    ["voix.mp3", "audio"],
+    ["son.wav", "audio"],
+    ["demo.mp4", "video"],
+    ["demo.webm", "video"],
+    ["App.jsx", "code"],
+    ["App.tsx", "code"],
   ])("%s -> %s", (path, kind) => {
     expect(deliverableKindOf(path)).toBe(kind);
   });
@@ -223,9 +235,53 @@ describe("deliverableMimeOf", () => {
     expect(deliverableMimeOf("notes.md")).toBe("text/markdown");
   });
 
+  it.each([
+    ["a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["a.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ["a.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["a.ipynb", "application/x-ipynb+json"],
+    ["a.mp3", "audio/mpeg"],
+    ["a.wav", "audio/wav"],
+    ["a.mp4", "video/mp4"],
+    ["a.webm", "video/webm"],
+  ])("%s : %s (formats avancés, #153)", (path, mime) => {
+    expect(deliverableMimeOf(path)).toBe(mime);
+  });
+
   it("extension inconnue, absente ou héritée du prototype : octet-stream", () => {
     expect(deliverableMimeOf("archive.zip")).toBe("application/octet-stream");
     expect(deliverableMimeOf("Makefile")).toBe("application/octet-stream");
     expect(deliverableMimeOf("a.constructor")).toBe("application/octet-stream");
+  });
+});
+
+describe("readModeFor : quand lire un composant compilé (#153)", () => {
+  it.each(["a.jsx", "src/App.TSX"])("%s en protocole 15 : compiled", (path) => {
+    expect(readModeFor(path, 15)).toBe("compiled");
+    expect(readModeFor(path, 16)).toBe("compiled");
+  });
+
+  it.each([14, 12, null, undefined])(
+    "protocole %s : raw (le bridge ignorerait mode)",
+    (version) => {
+      expect(readModeFor("a.jsx", version)).toBe("raw");
+    },
+  );
+
+  it.each(["a.js", "a.ts", "a.md", "jsx", ".jsx", "a.jsx.txt"])("%s : raw", (path) => {
+    expect(readModeFor(path, 15)).toBe("raw");
+  });
+});
+
+describe("isInjectableScript : un bundle ne sort pas de sa balise <script>", () => {
+  it("refuse </script (toute casse) et <!--", () => {
+    expect(isInjectableScript("var a = '</script>';")).toBe(false);
+    expect(isInjectableScript("x </ScRiPt ")).toBe(false);
+    expect(isInjectableScript("a <!-- b")).toBe(false);
+  });
+
+  it("accepte un script ordinaire", () => {
+    expect(isInjectableScript("(()=>{ if (a < b && c > d) run('<div>'); })();")).toBe(true);
+    expect(isInjectableScript("")).toBe(true);
   });
 });

@@ -19,13 +19,27 @@ export function useDeliverableContent(deliverable: TaskDeliverable): {
   const { linked, read } = useDeliverableAccess();
   const [attempt, setAttempt] = useState(0);
   const [stored, setStored] = useState<Stored | null>(null);
+  const [progress, setProgress] = useState<{
+    key: string;
+    value?: number;
+    compiling: boolean;
+  } | null>(null);
   const key = `${deliverable.id}#${attempt}#${linked}`;
   const wanted = linked && rendererFor(deliverable.kind) !== "download";
 
   useEffect(() => {
     if (!wanted) return;
     let active = true;
-    void read(deliverable).then((result) => {
+    void read(deliverable, {
+      onProgress: (value) =>
+        active &&
+        setProgress((current) => ({
+          key,
+          value,
+          compiling: current?.key === key && current.compiling,
+        })),
+      onCompiling: () => active && setProgress({ key, compiling: true }),
+    }).then((result) => {
       if (!active) return;
       setStored({
         key,
@@ -47,7 +61,13 @@ export function useDeliverableContent(deliverable: TaskDeliverable): {
     ? EMPTY_LOAD
     : stored?.key === key
       ? stored.load
-      : { status: "loading" };
+      : progress?.key === key
+        ? {
+            status: "loading",
+            ...(progress.value !== undefined && { progress: progress.value }),
+            ...(progress.compiling && { compiling: true }),
+          }
+        : { status: "loading" };
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
   return { load, retry };
 }

@@ -22,6 +22,7 @@ interface BuilderConfig {
   files: string[];
   extraResources: FileSet[];
   asar: boolean;
+  asarUnpack?: string[];
   publish: { provider: string; owner: string; repo: string; releaseType?: string };
   mac: {
     target: Array<{ target: string; arch: string[] }>;
@@ -122,5 +123,59 @@ describe("configuration d'electron-builder", () => {
   it("aucun secret dans la configuration (certificats et mots de passe viennent de la CI)", () => {
     const text = readFileSync(path.join(packageDir, "electron-builder.config.mjs"), "utf8");
     expect(text).not.toMatch(/certificatePassword|cscKeyPassword|appleIdPassword|-----BEGIN/);
+  });
+});
+
+describe("compilation locale des composants React du bridge (#153)", () => {
+  /** Motif glob d'electron-builder (`**`, `*`) en expression régulière. */
+  const globToRegExp = (glob: string) =>
+    new RegExp(
+      `^${glob.replace(/\*\*\/|\*\*|\*|[.+?^${}()|[\]\\]/g, (token) =>
+        token === "**/"
+          ? "(?:.*/)?"
+          : token === "**"
+            ? ".*"
+            : token === "*"
+              ? "[^/]*"
+              : `\\${token}`,
+      )}$`,
+    );
+  const unpacked = (file: string) =>
+    (config.asarUnpack ?? []).some((pattern) => globToRegExp(pattern).test(file));
+
+  it.each([
+    "node_modules/@esbuild/darwin-arm64/bin/esbuild",
+    "node_modules/@esbuild/win32-x64/esbuild.exe",
+    "node_modules/esbuild/lib/main.js",
+    "node_modules/react/index.js",
+    "node_modules/react-dom/client.js",
+    "node_modules/lucide-react/dist/esm/lucide-react.js",
+    "node_modules/recharts/es6/index.js",
+    "node_modules/@reduxjs/toolkit/dist/redux-toolkit.modern.mjs",
+    "node_modules/tailwindcss/index.css",
+  ])("%s est hors de l'archive asar (lu par le binaire natif d'esbuild)", (file) => {
+    expect(unpacked(file)).toBe(true);
+  });
+
+  it("l'application embarque les dépendances de compilation du bridge, aux mêmes versions", () => {
+    const read = (dir: string) =>
+      (
+        JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as {
+          dependencies: Record<string, string>;
+        }
+      ).dependencies;
+    const bridge = read(path.resolve(packageDir, "..", "bridge"));
+    const desktop = read(packageDir);
+    for (const name of [
+      "esbuild",
+      "react",
+      "react-dom",
+      "lucide-react",
+      "recharts",
+      "tailwindcss",
+    ]) {
+      expect(bridge[name], name).toBeDefined();
+      expect(desktop[name], name).toBe(bridge[name]);
+    }
   });
 });

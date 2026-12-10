@@ -6,7 +6,11 @@
  * docs/architecture.md, « Livrables (#124) »).
  */
 
-/** Types de livrables du socle (liste fermée) ; `other` : fiche avec « Télécharger ». */
+/**
+ * Types de livrables (liste fermée) : ceux du socle (#124) et les formats avancés (#153 : Word,
+ * Excel, PowerPoint, notebook, audio, vidéo) ; `other` : fiche avec « Télécharger ». Alimente la
+ * contrainte `CHECK` de la table des livrables : tout ajout passe par une migration.
+ */
 export const DELIVERABLE_KINDS = [
   "html",
   "markdown",
@@ -18,6 +22,12 @@ export const DELIVERABLE_KINDS = [
   "json",
   "code",
   "text",
+  "document",
+  "spreadsheet",
+  "presentation",
+  "notebook",
+  "audio",
+  "video",
   "other",
 ] as const;
 export type DeliverableKind = (typeof DELIVERABLE_KINDS)[number];
@@ -63,6 +73,23 @@ export const DELIVERABLE_TYPES_BY_EXTENSION: Readonly<Record<string, Deliverable
   json: { kind: "json", mime: "application/json" },
   txt: { kind: "text", mime: "text/plain" },
   log: { kind: "text", mime: "text/plain" },
+  docx: {
+    kind: "document",
+    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  },
+  xlsx: {
+    kind: "spreadsheet",
+    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  },
+  pptx: {
+    kind: "presentation",
+    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  },
+  ipynb: { kind: "notebook", mime: "application/x-ipynb+json" },
+  mp3: { kind: "audio", mime: "audio/mpeg" },
+  wav: { kind: "audio", mime: "audio/wav" },
+  mp4: { kind: "video", mime: "video/mp4" },
+  webm: { kind: "video", mime: "video/webm" },
   ts: CODE,
   tsx: CODE,
   js: CODE,
@@ -137,6 +164,53 @@ export const MAX_DELIVERABLE_READ_BYTES = 20 * 1024 * 1024;
  * 196 608 octets du fichier par morceau, comme `browser.frame`.
  */
 export const DELIVERABLE_CHUNK_DATA_LENGTH = 262_144;
+
+/**
+ * Mode de lecture d'un livrable (#153, `deliverable.read.mode`) : `raw` (octets du fichier, mode par
+ * défaut) ou `compiled` (composant React compilé par le bridge en un bundle JavaScript autonome).
+ */
+export const DELIVERABLE_READ_MODES = ["raw", "compiled"] as const;
+export type DeliverableReadMode = (typeof DELIVERABLE_READ_MODES)[number];
+
+/**
+ * Extensions (minuscules, sans point) qui acceptent la lecture `compiled`. Leur type reste `code` :
+ * un `.tsx` n'est pas toujours un composant, l'onglet Code est le repli.
+ */
+export const REACT_COMPONENT_EXTENSIONS = ["jsx", "tsx"] as const;
+
+/**
+ * Seules importations admises dans un composant compilé (spécificateur exact), résolues vers les
+ * copies embarquées par le bridge. Tout autre spécificateur, y compris relatif (le bridge ne lit que
+ * le fichier demandé), absolu, `node:` ou URL, donne `unsupported_import`. Tailwind n'est pas une
+ * importation : son CSS est généré localement depuis les classes du composant.
+ */
+export const REACT_COMPONENT_MODULES = [
+  "react",
+  "react/jsx-runtime",
+  "react-dom",
+  "react-dom/client",
+  "lucide-react",
+  "recharts",
+] as const;
+export type ReactComponentModule = (typeof REACT_COMPONENT_MODULES)[number];
+
+/** Taille maximale (octets) de la source d'un composant à compiler ; au-delà : `too_large`. */
+export const MAX_REACT_COMPONENT_SOURCE_BYTES = 1024 * 1024;
+
+/**
+ * Taille maximale (octets) du bundle compilé (React, bibliothèques et CSS compris) ; au-delà :
+ * `too_large`. Inférieure à `MAX_DELIVERABLE_READ_BYTES` : le réassemblage des morceaux est le même.
+ */
+export const MAX_COMPILED_COMPONENT_BYTES = 5 * 1024 * 1024;
+
+/** Longueur maximale (en `String.length`) de `deliverable.failed.message` (`compile_error`). */
+export const MAX_COMPILE_ERROR_LENGTH = 500;
+
+/**
+ * Longueur maximale (en `String.length`) de `deliverable.failed.module` (`unsupported_import`) : la
+ * longueur maximale d'un nom de paquet npm.
+ */
+export const MAX_IMPORT_SPECIFIER_LENGTH = 214;
 
 /** Serveur MCP en processus du bridge qui fournit l'outil `declare_deliverable`. */
 export const DELIVERABLE_MCP_SERVER_NAME = "open_space_deliverables";

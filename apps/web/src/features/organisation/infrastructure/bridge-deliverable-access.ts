@@ -1,12 +1,17 @@
 import {
   DELIVERABLE_CHUNK_DATA_LENGTH,
+  MAX_COMPILE_ERROR_LENGTH,
+  MAX_COMPILED_COMPONENT_BYTES,
   MAX_DELIVERABLE_READ_BYTES,
+  MAX_IMPORT_SPECIFIER_LENGTH,
+  type DeliverableReadMode,
 } from "@open-space/shared/domain";
 import type {
   DeliverableAccess,
   DeliverableAccessError,
   DeliverableAccessReason,
   DeliverableLocation,
+  DeliverableReadOptions,
 } from "../application/deliverable-access";
 import { err, ok, type Result } from "../domain/result";
 import type { ChannelLike, ChannelMessage } from "./bridge-task-execution-link";
@@ -33,6 +38,24 @@ const BRIDGE_REASONS: ReadonlySet<string> = new Set<DeliverableAccessReason>([
   "reveal_unavailable",
 ]);
 
+/** Raisons qui n'ont de sens que pour une lecture `compiled` ; pour une lecture brute : `unreadable`. */
+const COMPILE_REASONS: ReadonlySet<string> = new Set<DeliverableAccessReason>([
+  "unsupported_import",
+  "compile_error",
+]);
+
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
+
+/**
+ * Détail d'échec (`module`, `message`) venu du bridge, donc non fiable : une chaîne non vide d'au plus
+ * `max` caractères, sans caractère de contrôle ; sinon `undefined`. Affiché en texte brut.
+ */
+function boundedText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string" || value.length > max) return undefined;
+  const clean = value.replace(CONTROL_CHARACTERS, "");
+  return clean === "" ? undefined : clean;
+}
+
 const CORRUPTED: DeliverableAccessError = { reason: "corrupted" };
 
 /** Octets d'un morceau base64 (DTO non fiable), `null` s'il est invalide ou trop long. */
@@ -57,6 +80,8 @@ interface ReadingState {
 
 interface PendingRead {
   readonly kind: "read";
+  readonly mode: DeliverableReadMode;
+  readonly onProgress: ((fraction: number) => void) | undefined;
   readonly settle: (result: Result<Uint8Array, DeliverableAccessError>) => void;
   state: ReadingState | null;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -94,12 +119,15 @@ export class BridgeDeliverableAccess implements DeliverableAccess {
     this.newRequestId = options.newRequestId ?? (() => crypto.randomUUID());
   }
 
-  read(location: DeliverableLocation): Promise<Result<Uint8Array, DeliverableAccessError>> {
+  read(
+    location: DeliverableLocation,
+    options: DeliverableReadOptions = {},
+  ): Promise<Result<Uint8Array, DeliverableAccessError>> {
     // Une lecture à la fois : la précédente est abandonnée (le bridge fait de même de son côté).
     for (const [id, pending] of this.pending) {
       if (pending.kind === "read") this.finish(id, err({ reason: "superseded" }));
     }
-    return this.request<Uint8Array>("deliverable.read", "read", location);
+    return this.request<Uint8Array>("deliverable.read", "read", location, options);
   }
 
   reveal(location: DeliverableLocation): Promise<Result<void, DeliverableAccessError>> {
@@ -110,13 +138,21 @@ export class BridgeDeliverableAccess implements DeliverableAccess {
     type: "deliverable.read" | "deliverable.reveal",
     kind: "read" | "reveal",
     location: DeliverableLocation,
+    options: DeliverableReadOptions = {},
   ): Promise<Result<T, DeliverableAccessError>> {
     const requestId = this.newRequestId();
     return new Promise((resolve) => {
       const settle = resolve as (result: Result<unknown, DeliverableAccessError>) => void;
       const pending: Pending =
         kind === "read"
-          ? { kind, settle, state: null, timer: undefined }
+          ? {
+              kind,
+              mode: options.mode ?? "raw",
+              onProgress: options.onProgress,
+              settle,
+              state: null,
+              timer: undefined,
+            }
           : { kind, settle, timer: undefined };
       this.pending.set(requestId, pending);
       this.listen();
@@ -125,6 +161,8 @@ export class BridgeDeliverableAccess implements DeliverableAccess {
         requestId,
         workingDirectory: location.workingDirectory,
         path: location.path,
+        // `mode` n'est envoyé que pour `compiled` : un bridge plus ancien n'en veut pas.
+        ...(kind === "read" && options.mode === "compiled" && { mode: "compiled" }),
       });
       if (!sent) {
         this.finish(requestId, err({ reason: "not_linked" }));
@@ -185,10 +223,24 @@ export class BridgeDeliverableAccess implements DeliverableAccess {
         if (pending.kind === "reveal") this.finish(requestId, ok(undefined));
         return;
       case "deliverable.failed": {
-        const reason =
-          typeof message.reason === "string" && BRIDGE_REASONS.has(message.reason)
-            ? (message.reason as DeliverableAccessReason)
-            : "unreadable";
+        const compiled = pending.kind === "read" && pending.mode === "compiled";
+        const isKnown =
+          typeof message.reason === "string" &&
+          (BRIDGE_REASONS.has(message.reason) || (compiled && COMPILE_REASONS.has(message.reason)));
+        const reason = isKnown ? (message.reason as DeliverableAccessReason) : "unreadable";
+        if (reason === "unsupported_import") {
+          const specifier = boundedText(message.module, MAX_IMPORT_SPECIFIER_LENGTH);
+          this.finish(
+            requestId,
+            err(specifier === undefined ? { reason } : { reason, module: specifier }),
+          );
+          return;
+        }
+        if (reason === "compile_error") {
+          const text = boundedText(message.message, MAX_COMPILE_ERROR_LENGTH);
+          this.finish(requestId, err(text === undefined ? { reason } : { reason, message: text }));
+          return;
+        }
         const bytes = message.bytes;
         const known =
           reason === "too_large" &&
@@ -216,7 +268,8 @@ export class BridgeDeliverableAccess implements DeliverableAccess {
       (seq as number) >= 0 &&
       (seq as number) < (total as number) &&
       (bytes as number) >= 0 &&
-      (bytes as number) <= MAX_DELIVERABLE_READ_BYTES;
+      (bytes as number) <=
+        (pending.mode === "compiled" ? MAX_COMPILED_COMPONENT_BYTES : MAX_DELIVERABLE_READ_BYTES);
     if (!valid) return this.finish(requestId, err(CORRUPTED));
 
     pending.state ??= { total: total as number, bytes: bytes as number, parts: new Map() };
@@ -224,8 +277,10 @@ export class BridgeDeliverableAccess implements DeliverableAccess {
     if (state.total !== total || state.bytes !== bytes)
       return this.finish(requestId, err(CORRUPTED));
     // Doublon : le premier morceau reçu est gardé.
-    if (!state.parts.has(seq as number)) state.parts.set(seq as number, data);
-
+    if (!state.parts.has(seq as number)) {
+      state.parts.set(seq as number, data);
+      pending.onProgress?.(state.parts.size / state.total);
+    }
     if (state.parts.size < state.total) return this.armTimer(requestId);
     const content = new Uint8Array(state.bytes);
     let offset = 0;

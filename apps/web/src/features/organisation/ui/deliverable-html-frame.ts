@@ -45,7 +45,7 @@ export interface HtmlFrame {
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]+/g;
 
 /** Titre explicite du cadre : « Aperçu isolé de « Titre » ». */
-function frameTitle(title: string): string {
+export function frameTitle(title: string): string {
   const clean = title.replace(CONTROL, " ").trim();
   return clean === "" ? "Aperçu isolé d'un livrable HTML" : `Aperçu isolé de « ${clean} »`;
 }

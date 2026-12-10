@@ -61,6 +61,9 @@ export function buildContentSecurityPolicy({
     // `deliverable-html-frame.ts`).
     "font-src": ["'self'", "data:"],
     "img-src": ["'self'", "data:", ...(clerk ? ["https://img.clerk.com"] : [])],
+    // Livrables audio et vidéo (#153) : lus depuis une adresse `blob:` créée dans le navigateur (le
+    // contenu vient de l'ordinateur de l'utilisateur, jamais d'une adresse distante).
+    "media-src": ["'self'", "blob:"],
     // Le bridge est local : WebSocket vers 127.0.0.1 / localhost sur n'importe quel port.
     "connect-src": [
       "'self'",

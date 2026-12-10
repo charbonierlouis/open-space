@@ -1,5 +1,5 @@
 import type { ClaudeSignInStatus } from "@open-space/shared/contracts";
-import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { PROTOCOL_VERSION, REACT_COMPONENT_PROTOCOL_VERSION } from "@open-space/shared/domain";
 import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import {
   MAX_BROWSER_WATCHES_PER_CONNECTION,
@@ -10,7 +10,7 @@ import type { AssignTask } from "../../application/assign-task";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
-import type { ReadDeliverable } from "../../application/read-deliverable";
+import type { DeliverableRequest, ReadDeliverable } from "../../application/read-deliverable";
 import type { RevealDeliverable } from "../../application/reveal-deliverable";
 import type { InterruptAgent } from "../../application/interrupt-agent";
 import type { LinkTool } from "../../application/link-tool";
@@ -152,10 +152,14 @@ export class CommandDispatcher {
         return;
       case "deliverableRead":
         // Réponses (morceaux, échec) à l'émetteur seul, au rythme de sa connexion.
-        this.deps.readDeliverable.execute(context.connectionId, command.request, {
-          send: (event) => reply(toBridgeEvent(event)),
-          drained: context.drained ?? (() => Promise.resolve()),
-        });
+        this.deps.readDeliverable.execute(
+          context.connectionId,
+          withNegotiatedMode(command.request, context.protocolVersion),
+          {
+            send: (event) => reply(toBridgeEvent(event)),
+            drained: context.drained ?? (() => Promise.resolve()),
+          },
+        );
         return;
       case "deliverableReveal":
         this.deps.revealDeliverable.execute(context.connectionId, command.request, (event) =>
@@ -276,4 +280,17 @@ export class CommandDispatcher {
 function toSignInStatus(check: ClaudeSignInCheck): ClaudeSignInStatus {
   if (check === "signed_out" || check === "unknown") return check;
   return "signed_in";
+}
+
+/**
+ * La lecture compilée (#153) n'existe qu'à partir de `REACT_COMPONENT_PROTOCOL_VERSION` : demandée
+ * d'une connexion négociée plus bas, elle devient une requête invalide (`invalid_request`).
+ */
+function withNegotiatedMode(
+  request: DeliverableRequest,
+  protocolVersion: number = PROTOCOL_VERSION,
+): DeliverableRequest {
+  return request.mode === "compiled" && protocolVersion < REACT_COMPONENT_PROTOCOL_VERSION
+    ? { ...request, mode: "invalid" }
+    : request;
 }

@@ -6,16 +6,24 @@ import type {
   DeliverableAccess,
   DeliverableAccessError,
   DeliverableLocation,
+  DeliverableReadOptions,
 } from "./deliverable-access";
 import { ReadDeliverable, RevealDeliverable } from "./read-deliverable";
 
 class FakeAccess implements DeliverableAccess {
   readonly reads: DeliverableLocation[] = [];
+  readonly options: (DeliverableReadOptions | undefined)[] = [];
+  /** Résultats successifs d'une lecture compilée ; sinon `readResult`. */
+  compiledResult: Result<Uint8Array, DeliverableAccessError> | null = null;
   readonly reveals: DeliverableLocation[] = [];
   readResult: Result<Uint8Array, DeliverableAccessError> = ok(new Uint8Array([1, 2, 3]));
   revealResult: Result<void, DeliverableAccessError> = ok(undefined);
-  read(location: DeliverableLocation) {
+  read(location: DeliverableLocation, options?: DeliverableReadOptions) {
     this.reads.push(location);
+    this.options.push(options);
+    if (options?.mode === "compiled" && this.compiledResult) {
+      return Promise.resolve(this.compiledResult);
+    }
     return Promise.resolve(this.readResult);
   }
   reveal(location: DeliverableLocation) {
@@ -61,6 +69,127 @@ describe("ReadDeliverable", () => {
     access.readResult = err({ reason: "not_found" });
     const result = await new ReadDeliverable(access).execute(deliverable());
     expect(result).toEqual(err({ reason: "not_found" }));
+  });
+});
+
+const text = (value: string) => new TextEncoder().encode(value);
+
+describe("ReadDeliverable : composants React compilés (#153)", () => {
+  const component = (override: Partial<{ path: string; bytes: number }> = {}) =>
+    deliverable({ path: "src/App.tsx", bytes: 40, ...override });
+
+  it("protocole 15 et extension tsx : lit la source, puis le bundle compilé", async () => {
+    const access = new FakeAccess();
+    access.readResult = ok(text("export default () => null"));
+    access.compiledResult = ok(text("(()=>{})();"));
+    const result = await new ReadDeliverable(access).execute(component(), { protocolVersion: 15 });
+    expect(access.options.map((options) => options?.mode)).toEqual([undefined, "compiled"]);
+    expect(result).toEqual(
+      ok({
+        kind: "code",
+        mime: "text/plain",
+        data: text("export default () => null"),
+        component: { status: "compiled", bundle: "(()=>{})();" },
+      }),
+    );
+  });
+
+  it.each([14, 12, null, undefined])(
+    "protocole %s : jamais de lecture compilée (un bridge v14 renverrait la source)",
+    async (protocolVersion) => {
+      const access = new FakeAccess();
+      const result = await new ReadDeliverable(access).execute(component(), {
+        protocolVersion: protocolVersion as number | null | undefined,
+      });
+      expect(access.reads).toHaveLength(1);
+      expect(result.ok && result.value.component).toBeUndefined();
+    },
+  );
+
+  it("une autre extension (js, md) : jamais de lecture compilée, même en protocole 15", async () => {
+    const access = new FakeAccess();
+    await new ReadDeliverable(access).execute(component({ path: "a.js" }), { protocolVersion: 15 });
+    await new ReadDeliverable(access).execute(deliverable(), { protocolVersion: 15 });
+    expect(access.options.every((options) => options?.mode === undefined)).toBe(true);
+  });
+
+  it("l'échec de la compilation est gardé : la source reste lisible", async () => {
+    const access = new FakeAccess();
+    access.compiledResult = err({ reason: "unsupported_import", module: "axios" });
+    const result = await new ReadDeliverable(access).execute(component(), { protocolVersion: 15 });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        data: new Uint8Array([1, 2, 3]),
+        component: { status: "failed", error: { reason: "unsupported_import", module: "axios" } },
+      },
+    });
+  });
+
+  it.each(["</script>", "</SCRIPT >", "<!-- x", "a</ScRiPt"])(
+    "un bundle contenant %s est corrompu, jamais injecté",
+    async (danger) => {
+      const access = new FakeAccess();
+      access.compiledResult = ok(text(`var a = 1; ${danger} var b;`));
+      const result = await new ReadDeliverable(access).execute(component(), {
+        protocolVersion: 15,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        value: { component: { status: "failed", error: { reason: "corrupted" } } },
+      });
+    },
+  );
+
+  it("un bundle qui n'est pas de l'UTF-8 valide est corrompu", async () => {
+    const access = new FakeAccess();
+    access.compiledResult = ok(new Uint8Array([0xff, 0xfe, 0x41]));
+    const result = await new ReadDeliverable(access).execute(component(), { protocolVersion: 15 });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { component: { status: "failed", error: { reason: "corrupted" } } },
+    });
+  });
+
+  it("si la lecture de la source échoue, l'échec est renvoyé sans compiler", async () => {
+    const access = new FakeAccess();
+    access.readResult = err({ reason: "not_found" });
+    const result = await new ReadDeliverable(access).execute(component(), { protocolVersion: 15 });
+    expect(result).toEqual(err({ reason: "not_found" }));
+    expect(access.reads).toHaveLength(1);
+  });
+
+  it("signale la compilation, puis transmet la progression de la lecture du bundle", async () => {
+    const access = new FakeAccess();
+    const events: string[] = [];
+    const onProgress = () => events.push("progress");
+    access.compiledResult = ok(text("(()=>{})();"));
+    await new ReadDeliverable(access).execute(component(), {
+      protocolVersion: 15,
+      onProgress,
+      onCompiling: () => events.push("compiling"),
+    });
+    expect(events).toEqual(["compiling"]);
+    expect(access.options[0]?.onProgress).toBe(onProgress);
+    expect(access.options[1]?.onProgress).toBe(onProgress);
+    expect(access.options[1]?.mode).toBe("compiled");
+  });
+
+  it("sans compilation (autre extension), onCompiling n'est jamais appelé", async () => {
+    const access = new FakeAccess();
+    const events: string[] = [];
+    await new ReadDeliverable(access).execute(deliverable(), {
+      protocolVersion: 15,
+      onCompiling: () => events.push("compiling"),
+    });
+    expect(events).toEqual([]);
+  });
+
+  it("transmet la progression de la lecture au port", async () => {
+    const access = new FakeAccess();
+    const onProgress = () => undefined;
+    await new ReadDeliverable(access).execute(deliverable(), { onProgress });
+    expect(access.options[0]?.onProgress).toBe(onProgress);
   });
 });
 

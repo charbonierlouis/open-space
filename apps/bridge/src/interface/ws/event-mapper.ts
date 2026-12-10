@@ -109,6 +109,8 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         requestId: event.requestId,
         reason: event.reason,
         ...(event.bytes === undefined ? {} : { bytes: event.bytes }),
+        ...(event.module === undefined ? {} : { module: event.module }),
+        ...(event.message === undefined ? {} : { message: event.message }),
       };
     case "DeliverableRevealed":
       return { type: "deliverable.revealed", requestId: event.requestId };

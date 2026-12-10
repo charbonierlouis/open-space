@@ -47,6 +47,10 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod.get("img-src")).not.toContain("blob:");
   });
 
+  it("livrables (#153) : l'audio et la vidéo se lisent depuis l'origine ou une adresse blob:, rien d'autre", () => {
+    expect(prod.get("media-src")).toEqual(["'self'", "blob:"]);
+  });
+
   it("interdit cadres, objets, base et formulaires externes", () => {
     expect(prod.get("frame-ancestors")).toEqual(["'none'"]);
     expect(prod.get("object-src")).toEqual(["'none'"]);

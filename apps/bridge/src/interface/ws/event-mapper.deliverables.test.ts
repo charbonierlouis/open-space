@@ -100,3 +100,47 @@ describe("toBridgeEvent — livrables (#124)", () => {
     });
   });
 });
+
+describe("toBridgeEvent — échecs de compilation (#153)", () => {
+  it("unsupported_import porte le module", () => {
+    expect(
+      toBridgeEvent({
+        kind: "DeliverableAccessFailed",
+        requestId: "r1",
+        reason: "unsupported_import",
+        module: "axios",
+      }),
+    ).toEqual({
+      type: "deliverable.failed",
+      requestId: "r1",
+      reason: "unsupported_import",
+      module: "axios",
+    });
+  });
+
+  it("compile_error porte le message", () => {
+    expect(
+      toBridgeEvent({
+        kind: "DeliverableAccessFailed",
+        requestId: "r1",
+        reason: "compile_error",
+        message: "ligne 1, colonne 2 : x",
+      }),
+    ).toEqual({
+      type: "deliverable.failed",
+      requestId: "r1",
+      reason: "compile_error",
+      message: "ligne 1, colonne 2 : x",
+    });
+  });
+
+  it("sans module ni message : aucun champ ajouté", () => {
+    const mapped = toBridgeEvent({
+      kind: "DeliverableAccessFailed",
+      requestId: "r1",
+      reason: "sensitive",
+    });
+    expect(mapped).not.toHaveProperty("module");
+    expect(mapped).not.toHaveProperty("message");
+  });
+});

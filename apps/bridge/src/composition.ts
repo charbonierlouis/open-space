@@ -54,6 +54,7 @@ import type { BridgeConfig } from "./infrastructure/config/load-config";
 import { FsBrowserLocator } from "./infrastructure/browser/fs-browser-locator";
 import { PlaywrightBrowserDriver } from "./infrastructure/browser/playwright-browser-driver";
 import { PlaywrightBrowserInstaller } from "./infrastructure/browser/playwright-browser-installer";
+import { EsbuildComponentCompiler } from "./infrastructure/esbuild/esbuild-component-compiler";
 import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
 import { NodeHasher } from "./infrastructure/system/node-hasher";
 import { SystemFileRevealer } from "./infrastructure/system/system-file-revealer";
@@ -290,9 +291,15 @@ export async function composeBridge(
   options.onRunningAgentsReader?.(
     () => core.activeCount + core.stoppingCount + (decideCeo.busy ? 1 : 0),
   );
-  // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier ».
+  // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier » ; compilation locale
+  // des composants React (#153).
   const launchMode: LaunchMode = options.launchMode ?? "cli";
-  const readDeliverable = new ReadDeliverable({ fs, workspaceRoot: config.workspaceRoot, logger });
+  const readDeliverable = new ReadDeliverable({
+    fs,
+    workspaceRoot: config.workspaceRoot,
+    logger,
+    compiler: new EsbuildComponentCompiler(),
+  });
   const revealDeliverable = new RevealDeliverable({
     fs,
     workspaceRoot: config.workspaceRoot,

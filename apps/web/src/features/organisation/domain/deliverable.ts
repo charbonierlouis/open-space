@@ -5,10 +5,13 @@ import {
   MAX_DELIVERABLES_PER_TASK,
   MAX_DELIVERABLE_PATH_LENGTH,
   MAX_DELIVERABLE_TITLE_LENGTH,
+  REACT_COMPONENT_EXTENSIONS,
+  REACT_COMPONENT_PROTOCOL_VERSION,
   SENSITIVE_FILE_PATTERNS,
   SENSITIVE_PATH_SEGMENTS,
   type DeliverableKind,
   type DeliverableOrigin,
+  type DeliverableReadMode,
   type Id,
 } from "@open-space/shared/domain";
 import { invalid, type OrganisationError } from "./errors";
@@ -75,6 +78,32 @@ export function deliverableMimeOf(path: string): string {
   return Object.hasOwn(DELIVERABLE_TYPES_BY_EXTENSION, extension)
     ? (DELIVERABLE_TYPES_BY_EXTENSION[extension]?.mime ?? DEFAULT_DELIVERABLE_MIME)
     : DEFAULT_DELIVERABLE_MIME;
+}
+
+/**
+ * Mode de lecture à demander au bridge (#153) : `compiled` seulement pour un `.jsx` / `.tsx` ET si la
+ * version négociée du protocole est au moins `REACT_COMPONENT_PROTOCOL_VERSION`. Un bridge plus ancien
+ * ignorerait `mode` et renverrait la source : le web ne le demande donc jamais.
+ */
+export function readModeFor(
+  path: string,
+  protocolVersion: number | null | undefined,
+): DeliverableReadMode {
+  if (protocolVersion == null || protocolVersion < REACT_COMPONENT_PROTOCOL_VERSION) return "raw";
+  const name = fileName(path);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return "raw";
+  const extension = name.slice(dot + 1).toLowerCase();
+  return (REACT_COMPONENT_EXTENSIONS as readonly string[]).includes(extension) ? "compiled" : "raw";
+}
+
+/**
+ * Un script peut être placé tel quel dans une balise `<script>` : il ne contient ni `</script`
+ * (quelle que soit la casse), qui fermerait la balise, ni `<!--`, qui change l'état de l'analyseur
+ * HTML. Le bridge le garantit ; le web le revérifie, le bundle venant d'un fichier non fiable.
+ */
+export function isInjectableScript(script: string): boolean {
+  return !/<\/script/i.test(script) && !script.includes("<!--");
 }
 
 /** Fichier ou dossier sensible (secrets, clés, dépôt git…) : jamais livrable. */

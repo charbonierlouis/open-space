@@ -62,6 +62,7 @@ import type {
   ClaudeUsage,
   CeoFailureReason,
   DeliverableOrigin,
+  DeliverableReadMode,
   Id,
   LaunchMode,
   ModelAlias,
@@ -90,6 +91,7 @@ export {
   MAINTENANCE_SESSION_TIMEOUT_MS,
   BRIDGE_UPDATE_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
+  REACT_COMPONENT_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -421,14 +423,28 @@ export type DeliverableAccessFailure =
   | "sensitive"
   /** Pas un fichier régulier (dossier, périphérique…). */
   | "not_a_file"
-  /** Plus de `MAX_DELIVERABLE_READ_BYTES` octets (`bytes` renseigné) : aperçu impossible. */
+  /**
+   * Plus de `MAX_DELIVERABLE_READ_BYTES` octets (`bytes` renseigné) : aperçu impossible. En lecture
+   * `compiled` (#153) : source au-delà de `MAX_REACT_COMPONENT_SOURCE_BYTES` ou bundle au-delà de
+   * `MAX_COMPILED_COMPONENT_BYTES` (`bytes` : taille dépassée, source ou bundle).
+   */
   | "too_large"
   /** Lecture refusée par le système ou fichier modifié pendant la vérification. */
   | "unreadable"
   /** Lecture remplacée par une `deliverable.read` plus récente de la même connexion. */
   | "superseded"
   /** Aucun explorateur de fichiers disponible (ordinateur sans environnement graphique). */
-  | "reveal_unavailable";
+  | "reveal_unavailable"
+  /**
+   * Lecture `compiled` (#153) : importation hors `REACT_COMPONENT_MODULES` (`module` renseigné),
+   * relative comprise. Le site garde l'onglet Code en repli.
+   */
+  | "unsupported_import"
+  /**
+   * Lecture `compiled` (#153) : erreur de syntaxe, pas d'export par défaut, bundle contenant
+   * `</script` ou `<!--`, ou délai de compilation dépassé (`message` renseigné).
+   */
+  | "compile_error";
 
 /**
  * Forme exigée par le bridge pour `deliverable.read.requestId` / `deliverable.reveal.requestId`
@@ -792,6 +808,13 @@ export type BridgeEvent =
    * `data` : octets du fichier en base64, au plus `DELIVERABLE_CHUNK_DATA_LENGTH` caractères ;
    * `bytes` : taille totale du fichier (≤ `MAX_DELIVERABLE_READ_BYTES`). Fichier vide : un seul
    * morceau, `data` vide. Fichier lu en une fois : contenu cohérent même s'il change ensuite.
+   *
+   * Lecture `compiled` (#153) : les morceaux portent le bundle JavaScript (UTF-8) et `bytes` sa
+   * taille (≤ `MAX_COMPILED_COMPONENT_BYTES`). Bundle autonome (format IIFE) : il embarque React et
+   * les bibliothèques admises qu'il utilise, injecte son CSS (Tailwind généré localement), crée son
+   * conteneur et y monte l'export par défaut sous une limite d'erreur ; il ne contient ni `</script`
+   * ni `<!--` (casse indifférente). Le site l'injecte tel quel dans le `srcdoc` du cadre isolé.
+   * Pas de type MIME sur le fil, ni de mode renvoyé : la réponse se rattache par `requestId`.
    */
   | {
       type: "deliverable.chunk";
@@ -802,10 +825,24 @@ export type BridgeEvent =
       data: string;
     }
   /**
-   * Échec de `deliverable.read` ou `deliverable.reveal` (#124), à l'émetteur seul. `bytes` : taille
-   * du fichier, présente seulement pour `too_large`. Une lecture échouée n'envoie plus de morceau.
+   * Échec de `deliverable.read` ou `deliverable.reveal` (#124), à l'émetteur seul. Une lecture
+   * échouée n'envoie plus de morceau. Champs facultatifs, chacun présent pour une seule raison :
+   *  - `bytes` : taille dépassée, pour `too_large` ;
+   *  - `module` (#153) : spécificateur tel qu'écrit dans la source, pour `unsupported_import`, au
+   *    plus `MAX_IMPORT_SPECIFIER_LENGTH` caractères, caractères de contrôle neutralisés ;
+   *  - `message` (#153) : erreur courte (`ligne L, colonne C : texte`), pour `compile_error`, au plus
+   *    `MAX_COMPILE_ERROR_LENGTH` caractères, sans aucun chemin.
+   * `module` et `message` dérivent d'une source produite par un agent : NON fiables côté site
+   * (revalidés, affichés en texte brut).
    */
-  | { type: "deliverable.failed"; requestId: Id; reason: DeliverableAccessFailure; bytes?: number }
+  | {
+      type: "deliverable.failed";
+      requestId: Id;
+      reason: DeliverableAccessFailure;
+      bytes?: number;
+      module?: string;
+      message?: string;
+    }
   /** Réponse à `deliverable.reveal` (#124), à l'émetteur seul : l'explorateur a été ouvert. */
   | { type: "deliverable.revealed"; requestId: Id }
   /**
@@ -1078,8 +1115,22 @@ export type AppCommand =
    *    termine la précédente (`superseded`) ; la fermeture de la connexion l'annule ; envoi des
    *    morceaux soumis à la contre-pression du WebSocket ;
    *  - ni le contenu ni le chemin ne sont journalisés.
+   *
+   * `mode` (#153, version négociée ≥ `REACT_COMPONENT_PROTOCOL_VERSION`) : absent ou `raw`, octets du
+   * fichier ; `compiled`, bundle du composant React (voir `deliverable.chunk`). Valeur hors
+   * `DELIVERABLE_READ_MODES`, `compiled` d'une connexion négociée plus bas ou sur une extension hors
+   * `REACT_COMPONENT_EXTENSIONS` : `invalid_request`. En `compiled`, le bridge ne lit que ce fichier
+   * (au plus `MAX_REACT_COMPONENT_SOURCE_BYTES`, mêmes confinements), sans réseau ni configuration du
+   * projet, sous un délai de compilation ; une nouvelle lecture arrête la compilation en cours.
+   * Pas de plage : audio, vidéo et bureautique sont lus en entier (au plus `MAX_DELIVERABLE_READ_BYTES`).
    */
-  | { type: "deliverable.read"; requestId: Id; workingDirectory: string; path: string }
+  | {
+      type: "deliverable.read";
+      requestId: Id;
+      workingDirectory: string;
+      path: string;
+      mode?: DeliverableReadMode;
+    }
   /**
    * « Voir dans le dossier » (#124) : le bridge ouvre l'explorateur de fichiers de l'ordinateur sur
    * ce livrable (programme lancé sans shell). Mêmes validations que `deliverable.read` (sans la

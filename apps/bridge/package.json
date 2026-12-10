@@ -26,9 +26,11 @@
   },
   "devDependencies": {
     "@open-space/shared": "workspace:*",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22",
     "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.1",
+    "jsdom": "^31.1.0",
     "tsup": "^8.5.0",
     "tsx": "^4.20.0",
     "typescript": "~6.0.3",
@@ -36,7 +38,14 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.330",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.89.0",
     "playwright-core": "1.65.2",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-is": "16.13.1",
+    "recharts": "^3.11.3",
+    "tailwindcss": "4.3.3",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   }

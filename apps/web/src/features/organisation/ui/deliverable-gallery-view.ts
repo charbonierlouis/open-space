@@ -29,6 +29,12 @@ const KIND_LABELS: Readonly<Record<DeliverableKind, string>> = {
   json: "JSON",
   code: "Code",
   text: "Texte",
+  document: "Document Word",
+  spreadsheet: "Classeur Excel",
+  presentation: "Présentation",
+  notebook: "Notebook",
+  audio: "Audio",
+  video: "Vidéo",
   other: "Fichier",
 };
 
@@ -45,6 +51,12 @@ const KIND_FILTER_LABELS: Readonly<Record<DeliverableKind, string>> = {
   json: "JSON",
   code: "Code",
   text: "Textes",
+  document: "Documents Word",
+  spreadsheet: "Classeurs Excel",
+  presentation: "Présentations",
+  notebook: "Notebooks",
+  audio: "Audio",
+  video: "Vidéos",
   other: "Autres fichiers",
 };
 
