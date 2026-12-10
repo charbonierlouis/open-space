@@ -87,3 +87,45 @@ describe("deliverable.read / deliverable.reveal", () => {
     });
   });
 });
+
+describe("deliverable.read — mode (#153)", () => {
+  const modeOf = (over: Record<string, unknown>) => {
+    const parsed = parseAppCommand(read(over));
+    if (!parsed.ok || parsed.command.kind !== "deliverableRead")
+      throw new Error("lecture attendue");
+    return parsed.command.request.mode;
+  };
+
+  it("absent : aucun mode dans la requête (lecture brute)", () => {
+    expect(modeOf({})).toBeUndefined();
+  });
+
+  it("raw et compiled sont transmis", () => {
+    expect(modeOf({ mode: "raw" })).toBe("raw");
+    expect(modeOf({ mode: "compiled" })).toBe("compiled");
+  });
+
+  it.each([
+    ["inconnu", "minified"],
+    ["casse", "Compiled"],
+    ["nombre", 1],
+    ["nul", null],
+    ["objet", {}],
+    ["vide", ""],
+  ])(
+    "valeur hors DELIVERABLE_READ_MODES (%s) : mode invalide, requestId conservé",
+    (_name, mode) => {
+      expect(modeOf({ mode })).toBe("invalid");
+    },
+  );
+
+  it("deliverable.reveal ignore le mode", () => {
+    expect(parseAppCommand(read({ type: "deliverable.reveal", mode: "compiled" }))).toEqual({
+      ok: true,
+      command: {
+        kind: "deliverableReveal",
+        request: { requestId: "req_1-A", workingDirectory: "projet", path: "docs/plan.md" },
+      },
+    });
+  });
+});

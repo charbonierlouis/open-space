@@ -1,4 +1,5 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
+import { REACT_COMPONENT_PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import type { DeliverableRequest } from "../../application/read-deliverable";
 import type { DeliverableTransport } from "../../application/ports/deliverable-transport";
@@ -116,5 +117,48 @@ describe("CommandDispatcher — livrables (#124)", () => {
       { type: "deliverable.revealed", requestId: "r1" },
       { type: "deliverable.failed", requestId: "r1", reason: "reveal_unavailable" },
     ]);
+  });
+
+  describe("mode compiled (#153)", () => {
+    const compiled = { ...request, mode: "compiled" as const };
+    const dispatchRead = (
+      s: ReturnType<typeof setup>,
+      req: typeof compiled | typeof request,
+      protocolVersion?: number,
+    ) =>
+      s.dispatcher.dispatch(
+        { ok: true, command: { kind: "deliverableRead", request: req } },
+        (e) => s.replies.push(e),
+        {
+          origin: "o",
+          connectionId: "c1",
+          ...(protocolVersion === undefined ? {} : { protocolVersion }),
+        },
+      );
+
+    it("connexion négociée au niveau requis : transmis tel quel", () => {
+      const s = setup();
+      dispatchRead(s, compiled, REACT_COMPONENT_PROTOCOL_VERSION);
+      expect(s.reads[0]!.request.mode).toBe("compiled");
+    });
+
+    it("version non précisée (dernière version) : transmis tel quel", () => {
+      const s = setup();
+      dispatchRead(s, compiled);
+      expect(s.reads[0]!.request.mode).toBe("compiled");
+    });
+
+    it("connexion négociée en dessous : le mode devient invalide (invalid_request par le cas d'usage)", () => {
+      const s = setup();
+      dispatchRead(s, compiled, REACT_COMPONENT_PROTOCOL_VERSION - 1);
+      expect(s.reads).toHaveLength(1);
+      expect(s.reads[0]!.request).toEqual({ ...request, mode: "invalid" });
+    });
+
+    it("lecture brute sur une connexion ancienne : inchangée", () => {
+      const s = setup();
+      dispatchRead(s, request, REACT_COMPONENT_PROTOCOL_VERSION - 1);
+      expect(s.reads[0]!.request).toEqual(request);
+    });
   });
 });
