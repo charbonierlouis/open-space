@@ -178,10 +178,15 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const deliverables = useMemo<DeliverableAccessValue>(
     () => ({
       linked,
-      read: (deliverable) => deliverableAccess.read.execute(deliverable),
+      // La version négociée décide de la lecture compilée des composants React (#153).
+      read: (deliverable, options) =>
+        deliverableAccess.read.execute(deliverable, {
+          protocolVersion: negotiatedVersion,
+          ...(options?.onProgress && { onProgress: options.onProgress }),
+        }),
       reveal: (deliverable) => deliverableAccess.reveal.execute(deliverable),
     }),
-    [deliverableAccess, linked],
+    [deliverableAccess, linked, negotiatedVersion],
   );
 
   // Le réglage « Laisser le CEO confier directement » est lu au moment de la décision.
