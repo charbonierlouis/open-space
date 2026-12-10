@@ -66,6 +66,12 @@ export type DeliverablesContractTypeTests = [
       | "json"
       | "code"
       | "text"
+      | "document"
+      | "spreadsheet"
+      | "presentation"
+      | "notebook"
+      | "audio"
+      | "video"
       | "other"
     >
   >,

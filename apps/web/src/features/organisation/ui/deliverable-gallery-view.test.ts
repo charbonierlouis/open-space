@@ -53,6 +53,12 @@ describe("kindLabel et filtres de type", () => {
     expect(kindLabel("mermaid")).toBe("Schéma");
     expect(kindLabel("subtitles")).toBe("Sous-titres");
     expect(kindLabel("other")).toBe("Fichier");
+    expect(kindLabel("document")).toBe("Document Word");
+    expect(kindLabel("spreadsheet")).toBe("Classeur Excel");
+    expect(kindLabel("presentation")).toBe("Présentation");
+    expect(kindLabel("notebook")).toBe("Notebook");
+    expect(kindLabel("audio")).toBe("Audio");
+    expect(kindLabel("video")).toBe("Vidéo");
   });
 
   it("le filtre commence par « Tous les types » puis liste chaque type, « Fichier » compris", () => {

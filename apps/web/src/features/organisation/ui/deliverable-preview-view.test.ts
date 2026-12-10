@@ -4,6 +4,7 @@ import {
   EMPTY_LOAD,
   formatBytes,
   previewView,
+  componentFailureText,
   rendererFor,
   revealFailureMessage,
   type DeliverableLoad,
@@ -47,8 +48,28 @@ describe("rendererFor : le rendu choisi selon le type", () => {
     ["code", "code"],
     ["text", "text"],
     ["other", "download"],
+    ["document", "docx"],
+    ["notebook", "notebook"],
+    ["audio", "audio"],
+    ["video", "video"],
+    ["presentation", "download"],
   ] as const)("%s -> %s", (kind, renderer) => {
     expect(rendererFor(kind)).toBe(renderer);
+  });
+
+  it("un code lu avec un composant compilé (#153) : rendu « component »", () => {
+    expect(rendererFor("code", { component: { status: "compiled", bundle: "x" } })).toBe(
+      "component",
+    );
+    expect(
+      rendererFor("code", {
+        component: { status: "failed", error: { reason: "compile_error", message: "m" } },
+      }),
+    ).toBe("component");
+    expect(rendererFor("code", {})).toBe("code");
+    expect(rendererFor("markdown", { component: { status: "compiled", bundle: "x" } })).toBe(
+      "markdown",
+    );
   });
 
   it("tous les types connus ont un rendu", () => {
@@ -64,6 +85,84 @@ describe("formatBytes", () => {
     expect(formatBytes(1536)).toBe("1,5 Ko");
     expect(formatBytes(25 * 1024 * 1024)).toBe("25 Mio");
     expect(formatBytes(Math.round(1.5 * 1024 * 1024))).toBe("1,5 Mio");
+  });
+});
+
+describe("previewView : formats avancés (#153)", () => {
+  it("un document Word de plus de 10 Mio n'est pas converti : refus avec « Voir dans le dossier »", () => {
+    expect(
+      view(EMPTY_LOAD, { kind: "document", path: "a.docx", bytes: 11 * 1024 * 1024 }),
+    ).toMatchObject({
+      type: "message",
+      tone: "info",
+      title: "Document trop gros pour l'aperçu",
+      canReveal: true,
+    });
+    expect(
+      view(EMPTY_LOAD, { kind: "document", path: "a.docx", bytes: 10 * 1024 * 1024 }),
+    ).toMatchObject({ type: "loading" });
+  });
+
+  it("l'audio et la vidéo de plus de 20 Mio gardent le refus du socle", () => {
+    expect(
+      view(EMPTY_LOAD, { kind: "video", path: "a.mp4", bytes: MAX_DELIVERABLE_READ_BYTES + 1 }),
+    ).toMatchObject({ title: "Livrable trop gros pour l'aperçu", canReveal: true });
+  });
+
+  it("le chargement expose la progression (0 à 1) quand l'adapter la donne", () => {
+    expect(view({ status: "loading", progress: 0.4 }, { kind: "video", path: "a.mp4" })).toEqual({
+      type: "loading",
+      label: "Chargement du livrable…",
+      progress: 0.4,
+    });
+  });
+
+  it("une présentation .pptx reste une fiche à télécharger", () => {
+    expect(view(EMPTY_LOAD, { kind: "presentation", path: "a.pptx" })).toEqual({
+      type: "content",
+      renderer: "download",
+    });
+  });
+
+  it("un composant dont la compilation a échoué reste affiché (message et onglet Code)", () => {
+    const failed: DeliverableLoad = {
+      status: "ready",
+      file: {
+        kind: "code",
+        mime: "text/plain",
+        data: new Uint8Array(1),
+        component: { status: "failed", error: { reason: "unsupported_import", module: "axios" } },
+      },
+    };
+    expect(view(failed, { kind: "code", path: "App.jsx" })).toEqual({
+      type: "content",
+      renderer: "component",
+    });
+  });
+});
+
+describe("componentFailureText : message d'un composant non compilable (#153)", () => {
+  it("importation non prise en charge : la liste des bibliothèques prises en charge", () => {
+    const text = componentFailureText({ reason: "unsupported_import", module: "axios" });
+    expect(text.title).toBe("Bibliothèque non prise en charge");
+    expect(text.text).toContain("« axios »");
+    for (const name of ["React", "Tailwind", "lucide-react", "recharts"]) {
+      expect(text.text).toContain(name);
+    }
+  });
+
+  it("erreur de compilation : le message du bridge, en texte brut", () => {
+    expect(componentFailureText({ reason: "compile_error", message: "ligne 1 : <b>x" })).toEqual({
+      title: "Le composant ne se compile pas",
+      text: "ligne 1 : <b>x",
+    });
+  });
+
+  it("autre raison : message générique, l'onglet Code reste disponible", () => {
+    expect(componentFailureText({ reason: "too_large", bytes: 6 }).title).toBe(
+      "Aperçu du composant indisponible",
+    );
+    expect(componentFailureText({ reason: "unsupported_import" }).text).toContain("importation");
   });
 });
 

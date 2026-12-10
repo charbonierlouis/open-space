@@ -39,6 +39,16 @@ describe("deliverableKindOf : le type vient de l'extension, jamais du contenu", 
     ["config.json", "json"],
     ["src/app.ts", "code"],
     ["notes.txt", "text"],
+    ["rapport.DOCX", "document"],
+    ["budget.xlsx", "spreadsheet"],
+    ["pitch.pptx", "presentation"],
+    ["analyse.ipynb", "notebook"],
+    ["voix.mp3", "audio"],
+    ["son.wav", "audio"],
+    ["demo.mp4", "video"],
+    ["demo.webm", "video"],
+    ["App.jsx", "code"],
+    ["App.tsx", "code"],
   ])("%s -> %s", (path, kind) => {
     expect(deliverableKindOf(path)).toBe(kind);
   });
@@ -221,6 +231,19 @@ describe("deliverableMimeOf", () => {
     expect(deliverableMimeOf("rapport.pdf")).toBe("application/pdf");
     expect(deliverableMimeOf("maquette.html")).toBe("text/html");
     expect(deliverableMimeOf("notes.md")).toBe("text/markdown");
+  });
+
+  it.each([
+    ["a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["a.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ["a.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["a.ipynb", "application/x-ipynb+json"],
+    ["a.mp3", "audio/mpeg"],
+    ["a.wav", "audio/wav"],
+    ["a.mp4", "video/mp4"],
+    ["a.webm", "video/webm"],
+  ])("%s : %s (formats avancés, #153)", (path, mime) => {
+    expect(deliverableMimeOf(path)).toBe(mime);
   });
 
   it("extension inconnue, absente ou héritée du prototype : octet-stream", () => {
