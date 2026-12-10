@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "../domain/result";
-import { inspectZip } from "./deliverable-zip";
+import { inspectZip, type ZipLimits } from "./deliverable-zip";
 
 /**
  * Document Word (`.docx`) affiché en HTML assaini (#153). Le fichier vient d'un agent : mammoth le
@@ -79,8 +79,11 @@ export async function sanitizeDocumentHtml(html: string): Promise<string> {
 }
 
 /** Document Word converti en HTML assaini, ou un message d'erreur en français. */
-export async function convertDocx(bytes: Uint8Array): Promise<Result<string, string>> {
-  const zip = inspectZip(bytes);
+export async function convertDocx(
+  bytes: Uint8Array,
+  limits?: ZipLimits,
+): Promise<Result<string, string>> {
+  const zip = inspectZip(bytes, limits);
   if (!zip.ok) return err(zip.error === "not_zip" ? NOT_DOCX : TOO_LARGE);
   try {
     const { default: mammoth } = await import("mammoth/mammoth.browser.min");

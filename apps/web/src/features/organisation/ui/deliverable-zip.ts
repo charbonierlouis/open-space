@@ -32,9 +32,18 @@ const END_SIZE = 22;
 const ENTRY_SIZE = 46;
 const MAX_COMMENT = 0xffff;
 
+/** Plafonds de décompression ; les valeurs par défaut sont celles de la production. */
+export interface ZipLimits {
+  readonly maxEntryBytes?: number;
+  readonly maxTotalBytes?: number;
+}
+
 export function inspectZip(
   bytes: Uint8Array,
+  limits: ZipLimits = {},
 ): Result<{ entries: number; uncompressedBytes: number }, ZipProblem> {
+  const maxEntry = limits.maxEntryBytes ?? MAX_ZIP_ENTRY_BYTES;
+  const maxTotal = limits.maxTotalBytes ?? MAX_ZIP_UNCOMPRESSED_BYTES;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   const lowest = Math.max(0, bytes.length - END_SIZE - MAX_COMMENT);
@@ -63,7 +72,7 @@ export function inspectZip(
     const declared = view.getUint32(at + 24, true);
     const localOffset = view.getUint32(at + 42, true);
     // Premier filtre : la taille annoncée, même si elle peut mentir.
-    if (declared > MAX_ZIP_ENTRY_BYTES) return err("too_large");
+    if (declared > maxEntry) return err("too_large");
     if ((flags & 1) !== 0 || (method !== 0 && method !== 8)) return err("not_zip");
     if (localOffset + 30 > end || view.getUint32(localOffset, true) !== LOCAL_SIGNATURE) {
       return err("not_zip");
@@ -78,11 +87,12 @@ export function inspectZip(
       bytes.subarray(start, start + compressedSize),
       method,
       compressedSize,
+      maxEntry,
     );
     if (counted === "invalid") return err("not_zip");
-    if (counted > MAX_ZIP_ENTRY_BYTES) return err("too_large");
+    if (counted > maxEntry) return err("too_large");
     uncompressedBytes += counted;
-    if (uncompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) return err("too_large");
+    if (uncompressedBytes > maxTotal) return err("too_large");
     at +=
       ENTRY_SIZE +
       view.getUint16(at + 28, true) +
@@ -96,7 +106,12 @@ export function inspectZip(
  * Octets réellement décompressés d'une entrée, comptés en flux sans rien garder ; s'arrête dès que le
  * plafond par entrée est dépassé (le résultat dépasse alors le plafond). `invalid` : flux abîmé.
  */
-function countEntry(data: Uint8Array, method: number, compressedSize: number): number | "invalid" {
+function countEntry(
+  data: Uint8Array,
+  method: number,
+  compressedSize: number,
+  max: number,
+): number | "invalid" {
   if (method === 0) return compressedSize;
   let total = 0;
   let failed = false;
@@ -104,7 +119,7 @@ function countEntry(data: Uint8Array, method: number, compressedSize: number): n
     total += chunk.length;
   });
   try {
-    for (let at = 0; at < data.length && total <= MAX_ZIP_ENTRY_BYTES; at += SLICE) {
+    for (let at = 0; at < data.length && total <= max; at += SLICE) {
       inflate.push(data.subarray(at, at + SLICE), at + SLICE >= data.length);
     }
   } catch {

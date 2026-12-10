@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "../domain/result";
-import { inspectZip } from "./deliverable-zip";
+import { inspectZip, type ZipLimits } from "./deliverable-zip";
 
 /**
  * Classeur Excel (`.xlsx`) affiché en tableaux, un par feuille (#153). `read-excel-file` (publié sur
@@ -63,8 +63,11 @@ const TOO_LARGE =
   "Ce classeur est trop volumineux une fois décompressé : l'aperçu ne le convertit pas.";
 
 /** Feuilles du classeur, ou un message d'erreur en français. */
-export async function convertXlsx(bytes: Uint8Array): Promise<Result<SheetView[], string>> {
-  const zip = inspectZip(bytes);
+export async function convertXlsx(
+  bytes: Uint8Array,
+  limits?: ZipLimits,
+): Promise<Result<SheetView[], string>> {
+  const zip = inspectZip(bytes, limits);
   if (!zip.ok) return err(zip.error === "not_zip" ? NOT_XLSX : TOO_LARGE);
   try {
     // Version sans Worker : un `Blob` local, la lecture ne quitte pas le navigateur.
