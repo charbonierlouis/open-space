@@ -16,6 +16,7 @@ export function DismissConfirmation({
   officeName,
   pending,
   failure,
+  notice = null,
   onConfirm,
   onCancel,
   registry,
@@ -24,6 +25,8 @@ export function DismissConfirmation({
   officeName: string | null;
   pending: boolean;
   failure: string | null;
+  /** Routines supprimées avec l'agent (#122), à signaler avant de confirmer. */
+  notice?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
   registry: TeamFocusRegistry;
@@ -56,6 +59,11 @@ export function DismissConfirmation({
         {copy.title}
       </h2>
       <p className="text-sm text-[#3F3E4B]">{copy.body}</p>
+      {notice && (
+        <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-medium text-[#78350F]">
+          {notice}
+        </p>
+      )}
       {failure && (
         <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
           {failure}

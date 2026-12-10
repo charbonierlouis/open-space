@@ -50,6 +50,7 @@ export function OfficeCard({
   onGoTo,
   onUpdate,
   onClose,
+  closeNotice = null,
   onClosed,
   onVanished,
   onActionFailed,
@@ -67,6 +68,8 @@ export function OfficeCard({
   onUpdate: (changes: OfficeChanges) => Promise<Result<unknown, ChangeOfficeFailure>>;
   onClose: () => Promise<Result<void, ChangeOfficeFailure>>;
   /** Le bureau est fermé : la carte disparaît, l'appelant rend le focus. */
+  /** Routines supprimées avec le bureau (#122), à signaler avant de fermer. */
+  closeNotice?: string | null;
   onClosed: () => void;
   /** La carte a disparu pendant une action (bureau supprimé par relecture) : l'appelant rend le focus. */
   onVanished: () => void;
@@ -528,6 +531,11 @@ export function OfficeCard({
                 <p className="text-sm">
                   Fermer le bureau « {card.name} » ? La pièce disparaît de l&apos;étage.
                 </p>
+                {closeNotice && (
+                  <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-medium text-[#78350F]">
+                    {closeNotice}
+                  </p>
+                )}
                 <div className="flex gap-2">
                   <button
                     type="button"
