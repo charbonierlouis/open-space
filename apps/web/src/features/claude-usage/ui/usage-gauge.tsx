@@ -36,12 +36,12 @@ export function UsageGauge({
       aria-label={view.accessibleLabel}
       aria-haspopup="dialog"
       onClick={onClick}
-      className={`flex h-12 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#1C1B22] shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 ${FOCUS_RING} ${className}`}
+      className={`pointer-events-auto flex h-12 items-center gap-2 rounded-full bg-white ${compact ? "px-3" : "px-4"} text-sm font-semibold text-[#1C1B22] shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 ${FOCUS_RING} ${className}`}
     >
       {!compact && <span className="whitespace-nowrap">Utilisation Claude</span>}
       <span
         aria-hidden="true"
-        className="h-1.5 w-14 overflow-hidden rounded-full bg-[#E4E1DA] max-sm:w-8"
+        className="h-1.5 w-14 overflow-hidden rounded-full bg-[#E4E1DA] max-sm:w-6"
       >
         <span
           className={`block h-full rounded-full ${FILL[view.tone]}`}

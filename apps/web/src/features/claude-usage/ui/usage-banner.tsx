@@ -24,7 +24,7 @@ export function UsageAlertBanner({
         role="status"
         className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[#F5C26B] bg-[#FFF7E6] px-4 py-3 text-sm text-[#5A3A00] shadow-[0_8px_24px_rgba(28,27,34,0.2)] sm:w-auto"
       >
-        <p className="min-w-0 flex-1 font-semibold">{message}</p>
+        <p className="min-w-[14rem] flex-1 font-semibold">{message}</p>
         <div className="flex gap-2">
           <button
             type="button"
@@ -50,7 +50,7 @@ export function UsagePauseBanner({ message, onDetail }: { message: string; onDet
         role="status"
         className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[#F1A7A1] bg-[#FEF0EE] px-4 py-3 text-sm text-[#7A1810] shadow-[0_8px_24px_rgba(28,27,34,0.2)] sm:w-auto"
       >
-        <p className="min-w-0 flex-1 font-semibold">{message}</p>
+        <p className="min-w-[14rem] flex-1 font-semibold">{message}</p>
         <button
           type="button"
           onClick={onDetail}
