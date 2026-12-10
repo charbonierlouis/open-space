@@ -25,9 +25,10 @@ describe("routinesRemovedByOfficeClosure : fermer un bureau", () => {
     { id: "basile", officeId: "office-2" },
   ];
 
-  it("supprime les routines de workflow et du CEO rangées dans le bureau", () => {
+  it("supprime les routines du bureau : workflow, CEO, et agent resté dans ce bureau", () => {
     const removed = routinesRemovedByOfficeClosure(all, "office-1", agents);
-    expect(removed.map((r) => r.id)).toEqual(["r3", "r4"]);
+    expect(removed.map((r) => r.id)).toEqual(["r1", "r3", "r4"]);
+  });
 
   it("la routine d'un agent parti dans un autre bureau suit l'agent", () => {
     const moved = routineFixture({
