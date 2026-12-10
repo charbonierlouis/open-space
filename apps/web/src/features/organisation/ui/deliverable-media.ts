@@ -34,20 +34,31 @@ export function imageDataUrl(file: {
   return `data:${file.mime};base64,${toBase64(file.data)}`;
 }
 
-/** Types MIME lisibles, par élément : ceux de la table partagée pour l'audio et la vidéo. */
-const PLAYABLE_MIMES: Readonly<Record<"audio" | "video", ReadonlySet<string>>> = {
-  audio: new Set(["audio/mpeg", "audio/wav"]),
-  video: new Set(["video/mp4", "video/webm"]),
+/** Lecteurs possibles : un objet constant par type MIME de la table partagée (référence stable). */
+const PLAYBACKS: Readonly<
+  Record<"audio" | "video", Readonly<Record<string, { element: "audio" | "video"; mime: string }>>>
+> = {
+  audio: {
+    "audio/mpeg": { element: "audio", mime: "audio/mpeg" },
+    "audio/wav": { element: "audio", mime: "audio/wav" },
+  },
+  video: {
+    "video/mp4": { element: "video", mime: "video/mp4" },
+    "video/webm": { element: "video", mime: "video/webm" },
+  },
 };
 
 /**
  * Lecteur d'un livrable audio ou vidéo (#153) : l'élément et le type MIME du `Blob`, pris dans la
  * table partagée (jamais reniflé dans le contenu) ; `null` si le type et le MIME ne vont pas ensemble.
+ * Le même type renvoie toujours le même objet : le lecteur n'est pas recréé (ni son adresse `blob:`,
+ * ni la lecture) à chaque rendu.
  */
 export function mediaPlayback(file: {
   kind: DeliverableKind;
   mime: string;
 }): { element: "audio" | "video"; mime: string } | null {
   if (file.kind !== "audio" && file.kind !== "video") return null;
-  return PLAYABLE_MIMES[file.kind].has(file.mime) ? { element: file.kind, mime: file.mime } : null;
+  const table = PLAYBACKS[file.kind];
+  return Object.hasOwn(table, file.mime) ? (table[file.mime] ?? null) : null;
 }

@@ -347,15 +347,19 @@ function TextPreview({
   renderer: "json" | "code" | "text";
 }) {
   const text = useMemo(() => decodeText(file.data), [file]);
-  const content = useMemo(
-    () => (renderer === "json" ? prettyJson(text).text : text),
-    [renderer, text],
-  );
   const tree = useMemo(
     () => (renderer === "json" ? parseJsonDocument(text) : null),
     [renderer, text],
   );
   const [tab, setTab] = useState<"tree" | "text">("tree");
+  // Le texte indenté n'est calculé que pour l'onglet Texte (ou si l'arbre est impossible) : sur un
+  // gros JSON, ce serait un second passage inutile en mode Arbre.
+  const showText = renderer !== "json" || tab === "text" || !tree?.ok;
+  const content = useMemo(() => {
+    if (!showText) return "";
+    if (renderer !== "json") return text;
+    return tree?.ok ? JSON.stringify(tree.value, null, 2) : prettyJson(text).text;
+  }, [showText, renderer, text, tree]);
   if (tree?.ok) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -694,9 +698,25 @@ function NotebookOutputView({ output }: { output: NotebookOutput }) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={output.src} alt="Sortie graphique de la cellule" className="max-w-full" />;
   }
+  if (output.deferred) return <DeferredHtmlOutput html={output.html} />;
+  return <HtmlOutputFrame html={output.html} />;
+}
+
+/** Au-delà du plafond de cadres du notebook : le cadre n'est créé qu'à la demande. */
+function DeferredHtmlOutput({ html }: { html: string }) {
+  const [shown, setShown] = useState(false);
+  if (shown) return <HtmlOutputFrame html={html} />;
+  return (
+    <button type="button" onClick={() => setShown(true)} className={`${TOGGLE} self-start`}>
+      Afficher la sortie
+    </button>
+  );
+}
+
+function HtmlOutputFrame({ html }: { html: string }) {
   // Sortie HTML : uniquement dans le cadre isolé (sandbox sans allow-same-origin, CSP sans réseau).
   const frame = htmlFrame({
-    html: output.html,
+    html,
     title: "Sortie HTML de la cellule",
     viewport: "desktop",
   });

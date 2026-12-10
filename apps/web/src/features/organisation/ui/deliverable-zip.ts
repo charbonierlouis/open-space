@@ -1,12 +1,14 @@
+import { Inflate } from "fflate";
 import { err, ok, type Result } from "../domain/result";
 
 /**
  * Garde contre les archives piégées (#153). Un `.docx` ou un `.xlsx` est une archive ZIP : quelques
  * Mio compressés peuvent s'étendre en plusieurs Gio (bombe de décompression) et figer ou planter
- * l'onglet. Avant toute conversion, on lit l'annuaire central (fin du fichier) et on refuse ce qui
- * annonce trop d'entrées ou trop d'octets décompressés. Les tailles annoncées sont celles de
- * l'archive : un annuaire qui mentirait n'est pas couvert (la borne de 10 Mio sur le fichier
- * compressé limite le reste).
+ * l'onglet. L'annuaire central PEUT MENTIR sur les tailles décompressées : elles ne sont donc qu'un
+ * premier filtre. Chaque entrée est ensuite réellement décompressée en flux (fflate), sans rien
+ * conserver, et comptée octet par octet ; la lecture s'arrête dès qu'un plafond (par entrée ou au
+ * total) est dépassé. Les positions et tailles compressées lues sont celles que les bibliothèques de
+ * conversion utilisent (annuaire central), le contrôle voit donc ce qu'elles verraient.
  */
 
 /** Entrées maximales d'une archive acceptée. */
@@ -15,10 +17,17 @@ export const MAX_ZIP_ENTRIES = 10_000;
 /** Octets décompressés maximaux (somme des entrées) d'une archive acceptée. */
 export const MAX_ZIP_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
 
+/** Octets décompressés maximaux d'une seule entrée. */
+export const MAX_ZIP_ENTRY_BYTES = 50 * 1024 * 1024;
+
+/** Taille des tranches compressées poussées au décompresseur (borne la sortie de chaque poussée). */
+const SLICE = 4096;
+
 export type ZipProblem = "not_zip" | "too_many_entries" | "too_large";
 
 const END_SIGNATURE = 0x06054b50;
 const ENTRY_SIGNATURE = 0x02014b50;
+const LOCAL_SIGNATURE = 0x04034b50;
 const END_SIZE = 22;
 const ENTRY_SIZE = 46;
 const MAX_COMMENT = 0xffff;
@@ -48,7 +57,31 @@ export function inspectZip(
   for (let index = 0; index < entries; index += 1) {
     if (at + ENTRY_SIZE > end || view.getUint32(at, true) !== ENTRY_SIGNATURE)
       return err("not_zip");
-    uncompressedBytes += view.getUint32(at + 24, true);
+    const flags = view.getUint16(at + 8, true);
+    const method = view.getUint16(at + 10, true);
+    const compressedSize = view.getUint32(at + 20, true);
+    const declared = view.getUint32(at + 24, true);
+    const localOffset = view.getUint32(at + 42, true);
+    // Premier filtre : la taille annoncée, même si elle peut mentir.
+    if (declared > MAX_ZIP_ENTRY_BYTES) return err("too_large");
+    if ((flags & 1) !== 0 || (method !== 0 && method !== 8)) return err("not_zip");
+    if (localOffset + 30 > end || view.getUint32(localOffset, true) !== LOCAL_SIGNATURE) {
+      return err("not_zip");
+    }
+    const start =
+      localOffset +
+      30 +
+      view.getUint16(localOffset + 26, true) +
+      view.getUint16(localOffset + 28, true);
+    if (start + compressedSize > end) return err("not_zip");
+    const counted = countEntry(
+      bytes.subarray(start, start + compressedSize),
+      method,
+      compressedSize,
+    );
+    if (counted === "invalid") return err("not_zip");
+    if (counted > MAX_ZIP_ENTRY_BYTES) return err("too_large");
+    uncompressedBytes += counted;
     if (uncompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) return err("too_large");
     at +=
       ENTRY_SIZE +
@@ -57,4 +90,25 @@ export function inspectZip(
       view.getUint16(at + 32, true);
   }
   return ok({ entries, uncompressedBytes });
+}
+
+/**
+ * Octets réellement décompressés d'une entrée, comptés en flux sans rien garder ; s'arrête dès que le
+ * plafond par entrée est dépassé (le résultat dépasse alors le plafond). `invalid` : flux abîmé.
+ */
+function countEntry(data: Uint8Array, method: number, compressedSize: number): number | "invalid" {
+  if (method === 0) return compressedSize;
+  let total = 0;
+  let failed = false;
+  const inflate = new Inflate((chunk) => {
+    total += chunk.length;
+  });
+  try {
+    for (let at = 0; at < data.length && total <= MAX_ZIP_ENTRY_BYTES; at += SLICE) {
+      inflate.push(data.subarray(at, at + SLICE), at + SLICE >= data.length);
+    }
+  } catch {
+    failed = true;
+  }
+  return failed ? "invalid" : total;
 }

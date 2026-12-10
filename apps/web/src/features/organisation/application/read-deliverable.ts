@@ -39,6 +39,8 @@ export interface ReadDeliverableOptions {
   readonly protocolVersion?: number | null;
   /** Avancement de la réception du contenu (0 à 1). */
   readonly onProgress?: (fraction: number) => void;
+  /** La source est lue : le bridge compile le composant (jusqu'à 20 s), puis envoie le bundle. */
+  readonly onCompiling?: () => void;
 }
 
 /** Bundle UTF-8 injectable dans un `<script>`, sinon `corrupted`. */
@@ -85,7 +87,11 @@ export class ReadDeliverable {
       data: read.value,
     };
     if (readModeFor(deliverable.path, options.protocolVersion) === "raw") return ok(file);
-    const compiled = await this.access.read(location, { mode: "compiled" });
+    options.onCompiling?.();
+    const compiled = await this.access.read(location, {
+      mode: "compiled",
+      ...(options.onProgress && { onProgress: options.onProgress }),
+    });
     return ok({
       ...file,
       component: compiled.ok

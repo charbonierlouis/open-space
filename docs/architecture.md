@@ -3785,11 +3785,27 @@ Décision postée sur l'issue (commentaire de l'architecte). **Protocole v15**, 
 - **Docx, xlsx, ipynb, JSON, pptx** : aucun changement de protocole, lecture brute puis conversion dans
   le navigateur (dépendances chargées à la demande) ; sorties HTML de notebook seulement dans le cadre
   isolé.
-- **Types de livrables à venir** (shared kernel, hors protocole) : `document` (`docx`), `spreadsheet`
-  (`xlsx`), `presentation` (`pptx`), `notebook` (`ipynb`), `audio` (`mp3`, `wav`), `video` (`mp4`,
-  `webm`) dans `DELIVERABLE_KINDS` et la table des extensions ; `jsx` / `tsx` restent `code`. Appliqués
-  avec la partie web, car `DELIVERABLE_KINDS` alimente la contrainte `CHECK` de la table des livrables
-  (migration et reclassement des lignes `other` existantes).
+- **Types de livrables des formats avancés** (shared kernel, hors protocole, appliqués par la migration
+  Drizzle 0017) : `document` (`docx`), `spreadsheet` (`xlsx`), `presentation` (`pptx`), `notebook`
+  (`ipynb`), `audio` (`mp3`, `wav`), `video` (`mp4`, `webm`) dans `DELIVERABLE_KINDS` et la table des
+  extensions ; `jsx` / `tsx` restent `code`. `DELIVERABLE_KINDS` alimente la contrainte `CHECK` de la
+  table des livrables : la migration l'étend et reclasse les lignes `other` existantes selon leur
+  extension (même règle que le domaine). Le bridge n'utilise pas ces types.
+- **Conversions dans le navigateur** (web, `ui/`) : `mammoth` puis DOMPurify (`.docx`), `read-excel-file`
+  (`.xlsx`), notebook (modèle de vue pur, sorties HTML seulement dans le cadre isolé, au plus
+  `MAX_NOTEBOOK_HTML_FRAMES` cadres d'emblée), arbre JSON ; chacune est chargée par `import()`
+  dynamique. `.pptx` : fiche « Télécharger ».
+  - **`.xlsx` : `read-excel-file`, pas SheetJS.** Le paquet `xlsx` du registre npm est figé à 0.18.5
+    (CVE-2023-30533, CVE-2024-22363) ; la version corrigée n'est distribuée que par `cdn.sheetjs.com`,
+    une archive hors du registre qui compliquerait la CI et les mises à jour. `read-excel-file` est
+    publié sur npm, maintenu, de licence MIT, léger (≈ 2,8 Mo, quatre petites dépendances), sans avis
+    connu, et ne lit que les valeurs mises en cache : aucune formule n'est évaluée. `exceljs`, figé
+    depuis 2024 et lourd (≈ 22 Mo), a été écarté.
+  - **Bornes** : `.docx` et `.xlsx` au plus 10 Mio (pas de Worker), 500 premières lignes par feuille.
+  - **Bombes de décompression** : l'annuaire central d'une archive ZIP peut mentir sur les tailles. Avant
+    toute conversion, `inspectZip` décompresse réellement chaque entrée en flux (`fflate`, dépendance
+    déclarée) sans rien conserver, compte les octets produits et s'arrête au plafond par entrée
+    (50 Mio) ou au total (100 Mio) ; les tailles annoncées ne sont qu'un premier filtre.
 
 **Versions** : `PROTOCOL_VERSION` 15.
 

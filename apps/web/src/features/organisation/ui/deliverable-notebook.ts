@@ -12,6 +12,8 @@ import { err, ok, type Result } from "../domain/result";
 /** Cellules affichées au plus ; les suivantes sont comptées par `truncated`. */
 export const MAX_NOTEBOOK_CELLS = 500;
 const MAX_OUTPUTS_PER_CELL = 50;
+/** Cadres HTML affichés d'emblée dans un notebook ; les suivants se replient sur le texte brut. */
+export const MAX_NOTEBOOK_HTML_FRAMES = 20;
 const MAX_OUTPUT_TEXT = 20_000;
 const MAX_IMAGE_BASE64_LENGTH = 15_000_000;
 
@@ -22,7 +24,12 @@ export type NotebookOutput =
       readonly text: string;
     }
   | { readonly kind: "image"; readonly src: string }
-  | { readonly kind: "html"; readonly html: string };
+  | {
+      readonly kind: "html";
+      readonly html: string;
+      /** Au-delà du plafond de cadres : affiché seulement à la demande (« Afficher la sortie »). */
+      readonly deferred?: true;
+    };
 
 export type NotebookCell =
   | { readonly kind: "markdown"; readonly source: string }
@@ -80,7 +87,7 @@ function imageOutput(data: Record<string, unknown>): NotebookOutput | null {
   return null;
 }
 
-function outputOf(raw: unknown): NotebookOutput | null {
+function outputOf(raw: unknown, frames: { left: number }): NotebookOutput | null {
   if (!isRecord(raw)) return null;
   switch (raw.output_type) {
     case "stream": {
@@ -99,8 +106,14 @@ function outputOf(raw: unknown): NotebookOutput | null {
       const image = imageOutput(raw.data);
       if (image) return image;
       const html = joined(raw.data["text/html"]);
-      if (html !== null && html !== "") return { kind: "html", html };
       const text = joined(raw.data["text/plain"]);
+      if (html !== null && html !== "") {
+        if (frames.left > 0) {
+          frames.left -= 1;
+          return { kind: "html", html };
+        }
+        return text === null ? { kind: "html", html, deferred: true } : textOutput("result", text);
+      }
       return text === null ? null : textOutput("result", text);
     }
     default:
@@ -108,7 +121,7 @@ function outputOf(raw: unknown): NotebookOutput | null {
   }
 }
 
-function cellOf(raw: unknown): NotebookCell | null {
+function cellOf(raw: unknown, frames: { left: number }): NotebookCell | null {
   if (!isRecord(raw)) return null;
   const source = joined(raw.source) ?? "";
   switch (raw.cell_type) {
@@ -119,7 +132,7 @@ function cellOf(raw: unknown): NotebookCell | null {
     case "code": {
       const outputs = (Array.isArray(raw.outputs) ? raw.outputs : [])
         .slice(0, MAX_OUTPUTS_PER_CELL)
-        .map(outputOf)
+        .map((output) => outputOf(output, frames))
         .filter((output): output is NotebookOutput => output !== null);
       return {
         kind: "code",
@@ -155,9 +168,10 @@ export function parseNotebook(text: string): Result<Notebook, string> {
       : typeof kernel.language === "string"
         ? kernel.language
         : null;
+  const frames = { left: MAX_NOTEBOOK_HTML_FRAMES };
   const cells = parsed.cells
     .slice(0, MAX_NOTEBOOK_CELLS)
-    .map(cellOf)
+    .map((cell) => cellOf(cell, frames))
     .filter((cell): cell is NotebookCell => cell !== null);
   return ok({ language, cells, truncated: parsed.cells.length > MAX_NOTEBOOK_CELLS });
 }

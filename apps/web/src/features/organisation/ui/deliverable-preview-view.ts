@@ -64,6 +64,8 @@ export type DeliverableLoad =
       readonly status: "loading";
       /** Avancement de la réception (0 à 1), quand l'adapter le connaît. */
       readonly progress?: number;
+      /** Le bridge compile le composant React (jusqu'à 20 s) avant d'envoyer le bundle. */
+      readonly compiling?: boolean;
     }
   | { readonly status: "ready"; readonly file: DeliverableFile }
   | {
@@ -76,7 +78,13 @@ export const EMPTY_LOAD: DeliverableLoad = { status: "idle" };
 
 /** Ce que l'aperçu affiche : un message (avec ses actions possibles), le chargement, ou le contenu. */
 export type PreviewView =
-  | { readonly type: "loading"; readonly label: string; readonly progress?: number }
+  | {
+      readonly type: "loading";
+      readonly label: string;
+      readonly progress?: number;
+      /** Durée inconnue : barre sans valeur. */
+      readonly indeterminate?: boolean;
+    }
   | { readonly type: "content"; readonly renderer: DeliverableRenderer }
   | {
       readonly type: "message";
@@ -273,10 +281,18 @@ export function previewView(input: {
   if (rendererFor(deliverable.kind) === "download") {
     return { type: "content", renderer: "download" };
   }
+  const progress = load.status === "loading" ? load.progress : undefined;
+  if (load.status === "loading" && load.compiling === true) {
+    return {
+      type: "loading",
+      label: "Compilation du composant…",
+      ...(progress === undefined ? { indeterminate: true } : { progress }),
+    };
+  }
   return {
     type: "loading",
     label: "Chargement du livrable…",
-    ...(load.status === "loading" && load.progress !== undefined && { progress: load.progress }),
+    ...(progress !== undefined && { progress }),
   };
 }
 

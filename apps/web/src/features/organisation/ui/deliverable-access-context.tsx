@@ -15,7 +15,10 @@ export interface DeliverableAccessValue {
   readonly linked: boolean;
   read: (
     deliverable: DeliverableRef,
-    options?: { readonly onProgress?: (fraction: number) => void },
+    options?: {
+      readonly onProgress?: (fraction: number) => void;
+      readonly onCompiling?: () => void;
+    },
   ) => Promise<Result<DeliverableFile, DeliverableAccessError>>;
   reveal: (deliverable: DeliverableRef) => Promise<Result<void, DeliverableAccessError>>;
 }

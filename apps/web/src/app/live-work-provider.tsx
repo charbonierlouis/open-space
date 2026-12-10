@@ -183,6 +183,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
         deliverableAccess.read.execute(deliverable, {
           protocolVersion: negotiatedVersion,
           ...(options?.onProgress && { onProgress: options.onProgress }),
+          ...(options?.onCompiling && { onCompiling: options.onCompiling }),
         }),
       reveal: (deliverable) => deliverableAccess.reveal.execute(deliverable),
     }),
