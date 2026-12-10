@@ -3496,6 +3496,30 @@ inchangé à 12) : `tools.discover` (sans champ) → `tools.discovered` (`source
   de la référence découverte ; un `toolId` qui désigne une autre référence n'en hérite pas. Ranger
   n'est pas relier.
 
+**Découpage côté bridge (implémentation)** :
+
+- `domain/tools/discovery/` : `candidate` (déclaration brute → référence sans secret + secrets mis à part
+  et comptés, motifs de refus), `url-cleaning`, `command-joining` (command + args, règles partagées),
+  `merge` (clé de doublon, fusion des origines), `tool-id-suggestion` (slug, jamais `browser`),
+  `project-name`, `storable-credential` (ce que le coffre peut recevoir : valeurs littérales, jamais
+  `${VAR}`), `protocol-support` (v16).
+- `application/` : `DiscoverInstalledTools` (une découverte par connexion, bornes, états de source),
+  `StoreDiscoveredSecrets` (relit la source, range sous l'outil ET l'empreinte de la référence
+  découverte, n'écrit aucune autorisation : ranger n'est pas relier), `DiscoveredEntryRegistry`
+  (`entryId` → source, par connexion, expire après `DISCOVERY_ENTRY_TTL_MS`). Ports :
+  `ClaudeConfigReader` (lecture seule, taille maximale par fichier), `DiscoveryEntryIds`. Les projets
+  connus viennent de `ListProjects.listDirectories()`.
+- `infrastructure/claude-config/` : emplacements (`CLAUDE_CONFIG_DIR`, système), parseurs de chaque
+  format, `FileClaudeConfigReader` (le `.mcp.json` d'un projet n'est jamais suivi s'il est un lien) ;
+  `infrastructure/system/crypto-discovery-entry-ids` (144 bits).
+- `interface/ws/` : analyse (`command-parser`), aiguillage et refus sous la v16
+  (`command-dispatcher`), `discovery-mapper` (recopie champ par champ).
+- Clé de doublon : `connector|stdio|<commande>`, `connector|<transport>|<URL nettoyée>`,
+  `plugin|<chemin relatif>`. Les plugins de `~/.claude/plugins` sont listés mais
+  `outside_plugins_root` (import réel renvoyé à une issue de suivi).
+- #117 : le fragment vide (`https://x/#`) est accepté par le bridge comme par le web, et le chemin de
+  plugin du bridge adopte les règles partagées (`~`, rognage, séparateurs).
+
 **Règles partagées remontées** : les motifs de détection des secrets et des métacaractères
 (`SECRET_IN_COMMAND`, `SECRET_PARAMETER_NAME`, `SHELL_METACHARACTERS`, `COMMAND_QUOTING_CHARACTERS`…)
 sont dans le shared kernel depuis #117 ; #148 y ajoute les règles de chemin de plugin encore écrites
