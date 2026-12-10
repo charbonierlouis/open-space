@@ -75,10 +75,16 @@ export interface RoutineDraft {
 
 /**
  * Une échéance sautée, gardée pour l'afficher comme dernier résultat : `computer_off` (politique
- * « ignorer », ordinateur éteint) ou `previous_running` (l'exécution précédente n'était pas finie).
+ * « ignorer », ordinateur éteint), `previous_running` (l'exécution précédente n'était pas finie) ou
+ * `assignee_unavailable` (workflow supprimé ou devenu inutilisable, CEO absent, agent sans bureau).
  * `missedCount` : nombre d'échéances arrivées d'un coup (la dernière est `dueAt`).
  */
-export type RoutineSkipReason = "computer_off" | "previous_running";
+export type RoutineSkipReason = "computer_off" | "previous_running" | "assignee_unavailable";
+export const ROUTINE_SKIP_REASONS: readonly RoutineSkipReason[] = [
+  "computer_off",
+  "previous_running",
+  "assignee_unavailable",
+];
 export interface RoutineSkip {
   readonly dueAt: number;
   readonly reason: RoutineSkipReason;
@@ -355,7 +361,8 @@ export type RoutineLastResultKind =
   | "running"
   | "failed"
   | "skipped_computer_off"
-  | "skipped_previous_running";
+  | "skipped_previous_running"
+  | "skipped_assignee_unavailable";
 
 export interface RoutineLastResult {
   readonly kind: RoutineLastResultKind;

@@ -6,7 +6,7 @@ CREATE TABLE "routine_skips" (
 	"missed_count" integer NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "routine_skips_pk" PRIMARY KEY("routine_id","due_at"),
-	CONSTRAINT "routine_skips_reason_check" CHECK ("routine_skips"."reason" IN ('computer_off', 'previous_running')),
+	CONSTRAINT "routine_skips_reason_check" CHECK ("routine_skips"."reason" IN ('computer_off', 'previous_running', 'assignee_unavailable')),
 	CONSTRAINT "routine_skips_missed_count_check" CHECK ("routine_skips"."missed_count" >= 1)
 );
 --> statement-breakpoint

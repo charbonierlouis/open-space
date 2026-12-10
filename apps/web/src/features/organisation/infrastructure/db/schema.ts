@@ -23,7 +23,7 @@ import { TOOL_KINDS, TOOL_TRANSPORTS } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
 import type { WorkflowStep } from "../../domain/workflow";
 import type { StepRecord } from "../../domain/workflow-run";
-import { MISSED_POLICIES } from "../../domain/routine";
+import { MISSED_POLICIES, ROUTINE_SKIP_REASONS } from "../../domain/routine";
 import type { RoutineSchedule } from "../../domain/routine-schedule";
 import type { CeoDecisionSource, TaskCeoDecision, TaskFailure } from "../../domain/task";
 
@@ -329,7 +329,7 @@ export const routineSkips = pgTable(
     }).onDelete("cascade"),
     check(
       "routine_skips_reason_check",
-      sql`${table.reason} IN ('computer_off', 'previous_running')`,
+      sql`${table.reason} IN (${sql.raw(ROUTINE_SKIP_REASONS.map((reason) => `'${reason}'`).join(", "))})`,
     ),
     check("routine_skips_missed_count_check", sql`${table.missedCount} >= 1`),
   ],

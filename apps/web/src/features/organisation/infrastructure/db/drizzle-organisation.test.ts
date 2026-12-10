@@ -7,6 +7,7 @@ import {
   describeCrossCompanyIdCollisionContract,
   describeOrganisationRepositoryContract,
 } from "../../../../testing/organisation-repository-contract";
+import { describeRoutineMaterializationContract } from "../../../../testing/routine-materialization-contract";
 import {
   describeRoutineIsolationContract,
   describeRoutineRepositoryContract,
@@ -15,6 +16,7 @@ import { describeCompanyRepositoryContract } from "../../../../testing/company-r
 import { FakeClock } from "../../../../testing/fake-clock";
 import { describeRateLimiterContract } from "../../../../testing/rate-limiter-contract";
 import { engageCeo, openCeoOffice } from "../../domain/ceo";
+import { CryptoIdGenerator } from "../system/crypto-id-generator";
 import { DrizzleRateLimiter } from "./drizzle-rate-limiter";
 import {
   DrizzleCompanyUnitOfWork,
@@ -61,6 +63,14 @@ describeOrganisationRepositoryContract("Drizzle/PGlite", async () => {
 describeRoutineRepositoryContract("Drizzle/PGlite", async () => {
   await database.reset();
   return new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
+});
+
+describeRoutineMaterializationContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  return {
+    uow: new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID),
+    ids: new CryptoIdGenerator(),
+  };
 });
 
 describeRoutineIsolationContract("Drizzle/PGlite", async () => {

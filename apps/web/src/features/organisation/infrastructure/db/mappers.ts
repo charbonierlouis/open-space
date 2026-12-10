@@ -9,10 +9,10 @@ import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import {
   MISSED_POLICIES,
+  ROUTINE_SKIP_REASONS,
   type Routine,
   type RoutineAssignee,
   type RoutineSkip,
-  type RoutineSkipReason,
   type RoutineStatus,
 } from "../../domain/routine";
 import type { Task } from "../../domain/task";
@@ -340,7 +340,6 @@ export const fromTool = (tool: ToolRef): Row<typeof companyTools> => ({
 });
 
 const ROUTINE_STATUSES: readonly RoutineStatus[] = ["active", "paused"];
-const SKIP_REASONS: readonly RoutineSkipReason[] = ["computer_off", "previous_running"];
 
 /** Destinataire lu en base : les trois colonnes sont cohérentes par CHECK ; sinon défaut de données. */
 function toAssignee(row: Row<typeof routines>): RoutineAssignee {
@@ -400,6 +399,6 @@ export const toRoutineSkip = (
   row: Pick<Row<typeof routineSkips>, "dueAt" | "reason" | "missedCount">,
 ): RoutineSkip => ({
   dueAt: ms(row.dueAt),
-  reason: toKind(row.reason, SKIP_REASONS, "échéance sautée"),
+  reason: toKind(row.reason, ROUTINE_SKIP_REASONS, "échéance sautée"),
   missedCount: row.missedCount,
 });

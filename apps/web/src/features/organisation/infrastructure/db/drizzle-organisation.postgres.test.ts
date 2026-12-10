@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describeRoutineMaterializationContract } from "../../../../testing/routine-materialization-contract";
 import {
   describeRoutineIsolationContract,
   describeRoutineRepositoryContract,
@@ -289,6 +290,14 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
   describeRoutineRepositoryContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     return new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+  });
+
+  describeRoutineMaterializationContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    return {
+      uow: new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID),
+      ids: new CryptoIdGenerator(),
+    };
   });
 
   describeRoutineIsolationContract("Drizzle/Postgres réel", async () => {

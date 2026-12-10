@@ -1,5 +1,5 @@
 {
-  "id": "9eef6171-d7d3-46ec-8e02-814f6e12dc02",
+  "id": "25ffbafa-1e16-49f7-b0e3-db4b663ade36",
   "prevId": "141ddd09-2eae-479d-b9ff-ec69c1f160b0",
   "version": "7",
   "dialect": "postgresql",
@@ -1163,7 +1163,7 @@
       "checkConstraints": {
         "routine_skips_reason_check": {
           "name": "routine_skips_reason_check",
-          "value": "\"routine_skips\".\"reason\" IN ('computer_off', 'previous_running')"
+          "value": "\"routine_skips\".\"reason\" IN ('computer_off', 'previous_running', 'assignee_unavailable')"
         },
         "routine_skips_missed_count_check": {
           "name": "routine_skips_missed_count_check",

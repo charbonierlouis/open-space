@@ -12,6 +12,7 @@ import {
 import { stepAbandoned, stepFailed, hasLiveAttempt } from "../domain/workflow-run";
 import { runAtomically } from "./atomic";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
+import { materializeDueRoutines } from "./materialize-routines";
 import { recordActivity } from "./record-activity";
 
 /**
@@ -33,7 +34,11 @@ export class ReconcileRunningTasks {
     readonly alive: readonly AliveSession[];
   }): Promise<Result<{ lost: Id[] }, OrganisationError>> {
     return runAtomically(this.uow, async (tx) => {
+      // Routines (#122) : verrou de répartition d'abord (même ordre que la répartition), puis les
+      // échéances arrivées créent leurs tâches ; le navigateur appelle déjà cette route régulièrement.
+      await tx.tasks.lockDispatch();
       const now = this.clock.now();
+      await materializeDueRoutines(tx, this.ids, now);
       const lost: Id[] = [];
       // Tâches en cours, et tâches à faire qui « tournent ailleurs » (refus task_already_running).
       const candidates = [
