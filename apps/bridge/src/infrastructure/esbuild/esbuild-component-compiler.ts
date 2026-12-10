@@ -39,9 +39,12 @@ import { Component, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import App from "${COMPONENT_ID}";
 
+// Le script s'exécute dans le \`<head>\` (srcdoc : doctype, CSP, script) : \`body\` n'existe pas encore.
+// On monte dans \`body\` s'il existe, sinon dans \`documentElement\` (toujours présent) : le navigateur place alors le conteneur avant \`body\`.
+const root = document.body || document.documentElement;
 const style = document.createElement("style");
 style.textContent = ${cssLiteral};
-document.head.appendChild(style);
+root.appendChild(style);
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -61,7 +64,7 @@ class ErrorBoundary extends Component {
 
 const container = document.createElement("div");
 container.id = "root";
-document.body.appendChild(container);
+root.appendChild(container);
 createRoot(container).render(createElement(ErrorBoundary, null, createElement(App)));
 `;
 }

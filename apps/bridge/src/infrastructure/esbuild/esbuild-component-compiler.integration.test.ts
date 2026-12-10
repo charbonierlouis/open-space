@@ -65,7 +65,7 @@ describe("EsbuildComponentCompiler — un vrai composant", () => {
       expect(button.textContent).toBe("Clics : 0");
       button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       await vi.waitFor(() => expect(button.textContent).toBe("Clics : 1"));
-      expect(window.document.body.querySelector("div")).not.toBeNull();
+      expect(window.document.getElementById("root")).not.toBeNull();
     },
     TIMEOUT,
   );
