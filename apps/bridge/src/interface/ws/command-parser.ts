@@ -11,6 +11,7 @@ import {
   ATTEMPT_ID_PATTERN,
   BROWSER_DOMAIN_PATTERN,
   CEO_REQUEST_ID_PATTERN,
+  DELIVERABLE_READ_MODES,
   MAX_BROWSER_ALLOWED_DOMAINS,
   MAX_BROWSER_DOMAIN_LENGTH,
   MODEL_ID_PATTERN,
@@ -68,6 +69,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
+}
+
+function isDeliverableReadMode(value: unknown): value is "raw" | "compiled" {
+  return typeof value === "string" && (DELIVERABLE_READ_MODES as readonly string[]).includes(value);
 }
 
 function isAttemptId(value: unknown): value is string {
@@ -400,6 +405,10 @@ export function parseAppCommand(raw: string): ParseResult {
         workingDirectory: typeof data.workingDirectory === "string" ? data.workingDirectory : "",
         path: typeof data.path === "string" ? data.path : "",
       };
+      if (data.type === "deliverable.read" && data.mode !== undefined) {
+        // `mode` absent = lecture brute ; toute autre valeur que celles du contrat est refusée plus loin.
+        request.mode = isDeliverableReadMode(data.mode) ? data.mode : "invalid";
+      }
       return {
         ok: true,
         command: {

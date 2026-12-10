@@ -12,6 +12,11 @@ export interface DeliverableRequest {
   requestId: string;
   workingDirectory: string;
   path: string;
+  /**
+   * Mode de lecture (#153) : absent ou `raw`, octets du fichier ; `compiled`, composant React compilé ;
+   * `invalid` : valeur inconnue ou verrou de version, refusée en `invalid_request`.
+   */
+  mode?: "raw" | "compiled" | "invalid";
 }
 
 export type DeliverableTarget =

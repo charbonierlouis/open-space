@@ -13,7 +13,11 @@ export type DeliverableAccessFailureReason =
   | "too_large"
   | "unreadable"
   | "superseded"
-  | "reveal_unavailable";
+  | "reveal_unavailable"
+  /** Lecture compilée (#153) : importation hors de la liste admise. */
+  | "unsupported_import"
+  /** Lecture compilée (#153) : erreur de syntaxe, pas d'export par défaut, délai dépassé… */
+  | "compile_error";
 
 /** Un morceau du contenu d'un livrable (`data` : octets en base64, borné par le protocole). */
 export interface DeliverableChunkSent {
@@ -26,12 +30,18 @@ export interface DeliverableChunkSent {
   data: string;
 }
 
-/** La lecture ou la révélation a échoué ; `bytes` : taille du fichier, pour `too_large` seulement. */
+/**
+ * La lecture ou la révélation a échoué ; `bytes` : taille du fichier ou du bundle, pour `too_large`
+ * seulement ; `module` : spécificateur refusé (`unsupported_import`) ; `message` : première erreur,
+ * sans chemin (`compile_error`).
+ */
 export interface DeliverableAccessFailed {
   kind: "DeliverableAccessFailed";
   requestId: Id;
   reason: DeliverableAccessFailureReason;
   bytes?: number;
+  module?: string;
+  message?: string;
 }
 
 /** L'explorateur de fichiers a été ouvert sur le livrable. */
