@@ -41,6 +41,7 @@ describe("fenêtres de la coque", () => {
       "day",
       "deliverables",
       "offices",
+      "routines",
       "settings",
       "shop",
       "tasks",
@@ -73,6 +74,11 @@ describe("fenêtres de la coque", () => {
     expect(PANEL_VIEWS.deliverables).toEqual({
       title: "Livrables",
       subtitle: "Les fichiers produits par vos agents : pages, documents, schémas, tableaux…",
+      wide: true,
+    });
+    expect(PANEL_VIEWS.routines).toEqual({
+      title: "Routines",
+      subtitle: "Des tâches programmées ou répétées, lancées par vos agents sur votre ordinateur.",
       wide: true,
     });
     expect(PANEL_VIEWS.tasks).toEqual({
