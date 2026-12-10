@@ -4,7 +4,8 @@ import type { JournalRecord } from "../domain/day-summary";
 export interface ActivityHistory {
   /**
    * Les entrées depuis `from` (ms epoch), dans n'importe quel ordre (au moins celles de la période,
-   * éventuellement quelques plus anciennes). `null` : journal illisible.
+   * éventuellement quelques plus anciennes). `truncated` : la lecture s'est arrêtée avant `from`
+   * (plafond de pages) ; les chiffres sont alors partiels. `null` : journal illisible.
    */
-  since(from: number): Promise<JournalRecord[] | null>;
+  since(from: number): Promise<{ records: JournalRecord[]; truncated: boolean } | null>;
 }

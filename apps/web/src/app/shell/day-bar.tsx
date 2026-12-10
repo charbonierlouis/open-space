@@ -6,7 +6,7 @@ import { gaugeView } from "@/features/claude-usage/ui/usage-view";
 import { dayBarView } from "@/features/my-day/ui/day-view";
 import { CheckIcon } from "@/shared/ui/icons";
 import { useLiveWork } from "../live-work-provider";
-import { useMyDay } from "../my-day-provider";
+import { useDayClock, useMyDay } from "../my-day-provider";
 
 /** Durée du « +1 » : bref, jamais bloquant. */
 export const PLUS_ONE_MS = 2_500;
@@ -45,7 +45,7 @@ export function DayGauge({
   compact?: boolean;
 }) {
   const { usage, linked } = useLiveWork();
-  const { now } = useMyDay();
+  const now = useDayClock();
   const view = gaugeView({
     linked,
     negotiatedVersion: usage.negotiatedVersion,
@@ -68,16 +68,13 @@ export function DayGauge({
  */
 export function DayStats() {
   const day = useMyDay();
-  const pulse = useCompletionPulse(day.state.celebrations);
+  const now = useDayClock();
   const bar = dayBarView({
-    now: day.now,
+    now,
     working: day.working,
     finishedToday: day.state.summary?.finishedToday ?? null,
   });
-  const announced =
-    pulse === 0
-      ? ""
-      : `${pulse === 1 ? "1 tâche de plus finie" : `${pulse} tâches de plus finies`} aujourd'hui`;
+  const pulse = useCompletionPulse(day.state.celebrations);
 
   return (
     <>
@@ -107,9 +104,24 @@ export function DayStats() {
           )}
         </li>
       </ul>
-      <p role="status" className="sr-only">
-        {announced}
-      </p>
     </>
+  );
+}
+
+/**
+ * Annonce vocale du « +1 » : une région `status` hors du conteneur masqué sous 640 px (sinon elle
+ * disparaîtrait des lecteurs d'écran sur mobile). Ne parle qu'à la hausse, jamais à une relecture.
+ */
+export function DayAnnouncer() {
+  const day = useMyDay();
+  const pulse = useCompletionPulse(day.state.celebrations);
+  const announced =
+    pulse === 0
+      ? ""
+      : `${pulse === 1 ? "1 tâche de plus finie" : `${pulse} tâches de plus finies`} aujourd'hui`;
+  return (
+    <p role="status" className="sr-only">
+      {announced}
+    </p>
   );
 }

@@ -147,13 +147,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     () => composeTaskExecution(channel, session, { isPaused: () => usageStore.isPaused() }),
     [channel, session, usageStore],
   );
-  // Reprise automatique : à la remise à zéro, un passage de répartition sans attendre les 30 s.
   const paused = usage.pause !== null;
-  const wasPaused = useRef(false);
-  useEffect(() => {
-    if (wasPaused.current && !paused) void execution.requestDispatch();
-    wasPaused.current = paused;
-  }, [paused, execution]);
   const negotiatedVersion = state.status === "connected" ? state.negotiatedProtocolVersion : null;
   const liveUsage = useMemo<LiveUsage>(
     () => ({
@@ -200,6 +194,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const delegation = useMemo(
     () =>
       composeCeoDelegation(channel, {
+        gate: { isPaused: () => usageStore.isPaused() },
         autoAssign: () => autoAssign.enabled(),
         // La tâche a changé de bureau et d'agent : relire, puis répartir sans attendre 30 s.
         onAssigned: () => {
@@ -207,7 +202,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
           void execution.requestDispatch();
         },
       }),
-    [channel, session, execution, autoAssign],
+    [channel, session, execution, autoAssign, usageStore],
   );
   const ceoState = useCeoDelegation(delegation);
   // Les actions ne changent pas avec l'état : les écrans peuvent s'y abonner sans se réabonner.
@@ -224,6 +219,16 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     [delegation],
   );
 
+  // Reprise automatique : à la remise à zéro, un passage de répartition (tâches, workflows) et les
+  // décisions du CEO en attente repartent sans attendre les 30 s.
+  const wasPaused = useRef(false);
+  useEffect(() => {
+    if (wasPaused.current && !paused) {
+      void execution.requestDispatch();
+      delegation.resume();
+    }
+    wasPaused.current = paused;
+  }, [paused, execution, delegation]);
   useEffect(() => execution.start(), [execution]);
   useEffect(() => delegation.start(), [delegation]);
   const sessions = useLiveSessions(live.sessions);

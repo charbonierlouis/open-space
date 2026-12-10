@@ -50,7 +50,9 @@ export const ceoFailureMessage = (kind: CeoFailureKind): string => FAILURE_MESSA
 export function ceoEntryLine(entry: CeoRequestEntry | undefined): LineView {
   switch (entry?.phase) {
     case "queued":
-      return { tone: "live", text: "Le CEO termine une autre décision d'abord…" };
+      return entry.paused
+        ? { tone: "waiting", text: "En pause : limite d'utilisation" }
+        : { tone: "live", text: "Le CEO termine une autre décision d'abord…" };
     case "thinking":
       return { tone: "live", text: "Le CEO réfléchit…" };
     case "proposal":
@@ -130,6 +132,14 @@ export function ceoDialogView(
       };
     case "queued":
     case "thinking":
+      if (entry.phase === "queued" && entry.paused) {
+        return {
+          kind: "thinking",
+          heading: "En pause : limite d'utilisation",
+          body: `Le CEO reprendra seul à la remise à zéro pour « ${taskTitle} ».`,
+          queued: true,
+        };
+      }
       return {
         kind: "thinking",
         heading: "Le CEO réfléchit…",

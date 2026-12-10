@@ -6,7 +6,7 @@ import { panelUsageView } from "@/features/claude-usage/ui/usage-view";
 import { DayFigures } from "@/features/my-day/ui/day-figures";
 import { dayPanelView } from "@/features/my-day/ui/day-view";
 import { useLiveWork } from "../live-work-provider";
-import { useMyDay } from "../my-day-provider";
+import { useDayClock, useMyDay } from "../my-day-provider";
 
 /**
  * Panneau « Ma journée » : utilisation de Claude (session et semaine), trois chiffres du jour et
@@ -16,17 +16,19 @@ import { useMyDay } from "../my-day-provider";
 export function MyDayPanel() {
   const { usage, linked } = useLiveWork();
   const day = useMyDay();
+  const now = useDayClock();
   const uid = useId();
   const usageView = panelUsageView({
     linked,
     negotiatedVersion: usage.negotiatedVersion,
     usage: usage.state.usage,
-    now: day.now,
+    now,
   });
   const dayView = dayPanelView({
     summary: day.state.summary,
     names: day.names,
     working: day.working,
+    partial: day.state.partial,
   });
   return (
     <div className="flex flex-col gap-6">
@@ -36,6 +38,7 @@ export function MyDayPanel() {
         figuresHeadingId={`${uid}-figures`}
         rankingHeadingId={`${uid}-ranking`}
       />
+      {dayView.partialNotice && <p className="text-sm text-[#55546A]">{dayView.partialNotice}</p>}
       {day.state.status === "unavailable" && (
         <p className="text-sm text-[#55546A]">
           Le journal d&apos;activité n&apos;a pas pu être lu : les chiffres du jour peuvent être en

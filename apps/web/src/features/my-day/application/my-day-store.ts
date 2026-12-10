@@ -6,6 +6,8 @@ export interface MyDayState {
   /** `loading` : première lecture ; `unavailable` : la dernière lecture a échoué (les chiffres connus restent). */
   readonly status: "loading" | "ready" | "unavailable";
   readonly summary: DaySummary | null;
+  /** Le journal est trop long pour être lu en entier : les chiffres sont partiels. */
+  readonly partial: boolean;
   /** Tâches finies vues en plus depuis la première lecture : chaque hausse déclenche un « +1 » bref. */
   readonly celebrations: number;
 }
@@ -15,7 +17,12 @@ export interface MyDayState {
  * en continu) et en tire le résumé. Une demande reçue pendant une lecture provoque une seule relance.
  */
 export class MyDayStore {
-  private state: MyDayState = { status: "loading", summary: null, celebrations: 0 };
+  private state: MyDayState = {
+    status: "loading",
+    summary: null,
+    partial: false,
+    celebrations: 0,
+  };
   private readonly listeners = new Set<() => void>();
   private running: Promise<void> | null = null;
   private again: { now: number; running: readonly string[] } | null = null;
@@ -55,17 +62,18 @@ export class MyDayStore {
   }
 
   private async once(now: number, running: readonly string[]): Promise<void> {
-    const records = await this.history.since(startOfPreviousDay(now)).catch(() => null);
-    if (records === null) {
+    const read = await this.history.since(startOfPreviousDay(now)).catch(() => null);
+    if (read === null) {
       this.publish({ ...this.state, status: "unavailable" });
       return;
     }
-    const summary = summariseDay(records, now, running);
+    const summary = summariseDay(read.records, now, running);
     const previous = this.state.summary;
     const gained = previous ? Math.max(0, summary.finishedToday - previous.finishedToday) : 0;
     this.publish({
       status: "ready",
       summary,
+      partial: read.truncated,
       celebrations: this.state.celebrations + gained,
     });
   }

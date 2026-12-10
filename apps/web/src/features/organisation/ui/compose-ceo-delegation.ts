@@ -1,5 +1,6 @@
 import { CeoDelegation } from "../application/ceo-delegation";
 import type { OrganisationApi } from "../application/organisation-api";
+import type { DispatchGate } from "../application/task-execution";
 import type { TaskView } from "../domain/task";
 import { BridgeCeoDecisionLink } from "../infrastructure/bridge-ceo-decision-link";
 import type { ChannelLike } from "../infrastructure/bridge-task-execution-link";
@@ -19,6 +20,8 @@ export function composeCeoDelegation(
     api?: Pick<OrganisationApi, "listCeoTeam" | "assignTaskFromCeo">;
     autoAssign: () => boolean;
     onAssigned: (task: TaskView) => void;
+    /** Pause de l'utilisation de Claude (#15) : fermée, la demande attend la reprise. */
+    gate?: DispatchGate;
   },
 ): CeoDelegation {
   return new CeoDelegation({
@@ -27,5 +30,6 @@ export function composeCeoDelegation(
     ids: new CryptoIdGenerator(),
     autoAssign: deps.autoAssign,
     onAssigned: deps.onAssigned,
+    ...(deps.gate && { gate: deps.gate }),
   });
 }

@@ -11,8 +11,9 @@ export function timeOfDay(time: number): string {
   return `${date.getHours()} h ${pad(date.getMinutes())}`;
 }
 
-/** « 45 min », « 1 h 12 » : temps de travail. */
+/** « moins d'1 min », « 45 min », « 1 h 12 » : temps de travail. */
 export function formatWorkTime(ms: number): string {
+  if (ms > 0 && ms < MINUTE) return "moins d'1 min";
   const minutes = Math.floor(ms / MINUTE);
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)}`;
@@ -23,14 +24,6 @@ export function comparisonText(today: number, yesterday: number): string {
   const diff = today - yesterday;
   if (diff === 0) return "Comme hier";
   return `${diff > 0 ? "+" : "−"}${Math.abs(diff)} par rapport à hier`;
-}
-
-/**
- * Tâches finies en plus depuis la lecture précédente : le « +1 » bref. Aucune au premier chargement
- * (`previous` nul) : une page qui s'ouvre ne fête pas le travail déjà fait.
- */
-export function finishedIncrease(previous: number | null, next: number): number {
-  return previous === null ? 0 : Math.max(0, next - previous);
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
@@ -89,6 +82,8 @@ export interface DayPanelView {
   readonly ranking: readonly RankingRow[];
   /** Message quand personne n'a travaillé ; `null` sinon (ou tant que le journal n'est pas lu). */
   readonly rankingEmpty: string | null;
+  /** « Chiffres partiels » quand le journal n'a pas pu être lu en entier ; `null` sinon. */
+  readonly partialNotice: string | null;
 }
 
 /** Trois chiffres et « Qui a le plus travaillé aujourd'hui » (part de chaque agent, en %). */
@@ -96,6 +91,7 @@ export function dayPanelView(input: {
   summary: DaySummary | null;
   names: Readonly<Record<string, string | undefined>>;
   working: number;
+  partial?: boolean;
 }): DayPanelView {
   const { summary } = input;
   return {
@@ -122,12 +118,15 @@ export function dayPanelView(input: {
     })),
     rankingEmpty:
       summary && summary.byAgent.length === 0 ? "Personne n'a encore travaillé aujourd'hui." : null,
+    partialNotice: input.partial
+      ? "Chiffres partiels : le journal est trop long pour être lu en entier."
+      : null,
   };
 }
 
 /** Ligne du panneau de l'agent : son temps de travail et sa part d'utilisation aujourd'hui. */
 export function agentDayLine(day: { workMs: number; sharePercent: number } | null): string | null {
   return day
-    ? `Aujourd'hui : ${formatWorkTime(day.workMs)} de travail · ${day.sharePercent} % de l'utilisation`
+    ? `Aujourd'hui : ${formatWorkTime(day.workMs)} de travail · ${day.sharePercent} % du travail de l'équipe`
     : null;
 }

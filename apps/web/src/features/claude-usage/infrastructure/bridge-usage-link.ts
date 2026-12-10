@@ -22,6 +22,12 @@ export interface ChannelLike {
   ): () => void;
 }
 
+/**
+ * Avance maximale admise de `observedAt` sur l'horloge du navigateur (même machine que le bridge :
+ * seule une dérive ou une valeur forgée peut dépasser) ; au-delà, l'observation est inconnue.
+ */
+export const MAX_OBSERVED_AHEAD_MS = 5 * 60_000;
+
 const WINDOW_FIELDS: ReadonlySet<string> = new Set(["percent", "resetsAt", "level"]);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -54,12 +60,14 @@ function toWindow(value: unknown, observedAt: number): WindowUsage | null {
 }
 
 /** `claude.usage.usage` (valeur non fiable) → état du domaine ; tout ce qui sort de l'union vaut `unknown`. */
-export function toUsageState(value: unknown): UsageState {
+export function toUsageState(value: unknown, now: number = Date.now()): UsageState {
   if (!isObject(value)) return UNKNOWN_USAGE;
   if (value.status === "unavailable") return { kind: "unavailable" };
   if (value.status !== "available") return UNKNOWN_USAGE;
   const { observedAt } = value;
-  if (!isInteger(observedAt) || observedAt < 0) return UNKNOWN_USAGE;
+  if (!isInteger(observedAt) || observedAt < 0 || observedAt > now + MAX_OBSERVED_AHEAD_MS) {
+    return UNKNOWN_USAGE;
+  }
   return {
     kind: "available",
     observedAt,
@@ -70,13 +78,20 @@ export function toUsageState(value: unknown): UsageState {
 
 /** Couche anti-corruption : `claude.usage` du bridge → utilisation du domaine. */
 export class BridgeUsageLink implements UsageLink {
-  constructor(private readonly channel: ChannelLike) {}
+  constructor(
+    private readonly channel: ChannelLike,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   subscribe(listener: (notice: UsageNotice) => void): () => void {
     return this.channel.subscribe((signal) => {
       if (signal.type === "unlinked") return listener({ type: "unlinked" });
-      if (signal.message.type !== "claude.usage") return;
-      listener({ type: "usage", usage: toUsageState(signal.message.usage) });
+      const { message } = signal;
+      if (message.type === "task.failed" && message.reason === "usage_limit") {
+        return listener({ type: "limit_hit" });
+      }
+      if (message.type !== "claude.usage") return;
+      listener({ type: "usage", usage: toUsageState(message.usage, this.now()) });
     });
   }
 }

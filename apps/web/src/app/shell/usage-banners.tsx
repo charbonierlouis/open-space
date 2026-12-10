@@ -3,7 +3,7 @@
 import { UsageAlertBanner, UsagePauseBanner } from "@/features/claude-usage/ui/usage-banner";
 import { alertView, pauseView } from "@/features/claude-usage/ui/usage-view";
 import { useLiveWork } from "../live-work-provider";
-import { useMyDay } from "../my-day-provider";
+import { useDayClock } from "../my-day-provider";
 
 /**
  * Bandeaux de l'utilisation de Claude : la pause à 100 % (les agents reprennent seuls) prime sur
@@ -17,7 +17,7 @@ export function UsageBanners({
   onOpenDetail: () => void;
 }) {
   const { usage } = useLiveWork();
-  const { now } = useMyDay();
+  const now = useDayClock();
   if (hidden) return null;
   const { pause, alert } = usage.state;
   if (pause) {

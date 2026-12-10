@@ -5,7 +5,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { AccountMenuSlot } from "../auth/account-menu-slot";
 import { BuildingIcon, GearIcon } from "@/shared/ui/icons";
-import { DayGauge, DayStats } from "./day-bar";
+import { DayAnnouncer, DayGauge, DayStats } from "./day-bar";
 import { countAgents, headerSummary, teamButtonView } from "./header-summary";
 import { TEAM_DRAWER_ID } from "./open-panel";
 import type { MouseEventHandler, Ref, RefObject } from "react";
@@ -79,6 +79,7 @@ export function ShellHeader({
         </span>
       </h1>
 
+      <DayAnnouncer />
       <div className="pointer-events-none flex min-w-0 items-center gap-2 max-sm:hidden">
         <DayStats />
         <button

@@ -16,6 +16,7 @@ import {
   stepAgentField,
   stepCompleted,
   stepFailed,
+  stepRequeued,
   stepLaunched,
   stepUnavailable,
   type WorkflowRun,
@@ -75,6 +76,26 @@ export function applyWorkflowEvent(input: {
     const spent = event.type === "failed" ? event.usage : null;
     const checked = validateUsage(spent);
     if (!checked.ok) return checked;
+    // Limite d'utilisation (#15) : l'étape retourne en attente, le workflow n'est pas mis en pause.
+    if (event.type === "failed" && event.reason === "usage_limit") {
+      const requeued = stepRequeued(
+        run,
+        { attemptId: event.attemptId, agentId: event.agentId },
+        now,
+      );
+      if (requeued.outcome === "ignored") return ok(IGNORED);
+      return ok({
+        outcome: "applied",
+        run: requeued.run,
+        task: {
+          ...task,
+          attempt: null,
+          usage: addUsage(task.usage, checked.value),
+          updatedAt: now,
+        },
+        entries: [],
+      });
+    }
     const failed = stepFailed(
       run,
       { attemptId: event.attemptId, agentId: event.agentId, message: event.message },

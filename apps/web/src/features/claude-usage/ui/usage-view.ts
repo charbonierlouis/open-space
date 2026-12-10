@@ -166,6 +166,3 @@ export function pauseView(pause: UsagePause, now: number): { message: string } {
     message: `Limite d'utilisation atteinte : vos agents sont en pause et reprendront seuls ${resetLabel(pause.resumesAt, now)}.`,
   };
 }
-
-/** Statut d'un agent retenu par la pause (onglet « En direct »). */
-export const PAUSED_AGENT_LABEL = "En pause : limite d'utilisation";

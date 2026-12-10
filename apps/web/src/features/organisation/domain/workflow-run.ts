@@ -378,6 +378,20 @@ export function stepFailed(
   };
 }
 
+/**
+ * La session de l'étape a été coupée par la limite d'utilisation de Claude (#15) : l'étape n'a pas
+ * abouti, elle retourne en attente de répartition (sa tentative disparaît de l'historique) ; le
+ * workflow n'est pas mis en pause et reprend seul quand la répartition rouvre.
+ */
+export function stepRequeued(
+  run: WorkflowRun,
+  input: { attemptId: Id; agentId: Id },
+  now: number,
+): { readonly outcome: "ignored" } | { readonly outcome: "applied"; readonly run: WorkflowRun } {
+  if (!ownsCurrentStep(run, input.attemptId, input.agentId)) return { outcome: "ignored" };
+  return { outcome: "applied", run: stepAbandoned(run, now) };
+}
+
 /** L'étape en attente ne peut pas être lancée (agent introuvable…) : pause avec le motif. */
 export function stepUnavailable(run: WorkflowRun, message: string, now: number): WorkflowRun {
   return {

@@ -28,7 +28,7 @@ function toRecord(value: unknown): (JournalRecord & { id: string }) | null {
 export class HttpActivityHistory implements ActivityHistory {
   constructor(private readonly fetchJson: FetchLike) {}
 
-  async since(from: number): Promise<JournalRecord[] | null> {
+  async since(from: number): Promise<{ records: JournalRecord[]; truncated: boolean } | null> {
     const records: JournalRecord[] = [];
     let cursor: string | null = null;
     try {
@@ -45,10 +45,13 @@ export class HttpActivityHistory implements ActivityHistory {
         const oldest = entries[entries.length - 1];
         const next = body.nextCursor;
         // Une page qui atteint la borne est la dernière utile ; sans curseur, le journal est épuisé.
-        if (typeof next !== "string" || !oldest || oldest.at < from) return records;
+        if (typeof next !== "string" || !oldest || oldest.at < from) {
+          return { records, truncated: false };
+        }
         cursor = next;
       }
-      return records;
+      // Plafond de pages atteint avant la borne : les entrées plus anciennes manquent.
+      return { records, truncated: true };
     } catch {
       return null;
     }
