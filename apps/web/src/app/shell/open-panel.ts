@@ -12,6 +12,7 @@ export const PANEL_IDS = [
   "settings",
   "tasks",
   "workflows",
+  "routines",
   "tools",
   "deliverables",
   "day",
@@ -90,6 +91,11 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   workflows: {
     title: "Workflows",
     subtitle: "Des enchaînements d'étapes confiées à vos agents, avec des contrôles.",
+    wide: true,
+  },
+  routines: {
+    title: "Routines",
+    subtitle: "Des tâches programmées ou répétées, lancées par vos agents sur votre ordinateur.",
     wide: true,
   },
   tools: {

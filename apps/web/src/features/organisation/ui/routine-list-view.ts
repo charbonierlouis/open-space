@@ -16,11 +16,11 @@ export const COMPUTER_NOTICE =
 export const EMPTY_ROUTINES =
   "Vous n'avez pas encore de routine. Créez-en une pour qu'une tâche se lance seule, à une date ou régulièrement.";
 
-/** Le bouton du tableau des tâches : « ↻ Routines · 3 ». */
+/** Le bouton du tableau des tâches : « ↻ Routines · 3 » ; le nom accessible n'a pas la flèche décorative. */
 export function routinesButton(count: number): { text: string; label: string } {
   return {
     text: count === 0 ? "↻ Routines" : `↻ Routines · ${count}`,
-    label: `Routines : ${count === 0 ? "aucune" : count}`,
+    label: count === 0 ? "Routines" : `Routines · ${count}`,
   };
 }
 

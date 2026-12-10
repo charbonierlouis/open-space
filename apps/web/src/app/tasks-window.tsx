@@ -5,8 +5,10 @@ import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridg
 import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { TaskBoard } from "@/features/organisation/ui/task-board";
+import { useRoutines } from "@/features/organisation/ui/use-routines";
+import { err, ok } from "@/features/organisation/domain/result";
 import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
-import type { BoardCeo } from "@/features/organisation/ui/task-board-actions";
+import type { BoardCeo, BoardRoutines } from "@/features/organisation/ui/task-board-actions";
 import type { BoardLive } from "@/features/organisation/ui/task-board-view";
 import { tasksOnDisconnectedComputer } from "./disconnected-computer";
 import { useLiveWork } from "./live-work-provider";
@@ -18,7 +20,14 @@ import { requestingDispatch } from "./task-actions";
  * (`agent-sessions`) et à l'état de la liaison (`bridge-connection`). Le tableau reçoit des données
  * structurelles, et chaque travail confié demande aussitôt une répartition.
  */
-export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
+export function TasksWindow({
+  onOpenShop,
+  onOpenRoutines,
+}: {
+  onOpenShop: () => void;
+  /** Ouvre la fenêtre « Routines » (sur une routine, si l'identifiant est donné). */
+  onOpenRoutines: (routineId: string | null) => void;
+}) {
   const organisation = useOrganisation();
   const {
     linked,
@@ -32,6 +41,7 @@ export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
   const { state } = useSharedBridgeConnection();
   const workflows = useWorkflowRuns();
   const { tasks } = organisation;
+  const { state: routinesState, timeZone, save: saveRoutine } = useRoutines();
 
   const live = useMemo<BoardLive>(
     () => ({
@@ -73,6 +83,21 @@ export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
     [liveCeo, autoAssign, setCeoAutoAssign],
   );
 
+  const routines = useMemo<BoardRoutines>(() => {
+    const list = routinesState.status === "ready" ? routinesState.routines : [];
+    return {
+      count: list.length,
+      byId: Object.fromEntries(list.map((routine) => [routine.id, routine])),
+      timeZone,
+      create: async (values) => {
+        const saved = await saveRoutine(values, null);
+        if (!saved.ok) return err(saved.error.summary);
+        return saved.value ? ok(saved.value) : err("La routine n'a pas pu être créée.");
+      },
+      open: onOpenRoutines,
+    };
+  }, [routinesState, timeZone, saveRoutine, onOpenRoutines]);
+
   return (
     <TaskBoard
       status={organisation.status}
@@ -86,6 +111,7 @@ export function TasksWindow({ onOpenShop }: { onOpenShop: () => void }) {
       actions={actions}
       ceo={ceo}
       workflows={workflows}
+      routines={routines}
       onOpenShop={onOpenShop}
       onReload={organisation.reload}
     />

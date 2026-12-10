@@ -1,19 +1,34 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import type { Id } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { Office } from "../domain/office";
 import { AgentChoiceList } from "./agent-choice-list";
 import { CEO_OPTION } from "./ceo-view";
+import { ChoiceGroup } from "./choice-group";
+import {
+  emptyRoutineForm,
+  withScheduleKind,
+  type RoutineFormErrors,
+  type RoutineFormValues,
+  type ScheduleChoice,
+} from "./routine-form-view";
+import { RoutinePreviewPanel } from "./routine-preview-panel";
+import { useRoutinePreview } from "./use-routine-preview";
+import { RoutineScheduleFields } from "./routine-schedule-fields";
 import type { AgentChoice } from "./task-assign-view";
 import {
   TASK_DESCRIPTION_MAX,
   TASK_TITLE_MAX,
   checkTaskForm,
   officeProjectNotice,
+  scheduleKindFor,
+  whenActions,
+  WHEN_CHOICES,
   type TaskFormErrors,
+  type WhenChoice,
 } from "./task-form-view";
 
 const field =
@@ -28,7 +43,15 @@ export interface TaskFormSubmission {
   readonly agentId?: Id;
   /** « Laisser le CEO décider » : la tâche est confiée au CEO, qui choisit l'agent (le bureau est alors le sien). */
   readonly ceo?: true;
+  /**
+   * « À une date » ou « Régulièrement » : la tâche est une routine (#122). Les valeurs portent le planning
+   * et le fuseau ; le titre, la consigne et le bureau sont ceux du formulaire, le destinataire est
+   * `agentId` ou `ceo`.
+   */
+  readonly schedule?: RoutineFormValues;
 }
+
+const REGULAR_KINDS: readonly ScheduleChoice[] = ["daily", "weekly", "monthly", "cron"];
 
 /**
  * Formulaire « Nouvelle tâche » (titre, ce qu'il faut faire, bureau) avec « Mettre dans le Backlog » ou
@@ -42,6 +65,7 @@ export function TaskFormDialog({
   initial,
   choicesFor,
   ceo = null,
+  routines = null,
   pending,
   error,
   onSubmit,
@@ -54,6 +78,8 @@ export function TaskFormDialog({
   choicesFor: (officeId: Id) => readonly AgentChoice[];
   /** Le CEO existe : « Laisser le CEO décider » est proposé en premier ; `null` : pas d'option. */
   ceo?: { autoAssign: boolean; onAutoAssignChange: (enabled: boolean) => void } | null;
+  /** Les routines sont disponibles : le choix « Quand ? » est proposé à la création (fuseau par défaut). */
+  routines?: { timeZone: string } | null;
   pending: boolean;
   /** Refus de l'API (ou de la saisie) à afficher. */
   error: string | null;
@@ -66,6 +92,28 @@ export function TaskFormDialog({
   const [officeId, setOfficeId] = useState(initial.officeId);
   const [errors, setErrors] = useState<TaskFormErrors>({});
   const [step, setStep] = useState<"form" | "agent">("form");
+  // « Quand ? » (#122) : le « maintenant » du réglage est pris à l'ouverture.
+  const [now] = useState(() => Date.now());
+  const [when, setWhen] = useState<WhenChoice>("asap");
+  const [schedule, setSchedule] = useState<RoutineFormValues>(() =>
+    emptyRoutineForm({ now, timeZone: routines?.timeZone ?? "UTC", officeId: initial.officeId }),
+  );
+  const [scheduleErrors, setScheduleErrors] = useState<RoutineFormErrors>({});
+  const scheduled = mode === "create" && routines !== null && whenActions(when).scheduled;
+  const routineValues: RoutineFormValues = { ...schedule, title, description, officeId };
+  const previewContext = useMemo(
+    () => ({ now, agents: [], ceoOfficeId: null, existing: null }),
+    [now],
+  );
+  const preview = useRoutinePreview(schedule, previewContext);
+
+  const chooseWhen = (next: WhenChoice) => {
+    setWhen(next);
+    setScheduleErrors({});
+    setSchedule((current) =>
+      withScheduleKind(current, scheduleKindFor(next, current.scheduleKind), now),
+    );
+  };
 
   const validated = () => {
     const checked = checkTaskForm({ title, description, officeId });
@@ -74,8 +122,17 @@ export function TaskFormDialog({
       return null;
     }
     setErrors({});
+    if (scheduled && preview.status === "incomplete") {
+      setScheduleErrors({ schedule: preview.message });
+      return null;
+    }
+    setScheduleErrors({});
     return checked.value;
   };
+
+  /** Valeurs à envoyer : une tâche, ou — « Quand ? » programmé — une routine. */
+  const withSchedule = <T extends object>(values: T): T & { schedule?: RoutineFormValues } =>
+    scheduled ? { ...values, schedule: routineValues } : values;
 
   const toBacklog = (event?: FormEvent) => {
     event?.preventDefault();
@@ -103,6 +160,13 @@ export function TaskFormDialog({
         <div className="flex flex-col gap-3">
           <p className="text-sm text-[#4B4A55]">
             « {title.trim()} » · Agents du {office?.name ?? "bureau"}
+            {scheduled && preview.status === "ready" && (
+              <>
+                <br />
+                {preview.summary}
+                {preview.approximateTime ? ` · ${preview.approximateTime}` : ""}
+              </>
+            )}
           </p>
           {ceo && (
             <div className="flex flex-col gap-1">
@@ -112,7 +176,7 @@ export function TaskFormDialog({
                 disabled={pending}
                 onClick={() => {
                   const values = validated();
-                  if (values) onSubmit({ ...values, ceo: true });
+                  if (values) onSubmit(withSchedule({ ...values, ceo: true as const }));
                 }}
                 className={`flex min-h-12 items-center gap-3 rounded-xl border border-[#6366F1] bg-[#EEF2FF] px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
               >
@@ -127,16 +191,18 @@ export function TaskFormDialog({
                   <span className="block text-xs text-[#4B4A55]">{CEO_OPTION.detail}</span>
                 </span>
               </button>
-              <label className="flex min-h-11 items-center gap-2 px-1 text-xs text-[#34333D]">
-                <input
-                  type="checkbox"
-                  checked={ceo.autoAssign}
-                  disabled={pending}
-                  onChange={(event) => ceo.onAutoAssignChange(event.target.checked)}
-                  className={`size-5 ${FOCUS_RING}`}
-                />
-                Laisser le CEO confier directement, sans me demander
-              </label>
+              {!scheduled && (
+                <label className="flex min-h-11 items-center gap-2 px-1 text-xs text-[#34333D]">
+                  <input
+                    type="checkbox"
+                    checked={ceo.autoAssign}
+                    disabled={pending}
+                    onChange={(event) => ceo.onAutoAssignChange(event.target.checked)}
+                    className={`size-5 ${FOCUS_RING}`}
+                  />
+                  Laisser le CEO confier directement, sans me demander
+                </label>
+              )}
             </div>
           )}
           {choices.length === 0 ? (
@@ -152,7 +218,7 @@ export function TaskFormDialog({
               autoFocus={!ceo}
               onChoose={(agentId) => {
                 const values = validated();
-                if (values) onSubmit({ ...values, agentId });
+                if (values) onSubmit(withSchedule({ ...values, agentId }));
               }}
             />
           )}
@@ -254,6 +320,32 @@ export function TaskFormDialog({
               )}
             </div>
           )}
+          {mode === "create" && routines && (
+            <div className="flex flex-col gap-3">
+              <ChoiceGroup
+                legend="Quand ?"
+                name={`${uid}-when`}
+                choices={WHEN_CHOICES}
+                value={when}
+                disabled={pending}
+                onChange={chooseWhen}
+              />
+              {scheduled && (
+                <>
+                  <RoutineScheduleFields
+                    uid={`${uid}-schedule`}
+                    values={schedule}
+                    errors={scheduleErrors}
+                    kinds={when === "date" ? ["once"] : REGULAR_KINDS}
+                    now={now}
+                    disabled={pending}
+                    onChange={setSchedule}
+                  />
+                  <RoutinePreviewPanel preview={preview} headingId={`${uid}-preview`} />
+                </>
+              )}
+            </div>
+          )}
           {error && (
             <p
               role="alert"
@@ -265,13 +357,15 @@ export function TaskFormDialog({
           <div className="flex flex-wrap justify-end gap-2">
             {mode === "create" ? (
               <>
-                <button
-                  type="submit"
-                  disabled={pending}
-                  className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
-                >
-                  Mettre dans le Backlog
-                </button>
+                {!scheduled && (
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+                  >
+                    Mettre dans le Backlog
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={pending}

@@ -4039,6 +4039,18 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   autour d'un changement d'heure, avec le même calcul que le serveur), `validateSchedule`,
   `parseCron`, `isValidTimeZone`, `summarizeSchedule`, `approximateTimeLabel`, `estimateRunsPerWeek`,
   `isCostly` / `COST_ALERT_RUNS_PER_WEEK`, `routineLastResult`.
+- **Interface** (`organisation/ui`, modèles de vue purs testés, composants fins) : port `RoutineApi`
+  (`application/routine-api.ts`) et adapter `HttpRoutineApi` (`infrastructure/http-routine-api.ts`) ;
+  `routine-form-view.ts` traduit la saisie en demande puis la fait valider par `createRoutine` /
+  `reviseRoutine`, et calcule l'aperçu avec `nextOccurrences` (mêmes échéances que le serveur, changements
+  d'heure compris, test dédié) ; `routine-list-view.ts` (cartes, dernier résultat, coût, étiquette
+  « Routine · chaque lundi à 8:00 »), `routine-history-view.ts`, `routine-save.ts` (refus 422 replacés sur
+  le champ). Fenêtre « Routines » (`routines-window.tsx`, ouverte depuis le bouton « ↻ Routines » du
+  tableau ou le lien de la carte d'une tâche), éditeur en fenêtre secondaire, et choix « Quand ? » de
+  « Nouvelle tâche » : « Dès que possible » garde le comportement actuel ; « À une date » (routine à
+  exécution unique) et « ↻ Régulièrement » remplacent « Mettre dans le Backlog » (une tâche programmée
+  naît à l'heure prévue) par le choix de l'agent ou du CEO, puis créent une routine. Le fuseau proposé est
+  celui du navigateur.
 - **Limites connues** : granularité de la minute, avec un retard jusqu'au prochain appel de dispatch ou
   reconcile (donc rien ne tourne si aucun onglet n'est ouvert : c'est la condition « Open Space ouvert
   ou application de bureau en arrière-plan ») ; supprimer un workflow utilisé par une routine n'est

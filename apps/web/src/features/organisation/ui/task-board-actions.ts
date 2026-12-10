@@ -10,6 +10,9 @@ import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskChangeFailure } from "../application/task-commands-from-browser";
 import type { Result } from "../domain/result";
 import type { TaskDraft, TaskView } from "../domain/task";
+import type { RoutineListing } from "../application/routine-api";
+import type { RoutineFormValues } from "./routine-form-view";
+import type { RoutineLabelSource } from "./routine-list-view";
 import type { WorkflowRuns } from "./workflow-runs-provider";
 
 type Outcome<T = TaskView> = Promise<Result<T, TaskChangeFailure>>;
@@ -43,3 +46,17 @@ export interface BoardCeo {
 
 /** Le suivi des workflows que le tableau utilise (#75) : exécutions connues, lancement, relance, arrêt. */
 export type BoardWorkflows = WorkflowRuns;
+
+/** Ce que le tableau demande aux routines (#122) : le bouton « ↻ Routines », les cartes, et « Quand ? ». */
+export interface BoardRoutines {
+  /** Nombre de routines (bouton « ↻ Routines · 3 »). */
+  readonly count: number;
+  /** Les routines connues, pour écrire « Routine · chaque lundi à 8:00 » sur les cartes. */
+  readonly byId: Readonly<Record<Id, RoutineLabelSource>>;
+  /** Fuseau horaire du navigateur, proposé par défaut. */
+  readonly timeZone: string;
+  /** Crée la routine saisie dans « Nouvelle tâche » ; le message d'un refus est affichable. */
+  create: (values: RoutineFormValues) => Promise<Result<RoutineListing, string>>;
+  /** Ouvre la fenêtre « Routines », sur une routine si `routineId` est donné. */
+  open: (routineId: Id | null) => void;
+}

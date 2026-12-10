@@ -30,10 +30,10 @@ describe("COMPUTER_NOTICE : où s'exécutent les routines", () => {
 });
 
 describe("routinesButton : le bouton du tableau des tâches", () => {
-  it("affiche « ↻ Routines · 3 » avec un nom accessible lisible", () => {
-    expect(routinesButton(3)).toEqual({ text: "↻ Routines · 3", label: "Routines : 3" });
-    expect(routinesButton(0)).toEqual({ text: "↻ Routines", label: "Routines : aucune" });
-    expect(routinesButton(1).label).toBe("Routines : 1");
+  it("affiche « ↻ Routines · 3 », le nom accessible sans la flèche décorative", () => {
+    expect(routinesButton(3)).toEqual({ text: "↻ Routines · 3", label: "Routines · 3" });
+    expect(routinesButton(0)).toEqual({ text: "↻ Routines", label: "Routines" });
+    expect(routinesButton(1).label).toBe("Routines · 1");
   });
 });
 
