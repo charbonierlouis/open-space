@@ -66,7 +66,8 @@ describe("sheetsView : un tableau par feuille (#153)", () => {
 
 const SHEET = (rows: string) =>
   `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`;
-const text = (ref: string, value: string) => `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
+const text = (ref: string, value: string) =>
+  `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
 
 const XLSX = (rows: string) =>
   makeZip([
@@ -115,7 +116,10 @@ describe("convertXlsx : bibliothèque chargée à la demande (#153)", () => {
 
   it("pas un classeur : message d'erreur, sans lever", async () => {
     const result = await convertXlsx(new TextEncoder().encode("ce n'est pas un xlsx"));
-    expect(result).toEqual({ ok: false, error: "Ce fichier n'est pas un classeur Excel (.xlsx) valide." });
+    expect(result).toEqual({
+      ok: false,
+      error: "Ce fichier n'est pas un classeur Excel (.xlsx) valide.",
+    });
   });
 
   it("archive piégée : refusée avant toute lecture", async () => {

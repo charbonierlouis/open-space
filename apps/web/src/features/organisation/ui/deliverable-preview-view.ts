@@ -19,6 +19,7 @@ export type DeliverableRenderer =
   | "code"
   | "text"
   | "docx"
+  | "xlsx"
   | "notebook"
   | "audio"
   | "video"
@@ -37,8 +38,7 @@ const RENDERERS: Readonly<Record<DeliverableKind, DeliverableRenderer>> = {
   code: "code",
   text: "text",
   document: "docx",
-  // Classeur Excel : la conversion SheetJS n'est pas encore branchée, la fiche suffit en attendant.
-  spreadsheet: "download",
+  spreadsheet: "xlsx",
   // PowerPoint : la fiche suffit en version 1 (#153).
   presentation: "download",
   notebook: "notebook",
@@ -100,7 +100,7 @@ export function formatBytes(bytes: number): string {
 const LIMIT_LABEL = formatBytes(MAX_DELIVERABLE_READ_BYTES);
 
 /**
- * Taille maximale (octets) d'un document converti dans le navigateur (Word). Choix : une borne plutôt
+ * Taille maximale (octets) d'un document converti dans le navigateur (Word, Excel). Choix : une borne plutôt
  * qu'un Worker. La conversion se fait sur le fil principal ; au-delà, un fichier de 20 Mio figerait
  * l'onglet (voir `deliverable-zip.ts` pour la protection contre les archives piégées).
  */
@@ -152,6 +152,14 @@ const documentTooLarge = (bytes: number, linked: boolean) =>
     "info",
     "Document trop gros pour l'aperçu",
     `Ce document fait ${formatBytes(bytes)} : l'aperçu des documents Word est limité à ${CONVERTED_LIMIT_LABEL}. Ouvrez-le depuis votre dossier.`,
+    { canReveal: linked },
+  );
+
+const spreadsheetTooLarge = (bytes: number, linked: boolean) =>
+  message(
+    "info",
+    "Classeur trop gros pour l'aperçu",
+    `Ce classeur fait ${formatBytes(bytes)} : l'aperçu des classeurs Excel est limité à ${CONVERTED_LIMIT_LABEL}. Ouvrez-le depuis votre dossier.`,
     { canReveal: linked },
   );
 
@@ -252,6 +260,9 @@ export function previewView(input: {
   if (deliverable.bytes > MAX_DELIVERABLE_READ_BYTES) return tooLarge(deliverable.bytes, linked);
   if (deliverable.kind === "document" && deliverable.bytes > MAX_CONVERTED_DOCUMENT_BYTES) {
     return documentTooLarge(deliverable.bytes, linked);
+  }
+  if (deliverable.kind === "spreadsheet" && deliverable.bytes > MAX_CONVERTED_DOCUMENT_BYTES) {
+    return spreadsheetTooLarge(deliverable.bytes, linked);
   }
   if (!linked) return notLinked();
   if (load.status === "failed") return failure(load.reason, load.bytes, linked);

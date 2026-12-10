@@ -9,6 +9,7 @@ import { CSV_PREVIEW_ROWS, parseCsv } from "./deliverable-csv";
 import { HTML_FRAME_VIEWPORTS, htmlFrame, type HtmlFrameViewport } from "./deliverable-html-frame";
 import { componentFrame } from "./deliverable-component-frame";
 import { convertDocx } from "./deliverable-docx";
+import { convertXlsx, type SheetView } from "./deliverable-xlsx";
 import { describeJson, parseJsonDocument, type JsonNodeView } from "./deliverable-json-tree";
 import { imageDataUrl, mediaPlayback } from "./deliverable-media";
 import { parseNotebook, type NotebookOutput } from "./deliverable-notebook";
@@ -544,6 +545,137 @@ function DocxPreview({ file, title }: { file: DeliverableFile; title: string }) 
   );
 }
 
+function SheetTable({ sheet }: { sheet: SheetView }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {sheet.truncated && (
+        <p role="status" className="text-sm font-medium text-[#92400E]">
+          Les {sheet.rows.length} premières lignes sur {sheet.totalRows}. Le classeur complet est
+          sur votre ordinateur.
+        </p>
+      )}
+      <Scroller label={`Feuille : ${sheet.name}`}>
+        {sheet.header.length === 0 ? (
+          <p className="p-4 text-sm">Cette feuille est vide.</p>
+        ) : (
+          <table className="w-full border-collapse text-left text-sm">
+            <caption className="sr-only">
+              {sheet.name} : {sheet.totalRows} lignes
+            </caption>
+            <thead className="sticky top-0 bg-[#F1EFEA]">
+              <tr>
+                {sheet.header.map((cell, index) => (
+                  <th
+                    key={index}
+                    scope="col"
+                    className="border-b border-[#D4D4DE] px-3 py-2 font-bold"
+                  >
+                    {cell}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {sheet.rows.map((row, rowIndex) => (
+                <tr key={rowIndex} className="even:bg-[#FAF9F6]">
+                  {row.map((cell, index) => (
+                    <td key={index} className="border-b border-[#EEEBE4] px-3 py-1.5 align-top">
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Scroller>
+    </div>
+  );
+}
+
+function XlsxPreview({ file }: { file: DeliverableFile }) {
+  const [done, setDone] = useState<{
+    file: DeliverableFile;
+    result: { ok: true; value: SheetView[] } | { ok: false; error: string };
+  } | null>(null);
+  const [selected, setSelected] = useState(0);
+  useEffect(() => {
+    let active = true;
+    // `read-excel-file` n'est chargé qu'ici, à l'ouverture d'un classeur.
+    void convertXlsx(file.data).then((result) => {
+      if (active) setDone({ file, result });
+    });
+    return () => {
+      active = false;
+    };
+  }, [file]);
+  const result = done?.file === file ? done.result : null;
+  if (result === null)
+    return (
+      <p role="status" className="text-sm">
+        Conversion du classeur…
+      </p>
+    );
+  if (!result.ok)
+    return (
+      <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+        {result.error}
+      </p>
+    );
+  const sheets = result.value;
+  const sheet = sheets[Math.min(selected, sheets.length - 1)];
+  if (!sheet) return <p className="text-sm">Ce classeur ne contient aucune feuille.</p>;
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const target =
+      event.key === "Home" ? 0 : event.key === "End" ? sheets.length - 1 : selected + step;
+    if (target === selected || target < 0 || target >= sheets.length) return;
+    event.preventDefault();
+    setSelected(target);
+    document.getElementById(`feuille-${target}`)?.focus();
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {sheets.length > 1 && (
+        <div
+          role="tablist"
+          aria-label="Feuilles du classeur"
+          onKeyDown={onKeyDown}
+          className="flex gap-1 overflow-x-auto"
+        >
+          {sheets.map((s, index) => (
+            <button
+              key={index}
+              id={`feuille-${index}`}
+              type="button"
+              role="tab"
+              aria-selected={index === selected}
+              aria-controls="feuille-panneau"
+              tabIndex={index === selected ? 0 : -1}
+              onClick={() => setSelected(index)}
+              className={`min-h-11 shrink-0 rounded-xl px-3 text-sm font-bold ${FOCUS_RING} ${
+                index === selected
+                  ? "bg-[#1C1B22] text-white"
+                  : "bg-[#F1EFEA] text-[#1C1B22] hover:bg-zinc-200"
+              }`}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div
+        id="feuille-panneau"
+        role={sheets.length > 1 ? "tabpanel" : undefined}
+        aria-labelledby={sheets.length > 1 ? `feuille-${selected}` : undefined}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <SheetTable sheet={sheet} />
+      </div>
+    </div>
+  );
+}
+
 function NotebookOutputView({ output }: { output: NotebookOutput }) {
   if (output.kind === "text") {
     return (
@@ -707,6 +839,8 @@ export function DeliverableContent({
       return <TextPreview file={file} path={path} renderer={renderer} />;
     case "docx":
       return <DocxPreview file={file} title={title} />;
+    case "xlsx":
+      return <XlsxPreview file={file} />;
     case "notebook":
       return <NotebookPreview file={file} />;
     case "audio":
