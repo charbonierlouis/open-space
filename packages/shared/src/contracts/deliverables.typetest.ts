@@ -87,11 +87,14 @@ export type DeliverablesContractTypeTests = [
     >
   >,
   // Désignation par projet + chemin relatif (le bridge est sans état : jamais par `taskId`).
-  Expect<Equal<keyof DeliverableRead, "type" | "requestId" | "workingDirectory" | "path">>,
+  // `mode` (v15, #153) : facultatif, absent = lecture brute.
+  Expect<Equal<keyof DeliverableRead, "type" | "requestId" | "workingDirectory" | "path" | "mode">>,
   Expect<Equal<keyof DeliverableReveal, "type" | "requestId" | "workingDirectory" | "path">>,
   // Morceaux : pas de type MIME sur le fil (déduit de la table partagée côté web).
   Expect<Equal<keyof DeliverableChunk, "type" | "requestId" | "seq" | "total" | "bytes" | "data">>,
-  Expect<Equal<keyof DeliverableFailed, "type" | "requestId" | "reason" | "bytes">>,
+  Expect<
+    Equal<keyof DeliverableFailed, "type" | "requestId" | "reason" | "bytes" | "module" | "message">
+  >,
   Expect<Equal<DeliverableFailed["reason"], DeliverableAccessFailure>>,
   Expect<Equal<keyof DeliverableRevealed, "type" | "requestId">>,
   Expect<
@@ -106,6 +109,8 @@ export type DeliverablesContractTypeTests = [
       | "unreadable"
       | "superseded"
       | "reveal_unavailable"
+      | "unsupported_import"
+      | "compile_error"
     >
   >,
   // Métadonnées remontées : pas de type (recalculé par le serveur), pas de contenu.

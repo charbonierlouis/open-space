@@ -31,7 +31,13 @@ type AvailableUsage = Extract<ClaudeUsage, { status: "available" }>;
 
 export type ClaudeUsageContractTypeTests = [
   // Protocole v14 : ajout pur, la plage reste ouverte aux pairs v12 et v13 (fonction négociée).
-  Expect<Equal<typeof PROTOCOL_VERSION, 14>>,
+  // (au moins v14 : les versions suivantes gardent l'utilisation de Claude)
+  Expect<
+    Equal<
+      Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13>,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof CLAUDE_USAGE_PROTOCOL_VERSION, 14>>,
   // Un seul événement, aucune commande : le bridge pousse, le site ne demande jamais.

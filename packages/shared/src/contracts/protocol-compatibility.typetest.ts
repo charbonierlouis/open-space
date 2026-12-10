@@ -34,8 +34,8 @@ type BridgeUpdate = Extract<AppCommand, { type: "bridge.update" }>;
 type BridgeUpdateStatus = Extract<BridgeEvent, { type: "bridge.update_status" }>;
 
 export type ProtocolCompatibilityContractTypeTests = [
-  // Protocole v14 (#15) : ce build parle [12, 14] ; un pair v12 ou v13 reste compatible.
-  Expect<Equal<typeof PROTOCOL_VERSION, 14>>,
+  // Protocole v15 (#153) : ce build parle [12, 15] ; un pair v12, v13 ou v14 reste compatible.
+  Expect<Equal<typeof PROTOCOL_VERSION, 15>>,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof MAINTENANCE_SESSION_TIMEOUT_MS, number>>,
   // Langage ubiquitaire.
