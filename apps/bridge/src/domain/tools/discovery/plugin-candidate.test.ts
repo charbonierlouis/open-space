@@ -68,7 +68,7 @@ describe("pluginCandidateOf — plugin installé dans Claude Code", () => {
   );
 
   it("chemin relatif trop long : too_long", () => {
-    const segments = ["a".repeat(MAX_TOOL_PATH_LENGTH)];
+    const segments = ["a".repeat(MAX_TOOL_PATH_LENGTH + 1)];
     expect(pluginCandidateOf(install, { kind: "inside", segments })).toMatchObject({
       importable: false,
       refusal: "too_long",

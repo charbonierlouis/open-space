@@ -144,7 +144,16 @@ describe("candidateOf — refus de la commande et de l'URL", () => {
       candidateOf(declare({ command: "sh", args: ["-c", "a | b"], env: { A: "valeur" } })),
     );
     expect(Object.keys(candidate).sort()).toEqual(
-      ["importable", "key", "kind", "name", "refusal", "secretCount", "secrets"].sort(),
+      [
+        "importable",
+        "key",
+        "kind",
+        "name",
+        "refusal",
+        "secretCount",
+        "secrets",
+        "transport",
+      ].sort(),
     );
   });
 });
