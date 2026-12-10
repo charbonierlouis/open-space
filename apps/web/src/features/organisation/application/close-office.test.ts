@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  officeFixture,
+  routineFixture,
+  taskFixture,
+} from "../../../testing/organisation-fixtures";
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { CloseOffice } from "./close-office";
@@ -10,7 +15,7 @@ describe("CloseOffice", () => {
     await world.put({ offices: [officeFixture()] });
     expect(await new CloseOffice(...world.deps).execute("office-1")).toEqual({
       ok: true,
-      value: undefined,
+      value: { routinesDeleted: 0 },
     });
     const snapshot = world.uow.snapshot();
     expect(snapshot.offices).toEqual([]);
@@ -48,7 +53,7 @@ describe("CloseOffice", () => {
     await new CloseOffice(recordLocks(world.uow, locks), world.ids, world.clock).execute(
       "office-1",
     );
-    expect(locks).toEqual(["creation", "office:office-1"]);
+    expect(locks).toEqual(["dispatch", "creation", "office:office-1"]);
   });
 });
 
@@ -67,5 +72,59 @@ describe("CloseOffice : bureau du CEO (#87)", () => {
     });
     expect(world.uow.snapshot().offices).toHaveLength(1);
     expect(world.uow.snapshot().activity).toEqual([]);
+  });
+});
+
+describe("CloseOffice : routines (#122)", () => {
+  it("supprime les routines du bureau (workflow) et les compte", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      routines: [routineFixture({ assignee: { kind: "workflow", workflowId: "wf" } })],
+    });
+    const result = await new CloseOffice(...world.deps).execute("office-1");
+    expect(result).toEqual({ ok: true, value: { routinesDeleted: 1 } });
+    expect(world.uow.snapshot().routines).toEqual([]);
+  });
+
+  it("suit le bureau actuel de l'agent : sa routine survit à la fermeture de l'ancien bureau", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture(), officeFixture({ id: "office-2", slot: { x: 1, y: 0 } })],
+      agents: [agentFixture({ officeId: "office-2" })],
+      // Créée quand l'agent était dans « office-1 » (bureau figé de la routine).
+      routines: [routineFixture({ officeId: "office-1" })],
+    });
+    const result = await new CloseOffice(...world.deps).execute("office-1");
+    expect(result).toEqual({ ok: true, value: { routinesDeleted: 0 } });
+    expect(world.uow.snapshot().routines).toMatchObject([
+      { id: "routine-1", officeId: "office-2" },
+    ]);
+  });
+
+  it("verrouille dans l'ordre de la répartition : répartition, création, bureau, routine", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      routines: [routineFixture({ assignee: { kind: "workflow", workflowId: "wf" } })],
+    });
+    const locks: string[] = [];
+    await new CloseOffice(recordLocks(world.uow, locks), world.ids, world.clock).execute(
+      "office-1",
+    );
+    expect(locks).toEqual(["dispatch", "creation", "office:office-1", "routine:routine-1"]);
+  });
+
+  it("ne supprime rien quand la fermeture est refusée", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture()],
+      agents: [agentFixture()],
+      routines: [routineFixture()],
+    });
+    expect(await new CloseOffice(...world.deps).execute("office-1")).toMatchObject({
+      error: { code: "office_not_empty" },
+    });
+    expect(world.uow.snapshot().routines).toHaveLength(1);
   });
 });

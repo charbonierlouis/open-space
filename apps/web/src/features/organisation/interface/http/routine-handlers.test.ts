@@ -4,9 +4,12 @@ import { FakeClock } from "../../../../testing/fake-clock";
 import {
   agentFixture,
   officeFixture,
+  routineFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
 import type { IdGenerator } from "../../application/ports";
+import { DEFAULT_WORKFLOWS } from "../../domain/default-workflows";
+import { routineDto, routineHistoryEntryDto, taskDto } from "./dto";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";
 
@@ -32,8 +35,15 @@ const call = (method: string, path: string, body?: unknown) =>
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const json = async (response: Response) => (await response.json()) as Record<string, any>;
+/** Corps JSON des réponses de ces routes (champs relus par les tests). */
+interface Payload {
+  routine: ReturnType<typeof routineDto>;
+  routines: ReturnType<typeof routineDto>[];
+  entries: ReturnType<typeof routineHistoryEntryDto>[];
+  task: ReturnType<typeof taskDto>;
+  error: { code: string; field?: string; message: string };
+}
+const json = async (response: Response) => (await response.json()) as Payload;
 
 const world = async () => {
   const w = createHttpWorld({ ids: new UuidSequence(), clock: new FakeClock(NOW) });
@@ -356,5 +366,116 @@ describe("cloisonnement par entreprise", () => {
     w.currentUser.signIn("user-test");
     const still = await json(await handlers.listRoutines(call("GET", "/api/routines"), w.deps));
     expect(still.routines).toHaveLength(1);
+  });
+});
+
+describe("identifiant de workflow mal formé (🟠)", () => {
+  const BAD = "abc";
+
+  it("POST : 400 (forme), jamais d'erreur serveur", async () => {
+    const w = await world();
+    const { response, payload } = await createRoutine(w, {
+      assignee: { kind: "workflow", workflowId: BAD },
+      officeId: OFFICE,
+    });
+    expect(response.status).toBe(400);
+    expect(payload.error.code).toBe("bad_request");
+  });
+
+  it("PATCH : 400 aussi", async () => {
+    const w = await world();
+    const { payload } = await createRoutine(w);
+    const id = payload.routine.id;
+    const response = await handlers.updateRoutine(
+      call("PATCH", `/api/routines/${id}`, { assignee: { kind: "workflow", workflowId: BAD } }),
+      w.deps,
+      { routineId: id },
+    );
+    expect(response.status).toBe(400);
+    expect((await json(response)).error.code).toBe("bad_request");
+  });
+
+  it("un workflow par défaut reste accepté (forme valide)", async () => {
+    const w = await world();
+    const { response } = await createRoutine(w, {
+      assignee: { kind: "workflow", workflowId: DEFAULT_WORKFLOWS[0]?.id },
+      officeId: OFFICE,
+    });
+    expect(response.status).not.toBe(400);
+  });
+});
+
+describe("fuseau canonique et bornes (HTTP)", () => {
+  it("le fuseau saisi en minuscules est enregistré et renvoyé en nom canonique", async () => {
+    const w = await world();
+    const { response, payload } = await createRoutine(w, { timeZone: "europe/paris" });
+    expect(response.status).toBe(201);
+    expect(payload.routine.timeZone).toBe("Europe/Paris");
+  });
+
+  it("422 : exécution unique ou fin au-delà de l'horizon (jamais 500)", async () => {
+    const w = await world();
+    for (const [override, field] of [
+      [{ schedule: { kind: "once", at: 9e15 } }, "schedule"],
+      [{ endsAt: 9e15 }, "endsAt"],
+    ] as const) {
+      const { response, payload } = await createRoutine(w, override);
+      expect(response.status, JSON.stringify(override)).toBe(422);
+      expect(payload.error).toMatchObject({ code: "invalid", field });
+    }
+  });
+});
+
+describe("estimation d'exécutions par semaine (HTTP)", () => {
+  it("se mesure à partir de maintenant, pas du début de la routine", async () => {
+    const w = await world();
+    // Le 29 février n'arrive qu'une fois tous les quatre ans : la fenêtre de 28 jours depuis
+    // `startsAt` (février 2024) le contient, pas celle depuis maintenant (janvier 2025).
+    const id = "30000000-0000-4000-8000-000000000001";
+    await w.uowFor().run((tx) =>
+      tx.routines.save(
+        routineFixture({
+          id,
+          officeId: OFFICE,
+          assignee: { kind: "agent", agentId: AGENT },
+          schedule: { kind: "cron", expression: "0 8 29 2 *" },
+          startsAt: Date.UTC(2024, 1, 10),
+          nextDueAt: Date.UTC(2028, 1, 29, 7),
+        }),
+      ),
+    );
+    const response = await handlers.getRoutine(call("GET", `/api/routines/${id}`), w.deps, {
+      routineId: id,
+    });
+    expect((await json(response)).routine.runsPerWeek).toBe(0);
+  });
+});
+
+describe("DELETE : routines supprimées avec l'agent ou le bureau", () => {
+  it("congédier un agent annonce le nombre de routines supprimées (en-tête)", async () => {
+    const w = await world();
+    await createRoutine(w);
+    const response = await handlers.deleteAgent(call("DELETE", `/api/agents/${AGENT}`), w.deps, {
+      agentId: AGENT,
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("x-routines-deleted")).toBe("1");
+    expect(w.memory.state(w.companyIdOf("user-test")).routines.size).toBe(0);
+  });
+
+  it("fermer un bureau vide annonce 0", async () => {
+    const w = await world();
+    await w.uowFor().run(async (tx) => {
+      await tx.offices.save(officeFixture({ id: UNKNOWN, slot: { x: 3, y: 3 } }));
+    });
+    const response = await handlers.deleteOffice(
+      call("DELETE", `/api/offices/${UNKNOWN}`),
+      w.deps,
+      {
+        officeId: UNKNOWN,
+      },
+    );
+    expect(response.status).toBe(204);
+    expect(response.headers.get("x-routines-deleted")).toBe("0");
   });
 });

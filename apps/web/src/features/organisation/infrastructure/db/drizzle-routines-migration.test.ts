@@ -116,6 +116,26 @@ describe("migration 0016 : routines (#122)", { timeout: HEAVY_PGLITE_TIMEOUT_MS 
       await client.close();
     });
 
+    it("les exécutions manuelles sont hors de l'unicité : elles ne bloquent jamais la répartition", async () => {
+      const client = await migrated();
+      await client.exec(insertRoutine());
+      const task = (
+        id: string,
+        manual: boolean,
+      ) => `INSERT INTO tasks (company_id, id, title, description, status, office_id, result_truncated, routine_id, routine_due_at, routine_manual, created_at, updated_at)
+        VALUES ('${TEST_COMPANY_ID}', '${id}', 'T', '', 'todo', '${OFFICE}', false, '${ROUTINE}', '2026-01-05T07:00:00Z', ${manual}, now(), now())`;
+      await client.exec(task("00000000-0000-4000-8000-000000000011", true));
+      // Une exécution programmée à la même seconde qu'une manuelle : acceptée.
+      await client.exec(task("00000000-0000-4000-8000-000000000012", false));
+      // Deux manuelles à la même seconde : acceptées aussi.
+      await client.exec(task("00000000-0000-4000-8000-000000000013", true));
+      // Mais jamais deux programmées pour la même échéance.
+      await expect(
+        client.exec(task("00000000-0000-4000-8000-000000000014", false)),
+      ).rejects.toThrow();
+      await client.close();
+    });
+
     it("le lien d'une tâche est complet (routine et échéance vont ensemble)", async () => {
       const client = await migrated();
       await client.exec(insertRoutine());

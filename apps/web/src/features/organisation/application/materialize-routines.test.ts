@@ -9,6 +9,7 @@ import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { createRoutine, routineLastResult, type RoutineDraft } from "../domain/routine";
 import { ClaimTasksForDispatch } from "./claim-tasks-for-dispatch";
+import { materializeDueRoutines } from "./materialize-routines";
 import { ReconcileRunningTasks } from "./reconcile-running-tasks";
 
 const utc = (y: number, m: number, d: number, h = 0, mi = 0) => Date.UTC(y, m - 1, d, h, mi);
@@ -282,5 +283,99 @@ describe("matérialisation des routines dans la répartition (#122)", () => {
     goTo(world, MONDAY_6 + 20_000);
     await dispatch(world);
     expect(world.uow.snapshot().tasks.find((task) => task.id === "manual")?.routine).toBeNull();
+  });
+});
+
+describe("échéance déjà matérialisée (filet de l'unicité)", () => {
+  it("une tâche existe déjà pour l'échéance : la routine avance, sans exception ni doublon", async () => {
+    const world = await setup();
+    await world.put({
+      tasks: [
+        taskFixture({
+          id: "t-existing",
+          status: "done",
+          agentId: "agent-1",
+          routine: { routineId: "routine-1", dueAt: MONDAY_6, manual: false },
+        }),
+      ],
+    });
+    goTo(world, MONDAY_6 + 20_000);
+    const outcome = await world.uow.run((tx) =>
+      materializeDueRoutines(tx, world.ids, world.clock.now()),
+    );
+    expect(outcome.created).toEqual([]);
+    expect(outcome.duplicates).toEqual([MONDAY_6]);
+    expect(routineTasks(world)).toHaveLength(1);
+    expect(world.uow.snapshot().routines[0]?.nextDueAt).toBe(MONDAY_13);
+  });
+
+  it("une exécution manuelle de la même minute ne bloque pas l'échéance", async () => {
+    const world = await setup();
+    await world.put({
+      tasks: [
+        taskFixture({
+          id: "t-manual",
+          status: "done",
+          agentId: "agent-1",
+          routine: { routineId: "routine-1", dueAt: MONDAY_6, manual: true },
+        }),
+      ],
+    });
+    goTo(world, MONDAY_6 + 20_000);
+    await dispatch(world);
+    expect(routineTasks(world)).toHaveLength(2);
+  });
+});
+
+describe("échéances sautées consécutives", () => {
+  it("deux sauts de même raison sans exécution entre eux ne font qu'une ligne", async () => {
+    const world = await setup({ missedPolicy: "skip" });
+    goTo(world, MONDAY_20 + 3 * 3_600_000);
+    await dispatch(world);
+    const MONDAY_27 = utc(2025, 1, 27, 7);
+    goTo(world, MONDAY_27 + 3 * 3_600_000);
+    await dispatch(world);
+    expect(world.uow.snapshot().routineSkips).toEqual([
+      { routineId: "routine-1", dueAt: MONDAY_27, reason: "computer_off", missedCount: 4 },
+    ]);
+  });
+
+  it("une exécution entre deux sauts : ils restent distincts", async () => {
+    const world = await setup({ missedPolicy: "skip" });
+    goTo(world, MONDAY_20 + 3 * 3_600_000);
+    await dispatch(world);
+    const MONDAY_27 = utc(2025, 1, 27, 7);
+    goTo(world, MONDAY_27 + 20_000);
+    await dispatch(world);
+    await world.uow.run(async (tx) => {
+      const [run] = await tx.tasks.listByRoutine("routine-1", 1);
+      if (run) await tx.tasks.save({ ...run, status: "review" });
+    });
+    const FEB_3 = utc(2025, 2, 3, 7);
+    goTo(world, FEB_3 + 3 * 3_600_000);
+    await dispatch(world);
+    expect(world.uow.snapshot().routineSkips.map((skip) => skip.dueAt)).toEqual([MONDAY_20, FEB_3]);
+  });
+
+  it("des raisons différentes ne fusionnent pas", async () => {
+    const world = await setup({ missedPolicy: "skip" });
+    goTo(world, MONDAY_20 + 3 * 3_600_000);
+    await dispatch(world);
+    await world.put({
+      tasks: [
+        taskFixture({
+          id: "t-open",
+          status: "in_progress",
+          agentId: "agent-1",
+          routine: { routineId: "routine-1", dueAt: MONDAY_13, manual: false },
+        }),
+      ],
+    });
+    goTo(world, utc(2025, 1, 27, 7) + 20_000);
+    await dispatch(world);
+    expect(world.uow.snapshot().routineSkips.map((skip) => skip.reason)).toEqual([
+      "computer_off",
+      "previous_running",
+    ]);
   });
 });

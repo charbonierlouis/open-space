@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  canonicalTimeZone,
   daysInMonth,
   isValidTimeZone,
   resolveLocal,
@@ -107,5 +108,20 @@ describe("resolveLocal : heure murale → instant", () => {
     expect(resolveLocal({ year: 2025, month: 3, day: 9 }, 8 * 60, "America/New_York")).toBe(
       utc(2025, 3, 9, 12, 0),
     );
+  });
+});
+
+describe("canonicalTimeZone", () => {
+  it("renvoie le nom canonique du fuseau, quelle que soit la casse saisie", () => {
+    expect(canonicalTimeZone("europe/paris")).toBe("Europe/Paris");
+    expect(canonicalTimeZone("EUROPE/PARIS")).toBe("Europe/Paris");
+    expect(canonicalTimeZone("Europe/Paris")).toBe("Europe/Paris");
+    expect(canonicalTimeZone("utc")).toBe("UTC");
+  });
+
+  it("renvoie null pour un fuseau inconnu ou mal formé", () => {
+    expect(canonicalTimeZone("Mars/Olympus_Mons")).toBeNull();
+    expect(canonicalTimeZone("")).toBeNull();
+    expect(canonicalTimeZone("Europe/Paris; DROP TABLE")).toBeNull();
   });
 });

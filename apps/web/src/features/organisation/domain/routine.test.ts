@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import {
+  MAX_HORIZON_MS,
   ON_TIME_TOLERANCE_MS,
   createRoutine,
   dueOccurrences,
@@ -426,5 +427,86 @@ describe("routineLastResult", () => {
     expect(
       routineLastResult(null, { dueAt: 5, reason: "previous_running", missedCount: 1 }),
     ).toEqual({ kind: "skipped_previous_running", dueAt: 5 });
+  });
+});
+
+describe("fuseau canonique", () => {
+  it("la création enregistre le nom canonique du fuseau", () => {
+    expect(make({ timeZone: "europe/paris" }).timeZone).toBe("Europe/Paris");
+  });
+
+  it("la modification enregistre aussi le nom canonique", () => {
+    expect(reviseRoutine(make(), { timeZone: "america/new_york" }, NOW + 1)).toMatchObject({
+      ok: true,
+      value: { timeZone: "America/New_York" },
+    });
+  });
+
+  it("changer la casse du fuseau ne déplace pas la prochaine échéance", () => {
+    const routine = make();
+    expect(reviseRoutine(routine, { timeZone: "europe/paris" }, NOW + 1)).toMatchObject({
+      ok: true,
+      value: { nextDueAt: routine.nextDueAt },
+    });
+  });
+});
+
+describe("bornes de dates", () => {
+  it("refuse une exécution unique ou une fin au-delà de l'horizon", () => {
+    const tooFar = NOW + MAX_HORIZON_MS + 1;
+    expect(
+      createRoutine({ id: "r", now: NOW }, mondayDraft({ schedule: { kind: "once", at: tooFar } })),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "schedule" } });
+    expect(createRoutine({ id: "r", now: NOW }, mondayDraft({ endsAt: tooFar }))).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "endsAt" },
+    });
+    expect(createRoutine({ id: "r", now: NOW }, mondayDraft({ endsAt: 9e15 }))).toMatchObject({
+      ok: false,
+      error: { field: "endsAt" },
+    });
+  });
+
+  it("accepte la limite exacte", () => {
+    const limit = NOW + MAX_HORIZON_MS;
+    expect(make({ schedule: { kind: "once", at: limit } }).nextDueAt).toBe(limit);
+    expect(make({ endsAt: limit }).endsAt).toBe(limit);
+  });
+
+  it("la modification applique les mêmes bornes", () => {
+    expect(reviseRoutine(make(), { schedule: { kind: "once", at: 9e15 } }, NOW + 1)).toMatchObject({
+      ok: false,
+      error: { field: "schedule" },
+    });
+    expect(reviseRoutine(make(), { endsAt: 9e15 }, NOW + 1)).toMatchObject({
+      ok: false,
+      error: { field: "endsAt" },
+    });
+  });
+});
+
+describe("modification d'un planning identique", () => {
+  it("l'ordre des clés (jsonb) ne recalcule pas la prochaine échéance", () => {
+    const stored = {
+      ...make(),
+      // Relu de jsonb : clés dans un autre ordre ; échéance arrivée mais pas encore matérialisée.
+      schedule: { time: { minute: 0, hour: 8 }, days: [1], kind: "weekly" } as Routine["schedule"],
+      nextDueAt: utc(2025, 1, 6, 7),
+    };
+    const revised = reviseRoutine(
+      stored,
+      { schedule: { kind: "weekly", days: [1], time: { hour: 8, minute: 0 } } },
+      utc(2025, 1, 6, 9),
+    );
+    expect(revised).toMatchObject({ ok: true, value: { nextDueAt: utc(2025, 1, 6, 7) } });
+  });
+
+  it("un jour de plus change bien l'échéance", () => {
+    const revised = reviseRoutine(
+      make(),
+      { schedule: { kind: "weekly", days: [1, 3], time: { hour: 8, minute: 0 } } },
+      NOW + 1,
+    );
+    expect(revised).toMatchObject({ ok: true, value: { nextDueAt: utc(2025, 1, 6, 7) } });
   });
 });

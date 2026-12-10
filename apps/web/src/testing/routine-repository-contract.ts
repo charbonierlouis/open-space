@@ -159,7 +159,7 @@ export function describeRoutineRepositoryContract(name: string, create: Factory)
       ).rejects.toThrow();
     });
 
-    it("supprimer une routine garde ses tâches (sans lien) et supprime ses échéances sautées", async () => {
+    it("détacher puis supprimer une routine garde ses tâches (sans lien) et supprime ses échéances sautées", async () => {
       const uow = await seeded();
       await uow.run(async ({ routines, tasks }) => {
         await routines.save(routine());
@@ -169,9 +169,75 @@ export function describeRoutineRepositoryContract(name: string, create: Factory)
           reason: "computer_off",
           missedCount: 2,
         });
+        await tasks.detachRoutine(uid("routine-1"));
         await routines.delete(uid("routine-1"));
         expect(await tasks.get(uid("task-1"))).toMatchObject({ routine: null });
+        expect(await routines.get(uid("routine-1"))).toBeNull();
         expect(await routines.listSkips(uid("routine-1"), 10)).toEqual([]);
+      });
+    });
+
+    it("supprimer une routine dont une tâche dépend encore est refusé (pas de cascade cachée)", async () => {
+      const uow = await seeded();
+      await expect(
+        uow.run(async ({ routines, tasks }) => {
+          await routines.save(routine());
+          await tasks.save(task({ routine: link(100) }));
+          await routines.delete(uid("routine-1"));
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("listByOffice et listByAssignedAgent : celles du bureau ou de l'agent, dans l'ordre de création", async () => {
+      const uow = await seeded();
+      await uow.run(async ({ offices, agents, routines }) => {
+        await offices.save(office({ id: uid("office-2"), slot: { x: 1, y: 0 } }));
+        await agents.save(agent({ id: uid("agent-2"), officeId: uid("office-2") }));
+        await routines.save(routine({ id: uid("a"), createdAt: 2 }));
+        await routines.save(
+          routine({
+            id: uid("b"),
+            createdAt: 1,
+            assignee: { kind: "workflow", workflowId: "wf" },
+          }),
+        );
+        await routines.save(
+          routine({
+            id: uid("c"),
+            createdAt: 3,
+            officeId: uid("office-2"),
+            assignee: { kind: "agent", agentId: uid("agent-2") },
+          }),
+        );
+        expect((await routines.listByOffice(uid("office-1"))).map((r) => r.id)).toEqual([
+          uid("b"),
+          uid("a"),
+        ]);
+        expect((await routines.listByAssignedAgent(uid("agent-1"))).map((r) => r.id)).toEqual([
+          uid("a"),
+        ]);
+        expect(await routines.listByAssignedAgent(uid("agent-2"))).toHaveLength(1);
+        expect(await routines.listByOffice(uid("absent"))).toEqual([]);
+      });
+    });
+
+    it("mergeSkip : l'échéance sautée précédente devient la nouvelle, avec son compte", async () => {
+      const uow = await seeded();
+      await uow.run(async ({ routines }) => {
+        await routines.save(routine());
+        await routines.recordSkip(uid("routine-1"), {
+          dueAt: 100,
+          reason: "computer_off",
+          missedCount: 3,
+        });
+        await routines.mergeSkip(uid("routine-1"), 100, {
+          dueAt: 200,
+          reason: "computer_off",
+          missedCount: 4,
+        });
+        expect(await routines.listSkips(uid("routine-1"), 10)).toEqual([
+          { dueAt: 200, reason: "computer_off", missedCount: 4 },
+        ]);
       });
     });
 
@@ -209,30 +275,30 @@ export function describeRoutineRepositoryContract(name: string, create: Factory)
       });
     });
 
-    it("congédier un agent supprime ses routines (ses tâches survivent, sans lien)", async () => {
+    it("congédier un agent encore assigné à une routine est refusé (le cas d'usage supprime d'abord)", async () => {
       const uow = await seeded();
-      await uow.run(async ({ routines, tasks, agents }) => {
-        await routines.save(routine());
-        await routines.save(
-          routine({ id: uid("r-ceo"), assignee: { kind: "workflow", workflowId: "wf" } }),
-        );
-        await tasks.save(task({ routine: link(100) }));
-        await agents.delete(uid("agent-1"));
-        expect((await routines.list()).map((r) => r.id)).toEqual([uid("r-ceo")]);
-        expect(await tasks.get(uid("task-1"))).toMatchObject({ agentId: null, routine: null });
-      });
+      await expect(
+        uow.run(async ({ routines, agents }) => {
+          await routines.save(routine());
+          await agents.delete(uid("agent-1"));
+        }),
+      ).rejects.toThrow();
     });
 
-    it("fermer un bureau supprime ses routines", async () => {
+    it("fermer un bureau qui a encore une routine est refusé (le cas d'usage supprime d'abord)", async () => {
       const uow = await create();
-      await uow.run(async ({ offices, routines }) => {
-        await offices.save(office());
-        await routines.save(
-          routine({ assignee: { kind: "workflow", workflowId: "wf" }, officeId: uid("office-1") }),
-        );
-        await offices.delete(uid("office-1"));
-        expect(await routines.list()).toEqual([]);
-      });
+      await expect(
+        uow.run(async ({ offices, routines }) => {
+          await offices.save(office());
+          await routines.save(
+            routine({
+              assignee: { kind: "workflow", workflowId: "wf" },
+              officeId: uid("office-1"),
+            }),
+          );
+          await offices.delete(uid("office-1"));
+        }),
+      ).rejects.toThrow();
     });
 
     it("refuse une routine d'un bureau ou d'un agent inexistant (filet d'intégrité)", async () => {
