@@ -283,6 +283,7 @@ export class LinkTool {
       fingerprint: pending.fingerprint,
       changed: approved !== undefined && approved !== pending.fingerprint,
       target: pending.target,
+      storedCredential: this.deps.credentials.get(pending.key) !== undefined,
     });
   }
 
@@ -296,8 +297,9 @@ export class LinkTool {
     const { credentials, registry, health } = this.deps;
     // Lu au moment de l'enregistrement : l'autorisation remplacée est celle d'alors.
     const previous = registry.approvedFingerprint(pending.toolId);
-    if (credential === undefined) credentials.delete(pending.key);
-    else credentials.set(pending.key, credential);
+    // Saisie vide : une clé déjà rangée pour cette empreinte exacte (importée, #148) est gardée ;
+    // une nouvelle saisie la remplace.
+    if (credential !== undefined) credentials.set(pending.key, credential);
     registry.approve(pending.toolId, pending.fingerprint);
     // L'ancienne référence n'hérite de rien, et ne laisse pas sa clé derrière elle.
     if (previous !== undefined && previous !== pending.fingerprint) {
