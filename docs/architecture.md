@@ -3803,6 +3803,81 @@ bridge**.
 - Shared kernel : seuils `USAGE_WARNING_PERCENT` / `USAGE_LIMIT_PERCENT`, niveaux, fenêtres,
   horizon ; aucune fonction (pas de code exécutable dans `shared`).
 
+**Côté bridge (#15)**
+
+- **Domaine** (`apps/bridge/src/domain/usage/`) : `claude-usage.ts` porte les règles pures.
+  `observeUsage(précédent, lectures, now)` transforme les lectures du SDK (`LimitReading` : fraction,
+  secondes) en `ClaudeUsage` : `percent = clamp(floor(fraction × 100), 0, 100)` (avec une tolérance
+  d'arrondi des flottants), `resetsAt × 1000` (ignoré s'il est invalide ou au-delà de
+  `MAX_USAGE_RESET_HORIZON_MS`), niveau selon `rejected` / `USAGE_LIMIT_PERCENT` /
+  `USAGE_WARNING_PERCENT` / `allowed_warning`. `session` = `five_hour` ; `week` = pourcentage de
+  `seven_day`, niveau le plus haut des limites hebdomadaires de l'observation (globale, par modèle,
+  `overage_included`), remise à zéro de la limite atteinte. Fusion : une observation de la seule fenêtre
+  limitante n'efface pas l'autre ; une limite par modèle seule ne baisse jamais le niveau connu.
+  `resetExpiredWindows` (0 %, normale, `resetsAt` oublié), `nextResetAt`, `usageChanged` (ignore
+  `observedAt`). Événement de domaine `ClaudeUsageChanged`.
+- **Application** : `TrackClaudeUsage` garde le dernier état, le publie à chaque changement réel,
+  le rejoue à la connexion qui s'authentifie (juste après l'instantané, étape 5.a1) et arme **une
+  seule minuterie** à la prochaine remise à zéro (remplacée à chaque observation, annulée à l'arrêt
+  du bridge ; déclenchée trop tôt, elle se réarme pour le temps restant) : à l'échéance il diffuse la
+  remise à zéro puis relit l'utilisation. Port `ClaudeUsageSource` (API `/usage`) : lue au démarrage,
+  à chaque connexion d'un site et après une remise à zéro, une seule lecture à la fois et au plus une
+  toutes les 5 minutes (sauf après une remise à zéro) ; tout échec vaut « rien appris » (journalisé
+  sans détail, jamais d'exception). Le bridge ne refuse jamais un `task.assign` sur la foi de cet état.
+- **Adapters SDK** : `rate_limit_event` est mappé dans le flux de session (`rate_limit_info`,
+  `unifiedWindows` lu défensivement, `overage` ignoré). Le message assistant `error: "rate_limit"`
+  donne la fenêtre refusée (`rate_limit_info` du message, sinon la dernière fenêtre refusée vue dans le
+  flux, sinon la session) puis `task.failed` `usage_limit` ; le texte anglais de la CLI n'est pas
+  relayé. `ClaudeUsageApiSource` lit `usage_EXPERIMENTAL_…({ skipBehaviors: true })` sur un `Query`
+  sans prompt (même mécanique que le catalogue de modèles, `idle-query.ts` : aucun tour de modèle, donc
+  aucune consommation), convertit pourcentage 0–100 et date ISO en fraction et secondes, et répond
+  « indisponible » pour une clé d'API ou un fournisseur externe (via l'identification de #157,
+  jamais transmise) ou `rate_limits_available: false`. Non connecté : rien appris.
+- **Interface ws** : `claude.usage` n'est envoyé qu'aux connexions de version négociée ≥ 14 ;
+  `protocol-compat.ts` adapte chaque événement à la version de CHAQUE connexion (diffusion et rejeu) :
+  `claude.usage` omis, `task.failed` `usage_limit` converti en `execution_error`, y compris dans
+  `bridge.snapshot.finished`. Jamais relayé au serveur.
+
+**Côté site (#15)** : deux contextes web, étanches entre eux, composés dans `src/app`.
+
+- **`features/claude-usage/`** (Utilisation de Claude). `domain/` : `claude-usage.ts` (`UsageState`,
+  `WindowUsage` à `percent` / `resetsAt` nullables, `settleUsage` = remise à zéro locale quand
+  `resetsAt` est passé, `worstWindow`), `usage-pause.ts` (`usagePause` : en pause si une fenêtre est
+  `limit_reached` et `now < resetsAt`, la plus tardive l'emporte ; `resetsAt` inconnu : nouvel essai
+  après `UNKNOWN_RESET_RETRY_MS` = 5 min plutôt qu'une pause sans fin), `usage-alert.ts` (alerte
+  `near_limit` ; « Compris » mémorise niveau et cycle de la fenêtre : l'alerte ne revient qu'après une
+  remise à zéro ou si le niveau change). `application/` : `ClaudeUsageStore` (store observable, seule
+  source de la jauge, de l'alerte et de la pause ; `isPaused()` lit l'horloge à l'instant). `infrastructure/` :
+  `BridgeUsageLink` valide `claude.usage` (valeur non fiable : statut hors union ou `observedAt` invalide
+  ⇒ `unknown` ; fenêtre ignorée si champ inconnu, `percent` non entier 0–100, `level` hors liste,
+  `resetsAt` non entier ou au-delà de l'horizon). `ui/` : `usage-view.ts` (libellés purs : jauge à
+  pourcentage ou à trois états, section du panneau, bandeaux), `UsageGauge`, bandeaux, section.
+- **`features/my-day/`** (Ma journée). `domain/day-summary.ts` : tâches finies aujourd'hui / hier,
+  temps de travail et part de chaque agent, calculés à partir du **journal d'activité**
+  (`GET /api/activity`, lu par `HttpActivityHistory` depuis minuit d'hier, 10 pages de 100 au plus) :
+  chaque `task.started` jusqu'à la fin de la même tâche, borné à minuit, une session encore vivante
+  comptant jusqu'à maintenant. **Part des agents = part du temps de travail du jour** (parts entières
+  sommant 100 %, plus grand reste) : `TaskUsage` n'est ni daté ni cumulé par jour (dernière session
+  seulement) et son coût est en dollars, jamais affiché ; le journal est durable et multi-appareils.
+  `MyDayStore` relit le journal à la demande (changement des tâches, toutes les 5 min) et compte les
+  tâches finies en plus (« +1 », jamais au premier chargement).
+- **Pause à 100 %, côté site** : `DispatchTasks` reçoit un port `DispatchGate` (contexte
+  Organisation, qui ignore l'origine de la pause) ; fermé, un passage ne réserve ni ne lance rien (les
+  workflows passent par le même répartiteur). `LiveWorkProvider` branche la porte sur
+  `ClaudeUsageStore.isPaused()` et demande un passage dès que la pause se lève (minuterie à la
+  remise à zéro). Les décisions du CEO ne sont pas bloquées (elles n'exécutent pas de tâche) ; si la
+  limite les coupe, elles échouent comme aujourd'hui. Une tâche finie en `usage_limit` est une remise
+  en attente : `isUsageLimitPause` n'est ni bloquante ni relançable à la main, la tâche est de nouveau
+  répartissable (« Limite d'utilisation atteinte : reprise automatique à la remise à zéro »).
+- **Interface** : barre du haut (heure, agents au travail, bouton « N agents » existant, tâches finies
+  avec « +1 » bref, jauge « Utilisation Claude ») ; « Ma journée » est une fenêtre de la coque
+  (`PanelId` `day`, feuille depuis le bas sous 640 px, pastille compacte dans l'en-tête) ; bandeaux
+  80 % (« Voir le détail », « Compris ») et 100 % (pause), `role="status"` ; onglet « En direct » :
+  statut « En pause : limite d'utilisation » et ligne « Aujourd'hui : … de travail · N % de
+  l'utilisation ». Le « +1 » respecte `prefers-reduced-motion` (affiché sans animation).
+- **Versions** : négociée < 14 ⇒ jauge neutre et « Mettez à jour l'assistant pour voir l'utilisation » ;
+  `unavailable` ⇒ « Utilisation non suivie avec ce type de compte » ; `unknown` ⇒ attente discrète.
+
 **Compatibilité** : ajout pur, `MIN_PROTOCOL_VERSION` reste 12. Site v14 face à un bridge v12 / v13 :
 pas de jauge (indication neutre « mettez à jour l'assistant pour voir l'utilisation ») ; bridge v14
 face à un site v12 / v13 : ni `claude.usage` ni `usage_limit`.
