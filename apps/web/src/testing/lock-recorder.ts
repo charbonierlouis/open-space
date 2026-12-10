@@ -33,6 +33,7 @@ export function recordLocks(uow: OrganisationUnitOfWork, log: string[]): Organis
             },
           },
           agents: spy(tx.agents, "agent"),
+          routines: spy(tx.routines, "routine"),
           tools: {
             ...tx.tools,
             lockChanges: async () => {
