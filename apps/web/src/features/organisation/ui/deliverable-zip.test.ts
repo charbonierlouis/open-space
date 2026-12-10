@@ -46,4 +46,43 @@ describe("inspectZip : garde contre les archives piégées (#153)", () => {
     );
     expect(inspectZip(zip)).toEqual({ ok: false, error: "too_many_entries" });
   });
+
+  describe("annuaire qui ment : les octets réellement décompressés comptent (#153)", () => {
+    const MIB = 1024 * 1024;
+    // Beaucoup d'espaces : quelques Kio compressés, des dizaines de Mio décompressés.
+    const spaces = (mib: number) => new Uint8Array(mib * MIB).fill(0x20);
+
+    it("une entrée qui annonce 1 Kio mais en contient plus que le plafond par entrée : too_large", () => {
+      const zip = makeZip([
+        {
+          name: "word/document.xml",
+          data: spaces(MAX_ZIP_ENTRY_BYTES / MIB + 10),
+          compress: true,
+          declaredSize: 1024,
+        },
+      ]);
+      expect(zip.length).toBeLessThan(MIB);
+      expect(inspectZip(zip)).toEqual({ ok: false, error: "too_large" });
+    });
+
+    it("plusieurs entrées honnêtes en apparence dont le total réel dépasse le plafond : too_large", () => {
+      const part = spaces(40);
+      const zip = makeZip(
+        ["a", "b", "c"].map((name) => ({ name, data: part, compress: true, declaredSize: 10 })),
+      );
+      expect(inspectZip(zip)).toEqual({ ok: false, error: "too_large" });
+    });
+
+    it("une entrée compressée honnête est acceptée, avec sa vraie taille", () => {
+      const zip = makeZip([{ name: "a.xml", data: "x".repeat(5000), compress: true }]);
+      expect(inspectZip(zip)).toEqual({ ok: true, value: { entries: 1, uncompressedBytes: 5000 } });
+    });
+
+    it("un flux deflate abîmé : not_zip", () => {
+      const zip = makeZip([{ name: "a.xml", data: "x".repeat(5000), compress: true }]);
+      // Le contenu compressé commence après l'en-tête local (30 octets + nom).
+      zip.fill(0xff, 30 + "a.xml".length, 30 + "a.xml".length + 8);
+      expect(inspectZip(zip)).toEqual({ ok: false, error: "not_zip" });
+    });
+  });
 });

@@ -62,4 +62,11 @@ describe("mediaPlayback : lecteur audio ou vidéo (#153)", () => {
   ] as const)("%s avec %s : pas de lecteur (le contenu n'est jamais reniflé)", (kind, mime) => {
     expect(mediaPlayback({ kind, mime })).toBeNull();
   });
+
+  it("un même type donne toujours le même objet : le lecteur n'est pas recréé à chaque rendu", () => {
+    const first = mediaPlayback({ kind: "video", mime: "video/mp4" });
+    const second = mediaPlayback({ kind: "video", mime: "video/mp4" });
+    expect(first).not.toBeNull();
+    expect(second).toBe(first);
+  });
 });

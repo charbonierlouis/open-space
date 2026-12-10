@@ -128,6 +128,17 @@ describe("previewView : formats avancés (#153)", () => {
     });
   });
 
+  it("pendant la compilation d'un composant : libellé dédié, barre sans valeur tant que le bundle n'arrive pas", () => {
+    expect(view({ status: "loading", compiling: true }, { kind: "code", path: "A.tsx" })).toEqual({
+      type: "loading",
+      label: "Compilation du composant…",
+      indeterminate: true,
+    });
+    expect(
+      view({ status: "loading", compiling: true, progress: 0.5 }, { kind: "code", path: "A.tsx" }),
+    ).toEqual({ type: "loading", label: "Compilation du composant…", progress: 0.5 });
+  });
+
   it("une présentation .pptx reste une fiche à télécharger", () => {
     expect(view(EMPTY_LOAD, { kind: "presentation", path: "a.pptx" })).toEqual({
       type: "content",

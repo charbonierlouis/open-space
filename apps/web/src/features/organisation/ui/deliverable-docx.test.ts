@@ -116,4 +116,18 @@ describe("convertDocx : mammoth puis assainissement (#153)", () => {
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain("trop volumineux");
   });
+
+  it("annuaire qui ment sur la taille décompressée : refusé avant mammoth", async () => {
+    const zip = makeZip([
+      {
+        name: "word/document.xml",
+        data: new Uint8Array(60 * 1024 * 1024).fill(0x20),
+        compress: true,
+        declaredSize: 1024,
+      },
+    ]);
+    const result = await convertDocx(zip);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toContain("trop volumineux");
+  });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MAX_NOTEBOOK_CELLS, parseNotebook, type Notebook } from "./deliverable-notebook";
+import {
+  MAX_NOTEBOOK_CELLS,
+  MAX_NOTEBOOK_HTML_FRAMES,
+  parseNotebook,
+  type Notebook,
+} from "./deliverable-notebook";
 
 const PNG = "iVBORw0KGgo=";
 
@@ -166,5 +171,37 @@ describe("parseNotebook : sorties (#153)", () => {
     const value = parse([code([{ output_type: "weird" }, null, 3, { output_type: "stream" }])]);
     const cell = value.cells[0];
     expect(cell?.kind === "code" && cell.outputs).toEqual([]);
+  });
+});
+
+describe("parseNotebook : plafond de cadres HTML (#153)", () => {
+  const htmlOutputs = (count: number, withText: boolean) =>
+    Array.from({ length: count }, (_, i) => ({
+      output_type: "display_data",
+      data: { "text/html": `<b>${i}</b>`, ...(withText && { "text/plain": `texte ${i}` }) },
+    }));
+  const outputs = (value: Notebook) =>
+    value.cells.flatMap((cell) => (cell.kind === "code" ? cell.outputs : []));
+
+  it("au-delà du plafond, une sortie HTML se replie sur son texte brut s'il existe", () => {
+    const all = outputs(parse([code(htmlOutputs(15, true)), code(htmlOutputs(15, true))]));
+    expect(all.filter((o) => o.kind === "html")).toHaveLength(MAX_NOTEBOOK_HTML_FRAMES);
+    expect(all.slice(MAX_NOTEBOOK_HTML_FRAMES)).toEqual(
+      Array.from({ length: 10 }, (_, i) => ({
+        kind: "text",
+        stream: "result",
+        text: `texte ${i + 5}`,
+      })),
+    );
+  });
+
+  it("sans texte brut, la sortie reste en HTML mais différée : « Afficher la sortie » à la demande", () => {
+    const all = outputs(parse([code(htmlOutputs(MAX_NOTEBOOK_HTML_FRAMES + 3, false))]));
+    const frames = all.filter((o) => o.kind === "html");
+    expect(frames).toHaveLength(MAX_NOTEBOOK_HTML_FRAMES + 3);
+    expect(frames.filter((o) => o.kind === "html" && o.deferred === true)).toHaveLength(3);
+    expect(
+      frames.slice(0, MAX_NOTEBOOK_HTML_FRAMES).every((o) => o.kind === "html" && !o.deferred),
+    ).toBe(true);
   });
 });

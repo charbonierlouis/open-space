@@ -129,3 +129,19 @@ describe("convertXlsx : bibliothèque chargée à la demande (#153)", () => {
     expect(!result.ok && result.error).toContain("trop volumineux");
   });
 });
+
+describe("convertXlsx : annuaire qui ment (#153)", () => {
+  it("un classeur qui annonce 1 Kio mais se décompresse en dizaines de Mio est refusé avant lecture", async () => {
+    const zip = makeZip([
+      {
+        name: "xl/worksheets/sheet1.xml",
+        data: new Uint8Array(60 * 1024 * 1024).fill(0x20),
+        compress: true,
+        declaredSize: 1024,
+      },
+    ]);
+    const result = await convertXlsx(zip);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toContain("trop volumineux");
+  });
+});

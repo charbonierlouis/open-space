@@ -159,6 +159,32 @@ describe("ReadDeliverable : composants React compilés (#153)", () => {
     expect(access.reads).toHaveLength(1);
   });
 
+  it("signale la compilation, puis transmet la progression de la lecture du bundle", async () => {
+    const access = new FakeAccess();
+    const events: string[] = [];
+    const onProgress = () => events.push("progress");
+    access.compiledResult = ok(text("(()=>{})();"));
+    await new ReadDeliverable(access).execute(component(), {
+      protocolVersion: 15,
+      onProgress,
+      onCompiling: () => events.push("compiling"),
+    });
+    expect(events).toEqual(["compiling"]);
+    expect(access.options[0]?.onProgress).toBe(onProgress);
+    expect(access.options[1]?.onProgress).toBe(onProgress);
+    expect(access.options[1]?.mode).toBe("compiled");
+  });
+
+  it("sans compilation (autre extension), onCompiling n'est jamais appelé", async () => {
+    const access = new FakeAccess();
+    const events: string[] = [];
+    await new ReadDeliverable(access).execute(deliverable(), {
+      protocolVersion: 15,
+      onCompiling: () => events.push("compiling"),
+    });
+    expect(events).toEqual([]);
+  });
+
   it("transmet la progression de la lecture au port", async () => {
     const access = new FakeAccess();
     const onProgress = () => undefined;
