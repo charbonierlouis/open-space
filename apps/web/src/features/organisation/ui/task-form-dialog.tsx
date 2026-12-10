@@ -8,6 +8,7 @@ import type { Office } from "../domain/office";
 import { AgentChoiceList } from "./agent-choice-list";
 import { CEO_OPTION } from "./ceo-view";
 import { ChoiceGroup } from "./choice-group";
+import { RoutineLinkButton } from "./routine-link-button";
 import {
   emptyRoutineForm,
   withScheduleKind,
@@ -66,6 +67,7 @@ export function TaskFormDialog({
   choicesFor,
   ceo = null,
   routines = null,
+  routineLink = null,
   pending,
   error,
   onSubmit,
@@ -80,6 +82,8 @@ export function TaskFormDialog({
   ceo?: { autoAssign: boolean; onAutoAssignChange: (enabled: boolean) => void } | null;
   /** Les routines sont disponibles : le choix « Quand ? » est proposé à la création (fuseau par défaut). */
   routines?: { timeZone: string } | null;
+  /** « Modifier la tâche » d'une tâche issue d'une routine : lien vers elle (#122). */
+  routineLink?: { routineId: string; label: string; onOpen: () => void } | null;
   pending: boolean;
   /** Refus de l'API (ou de la saisie) à afficher. */
   error: string | null;
@@ -241,6 +245,9 @@ export function TaskFormDialog({
         </div>
       ) : (
         <form onSubmit={toBacklog} noValidate className="flex flex-col gap-4">
+          {routineLink && (
+            <RoutineLinkButton label={routineLink.label} onOpen={routineLink.onOpen} />
+          )}
           <div>
             <label htmlFor={`${uid}-title`} className="mb-1 block text-sm font-bold">
               Titre
@@ -336,6 +343,7 @@ export function TaskFormDialog({
                     uid={`${uid}-schedule`}
                     values={schedule}
                     errors={scheduleErrors}
+                    legend="Répéter"
                     kinds={when === "date" ? ["once"] : REGULAR_KINDS}
                     now={now}
                     disabled={pending}

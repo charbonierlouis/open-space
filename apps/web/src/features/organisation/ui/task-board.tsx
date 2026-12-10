@@ -55,7 +55,7 @@ import { TaskColumn } from "./task-column";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { TaskFormDialog, type TaskFormSubmission } from "./task-form-dialog";
 import { defaultOfficeId, scheduledMessage, taskResultView } from "./task-form-view";
-import { routinesButton } from "./routine-list-view";
+import { routinesButton, taskRoutineLink } from "./routine-list-view";
 import { TaskMenu } from "./task-menu";
 import { menuItems, type MenuKey } from "./task-menu-view";
 import { TaskResultDialog } from "./task-result-dialog";
@@ -846,6 +846,13 @@ export function TaskBoard({
             officeId: overlayTask.officeId,
           }}
           choicesFor={choicesFor}
+          routineLink={(() => {
+            const link = taskRoutineLink(
+              overlayTask.routine,
+              overlayTask.routine ? routines.byId[overlayTask.routine.routineId] : undefined,
+            );
+            return link ? { ...link, onOpen: () => routines.open(link.routineId) } : null;
+          })()}
           pending={busy}
           error={dialogError}
           onSubmit={(submission) => void submitForm(submission)}
@@ -876,6 +883,11 @@ export function TaskBoard({
           pending={busy}
           error={dialogError}
           labels={reviewLabels(resultOf)}
+          routine={taskRoutineLink(
+            overlayTask.routine,
+            overlayTask.routine ? routines.byId[overlayTask.routine.routineId] : undefined,
+          )}
+          onOpenRoutine={(routineId) => routines.open(routineId)}
           history={
             resultOf ? (
               <section aria-labelledby={`${uid}-result-history`} className="flex flex-col gap-2">

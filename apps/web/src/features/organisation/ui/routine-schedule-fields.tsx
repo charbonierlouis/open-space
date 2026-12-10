@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { timeZoneOptions } from "./routine-format";
 import { ChoiceGroup, CheckGroup, FIELD_CLASS, FieldError } from "./choice-group";
 import {
   SCHEDULE_CHOICES,
@@ -28,6 +29,7 @@ export function RoutineScheduleFields({
   uid,
   values,
   errors,
+  legend = "Quand ?",
   kinds = SCHEDULE_CHOICES.map((choice) => choice.value),
   now,
   disabled = false,
@@ -36,12 +38,17 @@ export function RoutineScheduleFields({
   uid: string;
   values: RoutineFormValues;
   errors: RoutineFormErrors;
+  /** Titre du groupe de choix du planning. */
+  legend?: string;
   kinds?: readonly ScheduleChoice[];
   now: number;
   disabled?: boolean;
   onChange: (next: RoutineFormValues) => void;
 }) {
-  const zones = useMemo(() => knownTimeZones(), []);
+  const zones = useMemo(
+    () => timeZoneOptions(knownTimeZones(), values.timeZone, now),
+    [values.timeZone, now],
+  );
   const set = (patch: Partial<RoutineFormValues>) => onChange({ ...values, ...patch });
   const scheduleError = errors.schedule;
   const scheduleProps = {
@@ -55,7 +62,7 @@ export function RoutineScheduleFields({
     <div className="flex flex-col gap-3">
       {kinds.length > 1 && (
         <ChoiceGroup
-          legend="Planning"
+          legend={legend}
           name={`${uid}-schedule`}
           choices={SCHEDULE_CHOICES.filter((choice) => kinds.includes(choice.value))}
           value={scheduleKind}
@@ -160,23 +167,21 @@ export function RoutineScheduleFields({
         <label htmlFor={`${uid}-zone`} className="mb-1 block text-sm font-bold">
           Fuseau horaire
         </label>
-        <input
+        <select
           id={`${uid}-zone`}
-          list={`${uid}-zones`}
           value={values.timeZone}
           disabled={disabled}
-          spellCheck={false}
-          autoCapitalize="off"
           onChange={(event) => set({ timeZone: event.target.value })}
           className={FIELD_CLASS}
           aria-invalid={errors.timeZone ? true : undefined}
           aria-describedby={errors.timeZone ? `${uid}-zone-error` : undefined}
-        />
-        <datalist id={`${uid}-zones`}>
+        >
           {zones.map((zone) => (
-            <option key={zone} value={zone} />
+            <option key={zone.value} value={zone.value}>
+              {zone.label}
+            </option>
           ))}
-        </datalist>
+        </select>
         <FieldError id={`${uid}-zone-error`} message={errors.timeZone} />
       </div>
     </div>

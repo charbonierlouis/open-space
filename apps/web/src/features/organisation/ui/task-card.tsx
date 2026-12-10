@@ -75,6 +75,7 @@ export function TaskCard({
           <GripIcon />
         </span>
         <strong id={titleId} className="min-w-0 flex-1 text-sm leading-snug break-words">
+          {card.routine && <span aria-hidden="true">↻ </span>}
           {card.title}
         </strong>
         {hasMenu && (
@@ -101,7 +102,6 @@ export function TaskCard({
           onClick={() => card.routine && onOpenRoutine(card.routine.routineId)}
           className={`-mt-1 min-h-11 self-start rounded-lg px-1 text-left text-xs font-bold text-[#4338CA] underline enabled:hover:bg-[#EEF2FF] disabled:opacity-50 ${FOCUS_RING}`}
         >
-          <span aria-hidden="true">↻ </span>
           {card.routine.label}
         </button>
       )}

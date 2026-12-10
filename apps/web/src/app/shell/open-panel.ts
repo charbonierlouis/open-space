@@ -95,7 +95,7 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   },
   routines: {
     title: "Routines",
-    subtitle: "Des tâches programmées ou répétées, lancées par vos agents sur votre ordinateur.",
+    subtitle: "Des tâches qui se lancent toutes seules, une fois ou régulièrement.",
     wide: true,
   },
   tools: {

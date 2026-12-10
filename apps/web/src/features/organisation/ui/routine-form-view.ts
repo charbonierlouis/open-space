@@ -17,6 +17,7 @@ import {
   isCostly,
   summarizeSchedule,
 } from "../domain/routine-summary";
+import { endOfLocalDay } from "../domain/routine-day";
 import {
   addDays,
   isValidTimeZone,
@@ -287,13 +288,13 @@ function parseSchedule(values: RoutineFormValues): Result<RoutineSchedule, strin
   }
 }
 
-/** Dernière échéance possible : le soir (23:59) du jour choisi, heure murale du fuseau. */
+/** Dernière échéance possible : la fin du jour choisi, dans le fuseau (règle du domaine). */
 function parseEnd(values: RoutineFormValues): Result<number | null, string> {
   if (values.endDate.trim() === "") return ok(null);
   const date = parseDate(values.endDate);
   if (date === null) return err("Choisissez une date de fin valide, ou laissez le champ vide.");
   if (!isValidTimeZone(values.timeZone)) return ok(null);
-  return ok(resolveLocal(date, 23 * 60 + 59, values.timeZone));
+  return ok(endOfLocalDay(date, values.timeZone));
 }
 
 const PLACEHOLDER_SCHEDULE: RoutineSchedule = { kind: "daily", time: { hour: 0, minute: 0 } };
@@ -490,4 +491,102 @@ export function routinePreview(
     })),
     cost: costOf(runsPerWeek, routine.schedule),
   };
+}
+
+// --- « Confier à » -----------------------------------------------------------------------------------
+
+export const ASSIGNEE_HINT = "Vous pouvez aussi confier la routine au CEO ou lancer un workflow.";
+
+type AgentRef = RoutineFormContext["agents"][number];
+
+/**
+ * Les choix de « Confier à » : les agents du bureau choisi, puis le CEO (s'il existe), puis les
+ * workflows. La valeur est `agent:<id>`, `ceo` ou `workflow:<id>`.
+ */
+export function assigneeOptions(
+  values: RoutineFormValues,
+  agents: readonly AgentRef[],
+  workflows: readonly { id: string; name: string }[],
+  hasCeo: boolean,
+): { value: string; label: string }[] {
+  return [
+    ...agents
+      .filter((agent) => agent.officeId === values.officeId)
+      .map((agent) => ({ value: `agent:${agent.id}`, label: agent.name })),
+    ...(hasCeo ? [{ value: "ceo", label: "Le CEO" }] : []),
+    ...workflows.map((workflow) => ({
+      value: `workflow:${workflow.id}`,
+      label: `Workflow : ${workflow.name}`,
+    })),
+  ];
+}
+
+/** La valeur du choix « Confier à » ; vide : rien n'est choisi. */
+export function assigneeValue(values: RoutineFormValues): string {
+  switch (values.assignee) {
+    case "agent":
+      return values.agentId === "" ? "" : `agent:${values.agentId}`;
+    case "ceo":
+      return "ceo";
+    case "workflow":
+      return values.workflowId === "" ? "" : `workflow:${values.workflowId}`;
+  }
+}
+
+export function withAssignee(values: RoutineFormValues, value: string): RoutineFormValues {
+  if (value === "ceo") return { ...values, assignee: "ceo", agentId: "", workflowId: "" };
+  if (value.startsWith("workflow:")) {
+    return { ...values, assignee: "workflow", agentId: "", workflowId: value.slice(9) };
+  }
+  return { ...values, assignee: "agent", agentId: value.slice(6), workflowId: "" };
+}
+
+/** Change le bureau ; l'agent déjà choisi qui n'y travaille pas est retiré. */
+export function withOffice(
+  values: RoutineFormValues,
+  officeId: Id,
+  agents: readonly AgentRef[],
+): RoutineFormValues {
+  const stays =
+    values.assignee !== "agent" ||
+    agents.some((agent) => agent.id === values.agentId && agent.officeId === officeId);
+  return { ...values, officeId, agentId: stays ? values.agentId : "" };
+}
+
+// --- Fin, politique, annonce -------------------------------------------------------------------------
+
+export const END_CHOICES = [
+  { value: "never", label: "Sans fin" },
+  { value: "date", label: "Jusqu'à une date" },
+] as const;
+export type EndChoice = (typeof END_CHOICES)[number]["value"];
+
+/** « Sans fin » efface la date de fin ; « Jusqu'à une date » en propose une (31 jours plus tard). */
+export function withEndChoice(
+  values: RoutineFormValues,
+  choice: EndChoice,
+  now: number,
+): RoutineFormValues {
+  if (choice === "never") return { ...values, endDate: "" };
+  if (values.endDate !== "" || !isValidTimeZone(values.timeZone)) return values;
+  return { ...values, endDate: dateInput(addDays(localDateOf(now, values.timeZone), 31)) };
+}
+
+/** « Si la précédente n'est pas finie » : l'unique option de la version 1, affichée sans réglage. */
+export const PREVIOUS_RUN_POLICY = {
+  legend: "Si la précédente n'est pas finie",
+  label: "Ne pas en lancer une nouvelle",
+  badge: "Recommandé",
+} as const;
+
+/** Ce que le lecteur d'écran annonce de l'aperçu : le résumé et la prochaine exécution, pas la liste. */
+export function previewAnnouncement(preview: RoutinePreview): string {
+  if (preview.status === "incomplete") return preview.message;
+  const when = preview.approximateTime
+    ? `${preview.summary}, ${preview.approximateTime}`
+    : preview.summary;
+  const next = preview.runs[0];
+  return next
+    ? `${when}. Prochaine exécution : ${next.label}.`
+    : `${when}. Aucune exécution à venir.`;
 }

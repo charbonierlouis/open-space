@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import type { RoutineListing } from "../application/routine-api";
@@ -10,6 +10,7 @@ import { RoutineHistoryDialog } from "./routine-history-dialog";
 import {
   COMPUTER_NOTICE,
   EMPTY_ROUTINES,
+  ROUTINES_BACK_LABEL,
   routineCards,
   type ResultTone,
   type RoutineCardView,
@@ -62,7 +63,6 @@ export function RoutinesWindow({
     retry,
   } = useRoutines();
   const { offices, focusedOfficeId } = useOrganisation();
-  const uid = useId();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -115,15 +115,6 @@ export function RoutinesWindow({
     else setInfo(active ? `« ${card.title} » est reprise.` : `« ${card.title} » est en pause.`);
   };
 
-  const run = async (routine: RoutineListing) => {
-    setBusy(true);
-    setNotice(null);
-    const ran = await runNow(routine.id);
-    setBusy(false);
-    if (!ran.ok) return setNotice(ran.error);
-    setInfo(`« ${routine.title} » est lancée une fois : retrouvez la tâche dans le tableau.`);
-  };
-
   const confirmDelete = async (routine: RoutineListing) => {
     setBusy(true);
     const removed = await remove(routine.id);
@@ -133,22 +124,80 @@ export function RoutinesWindow({
     setInfo(`« ${routine.title} » est supprimée. Ses tâches restent dans le tableau.`);
   };
 
+  const lastChip = (card: RoutineCardView) =>
+    card.lastShort ? (
+      <span
+        className={`inline-block rounded-lg px-2 py-0.5 text-xs font-bold ${TONES[card.lastShort.tone]}`}
+      >
+        {card.lastShort.text}
+      </span>
+    ) : (
+      <span>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Aucun résultat</span>
+      </span>
+    );
+
+  const avatar = (card: RoutineCardView) => (
+    <span className="flex items-center gap-2">
+      <span
+        aria-hidden="true"
+        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#E0E7FF] text-xs font-bold text-[#3730A3]"
+      >
+        {card.assigneeChip.initial}
+      </span>
+      <span className="min-w-0 break-words">{card.assigneeChip.name}</span>
+    </span>
+  );
+
+  const rowActions = (card: RoutineCardView) => (
+    <div className="flex flex-wrap gap-2">
+      <button
+        type="button"
+        disabled={busy}
+        aria-label={card.labels.edit}
+        onClick={(event) => open({ kind: "editor", editing: find(card.id) }, event.currentTarget)}
+        className={outlined}
+      >
+        Modifier
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        aria-label={card.labels.history}
+        onClick={(event) => {
+          const routine = find(card.id);
+          if (routine) open({ kind: "history", routine }, event.currentTarget);
+        }}
+        className={outlined}
+      >
+        Historique
+      </button>
+    </div>
+  );
+
+  const activeSwitch = (card: RoutineCardView) => (
+    <ToolSwitch
+      checked={card.active}
+      label={card.labels.switch}
+      disabled={busy}
+      onChange={(next) => void toggle(card, next)}
+    />
+  );
+
+  /** Petit écran : une carte par routine. */
   const renderCard = (card: RoutineCardView) => (
     <li
       key={card.id}
-      className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3"
+      className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-3"
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-extrabold break-words">
             <span aria-hidden="true">↻ </span>
             {card.title}
-            {!card.active && (
-              <span className="ml-2 rounded-full bg-zinc-200 px-2 py-0.5 align-middle text-xs font-bold text-[#34333D]">
-                En pause
-              </span>
-            )}
           </h3>
+          <p className="text-xs text-[#5B5A66]">{card.officeLine}</p>
           <p className="mt-1 text-sm font-semibold">
             {card.summary}
             {card.approximateTime && (
@@ -158,27 +207,12 @@ export function RoutinesWindow({
         </div>
         <div className="-mt-1 flex shrink-0 items-center gap-1 text-sm font-bold">
           <span aria-hidden="true">Active</span>
-          <ToolSwitch
-            checked={card.active}
-            label={card.labels.switch}
-            disabled={busy}
-            onChange={(next) => void toggle(card, next)}
-          />
+          {activeSwitch(card)}
         </div>
       </div>
-
-      <p className="text-sm text-[#34333D]">
-        {card.assignee}
-        {card.officeName && <span> · {card.officeName}</span>}
-      </p>
+      <p className="text-sm text-[#34333D]">{card.assignee}</p>
       <p className="text-sm">{card.nextRun}</p>
-      <p
-        className={`rounded-[10px] text-xs ${
-          card.lastResult ? `px-2 py-1.5 ${TONES[card.lastResult.tone]}` : "text-[#4B4A55]"
-        }`}
-      >
-        {card.lastResultText}
-      </p>
+      <p className="text-sm">{lastChip(card)}</p>
       <p className="text-xs text-[#4B4A55]">{card.cost.text}</p>
       {card.cost.alert && (
         <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-medium text-[#78350F]">
@@ -190,67 +224,46 @@ export function RoutinesWindow({
           <li key={detail}>{detail}</li>
         ))}
       </ul>
-
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={card.labels.edit}
-          onClick={(event) => open({ kind: "editor", editing: find(card.id) }, event.currentTarget)}
-          className={`min-h-11 rounded-xl bg-[#4F46E5] px-3 text-sm font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
-        >
-          Modifier
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={card.labels.history}
-          onClick={(event) => {
-            const routine = find(card.id);
-            if (routine) open({ kind: "history", routine }, event.currentTarget);
-          }}
-          className={outlined}
-        >
-          Historique
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={`Lancer une fois pour essayer « ${card.title} »`}
-          onClick={() => {
-            const routine = find(card.id);
-            if (routine) void run(routine);
-          }}
-          className={outlined}
-        >
-          Lancer une fois pour essayer
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={`Supprimer « ${card.title} »`}
-          onClick={(event) => {
-            const routine = find(card.id);
-            if (routine) open({ kind: "delete", routine }, event.currentTarget);
-          }}
-          className={`${outlined} text-[#991B1B]`}
-        >
-          Supprimer
-        </button>
-      </div>
+      {rowActions(card)}
     </li>
+  );
+
+  /** Grand écran : le tableau de la maquette. */
+  const renderRow = (card: RoutineCardView) => (
+    <tr key={card.id} className="border-t border-[#E6E3DC] align-top">
+      <td className="px-3 py-3">{activeSwitch(card)}</td>
+      <th scope="row" className="px-3 py-3 text-left font-normal">
+        <span className="block font-extrabold break-words">
+          <span aria-hidden="true">↻ </span>
+          {card.title}
+          {!card.active && <span className="sr-only"> (en pause)</span>}
+        </span>
+        <span className="block text-xs text-[#5B5A66]">{card.officeLine}</span>
+        {card.cost.alert && (
+          <span className="mt-1 block rounded-lg bg-[#FEF3C7] px-2 py-1 text-xs font-medium text-[#78350F]">
+            {card.cost.alert}
+          </span>
+        )}
+      </th>
+      <td className="px-3 py-3 text-sm">
+        <span className="block font-semibold">{card.summary}</span>
+        {card.approximateTime && (
+          <span className="block text-xs text-[#4B4A55]">{card.approximateTime}</span>
+        )}
+      </td>
+      <td className="px-3 py-3 text-sm">{avatar(card)}</td>
+      <td className="px-3 py-3 text-sm whitespace-nowrap">{card.nextShort}</td>
+      <td className="px-3 py-3 text-sm">{lastChip(card)}</td>
+      <td className="px-3 py-3">{rowActions(card)}</td>
+    </tr>
   );
 
   return (
     <section aria-label="Routines" className="flex flex-col gap-4 text-left">
-      <p id={`${uid}-notice`} className="rounded-xl bg-[#EEF2FF] px-3 py-2 text-sm text-[#312E81]">
-        {COMPUTER_NOTICE}
-      </p>
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         {onOpenTasks ? (
           <button type="button" onClick={onOpenTasks} className={outlined}>
-            ← Retour aux tâches
+            {ROUTINES_BACK_LABEL}
           </button>
         ) : (
           <span />
@@ -295,10 +308,48 @@ export function RoutinesWindow({
         (cards.length === 0 ? (
           <p className="text-sm text-[#5B5A66]">{EMPTY_ROUTINES}</p>
         ) : (
-          <ul aria-label="Mes routines" className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {cards.map(renderCard)}
-          </ul>
+          <>
+            <ul aria-label="Mes routines" className="flex flex-col gap-3 md:hidden">
+              {cards.map(renderCard)}
+            </ul>
+            <div className="hidden overflow-x-auto rounded-2xl border border-[#D4D4DE] bg-white md:block">
+              <table className="w-full border-collapse text-left">
+                <caption className="sr-only">Mes routines</caption>
+                <thead>
+                  <tr className="text-xs text-[#4B4A55]">
+                    <th scope="col" className="px-3 py-2 font-bold">
+                      Active
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-bold">
+                      Routine
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-bold">
+                      Quand
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-bold">
+                      Confiée à
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-bold">
+                      Prochaine
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-bold">
+                      Dernier résultat
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-bold">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>{cards.map(renderRow)}</tbody>
+              </table>
+            </div>
+          </>
         ))}
+
+      <p role="note" className="rounded-xl bg-[#EEF2FF] px-3 py-2 text-sm text-[#312E81]">
+        <span aria-hidden="true">💻 </span>
+        {COMPUTER_NOTICE}
+      </p>
 
       {shown?.kind === "editor" && (
         <RoutineEditorDialog
@@ -310,6 +361,7 @@ export function RoutinesWindow({
           defaultOfficeId={defaultOfficeId}
           contextFor={contextFor}
           onSave={save}
+          onDelete={(routine) => open({ kind: "delete", routine }, opener.current)}
           onRunNow={async (routine) => {
             const ran = await runNow(routine.id);
             return ran.ok

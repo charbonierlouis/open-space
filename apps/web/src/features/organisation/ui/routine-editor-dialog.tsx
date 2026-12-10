@@ -9,10 +9,18 @@ import type { Result } from "../domain/result";
 import { MAX_TASK_DESCRIPTION_LENGTH, MAX_TASK_TITLE_LENGTH } from "../domain/task";
 import { ChoiceGroup, FIELD_CLASS, FieldError } from "./choice-group";
 import {
-  ASSIGNEE_CHOICES,
+  ASSIGNEE_HINT,
+  END_CHOICES,
   MISSED_POLICY_CHOICES,
+  PREVIOUS_RUN_POLICY,
+  assigneeOptions,
+  assigneeValue,
   emptyRoutineForm,
   formFromRoutine,
+  withAssignee,
+  withEndChoice,
+  withOffice,
+  type EndChoice,
   type RoutineFormContext,
   type RoutineFormValues,
 } from "./routine-form-view";
@@ -39,6 +47,7 @@ export function RoutineEditorDialog({
   contextFor,
   onSave,
   onRunNow,
+  onDelete,
   onClose,
 }: {
   editing: RoutineListing | null;
@@ -54,6 +63,8 @@ export function RoutineEditorDialog({
   ) => Promise<Result<RoutineListing | null, RoutineSaveError>>;
   /** « Lancer une fois pour essayer » (routine existante) ; renvoie le message à annoncer. */
   onRunNow: (routine: RoutineListing) => Promise<Result<string, string>>;
+  /** « Supprimer la routine » (routine existante) : la confirmation s'ouvre à la place de l'éditeur. */
+  onDelete: (routine: RoutineListing) => void;
   onClose: () => void;
 }) {
   const uid = useId();
@@ -75,11 +86,21 @@ export function RoutineEditorDialog({
   const set = (patch: Partial<RoutineFormValues>) =>
     setValues((current) => ({ ...current, ...patch }));
 
-  const submit = async (event?: FormEvent) => {
+  const submit = async (event?: FormEvent, thenRun = false) => {
     event?.preventDefault();
     setPending(true);
     setInfo(null);
     const saved = await onSave(values, editing);
+    if (saved.ok && thenRun && saved.value) {
+      // Créée, puis lancée une fois : la routine existe et suivra son planning.
+      const ran = await onRunNow(saved.value);
+      setPending(false);
+      if (!ran.ok) {
+        setSummary(`La routine est créée, mais l'essai n'a pas pu être lancé. ${ran.error}`);
+        return;
+      }
+      return onClose();
+    }
     setPending(false);
     if (saved.ok) return onClose();
     setErrors(saved.error.fields);
@@ -99,6 +120,14 @@ export function RoutineEditorDialog({
     if (ran.ok) setInfo(ran.value);
     else setSummary(ran.error);
   };
+
+  const endChoice: EndChoice = values.endDate === "" ? "never" : "date";
+  const assigneeChoices = assigneeOptions(values, agents, workflows, context.ceoOfficeId !== null);
+  const officeChoices = useMemo(() => {
+    const standard = offices.filter((office) => office.kind !== "ceo");
+    const current = offices.find((office) => office.id === values.officeId);
+    return current && !standard.includes(current) ? [...standard, current] : standard;
+  }, [offices, values.officeId]);
 
   const errorId = (field: string) => `${uid}-${field}-error`;
   const describe = (field: keyof typeof errors) => (errors[field] ? errorId(field) : undefined);
@@ -148,121 +177,52 @@ export function RoutineEditorDialog({
           <FieldError id={errorId("description")} message={errors.description} />
         </div>
 
-        <div className="flex flex-col gap-3">
-          <ChoiceGroup
-            legend="À qui la confier ?"
-            name={`${uid}-assignee`}
-            choices={ASSIGNEE_CHOICES}
-            value={values.assignee}
+        <div>
+          <label htmlFor={`${uid}-office`} className="mb-1 block text-sm font-bold">
+            Bureau
+          </label>
+          <select
+            id={`${uid}-office`}
+            value={values.officeId}
             disabled={pending}
-            describedBy={describe("assignee")}
-            onChange={(assignee) => set({ assignee })}
-          />
-          {values.assignee === "agent" && (
-            <div>
-              <label htmlFor={`${uid}-agent`} className="mb-1 block text-sm font-bold">
-                Agent
-              </label>
-              <select
-                id={`${uid}-agent`}
-                value={values.agentId}
-                disabled={pending}
-                aria-invalid={errors.assignee ? true : undefined}
-                aria-describedby={describe("assignee")}
-                onChange={(event) => set({ agentId: event.target.value })}
-                className={FIELD_CLASS}
-              >
-                <option value="">Choisir un agent…</option>
-                {agents.map((agent) => (
-                  <option key={agent.id} value={agent.id}>
-                    {agent.name} · {offices.find((o) => o.id === agent.officeId)?.name ?? ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {values.assignee === "ceo" && (
-            <p className="text-sm text-[#4B4A55]">
-              Le CEO reçoit chaque exécution et choisit l&apos;agent qui s&apos;en charge.
-            </p>
-          )}
-          {values.assignee === "workflow" && (
-            <>
-              <div>
-                <label htmlFor={`${uid}-workflow`} className="mb-1 block text-sm font-bold">
-                  Workflow
-                </label>
-                <select
-                  id={`${uid}-workflow`}
-                  value={values.workflowId}
-                  disabled={pending}
-                  aria-invalid={errors.assignee ? true : undefined}
-                  aria-describedby={describe("assignee")}
-                  onChange={(event) => set({ workflowId: event.target.value })}
-                  className={FIELD_CLASS}
-                >
-                  <option value="">Choisir un workflow…</option>
-                  {workflows.map((workflow) => (
-                    <option key={workflow.id} value={workflow.id}>
-                      {workflow.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor={`${uid}-office`} className="mb-1 block text-sm font-bold">
-                  Bureau des tâches
-                </label>
-                <select
-                  id={`${uid}-office`}
-                  value={values.officeId}
-                  disabled={pending}
-                  aria-invalid={errors.officeId ? true : undefined}
-                  aria-describedby={describe("officeId")}
-                  onChange={(event) => set({ officeId: event.target.value })}
-                  className={FIELD_CLASS}
-                >
-                  {offices
-                    .filter((office) => office.kind !== "ceo")
-                    .map((office) => (
-                      <option key={office.id} value={office.id}>
-                        {office.name}
-                      </option>
-                    ))}
-                </select>
-                <FieldError id={errorId("officeId")} message={errors.officeId} />
-              </div>
-            </>
-          )}
-          <FieldError id={errorId("assignee")} message={errors.assignee} />
+            aria-invalid={errors.officeId ? true : undefined}
+            aria-describedby={describe("officeId")}
+            onChange={(event) => setValues(withOffice(values, event.target.value, agents))}
+            className={FIELD_CLASS}
+          >
+            {officeChoices.map((office) => (
+              <option key={office.id} value={office.id}>
+                {office.name}
+              </option>
+            ))}
+          </select>
+          <FieldError id={errorId("officeId")} message={errors.officeId} />
         </div>
 
-        <RoutineScheduleFields
-          uid={uid}
-          values={values}
-          errors={errors}
-          now={now}
-          disabled={pending}
-          onChange={setValues}
-        />
-
-        <RoutinePreviewPanel preview={preview} headingId={`${uid}-preview`} />
-
         <div>
-          <label htmlFor={`${uid}-end`} className="mb-1 block text-sm font-bold">
-            Date de fin <span className="font-normal text-[#4B4A55]">(facultative)</span>
+          <label htmlFor={`${uid}-assignee`} className="mb-1 block text-sm font-bold">
+            Confier à
           </label>
-          <input
-            id={`${uid}-end`}
-            type="date"
-            value={values.endDate}
+          <select
+            id={`${uid}-assignee`}
+            value={assigneeValue(values)}
             disabled={pending}
-            aria-invalid={errors.endsAt ? true : undefined}
-            aria-describedby={describe("endsAt")}
-            onChange={(event) => set({ endDate: event.target.value })}
-            className={`${FIELD_CLASS} sm:max-w-56`}
-          />
-          <FieldError id={errorId("endsAt")} message={errors.endsAt} />
+            aria-invalid={errors.assignee ? true : undefined}
+            aria-describedby={`${uid}-assignee-hint${errors.assignee ? ` ${errorId("assignee")}` : ""}`}
+            onChange={(event) => setValues(withAssignee(values, event.target.value))}
+            className={FIELD_CLASS}
+          >
+            <option value="">Choisir…</option>
+            {assigneeChoices.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+          <p id={`${uid}-assignee-hint`} className="mt-1 text-xs text-[#4B4A55]">
+            {ASSIGNEE_HINT}
+          </p>
+          <FieldError id={errorId("assignee")} message={errors.assignee} />
         </div>
 
         <div className="flex flex-col gap-1">
@@ -279,6 +239,63 @@ export function RoutineEditorDialog({
             {MISSED_POLICY_CHOICES.find((choice) => choice.value === values.missedPolicy)?.detail}
           </p>
         </div>
+
+        <div>
+          <p className="mb-1 text-sm font-bold">{PREVIOUS_RUN_POLICY.legend}</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            {PREVIOUS_RUN_POLICY.label}
+            <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-xs font-bold text-[#065F46]">
+              {PREVIOUS_RUN_POLICY.badge}
+            </span>
+          </p>
+        </div>
+
+        <RoutineScheduleFields
+          uid={uid}
+          values={values}
+          errors={errors}
+          now={now}
+          disabled={pending}
+          onChange={setValues}
+        />
+
+        <div>
+          <label htmlFor={`${uid}-end-choice`} className="mb-1 block text-sm font-bold">
+            Jusqu&apos;à
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <select
+              id={`${uid}-end-choice`}
+              value={endChoice}
+              disabled={pending}
+              onChange={(event) =>
+                setValues(withEndChoice(values, event.target.value as EndChoice, now))
+              }
+              className={`${FIELD_CLASS} sm:max-w-48`}
+            >
+              {END_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+            {endChoice === "date" && (
+              <input
+                type="date"
+                aria-label="Date de fin"
+                value={values.endDate}
+                disabled={pending}
+                aria-invalid={errors.endsAt ? true : undefined}
+                aria-describedby={describe("endsAt")}
+                onChange={(event) => set({ endDate: event.target.value })}
+                className={`${FIELD_CLASS} sm:max-w-56`}
+              />
+            )}
+          </div>
+          <FieldError id={errorId("endsAt")} message={errors.endsAt} />
+        </div>
+
+        <RoutinePreviewPanel preview={preview} headingId={`${uid}-preview`} />
 
         {errors.form && (
           <p role="alert" className="text-sm font-medium text-red-800">
@@ -298,23 +315,38 @@ export function RoutineEditorDialog({
         </p>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {editing && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => onDelete(editing)}
+              className={`${outlined} mr-auto text-[#991B1B]`}
+            >
+              Supprimer la routine
+            </button>
+          )}
+          <button type="button" disabled={pending} onClick={onClose} className={outlined}>
+            Annuler
+          </button>
           {editing ? (
             <button
               type="button"
               disabled={pending}
               onClick={() => void runNow()}
-              className={`${outlined} mr-auto`}
+              className={outlined}
             >
               Lancer une fois pour essayer
             </button>
           ) : (
-            <p className="mr-auto text-xs text-[#4B4A55]">
-              « Lancer une fois pour essayer » est proposé une fois la routine créée.
-            </p>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void submit(undefined, true)}
+              className={outlined}
+            >
+              Créer et lancer une fois
+            </button>
           )}
-          <button type="button" disabled={pending} onClick={onClose} className={outlined}>
-            Annuler
-          </button>
           <button
             type="submit"
             disabled={pending}

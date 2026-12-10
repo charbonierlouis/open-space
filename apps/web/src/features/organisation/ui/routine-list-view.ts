@@ -2,16 +2,22 @@ import type { Id } from "@open-space/shared/domain";
 import type { RoutineListing } from "../application/routine-api";
 import type { RoutineLastResultKind } from "../domain/routine";
 import type { TaskRoutineLink } from "../domain/task";
-import { dayLabel, displaySummary, runLabel } from "./routine-format";
+import { dayLabel, displaySummary, runLabel, shortRunLabel } from "./routine-format";
 import { costOf } from "./routine-form-view";
 
 // Modèle de vue de la liste des routines (#122) : tout ce que la carte d'une routine affiche, en
 // français, calculé à partir de ce que l'API renvoie (le résumé, les échéances et le coût viennent du domaine).
 
-/** Dit que les routines s'exécutent sur l'ordinateur, et la granularité de la minute. */
+/** L'avis de la maquette : où s'exécutent les routines, et ce qui arrive si l'ordinateur était éteint. */
 export const COMPUTER_NOTICE =
-  "Les routines s'exécutent sur votre ordinateur : il doit être allumé, avec Open Space ouvert ou l'application de bureau en arrière-plan. " +
+  "Les routines s'exécutent sur votre ordinateur : il doit être allumé, avec Open Space ouvert ou l'application de bureau en arrière-plan (elle peut démarrer avec l'ordinateur). " +
+  "Si une routine est manquée, elle suit son réglage « Si l'ordinateur était éteint ».";
+
+/** Granularité de la minute : l'heure affichée est approximative. */
+export const GRANULARITY_NOTE =
   "Une exécution peut démarrer quelques instants après l'heure prévue (« vers 8:00 »).";
+
+export const ROUTINES_BACK_LABEL = "← Tableau des tâches";
 
 export const EMPTY_ROUTINES =
   "Vous n'avez pas encore de routine. Créez-en une pour qu'une tâche se lance seule, à une date ou régulièrement.";
@@ -47,34 +53,47 @@ export interface RoutineCardView {
   readonly nextRun: string;
   readonly lastResult: { readonly tone: ResultTone } | null;
   readonly lastResultText: string;
+  /** Sous-titre du tableau : « Studio Web », ou « Studio Web · workflow Dév → Relecture ». */
+  readonly officeLine: string;
+  /** Avatar du destinataire : initiale (★ pour le CEO, ⛓ pour un workflow) et nom. */
+  readonly assigneeChip: { readonly initial: string; readonly name: string };
+  /** « Lun. 30 nov., 8:00 », « En pause », « Terminée ». */
+  readonly nextShort: string;
+  /** Pastille courte : « À valider », « ✓ Validé », « Ignorée · ordinateur éteint » ; `null` : « — ». */
+  readonly lastShort: { readonly text: string; readonly tone: ResultTone } | null;
   readonly cost: { readonly text: string; readonly alert: string | null };
   /** Fuseau, fin et politique en cas d'ordinateur éteint. */
   readonly details: readonly string[];
   readonly labels: { readonly switch: string; readonly edit: string; readonly history: string };
 }
 
-const RESULTS: Record<RoutineLastResultKind, { text: string; tone: ResultTone; skipped: boolean }> =
-  {
-    validated: { text: "validée", tone: "good", skipped: false },
-    to_validate: { text: "à valider", tone: "waiting", skipped: false },
-    running: { text: "en cours", tone: "waiting", skipped: false },
-    failed: { text: "en échec", tone: "bad", skipped: false },
-    skipped_computer_off: {
-      text: "Ignorée car l'ordinateur était éteint",
-      tone: "warning",
-      skipped: true,
-    },
-    skipped_previous_running: {
-      text: "Ignorée car l'exécution précédente n'était pas finie",
-      tone: "warning",
-      skipped: true,
-    },
-    skipped_assignee_unavailable: {
-      text: "Ignorée car le destinataire n'est plus disponible",
-      tone: "warning",
-      skipped: true,
-    },
-  };
+const RESULTS: Record<
+  RoutineLastResultKind,
+  { text: string; short: string; tone: ResultTone; skipped: boolean }
+> = {
+  validated: { text: "validée", short: "✓ Validé", tone: "good", skipped: false },
+  to_validate: { text: "à valider", short: "À valider", tone: "waiting", skipped: false },
+  running: { text: "en cours", short: "En cours", tone: "waiting", skipped: false },
+  failed: { text: "en échec", short: "En échec", tone: "bad", skipped: false },
+  skipped_computer_off: {
+    text: "Ignorée car l'ordinateur était éteint",
+    short: "Ignorée · ordinateur éteint",
+    tone: "warning",
+    skipped: true,
+  },
+  skipped_previous_running: {
+    text: "Ignorée car l'exécution précédente n'était pas finie",
+    short: "Ignorée · exécution en cours",
+    tone: "warning",
+    skipped: true,
+  },
+  skipped_assignee_unavailable: {
+    text: "Ignorée car le destinataire n'est plus disponible",
+    short: "Ignorée · destinataire absent",
+    tone: "warning",
+    skipped: true,
+  },
+};
 
 function assigneeLabel(routine: RoutineListing, names: RoutineNames): string {
   const { assignee } = routine;
@@ -88,6 +107,32 @@ function assigneeLabel(routine: RoutineListing, names: RoutineNames): string {
     case "workflow": {
       const name = names.workflows[assignee.workflowId];
       return name ? `Confiée au workflow « ${name} »` : "Confiée à un workflow introuvable";
+    }
+  }
+}
+
+function officeLine(routine: RoutineListing, names: RoutineNames): string {
+  const office = names.offices[routine.officeId] ?? "";
+  const { assignee } = routine;
+  if (assignee.kind !== "workflow") return office;
+  const workflow = names.workflows[assignee.workflowId];
+  const named = workflow ? `workflow ${workflow}` : "workflow";
+  return office ? `${office} · ${named}` : named;
+}
+
+function assigneeChip(
+  routine: RoutineListing,
+  names: RoutineNames,
+): { initial: string; name: string } {
+  const { assignee } = routine;
+  switch (assignee.kind) {
+    case "ceo":
+      return { initial: "★", name: "Le CEO décide" };
+    case "workflow":
+      return { initial: "⛓", name: names.workflows[assignee.workflowId] ?? "Workflow introuvable" };
+    case "agent": {
+      const name = names.agents[assignee.agentId] ?? "Agent absent";
+      return { initial: name.charAt(0).toUpperCase(), name };
     }
   }
 }
@@ -147,6 +192,15 @@ export function routineCards(
           : "Aucune exécution pour l'instant.",
         cost: costOf(routine.runsPerWeek, routine.schedule),
         details: detailsOf(routine, now),
+        officeLine: officeLine(routine, names),
+        assigneeChip: assigneeChip(routine, names),
+        nextShort:
+          routine.status === "paused"
+            ? "En pause"
+            : routine.nextRuns[0] === undefined
+              ? "Terminée"
+              : shortRunLabel(routine.nextRuns[0], routine.timeZone),
+        lastShort: known ? { text: known.short, tone: known.tone } : null,
         labels: {
           switch: `Routine « ${routine.title} » active`,
           edit: `Modifier « ${routine.title} »`,
@@ -173,6 +227,14 @@ export function routineCardLabel(
   if (!listing) return "Routine";
   if (listing.schedule.kind === "cron") return "Routine · réglage avancé";
   return `Routine · ${lowerFirst(listing.summary)}`;
+}
+
+/** Le lien d'une tâche vers sa routine, pour le détail de la tâche : identifiant et étiquette. */
+export function taskRoutineLink(
+  link: TaskRoutineLink | null,
+  listing: RoutineLabelSource | undefined,
+): { routineId: Id; label: string } | null {
+  return link ? { routineId: link.routineId, label: routineCardLabel(link, listing) } : null;
 }
 
 export const upsertRoutine = (
