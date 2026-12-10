@@ -57,6 +57,7 @@ beforeEach(() => {
     "claude-desktop-config.trapped.json",
   );
   put(path.join(root, "ws", "projet", ".mcp.json"), "mcp-json.trapped.json");
+  put(path.join(home, ".claude/plugins/installed_plugins.json"), "installed-plugins.v2.json");
 });
 afterEach(async () => {
   for (const ws of sockets.splice(0)) ws.terminate();
@@ -200,7 +201,7 @@ describe("tools.discover via WebSocket (#148)", () => {
     expect(discovered.sources.map((source) => [source.source, source.state])).toEqual([
       ["claude_code_user", "invalid"],
       ["claude_code_project", "invalid"],
-      ["claude_code_plugins", "absent"],
+      ["claude_code_plugins", "ok"],
       ["claude_desktop", "ok"],
     ]);
     expect(discovered.entries.length).toBeGreaterThan(0);

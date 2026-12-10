@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DiscoveryOutcome } from "../../domain/tools/discovery/discovery-outcome";
 import type { SecretsRequest, SecretsResult } from "../../application/store-discovered-secrets";
 import { CommandDispatcher } from "./command-dispatcher";
+import type { ParseResult } from "./command-parser";
 import {
   inertBrowserDeps,
   inertClaudeSignInDeps,
@@ -67,15 +68,15 @@ function setup(
   return { send, discovered, stored, replies };
 }
 
-const DISCOVER = { ok: true, command: { kind: "discoverTools" } } as const;
-const STORE = {
+const DISCOVER: ParseResult = { ok: true, command: { kind: "discoverTools" } };
+const STORE: ParseResult = {
   ok: true,
   command: {
     kind: "storeToolSecrets",
     requestId: "req-1",
     entries: [{ entryId: "e1", toolId: "api" }],
   },
-} as const;
+};
 
 describe("CommandDispatcher — tools.discover (#148)", () => {
   it("réponse tools.discovered à l'émetteur seul, pour sa connexion", async () => {
