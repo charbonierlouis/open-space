@@ -13,6 +13,14 @@ import {
   routinePreview,
   toggleDay,
   withScheduleKind,
+  assigneeOptions,
+  assigneeValue,
+  withAssignee,
+  withOffice,
+  withEndChoice,
+  previewAnnouncement,
+  PREVIOUS_RUN_POLICY,
+  ASSIGNEE_HINT,
   type RoutineFormContext,
   type RoutineFormValues,
 } from "./routine-form-view";
@@ -507,5 +515,97 @@ describe("withScheduleKind : changer de planning", () => {
       scheduleKind: "daily",
       days: [1],
     });
+  });
+});
+
+describe("« Confier à » : les agents du bureau, puis le CEO et les workflows", () => {
+  const people = [
+    { id: "agent-1", name: "Rose", officeId: "office-1" },
+    { id: "agent-2", name: "Basile", officeId: "office-2" },
+    { id: "agent-3", name: "Camille", officeId: "office-1" },
+  ];
+  const flows = [{ id: "dev", name: "Développement relu" }];
+
+  it("propose d'abord les agents du bureau choisi, puis le CEO, puis les workflows", () => {
+    const options = assigneeOptions(form({ officeId: "office-1" }), people, flows, true);
+    expect(options).toEqual([
+      { value: "agent:agent-1", label: "Rose" },
+      { value: "agent:agent-3", label: "Camille" },
+      { value: "ceo", label: "Le CEO" },
+      { value: "workflow:dev", label: "Workflow : Développement relu" },
+    ]);
+  });
+
+  it("sans CEO dans l'entreprise, l'option n'est pas proposée", () => {
+    const options = assigneeOptions(form({ officeId: "office-1" }), people, flows, false);
+    expect(options.map((option) => option.value)).not.toContain("ceo");
+  });
+
+  it("lit et applique la valeur choisie", () => {
+    expect(assigneeValue(form({ agentId: "agent-1" }))).toBe("agent:agent-1");
+    expect(assigneeValue(form({ agentId: "" }))).toBe("");
+    expect(assigneeValue(form({ assignee: "ceo" }))).toBe("ceo");
+    expect(assigneeValue(form({ assignee: "workflow", workflowId: "dev" }))).toBe("workflow:dev");
+    expect(withAssignee(form(), "ceo")).toMatchObject({ assignee: "ceo", agentId: "" });
+    expect(withAssignee(form(), "workflow:dev")).toMatchObject({
+      assignee: "workflow",
+      workflowId: "dev",
+    });
+    expect(withAssignee(form({ assignee: "ceo" }), "agent:agent-3")).toMatchObject({
+      assignee: "agent",
+      agentId: "agent-3",
+    });
+    expect(withAssignee(form({ agentId: "agent-1" }), "")).toMatchObject({
+      assignee: "agent",
+      agentId: "",
+    });
+  });
+
+  it("changer de bureau retire l'agent qui n'y travaille pas", () => {
+    expect(withOffice(form({ agentId: "agent-1" }), "office-2", people)).toMatchObject({
+      officeId: "office-2",
+      agentId: "",
+    });
+    expect(withOffice(form({ agentId: "agent-1" }), "office-1", people).agentId).toBe("agent-1");
+    expect(withOffice(form({ assignee: "ceo" }), "office-2", people).assignee).toBe("ceo");
+  });
+
+  it("dit qu'on peut aussi confier au CEO ou lancer un workflow", () => {
+    expect(ASSIGNEE_HINT).toBe(
+      "Vous pouvez aussi confier la routine au CEO ou lancer un workflow.",
+    );
+  });
+});
+
+describe("« Jusqu'à » : sans fin, ou une date", () => {
+  it("« Sans fin » efface la date ; « Une date » propose un mois plus tard", () => {
+    expect(withEndChoice(form({ endDate: "2027-01-31" }), "never", NOW).endDate).toBe("");
+    expect(withEndChoice(form(), "date", NOW).endDate).toBe("2027-01-10");
+    expect(withEndChoice(form({ endDate: "2027-03-01" }), "date", NOW).endDate).toBe("2027-03-01");
+  });
+});
+
+describe("« Si la précédente n'est pas finie » : information, pas un réglage", () => {
+  it("seule option de la première version, recommandée", () => {
+    expect(PREVIOUS_RUN_POLICY).toEqual({
+      legend: "Si la précédente n'est pas finie",
+      label: "Ne pas en lancer une nouvelle",
+      badge: "Recommandé",
+    });
+  });
+});
+
+describe("previewAnnouncement : ce que le lecteur d'écran annonce", () => {
+  it("le résumé et la prochaine exécution seulement, pas toute la liste", () => {
+    const preview = routinePreview(form(), context());
+    expect(previewAnnouncement(preview)).toBe(
+      "Chaque lundi à 8:00, vers 8:00. Prochaine exécution : lundi 14 décembre à 8:00.",
+    );
+  });
+
+  it("dit ce qui manque quand le réglage est incomplet", () => {
+    expect(previewAnnouncement(routinePreview(form({ days: [] }), context()))).toBe(
+      "Choisissez au moins un jour de la semaine.",
+    );
   });
 });

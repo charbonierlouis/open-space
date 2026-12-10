@@ -4,6 +4,9 @@ import {
   COMPUTER_NOTICE,
   routineCards,
   routineCardLabel,
+  taskRoutineLink,
+  ROUTINES_BACK_LABEL,
+  GRANULARITY_NOTE,
   routinesButton,
   upsertRoutine,
   removeRoutine,
@@ -20,12 +23,20 @@ const monday = Date.UTC(2026, 11, 14, 7, 0);
 const cards = (list: Parameters<typeof routineCards>[0]) => routineCards(list, names, NOW);
 
 describe("COMPUTER_NOTICE : où s'exécutent les routines", () => {
-  it("dit que l'ordinateur doit être allumé, avec Open Space ouvert ou l'application de bureau", () => {
+  it("dit que l'ordinateur doit être allumé et renvoie au réglage « Si l'ordinateur était éteint »", () => {
     expect(COMPUTER_NOTICE).toContain("sur votre ordinateur");
     expect(COMPUTER_NOTICE).toContain("allumé");
     expect(COMPUTER_NOTICE).toContain("Open Space ouvert");
-    expect(COMPUTER_NOTICE).toContain("application de bureau en arrière-plan");
-    expect(COMPUTER_NOTICE).toContain("vers 8:00");
+    expect(COMPUTER_NOTICE).toContain("application de bureau");
+    expect(COMPUTER_NOTICE).toContain("« Si l'ordinateur était éteint »");
+  });
+
+  it("la granularité « vers 8:00 » est expliquée à part", () => {
+    expect(GRANULARITY_NOTE).toContain("« vers 8:00 »");
+  });
+
+  it("le retour vers le tableau", () => {
+    expect(ROUTINES_BACK_LABEL).toBe("← Tableau des tâches");
   });
 });
 
@@ -165,6 +176,75 @@ describe("routineCards : la liste des routines", () => {
       edit: "Modifier « Rapport hebdomadaire »",
       history: "Historique de « Rapport hebdomadaire »",
     });
+  });
+});
+
+describe("routineCards : le tableau de la maquette (grand écran)", () => {
+  const dueMonday = Date.UTC(2026, 10, 30, 7, 0);
+
+  it("bureau en sous-titre, date courte, avatar du destinataire, pastille courte", () => {
+    const [card] = cards([
+      routineListingFixture({
+        nextRuns: [dueMonday],
+        lastResult: { kind: "to_validate", dueAt: dueMonday },
+      }),
+    ]);
+    expect(card).toMatchObject({
+      officeLine: "Studio Web",
+      assigneeChip: { initial: "R", name: "Rose" },
+      nextShort: "Lun. 30 nov., 8:00",
+      lastShort: { text: "À valider", tone: "waiting" },
+    });
+  });
+
+  it("un workflow dit son nom dans le sous-titre ; le CEO a son étoile", () => {
+    const [workflow, ceo] = cards([
+      routineListingFixture({
+        id: "a",
+        assignee: { kind: "workflow", workflowId: "dev-reviewed" },
+      }),
+      routineListingFixture({ id: "b", assignee: { kind: "ceo" } }),
+    ]);
+    expect(workflow?.officeLine).toBe("Studio Web · workflow Développement relu");
+    expect(workflow?.assigneeChip).toEqual({ initial: "⛓", name: "Développement relu" });
+    expect(ceo?.assigneeChip).toEqual({ initial: "★", name: "Le CEO décide" });
+  });
+
+  it("pastilles : validé, ignorée car l'ordinateur était éteint, rien", () => {
+    const short = (kind: Parameters<typeof routineListingFixture>[0]) =>
+      cards([routineListingFixture(kind)])[0]!.lastShort;
+    expect(short({ lastResult: { kind: "validated", dueAt: 1 } })?.text).toBe("✓ Validé");
+    expect(short({ lastResult: { kind: "skipped_computer_off", dueAt: 1 } })?.text).toBe(
+      "Ignorée · ordinateur éteint",
+    );
+    expect(short({ lastResult: { kind: "failed", dueAt: 1 } })?.text).toBe("En échec");
+    expect(short({})).toBeNull();
+  });
+
+  it("en pause : « En pause », terminée : « Terminée »", () => {
+    expect(cards([routineListingFixture({ status: "paused" })])[0]?.nextShort).toBe("En pause");
+    expect(cards([routineListingFixture({ nextDueAt: null })])[0]?.nextShort).toBe("Terminée");
+  });
+
+  it("n'a plus que « Modifier » et « Historique » comme actions de ligne", () => {
+    expect(Object.keys(cards([routineListingFixture()])[0]!.labels).sort()).toEqual([
+      "edit",
+      "history",
+      "switch",
+    ]);
+  });
+});
+
+describe("taskRoutineLink : le lien dans le détail d'une tâche", () => {
+  const link = { routineId: "routine-1", dueAt: 1, manual: false };
+  it("« Routine · chaque lundi à 8:00 » avec l'identifiant de la routine", () => {
+    expect(taskRoutineLink(link, routineListingFixture())).toEqual({
+      routineId: "routine-1",
+      label: "Routine · chaque lundi à 8:00",
+    });
+  });
+  it("aucun lien pour une tâche saisie à la main", () => {
+    expect(taskRoutineLink(null, undefined)).toBeNull();
   });
 });
 

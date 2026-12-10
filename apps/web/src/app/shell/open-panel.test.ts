@@ -78,7 +78,7 @@ describe("fenêtres de la coque", () => {
     });
     expect(PANEL_VIEWS.routines).toEqual({
       title: "Routines",
-      subtitle: "Des tâches programmées ou répétées, lancées par vos agents sur votre ordinateur.",
+      subtitle: "Des tâches qui se lancent toutes seules, une fois ou régulièrement.",
       wide: true,
     });
     expect(PANEL_VIEWS.tasks).toEqual({
