@@ -3838,6 +3838,23 @@ bridge**.
   `claude.usage` omis, `task.failed` `usage_limit` converti en `execution_error`, y compris dans
   `bridge.snapshot.finished`. Jamais relayé au serveur.
 
+**Corrections bridge (#15)**
+
+- **Coupure sans `resetsAt`** : une fenêtre `limit_reached` dont la remise à zéro est inconnue est
+  rediffusée à chaque observation, même si l'état est identique (`observedAt` frais) : rien ne la
+  lèvera d'elle-même, et le site doit se remettre en pause à chaque coupure d'une tâche relancée.
+- **429 d'une clé d'API** : l'erreur assistant `rate_limit` couvre tout 429. Le bridge ne la traduit en
+  fenêtre refusée et en `task.failed` `usage_limit` que s'il a une indication d'abonnement
+  (`rate_limit_info` du message, ou fenêtre refusée vue plus tôt dans le flux) ; sinon la tâche finit
+  en `execution_error`. Côté domaine, un refus sans aucune donnée de fenêtre (ni utilisation ni remise
+  à zéro) ne fait jamais sortir l'état de `unavailable`.
+- **Source `/usage`** : `unavailable` ne vient que de l'identification (clé d'API, fournisseur
+  externe). Un abonnement dont `rate_limits_available` est faux (jeton `setup-token`, portée de profil
+  absente) est « rien appris ». Un `unavailable` de la source n'écrase jamais un état `available`
+  observé dans une session.
+- **Arrêt** : `stop()` interrompt la lecture `/usage` en cours (`AbortSignal` passé à la source, la
+  CLI est fermée). Le dossier temporaire des lectures hors tâche porte le préfixe `open-space-idle-`.
+
 **Côté site (#15)** : deux contextes web, étanches entre eux, composés dans `src/app`.
 
 - **`features/claude-usage/`** (Utilisation de Claude). `domain/` : `claude-usage.ts` (`UsageState`,
@@ -3847,14 +3864,20 @@ bridge**.
   après `UNKNOWN_RESET_RETRY_MS` = 5 min plutôt qu'une pause sans fin), `usage-alert.ts` (alerte
   `near_limit` ; « Compris » mémorise niveau et cycle de la fenêtre : l'alerte ne revient qu'après une
   remise à zéro ou si le niveau change). `application/` : `ClaudeUsageStore` (store observable, seule
-  source de la jauge, de l'alerte et de la pause ; `isPaused()` lit l'horloge à l'instant). `infrastructure/` :
+  source de la jauge, de l'alerte et de la pause ; `isPaused()` lit l'horloge à l'instant). **Coupure
+  sans `resetsAt`** : un `task.failed` `usage_limit` (avis `limit_hit`) compte comme une nouvelle
+  observation et réarme la pause (`now + UNKNOWN_RESET_RETRY_MS`) si aucune remise à zéro future n'est
+  connue : une relance par période, jamais de boucle. « Compris » est mémorisé dans `localStorage`
+  (port `DismissalStore`, `LocalDismissalStore`, tolérant aux pannes), indexé par fenêtre et `resetsAt`,
+  non oublié à la déconnexion du bridge. `infrastructure/` :
   `BridgeUsageLink` valide `claude.usage` (valeur non fiable : statut hors union ou `observedAt` invalide
   ⇒ `unknown` ; fenêtre ignorée si champ inconnu, `percent` non entier 0–100, `level` hors liste,
-  `resetsAt` non entier ou au-delà de l'horizon). `ui/` : `usage-view.ts` (libellés purs : jauge à
+  `resetsAt` non entier ou au-delà de l'horizon ; `observedAt` borné à maintenant + 5 min). `ui/` : `usage-view.ts` (libellés purs : jauge à
   pourcentage ou à trois états, section du panneau, bandeaux), `UsageGauge`, bandeaux, section.
 - **`features/my-day/`** (Ma journée). `domain/day-summary.ts` : tâches finies aujourd'hui / hier,
   temps de travail et part de chaque agent, calculés à partir du **journal d'activité**
-  (`GET /api/activity`, lu par `HttpActivityHistory` depuis minuit d'hier, 10 pages de 100 au plus) :
+  (`GET /api/activity`, lu par `HttpActivityHistory` depuis minuit d'hier, 10 pages de 100 au plus, arrêt dès qu'une page passe avant la borne ; si la
+  limite de pages est atteinte avant, `truncated` est rendu et le panneau affiche « Chiffres partiels ») :
   chaque `task.started` jusqu'à la fin de la même tâche, borné à minuit, une session encore vivante
   comptant jusqu'à maintenant. **Part des agents = part du temps de travail du jour** (parts entières
   sommant 100 %, plus grand reste) : `TaskUsage` n'est ni daté ni cumulé par jour (dernière session
@@ -3865,26 +3888,31 @@ bridge**.
   Organisation, qui ignore l'origine de la pause) ; fermé, un passage ne réserve ni ne lance rien (les
   workflows passent par le même répartiteur). `LiveWorkProvider` branche la porte sur
   `ClaudeUsageStore.isPaused()` et demande un passage dès que la pause se lève (minuterie à la
-  remise à zéro). Les décisions du CEO ne sont pas bloquées (elles n'exécutent pas de tâche) ; si la
-  limite les coupe, elles échouent comme aujourd'hui. Une tâche finie en `usage_limit` est une remise
-  en attente : `isUsageLimitPause` n'est ni bloquante ni relançable à la main, la tâche est de nouveau
-  répartissable (« Limite d'utilisation atteinte : reprise automatique à la remise à zéro »).
+  remise à zéro). La délégation du CEO passe par la même porte : pendant la pause, la demande reste en file
+  (« En pause : limite d'utilisation ») et repart à la reprise (`resume()`), sans consommer d'essai.
+  Une tâche finie en `usage_limit` est une remise en attente : `isUsageLimitPause` n'est ni bloquante
+  ni relançable à la main, la tâche est de nouveau répartissable (« Limite d'utilisation atteinte :
+  reprise automatique à la remise à zéro »). Un pas de workflow coupé par `usage_limit` redevient en
+  attente (`stepRequeued`) : le run n'est pas mis en pause à la main et reprend seul.
 - **Interface** : barre du haut (heure, agents au travail, bouton « N agents » existant, tâches finies
   avec « +1 » bref, jauge « Utilisation Claude ») ; « Ma journée » est une fenêtre de la coque
   (`PanelId` `day`, feuille depuis le bas sous 640 px, pastille compacte dans l'en-tête) ; bandeaux
   80 % (« Voir le détail », « Compris ») et 100 % (pause), `role="status"` ; onglet « En direct » :
-  statut « En pause : limite d'utilisation » et ligne « Aujourd'hui : … de travail · N % de
-  l'utilisation ». Le « +1 » respecte `prefers-reduced-motion` (affiché sans animation).
+  statut « En pause : limite d'utilisation » et ligne « Aujourd'hui : … de travail · N % du
+  travail de l'équipe ». Moins d'une minute s'affiche « moins d'1 min ». Le « +1 » respecte `prefers-reduced-motion` (affiché sans animation).
 - **Lumière de la journée** (cosmétique) : `office-scene/domain/day-lighting.ts` (`lightingAt(now)`, pur,
   heure locale) donne couleurs et intensités de l'ambiante, du soleil et du fond : matin doux dès
   7 h 30, plein jour de 9 h à 16 h 30 (la lumière d'origine), chaude vers 18 h, crépuscule puis nuit
   tamisée dès 21 h 30, interpolation linéaire entre points de passage (jamais de saut, la nuit se
   boucle). Plancher de lisibilité testé (`MIN_AMBIENT_INTENSITY`, `MIN_SUN_INTENSITY`, fond jamais
   noir). **Direction du soleil fixe** : la carte d'ombres statique n'est jamais recalculée pour la
-  lumière. `OfficeFloor` passe `useMyDay().now` (rafraîchi toutes les 30 s) à la scène (prop `now`) ;
+  lumière. `OfficeFloor` passe l'horloge grossière `useDayClock(5 min)` à la scène (prop `now`) ;
   la scène n'adopte une nouvelle lumière que si `isNoticeableChange` (au plus quelques rendus par
   heure, au repos sinon) ; pas de fondu, donc rien à adapter pour `prefers-reduced-motion`. Les lampes
   du décor n'émettent pas de lumière (pas de lampes d'appoint).
+- **Horloge** : `useDayClock(pas)` (`useSyncExternalStore`) ne re-rend ses consommateurs que lorsque la
+  valeur arrondie change ; le plancher ne se re-rend donc plus toutes les 30 s. `MyDayProvider` est
+  clé par entreprise. L'annonce « +1 » (`role="status"`) vit hors du conteneur masqué sur mobile.
 - **Versions** : négociée < 14 ⇒ jauge neutre et « Mettez à jour l'assistant pour voir l'utilisation » ;
   `unavailable` ⇒ « Utilisation non suivie avec ce type de compte » ; `unknown` ⇒ attente discrète.
 
