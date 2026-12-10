@@ -161,16 +161,16 @@ describe("découverte de bout en bout sur les fixtures piégées", () => {
       ["inline-tools@acme-market", false],
       ["bad record@acme-market", false],
     ]);
-    // `ws` refusé, `sdk` absent, `streamable-http` n'existe pas ici ; `stripe` fusionné entre sources.
+    // `ws` refusé ; `sdk` absent ; `stripe` distant fusionné entre Claude Code (utilisateur) et le
+    // `.mcp.json` du projet, alors que celui de Claude Desktop passe par une commande : autre entrée.
     expect(
       entries.find((e) => !e.importable && e.refusal === "unsupported_transport"),
     ).toBeDefined();
+    expect(entries.find((e) => e.importable && e.tool.name === "sdk-only")).toBeUndefined();
     const stripe = entries.filter((e) => e.importable && e.tool.name === "stripe");
-    expect(stripe).toHaveLength(1);
-    expect(stripe[0]!.origins.map((o) => o.source)).toEqual([
-      "claude_code_user",
-      "claude_code_project",
-      "claude_desktop",
+    expect(stripe.map((e) => e.origins.map((o) => o.source))).toEqual([
+      ["claude_code_user", "claude_code_project"],
+      ["claude_desktop"],
     ]);
   });
 });

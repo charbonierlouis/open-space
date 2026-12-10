@@ -74,7 +74,7 @@ describe("FileClaudeConfigReader — ~/.claude.json", () => {
       expect(logged).toContain(CLAUDE_JSON().replaceAll("\\", "\\\\"));
       expect(logged).toContain("invalid");
       expect(logged).not.toContain("FAUX");
-      expect(logged).not.toMatch(/Unexpected|JSON|position|token/i);
+      expect(logged).not.toMatch(/Unexpected|Expected|at position|is not valid/);
     },
   );
 
