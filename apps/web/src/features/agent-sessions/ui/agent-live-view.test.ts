@@ -202,3 +202,20 @@ describe("interruptFocusTarget", () => {
     expect(interruptFocusTarget(false)).toBe("heading");
   });
 });
+
+describe("agentLiveView : limite d'utilisation (#15)", () => {
+  it("agent en pause : statut « En pause : limite d'utilisation », sans voyant en direct", () => {
+    const v = view({ paused: true, activity: undefined, tasks: [task({ status: "todo" })] });
+    expect(v.status).toEqual({ label: "En pause : limite d'utilisation", live: false });
+  });
+
+  it("un agent libre n'est pas « en pause » : rien à reprendre", () => {
+    const v = view({ paused: true, activity: undefined, tasks: [] });
+    expect(v.status.label).toBe("Libre");
+  });
+
+  it("ajoute au pied le temps de travail et la part d'utilisation de l'agent", () => {
+    const v = view({ dayLine: "Aujourd'hui : 1 h 12 de travail · 42 % de l'utilisation" });
+    expect(v.footer).toBe("Aujourd'hui : 1 h 12 de travail · 42 % de l'utilisation");
+  });
+});

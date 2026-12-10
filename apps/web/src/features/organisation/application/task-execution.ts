@@ -43,6 +43,18 @@ export interface SnapshotNotice {
 /** Ce que l'exécution des tâches signale : cycle de vie d'une tentative, snapshot, perte du lien. */
 export type ExecutionNotice = TaskLifecycleEvent | SnapshotNotice | { readonly type: "unlinked" };
 
+/**
+ * Porte de la répartition : fermée (`isPaused`), plus aucune tâche n'est réservée ni confiée à
+ * l'ordinateur. Branchée par la composition sur la pause de l'utilisation de Claude (#15) : ce
+ * contexte ignore d'où vient la pause.
+ */
+export interface DispatchGate {
+  isPaused(): boolean;
+}
+
+/** Porte toujours ouverte (aucune pause). */
+export const OPEN_GATE: DispatchGate = { isPaused: () => false };
+
 /** Lien vers l'exécution des tâches (le bridge, derrière une couche anti-corruption). */
 export interface TaskExecutionLink {
   subscribe(listener: (notice: ExecutionNotice) => void): () => void;

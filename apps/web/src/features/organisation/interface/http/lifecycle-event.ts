@@ -15,6 +15,7 @@ const failureReasons = [
   "interrupted",
   "max_turns",
   "execution_error",
+  "usage_limit",
 ] as const satisfies readonly TaskFailureReason[];
 const rejectionReasons = [
   "agent_busy",

@@ -5,6 +5,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { AccountMenuSlot } from "../auth/account-menu-slot";
 import { BuildingIcon, GearIcon } from "@/shared/ui/icons";
+import { DayAnnouncer, DayGauge, DayStats } from "./day-bar";
 import { countAgents, headerSummary, teamButtonView } from "./header-summary";
 import { TEAM_DRAWER_ID } from "./open-panel";
 import type { MouseEventHandler, Ref, RefObject } from "react";
@@ -28,6 +29,7 @@ export function ShellHeader({
   onOpenWorkflows,
   onOpenDeliverables,
   onOpenTools,
+  onOpenDay,
   announceConnection = true,
 }: {
   pillRef?: Ref<HTMLButtonElement>;
@@ -40,6 +42,8 @@ export function ShellHeader({
   /** « Livrables » (menu du compte) : la galerie des fichiers produits par les agents. */
   onOpenDeliverables: () => void;
   onOpenTools: () => void;
+  /** Jauge « Utilisation Claude » (#15) : ouvre « Ma journée ». */
+  onOpenDay: MouseEventHandler<HTMLButtonElement>;
   /** Le résumé « N agents » est le bouton qui ouvre le tiroir « Mon équipe ». */
   onOpenTeam: MouseEventHandler<HTMLButtonElement>;
   teamOpen: boolean;
@@ -75,18 +79,24 @@ export function ShellHeader({
         </span>
       </h1>
 
-      <button
-        type="button"
-        aria-label={teamButton.label}
-        aria-expanded={teamOpen}
-        aria-controls={TEAM_DRAWER_ID}
-        onClick={onOpenTeam}
-        className={`pointer-events-auto flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold text-[#1C1B22] hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] max-sm:hidden ${surface}`}
-      >
-        {teamButton.text}
-      </button>
+      <DayAnnouncer />
+      <div className="pointer-events-none flex min-w-0 items-center gap-2 max-sm:hidden">
+        <DayStats />
+        <button
+          type="button"
+          aria-label={teamButton.label}
+          aria-expanded={teamOpen}
+          aria-controls={TEAM_DRAWER_ID}
+          onClick={onOpenTeam}
+          className={`pointer-events-auto flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold text-[#1C1B22] hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] max-sm:hidden ${surface}`}
+        >
+          {teamButton.text}
+        </button>
+        <DayGauge onOpenDay={onOpenDay} />
+      </div>
 
       <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+        <DayGauge onOpenDay={onOpenDay} compact />
         <ConnectionPill
           buttonRef={pillRef}
           onClick={onOpenConnection}

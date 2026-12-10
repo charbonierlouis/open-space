@@ -27,7 +27,8 @@ export type ClaudeSignInContractTypeTests = [
     >
   >,
   Expect<Equal<Extract<AppCommandType, `claude.${string}`>, "claude.check">>,
-  Expect<Equal<Extract<BridgeEventType, `claude.${string}`>, "claude.checked">>,
+  // Seule réponse à `claude.check` ; `claude.usage` (#15) est un état poussé, pas une réponse.
+  Expect<Equal<Extract<BridgeEventType, `claude.check${string}`>, "claude.checked">>,
   // La demande ne porte rien ; la réponse dit seulement si Claude est connecté (jamais la méthode).
   Expect<Equal<keyof ClaudeCheck, "type">>,
   Expect<Equal<keyof ClaudeChecked, "type" | "signIn">>,

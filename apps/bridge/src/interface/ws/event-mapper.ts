@@ -238,6 +238,8 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
           ? {}
           : { message: safeText(event.message, MAX_BROWSER_ACTION_MESSAGE_LENGTH) }),
       };
+    case "ClaudeUsageChanged":
+      return { type: "claude.usage", usage: event.usage };
     case "CeoThinking":
       return { type: "ceo.thinking", requestId: event.requestId, taskId: event.taskId };
     case "CeoDecided":

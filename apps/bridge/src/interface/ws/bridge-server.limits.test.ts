@@ -144,7 +144,8 @@ describe("limite des connexions non authentifiées", () => {
     const authed = connect(s.port);
     await authed.opened;
     authed.ws.send(hello);
-    // bridge.hello puis bridge.snapshot.
+    // bridge.hello, bridge.snapshot puis claude.usage.
+    await authed.nextMessage();
     await authed.nextMessage();
     await authed.nextMessage();
     await openPending(s.port, MAX_PENDING);
@@ -248,7 +249,8 @@ describe("taille maximale des messages", () => {
     const c = connect(s.port);
     await c.opened;
     c.ws.send(hello);
-    // bridge.hello puis bridge.snapshot.
+    // bridge.hello, bridge.snapshot puis claude.usage.
+    await c.nextMessage();
     await c.nextMessage();
     await c.nextMessage();
     c.ws.send("x".repeat(8 * 1024));

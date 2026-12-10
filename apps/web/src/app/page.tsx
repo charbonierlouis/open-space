@@ -1,6 +1,7 @@
 import { BridgeConnectionProvider } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { OrganisationProvider } from "@/features/organisation/ui/organisation-provider";
 import { LiveWorkProvider } from "./live-work-provider";
+import { MyDayProvider } from "./my-day-provider";
 import { CompanySession } from "./auth/company-session";
 import { WorkflowRunsHost } from "./workflow-runs-host";
 import { AppShell } from "./shell/app-shell";
@@ -15,11 +16,13 @@ export default function Home() {
       <OrganisationProvider>
         <BridgeConnectionProvider>
           <LiveWorkProvider>
-            <WorkflowRunsHost>
-              <main className="relative flex-1">
-                <AppShell />
-              </main>
-            </WorkflowRunsHost>
+            <MyDayProvider>
+              <WorkflowRunsHost>
+                <main className="relative flex-1">
+                  <AppShell />
+                </main>
+              </WorkflowRunsHost>
+            </MyDayProvider>
           </LiveWorkProvider>
         </BridgeConnectionProvider>
       </OrganisationProvider>

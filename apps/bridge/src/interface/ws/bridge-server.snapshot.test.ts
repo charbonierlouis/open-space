@@ -104,7 +104,7 @@ async function authed(port: number): Promise<Client> {
   const c = connect(port);
   await c.opened;
   c.ws.send(hello());
-  await vi.waitFor(() => expect(c.messages.length).toBeGreaterThanOrEqual(2));
+  await vi.waitFor(() => expect(c.messages.length).toBeGreaterThanOrEqual(3));
   return c;
 }
 
@@ -136,7 +136,11 @@ describe("bridge.snapshot via WebSocket", () => {
   it("est émis juste après bridge.hello, avant toute autre chose (bridge vide)", async () => {
     const s = await start(fakeQuery([]), { maxConcurrentAgents: 2 });
     const c = await authed(s.port);
-    expect(types(c.messages).slice(0, 2)).toEqual(["bridge.hello", "bridge.snapshot"]);
+    expect(types(c.messages).slice(0, 3)).toEqual([
+      "bridge.hello",
+      "bridge.snapshot",
+      "claude.usage",
+    ]);
     expect(snapshotOf(c)).toEqual({
       type: "bridge.snapshot",
       capacity: 2,
@@ -211,7 +215,11 @@ describe("bridge.snapshot via WebSocket", () => {
       type: "task.completed",
       attemptId: "att-coupure",
     });
-    expect(types(second.messages).slice(0, 2)).toEqual(["bridge.hello", "bridge.snapshot"]);
+    expect(types(second.messages).slice(0, 3)).toEqual([
+      "bridge.hello",
+      "bridge.snapshot",
+      "claude.usage",
+    ]);
   });
 
   it("une fin réellement survenue sans aucune connexion (coupure) est rejouée, ordre chronologique", async () => {

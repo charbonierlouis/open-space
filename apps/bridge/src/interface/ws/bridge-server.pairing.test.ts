@@ -142,7 +142,9 @@ describe("app.pair (intégration WebSocket)", () => {
     );
     await other.next();
     await other.next(); // snapshot
+    await other.next(); // claude.usage
     const c = await tryPair(display.current);
+    await c.next();
     await c.next();
     await c.next();
     await new Promise((r) => setTimeout(r, 50));
@@ -223,6 +225,7 @@ describe("app.pair (intégration WebSocket)", () => {
     );
     await c.next();
     await c.next();
+    await c.next();
     c.ws.send(pairMessage(display.current));
     expect(await c.next()).toEqual({ type: "error", message: "déjà authentifié" });
     expect(c.ws.readyState).toBe(WebSocket.OPEN);
@@ -231,6 +234,7 @@ describe("app.pair (intégration WebSocket)", () => {
   it("ni le code ni le token (bridge.paired) n'apparaissent dans le journal des événements", async () => {
     const code = display.current;
     const c = await tryPair(code);
+    await c.next();
     await c.next();
     await c.next();
     await c.next();

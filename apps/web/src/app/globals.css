@@ -22,6 +22,27 @@
     }
   }
 
+  /* « +1 » de la barre du haut (#15) : monte et s'efface ; `motion-safe:` le coupe sous prefers-reduced-motion. */
+  --animate-plus-one: plus-one 2.4s ease-out forwards;
+
+  @keyframes plus-one {
+    0% {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    15% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    80% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+
   /* Tiroir « Mon équipe » (dès 640 px) : glisse depuis la droite. */
   --animate-drawer-in: drawer-in 0.22s ease-out;
 

@@ -75,7 +75,7 @@ async function authed(port: number) {
     ws.once("error", reject);
   });
   ws.send(JSON.stringify({ type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: TOKEN }));
-  await vi.waitFor(() => expect(messages.length).toBeGreaterThanOrEqual(2));
+  await vi.waitFor(() => expect(messages.length).toBeGreaterThanOrEqual(3));
   return { ws, messages };
 }
 
@@ -97,7 +97,7 @@ const decide = (over: Record<string, unknown> = {}) =>
     model: "",
     ...over,
   });
-const types = (events: BridgeEvent[]) => events.slice(2).map((e) => e.type);
+const types = (events: BridgeEvent[]) => events.slice(3).map((e) => e.type);
 
 describe("ceo.decide via WebSocket", () => {
   it("ceo.thinking puis ceo.decided, diffusés à tous les onglets", async () => {

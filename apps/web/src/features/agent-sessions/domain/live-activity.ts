@@ -21,6 +21,20 @@ function without(board: LiveBoard, agentId: Id): LiveBoard {
   return Object.fromEntries(Object.entries(board).filter(([id]) => id !== agentId));
 }
 
+/** Activités qui comptent comme « au travail » (barre du haut, #15). */
+const WORKING: ReadonlySet<AgentActivity> = new Set<AgentActivity>([
+  "thinking",
+  "reading",
+  "editing",
+  "running_command",
+  "waiting_permission",
+]);
+
+/** Nombre d'agents au travail en ce moment. */
+export function countWorkingAgents(board: LiveBoard): number {
+  return Object.values(board).filter((live) => WORKING.has(live.activity)).length;
+}
+
 /**
  * Effet d'un événement sur l'activité en direct (fonction pure). Remise à zéro d'un agent quand son
  * statut n'a plus de tâche ou quand sa tâche se termine ; remise à zéro de tous à la perte du lien.

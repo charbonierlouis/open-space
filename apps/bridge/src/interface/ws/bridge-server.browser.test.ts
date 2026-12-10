@@ -65,7 +65,7 @@ async function connect(port: number) {
     ws.once("error", reject);
   });
   ws.send(JSON.stringify({ type: "app.hello", protocolVersion: PROTOCOL_VERSION, token: TOKEN }));
-  await vi.waitFor(() => expect(messages).toHaveLength(2));
+  await vi.waitFor(() => expect(messages).toHaveLength(3));
   messages.length = 0;
   return { ws, messages, send: (m: unknown) => ws.send(JSON.stringify(m)) };
 }

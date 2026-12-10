@@ -25,6 +25,9 @@
  *     a. `bridge.snapshot` : sessions en cours, fins de tâche récentes (rejouées), capacité ; l'app
  *        réconcilie ainsi ce qui s'est passé pendant une coupure (aucun événement n'est mis en
  *        file pour une connexion absente) ;
+ *     a1. `claude.usage` (version négociée ≥ `CLAUDE_USAGE_PROTOCOL_VERSION`) : dernier état connu
+ *        de l'utilisation de Claude (`unknown` si rien n'a encore été observé), pour que la jauge
+ *        s'affiche sans attendre une tâche ;
  *     b. chaque `permission.request` encore en attente (même `requestId`, même `expiresAt`),
  *        précédée du `agent.status` `waiting_permission` de son agent : un onglet rechargé ou
  *        rouvert retrouve les demandes en cours.
@@ -56,6 +59,7 @@ import type {
   BrowserSessionState,
   CeoDecision,
   BridgeUpdateState,
+  ClaudeUsage,
   CeoFailureReason,
   DeliverableOrigin,
   Id,
@@ -85,6 +89,7 @@ export {
   HEARTBEAT_TIMEOUT_MS,
   MAINTENANCE_SESSION_TIMEOUT_MS,
   BRIDGE_UPDATE_PROTOCOL_VERSION,
+  CLAUDE_USAGE_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -435,6 +440,12 @@ export const DELIVERABLE_REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
  * Fin en échec d'une tentative. `usage` est absent si le SDK n'a pas pu le fournir (ex. interruption
  * précoce). `message` est coupé à `MAX_EVENT_TEXT_LENGTH`. Émise en direct ou rejouée dans
  * `bridge.snapshot.finished`.
+ *
+ * `reason: "usage_limit"` (#15, version négociée ≥ `CLAUDE_USAGE_PROTOCOL_VERSION`, sinon
+ * `execution_error`) : la session s'est arrêtée parce que la limite d'utilisation de Claude est
+ * atteinte (message assistant `error: "rate_limit"` du SDK, ou `rate_limit_info.status` `rejected`).
+ * Précédée d'un `claude.usage` portant la fenêtre `limit_reached`. Le site ne compte pas la tâche
+ * comme échouée : il la remet en attente et la confie de nouveau après la remise à zéro.
  */
 export interface TaskFailedEvent {
   type: "task.failed";
@@ -757,6 +768,24 @@ export type BridgeEvent =
    * d'`error` : tout échec donne `unknown`.
    */
   | { type: "claude.checked"; signIn: ClaudeSignInStatus }
+  /**
+   * Utilisation de Claude (#15), émise seulement si la version négociée atteint
+   * `CLAUDE_USAGE_PROTOCOL_VERSION`. Diffusée à toutes les connexions à chaque changement (pourcentage
+   * arrondi, remise à zéro, niveau ou disponibilité ; jamais pour `observedAt` seul), et envoyée à la
+   * seule connexion qui vient de s'authentifier, juste après `bridge.snapshot` (étape 5.a1). Jamais
+   * relayée au serveur. État de l'ordinateur (un seul compte Claude pour toutes les sessions), pas
+   * d'une tâche : aucune commande ne la demande, le bridge la pousse.
+   *
+   * Source côté bridge : `rate_limit_event` du SDK (`rate_limit_info`, stable) pendant les sessions,
+   * éventuellement complété par l'API `/usage` du SDK (expérimentale, derrière un port) ; à
+   * `resetsAt`, le bridge remet la fenêtre à zéro et diffuse.
+   *
+   * Valeurs NON fiables côté web : forme et bornes revalidées (statut hors union, `observedAt` non
+   * entier ou négatif ⇒ `unknown` ; fenêtre dont `percent` n'est pas un entier de 0 à 100, `level`
+   * hors `USAGE_LEVELS`, `resetsAt` non entier ou au-delà de `observedAt + MAX_USAGE_RESET_HORIZON_MS`
+   * ⇒ fenêtre ignorée ; clé inconnue ignorée).
+   */
+  | { type: "claude.usage"; usage: ClaudeUsage }
   /**
    * Morceau du contenu d'un livrable (#124), réponse à `deliverable.read` adressée à l'émetteur
    * seul, jamais relayée au serveur. Morceaux envoyés dans l'ordre, `seq` de 0 à `total - 1` ;
@@ -1147,6 +1176,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "tools.checked": true,
   "models.checked": true,
   "claude.checked": true,
+  "claude.usage": true,
   "deliverable.chunk": true,
   "deliverable.failed": true,
   "deliverable.revealed": true,

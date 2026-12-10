@@ -35,6 +35,13 @@ export interface AgentLiveInput {
   readonly linked: boolean;
   /** Journal de l'agent (tâche et démarrage) : utilisé seulement s'il est celui de la tâche affichée. */
   readonly journal?: { readonly taskId: Id; readonly startedAt: number };
+  /** La limite d'utilisation de Claude est atteinte (#15) : les agents attendent la remise à zéro. */
+  readonly paused?: boolean;
+  /**
+   * Ligne du pied « Aujourd'hui : … » tirée du journal du jour (temps de travail et part
+   * d'utilisation), formulée par la composition ; remplace le pied calculé des tâches.
+   */
+  readonly dayLine?: string | null;
 }
 
 export interface AgentLiveView {
@@ -61,6 +68,8 @@ export interface AgentLiveView {
 }
 
 const RECENT_TASKS = 5;
+/** Statut d'un agent retenu par la limite d'utilisation de Claude (#15). */
+const PAUSED_LABEL = "En pause : limite d'utilisation";
 const MINUTE = 60_000;
 
 const ACTIVITY_LABELS: Readonly<Record<AgentActivity, string>> = {
@@ -121,9 +130,17 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
   const running =
     mine.find((t) => t.id === activity?.taskId) ?? mine.find((t) => t.status === "in_progress");
   const live = activity !== undefined && linked;
+  // Pause : un agent qui a une tâche à faire l'attend, sans voyant « en direct » (il ne travaille pas).
+  const waitingForReset =
+    input.paused === true && !live && mine.some((t) => t.status === "todo" || t === running);
   const status = live
     ? { label: ACTIVITY_LABELS[activity.activity], live: activity.activity !== "idle" }
-    : { label: running ? (linked ? "En attente" : "Ordinateur déconnecté") : "Libre", live: false };
+    : waitingForReset
+      ? { label: PAUSED_LABEL, live: false }
+      : {
+          label: running ? (linked ? "En attente" : "Ordinateur déconnecté") : "Libre",
+          live: false,
+        };
   const current = running
     ? {
         taskId: running.id,
@@ -151,7 +168,7 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
             duration: t.durationMs !== undefined ? minutes(t.durationMs) : null,
           })),
       };
-  return { status, current, free, footer: footer(mine, now) };
+  return { status, current, free, footer: input.dayLine ?? footer(mine, now) };
 }
 
 const TOOL_TITLES: Readonly<Record<ToolKind, string>> = {

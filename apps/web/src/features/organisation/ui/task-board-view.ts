@@ -182,6 +182,12 @@ const WAITING_LINE: LineView = { tone: "waiting", text: "✋ Attend votre accord
 function failureLine(failure: TaskFailure, agentName: string): LineView {
   switch (failure.kind) {
     case "failed":
+      if (failure.reason === "usage_limit") {
+        return {
+          tone: "info",
+          text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
+        };
+      }
       return {
         tone: "alert",
         text:

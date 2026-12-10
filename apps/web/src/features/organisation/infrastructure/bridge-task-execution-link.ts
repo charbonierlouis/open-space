@@ -47,6 +47,7 @@ const FAILURE_REASONS: ReadonlySet<string> = new Set<TaskFailureReason>([
   "interrupted",
   "max_turns",
   "execution_error",
+  "usage_limit",
 ]);
 const REJECTION_REASONS: ReadonlySet<string> = new Set<TaskRejectionReason>([
   "agent_busy",

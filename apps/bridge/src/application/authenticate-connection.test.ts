@@ -9,6 +9,9 @@ import { AuthenticateConnection, type ConnectionToAuthenticate } from "./authent
 import type { PairingSecrets } from "./ports/pairing-secrets";
 import type { RotatePairingCode } from "./rotate-pairing-code";
 
+/** Version qu'aucun bridge de ce build ne parle encore : une app qui l'exige le trouve trop ancien. */
+const TOO_NEW = PROTOCOL_VERSION + 1;
+
 /** Secrets de test : les tokens sont égaux ou non, et on compte les comparaisons. */
 class FakeSecrets implements PairingSecrets {
   comparisons = 0;
@@ -56,6 +59,7 @@ function setup() {
     h.core.snapshotSessions,
     h.core.replayPendingPermissions,
     { desk, rotation, clock },
+    h.core.usage,
   );
   return { h, secrets, authenticate, desk, verdicts };
 }
@@ -71,7 +75,21 @@ describe("AuthenticateConnection", () => {
     const { authenticate } = setup();
     const connection = new RecordingConnection();
     expect(authenticate.execute(hello(), "tok", connection)).toEqual(ACCEPTED);
-    expect(connection.log).toEqual(["accept", "SessionsSnapshot"]);
+    expect(connection.log).toEqual(["accept", "SessionsSnapshot", "ClaudeUsageChanged"]);
+  });
+
+  it("rejoue l'utilisation de Claude après l'instantané : dernier état connu, « inconnu » sinon", () => {
+    const { h, authenticate } = setup();
+    const first = new RecordingConnection();
+    authenticate.execute(hello(), "tok", first);
+    expect(first.ofKind("ClaudeUsageChanged")[0]?.usage).toEqual({ status: "unknown" });
+    h.core.usage.observe([{ limit: "five_hour", utilization: 0.5 }]);
+    const second = new RecordingConnection();
+    authenticate.execute(hello(), "tok", second);
+    expect(second.ofKind("ClaudeUsageChanged")[0]?.usage).toMatchObject({
+      status: "available",
+      session: { percent: 50 },
+    });
   });
 
   it("accepte avec la version négociée, transmise à la connexion", () => {
@@ -99,8 +117,8 @@ describe("AuthenticateConnection", () => {
     const connection = new RecordingConnection();
     const attempt = {
       kind: "hello",
-      protocolVersion: 14,
-      maxProtocolVersion: 15,
+      protocolVersion: TOO_NEW,
+      maxProtocolVersion: TOO_NEW + 1,
       token: "tok",
     } as const;
     expect(authenticate.execute(attempt, "tok", connection)).toEqual({
@@ -115,8 +133,8 @@ describe("AuthenticateConnection", () => {
     const { authenticate } = setup();
     const attempt = {
       kind: "hello",
-      protocolVersion: 14,
-      maxProtocolVersion: 15,
+      protocolVersion: TOO_NEW,
+      maxProtocolVersion: TOO_NEW + 1,
       token: "faux",
     } as const;
     expect(authenticate.execute(attempt, "tok", new RecordingConnection())).toEqual({
@@ -178,6 +196,7 @@ describe("AuthenticateConnection", () => {
     expect(connection.log).toEqual([
       "accept",
       "SessionsSnapshot",
+      "ClaudeUsageChanged",
       "AgentActivityChanged",
       "PermissionRequested",
     ]);
@@ -229,7 +248,12 @@ describe("AuthenticateConnection", () => {
       const { authenticate, verdicts } = setup();
       const connection = new RecordingConnection();
       expect(authenticate.execute(pair(), "tok", connection)).toEqual(ACCEPTED);
-      expect(connection.log).toEqual(["accept", "token:tok", "SessionsSnapshot"]);
+      expect(connection.log).toEqual([
+        "accept",
+        "token:tok",
+        "SessionsSnapshot",
+        "ClaudeUsageChanged",
+      ]);
       expect(verdicts).toEqual(["paired"]);
     });
 
@@ -248,6 +272,7 @@ describe("AuthenticateConnection", () => {
         "accept",
         "token:tok",
         "SessionsSnapshot",
+        "ClaudeUsageChanged",
         "AgentActivityChanged",
         "PermissionRequested",
       ]);

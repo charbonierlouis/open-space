@@ -10,6 +10,8 @@ import type { LaunchMode } from "@open-space/shared/domain";
 import type { BridgeUpdater } from "./application/ports/bridge-updater";
 import { UpdateBridge } from "./application/update-bridge";
 import type { ClaudeAccountProbe } from "./application/ports/claude-account-probe";
+import type { ClaudeUsageSource } from "./application/ports/claude-usage-source";
+import { ClaudeUsageApiSource } from "./infrastructure/claude-sdk/claude-usage-source";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
@@ -100,6 +102,11 @@ export interface ComposeBridgeOptions {
   modelCatalog?: ModelCatalog;
   /** Remplace la lecture du compte Claude (`startup()`), pour les tests (#157). */
   claudeAccountProbe?: ClaudeAccountProbe;
+  /**
+   * Remplace la lecture de l'utilisation de Claude hors tâche (API `/usage` du SDK, #15), pour les
+   * tests : jamais une vraie CLI.
+   */
+  usageSource?: ClaudeUsageSource;
   /** Destination des lignes du journal d'événements (journal console par défaut). */
   log?: (line: string) => void;
   logger?: Logger;
@@ -268,6 +275,7 @@ export async function composeBridge(
         ? { onAuthenticationFailed: options.onAuthenticationExpired }
         : {}),
     }),
+    usageSource: options.usageSource ?? new ClaudeUsageApiSource(undefined, undefined, claude),
     fs,
     clock,
     scheduler,
@@ -297,6 +305,7 @@ export async function composeBridge(
       core.snapshotSessions,
       core.replayPendingPermissions,
       { desk, rotation, clock },
+      core.usage,
     ),
     dispatcher: new CommandDispatcher({
       ...core,
@@ -342,6 +351,8 @@ export async function composeBridge(
     },
     shutdown: () => {
       rotation.stop();
+      // Minuterie de remise à zéro de l'utilisation de Claude (#15).
+      core.usage.stop();
       decideCeo.abort();
       // Les demandes de liaison affichées dans le terminal sont refusées.
       tools.abort();
@@ -350,5 +361,7 @@ export async function composeBridge(
   });
   options.onListening?.(live.server);
   rotation.start();
+  // Utilisation de Claude (#15) : première lecture au démarrage, sans attendre une tâche ni un site.
+  void core.usage.refresh();
   return live.server;
 }

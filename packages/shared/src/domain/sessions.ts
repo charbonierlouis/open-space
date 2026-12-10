@@ -81,7 +81,13 @@ export type TaskFailureReason =
   /** Nombre maximal de tours atteint par la session. */
   | "max_turns"
   /** Toute autre erreur pendant l'exécution (SDK, réseau, authentification Claude…). */
-  | "execution_error";
+  | "execution_error"
+  /**
+   * Limite d'utilisation de l'abonnement Claude atteinte (#15) : ce n'est pas un échec du travail,
+   * la tâche reprendra après la remise à zéro (voir `ClaudeUsage`). Émise seulement si la version
+   * négociée atteint `CLAUDE_USAGE_PROTOCOL_VERSION` ; sinon `execution_error`.
+   */
+  | "usage_limit";
 
 /**
  * Sorte d'étape confiée par `task.assign` (#72), même vocabulaire que `WorkflowStep["type"]` côté

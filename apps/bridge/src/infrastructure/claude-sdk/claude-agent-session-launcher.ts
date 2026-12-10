@@ -31,7 +31,7 @@ import {
 } from "../../domain/sessions/step-verdict";
 import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
-import { mapSdkMessage } from "./sdk-message-mapper";
+import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
 import { createBrowserServer } from "./browser-server";
 import { createDeliverableServer } from "./deliverable-server";
 import { createVerdictServer } from "./verdict-server";
@@ -259,6 +259,7 @@ async function* stream(
   onAuthenticationFailed?: () => void,
 ): AsyncGenerator<SessionMessage> {
   let closed = false;
+  const rateLimits: RateLimitState = {};
   try {
     for await (const message of q) {
       // Les serveurs MCP sont lancés par le moteur : leur état est lisible une fois la session initialisée.
@@ -266,7 +267,7 @@ async function* stream(
       if (message.type === "assistant" && message.error === "authentication_failed") {
         onAuthenticationFailed?.();
       }
-      yield* mapSdkMessage(message);
+      yield* mapSdkMessage(message, rateLimits);
     }
   } catch (err) {
     yield { kind: "failed", reason: "execution_error", message: errorMessage(err) };

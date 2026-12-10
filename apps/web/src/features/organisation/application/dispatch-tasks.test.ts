@@ -178,4 +178,37 @@ describe("DispatchTasks", () => {
     expect(api.claimRequests).toEqual([]);
     expect(link.launched).toEqual([]);
   });
+  describe("pause de l'utilisation de Claude (#15)", () => {
+    it("ne confie plus aucune tâche pendant la pause : rien n'est même réservé", async () => {
+      const gated = new DispatchTasks(api, link, scheduler, new SerialQueue(), {
+        isPaused: () => true,
+      });
+      api.assignable = [assignmentFixture("t1")];
+      gated.open(3);
+      await gated.request();
+      expect(api.claimRequests).toEqual([]);
+      expect(link.launched).toEqual([]);
+    });
+
+    it("reprend seule à la remise à zéro : le passage suivant réserve et lance", async () => {
+      let paused = true;
+      const gated = new DispatchTasks(api, link, scheduler, new SerialQueue(), {
+        isPaused: () => paused,
+      });
+      api.assignable = [assignmentFixture("t1")];
+      gated.open(3);
+      await gated.request();
+      paused = false;
+      scheduler.advance(DISPATCH_POLL_MS);
+      await flush();
+      expect(link.launched.map((a) => a.taskId)).toEqual(["t1"]);
+    });
+
+    it("sans pause, le comportement est inchangé", async () => {
+      api.assignable = [assignmentFixture("t1")];
+      dispatch.open(3);
+      await dispatch.request();
+      expect(link.launched).toHaveLength(1);
+    });
+  });
 });

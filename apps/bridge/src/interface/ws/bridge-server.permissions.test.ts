@@ -206,13 +206,14 @@ describe("permission.response via WebSocket", () => {
 
     const late = await authed(s.port);
     await vi.waitFor(() => expect(requestOf(late.messages)).toBeDefined());
-    expect(types(late.messages).slice(0, 4)).toEqual([
+    expect(types(late.messages).slice(0, 5)).toEqual([
       "bridge.hello",
       "bridge.snapshot",
+      "claude.usage",
       "agent.status",
       "permission.request",
     ]);
-    expect(late.messages[2]).toEqual({
+    expect(late.messages[3]).toEqual({
       type: "agent.status",
       agentId: "a1",
       activity: "waiting_permission",

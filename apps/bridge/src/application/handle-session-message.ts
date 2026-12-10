@@ -9,6 +9,7 @@ import type { PendingPermissionDesk } from "./pending-permission-desk";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 import { locateInProject } from "./resolve-project-file";
+import type { TrackClaudeUsage } from "./track-claude-usage";
 
 /** Traduit un message de la session en événements de domaine (et termine la tâche au résultat final). */
 export class HandleSessionMessage {
@@ -18,6 +19,8 @@ export class HandleSessionMessage {
     private readonly finish: FinishSession,
     /** Disque : un `Write` ne crée un livrable que si sa cible n'existait pas (#124). */
     private readonly fs: WorkspaceFileSystem,
+    /** Utilisation de Claude (#15) : alimentée par les limites que le moteur observe. */
+    private readonly usage: Pick<TrackClaudeUsage, "observe">,
   ) {}
 
   execute(session: AgentSession, message: SessionMessage): void {
@@ -53,6 +56,9 @@ export class HandleSessionMessage {
         if (message.results.length > 0 && !this.desk.isWaiting(session)) {
           announceActivity(this.publisher, session, "thinking");
         }
+        return;
+      case "rate_limit":
+        this.usage.observe(message.readings);
         return;
       case "completed":
         this.finish.complete(session, message.result, message.usage);

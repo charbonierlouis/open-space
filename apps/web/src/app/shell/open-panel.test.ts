@@ -38,6 +38,7 @@ describe("fenêtres de la coque", () => {
     expect([...PANEL_IDS].sort()).toEqual([
       "build",
       "connection",
+      "day",
       "deliverables",
       "offices",
       "settings",
@@ -57,6 +58,7 @@ describe("fenêtres de la coque", () => {
     expect(PANEL_VIEWS.offices.title).toBe("Mes bureaux");
     expect(PANEL_VIEWS.build.title).toBe("Construire une pièce");
     expect(PANEL_VIEWS.settings.title).toBe("Réglages");
+    expect(PANEL_VIEWS.day.title).toBe("Ma journée");
     expect(PANEL_VIEWS.workflows).toEqual({
       title: "Workflows",
       subtitle: "Des enchaînements d'étapes confiées à vos agents, avec des contrôles.",

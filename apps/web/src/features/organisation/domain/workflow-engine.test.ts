@@ -355,6 +355,34 @@ describe("applyWorkflowEvent : échecs", () => {
     }
   });
 
+  it("limite d'utilisation (#15) : l'étape repasse en attente, le workflow n'est pas mis en pause", () => {
+    const w = world();
+    const { attemptId, agentId } = w.launch();
+    const event = {
+      type: "failed",
+      taskId: "task-1",
+      agentId,
+      attemptId,
+      reason: "usage_limit",
+      message: "limite",
+      usage: null,
+    } as TaskLifecycleEvent;
+    const outcome = w.apply(event);
+    expect(outcome.outcome).toBe("applied");
+    expect(w.run).toMatchObject({
+      status: "running",
+      currentStepId: "develop",
+      currentAttemptId: null,
+    });
+    expect(w.run.history).toEqual([]);
+    expect(w.run.pauseMessage).toBeNull();
+    expect(w.task).toMatchObject({ status: "in_progress", attempt: null });
+    // Rejeu : ignoré, une seule remise en attente.
+    expect(w.apply(event)).toEqual({ outcome: "ignored" });
+    // La répartition peut relancer la même étape sous une nouvelle tentative.
+    expect(w.launch().attemptId).not.toBe(attemptId);
+  });
+
   it("un échec rejoué ou d'une autre tentative est ignoré", () => {
     const w = world();
     const { attemptId, agentId } = w.launch();

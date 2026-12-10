@@ -521,4 +521,45 @@ describe("CeoDelegation (décision du CEO côté navigateur)", () => {
       expect(link.sent.map((request) => request.task.id)).toEqual(["t2", "t3"]);
     });
   });
+  describe("pause de l'utilisation de Claude (#15)", () => {
+    let paused: boolean;
+    beforeEach(() => {
+      paused = true;
+      stop();
+      delegation = new CeoDelegation({
+        api: server,
+        link,
+        ids: new SequentialIdGenerator("req"),
+        autoAssign: () => auto,
+        onAssigned: (task) => assigned.push(task),
+        gate: { isPaused: () => paused },
+      });
+      stop = delegation.start();
+    });
+
+    it("la demande attend la reprise, sans rien envoyer ni consommer d'identifiant", async () => {
+      delegation.request(brief("t1"));
+      await flush();
+      expect(link.sent).toEqual([]);
+      expect(entry("t1")).toMatchObject({ phase: "queued", paused: true });
+    });
+
+    it("repart seule à la reprise, avec le premier identifiant", async () => {
+      delegation.request(brief("t1"));
+      await flush();
+      paused = false;
+      delegation.resume();
+      await flush();
+      expect(link.sent.map((request) => request.requestId)).toEqual(["req-1"]);
+      expect(entry("t1")?.phase).toBe("thinking");
+    });
+
+    it("une reprise sans levée de la pause ne lance rien", async () => {
+      delegation.request(brief("t1"));
+      delegation.resume();
+      await flush();
+      expect(link.sent).toEqual([]);
+      expect(entry("t1")).toMatchObject({ phase: "queued", paused: true });
+    });
+  });
 });

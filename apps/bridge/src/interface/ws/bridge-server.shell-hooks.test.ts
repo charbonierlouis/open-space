@@ -103,7 +103,7 @@ describe("onAuthenticationExpired", () => {
     const c = connect(server.port);
     await c.opened;
     c.ws.send(hello);
-    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    await vi.waitFor(() => expect(c.messages).toHaveLength(3));
     c.ws.send(
       JSON.stringify({
         type: "task.assign",
@@ -171,7 +171,7 @@ describe("binaire Claude et agents en cours (#81)", () => {
     const c = connect(server.port);
     await c.opened;
     c.ws.send(hello);
-    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    await vi.waitFor(() => expect(c.messages).toHaveLength(3));
     c.ws.send(assign);
     await vi.waitFor(() => expect(read()).toBe(1));
   });
@@ -185,7 +185,7 @@ describe("binaire Claude et agents en cours (#81)", () => {
     const c = connect(server.port);
     await c.opened;
     c.ws.send(hello);
-    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    await vi.waitFor(() => expect(c.messages).toHaveLength(3));
     c.ws.send(assign);
     await vi.waitFor(() => expect(q.options).toHaveLength(1));
     expect(q.options[0]).toMatchObject({ pathToClaudeCodeExecutable: "/app/claude" });
@@ -233,7 +233,7 @@ describe("onRunningAgentsReader : sessions en arrêt et décision du CEO (#81)",
     const c = connect(server.port);
     await c.opened;
     c.ws.send(hello);
-    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    await vi.waitFor(() => expect(c.messages).toHaveLength(3));
     c.ws.send(assign);
     await vi.waitFor(() => expect(read()).toBe(1));
     c.ws.send(JSON.stringify({ type: "agent.interrupt", agentId: "a1" }));
@@ -256,7 +256,7 @@ describe("onRunningAgentsReader : sessions en arrêt et décision du CEO (#81)",
     const c = connect(server.port);
     await c.opened;
     c.ws.send(hello);
-    await vi.waitFor(() => expect(c.messages).toHaveLength(2));
+    await vi.waitFor(() => expect(c.messages).toHaveLength(3));
     c.ws.send(
       JSON.stringify({
         type: "ceo.decide",

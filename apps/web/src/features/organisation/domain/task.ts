@@ -120,8 +120,20 @@ const TRANSIENT_REJECTIONS: readonly TaskRejectionReason[] = ["agent_busy", "cap
 export const isTransientRejection = (failure: TaskFailure): boolean =>
   failure.kind === "rejected" && TRANSIENT_REJECTIONS.includes(failure.reason);
 
+/**
+ * Session coupée par la limite d'utilisation de Claude (#15) : une remise en attente, pas un échec.
+ * La tâche reste à faire sans « Relancer » ; la répartition la confie de nouveau après la remise à
+ * zéro (elle est en pause tant que la limite tient, voir `DispatchGate`).
+ */
+export const isUsageLimitPause = (failure: TaskFailure): boolean =>
+  failure.kind === "failed" && failure.reason === "usage_limit";
+
+/** Motif qui se lève seul : refus passager, ou limite d'utilisation atteinte. */
+const isSelfClearing = (failure: TaskFailure): boolean =>
+  isTransientRejection(failure) || isUsageLimitPause(failure);
+
 /** Motif qui suspend la répartition jusqu'à un `retry` de l'utilisateur. */
-export const isBlockingFailure = (failure: TaskFailure): boolean => !isTransientRejection(failure);
+export const isBlockingFailure = (failure: TaskFailure): boolean => !isSelfClearing(failure);
 
 /** Réservation active : posée il y a moins de `DISPATCH_LEASE_MS`. */
 export const isClaimLive = (task: Pick<Task, "attempt">, now: number): boolean =>
@@ -407,9 +419,7 @@ export function claimTask(task: Task, attemptId: Id, now: number): Result<Task, 
 function canStart(task: Task, attemptId: Id): boolean {
   if (isRunningElsewhere(task)) return true;
   if (task.attempt !== null) {
-    return (
-      task.attempt.id === attemptId && (task.failure === null || isTransientRejection(task.failure))
-    );
+    return task.attempt.id === attemptId && (task.failure === null || isSelfClearing(task.failure));
   }
   return task.failure?.kind === "lost" && task.failure.attemptId === attemptId;
 }

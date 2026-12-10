@@ -6,6 +6,7 @@ import { err, type Result } from "../domain/result";
 import type { TaskView } from "../domain/task";
 import type { CeoDecisionLink, CeoNotice, CeoTaskBrief } from "./ceo-decision-link";
 import type { OrganisationApi, OrganisationApiFailure } from "./organisation-api";
+import { OPEN_GATE, type DispatchGate } from "./task-execution";
 import type { IdGenerator } from "./ports";
 
 /** Pourquoi la décision n'a pas abouti : raison du bridge, ou panne côté navigateur. */
@@ -23,7 +24,13 @@ export type CeoFailureKind =
 /** Où en est la décision du CEO pour une tâche (une entrée par tâche). */
 export type CeoRequestEntry =
   /** En attente de son tour : une seule décision à la fois. */
-  | { readonly phase: "queued"; readonly taskId: Id; readonly brief: CeoTaskBrief }
+  | {
+      readonly phase: "queued";
+      readonly taskId: Id;
+      readonly brief: CeoTaskBrief;
+      /** La limite d'utilisation de Claude est atteinte : la demande repart seule à la reprise (#15). */
+      readonly paused?: true;
+    }
   | { readonly phase: "thinking"; readonly taskId: Id; readonly brief: CeoTaskBrief }
   /** Le CEO propose un agent ; `error` : refus du serveur à la dernière tentative d'acceptation. */
   | {
@@ -116,6 +123,8 @@ export class CeoDelegation {
       autoAssign: () => boolean;
       /** Une tâche vient d'être confiée (le serveur a changé son bureau) : relire, répartir. */
       onAssigned: (task: TaskView) => void;
+      /** Pause de l'utilisation de Claude (#15) : fermée, aucune décision ne part (la demande attend). */
+      gate?: DispatchGate;
       /** Modèle du CEO ; vide : modèle par défaut du compte. */
       model?: () => string;
     },
@@ -251,14 +260,38 @@ export class CeoDelegation {
     return err({ message });
   }
 
+  /** La pause de l'utilisation est levée : les demandes en attente repartent, sans identifiant consommé. */
+  resume(): void {
+    this.pump();
+  }
+
   private pump(): void {
     while (this.active === null && this.queue.length > 0) {
+      if ((this.deps.gate ?? OPEN_GATE).isPaused()) return this.markPaused();
+      this.clearPaused();
       const taskId = this.queue.shift() as Id;
       const entry = this.state.requests[taskId];
       if (entry?.phase !== "queued") continue;
       const turn = { taskId, requestId: null };
       this.active = turn;
       void this.launch(entry.brief, turn);
+    }
+  }
+
+  /** Les demandes en file affichent « en pause » ; elles restent dans l'ordre. */
+  private markPaused(): void {
+    for (const taskId of this.queue) {
+      const entry = this.state.requests[taskId];
+      if (entry?.phase === "queued" && !entry.paused) this.set({ ...entry, paused: true });
+    }
+  }
+
+  private clearPaused(): void {
+    for (const taskId of this.queue) {
+      const entry = this.state.requests[taskId];
+      if (entry?.phase === "queued" && entry.paused) {
+        this.set({ phase: "queued", taskId: entry.taskId, brief: entry.brief });
+      }
     }
   }
 

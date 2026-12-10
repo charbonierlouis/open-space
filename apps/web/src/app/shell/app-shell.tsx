@@ -51,6 +51,7 @@ import {
   ToolsIcon,
   LinkIcon,
   ShopIcon,
+  SunIcon,
   WorkflowIcon,
 } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
@@ -81,6 +82,8 @@ import {
 import { toastAfterPanelChange, type JoinedToast } from "./joined-toast";
 import { startAction, type StartAction } from "./start-action";
 import { ShellHeader } from "./shell-header";
+import { MyDayPanel } from "./my-day-panel";
+import { UsageBanners } from "./usage-banners";
 
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   shop: { icon: <ShopIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
@@ -92,6 +95,7 @@ const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
   workflows: { icon: <WorkflowIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
   tools: { icon: <ToolsIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
   deliverables: { icon: <FolderIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
+  day: { icon: <SunIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
 };
 
 function PanelContent({
@@ -170,6 +174,8 @@ function PanelContent({
     case "deliverables":
       // « Ouvrir la tâche » : la fenêtre Tâches remplace la galerie (et son aperçu).
       return <DeliverableGallery onOpenTask={onOpenTasks} />;
+    case "day":
+      return <MyDayPanel />;
     case "settings":
       return (
         <>
@@ -439,7 +445,17 @@ export function AppShell() {
         onOpenConnection={open("connection")}
         onOpenSettings={open("settings")}
         onOpenTeam={open("team")}
+        onOpenDay={open("day")}
         teamOpen={drawerOpen}
+      />
+      <UsageBanners
+        hidden={openPanel !== null && !drawerOpen}
+        onOpenDetail={() => {
+          if (request({ type: "open", panel: "day" })) {
+            setTrigger(null);
+            setCreateAt(null);
+          }
+        }}
       />
       {focusedOfficeId !== null && (
         <div
