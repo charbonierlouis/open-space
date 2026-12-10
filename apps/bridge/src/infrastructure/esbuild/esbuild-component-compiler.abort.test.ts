@@ -1,3 +1,4 @@
+import type * as Esbuild from "esbuild";
 import type { BuildContext } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
 import { EsbuildComponentCompiler } from "./esbuild-component-compiler";
@@ -7,7 +8,7 @@ import { EsbuildComponentCompiler } from "./esbuild-component-compiler";
 const rebuilds = vi.hoisted(() => ({ calls: 0, controller: null as AbortController | null }));
 
 vi.mock("esbuild", async (importOriginal) => {
-  const real = await importOriginal<typeof import("esbuild")>();
+  const real = await importOriginal<typeof Esbuild>();
   return {
     ...real,
     context: async (...args: Parameters<typeof real.context>): Promise<BuildContext> => {

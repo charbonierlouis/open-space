@@ -5,6 +5,7 @@ import {
   MAX_REACT_COMPONENT_SOURCE_BYTES,
 } from "@open-space/shared/domain";
 import {
+  type ComponentLanguage,
   containsForbiddenScriptSequence,
   reactComponentLanguage,
   sanitizeCompileMessage,
@@ -134,7 +135,7 @@ export class ReadDeliverable {
     connectionId: string,
     read: ActiveRead,
     source: string,
-    language: "jsx" | "tsx",
+    language: ComponentLanguage,
   ): Promise<void> {
     const outcome = await this.runCompiler(read, source, language);
     if (read.cancelled) return;
@@ -157,7 +158,7 @@ export class ReadDeliverable {
   private async runCompiler(
     read: ActiveRead,
     source: string,
-    language: "jsx" | "tsx",
+    language: ComponentLanguage,
   ): Promise<
     | { kind: "failed"; event: Omit<DeliverableAccessFailed, "kind" | "requestId"> }
     | { kind: "bundle"; bundle: Buffer }

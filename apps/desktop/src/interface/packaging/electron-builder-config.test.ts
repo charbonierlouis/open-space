@@ -151,7 +151,7 @@ describe("compilation locale des composants React du bridge (#153)", () => {
     "node_modules/react-dom/client.js",
     "node_modules/lucide-react/dist/esm/lucide-react.js",
     "node_modules/recharts/es6/index.js",
-    "node_modules/d3-scale/src/index.js",
+    "node_modules/@reduxjs/toolkit/dist/redux-toolkit.modern.mjs",
     "node_modules/tailwindcss/index.css",
   ])("%s est hors de l'archive asar (lu par le binaire natif d'esbuild)", (file) => {
     expect(unpacked(file)).toBe(true);

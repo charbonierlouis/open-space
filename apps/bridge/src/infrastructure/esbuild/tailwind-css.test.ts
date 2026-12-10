@@ -36,7 +36,7 @@ describe("tailwindCssFor", () => {
   it("refuse une feuille de plus de MAX_TAILWIND_CSS_BYTES", async () => {
     const source = Array.from(
       { length: MAX_CLASS_CANDIDATES },
-      (_, i) => `content-['${String(i).padStart(4, "0")}${"x".repeat(80)}']`,
+      (_, i) => `[--v${String(i).padStart(4, "0")}:${"x".repeat(70)}]`,
     ).join(" ");
     await expect(tailwindCssFor(source)).rejects.toBeInstanceOf(TailwindOutputTooLarge);
     expect(MAX_TAILWIND_CSS_BYTES).toBeLessThanOrEqual(512 * 1024);

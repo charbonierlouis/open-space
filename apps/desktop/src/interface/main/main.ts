@@ -29,6 +29,7 @@ import type { AppUpdater } from "../../application/ports/app-updater";
 import { QuitShell } from "../../application/quit-shell";
 import { UpdateApp } from "../../application/update-app";
 import { ShellStore } from "../../application/shell-store";
+import { packagedEsbuildBinaryPath } from "../../infrastructure/esbuild-binary-locator";
 import { resolveClaudeBinary } from "../../infrastructure/claude-binary-locator";
 import {
   ElectronAppQuitter,
@@ -119,6 +120,10 @@ async function main(): Promise<void> {
   if (app.isPackaged && embeddedClaude === null) {
     logger.error("Binaire Claude embarqué introuvable : les agents ne pourront pas démarrer.");
   }
+  // Compilation des composants React (#153) : le binaire d'esbuild de l'archive n'est pas lançable.
+  const embeddedEsbuild = app.isPackaged
+    ? packagedEsbuildBinaryPath(process.resourcesPath, process.platform, process.arch)
+    : null;
   const bridge = new ElectronBridgeProcess({
     fork: (modulePath, args, options) => {
       const child = utilityProcess.fork(modulePath, args, { ...options, stdio: "pipe" });
@@ -138,6 +143,7 @@ async function main(): Promise<void> {
     baseEnv: process.env,
     logger,
     ...(embeddedClaude === null ? {} : { claudeExecutable: embeddedClaude }),
+    ...(embeddedEsbuild === null ? {} : { esbuildExecutable: embeddedEsbuild }),
   });
   // Accord local (#156) : petite fenêtre dédiée et durcie (accord seul ou saisie masquée).
   // macOS : l'app n'a pas d'icône dans le Dock, il faut la mettre au premier plan pour la demande.

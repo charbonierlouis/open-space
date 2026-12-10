@@ -44,6 +44,11 @@ export interface ElectronBridgeProcessOptions {
    * (développement), l'environnement hérité est gardé.
    */
   claudeExecutable?: string;
+  /**
+   * Binaire natif d'esbuild embarqué, hors asar (#153), transmis au bridge (`ESBUILD_BINARY_PATH`) :
+   * un processus ne se lance pas depuis l'archive. Absent (développement), l'environnement est gardé.
+   */
+  esbuildExecutable?: string;
 }
 
 /** Adapter du port `BridgeProcess` : le bridge tourne dans un `utilityProcess` (le Node d'Electron). */
@@ -68,6 +73,9 @@ export class ElectronBridgeProcess implements BridgeProcess {
     env.OPEN_SPACE_ALLOWED_ORIGINS = [...new Set(origins)].join(",");
     if (this.options.claudeExecutable !== undefined) {
       env.OPEN_SPACE_CLAUDE_EXECUTABLE = this.options.claudeExecutable;
+    }
+    if (this.options.esbuildExecutable !== undefined) {
+      env.ESBUILD_BINARY_PATH = this.options.esbuildExecutable;
     }
 
     const child = this.options.fork(this.options.hostPath, [], {

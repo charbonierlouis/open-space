@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pathToFileURL } from "node:url";
@@ -75,15 +74,19 @@ describe("archive asar : tout ce que lit le binaire d'esbuild est hors de l'arch
       }
     ).default;
     const patterns = (config.asarUnpack ?? []).map(globToRegExp);
-    const require = createRequire(path.join(packageDir, "package.json"));
+    // Recherche `node_modules/<nom>/package.json` en remontant (certains paquets, comme d3-*, ne
+    // l'exposent pas dans `exports` : `require.resolve` ne les verrait pas).
+    const find = (name: string, from: string): string | null => {
+      for (let dir = from; ; dir = path.dirname(dir)) {
+        const candidate = path.join(dir, "node_modules", name, "package.json");
+        if (existsSync(candidate)) return realpathSync(candidate);
+        if (path.dirname(dir) === dir) return null;
+      }
+    };
     const seen = new Map<string, string>();
     const walk = (name: string, from: string) => {
-      let manifestPath: string;
-      try {
-        manifestPath = require.resolve(`${name}/package.json`, { paths: [from] });
-      } catch {
-        return;
-      }
+      const manifestPath = find(name, from);
+      if (manifestPath === null) return;
       if (seen.has(manifestPath)) return;
       const json = JSON.parse(readFileSync(manifestPath, "utf8")) as {
         name: string;

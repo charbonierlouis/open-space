@@ -1,15 +1,23 @@
-import { context, transform, type BuildFailure, type Message, type Plugin } from "esbuild";
+import {
+  context,
+  transform,
+  type BuildContext,
+  type BuildFailure,
+  type Message,
+  type Plugin,
+} from "esbuild";
 import type {
   ComponentCompilation,
   ComponentCompiler,
   ComponentCompileInput,
 } from "../../application/ports/component-compiler";
 import {
+  type ComponentLanguage,
   formatCompileMessage,
   isComponentModule,
 } from "../../domain/workspace/component-compilation";
 import { librariesResolveDir } from "./embedded-libraries";
-import { tailwindCssFor } from "./tailwind-css";
+import { tailwindCssFor, TailwindOutputTooLarge } from "./tailwind-css";
 
 /** Délai de compilation d'un composant. */
 export const COMPILE_TIMEOUT_MS = 20_000;
@@ -74,7 +82,7 @@ createRoot(container).render(createElement(ErrorBoundary, null, createElement(Ap
  * ne peut importer que la liste fermée des bibliothèques, résolues depuis l'installation du bridge.
  * Tout le reste (relatif, absolu, `node:`, URL, autre paquet) est refusé, sans aucun accès disque.
  */
-function componentPlugin(source: string, language: "jsx" | "tsx", resolveDir: string): Plugin {
+function componentPlugin(source: string, language: ComponentLanguage, resolveDir: string): Plugin {
   return {
     name: "open-space-component",
     setup(build) {
@@ -149,8 +157,54 @@ export class EsbuildComponentCompiler implements ComponentCompiler {
   async compile(input: ComponentCompileInput): Promise<ComponentCompilation> {
     const { source, language, signal } = input;
     signal.throwIfAborted();
+    // Un seul délai pour tout (Tailwind, `context()`, construction), armé avant le premier travail ;
+    // `inner` interrompt les étapes suivantes (annulation de l'appelant ou délai).
+    const inner = new AbortController();
+    let ctx: BuildContext | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    const stop = () => {
+      inner.abort();
+      void ctx?.cancel();
+    };
+    signal.addEventListener("abort", stop, { once: true });
+    const timedOut = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => {
+        stop();
+        resolve("timeout");
+      }, this.timeoutMs);
+    });
+    const work = this.build(source, language, inner.signal, (built) => (ctx = built));
+    work.catch(() => undefined); // L'issue de `work` après un délai n'intéresse plus personne.
+    try {
+      const outcome = await Promise.race([work, timedOut]);
+      signal.throwIfAborted();
+      if (outcome === "timeout") {
+        return { ok: false, reason: "compile_error", message: TIMEOUT_MESSAGE };
+      }
+      return outcome.ok ? { ok: true, bundle: await escapeHtmlComments(outcome.bundle) } : outcome;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      await ctx?.dispose();
+    }
+  }
+
+  private async build(
+    source: string,
+    language: ComponentLanguage,
+    signal: AbortSignal,
+    onContext: (ctx: BuildContext) => void,
+  ): Promise<ComponentCompilation> {
     const resolveDir = librariesResolveDir();
-    const css = await tailwindCssFor(source);
+    let css: string;
+    try {
+      css = await tailwindCssFor(source);
+    } catch (error) {
+      if (error instanceof TailwindOutputTooLarge) {
+        return { ok: false, reason: "compile_error", message: error.message };
+      }
+      throw error;
+    }
     signal.throwIfAborted();
     const ctx = await context({
       stdin: { contents: entrySource(css), resolveDir, sourcefile: "entree.js", loader: "js" },
@@ -167,27 +221,10 @@ export class EsbuildComponentCompiler implements ComponentCompiler {
       write: false,
       logLevel: "silent",
     });
-    let timer: NodeJS.Timeout | undefined;
-    const onAbort = () => void ctx.cancel();
-    signal.addEventListener("abort", onAbort, { once: true });
-    try {
-      const timedOut = new Promise<"timeout">((resolve) => {
-        timer = setTimeout(() => {
-          void ctx.cancel();
-          resolve("timeout");
-        }, this.timeoutMs);
-      });
-      const outcome = await Promise.race([ctx.rebuild().then(ok, failed), timedOut]);
-      signal.throwIfAborted();
-      if (outcome === "timeout") {
-        return { ok: false, reason: "compile_error", message: TIMEOUT_MESSAGE };
-      }
-      return outcome.ok ? { ok: true, bundle: await escapeHtmlComments(outcome.bundle) } : outcome;
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", onAbort);
-      await ctx.dispose();
-    }
+    onContext(ctx);
+    // Annulé pendant `context()` : l'écouteur de l'appelant n'avait pas encore le contexte à annuler.
+    signal.throwIfAborted();
+    return ctx.rebuild().then(ok, failed);
   }
 }
 
