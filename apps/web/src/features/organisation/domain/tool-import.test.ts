@@ -115,7 +115,7 @@ describe("draftOfImportEntry : brouillon d'ajout (#148)", () => {
     const hostile = entry({
       tool: { ...http("https://a.example.com"), env: { TOKEN: "x" } } as unknown as ToolRef,
     });
-    expect(Object.keys(draftOfImportEntry(hostile, "x")).sort()).toEqual([
+    expect(Object.keys(draftOfImportEntry(hostile, "x")!).sort()).toEqual([
       "id",
       "kind",
       "name",
