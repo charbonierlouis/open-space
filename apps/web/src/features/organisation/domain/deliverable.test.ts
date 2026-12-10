@@ -8,7 +8,9 @@ import {
   createDeliverable,
   deliverableKindOf,
   deliverableMimeOf,
+  isInjectableScript,
   isSensitiveDeliverablePath,
+  readModeFor,
   selectDeliverables,
 } from "./deliverable";
 
@@ -250,5 +252,33 @@ describe("deliverableMimeOf", () => {
     expect(deliverableMimeOf("archive.zip")).toBe("application/octet-stream");
     expect(deliverableMimeOf("Makefile")).toBe("application/octet-stream");
     expect(deliverableMimeOf("a.constructor")).toBe("application/octet-stream");
+  });
+});
+
+describe("readModeFor : quand lire un composant compilé (#153)", () => {
+  it.each(["a.jsx", "src/App.TSX"])("%s en protocole 15 : compiled", (path) => {
+    expect(readModeFor(path, 15)).toBe("compiled");
+    expect(readModeFor(path, 16)).toBe("compiled");
+  });
+
+  it.each([14, 12, null, undefined])("protocole %s : raw (le bridge ignorerait mode)", (version) => {
+    expect(readModeFor("a.jsx", version)).toBe("raw");
+  });
+
+  it.each(["a.js", "a.ts", "a.md", "jsx", ".jsx", "a.jsx.txt"])("%s : raw", (path) => {
+    expect(readModeFor(path, 15)).toBe("raw");
+  });
+});
+
+describe("isInjectableScript : un bundle ne sort pas de sa balise <script>", () => {
+  it("refuse </script (toute casse) et <!--", () => {
+    expect(isInjectableScript("var a = '</script>';")).toBe(false);
+    expect(isInjectableScript("x </ScRiPt ")).toBe(false);
+    expect(isInjectableScript("a <!-- b")).toBe(false);
+  });
+
+  it("accepte un script ordinaire", () => {
+    expect(isInjectableScript("(()=>{ if (a < b && c > d) run('<div>'); })();")).toBe(true);
+    expect(isInjectableScript("")).toBe(true);
   });
 });

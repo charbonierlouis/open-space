@@ -193,6 +193,102 @@ describe("BridgeDeliverableAccess", () => {
     });
   });
 
+  describe("lecture compilée et progression (#153)", () => {
+    it("la lecture compilée envoie mode: compiled ; la lecture brute n'envoie jamais mode", () => {
+      void access.read(location, { mode: "compiled" });
+      expect(channel.posted.at(-1)).toEqual({
+        type: "deliverable.read",
+        requestId: "req-1",
+        ...location,
+        mode: "compiled",
+      });
+      void access.read(location, { mode: "raw" });
+      expect(channel.posted.at(-1)).not.toHaveProperty("mode");
+      void access.read(location);
+      expect(channel.posted.at(-1)).not.toHaveProperty("mode");
+    });
+
+    it("unsupported_import : le module est gardé, texte brut sans caractère de contrôle", async () => {
+      const pending = access.read(location, { mode: "compiled" });
+      channel.receive({
+        type: "deliverable.failed",
+        requestId: lastId(),
+        reason: "unsupported_import",
+        module: "ax\u0000i\nos",
+      });
+      expect(await pending).toEqual(err({ reason: "unsupported_import", module: "axios" }));
+    });
+
+    it("compile_error : le message est gardé", async () => {
+      const pending = access.read(location, { mode: "compiled" });
+      channel.receive({
+        type: "deliverable.failed",
+        requestId: lastId(),
+        reason: "compile_error",
+        message: "ligne 12, colonne 5 : Expected \"}\"",
+      });
+      expect(await pending).toEqual(
+        err({ reason: "compile_error", message: 'ligne 12, colonne 5 : Expected "}"' }),
+      );
+    });
+
+    it.each([
+      ["trop long", "x".repeat(215)],
+      ["pas du texte", 42],
+      ["vide", ""],
+    ])("module %s : la raison est gardée, le module est écarté", async (_name, module) => {
+      const pending = access.read(location, { mode: "compiled" });
+      channel.receive({
+        type: "deliverable.failed",
+        requestId: lastId(),
+        reason: "unsupported_import",
+        module,
+      });
+      expect(await pending).toEqual(err({ reason: "unsupported_import" }));
+    });
+
+    it("message de compilation de plus de 500 caractères : écarté", async () => {
+      const pending = access.read(location, { mode: "compiled" });
+      channel.receive({
+        type: "deliverable.failed",
+        requestId: lastId(),
+        reason: "compile_error",
+        message: "x".repeat(501),
+      });
+      expect(await pending).toEqual(err({ reason: "compile_error" }));
+    });
+
+    it("unsupported_import et compile_error n'ont de sens que pour une lecture compilée : unreadable", async () => {
+      const pending = access.read(location);
+      channel.receive({
+        type: "deliverable.failed",
+        requestId: lastId(),
+        reason: "compile_error",
+        message: "m",
+      });
+      expect(await pending).toEqual(err({ reason: "unreadable" }));
+    });
+
+    it("un bundle compilé de plus de 5 Mio est corrompu", async () => {
+      const pending = access.read(location, { mode: "compiled" });
+      channel.receive(chunk(lastId(), 0, 1, 5 * 1024 * 1024 + 1, b64([1, 2, 3])));
+      expect(await pending).toEqual(err({ reason: "corrupted" }));
+    });
+
+    it("signale la progression d'après le nombre de morceaux reçus sur total", async () => {
+      const progress: number[] = [];
+      const pending = access.read(location, { onProgress: (fraction) => progress.push(fraction) });
+      const id = lastId();
+      channel.receive(chunk(id, 1, 4, 12, b64([4, 5, 6])));
+      channel.receive(chunk(id, 0, 4, 12, b64([1, 2, 3])));
+      channel.receive(chunk(id, 0, 4, 12, b64([1, 2, 3])));
+      channel.receive(chunk(id, 2, 4, 12, b64([7, 8, 9])));
+      channel.receive(chunk(id, 3, 4, 12, b64([10, 11, 12])));
+      await pending;
+      expect(progress).toEqual([0.25, 0.5, 0.75, 1]);
+    });
+  });
+
   describe("révélation", () => {
     it("envoie deliverable.reveal et attend deliverable.revealed", async () => {
       const pending = access.reveal(location);
