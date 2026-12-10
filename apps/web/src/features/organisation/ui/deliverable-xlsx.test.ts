@@ -124,7 +124,7 @@ describe("convertXlsx : bibliothèque chargée à la demande (#153)", () => {
 
   it("archive piégée : refusée avant toute lecture", async () => {
     const zip = makeZip([{ name: "xl/workbook.xml", data: "x", declaredSize: 4_000_000_000 }]);
-    const result = await convertXlsx(zip);
+    const result = await convertXlsx(zip, { maxEntryBytes: 256 * 1024, maxTotalBytes: 400 * 1024 });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain("trop volumineux");
   });
@@ -135,12 +135,12 @@ describe("convertXlsx : annuaire qui ment (#153)", () => {
     const zip = makeZip([
       {
         name: "xl/worksheets/sheet1.xml",
-        data: new Uint8Array(60 * 1024 * 1024).fill(0x20),
+        data: new Uint8Array(300 * 1024).fill(0x20),
         compress: true,
         declaredSize: 1024,
       },
     ]);
-    const result = await convertXlsx(zip);
+    const result = await convertXlsx(zip, { maxEntryBytes: 256 * 1024, maxTotalBytes: 400 * 1024 });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain("trop volumineux");
   });

@@ -53,29 +53,31 @@ describe("inspectZip : garde contre les archives piégées (#153)", () => {
   });
 
   describe("annuaire qui ment : les octets réellement décompressés comptent (#153)", () => {
-    const MIB = 1024 * 1024;
-    // Beaucoup d'espaces : quelques Kio compressés, des dizaines de Mio décompressés.
-    const spaces = (mib: number) => new Uint8Array(mib * MIB).fill(0x20);
+    const KIB = 1024;
+    // Plafonds réduits (injectés) : le comportement est le même qu'aux valeurs de production, sans
+    // décompresser des dizaines de Mio dans un test.
+    const limits = { maxEntryBytes: 256 * KIB, maxTotalBytes: 400 * KIB };
+    const spaces = (kib: number) => new Uint8Array(kib * KIB).fill(0x20);
 
     it("une entrée qui annonce 1 Kio mais en contient plus que le plafond par entrée : too_large", () => {
       const zip = makeZip([
-        {
-          name: "word/document.xml",
-          data: spaces(MAX_ZIP_ENTRY_BYTES / MIB + 10),
-          compress: true,
-          declaredSize: 1024,
-        },
+        { name: "word/document.xml", data: spaces(300), compress: true, declaredSize: 1024 },
       ]);
-      expect(zip.length).toBeLessThan(MIB);
-      expect(inspectZip(zip)).toEqual({ ok: false, error: "too_large" });
+      expect(zip.length).toBeLessThan(10 * KIB);
+      expect(inspectZip(zip, limits)).toEqual({ ok: false, error: "too_large" });
     });
 
     it("plusieurs entrées honnêtes en apparence dont le total réel dépasse le plafond : too_large", () => {
-      const part = spaces(40);
+      const part = spaces(200);
       const zip = makeZip(
         ["a", "b", "c"].map((name) => ({ name, data: part, compress: true, declaredSize: 10 })),
       );
-      expect(inspectZip(zip)).toEqual({ ok: false, error: "too_large" });
+      expect(inspectZip(zip, limits)).toEqual({ ok: false, error: "too_large" });
+    });
+
+    it("les plafonds par défaut sont ceux de la production", () => {
+      expect(MAX_ZIP_ENTRY_BYTES).toBe(50 * 1024 * 1024);
+      expect(MAX_ZIP_UNCOMPRESSED_BYTES).toBe(100 * 1024 * 1024);
     });
 
     it("une entrée compressée honnête est acceptée, avec sa vraie taille", () => {

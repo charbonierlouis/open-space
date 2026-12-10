@@ -121,12 +121,12 @@ describe("convertDocx : mammoth puis assainissement (#153)", () => {
     const zip = makeZip([
       {
         name: "word/document.xml",
-        data: new Uint8Array(60 * 1024 * 1024).fill(0x20),
+        data: new Uint8Array(300 * 1024).fill(0x20),
         compress: true,
         declaredSize: 1024,
       },
     ]);
-    const result = await convertDocx(zip);
+    const result = await convertDocx(zip, { maxEntryBytes: 256 * 1024, maxTotalBytes: 400 * 1024 });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain("trop volumineux");
   });
