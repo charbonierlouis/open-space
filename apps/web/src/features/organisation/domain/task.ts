@@ -419,9 +419,7 @@ export function claimTask(task: Task, attemptId: Id, now: number): Result<Task, 
 function canStart(task: Task, attemptId: Id): boolean {
   if (isRunningElsewhere(task)) return true;
   if (task.attempt !== null) {
-    return (
-      task.attempt.id === attemptId && (task.failure === null || isSelfClearing(task.failure))
-    );
+    return task.attempt.id === attemptId && (task.failure === null || isSelfClearing(task.failure));
   }
   return task.failure?.kind === "lost" && task.failure.attemptId === attemptId;
 }

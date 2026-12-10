@@ -39,8 +39,8 @@ export class HttpActivityHistory implements ActivityHistory {
         const body: unknown = await response.json();
         if (!isObject(body) || !Array.isArray(body.entries)) return null;
         const entries = body.entries.map(toRecord).filter((entry) => entry !== null);
-        for (const { id: _id, ...record } of entries) {
-          if (record.at >= from) records.push(record);
+        for (const { at, kind, agentId, taskId } of entries) {
+          if (at >= from) records.push({ at, kind, agentId, taskId });
         }
         const oldest = entries[entries.length - 1];
         const next = body.nextCursor;

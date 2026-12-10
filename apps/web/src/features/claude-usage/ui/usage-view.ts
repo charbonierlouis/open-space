@@ -129,17 +129,15 @@ export function panelUsageView(input: UsageInput): PanelUsageView {
   if (input.usage.kind === "unavailable") {
     return none("Utilisation non suivie avec ce type de compte.");
   }
-  const rows = windowsOf(settleUsage(input.usage, input.now)).map(
-    ({ kind, window }): UsageRow => ({
-      id: kind,
-      title: WINDOW_TITLES[kind],
-      valueText: window.percent === null ? LEVEL_TEXT[window.level] : `${window.percent} %`,
-      barPercent: window.percent,
-      level: window.level,
-      resetText:
-        window.resetsAt === null ? null : `Remise à zéro ${resetLabel(window.resetsAt, input.now)}`,
-    }),
-  );
+  const rows = windowsOf(settleUsage(input.usage, input.now)).map(({ kind, window }): UsageRow => ({
+    id: kind,
+    title: WINDOW_TITLES[kind],
+    valueText: window.percent === null ? LEVEL_TEXT[window.level] : `${window.percent} %`,
+    barPercent: window.percent,
+    level: window.level,
+    resetText:
+      window.resetsAt === null ? null : `Remise à zéro ${resetLabel(window.resetsAt, input.now)}`,
+  }));
   return rows.length === 0 ? none(WAITING_NOTICE) : { notice: null, rows };
 }
 

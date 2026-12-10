@@ -53,7 +53,9 @@ export function dayBarView(input: {
     working: {
       text: working === 0 ? "Au repos" : `${working} au travail`,
       label:
-        working === 0 ? "Aucun agent au travail" : `${plural(working, "agent", "agents")} au travail`,
+        working === 0
+          ? "Aucun agent au travail"
+          : `${plural(working, "agent", "agents")} au travail`,
     },
     finished:
       finishedToday === null
@@ -124,9 +126,7 @@ export function dayPanelView(input: {
 }
 
 /** Ligne du panneau de l'agent : son temps de travail et sa part d'utilisation aujourd'hui. */
-export function agentDayLine(
-  day: { workMs: number; sharePercent: number } | null,
-): string | null {
+export function agentDayLine(day: { workMs: number; sharePercent: number } | null): string | null {
   return day
     ? `Aujourd'hui : ${formatWorkTime(day.workMs)} de travail · ${day.sharePercent} % de l'utilisation`
     : null;

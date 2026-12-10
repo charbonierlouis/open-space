@@ -100,13 +100,16 @@ export class ClaudeUsageStore {
     this.dismissals = forgetStaleDismissals(this.dismissals, this.raw, now);
     // Même référence tant que la mesure ne change pas : `useSyncExternalStore` ne re-rend pas.
     const usage = sameUsage(this.state.usage, settled) ? this.state.usage : settled;
+    const pause = usagePause(this.raw, now);
+    const resets = [nextResetAt(settled), pause?.resumesAt ?? null].filter((at) => at !== null);
     return {
       usage,
       alert: pendingAlert(this.raw, this.dismissals, now),
-      pause: usagePause(this.raw, now),
-      nextChangeAt: nextResetAt(settled),
+      pause,
+      nextChangeAt: resets.length === 0 ? null : Math.min(...resets),
     };
   }
 }
 
-const sameUsage = (a: UsageState, b: UsageState): boolean => JSON.stringify(a) === JSON.stringify(b);
+const sameUsage = (a: UsageState, b: UsageState): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);

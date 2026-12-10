@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -19,6 +20,9 @@ import type {
 } from "@/features/agent-sessions/domain/session-events";
 import { composeLiveSessions } from "@/features/agent-sessions/ui/compose-live-sessions";
 import { useLiveSessions } from "@/features/agent-sessions/ui/use-live-sessions";
+import type { ClaudeUsageState } from "@/features/claude-usage/application/claude-usage-store";
+import { composeClaudeUsage } from "@/features/claude-usage/ui/compose-claude-usage";
+import { useClaudeUsage } from "@/features/claude-usage/ui/use-claude-usage";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { useOrganisationSession } from "@/features/organisation/ui/organisation-provider";
 import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
@@ -59,6 +63,8 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
  *    (jamais un accord : il se donne sur l'ordinateur) et vérification d'état ;
  *  - `requestDispatch()` : à appeler après un changement local des tâches (création, affectation…) ;
  *  - `ceo` : la répartition par le CEO (#88) : décisions en cours (par tâche) et leurs actions ;
+ *  - `usage` : l'utilisation de Claude (#15) : jauge, alerte à 80 %, pause à 100 % (la répartition des
+ *    tâches s'arrête tant que la pause dure et reprend seule à la remise à zéro) ;
  *  - `linked` : l'ordinateur est relié (sinon les tâches en cours sont à signaler « ordinateur
  *    déconnecté », voir `tasksOnDisconnectedComputer`).
  */
@@ -73,6 +79,7 @@ export interface LiveWork {
   readonly projectCatalogue: ProjectCatalogue;
   readonly ceo: LiveCeo;
   readonly toolLinks: LiveToolLinks;
+  readonly usage: LiveUsage;
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
@@ -101,6 +108,15 @@ export interface LiveToolLinks {
   check: (tools: readonly ToolRef[]) => boolean;
 }
 
+/** Utilisation de Claude et ce qu'on peut en faire. */
+export interface LiveUsage {
+  readonly state: ClaudeUsageState;
+  /** Version du protocole négociée avec l'assistant ; `null` hors connexion. */
+  readonly negotiatedVersion: number | null;
+  /** « Compris » : masque l'alerte à 80 % jusqu'à la remise à zéro ou une montée du niveau. */
+  acknowledgeAlert: () => void;
+}
+
 /** Les décisions du CEO et ce qu'on peut leur demander (voir `CeoDelegation`). */
 export interface LiveCeo {
   readonly requests: CeoDelegationState["requests"];
@@ -124,7 +140,29 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const session = useOrganisationSession();
 
   const live = useMemo(() => composeLiveSessions(channel), [channel]);
-  const execution = useMemo(() => composeTaskExecution(channel, session), [channel, session]);
+  // Utilisation de Claude (#15) : une seule source ; la pause ferme la porte du répartiteur.
+  const usageStore = useMemo(() => composeClaudeUsage(channel), [channel]);
+  const usage = useClaudeUsage(usageStore);
+  const execution = useMemo(
+    () => composeTaskExecution(channel, session, { isPaused: () => usageStore.isPaused() }),
+    [channel, session, usageStore],
+  );
+  // Reprise automatique : à la remise à zéro, un passage de répartition sans attendre les 30 s.
+  const paused = usage.pause !== null;
+  const wasPaused = useRef(false);
+  useEffect(() => {
+    if (wasPaused.current && !paused) void execution.requestDispatch();
+    wasPaused.current = paused;
+  }, [paused, execution]);
+  const negotiatedVersion = state.status === "connected" ? state.negotiatedProtocolVersion : null;
+  const liveUsage = useMemo<LiveUsage>(
+    () => ({
+      state: usage,
+      negotiatedVersion,
+      acknowledgeAlert: () => usageStore.acknowledgeAlert(),
+    }),
+    [usage, negotiatedVersion, usageStore],
+  );
 
   const projectCatalogue = useMemo(() => composeProjectCatalogue(channel), [channel]);
   const toolBridge = useMemo(() => composeToolLink(channel), [channel]);
@@ -229,6 +267,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       projectCatalogue,
       ceo: { requests: ceoState.requests, ...ceoActions },
       toolLinks: { state: toolLinkState, ...toolLinkActions },
+      usage: liveUsage,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
       requestDispatch: () => void execution.requestDispatch(),
@@ -244,6 +283,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       ceoActions,
       toolLinkState,
       toolLinkActions,
+      liveUsage,
     ],
   );
 

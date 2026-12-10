@@ -1,4 +1,8 @@
-import { USAGE_LEVELS, MAX_USAGE_RESET_HORIZON_MS, type UsageLevel } from "@open-space/shared/domain";
+import {
+  USAGE_LEVELS,
+  MAX_USAGE_RESET_HORIZON_MS,
+  type UsageLevel,
+} from "@open-space/shared/domain";
 import type { UsageLink, UsageNotice } from "../application/ports";
 import { UNKNOWN_USAGE, type UsageState, type WindowUsage } from "../domain/claude-usage";
 
@@ -33,7 +37,8 @@ function toWindow(value: unknown, observedAt: number): WindowUsage | null {
   if (!isObject(value)) return null;
   if (Object.keys(value).some((key) => !WINDOW_FIELDS.has(key))) return null;
   const { percent, resetsAt, level } = value;
-  if (typeof level !== "string" || !(USAGE_LEVELS as readonly string[]).includes(level)) return null;
+  if (typeof level !== "string" || !(USAGE_LEVELS as readonly string[]).includes(level))
+    return null;
   if (percent !== undefined && !(isInteger(percent) && percent >= 0 && percent <= 100)) return null;
   if (
     resetsAt !== undefined &&

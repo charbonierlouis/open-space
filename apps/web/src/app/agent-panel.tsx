@@ -15,7 +15,10 @@ import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provid
 import { panelStepLine } from "@/features/organisation/ui/workflow-run-view";
 import type { TeamFocusRegistry } from "@/features/organisation/ui/team-focus";
 import { INITIAL_PANEL_TAB, tabAfterCloseAttempt, type PanelTab } from "./agent-panel-state";
+import { agentDay } from "@/features/my-day/domain/day-summary";
+import { agentDayLine } from "@/features/my-day/ui/day-view";
 import { useLiveWork } from "./live-work-provider";
+import { useMyDay } from "./my-day-provider";
 
 /**
  * Fiche d'un agent dans le tiroir « Mon équipe » : onglets « En direct » et « Fiche ». Seul endroit
@@ -54,7 +57,9 @@ export function AgentPanel({
     linked,
     interrupt,
     answerPermission,
+    usage,
   } = useLiveWork();
+  const day = useMyDay();
   const [tab, setTab] = useState<PanelTab>(INITIAL_PANEL_TAB);
   const [seenAttempt, setSeenAttempt] = useState(closeAttempt);
   if (seenAttempt !== closeAttempt) {
@@ -94,6 +99,9 @@ export function AgentPanel({
     activity,
     linked,
     now: now,
+    // Limite d'utilisation atteinte (#15) : l'agent attend la remise à zéro ; part du jour au pied.
+    paused: usage.state.pause !== null,
+    dayLine: day.state.summary ? agentDayLine(agentDay(day.state.summary, agent.id)) : null,
     ...(journal ? { journal } : {}),
   });
 
