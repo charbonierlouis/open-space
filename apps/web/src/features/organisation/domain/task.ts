@@ -86,6 +86,17 @@ export interface TaskCeoDecision {
   readonly decidedAt: number;
 }
 
+/**
+ * Lien d'une tâche avec la routine (#122) qui l'a créée : `dueAt` est l'échéance matérialisée (clé
+ * d'unicité avec la routine : une échéance ne crée jamais deux tâches) ; `manual` : lancée à la main
+ * (« Lancer une fois pour essayer »), `dueAt` est alors l'instant du lancement.
+ */
+export interface TaskRoutineLink {
+  readonly routineId: Id;
+  readonly dueAt: number;
+  readonly manual: boolean;
+}
+
 export type Task = Readonly<SharedTask> &
   Timestamps & {
     readonly resultTruncated: boolean;
@@ -108,6 +119,8 @@ export type Task = Readonly<SharedTask> &
     readonly reviewedResultTruncated: boolean;
     /** Décision du CEO qui a confié la tâche à son agent ; `null` si elle n'est pas passée par lui. */
     readonly ceoDecision: TaskCeoDecision | null;
+    /** Routine qui a créé la tâche ; `null` pour une tâche saisie à la main. */
+    readonly routine: TaskRoutineLink | null;
   };
 
 /** La tâche telle que l'utilisateur la voit : sans la tentative, détail interne de la répartition. */
@@ -240,6 +253,7 @@ export function createTask(
     reviewedResult: null,
     reviewedResultTruncated: false,
     ceoDecision: null,
+    routine: null,
     createdAt: now,
     updatedAt: now,
   });

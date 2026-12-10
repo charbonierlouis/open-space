@@ -120,19 +120,14 @@ describe("scheduleOccurrences : chaque jour et chaque semaine", () => {
   });
 
   it("s'arrête à la date de fin (incluse)", () => {
-    const list = occurrences(
-      { kind: "daily", time: { hour: 8, minute: 0 } },
-      utc(2025, 1, 1),
-      10,
-      { until: utc(2025, 1, 3, 7) },
-    );
+    const list = occurrences({ kind: "daily", time: { hour: 8, minute: 0 } }, utc(2025, 1, 1), 10, {
+      until: utc(2025, 1, 3, 7),
+    });
     expect(list).toEqual([utc(2025, 1, 1, 7), utc(2025, 1, 2, 7), utc(2025, 1, 3, 7)]);
   });
 
   it("respecte la limite demandée et renvoie [] pour une limite nulle", () => {
-    expect(
-      occurrences({ kind: "daily", time: { hour: 8, minute: 0 } }, 0, 0),
-    ).toEqual([]);
+    expect(occurrences({ kind: "daily", time: { hour: 8, minute: 0 } }, 0, 0)).toEqual([]);
     expect(occurrences({ kind: "daily", time: { hour: 8, minute: 0 } }, 0, 7)).toHaveLength(7);
   });
 });
@@ -208,6 +203,7 @@ describe("scheduleOccurrences : changements d'heure", () => {
       { kind: "cron", expression: "*/30 1-4 26 10 *" },
       utc(2025, 10, 25, 22, 0),
       20,
+      { until: utc(2025, 10, 27) },
     );
     // 1:00 CEST = 23:00 UTC la veille ; 2:00 → 3:00 CEST jusqu'à 01:00 UTC ; puis 3:00 CET…
     expect(list).toEqual([

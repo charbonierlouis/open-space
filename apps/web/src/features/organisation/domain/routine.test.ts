@@ -92,7 +92,7 @@ describe("createRoutine", () => {
         error: { code: "invalid", field: "endsAt" },
       });
     }
-    expect(make({ endsAt: NOW + 1 }).endsAt).toBe(NOW + 1);
+    expect(make({ endsAt: utc(2025, 6, 1) }).endsAt).toBe(utc(2025, 6, 1));
   });
 
   it("refuse une routine qui ne s'exécuterait jamais avant sa date de fin", () => {
@@ -419,9 +419,10 @@ describe("routineLastResult", () => {
       kind: "skipped_computer_off",
       dueAt: 20,
     });
-    expect(
-      routineLastResult(at(30, { status: "done" }), skip),
-    ).toEqual({ kind: "validated", dueAt: 30 });
+    expect(routineLastResult(at(30, { status: "done" }), skip)).toEqual({
+      kind: "validated",
+      dueAt: 30,
+    });
     expect(
       routineLastResult(null, { dueAt: 5, reason: "previous_running", missedCount: 1 }),
     ).toEqual({ kind: "skipped_previous_running", dueAt: 5 });

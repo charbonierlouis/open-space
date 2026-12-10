@@ -57,9 +57,9 @@ describe("summarizeSchedule", () => {
   });
 
   it("une fois : date et heure du fuseau de la routine", () => {
-    expect(
-      summarizeSchedule({ kind: "once", at: utc(2026, 1, 5, 7, 0) }, PARIS),
-    ).toBe("Le 5 janvier 2026 à 8:00");
+    expect(summarizeSchedule({ kind: "once", at: utc(2026, 1, 5, 7, 0) }, PARIS)).toBe(
+      "Le 5 janvier 2026 à 8:00",
+    );
     expect(summarizeSchedule({ kind: "once", at: utc(2026, 7, 1, 6, 30) }, PARIS)).toBe(
       "Le 1er juillet 2026 à 8:30",
     );

@@ -59,6 +59,7 @@ const base = (override: Partial<Task> = {}): Task => ({
   reviewedResult: null,
   reviewedResultTruncated: false,
   ceoDecision: null,
+  routine: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -97,6 +98,7 @@ describe("createTask", () => {
       reviewedResult: null,
       reviewedResultTruncated: false,
       ceoDecision: null,
+      routine: null,
       createdAt: 7,
       updatedAt: 7,
     });
