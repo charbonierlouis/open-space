@@ -34,8 +34,7 @@ function readWindow(limit: LimitReading["limit"], raw: unknown): LimitReading | 
  * Adapter du port `ClaudeUsageSource` : `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`
  * d'un `Query` sans prompt (aucun tour de modèle, donc aucune consommation). API expérimentale du
  * SDK : toute réponse inattendue rejette, jamais d'utilisation inventée. `unavailable` quand
- * l'identification est une clé d'API ou un fournisseur externe, ou que l'API dit qu'aucune limite
- * d'abonnement ne s'applique ; la méthode d'identification elle-même n'en sort pas.
+ * l'identification est une clé d'API ou un fournisseur externe ; la méthode d'identification elle-même n'en sort pas.
  */
 export class ClaudeUsageApiSource implements ClaudeUsageSource {
   constructor(
@@ -44,7 +43,7 @@ export class ClaudeUsageApiSource implements ClaudeUsageSource {
     private readonly options: { claudeExecutable?: string } = {},
   ) {}
 
-  read(): Promise<UsageReading> {
+  read(signal?: AbortSignal): Promise<UsageReading> {
     return withIdleQuery(
       {
         startupFn: this.startupFn,
@@ -69,6 +68,7 @@ export class ClaudeUsageApiSource implements ClaudeUsageSource {
           });
         return toReading(response);
       },
+      signal,
     );
   }
 }
@@ -77,7 +77,9 @@ function toReading(response: unknown): UsageReading {
   if (!isRecord(response) || typeof response.rate_limits_available !== "boolean") {
     throw new Error("réponse inattendue");
   }
-  if (!response.rate_limits_available) return { kind: "unavailable" };
+  // Abonnement sans accès aux limites (jeton `setup-token`, portée de profil absente) : rien appris,
+  // surtout pas « indisponible » (l'identification a déjà tranché).
+  if (!response.rate_limits_available) throw new Error("limites non disponibles");
   if (!isRecord(response.rate_limits)) throw new Error("réponse inattendue");
   const readings: LimitReading[] = [];
   for (const [name, limit] of WINDOWS) {

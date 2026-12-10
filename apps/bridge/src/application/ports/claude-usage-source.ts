@@ -9,5 +9,6 @@ export type UsageReading = { kind: "readings"; readings: LimitReading[] } | { ki
  * délai dépassé, non connecté) : le cas d'usage le traite comme « rien appris ».
  */
 export interface ClaudeUsageSource {
-  read(): Promise<UsageReading>;
+  /** `signal` : arrêt du bridge, la lecture s'interrompt et la CLI se ferme. */
+  read(signal?: AbortSignal): Promise<UsageReading>;
 }

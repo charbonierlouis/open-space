@@ -135,8 +135,14 @@ export function observeUsage(
   readings: readonly LimitReading[],
   now: number,
 ): ClaudeUsage {
-  if (readings.length === 0) return previous;
-  const normalized = readings.map((reading) => normalize(reading, now));
+  // Sans limite d'abonnement connue, un refus sans aucune donnée de fenêtre (ni utilisation ni
+  // remise à zéro : p. ex. un 429 de clé d'API) ne prouve rien et ne fait pas sortir de « indisponible ».
+  const usable =
+    previous.status === "unavailable"
+      ? readings.filter((r) => r.utilization !== undefined || r.resetsAt !== undefined)
+      : readings;
+  if (usable.length === 0) return previous;
+  const normalized = usable.map((reading) => normalize(reading, now));
   const base = previous.status === "available" ? resetExpiredWindows(previous, now) : undefined;
   const session = mergeSession(
     base?.status === "available" ? base.session : undefined,
@@ -201,4 +207,15 @@ export function usageChanged(a: ClaudeUsage, b: ClaudeUsage): boolean {
   if (a.status !== b.status) return true;
   if (a.status !== "available" || b.status !== "available") return false;
   return !sameWindow(a.session, b.session) || !sameWindow(a.week, b.week);
+}
+
+/**
+ * Vrai si une fenêtre est atteinte sans remise à zéro connue : rien ne la lèvera d'elle-même, donc
+ * chaque nouvelle coupure doit être diffusée même si l'état est identique.
+ */
+export function hasLimitWithoutReset(usage: ClaudeUsage): boolean {
+  if (usage.status !== "available") return false;
+  return [usage.session, usage.week].some(
+    (w) => w?.level === "limit_reached" && w.resetsAt === undefined,
+  );
 }

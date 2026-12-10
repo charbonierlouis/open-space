@@ -79,18 +79,19 @@ function mapRateLimitEvent(message: SDKMessage, state: RateLimitState): SessionM
   return readings.length > 0 ? [{ kind: "rate_limit", readings }] : [];
 }
 
-/** Coupure par la limite : la fenêtre refusée puis la fin de tâche `usage_limit`. */
-function mapRateLimitError(message: SDKMessage, state: RateLimitState): SessionMessage[] {
+/**
+ * Coupure par la limite : la fenêtre refusée puis la fin de tâche `usage_limit`. Sans indication
+ * d'abonnement (`rate_limit_info` du message, ou fenêtre refusée vue dans le flux), l'erreur
+ * `rate_limit` peut être un simple 429 (débit d'une clé d'API) : rien n'est inventé, `null`.
+ */
+function mapRateLimitError(message: SDKMessage, state: RateLimitState): SessionMessage[] | null {
   const fromInfo = readRateLimitInfo((message as { rate_limit_info?: unknown }).rate_limit_info).at(
     -1,
   );
   const known = fromInfo ?? state.limiting;
-  const reading: LimitReading = {
-    ...(known ?? { limit: "five_hour" }),
-    status: "rejected",
-  };
+  if (!known) return null;
   return [
-    { kind: "rate_limit", readings: [reading] },
+    { kind: "rate_limit", readings: [{ ...known, status: "rejected" }] },
     { kind: "failed", reason: "usage_limit", message: "limite d'utilisation atteinte" },
   ];
 }
@@ -113,7 +114,8 @@ export function mapSdkMessage(
   }
   if (message.type === "rate_limit_event") return mapRateLimitEvent(message, rateLimits);
   if (message.type === "assistant" && message.error === "rate_limit") {
-    return mapRateLimitError(message, rateLimits);
+    const limited = mapRateLimitError(message, rateLimits);
+    if (limited) return limited;
   }
   if (message.type === "assistant") return mapAssistant(message);
   if (message.type === "user") return mapUser(message);

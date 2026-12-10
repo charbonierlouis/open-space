@@ -42,8 +42,10 @@ export async function withIdleQuery<T>(
     claudeExecutable?: string | undefined;
   },
   use: (query: Query) => Promise<T>,
+  /** Arrêt demandé : la CLI est fermée et la lecture rejette. */
+  signal?: AbortSignal,
 ): Promise<T> {
-  const cwd = await mkdtemp(join(tmpdir(), "open-space-models-"));
+  const cwd = await mkdtemp(join(tmpdir(), "open-space-idle-"));
   try {
     const options: Options = {
       cwd,
@@ -63,8 +65,23 @@ export async function withIdleQuery<T>(
     const stop = new AbortController();
     try {
       warm = await deps.startupFn({ options, initializeTimeoutMs: IDLE_QUERY_TIMEOUT_MS });
+      if (signal?.aborted) throw new Error("lecture interrompue");
       query = warm.query(noPrompt(stop.signal));
-      return await use(query);
+      let onAbort: (() => void) | undefined;
+      const interrupted = new Promise<never>((_, reject) => {
+        // La fermeture de la CLI se fait au `finally` ci-dessous (une seule fois).
+        onAbort = () => {
+          reject(new Error("lecture interrompue"));
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      // Jamais de rejet non géré si la lecture se termine avant l'arrêt.
+      interrupted.catch(() => {});
+      try {
+        return await Promise.race([use(query), interrupted]);
+      } finally {
+        if (onAbort) signal?.removeEventListener("abort", onAbort);
+      }
     } finally {
       stop.abort();
       try {

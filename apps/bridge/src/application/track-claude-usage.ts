@@ -2,6 +2,7 @@ import type { ClaudeUsage } from "@open-space/shared/domain";
 import {
   UNAVAILABLE_USAGE,
   UNKNOWN_USAGE,
+  hasLimitWithoutReset,
   nextResetAt,
   observeUsage,
   resetExpiredWindows,
@@ -40,6 +41,7 @@ export class TrackClaudeUsage {
   private lastAttemptAt: number | undefined;
   private inFlight: Promise<void> | undefined;
   private stopped = false;
+  private readonly stopSignal = new AbortController();
 
   constructor(private readonly deps: TrackClaudeUsageDeps) {}
 
@@ -50,7 +52,9 @@ export class TrackClaudeUsage {
 
   /** Intègre des limites observées par le SDK (événements d'une session ou API `/usage`). */
   observe(readings: readonly LimitReading[]): void {
-    this.apply(observeUsage(this.state, readings, this.deps.clock.now()));
+    const next = observeUsage(this.state, readings, this.deps.clock.now());
+    // Limite atteinte sans remise à zéro connue : rediffusée à chaque coupure (le site se remet en pause).
+    this.apply(next, hasLimitWithoutReset(next) && readings.length > 0);
   }
 
   /** Aucune limite d'abonnement ne s'applique (clé d'API, fournisseur externe). */
@@ -94,27 +98,30 @@ export class TrackClaudeUsage {
   /** Arrête la minuterie de remise à zéro et les lectures futures. */
   stop(): void {
     this.stopped = true;
+    this.stopSignal.abort();
     this.cancelTimer?.();
     this.cancelTimer = undefined;
   }
 
   private async read(source: ClaudeUsageSource): Promise<void> {
     try {
-      const reading = await source.read();
+      const reading = await source.read(this.stopSignal.signal);
       if (this.stopped) return;
-      if (reading.kind === "unavailable") this.markUnavailable();
-      else this.observe(reading.readings);
+      // « Indisponible » ne remplace jamais une utilisation déjà observée dans une session.
+      if (reading.kind === "unavailable") {
+        if (this.state.status !== "available") this.markUnavailable();
+      } else this.observe(reading.readings);
     } catch {
       this.deps.logger.error("[claude] lecture de l'utilisation impossible : état inchangé");
     }
   }
 
-  private apply(candidate: ClaudeUsage): void {
+  private apply(candidate: ClaudeUsage, force = false): void {
     if (this.stopped) return;
     const next = resetExpiredWindows(candidate, this.deps.clock.now());
     const changed = usageChanged(this.state, next);
     this.state = next;
-    if (changed) this.deps.publisher.publish({ kind: "ClaudeUsageChanged", usage: next });
+    if (changed || force) this.deps.publisher.publish({ kind: "ClaudeUsageChanged", usage: next });
     this.arm();
   }
 
