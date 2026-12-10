@@ -61,7 +61,10 @@ describe("MyDayStore", () => {
     await store.refresh(NOW, []);
     history.records = null;
     await store.refresh(NOW, []);
-    expect(store.getState()).toMatchObject({ status: "unavailable", summary: { finishedToday: 1 } });
+    expect(store.getState()).toMatchObject({
+      status: "unavailable",
+      summary: { finishedToday: 1 },
+    });
   });
 
   it("sans chiffres connus, un journal illisible n'en invente pas", async () => {

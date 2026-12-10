@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { HttpActivityHistory, MAX_ACTIVITY_PAGES } from "./http-activity-history";
 
-type Entry = { id: string; at: number; kind: string; agentId: string | null; taskId: string | null };
+type Entry = {
+  id: string;
+  at: number;
+  kind: string;
+  agentId: string | null;
+  taskId: string | null;
+};
 const entry = (id: string, at: number, kind = "task.completed"): Entry => ({
   id,
   at,
@@ -64,7 +70,9 @@ describe("HttpActivityHistory", () => {
   it("réponse illisible, refus ou panne réseau : null", async () => {
     expect(await new HttpActivityHistory(fakeFetch([500]).fn).since(0)).toBeNull();
     expect(
-      await new HttpActivityHistory(fakeFetch([{ entries: "x" as never, nextCursor: null }]).fn).since(0),
+      await new HttpActivityHistory(
+        fakeFetch([{ entries: "x" as never, nextCursor: null }]).fn,
+      ).since(0),
     ).toBeNull();
     expect(
       await new HttpActivityHistory(async () => {
@@ -74,9 +82,7 @@ describe("HttpActivityHistory", () => {
   });
 
   it("ignore une entrée mal formée sans perdre les autres", async () => {
-    const { fn } = fakeFetch([
-      { entries: [{ id: "x" }, entry("e1", 5)], nextCursor: null },
-    ]);
+    const { fn } = fakeFetch([{ entries: [{ id: "x" }, entry("e1", 5)], nextCursor: null }]);
     expect(await new HttpActivityHistory(fn).since(0)).toHaveLength(1);
   });
 });

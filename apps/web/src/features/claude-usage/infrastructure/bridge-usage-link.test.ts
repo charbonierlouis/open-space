@@ -72,21 +72,23 @@ describe("toUsageState (valeurs non fiables du bridge)", () => {
 
   it("ignore une fenêtre au pourcentage invalide", () => {
     for (const percent of [101, -1, 12.5, "50", Number.NaN]) {
-      expect(
-        toUsageState(available({ session: { percent, level: "normal" } })),
-      ).toMatchObject({ session: null });
+      expect(toUsageState(available({ session: { percent, level: "normal" } }))).toMatchObject({
+        session: null,
+      });
     }
   });
 
   it("ignore une fenêtre au niveau hors liste ou absent", () => {
-    expect(toUsageState(available({ session: { level: "huge" } }))).toMatchObject({ session: null });
+    expect(toUsageState(available({ session: { level: "huge" } }))).toMatchObject({
+      session: null,
+    });
     expect(toUsageState(available({ session: { percent: 5 } }))).toMatchObject({ session: null });
   });
 
   it("ignore une fenêtre à la remise à zéro non entière ou trop lointaine", () => {
-    expect(
-      toUsageState(available({ session: { level: "normal", resetsAt: 1.5 } })),
-    ).toMatchObject({ session: null });
+    expect(toUsageState(available({ session: { level: "normal", resetsAt: 1.5 } }))).toMatchObject({
+      session: null,
+    });
     expect(
       toUsageState(
         available({
@@ -104,9 +106,9 @@ describe("toUsageState (valeurs non fiables du bridge)", () => {
   });
 
   it("ignore une fenêtre portant un champ inconnu (lien strict)", () => {
-    expect(
-      toUsageState(available({ session: { level: "normal", tokens: 12 } })),
-    ).toMatchObject({ session: null });
+    expect(toUsageState(available({ session: { level: "normal", tokens: 12 } }))).toMatchObject({
+      session: null,
+    });
   });
 
   it("une fenêtre invalide n'invalide pas l'autre", () => {

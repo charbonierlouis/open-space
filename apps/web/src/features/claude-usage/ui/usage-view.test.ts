@@ -10,7 +10,8 @@ import {
   resetLabel,
 } from "./usage-view";
 
-const at = (day: number, hour: number, minute = 0) => new Date(2026, 0, day, hour, minute).getTime();
+const at = (day: number, hour: number, minute = 0) =>
+  new Date(2026, 0, day, hour, minute).getTime();
 const NOW = at(5, 10, 0);
 
 const win = (over: Partial<WindowUsage> = {}): WindowUsage => ({
@@ -95,9 +96,7 @@ describe("gaugeView", () => {
 
 describe("panelUsageView", () => {
   it("session et semaine : pourcentage, barre et remise à zéro", () => {
-    const view = panelUsageView(
-      input(usage(win(), win({ percent: 30, resetsAt: at(9, 9, 0) }))),
-    );
+    const view = panelUsageView(input(usage(win(), win({ percent: 30, resetsAt: at(9, 9, 0) }))));
     expect(view.notice).toBeNull();
     expect(view.rows).toEqual([
       {
@@ -123,7 +122,11 @@ describe("panelUsageView", () => {
     const [row] = panelUsageView(
       input(usage(win({ percent: null, resetsAt: null, level: "near_limit" }))),
     ).rows;
-    expect(row).toMatchObject({ valueText: "Proche de la limite", barPercent: null, resetText: null });
+    expect(row).toMatchObject({
+      valueText: "Proche de la limite",
+      barPercent: null,
+      resetText: null,
+    });
   });
 
   it("remise à zéro locale : une fenêtre passée repart à 0 %", () => {

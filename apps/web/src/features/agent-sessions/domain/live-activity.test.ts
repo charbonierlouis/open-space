@@ -113,7 +113,11 @@ describe("applyToBoard", () => {
 });
 
 describe("countWorkingAgents (barre du haut, #15)", () => {
-  const board = (...activities: Array<[string, "idle" | "done" | "error" | "reading" | "thinking" | "waiting_permission"]>): LiveBoard =>
+  const board = (
+    ...activities: Array<
+      [string, "idle" | "done" | "error" | "reading" | "thinking" | "waiting_permission"]
+    >
+  ): LiveBoard =>
     Object.fromEntries(
       activities.map(([id, activity]) => [id, { agentId: id, taskId: "t", activity, since: 0 }]),
     );

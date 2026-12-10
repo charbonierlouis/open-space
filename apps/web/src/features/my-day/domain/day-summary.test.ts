@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { startOfDay, startOfPreviousDay } from "./day";
 import { agentDay, summariseDay, type JournalRecord } from "./day-summary";
 
-const at = (day: number, hour: number, minute = 0) => new Date(2026, 0, day, hour, minute).getTime();
+const at = (day: number, hour: number, minute = 0) =>
+  new Date(2026, 0, day, hour, minute).getTime();
 const NOW = at(5, 16, 0);
 const MIN = 60_000;
 
@@ -20,7 +21,9 @@ describe("jours", () => {
   });
 
   it("le jour précédent passe le 1er du mois", () => {
-    expect(startOfPreviousDay(new Date(2026, 2, 1, 8).getTime())).toBe(new Date(2026, 1, 28).getTime());
+    expect(startOfPreviousDay(new Date(2026, 2, 1, 8).getTime())).toBe(
+      new Date(2026, 1, 28).getTime(),
+    );
   });
 });
 
@@ -137,7 +140,10 @@ describe("summariseDay : temps de travail et part de chacun", () => {
 
   it("une entrée sans agent n'entre pas dans le classement", () => {
     const summary = summariseDay(
-      [rec(at(5, 9, 0), "task.started", "t1", null), rec(at(5, 9, 5), "task.completed", "t1", null)],
+      [
+        rec(at(5, 9, 0), "task.started", "t1", null),
+        rec(at(5, 9, 5), "task.completed", "t1", null),
+      ],
       NOW,
       [],
     );
@@ -146,7 +152,10 @@ describe("summariseDay : temps de travail et part de chacun", () => {
 
   it("agentDay : temps et part d'un agent, null s'il n'a pas travaillé", () => {
     const summary = summariseDay(
-      [rec(at(5, 9, 0), "task.started", "t1", "a1"), rec(at(5, 9, 30), "task.completed", "t1", "a1")],
+      [
+        rec(at(5, 9, 0), "task.started", "t1", "a1"),
+        rec(at(5, 9, 30), "task.completed", "t1", "a1"),
+      ],
       NOW,
       [],
     );

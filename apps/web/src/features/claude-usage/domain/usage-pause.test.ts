@@ -16,7 +16,10 @@ const usage = (session: WindowUsage | null, week: WindowUsage | null = null): Us
 
 describe("usagePause", () => {
   it("en pause jusqu'à la remise à zéro quand une fenêtre a atteint la limite", () => {
-    expect(usagePause(usage(limit(50_000)), 2_000)).toEqual({ window: "session", resumesAt: 50_000 });
+    expect(usagePause(usage(limit(50_000)), 2_000)).toEqual({
+      window: "session",
+      resumesAt: 50_000,
+    });
   });
 
   it("reprend seule : plus de pause quand resetsAt est passé", () => {

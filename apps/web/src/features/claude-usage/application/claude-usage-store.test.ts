@@ -48,7 +48,11 @@ describe("ClaudeUsageStore", () => {
   });
 
   it("démarre sans observation : unknown, pas d'alerte, pas de pause", () => {
-    expect(store.getState()).toMatchObject({ usage: { kind: "unknown" }, alert: null, pause: null });
+    expect(store.getState()).toMatchObject({
+      usage: { kind: "unknown" },
+      alert: null,
+      pause: null,
+    });
   });
 
   it("publie l'utilisation reçue et l'alerte à 80 %", () => {

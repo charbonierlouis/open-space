@@ -180,31 +180,21 @@ describe("DispatchTasks", () => {
   });
   describe("pause de l'utilisation de Claude (#15)", () => {
     it("ne confie plus aucune tâche pendant la pause : rien n'est même réservé", async () => {
-      let paused = true;
-      const gated = new DispatchTasks(
-        api,
-        link,
-        scheduler,
-        new SerialQueue(),
-        { isPaused: () => paused },
-      );
+      const gated = new DispatchTasks(api, link, scheduler, new SerialQueue(), {
+        isPaused: () => true,
+      });
       api.assignable = [assignmentFixture("t1")];
       gated.open(3);
       await gated.request();
       expect(api.claimRequests).toEqual([]);
       expect(link.launched).toEqual([]);
-      expect(paused).toBe(true);
     });
 
     it("reprend seule à la remise à zéro : le passage suivant réserve et lance", async () => {
       let paused = true;
-      const gated = new DispatchTasks(
-        api,
-        link,
-        scheduler,
-        new SerialQueue(),
-        { isPaused: () => paused },
-      );
+      const gated = new DispatchTasks(api, link, scheduler, new SerialQueue(), {
+        isPaused: () => paused,
+      });
       api.assignable = [assignmentFixture("t1")];
       gated.open(3);
       await gated.request();
