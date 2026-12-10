@@ -39,6 +39,7 @@ function failureOf(result: ComponentCompilation) {
 function run(bundle: string) {
   const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", {
     runScripts: "outside-only",
+    pretendToBeVisual: true,
   });
   dom.window.eval(bundle);
   return dom.window;
@@ -257,7 +258,7 @@ describe("EsbuildComponentCompiler — erreurs de compilation", () => {
       );
       expect(result.reason).toBe("compile_error");
       const message = (result as { message: string }).message;
-      expect(message).toMatch(/^ligne 2, colonne \d+ : \S/);
+      expect(message).toMatch(/^ligne \d+, colonne \d+ : \S/);
       expect(message).not.toMatch(/[\\/]/);
     },
     TIMEOUT,

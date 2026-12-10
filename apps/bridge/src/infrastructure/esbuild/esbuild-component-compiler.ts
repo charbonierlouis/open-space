@@ -1,0 +1,219 @@
+import { context, transform, type BuildFailure, type Message, type Plugin } from "esbuild";
+import type {
+  ComponentCompilation,
+  ComponentCompiler,
+  ComponentCompileInput,
+} from "../../application/ports/component-compiler";
+import {
+  formatCompileMessage,
+  isComponentModule,
+} from "../../domain/workspace/component-compilation";
+import { librariesResolveDir } from "./embedded-libraries";
+import { tailwindCssFor } from "./tailwind-css";
+
+/** Délai de compilation d'un composant. */
+export const COMPILE_TIMEOUT_MS = 20_000;
+
+const COMPONENT_NAMESPACE = "open-space-component";
+const COMPONENT_ID = "open-space:component";
+const TIMEOUT_MESSAGE = "délai de compilation dépassé";
+const NO_DEFAULT_MESSAGE = "le composant n'a pas d'export par défaut";
+
+/** Marque une erreur de résolution refusée par le plugin (`detail.module` : spécificateur écrit). */
+interface RefusedImport {
+  refusedImport: string;
+}
+
+const isRefused = (detail: unknown): detail is RefusedImport =>
+  typeof detail === "object" && detail !== null && "refusedImport" in detail;
+
+/**
+ * Entrée générée : crée son conteneur et y monte l'export par défaut du composant, sous une limite
+ * d'erreur qui affiche le message dans le cadre. Le CSS généré est injecté dans la page.
+ */
+function entrySource(css: string): string {
+  // `<` échappé : le CSS ne peut pas écrire `</style` ni `</script` dans le bundle.
+  const cssLiteral = JSON.stringify(css).replace(/</g, "\\u003c");
+  return `
+import { Component, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import App from "${COMPONENT_ID}";
+
+const style = document.createElement("style");
+style.textContent = ${cssLiteral};
+document.head.appendChild(style);
+
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error === null) return this.props.children;
+    const error = this.state.error;
+    const text = error && error.message ? error.message : String(error);
+    return createElement("pre", { role: "alert", style: { whiteSpace: "pre-wrap", color: "#b91c1c", padding: "1rem" } }, "Erreur : " + text);
+  }
+}
+
+const container = document.createElement("div");
+container.id = "root";
+document.body.appendChild(container);
+createRoot(container).render(createElement(ErrorBoundary, null, createElement(App)));
+`;
+}
+
+/**
+ * Plugin de résolution : le composant de l'utilisateur (source en mémoire, jamais lue sur le disque)
+ * ne peut importer que la liste fermée des bibliothèques, résolues depuis l'installation du bridge.
+ * Tout le reste (relatif, absolu, `node:`, URL, autre paquet) est refusé, sans aucun accès disque.
+ */
+function componentPlugin(source: string, language: "jsx" | "tsx", resolveDir: string): Plugin {
+  return {
+    name: "open-space-component",
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, async (args) => {
+        if (args.path === COMPONENT_ID && args.namespace !== COMPONENT_NAMESPACE) {
+          return { path: COMPONENT_ID, namespace: COMPONENT_NAMESPACE };
+        }
+        // Bibliothèques embarquées (et le code généré) : résolution habituelle d'esbuild.
+        if (args.namespace !== COMPONENT_NAMESPACE) return undefined;
+        const refused: RefusedImport = { refusedImport: args.path };
+        if (!isComponentModule(args.path)) {
+          return {
+            errors: [{ text: `importation non prise en charge : ${args.path}`, detail: refused }],
+          };
+        }
+        const resolved = await build.resolve(args.path, { kind: args.kind, resolveDir });
+        return resolved.errors.length > 0
+          ? {
+              errors: [{ text: `importation non prise en charge : ${args.path}`, detail: refused }],
+            }
+          : { path: resolved.path, sideEffects: resolved.sideEffects };
+      });
+      build.onLoad({ filter: /.*/, namespace: COMPONENT_NAMESPACE }, () => ({
+        contents: source,
+        loader: language,
+      }));
+    },
+  };
+}
+
+/** Première erreur d'esbuild, traduite en échec présentable (ni chemin, ni source). */
+function failureFrom(errors: readonly Message[]): ComponentCompilation {
+  const first = errors[0];
+  if (first === undefined)
+    return { ok: false, reason: "compile_error", message: "compilation impossible" };
+  if (isRefused(first.detail)) {
+    return { ok: false, reason: "unsupported_import", module: first.detail.refusedImport };
+  }
+  const missingDefault = /No matching export .* for import "default"/.test(first.text);
+  return {
+    ok: false,
+    reason: "compile_error",
+    message: missingDefault
+      ? NO_DEFAULT_MESSAGE
+      : formatCompileMessage({
+          ...(first.location ? { line: first.location.line, column: first.location.column } : {}),
+          text: first.text,
+        }),
+  };
+}
+
+export interface EsbuildComponentCompilerOptions {
+  /** Délai de compilation (millisecondes) ; 20 s par défaut. */
+  timeoutMs?: number;
+}
+
+/**
+ * Compile un composant React avec esbuild, localement : bundle IIFE navigateur minifié, React et les
+ * bibliothèques admises embarqués, Tailwind généré à partir des classes du composant.
+ *
+ * Confinement : la source arrive en mémoire (jamais relue sur le disque), `tsconfigRaw` vide empêche
+ * toute lecture de `tsconfig.json`, le dossier de résolution est celui du bridge et les importations
+ * se limitent à `REACT_COMPONENT_MODULES`. Esbuild n'ouvre aucune connexion réseau.
+ */
+export class EsbuildComponentCompiler implements ComponentCompiler {
+  private readonly timeoutMs: number;
+
+  constructor(options: EsbuildComponentCompilerOptions = {}) {
+    this.timeoutMs = options.timeoutMs ?? COMPILE_TIMEOUT_MS;
+  }
+
+  async compile(input: ComponentCompileInput): Promise<ComponentCompilation> {
+    const { source, language, signal } = input;
+    signal.throwIfAborted();
+    const resolveDir = librariesResolveDir();
+    const css = await tailwindCssFor(source);
+    signal.throwIfAborted();
+    const ctx = await context({
+      stdin: { contents: entrySource(css), resolveDir, sourcefile: "entree.js", loader: "js" },
+      plugins: [componentPlugin(source, language, resolveDir)],
+      bundle: true,
+      format: "iife",
+      platform: "browser",
+      target: "es2022",
+      jsx: "automatic",
+      minify: true,
+      legalComments: "none",
+      define: { "process.env.NODE_ENV": '"production"' },
+      tsconfigRaw: {},
+      write: false,
+      logLevel: "silent",
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const onAbort = () => void ctx.cancel();
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      const timedOut = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => {
+          void ctx.cancel();
+          resolve("timeout");
+        }, this.timeoutMs);
+      });
+      const outcome = await Promise.race([ctx.rebuild().then(ok, failed), timedOut]);
+      signal.throwIfAborted();
+      if (outcome === "timeout") {
+        return { ok: false, reason: "compile_error", message: TIMEOUT_MESSAGE };
+      }
+      return outcome.ok ? { ok: true, bundle: await escapeHtmlComments(outcome.bundle) } : outcome;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      await ctx.dispose();
+    }
+  }
+}
+
+/**
+ * Esbuild échappe déjà `</script` dans les chaînes et les expressions régulières, mais pas `<!--`.
+ * Dans une chaîne, un modèle ou une expression régulière, `<\!--` vaut `<!--` : on l'écrit ainsi,
+ * puis on vérifie que le script reste valide (ailleurs, par exemple avec le drapeau `u` d'une
+ * expression régulière, l'échappement est invalide : le bundle reste tel quel et le cas d'usage le refuse).
+ */
+async function escapeHtmlComments(bundle: string): Promise<string> {
+  if (!bundle.includes("<!--")) return bundle;
+  const escaped = bundle.replaceAll("<!--", "<\\!--");
+  try {
+    await transform(escaped, { loader: "js", logLevel: "silent" });
+    return escaped;
+  } catch {
+    return bundle;
+  }
+}
+
+function ok(result: { outputFiles?: Array<{ text: string }> }): ComponentCompilation {
+  const bundle = result.outputFiles?.[0]?.text;
+  return bundle === undefined
+    ? { ok: false, reason: "compile_error", message: "compilation impossible" }
+    : { ok: true, bundle };
+}
+
+function failed(error: unknown): ComponentCompilation {
+  const errors = (error as Partial<BuildFailure>).errors;
+  if (!Array.isArray(errors)) throw error;
+  return failureFrom(errors);
+}

@@ -29,7 +29,7 @@ export function isComponentModule(specifier: string): boolean {
 }
 
 // Caractères de contrôle (C0, DEL, C1) et séparateurs de ligne Unicode.
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const CONTROL_CHARACTERS = /[\p{Cc}\u2028\u2029]/gu;
 
 /** Coupe à `max` unités UTF-16 sans séparer une paire de substitution. */
 function cut(text: string, max: number): string {
@@ -54,8 +54,7 @@ export function formatCompileMessage(error: {
 }
 
 // Chemins absolus POSIX (au moins deux segments) ou Windows (lecteur ou UNC).
-const ABSOLUTE_PATHS =
-  /(?:[A-Za-z]:[\\/]|\\\\)[^\s"'`:]*|(?<![^\s"'`(\[])(?:\/[^\s/"'`:]+){2,}\/?/g;
+const ABSOLUTE_PATHS = /(?:[A-Za-z]:[\\/]|\\\\)[^\s"'`:]*|(?<![^\s"'`([])(?:\/[^\s/"'`:]+){2,}\/?/g;
 
 /** Message d'erreur présentable : sans caractère de contrôle ni chemin absolu, borné. */
 export function sanitizeCompileMessage(message: string): string {

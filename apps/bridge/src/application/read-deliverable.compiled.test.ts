@@ -13,6 +13,11 @@ import { FakeLogger } from "../testing/fake-logger";
 import { InMemoryWorkspaceFileSystem } from "../testing/in-memory-workspace-file-system";
 import { ReadDeliverable } from "./read-deliverable";
 
+/** Laisse se dérouler les suites de promesses en attente (sans minuterie). */
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
+}
+
 const BYTES_PER_CHUNK = (DELIVERABLE_CHUNK_DATA_LENGTH / 4) * 3;
 
 function setup() {
@@ -297,7 +302,7 @@ describe("ReadDeliverable — lecture compilée (#153)", () => {
       });
       s.compiler.releaseAll();
       await vi.waitFor(() => expect(transport.events).toHaveLength(2));
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await flushMicrotasks();
       expect(transport.events.filter((e) => e.requestId === "r1")).toHaveLength(1);
       expect(transport.events[1]).toMatchObject({ requestId: "r2", kind: "DeliverableChunkSent" });
     });
@@ -312,7 +317,7 @@ describe("ReadDeliverable — lecture compilée (#153)", () => {
       s.read.release("c1");
       expect(s.compiler.inputs[0]!.signal.aborted).toBe(true);
       s.compiler.releaseAll();
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await flushMicrotasks();
       expect(transport.events).toEqual([]);
     });
 
@@ -334,7 +339,7 @@ describe("ReadDeliverable — lecture compilée (#153)", () => {
       const transport = new RecordingDeliverableTransport();
       s.read.execute("c1", request("a.tsx", { requestId: "r1" }), transport);
       await vi.waitFor(() => expect(transport.events).toHaveLength(1));
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await flushMicrotasks();
       s.read.execute("c1", request("a.tsx", { requestId: "r2" }), transport);
       await vi.waitFor(() => expect(transport.events).toHaveLength(2));
       expect(transport.events.some((e) => e.kind === "DeliverableAccessFailed")).toBe(false);

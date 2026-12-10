@@ -14,6 +14,10 @@ const config = {
   // Archive asar : le code compilé (le bridge y est embarqué par tsup), les icônes et la page
   // d'accord local. `node_modules` (dépendances de production) est ajouté par electron-builder.
   asar: true,
+  // Hors de l'archive : le binaire natif d'esbuild (qui compile les composants React des livrables,
+  // #153) lit lui-même les bibliothèques embarquées (React, recharts, lucide-react, Tailwind et leurs
+  // dépendances) et ne sait pas lire dans un asar. esbuild redirige seul vers `app.asar.unpacked`.
+  asarUnpack: ["**/node_modules/**"],
   files: [
     "dist/**/*",
     "!dist/**/*.map",

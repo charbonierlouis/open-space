@@ -130,11 +130,15 @@ describe("compilation locale des composants React du bridge (#153)", () => {
   /** Motif glob d'electron-builder (`**`, `*`) en expression régulière. */
   const globToRegExp = (glob: string) =>
     new RegExp(
-      `^${glob
-        .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*\*\//g, "(?:.*/)?")
-        .replace(/\*\*/g, ".*")
-        .replace(/\*/g, "[^/]*")}$`,
+      `^${glob.replace(/\*\*\/|\*\*|\*|[.+?^${}()|[\]\\]/g, (token) =>
+        token === "**/"
+          ? "(?:.*/)?"
+          : token === "**"
+            ? ".*"
+            : token === "*"
+              ? "[^/]*"
+              : `\\${token}`,
+      )}$`,
     );
   const unpacked = (file: string) =>
     (config.asarUnpack ?? []).some((pattern) => globToRegExp(pattern).test(file));
