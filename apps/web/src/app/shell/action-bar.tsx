@@ -48,11 +48,11 @@ function ActionButton({
       aria-controls={drawer?.id}
       aria-label={ariaLabel}
       onClick={onClick}
-      className={`${className} relative flex min-h-11 w-24 flex-col items-center gap-1.5 rounded-[20px] p-1.5 text-[13px] font-bold text-[#1C1B22] hover:bg-zinc-100 ${focus} max-sm:w-[4.25rem] max-sm:p-1 max-sm:text-xs`}
+      className={`${className} relative flex min-h-11 w-24 flex-col items-center gap-1.5 rounded-[20px] p-1.5 text-[13px] font-bold text-[#1C1B22] hover:bg-zinc-100 ${focus} max-sm:w-[4.25rem] max-sm:p-1 max-sm:text-xs max-xs:w-[3.75rem] max-xs:gap-1 max-xs:p-0.5 max-xs:text-[11px]`}
     >
       <span
         aria-hidden="true"
-        className={`relative flex size-14 items-center justify-center rounded-[18px] ${iconClassName}`}
+        className={`relative flex size-14 items-center justify-center rounded-[18px] max-xs:size-12 ${iconClassName}`}
       >
         {icon}
         {badge && (
@@ -110,7 +110,7 @@ export function ActionBar({
     <nav
       aria-label="Actions"
       style={centerX === undefined ? undefined : { left: centerX }}
-      className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-[28px] bg-white p-2 shadow-[0_8px_32px_rgba(28,27,34,0.3)] max-sm:gap-0.5 max-sm:p-1"
+      className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-[28px] bg-white p-2 shadow-[0_8px_32px_rgba(28,27,34,0.3)] max-sm:gap-0.5 max-sm:p-1 max-xs:gap-0"
     >
       <ActionButton
         label="Boutique"
