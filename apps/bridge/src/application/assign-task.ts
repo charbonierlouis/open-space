@@ -1,6 +1,6 @@
 import {
-  FORBIDDEN_TOOL_MESSAGE,
   type Id,
+  isForbiddenToolDenial,
   type StepKind,
   type TaskRejectionReason,
 } from "@open-space/shared/domain";
@@ -170,7 +170,7 @@ export class AssignTask {
       guard: async (call) => {
         const decision = guardToolUse(fs, guardOptions, call.tool, call.input);
         // Outil interdit (#69) : trace locale de l'agent et de l'outil, jamais de l'entrée.
-        if (decision.decision === "deny" && decision.reason === FORBIDDEN_TOOL_MESSAGE) {
+        if (isForbiddenToolDenial(decision)) {
           logger.info(`outil interdit refusé : agent ${session.spec.agentId}, outil ${call.tool}`);
         }
         return decision;

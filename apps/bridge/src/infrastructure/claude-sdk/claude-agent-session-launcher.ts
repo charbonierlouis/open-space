@@ -16,12 +16,13 @@ import {
   BROWSER_AGENT_TOOLS,
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
+  autoApprovedTools,
+  operatingTools,
+  permittedTools,
 } from "@open-space/shared/domain";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../../domain/sessions/deliverable-tool";
 import { browserToolName } from "../../domain/browser/tool-input";
 import { errorMessage } from "../../domain/errors";
-import { autoApprovedTools } from "../../domain/permissions/approval-policy";
-import { operatingTools, permittedTools } from "../../domain/permissions/permitted-tools";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { unavailableToolsNotice } from "../../domain/tools/session-tools";
@@ -166,10 +167,6 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         preset: "claude_code",
         ...(append === undefined ? {} : { append }),
       },
-      // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
-      // L'outil de verdict (contrôle seulement) n'a aucun effet de bord : auto-approuvé, et lui seul.
-      // Les outils du navigateur (relié) se gardent eux-mêmes : actions sensibles soumises à
-      // l'utilisateur ou refusées par leur gestionnaire (le crochet les laisse passer, #120).
       ...(spec.requestableTools === undefined
         ? {}
         : {
@@ -183,6 +180,10 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
               }),
             ],
           }),
+      // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
+      // L'outil de verdict (contrôle seulement) n'a aucun effet de bord : auto-approuvé, et lui seul.
+      // Les outils du navigateur (relié) se gardent eux-mêmes : actions sensibles soumises à
+      // l'utilisateur ou refusées par leur gestionnaire (le crochet les laisse passer, #120).
       allowedTools: [
         ...autoApprovedTools(spec.allowedTools, spec.toolApproval),
         ...(browser ? BROWSER_AGENT_TOOLS.map(browserToolName) : []),

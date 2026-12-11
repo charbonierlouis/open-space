@@ -157,15 +157,17 @@ export function parseSessionSpec(value: unknown, workingDirectory: string): Sess
   ) {
     return null;
   }
-  // Liste mal formée : refusée avec `taskId` par l'appelant ; ici, la spécification ne la porte pas.
+  // Liste mal formée : aucune spécification (fermé par construction, jamais une spécification sans
+  // restriction) ; l'appelant en tire l'`error` avec `taskId`.
   const requestable = parseRequestableTools(value.requestableTools);
+  if (requestable && !requestable.ok) return null;
   return {
     agentId: id,
     systemPrompt,
     model,
     allowedTools: [...allowedTools],
     toolApproval,
-    ...(requestable?.ok ? { requestableTools: requestable.tools } : {}),
+    ...(requestable ? { requestableTools: requestable.tools } : {}),
     workingDirectory,
   };
 }

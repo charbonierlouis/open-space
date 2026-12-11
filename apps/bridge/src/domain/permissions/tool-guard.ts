@@ -1,13 +1,14 @@
 import {
-  FORBIDDEN_TOOL_MESSAGE,
+  autoApprovedTools,
+  type ForbiddenToolDenial,
+  forbiddenToolDenial,
+  isForbiddenTool,
   type StepKind,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import { parseBrowserToolName } from "../browser/tool-input";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../sessions/deliverable-tool";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
-import { autoApprovedTools } from "./approval-policy";
-import { isForbiddenTool } from "./permitted-tools";
 import { isInteractiveTool } from "./tool-catalog";
 
 export type ToolDenial = { decision: "deny"; reason: string };
@@ -15,6 +16,7 @@ export type ToolDenial = { decision: "deny"; reason: string };
 /** Décision de la garde pour un appel d'outil. */
 export type ToolDecision =
   | ToolDenial
+  | ForbiddenToolDenial
   /** À soumettre à l'utilisateur (via `canUseTool`). */
   | { decision: "ask" }
   | { decision: "none" };
@@ -63,12 +65,6 @@ export const interactiveToolDenial = (toolName: string): ToolDenial => ({
   reason: `L'outil « ${toolName} » n'est pas disponible : cette session n'a pas d'interface pour interagir. Décide seul, ou termine en expliquant ce qui te manque.`,
 });
 
-/** Refus définitif d'un outil interdit (#69) : le même message pour tous, sans nom d'outil. */
-export const forbiddenToolDenial = (): ToolDenial => ({
-  decision: "deny",
-  reason: FORBIDDEN_TOOL_MESSAGE,
-});
-
 /**
  * Décision pure pour un appel d'outil. Ordre : confinement (refus définitif, même pour un outil non
  * listé), outil interdit (#69 : refus définitif, sans demande ; les outils MCP, donc internes et du
@@ -85,7 +81,7 @@ export function decideToolUse(
   if (facts.confinementDenial) return facts.confinementDenial;
   // Outil interdit (#69) : refus définitif, jamais de demande, y compris pour un fichier
   // auto-exécuté. Un outil interactif garde son propre refus (message plus précis).
-  if (!isInteractiveTool(toolName) && isForbiddenTool(policy, toolName)) {
+  if (!isInteractiveTool(toolName) && isForbiddenTool(toolName, policy)) {
     return forbiddenToolDenial();
   }
   if (facts.writesAutoExecutedFile) return { decision: "ask" };
