@@ -10,6 +10,7 @@ import type { ClaudeImportAccess } from "./claude-import-access";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
+import type { ToolLinkMethod } from "@open-space/shared/domain";
 
 /**
  * Liaison des outils à l'ordinateur (#117), fournie par la composition (`src/app`) : états connus,
@@ -17,7 +18,7 @@ import { useOrganisation } from "./organisation-provider";
  */
 export interface ToolLinking {
   readonly links: ToolLinks;
-  link: (tool: ToolRef) => boolean;
+  link: (tool: ToolRef, method?: ToolLinkMethod) => boolean;
   check: (tools: readonly ToolRef[]) => boolean;
 }
 

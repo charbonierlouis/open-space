@@ -1,9 +1,11 @@
 import {
   MAX_COMPANY_TOOLS,
   MAX_TOOL_ID_LENGTH,
+  OAUTH_CONNECTION_PROTOCOL_VERSION,
   MAX_TOOL_LINK_MESSAGE_LENGTH,
   TOOL_ID_PATTERN,
   TOOL_LINK_STATUSES,
+  type ToolLinkMethod,
   type ToolLinkStatus,
 } from "@open-space/shared/domain";
 import type { ToolLinkBridge, ToolLinkNotice } from "../application/tool-link-bridge";
@@ -72,11 +74,19 @@ function toNotice(m: ChannelMessage): ToolLinkNotice | null {
  * fenêtre de l'app de bureau).
  */
 export class BridgeToolLink implements ToolLinkBridge {
-  constructor(private readonly channel: ChannelLike) {}
+  /** `negotiatedVersion` : version négociée avec le bridge (`null` : inconnue, aucun champ récent). */
+  constructor(
+    private readonly channel: ChannelLike,
+    private readonly negotiatedVersion: () => number | null = () => null,
+  ) {}
 
-  link(tool: ToolRef): boolean {
+  link(tool: ToolRef, method?: ToolLinkMethod): boolean {
     const ref = toSessionToolRef(tool);
-    return ref !== null && this.channel.post({ type: "tool.link", tool: ref });
+    if (ref === null) return false;
+    const version = this.negotiatedVersion();
+    const withMethod =
+      method !== undefined && version !== null && version >= OAUTH_CONNECTION_PROTOCOL_VERSION;
+    return this.channel.post({ type: "tool.link", tool: ref, ...(withMethod && { method }) });
   }
 
   check(tools: readonly ToolRef[]): boolean {
