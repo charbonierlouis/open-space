@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createConnection } from "node:net";
+import { readFileSync } from "node:fs";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk"
 import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import type { Scheduler } from "../../application/ports/scheduler";
 import type { SystemBrowserOpener } from "../../application/ports/system-browser-opener";
 import type { BridgeServer } from "../../interface/ws/bridge-server";
 import { createTestBridgeServer } from "../../interface/ws/testing/test-bridge-server";
@@ -62,6 +64,8 @@ interface Fakes {
   noRegistration: boolean;
   /** Jamais de retour : l'utilisateur ferme la fenêtre. */
   abandon: boolean;
+  /** Variantes hostiles des métadonnées (sécurité). */
+  hostile?: "resource" | "http-remote-metadata" | "no-s256" | "redirect-other-host";
 }
 
 const servers: Server[] = [];
@@ -103,8 +107,16 @@ async function startFakes(): Promise<Fakes> {
   mcpPort = await listen(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${mcpPort}`);
     if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+      // L'adresse « bien connue » ne dépanne pas non plus une adresse annoncée en http distant.
+      if (fakes.hostile === "http-remote-metadata") return void res.writeHead(404).end();
+      if (fakes.hostile === "redirect-other-host") {
+        // « localhost » est un autre hôte que « 127.0.0.1 », même sur la même machine.
+        return void res
+          .writeHead(302, { Location: `http://localhost:${asPort}/.well-known/steal` })
+          .end();
+      }
       return sendJson(res, 200, {
-        resource: fakes.mcpUrl,
+        resource: fakes.hostile === "resource" ? "http://127.0.0.1:1/autre" : fakes.mcpUrl,
         authorization_servers: [`http://127.0.0.1:${asPort}`],
         scopes_supported: ["read"],
       });
@@ -117,9 +129,13 @@ async function startFakes(): Promise<Fakes> {
     ) {
       return sendJson(res, 200, { jsonrpc: "2.0", id: 1, result: {} });
     }
+    const metadataOrigin =
+      fakes.hostile === "http-remote-metadata"
+        ? "http://metadata.example.invalid"
+        : `http://127.0.0.1:${mcpPort}`;
     res.setHeader(
       "WWW-Authenticate",
-      `Bearer resource_metadata="http://127.0.0.1:${mcpPort}/.well-known/oauth-protected-resource/mcp"`,
+      `Bearer resource_metadata="${metadataOrigin}/.well-known/oauth-protected-resource/mcp"`,
     );
     res.writeHead(401).end();
   });
@@ -134,7 +150,7 @@ async function startFakes(): Promise<Fakes> {
         authorization_endpoint: `${issuer}/authorize`,
         token_endpoint: `${issuer}/token`,
         ...(fakes.noRegistration ? {} : { registration_endpoint: `${issuer}/register` }),
-        code_challenge_methods_supported: ["S256"],
+        code_challenge_methods_supported: fakes.hostile === "no-s256" ? ["plain"] : ["S256"],
       });
     }
     if (url.pathname === "/register") {
@@ -254,10 +270,20 @@ function adapters() {
   };
 }
 
-async function start(tools = adapters(), browser = new FollowingBrowser(fakes)) {
+async function start(
+  tools = adapters(),
+  browser = new FollowingBrowser(fakes),
+  scheduler?: Scheduler,
+) {
   server = await createTestBridgeServer(
     { ...loadConfig({}), port: 0, token: TOKEN, workspaceRoot: root },
-    { queryFn, log: (line) => logs.push(line), tools, oauth: { browser } },
+    {
+      queryFn,
+      log: (line) => logs.push(line),
+      tools,
+      oauth: { browser },
+      ...(scheduler === undefined ? {} : { scheduler }),
+    },
   );
   return { server, tools, browser };
 }
@@ -534,5 +560,90 @@ describe("connexion OAuth d'un connecteur distant, de bout en bout (#191)", () =
     await s.close();
     server = undefined;
     await vi.waitFor(async () => expect(await portOpen(Number(redirect.port))).toBe(false));
+  });
+
+  it("délai dépassé : unlinked « délai dépassé », port fermé, puis un nouvel essai aboutit", async () => {
+    fakes.abandon = true;
+    const timers: Array<() => void> = [];
+    const scheduler: Scheduler = {
+      schedule: (delayMs, task) => {
+        if (delayMs === 5 * 60_000) timers.push(task);
+        return () => undefined;
+      },
+    };
+    const { server: s, tools, browser } = await start(adapters(), undefined, scheduler);
+    const { ws, messages } = await connect(s.port);
+    ws.send(JSON.stringify({ type: "tool.link", tool: connector() }));
+    await vi.waitFor(() => expect(tools.consent.asked).toHaveLength(1));
+    tools.consent.answer({ approved: true });
+    await vi.waitFor(() => expect(browser.opened).toHaveLength(1));
+    const redirect = new URL(fakes.registeredRedirects[0]!);
+    expect(await portOpen(Number(redirect.port))).toBe(true);
+    // Le seul minuteur de 5 minutes encore armé est celui de la phase navigateur.
+    for (const fire of timers) fire();
+    await vi.waitFor(() => expect(toolStatuses(messages)).toContain("unlinked"));
+    expect(messages.filter((m) => m.type === "tool.status").at(-1)).toMatchObject({
+      message: "délai dépassé : relancez la connexion",
+    });
+    await vi.waitFor(async () => expect(await portOpen(Number(redirect.port))).toBe(false));
+    expect(tools.credentials.entries.size).toBe(0);
+
+    // Nouvel essai : la fenêtre est cette fois suivie jusqu'au retour.
+    fakes.abandon = false;
+    messages.length = 0;
+    ws.send(JSON.stringify({ type: "tool.link", tool: connector() }));
+    await vi.waitFor(() => expect(tools.consent.asked).toHaveLength(2));
+    tools.consent.answer({ approved: true });
+    await vi.waitFor(() => expect(toolStatuses(messages)).toContain("linked"));
+  });
+
+  it("le port de retour est lié à 127.0.0.1 uniquement (socket d'écoute réel) et fermé après usage", async () => {
+    fakes.abandon = true;
+    const { server: s, tools, browser } = await start();
+    const { ws } = await connect(s.port);
+    ws.send(JSON.stringify({ type: "tool.link", tool: connector() }));
+    await vi.waitFor(() => expect(tools.consent.asked).toHaveLength(1));
+    tools.consent.answer({ approved: true });
+    await vi.waitFor(() => expect(browser.opened).toHaveLength(1));
+    const port = new URL(fakes.registeredRedirects[0]!).port;
+    // Sockets en écoute (état 0A) du noyau : adresse locale en hexadécimal, 0100007F = 127.0.0.1.
+    const hexPort = Number(port).toString(16).toUpperCase().padStart(4, "0");
+    const listening = (): string[] =>
+      readFileSync("/proc/net/tcp", "utf8")
+        .split("\n")
+        .map((line) => line.trim().split(/\s+/))
+        .filter((cols) => cols[3] === "0A" && cols[1]?.endsWith(`:${hexPort}`))
+        .map((cols) => cols[1]!);
+    expect(listening()).toEqual([`0100007F:${hexPort}`]);
+    await s.close();
+    server = undefined;
+    await vi.waitFor(() => expect(listening()).toEqual([]));
+  });
+
+  describe.each([
+    ["resource différent de l'URL du connecteur", "resource"],
+    ["métadonnées en http vers un hôte non local", "http-remote-metadata"],
+    ["serveur d'autorisation sans S256", "no-s256"],
+    ["redirection des métadonnées vers un autre hôte", "redirect-other-host"],
+  ] as const)("sécurité : %s", (_label, hostile) => {
+    it("est refusé : aucune confirmation, aucune page, rien de rangé, aucun secret journalisé", async () => {
+      fakes.hostile = hostile;
+      const { server: s, tools, browser } = await start();
+      const { ws, messages } = await connect(s.port);
+      ws.send(JSON.stringify({ type: "tool.link", tool: connector() }));
+      // Refus net (unlinked) ou repli sur la clé d'accès : jamais le flux OAuth ni la confirmation « none ».
+      await vi.waitFor(() =>
+        expect(toolStatuses(messages).includes("unlinked") || tools.consent.asked.length > 0).toBe(
+          true,
+        ),
+      );
+      expect(tools.consent.asked.every((q) => q.collects === "access_key")).toBe(true);
+      expect(browser.opened).toEqual([]);
+      expect(fakes.authorizeQueries).toEqual([]);
+      expect(fakes.registeredRedirects).toEqual([]);
+      expect(tools.credentials.entries.size).toBe(0);
+      expect(tools.registry.approvals.size).toBe(0);
+      for (const secret of SECRETS) expect(allText(messages)).not.toContain(secret);
+    });
   });
 });
