@@ -1,9 +1,23 @@
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { createConnection } from "node:net";
-import * as http from "node:http";
+import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LoopbackRedirect } from "../../application/ports/loopback-redirect-receiver";
 import { NodeLoopbackRedirectReceiver } from "./loopback-redirect-server";
+
+/** Serveurs créés par l'adapter : permet d'y provoquer une erreur après `listen`. */
+const created = vi.hoisted(() => [] as Server[]);
+vi.mock("node:http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:http")>();
+  return {
+    ...actual,
+    createServer: (...args: Parameters<typeof actual.createServer>) => {
+      const server = actual.createServer(...args);
+      created.push(server);
+      return server;
+    },
+  };
+});
 
 const opened: LoopbackRedirect[] = [];
 afterEach(async () => {
@@ -159,20 +173,10 @@ describe("NodeLoopbackRedirectReceiver", () => {
   });
 
   it("une erreur du serveur après listen n'est pas fatale : l'attente s'achève en aborted", async () => {
-    const created: http.Server[] = [];
-    const real = http.createServer;
-    vi.spyOn(http, "createServer").mockImplementation(((...args: unknown[]) => {
-      const server = (real as (...a: unknown[]) => http.Server)(...args);
-      created.push(server);
-      return server;
-    }) as typeof http.createServer);
-    try {
-      const redirect = await open();
-      const waiting = redirect.wait(new AbortController().signal);
-      expect(() => created[0]!.emit("error", new Error("EMFILE"))).not.toThrow();
-      expect(await waiting).toEqual({ kind: "aborted" });
-    } finally {
-      vi.restoreAllMocks();
-    }
+    created.length = 0;
+    const redirect = await open();
+    const waiting = redirect.wait(new AbortController().signal);
+    expect(() => created[0]!.emit("error", new Error("EMFILE"))).not.toThrow();
+    expect(await waiting).toEqual({ kind: "aborted" });
   });
 });
