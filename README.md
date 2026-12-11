@@ -68,6 +68,17 @@ Pour **relier un outil** (connecteur, plugin), la demande s'affiche dans le term
 (`pnpm --filter open-space-bridge dev`). Dans l'**app de bureau**, c'est une petite fenêtre Open Space
 qui s'ouvre sur l'ordinateur (« Refuser » par défaut, saisie masquée de la clé ou des variables).
 
+**Connecteurs protégés par OAuth** (#191) : quand un connecteur distant (`http` / `sse`) répond 401 avec
+des métadonnées OAuth et que son serveur d'autorisation permet l'enregistrement dynamique du client,
+la liaison ne demande plus de clé : le terminal (ou la fenêtre de l'app de bureau) affiche **« Ouvrir
+la connexion à <domaine> ? »**, sans rien à saisir. Un clic ouvre la page de connexion du service dans
+le navigateur par défaut ; le retour se fait sur un port éphémère de `127.0.0.1`, fermé aussitôt. Les
+jetons restent dans le coffre local (`~/.open-space/credentials.json`, chiffré par le trousseau) et sont
+renouvelés avant chaque session ; si c'est impossible, le connecteur passe à « Expiré ». Refuser la
+confirmation n'ouvre aucune page. Un service sans enregistrement dynamique se relie par
+« Avancé › Clé d'accès » (clé saisie sur l'ordinateur). Détail et modèle de menace :
+`docs/architecture.md`, § « Connexion OAuth des connecteurs ».
+
 Ces variables fonctionnent aussi avec `pnpm dev` : `apps/bridge/turbo.json` transmet au bridge
 seul les variables `OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`,
 `CLAUDE_*`), et `turbo.json` transmet au web `NEXT_PUBLIC_*`, `DATABASE_URL`, `CLERK_*` et
