@@ -63,8 +63,8 @@ type ImportableEntry = Extract<DiscoveredTool, { importable: true }>;
 type RefusedEntry = Extract<DiscoveredTool, { importable: false }>;
 
 export type ToolDiscoveryContractTypeTests = [
-  // Protocole v16 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v15.
-  Expect<Equal<typeof PROTOCOL_VERSION, 16>>,
+  // Protocole v16 : ajout pur, négocié (le build courant parle v17, #126) ; plage ouverte dès v12.
+  Expect<Equal<typeof PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof TOOL_DISCOVERY_PROTOCOL_VERSION, 16>>,
   Expect<Equal<typeof CONTRACT_TOOL_DISCOVERY_PROTOCOL_VERSION, 16>>,
