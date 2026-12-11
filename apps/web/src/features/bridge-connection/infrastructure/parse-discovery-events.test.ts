@@ -1,4 +1,5 @@
 import {
+  MAX_DISCOVERED_TOOL_ORIGINS,
   MAX_DISCOVERED_TOOLS,
   MAX_DISCOVERY_SOURCE_REPORTS,
   MAX_STORED_SECRETS_ENTRIES,
@@ -14,6 +15,7 @@ const connector = (over: Json = {}): Json => ({
   entryId: "aB3_-xYz0123456789ABCD",
   origins: [{ source: "claude_code_user" }],
   secretCount: 0,
+  storableSecretCount: 0,
   importable: true,
   tool: {
     id: "github",
@@ -29,6 +31,7 @@ const refused = (over: Json = {}): Json => ({
   entryId: "refused-1",
   origins: [{ source: "claude_desktop" }],
   secretCount: 1,
+  storableSecretCount: 1,
   importable: false,
   refusal: "secret_in_args",
   kind: "connector",
@@ -175,12 +178,41 @@ describe("tools.discovered : charges hostiles (#148)", () => {
     ["secretCount au-delà du plafond", { secretCount: 100 }],
     ["secretCount décimal", { secretCount: 1.5 }],
     ["secretCount textuel", { secretCount: "2" }],
+    ["storableSecretCount absent", { storableSecretCount: undefined }],
+    ["storableSecretCount négatif", { storableSecretCount: -1 }],
+    ["storableSecretCount décimal", { storableSecretCount: 0.5 }],
+    ["storableSecretCount textuel", { storableSecretCount: "0" }],
+    ["storableSecretCount au-delà de secretCount", { secretCount: 1, storableSecretCount: 2 }],
+    [
+      "origines au-delà de la borne",
+      {
+        origins: Array.from({ length: MAX_DISCOVERED_TOOL_ORIGINS + 1 }, (_, i) => ({
+          source: "claude_code_project",
+          project: `p${i}`,
+        })),
+      },
+    ],
     ["plugin trop long", { plugin: "p".repeat(81) }],
     ["version de plugin trop longue", { pluginVersion: "1".repeat(65) }],
     ["secret en clair (champ env)", { env: { GITHUB_TOKEN: "ghp_x" } }],
     ["en-têtes en clair", { headers: { Authorization: "Bearer x" } }],
   ])("rejette une entrée : %s", (_name, over) => {
     expect(parse(discovered({ entries: [connector(over)] }))).toBeNull();
+  });
+
+  it("accepte des secrets non rangeables (URL, ${VAR}) : storableSecretCount inférieur à secretCount", () => {
+    expect(
+      parse(discovered({ entries: [connector({ secretCount: 3, storableSecretCount: 1 })] })),
+    ).not.toBeNull();
+  });
+
+  it("accepte des origines jusqu'à MAX_DISCOVERED_TOOL_ORIGINS", () => {
+    const origins = Array.from({ length: MAX_DISCOVERED_TOOL_ORIGINS }, (_, i) => ({
+      source: "claude_code_project",
+      project: `p${i}`,
+    }));
+    expect(origins).toHaveLength(32);
+    expect(parse(discovered({ entries: [connector({ origins })] }))).not.toBeNull();
   });
 
   it("rejette deux entrées de même entryId", () => {

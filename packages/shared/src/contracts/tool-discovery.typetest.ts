@@ -13,6 +13,7 @@ import {
   DISCOVERY_SOURCE_STATES,
   MAX_COMPANY_TOOLS,
   MAX_DISCOVERED_SECRET_COUNT,
+  MAX_DISCOVERED_TOOL_ORIGINS,
   MAX_DISCOVERED_TOOLS,
   MAX_DISCOVERY_SOURCE_REPORTS,
   MAX_PLUGIN_VERSION_LENGTH,
@@ -136,9 +137,21 @@ export type ToolDiscoveryContractTypeTests = [
   Expect<
     Equal<
       keyof ImportableEntry,
-      "entryId" | "origins" | "secretCount" | "importable" | "tool" | "plugin" | "pluginVersion"
+      | "entryId"
+      | "origins"
+      | "secretCount"
+      | "storableSecretCount"
+      | "importable"
+      | "tool"
+      | "plugin"
+      | "pluginVersion"
     >
   >,
+  // Secrets que `tools.store_secrets` peut réellement ranger : obligatoire, un nombre.
+  Expect<Equal<ImportableEntry["storableSecretCount"], number>>,
+  Expect<Equal<RefusedEntry["storableSecretCount"], number>>,
+  // Origines d'une entrée : borne dédiée.
+  Expect<Equal<typeof MAX_DISCOVERED_TOOL_ORIGINS, 32>>,
   Expect<Equal<ImportableEntry["tool"], DiscoveredToolRef>>,
   // Une entrée refusée ne porte ni commande, ni URL, ni chemin : seulement son nom et son motif.
   Expect<
@@ -147,6 +160,7 @@ export type ToolDiscoveryContractTypeTests = [
       | "entryId"
       | "origins"
       | "secretCount"
+      | "storableSecretCount"
       | "importable"
       | "refusal"
       | "kind"
@@ -184,6 +198,7 @@ export const toolDiscoveryContractValues = {
         entryId: "Xk3_9aQ-pL2mN8vR4tY6wZ",
         origins: [{ source: "claude_code_user" }, { source: "claude_desktop" }],
         secretCount: 1,
+        storableSecretCount: 1,
         importable: true,
         tool: {
           kind: "connector",
@@ -197,6 +212,7 @@ export const toolDiscoveryContractValues = {
         entryId: "b7",
         origins: [{ source: "claude_code_project", project: "site-vitrine" }],
         secretCount: 2,
+        storableSecretCount: 1,
         importable: true,
         tool: {
           kind: "connector",
@@ -210,6 +226,7 @@ export const toolDiscoveryContractValues = {
         entryId: "c8",
         origins: [{ source: "claude_code_user" }],
         secretCount: 0,
+        storableSecretCount: 0,
         importable: false,
         refusal: "secret_in_args",
         kind: "connector",
@@ -220,6 +237,7 @@ export const toolDiscoveryContractValues = {
         entryId: "d9",
         origins: [{ source: "claude_code_plugins" }],
         secretCount: 0,
+        storableSecretCount: 0,
         importable: false,
         refusal: "outside_plugins_root",
         kind: "plugin",
@@ -231,6 +249,7 @@ export const toolDiscoveryContractValues = {
         entryId: "e1",
         origins: [{ source: "claude_code_user" }],
         secretCount: 0,
+        storableSecretCount: 0,
         importable: false,
         refusal: "unsupported_transport",
         kind: "connector",
@@ -267,10 +286,14 @@ export const toolDiscoveryContractValues = {
     MAX_DISCOVERED_TOOLS,
     MAX_DISCOVERY_SOURCE_REPORTS,
     MAX_DISCOVERED_SECRET_COUNT,
+    MAX_DISCOVERED_TOOL_ORIGINS,
     MAX_PLUGIN_VERSION_LENGTH,
     MAX_STORED_SECRETS_ENTRIES,
     DISCOVERY_ENTRY_TTL_MS,
   ] satisfies number[],
+  // Les origines d'une entrée tiennent dans les états de source possibles.
+  originsFitReports: (MAX_DISCOVERED_TOOL_ORIGINS <=
+    MAX_DISCOVERY_SOURCE_REPORTS) satisfies boolean,
   // On ne range pas plus de secrets que d'outils dans l'entreprise.
   storeFitsCompany: (MAX_STORED_SECRETS_ENTRIES <= MAX_COMPANY_TOOLS) satisfies boolean,
 };
@@ -293,10 +316,32 @@ export const toolDiscoveryEventRejections: BridgeEvent[] = [
     type: "tools.discovered",
     sources: [],
     entries: [
+      // @ts-expect-error `storableSecretCount` obligatoire : le site ne devine pas ce qui se range
       {
         entryId: "a",
         origins: [{ source: "claude_code_user" }],
         secretCount: 1,
+        importable: true,
+        tool: {
+          kind: "connector",
+          id: "x",
+          name: "x",
+          transport: "http",
+          url: "https://x.example/mcp",
+        },
+      },
+    ],
+    truncated: false,
+  },
+  {
+    type: "tools.discovered",
+    sources: [],
+    entries: [
+      {
+        entryId: "a",
+        origins: [{ source: "claude_code_user" }],
+        secretCount: 1,
+        storableSecretCount: 1,
         importable: false,
         refusal: "secret_in_args",
         kind: "connector",
@@ -315,6 +360,7 @@ export const toolDiscoveryEventRejections: BridgeEvent[] = [
         entryId: "a",
         origins: [{ source: "claude_code_user" }],
         secretCount: 0,
+        storableSecretCount: 0,
         importable: true,
         // @ts-expect-error le navigateur ne se découvre pas
         tool: { kind: "browser", id: "browser", name: "Navigateur" },
@@ -337,6 +383,7 @@ export const toolDiscoveryEventRejections: BridgeEvent[] = [
         entryId: "a",
         origins: [{ source: "claude_code_user" }],
         secretCount: 2,
+        storableSecretCount: 1,
         importable: true,
         tool: {
           kind: "connector",
