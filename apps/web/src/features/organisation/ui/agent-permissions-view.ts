@@ -4,7 +4,7 @@ import {
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
   type AgentCapability,
 } from "@open-space/shared/domain";
-import type { Agent } from "../domain/agent";
+import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import { isCeoAgent } from "../domain/ceo";
 import { CAPABILITY_LABELS } from "./capability-labels";
 
@@ -27,7 +27,7 @@ export interface AgentPermissionsView {
 }
 
 export const UNRESTRICTED_AGENT_NOTICE =
-  "Cet agent a été embauché avant les permissions : ses actions ne sont pas restreintes, il vous demande avant toute action autre que la lecture. Embauchez-le de nouveau depuis la boutique pour lui retirer ce que vous ne souhaitez pas lui laisser faire.";
+  "Cet agent a été embauché avant les permissions : ses actions ne sont pas restreintes, il vous demande avant toute action autre que la lecture. Utilisez « Restreindre » pour choisir ce qu'il peut faire : ce choix est définitif.";
 
 export const OUTDATED_ASSISTANT_NOTICE =
   "Votre assistant n'est pas à jour : Open Space refuse lui-même ce qui est interdit, mais mettez à jour l'assistant pour que le refus se fasse à la source.";
@@ -47,7 +47,7 @@ function statusOf(agent: Agent, capability: AgentCapability): PermissionStatus {
  */
 export function agentPermissions(agent: Agent): AgentPermissionsView | null {
   if (isCeoAgent(agent)) return null;
-  if (agent.requestableTools === undefined) return { rows: [], notice: UNRESTRICTED_AGENT_NOTICE };
+  if (isUnrestrictedAgent(agent)) return { rows: [], notice: UNRESTRICTED_AGENT_NOTICE };
   return {
     notice: null,
     rows: AGENT_CAPABILITIES.map((capability) => ({

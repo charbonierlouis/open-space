@@ -1,6 +1,5 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
-import type { Agent } from "../domain/agent";
-import { isCeoAgent } from "../domain/ceo";
+import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
 import { modelBadgeLabel } from "./model-choice-view";
@@ -11,6 +10,10 @@ export interface TeamFilter {
   readonly query: string;
   readonly officeId: Id | null;
 }
+
+/** Badge d'un agent d'avant les permissions (#69), précédé d'un préfixe lu seulement par les lecteurs d'écran. */
+export const UNRESTRICTED_BADGE = "Non restreint";
+export const PERMISSIONS_BADGE_PREFIX = "Permissions : ";
 
 /** Une ligne de la liste : l'avatar à la couleur de l'agent, prénom, métier et façon de travailler. */
 export interface TeamRowView extends AvatarView {
@@ -57,7 +60,7 @@ function toRow(agent: Agent): TeamRowView {
     color: agent.appearance.color,
     badge: approvalBadge(agent.toolApproval),
     modelBadge: modelBadgeLabel(agent.model),
-    unrestricted: !isCeoAgent(agent) && agent.requestableTools === undefined,
+    unrestricted: isUnrestrictedAgent(agent),
   };
 }
 

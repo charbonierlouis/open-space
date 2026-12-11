@@ -299,6 +299,13 @@ export function setAgentToolAccess(
   return ok({ ...agent, toolAccess: within.value, updatedAt: now });
 }
 
+/**
+ * Agent embauché avant les permissions (#69) : sans liste d'outils à demander, rien ne lui est
+ * interdit. Le CEO (agent système) n'est jamais « non restreint » : il n'a pas de fiche de permissions.
+ */
+export const isUnrestrictedAgent = (agent: Pick<Agent, "kind" | "requestableTools">): boolean =>
+  agent.kind !== "ceo" && agent.requestableTools === undefined;
+
 const isCapability = (value: string): value is AgentCapability =>
   (AGENT_CAPABILITIES as readonly string[]).includes(value);
 
