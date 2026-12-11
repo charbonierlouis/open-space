@@ -104,4 +104,35 @@ describe("POST /api/agents/:agentId/restriction", () => {
     );
     expect(response.status).toBe(404);
   });
+
+  it("401 sans session, l'agent reste non restreint", async () => {
+    const { world, agentId, restrict } = await setup();
+    world.currentUser.signOut();
+    const response = await restrict({ capabilities: ["read"] });
+    expect(response.status).toBe(401);
+    world.currentUser.signIn("user-test");
+    const agent = (await world.uowFor().run((tx) => tx.agents.get(agentId)))!;
+    expect(agent.requestableTools).toBeUndefined();
+  });
+
+  it("404 pour l'agent d'une autre entreprise, qui reste intact", async () => {
+    const { world, agentId, restrict } = await setup();
+    world.companyIdOf("user-b");
+    world.currentUser.signIn("user-b");
+    expect((await restrict({ capabilities: ["read"] })).status).toBe(404);
+    world.currentUser.signIn("user-test");
+    const agent = (await world.uowFor().run((tx) => tx.agents.get(agentId)))!;
+    expect(agent.requestableTools).toBeUndefined();
+  });
+
+  it("409 pour le CEO (agent système) : aucune restriction", async () => {
+    const { world } = await setup();
+    const ceo = await world.seedCeo();
+    const response = await handlers.restrictAgent(
+      call(`/api/agents/${ceo.agent.id}/restriction`, { capabilities: ["read"] }),
+      world.deps,
+      { agentId: ceo.agent.id },
+    );
+    expect(response.status).toBe(409);
+  });
 });
