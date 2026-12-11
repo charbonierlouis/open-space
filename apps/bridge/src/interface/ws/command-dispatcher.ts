@@ -11,9 +11,11 @@ import {
   type BridgeEvent,
 } from "@open-space/shared/contracts";
 import type { AssignTask } from "../../application/assign-task";
+import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
 import type { StoreDiscoveredSecrets } from "../../application/store-discovered-secrets";
+import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
 import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
@@ -28,7 +30,9 @@ import type { ResumeBrowser, TakeOverBrowser } from "../../application/take-over
 import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-browser";
 import { supportsBridgeUpdate } from "../../domain/update/update-policy";
 import type { UpdateBridge } from "../../application/update-bridge";
-import type { BrowserAction, ParseResult } from "./command-parser";
+import type { CeoChatEvent } from "../../domain/ceo/chat/events";
+import type { BrowserAction, ParseResult, ParsedCommand } from "./command-parser";
+import { toCeoChatBridgeEvent } from "./ceo-chat-mapper";
 import { toToolsDiscovered, toToolsSecretsStored } from "./discovery-mapper";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
@@ -39,6 +43,8 @@ export interface CommandDispatcherDeps {
   respondToPermission: Pick<RespondToPermission, "execute">;
   listProjects: Pick<ListProjects, "execute">;
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
+  /** Discussion avec le CEO (#126) : une réponse à la fois par connexion, à l'émetteur seul. */
+  chatWithCeo: Pick<ChatWithCeo, "execute" | "reject" | "cancel">;
   linkTool: Pick<LinkTool, "execute">;
   checkTools: Pick<CheckTools, "execute">;
   /** Connecteurs et plugins déjà installés dans Claude (#148). */
@@ -132,6 +138,11 @@ export class CommandDispatcher {
         return;
       case "decideCeoInvalid":
         this.deps.decideCeo.reject(command.requestId, command.taskId, command.message);
+        return;
+      case "chatWithCeo":
+      case "chatWithCeoInvalid":
+      case "cancelCeoChat":
+        this.dispatchCeoChat(command, reply, context);
         return;
       case "assign":
         this.deps.assignTask.execute(command.command);
@@ -241,6 +252,39 @@ export class CommandDispatcher {
         }
         return;
       }
+    }
+  }
+
+  /**
+   * Discussion avec le CEO (#126), protocole v17. Asynchrone (jusqu'à CEO_CHAT_TIMEOUT_MS) : les
+   * issues passent par les événements, adressés à l'émetteur seul (jamais diffusés).
+   */
+  private dispatchCeoChat(
+    command: Extract<
+      ParsedCommand,
+      { kind: "chatWithCeo" | "chatWithCeoInvalid" | "cancelCeoChat" }
+    >,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext,
+  ): void {
+    const requestId =
+      command.kind === "chatWithCeo" ? command.request.requestId : command.requestId;
+    if (!supportsCeoChat(context.protocolVersion ?? PROTOCOL_VERSION)) {
+      // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+      reply({ type: "error", message: "type de commande inconnu", requestId });
+      return;
+    }
+    const emit = (event: CeoChatEvent) => reply(toCeoChatBridgeEvent(event));
+    switch (command.kind) {
+      case "chatWithCeo":
+        void this.deps.chatWithCeo.execute(context.connectionId, command.request, emit);
+        return;
+      case "chatWithCeoInvalid":
+        this.deps.chatWithCeo.reject(command.requestId, command.message, emit);
+        return;
+      case "cancelCeoChat":
+        this.deps.chatWithCeo.cancel(context.connectionId, command.requestId, emit);
+        return;
     }
   }
 

@@ -3,6 +3,7 @@ import {
   MAX_CEO_BRIEF_DESCRIPTION_LENGTH,
   MAX_CEO_BRIEF_FIELD_LENGTH,
   MAX_CEO_BRIEF_TITLE_LENGTH,
+  MAX_CEO_CHAT_COMMAND_BYTES,
   MAX_CEO_TEAM_SIZE,
   DELIVERABLE_REQUEST_ID_PATTERN,
   type AppCommandType,
@@ -10,10 +11,21 @@ import {
 import {
   ATTEMPT_ID_PATTERN,
   BROWSER_DOMAIN_PATTERN,
+  CEO_CHAT_AUTHORS,
+  CEO_CHAT_TIME_ZONE_PATTERN,
+  CEO_PROPOSAL_OUTCOMES,
   CEO_REQUEST_ID_PATTERN,
   DELIVERABLE_READ_MODES,
   MAX_BROWSER_ALLOWED_DOMAINS,
   MAX_BROWSER_DOMAIN_LENGTH,
+  MAX_CEO_CHAT_HISTORY_MESSAGES,
+  MAX_CEO_CHAT_MESSAGE_LENGTH,
+  MAX_CEO_CHAT_OFFICES,
+  MAX_CEO_CHAT_ROUTINES,
+  MAX_CEO_CHAT_SUMMARY_LENGTH,
+  MAX_CEO_CHAT_TASKS,
+  MAX_CEO_CHAT_TURN_LENGTH,
+  MAX_CEO_PROPOSAL_TITLE_LENGTH,
   MODEL_ID_PATTERN,
   PAIRING_CODE_PATTERN,
   DEFAULT_STEP_KIND,
@@ -30,6 +42,15 @@ import {
 import type { AssignTaskCommand } from "../../application/assign-task";
 import type { DeliverableRequest } from "../../application/resolve-deliverable-target";
 import type { BrowserPolicy } from "../../domain/browser/browser-policy";
+import {
+  CEO_CHAT_TASK_STATUSES,
+  type CeoChatContext,
+  type CeoChatOffice,
+  type CeoChatRequest,
+  type CeoChatRoutine,
+  type CeoChatTask,
+  type CeoChatTurn,
+} from "../../domain/ceo/chat/ceo-chat-request";
 import type { CeoRequest, CeoTeamMember } from "../../domain/ceo/ceo-request";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
 import type { ToolRef } from "../../domain/tools/tool-ref";
@@ -45,6 +66,12 @@ export type ParsedCommand =
   | { kind: "decideCeo"; request: CeoRequest }
   /** `ceo.decide` lisible (requestId, task.id) mais hors contrat : refusé en `invalid_request`. */
   | { kind: "decideCeoInvalid"; requestId: Id; taskId: Id; message: string }
+  /** `ceo.message` (#126) : discussion avec le CEO. */
+  | { kind: "chatWithCeo"; request: CeoChatRequest }
+  /** `ceo.message` lisible (requestId) mais hors contrat : refusé en `invalid_request`. */
+  | { kind: "chatWithCeoInvalid"; requestId: Id; message: string }
+  /** `ceo.chat_cancel` (#126) : arrêter la réponse en cours. */
+  | { kind: "cancelCeoChat"; requestId: Id }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string }
@@ -245,6 +272,215 @@ function parseCeoDecide(data: Record<string, unknown>): ParseResult {
   };
 }
 
+type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
+
+const bad = (message: string): { ok: false; message: string } => ({ ok: false, message });
+
+/** Liste d'au plus `max` éléments, ou `null`. */
+function boundedList(value: unknown, max: number): unknown[] | null {
+  return Array.isArray(value) && value.length <= max ? (value as unknown[]) : null;
+}
+
+/** Vrai si les identifiants sont tous distincts. */
+function allDistinct(ids: readonly string[]): boolean {
+  return new Set(ids).size === ids.length;
+}
+
+/** Message de l'historique (champs superflus retirés), ou `null` s'il est hors contrat. */
+function parseChatTurn(value: unknown): CeoChatTurn | null {
+  if (!isRecord(value)) return null;
+  const { author, text, proposal } = value;
+  if (typeof author !== "string" || !(CEO_CHAT_AUTHORS as readonly string[]).includes(author)) {
+    return null;
+  }
+  if (!isBoundedText(text, MAX_CEO_CHAT_TURN_LENGTH, false)) return null;
+  if (proposal === undefined) {
+    return text === "" ? null : { author: author as CeoChatTurn["author"], text };
+  }
+  if (author !== "ceo" || !isRecord(proposal)) return null;
+  const { title, agentId, outcome } = proposal;
+  if (!isBoundedText(title, MAX_CEO_PROPOSAL_TITLE_LENGTH, false)) return null;
+  if (!isNonEmptyString(agentId)) return null;
+  if (
+    typeof outcome !== "string" ||
+    !(CEO_PROPOSAL_OUTCOMES as readonly string[]).includes(outcome)
+  ) {
+    return null;
+  }
+  return {
+    author: "ceo",
+    text,
+    proposal: {
+      title,
+      agentId,
+      outcome: outcome as NonNullable<CeoChatTurn["proposal"]>["outcome"],
+    },
+  };
+}
+
+function parseChatOffice(value: unknown): CeoChatOffice | null {
+  if (!isRecord(value)) return null;
+  const { officeId, name, project } = value;
+  if (!isNonEmptyString(officeId)) return null;
+  if (!isBoundedText(name, MAX_CEO_BRIEF_FIELD_LENGTH, true)) return null;
+  if (!isBoundedText(project, MAX_CEO_BRIEF_FIELD_LENGTH, false)) return null;
+  return { officeId, name, project };
+}
+
+function parseChatTask(value: unknown): CeoChatTask | null {
+  if (!isRecord(value)) return null;
+  const { taskId, title, status, officeId, agentId, failed } = value;
+  if (!isNonEmptyString(taskId) || !isNonEmptyString(officeId)) return null;
+  if (!isBoundedText(title, MAX_CEO_BRIEF_TITLE_LENGTH, true)) return null;
+  if (
+    typeof status !== "string" ||
+    !(CEO_CHAT_TASK_STATUSES as readonly string[]).includes(status)
+  ) {
+    return null;
+  }
+  if (agentId !== null && !isNonEmptyString(agentId)) return null;
+  if (typeof failed !== "boolean") return null;
+  return { taskId, title, status: status as CeoChatTask["status"], officeId, agentId, failed };
+}
+
+function parseChatRoutine(value: unknown): CeoChatRoutine | null {
+  if (!isRecord(value)) return null;
+  const { routineId, title, active, officeId, assigneeName, scheduleLabel, nextRunAt } = value;
+  if (!isNonEmptyString(routineId) || !isNonEmptyString(officeId)) return null;
+  if (!isBoundedText(title, MAX_CEO_BRIEF_TITLE_LENGTH, true)) return null;
+  if (typeof active !== "boolean") return null;
+  if (!isBoundedText(assigneeName, MAX_CEO_BRIEF_FIELD_LENGTH, false)) return null;
+  if (!isBoundedText(scheduleLabel, MAX_CEO_BRIEF_FIELD_LENGTH, false)) return null;
+  if (nextRunAt !== null && !(typeof nextRunAt === "number" && Number.isFinite(nextRunAt))) {
+    return null;
+  }
+  return { routineId, title, active, officeId, assigneeName, scheduleLabel, nextRunAt };
+}
+
+/** Traduit une liste d'éléments avec `parse` ; refuse au premier élément hors contrat. */
+function parseList<T>(
+  value: unknown,
+  max: number,
+  label: string,
+  parse: (item: unknown) => T | null,
+): Parsed<T[]> {
+  const list = boundedList(value, max);
+  if (!list) return bad(`${label} invalides (au plus ${max})`);
+  const items: T[] = [];
+  for (const raw of list) {
+    const item = parse(raw);
+    if (item === null) return bad(`${label} : élément invalide`);
+    items.push(item);
+  }
+  return { ok: true, value: items };
+}
+
+/** Contexte de l'entreprise : formes, bornes, unicité des identifiants, équipe ↔ bureaux. */
+function parseChatContext(value: unknown): Parsed<CeoChatContext> {
+  if (!isRecord(value)) return bad("contexte invalide");
+  const { now, timeZone, tasksTruncated, routinesTruncated } = value;
+  if (typeof now !== "number" || !Number.isFinite(now)) return bad("heure du contexte invalide");
+  if (typeof timeZone !== "string" || !CEO_CHAT_TIME_ZONE_PATTERN.test(timeZone)) {
+    return bad("fuseau horaire invalide");
+  }
+  if (typeof tasksTruncated !== "boolean" || typeof routinesTruncated !== "boolean") {
+    return bad("indicateur de troncature invalide");
+  }
+  const offices = parseList(value.offices, MAX_CEO_CHAT_OFFICES, "bureaux", parseChatOffice);
+  if (!offices.ok) return offices;
+  if (!allDistinct(offices.value.map((o) => o.officeId))) return bad("bureau en double");
+  const team = parseList(value.team, MAX_CEO_TEAM_SIZE, "équipe", parseTeamMember);
+  if (!team.ok) return team;
+  if (!allDistinct(team.value.map((m) => m.agentId))) return bad("agentId en double dans l'équipe");
+  const officeIds = new Set(offices.value.map((o) => o.officeId));
+  if (team.value.some((member) => !officeIds.has(member.officeId))) {
+    return bad("bureau d'un agent absent des bureaux");
+  }
+  const tasks = parseList(value.tasks, MAX_CEO_CHAT_TASKS, "tâches", parseChatTask);
+  if (!tasks.ok) return tasks;
+  if (!allDistinct(tasks.value.map((t) => t.taskId))) return bad("tâche en double");
+  const routines = parseList(value.routines, MAX_CEO_CHAT_ROUTINES, "routines", parseChatRoutine);
+  if (!routines.ok) return routines;
+  if (!allDistinct(routines.value.map((r) => r.routineId))) return bad("routine en double");
+  return {
+    ok: true,
+    value: {
+      now,
+      timeZone,
+      offices: offices.value,
+      team: team.value,
+      tasks: tasks.value,
+      tasksTruncated,
+      routines: routines.value,
+      routinesTruncated,
+    },
+  };
+}
+
+/**
+ * Traduit `ceo.message` (#126) : `requestId` illisible → `error` ; reste hors contrat (forme, bornes,
+ * unicité, taille de la commande, modèle) → refus `invalid_request`, sans session. Le refus ne
+ * reprend jamais le contenu reçu.
+ */
+function parseCeoMessage(data: Record<string, unknown>, raw: string): ParseResult {
+  const { requestId } = data;
+  if (typeof requestId !== "string" || !CEO_REQUEST_ID_PATTERN.test(requestId)) {
+    return { ok: false, error: "ceo.message : requestId invalide" };
+  }
+  const refuse = (message: string): ParseResult => ({
+    ok: true,
+    command: { kind: "chatWithCeoInvalid", requestId, message },
+  });
+  if (Buffer.byteLength(raw, "utf8") > MAX_CEO_CHAT_COMMAND_BYTES) {
+    return refuse("commande trop volumineuse");
+  }
+  const message = typeof data.message === "string" ? data.message.trim() : "";
+  if (message === "" || message.length > MAX_CEO_CHAT_MESSAGE_LENGTH) {
+    return refuse(`message invalide (1 à ${MAX_CEO_CHAT_MESSAGE_LENGTH} caractères)`);
+  }
+  const history = parseList(
+    data.history,
+    MAX_CEO_CHAT_HISTORY_MESSAGES,
+    "historique",
+    parseChatTurn,
+  );
+  if (!history.ok) return refuse(history.message);
+  const summary = typeof data.summary === "string" ? data.summary.trim() : null;
+  if (summary === null || summary.length > MAX_CEO_CHAT_SUMMARY_LENGTH) {
+    return refuse("résumé invalide");
+  }
+  const context = parseChatContext(data.context);
+  if (!context.ok) return refuse(context.message);
+  // Modèle : identifiant simple (jamais une option de CLI) ; vide = modèle par défaut.
+  const { model } = data;
+  if (typeof model !== "string" || (model !== "" && !MODEL_ID_PATTERN.test(model))) {
+    return refuse("modèle invalide");
+  }
+  return {
+    ok: true,
+    command: {
+      kind: "chatWithCeo",
+      request: {
+        requestId,
+        message,
+        history: history.value,
+        summary,
+        context: context.value,
+        model,
+      },
+    },
+  };
+}
+
+/** `ceo.chat_cancel` (#126) : `requestId` lisible, sinon `error`. */
+function parseCeoChatCancel(data: Record<string, unknown>): ParseResult {
+  const { requestId } = data;
+  if (typeof requestId !== "string" || !CEO_REQUEST_ID_PATTERN.test(requestId)) {
+    return { ok: false, error: "ceo.chat_cancel : requestId invalide" };
+  }
+  return { ok: true, command: { kind: "cancelCeoChat", requestId } };
+}
+
 /**
  * `tools.store_secrets` (#148) : `requestId` lisible, de 1 à `MAX_STORED_SECRETS_ENTRIES` couples
  * `entryId` → `toolId`, `entryId` conformes à `DISCOVERY_ENTRY_ID_PATTERN` et sans doublon. Le
@@ -356,10 +592,9 @@ export function parseAppCommand(raw: string): ParseResult {
     case "ceo.decide":
       return parseCeoDecide(data);
     case "ceo.message":
+      return parseCeoMessage(data, raw);
     case "ceo.chat_cancel":
-      // TODO(#126) : discussion avec le CEO (protocole v17) pas encore servie par le bridge ; refus
-      // explicite, aucune session, jusqu'à la validation du contrat et au cas d'usage.
-      return { ok: false, error: `${data.type} : discussion avec le CEO non prise en charge` };
+      return parseCeoChatCancel(data);
     case "task.assign": {
       // Validation de forme uniquement : le confinement de workingDirectory à la racine
       // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).
