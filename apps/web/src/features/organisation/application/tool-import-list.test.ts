@@ -31,6 +31,7 @@ const ok = (tool: ToolRef, over: Partial<ImportEntry> = {}): ImportEntry =>
     entryId: `e-${tool.id}`,
     origins: [{ source: "claude_code_user" }],
     secretCount: 0,
+    storableSecretCount: 0,
     importable: true,
     tool,
     ...over,
@@ -41,6 +42,7 @@ const refused = (name: string, refusal: string, over: Partial<ImportEntry> = {})
     entryId: `e-${name}`,
     origins: [{ source: "claude_code_user" }],
     secretCount: 0,
+    storableSecretCount: 0,
     importable: false,
     refusal,
     kind: "connector",
@@ -268,8 +270,10 @@ describe("sélection (#148)", () => {
 });
 
 describe("secrets (#148)", () => {
-  const withSecrets = (n: number) =>
-    report([ok(http("a", "https://a.example.com"), { secretCount: n })]);
+  const withSecrets = (n: number, storable = n) =>
+    report([
+      ok(http("a", "https://a.example.com"), { secretCount: n, storableSecretCount: storable }),
+    ]);
 
   it("annonce le nombre de secrets détectés, qui restent sur l'ordinateur", () => {
     expect(entryOf(build(withSecrets(2)), "e-a").secrets?.text).toBe(
@@ -297,6 +301,41 @@ describe("secrets (#148)", () => {
 
     const kept = toggleKeepSecrets(checked, "e-a");
     expect(entryOf(build(withSecrets(1), [], kept), "e-a").secrets!.keep).toBe(true);
+  });
+
+  it("sans secret rangeable : pas de case, et une explication à part", () => {
+    const secrets = entryOf(build(withSecrets(2, 0)), "e-a").secrets!;
+    expect(secrets.offerKeep).toBe(false);
+    expect(secrets.canKeep).toBe(false);
+    expect(secrets.text).toBe("2 secrets détectés, ils restent sur votre ordinateur");
+    expect(secrets.otherText).toBe(
+      "2 secrets non rangeables (retirés de l'URL ou références à des variables) : à saisir lors de la liaison",
+    );
+  });
+
+  it("sans secret rangeable, même cochée, l'entrée n'offre jamais la case", () => {
+    const checked = toggleEntry(EMPTY_IMPORT_SELECTION, "e-a");
+    const secrets = entryOf(build(withSecrets(1, 0), [], checked), "e-a").secrets!;
+    expect(secrets.offerKeep).toBe(false);
+    expect(secrets.canKeep).toBe(false);
+    expect(secrets.keep).toBe(false);
+    expect(secrets.otherText).toBe(
+      "1 secret non rangeable (retiré de l'URL ou référence à une variable) : à saisir lors de la liaison",
+    );
+  });
+
+  it("secrets rangeables et autres : case offerte et explication des autres", () => {
+    const secrets = entryOf(build(withSecrets(3, 1)), "e-a").secrets!;
+    expect(secrets.offerKeep).toBe(true);
+    expect(secrets.otherText).toBe(
+      "2 secrets non rangeables (retirés de l'URL ou références à des variables) : à saisir lors de la liaison",
+    );
+  });
+
+  it("tous rangeables : pas d'explication à part", () => {
+    const secrets = entryOf(build(withSecrets(2, 2)), "e-a").secrets!;
+    expect(secrets.offerKeep).toBe(true);
+    expect(secrets.otherText).toBeNull();
   });
 
   it("ne rend jamais cochable le rangement d'une entrée non cochée", () => {
@@ -374,7 +413,9 @@ describe("états des sources, état vide, mentions (#148)", () => {
     });
     const view = build(r);
     const desktop = view.groups.find((g) => g.source === "claude_desktop")!;
-    expect(desktop.states).toEqual([{ scope: null, text }]);
+    expect(desktop.states).toEqual([
+      { scope: null, text, severity: state === "absent" ? "info" : "warning" },
+    ]);
     expect(desktop.entries).toEqual([]);
     expect(view.groups.find((g) => g.source === "claude_code_user")!.entries).toHaveLength(1);
   });
@@ -389,7 +430,9 @@ describe("états des sources, état vide, mentions (#148)", () => {
       }),
     );
     const group = view.groups.find((g) => g.source === "claude_code_project")!;
-    expect(group.states).toEqual([{ scope: "projet site", text: "format invalide" }]);
+    expect(group.states).toEqual([
+      { scope: "projet site", text: "format invalide", severity: "warning" },
+    ]);
   });
 
   it("une source lue sans entrée ne s'affiche pas", () => {
@@ -415,7 +458,7 @@ describe("états des sources, état vide, mentions (#148)", () => {
 
   it("affiche truncated", () => {
     expect(build(report([], { truncated: true })).truncatedNotice).toBe(
-      "La liste est incomplète : seules les premières entrées sont affichées.",
+      "La liste est incomplète : certaines entrées ne sont pas affichées.",
     );
     expect(build(report([])).truncatedNotice).toBeNull();
   });

@@ -21,6 +21,7 @@ const entry = (over: Partial<ImportEntry> & { tool?: ToolRef } = {}): ImportEntr
     entryId: "e1",
     origins: [{ source: "claude_desktop" }],
     secretCount: 0,
+    storableSecretCount: 0,
     importable: true,
     tool: http("https://api.example.com/mcp"),
     ...over,
@@ -34,6 +35,21 @@ describe("toolDuplicateKey : clé de doublon (#148)", () => {
     expect(toolDuplicateKey(http("https://api.example.com:443/mcp"))).toBe(
       toolDuplicateKey(http("https://api.example.com/mcp")),
     );
+  });
+
+  it("ignore le fragment, même vide : https://x/# est https://x/", () => {
+    expect(toolDuplicateKey(http("https://x/#"))).toBe(toolDuplicateKey(http("https://x/")));
+    expect(toolDuplicateKey(http("https://x/mcp#jeton"))).toBe(
+      toolDuplicateKey(http("https://x/mcp")),
+    );
+  });
+
+  it("un outil existant https://x/# est un doublon de l'entrée https://x/", () => {
+    const candidate = entry({ tool: http("https://x/") });
+    expect(entryAvailability(candidate, [http("https://x/#", "existant")])).toEqual({
+      selectable: false,
+      reason: "already_in_company",
+    });
   });
 
   it("distingue deux URL différentes", () => {

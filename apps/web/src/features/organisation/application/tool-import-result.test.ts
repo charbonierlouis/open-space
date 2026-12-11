@@ -132,4 +132,34 @@ describe("importResultView : issues par entrée (#148)", () => {
       "Secrets rangés dans le coffre local : confirmez la liaison sur votre ordinateur",
     );
   });
+
+  it("réponse perdue : relancez l'import, plus d'attente", () => {
+    const view = importResultView(
+      outcome({
+        added: [
+          { entryId: "e1", tool: tool("a"), keptSecrets: true },
+          { entryId: "e2", tool: tool("b"), keptSecrets: false },
+        ],
+        secrets: { requested: 1, requestId: "r1", sent: true },
+      }),
+      null,
+      "lost",
+    );
+    expect(view.secretsPending).toBe(false);
+    expect(view.rows[0]!.detail).toBe("Réponse perdue : relancez l'import");
+    expect(view.rows[1]!.detail).toBeNull();
+  });
+
+  it("rangement refusé par le bridge", () => {
+    const view = importResultView(
+      outcome({
+        added: [{ entryId: "e1", tool: tool("a"), keptSecrets: true }],
+        secrets: { requested: 1, requestId: "r1", sent: true },
+      }),
+      null,
+      "refused",
+    );
+    expect(view.secretsPending).toBe(false);
+    expect(view.rows[0]!.detail).toBe("Rangement refusé par le bridge : relancez l'import");
+  });
 });

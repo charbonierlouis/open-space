@@ -31,6 +31,7 @@ const importable = {
   entryId: "abc_DEF-123",
   origins: [{ source: "claude_code_project", project: "site" }, { source: "claude_desktop" }],
   secretCount: 2,
+  storableSecretCount: 1,
   importable: true,
   tool: {
     id: "github",
@@ -45,6 +46,7 @@ const refusedEntry = {
   entryId: "ref-1",
   origins: [{ source: "claude_desktop" }],
   secretCount: 1,
+  storableSecretCount: 0,
   importable: false,
   refusal: "secret_in_args",
   kind: "connector",
@@ -126,6 +128,7 @@ describe("BridgeToolDiscovery", () => {
                   { source: "claude_desktop" },
                 ],
                 secretCount: 2,
+                storableSecretCount: 1,
                 importable: true,
                 tool: importable.tool,
               },
@@ -133,6 +136,7 @@ describe("BridgeToolDiscovery", () => {
                 entryId: "ref-1",
                 origins: [{ source: "claude_desktop" }],
                 secretCount: 1,
+                storableSecretCount: 0,
                 importable: false,
                 refusal: "secret_in_args",
                 kind: "connector",
@@ -247,6 +251,34 @@ describe("BridgeToolDiscovery", () => {
       channel.receive({ type: "tools.secrets_stored", results: [] });
       expect(notices).toEqual([]);
     });
+  });
+
+  it("écarte une entrée sans storableSecretCount valide, ou supérieur à secretCount", () => {
+    for (const storableSecretCount of [undefined, -1, 3, 0.5, "1"]) {
+      channel.receive({
+        type: "tools.discovered",
+        sources: [],
+        entries: [{ ...importable, storableSecretCount }],
+        truncated: false,
+      });
+    }
+    expect(notices).toEqual(
+      Array.from({ length: 5 }, () => ({
+        type: "discovered",
+        report: { sources: [], entries: [], truncated: false },
+      })),
+    );
+  });
+
+  it("une erreur du bridge portant un requestId est signalée, sans son message", () => {
+    channel.receive({ type: "error", message: "détail interne", requestId: "req-1" });
+    expect(notices).toEqual([{ type: "secrets_error", requestId: "req-1" }]);
+  });
+
+  it("une erreur sans requestId est ignorée", () => {
+    channel.receive({ type: "error", message: "x" });
+    channel.receive({ type: "error", message: "x", requestId: "" });
+    expect(notices).toEqual([]);
   });
 
   it("signale la perte du lien", () => {

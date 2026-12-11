@@ -20,6 +20,7 @@ const ok = (tool: ToolRef, over: Partial<ImportEntry> = {}): ImportEntry =>
     entryId: `e-${tool.id}`,
     origins: [{ source: "claude_code_user" }],
     secretCount: 0,
+    storableSecretCount: 0,
     importable: true,
     tool,
     ...over,
@@ -30,6 +31,7 @@ const refused = (name: string): ImportEntry =>
     entryId: `e-${name}`,
     origins: [{ source: "claude_code_user" }],
     secretCount: 0,
+    storableSecretCount: 0,
     importable: false,
     refusal: "secret_in_args",
     kind: "connector",
@@ -225,7 +227,10 @@ describe("ImportInstalledTools (#148)", () => {
 
 describe("ImportInstalledTools : secrets (#148)", () => {
   const withSecrets = (id: string, n: number) =>
-    ok(http(id, `https://${id}.example.com`), { secretCount: n });
+    ok(http(id, `https://${id}.example.com`), {
+      secretCount: n,
+      storableSecretCount: n,
+    });
 
   it("n'envoie rien au coffre si « Les garder dans le coffre local » n'est pas coché", async () => {
     const { secrets, useCase } = setup();
@@ -259,6 +264,23 @@ describe("ImportInstalledTools : secrets (#148)", () => {
       },
     ]);
     expect(outcome.secrets).toEqual({ requested: 2, requestId: "req-1", sent: true });
+  });
+
+  it("n'envoie jamais tools.store_secrets pour une entrée sans secret rangeable", async () => {
+    const { secrets, useCase } = setup();
+    const onlyUrlSecrets = ok(http("a", "https://a.example.com"), {
+      secretCount: 2,
+      storableSecretCount: 0,
+    });
+    const selection = toggleKeepSecrets(select("e-a"), "e-a");
+    const outcome = await useCase.execute({
+      report: report([onlyUrlSecrets]),
+      existing: [],
+      selection,
+    });
+    expect(outcome.added).toHaveLength(1);
+    expect(secrets.sent).toEqual([]);
+    expect(outcome.secrets).toEqual({ requested: 0, requestId: null, sent: true });
   });
 
   it("ne range pas les secrets d'une entrée dont l'ajout a échoué", async () => {

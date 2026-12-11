@@ -15,6 +15,7 @@ const report: DiscoveryReport = {
       entryId: "e1",
       origins: [{ source: "claude_desktop" }],
       secretCount: 1,
+      storableSecretCount: 1,
       importable: true,
       tool: {
         id: "a",
@@ -125,10 +126,54 @@ describe("flux de la boîte « Importer depuis mon Claude » (#148)", () => {
     });
   });
 
-  it("la perte du lien invalide la liste, mais pas l'issue déjà obtenue", () => {
+  it("la perte du lien invalide la liste", () => {
     expect(applyImportFlow(ready(), { type: "unlinked" })).toEqual({ phase: "unavailable" });
+  });
+
+  it("perte du lien pendant l'attente du coffre : réponse perdue", () => {
     const done: ImportFlowState = { phase: "done", outcome, reply: null };
-    expect(applyImportFlow(done, { type: "unlinked" })).toBe(done);
+    expect(applyImportFlow(done, { type: "unlinked" })).toEqual({
+      phase: "done",
+      outcome,
+      reply: null,
+      secretsIssue: "lost",
+    });
+  });
+
+  it("délai dépassé pendant l'attente du coffre : réponse perdue", () => {
+    const done: ImportFlowState = { phase: "done", outcome, reply: null };
+    expect(applyImportFlow(done, { type: "secrets_timeout" })).toMatchObject({
+      secretsIssue: "lost",
+    });
+  });
+
+  it("une erreur portant le requestId de la demande : rangement refusé", () => {
+    const done: ImportFlowState = { phase: "done", outcome, reply: null };
+    expect(applyImportFlow(done, { type: "secrets_error", requestId: "r1" })).toMatchObject({
+      secretsIssue: "refused",
+    });
+  });
+
+  it("une erreur d'une autre demande est ignorée", () => {
+    const done: ImportFlowState = { phase: "done", outcome, reply: null };
+    expect(applyImportFlow(done, { type: "secrets_error", requestId: "autre" })).toBe(done);
+  });
+
+  it("rien n'est perdu si la réponse est déjà arrivée ou si aucun rangement n'était demandé", () => {
+    const reply = {
+      requestId: "r1",
+      results: [{ entryId: "e1", toolId: "a", outcome: "stored" as const }],
+    };
+    const answered: ImportFlowState = { phase: "done", outcome, reply };
+    expect(applyImportFlow(answered, { type: "unlinked" })).toBe(answered);
+    expect(applyImportFlow(answered, { type: "secrets_timeout" })).toBe(answered);
+    const none: ImportFlowState = {
+      phase: "done",
+      outcome: { ...outcome, secrets: { requested: 0, requestId: null, sent: true } },
+      reply: null,
+    };
+    expect(applyImportFlow(none, { type: "unlinked" })).toBe(none);
+    expect(applyImportFlow(none, { type: "secrets_timeout" })).toBe(none);
   });
 
   it("l'import en cours interrompu par la perte du lien garde son issue à venir", () => {

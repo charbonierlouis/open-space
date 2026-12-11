@@ -38,7 +38,8 @@ const FULL: DiscoveryReport = {
     {
       entryId: "e-github",
       origins: [{ source: "claude_code_user" }, { source: "claude_code_project", project: "api" }],
-      secretCount: 2,
+      secretCount: 3,
+      storableSecretCount: 1,
       importable: true,
       tool: {
         id: "github",
@@ -52,6 +53,7 @@ const FULL: DiscoveryReport = {
       entryId: "e-fichiers",
       origins: [{ source: "claude_code_user" }],
       secretCount: 0,
+      storableSecretCount: 0,
       importable: true,
       tool: {
         id: "fichiers",
@@ -65,6 +67,7 @@ const FULL: DiscoveryReport = {
       entryId: "e-doublon",
       origins: [{ source: "claude_code_user" }],
       secretCount: 0,
+      storableSecretCount: 0,
       importable: true,
       tool: {
         id: "docs",
@@ -78,6 +81,7 @@ const FULL: DiscoveryReport = {
       entryId: "e-piege",
       origins: [{ source: "claude_code_project", project: "api" }],
       secretCount: 1,
+      storableSecretCount: 0,
       importable: false,
       refusal: "secret_in_args",
       kind: "connector",
@@ -88,6 +92,7 @@ const FULL: DiscoveryReport = {
       entryId: "e-plugin",
       origins: [{ source: "claude_code_plugins" }],
       secretCount: 0,
+      storableSecretCount: 0,
       importable: false,
       refusal: "outside_plugins_root",
       kind: "plugin",
@@ -111,7 +116,7 @@ const EMPTY: DiscoveryReport = {
 };
 
 type Scenario = {
-  mode: "answer" | "refuse";
+  mode: "answer" | "refuse" | "silent";
   report: DiscoveryReport;
   existing: unknown[];
   failing: string[];
@@ -119,6 +124,7 @@ type Scenario = {
 
 /** Page de l'essai : le vrai composant, un faux bridge en mémoire, le même CSS que l'application. */
 const HARNESS = `
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ClaudeImportSection } from "@/features/organisation/ui/claude-import-section";
 const scenario = window.__SCENARIO__;
@@ -127,6 +133,7 @@ const emit = (notice) => { for (const listener of [...listeners]) listener(notic
 const bridge = {
   discover() {
     if (scenario.mode === "refuse") return false;
+    if (scenario.mode === "silent") return true;
     setTimeout(() => emit({ type: "discovered", report: scenario.report }), 20);
     return true;
   },
@@ -144,10 +151,12 @@ const target = {
   add: async (draft) => scenario.failing.includes(draft.id) ? { message: "Le serveur a refusé cet outil." } : null,
 };
 function App() {
+  const [available, setAvailable] = useState(true);
+  useEffect(() => { window.__setAvailable = setAvailable; }, []);
   return (
     <main className="p-6">
       <h1 className="text-xl font-bold">Outils de l'entreprise</h1>
-      <ClaudeImportSection access={{ available: true, bridge }} existing={scenario.existing} target={target} />
+      <ClaudeImportSection access={{ available, bridge }} existing={scenario.existing} target={target} />
     </main>
   );
 }
@@ -374,6 +383,67 @@ describe.skipIf(!available)(
               .waitFor();
             await shot(page, "vide", width);
             expect((await violations(page)).violations).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        it("région vocale permanente, focus conservé au réessai et aux couleurs des états", async () => {
+          const page = await open(width, height, { report: EMPTY });
+          try {
+            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            // Une seule région d'annonce, présente dès l'ouverture (une région insérée avec son texte n'est pas annoncée).
+            const status = dialog.getByRole("status");
+            await expect(status.count()).resolves.toBe(1);
+            await dialog.getByText("fichier introuvable").waitFor();
+            await expect(status.textContent()).resolves.toContain("Aucun connecteur ni plugin");
+            // « absent » est discret ; les vraies erreurs gardent la couleur d'alerte.
+            const color = (text: string) =>
+              dialog.getByText(text).evaluate((el) => getComputedStyle(el).color);
+            const warning = await color("format invalide");
+            expect(await color("fichier introuvable")).not.toBe(warning);
+            expect(await color("illisible")).toBe(warning);
+            expect(await color("trop volumineux")).toBe(warning);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        it("le focus reste dans la boîte quand « Réessayer » disparaît", async () => {
+          const page = await open(width, height, { mode: "refuse" });
+          try {
+            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            const retry = dialog.getByRole("button", { name: "Réessayer" });
+            await retry.focus();
+            await retry.click();
+            await dialog.getByRole("alert").waitFor();
+            expect(
+              await page.evaluate(
+                () =>
+                  document.activeElement?.closest("dialog") !== null &&
+                  document.activeElement?.tagName !== "DIALOG",
+              ),
+            ).toBe(true);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        it("l'import devient indisponible boîte ouverte : message, et focus rendu à la fermeture", async () => {
+          const page = await open(width, height);
+          try {
+            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            await dialog.getByRole("heading", { name: "Claude Desktop" }).waitFor();
+            await page.evaluate(() =>
+              (window as unknown as { __setAvailable: (v: boolean) => void }).__setAvailable(false),
+            );
+            await dialog.getByRole("alert").waitFor();
+            await dialog.getByRole("button", { name: "Fermer" }).last().click();
+            await dialog.waitFor({ state: "detached" });
+            expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
           } finally {
             await page.close();
           }

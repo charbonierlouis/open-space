@@ -48,6 +48,16 @@ const discovered = (over: Json = {}): Json => ({
   ...over,
 });
 
+/**
+ * Une entrée invalide est ÉCARTÉE (jamais relayée) : le message passe avec `truncated: true`. Renvoie
+ * `null` dans ce cas ; sinon le message tel que reçu (ou un texte si le message est rejeté en entier).
+ */
+const dropped = (value: unknown) => {
+  const message = parse(value) as { entries: unknown[]; truncated: boolean } | null;
+  if (message === null) return "message rejeté en entier";
+  return message.entries.length === 0 && message.truncated ? null : message;
+};
+
 const withTool = (tool: Json) => discovered({ entries: [connector({ tool })] });
 
 describe("tools.discovered : message valide (#148)", () => {
@@ -97,6 +107,44 @@ describe("tools.discovered : message valide (#148)", () => {
   });
 });
 
+describe("tools.discovered : une entrée fautive n'invalide pas la liste (#148)", () => {
+  const entriesOf = (value: unknown) =>
+    (parse(value) as { entries: { entryId: string }[]; truncated: boolean } | null)!;
+
+  it("écarte l'entrée hostile, garde les autres, et signale truncated", () => {
+    const hostile = connector({
+      entryId: "hostile",
+      tool: {
+        id: "x",
+        kind: "connector",
+        name: "X",
+        transport: "stdio",
+        command: "npx x --token abc",
+      },
+    });
+    const message = entriesOf(discovered({ entries: [connector(), hostile, refused()] }));
+    expect(message.entries.map((e) => e.entryId)).toEqual(["aB3_-xYz0123456789ABCD", "refused-1"]);
+    expect(message.truncated).toBe(true);
+    expect(JSON.stringify(message)).not.toContain("--token");
+  });
+
+  it("ne change pas truncated quand toutes les entrées sont valides", () => {
+    expect(entriesOf(discovered({ entries: [connector()] })).truncated).toBe(false);
+  });
+
+  it("garde truncated: true du bridge", () => {
+    expect(entriesOf(discovered({ truncated: true })).truncated).toBe(true);
+  });
+
+  it("une entrée écartée ne laisse passer aucun champ en trop des autres", () => {
+    const message = entriesOf(
+      discovered({ entries: [connector({ env: { T: "ghp_x" } }), connector({ entryId: "ok1" })] }),
+    );
+    expect(message.entries.map((e) => e.entryId)).toEqual(["ok1"]);
+    expect(JSON.stringify(message)).not.toContain("ghp_x");
+  });
+});
+
 describe("tools.discovered : charges hostiles (#148)", () => {
   it.each([
     ["sources absentes", { sources: undefined }],
@@ -143,10 +191,6 @@ describe("tools.discovered : charges hostiles (#148)", () => {
         sources: [{ source: "claude_desktop", state: "ok", path: "/home/louis/.config" }],
       },
     ],
-    ["entrée nulle", { entries: [null] }],
-    ["entrée en liste", { entries: [[]] }],
-    ["entrée sans importable", { entries: [{ ...connector(), importable: undefined }] }],
-    ["importable textuel", { entries: [connector({ importable: "true" })] }],
   ])("rejette : %s", (_name, over) => {
     expect(parse(discovered(over))).toBeNull();
   });
@@ -197,7 +241,7 @@ describe("tools.discovered : charges hostiles (#148)", () => {
     ["secret en clair (champ env)", { env: { GITHUB_TOKEN: "ghp_x" } }],
     ["en-têtes en clair", { headers: { Authorization: "Bearer x" } }],
   ])("rejette une entrée : %s", (_name, over) => {
-    expect(parse(discovered({ entries: [connector(over)] }))).toBeNull();
+    expect(dropped(discovered({ entries: [connector(over)] }))).toBeNull();
   });
 
   it("accepte des secrets non rangeables (URL, ${VAR}) : storableSecretCount inférieur à secretCount", () => {
@@ -215,14 +259,27 @@ describe("tools.discovered : charges hostiles (#148)", () => {
     expect(parse(discovered({ entries: [connector({ origins })] }))).not.toBeNull();
   });
 
-  it("rejette deux entrées de même entryId", () => {
-    expect(parse(discovered({ entries: [connector(), connector()] }))).toBeNull();
+  it("deux entrées de même entryId : la seconde est écartée", () => {
+    const message = parse(discovered({ entries: [connector(), connector()] })) as {
+      entries: unknown[];
+      truncated: boolean;
+    };
+    expect(message.entries).toHaveLength(1);
+    expect(message.truncated).toBe(true);
   });
 
   it.each([
     ["URL avec identifiants", { url: "https://user:pass@example.com/mcp" }],
     ["URL avec fragment", { url: "https://example.com/mcp#access_token=x" }],
     ["URL avec jeton en paramètre", { url: "https://example.com/mcp?api_key=abc" }],
+    [
+      "URL avec un jeton connu en valeur de paramètre",
+      { url: "https://example.com/mcp?k=ghp_abcdefghijklmnop" },
+    ],
+    [
+      "URL avec un jeton connu dans le chemin",
+      { url: "https://example.com/s/sk-ant-abcdefghijklmnop/mcp" },
+    ],
     ["URL en http hors de la machine", { url: "http://example.com/mcp" }],
     ["URL javascript", { url: "javascript:alert(1)" }],
     ["URL illisible", { url: "pas une url" }],
@@ -243,7 +300,7 @@ describe("tools.discovered : charges hostiles (#148)", () => {
     ["champ en trop dans la référence (env)", { env: { TOKEN: "x" } }],
     ["champ en trop dans la référence (headers)", { headers: { Authorization: "x" } }],
   ])("rejette une référence importable : %s", (_name, over) => {
-    expect(parse(withTool(over))).toBeNull();
+    expect(dropped(withTool(over))).toBeNull();
   });
 
   it.each([
@@ -262,13 +319,13 @@ describe("tools.discovered : charges hostiles (#148)", () => {
     ["retour à la ligne", "npx a\nrm b"],
   ])("rejette une commande stdio : %s", (_name, command) => {
     expect(
-      parse(withTool({ id: "x", kind: "connector", name: "X", transport: "stdio", command })),
+      dropped(withTool({ id: "x", kind: "connector", name: "X", transport: "stdio", command })),
     ).toBeNull();
   });
 
   it("rejette une commande stdio accompagnée d'une URL", () => {
     expect(
-      parse(
+      dropped(
         withTool({
           id: "x",
           kind: "connector",
@@ -292,13 +349,13 @@ describe("tools.discovered : charges hostiles (#148)", () => {
     ["caractère de contrôle", "a\u0000b"],
     ["trop long", "a".repeat(301)],
   ])("rejette un chemin de plugin : %s", (_name, path) => {
-    expect(parse(withTool({ id: "x", kind: "plugin", name: "X", path }))).toBeNull();
+    expect(dropped(withTool({ id: "x", kind: "plugin", name: "X", path }))).toBeNull();
   });
 
   it("rejette un plugin qui porte un transport, une URL ou une commande", () => {
     for (const extra of [{ transport: "http" }, { url: "https://a.b" }, { command: "npx x" }]) {
       expect(
-        parse(withTool({ id: "x", kind: "plugin", name: "X", path: "x/1", ...extra })),
+        dropped(withTool({ id: "x", kind: "plugin", name: "X", path: "x/1", ...extra })),
       ).toBeNull();
     }
   });
@@ -340,7 +397,7 @@ describe("tools.discovered : charges hostiles (#148)", () => {
       },
     ],
   ])("rejette une entrée refusée : %s", (_name, over) => {
-    expect(parse(discovered({ entries: [refused(over)] }))).toBeNull();
+    expect(dropped(discovered({ entries: [refused(over)] }))).toBeNull();
   });
 
   it("accepte une entrée refusée sans transport", () => {

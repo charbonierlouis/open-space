@@ -1,6 +1,10 @@
 import { TOOL_DISCOVERY_PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { isCommandAllowedAt, supportsToolDiscovery } from "./command-policy";
+import {
+  isCommandAllowedAt,
+  isToolDiscoveryAvailable,
+  supportsToolDiscovery,
+} from "./command-policy";
 
 describe("supportsToolDiscovery (#148)", () => {
   it("exige la version négociée du protocole v16", () => {
@@ -30,4 +34,28 @@ describe("isCommandAllowedAt (#148)", () => {
     expect(isCommandAllowedAt("tools.check", 12)).toBe(true);
     expect(isCommandAllowedAt("tool.link", null)).toBe(true);
   });
+});
+
+describe("isToolDiscoveryAvailable : bouton « Importer depuis mon Claude » (#148)", () => {
+  it("relié et version négociée 16 : disponible", () => {
+    expect(isToolDiscoveryAvailable({ status: "connected", negotiatedProtocolVersion: 16 })).toBe(
+      true,
+    );
+  });
+
+  it("relié mais version 15, ou version inconnue : indisponible", () => {
+    expect(isToolDiscoveryAvailable({ status: "connected", negotiatedProtocolVersion: 15 })).toBe(
+      false,
+    );
+    expect(isToolDiscoveryAvailable({ status: "connected", negotiatedProtocolVersion: null })).toBe(
+      false,
+    );
+  });
+
+  it.each(["connecting", "disconnected", "update_required", "idle"] as const)(
+    "%s : indisponible même en v16",
+    (status) => {
+      expect(isToolDiscoveryAvailable({ status, negotiatedProtocolVersion: 16 })).toBe(false);
+    },
+  );
 });
