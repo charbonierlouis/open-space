@@ -46,12 +46,13 @@ export function describeConversationRepositoryContract(name: string, create: Fac
 
     it("au plus une conversation ouverte : une seconde est refusée, une terminée est conservée", async () => {
       const uow = await create();
-      await uow.run(async ({ conversations }) => {
-        await conversations.save(conversation());
-        await expect(
+      await uow.run(({ conversations }) => conversations.save(conversation()));
+      // Hors de la transaction qui échoue : Postgres annule toute la transaction fautive.
+      await expect(
+        uow.run(({ conversations }) =>
           conversations.save(conversation({ id: uid("conv-2"), createdAt: 5 })),
-        ).rejects.toThrow();
-      });
+        ),
+      ).rejects.toThrow();
       await uow.run(async ({ conversations }) => {
         await conversations.save(conversation({ endedAt: 5 }));
         await conversations.save(conversation({ id: uid("conv-2"), createdAt: 5 }));
