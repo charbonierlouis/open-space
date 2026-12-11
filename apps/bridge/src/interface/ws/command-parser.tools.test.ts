@@ -98,6 +98,25 @@ describe("tool.link", () => {
     });
   });
 
+  it.each(["auto", "access_key"] as const)("transmet la méthode de liaison %s (#191)", (method) => {
+    expect(parseAppCommand(JSON.stringify({ type: "tool.link", tool: HTTP, method }))).toEqual({
+      ok: true,
+      command: { kind: "linkTool", tool: HTTP, method },
+    });
+  });
+
+  it("sans méthode, la commande n'en porte pas (équivaut à auto)", () => {
+    const result = parseAppCommand(JSON.stringify({ type: "tool.link", tool: HTTP }));
+    expect(result).toEqual({ ok: true, command: { kind: "linkTool", tool: HTTP } });
+    expect(result.ok && "method" in result.command).toBe(false);
+  });
+
+  it.each(["oauth", "", 1, null, {}, ["auto"]])("refuse une méthode invalide : %j", (method) => {
+    const result = parseAppCommand(JSON.stringify({ type: "tool.link", tool: HTTP, method }));
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toMatch(/method/);
+  });
+
   it.each([undefined, "x", { ...HTTP, url: undefined }, { kind: "autre" }])(
     "refuse un outil mal formé : %j",
     (tool) => {

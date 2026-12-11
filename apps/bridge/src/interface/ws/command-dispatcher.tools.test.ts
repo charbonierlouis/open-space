@@ -16,6 +16,7 @@ const TOOL: ToolRef = { kind: "plugin", id: "p", name: "P", path: "a" };
 
 function setup() {
   const linked: Array<[ToolRef, string]> = [];
+  const linkOptions: unknown[] = [];
   const checked: ToolRef[][] = [];
   const reports: ToolLinkReport[] = [{ toolId: "p", status: "unlinked" }];
   const replies: BridgeEvent[] = [];
@@ -32,7 +33,12 @@ function setup() {
     listProjects: { execute: () => ({ names: [], truncated: false }) },
     decideCeo: { execute: () => Promise.resolve(), reject: () => {} },
     chatWithCeo: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
-    linkTool: { execute: (tool, origin) => linked.push([tool, origin]) },
+    linkTool: {
+      execute: (tool, origin, options) => {
+        linked.push([tool, origin]);
+        linkOptions.push(options);
+      },
+    },
     checkTools: {
       execute: (tools) => {
         checked.push([...tools]);
@@ -40,7 +46,7 @@ function setup() {
       },
     },
   });
-  return { dispatcher, linked, checked, replies };
+  return { dispatcher, linked, linkOptions, checked, replies };
 }
 
 describe("CommandDispatcher — outils (#117)", () => {
@@ -53,6 +59,26 @@ describe("CommandDispatcher — outils (#117)", () => {
     );
     expect(linked).toEqual([[TOOL, "https://app.example"]]);
     expect(replies).toEqual([]);
+  });
+
+  it("tool.link : la méthode et la version négociée sont transmises (#191)", () => {
+    const { dispatcher, linkOptions } = setup();
+    dispatcher.dispatch(
+      { ok: true, command: { kind: "linkTool", tool: TOOL, method: "access_key" } },
+      () => {},
+      { origin: "https://app.example", connectionId: "c1", protocolVersion: 18 },
+    );
+    expect(linkOptions).toEqual([{ method: "access_key", protocolVersion: 18 }]);
+  });
+
+  it("tool.link sans méthode : aucune méthode transmise (auto)", () => {
+    const { dispatcher, linkOptions } = setup();
+    dispatcher.dispatch(
+      { ok: true, command: { kind: "linkTool", tool: TOOL } },
+      () => {},
+      { origin: "https://app.example", connectionId: "c1", protocolVersion: 19 },
+    );
+    expect(linkOptions).toEqual([{ protocolVersion: 19 }]);
   });
 
   it("tools.check : réponse tools.checked à l'émetteur seul (reply)", () => {
