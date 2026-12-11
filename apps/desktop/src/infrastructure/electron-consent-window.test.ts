@@ -237,6 +237,12 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
     });
   });
 
+  it("transmet à la page l'indication « clé déjà rangée » (#148)", () => {
+    const { open, ipc } = setup();
+    const { sender } = open({ ...keyPrompt, storedCredential: true });
+    expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).toMatchObject({ storedCredential: true });
+  });
+
   it("ne répond pas à une page qui n'est pas la fenêtre d'accord", async () => {
     const { open, ipc } = setup();
     const { result } = open(keyPrompt);

@@ -26,6 +26,13 @@ describe("page locale d'accord (fichiers embarqués)", () => {
     expect(renderer).not.toMatch(/console\./);
   });
 
+  it("clé déjà rangée : le libellé de la clé dit « garder la clé rangée » (#148)", () => {
+    expect(html).toMatch(/<label id="key-label" for="key">[^<]*aucune clé/);
+    expect(renderer).toContain("request.storedCredential");
+    expect(renderer).toContain("garder la clé rangée");
+    expect(renderer).toContain('$("key-label").textContent');
+  });
+
   it("les champs de saisie secrets sont masqués", () => {
     expect(html).toMatch(/id="key"\s+type="password"/);
     expect(renderer).toContain('value.type = "password"');
