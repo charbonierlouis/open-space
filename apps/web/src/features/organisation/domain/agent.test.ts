@@ -441,7 +441,7 @@ describe("restrictAgent (agent d'avant #69)", () => {
       ok: true,
       value: {
         requestableTools: [],
-        allowedTools: ["Read", "Glob", "Grep"],
+        allowedTools: ["Read", "Glob", "Grep", "LS"],
         toolApproval: "auto_read_only",
         updatedAt: 50,
       },
@@ -452,7 +452,7 @@ describe("restrictAgent (agent d'avant #69)", () => {
     const result = restrictAgent(legacy(), ["read", "edit", "commands"], 50);
     expect(result).toMatchObject({
       ok: true,
-      value: { toolApproval: "ask_always", allowedTools: ["Read", "Glob", "Grep"] },
+      value: { toolApproval: "ask_always", allowedTools: ["Read", "Glob", "Grep", "LS"] },
     });
     expect(result.ok && result.value.requestableTools?.length).toBeGreaterThan(0);
   });

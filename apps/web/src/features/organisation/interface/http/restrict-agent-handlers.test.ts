@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
+import type { IdGenerator } from "../../application/ports";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";
 
 // `POST /api/agents/:id/restriction` (#185) : restreint un agent d'avant #69 (sans liste d'outils permis).
+
+class UuidSequence implements IdGenerator {
+  private counter = 0;
+  newId(): Id {
+    this.counter += 1;
+    return `00000000-0000-4000-8000-${String(this.counter).padStart(12, "0")}`;
+  }
+}
 
 const call = (path: string, body?: unknown) =>
   new Request(`http://localhost:3000${path}`, {
@@ -30,7 +39,7 @@ const legacyBody = {
 };
 
 async function setup(extra: Record<string, unknown> = {}) {
-  const world = createHttpWorld();
+  const world = createHttpWorld({ ids: new UuidSequence() });
   world.companyIdOf("user-test");
   const created = await json(
     await handlers.createAgent(call("/api/agents", { ...legacyBody, ...extra }), world.deps),
@@ -50,7 +59,7 @@ describe("POST /api/agents/:agentId/restriction", () => {
     expect(response.status).toBe(200);
     expect((await json(response)).agent).toMatchObject({
       requestableTools: [],
-      allowedTools: ["Read", "Glob", "Grep"],
+      allowedTools: ["Read", "Glob", "Grep", "LS"],
       toolApproval: "auto_read_only",
     });
   });

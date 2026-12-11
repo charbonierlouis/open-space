@@ -19,7 +19,7 @@ describe("RestrictAgent", () => {
     const stored = world.uow.snapshot().agents.find((agent) => agent.id === "agent-1");
     expect(stored).toMatchObject({
       requestableTools: [],
-      allowedTools: ["Read", "Glob", "Grep"],
+      allowedTools: ["Read", "Glob", "Grep", "LS"],
       toolApproval: "auto_read_only",
     });
   });
