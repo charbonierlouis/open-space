@@ -23,10 +23,13 @@ import { requestingDispatch } from "./task-actions";
 export function TasksWindow({
   onOpenShop,
   onOpenRoutines,
+  focusTaskId = null,
 }: {
   onOpenShop: () => void;
   /** Ouvre la fenêtre « Routines » (sur une routine, si l'identifiant est donné). */
   onOpenRoutines: (routineId: string | null) => void;
+  /** Tâche dont la carte reçoit le focus à l'ouverture (« Voir la tâche » de la discussion avec le CEO). */
+  focusTaskId?: string | null;
 }) {
   const organisation = useOrganisation();
   const {
@@ -112,6 +115,7 @@ export function TasksWindow({
       ceo={ceo}
       workflows={workflows}
       routines={routines}
+      focusTaskId={focusTaskId}
       onOpenShop={onOpenShop}
       onReload={organisation.reload}
     />

@@ -120,6 +120,7 @@ function PanelContent({
   onOpenTasks,
   routineId,
   onOpenRoutines,
+  focusTaskId,
   start,
   onStart,
 }: {
@@ -140,6 +141,8 @@ function PanelContent({
   /** Routine à ouvrir d'emblée dans la fenêtre « Routines » (lien depuis la carte d'une tâche). */
   routineId: string | null;
   onOpenRoutines: (routineId: string | null) => void;
+  /** Tâche dont la carte reçoit le focus à l'ouverture de « Tâches ». */
+  focusTaskId: string | null;
   start: StartAction;
   onStart: () => void;
 }) {
@@ -176,7 +179,13 @@ function PanelContent({
         />
       );
     case "tasks":
-      return <TasksWindow onOpenShop={onOpenShop} onOpenRoutines={onOpenRoutines} />;
+      return (
+        <TasksWindow
+          onOpenShop={onOpenShop}
+          onOpenRoutines={onOpenRoutines}
+          focusTaskId={focusTaskId}
+        />
+      );
     case "workflows":
       return <WorkflowsWindow />;
     case "routines":
@@ -215,6 +224,9 @@ export function AppShell() {
   const [createAt, setCreateAt] = useState<FloorSlot | null>(null);
   // Routine à ouvrir d'emblée dans « Routines » : le lien de la carte d'une tâche (#122).
   const [routineId, setRoutineId] = useState<string | null>(null);
+  // Tâche visée par « Voir la tâche » (discussion avec le CEO) : sa carte reçoit le focus dans « Tâches ».
+  const [chatTaskId, setChatTaskId] = useState<string | null>(null);
+  if (openPanel !== "tasks" && chatTaskId !== null) setChatTaskId(null);
   // Une pièce se construit : la fenêtre « Construire une pièce » ne se ferme pas avant le résultat.
   const [building, setBuilding] = useState(false);
   // Une carte de « Mes bureaux » enregistre une action : la fenêtre ne se ferme pas avant le résultat.
@@ -373,10 +385,11 @@ export function AppShell() {
 
   // « Voir la tâche » (carte acceptée de la discussion) : la fenêtre Tâches s'ouvre ; à sa fermeture le
   // focus revient au bouton « Tâches ».
-  const openTasksFromChat = () => {
+  const openTasksFromChat = (taskId: string) => {
     if (!request({ type: "open", panel: "tasks" })) return;
     setTrigger(tasksRef.current);
     setCreateAt(null);
+    setChatTaskId(taskId);
   };
 
   // Menu du compte : « Ordinateur relié sur cet appareil : réglages » ; le focus revient au bouton du compte.
@@ -636,6 +649,7 @@ export function AppShell() {
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
             onOpenTasks={() => dispatch({ type: "open", panel: "tasks" })}
             routineId={routineId}
+            focusTaskId={chatTaskId}
             onOpenRoutines={(id) => {
               setRoutineId(id);
               dispatch({ type: "open", panel: "routines" });

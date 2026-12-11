@@ -32,6 +32,27 @@ export function planCardFocus(input: {
   return { cardId, tab: switchTab ? destination : null, expected: destination };
 }
 
+/**
+ * « Voir la tâche » depuis une autre fenêtre (discussion avec le CEO) : le focus va à la carte de la
+ * tâche, avec la même règle que pour une action sur une carte (en onglets, on bascule sur son onglet).
+ * `null` si la tâche n'est pas (ou pas encore) connue.
+ */
+export function planTaskFocus(input: {
+  taskId: Id;
+  tasks: readonly { readonly id: Id; readonly status: TaskStatus }[];
+  layout: ReturnType<typeof boardLayout>;
+  currentTab: TaskStatus;
+}): PendingFocus | null {
+  const task = input.tasks.find((candidate) => candidate.id === input.taskId);
+  if (!task) return null;
+  return planCardFocus({
+    cardId: task.id,
+    layout: input.layout,
+    currentTab: input.currentTab,
+    destination: task.status,
+  });
+}
+
 /** `focus` : la carte est prête ; `wait` : pas encore dans la colonne attendue ; `drop` : disparue. */
 export function readyToFocus(
   pending: PendingFocus,
