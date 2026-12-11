@@ -14,7 +14,11 @@ import {
   toolFailureView,
 } from "./company-tools-view";
 
-const github = toolFixture({ id: "github", name: "GitHub", url: "https://example.com/mcp" });
+const github = toolFixture({
+  id: "github",
+  name: "GitHub",
+  url: "https://api.githubcopilot.com/mcp/",
+});
 const wiki = toolFixture({ id: "wiki", name: "Wiki", url: "https://example.com/mcp" });
 const local = toolFixture({
   id: "mon-serveur",
@@ -187,10 +191,40 @@ describe("companyToolsView : état d'une ligne proposée", () => {
     expect(slackRow({ tools: [slackTool], links: linked("invalid") }).statusText).toBe("Échec");
   });
 
-  it("déjà ajouté mais non relié : « Connecter » de nouveau", () => {
+  it("non relié sans phrase (réponse à une vérification) : « Connecter » de nouveau", () => {
     const row = slackRow({ tools: [slackTool], links: linked("unlinked") });
     expect(row).toMatchObject({ state: "available", canRemove: true });
     expect(row.action?.label).toBe("Connecter");
+  });
+
+  it("non relié AVEC une phrase du bridge (refus, délai, échec) : « Échec » et « Réessayer »", () => {
+    const row = slackRow({
+      tools: [slackTool],
+      links: linked("unlinked", "Connexion refusée sur l'ordinateur."),
+    });
+    expect(row).toMatchObject({
+      state: "failed",
+      statusText: "Échec : Connexion refusée sur l'ordinateur.",
+    });
+    expect(row.action).toMatchObject({ kind: "retry", label: "Réessayer", disabled: false });
+  });
+
+  it("« lancez le bridge dans un terminal » : « À faire », pas « Échec »", () => {
+    const row = slackRow({
+      tools: [slackTool],
+      links: linked("awaiting_local_approval", "Lancez le bridge dans un terminal pour confirmer."),
+    });
+    expect(row.statusText).toBe("À faire : Lancez le bridge dans un terminal pour confirmer.");
+    expect(row.action).toMatchObject({ kind: "retry", label: "Réessayer" });
+  });
+
+  it("un bouton inactif garde le nom du connecteur", () => {
+    expect(slackRow({ tools: [slackTool], links: linked("connecting") }).action).toMatchObject({
+      accessibleLabel: "Connexion en cours pour Slack",
+    });
+    expect(
+      slackRow({ tools: [slackTool], links: { bridgeLinked: true, reports: {} } }).action,
+    ).toMatchObject({ accessibleLabel: "Vérification de Slack" });
   });
 
   it("ajouté, état pas encore connu : « Vérification… », bouton inactif (le focus ne se perd pas)", () => {
@@ -213,12 +247,69 @@ describe("companyToolsView : état d'une ligne proposée", () => {
     });
   });
 
-  it("bridge trop ancien (< v19) : invite à le mettre à jour, avec l'action si elle existe (≥ v13)", () => {
+  it("création, ordinateur relié : « Se connectera après la création »", () => {
+    expect(slackRow({ tools: [slackTool], linkAfterCreation: true }).statusText).toBe(
+      "Se connectera après la création",
+    );
+  });
+
+  it("refus d'ajout par l'API : « Échec », la phrase et « Réessayer » (même sans outil ajouté)", () => {
+    const row = slackRow({
+      tools: [],
+      links: { bridgeLinked: true, reports: {} },
+      rowErrors: { slack: "Les outils ne sont pas disponibles pour le moment. Réessayez." },
+    });
+    expect(row).toMatchObject({
+      state: "failed",
+      statusText: "Les outils ne sont pas disponibles pour le moment. Réessayez.",
+      tone: "error",
+    });
+    expect(row.action).toMatchObject({
+      kind: "retry",
+      accessibleLabel: "Réessayer Slack",
+      disabled: false,
+    });
+  });
+
+  it("l'erreur locale ne survit pas à un changement d'état (en cours, connecté)", () => {
+    for (const status of ["connecting", "awaiting_local_approval", "linked"] as const) {
+      const row = slackRow({
+        tools: [slackTool],
+        links: linked(status),
+        rowErrors: { slack: "Ancienne erreur." },
+      });
+      expect(row.statusText, status).not.toContain("Ancienne erreur.");
+    }
+  });
+
+  it("une erreur locale ne remplace pas « Reliez d'abord votre ordinateur »", () => {
+    const row = slackRow({
+      tools: [],
+      links: { bridgeLinked: false, reports: {} },
+      rowErrors: { slack: "Ancienne erreur." },
+    });
+    expect(row.statusText).toBe("Reliez d'abord votre ordinateur");
+  });
+
+  it("un autre outil au même identifiant n'est pas absorbé par la ligne proposée", () => {
+    const impostor = toolFixture({
+      id: "slack",
+      name: "Slack",
+      url: "https://autre.example.com/mcp",
+    });
+    const view = companyToolsView({ tools: [impostor] });
+    expect(view.connectors.map((c) => c.id)).toEqual(["slack"]);
+    expect(view.featured[0]).toMatchObject({ state: "available", canRemove: false });
+    const plugin = toolFixture({ id: "github", kind: "plugin", name: "GitHub", path: "p/gh" });
+    expect(companyToolsView({ tools: [plugin] }).plugins.map((p) => p.id)).toEqual(["github"]);
+  });
+
+  it("bridge trop ancien (< v19) : invite à le mettre à jour, sans bouton (le flux de mise à jour a son écran)", () => {
     const links = { bridgeLinked: true, reports: {} };
     const recent = slackRow({ tools: [], links, bridgeVersion: 18 });
     expect(recent.state).toBe("update-bridge");
     expect(recent.statusText).toBe("Mettez à jour l'assistant pour vous connecter");
-    expect(recent.action).toMatchObject({ kind: "update-bridge", label: "Mettre à jour" });
+    expect(recent.action).toBeNull();
     const old = slackRow({ tools: [], links, bridgeVersion: 12 });
     expect(old.state).toBe("update-bridge");
     expect(old.action).toBeNull();

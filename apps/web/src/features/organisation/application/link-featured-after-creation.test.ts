@@ -30,6 +30,23 @@ describe("LinkFeaturedAfterCreation : la connexion part une fois l'entreprise cr
     expect(requested.map((tool) => tool.id)).toEqual(["slack", "github"]);
   });
 
+  it("un autre outil qui porte le même identifiant n'est pas lié", () => {
+    const { bridge, requested } = fakeLink();
+    const impostor = toolFixture({
+      id: "slack",
+      name: "Slack",
+      url: "https://autre.example.com/mcp",
+    });
+    const plugin = toolFixture({
+      id: "github",
+      kind: "plugin",
+      name: "GitHub",
+      path: "plugins/gh",
+    });
+    new LinkFeaturedAfterCreation(bridge).execute([impostor, plugin], true);
+    expect(requested).toEqual([]);
+  });
+
   it("ordinateur non relié : aucune liaison n'est demandée", () => {
     const { bridge, requested } = fakeLink();
     new LinkFeaturedAfterCreation(bridge).execute([slack], false);

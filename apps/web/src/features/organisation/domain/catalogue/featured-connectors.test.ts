@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createTool } from "../tool";
+import { toolFixture } from "../../../../testing/organisation-fixtures";
 import {
   FEATURED_CONNECTORS,
   featuredConnectorDraft,
   featuredConnectorId,
+  isFeaturedTool,
 } from "./featured-connectors";
 
 describe("FEATURED_CONNECTORS : connecteurs proposés", () => {
@@ -54,5 +56,20 @@ describe("featuredConnectorDraft : une entrée sans adresse valide est refusée"
       const created = createTool(featuredConnectorDraft({ name: "Test", url }));
       expect(created.ok, url).toBe(false);
     }
+  });
+});
+
+describe("isFeaturedTool : le même connecteur, pas seulement le même nom", () => {
+  const slack = FEATURED_CONNECTORS[0]!;
+  const same = toolFixture({ id: "slack", name: "Slack", transport: "http", url: slack.url });
+
+  it("un connecteur distant à la même adresse est le connecteur proposé", () => {
+    expect(isFeaturedTool(same, slack)).toBe(true);
+  });
+
+  it("même identifiant mais autre adresse, autre transport ou autre type : non", () => {
+    expect(isFeaturedTool({ ...same, url: "https://autre.example.com/mcp" }, slack)).toBe(false);
+    expect(isFeaturedTool({ ...same, transport: "sse" }, slack)).toBe(false);
+    expect(isFeaturedTool({ ...same, kind: "plugin", path: "plugins/slack" }, slack)).toBe(false);
   });
 });
