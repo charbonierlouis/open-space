@@ -25,3 +25,8 @@ export function AssistantVersionProvider({
 export function useAssistantRestrictsAtSource(): boolean {
   return assistantRestrictsAtSource(useContext(AssistantVersionContext));
 }
+
+/** Version négociée avec l'assistant, `null` si inconnue (formulaire de connexion d'un connecteur, #191). */
+export function useAssistantVersion(): number | null {
+  return useContext(AssistantVersionContext);
+}

@@ -83,6 +83,7 @@ import type {
   TaskStatus,
   TaskUsage,
   ToolDiscoverySource,
+  ToolLinkMethod,
   ToolLinkStatus,
   ToolSecretsOutcome,
   ToolTransport,
@@ -105,6 +106,7 @@ export {
   TOOL_DISCOVERY_PROTOCOL_VERSION,
   CEO_CHAT_PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
+  OAUTH_CONNECTION_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -990,9 +992,10 @@ export type BridgeEvent =
   | { type: "ceo.thinking"; requestId: Id; taskId: Id }
   /**
    * Changement d'état de liaison d'un outil (#117), diffusé à toutes les connexions : demande affichée
-   * sur l'ordinateur (`awaiting_local_approval`), puis `linked` (accord), `unlinked` (refus ou
-   * abandon, avec `message`), `invalid`… Aussi émis quand une session découvre un jeton refusé
-   * (`expired`) ou un serveur muet (`unreachable`). Ne contient jamais de secret.
+   * sur l'ordinateur (`awaiting_local_approval`), connexion en cours dans le navigateur de
+   * l'ordinateur (`connecting`, v19, #191), puis `linked` (accord), `unlinked` (refus ou abandon,
+   * avec `message`), `invalid`… Aussi émis quand une session découvre un jeton refusé ou impossible
+   * à renouveler (`expired`) ou un serveur muet (`unreachable`). Ne contient jamais de secret.
    */
   | ({ type: "tool.status" } & ToolLinkReport)
   /**
@@ -1418,8 +1421,20 @@ export type AppCommand =
    * `tool.status` `linked` ou `unlinked`. Une demande à la fois est affichée ; les demandes pour une
    * même référence sont fusionnées, les autres attendent (file bornée, au-delà : `error`). Bridge
    * sans terminal interactif : `awaiting_local_approval` avec un `message` qui le dit.
+   *
+   * Connexion OAuth (#191, v19) : avec `method` absent ou `auto`, le bridge interroge d'abord le
+   * connecteur distant (requête bornée, sans en-tête ni cookie, dans la file des demandes). S'il
+   * exige OAuth et permet l'enregistrement dynamique, la demande locale devient « Ouvrir la connexion
+   * à <domaine> ? » (rien à saisir) ; accordée, le bridge ouvre la page du service dans le
+   * navigateur de l'ordinateur et diffuse `connecting`, puis `linked` (jetons rangés dans le coffre
+   * local) ou `unlinked` (refus chez le service, délai dépassé, service sans enregistrement
+   * dynamique : `message` le dit). Refusée : aucune page ouverte, `unlinked`. Avec
+   * `method: "access_key"` : jamais OAuth, clé saisie sur l'ordinateur comme ci-dessus. Valeur NON
+   * fiable : `method` autre que `TOOL_LINK_METHODS` ⇒ `error`, rien d'affiché. Ni l'adresse de la
+   * page d'autorisation, ni `state`, ni le port de retour, ni aucun jeton ne passent par le
+   * protocole.
    */
-  | { type: "tool.link"; tool: SessionToolRef }
+  | { type: "tool.link"; tool: SessionToolRef; method?: ToolLinkMethod }
   /**
    * Demande l'état de liaison de ces outils sur cet ordinateur (au plus `MAX_COMPANY_TOOLS`) ;
    * réponse `tools.checked` à l'émetteur seul. Liste mal formée : `error`.

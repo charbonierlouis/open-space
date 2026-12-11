@@ -6,7 +6,8 @@ export {
   environmentCredential,
   headerCredential,
   MAX_ENVIRONMENT_VARIABLES,
-  type Credential,
+  // L'accord local ne saisit que des clés et des variables : jamais un identifiant `oauth`.
+  type TypedCredential as Credential,
 } from "./domain/tools/credential";
 export type { LinkCollects, LinkPrompt } from "./domain/tools/link-prompt";
 export {

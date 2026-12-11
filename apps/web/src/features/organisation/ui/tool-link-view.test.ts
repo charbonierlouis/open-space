@@ -45,6 +45,16 @@ describe("toolLinkView : statut d'un outil sur l'ordinateur", () => {
     });
   });
 
+  it("connexion en cours dans le navigateur : consigne en texte, aucun bouton", () => {
+    expect(view({ toolId: "docs", status: "connecting" })).toMatchObject({
+      label: "Terminez la connexion dans votre navigateur",
+      text: "Terminez la connexion dans votre navigateur",
+      tone: "warning",
+      linked: false,
+      action: null,
+    });
+  });
+
   it("bridge à lancer dans un terminal : on peut réessayer", () => {
     expect(
       view({

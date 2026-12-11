@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Id } from "@open-space/shared/domain";
+import type { Id, ToolLinkMethod } from "@open-space/shared/domain";
 import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
@@ -208,7 +208,10 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   );
 
   const projectCatalogue = useMemo(() => composeProjectCatalogue(channel), [channel]);
-  const toolBridge = useMemo(() => composeToolLink(channel), [channel]);
+  const toolBridge = useMemo(
+    () => composeToolLink(channel, currentVersion),
+    [channel, currentVersion],
+  );
   const toolLinkState = useToolLinks(toolBridge);
   // Outils déjà installés dans Claude (#148) : demandés à l'ouverture de la boîte d'import, jamais à la connexion.
   const discoveryBridge = useMemo(() => composeToolDiscovery(channel), [channel]);
@@ -312,7 +315,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   // Actions stables (liées au seul bridge) : un nouvel état des liaisons ne les recrée pas.
   const toolLinkActions = useMemo(
     () => ({
-      link: (tool: ToolRef) => toolBridge.link(tool),
+      link: (tool: ToolRef, method?: ToolLinkMethod) => toolBridge.link(tool, method),
       check: (tools: readonly ToolRef[]) => toolBridge.check(tools),
     }),
     [toolBridge],

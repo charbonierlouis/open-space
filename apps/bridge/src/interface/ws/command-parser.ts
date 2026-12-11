@@ -40,6 +40,8 @@ import {
   TOOL_SECRETS_REQUEST_ID_PATTERN,
   type Id,
   type ToolApprovalPolicy,
+  TOOL_LINK_METHODS,
+  type ToolLinkMethod,
 } from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
 import type { DeliverableRequest } from "../../application/resolve-deliverable-target";
@@ -78,7 +80,7 @@ export type ParsedCommand =
   | { kind: "interrupt"; agentId: Id }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string }
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
-  | { kind: "linkTool"; tool: ToolRef }
+  | { kind: "linkTool"; tool: ToolRef; method?: ToolLinkMethod }
   | { kind: "checkTools"; tools: ToolRef[] }
   /** Connecteurs et plugins déjà installés dans Claude (#148) : aucun champ lu. */
   | { kind: "discoverTools" }
@@ -120,6 +122,10 @@ function isAttemptId(value: unknown): value is string {
 }
 
 /** Identifiant simple (lettres, chiffres, `_`, `-`, 64 au plus) : même motif que les tentatives. */
+function isToolLinkMethod(value: unknown): value is ToolLinkMethod {
+  return typeof value === "string" && (TOOL_LINK_METHODS as readonly string[]).includes(value);
+}
+
 function isIdentifier(value: unknown): value is string {
   return isAttemptId(value);
 }
@@ -717,7 +723,11 @@ export function parseAppCommand(raw: string): ParseResult {
     case "tool.link": {
       const tool = parseToolRef(data.tool);
       if (!tool) return { ok: false, error: "tool.link : tool mal formé" };
-      return { ok: true, command: { kind: "linkTool", tool } };
+      // Champ qui ne fait que restreindre (`access_key` : jamais OAuth) : absent vaut `auto`.
+      if (data.method === undefined) return { ok: true, command: { kind: "linkTool", tool } };
+      if (!isToolLinkMethod(data.method))
+        return { ok: false, error: "tool.link : method invalide" };
+      return { ok: true, command: { kind: "linkTool", tool, method: data.method } };
     }
     case "tools.check": {
       const tools = parseToolRefs(data.tools);

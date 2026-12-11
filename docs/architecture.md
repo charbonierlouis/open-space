@@ -409,8 +409,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
 - **Version d'introduction** : une fonction ajoutée en N a sa constante `…_PROTOCOL_VERSION = N`
   (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
   `REACT_COMPONENT_PROTOCOL_VERSION` 15, `TOOL_DISCOVERY_PROTOCOL_VERSION` 16,
-  `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18), comparée à la version
-  négociée des deux côtés. Protocole actuel : v18, `MIN_PROTOCOL_VERSION = 12` (#69).
+  `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
+  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19), comparée à la version négociée des deux côtés. Protocole
+  actuel : v19, `MIN_PROTOCOL_VERSION = 12` (#191).
 - **Champ qui ne fait que restreindre** (#69) : l'émetteur ne l'envoie qu'à la version négociée qui
   le contient, mais le récepteur l'applique dès qu'il est présent et valide, quelle que soit la
   version négociée (l'ignorer serait le choix le moins sûr). Un bridge dont le cas d'usage n'est pas
@@ -3610,9 +3611,9 @@ réel d'un plugin passe par `WorkspaceFileSystem.realPath`.
 
 **SDK (0.3.330)** : `McpHttpServerConfig` / `McpSSEServerConfig` acceptent `headers` (clé d'accès) ;
 `McpStdioServerConfig` `command`, `args`, `env` ; `SdkPluginConfig` `{ type: "local", path,
-skipMcpDiscovery? }`. **Aucune prise en charge d'OAuth côté hôte** (seul le statut `needs-auth`) :
-OAuth 2.1 des serveurs distants est reporté dans une sous-issue (découverte, enregistrement du client,
-PKCE, retour sur `127.0.0.1`, renouvellement, injection du jeton par `headers`).
+skipMcpDiscovery? }`. **Aucune prise en charge d'OAuth côté hôte dans le SDK** (seul le statut
+`needs-auth`) : c'est le bridge qui mène la connexion OAuth des serveurs distants et injecte le jeton
+par `headers` (voir § « Connexion OAuth des connecteurs (#191) »).
 
 **Dossier de données (`dataDir`, `~/.open-space`, `0700`)** : `approvals.json` (autorisations par
 identifiant d'outil et empreinte) et `credentials.json` (identifiants, `0600`). Ce dossier et le dossier
@@ -3642,6 +3643,118 @@ réponse est abandonnée après 120 s (`unlinked`, « délai dépassé : relance
 tapée d'avance (300 ms après l'affichage) est ignorée.
 
 **Versions** : `PROTOCOL_VERSION` 8 (un bridge v7 ignorerait `tools` sans erreur : refusé proprement).
+
+### Connexion OAuth des connecteurs (#191)
+
+**Bounded context** : « Liaison des outils » (bridge). Le SDK ne fait pas OAuth côté hôte : il ne
+renvoie que `needs-auth`. Le bridge enchaîne donc lui-même la spécification d'autorisation MCP.
+
+**Couches** :
+
+- `domain/tools/oauth/` (pur) : `resourceMetadataUrlOf` (`WWW-Authenticate`, `resource_metadata`),
+  `parseProtectedResourceMetadata` (RFC 9728, `resource` **égal** à l'URL du connecteur),
+  `chooseAuthorizationServer`, `parseAuthorizationServerMetadata` (RFC 8414 : `issuer` identique,
+  endpoints en `https`, `S256` exigé), `buildAuthorizationUrl` (`state`, PKCE, `resource` RFC 8707,
+  `redirect_uri` `http://127.0.0.1:<port>/…`), `needsRefresh`, `describeOAuthConnection` (la demande
+  locale). `Credential` gagne `kind: "oauth"` (`credential.ts`).
+- `application/` : `ConnectToolWithOAuth` (connexion), `RefreshOAuthCredentials` (renouvellement),
+  branchés dans `LinkTool` (même file, une demande à la fois, doublons fusionnés) et dans
+  `AssignTask` / `ToolRuntimeStatus`. Ports : `McpAuthDiscovery`, `OAuthClientRegistrar`,
+  `LoopbackRedirectReceiver`, `SystemBrowserOpener`, `TokenExchanger`, `OAuthSecrets`, plus
+  `LocalConsent`, `CredentialStore`, `Clock`, `Scheduler`.
+- `infrastructure/oauth/` : `BoundedHttpClient` (délai 10 s, 1 Mo, aucun cookie, pas de redirection
+  sauf GET de métadonnées vers le même hôte et jamais de `https` vers `http`), `HttpMcpAuthDiscovery`,
+  `HttpOAuthClientRegistrar`, `HttpTokenExchanger` (aucune redirection suivie),
+  `NodeLoopbackRedirectReceiver` (`node:http` sur `127.0.0.1`, port 0), `ExecFileSystemBrowserOpener`
+  (`spawn` détaché, sans shell), `CryptoOAuthSecrets`. `FileCredentialStore` accepte `oauth`.
+- `interface/ws` : `protocol-compat.ts` (repli de `connecting`) et `command-parser` (`method`).
+
+**Protocole v19** (`OAUTH_CONNECTION_PROTOCOL_VERSION`) : aucune commande nouvelle. Le déclencheur est
+`tool.link` ; le **service** décide d'OAuth (réponse 401), la page ne peut pas l'imposer. Champ
+facultatif `method` : `access_key` interdit OAuth et le navigateur (parcours « Avancé › Clé
+d'accès »), appliqué quelle que soit la version négociée ; absent vaut `auto`. Nouveau statut
+`connecting` (« terminez la connexion dans votre navigateur »), émis seulement vers une connexion
+négociée en v19 ou plus : avant, `awaiting_local_approval` avec le **même** `message`, dans
+`tool.status`, `tools.checked` et `task.started.unavailableTools` (`bridge.snapshot` ne porte aucun
+statut d'outil). Un site v12 à v18 déclenche donc quand même OAuth. **Sans enregistrement dynamique**
+(ou métadonnées refusées, ou enregistrement refusé par le service), à **toutes** les versions, y
+compris v19 : le bridge demande directement la clé sur l'ordinateur (`collects: "access_key"`), sans
+navigateur. Décision provisoire : tant que le site n'envoie pas `method: "access_key"` (#193, #194),
+répondre `unlinked` avec « utilisez Avancé › Clé d'accès » serait une impasse. Une erreur réseau ou un
+délai pendant l'enregistrement donne `unlinked` « connexion impossible chez le service : réessayez ».
+
+**Parcours** (`tool.link`, remote, méthode `auto`, dans la file de `LinkTool`) :
+
+1. `awaiting_local_approval`. Interrogation du connecteur sans en-tête ni cookie (POST `initialize`
+   pour `http`, GET pour `sse`), résultat mémorisé 5 min par empreinte.
+2. 401 + métadonnées RFC 9728 + RFC 8414 valides + enregistrement dynamique : sinon demande de clé
+   sur l'ordinateur (voir ci-dessus). Connecteur injoignable : parcours d'avant (clé).
+3. **Confirmation locale en un clic** (`collects: "none"`, terminal ou fenêtre d'accord de la coque) :
+   « Ouvrir la connexion à <domaine> ? », avec l'origine de la page, l'adresse du connecteur et, s'il
+   diffère, le domaine du serveur d'autorisation. Refus, délai ou arrêt : `unlinked`, **aucune page
+   ouverte**, aucun port ouvert. Bridge sans accord local interactif : `awaiting_local_approval` avec
+   un message, sans navigateur.
+4. `connecting`. Serveur de retour ouvert, enregistrement du client (RFC 7591, client public,
+   `redirect_uri` de ce serveur), `state` et PKCE `S256` tirés de `node:crypto`, page du service
+   ouverte dans le navigateur.
+5. Retour : `state` vérifié **d'abord** (une erreur sans le bon `state` est refusée),
+   `error=access_denied` → « connexion refusée chez le service », aucun retour en 5 min → « délai
+   dépassé : relancez la connexion » ; le port est fermé dans tous les cas. Échange du code
+   (`code_verifier`, `resource`), jetons rangés sous `credentialKey(toolId, empreinte)`, empreinte
+   autorisée, `linked`.
+
+**File** : la connexion partage la file de `LinkTool` (une demande à la fois). Pendant la phase
+navigateur, qui peut durer jusqu'à 5 min, **la file est bloquée** : les autres liaisons attendent
+(`awaiting_local_approval`) la fin, le refus ou le délai. Un nouveau `tool.link` du même outil est
+fusionné et rappelle `connecting`.
+
+**Identifiant `oauth`** : `accessToken`, `refreshToken?`, `expiresAt?`, `scope?`, `resource` (URL du
+connecteur), `authorizationServer { issuer, tokenEndpoint }` (renouvellement sans nouvelle
+découverte), `client { clientId, clientSecret?, clientSecretExpiresAt? }`. Il est produit par
+`ConnectToolWithOAuth` et ne passe jamais par `LinkDecision.credential`, qui reste la saisie de
+l'utilisateur (`TypedCredential` : en-têtes ou variables). Session : `headers.Authorization: Bearer
+<jeton>` (`mcpServersDelivery: "initialize"`).
+
+**Renouvellement** : avant chaque session, un jeton qui expire dans moins d'une minute est renouvelé
+(un renouvellement à la fois par outil : le jeton de renouvellement peut tourner). Impossible et jeton
+échu : l'outil n'est pas chargé, statut `expired` (« reconnectez ce connecteur »), listé dans les
+outils indisponibles de l'agent. Impossible mais jeton encore valable : il est essayé. `needs-auth`
+avec un identifiant `oauth` : renouvellement tenté pour les sessions suivantes, `expired` sinon. Le
+lancement reste immédiat quand aucun jeton n'est à renouveler.
+
+**Modèle d'accord** : la page web peut **demander** une connexion, seul l'utilisateur l'**accorde**,
+sur son ordinateur. Une page compromise ne peut donc pas ajouter puis connecter un serveur hostile ;
+réussir chez le service ne remplace pas cet accord.
+
+**Modèle de menace** :
+
+- _Page compromise_ : peut lancer `tool.link` (donc faire sonder une adresse, au plus une à la fois,
+  résultat mémorisé 5 min), jamais ouvrir un navigateur ni obtenir un jeton. Rien ne lui revient que
+  le statut : ni jeton, ni code, ni `state`, ni adresse d'autorisation, ni port ou chemin de retour.
+- _Métadonnées hostiles_ : `resource` ≠ connecteur, endpoints en `http` (sauf bouclage d'un connecteur
+  **local**), `S256` absent, `issuer` différent : refus. Pour un connecteur **distant**, toute adresse
+  OAuth (`resource_metadata`, émetteur, autorisation, enregistrement, jeton) est refusée si son hôte
+  est dans `LOCAL_TOOL_HOSTS` ou une IP littérale de bouclage, privée ou lien-local (127/8, 10/8,
+  172.16/12, 192.168/16, 169.254/16, 0/8, `::1`, `fc00::/7`, `fe80::/10`, IPv4 mappées `::ffff:`).
+  Les domaines du serveur d'autorisation et de `authorization_endpoint` sont nommés dans la demande
+  locale quand ils diffèrent. **Limite assumée** : un NOM DNS qui résout vers une IP privée n'est pas
+  détecté (requêtes GET/POST sans identité, taille et délai bornés, aucune redirection suivie hors
+  de l'hôte).
+- _Port de retour_ : n'importe quelle page peut joindre `127.0.0.1`. Défenses : liaison à `127.0.0.1`
+  seulement, port éphémère, **chemin aléatoire** (24 octets), `Host` vérifié (liaison DNS), `GET`
+  seul, **usage unique**, `state` aléatoire vérifié, fermeture après le retour, le délai de 5 min ou
+  l'arrêt ; la page de retour ne reprend aucune valeur reçue. Le chemin et `state` ne sont ni
+  journalisés ni publiés.
+- _Jetons_ : dans le coffre (`0600`, chiffré par le trousseau, voir « Modèle de menace du
+  chiffrement »), jamais dans le protocole, la base, les journaux ni les messages d'erreur (seul le
+  nom de l'erreur est journalisé ; la réponse du service n'est jamais relayée). Vérifié par le test
+  d'intégration : faux serveur MCP et faux serveur d'autorisation sur `127.0.0.1`, aucun jeton dans
+  les messages WebSocket ni les journaux. Un logiciel malveillant du même utilisateur peut les lire
+  comme les autres clés.
+- _Navigateur_ : `spawn` sans shell, détaché, sans flux, réussi dès l'événement `spawn` (un
+  `xdg-open` qui reste vivant ne bloque rien), l'adresse est un seul argument, seules les adresses
+  `https` (ou `http` de bouclage) sont ouvertes. L'ouverture par la coque de bureau reste à brancher
+  (`oauth.browser` de `composeBridge`).
 
 ### Découverte des outils installés dans Claude (#148)
 

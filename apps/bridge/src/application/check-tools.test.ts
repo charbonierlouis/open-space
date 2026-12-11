@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { oauthDiscovery } from "../testing/fake-oauth-ports";
 import { createToolHarness, remoteRef, stdioRef } from "../testing/tool-harness";
 
 describe("CheckTools — état sans effet de bord", () => {
@@ -75,5 +76,20 @@ describe("CheckTools — navigateur", () => {
     expect(h.installer.calls).toBe(0);
     expect(h.consent.asked).toHaveLength(0);
     expect(h.publisher.events).toHaveLength(0);
+  });
+});
+
+describe("CheckTools : connexion OAuth en cours (#191)", () => {
+  it("connecting pendant la phase navigateur, awaiting_local_approval avant", async () => {
+    const h = createToolHarness();
+    h.oauth.discovery.result = oauthDiscovery();
+    h.core.linkTool.execute(remoteRef(), "https://app.example");
+    await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
+    expect(h.core.checkTools.execute([remoteRef()])[0]).toMatchObject({
+      status: "awaiting_local_approval",
+    });
+    h.consent.answer({ approved: true });
+    await vi.waitFor(() => expect(h.oauth.browser.opened).toHaveLength(1));
+    expect(h.core.checkTools.execute([remoteRef()])[0]).toMatchObject({ status: "connecting" });
   });
 });

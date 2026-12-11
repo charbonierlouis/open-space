@@ -23,6 +23,14 @@ describe("unavailableToolsNotice (prompt système de l'agent)", () => {
   });
 });
 
+describe("unavailableToolsNotice : connexion en cours (#191)", () => {
+  it("un outil en cours de connexion est dit en connexion dans le navigateur", () => {
+    const notice = unavailableToolsNotice([{ toolId: "slack", status: "connecting" }]);
+    expect(notice).toContain("slack");
+    expect(notice).toMatch(/connexion en cours dans le navigateur/);
+  });
+});
+
 describe("unavailableToolsNotice — défense en profondeur", () => {
   it("n'insère jamais un identifiant hors du motif des identifiants d'outils", () => {
     const notice = unavailableToolsNotice([

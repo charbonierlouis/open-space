@@ -6,6 +6,8 @@ import {
   EMPTY_PLUGIN_FORM,
   connectionModeOf,
   connectorFieldsFor,
+  linkMethodFor,
+  oauthUpdateNotice,
   formFromSuggestion,
   validateConnectorForm,
   validatePluginForm,
@@ -297,5 +299,33 @@ describe("CONNECTION_MODES : accord sur l'ordinateur (#156)", () => {
     for (const mode of CONNECTION_MODES) {
       expect(mode.hint).not.toMatch(/terminal/i);
     }
+  });
+});
+
+describe("méthode de liaison (#191)", () => {
+  it("« Clé d'accès » impose la clé ; les autres modes laissent le serveur décider", () => {
+    expect(linkMethodFor("access-key")).toBe("access_key");
+    expect(linkMethodFor("sign-in")).toBeUndefined();
+    expect(linkMethodFor("local-command")).toBeUndefined();
+  });
+});
+
+describe("assistant trop ancien pour la connexion du service (#191)", () => {
+  const text = "Mettez à jour l'assistant pour vous connecter";
+
+  it("propose la mise à jour à partir de la v13", () => {
+    expect(oauthUpdateNotice("sign-in", 18)).toEqual({ text, action: "bridge.update" });
+    expect(oauthUpdateNotice("sign-in", 13)).toEqual({ text, action: "bridge.update" });
+  });
+
+  it("sans action avant la v13 (l'assistant ne sait pas se mettre à jour)", () => {
+    expect(oauthUpdateNotice("sign-in", 12)).toEqual({ text, action: null });
+  });
+
+  it("rien à signaler à la v19, version inconnue, clé d'accès ou commande locale", () => {
+    expect(oauthUpdateNotice("sign-in", 19)).toBeNull();
+    expect(oauthUpdateNotice("sign-in", null)).toBeNull();
+    expect(oauthUpdateNotice("access-key", 12)).toBeNull();
+    expect(oauthUpdateNotice("local-command", 12)).toBeNull();
   });
 });

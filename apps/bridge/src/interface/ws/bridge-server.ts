@@ -329,7 +329,12 @@ export function createBridgeServer(
         return;
       }
 
-      dispatcher.dispatch(parsed, (event) => send(ws, event), {
+      // Les réponses à l'émetteur seul (`tools.checked`…) suivent la version négociée, comme la diffusion.
+      const reply = (event: BridgeEvent): void => {
+        const adapted = adaptForProtocol(event, negotiated);
+        if (adapted) send(ws, adapted);
+      };
+      dispatcher.dispatch(parsed, reply, {
         origin,
         connectionId,
         drained: () => waitForDrain(ws),

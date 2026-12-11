@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { credentialKey, type Credential } from "../domain/tools/credential";
-import { createToolHarness, remoteRef, stdioRef } from "../testing/tool-harness";
+import { createToolHarness, remoteRef, settle, stdioRef } from "../testing/tool-harness";
 
 // Un secret rangé par `tools.store_secrets` (#148) ne doit pas être perdu au premier `tool.link` :
 // une saisie vide garde la clé déjà rangée pour CET outil et CETTE empreinte.
@@ -18,10 +18,11 @@ const status = (h: ReturnType<typeof createToolHarness>) =>
   h.publisher.ofKind("ToolStatusChanged").at(-1)!.report.status;
 
 describe("LinkTool — clé déjà rangée (#148)", () => {
-  it("la demande locale le dit : Entrée pour la garder, ou saisir une nouvelle clé", () => {
+  it("la demande locale le dit : Entrée pour la garder, ou saisir une nouvelle clé", async () => {
     const h = createToolHarness();
     h.credentials.set(credentialKey("slack", fingerprintOf(h)), STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     expect(h.consent.asked[0]!.lines.join("\n")).toContain(
       "Une clé est déjà rangée sur cet ordinateur : Entrée pour la garder, ou saisissez-en une nouvelle",
     );
@@ -30,6 +31,7 @@ describe("LinkTool — clé déjà rangée (#148)", () => {
   it("sans clé rangée : aucune mention, comportement de #117 inchangé", async () => {
     const h = createToolHarness();
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     expect(h.consent.asked[0]!.lines.join("\n")).not.toContain("déjà rangée");
     h.consent.answer({ approved: true });
     await vi.waitFor(() => expect(status(h)).toBe("linked"));
@@ -41,6 +43,7 @@ describe("LinkTool — clé déjà rangée (#148)", () => {
     const key = credentialKey("slack", fingerprintOf(h));
     h.credentials.set(key, STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({ approved: true });
     await vi.waitFor(() => expect(status(h)).toBe("linked"));
     expect(h.credentials.get(key)).toEqual(STORED);
@@ -62,6 +65,7 @@ describe("LinkTool — clé déjà rangée (#148)", () => {
     const key = credentialKey("slack", fingerprintOf(h));
     h.credentials.set(key, STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({ approved: true, credential: NEW });
     await vi.waitFor(() => expect(status(h)).toBe("linked"));
     expect(h.credentials.get(key)).toEqual(NEW);
@@ -72,6 +76,7 @@ describe("LinkTool — clé déjà rangée (#148)", () => {
     const key = credentialKey("slack", fingerprintOf(h));
     h.credentials.set(key, STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({ approved: false });
     await vi.waitFor(() => expect(status(h)).toBe("unlinked"));
     expect(h.credentials.get(key)).toEqual(STORED);
@@ -83,6 +88,7 @@ describe("LinkTool — clé déjà rangée (#148)", () => {
     const otherKey = credentialKey("slack", fingerprintOf(h, other));
     h.credentials.set(otherKey, STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     expect(h.consent.asked[0]!.lines.join("\n")).not.toContain("déjà rangée");
     h.consent.answer({ approved: true });
     await vi.waitFor(() => expect(status(h)).toBe("linked"));

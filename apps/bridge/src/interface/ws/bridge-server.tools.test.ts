@@ -14,6 +14,7 @@ import {
   FakeProgramResolver,
   FakeToolApprovalRegistry,
 } from "../../testing/fake-tool-ports";
+import { FakeMcpAuthDiscovery } from "../../testing/fake-oauth-ports";
 import type { BridgeServer } from "./bridge-server";
 import { createTestBridgeServer } from "./testing/test-bridge-server";
 
@@ -92,7 +93,13 @@ async function start(tools = adapters()): Promise<BridgeServer> {
   captured.length = 0;
   server = await createTestBridgeServer(
     { ...loadConfig({}), port: 0, token: TOKEN, workspaceRoot: root },
-    { queryFn, log: (line) => logs.push(line), tools },
+    {
+      queryFn,
+      log: (line) => logs.push(line),
+      tools,
+      // Connecteur sans OAuth, sans requête réseau : le résultat ne dépend pas du réseau de l'exécutant (#191).
+      oauth: { discovery: new FakeMcpAuthDiscovery() },
+    },
   );
   return server;
 }

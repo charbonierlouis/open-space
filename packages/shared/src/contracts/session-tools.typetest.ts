@@ -70,6 +70,7 @@ export type SessionToolsContractTypeTests = [
       | "unlinked"
       | "changed"
       | "awaiting_local_approval"
+      | "connecting"
       | "expired"
       | "unreachable"
       | "invalid"
@@ -116,7 +117,8 @@ export type SessionToolsContractTypeTests = [
       "tool.link" | "tools.check" | "tools.discover" | "tools.store_secrets"
     >
   >,
-  Expect<Equal<keyof ToolLink, "type" | "tool">>,
+  // `method` (#191, v19) : facultatif, choisit seulement entre OAuth et clé, jamais un secret.
+  Expect<Equal<keyof ToolLink, "type" | "tool" | "method">>,
   Expect<Equal<ToolLink["tool"], SessionToolRef>>,
   Expect<Equal<keyof ToolsCheck, "type" | "tools">>,
   Expect<Equal<ToolsCheck["tools"], SessionToolRef[]>>,

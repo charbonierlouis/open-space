@@ -52,9 +52,12 @@ export function storableCredential(candidate: ImportableCandidate): StorableCred
 export function storableSecretCount(candidate: ImportableCandidate): number {
   const stored = storableCredential(candidate);
   if (!stored.ok || stored.credential === undefined) return 0;
+  const { credential } = stored;
+  // Une importation ne produit jamais d'identifiant `oauth` (jetons obtenus par la connexion).
+  if (credential.kind === "oauth") return 0;
   const count =
-    stored.credential.kind === "headers"
-      ? Object.keys(stored.credential.headers).length
-      : Object.keys(stored.credential.env).length;
+    credential.kind === "headers"
+      ? Object.keys(credential.headers).length
+      : Object.keys(credential.env).length;
   return Math.min(count, MAX_DISCOVERED_SECRET_COUNT);
 }

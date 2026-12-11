@@ -1,4 +1,4 @@
-import type { Credential } from "../../domain/tools/credential";
+import type { TypedCredential } from "../../domain/tools/credential";
 import type { LinkPrompt } from "../../domain/tools/link-prompt";
 
 /** Réponse de l'utilisateur à une demande de liaison, donnée sur l'ordinateur. */
@@ -8,7 +8,7 @@ export type LinkDecision =
   /** `credential` : saisi (masqué) pendant l'accord ; absent = accord sans clé. */
   | {
       approved: true;
-      credential?: Credential;
+      credential?: TypedCredential;
       /** Geste explicite : supprimer la clé déjà rangée pour cet outil (sans nouvelle saisie). */
       clearCredential?: true;
     };

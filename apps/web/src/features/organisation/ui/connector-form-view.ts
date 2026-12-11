@@ -1,3 +1,8 @@
+import {
+  BRIDGE_UPDATE_PROTOCOL_VERSION,
+  OAUTH_CONNECTION_PROTOCOL_VERSION,
+  type ToolLinkMethod,
+} from "@open-space/shared/domain";
 import type { OrganisationError } from "../domain/errors";
 import {
   BROWSER_TOOL_ID,
@@ -66,6 +71,33 @@ export type ConnectorField = "name" | "url" | "command" | "args";
 /** Champs affichés selon le mode : jamais de champ de secret. */
 export function connectorFieldsFor(mode: ConnectionMode): readonly ConnectorField[] {
   return mode === "local-command" ? ["name", "command", "args"] : ["name", "url"];
+}
+
+/** Méthode de liaison envoyée au bridge : « Clé d'accès » interdit OAuth, sinon le serveur décide. */
+export function linkMethodFor(mode: ConnectionMode): ToolLinkMethod | undefined {
+  return mode === "access-key" ? "access_key" : undefined;
+}
+
+export interface OauthUpdateNotice {
+  readonly text: string;
+  /** `bridge.update` si l'assistant sait se mettre à jour (v13 ou plus), sinon aucune action. */
+  readonly action: "bridge.update" | null;
+}
+
+/**
+ * Repli face à un assistant trop ancien : « Se connecter avec le service » exige la connexion OAuth
+ * (v19). La clé d'accès reste utilisable. Version inconnue : rien à signaler.
+ */
+export function oauthUpdateNotice(
+  mode: ConnectionMode,
+  negotiatedVersion: number | null,
+): OauthUpdateNotice | null {
+  if (mode !== "sign-in" || negotiatedVersion === null) return null;
+  if (negotiatedVersion >= OAUTH_CONNECTION_PROTOCOL_VERSION) return null;
+  return {
+    text: "Mettez à jour l'assistant pour vous connecter",
+    action: negotiatedVersion >= BRIDGE_UPDATE_PROTOCOL_VERSION ? "bridge.update" : null,
+  };
 }
 
 /**

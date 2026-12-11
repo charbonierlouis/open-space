@@ -63,6 +63,31 @@ describe("BridgeToolLink", () => {
       expect(link.link(toolFixture())).toBe(false);
     });
 
+    describe("méthode de connexion (v19)", () => {
+      const posted = () => channel.posted.map((m) => m.method);
+
+      it("envoie `method` à un assistant v19", () => {
+        link = new BridgeToolLink(channel, () => 19);
+        link.link(toolFixture(), "access_key");
+        expect(posted()).toEqual(["access_key"]);
+      });
+
+      it("n'envoie pas `method` à un assistant plus ancien ni de version inconnue", () => {
+        for (const version of [12, 18, null]) {
+          channel.posted.length = 0;
+          link = new BridgeToolLink(channel, () => version);
+          expect(link.link(toolFixture(), "access_key")).toBe(true);
+          expect(channel.posted[0]).not.toHaveProperty("method");
+        }
+      });
+
+      it("n'ajoute pas `method` quand aucune méthode n'est demandée", () => {
+        link = new BridgeToolLink(channel, () => 19);
+        link.link(toolFixture());
+        expect(channel.posted[0]).not.toHaveProperty("method");
+      });
+    });
+
     it("n'envoie rien pour un outil incomplet", () => {
       expect(link.link(toolFixture({ url: undefined }))).toBe(false);
       expect(channel.posted).toEqual([]);
@@ -203,5 +228,12 @@ describe("BridgeToolLink", () => {
       channel.unlink();
       expect(notices).toEqual([{ type: "unlinked" }]);
     });
+  });
+
+  it("accepte le statut « connecting » d'un tool.status", () => {
+    channel.receive({ type: "tool.status", toolId: "docs", status: "connecting", message: "x" });
+    expect(notices).toEqual([
+      { type: "status", report: { toolId: "docs", status: "connecting", message: "x" } },
+    ]);
   });
 });

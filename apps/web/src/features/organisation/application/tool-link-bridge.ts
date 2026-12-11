@@ -1,4 +1,4 @@
-import type { Id } from "@open-space/shared/domain";
+import type { Id, ToolLinkMethod } from "@open-space/shared/domain";
 import type { ToolLinkReport } from "../domain/tool-link";
 import type { ToolRef } from "../domain/tool";
 
@@ -23,7 +23,7 @@ export type ToolLinkNotice =
  */
 export interface ToolLinkBridge {
   /** DEMANDE de liaison : jamais un accord, l'utilisateur répond sur l'ordinateur (terminal ou app de bureau). */
-  link(tool: ToolRef): boolean;
+  link(tool: ToolRef, method?: ToolLinkMethod): boolean;
   /** Demande l'état de ces outils, sans effet de bord ; la réponse arrive par `subscribe`. */
   check(tools: readonly ToolRef[]): boolean;
   subscribe(listener: (notice: ToolLinkNotice) => void): () => void;

@@ -1,0 +1,148 @@
+import type { HttpClient, HttpRequest, HttpResponse } from "./http-client";
+
+export type HttpClientFailure =
+  "timeout" | "too_large" | "redirect_refused" | "network" | "aborted";
+
+/** Échec d'une requête : le message n'est que la raison (jamais l'adresse ni un morceau de réponse). */
+export class HttpClientError extends Error {
+  constructor(readonly reason: HttpClientFailure) {
+    super(reason);
+    this.name = "HttpClientError";
+  }
+}
+
+export interface BoundedHttpClientOptions {
+  /** `fetch` du système par défaut ; remplaçable pour les tests. */
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  maxBytes?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_MAX_BYTES = 1_000_000;
+const MAX_REDIRECTS = 3;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Client HTTP des échanges OAuth : délai et taille de réponse bornés, aucun cookie ni en-tête
+ * implicite, redirections désactivées par défaut. Pour un GET qui les suit : au plus
+ * `MAX_REDIRECTS`, jamais vers un autre hôte, jamais de https vers http.
+ */
+export class BoundedHttpClient implements HttpClient {
+  private readonly fetchFn: typeof fetch;
+  private readonly timeoutMs: number;
+  private readonly maxBytes: number;
+
+  constructor(options: BoundedHttpClientOptions = {}) {
+    this.fetchFn = options.fetch ?? fetch;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  }
+
+  async send(request: HttpRequest, signal?: AbortSignal): Promise<HttpResponse> {
+    let target = new URL(request.url);
+    const origin = target;
+    for (let hops = 0; ; hops += 1) {
+      const response = await this.once(target, request, signal);
+      const redirected = REDIRECT_STATUSES.has(response.status);
+      if (!redirected || !request.followRedirects || request.method !== "GET") {
+        return this.read(response, request.discardBody === true, signal);
+      }
+      await response.body?.cancel().catch(() => undefined);
+      const location = response.headers.get("location");
+      if (hops >= MAX_REDIRECTS || location === null) throw new HttpClientError("redirect_refused");
+      target = this.checkedRedirect(origin, target, location);
+    }
+  }
+
+  private checkedRedirect(origin: URL, current: URL, location: string): URL {
+    let next: URL;
+    try {
+      next = new URL(location, current);
+    } catch {
+      throw new HttpClientError("redirect_refused");
+    }
+    const downgrade = current.protocol === "https:" && next.protocol !== "https:";
+    const supported = next.protocol === "https:" || next.protocol === "http:";
+    if (!supported || downgrade || next.host !== origin.host) {
+      throw new HttpClientError("redirect_refused");
+    }
+    return next;
+  }
+
+  private async once(
+    url: URL,
+    request: HttpRequest,
+    signal: AbortSignal | undefined,
+  ): Promise<Response> {
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const combined = signal ? AbortSignal.any([timeout, signal]) : timeout;
+    try {
+      return await this.fetchFn(url.href, {
+        method: request.method,
+        headers: { "User-Agent": "open-space-bridge", ...request.headers },
+        ...(request.body === undefined ? {} : { body: request.body }),
+        redirect: "manual",
+        credentials: "omit",
+        signal: combined,
+      });
+    } catch {
+      throw this.failure(timeout, signal);
+    }
+  }
+
+  private failure(timeout: AbortSignal, signal: AbortSignal | undefined): HttpClientError {
+    if (signal?.aborted) return new HttpClientError("aborted");
+    return new HttpClientError(timeout.aborted ? "timeout" : "network");
+  }
+
+  private async read(
+    response: Response,
+    discardBody: boolean,
+    signal: AbortSignal | undefined,
+  ): Promise<HttpResponse> {
+    const header = (name: string): string | undefined => response.headers.get(name) ?? undefined;
+    if (discardBody) {
+      await response.body?.cancel().catch(() => undefined);
+      return { status: response.status, header, text: "" };
+    }
+    const declared = Number(response.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > this.maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new HttpClientError("too_large");
+    }
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = response.body?.getReader();
+    // Une seule promesse d'interruption pour toute la lecture ; ses écouteurs sont retirés à la fin.
+    let stop = () => {};
+    const interrupted = new Promise<never>((_, reject) => {
+      stop = () => reject(this.failure(timeout, signal));
+      if (timeout.aborted || signal?.aborted) stop();
+      timeout.addEventListener("abort", stop, { once: true });
+      signal?.addEventListener("abort", stop, { once: true });
+    });
+    interrupted.catch(() => undefined);
+    try {
+      while (reader) {
+        const next = await Promise.race([reader.read(), interrupted]);
+        if (next.done) break;
+        size += next.value.byteLength;
+        if (size > this.maxBytes) throw new HttpClientError("too_large");
+        chunks.push(next.value);
+      }
+    } catch (err) {
+      await reader?.cancel().catch(() => undefined);
+      throw err instanceof HttpClientError ? err : new HttpClientError("network");
+    } finally {
+      timeout.removeEventListener("abort", stop);
+      signal?.removeEventListener("abort", stop);
+    }
+    return {
+      status: response.status,
+      header,
+      text: Buffer.concat(chunks).toString("utf8"),
+    };
+  }
+}

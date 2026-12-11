@@ -18,12 +18,14 @@ import {
   EMPTY_CONNECTOR_FORM,
   EMPTY_PLUGIN_FORM,
   connectorFieldsFor,
+  oauthUpdateNotice,
   formFromSuggestion,
   validateConnectorForm,
   validatePluginForm,
   type ConnectorForm,
   type PluginForm,
 } from "./connector-form-view";
+import { useAssistantVersion } from "./assistant-restriction-context";
 import type { ClaudeImportAccess } from "./claude-import-access";
 import { ClaudeImportSection } from "./claude-import-section";
 import type { ToolLinkView } from "./tool-link-view";
@@ -103,6 +105,7 @@ function ConnectorFormPanel({
   const [pending, setPending] = useState(false);
   const fields = connectorFieldsFor(form.mode);
   const mode = CONNECTION_MODES.find((choice) => choice.value === form.mode)!;
+  const oauthNotice = oauthUpdateNotice(form.mode, useAssistantVersion());
   const set = (patch: Partial<ConnectorForm>) => setForm((current) => ({ ...current, ...patch }));
 
   const submit = async (event: FormEvent) => {
@@ -175,6 +178,14 @@ function ConnectorFormPanel({
             ))}
           </div>
         </fieldset>
+        {oauthNotice && (
+          <p
+            role="note"
+            className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-semibold text-[#78350F]"
+          >
+            {oauthNotice.text}. La clé d&apos;accès reste utilisable.
+          </p>
+        )}
         {mode.warning && (
           <p
             role="note"

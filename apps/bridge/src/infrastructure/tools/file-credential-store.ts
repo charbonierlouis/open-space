@@ -27,11 +27,58 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   );
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+const isTimestamp = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/** Champ facultatif : absent (`undefined`) ou conforme ; `false` si présent mais invalide. */
+const optional = <T>(value: unknown, test: (v: unknown) => v is T): { value?: T } | false =>
+  value === undefined ? {} : test(value) ? { value } : false;
+
+/** Identifiant `oauth` (#191) : le format est validé champ par champ ; une entrée altérée est ignorée. */
+function parseOAuthCredential(value: Record<string, unknown>): Credential | undefined {
+  const { accessToken, resource, authorizationServer, client } = value;
+  if (!isText(accessToken) || !isText(resource)) return undefined;
+  if (!isRecord(authorizationServer) || !isRecord(client)) return undefined;
+  const { issuer, tokenEndpoint } = authorizationServer;
+  const { clientId } = client;
+  if (!isText(issuer) || !isText(tokenEndpoint) || !isText(clientId)) return undefined;
+  const refreshToken = optional(value.refreshToken, isText);
+  const expiresAt = optional(value.expiresAt, isTimestamp);
+  const scope = optional(value.scope, isText);
+  const clientSecret = optional(client.clientSecret, isText);
+  const clientSecretExpiresAt = optional(client.clientSecretExpiresAt, isTimestamp);
+  if (!refreshToken || !expiresAt || !scope || !clientSecret || !clientSecretExpiresAt) {
+    return undefined;
+  }
+  return {
+    kind: "oauth",
+    accessToken,
+    ...(refreshToken.value === undefined ? {} : { refreshToken: refreshToken.value }),
+    ...(expiresAt.value === undefined ? {} : { expiresAt: expiresAt.value }),
+    ...(scope.value === undefined ? {} : { scope: scope.value }),
+    resource,
+    authorizationServer: { issuer, tokenEndpoint },
+    client: {
+      clientId,
+      ...(clientSecret.value === undefined ? {} : { clientSecret: clientSecret.value }),
+      ...(clientSecretExpiresAt.value === undefined
+        ? {}
+        : { clientSecretExpiresAt: clientSecretExpiresAt.value }),
+    },
+  };
+}
+
 function parseCredential(value: unknown): Credential | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { kind, headers, env } = value as Record<string, unknown>;
+  if (!isRecord(value)) return undefined;
+  const { kind, headers, env } = value;
   if (kind === "headers" && isStringRecord(headers)) return { kind, headers: { ...headers } };
   if (kind === "env" && isStringRecord(env)) return { kind, env: { ...env } };
+  if (kind === "oauth") return parseOAuthCredential(value);
   return undefined;
 }
 
