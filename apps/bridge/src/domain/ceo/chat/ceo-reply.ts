@@ -13,13 +13,20 @@ export interface ReplyDelta {
  */
 const UNIT = /\[U\+[0-9A-F]{4,}\]|[\s\S]/gu;
 
+/** Blanc isolé (jamais un marqueur `[U+XXXX]`). */
+const BLANK = /^\s$/u;
+
 /**
  * Réponse du CEO en construction : neutralise le texte du modèle (`[U+XXXX]`, sauf `\n`), le
  * découpe en morceaux d'au plus `MAX_CEO_DELTA_LENGTH` (numérotés depuis 0, sans trou) et le coupe à
  * `MAX_CEO_REPLY_LENGTH` (`truncated`). La concaténation des morceaux émis est exactement `text`.
+ * Les blancs de fin sont retenus jusqu'au morceau suivant et jetés à la fin : `text` n'a jamais de
+ * blanc final, et les morceaux émis en sont toujours un préfixe.
  */
 export class CeoReplyBuilder {
   private reply = "";
+  /** Blancs reçus après le dernier texte visible : émis seulement si du texte les suit. */
+  private held = "";
   private nextSeq = 0;
   private cut = false;
 
@@ -43,13 +50,21 @@ export class CeoReplyBuilder {
       chunk = "";
     };
     for (const unit of units) {
-      if (this.reply.length + unit.length > MAX_CEO_REPLY_LENGTH) {
+      if (this.reply.length + this.held.length + unit.length > MAX_CEO_REPLY_LENGTH) {
         this.cut = true;
+        this.held = "";
         break;
       }
-      if (chunk.length + unit.length > MAX_CEO_DELTA_LENGTH) flush();
-      chunk += unit;
-      this.reply += unit;
+      if (BLANK.test(unit)) {
+        this.held += unit;
+        continue;
+      }
+      for (const part of (this.held + unit).match(UNIT) ?? []) {
+        if (chunk.length + part.length > MAX_CEO_DELTA_LENGTH) flush();
+        chunk += part;
+        this.reply += part;
+      }
+      this.held = "";
     }
     flush();
     return deltas;

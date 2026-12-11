@@ -189,8 +189,7 @@ export class ChatWithCeo {
 
   private onAnswer(chat: Chat, outcome: CeoChatOutcome): void {
     if (chat.concluded) return;
-    const text = chat.reply.text.trimEnd();
-    if (text === "" && !chat.proposal) {
+    if (chat.reply.text === "" && !chat.proposal) {
       this.conclude(
         chat,
         this.failed(chat.request.requestId, "execution_error", "le CEO a rendu une réponse vide"),
@@ -225,7 +224,7 @@ export class ChatWithCeo {
     return {
       kind: "CeoChatDone",
       requestId: chat.request.requestId,
-      text: chat.reply.text.trimEnd(),
+      text: chat.reply.text,
       truncated,
       ...(chat.proposal ? { proposal: chat.proposal } : {}),
       ...(usage ? { usage } : {}),
