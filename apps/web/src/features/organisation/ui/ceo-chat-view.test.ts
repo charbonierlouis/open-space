@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { conversationMessageFixture } from "../../../testing/organisation-fixtures";
 import type { CeoChatState } from "../application/ceo-chat";
 import type { ConversationMessage } from "../domain/conversation";
+import type { ProposalDecision } from "../domain/task-proposal";
 import {
   GROUP_GAP_MS,
   availabilityBanner,
@@ -289,9 +290,7 @@ describe("needsResend : message resté sans réponse", () => {
 });
 
 describe("proposalCardView : la carte « Tâche proposée »", () => {
-  const proposed = (
-    decision: ConversationMessage["proposal"] extends infer P ? NonNullable<P>["decision"] : never,
-  ) =>
+  const proposed = (decision: ProposalDecision) =>
     conversationMessageFixture({
       id: "m-9",
       author: "ceo",

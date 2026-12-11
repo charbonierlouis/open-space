@@ -5,7 +5,12 @@ import { chatDirectory } from "./ceo-chat-directory";
 const ceoOffice = officeFixture({ id: "ceo-office", kind: "ceo", name: "Bureau du CEO" });
 const studio = officeFixture({ id: "studio", name: "Studio Web" });
 const ceo = agentFixture({ id: "ceo", kind: "ceo", name: "CEO", officeId: "ceo-office" });
-const camille = agentFixture({ id: "camille", name: "Camille", role: "Dév front", officeId: "studio" });
+const camille = agentFixture({
+  id: "camille",
+  name: "Camille",
+  role: "Dév front",
+  officeId: "studio",
+});
 
 describe("chatDirectory : noms des bureaux et agents pour les cartes de proposition", () => {
   const directory = chatDirectory([ceoOffice, studio], {
