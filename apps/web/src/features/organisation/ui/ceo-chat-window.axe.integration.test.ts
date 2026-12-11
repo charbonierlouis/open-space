@@ -269,6 +269,24 @@ describe.skipIf(!available)("fenêtre de discussion avec le CEO : axe-core — C
 
   for (const { width, height } of TAILLES) {
     describe(`${width} px`, () => {
+      if (width < 640) {
+        it("mobile : plein écran, pas de bouton Réduire", async () => {
+          const page = await open(width, height, FULL);
+          try {
+            await page.getByRole("button", { name: "Messages", exact: true }).click();
+            const dialog = page.getByRole("dialog", { name: "Discussion avec le CEO" });
+            await dialog.getByRole("log").waitFor();
+            expect(
+              await dialog.getByRole("button", { name: /Réduire la discussion/ }).count(),
+            ).toBe(0);
+            const box = await dialog.boundingBox();
+            expect(box).toMatchObject({ x: 0, y: 0, width, height });
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
+
       it("discussion complète : fil en role=log, texte brut, aucune violation", async () => {
         const page = await open(width, height, FULL);
         try {
@@ -488,22 +506,27 @@ describe.skipIf(!available)("fenêtre de discussion avec le CEO : axe-core — C
         }, 60_000);
       }
 
-      it("réduite : seul l'en-tête reste, aria-expanded le dit, et on peut la rouvrir", async () => {
-        const page = await open(width, height, FULL, true);
-        try {
-          await page.getByRole("button", { name: "Messages", exact: true }).click();
-          const dialog = page.getByRole("dialog", { name: "Discussion avec le CEO" });
-          const toggle = dialog.getByRole("button", { name: /Agrandir la discussion/ });
-          expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-          expect(await dialog.getByRole("log").count()).toBe(0);
-          await shot(page, "reduite", width);
-          expect((await violations(page)).violations).toEqual([]);
-          await toggle.click();
-          await dialog.getByRole("log").waitFor();
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+      // Sur mobile la fenêtre occupe tout l'écran : on la ferme, on ne la réduit pas.
+      it.skipIf(width < 640)(
+        "réduite : seul l'en-tête reste, aria-expanded le dit, et on peut la rouvrir",
+        async () => {
+          const page = await open(width, height, FULL, true);
+          try {
+            await page.getByRole("button", { name: "Messages", exact: true }).click();
+            const dialog = page.getByRole("dialog", { name: "Discussion avec le CEO" });
+            const toggle = dialog.getByRole("button", { name: /Agrandir la discussion/ });
+            expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+            expect(await dialog.getByRole("log").count()).toBe(0);
+            await shot(page, "reduite", width);
+            expect((await violations(page)).violations).toEqual([]);
+            await toggle.click();
+            await dialog.getByRole("log").waitFor();
+          } finally {
+            await page.close();
+          }
+        },
+        60_000,
+      );
     });
   }
 });
