@@ -13,6 +13,8 @@ export interface ConsentPrompt {
   collects: ConsentCollects;
   /** Question à poser ; absente : « Relier cet outil ? ». */
   question?: string;
+  /** Une clé est déjà rangée : une saisie vide la garde. */
+  storedCredential?: boolean;
 }
 
 /** Identifiant saisi (masqué) pendant l'accord : secret, jamais journalisé. */

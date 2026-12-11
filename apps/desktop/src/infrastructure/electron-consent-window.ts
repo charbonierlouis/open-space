@@ -201,6 +201,7 @@ export class ElectronConsentWindow implements ConsentPresenter {
               warnings: prompt.warnings,
               collects: prompt.collects,
               question: prompt.question,
+              storedCredential: prompt.storedCredential,
               maxVariables: MAX_ENVIRONMENT_VARIABLES,
             }
           : null,
@@ -265,7 +266,7 @@ function credentialFrom(prompt: ConsentPrompt, input: unknown): Parsed {
   if (prompt.collects === "access_key") {
     const parsed = keyInput.safeParse(input);
     if (!parsed.success) return INVALID;
-    // Clé vide : accord sans clé, comme « Entrée = aucune clé » dans le terminal.
+    // Clé vide : accord sans clé (le bridge garde alors la clé déjà rangée, s'il y en a une).
     if (parsed.data.key.trim() === "") return { ok: true, credential: undefined };
     return headerCredential(parsed.data.header, parsed.data.key);
   }

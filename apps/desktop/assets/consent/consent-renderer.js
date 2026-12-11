@@ -39,7 +39,12 @@ async function main() {
   }
 
   let rows = 0;
-  if (request.collects === "access_key") $("access-key").hidden = false;
+  if (request.collects === "access_key") {
+    $("access-key").hidden = false;
+    if (request.storedCredential) {
+      $("key-label").textContent = "Clé d'accès (saisie masquée, vide : garder la clé rangée)";
+    }
+  }
   if (request.collects === "environment") {
     $("environment").hidden = false;
     addVariableRow();
