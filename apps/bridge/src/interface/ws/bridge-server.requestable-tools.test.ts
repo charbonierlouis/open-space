@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import type { QueryFn } from "../../infrastructure/claude-sdk/claude-agent-session-launcher";
 import { loadConfig } from "../../infrastructure/config/load-config";
+import { FakeLogger } from "../../testing/fake-logger";
 import type { BridgeServer } from "./bridge-server";
 import { createTestBridgeServer } from "./testing/test-bridge-server";
 
@@ -96,9 +97,9 @@ function toolCallingQuery(calls: Call[], executed: string[], seen: Options[]): Q
             requestId: `sdk-${id}`,
           });
           verdict =
-            result.behavior === "allow"
-              ? { allowed: true }
-              : { allowed: false, message: result.message };
+            result?.behavior === "deny"
+              ? { allowed: false, message: result.message }
+              : { allowed: result?.behavior === "allow" };
         }
         if (verdict.allowed) executed.push(call.name);
         yield {
@@ -169,15 +170,15 @@ async function connectAlwaysAllow(port: number) {
 async function run(agent: Record<string, unknown>, calls: Call[]) {
   const executed: string[] = [];
   const seen: Options[] = [];
-  const logs: string[] = [];
+  const logger = new FakeLogger();
   server = await createTestBridgeServer(
     { ...loadConfig({}), port: 0, token: TOKEN, workspaceRoot: root },
-    { queryFn: toolCallingQuery(calls, executed, seen), log: (line) => logs.push(line) },
+    { queryFn: toolCallingQuery(calls, executed, seen), log: () => {}, logger },
   );
   const client = await connectAlwaysAllow(server.port);
   client.ws.send(assign(agent));
   await vi.waitFor(() => expect(client.messages.map((e) => e.type)).toContain("task.completed"));
-  return { ...client, executed, seen, logs };
+  return { ...client, executed, seen, logs: logger.infos };
 }
 
 const ofType = <T extends BridgeEvent["type"]>(messages: BridgeEvent[], type: T) =>
