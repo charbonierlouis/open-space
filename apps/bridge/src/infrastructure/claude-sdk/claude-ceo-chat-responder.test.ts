@@ -1,6 +1,6 @@
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CeoChatUsageLimitError,
   type CeoChatHooks,
@@ -9,6 +9,24 @@ import { chatRequest } from "../../testing/ceo-chat-fixtures";
 import type { QueryFn } from "./claude-agent-session-launcher";
 import { ClaudeCeoChatResponder } from "./claude-ceo-chat-responder";
 import { CEO_CHAT_ALLOWED_TOOLS } from "./ceo-chat-session-options";
+
+/** Hooks réellement transmis au serveur d'outils : permet de simuler un appel de `propose_task`. */
+const seen = vi.hoisted(() => ({ hooks: undefined as CeoChatHooks | undefined }));
+vi.mock("./ceo-chat-server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./ceo-chat-server")>();
+  return {
+    ...original,
+    createCeoChatServer: (...args: Parameters<typeof original.createCeoChatServer>) => {
+      seen.hooks = args[1];
+      return original.createCeoChatServer(...args);
+    },
+  };
+});
+/** Message factice : le modèle appelle `propose_task` à ce moment du flux. */
+const proposeCall =
+  (raw: unknown = {}) =>
+  () =>
+    seen.hooks!.proposeTask(raw);
 
 const success = (extra: Record<string, unknown> = {}) => ({
   type: "result",
@@ -47,7 +65,10 @@ function fakeQuery(messages: unknown[], failure?: unknown) {
       cwdExisted: params.options?.cwd ? existsSync(params.options.cwd) : false,
     });
     async function* gen() {
-      for (const m of messages) yield m as SDKMessage;
+      for (const m of messages) {
+        if (typeof m === "function") m();
+        else yield m as SDKMessage;
+      }
       if (failure !== undefined) throw failure;
     }
     return Object.assign(gen(), {
@@ -184,6 +205,27 @@ describe("ClaudeCeoChatResponder", () => {
     expect(texts.join("")).toBe("Voici un début");
     expect(outcome).toMatchObject({ truncated: true });
     expect(outcome.usage).toBeDefined();
+  });
+
+  it("trop de tours après une proposition acceptée, sans texte : fin coupée, pas une erreur", async () => {
+    const { hooks, texts, proposals } = recorder();
+    const q = fakeQuery([
+      proposeCall({ title: "T" }),
+      success({ subtype: "error_max_turns", is_error: true }),
+    ]);
+    const outcome = await respond(q, hooks);
+    expect(proposals).toHaveLength(1);
+    expect(texts).toEqual([]);
+    expect(outcome).toMatchObject({ truncated: true });
+  });
+
+  it("trop de tours après une proposition refusée, sans texte : la session échoue", async () => {
+    const hooks: CeoChatHooks = {
+      onText: () => undefined,
+      proposeTask: () => ({ accepted: false, message: "non" }),
+    };
+    const q = fakeQuery([proposeCall(), success({ subtype: "error_max_turns", is_error: true })]);
+    await expect(respond(q, hooks)).rejects.toThrow(/error_max_turns/);
   });
 
   it("erreur du flux : propagée, et la session est fermée", async () => {
