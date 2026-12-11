@@ -1,4 +1,4 @@
-import { DISCOVERY_ENTRY_TTL_MS } from "@open-space/shared/domain";
+import { DISCOVERY_ENTRY_TTL_MS, type ToolTransport } from "@open-space/shared/domain";
 import type { Clock } from "./ports/clock";
 
 /**
@@ -18,6 +18,8 @@ export interface RememberedEntry {
   importable: boolean;
   /** Clé de doublon de la référence découverte : la source relue doit la retrouver à l'identique. */
   key: string;
+  /** Transport de la référence proposée (connecteur) : la clé de doublon n'en dépend pas. */
+  transport?: ToolTransport;
   locators: SourceLocator[];
 }
 
@@ -41,6 +43,11 @@ export class DiscoveredEntryRegistry {
 
   /** Remplace la mémoire de la connexion par les entrées de la découverte qui vient de finir. */
   replace(connectionId: string, entries: readonly RememberedEntry[]): void {
+    // Les mémoires expirées des autres connexions sont oubliées à chaque nouvelle découverte.
+    const now = this.clock.now();
+    for (const [id, memory] of this.memories) {
+      if (id !== connectionId && now >= memory.expiresAt) this.memories.delete(id);
+    }
     this.memories.set(connectionId, {
       entries: new Map(entries.map((entry) => [entry.entryId, entry])),
       expiresAt: this.clock.now() + DISCOVERY_ENTRY_TTL_MS,

@@ -289,6 +289,7 @@ export async function composeBridge(
     pluginsRoot: config.pluginsRoot,
     inspector: tools.inspector,
     credentials: toolAdapters.credentials,
+    approvals: toolAdapters.registry,
   });
   const core = createSessionCore({
     tools,

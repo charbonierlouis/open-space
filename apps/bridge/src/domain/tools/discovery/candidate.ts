@@ -149,7 +149,7 @@ function fromRemote(
   if (!cleaned.ok) return refuse(cleaned.refusal);
   return importable(
     { kind: "connector", name, transport, url: cleaned.url },
-    `connector|${transport}|${cleaned.url}`,
+    `connector|url|${cleaned.url}`,
     headerCount + cleaned.removedSecrets,
     secrets,
   );

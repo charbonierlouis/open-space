@@ -22,6 +22,7 @@ import {
   TOOL_NAME_PATTERN,
   DISCOVERY_ENTRY_ID_PATTERN,
   MAX_STORED_SECRETS_ENTRIES,
+  MAX_TOOL_ID_LENGTH,
   TOOL_SECRETS_REQUEST_ID_PATTERN,
   type Id,
   type ToolApprovalPolicy,
@@ -274,7 +275,8 @@ function parseStoreSecrets(data: Record<string, unknown>): ParseResult {
     if (
       typeof entryId !== "string" ||
       !DISCOVERY_ENTRY_ID_PATTERN.test(entryId) ||
-      typeof toolId !== "string"
+      typeof toolId !== "string" ||
+      toolId.length > MAX_TOOL_ID_LENGTH
     ) {
       return refuse("couple mal formé");
     }

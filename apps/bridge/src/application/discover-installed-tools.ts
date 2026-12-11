@@ -24,6 +24,7 @@ import type {
   PluginInstall,
   ServerDeclaration,
 } from "../domain/tools/discovery/server-declaration";
+import { storableSecretCount } from "../domain/tools/discovery/storable-credential";
 import { suggestToolId } from "../domain/tools/discovery/tool-id-suggestion";
 import type { DiscoveredEntryRegistry, SourceLocator } from "./discovered-entry-registry";
 import type { ClaudeConfigReader, ConfigReading } from "./ports/claude-config-reader";
@@ -71,15 +72,25 @@ interface Loaded<T> {
  */
 export class DiscoverInstalledTools {
   private readonly running = new Map<string, Promise<DiscoveryOutcome>>();
+  /** Connexions fermées pendant une découverte en cours (oubliées dès qu'elle se termine). */
+  private readonly released = new Set<string>();
 
   constructor(private readonly deps: DiscoverInstalledToolsDeps) {}
 
   execute(connectionId: string): Promise<DiscoveryOutcome> {
     const running = this.running.get(connectionId);
     if (running) return running;
-    const started = this.discover(connectionId).finally(() => this.running.delete(connectionId));
+    const started = this.discover(connectionId).finally(() => {
+      this.running.delete(connectionId);
+      this.released.delete(connectionId);
+    });
     this.running.set(connectionId, started);
     return started;
+  }
+
+  /** La connexion est fermée : une découverte en cours ne laissera aucune correspondance en mémoire. */
+  release(connectionId: string): void {
+    if (this.running.has(connectionId)) this.released.add(connectionId);
   }
 
   private async discover(connectionId: string): Promise<DiscoveryOutcome> {
@@ -169,15 +180,21 @@ export class DiscoverInstalledTools {
     const merged = mergeCandidates(occurrences);
     const kept = merged.slice(0, MAX_DISCOVERED_TOOLS);
     const entries = this.toEntries(kept, ids);
-    registry.replace(
-      connectionId,
-      kept.map((item, index) => ({
-        entryId: entries[index]!.entryId,
-        importable: item.candidate.importable,
-        key: item.candidate.key,
-        locators: item.locators,
-      })),
-    );
+    // La connexion s'est fermée pendant la lecture : plus personne ne recevra la réponse, rien n'est gardé.
+    if (!this.released.has(connectionId)) {
+      registry.replace(
+        connectionId,
+        kept.map((item, index) => ({
+          entryId: entries[index]!.entryId,
+          importable: item.candidate.importable,
+          key: item.candidate.key,
+          ...(item.candidate.importable && item.candidate.ref.kind === "connector"
+            ? { transport: item.candidate.ref.transport }
+            : {}),
+          locators: item.locators,
+        })),
+      );
+    }
 
     const orderedReports = [
       ...TOOL_DISCOVERY_SOURCES.map((source) => reports.get(source)!),
@@ -189,6 +206,7 @@ export class DiscoverInstalledTools {
       truncated:
         known.truncated ||
         merged.length > kept.length ||
+        kept.some((item) => item.originsTruncated) ||
         orderedReports.length > MAX_DISCOVERY_SOURCE_REPORTS,
     };
   }
@@ -230,8 +248,9 @@ export class DiscoverInstalledTools {
     const real = fs.realPath(install.installPath);
     if (root === null || real === null || !fs.isDirectory(real)) return outside;
     const relative = path.relative(root, real);
-    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return outside;
-    return { kind: "inside", segments: relative.split(path.sep) };
+    const segments = relative.split(path.sep);
+    if (relative === "" || segments[0] === ".." || path.isAbsolute(relative)) return outside;
+    return { kind: "inside", segments };
   }
 
   /** Entrées de la réponse, avec des identifiants aléatoires et des identifiants d'outil suggérés uniques. */
@@ -245,6 +264,7 @@ export class DiscoverInstalledTools {
         entryId: ids.newEntryId(),
         origins,
         secretCount: candidate.secretCount,
+        storableSecretCount: candidate.importable ? storableSecretCount(candidate) : 0,
         ...(candidate.plugin === undefined ? {} : { plugin: candidate.plugin }),
         ...(candidate.pluginVersion === undefined
           ? {}

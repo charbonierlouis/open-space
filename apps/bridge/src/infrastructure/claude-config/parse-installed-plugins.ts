@@ -9,7 +9,10 @@ const isAbsolutePath = (value: string): boolean =>
 function parseInstall(plugin: string, raw: unknown): PluginInstall | undefined {
   if (!isRecord(raw)) return undefined;
   const install: PluginInstall = { plugin };
-  if (typeof raw.version === "string") install.version = raw.version;
+  // Une version vide ou d'espaces n'est pas une version : ignorée.
+  if (typeof raw.version === "string" && raw.version.trim() !== "") {
+    install.version = raw.version.trim();
+  }
   if (typeof raw.installPath === "string" && isAbsolutePath(raw.installPath)) {
     install.installPath = raw.installPath;
   }

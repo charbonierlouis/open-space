@@ -20,6 +20,8 @@ export type DiscoveredEntry = {
   entryId: string;
   origins: DiscoveryOrigin[];
   secretCount: number;
+  /** Secrets que le bridge rangerait à la demande (littéraux seulement, voir `storableSecretCount`). */
+  storableSecretCount: number;
   plugin?: string;
   pluginVersion?: string;
 } & (

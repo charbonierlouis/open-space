@@ -76,6 +76,12 @@ export class FileClaudeConfigReader implements ClaudeConfigReader {
     return reading;
   }
 
+  /** Chemin du fichier dans son dossier RÉEL, le fichier lui-même n'étant jamais résolu. */
+  private resolveBesideLink(file: string): string | null {
+    const directory = this.options.fs.realPath(path.dirname(file));
+    return directory === null ? null : path.join(directory, path.basename(file));
+  }
+
   private readState<T>(
     file: string,
     limits: ReadLimits,
@@ -84,7 +90,9 @@ export class FileClaudeConfigReader implements ClaudeConfigReader {
   ): ConfigReading<T> {
     try {
       if (mode.refuseLink && isSymbolicLink(file)) return { state: "unreadable" };
-      const real = this.options.fs.realPath(file);
+      // Fichier d'un projet : seul le DOSSIER est résolu ; le fichier est ouvert sans suivre de lien
+      // (`O_NOFOLLOW` de `readFile`), ce qui ferme la course entre la vérification et la lecture.
+      const real = mode.refuseLink ? this.resolveBesideLink(file) : this.options.fs.realPath(file);
       if (real === null) return { state: "absent" };
       const read = this.options.fs.readFile(real, limits.maxBytes);
       if (!read.ok) {

@@ -6,7 +6,12 @@ export type LinkDecision =
   /** `reason: "timeout"` : aucune réponse dans le délai imparti. */
   | { approved: false; reason?: "timeout" }
   /** `credential` : saisi (masqué) pendant l'accord ; absent = accord sans clé. */
-  | { approved: true; credential?: Credential };
+  | {
+      approved: true;
+      credential?: Credential;
+      /** Geste explicite : supprimer la clé déjà rangée pour cet outil (sans nouvelle saisie). */
+      clearCredential?: true;
+    };
 
 /**
  * Consentement LOCAL : la demande s'affiche sur l'ordinateur (terminal du bridge), jamais dans la

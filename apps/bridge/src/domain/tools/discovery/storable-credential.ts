@@ -1,4 +1,4 @@
-import { TOOL_CONTROL_CHARACTERS } from "@open-space/shared/domain";
+import { MAX_DISCOVERED_SECRET_COUNT, TOOL_CONTROL_CHARACTERS } from "@open-space/shared/domain";
 import { environmentCredential, MAX_ENVIRONMENT_VARIABLES, type Credential } from "../credential";
 import type { ImportCandidate } from "./candidate";
 
@@ -42,4 +42,19 @@ export function storableCredential(candidate: ImportableCandidate): StorableCred
   return ref.transport === "stdio"
     ? envCredential(secrets.env)
     : headersCredential(secrets.headers);
+}
+
+/**
+ * Nombre de secrets que `storableCredential` rangerait pour ce candidat : les en-têtes littéraux d'un
+ * serveur distant ou les variables `env` littérales d'une commande locale (ni les parties retirées de
+ * l'URL, ni les `${VAR}`). Zéro quand le coffre refuse la saisie ou pour un plugin. Plafonné.
+ */
+export function storableSecretCount(candidate: ImportableCandidate): number {
+  const stored = storableCredential(candidate);
+  if (!stored.ok || stored.credential === undefined) return 0;
+  const count =
+    stored.credential.kind === "headers"
+      ? Object.keys(stored.credential.headers).length
+      : Object.keys(stored.credential.env).length;
+  return Math.min(count, MAX_DISCOVERED_SECRET_COUNT);
 }

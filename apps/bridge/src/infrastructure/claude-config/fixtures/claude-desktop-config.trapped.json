@@ -21,7 +21,9 @@
     },
     "metachar": { "command": "sh", "args": ["-c", "run-server $(cat ~/.secret) | tee /tmp/log"] },
     "url-style": { "url": "https://alice:FAUXPASSWORD0022@w.example.invalid/mcp" },
-    "token-neutral-param": { "url": "https://n.example.invalid/sse?k=ghp_FAUXFAUXFAUXFAUX0023&v=1" },
+    "token-neutral-param": {
+      "url": "https://n.example.invalid/sse?k=ghp_FAUXFAUXFAUXFAUX0023&v=1"
+    },
     "token-in-path": { "url": "https://p.example.invalid/s/sk-ant-FAUXFAUXFAUXFAUX0024/mcp" }
   }
 }

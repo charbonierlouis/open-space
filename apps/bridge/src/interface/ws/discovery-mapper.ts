@@ -30,9 +30,7 @@ function toDiscoveredTool(entry: DiscoveredEntry): DiscoveredTool {
       ...(origin.project === undefined ? {} : { project: origin.project }),
     })),
     secretCount: entry.secretCount,
-    // TODO(#148) : provisoire ; le domaine doit compter les seuls en-têtes et variables `env`
-    // littéraux (ni parties retirées de l'URL, ni `${VAR}`) — bridge-engineer.
-    storableSecretCount: entry.secretCount,
+    storableSecretCount: entry.storableSecretCount,
     ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
     ...(entry.pluginVersion === undefined ? {} : { pluginVersion: entry.pluginVersion }),
   };

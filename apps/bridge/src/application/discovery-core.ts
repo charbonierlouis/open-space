@@ -4,6 +4,7 @@ import {
 } from "./discover-installed-tools";
 import { DiscoveredEntryRegistry } from "./discovered-entry-registry";
 import type { Clock } from "./ports/clock";
+import type { ToolApprovalRegistry } from "./ports/tool-approval-registry";
 import type { CredentialStore } from "./ports/credential-store";
 import { StoreDiscoveredSecrets } from "./store-discovered-secrets";
 import type { ToolInspector } from "./tool-inspector";
@@ -13,6 +14,8 @@ export interface DiscoveryCoreDeps extends Omit<DiscoverInstalledToolsDeps, "reg
   /** Examen des références (empreinte) du contexte « Liaison des outils ». */
   inspector: ToolInspector;
   credentials: CredentialStore;
+  /** Autorisations locales : un outil déjà relié ne voit pas sa clé remplacée par un import. */
+  approvals: ToolApprovalRegistry;
 }
 
 /** Cas d'usage de la découverte (#148), câblés autour des correspondances `entryId` → source. */
@@ -26,16 +29,21 @@ export interface DiscoveryCore {
 
 export function createDiscoveryCore(deps: DiscoveryCoreDeps): DiscoveryCore {
   const registry = new DiscoveredEntryRegistry(deps.clock);
+  const discover = new DiscoverInstalledTools({ ...deps, registry });
   return {
-    discover: new DiscoverInstalledTools({ ...deps, registry }),
+    discover,
     storeSecrets: new StoreDiscoveredSecrets({
       reader: deps.reader,
       registry,
       inspector: deps.inspector,
       credentials: deps.credentials,
+      approvals: deps.approvals,
       logger: deps.logger,
     }),
     registry,
-    release: (connectionId) => registry.release(connectionId),
+    release: (connectionId) => {
+      discover.release(connectionId);
+      registry.release(connectionId);
+    },
   };
 }

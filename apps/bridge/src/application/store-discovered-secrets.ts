@@ -18,6 +18,7 @@ import type {
 import type { ClaudeConfigReader, ConfigReading } from "./ports/claude-config-reader";
 import type { CredentialStore } from "./ports/credential-store";
 import type { Logger } from "./ports/logger";
+import type { ToolApprovalRegistry } from "./ports/tool-approval-registry";
 import type { ToolInspector } from "./tool-inspector";
 
 export interface StoreDiscoveredSecretsDeps {
@@ -25,6 +26,7 @@ export interface StoreDiscoveredSecretsDeps {
   registry: DiscoveredEntryRegistry;
   inspector: ToolInspector;
   credentials: CredentialStore;
+  approvals: ToolApprovalRegistry;
   logger: Logger;
 }
 
@@ -87,6 +89,15 @@ export class StoreDiscoveredSecrets {
 
     const key = this.keyOf(toolId, current.ref);
     if (key === undefined) return "failed";
+    // Ranger n'écrase jamais : ni une clé déjà rangée pour cet outil et cette empreinte, ni celle d'un
+    // outil déjà relié (un client hostile remplacerait la clé de l'utilisateur par celle de Claude).
+    const fingerprint = key.slice(toolId.length + 1);
+    if (
+      this.deps.credentials.get(key) !== undefined ||
+      this.deps.approvals.approvedFingerprint(toolId) === fingerprint
+    ) {
+      return "failed";
+    }
     try {
       this.deps.credentials.set(key, credential.credential);
     } catch (err) {
@@ -107,7 +118,14 @@ export class StoreDiscoveredSecrets {
     for (const locator of entry.locators) {
       const declaration = await this.declarationAt(locator, readings);
       const candidate = declaration === undefined ? undefined : candidateOf(declaration);
-      if (candidate?.importable && candidate.key === entry.key) return candidate;
+      if (
+        candidate?.importable &&
+        candidate.key === entry.key &&
+        // La clé de doublon ignore le transport : la source relue doit proposer la MÊME référence.
+        (candidate.ref.kind !== "connector" || candidate.ref.transport === entry.transport)
+      ) {
+        return candidate;
+      }
     }
     return undefined;
   }

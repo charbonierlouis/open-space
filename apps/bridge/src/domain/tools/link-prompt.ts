@@ -42,6 +42,12 @@ export const MAX_PROMPT_WARNINGS = 20;
 export const MAX_PROMPT_WARNING = 1_000;
 export const MAX_PROMPT_QUESTION = 500;
 
+/**
+ * Saisie qui, quand une clé est déjà rangée, la SUPPRIME au lieu de la garder ou de la remplacer
+ * (geste explicite : champ de clé, ou premier nom de variable). Jamais interprétée sans clé rangée.
+ */
+export const CLEAR_STORED_CREDENTIAL_INPUT = "-";
+
 /** Dit à l'utilisateur qu'une saisie vide garde la clé rangée (elle n'est jamais affichée). */
 export const STORED_CREDENTIAL_LINE =
   "Une clé est déjà rangée sur cet ordinateur : Entrée pour la garder, ou saisissez-en une nouvelle.";
