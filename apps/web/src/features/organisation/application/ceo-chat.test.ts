@@ -641,7 +641,7 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       expect(needsResendInTab(reloaded)).toBe(true);
     });
 
-    it.each(["timeout", "execution_error", "usage_limit"] as const)((
+    it.each(["timeout", "execution_error", "usage_limit"] as const)(
       "un échec (%s) dans un onglet n'est pas renvoyé tout seul par un autre onglet",
       async (reason) => {
         await chat.send("Bonjour");
