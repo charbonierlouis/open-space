@@ -7,6 +7,8 @@ export class FakeCeoChatLink implements CeoChatLink {
   readonly cancelled: string[] = [];
   /** `false` : l'ordinateur n'est pas relié, `send` et `cancel` refusent. */
   linked = true;
+  /** La requête tient-elle dans la commande ? (la mesure en octets est celle de l'adapter réel) */
+  fitsRule: (request: ChatRequest) => boolean = () => true;
   private readonly listeners = new Set<(notice: CeoChatNotice) => void>();
 
   subscribe(listener: (notice: CeoChatNotice) => void): () => void {
@@ -14,6 +16,10 @@ export class FakeCeoChatLink implements CeoChatLink {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  fits(request: ChatRequest): boolean {
+    return this.fitsRule(request);
   }
 
   send(request: ChatRequest): boolean {

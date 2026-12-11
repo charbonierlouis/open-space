@@ -198,6 +198,23 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       expect(state().exchange).toMatchObject({ phase: "writing", requestId: "req-1", text: "" });
     });
 
+    it("la requête est réduite selon la mesure du lien : les plus anciens messages partent d'abord", async () => {
+      api.seed(
+        ...[1, 2, 3, 4].map((seq) =>
+          conversationMessageFixture({
+            id: `h-${seq}`,
+            seq,
+            author: seq % 2 === 1 ? "user" : "ceo",
+            content: `Tour ${seq}`,
+          }),
+        ),
+      );
+      link.fitsRule = (request) => request.history.length <= 2;
+      await chat.open();
+      await chat.send("Et maintenant ?");
+      expect(link.sent[0]?.history.map((turn) => turn.text)).toEqual(["Tour 3", "Tour 4"]);
+    });
+
     it("n'envoie rien de plus qu'une réponse à la fois", async () => {
       await chat.send("Un");
       await chat.send("Deux");

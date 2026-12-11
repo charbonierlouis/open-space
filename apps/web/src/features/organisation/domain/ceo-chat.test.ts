@@ -16,9 +16,7 @@ import {
   taskFixture,
 } from "../../../testing/organisation-fixtures";
 import {
-  MAX_CEO_CHAT_COMMAND_BYTES,
   buildChatContext,
-  chatCommandBytes,
   composeChatRequest,
   describeChatFailure,
   fitToCommandBudget,
@@ -275,6 +273,7 @@ describe("composeChatRequest : la requête ceo.message", () => {
       window: window([message(1), message(2), message(3)], "Utilisateur : bonjour"),
       context: chat(),
       model: "sonnet",
+      fits: () => true,
     });
     expect(request).toMatchObject({
       requestId: "req-1",
@@ -295,6 +294,7 @@ describe("composeChatRequest : la requête ceo.message", () => {
       window: window([message(1), message(2)], "s".repeat(5_000)),
       context: chat(),
       model: "",
+      fits: () => true,
     });
     expect(request?.history).toEqual([]);
     expect(request?.summary).toHaveLength(MAX_CEO_CHAT_SUMMARY_LENGTH);
@@ -308,6 +308,7 @@ describe("composeChatRequest : la requête ceo.message", () => {
         window: window([message(1)]),
         context: chat(),
         model: "",
+        fits: () => true,
       })?.summary,
     ).toBe("");
     expect(
@@ -317,22 +318,31 @@ describe("composeChatRequest : la requête ceo.message", () => {
         window: window([message(1)]),
         context: chat(),
         model: "",
+        fits: () => true,
       }),
     ).toBeNull();
   });
+
+  it("fait tenir la requête selon le prédicat `fits` fourni (la mesure n'est pas du domaine)", () => {
+    const request = composeChatRequest({
+      requestId: "r",
+      messageId: "m-5",
+      window: window([1, 2, 3, 4, 5].map((seq) => message(seq))),
+      context: chat(),
+      model: "",
+      fits: (candidate) => candidate.history.length <= 2,
+    });
+    expect(request?.history.map((turn) => turn.text)).toEqual(["Message 3", "Message 4"]);
+  });
 });
 
-describe("fitToCommandBudget : la commande tient sous MAX_CEO_CHAT_COMMAND_BYTES", () => {
-  it("la borne est celle du protocole : 768 Kio", () => {
-    expect(MAX_CEO_CHAT_COMMAND_BYTES).toBe(768 * 1024);
-  });
-
+describe("fitToCommandBudget : l'ordre de retrait quand la commande est trop grosse", () => {
   const request = (): ChatRequest => ({
     requestId: "req",
     message: "Bonjour",
     history: Array.from({ length: 6 }, (_, i) => ({
       author: i % 2 === 0 ? ("user" as const) : ("ceo" as const),
-      text: `tour ${i} ${"é".repeat(100)}`,
+      text: `tour ${i}`,
     })),
     summary: "",
     model: "",
@@ -364,45 +374,32 @@ describe("fitToCommandBudget : la commande tient sous MAX_CEO_CHAT_COMMAND_BYTES
       routinesTruncated: false,
     },
   });
+  /** Une mesure sans rapport avec le transport : un message d'historique ou une tâche pèse 1. */
+  const weight = (r: ChatRequest) => r.history.length + r.context.tasks.length;
+  const within = (max: number) => (r: ChatRequest) => weight(r) <= max;
 
-  it("mesure en octets UTF-8 (un « é » en pèse deux)", () => {
-    const small = { ...request(), history: [], context: { ...request().context, tasks: [] } };
-    const bytes = chatCommandBytes(small);
-    expect(bytes).toBe(
-      new TextEncoder().encode(JSON.stringify({ type: "ceo.message", ...small })).length,
-    );
-    expect(bytes).toBeGreaterThan(JSON.stringify(small).length);
-  });
-
-  it("ne touche à rien quand la commande tient", () => {
+  it("ne touche à rien quand la requête tient", () => {
     const original = request();
-    expect(fitToCommandBudget(original)).toEqual(original);
+    expect(fitToCommandBudget(original, () => true)).toEqual(original);
   });
 
   it("retire d'abord les plus anciens messages de l'historique", () => {
     const original = request();
-    const budget = chatCommandBytes({ ...original, history: original.history.slice(3) });
-    const fitted = fitToCommandBudget(original, budget);
+    const fitted = fitToCommandBudget(original, within(7));
     expect(fitted.history).toEqual(original.history.slice(3));
     expect(fitted.context.tasks).toEqual(original.context.tasks);
-    expect(chatCommandBytes(fitted)).toBeLessThanOrEqual(budget);
+    expect(fitted.context.tasksTruncated).toBe(false);
   });
 
   it("puis les tâches terminées (les plus anciennes d'abord), en signalant tasksTruncated", () => {
-    const original = request();
-    const withoutHistory = { ...original, history: [] };
-    const budget = chatCommandBytes({
-      ...withoutHistory,
-      context: { ...original.context, tasks: original.context.tasks.slice(0, 3) },
-    });
-    const fitted = fitToCommandBudget(original, budget);
+    const fitted = fitToCommandBudget(request(), within(3));
     expect(fitted.history).toEqual([]);
     expect(fitted.context.tasks.map((task) => task.taskId)).toEqual(["a", "b", "c"]);
     expect(fitted.context.tasksTruncated).toBe(true);
   });
 
   it("ne retire jamais une tâche non terminée", () => {
-    const fitted = fitToCommandBudget(request(), 10);
+    const fitted = fitToCommandBudget(request(), () => false);
     expect(fitted.context.tasks.map((task) => task.taskId)).toEqual(["a", "b"]);
     expect(fitted.history).toEqual([]);
   });
@@ -416,7 +413,10 @@ describe("describeChatFailure : un message clair pour chaque raison", () => {
       expect(failure.canRetry).toBe(true);
     }
     expect(describeChatFailure("usage_limit").message).toMatch(/limite/i);
-    expect(describeChatFailure("ceo_busy").message).toMatch(/déjà/i);
+    // Une place abandonnée compte jusqu'à 10 s côté bridge : le texte reste neutre (ni « déjà en train de
+    // répondre », ni « trop d'onglets »).
+    expect(describeChatFailure("ceo_busy").message).toMatch(/occupé/i);
+    expect(describeChatFailure("ceo_busy").message).not.toMatch(/déjà|onglet/i);
     expect(describeChatFailure("timeout").message).toMatch(/trop de temps/i);
   });
 });

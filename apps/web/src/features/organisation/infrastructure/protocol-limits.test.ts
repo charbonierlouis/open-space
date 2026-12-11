@@ -1,7 +1,6 @@
 import {
   MAX_CEO_BRIEF_FIELD_LENGTH as PROTOCOL_FIELD,
   MAX_CEO_BRIEF_TITLE_LENGTH as PROTOCOL_TITLE,
-  MAX_CEO_CHAT_COMMAND_BYTES as PROTOCOL_COMMAND_BYTES,
   MAX_CEO_TEAM_SIZE as PROTOCOL_TEAM,
   MAX_EVENT_TEXT_LENGTH,
   type AppCommand,
@@ -12,7 +11,6 @@ import { describe, expect, it } from "vitest";
 import type { CeoChatNotice } from "../application/ceo-chat-link";
 import type { ConversationWindow } from "../application/conversation-api";
 import {
-  MAX_CEO_CHAT_COMMAND_BYTES,
   MAX_CHAT_TITLE_LENGTH,
   composeChatRequest,
   type ChatContext,
@@ -73,8 +71,7 @@ describe("discussion avec le CEO : plafonds alignés sur le protocole (#126)", (
     expect(MAX_CEO_MESSAGE_LENGTH).toBeLessThanOrEqual(MAX_CEO_REPLY_LENGTH);
   });
 
-  it("le plafond d'octets et celui des titres égalent ceux de ceo.message", () => {
-    expect(MAX_CEO_CHAT_COMMAND_BYTES).toBe(PROTOCOL_COMMAND_BYTES);
+  it("le plafond des titres égale celui de ceo.message (celui des octets vient du shared kernel)", () => {
     expect(MAX_CHAT_TITLE_LENGTH).toBe(PROTOCOL_TITLE);
   });
 
@@ -110,6 +107,7 @@ describe("discussion avec le CEO : plafonds alignés sur le protocole (#126)", (
       window,
       context,
       model: "",
+      fits: () => true,
     });
     const fields: CeoMessageFields = requestIsCommand(request!);
     expect(commandIsRequest(fields)).toEqual(request);

@@ -1,5 +1,6 @@
-import { MAX_CEO_DELTA_LENGTH } from "@open-space/shared/contracts";
 import {
+  MAX_CEO_CHAT_COMMAND_BYTES,
+  MAX_CEO_DELTA_LENGTH,
   MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH,
   MAX_CEO_PROPOSAL_TITLE_LENGTH,
   MAX_CEO_REASON_LENGTH,
@@ -8,7 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { CeoChatNotice } from "../application/ceo-chat-link";
 import type { ChatRequest } from "../domain/ceo-chat";
-import { BridgeCeoChatLink, toChatNotice } from "./bridge-ceo-chat-link";
+import { BridgeCeoChatLink, chatCommandBytes, toChatNotice } from "./bridge-ceo-chat-link";
 import type { ChannelLike, ChannelMessage } from "./bridge-task-execution-link";
 
 type Signal =
@@ -247,6 +248,27 @@ describe("BridgeCeoChatLink", () => {
     expect(channel.posted[0]).toEqual({ type: "ceo.message", ...request });
     expect(link.cancel("r1")).toBe(true);
     expect(channel.posted[1]).toEqual({ type: "ceo.chat_cancel", requestId: "r1" });
+  });
+
+  it("mesure la commande ceo.message en octets UTF-8 : un « é » en pèse deux, le type compte", () => {
+    const bytes = chatCommandBytes(request);
+    expect(bytes).toBe(
+      new TextEncoder().encode(JSON.stringify({ type: "ceo.message", ...request })).length,
+    );
+    expect(chatCommandBytes({ ...request, message: "é" })).toBe(
+      chatCommandBytes({ ...request, message: "e" }) + 1,
+    );
+  });
+
+  it("fits : la requête tient jusqu'à MAX_CEO_CHAT_COMMAND_BYTES (768 Kio), pas un octet de plus", () => {
+    const { link } = setup();
+    expect(MAX_CEO_CHAT_COMMAND_BYTES).toBe(768 * 1024);
+    const padding = MAX_CEO_CHAT_COMMAND_BYTES - chatCommandBytes(request);
+    const exact = { ...request, message: request.message + "a".repeat(padding) };
+    expect(chatCommandBytes(exact)).toBe(MAX_CEO_CHAT_COMMAND_BYTES);
+    expect(link.fits(exact)).toBe(true);
+    expect(link.fits({ ...exact, message: exact.message + "a" })).toBe(false);
+    expect(link.fits(request)).toBe(true);
   });
 
   it("refuse d'envoyer quand l'ordinateur n'est pas relié", () => {
