@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
-import type { AgentDraft } from "../domain/agent";
+import type { AgentHire } from "../domain/agent";
 import { HireAgent } from "./hire-agent";
 
-const draft: AgentDraft = {
+const draft: AgentHire = {
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "",
-  allowedTools: ["Read"],
-  toolApproval: "ask_always",
+  capabilities: ["read"],
   model: "",
   appearance: { color: "#112233" },
 };

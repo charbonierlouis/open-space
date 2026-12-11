@@ -1,5 +1,6 @@
 import type { AgentCapability } from "@open-space/shared/domain";
 import { modelChoiceToModel, type ModelChoice } from "@/features/organisation/domain/model-choice";
+import { toolPolicyFor } from "@/features/organisation/domain/tool-policy";
 import { INHERIT_TOOL_ACCESS } from "@/features/organisation/domain/tool-access";
 import { toTaskView } from "./to-task-view";
 import type {
@@ -293,10 +294,12 @@ export class FakeOrganisationApi implements OrganisationApi {
       request.name,
       this.agents.filter((other) => other.officeId === office.id).map((other) => other.name),
     );
+    // Comme le serveur : seules les capacités comptent, la politique en est calculée.
+    const { capabilities, ...config } = request;
     const agent: Agent = {
-      ...request,
+      ...config,
       name,
-      allowedTools: [...request.allowedTools],
+      ...toolPolicyFor(capabilities as readonly AgentCapability[]),
       id: `agent-${this.agents.length + 1}`,
       kind: "hired",
       toolAccess: INHERIT_TOOL_ACCESS,

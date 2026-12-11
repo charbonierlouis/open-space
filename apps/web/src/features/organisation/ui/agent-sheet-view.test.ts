@@ -4,6 +4,7 @@ import { agentFixture, officeFixture } from "../../../testing/organisation-fixtu
 import {
   APPROVAL_CHOICES,
   arrivalLabel,
+  canChooseApproval,
   colorChoices,
   COLOR_NAMES,
   describeAgentFailure,
@@ -96,6 +97,27 @@ describe("saveLabel", () => {
     expect(saveLabel(0)).toBe("Enregistrer");
     expect(saveLabel(1)).toBe("Enregistrer · 1 modification");
     expect(saveLabel(3)).toBe("Enregistrer · 3 modifications");
+  });
+});
+
+describe("façon de travailler : réservée aux agents non restreints (#187)", () => {
+  it("un agent d'avant #69 (non restreint) peut la choisir", () => {
+    expect(canChooseApproval(agentFixture())).toBe(true);
+  });
+
+  it("un agent restreint non : la politique découle de ses capacités", () => {
+    expect(canChooseApproval(agentFixture({ requestableTools: [] }))).toBe(false);
+    expect(canChooseApproval(agentFixture({ requestableTools: ["Edit"] }))).toBe(false);
+  });
+
+  it("le CEO non plus", () => {
+    expect(canChooseApproval(agentFixture({ kind: "ceo" }))).toBe(false);
+  });
+
+  it("l'enregistrement d'un agent restreint n'envoie jamais la politique, inchangée", () => {
+    const restricted = agentFixture({ requestableTools: [], officeId: "a" });
+    const form = { ...formFromAgent(restricted), name: "Rose" };
+    expect(pendingChanges(restricted, form).changes).toEqual({ name: "Rose" });
   });
 });
 
