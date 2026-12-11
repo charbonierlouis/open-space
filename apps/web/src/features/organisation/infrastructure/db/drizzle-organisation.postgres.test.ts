@@ -8,6 +8,10 @@ import {
   describeRoutineRepositoryContract,
 } from "../../../../testing/routine-repository-contract";
 import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import {
+  describeConversationIsolationContract,
+  describeConversationRepositoryContract,
+} from "../../../../testing/conversation-repository-contract";
 import { FakeClock } from "../../../../testing/fake-clock";
 import { describeRateLimiterContract } from "../../../../testing/rate-limiter-contract";
 import { DrizzleRateLimiter } from "./drizzle-rate-limiter";
@@ -18,6 +22,9 @@ import {
 } from "../../../../testing/organisation-repository-contract";
 import { EnsureLegacyCompany } from "../../application/ensure-legacy-company";
 import { ResolveCompany } from "../../application/resolve-company";
+import { AcceptTaskProposal } from "../../application/accept-task-proposal";
+import { RecordCeoReply } from "../../application/record-ceo-reply";
+import { RecordUserMessage } from "../../application/record-user-message";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { CreateTask } from "../../application/create-task";
 import { HireAgent } from "../../application/hire-agent";
@@ -290,6 +297,84 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
   describeRoutineRepositoryContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     return new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+  });
+
+  describeConversationRepositoryContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    return new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+  });
+
+  describeConversationIsolationContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    await insertCompany(pool, TEST_COMPANY_A);
+    await insertCompany(pool, TEST_COMPANY_B);
+    return {
+      store: new DrizzleOrganisationStore(drizzle(pool)),
+      companyA: TEST_COMPANY_A,
+      companyB: TEST_COMPANY_B,
+    };
+  });
+
+  describe("discussion avec le CEO : concurrence (#126)", () => {
+    const ROUNDS = 10;
+    const OFFICE = "00000000-0000-4000-8000-000000000001";
+    const AGENT = "00000000-0000-4000-8000-0000000000a1";
+    const PROPOSAL = {
+      title: "Page FAQ",
+      description: null,
+      officeId: OFFICE,
+      agentId: AGENT,
+      reason: "Ada connaît le site.",
+    };
+
+    it("deux acceptations simultanées de la même proposition ne créent qu'une tâche", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await resetTables(pool);
+        const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+        const ids = new CryptoIdGenerator();
+        const clock = new SystemClock();
+        await pool.query(
+          `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+           VALUES ('${TEST_COMPANY_ID}', '${OFFICE}', 'Web', 'web', 3, 0, 0, 'light_wood', now(), now())`,
+        );
+        await pool.query(
+          `INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, office_id, appearance, created_at, updated_at)
+           VALUES ('${TEST_COMPANY_ID}', '${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '${OFFICE}', '{"color":"#112233"}', now(), now())`,
+        );
+        const sent = await new RecordUserMessage(uow, ids, clock).execute({ content: "Une FAQ" });
+        if (!sent.ok) throw new Error(sent.error.message);
+        const reply = await new RecordCeoReply(uow, ids, clock).execute({
+          conversationId: sent.value.conversation.id,
+          content: "Je propose.",
+          proposal: PROPOSAL,
+        });
+        if (!reply.ok) throw new Error(reply.error.message);
+        const accept = new AcceptTaskProposal(uow, ids, clock);
+        const results = await Promise.all(
+          [1, 2, 3].map(() => accept.execute({ messageId: reply.value.message.id })),
+        );
+        expect(results.every((result) => result.ok)).toBe(true);
+        const { rows } = await pool.query("SELECT count(*)::int AS n FROM tasks");
+        expect(rows[0]).toEqual({ n: 1 });
+      }
+    });
+
+    it("deux premiers messages simultanés n'ouvrent qu'une conversation", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await resetTables(pool);
+        const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+        const record = new RecordUserMessage(uow, new CryptoIdGenerator(), new SystemClock());
+        const results = await Promise.all([
+          record.execute({ content: "A" }),
+          record.execute({ content: "B" }),
+        ]);
+        expect(results.every((result) => result.ok)).toBe(true);
+        const { rows } = await pool.query(
+          "SELECT (SELECT count(*)::int FROM conversations) AS conversations, (SELECT count(DISTINCT seq)::int FROM conversation_messages) AS seqs",
+        );
+        expect(rows[0]).toEqual({ conversations: 1, seqs: 2 });
+      }
+    });
   });
 
   describeRoutineMaterializationContract("Drizzle/Postgres réel", async () => {

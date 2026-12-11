@@ -3,6 +3,10 @@ import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { Office } from "@/features/organisation/domain/office";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
+import type {
+  Conversation,
+  ConversationMessage,
+} from "@/features/organisation/domain/conversation";
 import type { Routine } from "@/features/organisation/domain/routine";
 import type { RoutineListing } from "@/features/organisation/application/routine-api";
 import type { Task } from "@/features/organisation/domain/task";
@@ -296,5 +300,32 @@ export const routineListingFixture = (override: Partial<RoutineListing> = {}): R
   lastResult: null,
   runsPerWeek: 1,
   costly: false,
+  ...override,
+});
+
+/** Conversation ouverte et vide avec le CEO (#126). */
+export const conversationFixture = (override: Partial<Conversation> = {}): Conversation => ({
+  id: "conv-1",
+  createdAt: 1,
+  updatedAt: 1,
+  endedAt: null,
+  lastSeq: 0,
+  lastReadSeq: 0,
+  summary: "",
+  summarizedThrough: 0,
+  ...override,
+});
+
+/** Message de l'utilisateur, sans proposition. */
+export const conversationMessageFixture = (
+  override: Partial<ConversationMessage> = {},
+): ConversationMessage => ({
+  id: "msg-1",
+  conversationId: "conv-1",
+  seq: 1,
+  author: "user",
+  content: "Où en est l'équipe ?",
+  proposal: null,
+  createdAt: 1,
   ...override,
 });

@@ -98,6 +98,42 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     `/api/routines/${ID}/run`,
     (d, r) => handlers.runRoutine(r, d, { routineId: ID }),
   ],
+  [
+    "POST /api/conversation/new",
+    "POST",
+    "/api/conversation/new",
+    (d, r) => handlers.startNewConversation(r, d),
+  ],
+  [
+    "POST /api/conversation/read",
+    "POST",
+    "/api/conversation/read",
+    (d, r) => handlers.markConversationRead(r, d),
+  ],
+  [
+    "POST /api/conversation/messages",
+    "POST",
+    "/api/conversation/messages",
+    (d, r) => handlers.sendConversationMessage(r, d),
+  ],
+  [
+    "POST /api/conversation/ceo-replies",
+    "POST",
+    "/api/conversation/ceo-replies",
+    (d, r) => handlers.recordCeoReply(r, d),
+  ],
+  [
+    "POST /api/conversation/messages/:id/accept",
+    "POST",
+    `/api/conversation/messages/${ID}/accept`,
+    (d, r) => handlers.acceptTaskProposal(r, d, { messageId: ID }),
+  ],
+  [
+    "POST /api/conversation/messages/:id/decline",
+    "POST",
+    `/api/conversation/messages/${ID}/decline`,
+    (d, r) => handlers.declineTaskProposal(r, d, { messageId: ID }),
+  ],
   ["POST /api/workflows", "POST", "/api/workflows", (d, r) => handlers.createWorkflow(r, d)],
   [
     "PATCH /api/workflows/:id",
