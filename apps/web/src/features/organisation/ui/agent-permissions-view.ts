@@ -27,7 +27,7 @@ export interface AgentPermissionsView {
 }
 
 export const UNRESTRICTED_AGENT_NOTICE =
-  "Cet agent a été embauché avant les permissions : ses actions ne sont pas restreintes, il vous demande avant toute action autre que la lecture. Utilisez « Restreindre » pour choisir ce qu'il peut faire : ce choix est définitif.";
+  "Cet agent a été embauché avant les permissions : ses actions ne sont pas restreintes, et certaines peuvent s'exécuter sans vous demander. Utilisez « Restreindre » pour choisir ce qu'il peut faire : ce choix est définitif.";
 
 export const OUTDATED_ASSISTANT_NOTICE =
   "Votre assistant n'est pas à jour : Open Space refuse lui-même ce qui est interdit, mais mettez à jour l'assistant pour que le refus se fasse à la source.";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AgentCapability } from "@open-space/shared/domain";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import { isUnrestrictedAgent, type Agent } from "../domain/agent";
@@ -45,6 +45,13 @@ export function AgentPermissionsPanel({
   const uid = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  // Un refus périmé (déjà restreint ailleurs, panne après coup) relit la liste : l'agent n'est plus
+  // « non restreint », le panneau est démonté et le focus tomberait sur `body`. Il revient au titre.
+  const unrestricted = isUnrestrictedAgent(agent);
+  useEffect(() => {
+    if (failure !== null && !unrestricted) title.current?.focus();
+  }, [failure, unrestricted]);
   const view = agentPermissions(agent);
   if (view === null) return null;
   const outdated = !restrictsAtSource && agent.requestableTools !== undefined;
@@ -70,15 +77,22 @@ export function AgentPermissionsPanel({
           {view.notice}
         </p>
       )}
-      {isUnrestrictedAgent(agent) && (
+      {unrestricted && (
         <RestrictAgentPanel
           agent={agent}
           restrict={restrict}
+          onFailure={setFailure}
           onRestricted={() => {
+            setFailure(null);
             setDone(restrictedMessage(agent.name));
             title.current?.focus();
           }}
         />
+      )}
+      {failure && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          <span>{failure}</span>
+        </p>
       )}
       <p role="status" className={done ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
         {done}

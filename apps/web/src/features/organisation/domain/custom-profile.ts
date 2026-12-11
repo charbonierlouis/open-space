@@ -1,11 +1,11 @@
-import { AGENT_CAPABILITIES, type AgentCapability, type Id } from "@open-space/shared/domain";
+import { type AgentCapability, type Id } from "@open-space/shared/domain";
 import { AGENT_COLORS } from "./agent-palette";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "./model-choice";
 import { RECRUITMENT_CATALOGUE, type RecruitmentProfile } from "./recruitment-catalogue";
 import { ok, type Result } from "./result";
-import { toolPolicyFor } from "./tool-policy";
+import { checkCapabilities, toolPolicyFor } from "./tool-policy";
 
 export const MAX_INSTRUCTIONS_LENGTH = 4000;
 
@@ -51,15 +51,9 @@ export function createCustomProfile(
       `Les consignes doivent contenir de 1 à ${MAX_INSTRUCTIONS_LENGTH} caractères.`,
     );
   }
-  const capabilities = AGENT_CAPABILITIES.filter((capability) =>
-    draft.capabilities.includes(capability),
-  );
-  if (
-    capabilities.length === 0 ||
-    !draft.capabilities.every((capability) => AGENT_CAPABILITIES.includes(capability))
-  ) {
-    return invalid("capabilities", "Choisissez au moins une chose que l'agent peut faire.");
-  }
+  const checked = checkCapabilities(draft.capabilities);
+  if (!checked.ok) return checked;
+  const capabilities = checked.value;
   if (!MODEL_CHOICES.includes(draft.model)) return invalid("model", "Modèle inconnu.");
   if (!AGENT_COLORS.includes(draft.color)) {
     return invalid("color", "Choisissez une couleur de la palette.");

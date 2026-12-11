@@ -2,8 +2,6 @@ import {
   MAX_AGENT_TOOL_NAME_LENGTH,
   MAX_REQUESTABLE_TOOLS,
   TOOL_NAME_PATTERN,
-  AGENT_CAPABILITIES,
-  type AgentCapability,
   type Agent as SharedAgent,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -14,7 +12,7 @@ import { checkModelChoice } from "./model-choice";
 import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
-import { toolPolicyFor } from "./tool-policy";
+import { checkCapabilities, toolPolicyFor } from "./tool-policy";
 
 export const MAX_PROMPT_LENGTH = 20_000;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -306,14 +304,12 @@ export function setAgentToolAccess(
 export const isUnrestrictedAgent = (agent: Pick<Agent, "kind" | "requestableTools">): boolean =>
   agent.kind !== "ceo" && agent.requestableTools === undefined;
 
-const isCapability = (value: string): value is AgentCapability =>
-  (AGENT_CAPABILITIES as readonly string[]).includes(value);
-
 /**
  * Restreint un agent d'avant #69 (#185), le seul sans liste d'outils à demander : la liste et
  * `allowedTools` viennent des capacités choisies, par `toolPolicyFor`, exactement comme à
  * l'embauche. Un agent déjà restreint est refusé (409), le CEO aussi ; les capacités doivent être
- * connues et sans doublon. Une liste vide est permise : rien ne peut être demandé.
+ * connues, sans doublon, et au moins une (`checkCapabilities`, comme à l'embauche). La restriction
+ * s'applique tout de suite.
  */
 export function restrictAgent(
   agent: Agent,
@@ -325,12 +321,7 @@ export function restrictAgent(
   if (agent.requestableTools !== undefined) {
     return conflict("agent_already_restricted", "Cet agent est déjà restreint.");
   }
-  const known = capabilities.filter(isCapability);
-  if (known.length !== capabilities.length || new Set(known).size !== known.length) {
-    return invalid(
-      "capabilities",
-      "Capacités inconnues ou en double (lecture, modification, web, commandes).",
-    );
-  }
-  return ok({ ...agent, ...toolPolicyFor(known), updatedAt: now });
+  const checked = checkCapabilities(capabilities);
+  if (!checked.ok) return checked;
+  return ok({ ...agent, ...toolPolicyFor(checked.value), updatedAt: now });
 }

@@ -598,7 +598,7 @@ export const updateAgent = (
 /**
  * `POST /api/agents/:id/restriction` `{ capabilities }` : restreint un agent d'avant #69 (sans liste
  * d'outils permis). 409 s'il est déjà restreint (ou est le CEO), 422 pour une capacité inconnue ou
- * en double. Une tâche en cours garde sa session ; la restriction vaut dès la prochaine.
+ * en double. La restriction s'applique tout de suite.
  */
 export const restrictAgent = (
   request: Request,

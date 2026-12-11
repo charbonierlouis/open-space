@@ -12,6 +12,7 @@ import {
   restrictActionLabel,
   restrictionConfirmation,
   restrictionRows,
+  continueBlockedReason,
   toggleCapability,
 } from "./restrict-agent-view";
 
@@ -23,26 +24,28 @@ const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold te
 /**
  * « Restreindre » un agent d'avant les permissions (#185), en trois temps : le bouton, le choix des
  * capacités (lecture pré-cochée, ce qui n'est pas coché affiche « Jamais »), puis la confirmation
- * (définitif, prochaine tâche, tâche en cours non concernée). Le focus suit : titre du choix à
+ * (définitif, effet immédiat). Le focus suit : titre du choix à
  * l'ouverture, bouton à l'annulation, titre du choix au retour. Après succès, c'est le parent
- * (`onRestricted`) qui prend le focus. Un refus s'affiche en texte (`role="alert"`) sans quitter l'étape.
+ * (`onRestricted`) qui prend le focus. Un refus est remonté au parent (`onFailure`), qui l'affiche en texte (`role="alert"`).
  */
 export function RestrictAgentPanel({
   agent,
   restrict,
   onRestricted,
+  onFailure,
 }: {
   agent: Agent;
   restrict: (
     capabilities: readonly AgentCapability[],
   ) => Promise<Result<Agent, AgentChangeFailure>>;
   onRestricted: () => void;
+  /** Le refus (ou `null` : plus de refus) est montré par le parent, qui reste monté si la liste relue démonte ce panneau. */
+  onFailure: (message: string | null) => void;
 }) {
   const uid = useId();
   const [step, setStep] = useState<Step>("closed");
   const [selected, setSelected] = useState<readonly AgentCapability[]>(DEFAULT_RESTRICTION);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const choiceTitle = useRef<HTMLHeadingElement>(null);
   const confirmTitle = useRef<HTMLHeadingElement>(null);
@@ -58,18 +61,18 @@ export function RestrictAgentPanel({
 
   const go = (next: Step) => {
     moveFocus.current = true;
-    setError(null);
+    onFailure(null);
     setStep(next);
   };
 
   const confirm = async () => {
     if (pending) return;
     setPending(true);
-    setError(null);
+    onFailure(null);
     const result = await restrict(selected);
     setPending(false);
     if (result.ok) onRestricted();
-    else setError(describeRestrictFailure(result.error, agent.name));
+    else onFailure(describeRestrictFailure(result.error, agent.name));
   };
 
   if (step === "closed") {
@@ -92,6 +95,7 @@ export function RestrictAgentPanel({
 
   if (step === "choosing") {
     const rows = restrictionRows(agent, selected);
+    const blocked = continueBlockedReason(selected);
     return (
       <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-[#D4D4DE] p-3">
         <legend className="sr-only">Capacités de {agent.name}</legend>
@@ -120,8 +124,19 @@ export function RestrictAgentPanel({
             </li>
           ))}
         </ul>
+        {blocked && (
+          <p id={`${uid}-blocked`} className="text-sm text-[#78350F]">
+            {blocked}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => go("confirming")} className={primary}>
+          <button
+            type="button"
+            aria-disabled={blocked !== null}
+            aria-describedby={blocked ? `${uid}-blocked` : undefined}
+            onClick={() => blocked === null && go("confirming")}
+            className={primary}
+          >
             Continuer
           </button>
           <button type="button" onClick={() => go("closed")} className={secondary}>
@@ -160,11 +175,6 @@ export function RestrictAgentPanel({
           <li key={line}>{line}</li>
         ))}
       </ul>
-      {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
-          {error}
-        </p>
-      )}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

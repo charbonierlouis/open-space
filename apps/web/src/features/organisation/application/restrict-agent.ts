@@ -6,8 +6,8 @@ import type { Clock, OrganisationUnitOfWork } from "./ports";
 
 /**
  * Cas d'usage : restreindre un agent d'avant #69 à des capacités choisies (#185). L'agent est lu
- * sous verrou : deux restrictions concurrentes ne passent pas toutes les deux. Une tâche en cours
- * garde sa session ; la restriction s'applique à la prochaine.
+ * sous verrou : deux restrictions concurrentes ne passent pas toutes les deux. La restriction
+ * s'applique tout de suite : le site refuse d'office les demandes d'outil qui en sortent.
  */
 export class RestrictAgent {
   constructor(

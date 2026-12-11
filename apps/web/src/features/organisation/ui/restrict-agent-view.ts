@@ -53,20 +53,25 @@ export interface RestrictionConfirmation {
   readonly consequences: readonly string[];
 }
 
-/** Ce qu'on dit avant d'appliquer : définitif, prochaine tâche, tâche en cours non concernée. */
+/** Ce qu'on dit avant d'appliquer : définitif, et applicable tout de suite. */
 export function restrictionConfirmation(name: string): RestrictionConfirmation {
   return {
     title: `${restrictActionLabel(name)} ?`,
     consequences: [
       "Cette restriction est définitive : elle ne pourra pas être annulée depuis l'application.",
-      `Elle vaut pour la prochaine tâche de ${name}.`,
-      `Une tâche déjà en cours n'est pas concernée : elle garde les droits qu'elle a déjà.`,
+      "S'applique tout de suite : ses prochaines demandes d'autorisation sont refusées d'office si elles sortent de ce choix.",
     ],
   };
 }
 
+/** Forme neutre : le participe ne s'accorde avec aucun prénom. */
 export const restrictedMessage = (name: string): string =>
-  `${name} est maintenant restreint : ce qui n'est pas autorisé lui sera refusé dès sa prochaine tâche.`;
+  `Les permissions de ${name} sont maintenant restreintes.`;
+
+/** Pourquoi « Continuer » est indisponible ; `null` : on peut continuer (comme à l'embauche, au moins une capacité). */
+export function continueBlockedReason(selected: readonly AgentCapability[]): string | null {
+  return selected.length === 0 ? "Cochez au moins une capacité pour continuer." : null;
+}
 
 /** Le refus affiché en texte, avec ce qu'il faut en comprendre. */
 export function describeRestrictFailure(failure: AgentChangeFailure, name: string): string {
@@ -80,7 +85,7 @@ export function describeRestrictFailure(failure: AgentChangeFailure, name: strin
     case "rejected":
       switch (failure.code) {
         case "agent_already_restricted":
-          return `${name} est déjà restreint (depuis un autre onglet) : la liste est à jour.`;
+          return `Les permissions de ${name} ont déjà été restreintes (par exemple depuis un autre onglet) : voici ce que ${name} peut faire.`;
         case "ceo_locked":
           return "Le CEO est un agent système : ses permissions ne peuvent pas être modifiées.";
         case "not_found":
