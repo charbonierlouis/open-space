@@ -212,9 +212,14 @@ describe("companyToolsView : état d'une ligne proposée", () => {
   it("« lancez le bridge dans un terminal » : « À faire », pas « Échec »", () => {
     const row = slackRow({
       tools: [slackTool],
-      links: linked("awaiting_local_approval", "Lancez le bridge dans un terminal pour confirmer."),
+      links: linked(
+        "awaiting_local_approval",
+        "Confirmation impossible : lancez le bridge dans un terminal.",
+      ),
     });
-    expect(row.statusText).toBe("À faire : Lancez le bridge dans un terminal pour confirmer.");
+    expect(row.statusText).toBe(
+      "À faire : Confirmation impossible : lancez le bridge dans un terminal.",
+    );
     expect(row.action).toMatchObject({ kind: "retry", label: "Réessayer" });
   });
 

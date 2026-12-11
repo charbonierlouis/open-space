@@ -328,10 +328,7 @@ describe.skipIf(!available)("écran Connecteurs : axe-core — Chromium réel", 
         const old = await open({ ...base, bridgeVersion: 18 }, width, height);
         try {
           await old.getByText("Mettez à jour l'assistant pour vous connecter").first().waitFor();
-          await old
-            .getByRole("button", { name: /Mettre à jour/ })
-            .first()
-            .waitFor();
+          expect(await old.getByRole("button", { name: /Mettre à jour/ }).count()).toBe(0);
           await shot(old, "bridge-ancien", width);
           expect((await violations(old)).violations).toEqual([]);
         } finally {
