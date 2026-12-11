@@ -1,5 +1,6 @@
-import { MAX_CEO_DELTA_LENGTH } from "@open-space/shared/contracts";
 import {
+  MAX_CEO_CHAT_COMMAND_BYTES,
+  MAX_CEO_DELTA_LENGTH,
   CEO_CHAT_FAILURE_REASONS,
   CEO_REQUEST_ID_PATTERN,
   MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH,
@@ -12,6 +13,10 @@ import {
 import type { CeoChatLink, CeoChatNotice } from "../application/ceo-chat-link";
 import type { ChatRequest } from "../domain/ceo-chat";
 import type { ChannelLike, ChannelMessage } from "./bridge-task-execution-link";
+
+/** Taille de la commande `ceo.message` en octets UTF-8, telle que le bridge la mesure (type compris). */
+export const chatCommandBytes = (request: ChatRequest): number =>
+  new TextEncoder().encode(JSON.stringify({ type: "ceo.message", ...request })).length;
 
 const MAX_ID_LENGTH = 200;
 const MAX_MESSAGE_LENGTH = 500;
@@ -151,6 +156,11 @@ export class BridgeCeoChatLink implements CeoChatLink {
         this.unsubscribe = null;
       }
     };
+  }
+
+  /** Le bridge ferme la connexion au-delà de `MAX_CEO_CHAT_COMMAND_BYTES` : la requête doit y tenir. */
+  fits(request: ChatRequest): boolean {
+    return chatCommandBytes(request) <= MAX_CEO_CHAT_COMMAND_BYTES;
   }
 
   send(request: ChatRequest): boolean {

@@ -89,7 +89,6 @@ export interface ChatRequest {
 }
 
 /** Bornes du protocole reprises ici (`protocol-limits.test.ts` les compare aux contrats). */
-export const MAX_CEO_CHAT_COMMAND_BYTES = 768 * 1024;
 export const MAX_CHAT_TITLE_LENGTH = 200;
 export const MAX_CHAT_FIELD_LENGTH = 255;
 
@@ -208,38 +207,34 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
   };
 }
 
-/** Taille de la commande `ceo.message` en octets UTF-8, telle que le bridge la mesure. */
-export const chatCommandBytes = (request: ChatRequest): number =>
-  new TextEncoder().encode(JSON.stringify({ type: "ceo.message", ...request })).length;
-
 /**
- * Fait tenir la commande sous `maxBytes` (au-delà, le bridge fermerait la connexion) : retire d'abord
- * les plus anciens messages de l'historique, puis les tâches terminées les plus anciennes (avec
- * `tasksTruncated`). Une tâche non terminée n'est jamais retirée.
+ * Fait tenir la requête dans la commande (au-delà, le bridge fermerait la connexion). Le domaine ne
+ * connaît que l'ordre de retrait ; `fits` (la mesure en octets du transport) est fourni par le lien :
+ * on retire d'abord les plus anciens messages de l'historique, puis les tâches terminées les plus
+ * anciennes (avec `tasksTruncated`). Une tâche non terminée n'est jamais retirée.
  */
 export function fitToCommandBudget(
   request: ChatRequest,
-  maxBytes: number = MAX_CEO_CHAT_COMMAND_BYTES,
+  fits: (request: ChatRequest) => boolean,
 ): ChatRequest {
   let current = request;
-  while (chatCommandBytes(current) > maxBytes && current.history.length > 0) {
+  while (!fits(current) && current.history.length > 0) {
     current = { ...current, history: current.history.slice(1) };
   }
-  if (chatCommandBytes(current) <= maxBytes) return current;
+  if (fits(current)) return current;
   const tasks = [...current.context.tasks];
   let truncated = current.context.tasksTruncated;
-  while (
-    chatCommandBytes({
-      ...current,
-      context: { ...current.context, tasks, tasksTruncated: truncated },
-    }) > maxBytes
-  ) {
+  const withTasks = (): ChatRequest => ({
+    ...current,
+    context: { ...current.context, tasks, tasksTruncated: truncated },
+  });
+  while (!fits(withTasks())) {
     const oldestDone = tasks.findLastIndex((task) => task.status === "done");
     if (oldestDone === -1) break;
     tasks.splice(oldestDone, 1);
     truncated = true;
   }
-  return { ...current, context: { ...current.context, tasks, tasksTruncated: truncated } };
+  return withTasks();
 }
 
 export interface ComposeChatRequestInput {
@@ -252,23 +247,29 @@ export interface ComposeChatRequestInput {
   };
   readonly context: ChatContext;
   readonly model: string;
+  /** La requête tient-elle dans la commande du transport ? (mesure fournie par le lien) */
+  readonly fits: (request: ChatRequest) => boolean;
 }
 
 /**
  * La requête `ceo.message` : le message, l'historique qui le précède (fenêtre du serveur), le résumé des
- * plus anciens, le contexte et le modèle. `null` si le message n'est pas dans la fenêtre.
+ * plus anciens, le contexte et le modèle, réduite pour tenir dans la commande. `null` si le message n'est
+ * pas dans la fenêtre.
  */
 export function composeChatRequest(input: ComposeChatRequestInput): ChatRequest | null {
   const target = input.window.messages.find((message) => message.id === input.messageId);
   if (!target) return null;
-  return fitToCommandBudget({
-    requestId: input.requestId,
-    message: target.content,
-    history: toHistory(input.window.messages.filter((message) => message.seq < target.seq)),
-    summary: (input.window.summary ?? "").slice(0, MAX_CEO_CHAT_SUMMARY_LENGTH),
-    context: input.context,
-    model: input.model,
-  });
+  return fitToCommandBudget(
+    {
+      requestId: input.requestId,
+      message: target.content,
+      history: toHistory(input.window.messages.filter((message) => message.seq < target.seq)),
+      summary: (input.window.summary ?? "").slice(0, MAX_CEO_CHAT_SUMMARY_LENGTH),
+      context: input.context,
+      model: input.model,
+    },
+    input.fits,
+  );
 }
 
 /** Message affichable pour chaque raison d'échec ; on peut toujours renvoyer le message. */
@@ -284,7 +285,7 @@ export function describeChatFailure(reason: CeoChatFailureReason): {
       };
     case "ceo_busy":
       return {
-        message: "Le CEO est déjà en train de répondre. Réessayez dans un instant.",
+        message: "Le CEO est occupé pour le moment. Réessayez dans quelques secondes.",
         canRetry: true,
       };
     case "timeout":

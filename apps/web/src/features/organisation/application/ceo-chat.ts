@@ -352,6 +352,7 @@ export class CeoChat {
       window: window.value,
       context,
       model: agents.value.find((agent) => agent.kind === "ceo")?.model ?? "",
+      fits: (candidate) => this.deps.link.fits(candidate),
     });
     return request ? ok(request) : err("unavailable");
   }

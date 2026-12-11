@@ -32,6 +32,8 @@ export type CeoChatNotice =
 /** Port : le lien vers la discussion avec le CEO (le bridge, derrière une couche anti-corruption). */
 export interface CeoChatLink {
   subscribe(listener: (notice: CeoChatNotice) => void): () => void;
+  /** La requête tient-elle dans la commande du transport ? (sinon le domaine en retire les plus anciens éléments) */
+  fits(request: ChatRequest): boolean;
   /** Envoie la demande ; `false` si l'ordinateur n'est pas relié (rien n'est parti). */
   send(request: ChatRequest): boolean;
   /** Demande l'arrêt de la réponse ; `false` si l'ordinateur n'est pas relié. */
