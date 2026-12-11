@@ -7,7 +7,6 @@
  * exporté par aucun point d'entrée.
  */
 import {
-  MAX_TOOL_PROBES_PER_WINDOW,
   TOOL_PROBE_DEADLINE_MS,
   TOOL_PROBE_OUTCOMES,
   TOOL_PROBE_REQUEST_ID_PATTERN,
@@ -15,6 +14,7 @@ import {
   type ToolProbeOutcome,
 } from "../domain";
 import type {
+  MAX_TOOL_PROBES_PER_WINDOW,
   MIN_PROTOCOL_VERSION,
   OAUTH_CONNECTION_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
@@ -36,7 +36,14 @@ type Expect<T extends true> = T;
 
 type ToolsProbe = Extract<AppCommand, { type: "tools.probe" }>;
 type ToolsProbed = Extract<BridgeEvent, { type: "tools.probed" }>;
-type Probed<O extends ToolProbeOutcome> = Extract<ToolsProbed, { outcome: O }>;
+/** Membre de `tools.probed` qui porte l'issue `O` (certains membres regroupent plusieurs issues). */
+type Probed<O extends ToolProbeOutcome> = ToolsProbed extends infer M
+  ? M extends { outcome: infer X }
+    ? O extends X
+      ? M
+      : never
+    : never
+  : never;
 
 export type ToolProbeContractTypeTests = [
   // Protocole v20 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v19.
@@ -86,8 +93,8 @@ export type ToolProbeContractTypeTests = [
   Expect<Equal<keyof Probed<"rate_limited">, "type" | "requestId" | "outcome">>,
   // Bornes partagées.
   Expect<Equal<typeof MAX_TOOL_PROBES_PER_WINDOW, 10>>,
-  Expect<Equal<typeof TOOL_PROBE_WINDOW_MS, number>>,
-  Expect<Equal<typeof TOOL_PROBE_DEADLINE_MS, number>>,
+  Expect<Equal<typeof TOOL_PROBE_WINDOW_MS, 60_000>>,
+  Expect<Equal<typeof TOOL_PROBE_DEADLINE_MS, 15_000>>,
   // Une commande et un événement nouveaux.
   Expect<Equal<Extract<AppCommandType, "tools.probe">, "tools.probe">>,
   Expect<Equal<Extract<BridgeEventType, "tools.probed">, "tools.probed">>,
@@ -132,10 +139,10 @@ export const toolProbeContractValues = {
   listedEvent: BRIDGE_EVENT_TYPES.includes("tools.probed"),
 };
 
+// @ts-expect-error un serveur ouvert a toujours un transport connu
 export const openWithoutTransport: BridgeEvent = {
   type: "tools.probed",
   requestId: "probe-1",
-  // @ts-expect-error un serveur ouvert a toujours un transport connu
   outcome: "open",
 };
 
