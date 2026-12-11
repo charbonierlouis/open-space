@@ -479,11 +479,12 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
   });
 
   describe("renvoyer un message resté sans réponse", () => {
-    it("après un rechargement, le dernier message de l'utilisateur sans réponse peut être renvoyé", async () => {
+    it("quand un autre onglet a repris le message, « Renvoyer » reste possible après un rechargement", async () => {
       api.seed(
         conversationMessageFixture({ id: "a", seq: 1, author: "ceo", content: "Bonjour" }),
         conversationMessageFixture({ id: "b", seq: 2, content: "Où en est-on ?" }),
       );
+      lock.held.add("conv-1"); // un autre onglet répond déjà à ce message
       await chat.open();
       expect(state().exchange).toBeNull();
       await chat.retry();
