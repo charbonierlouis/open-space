@@ -33,7 +33,14 @@ export interface Agent {
   systemPrompt: string;
   /** Outils exécutés sans demande (noms d'outils du SDK). */
   allowedTools: string[];
-  /** Que faire des outils hors `allowedTools` (voir `ToolApprovalPolicy`). */
+  /**
+   * Outils intégrés que l'agent peut DEMANDER (#69), en plus de ses `allowedTools` : liste fermée,
+   * tout autre outil intégré lui est interdit (« Jamais »), refusé sans demande. Dérivée par le web
+   * de ses capacités (`CAPABILITY_TOOLS`). Absente = agent d'avant v18 : tout outil hors des outils
+   * auto-approuvés est soumis à l'utilisateur.
+   */
+  requestableTools?: string[];
+  /** Que faire des outils permis hors `allowedTools` (voir `ToolApprovalPolicy`). */
   toolApproval: ToolApprovalPolicy;
   model: string;
   officeId: Id | null;

@@ -7,20 +7,60 @@
  * Politique d'approbation des outils d'un agent (validation par le manager, #4). À ne pas
  * confondre avec le `permissionMode` du SDK Claude Agent, que le bridge fixe toujours à `default`.
  *  - `ask_always` : seuls les `allowedTools` de l'agent sont exécutés sans demande ; tout autre
- *    outil fait l'objet d'une `permission.request` à l'utilisateur.
+ *    outil PERMIS fait l'objet d'une `permission.request` à l'utilisateur.
  *  - `auto_read_only` : comme `ask_always`, mais les outils en lecture seule (`READ_ONLY_TOOLS`)
  *    sont aussi exécutés sans demande, même s'ils ne figurent pas dans `allowedTools`.
  * Dans les deux cas, le confinement des outils fichiers au dossier de travail reste un refus
- * définitif : un accès hors du dossier n'est jamais soumis à l'utilisateur.
+ * définitif : un accès hors du dossier n'est jamais soumis à l'utilisateur. La politique ne rend
+ * jamais un outil permis : avec `requestableTools` (#69), un outil intégré hors des outils permis
+ * est refusé sans demande (voir `AgentSessionConfig`).
  */
 export type ToolApprovalPolicy = "ask_always" | "auto_read_only";
 
 /**
- * Outils en lecture seule auto-approuvés par la politique `auto_read_only` (lecture locale,
- * confinée au dossier de travail). `WebFetch` / `WebSearch` n'en font volontairement pas partie :
- * une requête réseau peut faire fuiter des données.
+ * Capacité d'agent (#13, #69) : famille d'actions cochée sur le profil d'un agent (« Lire »,
+ * « Modifier des fichiers », « Chercher sur le web », « Lancer des commandes »). À ne pas confondre
+ * avec la capacité du bridge (`maxConcurrentAgents`, contexte Sessions). Une capacité cochée rend
+ * ses outils PERMIS (exécutés sans demande s'ils sont auto-approuvés, sinon demandés à
+ * l'utilisateur) ; une capacité non cochée les interdit (« Jamais » : refus du bridge sans demande).
  */
-export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", "LS"];
+export type AgentCapability = "read" | "edit" | "web" | "commands";
+
+/** Liste ordonnée des capacités d'agent (ordre d'affichage du profil). */
+export const AGENT_CAPABILITIES = [
+  "read",
+  "edit",
+  "web",
+  "commands",
+] as const satisfies readonly AgentCapability[];
+
+/**
+ * Règle « capacité → outils » (#69) : outils intégrés du SDK Claude Agent couverts par chaque
+ * capacité, noms actuels et anciens noms encore acceptés par le moteur (`LS`, `MultiEdit`,
+ * `BashOutput`, `KillShell`). Familles disjointes : décocher une capacité retire tous ses outils.
+ * Le web en dérive `allowedTools` / `requestableTools` d'un agent ; le bridge n'interprète jamais
+ * les capacités, il applique la liste reçue.
+ *
+ * Fermé par défaut : un outil intégré absent de toute capacité (`Agent`, `Skill`, `CronCreate`,
+ * `RemoteTrigger`, un outil apparu dans une version future du SDK…) n'est jamais permis par une
+ * capacité. Les outils MCP (`mcp__…` : connecteurs, plugins, navigateur, outils internes du bridge)
+ * n'appartiennent à aucune capacité : ils sont gouvernés par `task.assign.tools` (#117, #120).
+ *  - `commands` : `Monitor` lance une commande (ou ouvre une WebSocket) en tâche de fond,
+ *    `TaskStop` arrête une tâche de fond, `PowerShell` est le shell de Windows.
+ */
+export const CAPABILITY_TOOLS = {
+  read: ["Read", "Glob", "Grep", "LS"],
+  edit: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
+  web: ["WebFetch", "WebSearch"],
+  commands: ["Bash", "PowerShell", "Monitor", "TaskStop", "BashOutput", "KillShell"],
+} as const satisfies Readonly<Record<AgentCapability, readonly string[]>>;
+
+/**
+ * Outils en lecture seule auto-approuvés par la politique `auto_read_only` (lecture locale,
+ * confinée au dossier de travail) : les outils de la capacité `read`. `WebFetch` / `WebSearch` n'en
+ * font volontairement pas partie : une requête réseau peut faire fuiter des données.
+ */
+export const READ_ONLY_TOOLS: readonly string[] = CAPABILITY_TOOLS.read;
 
 /**
  * Forme d'un nom d'outil accepté dans `allowedTools` : un nom d'outil du SDK seulement (`Read`,
@@ -31,6 +71,25 @@ export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", "LS"]
  * `test` est sans état.
  */
 export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+
+/**
+ * Bornes de `requestableTools` (#69) : au plus `MAX_REQUESTABLE_TOOLS` noms (comme les
+ * `allowedTools` d'un agent côté web), chacun conforme à `TOOL_NAME_PATTERN`, d'au plus
+ * `MAX_AGENT_TOOL_NAME_LENGTH` caractères, sans doublon. Le web les respecte, le bridge les
+ * vérifie à la réception de `task.assign` (liste hors bornes : `error` avec `taskId`, aucune
+ * session).
+ */
+export const MAX_REQUESTABLE_TOOLS = 64;
+export const MAX_AGENT_TOOL_NAME_LENGTH = 128;
+
+/**
+ * Message renvoyé à l'agent quand il appelle un outil interdit (#69) : par le bridge (refus
+ * immédiat, sans `permission.request`), et par le site s'il reçoit malgré tout une demande pour un
+ * outil interdit (bridge ≤ v17 : refus automatique par `permission.response`). Même texte des deux
+ * côtés ; sans nom d'outil (constante, pas de gabarit).
+ */
+export const FORBIDDEN_TOOL_MESSAGE: string =
+  "Cet outil n'est pas permis à cet agent : la capacité correspondante ne lui a pas été accordée. Ne le redemande pas ; poursuis sans lui, ou termine en expliquant ce qui te manque.";
 
 /**
  * Délai laissé à l'utilisateur pour répondre à une `permission.request`. Au-delà, le bridge refuse

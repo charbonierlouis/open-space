@@ -96,8 +96,18 @@
  *    pur, négocié (`CEO_CHAT_PROTOCOL_VERSION`) : un site v17 ne propose « Messages » qu'à un bridge
  *    v17 (sinon CEO indisponible) ; un bridge v17 refuse ces commandes (`error`) d'une connexion
  *    négociée plus bas.
+ *  - v18 (#69) : outils permis d'un agent. `AgentSessionConfig.requestableTools` facultatif : liste
+ *    FERMÉE des outils intégrés que l'agent peut demander en plus de ses outils auto-approuvés ; tout
+ *    autre outil intégré est refusé par le bridge sans `permission.request` (`FORBIDDEN_TOOL_MESSAGE`
+ *    renvoyé à l'agent, refus visible dans les `agent.tool_use` / `agent.tool_result` existants).
+ *    Outils MCP inchangés (gouvernés par `task.assign.tools`). Absent = comportement d'avant v18.
+ *    Aucun message nouveau. Ajout pur, négocié (`REQUESTABLE_TOOLS_PROTOCOL_VERSION`) : un site v18
+ *    ne l'envoie qu'à un bridge v18 ; face à un bridge v12 à v17 il assigne quand même et refuse
+ *    lui-même toute `permission.request` d'un outil interdit. Un bridge v18 applique la liste dès
+ *    qu'elle est présente et valide, quelle que soit la version négociée (elle ne fait que
+ *    restreindre).
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -172,6 +182,16 @@ export const TOOL_DISCOVERY_PROTOCOL_VERSION = 16;
  * dessous, le site affiche le CEO indisponible (« mettez à jour l'assistant »).
  */
 export const CEO_CHAT_PROTOCOL_VERSION = 17;
+
+/**
+ * Version du protocole qui introduit les outils permis d'un agent (#69) :
+ * `AgentSessionConfig.requestableTools` n'est envoyé que si la version négociée l'atteint ; en
+ * dessous, le site refuse lui-même (`permission.response`, `FORBIDDEN_TOOL_MESSAGE`) toute demande
+ * d'un outil interdit et signale que l'assistant doit être mis à jour pour un refus à la source.
+ * Exception assumée au conditionnement : un bridge v18 applique la liste reçue même d'une connexion
+ * négociée plus bas (une restriction ignorée serait le choix le moins sûr).
+ */
+export const REQUESTABLE_TOOLS_PROTOCOL_VERSION = 18;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

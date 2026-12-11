@@ -104,6 +104,7 @@ export {
   REACT_COMPONENT_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
   CEO_CHAT_PROTOCOL_VERSION,
+  REQUESTABLE_TOOLS_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -181,21 +182,35 @@ export const MAX_PERMISSION_MESSAGE_LENGTH = 2_000;
  * de données de son côté) : il ne connaît un agent que par ce que l'app lui envoie.
  *  - `systemPrompt` : ajouté au prompt système de la session Claude.
  *  - `allowedTools` : outils exécutés sans demande (noms d'outils du SDK, ex. `"Read"`, `"Edit"`,
- *    `"Bash"`). Ce sont des noms d'outils seulement (`[A-Za-z0-9_]+`, pas de règles du type
+ *    `"Bash"`). Ce sont des noms d'outils seulement (`TOOL_NAME_PATTERN`, pas de règles du type
  *    `Bash(*)`). Le bridge n'utilise jamais un mode de contournement des permissions.
- *  - `toolApproval` : sort des autres outils (voir `ToolApprovalPolicy`). Ordre de décision du
+ *  - `requestableTools` (#69, v18, facultatif, valeurs NON fiables) : outils que l'agent peut
+ *    DEMANDER en plus de ses outils auto-approuvés. Liste FERMÉE : les outils PERMIS de la session
+ *    sont `allowedTools` ∪ `requestableTools` (∪ `READ_ONLY_TOOLS` avec `auto_read_only`) ; tout
+ *    autre outil intégré du SDK est interdit. Le web la dérive des capacités cochées
+ *    (`CAPABILITY_TOOLS`). Au plus `MAX_REQUESTABLE_TOOLS` noms conformes à `TOOL_NAME_PATTERN`,
+ *    d'au plus `MAX_AGENT_TOOL_NAME_LENGTH` caractères, sans doublon ; sinon `error` avec `taskId`,
+ *    aucune session. Absente = comportement d'avant v18 (tout outil non auto-approuvé est demandé).
+ *    `[]` = rien ne peut être demandé. Les outils MCP (`mcp__…`) ne sont pas concernés : ceux des
+ *    connecteurs et plugins chargés (`task.assign.tools`, seuls serveurs de la session) suivent
+ *    l'ordre ci-dessous, ceux du navigateur et les outils internes du bridge ont leurs règles.
+ *    Le bridge ne présente au modèle que les outils intégrés permis (option `tools` du SDK) et
+ *    refuse tout autre appel dans sa garde (défense en profondeur).
+ *  - `toolApproval` : sort des outils permis (voir `ToolApprovalPolicy`). Ordre de décision du
  *    bridge pour chaque appel d'outil (y compris ceux des sous-agents) :
  *      1. outil fichier (Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS) visant un
  *         chemin hors du dossier de travail de la tâche : refus définitif, jamais soumis ;
- *      2. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
- *      3. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
+ *      2. outil intégré interdit (`requestableTools` présent et outil hors des outils permis) :
+ *         refus définitif, jamais soumis, `FORBIDDEN_TOOL_MESSAGE` renvoyé à l'agent ;
+ *      3. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
+ *      4. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
  *         `allow: true`.
  *    Un outil Bash approuvé dispose des droits complets de l'utilisateur (sandbox : issue #33).
  *  - `model` : identifiant de modèle du SDK (`[A-Za-z0-9._:[\]-]`, commence par un alphanumérique) ; chaîne vide = modèle par défaut du compte.
  */
 export type AgentSessionConfig = Pick<
   Agent,
-  "id" | "name" | "systemPrompt" | "allowedTools" | "toolApproval" | "model"
+  "id" | "name" | "systemPrompt" | "allowedTools" | "requestableTools" | "toolApproval" | "model"
 >;
 
 /**

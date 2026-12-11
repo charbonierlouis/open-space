@@ -607,6 +607,20 @@ export function parseAppCommand(raw: string): ParseResult {
       const spec = isNonEmptyString(data.workingDirectory)
         ? parseSessionSpec(data.agent, data.workingDirectory)
         : null;
+      // TODO(#69) : outils permis d'un agent (protocole v18) pas encore appliqués par ce bridge.
+      // Ignorer la liste laisserait l'agent demander un outil interdit : refus explicite, aucune
+      // session, jusqu'au cas d'usage (garde PreToolUse, option `tools` du SDK).
+      if (
+        isNonEmptyString(data.taskId) &&
+        isRecord(data.agent) &&
+        data.agent.requestableTools !== undefined
+      ) {
+        return {
+          ok: false,
+          error: "task.assign : requestableTools pas encore appliqué par ce bridge",
+          taskId: data.taskId,
+        };
+      }
       // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
       if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
         return {
