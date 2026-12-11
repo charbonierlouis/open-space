@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  CAPABILITY_TOOLS,
   FORBIDDEN_TOOL_MESSAGE,
   MCP_TOOL_PREFIX,
   OPERATING_TOOLS,
@@ -25,6 +26,11 @@ const reviewer: ToolPermissions = {
 };
 
 describe("outils de fonctionnement", () => {
+  it("aucun n'appartient à une capacité (sinon il serait à la fois exempté et lié à une case)", () => {
+    const capabilityTools: readonly string[] = Object.values(CAPABILITY_TOOLS).flat();
+    expect(OPERATING_TOOLS.filter((tool) => capabilityTools.includes(tool))).toEqual([]);
+  });
+
   it("liste fermée : chargement des outils différés, liste de tâches, ressources MCP, skills", () => {
     expect(OPERATING_TOOLS).toEqual([
       "ToolSearch",
