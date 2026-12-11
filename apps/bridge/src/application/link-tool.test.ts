@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { credentialKey } from "../domain/tools/credential";
 import { MAX_PENDING_LINKS } from "./link-tool";
-import { createToolHarness, pluginRef, remoteRef, stdioRef } from "../testing/tool-harness";
+import { createToolHarness, pluginRef, remoteRef, settle, stdioRef } from "../testing/tool-harness";
 
 const ORIGIN = "https://app.example";
 const SECRET = "SUPER-SECRET-VALUE-123";
@@ -61,6 +61,7 @@ describe("LinkTool — demande de liaison", () => {
   it("l'accord avec une clé range l'identifiant sous l'empreinte exacte", async () => {
     const h = createToolHarness();
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     const fingerprint = expectedFingerprint(h, remoteRef());
     h.consent.answer({
       approved: true,
@@ -95,12 +96,13 @@ describe("LinkTool — demande de liaison", () => {
     expect(h.consent.asked).toHaveLength(1);
   });
 
-  it("file bornée : au-delà de la limite, unlinked avec un message, sans invite", () => {
+  it("file bornée : au-delà de la limite, unlinked avec un message, sans invite", async () => {
     const h = createToolHarness();
     for (let i = 0; i < MAX_PENDING_LINKS; i += 1) {
       h.core.linkTool.execute(remoteRef({ id: `s${i}`, url: `https://s${i}.example/mcp` }), ORIGIN);
     }
     h.core.linkTool.execute(remoteRef({ id: "trop", url: "https://trop.example/mcp" }), ORIGIN);
+    await settle();
     const last = h.publisher.ofKind("ToolStatusChanged").at(-1)!.report;
     expect(last).toMatchObject({ toolId: "trop", status: "unlinked" });
     expect(last.message).toMatch(/trop de demandes/i);
@@ -142,6 +144,7 @@ describe("LinkTool — demande de liaison", () => {
 
     const moved = remoteRef({ url: "https://autre.example/mcp" });
     h.core.linkTool.execute(moved, ORIGIN);
+    await settle();
     expect(h.consent.asked[0]!.warnings.join(" ")).toMatch(/remplace/i);
     h.consent.answer({ approved: true });
     await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:linked"));
@@ -167,6 +170,7 @@ describe("LinkTool — demande de liaison", () => {
     h.core.health.set(key, "expired");
 
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     expect(h.consent.asked).toHaveLength(1);
     h.consent.answer({
       approved: true,
@@ -186,7 +190,9 @@ describe("LinkTool — demande de liaison", () => {
     const b = remoteRef({ url: "https://autre.example/mcp" });
     const fingerprintA = expectedFingerprint(h, a);
     h.core.linkTool.execute(a, ORIGIN);
+    await settle();
     h.core.linkTool.execute(b, ORIGIN);
+    await settle();
     expect(h.consent.asked).toHaveLength(1);
     expect(h.consent.asked[0]!.warnings.join(" ")).not.toMatch(/remplace/i);
 
@@ -210,6 +216,7 @@ describe("LinkTool — demande de liaison", () => {
     h.registry.approve("slack", fingerprint);
     h.core.health.set(credentialKey("slack", fingerprint), "unlinked");
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     expect(h.consent.asked).toHaveLength(1);
     expect(statuses(h)).toEqual(["slack:awaiting_local_approval"]);
   });
@@ -253,6 +260,7 @@ describe("LinkTool — demande de liaison", () => {
     const h = createToolHarness();
     h.credentials.failOnSet = new Error(`écriture impossible ${SECRET}`);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({
       approved: true,
       credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },
@@ -274,6 +282,7 @@ describe("LinkTool — demande de liaison", () => {
   it("aucun secret dans les événements après une liaison réussie", async () => {
     const h = createToolHarness();
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({
       approved: true,
       credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },

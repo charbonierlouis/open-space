@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { credentialKey, type Credential } from "../domain/tools/credential";
-import { createToolHarness, remoteRef } from "../testing/tool-harness";
+import { createToolHarness, remoteRef, settle } from "../testing/tool-harness";
 
 // Geste explicite pour effacer une clé rangée au moment de la liaison (#148) : `clearCredential`.
 
@@ -22,6 +22,7 @@ describe("LinkTool — effacer la clé rangée", () => {
     h.credentials.set(key, STORED);
     h.credentials.set(credentialKey("slack", "autre-empreinte"), STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({ approved: true, clearCredential: true });
     await vi.waitFor(() => expect(status(h)).toBe("linked"));
     expect(h.credentials.get(key)).toBeUndefined();
@@ -33,6 +34,7 @@ describe("LinkTool — effacer la clé rangée", () => {
     const key = keyOf(h);
     h.credentials.set(key, STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({ approved: true });
     await vi.waitFor(() => expect(status(h)).toBe("linked"));
     expect(h.credentials.get(key)).toEqual(STORED);
@@ -43,6 +45,7 @@ describe("LinkTool — effacer la clé rangée", () => {
     const key = keyOf(h);
     h.credentials.set(key, STORED);
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.consent.answer({ approved: false });
     await vi.waitFor(() => expect(status(h)).toBe("unlinked"));
     expect(h.credentials.get(key)).toEqual(STORED);

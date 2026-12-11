@@ -147,3 +147,9 @@ export const pluginRef = (over: Partial<Extract<ToolRef, { kind: "plugin" }>> = 
   path: "acme/outils",
   ...over,
 });
+
+/**
+ * Laisse se dérouler les étapes asynchrones déjà amorcées (découverte OAuth des connecteurs
+ * distants, #191) avant de regarder la demande locale affichée.
+ */
+export const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));

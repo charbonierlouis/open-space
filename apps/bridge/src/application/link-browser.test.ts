@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_PENDING_LINKS } from "./link-tool";
-import { createToolHarness, remoteRef } from "../testing/tool-harness";
+import { createToolHarness, remoteRef, settle } from "../testing/tool-harness";
 
 const ORIGIN = "https://app.example";
 const BROWSER = { kind: "browser", id: "browser", name: "Navigateur" } as const;
@@ -106,6 +106,7 @@ describe("LinkTool — navigateur", () => {
   it("partage la file avec les autres liaisons : une demande à la fois dans le terminal", async () => {
     const h = createToolHarness();
     h.core.linkTool.execute(remoteRef(), ORIGIN);
+    await settle();
     h.core.linkTool.execute(BROWSER, ORIGIN);
     expect(h.consent.asked).toHaveLength(1);
     h.consent.answer({ approved: false });
