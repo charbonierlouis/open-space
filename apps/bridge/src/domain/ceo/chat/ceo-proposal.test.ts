@@ -38,7 +38,9 @@ describe("validateCeoProposal", () => {
   });
 
   it("accepte l'absence de description", () => {
-    const { description: _description, ...without } = valid;
+    const without = Object.fromEntries(
+      Object.entries(valid).filter(([key]) => key !== "description"),
+    );
     expect(validateCeoProposal(without, context)).toEqual({ ok: true, proposal: without });
   });
 

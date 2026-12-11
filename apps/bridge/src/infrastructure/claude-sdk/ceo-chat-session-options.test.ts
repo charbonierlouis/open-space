@@ -179,14 +179,25 @@ describe("buildCeoChatPrompt : message, historique, résumé et contexte sont de
 });
 
 describe("outils internes du CEO", () => {
-  const find = (name: string, h = hooks()) =>
-    createCeoChatTools(chatContext(), h).find((t) => t.name === name)!;
+  /** Les arguments d'un appel de modèle ne sont pas typés : ils restent non fiables. */
+  type Handler = (args: Record<string, unknown>, extra: unknown) => ReturnType<ToolHandler>;
+  type ToolHandler = (
+    args: never,
+    extra: unknown,
+  ) => Promise<{
+    content: Array<{ type: string; text?: string }>;
+    isError?: boolean;
+  }>;
+  const find = (name: string, h = hooks()) => {
+    const found = createCeoChatTools(chatContext(), h).find((t) => t.name === name)!;
+    return { handler: found.handler as unknown as Handler };
+  };
   const call = async (name: string, args: Record<string, unknown> = {}, h = hooks()) => {
     const out = await find(name, h).handler(args, {});
     const first = out.content[0];
     return {
       isError: out.isError === true,
-      text: first && first.type === "text" ? first.text : "",
+      text: first && first.type === "text" ? (first.text ?? "") : "",
     };
   };
 
