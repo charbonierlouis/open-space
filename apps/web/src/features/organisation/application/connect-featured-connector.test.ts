@@ -2,11 +2,35 @@ import { describe, expect, it } from "vitest";
 import { toolFixture } from "../../../testing/organisation-fixtures";
 import { FEATURED_CONNECTORS } from "../domain/catalogue/featured-connectors";
 import type { ToolRef } from "../domain/tool";
-import { FakeToolsApi } from "../infrastructure/fake-tools-api";
+import { err, ok, type Result } from "../domain/result";
+import { addTool, type ToolDraft } from "../domain/tool";
+import type { CompanyApiFailure } from "./company-api";
+import type { ToolsApi } from "./tools-api";
 import { ConnectFeaturedConnector } from "./connect-featured-connector";
 import type { ToolLinkBridge } from "./tool-link-bridge";
 
 const slack = FEATURED_CONNECTORS[0]!;
+
+/** Double en mémoire du port : applique la vraie règle du domaine, ou refuse avec `failure`. */
+class FakeToolsApi implements Pick<ToolsApi, "add" | "list"> {
+  private tools: ToolRef[];
+  constructor(
+    tools: readonly ToolRef[] = [],
+    private readonly failure: CompanyApiFailure | null = null,
+  ) {
+    this.tools = [...tools];
+  }
+  async list(): Promise<Result<ToolRef[], CompanyApiFailure>> {
+    return ok([...this.tools]);
+  }
+  async add(draft: ToolDraft): Promise<Result<ToolRef, CompanyApiFailure>> {
+    if (this.failure) return err(this.failure);
+    const added = addTool(this.tools, draft);
+    if (!added.ok) return err({ kind: "unavailable" });
+    this.tools.push(added.value);
+    return ok(added.value);
+  }
+}
 
 /** Double du lien bridge : retient les demandes de liaison. */
 function fakeLink(accepts = true) {

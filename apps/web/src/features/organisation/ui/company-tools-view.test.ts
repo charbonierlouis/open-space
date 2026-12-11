@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ToolLinkStatus } from "@open-space/shared/domain";
 import { toolFixture } from "../../../testing/organisation-fixtures";
 import { FEATURED_CONNECTORS } from "../domain/catalogue/featured-connectors";
 import {
@@ -126,7 +127,7 @@ describe("companyToolsView : outils de l'entreprise, par famille", () => {
 });
 
 const slackTool = toolFixture({ id: "slack", name: "Slack", url: "https://mcp.slack.com/mcp" });
-const linked = (status: string, message?: string) => ({
+const linked = (status: ToolLinkStatus, message?: string) => ({
   bridgeLinked: true,
   reports: { slack: { toolId: "slack", status, ...(message ? { message } : {}) } },
 });
@@ -155,7 +156,7 @@ describe("companyToolsView : état d'une ligne proposée", () => {
   });
 
   it("en attente de la confirmation locale ou du navigateur : « Connexion en cours… » inactif", () => {
-    for (const status of ["awaiting_local_approval", "connecting"]) {
+    for (const status of ["awaiting_local_approval", "connecting"] as const) {
       const row = slackRow({ tools: [slackTool], links: linked(status) });
       expect(row.state, status).toBe("connecting");
       expect(row.action).toMatchObject({ label: "Connexion en cours…", disabled: true });
@@ -173,7 +174,7 @@ describe("companyToolsView : état d'une ligne proposée", () => {
   });
 
   it("échec : la phrase du bridge et « Réessayer »", () => {
-    for (const status of ["expired", "invalid", "unreachable", "changed", "unsupported"]) {
+    for (const status of ["expired", "invalid", "unreachable", "changed", "unsupported"] as const) {
       const row = slackRow({ tools: [slackTool], links: linked(status, "Connexion refusée.") });
       expect(row.state, status).toBe("failed");
       expect(row.statusText).toBe("Échec : Connexion refusée.");
@@ -192,12 +193,13 @@ describe("companyToolsView : état d'une ligne proposée", () => {
     expect(row.action?.label).toBe("Connecter");
   });
 
-  it("ajouté, état pas encore connu : « Vérification… », sans bouton", () => {
+  it("ajouté, état pas encore connu : « Vérification… », bouton inactif (le focus ne se perd pas)", () => {
     const row = slackRow({
       tools: [slackTool],
       links: { bridgeLinked: true, reports: {} },
     });
-    expect(row).toMatchObject({ state: "checking", statusText: "Vérification…", action: null });
+    expect(row).toMatchObject({ state: "checking", statusText: "Vérification…" });
+    expect(row.action).toMatchObject({ label: "Vérification…", disabled: true });
   });
 
   it("création (aucune liaison fournie) : disponible, puis « à connecter après la création »", () => {
@@ -229,9 +231,9 @@ describe("companyToolsView : état d'une ligne proposée", () => {
   });
 
   it("une ligne déjà connectée n'est pas touchée par la version", () => {
-    expect(
-      slackRow({ tools: [slackTool], links: linked("linked"), bridgeVersion: 12 }).state,
-    ).toBe("connected");
+    expect(slackRow({ tools: [slackTool], links: linked("linked"), bridgeVersion: 12 }).state).toBe(
+      "connected",
+    );
   });
 });
 
