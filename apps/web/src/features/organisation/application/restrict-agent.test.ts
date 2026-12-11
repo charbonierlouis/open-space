@@ -1,3 +1,4 @@
+import { toolPolicyFor } from "../domain/tool-policy";
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
@@ -19,7 +20,7 @@ describe("RestrictAgent", () => {
     const stored = world.uow.snapshot().agents.find((agent) => agent.id === "agent-1");
     expect(stored).toMatchObject({
       requestableTools: [],
-      allowedTools: ["Read", "Glob", "Grep", "LS"],
+      allowedTools: toolPolicyFor(["read"]).allowedTools,
       toolApproval: "auto_read_only",
     });
   });

@@ -3,6 +3,7 @@ import { agentFixture } from "../../../testing/organisation-fixtures";
 import { CAPABILITY_LABELS } from "./capability-labels";
 import {
   DEFAULT_RESTRICTION,
+  continueBlockedReason,
   describeRestrictFailure,
   restrictActionLabel,
   restrictedMessage,
@@ -43,23 +44,33 @@ describe("restrict-agent-view : restreindre un agent d'avant #69 (#185)", () => 
     expect(restrictionRows(ada, []).every((row) => row.status === "Jamais")).toBe(true);
   });
 
-  it("la confirmation dit : définitif, prochaine tâche, tâche en cours non concernée", () => {
+  it("la confirmation dit : définitif, et applicable tout de suite (refus d'office)", () => {
     const confirmation = restrictionConfirmation("Ada");
     expect(confirmation.title).toContain("Ada");
     const text = confirmation.consequences.join(" ");
     expect(text).toMatch(/définitiv/);
-    expect(text).toMatch(/prochaine tâche/);
-    expect(text).toMatch(/déjà en cours/);
+    expect(text).toContain(
+      "S'applique tout de suite : ses prochaines demandes d'autorisation sont refusées d'office si elles sortent de ce choix.",
+    );
+    expect(text).not.toMatch(/prochaine tâche|déjà en cours/);
   });
 
-  it("le message de succès nomme l'agent", () => {
-    expect(restrictedMessage("Ada")).toContain("Ada");
+  it("le message de succès nomme l'agent, sans accord au masculin ni promesse tardive", () => {
+    expect(restrictedMessage("Ada")).toBe("Les permissions de Ada sont maintenant restreintes.");
+  });
+
+  it("« Continuer » est bloqué sans capacité, avec la raison en texte", () => {
+    expect(continueBlockedReason([])).toMatch(/au moins une capacité/);
+    expect(continueBlockedReason(["read"])).toBeNull();
   });
 
   it("décrit en texte chaque refus : déjà restreint, CEO, introuvable, invalide, panne, pas prêt", () => {
     const rejected = (code: string, message = "Message serveur.") =>
       describeRestrictFailure({ kind: "rejected", code, message }, "Ada");
-    expect(rejected("agent_already_restricted")).toMatch(/déjà restreint/);
+    const stale = rejected("agent_already_restricted");
+    expect(stale).toMatch(/déjà été restreintes/);
+    expect(stale).toMatch(/autre onglet/);
+    expect(stale).toMatch(/voici ce que Ada peut faire/);
     expect(rejected("ceo_locked")).toMatch(/CEO/);
     expect(rejected("not_found")).toMatch(/n'est plus dans l'équipe/);
     expect(rejected("invalid", "Capacités inconnues.")).toBe("Capacités inconnues.");

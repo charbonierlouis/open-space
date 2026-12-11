@@ -1,3 +1,4 @@
+import { toolPolicyFor } from "../../domain/tool-policy";
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
 import type { IdGenerator } from "../../application/ports";
@@ -59,7 +60,7 @@ describe("POST /api/agents/:agentId/restriction", () => {
     expect(response.status).toBe(200);
     expect((await json(response)).agent).toMatchObject({
       requestableTools: [],
-      allowedTools: ["Read", "Glob", "Grep", "LS"],
+      allowedTools: toolPolicyFor(["read"]).allowedTools,
       toolApproval: "auto_read_only",
     });
   });
@@ -77,11 +78,11 @@ describe("POST /api/agents/:agentId/restriction", () => {
     expect((await restrict({ capabilities: ["read"] })).status).toBe(409);
   });
 
-  it("accepte une liste vide : rien ne peut être demandé", async () => {
+  it("422 pour une liste vide : au moins une capacité, comme à l'embauche", async () => {
     const { restrict } = await setup();
     const response = await restrict({ capabilities: [] });
-    expect(response.status).toBe(200);
-    expect((await json(response)).agent).toMatchObject({ requestableTools: [], allowedTools: [] });
+    expect(response.status).toBe(422);
+    expect((await json(response)).error).toMatchObject({ field: "capabilities" });
   });
 
   it("422 pour une capacité inconnue ou en double, 400 si le corps est mal formé", async () => {

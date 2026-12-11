@@ -30,6 +30,8 @@ const require = createRequire(import.meta.url);
 
 interface Scenario {
   /** Refus renvoyé par `restrict` ; `null` : la restriction réussit (vraie règle du domaine). */
+  /** La restriction est appliquée (liste relue) AVANT que le refus ne revienne : l'agent n'est plus non restreint. */
+  applyThenFail?: boolean;
   failure: { kind: "rejected"; code: string; message: string } | { kind: "unavailable" } | null;
 }
 
@@ -50,9 +52,10 @@ function App() {
   const [agent, setAgent] = useState(legacy);
   const restrict = async (capabilities) => {
     window.__CALLS__.push(capabilities);
-    if (scenario.failure) return { ok: false, error: scenario.failure };
+    if (scenario.failure && !scenario.applyThenFail) return { ok: false, error: scenario.failure };
     const result = restrictAgent(agent, capabilities, 2);
     setAgent(result.value);
+    if (scenario.failure) return { ok: false, error: scenario.failure };
     return { ok: true, value: result.value };
   };
   return (
@@ -137,8 +140,13 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
     await new Promise<void>((resolve) => (http ? http.close(() => resolve()) : resolve()));
   });
 
-  const open = async (width: number, height: number, failure: Scenario["failure"] = null) => {
-    scenario = { failure };
+  const open = async (
+    width: number,
+    height: number,
+    failure: Scenario["failure"] = null,
+    applyThenFail = false,
+  ) => {
+    scenario = { failure, applyThenFail };
     const page = await browser.newPage({ viewport: { width, height } });
     await page.goto(origin);
     return page;
@@ -268,8 +276,8 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
           await page.getByRole("button", { name: "Continuer" }).click();
           expect(await focused(page, "Restreindre Ada ?")).toBe(true);
           await page.getByText(/définitive/).waitFor();
-          await page.getByText(/prochaine tâche/).waitFor();
-          await page.getByText(/déjà en cours/).waitFor();
+          await page.getByText(/S'applique tout de suite/).waitFor();
+          expect(await page.getByText(/prochaine tâche|déjà en cours/).count()).toBe(0);
           await shot(page, "confirmation", width);
           const audit = await violations(page);
           expect(audit.violations).toEqual([]);
@@ -286,7 +294,7 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
           await page.getByRole("button", { name: "Restreindre Ada" }).click();
           await page
             .getByRole("status")
-            .filter({ hasText: "Ada est maintenant restreint" })
+            .filter({ hasText: "Les permissions de Ada sont maintenant restreintes." })
             .waitFor();
           expect(
             await page.evaluate(() => (window as unknown as { __CALLS__: unknown[] }).__CALLS__),
@@ -320,6 +328,54 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
           await shot(page, "refus", width);
           const audit = await violations(page);
           expect(audit.violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("refus périmé (déjà restreint ailleurs) : le message et le focus survivent au démontage du panneau", async () => {
+        const page = await open(
+          width,
+          height,
+          {
+            kind: "rejected",
+            code: "agent_already_restricted",
+            message: "Cet agent est déjà restreint.",
+          },
+          true,
+        );
+        try {
+          await page.getByRole("button", { name: "Restreindre Ada" }).click();
+          await page.getByRole("button", { name: "Continuer" }).click();
+          await page.getByRole("button", { name: "Restreindre Ada" }).click();
+          const alert = page.getByRole("alert").filter({ hasText: "déjà été restreintes" });
+          await alert.waitFor();
+          await alert.getByText(/autre onglet/).waitFor();
+          await alert.getByText(/voici ce que Ada peut faire/).waitFor();
+          await page.getByText("Jamais", { exact: true }).first().waitFor();
+          expect(await page.getByRole("button", { name: /Restreindre/ }).count()).toBe(0);
+          expect(await focused(page, "Ce que Ada peut faire")).toBe(true);
+          const audit = await violations(page);
+          expect(audit.violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("aucune capacité cochée : « Continuer » indisponible, avec la raison en texte", async () => {
+        const page = await open(width, height);
+        try {
+          await page.getByRole("button", { name: "Restreindre Ada" }).click();
+          await page.getByRole("checkbox", { name: /Lire vos fichiers/ }).uncheck();
+          const next = page.getByRole("button", { name: "Continuer" });
+          expect(await next.getAttribute("aria-disabled")).toBe("true");
+          await page.getByText(/au moins une capacité/).waitFor();
+          await next.click();
+          expect(await page.getByRole("button", { name: "Retour" }).count()).toBe(0);
+          const audit = await violations(page);
+          expect(audit.violations).toEqual([]);
+          await page.getByRole("checkbox", { name: /Lire vos fichiers/ }).check();
+          expect(await next.getAttribute("aria-disabled")).not.toBe("true");
         } finally {
           await page.close();
         }

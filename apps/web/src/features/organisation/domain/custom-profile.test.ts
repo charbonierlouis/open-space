@@ -42,9 +42,9 @@ describe("createCustomProfile : validation", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "invalid", field } });
   });
 
-  it("dédoublonne les capacités", () => {
+  it("refuse une capacité en double, comme la restriction d'un agent", () => {
     const result = createCustomProfile(creation, { ...draft, capabilities: ["read", "read"] });
-    expect(result).toMatchObject({ ok: true, value: { capabilities: ["read"] } });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "capabilities" } });
   });
 });
 

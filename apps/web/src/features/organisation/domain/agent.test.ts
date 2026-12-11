@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toolPolicyFor } from "./tool-policy";
 import { agentFixture } from "../../../testing/organisation-fixtures";
 import {
   agentChangesFrom,
@@ -442,7 +443,7 @@ describe("restrictAgent (agent d'avant #69)", () => {
       ok: true,
       value: {
         requestableTools: [],
-        allowedTools: ["Read", "Glob", "Grep", "LS"],
+        allowedTools: toolPolicyFor(["read"]).allowedTools,
         toolApproval: "auto_read_only",
         updatedAt: 50,
       },
@@ -453,16 +454,21 @@ describe("restrictAgent (agent d'avant #69)", () => {
     const result = restrictAgent(legacy(), ["read", "edit", "commands"], 50);
     expect(result).toMatchObject({
       ok: true,
-      value: { toolApproval: "ask_always", allowedTools: ["Read", "Glob", "Grep", "LS"] },
+      value: { toolApproval: "ask_always", allowedTools: toolPolicyFor(["read"]).allowedTools },
     });
     expect(result.ok && result.value.requestableTools?.length).toBeGreaterThan(0);
   });
 
-  it("une liste vide est permise : rien ne peut être demandé ni exécuté", () => {
+  it("refuse une liste vide, comme à l'embauche : au moins une capacité (invalid)", () => {
     expect(restrictAgent(legacy(), [], 50)).toMatchObject({
-      ok: true,
-      value: { requestableTools: [], allowedTools: [], toolApproval: "ask_always" },
+      ok: false,
+      error: { code: "invalid", field: "capabilities" },
     });
+  });
+
+  it("le refus de capacités cite les identifiants de l'API", () => {
+    const result = restrictAgent(legacy(), ["teleport"], 50);
+    expect(!result.ok && result.error.message).toMatch(/read, edit, web, commands/);
   });
 
   it("refuse un agent déjà restreint (409 agent_already_restricted)", () => {

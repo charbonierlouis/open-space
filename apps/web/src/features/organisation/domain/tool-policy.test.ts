@@ -1,6 +1,11 @@
 import { CAPABILITY_TOOLS, READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { forbiddenCapabilities, isToolForbiddenForAgent, toolPolicyFor } from "./tool-policy";
+import {
+  checkCapabilities,
+  forbiddenCapabilities,
+  isToolForbiddenForAgent,
+  toolPolicyFor,
+} from "./tool-policy";
 
 describe("toolPolicyFor : outils dérivés des capacités cochées (#69)", () => {
   it("lecture seule : outils de lecture auto-approuvés, rien à demander", () => {
@@ -87,5 +92,32 @@ describe("isToolForbiddenForAgent : outil interdit à un agent, règle du shared
   it("agent inconnu ou sans liste (créé avant #69) : rien n'est interdit", () => {
     expect(isToolForbiddenForAgent(roster, "a3", "Bash")).toBe(false);
     expect(isToolForbiddenForAgent(roster, "inconnu", "Bash")).toBe(false);
+  });
+});
+
+describe("checkCapabilities : validation unique, embauche et restriction (#185)", () => {
+  it("accepte des capacités connues, rendues dans l'ordre d'affichage", () => {
+    expect(checkCapabilities(["commands", "read"])).toEqual({
+      ok: true,
+      value: ["read", "commands"],
+    });
+  });
+
+  it("refuse une liste vide : au moins une capacité", () => {
+    expect(checkCapabilities([])).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "capabilities" },
+    });
+  });
+
+  it("refuse une capacité inconnue et un doublon, en citant les identifiants de l'API", () => {
+    for (const bad of [
+      ["read", "teleport"],
+      ["web", "web"],
+    ]) {
+      const result = checkCapabilities(bad);
+      expect(result).toMatchObject({ ok: false, error: { field: "capabilities" } });
+      expect(!result.ok && result.error.message).toMatch(/read, edit, web, commands/);
+    }
   });
 });
