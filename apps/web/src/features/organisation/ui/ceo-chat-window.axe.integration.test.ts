@@ -62,6 +62,7 @@ const BASE = {
   exchange: null as unknown,
   sendError: null,
   proposals: {} as Record<string, unknown>,
+  lapsedProposals: [] as string[],
 };
 
 const FULL = {
@@ -85,8 +86,12 @@ const FULL = {
       decision: { status: "declined", at: NOW },
     }),
     message(8, "ceo", "<img src=x onerror=alert(1)> **gras** & <b>balise</b>"),
+    // Réponse réduite à sa carte (texte vide) et réponse dont la proposition n'est plus valable.
+    message(9, "ceo", "", { task: task("Page tarifs"), decision: { status: "pending" } }),
+    message(10, "ceo", "Je proposais Camille, mais elle a quitté l'équipe."),
   ],
   proposals: { "m-5": { busy: false, error: null } },
+  lapsedProposals: ["m-10"],
 };
 
 type Scenario = { state: typeof BASE; minimized: boolean };
