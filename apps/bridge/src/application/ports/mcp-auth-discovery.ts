@@ -28,4 +28,16 @@ export interface McpAuthDiscovery {
     connector: { url: string; transport: "http" | "sse" },
     signal: AbortSignal,
   ): Promise<AuthDiscovery>;
+
+  /**
+   * Instruit un défi `401` déjà reçu (#192), sans renvoyer de requête au connecteur : lit les
+   * métadonnées de ressource protégée (RFC 9728, adresse du défi `challenge` puis emplacement bien
+   * connu), puis celles du serveur d'autorisation (RFC 8414). `challenge` : en-tête
+   * `WWW-Authenticate`, s'il y en avait un.
+   */
+  discoverFromChallenge(
+    connectorUrl: string,
+    challenge: string | undefined,
+    signal: AbortSignal,
+  ): Promise<AuthDiscovery>;
 }

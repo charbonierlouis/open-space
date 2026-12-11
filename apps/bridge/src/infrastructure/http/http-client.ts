@@ -1,16 +1,24 @@
 export interface HttpRequest {
   url: string;
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "DELETE";
   headers?: Record<string, string>;
   body?: string;
   /**
-   * Suivre les redirections (GET seulement) : jamais vers un autre hôte ni de https vers http.
+   * Suivre les redirections : jamais vers un autre hôte ni de https vers http. Un GET suit les 301,
+   * 302, 303, 307 et 308 ; un POST ou un DELETE seulement les 307 et 308 (méthode et corps conservés).
    * Faux : la réponse 3xx est rendue telle quelle, jamais suivie (un code ou un secret ne suit pas
    * une redirection).
    */
   followRedirects: boolean;
   /** Rend la main dès les en-têtes, sans lire le corps (flux sans fin d'un point d'accès SSE). */
   discardBody?: boolean;
+  /** Taille maximale du corps pour cette requête (par défaut : celle du client). */
+  maxBytes?: number;
+  /**
+   * Arrêt de lecture : appelée avec le texte déjà lu ; vrai, la lecture s'arrête et le flux est coupé
+   * (la réponse rend le texte lu jusque-là).
+   */
+  stopWhen?: (text: string) => boolean;
 }
 
 export interface HttpResponse {

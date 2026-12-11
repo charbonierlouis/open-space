@@ -21,12 +21,15 @@ export interface BoundedHttpClientOptions {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_BYTES = 1_000_000;
 const MAX_REDIRECTS = 3;
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const GET_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+/** Seules redirections qui conservent la méthode et le corps : les seules suivies hors GET. */
+const METHOD_PRESERVING_REDIRECTS = new Set([307, 308]);
 
 /**
- * Client HTTP des échanges OAuth : délai et taille de réponse bornés, aucun cookie ni en-tête
- * implicite, redirections désactivées par défaut. Pour un GET qui les suit : au plus
- * `MAX_REDIRECTS`, jamais vers un autre hôte, jamais de https vers http.
+ * Client HTTP borné (échanges OAuth, sonde d'adresse MCP) : délai et taille de réponse bornés, aucun
+ * cookie ni en-tête implicite, redirections désactivées par défaut. Quand elles sont suivies : au plus
+ * `MAX_REDIRECTS`, jamais vers un autre hôte, jamais de https vers http ; hors GET, seulement 307 et
+ * 308 (méthode et corps conservés).
  */
 export class BoundedHttpClient implements HttpClient {
   private readonly fetchFn: typeof fetch;
@@ -44,9 +47,10 @@ export class BoundedHttpClient implements HttpClient {
     const origin = target;
     for (let hops = 0; ; hops += 1) {
       const response = await this.once(target, request, signal);
-      const redirected = REDIRECT_STATUSES.has(response.status);
-      if (!redirected || !request.followRedirects || request.method !== "GET") {
-        return this.read(response, request.discardBody === true, signal);
+      const followed =
+        request.method === "GET" ? GET_REDIRECT_STATUSES : METHOD_PRESERVING_REDIRECTS;
+      if (!followed.has(response.status) || !request.followRedirects) {
+        return this.read(response, request, signal);
       }
       await response.body?.cancel().catch(() => undefined);
       const location = response.headers.get("location");
@@ -98,16 +102,17 @@ export class BoundedHttpClient implements HttpClient {
 
   private async read(
     response: Response,
-    discardBody: boolean,
+    request: HttpRequest,
     signal: AbortSignal | undefined,
   ): Promise<HttpResponse> {
+    const maxBytes = request.maxBytes ?? this.maxBytes;
     const header = (name: string): string | undefined => response.headers.get(name) ?? undefined;
-    if (discardBody) {
+    if (request.discardBody === true) {
       await response.body?.cancel().catch(() => undefined);
       return { status: response.status, header, text: "" };
     }
     const declared = Number(response.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared > this.maxBytes) {
+    if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel().catch(() => undefined);
       throw new HttpClientError("too_large");
     }
@@ -129,8 +134,13 @@ export class BoundedHttpClient implements HttpClient {
         const next = await Promise.race([reader.read(), interrupted]);
         if (next.done) break;
         size += next.value.byteLength;
-        if (size > this.maxBytes) throw new HttpClientError("too_large");
+        if (size > maxBytes) throw new HttpClientError("too_large");
         chunks.push(next.value);
+        if (request.stopWhen?.(Buffer.concat(chunks).toString("utf8"))) {
+          // Assez lu : le flux (peut-être sans fin) est coupé.
+          await reader?.cancel().catch(() => undefined);
+          break;
+        }
       }
     } catch (err) {
       await reader?.cancel().catch(() => undefined);

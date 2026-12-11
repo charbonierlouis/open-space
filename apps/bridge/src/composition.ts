@@ -60,6 +60,9 @@ import {
 } from "./infrastructure/claude-sdk/claude-agent-session-launcher";
 import type { BridgeConfig } from "./infrastructure/config/load-config";
 import { BoundedHttpClient } from "./infrastructure/http/bounded-http-client";
+import { HttpMcpServerProbe } from "./infrastructure/http/http-mcp-server-probe";
+import { ProbeMcpServer } from "./application/probe-mcp-server";
+import type { McpServerProbe } from "./application/ports/mcp-server-probe";
 import { CryptoOAuthSecrets } from "./infrastructure/oauth/crypto-oauth-secrets";
 import { ExecFileSystemBrowserOpener } from "./infrastructure/oauth/exec-file-system-browser-opener";
 import { HttpMcpAuthDiscovery } from "./infrastructure/oauth/http-mcp-auth-discovery";
@@ -143,6 +146,11 @@ export interface ComposeBridgeOptions {
    * shell). Les tests y substituent des doubles : jamais le vrai navigateur de la machine.
    */
   oauth?: Partial<OAuthPorts>;
+  /**
+   * Essais réseau de la sonde d'adresse MCP (#192). Par défaut : requêtes HTTP bornées (5 s par
+   * requête), sans cookie ni identité. Les tests y substituent un double : jamais une vraie requête.
+   */
+  probe?: McpServerProbe;
   /**
    * Lecteur des configurations de Claude (#148), EN LECTURE SEULE. Par défaut : les fichiers de
    * Claude Code et de Claude Desktop du dossier personnel. Les tests y substituent un double : jamais
@@ -280,6 +288,14 @@ export async function composeBridge(
     tokens: options.oauth?.tokens ?? new HttpTokenExchanger(http),
     secrets: options.oauth?.secrets ?? new CryptoOAuthSecrets(),
   };
+  // Sonde d'adresse (#192) : client dédié (5 s par requête), découverte OAuth partagée avec #191.
+  const probeMcpServer = new ProbeMcpServer({
+    probe: options.probe ?? new HttpMcpServerProbe(new BoundedHttpClient({ timeoutMs: 5_000 })),
+    discovery: oauthAdapters.discovery,
+    clock,
+    scheduler,
+    logger,
+  });
   const browsersDir = path.join(config.dataDir, BROWSERS_DIRNAME);
   const browserAdapters: BrowserAdapters = {
     locator: options.browser?.locator ?? new FsBrowserLocator({ browsersDir }),
@@ -405,6 +421,7 @@ export async function composeBridge(
       listProjects,
       discoverTools: discovery.discover,
       storeToolSecrets: discovery.storeSecrets,
+      probeTool: probeMcpServer,
       readDeliverable,
       revealDeliverable,
       decideCeo,
@@ -432,6 +449,8 @@ export async function composeBridge(
       revealDeliverable.release(connectionId);
       // Les correspondances entryId → source de la découverte (#148) sont oubliées.
       discovery.release(connectionId);
+      // Sonde d'adresse en cours (#192) : interrompue, budget oublié.
+      probeMcpServer.release(connectionId);
       // Réponse du CEO en cours : la session s'arrête sans rien émettre (#126).
       chatWithCeo.release(connectionId);
     },

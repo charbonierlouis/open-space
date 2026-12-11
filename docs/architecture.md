@@ -187,6 +187,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Empreinte d'outil                               | `ToolFingerprint`                                                                                                                                                                                                                                                | Liaison des outils                                 | Hash (SHA-256) de la forme canonique d'une référence validée par le bridge : sorte, transport, programme résolu en chemin absolu et arguments, URL, ou chemin réel du plugin. Clé de l'autorisation locale et du coffre : une référence modifiée n'hérite de rien (`changed`)                                                                                                                                                                                                                                                         |
 | Autorisation locale                             | `LocalConsent`, `ToolApprovalRegistry`                                                                                                                                                                                                                           | Liaison des outils                                 | Accord donné SUR L'ORDINATEUR (terminal du bridge), jamais depuis la page web, pour une empreinte exacte ; liste d'autorisation dans `~/.open-space/`                                                                                                                                                                                                                                                                                                                                                                                 |
 | Liaison / état de liaison                       | `tool.link`, `ToolLinkStatus`, `ToolLinkReport`                                                                                                                                                                                                                  | Liaison des outils                                 | Ce qu'un outil est sur cet ordinateur (`linked`, `unlinked`, `changed`, `awaiting_local_approval`, `expired`, `unreachable`, `invalid`, `unsupported`). Le navigateur ne peut que demander une liaison                                                                                                                                                                                                                                                                                                                                |
+| Sonde d'adresse                                 | `tools.probe`, `tools.probed`, `ToolProbeOutcome`, `ProbeMcpServer`                                                                                                                                                                                              | Liaison des outils                                 | Vérification, avant tout ajout, de ce qu'est une adresse collée : serveur MCP ouvert (`open`), connexion par le service (`oauth`), clé (`key_required`), pas MCP, injoignable ou refusée. Aucun contenu brut ne sort ; au plus 10 sondes par minute et par connexion (#192)                                                                                                                                                                                                                                                           |
 | Identifiant local / coffre                      | `Credential`, `CredentialStore`                                                                                                                                                                                                                                  | Liaison des outils                                 | Clé d'accès (en-tête d'un connecteur distant) ou variables d'environnement secrètes (commande locale), saisies dans le terminal du bridge, rangées par empreinte ; jamais dans le protocole, les journaux ni les messages d'erreur                                                                                                                                                                                                                                                                                                    |
 | Source de découverte / état de source           | `ToolDiscoverySource`, `DiscoverySourceState`, `DiscoverySourceReport`                                                                                                                                                                                           | Liaison des outils (découverte)                    | Configuration de Claude lue en lecture seule par le bridge (`claude_code_user`, `claude_code_project`, `claude_code_plugins`, `claude_desktop`) et son état (`ok`, `absent`, `unreadable`, `invalid`, `too_large`), sans extrait du fichier (shared kernel, #148)                                                                                                                                                                                                                                                                     |
 | Entrée découverte / candidat à l'import         | `DiscoveredTool`, `DiscoveredToolRef`, `entryId`                                                                                                                                                                                                                 | Liaison des outils (découverte)                    | Serveur MCP ou plugin trouvé dans Claude : référence sans secret (`SessionToolRef`), identifiant suggéré, origines fusionnées, nombre de secrets laissés sur l'ordinateur ; ou entrée non importable avec son motif (`DiscoveryRefusal`), sans commande, URL ni chemin                                                                                                                                                                                                                                                                |
@@ -410,8 +411,8 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
   `REACT_COMPONENT_PROTOCOL_VERSION` 15, `TOOL_DISCOVERY_PROTOCOL_VERSION` 16,
   `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
-  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19), comparée à la version négociée des deux côtés. Protocole
-  actuel : v19, `MIN_PROTOCOL_VERSION = 12` (#191).
+  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19, `TOOL_PROBE_PROTOCOL_VERSION` 20), comparée à la version
+  négociée des deux côtés. Protocole actuel : v20, `MIN_PROTOCOL_VERSION = 12` (#192).
 - **Champ qui ne fait que restreindre** (#69) : l'émetteur ne l'envoie qu'à la version négociée qui
   le contient, mais le récepteur l'applique dès qu'il est présent et valide, quelle que soit la
   version négociée (l'ignorer serait le choix le moins sûr). Un bridge dont le cas d'usage n'est pas
@@ -3662,8 +3663,9 @@ renvoie que `needs-auth`. Le bridge enchaîne donc lui-même la spécification d
   `AssignTask` / `ToolRuntimeStatus`. Ports : `McpAuthDiscovery`, `OAuthClientRegistrar`,
   `LoopbackRedirectReceiver`, `SystemBrowserOpener`, `TokenExchanger`, `OAuthSecrets`, plus
   `LocalConsent`, `CredentialStore`, `Clock`, `Scheduler`.
-- `infrastructure/oauth/` : `BoundedHttpClient` (délai 10 s, 1 Mo, aucun cookie, pas de redirection
-  sauf GET de métadonnées vers le même hôte et jamais de `https` vers `http`), `HttpMcpAuthDiscovery`,
+- `infrastructure/http/` (partagé avec #192) : `BoundedHttpClient` (délai 10 s, 1 Mo, aucun cookie,
+  pas de redirection sauf GET de métadonnées vers le même hôte et jamais de `https` vers `http`).
+- `infrastructure/oauth/` : `HttpMcpAuthDiscovery`,
   `HttpOAuthClientRegistrar`, `HttpTokenExchanger` (aucune redirection suivie),
   `NodeLoopbackRedirectReceiver` (`node:http` sur `127.0.0.1`, port 0), `ExecFileSystemBrowserOpener`
   (`spawn` détaché, sans shell), `CryptoOAuthSecrets`. `FileCredentialStore` accepte `oauth`.
@@ -3755,6 +3757,81 @@ réussir chez le service ne remplace pas cet accord.
   `xdg-open` qui reste vivant ne bloque rien), l'adresse est un seul argument, seules les adresses
   `https` (ou `http` de bouclage) sont ouvertes. L'ouverture par la coque de bureau reste à brancher
   (`oauth.browser` de `composeBridge`).
+
+### Détection d'un serveur MCP (#192)
+
+**Bounded context** : « Liaison des outils » (bridge). Le site colle une adresse ; le bridge
+(`127.0.0.1` et le réseau de l'ordinateur) apprend si c'est un serveur MCP et comment s'y connecter :
+transport (`http` ou `sse`), OAuth, clé ou rien, nom annoncé. Le site ne relaie aucune requête.
+
+**Couches** :
+
+- `domain/tools/probe/` (pur) : `interpretInitializeResponse` et `interpretEventStreamResponse` (une
+  réponse devient une étape : `open`, `challenge`, `key_required`, `try_sse`, `unreachable`,
+  `not_mcp`), `interpretFailure`, `readInitializeResult` / `hasInitializeResult` (réponse JSON ou
+  flux SSE), `firstSseEvents` / `hasFirstSseEvent`, `suggestServerName` (`title`, sinon `name`,
+  neutralisé, coupé à `MAX_TOOL_NAME_LENGTH`), `checkProbeAddress` (règles partagées, puis hôte non
+  local en IP interne), `isSafeSessionId`, `ProbeBudget`, `supportsToolProbe`. Mutualisé avec #191 :
+  `domain/tools/mcp/initialize-request.ts` (`MCP_INITIALIZE_REQUEST`),
+  `domain/tools/network-address.ts` (`isLocalHost`, `isInternalHost`) et `validateRemoteToolUrl`
+  (`tool-ref.ts`).
+- `application/` : `ProbeMcpServer` (`execute(connectionId, url)`, `release(connectionId)`), port
+  `McpServerProbe` (`initialize`, `openEventStream`, `endSession`), `McpAuthDiscovery`
+  (`discoverFromChallenge`, sans renvoyer d'`initialize`), ports `Clock`, `Scheduler`, `Logger`.
+- `infrastructure/http/` : `HttpMcpServerProbe` (client HTTP borné, `HttpClient`), `BoundedHttpClient`
+  (déplacé d'`oauth/`) gagne `DELETE`, `maxBytes` et `stopWhen` par requête, et suit les 307 et 308 d'un
+  POST vers le même hôte (FastMCP redirige `/mcp` vers `/mcp/`).
+- `interface/ws` : `command-parser` (`probeTool`), `command-dispatcher` (refus sous v20, réponse à
+  l'émetteur seul, `unreachable` si le cas d'usage rejette), `probe-mapper` (champ par champ). La
+  fermeture de la connexion appelle `ProbeMcpServer.release` (composition).
+
+**Protocole v20** (`TOOL_PROBE_PROTOCOL_VERSION`) : `tools.probe { requestId, url }` puis
+`tools.probed { requestId, outcome, transport?, serverName? }` à l'émetteur seul. Issues :
+`open`, `oauth`, `key_required`, `not_mcp`, `unreachable`, `invalid`, `forbidden_address`,
+`rate_limited`. Sous v19 ou moins : `error` « type de commande inconnu » avec `requestId` ; le site
+ouvre alors directement le formulaire « Avancé ».
+
+**Ordre des essais** : POST `initialize` (streamable HTTP, `Accept: application/json,
+text/event-stream`) ; 2xx avec une réponse `initialize` valide : `open` ; 401 : `discoverFromChallenge`
+(`oauth` si les métadonnées RFC 9728 puis RFC 8414 sont valides, sinon `key_required`, comme
+`tool.link`) ; 403 : `key_required` ; 429 et 5xx : `unreachable` ; autre 4xx : repli sur un GET SSE
+(ancien transport, premier événement `endpoint` : `open` en `sse`, 401 et 403 comme ci-dessus, tout le
+reste `not_mcp`) ; échec réseau, délai ou arrêt : `unreachable` ; réponse démesurée ou redirection
+refusée : `not_mcp`. `transport` est absent pour `oauth` et `key_required` quand le refus vient du
+POST (l'authentification cache le transport). `serverName` n'existe que pour `open` en `http`.
+
+**Bornes (toutes avant la première requête, dans cet ordre)** : forme de `requestId` et de `url`
+(`command-parser`) ; règles partagées (`invalid`, dont `http:` vers un hôte non local) ; IP littérale
+interne hors `LOCAL_TOOL_HOSTS` (`forbidden_address`) ; budget (`rate_limited`) : 10 sondes réseau par
+60 s et par connexion, une seule en cours par connexion, 4 en cours pour tout le bridge. Les refus
+`invalid` et `forbidden_address` ne consomment rien. Ensuite : 5 s par requête, 15 s en tout
+(`TOOL_PROBE_DEADLINE_MS`, port `Scheduler`, issue `unreachable`), corps lu au plus 64 Kio (POST) ou
+16 Kio (GET SSE) et lecture coupée dès que le domaine a ce qu'il faut, aucun cookie ni en-tête
+d'identité (`User-Agent`, `Content-Type`, `Accept`), jamais le coffre local. La sonde en cours est
+interrompue (`AbortSignal`) à la fermeture de la connexion, dont le budget est oublié.
+
+**Trace chez le serveur** : un seul `initialize`, jamais `notifications/initialized`, `tools/list`,
+`ping` ni appel d'outil. Si la réponse 2xx porte un `Mcp-Session-Id` de 1 à 256 caractères ASCII
+visibles, un `DELETE` au mieux (2 s, sans attendre, résultat ignoré : un 405 est permis) ferme la
+session. Ancien transport SSE : fermer le flux suffit.
+
+**Modèle de menace** :
+
+- _La page apprend si une adresse répond et si elle parle MCP_, y compris `127.0.0.1` sur n'importe
+  quel port (balayage local possible) ; limité à 10 sondes par minute, une à la fois. Même limite
+  assumée que `tools.check`, avec la page déjà authentifiée (token `app.hello`, `Origin` vérifiée).
+- _Aucun contenu brut ne part_ : seuls l'issue, le transport et le nom neutralisé sortent du domaine ;
+  le mapper recopie champ par champ ; le journal ne contient que l'issue (jamais l'adresse ni le nom).
+- _Requête imposée à un service local_ : un POST au corps fixe (`initialize`) et un GET, sans
+  identifiant ; la page choisit le chemin, ni la méthode, ni le corps, ni les en-têtes. Risque jugé
+  faible.
+- _Rebinding DNS_ vers une IP privée : non détecté (comme #191).
+- _`serverName`_ : texte du serveur, non fiable ; neutralisé et coupé par le bridge, revalidé par le
+  site, affiché en texte brut et modifiable avant tout ajout.
+
+**Écarts avec la conception** : l'identifiant de session est jugé par `isSafeSessionId`
+(`session-id.ts`) ; le journal de l'issue est écrit par `ProbeMcpServer` (port `Logger`) car les
+réponses à l'émetteur ne passent pas par le publieur de diffusion ni par `formatEventLog`.
 
 ### Découverte des outils installés dans Claude (#148)
 

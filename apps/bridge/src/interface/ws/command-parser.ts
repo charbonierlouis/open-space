@@ -37,6 +37,7 @@ import {
   DISCOVERY_ENTRY_ID_PATTERN,
   MAX_STORED_SECRETS_ENTRIES,
   MAX_TOOL_ID_LENGTH,
+  MAX_TOOL_URL_LENGTH,
   TOOL_PROBE_REQUEST_ID_PATTERN,
   TOOL_SECRETS_REQUEST_ID_PATTERN,
   type Id,
@@ -87,6 +88,8 @@ export type ParsedCommand =
   | { kind: "discoverTools" }
   /** Ranger les secrets d'entrées importées dans le coffre local (#148) : le bridge relit la source. */
   | { kind: "storeToolSecrets"; requestId: Id; entries: Array<{ entryId: string; toolId: string }> }
+  /** Sonde d'une adresse de serveur MCP (#192) : forme seule vérifiée ici, l'adresse est jugée par le cas d'usage. */
+  | { kind: "probeTool"; requestId: Id; url: string }
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
   | { kind: "checkClaudeSignIn" }
@@ -741,16 +744,21 @@ export function parseAppCommand(raw: string): ParseResult {
       return { ok: true, command: { kind: "discoverTools" } };
     case "tools.store_secrets":
       return parseStoreSecrets(data);
-    case "tools.probe":
-      // TODO(#192) : sonde d'adresse MCP pas encore implémentée. Refusée comme une commande inconnue
-      // (aucune requête), avec le `requestId` lisible pour que le site rattache le refus.
-      return {
-        ok: false,
-        error: "type de commande inconnu",
-        ...(typeof data.requestId === "string" && TOOL_PROBE_REQUEST_ID_PATTERN.test(data.requestId)
-          ? { requestId: data.requestId }
-          : {}),
-      };
+    case "tools.probe": {
+      // Seul `requestId` adresse la réponse : illisible, pas de réponse possible (`error` seule). L'adresse
+      // est jugée par le domaine (règles partagées, hôte interne) : ici, seulement sa forme.
+      if (
+        typeof data.requestId !== "string" ||
+        !TOOL_PROBE_REQUEST_ID_PATTERN.test(data.requestId)
+      ) {
+        return { ok: false, error: "tools.probe : requestId invalide" };
+      }
+      const { requestId, url } = data;
+      if (typeof url !== "string" || url.length < 1 || url.length > MAX_TOOL_URL_LENGTH) {
+        return { ok: false, error: "tools.probe : url invalide", requestId };
+      }
+      return { ok: true, command: { kind: "probeTool", requestId, url } };
+    }
     case "browser.watch":
     case "browser.unwatch":
     case "browser.stop":
