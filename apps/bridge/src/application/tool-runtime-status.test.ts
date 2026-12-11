@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LoadedTool } from "./select-session-tools";
 import { createToolHarness, remoteRef, type ToolHarness } from "../testing/tool-harness";
 
@@ -92,5 +92,65 @@ describe("ToolRuntimeStatus — statuts du moteur après démarrage", () => {
       [{ name: "slack", status: "failed", readOnlyTools: [] }],
     );
     expect(reports(h)[0]!.message ?? "").not.toMatch(/https?:/);
+  });
+});
+
+describe("ToolRuntimeStatus : connexion OAuth (#191)", () => {
+  const oauth = {
+    kind: "oauth",
+    accessToken: "AT-OLD",
+    refreshToken: "RT-OLD",
+    resource: "https://mcp.slack.example/mcp",
+    authorizationServer: {
+      issuer: "https://auth.slack.example",
+      tokenEndpoint: "https://auth.slack.example/token",
+    },
+    client: { clientId: "client-1" },
+  } as const;
+
+  it("needs-auth sans identifiant : le message ne parle plus d'un OAuth non géré", () => {
+    const h = createToolHarness();
+    h.core.runtimeStatus.apply(
+      [loadedSlack(h)],
+      [{ name: "slack", status: "needs-auth", readOnlyTools: [] }],
+    );
+    const report = reports(h)[0]!;
+    expect(report.status).toBe("unlinked");
+    expect(report.message).not.toMatch(/ne gère pas/);
+    expect(report.message).toMatch(/relie/i);
+  });
+
+  it("needs-auth avec un identifiant oauth : un renouvellement est tenté, sans panne s'il réussit", async () => {
+    const h = createToolHarness();
+    const slack = loadedSlack(h);
+    h.credentials.set(slack.key, oauth);
+    h.core.runtimeStatus.apply(
+      [slack],
+      [{ name: "slack", status: "needs-auth", readOnlyTools: [] }],
+    );
+    await vi.waitFor(() => expect(h.oauth.tokens.refreshes).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(h.credentials.get(slack.key)).toMatchObject({ accessToken: "AT-2" }),
+    );
+    expect(reports(h)).toEqual([]);
+    expect(h.core.health.get(slack.key)).toBeUndefined();
+  });
+
+  it("needs-auth avec un identifiant oauth : renouvellement impossible, expired", async () => {
+    const h = createToolHarness();
+    const slack = loadedSlack(h);
+    h.credentials.set(slack.key, oauth);
+    h.oauth.tokens.refreshResult = { ok: false, reason: "rejected" };
+    h.core.runtimeStatus.apply(
+      [slack],
+      [{ name: "slack", status: "needs-auth", readOnlyTools: [] }],
+    );
+    await vi.waitFor(() => expect(reports(h)).toHaveLength(1));
+    expect(reports(h)[0]).toEqual({
+      toolId: "slack",
+      status: "expired",
+      message: "reconnectez ce connecteur",
+    });
+    expect(h.core.health.get(slack.key)).toBe("expired");
   });
 });

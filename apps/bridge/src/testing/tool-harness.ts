@@ -1,7 +1,17 @@
 import { createToolCore, type ToolCore } from "../application/tool-core";
 import type { SessionToolsPort } from "../application/tool-core";
 import type { ToolRef } from "../domain/tools/tool-ref";
+import { FakeClock } from "./fake-clock";
 import { FakeLogger } from "./fake-logger";
+import {
+  FakeLoopbackRedirectReceiver,
+  FakeMcpAuthDiscovery,
+  FakeOAuthClientRegistrar,
+  FakeOAuthSecrets,
+  FakeSystemBrowserOpener,
+  FakeTokenExchanger,
+} from "./fake-oauth-ports";
+import { ManualScheduler } from "./manual-scheduler";
 import { FakeBrowserInstaller, FakeBrowserLocator } from "./fake-browser-ports";
 import {
   FakeCredentialStore,
@@ -30,6 +40,18 @@ export interface ToolHarness {
   installer: FakeBrowserInstaller;
   publisher: RecordingEventPublisher;
   logger: FakeLogger;
+  /** Horloge et minuteries de la connexion OAuth (#191), pilotées à la main. */
+  clock: FakeClock;
+  scheduler: ManualScheduler;
+  /** Doubles des ports de la connexion OAuth des connecteurs (#191). */
+  oauth: {
+    discovery: FakeMcpAuthDiscovery;
+    registrar: FakeOAuthClientRegistrar;
+    receiver: FakeLoopbackRedirectReceiver;
+    browser: FakeSystemBrowserOpener;
+    tokens: FakeTokenExchanger;
+    secrets: FakeOAuthSecrets;
+  };
 }
 
 export function createToolHarness(
@@ -49,6 +71,16 @@ export function createToolHarness(
   const installer = new FakeBrowserInstaller(locator);
   const publisher = shared.publisher ?? new RecordingEventPublisher();
   const logger = new FakeLogger();
+  const clock = new FakeClock(1_000_000);
+  const scheduler = new ManualScheduler();
+  const oauth = {
+    discovery: new FakeMcpAuthDiscovery(),
+    registrar: new FakeOAuthClientRegistrar(),
+    receiver: new FakeLoopbackRedirectReceiver(),
+    browser: new FakeSystemBrowserOpener(),
+    tokens: new FakeTokenExchanger(),
+    secrets: new FakeOAuthSecrets(),
+  };
   const core = createToolCore({
     fs,
     hasher,
@@ -61,6 +93,9 @@ export function createToolHarness(
     publisher,
     logger,
     pluginsRoot: PLUGINS_ROOT,
+    clock,
+    scheduler,
+    oauth,
   });
   return {
     core,
@@ -74,6 +109,9 @@ export function createToolHarness(
     installer,
     publisher,
     logger,
+    clock,
+    scheduler,
+    oauth,
   };
 }
 
