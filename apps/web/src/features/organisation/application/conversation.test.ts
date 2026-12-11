@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { CONTEXT_WINDOW_MESSAGES } from "../domain/conversation-context";
+import type { TaskProposalDraft } from "../domain/task-proposal";
 import { AcceptTaskProposal } from "./accept-task-proposal";
 import { DeclineTaskProposal } from "./decline-task-proposal";
 import { GetConversationContext } from "./get-conversation-context";
@@ -35,7 +36,7 @@ const setup = async () => {
 type World = Awaited<ReturnType<typeof setup>>;
 
 /** Un échange complet : le message de l'utilisateur puis la réponse du CEO avec sa proposition. */
-async function proposeTask(w: World, proposal: object = PROPOSAL) {
+async function proposeTask(w: World, proposal: TaskProposalDraft = PROPOSAL) {
   const sent = await w.user.execute({ content: "Il faudrait une page FAQ" });
   if (!sent.ok) throw new Error(sent.error.message);
   const reply = await w.ceo.execute({
