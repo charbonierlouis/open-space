@@ -37,12 +37,13 @@ describe("describeOAuthConnection (confirmation locale en un clic)", () => {
   it("neutralise les caractères de contrôle de l'origine, du nom et de l'identifiant", () => {
     const prompt = describeOAuthConnection({
       ...BASE,
-      origin: "https://app.example‮",
+      origin: "https://app.example\u202e",
       name: "Sl\nack",
       toolId: "sl\u0007ack",
     });
     const text = [prompt.title, ...prompt.lines, ...prompt.warnings].join("\n");
-    expect(text).not.toMatch(/[‮\u0007]/);
+    expect(text).not.toContain("\u202e");
+    expect(text).not.toContain("\u0007");
     expect(prompt.lines.every((line) => !line.includes("\n"))).toBe(true);
   });
 
