@@ -43,9 +43,14 @@ export type CeoContractTypeTests = [
   // Protocole v6 et suivants : la décision du CEO est un ajout que l'app exige du bridge (la
   // version exacte est vérifiée par le dernier changement de protocole, `step-verdict.typetest.ts`).
   Expect<Equal<Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5>, typeof PROTOCOL_VERSION>>,
-  Expect<Equal<Extract<AppCommandType, `ceo.${string}`>, "ceo.decide">>,
+  // La décision reste présente ; la discussion (#126) ajoute ses propres messages
+  // (`ceo-chat.typetest.ts`), sans rien changer à ceux-ci.
+  Expect<Equal<Extract<AppCommandType, "ceo.decide">, "ceo.decide">>,
   Expect<
-    Equal<Extract<BridgeEventType, `ceo.${string}`>, "ceo.thinking" | "ceo.decided" | "ceo.failed">
+    Equal<
+      Extract<BridgeEventType, "ceo.thinking" | "ceo.decided" | "ceo.failed">,
+      "ceo.thinking" | "ceo.decided" | "ceo.failed"
+    >
   >,
   Expect<Equal<CeoDecisionKind, "assign" | "hire">>,
   Expect<Equal<CeoDecision["kind"], CeoDecisionKind>>,
