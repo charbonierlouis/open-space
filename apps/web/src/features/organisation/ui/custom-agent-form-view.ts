@@ -3,6 +3,7 @@ import { AGENT_COLORS } from "../domain/agent-palette";
 import { customProfileToRecruitment, type CustomProfileDraft } from "../domain/custom-profile";
 import type { ModelAvailability, ModelChoice } from "../domain/model-choice";
 import type { OrganisationApiFailure } from "../application/organisation-api";
+import { CAPABILITY_LABELS } from "./capability-labels";
 import { effectiveModelChoice } from "./model-choice-view";
 import { shopCards, type ShopCard } from "./shop-view";
 
@@ -46,25 +47,25 @@ export function capabilityBadge(
 export const CAPABILITY_CHOICES: readonly CapabilityChoice[] = [
   {
     id: "read",
-    label: "Lire vos fichiers",
+    label: CAPABILITY_LABELS.read,
     hint: "Ouvrir et chercher dans le projet du bureau.",
     badge: "Automatique",
   },
   {
     id: "edit",
-    label: "Modifier des fichiers",
+    label: CAPABILITY_LABELS.edit,
     hint: "Écrire et corriger les fichiers du projet.",
     badge: "Vous demande avant",
   },
   {
     id: "web",
-    label: "Consulter des sites web",
+    label: CAPABILITY_LABELS.web,
     hint: "Lire une page pour se documenter.",
     badge: "Vous demande avant",
   },
   {
     id: "commands",
-    label: "Lancer des commandes",
+    label: CAPABILITY_LABELS.commands,
     hint: "Exécuter des commandes sur votre ordinateur.",
     badge: "Vous demande avant",
   },

@@ -2,8 +2,10 @@ import {
   AGENT_CAPABILITIES,
   CAPABILITY_TOOLS,
   READ_ONLY_TOOLS,
+  isForbiddenTool,
   type AgentCapability,
   type ToolApprovalPolicy,
+  type ToolPermissions,
 } from "@open-space/shared/domain";
 
 /** Outils d'un agent dérivés de ses capacités cochées (règle « capacité → outils » du shared kernel). */
@@ -41,23 +43,19 @@ export function forbiddenCapabilities(capabilities: readonly AgentCapability[]):
   return AGENT_CAPABILITIES.filter((capability) => !capabilities.includes(capability));
 }
 
-/** Outil MCP : connecteur, plugin, navigateur ou outil interne, gouverné par `task.assign.tools`. */
-const MCP_PREFIX = "mcp__";
-
 /**
- * Un outil intégré est-il interdit à cet agent ? Outils permis = `allowedTools` ∪ `requestableTools`
- * ∪ lecture seule en `auto_read_only`. Sans `requestableTools` (agent créé avant #69), rien n'est
- * interdit : ancien comportement. Les outils MCP ne sont jamais concernés.
+ * Un outil est-il interdit à cet agent ? Applique la règle du shared kernel (`isForbiddenTool` :
+ * jamais un outil MCP ni de fonctionnement, faux pour un agent sans liste d'outils à demander). Un
+ * agent inconnu n'interdit rien.
  */
-export function isForbiddenTool(
-  agent: {
-    readonly allowedTools: readonly string[];
-    readonly requestableTools?: readonly string[] | undefined;
-    readonly toolApproval: ToolApprovalPolicy;
-  },
+export function isToolForbiddenForAgent(
+  agentsByOffice: Readonly<Record<string, readonly (ToolPermissions & { readonly id: string })[]>>,
+  agentId: string,
   tool: string,
 ): boolean {
-  if (agent.requestableTools === undefined || tool.startsWith(MCP_PREFIX)) return false;
-  if (agent.allowedTools.includes(tool) || agent.requestableTools.includes(tool)) return false;
-  return !(agent.toolApproval === "auto_read_only" && READ_ONLY_TOOLS.includes(tool));
+  for (const agents of Object.values(agentsByOffice)) {
+    const agent = agents.find((candidate) => candidate.id === agentId);
+    if (agent) return isForbiddenTool(tool, agent);
+  }
+  return false;
 }

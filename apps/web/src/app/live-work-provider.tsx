@@ -28,7 +28,7 @@ import {
   useOrganisation,
   useOrganisationSession,
 } from "@/features/organisation/ui/organisation-provider";
-import { isForbiddenTool } from "@/features/organisation/domain/tool-policy";
+import { isToolForbiddenForAgent } from "@/features/organisation/domain/tool-policy";
 import { AssistantVersionProvider } from "@/features/organisation/ui/assistant-restriction-context";
 import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
 import { composeProjectCatalogue } from "@/features/organisation/ui/compose-project-catalogue";
@@ -172,16 +172,15 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const { agentsByOffice } = useOrganisation();
   const currentAgents = useLatest(agentsByOffice);
   const forbids = useCallback(
-    (agentId: string, tool: string) => {
-      for (const agents of Object.values(currentAgents())) {
-        const agent = agents.find((candidate) => candidate.id === agentId);
-        if (agent) return isForbiddenTool(agent, tool);
-      }
-      return false;
-    },
+    (agentId: string, tool: string) => isToolForbiddenForAgent(currentAgents(), agentId, tool),
     [currentAgents],
   );
   const live = useMemo(() => composeLiveSessions(channel, undefined, forbids), [channel, forbids]);
+  // La liste des agents a changé (organisation chargée, agent embauché) : rejouer le refus sur les
+  // demandes déjà en attente. Déclaré après `useLatest`, dont l'effet a déjà mis la liste à jour.
+  useEffect(() => {
+    live.sessions.refuseForbiddenPending();
+  }, [live, agentsByOffice]);
   // Utilisation de Claude (#15) : une seule source ; la pause ferme la porte du répartiteur.
   const usageStore = useMemo(() => composeClaudeUsage(channel), [channel]);
   const usage = useClaudeUsage(usageStore);

@@ -1,5 +1,6 @@
 import {
   MAX_AGENT_TOOL_NAME_LENGTH,
+  MAX_REQUESTABLE_TOOLS,
   TOOL_NAME_PATTERN,
   type Agent as SharedAgent,
   type ToolApprovalPolicy,
@@ -13,7 +14,6 @@ import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
 
 export const MAX_PROMPT_LENGTH = 20_000;
-const MAX_TOOLS = 64;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const POLICIES: readonly ToolApprovalPolicy[] = ["ask_always", "auto_read_only"];
 
@@ -69,7 +69,8 @@ function validateTools(
   field: "allowedTools" | "requestableTools",
   tools: readonly string[],
 ): Result<readonly string[], OrganisationError> {
-  if (tools.length > MAX_TOOLS) return invalid(field, `Au plus ${MAX_TOOLS} outils.`);
+  if (tools.length > MAX_REQUESTABLE_TOOLS)
+    return invalid(field, `Au plus ${MAX_REQUESTABLE_TOOLS} outils.`);
   // Les noms à demander sont aussi bornés comme le bridge les vérifie (`task.assign`).
   const tooLong = (tool: string) =>
     field === "requestableTools" && tool.length > MAX_AGENT_TOOL_NAME_LENGTH;

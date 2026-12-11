@@ -59,7 +59,10 @@ export class LiveSessions {
     return this.link.subscribe((event) => {
       // Défense en profondeur (#69) : un bridge qui n'applique pas la liste (v12 à v17) demande un
       // outil interdit ; le site refuse sans montrer la demande, quelle que soit la version.
-      if (event.type === "permission_requested" && this.refuseIfForbidden(event.request)) return;
+      if (event.type === "permission_requested" && this.forbidsRequest(event.request)) {
+        this.sendRefusal(event.request.requestId);
+        return;
+      }
       const now = this.clock.now();
       const activities = applyToBoard(this.activities, event, now);
       const journals = applyToJournals(this.journals, event, now);
@@ -109,15 +112,37 @@ export class LiveSessions {
     this.publish(true);
   }
 
-  private refuseIfForbidden(request: PermissionRequest): boolean {
-    if (!this.forbids(request.agentId, request.tool)) return false;
-    this.link.send({
+  /** La demande en attente `requestId` porte-t-elle sur un outil interdit à son agent (règle du moment) ? */
+  isForbiddenRequest(requestId: Id): boolean {
+    const request = this.pending.find((known) => known.requestId === requestId);
+    return request !== undefined && this.forbidsRequest(request);
+  }
+
+  /**
+   * Rejoue le refus sur les demandes en attente : à appeler quand la règle change (agents chargés ou
+   * modifiés). Une demande montrée avant que la règle connaisse l'agent est refusée et retirée ; si le
+   * refus ne part pas (lien perdu), elle reste.
+   */
+  refuseForbiddenPending(): void {
+    for (const request of this.pending) {
+      if (this.forbidsRequest(request) && this.sendRefusal(request.requestId)) {
+        this.forget(request.requestId);
+      }
+    }
+  }
+
+  private forbidsRequest(request: PermissionRequest): boolean {
+    return this.forbids(request.agentId, request.tool);
+  }
+
+  /** Envoie le refus définitif d'un outil interdit ; `false` si le lien est perdu. */
+  sendRefusal(requestId: Id): boolean {
+    return this.link.send({
       type: "AnswerPermission",
-      requestId: request.requestId,
+      requestId,
       allow: false,
       message: FORBIDDEN_TOOL_MESSAGE,
     });
-    return true;
   }
 
   private publish(notify: boolean): void {

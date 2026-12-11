@@ -206,6 +206,11 @@ export function TeamList({
                         <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-bold text-[#3F3E4B]">
                           {row.badge}
                         </span>
+                        {row.unrestricted && (
+                          <span className="rounded-full bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#78350F]">
+                            Non restreint
+                          </span>
+                        )}
                         <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">
                           <span className="sr-only">Modèle Claude : </span>
                           {row.modelBadge}

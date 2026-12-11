@@ -16,7 +16,9 @@ function Section({
           <li key={label} className="flex items-center gap-2">
             {tone === "ask" && <HandIcon className="size-4 shrink-0 text-[#B45309]" />}
             {tone === "free" && <CheckIcon className="size-4 shrink-0 text-[#15803D]" />}
-            {tone === "never" && <CloseIcon className="size-4 shrink-0 text-[#B91C1C]" />}
+            {tone === "never" && (
+              <CloseIcon aria-hidden="true" className="size-4 shrink-0 text-[#B91C1C]" />
+            )}
             <span>{label}</span>
           </li>
         ))}

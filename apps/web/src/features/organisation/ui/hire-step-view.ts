@@ -139,14 +139,14 @@ export function permissionReminder(name: string, capabilities: readonly Capabili
   );
   const actions = asking.map((capability) => {
     switch (capability.kind) {
+      case "read":
+        return "de lire un fichier";
       case "edit":
         return "de modifier un fichier";
       case "commands":
         return "de lancer une commande";
       case "web":
         return "de consulter un site web";
-      default:
-        return "d'effectuer une autre action";
     }
   });
   if (actions.length === 0 && capabilities.some((capability) => capability.kind !== "read")) {

@@ -6,6 +6,7 @@ import {
 } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { isCeoAgent } from "../domain/ceo";
+import { CAPABILITY_LABELS } from "./capability-labels";
 
 // Modèle de vue des permissions d'un agent (#69) : pour chaque capacité, un état dit en toutes
 // lettres (jamais par la couleur seule). Les règles (quel outil relève de quelle capacité) sont celles
@@ -24,13 +25,6 @@ export interface AgentPermissionsView {
   /** Avertissement propre à l'agent ; `null` s'il n'y en a pas. */
   readonly notice: string | null;
 }
-
-const LABELS: Readonly<Record<AgentCapability, string>> = {
-  read: "Lire vos fichiers",
-  edit: "Modifier des fichiers",
-  web: "Consulter des sites web",
-  commands: "Lancer des commandes",
-};
 
 export const UNRESTRICTED_AGENT_NOTICE =
   "Cet agent a été embauché avant les permissions : ses actions ne sont pas restreintes, il vous demande avant toute action autre que la lecture. Embauchez-le de nouveau depuis la boutique pour lui retirer ce que vous ne souhaitez pas lui laisser faire.";
@@ -58,7 +52,7 @@ export function agentPermissions(agent: Agent): AgentPermissionsView | null {
     notice: null,
     rows: AGENT_CAPABILITIES.map((capability) => ({
       capability,
-      label: LABELS[capability],
+      label: CAPABILITY_LABELS[capability],
       status: statusOf(agent, capability),
     })),
   };

@@ -1,5 +1,6 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
+import { isCeoAgent } from "../domain/ceo";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
 import { modelBadgeLabel } from "./model-choice-view";
@@ -18,6 +19,8 @@ export interface TeamRowView extends AvatarView {
   readonly badge: string;
   /** Modèle Claude de l'agent, en un mot (#125). */
   readonly modelBadge: string;
+  /** Agent embauché avant les permissions (#69) : ses actions ne sont pas restreintes. */
+  readonly unrestricted: boolean;
 }
 
 /** Les agents d'un bureau : « Studio Web · 3 / 6 postes » (effectif réel du bureau, filtre ou non). */
@@ -54,6 +57,7 @@ function toRow(agent: Agent): TeamRowView {
     color: agent.appearance.color,
     badge: approvalBadge(agent.toolApproval),
     modelBadge: modelBadgeLabel(agent.model),
+    unrestricted: !isCeoAgent(agent) && agent.requestableTools === undefined,
   };
 }
 
