@@ -26,6 +26,8 @@ export interface LinkPrompt {
   collects: LinkCollects;
   /** Question posée dans le terminal ; absente : « Relier cet outil ? ». */
   question?: string;
+  /** Une clé est déjà rangée : une saisie vide la garde (les afficheurs adaptent leur libellé). */
+  storedCredential?: boolean;
 }
 
 /**
@@ -153,5 +155,6 @@ export function describeLinkRequest(input: LinkRequestInput): LinkPrompt {
       .slice(0, MAX_PROMPT_WARNINGS)
       .map((warning) => cap(safe(warning), MAX_PROMPT_WARNING)),
     collects,
+    ...(keepStored ? { storedCredential: true } : {}),
   };
 }

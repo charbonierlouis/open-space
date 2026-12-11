@@ -142,7 +142,7 @@ export class TerminalLocalConsent implements LocalConsent {
       if (answer === null || !YES.test(answer.trim())) return refused;
       const credential =
         prompt.collects === "access_key"
-          ? await this.askAccessKey(question, say)
+          ? await this.askAccessKey(question, say, prompt.storedCredential === true)
           : prompt.collects === "environment"
             ? await this.askEnvironment(question, say)
             : undefined;
@@ -167,11 +167,13 @@ export class TerminalLocalConsent implements LocalConsent {
   private async askAccessKey(
     question: (text: string, masked?: boolean) => Promise<string | null>,
     say: (line: string) => void,
+    storedCredential = false,
   ): Promise<Credential | undefined | null> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const header = await question("En-tête de la clé (Entrée = Authorization: Bearer) : ");
       if (header === null) return null;
-      const key = await question("Clé d'accès (saisie masquée, Entrée = aucune clé) : ", true);
+      const empty = storedCredential ? "garder la clé rangée" : "aucune clé";
+      const key = await question(`Clé d'accès (saisie masquée, Entrée = ${empty}) : `, true);
       if (key === null) return null;
       if (key.trim() === "") return undefined;
       const result = headerCredential(header, key);
