@@ -70,4 +70,34 @@ describe("CeoReplyBuilder", () => {
     expect(reply.truncated).toBe(true);
     expect(reply.text).toBe("a".repeat(MAX_CEO_REPLY_LENGTH - 3));
   });
+
+  describe("blancs de fin", () => {
+    const joined = (deltas: { text: string }[]) => deltas.map((d) => d.text).join("");
+
+    it("retenus jusqu'au morceau suivant : les morceaux émis restent un préfixe du texte", () => {
+      const reply = new CeoReplyBuilder();
+      const first = reply.push("Bonjour \n\n");
+      expect(joined(first)).toBe("Bonjour");
+      expect(reply.text).toBe("Bonjour");
+      const second = reply.push("monde \n");
+      expect(joined([...first, ...second])).toBe("Bonjour \n\nmonde");
+      expect(reply.text).toBe("Bonjour \n\nmonde");
+      expect(second.map((d) => d.seq)).toEqual([1]);
+    });
+
+    it("des blancs seuls en tête ne sont rien émis, et le texte reste vide", () => {
+      const reply = new CeoReplyBuilder();
+      expect(reply.push("  \n")).toEqual([]);
+      expect(reply.text).toBe("");
+    });
+
+    it("à la troncature, les blancs retenus sont écartés : toujours un préfixe", () => {
+      const reply = new CeoReplyBuilder();
+      const a = reply.push("a".repeat(MAX_CEO_REPLY_LENGTH - 1) + " ");
+      const b = reply.push("bcd");
+      expect(reply.truncated).toBe(true);
+      expect(reply.text.startsWith(joined([...a, ...b]))).toBe(true);
+      expect(reply.text).not.toMatch(/\s$/u);
+    });
+  });
 });

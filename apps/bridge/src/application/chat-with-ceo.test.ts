@@ -97,6 +97,31 @@ describe("ChatWithCeo", () => {
     expect(emitted.at(-1)).toMatchObject({ kind: "CeoChatDone", text: "Fait." });
   });
 
+  it("la concaténation des morceaux est un préfixe de done.text, blancs de fin compris", async () => {
+    const { responder, start, emitted } = setup();
+    const done = start();
+    responder.calls[0]!.hooks.onText("Voici \n");
+    responder.calls[0]!.hooks.onText("la suite \n\n");
+    responder.calls[0]!.resolve();
+    await done;
+    const streamed = emitted.map((e) => (e.kind === "CeoChatDelta" ? e.text : "")).join("");
+    const last = emitted.at(-1);
+    const text = last && last.kind === "CeoChatDone" ? last.text : "";
+    expect(text).toBe("Voici \nla suite");
+    expect(text.startsWith(streamed)).toBe(true);
+  });
+
+  it("réponse tronquée : done.text prolonge les morceaux émis", () => {
+    const { responder, start, emitted } = setup();
+    void start();
+    responder.calls[0]!.hooks.onText("a".repeat(MAX_CEO_REPLY_LENGTH - 1) + " ");
+    responder.calls[0]!.hooks.onText("bcd");
+    const streamed = emitted.map((e) => (e.kind === "CeoChatDelta" ? e.text : "")).join("");
+    const last = emitted.at(-1);
+    const text = last && last.kind === "CeoChatDone" ? last.text : "";
+    expect(text.startsWith(streamed)).toBe(true);
+  });
+
   it("découpe un long texte en morceaux d'au plus MAX_CEO_DELTA_LENGTH", async () => {
     const { responder, start, emitted } = setup();
     const done = start();
