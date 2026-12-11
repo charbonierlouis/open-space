@@ -152,7 +152,12 @@ export class CommandDispatcher {
         return;
       case "linkTool":
         // Une DEMANDE : l'accord se donne dans le terminal du bridge, jamais ici.
-        this.deps.linkTool.execute(command.tool, context.origin);
+        this.deps.linkTool.execute(command.tool, context.origin, {
+          ...(command.method === undefined ? {} : { method: command.method }),
+          ...(context.protocolVersion === undefined
+            ? {}
+            : { protocolVersion: context.protocolVersion }),
+        });
         return;
       case "checkTools":
         reply({ type: "tools.checked", tools: this.deps.checkTools.execute(command.tools) });

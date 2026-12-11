@@ -4,7 +4,7 @@ import type { ResolvedTool } from "../domain/tools/fingerprint";
 import { describeLinkRequest, type LinkPrompt } from "../domain/tools/link-prompt";
 import { toolLinkReport, type ToolLinkReport } from "../domain/tools/link-status";
 import type { ToolRef } from "../domain/tools/tool-ref";
-import type { ToolLinkStatus } from "@open-space/shared/domain";
+import type { ToolLinkMethod, ToolLinkStatus } from "@open-space/shared/domain";
 import type { BrowserInstaller } from "./ports/browser-installer";
 import type { BrowserLocator } from "./ports/browser-locator";
 import type { CredentialStore } from "./ports/credential-store";
@@ -29,6 +29,14 @@ export interface LinkToolDeps {
   /** Navigateur (#120) : localisation après téléchargement, et téléchargement de Chromium. */
   locator: BrowserLocator;
   installer: BrowserInstaller;
+}
+
+/** Ce que la connexion qui demande la liaison apporte en plus de la référence. */
+export interface LinkToolOptions {
+  /** `access_key` : jamais OAuth ni navigateur. Absent : `auto`. */
+  method?: ToolLinkMethod;
+  /** Version du protocole négociée par la connexion ; absente : la dernière. */
+  protocolVersion?: number;
 }
 
 /** Clé de file du navigateur : une seule demande de téléchargement à la fois. */
@@ -71,7 +79,7 @@ export class LinkTool {
   constructor(private readonly deps: LinkToolDeps) {}
 
   /** `origin` : origine (déjà vérifiée) de la page qui demande, affichée dans la demande locale. */
-  execute(ref: ToolRef, origin: string): void {
+  execute(ref: ToolRef, origin: string, _options: LinkToolOptions = {}): void {
     const { inspector, consent, publisher, health } = this.deps;
     const inspection = inspector.inspect(ref);
     if (inspection.outcome === "unusable") {

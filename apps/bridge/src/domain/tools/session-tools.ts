@@ -37,6 +37,7 @@ const REASON: Record<Exclude<ToolLinkStatus, "linked">, string> = {
   unlinked: "non relié sur cet ordinateur",
   changed: "modifié depuis sa liaison (à relier de nouveau)",
   awaiting_local_approval: "en attente d'accord sur l'ordinateur",
+  connecting: "connexion en cours dans le navigateur",
   expired: "clé refusée (à relier de nouveau)",
   unreachable: "injoignable",
   invalid: "référence refusée",
