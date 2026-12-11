@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { planCardFocus, planTaskFocus, readyToFocus } from "./task-board-focus";
+import {
+  focusRequest,
+  isNewFocusRequest,
+  planCardFocus,
+  planTaskFocus,
+  readyToFocus,
+} from "./task-board-focus";
 
 describe("planCardFocus : où va le focus après une action sur une carte", () => {
   it("colonnes : la carte reçoit le focus dans sa nouvelle colonne, sans changer d'onglet", () => {
@@ -89,5 +95,16 @@ describe("planTaskFocus : « Voir la tâche » depuis la discussion avec le CEO"
     expect(
       planTaskFocus({ taskId: "absente", tasks, layout: "tabs", currentTab: "todo" }),
     ).toBeNull();
+  });
+});
+
+describe("focusRequest : un clic sur « Voir la tâche » est une demande à part entière", () => {
+  it("deux clics sur la même tâche donnent deux demandes distinctes, chacune nouvelle", () => {
+    const first = focusRequest("t1");
+    const second = focusRequest("t1");
+    expect(second.taskId).toBe("t1");
+    expect(isNewFocusRequest(null, first)).toBe(true);
+    expect(isNewFocusRequest(first, first)).toBe(false);
+    expect(isNewFocusRequest(first, second)).toBe(true);
   });
 });
