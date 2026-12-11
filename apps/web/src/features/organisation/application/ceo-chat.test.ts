@@ -1,8 +1,10 @@
-import type { CeoTaskProposal } from "@open-space/shared/domain";
+import { CEO_CHAT_TIMEOUT_MS, type CeoTaskProposal } from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeCeoChatLink } from "../../../testing/fake-ceo-chat-link";
 import { FakeClock } from "../../../testing/fake-clock";
 import { FakeConversationApi } from "../../../testing/fake-conversation-api";
+import { FakeExchangeLock } from "../../../testing/fake-exchange-lock";
+import { ManualScheduler } from "../../../testing/manual-scheduler";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { flush } from "../../../testing/flush";
 import {
@@ -34,6 +36,10 @@ const camille = agentFixture({
   officeId: "studio",
 });
 
+/** Le dernier message est celui de l'utilisateur et aucun échange n'est en cours : « Renvoyer » est offert. */
+const needsResendInTab = (tab: CeoChat): boolean =>
+  tab.getState().exchange === null && tab.getState().messages.at(-1)?.author === "user";
+
 const PROPOSAL: CeoTaskProposal = {
   title: "Page FAQ",
   description: "Rédiger la FAQ.",
@@ -50,6 +56,28 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
   let created: TaskView[];
   let stop: () => void;
   let routineFailure = false;
+  let lock: FakeExchangeLock;
+  let scheduler: ManualScheduler;
+  /** Marge locale au-delà du délai du bridge avant de renoncer (le bridge répond en général lui-même). */
+  const LOCAL_TIMEOUT_MS = CEO_CHAT_TIMEOUT_MS + 10_000;
+
+  /** Un onglet : sa propre discussion et son propre lien, mais le même serveur et le même verrou. */
+  const openTab = (tabLink: FakeCeoChatLink) => {
+    const tab = new CeoChat({
+      conversation: api,
+      organisation: org,
+      routines: { list: async () => ok([]) },
+      link: tabLink,
+      lock,
+      scheduler,
+      ids: new SequentialIdGenerator("tab"),
+      clock: new FakeClock(5_000),
+      timeZone: () => "Europe/Paris",
+    });
+    tab.setAvailability("available");
+    tab.start();
+    return tab;
+  };
 
   const state = () => chat.getState();
   const reply = (
@@ -69,6 +97,8 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
     link = new FakeCeoChatLink();
     created = [];
     routineFailure = false;
+    lock = new FakeExchangeLock();
+    scheduler = new ManualScheduler();
     chat = new CeoChat({
       conversation: api,
       organisation: org,
@@ -84,6 +114,8 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
               ]),
       },
       link,
+      lock,
+      scheduler,
       ids: new SequentialIdGenerator("req"),
       clock: new FakeClock(5_000),
       timeZone: () => "Europe/Paris",
@@ -466,6 +498,214 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       await chat.open();
       await chat.retry();
       expect(link.sent).toHaveLength(0);
+    });
+  });
+
+  describe("message resté sans réponse après un rechargement", () => {
+    const pending = () =>
+      api.seed(
+        conversationMessageFixture({ id: "a", seq: 1, author: "ceo", content: "Bonjour" }),
+        conversationMessageFixture({ id: "b", seq: 2, content: "Où en est-on ?" }),
+      );
+
+    it("à l'ouverture, le message est envoyé tout de suite quand l'ordinateur est relié", async () => {
+      pending();
+      await chat.open();
+      expect(link.sent).toHaveLength(1);
+      expect(link.sent[0]).toMatchObject({
+        message: "Où en est-on ?",
+        history: [{ author: "ceo", text: "Bonjour" }],
+      });
+      expect(state().exchange).toMatchObject({ phase: "writing", messageId: "b" });
+      expect(api.callsOf("send")).toHaveLength(0);
+    });
+
+    it("ordinateur non relié : il passe en attente et part dès que l'ordinateur est relié", async () => {
+      chat.setAvailability("offline");
+      pending();
+      await chat.open();
+      expect(state().exchange).toMatchObject({ phase: "queued", messageId: "b" });
+      expect(link.sent).toHaveLength(0);
+      chat.setAvailability("available");
+      await flush();
+      expect(link.sent).toHaveLength(1);
+      expect(state().exchange).toMatchObject({ phase: "writing" });
+    });
+
+    it("rien à envoyer quand le dernier message est celui du CEO, ou quand l'assistant est trop ancien", async () => {
+      api.seed(conversationMessageFixture({ id: "a", seq: 1, author: "ceo", content: "Bonjour" }));
+      await chat.open();
+      expect(link.sent).toHaveLength(0);
+      expect(state().exchange).toBeNull();
+      api.seed(conversationMessageFixture({ id: "b", seq: 2, content: "Et ensuite ?" }));
+      chat.setAvailability("outdated");
+      await chat.open();
+      expect(link.sent).toHaveLength(0);
+      expect(state().exchange).toBeNull();
+    });
+
+    it("un échec déjà affiché n'est pas renvoyé tout seul à la réouverture", async () => {
+      await chat.send("Bonjour");
+      link.emit({ type: "failed", requestId: lastRequestId(), reason: "timeout", message: "" });
+      chat.close();
+      await chat.open();
+      expect(link.sent).toHaveLength(1);
+      expect(state().exchange).toMatchObject({ phase: "failed", reason: "timeout" });
+    });
+
+    it("une réponse arrêtée par l'utilisateur n'est pas renvoyée à la réouverture", async () => {
+      await chat.send("Bonjour");
+      chat.cancel();
+      chat.close();
+      await chat.open();
+      expect(link.sent).toHaveLength(1);
+      expect(state().exchange).toBeNull();
+    });
+
+    it("rafraîchir le badge (fenêtre fermée) n'envoie rien", async () => {
+      pending();
+      await chat.refreshUnread();
+      expect(link.sent).toHaveLength(0);
+      expect(state().exchange).toBeNull();
+    });
+
+    it("deux onglets ouverts : un seul envoie, l'autre propose de renvoyer", async () => {
+      pending();
+      const otherLink = new FakeCeoChatLink();
+      const other = openTab(otherLink);
+      await chat.open();
+      await other.open();
+      expect(link.sent).toHaveLength(1);
+      expect(otherLink.sent).toHaveLength(0);
+      expect(other.getState().exchange).toBeNull();
+      expect(needsResendInTab(other)).toBe(true);
+    });
+
+    it("un message tapé dans un onglet n'est pas renvoyé par un second onglet qui s'ouvre", async () => {
+      await chat.open();
+      await chat.send("Bonjour");
+      const otherLink = new FakeCeoChatLink();
+      const other = openTab(otherLink);
+      await other.open();
+      expect(otherLink.sent).toHaveLength(0);
+    });
+
+    it("le verrou est rendu à la fin de l'échange (réponse, échec ou arrêt)", async () => {
+      await chat.send("Un");
+      expect(lock.held.size).toBe(1);
+      reply(lastRequestId());
+      await flush();
+      expect(lock.held.size).toBe(0);
+      await chat.send("Deux");
+      link.emit({ type: "failed", requestId: lastRequestId(), reason: "timeout", message: "" });
+      expect(lock.held.size).toBe(0);
+      await chat.send("Trois");
+      chat.cancel();
+      expect(lock.held.size).toBe(0);
+    });
+  });
+
+  describe("délai local et arrêt", () => {
+    it("sans réponse du bridge, l'échange échoue en timeout après le délai plus une marge, et peut être renvoyé", async () => {
+      await chat.send("Bonjour");
+      const id = lastRequestId();
+      scheduler.advance(LOCAL_TIMEOUT_MS - 1);
+      expect(state().exchange).toMatchObject({ phase: "writing" });
+      scheduler.advance(1);
+      expect(state().exchange).toMatchObject({
+        phase: "failed",
+        reason: "timeout",
+        canRetry: true,
+      });
+      expect(link.cancelled).toEqual([id]);
+      reply(id, "Trop tard");
+      await flush();
+      expect(api.callsOf("recordReply")).toHaveLength(0);
+      await chat.retry();
+      expect(link.sent).toHaveLength(2);
+    });
+
+    it("une réponse reçue à temps désarme le délai", async () => {
+      await chat.send("Bonjour");
+      reply(lastRequestId());
+      await flush();
+      scheduler.advance(LOCAL_TIMEOUT_MS * 2);
+      expect(state().exchange).toBeNull();
+      expect(state().messages.at(-1)).toMatchObject({ author: "ceo" });
+    });
+
+    it("le délai attend aussi la fin de l'enregistrement : il ne coupe pas une réponse reçue", async () => {
+      await chat.send("Bonjour");
+      api.failNext("recordReply", { kind: "unavailable" });
+      reply(lastRequestId());
+      scheduler.advance(LOCAL_TIMEOUT_MS * 2);
+      await flush();
+      expect(state().exchange).toMatchObject({ phase: "failed", reason: "not_saved" });
+    });
+
+    it("Arrêter rend toujours la main tout de suite, même sans accusé du bridge", async () => {
+      await chat.send("Bonjour");
+      const id = lastRequestId();
+      chat.cancel();
+      expect(link.cancelled).toEqual([id]);
+      expect(state().exchange).toBeNull();
+      reply(id, "Trop tard");
+      await flush();
+      expect(api.callsOf("recordReply")).toHaveLength(0);
+      expect(state().messages.map((m) => m.author)).toEqual(["user"]);
+    });
+
+    it("Arrêter rend aussi la main quand le lien est perdu", async () => {
+      await chat.send("Bonjour");
+      link.linked = false;
+      chat.cancel();
+      expect(state().exchange).toBeNull();
+    });
+  });
+
+  describe("fenêtre réduite, fusion au chargement et drapeaux de troncature", () => {
+    it("fenêtre réduite : la réponse n'est pas lue ; rouverte, elle l'est", async () => {
+      await chat.open();
+      await chat.send("Bonjour");
+      chat.setMinimized(true);
+      reply(lastRequestId());
+      await flush();
+      expect(state().unreadCount).toBe(1);
+      expect(api.callsOf("markRead")).toHaveLength(0);
+      chat.setMinimized(false);
+      await flush();
+      expect(state().unreadCount).toBe(0);
+      expect(api.callsOf("markRead")).toHaveLength(1);
+    });
+
+    it("une réponse enregistrée pendant le chargement de l'historique ne disparaît pas (fusion par id)", async () => {
+      await chat.send("Bonjour");
+      reply(lastRequestId(), "Salut !");
+      await flush();
+      const [user] = api.messages;
+      api.messages = [user!]; // la page lue par le serveur date d'avant la réponse
+      await chat.open();
+      expect(state().messages.map((m) => m.author)).toEqual(["user", "ceo"]);
+    });
+
+    it("les tâches tronquées côté serveur sont signalées au CEO", async () => {
+      org.tasksTruncated = true;
+      await chat.send("Bonjour");
+      expect(link.sent[0]!.context.tasksTruncated).toBe(true);
+    });
+
+    it("des routines illisibles sont signalées comme tronquées, pas comme « aucune routine »", async () => {
+      routineFailure = true;
+      await chat.send("Bonjour");
+      expect(link.sent[0]!.context).toMatchObject({ routines: [], routinesTruncated: true });
+    });
+
+    it("des routines lisibles ne sont pas tronquées", async () => {
+      await chat.send("Bonjour");
+      expect(link.sent[0]!.context).toMatchObject({
+        tasksTruncated: false,
+        routinesTruncated: false,
+      });
     });
   });
 

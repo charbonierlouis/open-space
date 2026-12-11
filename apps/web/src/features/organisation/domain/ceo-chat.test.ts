@@ -143,6 +143,25 @@ describe("buildChatContext : les données de l'entreprise lues par le CEO", () =
     ]);
   });
 
+  it("reporte les listes tronquées en amont : tasksTruncated et routinesTruncated restent vrais", () => {
+    const base = {
+      now: 1,
+      timeZone: "UTC",
+      offices: [],
+      team: [],
+      agents: [],
+      tasks: [],
+      routines: [],
+    };
+    expect(buildChatContext(base)).toMatchObject({
+      tasksTruncated: false,
+      routinesTruncated: false,
+    });
+    expect(
+      buildChatContext({ ...base, tasksTruncated: true, routinesTruncated: true }),
+    ).toMatchObject({ tasksTruncated: true, routinesTruncated: true });
+  });
+
   it("réduit une tâche à ses métadonnées, avec l'échec de la dernière tentative", () => {
     const failing = taskFixture({
       id: "t",
