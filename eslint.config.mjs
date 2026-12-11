@@ -327,7 +327,7 @@ export default tseslint.config(
     files: ["apps/desktop/src/application/**/*.test.ts"],
     rules: { "no-restricted-properties": ["error", ...EFFECT_PROPERTIES, NO_VI_MOCK] },
   },
-  // Shared kernel : uniquement des types et des constantes, aucune dépendance (même pas Node).
+  // Shared kernel : types, constantes et règles pures, aucune dépendance (même pas Node).
   {
     files: ["packages/shared/**/*.ts"],
     rules: {
@@ -337,7 +337,7 @@ export default tseslint.config(
           patterns: [
             pattern(
               "^(?!\\.).+",
-              "packages/shared ne contient que des types et des constantes : aucune dépendance, pas même Node.",
+              "packages/shared ne contient que des types, des constantes et des règles pures : aucune dépendance, pas même Node.",
             ),
           ],
         },

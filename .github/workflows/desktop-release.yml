@@ -37,6 +37,8 @@ jobs:
       - run: pnpm --filter desktop --filter open-space-bridge lint
       - run: pnpm --filter desktop --filter open-space-bridge typecheck
       - run: pnpm --filter desktop test:unit
+      # La règle « outil interdit » du bridge vit dans le shared kernel (#69).
+      - run: pnpm --filter @open-space/shared test:unit
       # Même réglage que la CI pour l'essai avec un vrai navigateur (Chrome préinstallé).
       - run: pnpm --filter open-space-bridge test:unit
         env:
