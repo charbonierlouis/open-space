@@ -1,6 +1,7 @@
 /**
  * Shared kernel — contexte « Permissions » : sort d'un appel d'outil et cycle de vie d'une demande
- * de permission (voir docs/architecture.md).
+ * de permission (voir docs/architecture.md). Contient aussi la règle « outil interdit » (#69) en
+ * fonctions pures, sans dépendance, pour que le bridge et le site l'appliquent à l'identique.
  */
 
 /**
@@ -90,6 +91,109 @@ export const MAX_AGENT_TOOL_NAME_LENGTH = 128;
  */
 export const FORBIDDEN_TOOL_MESSAGE: string =
   "Cet outil n'est pas permis à cet agent : la capacité correspondante ne lui a pas été accordée. Ne le redemande pas ; poursuis sans lui, ou termine en expliquant ce qui te manque.";
+
+/**
+ * Préfixe des outils MCP (`mcp__serveur__outil` : connecteurs, plugins, navigateur piloté, outils
+ * internes du bridge). Gouvernés par `task.assign.tools`, jamais par les capacités : un outil MCP
+ * n'est jamais un outil interdit (#69).
+ */
+export const MCP_TOOL_PREFIX = "mcp__";
+
+/**
+ * Outils de fonctionnement (#69) : sans effet hors de la session, ils ne relèvent d'aucune capacité
+ * d'agent et ne sont jamais interdits (`ToolSearch` charge les outils différés des connecteurs,
+ * `TodoWrite` tient la liste de tâches, les ressources MCP et `Skill` n'existent qu'avec un
+ * connecteur ou un plugin chargé). Le bridge les présente au modèle via `operatingTools`.
+ */
+export const OPERATING_TOOLS = [
+  "ToolSearch",
+  "TodoWrite",
+  "ListMcpResourcesTool",
+  "ReadMcpResourceTool",
+  "Skill",
+] as const satisfies readonly string[];
+
+/** Outils de fonctionnement présentés au modèle selon ce que la session charge (#69). */
+export function operatingTools(loaded: {
+  readonly connector: boolean;
+  readonly plugin: boolean;
+}): string[] {
+  return [
+    "ToolSearch",
+    "TodoWrite",
+    ...(loaded.connector ? ["ListMcpResourcesTool", "ReadMcpResourceTool"] : []),
+    ...(loaded.plugin ? ["Skill"] : []),
+  ];
+}
+
+/** Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`. */
+export function autoApprovedTools(
+  allowedTools: readonly string[],
+  toolApproval: ToolApprovalPolicy,
+): string[] {
+  return [
+    ...new Set([...allowedTools, ...(toolApproval === "auto_read_only" ? READ_ONLY_TOOLS : [])]),
+  ];
+}
+
+/**
+ * Outils intégrés PERMIS à un agent dont la liste `requestableTools` est présente (#69) : ses
+ * outils auto-approuvés et ceux qu'il peut demander. Tout autre outil intégré est interdit.
+ */
+export function permittedTools(
+  allowedTools: readonly string[],
+  requestableTools: readonly string[],
+  toolApproval: ToolApprovalPolicy,
+): string[] {
+  return [...new Set([...autoApprovedTools(allowedTools, toolApproval), ...requestableTools])];
+}
+
+/** Règles d'outils d'un agent, telles que reçues par le bridge (`AgentSessionConfig`) ou portées par l'agent côté web. */
+export interface ToolPermissions {
+  readonly allowedTools: readonly string[];
+  /** Absente (agent d'avant la v18) : rien n'est interdit, ancien comportement. */
+  readonly requestableTools?: readonly string[] | undefined;
+  readonly toolApproval: ToolApprovalPolicy;
+}
+
+/**
+ * Règle « outil interdit » (#69), unique pour le bridge et le site : vrai si `requestableTools` est
+ * présente, que l'outil est un outil intégré (ni MCP, ni de fonctionnement) et qu'il n'est pas
+ * permis (`permittedTools`).
+ */
+export function isForbiddenTool(toolName: string, policy: ToolPermissions): boolean {
+  if (policy.requestableTools === undefined) return false;
+  if (toolName.startsWith(MCP_TOOL_PREFIX)) return false;
+  if ((OPERATING_TOOLS as readonly string[]).includes(toolName)) return false;
+  return !permittedTools(
+    policy.allowedTools,
+    policy.requestableTools,
+    policy.toolApproval,
+  ).includes(toolName);
+}
+
+/**
+ * Refus définitif d'un outil interdit (#69) : discriminé par `cause`, jamais reconnu à son texte
+ * (`reason` = `FORBIDDEN_TOOL_MESSAGE`, sans nom d'outil).
+ */
+export interface ForbiddenToolDenial {
+  readonly decision: "deny";
+  readonly cause: "forbidden";
+  readonly reason: string;
+}
+
+export function forbiddenToolDenial(): ForbiddenToolDenial {
+  return { decision: "deny", cause: "forbidden", reason: FORBIDDEN_TOOL_MESSAGE };
+}
+
+/** Une décision de la garde est-elle le refus d'un outil interdit ? (journal local du bridge) */
+export function isForbiddenToolDenial(decision: {
+  readonly decision: string;
+  readonly cause?: string;
+  readonly reason?: string;
+}): decision is ForbiddenToolDenial {
+  return decision.decision === "deny" && decision.cause === "forbidden";
+}
 
 /**
  * Délai laissé à l'utilisateur pour répondre à une `permission.request`. Au-delà, le bridge refuse
