@@ -73,11 +73,11 @@ describe("CommandDispatcher — outils (#117)", () => {
 
   it("tool.link sans méthode : aucune méthode transmise (auto)", () => {
     const { dispatcher, linkOptions } = setup();
-    dispatcher.dispatch(
-      { ok: true, command: { kind: "linkTool", tool: TOOL } },
-      () => {},
-      { origin: "https://app.example", connectionId: "c1", protocolVersion: 19 },
-    );
+    dispatcher.dispatch({ ok: true, command: { kind: "linkTool", tool: TOOL } }, () => {}, {
+      origin: "https://app.example",
+      connectionId: "c1",
+      protocolVersion: 19,
+    });
     expect(linkOptions).toEqual([{ protocolVersion: 19 }]);
   });
 
