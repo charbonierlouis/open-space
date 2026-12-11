@@ -1,0 +1,159 @@
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { createConnection } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import type { LoopbackRedirect } from "../../application/ports/loopback-redirect-receiver";
+import { NodeLoopbackRedirectReceiver } from "./loopback-redirect-server";
+
+const opened: LoopbackRedirect[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((redirect) => redirect.close()));
+});
+
+async function open(): Promise<LoopbackRedirect> {
+  const redirect = await new NodeLoopbackRedirectReceiver().open();
+  opened.push(redirect);
+  return redirect;
+}
+
+interface Reply {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+/** Requête brute : permet de forcer l'en-tête Host. */
+function get(url: string, headers: Record<string, string> = {}, method = "GET"): Promise<Reply> {
+  const target = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: target.port,
+        path: target.pathname + target.search,
+        method,
+        headers,
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk) => (body += chunk));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+const refused = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once("error", () => resolve(true));
+  });
+
+describe("NodeLoopbackRedirectReceiver", () => {
+  it("écoute sur 127.0.0.1, port éphémère, chemin aléatoire propre à chaque ouverture", async () => {
+    const a = await open();
+    const b = await open();
+    const urlA = new URL(a.redirectUri);
+    expect(urlA.protocol).toBe("http:");
+    expect(urlA.hostname).toBe("127.0.0.1");
+    expect(Number(urlA.port)).toBeGreaterThan(0);
+    expect(urlA.pathname.length).toBeGreaterThan(30);
+    expect(urlA.pathname).not.toBe(new URL(b.redirectUri).pathname);
+  });
+
+  it("retour valide : livre code, state ; page « vous pouvez fermer cette fenêtre » ; port fermé après usage", async () => {
+    const redirect = await open();
+    const waiting = redirect.wait(new AbortController().signal);
+    const reply = await get(`${redirect.redirectUri}?code=CODE-1&state=ST-1`);
+    expect(reply.status).toBe(200);
+    expect(reply.body).toMatch(/fermer cette fenêtre/);
+    expect(reply.body).not.toContain("CODE-1");
+    expect(reply.headers["cache-control"]).toBe("no-store");
+    expect(reply.headers["referrer-policy"]).toBe("no-referrer");
+    expect(await waiting).toEqual({ kind: "callback", code: "CODE-1", state: "ST-1" });
+    await redirect.close();
+    expect(await refused(Number(new URL(redirect.redirectUri).port))).toBe(true);
+  });
+
+  it("retour avec error : livré, la page ne reprend pas la valeur reçue", async () => {
+    const redirect = await open();
+    const waiting = redirect.wait(new AbortController().signal);
+    const reply = await get(`${redirect.redirectUri}?error=access_denied%3Cscript%3E&state=ST-1`);
+    expect(reply.body).not.toContain("access_denied");
+    expect(await waiting).toEqual({
+      kind: "callback",
+      error: "access_denied<script>",
+      state: "ST-1",
+    });
+  });
+
+  it("usage unique : une fois le retour reçu, le port est fermé", async () => {
+    const redirect = await open();
+    void redirect.wait(new AbortController().signal);
+    await get(`${redirect.redirectUri}?code=A&state=S`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await refused(Number(new URL(redirect.redirectUri).port))).toBe(true);
+  });
+
+  it("un autre chemin : 404, sans consommer l'usage unique", async () => {
+    const redirect = await open();
+    const waiting = redirect.wait(new AbortController().signal);
+    const origin = new URL(redirect.redirectUri).origin;
+    expect((await get(`${origin}/favicon.ico`)).status).toBe(404);
+    expect((await get(`${origin}/callback/devine?code=X&state=Y`)).status).toBe(404);
+    await get(`${redirect.redirectUri}?code=A&state=S`);
+    expect(await waiting).toMatchObject({ kind: "callback", code: "A" });
+  });
+
+  it("un en-tête Host qui n'est pas 127.0.0.1:<port> est refusé (liaison DNS)", async () => {
+    const redirect = await open();
+    const waiting = redirect.wait(new AbortController().signal);
+    const reply = await get(`${redirect.redirectUri}?code=A&state=S`, { Host: "evil.example" });
+    expect(reply.status).toBe(400);
+    await get(`${redirect.redirectUri}?code=B&state=S`);
+    expect(await waiting).toMatchObject({ code: "B" });
+  });
+
+  it("seule la méthode GET est acceptée", async () => {
+    const redirect = await open();
+    const waiting = redirect.wait(new AbortController().signal);
+    expect((await get(`${redirect.redirectUri}?code=A&state=S`, {}, "POST")).status).toBe(405);
+    await get(`${redirect.redirectUri}?code=B&state=S`);
+    expect(await waiting).toMatchObject({ code: "B" });
+  });
+
+  it("signal d'arrêt : aborted, serveur fermé", async () => {
+    const redirect = await open();
+    const controller = new AbortController();
+    const waiting = redirect.wait(controller.signal);
+    controller.abort();
+    expect(await waiting).toEqual({ kind: "aborted" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await refused(Number(new URL(redirect.redirectUri).port))).toBe(true);
+  });
+
+  it("signal déjà interrompu : aborted tout de suite", async () => {
+    const redirect = await open();
+    const controller = new AbortController();
+    controller.abort();
+    expect(await redirect.wait(controller.signal)).toEqual({ kind: "aborted" });
+  });
+
+  it("close est idempotent", async () => {
+    const redirect = await open();
+    await redirect.close();
+    await redirect.close();
+  });
+
+  it("paramètres démesurés : ignorés", async () => {
+    const redirect = await open();
+    const waiting = redirect.wait(new AbortController().signal);
+    await get(`${redirect.redirectUri}?code=${"a".repeat(20_000)}&state=S`);
+    expect(await waiting).toEqual({ kind: "callback", state: "S" });
+  });
+});

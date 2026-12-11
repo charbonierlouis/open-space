@@ -16,7 +16,17 @@ import { FakeBrowserInstaller, FakeBrowserLocator } from "../../testing/fake-bro
 import { createToolCore, type ToolCore } from "../../application/tool-core";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 import { FakeLocalConsent } from "../../testing/fake-tool-ports";
+import { FakeClock } from "../../testing/fake-clock";
 import { FakeLogger } from "../../testing/fake-logger";
+import {
+  FakeLoopbackRedirectReceiver,
+  FakeMcpAuthDiscovery,
+  FakeOAuthClientRegistrar,
+  FakeOAuthSecrets,
+  FakeSystemBrowserOpener,
+  FakeTokenExchanger,
+} from "../../testing/fake-oauth-ports";
+import { ManualScheduler } from "../../testing/manual-scheduler";
 import { RecordingEventPublisher } from "../../testing/recording-event-publisher";
 import {
   ClaudeAgentSessionLauncher,
@@ -86,6 +96,16 @@ beforeEach(async () => {
     publisher,
     logger: new FakeLogger(),
     pluginsRoot,
+    clock: new FakeClock(),
+    scheduler: new ManualScheduler(),
+    oauth: {
+      discovery: new FakeMcpAuthDiscovery(),
+      registrar: new FakeOAuthClientRegistrar(),
+      receiver: new FakeLoopbackRedirectReceiver(),
+      browser: new FakeSystemBrowserOpener(),
+      tokens: new FakeTokenExchanger(),
+      secrets: new FakeOAuthSecrets(),
+    },
   });
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
