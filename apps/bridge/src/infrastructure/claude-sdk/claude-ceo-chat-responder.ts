@@ -57,6 +57,16 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
     else signal.addEventListener("abort", forwardAbort, { once: true });
     let q: Query | undefined;
     try {
+      // Une proposition acceptée compte comme une réponse, même sans texte.
+      let proposed = false;
+      const tracked: CeoChatHooks = {
+        onText: (text) => hooks.onText(text),
+        proposeTask: (raw) => {
+          const verdict = hooks.proposeTask(raw);
+          if (verdict.accepted) proposed = true;
+          return verdict;
+        },
+      };
       q = this.queryFn({
         prompt: buildCeoChatPrompt(request),
         options: {
@@ -64,14 +74,14 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
             model: request.model,
             cwd,
             abortController: abort,
-            server: createCeoChatServer(request.context, hooks),
+            server: createCeoChatServer(request.context, tracked),
           }),
           ...(this.options.claudeExecutable === undefined
             ? {}
             : { pathToClaudeCodeExecutable: this.options.claudeExecutable }),
         },
       });
-      return await this.consume(q, hooks);
+      return await this.consume(q, hooks, () => proposed);
     } finally {
       signal.removeEventListener("abort", forwardAbort);
       try {
@@ -83,7 +93,11 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
     }
   }
 
-  private async consume(q: Query, hooks: CeoChatHooks): Promise<CeoChatOutcome> {
+  private async consume(
+    q: Query,
+    hooks: CeoChatHooks,
+    hasProposal: () => boolean,
+  ): Promise<CeoChatOutcome> {
     const rateLimits: RateLimitState = {};
     /** Début d'un tour de parole : le texte suivant est séparé du précédent par un paragraphe. */
     let newTurn = true;
@@ -124,8 +138,8 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
         newTurn = true;
         streamed = false;
       } else if (message.type === "result") {
-        if (message.subtype === "error_max_turns" && emitted) {
-          // Trop de tours : le texte déjà relayé est rendu tel quel, coupé.
+        if (message.subtype === "error_max_turns" && (emitted || hasProposal())) {
+          // Trop de tours : le texte déjà relayé et la proposition acceptée sont rendus, coupés.
           const usage = usageOf(message);
           return { truncated: true, ...(usage ? { usage } : {}) };
         }
