@@ -115,7 +115,7 @@ describe("accord local : messages de l'hôte (#156)", () => {
       requestId: 1,
       prompt: { ...PROMPT, storedCredential: true },
     };
-    expect(parseHostMessage(JSON.stringify(message))).toMatchObject({
+    expect(parseHostMessage(message)).toMatchObject({
       type: "consent-request",
       prompt: { storedCredential: true },
     });
