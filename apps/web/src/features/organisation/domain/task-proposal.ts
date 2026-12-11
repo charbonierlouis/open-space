@@ -1,4 +1,8 @@
-import { MAX_CEO_REASON_LENGTH, type Id } from "@open-space/shared/domain";
+import {
+  MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH,
+  MAX_CEO_REASON_LENGTH,
+  type Id,
+} from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import { isCeoAgent } from "./ceo";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
@@ -66,6 +70,12 @@ export function createTaskProposal(
     return conflict("agent_not_in_office", "L'agent n'appartient pas au bureau proposé.");
   }
   const description = draft.description?.trim() ? draft.description : "";
+  if (description.length > MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH) {
+    return invalid(
+      "description",
+      `La description ne doit pas dépasser ${MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH} caractères.`,
+    );
+  }
   const task = validateTaskDraft({ title: draft.title, description });
   if (!task.ok) return task;
   const reason = draft.reason.trim();

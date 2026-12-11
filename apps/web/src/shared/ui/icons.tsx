@@ -198,3 +198,19 @@ export const RepeatIcon = (p: IconProps) => (
     <path d="M21 13v2a3 3 0 0 1-3 3H3" />
   </Icon>
 );
+
+/** Bulle de discussion : « Messages » (#126). */
+export const ChatIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z" />
+    <path d="M8.5 11h7M8.5 14.5h4" />
+  </Icon>
+);
+
+/** Avion en papier : envoyer un message (#126). */
+export const SendIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M22 2L11 13" />
+    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+  </Icon>
+);

@@ -4304,8 +4304,10 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
 
 ### Discussion avec le CEO (#126)
 
-- **Statut** : domaine, stockage et API faits (cases « Domaine » et « Serveur » de l'issue). Le
-  protocole `ceo.*`, la session du CEO sur le bridge et l'interface sont faits à part.
+- **Statut** : domaine, stockage et API faits (cases « Domaine » et « Serveur » de l'issue), ainsi
+  que l'interface et le raccord navigateur ↔ bridge (cases « Interface » et « Accessibilité », voir
+  « Interface de la discussion » ci-dessous). Le protocole `ceo.*` et la session du CEO sur le bridge
+  sont faits à part.
 - **Décision de contexte : sous-domaine d'`organisation`, pas un nouveau contexte `conversation`.**
   Même raisonnement que pour les routines (#122) : une proposition de tâche ne vit que par les
   bureaux, les agents et les tâches de l'Organisation (`createTaskProposal` lit un `Office` et un
@@ -4364,6 +4366,46 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
 - **Confiance** : la réponse du CEO est enregistrée par le navigateur (qui la reçoit du bridge) : elle
   est validée comme toute saisie (bornes, bureau et agent de l'entreprise) et affichée en texte brut.
   Un utilisateur qui forgerait une réponse n'écrit que dans sa propre entreprise.
+
+#### Interface de la discussion (#126)
+
+- **Bornes alignées sur le protocole** : le message de l'utilisateur est borné à
+  `MAX_CEO_CHAT_MESSAGE_LENGTH` (2 000), la réponse du CEO à `MAX_CEO_REPLY_LENGTH` (3 000), la
+  description proposée à `MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH` : le serveur n'accepte jamais ce que le
+  bridge refuserait (`invalid_request`). `protocol-limits.test.ts` vérifie ces bornes et, à la
+  compilation, que la requête composée par le web (`ChatRequest`) a exactement la forme de `ceo.message`.
+- **Composition de la requête** (domaine, `ceo-chat.ts`, pur) : `toHistory` (les 12 derniers messages au
+  plus, `content` devient `text`, trace de la proposition avec son sort), `buildChatContext` (bureaux,
+  équipe dont le bureau est connu, tâches non terminées d'abord puis les plus récentes, routines,
+  `…Truncated`, `now`, `timeZone`), `composeChatRequest` et `fitToCommandBudget` (sous
+  `MAX_CEO_CHAT_COMMAND_BYTES` : les plus anciens messages d'abord, puis les tâches terminées).
+  Aucune description, consigne ni résultat n'en fait partie. Le destinataire d'une routine « workflow »
+  y est nommé « Workflow » (le navigateur ne charge pas leurs noms pour cela).
+- **Cas d'usage** `CeoChat` (application) : un échange à la fois. Le message est enregistré par le
+  serveur avant tout (même hors connexion), puis envoyé avec le contexte lu à cet instant ; le texte au
+  fil de l'eau n'est **jamais** enregistré, seul `ceo.done` l'est (avec la proposition, `description`
+  absente = `null`). États de l'échange : `preparing`, `queued` (ordinateur non relié : l'envoi part à
+  la reconnexion, `setAvailability`), `writing`, `failed` (message clair, « Renvoyer »). Version
+  négociée < 17 : CEO indisponible, rien n'est enregistré. Annulation (`ceo.chat_cancel`), perte de la
+  connexion, `conversation_closed` (réponse ignorée) sont gérés. Le modèle est celui de l'agent CEO
+  (#125), vide = modèle par défaut du compte.
+- **Adapter anticorruption** `BridgeCeoChatLink` (infrastructure) : revalide les quatre événements
+  (`requestId`, bornes, forme de la proposition ; une fin hors schéma devient `execution_error`,
+  une raison inconnue aussi), n'accepte que les demandes envoyées d'ici, déduplique par `seq`
+  (morceaux dans l'ordre) et par `requestId` (une fin, une proposition), ignore ce qui est rejoué.
+  `parse-bridge-event` rejette sans `requestId` lisible ; `command-policy` retient `ceo.message` et
+  `ceo.chat_cancel` sous la v17 (`supportsCeoChat`, `ceoChatAvailability`).
+- **Interface** : le bouton « Messages » de la barre porte la pastille de non-lus (compte du serveur,
+  relu à l'ouverture de la page, toutes les minutes et au retour sur l'onglet). La fenêtre est
+  **non modale**, ancrée en bas à droite, réductible, en plein écran sur mobile : elle ne compte pas
+  parmi les fenêtres de la coque (`openPanel`). Modèles de vue purs (`ceo-chat-view.ts`) : badge,
+  regroupement des messages, états, champ de saisie, cartes, « Modifier ». Le texte du modèle est
+  toujours du texte brut (React échappe, jamais de HTML).
+- **Accessibilité** : fil en `role="log"` `aria-live="polite"` (la réponse en cours est `aria-busy`,
+  lue une fois terminée), champ et envoi au clavier (Entrée envoie, Maj+Entrée va à la ligne), focus
+  dans le champ à l'ouverture et rendu au bouton « Messages » à la fermeture (bouton ou Échap).
+  `ceo-chat-window.axe.integration.test.ts` audite les états en 1280 et 390 px (Chromium réel,
+  `OPEN_SPACE_BROWSER_EXECUTABLE`).
 
 ### Découpage
 

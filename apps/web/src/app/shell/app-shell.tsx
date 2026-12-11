@@ -60,11 +60,13 @@ import { ModalWindow } from "@/shared/ui/modal-window";
 import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
 import { SideDrawer } from "@/shared/ui/side-drawer";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
+import { useCeoChat } from "../ceo-chat-provider";
 import { useLiveWork } from "../live-work-provider";
 import { OfficeFloor } from "../office-floor";
 import { PermissionsLayer } from "../permissions/permissions-layer";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
+import { CeoChatHost } from "./ceo-chat-host";
 import { shouldPromptConnection } from "./first-launch";
 import {
   acceptsBuiltRoom,
@@ -232,6 +234,28 @@ export function AppShell() {
   const accountRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
   const tasksRef = useRef<HTMLButtonElement>(null);
+  const messagesRef = useRef<HTMLButtonElement>(null);
+
+  // Discussion avec le CEO (#126) : fenêtre non modale, ancrée près de la barre ; elle ne compte pas parmi
+  // les fenêtres (`openPanel`) : la scène et la barre restent utilisables, et le focus lui est rendu
+  // à sa fermeture sur le bouton « Messages ».
+  const ceoChat = useCeoChat();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMinimized, setChatMinimized] = useState(false);
+  const toggleChat = () => {
+    if (chatOpen) {
+      setChatOpen(false);
+      ceoChat.close();
+      return;
+    }
+    setChatMinimized(false);
+    setChatOpen(true);
+    ceoChat.open();
+  };
+  const closeChat = () => {
+    setChatOpen(false);
+    ceoChat.close();
+  };
 
   // Modifications non enregistrées de la fiche ouverte dans le tiroir, et tentatives de fermeture retenues.
   const [teamPending, setTeamPending] = useState(false);
@@ -344,6 +368,14 @@ export function AppShell() {
   // le tiroir ; à sa fermeture le focus revient au bouton qui avait ouvert le tiroir.
   const openTasksFromTeam = () => {
     if (!request({ type: "open", panel: "tasks" })) return;
+    setCreateAt(null);
+  };
+
+  // « Voir la tâche » (carte acceptée de la discussion) : la fenêtre Tâches s'ouvre ; à sa fermeture le
+  // focus revient au bouton « Tâches ».
+  const openTasksFromChat = () => {
+    if (!request({ type: "open", panel: "tasks" })) return;
+    setTrigger(tasksRef.current);
     setCreateAt(null);
   };
 
@@ -494,6 +526,10 @@ export function AppShell() {
       <ActionBar
         officesRef={officesRef}
         tasksRef={tasksRef}
+        messagesRef={messagesRef}
+        onOpenMessages={toggleChat}
+        messagesOpen={chatOpen}
+        unreadCount={ceoChat.state.unreadCount}
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
         onOpenTasks={open("tasks")}
@@ -514,6 +550,16 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
+      {chatOpen && (
+        <CeoChatHost
+          minimized={chatMinimized}
+          onToggleMinimized={() => setChatMinimized((minimized) => !minimized)}
+          onClose={closeChat}
+          onOpenTask={openTasksFromChat}
+          returnFocus={() => messagesRef.current}
+          {...(layout && { rightOffset: layout.cameraRight })}
+        />
+      )}
       <WelcomeDialog />
       <CompanyTemplateDialog
         catalogue={projectCatalogue}

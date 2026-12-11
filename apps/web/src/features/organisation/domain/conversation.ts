@@ -1,4 +1,8 @@
-import type { Id } from "@open-space/shared/domain";
+import {
+  MAX_CEO_CHAT_MESSAGE_LENGTH,
+  MAX_CEO_REPLY_LENGTH,
+  type Id,
+} from "@open-space/shared/domain";
 import type { Creation, Timestamps } from "./entity";
 import { conflict, invalid, notFound, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
@@ -9,9 +13,12 @@ import type { MessageProposal, TaskProposal } from "./task-proposal";
 // (`seq`) dans l'ordre d'écriture : la numérotation, la pagination, le résumé et le « lu » s'appuient
 // dessus, jamais sur l'horloge (deux messages peuvent partager la même milliseconde).
 
-/** Bornes du contenu : l'utilisateur écrit court, le CEO répond court par consigne (coût en crédits). */
-export const MAX_USER_MESSAGE_LENGTH = 4_000;
-export const MAX_CEO_MESSAGE_LENGTH = 8_000;
+/**
+ * Bornes du contenu : celles du protocole (`ceo.message` et `ceo.done`), jamais davantage. Un message
+ * accepté ici mais refusé par le bridge (`invalid_request`) resterait sans réponse.
+ */
+export const MAX_USER_MESSAGE_LENGTH = MAX_CEO_CHAT_MESSAGE_LENGTH;
+export const MAX_CEO_MESSAGE_LENGTH = MAX_CEO_REPLY_LENGTH;
 
 export type MessageAuthor = "user" | "ceo";
 

@@ -1,4 +1,7 @@
-import { TOOL_DISCOVERY_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import {
+  CEO_CHAT_PROTOCOL_VERSION,
+  TOOL_DISCOVERY_PROTOCOL_VERSION,
+} from "@open-space/shared/domain";
 
 /**
  * Commandes qui n'existent qu'à partir d'une version du protocole : le site ne les envoie pas à un
@@ -7,6 +10,8 @@ import { TOOL_DISCOVERY_PROTOCOL_VERSION } from "@open-space/shared/domain";
 const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "tools.discover": TOOL_DISCOVERY_PROTOCOL_VERSION,
   "tools.store_secrets": TOOL_DISCOVERY_PROTOCOL_VERSION,
+  "ceo.message": CEO_CHAT_PROTOCOL_VERSION,
+  "ceo.chat_cancel": CEO_CHAT_PROTOCOL_VERSION,
 };
 
 /** La version négociée permet-elle d'envoyer cette commande ? Sans version négociée, seules les commandes de base. */
@@ -29,4 +34,22 @@ export function isToolDiscoveryAvailable(state: {
   readonly negotiatedProtocolVersion: number | null;
 }): boolean {
   return state.status === "connected" && supportsToolDiscovery(state.negotiatedProtocolVersion);
+}
+
+/** La discussion avec le CEO n'est possible qu'avec un bridge qui la connaît (v17). */
+export function supportsCeoChat(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= CEO_CHAT_PROTOCOL_VERSION;
+}
+
+/**
+ * Le CEO est-il joignable pour discuter (#126) : `available` (ordinateur relié, assistant à jour),
+ * `offline` (non relié : on peut écrire, l'envoi attend) ou `outdated` (relié mais assistant trop
+ * ancien : « mettez à jour l'assistant »).
+ */
+export function ceoChatAvailability(state: {
+  readonly status: string;
+  readonly negotiatedProtocolVersion: number | null;
+}): "available" | "offline" | "outdated" {
+  if (state.status !== "connected") return "offline";
+  return supportsCeoChat(state.negotiatedProtocolVersion) ? "available" : "outdated";
 }
