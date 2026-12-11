@@ -199,10 +199,12 @@ export function CeoChatThread({
       })}
 
       {exchange?.kind === "typing" && (
-        <p
-          role="status"
-          className="flex items-center gap-2 px-1 text-sm font-bold text-[#3F3D4A] motion-safe:animate-pulse"
-        >
+        <p role="status" className="flex items-center gap-2 px-1 text-sm font-bold text-[#3F3D4A]">
+          {/* Seul le point décoratif clignote : le texte garde son contraste en permanence. */}
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-full bg-[#4F46E5] motion-safe:animate-pulse"
+          />
           {exchange.label}
         </p>
       )}
