@@ -7,13 +7,14 @@ import {
 } from "../../application/ports/ceo-chat-responder";
 import { chatRequest } from "../../testing/ceo-chat-fixtures";
 import type { QueryFn } from "./claude-agent-session-launcher";
+import type * as CeoChatServerModule from "./ceo-chat-server";
 import { ClaudeCeoChatResponder } from "./claude-ceo-chat-responder";
 import { CEO_CHAT_ALLOWED_TOOLS } from "./ceo-chat-session-options";
 
 /** Hooks réellement transmis au serveur d'outils : permet de simuler un appel de `propose_task`. */
 const seen = vi.hoisted(() => ({ hooks: undefined as CeoChatHooks | undefined }));
 vi.mock("./ceo-chat-server", async (importOriginal) => {
-  const original = await importOriginal<typeof import("./ceo-chat-server")>();
+  const original = await importOriginal<typeof CeoChatServerModule>();
   return {
     ...original,
     createCeoChatServer: (...args: Parameters<typeof original.createCeoChatServer>) => {
