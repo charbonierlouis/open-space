@@ -198,6 +198,7 @@ describe("buildChatContext : les données de l'entreprise lues par le CEO", () =
           routineFixture({
             id: "r1",
             title: "Rapport",
+            assignee: { kind: "agent", agentId: "camille" },
             nextDueAt: 5_000,
             description: "Consigne secrète",
           }),
