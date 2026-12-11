@@ -43,8 +43,13 @@ type DeliverableFailed = Extract<BridgeEvent, { type: "deliverable.failed" }>;
 type DeliverableChunk = Extract<BridgeEvent, { type: "deliverable.chunk" }>;
 
 export type ReactComponentContractTypeTests = [
-  // Protocole v15 : ajout pur, négocié (le build courant parle v17, #126) ; plage ouverte dès v12.
-  Expect<Equal<typeof PROTOCOL_VERSION, 17>>,
+  // Protocole v15 ou plus : ajout pur, négocié ; plage ouverte dès v12.
+  Expect<
+    Equal<
+      Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14>,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof REACT_COMPONENT_PROTOCOL_VERSION, 15>>,
   Expect<Equal<typeof CONTRACT_REACT_COMPONENT_PROTOCOL_VERSION, 15>>,

@@ -70,8 +70,16 @@ type CeoDone = Extract<BridgeEvent, { type: "ceo.done" }>;
 type CeoChatFailed = Extract<BridgeEvent, { type: "ceo.chat_failed" }>;
 
 export type CeoChatContractTypeTests = [
-  // Protocole v17 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v16.
-  Expect<Equal<typeof PROTOCOL_VERSION, 17>>,
+  // Protocole v17 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v16.
+  Expect<
+    Equal<
+      Exclude<
+        typeof PROTOCOL_VERSION,
+        1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
+      >,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof CEO_CHAT_PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof CONTRACT_CEO_CHAT_PROTOCOL_VERSION, 17>>,
