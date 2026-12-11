@@ -38,6 +38,7 @@ function setup() {
     respondToPermission: { execute: () => true },
     listProjects: { execute: () => ({ names: [], truncated: false }) },
     decideCeo: { execute: () => Promise.resolve(), reject: () => {} },
+    chatWithCeo: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
     linkTool: { execute: () => {} },
     checkTools: { execute: () => [] },
     checkModels: { execute: () => Promise.resolve({ status: "unknown" }) },

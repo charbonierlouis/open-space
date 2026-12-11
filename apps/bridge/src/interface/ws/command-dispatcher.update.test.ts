@@ -24,6 +24,7 @@ function setup(statuses: UpdateStatus[]) {
     respondToPermission: { execute: () => true },
     listProjects: { execute: () => ({ names: [], truncated: false }) },
     decideCeo: { execute: () => Promise.resolve(), reject: () => {} },
+    chatWithCeo: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
     linkTool: { execute: () => {} },
     checkTools: { execute: () => [] },
     updateBridge: {
