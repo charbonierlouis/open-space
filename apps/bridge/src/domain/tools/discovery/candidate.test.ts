@@ -229,7 +229,7 @@ describe("candidateOf — séparation et comptage des secrets", () => {
     expect(candidate.ref).toMatchObject({ url: "https://a.example/sse?workspace=acme" });
     expect(candidate.secretCount).toBe(4);
     expect(JSON.stringify(candidate.ref)).not.toContain("FAUX");
-    expect(candidate.key).toBe("connector|sse|https://a.example/sse?workspace=acme");
+    expect(candidate.key).toBe("connector|url|https://a.example/sse?workspace=acme");
   });
 
   it("seuls les secrets utiles à la sorte sont comptés : env d'un serveur distant, headers d'une commande", () => {
