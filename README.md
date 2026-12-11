@@ -75,8 +75,8 @@ la connexion à <domaine> ? »**, sans rien à saisir. Un clic ouvre la page de 
 le navigateur par défaut ; le retour se fait sur un port éphémère de `127.0.0.1`, fermé aussitôt. Les
 jetons restent dans le coffre local (`~/.open-space/credentials.json`, chiffré par le trousseau) et sont
 renouvelés avant chaque session ; si c'est impossible, le connecteur passe à « Expiré ». Refuser la
-confirmation n'ouvre aucune page. Un service sans enregistrement dynamique se relie par
-« Avancé › Clé d'accès » (clé saisie sur l'ordinateur). Détail et modèle de menace :
+confirmation n'ouvre aucune page. Un service sans enregistrement dynamique se relie par une
+clé d'accès saisie sur l'ordinateur (demandée directement). Détail et modèle de menace :
 `docs/architecture.md`, § « Connexion OAuth des connecteurs ».
 
 Ces variables fonctionnent aussi avec `pnpm dev` : `apps/bridge/turbo.json` transmet au bridge
