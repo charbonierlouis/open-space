@@ -18,6 +18,7 @@ import type { CompanyApiFailure } from "./company-api";
 import type { ConversationApi, ProposalCorrections } from "./conversation-api";
 import type { OrganisationApi } from "./organisation-api";
 import type { ExchangeLock } from "./exchange-lock";
+import type { ExchangeMemory } from "./exchange-memory";
 import type { Clock, IdGenerator } from "./ports";
 import type { RoutineApi } from "./routine-api";
 import type { Scheduler } from "./task-execution";
@@ -54,6 +55,12 @@ export type Exchange =
       readonly canRetry: boolean;
     };
 
+/** Réponse du CEO reçue mais pas enregistrée par le serveur. */
+interface UnsavedReply {
+  readonly exchange: Extract<Exchange, { phase: "writing" }>;
+  readonly done: Extract<CeoChatNotice, { type: "done" }>;
+}
+
 export interface ProposalProgress {
   readonly busy: boolean;
   readonly error: string | null;
@@ -88,6 +95,7 @@ export const CEO_CHAT_LOCAL_MARGIN_MS = 10_000;
 
 const UNAVAILABLE_MESSAGE = "Le serveur ne répond pas. Réessayez dans un instant.";
 const SESSION_MESSAGE = "Votre session a expiré. Reconnectez-vous.";
+const OTHER_TAB_MESSAGE = "Un autre onglet attend déjà la réponse du CEO.";
 const LOAD_ERROR = "Impossible de charger l'historique de la discussion.";
 
 function describe(failure: CompanyApiFailure): string {
@@ -116,6 +124,8 @@ export interface CeoChatDeps {
   link: CeoChatLink;
   /** Un seul onglet reprend un message resté sans réponse. */
   lock: ExchangeLock;
+  /** Messages abandonnés ou en échec : jamais renvoyés tout seuls (même après rechargement ou dans un autre onglet). */
+  memory: ExchangeMemory;
   /** Délai local d'une réponse. */
   scheduler: Scheduler;
   ids: IdGenerator;
@@ -157,8 +167,8 @@ export class CeoChat {
   private lease: (() => void) | null = null;
   /** Délai local de la réponse en cours. */
   private cancelTimeout: (() => void) | null = null;
-  /** Messages dont l'utilisateur a arrêté la réponse : jamais renvoyés tout seuls. */
-  private readonly abandoned = new Set<Id>();
+  /** Réponse reçue mais pas enregistrée : « Renvoyer » la ré-enregistre sans la redemander au CEO. */
+  private unsaved: UnsavedReply | null = null;
   /** Invalide la préparation d'une requête devenue sans objet (annulation, nouvelle conversation). */
   private attempt = 0;
 
@@ -254,7 +264,7 @@ export class CeoChat {
       conversationId === null ||
       last?.author !== "user" ||
       availability === "outdated" ||
-      this.abandoned.has(last.id)
+      this.deps.memory.wasGivenUp(last.id)
     ) {
       return;
     }
@@ -324,35 +334,86 @@ export class CeoChat {
     }
     this.sending = true;
     this.set({ sendError: null });
+    // Le verrou se prend avant d'enregistrer le message quand la conversation est connue : un autre
+    // onglet qui attend déjà la réponse du CEO la ferait payer deux fois.
+    const knownId = this.state.conversationId;
+    let lease = knownId === null ? null : await this.deps.lock.tryAcquire(knownId);
+    if (knownId !== null && lease === null) {
+      this.sending = false;
+      this.set({ sendError: OTHER_TAB_MESSAGE });
+      return false;
+    }
     const saved = await this.deps.conversation.send(text);
     this.sending = false;
     if (!saved.ok) {
+      lease?.();
       this.set({ sendError: describe(saved.error) });
       return false;
     }
     const { message, conversationId } = saved.value;
+    if (lease !== null && conversationId !== knownId) {
+      lease();
+      lease = null;
+    }
+    lease ??= await this.deps.lock.tryAcquire(conversationId);
     this.set({
       conversationId,
       messages: this.withMessage(message),
       exchange: null,
     });
-    // Pendant l'échange, les autres onglets ne renvoient pas ce message (le verrou est facultatif ici :
-    // l'utilisateur vient de l'écrire, l'envoi ne dépend pas de lui).
-    this.lease = await this.deps.lock.tryAcquire(conversationId);
+    if (lease === null) {
+      // Première discussion : un autre onglet a pris le verrou pendant l'enregistrement. Le message est
+      // enregistré (il ne peut plus être refusé) mais n'est pas envoyé : « Renvoyer » le repartira.
+      this.set({ sendError: OTHER_TAB_MESSAGE });
+      return true;
+    }
+    this.lease = lease;
     await this.dispatch(message.id);
     return true;
   }
 
-  /** Renvoie le message resté sans réponse (échec, ou rechargement de la page). */
+  /**
+   * Renvoie le message resté sans réponse (échec, ou rechargement de la page), sous le verrou entre
+   * onglets : si un autre onglet répond déjà, rien n'est envoyé et l'utilisateur en est prévenu.
+   */
   async retry(): Promise<void> {
-    const { exchange, messages, availability } = this.state;
-    if (isBusy(exchange) || availability === "outdated") return;
-    if (exchange?.phase === "failed") {
-      if (exchange.canRetry) await this.dispatch(exchange.messageId);
+    const { exchange, messages, availability, conversationId } = this.state;
+    if (this.sending || isBusy(exchange) || availability === "outdated") return;
+    const last = messages.at(-1);
+    const target =
+      exchange?.phase === "failed"
+        ? exchange.canRetry
+          ? exchange.messageId
+          : null
+        : last?.author === "user"
+          ? last.id
+          : null;
+    if (target === null || conversationId === null) return;
+    this.sending = true;
+    const lease = await this.deps.lock.tryAcquire(conversationId);
+    this.sending = false;
+    if (lease === null) {
+      this.set({ sendError: OTHER_TAB_MESSAGE });
       return;
     }
-    const last = messages.at(-1);
-    if (last?.author === "user") await this.dispatch(last.id);
+    // Pendant l'attente du verrou, la discussion a pu changer (envoi, nouvelle conversation).
+    if (this.state.exchange !== exchange || this.state.conversationId !== conversationId) {
+      lease();
+      return;
+    }
+    this.set({ sendError: null });
+    this.lease = lease;
+    if (exchange?.phase === "failed" && exchange.reason === "not_saved" && this.unsaved) {
+      await this.resaveReply(this.unsaved);
+      return;
+    }
+    await this.dispatch(target);
+  }
+
+  /** La réponse du CEO est déjà là : on ne redemande pas au CEO, on l'enregistre de nouveau (même requête). */
+  private async resaveReply(unsaved: UnsavedReply): Promise<void> {
+    this.set({ exchange: unsaved.exchange });
+    await this.record(unsaved.exchange, unsaved.done);
   }
 
   /** « Arrêter » : demande l'arrêt de la réponse ; le texte partiel n'est jamais enregistré. */
@@ -363,7 +424,7 @@ export class CeoChat {
       // « Arrêter » rend toujours la main tout de suite : le bridge est prévenu s'il est joignable, mais
       // on n'attend pas son accusé (un bridge figé ou un lien perdu n'en enverra pas). La réponse qui
       // arriverait ensuite est ignorée et le message n'est pas renvoyé tout seul à la réouverture.
-      this.abandoned.add(exchange.messageId);
+      this.deps.memory.giveUp(exchange.messageId);
       this.deps.link.cancel(exchange.requestId);
       this.set({ exchange: null });
     } else if (exchange.phase === "queued" || exchange.phase === "preparing") {
@@ -381,6 +442,7 @@ export class CeoChat {
     }
     const { exchange } = this.state;
     this.attempt += 1;
+    this.unsaved = null;
     this.nextBefore = null;
     this.set({
       conversationId: started.value.conversationId,
@@ -506,6 +568,7 @@ export class CeoChat {
   ): Promise<void> {
     const { conversationId } = this.state;
     if (conversationId === null) return;
+    this.unsaved = null;
     const saved = await this.deps.conversation.recordReply({
       conversationId,
       requestId: exchange.requestId,
@@ -517,10 +580,12 @@ export class CeoChat {
     if (current?.phase !== "writing" || current.requestId !== exchange.requestId) return;
     if (!saved.ok) {
       const closed = saved.error.kind === "rejected" && saved.error.code === "conversation_closed";
+      if (!closed) this.unsaved = { exchange, done };
       this.set({ exchange: closed ? null : this.failure(exchange.messageId, "not_saved") });
       return;
     }
     const { message, proposalDropped } = saved.value;
+    this.unsaved = null;
     this.set({
       messages: this.withMessage(message),
       exchange: null,
@@ -530,7 +595,9 @@ export class CeoChat {
     if (this.reading) await this.deps.conversation.markRead(message.seq);
   }
 
+  /** Un échec n'est jamais renvoyé tout seul (même dans un autre onglet) : il est retenu avant que le verrou soit rendu. */
   private failure(messageId: Id, reason: ExchangeFailureReason): Exchange {
+    this.deps.memory.giveUp(messageId);
     const known: Partial<Record<ExchangeFailureReason, string>> = {
       link_lost: "La connexion avec votre ordinateur a été perdue. Renvoyez votre message.",
       not_saved: "La réponse du CEO n'a pas pu être enregistrée. Renvoyez votre message.",

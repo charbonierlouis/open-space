@@ -6,6 +6,7 @@ import { HttpConversationApi } from "../infrastructure/http-conversation-api";
 import { HttpOrganisationApi } from "../infrastructure/http-organisation-api";
 import { HttpRoutineApi } from "../infrastructure/http-routine-api";
 import { BrowserScheduler } from "../infrastructure/system/browser-scheduler";
+import { LocalExchangeMemory } from "../infrastructure/local-exchange-memory";
 import { WebLocksExchangeLock } from "../infrastructure/web-locks-exchange-lock";
 import { SystemClock } from "../infrastructure/system/system-clock";
 import { CryptoIdGenerator } from "../infrastructure/system/crypto-id-generator";
@@ -27,6 +28,8 @@ export function composeCeoChat(
     link: new BridgeCeoChatLink(channel),
     // Un seul onglet reprend un message resté sans réponse (Web Locks API quand elle existe).
     lock: new WebLocksExchangeLock(typeof navigator === "undefined" ? undefined : navigator.locks),
+    // Messages abandonnés ou en échec : jamais renvoyés tout seuls, même dans un autre onglet.
+    memory: new LocalExchangeMemory(),
     scheduler: new BrowserScheduler(),
     ids: new CryptoIdGenerator(),
     clock: new SystemClock(),

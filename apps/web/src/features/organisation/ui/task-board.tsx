@@ -26,7 +26,14 @@ import { ceoAnnouncement, findCeo } from "./ceo-view";
 import { TaskAssignPanel } from "./task-assign-panel";
 import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
 import type { BoardActions, BoardCeo, BoardRoutines, BoardWorkflows } from "./task-board-actions";
-import { planCardFocus, planTaskFocus, readyToFocus, type PendingFocus } from "./task-board-focus";
+import {
+  isNewFocusRequest,
+  planCardFocus,
+  planTaskFocus,
+  readyToFocus,
+  type FocusRequest,
+  type PendingFocus,
+} from "./task-board-focus";
 import {
   describeTaskFailure,
   initialOverlay,
@@ -105,7 +112,7 @@ export function TaskBoard({
   ceo,
   workflows,
   routines,
-  focusTaskId = null,
+  focusRequest = null,
   onOpenShop,
   onReload,
 }: {
@@ -125,7 +132,7 @@ export function TaskBoard({
   /** Les routines (#122) : bouton « ↻ Routines », badge des cartes, « Quand ? » de la nouvelle tâche. */
   routines: BoardRoutines;
   /** Tâche à viser à l'ouverture (« Voir la tâche » de la discussion avec le CEO) : sa carte reçoit le focus. */
-  focusTaskId?: Id | null;
+  focusRequest?: FocusRequest | null;
   /** Ouvre la Boutique (suggestion d'embauche du CEO). */
   onOpenShop: () => void;
   onReload: () => void;
@@ -184,18 +191,19 @@ export function TaskBoard({
   // « Voir la tâche » : la carte visée reçoit le focus dès que la tâche est connue (elles peuvent arriver
   // après l'ouverture), une seule fois par tâche visée ; en onglets, on bascule d'abord sur son onglet.
   const targetPlan =
-    focusTaskId === null
+    focusRequest === null
       ? null
-      : planTaskFocus({ taskId: focusTaskId, tasks, layout, currentTab: tab });
-  const [tabbedFor, setTabbedFor] = useState<Id | null>(null);
-  if (targetPlan && tabbedFor !== focusTaskId) {
-    setTabbedFor(focusTaskId);
+      : planTaskFocus({ taskId: focusRequest.taskId, tasks, layout, currentTab: tab });
+  const [tabbedFor, setTabbedFor] = useState<FocusRequest | null>(null);
+  if (focusRequest && targetPlan && tabbedFor !== focusRequest) {
+    setTabbedFor(focusRequest);
     if (targetPlan.tab !== null) setTab(targetPlan.tab);
   }
-  const promisedFor = useRef<Id | null>(null);
+  const promisedFor = useRef<FocusRequest | null>(null);
   useEffect(() => {
-    if (targetPlan === null || promisedFor.current === focusTaskId) return;
-    promisedFor.current = focusTaskId;
+    if (targetPlan === null || focusRequest === null) return;
+    if (!isNewFocusRequest(promisedFor.current, focusRequest)) return;
+    promisedFor.current = focusRequest;
     pendingFocus.current = { ...targetPlan, tab: null };
   });
 

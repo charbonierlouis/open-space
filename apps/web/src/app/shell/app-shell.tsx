@@ -64,6 +64,10 @@ import { useCeoChat } from "../ceo-chat-provider";
 import { useLiveWork } from "../live-work-provider";
 import { OfficeFloor } from "../office-floor";
 import { PermissionsLayer } from "../permissions/permissions-layer";
+import {
+  focusRequest as newFocusRequest,
+  type FocusRequest,
+} from "@/features/organisation/ui/task-board-focus";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
 import { CeoChatHost } from "./ceo-chat-host";
@@ -120,7 +124,7 @@ function PanelContent({
   onOpenTasks,
   routineId,
   onOpenRoutines,
-  focusTaskId,
+  focusRequest,
   start,
   onStart,
 }: {
@@ -141,8 +145,8 @@ function PanelContent({
   /** Routine à ouvrir d'emblée dans la fenêtre « Routines » (lien depuis la carte d'une tâche). */
   routineId: string | null;
   onOpenRoutines: (routineId: string | null) => void;
-  /** Tâche dont la carte reçoit le focus à l'ouverture de « Tâches ». */
-  focusTaskId: string | null;
+  /** Demande « Voir la tâche » : la carte visée de « Tâches » reçoit le focus (à chaque clic). */
+  focusRequest: FocusRequest | null;
   start: StartAction;
   onStart: () => void;
 }) {
@@ -183,7 +187,7 @@ function PanelContent({
         <TasksWindow
           onOpenShop={onOpenShop}
           onOpenRoutines={onOpenRoutines}
-          focusTaskId={focusTaskId}
+          focusRequest={focusRequest}
         />
       );
     case "workflows":
@@ -225,8 +229,8 @@ export function AppShell() {
   // Routine à ouvrir d'emblée dans « Routines » : le lien de la carte d'une tâche (#122).
   const [routineId, setRoutineId] = useState<string | null>(null);
   // Tâche visée par « Voir la tâche » (discussion avec le CEO) : sa carte reçoit le focus dans « Tâches ».
-  const [chatTaskId, setChatTaskId] = useState<string | null>(null);
-  if (openPanel !== "tasks" && chatTaskId !== null) setChatTaskId(null);
+  const [chatFocus, setChatFocus] = useState<FocusRequest | null>(null);
+  if (openPanel !== "tasks" && chatFocus !== null) setChatFocus(null);
   // Une pièce se construit : la fenêtre « Construire une pièce » ne se ferme pas avant le résultat.
   const [building, setBuilding] = useState(false);
   // Une carte de « Mes bureaux » enregistre une action : la fenêtre ne se ferme pas avant le résultat.
@@ -389,7 +393,7 @@ export function AppShell() {
     if (!request({ type: "open", panel: "tasks" })) return;
     setTrigger(tasksRef.current);
     setCreateAt(null);
-    setChatTaskId(taskId);
+    setChatFocus(newFocusRequest(taskId));
   };
 
   // Menu du compte : « Ordinateur relié sur cet appareil : réglages » ; le focus revient au bouton du compte.
@@ -649,7 +653,7 @@ export function AppShell() {
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
             onOpenTasks={() => dispatch({ type: "open", panel: "tasks" })}
             routineId={routineId}
-            focusTaskId={chatTaskId}
+            focusRequest={chatFocus}
             onOpenRoutines={(id) => {
               setRoutineId(id);
               dispatch({ type: "open", panel: "routines" });

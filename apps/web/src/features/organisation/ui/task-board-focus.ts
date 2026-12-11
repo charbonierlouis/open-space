@@ -62,3 +62,17 @@ export function readyToFocus(
   if (!card) return "drop";
   return pending.expected === null || card.status === pending.expected ? "focus" : "wait";
 }
+
+/** Une demande « Voir la tâche » : chaque clic en crée une, même pour la tâche déjà visée. */
+export interface FocusRequest {
+  readonly taskId: Id;
+}
+
+export function focusRequest(taskId: Id): FocusRequest {
+  return { taskId };
+}
+
+/** La demande n'a pas encore reçu son focus (identité de l'objet : un second clic est une nouvelle demande). */
+export function isNewFocusRequest(promised: FocusRequest | null, request: FocusRequest): boolean {
+  return promised !== request;
+}
