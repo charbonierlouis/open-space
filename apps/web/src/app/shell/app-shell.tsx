@@ -553,7 +553,10 @@ export function AppShell() {
       {chatOpen && (
         <CeoChatHost
           minimized={chatMinimized}
-          onToggleMinimized={() => setChatMinimized((minimized) => !minimized)}
+          onToggleMinimized={() => {
+            setChatMinimized(!chatMinimized);
+            ceoChat.setMinimized(!chatMinimized);
+          }}
           onClose={closeChat}
           onOpenTask={openTasksFromChat}
           returnFocus={() => messagesRef.current}

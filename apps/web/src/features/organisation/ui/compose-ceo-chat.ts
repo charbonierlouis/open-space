@@ -5,6 +5,8 @@ import type { ChannelLike } from "../infrastructure/bridge-task-execution-link";
 import { HttpConversationApi } from "../infrastructure/http-conversation-api";
 import { HttpOrganisationApi } from "../infrastructure/http-organisation-api";
 import { HttpRoutineApi } from "../infrastructure/http-routine-api";
+import { BrowserScheduler } from "../infrastructure/system/browser-scheduler";
+import { WebLocksExchangeLock } from "../infrastructure/web-locks-exchange-lock";
 import { SystemClock } from "../infrastructure/system/system-clock";
 import { CryptoIdGenerator } from "../infrastructure/system/crypto-id-generator";
 import { browserFetch } from "./browser-fetch";
@@ -23,6 +25,9 @@ export function composeCeoChat(
     organisation: new HttpOrganisationApi(browserFetch),
     routines: new HttpRoutineApi(browserFetch),
     link: new BridgeCeoChatLink(channel),
+    // Un seul onglet reprend un message resté sans réponse (Web Locks API quand elle existe).
+    lock: new WebLocksExchangeLock(typeof navigator === "undefined" ? undefined : navigator.locks),
+    scheduler: new BrowserScheduler(),
     ids: new CryptoIdGenerator(),
     clock: new SystemClock(),
     timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,

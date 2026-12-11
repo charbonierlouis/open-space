@@ -121,6 +121,10 @@ export interface ChatContextInput {
   readonly agents: readonly Pick<Agent, "id" | "name">[];
   readonly tasks: readonly TaskView[];
   readonly routines: readonly Routine[];
+  /** La liste des tâches lue en amont était déjà tronquée (plafond de pages) : le CEO doit le savoir. */
+  readonly tasksTruncated?: boolean;
+  /** Routines illisibles ou tronquées en amont : jamais « aucune routine ». */
+  readonly routinesTruncated?: boolean;
 }
 
 const field = (text: string): string => text.slice(0, MAX_CHAT_FIELD_LENGTH);
@@ -201,9 +205,9 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
     offices,
     team,
     tasks,
-    tasksTruncated: ordered.length > tasks.length,
+    tasksTruncated: input.tasksTruncated === true || ordered.length > tasks.length,
     routines,
-    routinesTruncated: uniqueRoutines.length > routines.length,
+    routinesTruncated: input.routinesTruncated === true || uniqueRoutines.length > routines.length,
   };
 }
 

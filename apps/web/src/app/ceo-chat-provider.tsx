@@ -23,6 +23,8 @@ export interface CeoChatSession {
   readonly actions: CeoChatActions;
   open: () => void;
   close: () => void;
+  /** Fenêtre réduite : les réponses qui arrivent ne sont pas lues. */
+  setMinimized: (minimized: boolean) => void;
 }
 
 /**
@@ -94,6 +96,7 @@ export function CeoChatProvider({ children }: { children: ReactNode }) {
       state,
       open: () => void chat.open(),
       close: () => chat.close(),
+      setMinimized: (minimized) => chat.setMinimized(minimized),
       actions: {
         send: (text) => chat.send(text),
         retry: () => void chat.retry(),

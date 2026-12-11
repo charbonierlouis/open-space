@@ -1,4 +1,9 @@
-import type { CeoChatFailureReason, CeoTaskProposal, Id } from "@open-space/shared/domain";
+import {
+  CEO_CHAT_TIMEOUT_MS,
+  type CeoChatFailureReason,
+  type CeoTaskProposal,
+  type Id,
+} from "@open-space/shared/domain";
 import {
   buildChatContext,
   composeChatRequest,
@@ -12,8 +17,10 @@ import type { CeoChatLink, CeoChatNotice } from "./ceo-chat-link";
 import type { CompanyApiFailure } from "./company-api";
 import type { ConversationApi, ProposalCorrections } from "./conversation-api";
 import type { OrganisationApi } from "./organisation-api";
+import type { ExchangeLock } from "./exchange-lock";
 import type { Clock, IdGenerator } from "./ports";
 import type { RoutineApi } from "./routine-api";
+import type { Scheduler } from "./task-execution";
 
 /** Le CEO est-il joignable : ordinateur relié (et assistant à jour), non relié, ou assistant trop ancien. */
 export type CeoChatAvailability = "available" | "offline" | "outdated";
@@ -73,6 +80,12 @@ export interface CeoChatState {
   readonly lapsedProposals: readonly Id[];
 }
 
+/**
+ * Marge au-delà de `CEO_CHAT_TIMEOUT_MS` avant de renoncer côté navigateur : le bridge arrête lui-même
+ * la réponse et l'annonce (`timeout`) ; ce délai local n'est que le filet si rien ne vient (bridge figé).
+ */
+export const CEO_CHAT_LOCAL_MARGIN_MS = 10_000;
+
 const UNAVAILABLE_MESSAGE = "Le serveur ne répond pas. Réessayez dans un instant.";
 const SESSION_MESSAGE = "Votre session a expiré. Reconnectez-vous.";
 const LOAD_ERROR = "Impossible de charger l'historique de la discussion.";
@@ -80,6 +93,16 @@ const LOAD_ERROR = "Impossible de charger l'historique de la discussion.";
 function describe(failure: CompanyApiFailure): string {
   if (failure.kind === "rejected") return failure.message;
   return failure.kind === "unauthenticated" ? SESSION_MESSAGE : UNAVAILABLE_MESSAGE;
+}
+
+/** Fusion par id des messages connus et de la page lue, dans l'ordre d'écriture (`seq`). */
+function mergeMessages(
+  known: readonly ConversationMessage[],
+  page: readonly ConversationMessage[],
+): readonly ConversationMessage[] {
+  const byId = new Map(known.map((message) => [message.id, message]));
+  for (const message of page) byId.set(message.id, message);
+  return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }
 
 const isBusy = (exchange: Exchange | null): boolean =>
@@ -91,6 +114,10 @@ export interface CeoChatDeps {
   organisation: Pick<OrganisationApi, "listOffices" | "listAgents" | "listCeoTeam" | "listTasks">;
   routines: Pick<RoutineApi, "list">;
   link: CeoChatLink;
+  /** Un seul onglet reprend un message resté sans réponse. */
+  lock: ExchangeLock;
+  /** Délai local d'une réponse. */
+  scheduler: Scheduler;
   ids: IdGenerator;
   clock: Clock;
   /** Fuseau horaire de l'utilisateur (nom IANA). */
@@ -124,7 +151,14 @@ export class CeoChat {
   private readonly listeners = new Set<() => void>();
   private nextBefore: number | null = null;
   private isOpen = false;
+  private minimized = false;
   private sending = false;
+  /** Verrou entre onglets tenu pendant l'échange (rendu dès qu'il n'y en a plus). */
+  private lease: (() => void) | null = null;
+  /** Délai local de la réponse en cours. */
+  private cancelTimeout: (() => void) | null = null;
+  /** Messages dont l'utilisateur a arrêté la réponse : jamais renvoyés tout seuls. */
+  private readonly abandoned = new Set<Id>();
   /** Invalide la préparation d'une requête devenue sans objet (annulation, nouvelle conversation). */
   private attempt = 0;
 
@@ -162,6 +196,7 @@ export class CeoChat {
   /** La fenêtre s'ouvre : charge l'historique et marque les réponses comme lues. */
   async open(): Promise<void> {
     this.isOpen = true;
+    this.minimized = false;
     if (this.state.load !== "ready") this.set({ load: "loading", loadError: null });
     const page = await this.deps.conversation.history();
     if (!page.ok) {
@@ -169,19 +204,69 @@ export class CeoChat {
       return;
     }
     this.nextBefore = page.value.nextBefore;
+    const conversationId = page.value.conversationId ?? this.state.conversationId;
     this.set({
       load: "ready",
       loadError: null,
-      conversationId: page.value.conversationId ?? this.state.conversationId,
-      messages: page.value.messages,
+      conversationId,
+      // Fusion par id : une réponse enregistrée pendant ce chargement n'est pas dans la page lue.
+      messages:
+        conversationId === this.state.conversationId
+          ? mergeMessages(this.state.messages, page.value.messages)
+          : page.value.messages,
       hasMore: page.value.nextBefore !== null,
       unreadCount: page.value.unreadCount,
     });
     await this.markRead();
+    await this.resumePending();
   }
 
   close(): void {
     this.isOpen = false;
+  }
+
+  /**
+   * Fenêtre réduite : elle reste ouverte mais ne se lit plus, les réponses qui arrivent comptent comme
+   * non lues. Rouverte, ce qui a été reçu entre-temps est marqué lu.
+   */
+  setMinimized(minimized: boolean): void {
+    if (this.minimized === minimized) return;
+    this.minimized = minimized;
+    if (!minimized && this.isOpen) void this.markRead();
+  }
+
+  private get reading(): boolean {
+    return this.isOpen && !this.minimized;
+  }
+
+  /**
+   * Le dernier message est de l'utilisateur et personne n'y répond (page rechargée, ordinateur non relié
+   * à l'envoi) : il repart dès que l'ordinateur est relié (`queued` d'ici là). Rien si un échange (ou son
+   * échec) est déjà affiché, si l'utilisateur a arrêté la réponse, ou si un autre onglet l'a déjà repris
+   * (verrou) : cet onglet propose alors « Renvoyer ». Seule la fenêtre ouverte reprend, jamais le badge.
+   */
+  private async resumePending(): Promise<void> {
+    const { exchange, messages, availability, conversationId } = this.state;
+    const last = messages.at(-1);
+    if (
+      exchange !== null ||
+      this.sending ||
+      conversationId === null ||
+      last?.author !== "user" ||
+      availability === "outdated" ||
+      this.abandoned.has(last.id)
+    ) {
+      return;
+    }
+    const lease = await this.deps.lock.tryAcquire(conversationId);
+    if (lease === null) return;
+    // Pendant l'attente du verrou, un envoi ou une réponse a pu changer la discussion.
+    if (this.state.exchange !== null || this.state.messages.at(-1)?.id !== last.id) {
+      lease();
+      return;
+    }
+    this.lease = lease;
+    await this.dispatch(last.id);
   }
 
   /** Relit seulement le nombre de non-lus (badge de la barre), sans toucher à la discussion. */
@@ -251,6 +336,9 @@ export class CeoChat {
       messages: this.withMessage(message),
       exchange: null,
     });
+    // Pendant l'échange, les autres onglets ne renvoient pas ce message (le verrou est facultatif ici :
+    // l'utilisateur vient de l'écrire, l'envoi ne dépend pas de lui).
+    this.lease = await this.deps.lock.tryAcquire(conversationId);
     await this.dispatch(message.id);
     return true;
   }
@@ -272,8 +360,12 @@ export class CeoChat {
     const { exchange } = this.state;
     if (!exchange) return;
     if (exchange.phase === "writing") {
-      // Sans lien, aucun accusé ne viendra : la réponse est abandonnée tout de suite.
-      if (!this.deps.link.cancel(exchange.requestId)) this.set({ exchange: null });
+      // « Arrêter » rend toujours la main tout de suite : le bridge est prévenu s'il est joignable, mais
+      // on n'attend pas son accusé (un bridge figé ou un lien perdu n'en enverra pas). La réponse qui
+      // arriverait ensuite est ignorée et le message n'est pas renvoyé tout seul à la réouverture.
+      this.abandoned.add(exchange.messageId);
+      this.deps.link.cancel(exchange.requestId);
+      this.set({ exchange: null });
     } else if (exchange.phase === "queued" || exchange.phase === "preparing") {
       this.attempt += 1;
       this.set({ exchange: this.failure(exchange.messageId, "cancelled") });
@@ -317,11 +409,27 @@ export class CeoChat {
       return;
     }
     const request = prepared.value;
+    const sent = this.deps.link.send(request);
     this.set({
-      exchange: this.deps.link.send(request)
+      exchange: sent
         ? { phase: "writing", messageId, requestId: request.requestId, text: "", proposal: null }
         : { phase: "queued", messageId },
     });
+    if (sent) this.armTimeout(request.requestId);
+  }
+
+  /** Filet local : sans fin de réponse après le délai du bridge (plus une marge), l'échange échoue en `timeout`. */
+  private armTimeout(requestId: string): void {
+    this.cancelTimeout?.();
+    this.cancelTimeout = this.deps.scheduler.schedule(
+      CEO_CHAT_TIMEOUT_MS + CEO_CHAT_LOCAL_MARGIN_MS,
+      () => {
+        const { exchange } = this.state;
+        if (exchange?.phase !== "writing" || exchange.requestId !== requestId) return;
+        this.deps.link.cancel(requestId);
+        this.set({ exchange: this.failure(exchange.messageId, "timeout") });
+      },
+    );
   }
 
   /** Lit l'entreprise (bureaux, équipe, tâches, routines) et compose la requête `ceo.message`. */
@@ -345,6 +453,9 @@ export class CeoChat {
       tasks: tasks.value.tasks,
       // Sans routines lisibles, le CEO répond quand même avec le reste.
       routines: routineList.ok ? routineList.value : [],
+      tasksTruncated: tasks.value.truncated,
+      // Illisibles, les routines ne sont pas « aucune » : le CEO doit savoir que la liste est incomplète.
+      routinesTruncated: !routineList.ok,
     });
     const request = composeChatRequest({
       requestId: this.deps.ids.newId(),
@@ -380,6 +491,9 @@ export class CeoChat {
         });
         return;
       case "done":
+        // Réponse reçue : le délai ne doit pas couper l'enregistrement.
+        this.cancelTimeout?.();
+        this.cancelTimeout = null;
         void this.record(exchange, notice);
         return;
     }
@@ -410,10 +524,10 @@ export class CeoChat {
     this.set({
       messages: this.withMessage(message),
       exchange: null,
-      unreadCount: this.isOpen ? this.state.unreadCount : this.state.unreadCount + 1,
+      unreadCount: this.reading ? this.state.unreadCount : this.state.unreadCount + 1,
       ...(proposalDropped && { lapsedProposals: [...this.state.lapsedProposals, message.id] }),
     });
-    if (this.isOpen) await this.deps.conversation.markRead(message.seq);
+    if (this.reading) await this.deps.conversation.markRead(message.seq);
   }
 
   private failure(messageId: Id, reason: ExchangeFailureReason): Exchange {
@@ -479,6 +593,15 @@ export class CeoChat {
 
   private set(patch: Partial<CeoChatState>): void {
     this.state = { ...this.state, ...patch };
+    // Plus d'échange en cours : le délai et le verrou entre onglets ne servent plus.
+    if (this.state.exchange?.phase !== "writing") {
+      this.cancelTimeout?.();
+      this.cancelTimeout = null;
+    }
+    if (!isBusy(this.state.exchange)) {
+      this.lease?.();
+      this.lease = null;
+    }
     for (const listener of [...this.listeners]) listener();
   }
 }
