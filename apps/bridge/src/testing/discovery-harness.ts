@@ -36,6 +36,7 @@ export function createDiscoveryHarness(): DiscoveryHarness {
     pluginsRoot: PLUGINS_ROOT,
     inspector: tools.core.inspector,
     credentials: tools.credentials,
+    approvals: tools.registry,
   });
   return { tools, core, reader, clock, projects };
 }

@@ -148,6 +148,35 @@ describe("TerminalLocalConsent", () => {
     expect(output()).not.toContain("garder la clé rangée");
   });
 
+  it("clé rangée : « - » demande de la supprimer (clearCredential), le libellé le dit", async () => {
+    const stored = { ...prompt("remote"), storedCredential: true };
+    const { consent, output } = setup(["oui", "", "-"]);
+    expect(await consent.ask(stored, signal())).toEqual({
+      approved: true,
+      clearCredential: true,
+    });
+    expect(output()).toContain("- = la supprimer");
+  });
+
+  it("sans clé rangée : « - » est une clé comme une autre, sans geste d'effacement", async () => {
+    const { consent, output } = setup(["oui", "", "-"]);
+    expect(await consent.ask(prompt("remote"), signal())).toEqual({
+      approved: true,
+      credential: { kind: "headers", headers: { Authorization: "Bearer -" } },
+    });
+    expect(output()).not.toContain("la supprimer");
+  });
+
+  it("variables rangées : « - » comme premier nom supprime la clé rangée", async () => {
+    const stored = { ...prompt("stdio"), storedCredential: true };
+    const { consent, output } = setup(["oui", "-"]);
+    expect(await consent.ask(stored, signal())).toEqual({
+      approved: true,
+      clearCredential: true,
+    });
+    expect(output()).toContain("- pour supprimer");
+  });
+
   it("serveur distant : clé vide = accord sans clé", async () => {
     const { consent } = setup(["oui", "", ""]);
     expect(await consent.ask(prompt("remote"), signal())).toEqual({ approved: true });

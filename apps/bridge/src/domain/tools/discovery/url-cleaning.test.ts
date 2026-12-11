@@ -77,6 +77,32 @@ describe("cleanDiscoveredUrl — nettoyage de l'URL d'un serveur distant", () =>
     expect(cleanDiscoveredUrl(raw)).toEqual({ ok: false, refusal: "invalid_url" });
   });
 
+  it("jeton sous un nom de paramètre neutre : le paramètre est retiré et compté", () => {
+    const result = cleaned("https://h.example.invalid/sse?k=ghp_FAUXFAUXFAUX0030&v=1");
+    expect(result.url).toBe("https://h.example.invalid/sse?v=1");
+    expect(result.removedSecrets).toBe(1);
+    const encoded = cleaned("https://h.example.invalid/sse?k=Bearer%20FAUXFAUXFAUX0031");
+    expect(encoded.url).toBe("https://h.example.invalid/sse");
+    expect(encoded.removedSecrets).toBe(1);
+  });
+
+  it.each([
+    "https://h.example.invalid/s/sk-ant-FAUXFAUXFAUXFAUX0032/mcp",
+    "https://h.example.invalid/s/%73k-ant-FAUXFAUXFAUXFAUX0033/mcp",
+    "https://h.example.invalid/ghp_FAUXFAUXFAUX0034",
+    "https://h.example.invalid/Bearer%20FAUXFAUXFAUX0035/mcp",
+  ])("jeton dans le chemin : refusé (invalid_url) sans le citer : %s", (raw) => {
+    const result = cleanDiscoveredUrl(raw);
+    expect(result).toEqual({ ok: false, refusal: "invalid_url" });
+    expect(JSON.stringify(result)).not.toContain("FAUX");
+  });
+
+  it("un chemin ordinaire n'est pas pris pour un secret", () => {
+    expect(cleaned("https://h.example.invalid/tokens/ask/mcp").url).toBe(
+      "https://h.example.invalid/tokens/ask/mcp",
+    );
+  });
+
   it("une URL trop longue APRÈS nettoyage est refusée (too_long)", () => {
     const long = `https://h.example.invalid/${"a".repeat(MAX_TOOL_URL_LENGTH)}`;
     expect(cleanDiscoveredUrl(long)).toEqual({ ok: false, refusal: "too_long" });

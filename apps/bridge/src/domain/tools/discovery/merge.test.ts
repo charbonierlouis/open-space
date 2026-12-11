@@ -1,3 +1,4 @@
+import { MAX_DISCOVERED_TOOL_ORIGINS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { candidateOf, type ImportCandidate } from "./candidate";
 import { mergeCandidates } from "./merge";
@@ -55,7 +56,7 @@ describe("mergeCandidates — clé de doublon et fusion des origines", () => {
     ]);
   });
 
-  it("transports différents pour la même URL : deux entrées (empreintes différentes)", () => {
+  it("même URL déclarée en http et en sse : une seule entrée (clé sans transport)", () => {
     const merged = mergeCandidates([
       {
         candidate: candidate({ name: "a", type: "http", url: "https://h.example/mcp" }),
@@ -68,7 +69,32 @@ describe("mergeCandidates — clé de doublon et fusion des origines", () => {
         locator: 2,
       },
     ]);
-    expect(merged).toHaveLength(2);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.locators).toEqual([1, 2]);
+    expect(candidate({ name: "a", type: "sse", url: "https://h.example/mcp" }).key).toBe(
+      "connector|url|https://h.example/mcp",
+    );
+  });
+
+  it("origines coupées à MAX_DISCOVERED_TOOL_ORIGINS : originsTruncated, locators intacts", () => {
+    const occurrences = Array.from({ length: MAX_DISCOVERED_TOOL_ORIGINS + 3 }, (_, index) => ({
+      candidate: stripe(),
+      origin: { source: "claude_code_project" as const, project: `p${index}` },
+      locator: index,
+    }));
+    const [merged] = mergeCandidates(occurrences);
+    expect(merged!.origins).toHaveLength(MAX_DISCOVERED_TOOL_ORIGINS);
+    expect(merged!.originsTruncated).toBe(true);
+    expect(merged!.locators).toHaveLength(MAX_DISCOVERED_TOOL_ORIGINS + 3);
+  });
+
+  it("pile MAX_DISCOVERED_TOOL_ORIGINS origines : rien de tronqué", () => {
+    const occurrences = Array.from({ length: MAX_DISCOVERED_TOOL_ORIGINS }, (_, index) => ({
+      candidate: stripe(),
+      origin: { source: "claude_code_project" as const, project: `p${index}` },
+      locator: index,
+    }));
+    expect(mergeCandidates(occurrences)[0]!.originsTruncated).toBe(false);
   });
 
   it("garde l'ordre de première apparition et les secrets du premier candidat", () => {

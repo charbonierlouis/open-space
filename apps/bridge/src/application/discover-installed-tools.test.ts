@@ -1,5 +1,6 @@
 import {
   DISCOVERY_ENTRY_TTL_MS,
+  MAX_DISCOVERED_TOOL_ORIGINS,
   MAX_DISCOVERED_TOOLS,
   MAX_DISCOVERY_SOURCE_REPORTS,
 } from "@open-space/shared/domain";
@@ -247,6 +248,7 @@ describe("DiscoverInstalledTools — plugins", () => {
         entryId: "entry-1",
         origins: [{ source: "claude_code_plugins" }],
         secretCount: 0,
+        storableSecretCount: 0,
         plugin: "acme-tools@acme-market",
         pluginVersion: "1.2.0",
         importable: true,
@@ -429,5 +431,77 @@ describe("DiscoverInstalledTools — correspondances en mémoire", () => {
     const first = (await h.core.discover.execute(CONNECTION)).entries[0]!.entryId;
     await h.core.discover.execute(CONNECTION);
     expect(h.core.registry.lookup(CONNECTION, first).state).toBe("unknown");
+  });
+});
+
+describe("DiscoverInstalledTools — correctifs de relecture (#148)", () => {
+  it("storableSecretCount : seuls les en-têtes et variables littéraux, pas les parties retirées de l'URL", async () => {
+    const h = createDiscoveryHarness();
+    h.reader.desktop = {
+      state: "ok",
+      value: [
+        server("api", {
+          type: "http",
+          url: "https://u:p@a.example/mcp?token=t#f",
+          headers: { Authorization: "Bearer ${T}", "X-Key": "k" },
+        }),
+        server("loc", { command: "npx", env: { A: "${A}", B: "b", C: "c" } }),
+      ],
+    };
+    const { entries } = await h.core.discover.execute(CONNECTION);
+    expect(entries.map((e) => [e.secretCount, e.storableSecretCount])).toEqual([
+      [5, 1],
+      [3, 2],
+    ]);
+  });
+
+  it("plus de MAX_DISCOVERED_TOOL_ORIGINS origines : origines coupées et `truncated`", async () => {
+    const h = createDiscoveryHarness();
+    h.reader.claudeJson = {
+      state: "ok",
+      value: {
+        user: [],
+        projects: Array.from({ length: MAX_DISCOVERED_TOOL_ORIGINS + 5 }, (_v, i) => ({
+          path: `/home/alice/work/p${i}`,
+          servers: [http("api", "https://a.example/mcp")],
+        })),
+      },
+    };
+    const outcome = await h.core.discover.execute(CONNECTION);
+    expect(outcome.entries).toHaveLength(1);
+    expect(outcome.entries[0]!.origins).toHaveLength(MAX_DISCOVERED_TOOL_ORIGINS);
+    expect(outcome.truncated).toBe(true);
+  });
+
+  it("un dossier de plugin nommé `..x` est DANS le dossier des plugins", async () => {
+    const h = createDiscoveryHarness();
+    h.tools.fs.addDir(`${PLUGINS_ROOT}/..x`);
+    h.reader.plugins = {
+      state: "ok",
+      value: [{ plugin: "dots@m", version: "1", installPath: `${PLUGINS_ROOT}/..x` }],
+    };
+    const { entries } = await h.core.discover.execute(CONNECTION);
+    expect(entries[0]).toMatchObject({ importable: true, tool: { kind: "plugin", path: "..x" } });
+  });
+
+  it("connexion fermée pendant la lecture : aucune correspondance n'est gardée", async () => {
+    const h = createDiscoveryHarness();
+    h.reader.desktop = { state: "ok", value: [http("a", "https://a.example/mcp")] };
+    const open = h.reader.hold();
+    const pending = h.core.discover.execute(CONNECTION);
+    h.core.release(CONNECTION);
+    open();
+    const { entries } = await pending;
+    expect(h.core.registry.lookup(CONNECTION, entries[0]!.entryId).state).toBe("unknown");
+  });
+
+  it("chaque nouvelle découverte purge les correspondances expirées des autres connexions", async () => {
+    const h = createDiscoveryHarness();
+    h.reader.desktop = { state: "ok", value: [http("a", "https://a.example/mcp")] };
+    const first = (await h.core.discover.execute("ancienne")).entries[0]!.entryId;
+    h.clock.advance(DISCOVERY_ENTRY_TTL_MS);
+    await h.core.discover.execute("recente");
+    // Purgée : plus « expired » mais inconnue.
+    expect(h.core.registry.lookup("ancienne", first).state).toBe("unknown");
   });
 });

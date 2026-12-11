@@ -12,6 +12,7 @@ const OUTCOME: DiscoveryOutcome = {
       entryId: "e1",
       origins: [{ source: "claude_code_project", project: "shop" }],
       secretCount: 2,
+      storableSecretCount: 1,
       importable: true,
       tool: {
         kind: "connector",
@@ -25,6 +26,7 @@ const OUTCOME: DiscoveryOutcome = {
       entryId: "e2",
       origins: [{ source: "claude_code_plugins" }],
       secretCount: 0,
+      storableSecretCount: 0,
       plugin: "acme@market",
       pluginVersion: "1.0",
       importable: false,
@@ -36,6 +38,7 @@ const OUTCOME: DiscoveryOutcome = {
       entryId: "e3",
       origins: [{ source: "claude_desktop" }],
       secretCount: 1,
+      storableSecretCount: 0,
       importable: false,
       refusal: "shell_metacharacter",
       kind: "connector",
@@ -47,8 +50,6 @@ const OUTCOME: DiscoveryOutcome = {
 };
 
 describe("toToolsDiscovered — tools.discovered (#148)", () => {
-  // TODO(#148) : `storableSecretCount` vaut provisoirement `secretCount` ; le domaine devra compter
-  // les seuls en-têtes et variables `env` littéraux (bridge-engineer).
   it("recopie champ par champ la forme du contrat", () => {
     expect(toToolsDiscovered(OUTCOME)).toEqual({
       type: "tools.discovered",
@@ -61,7 +62,7 @@ describe("toToolsDiscovered — tools.discovered (#148)", () => {
           entryId: "e1",
           origins: [{ source: "claude_code_project", project: "shop" }],
           secretCount: 2,
-          storableSecretCount: 2,
+          storableSecretCount: 1,
           importable: true,
           tool: {
             kind: "connector",
@@ -87,7 +88,7 @@ describe("toToolsDiscovered — tools.discovered (#148)", () => {
           entryId: "e3",
           origins: [{ source: "claude_desktop" }],
           secretCount: 1,
-          storableSecretCount: 1,
+          storableSecretCount: 0,
           importable: false,
           refusal: "shell_metacharacter",
           kind: "connector",

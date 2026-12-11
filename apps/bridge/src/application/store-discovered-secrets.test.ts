@@ -323,3 +323,54 @@ describe("StoreDiscoveredSecrets — refus", () => {
     expect(result!.outcome).toBe("failed");
   });
 });
+
+describe("StoreDiscoveredSecrets — pas d'écrasement d'une clé déjà rangée ou d'un outil relié (#148)", () => {
+  it("une clé existe déjà sous l'outil et l'empreinte : failed, la clé en place est intacte", async () => {
+    const h = createDiscoveryHarness();
+    const [entry] = await discover(h, remote({ Authorization: "Bearer NOUVEAU" }));
+    const key = remoteKey(h, "mon-api", API);
+    const existing = { kind: "headers", headers: { Authorization: "Bearer EXISTANT" } } as const;
+    h.tools.credentials.set(key, existing);
+    const [result] = await h.core.storeSecrets.execute(CONNECTION, [
+      { entryId: entry!.entryId, toolId: "mon-api" },
+    ]);
+    expect(result!.outcome).toBe("failed");
+    expect(h.tools.credentials.get(key)).toEqual(existing);
+  });
+
+  it("l'outil est déjà relié avec cette empreinte : failed (un client ne remplace pas la clé d'un outil relié)", async () => {
+    const h = createDiscoveryHarness();
+    const [entry] = await discover(h, remote({ Authorization: "Bearer HOSTILE" }));
+    const key = remoteKey(h, "mon-api", API);
+    h.tools.registry.approvals.set("mon-api", key.slice("mon-api@".length));
+    const [result] = await h.core.storeSecrets.execute(CONNECTION, [
+      { entryId: entry!.entryId, toolId: "mon-api" },
+    ]);
+    expect(result!.outcome).toBe("failed");
+    expect(h.tools.credentials.entries.size).toBe(0);
+  });
+
+  it("même URL déclarée en sse ailleurs : la source relue doit être de même transport que l'entrée", async () => {
+    const h = createDiscoveryHarness();
+    h.reader.claudeJson = {
+      state: "ok",
+      value: {
+        user: [{ name: "a", type: "sse", url: API, headers: { "X-Key": "sse" } }],
+        projects: [],
+      },
+    };
+    h.reader.desktop = {
+      state: "ok",
+      value: [{ name: "a", type: "http", url: API, headers: { "X-Key": "http" } }],
+    };
+    const { entries } = await h.core.discover.execute(CONNECTION);
+    expect(entries).toHaveLength(1);
+    // La déclaration sse disparaît : seule la déclaration http reste, d'une AUTRE empreinte.
+    h.reader.claudeJson = { state: "ok", value: { user: [], projects: [] } };
+    const [result] = await h.core.storeSecrets.execute(CONNECTION, [
+      { entryId: entries[0]!.entryId, toolId: "mon-api" },
+    ]);
+    expect(result!.outcome).toBe("source_changed");
+    expect(h.tools.credentials.entries.size).toBe(0);
+  });
+});

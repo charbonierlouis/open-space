@@ -1,4 +1,4 @@
-import { MAX_STORED_SECRETS_ENTRIES } from "@open-space/shared/domain";
+import { MAX_STORED_SECRETS_ENTRIES, MAX_TOOL_ID_LENGTH } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { parseAppCommand } from "./command-parser";
 
@@ -65,6 +65,7 @@ describe("tools.store_secrets", () => {
     [{ entryId: "a".repeat(65), toolId: "t" }],
     [{ entryId: 3, toolId: "t" }],
     [{ entryId: "a", toolId: 3 }],
+    [{ entryId: "a", toolId: "t".repeat(MAX_TOOL_ID_LENGTH + 1) }],
     [{ entryId: "a" }],
     ["texte"],
     [null],

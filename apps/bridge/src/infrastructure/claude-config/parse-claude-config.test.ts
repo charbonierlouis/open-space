@@ -114,7 +114,7 @@ describe("parseMcpServersFile — .mcp.json et claude_desktop_config.json", () =
 
   it("fixtures piégées : lues sans erreur", () => {
     expect(parseMcpServersFile(fixture("mcp-json.trapped.json"))).toHaveLength(6);
-    expect(parseMcpServersFile(fixture("claude-desktop-config.trapped.json"))).toHaveLength(5);
+    expect(parseMcpServersFile(fixture("claude-desktop-config.trapped.json"))).toHaveLength(7);
   });
 
   it.each([null, [], "x", { mcpServers: [] }, { mcpServers: 3 }])(
@@ -126,6 +126,22 @@ describe("parseMcpServersFile — .mcp.json et claude_desktop_config.json", () =
 });
 
 describe("parseInstalledPlugins — registre des plugins installés", () => {
+  it.each(["", "   ", "\t\n"])("version vide ou d'espaces (%j) : ignorée", (version) => {
+    const installs = parseInstalledPlugins({
+      version: 2,
+      plugins: { "p@m": [{ scope: "user", installPath: "/x", version }] },
+    });
+    expect(installs).toEqual([{ plugin: "p@m", installPath: "/x" }]);
+  });
+
+  it("version rognée", () => {
+    const installs = parseInstalledPlugins({
+      version: 2,
+      plugins: { "p@m": [{ scope: "user", installPath: "/x", version: " 1.0 " }] },
+    });
+    expect(installs).toEqual([{ plugin: "p@m", installPath: "/x", version: "1.0" }]);
+  });
+
   it("v2 : une installation par portée, `nom@marketplace`, version et chemin (qui ne quittera pas le bridge)", () => {
     const installs = parseInstalledPlugins(fixture("installed-plugins.v2.json"));
     expect(installs).toEqual([

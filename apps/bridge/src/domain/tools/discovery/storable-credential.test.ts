@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_ENVIRONMENT_VARIABLES } from "../credential";
 import { candidateOf, pluginCandidateOf, type ImportCandidate } from "./candidate";
-import { storableCredential } from "./storable-credential";
+import { storableCredential, storableSecretCount } from "./storable-credential";
 
 function importable(candidate: ImportCandidate | undefined) {
   if (!candidate?.importable) throw new Error("candidat refusé");
@@ -62,5 +62,38 @@ describe("storableCredential — ce que le coffre peut recevoir", () => {
     ["valeur d'en-tête avec un caractère de contrôle", () => remote({ Authorization: "a\nb" })],
   ])("%s : refusé, sans rien ranger", (_label, build) => {
     expect(storableCredential(build())).toEqual({ ok: false });
+  });
+});
+
+describe("storableSecretCount — exactement ce que storableCredential range", () => {
+  it("commande locale : variables `env` littérales seulement (pas les ${VAR})", () => {
+    expect(storableSecretCount(local({ A: "${A}", B: "x", C: "y" }))).toBe(2);
+  });
+
+  it("serveur distant : en-têtes littéraux seulement, sans les parties retirées de l'URL", () => {
+    const candidate = importable(
+      candidateOf({
+        name: "x",
+        type: "http",
+        url: "https://u:p@a.example/mcp?token=t#frag",
+        headers: { Authorization: "Bearer ${T}", "X-Key": "k" },
+      }),
+    );
+    expect(candidate.secretCount).toBe(5);
+    expect(storableSecretCount(candidate)).toBe(1);
+  });
+
+  it("rien n'est rangé quand le coffre refuse (en-tête invalide) : 0", () => {
+    const candidate = remote({ "Bad Name": "v" });
+    expect(storableCredential(candidate)).toEqual({ ok: false });
+    expect(storableSecretCount(candidate)).toBe(0);
+  });
+
+  it("plugin ou sans secret : 0", () => {
+    expect(storableSecretCount(local({}))).toBe(0);
+    const plugin = importable(
+      pluginCandidateOf({ plugin: "p@m", installPath: "/x" }, { kind: "inside", segments: ["p"] }),
+    );
+    expect(storableSecretCount(plugin)).toBe(0);
   });
 });

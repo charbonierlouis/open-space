@@ -53,6 +53,7 @@ function setup() {
     pluginsRoot,
     inspector: tools.core.inspector,
     credentials: tools.credentials,
+    approvals: tools.registry,
   });
   return { core, logger, workspace, pluginsRoot };
 }
@@ -112,6 +113,8 @@ describe("découverte de bout en bout sur les fixtures piégées", () => {
       "remote-query": "secret_in_args:0",
       metachar: "shell_metacharacter:0",
       "url-style": "ok:1",
+      "token-neutral-param": "ok:1",
+      "token-in-path": "invalid_url:0",
       "env-secret": "ok:2",
       "header-secret": "ok:2",
       "query-secret": "ok:1",
