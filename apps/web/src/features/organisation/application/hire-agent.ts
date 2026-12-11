@@ -35,10 +35,10 @@ export class HireAgent {
     input: HireAgentInput,
   ): Promise<Result<Agent, OrganisationError>> {
     const now = this.clock.now();
-    const { officeId, ...draft } = input;
+    const { officeId, ...hire } = input;
     const office = officeId === null ? null : await tx.offices.getForUpdate(officeId);
     if (officeId !== null && !office) return unknownReference("officeId", "Bureau introuvable.");
-    const hired = hireAgent({ id: this.ids.newId(), now }, draft, office);
+    const hired = hireAgent({ id: this.ids.newId(), now }, hire, office);
     if (!hired.ok) return hired;
     let agent = hired.value;
     if (office) {

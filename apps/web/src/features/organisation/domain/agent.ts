@@ -214,8 +214,8 @@ export function checkAgentChanges(
 
 /**
  * Recrute un agent dans `office` (ou dans aucun). Tous les champs sont requis, dont les capacités
- * (au moins une, connues, sans doublon : `checkCapabilities`) d'où vient la politique d'outils ; le bureau du CEO n'accepte aucune embauche ; la règle d'effectif du bureau
- * relève de `staffing`.
+ * (au moins une, connues, sans doublon : `checkCapabilities`) d'où vient la politique d'outils ;
+ * le bureau du CEO n'accepte aucune embauche ; la règle d'effectif du bureau relève de `staffing`.
  */
 export function hireAgent(
   { id, now }: Creation,

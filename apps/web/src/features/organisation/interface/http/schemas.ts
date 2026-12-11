@@ -98,8 +98,6 @@ export const companyUpdateSchema = z
 
 // --- Agents --------------------------------------------------------------------------------------
 
-// Jamais de liste d'outils ni de politique à l'embauche (#187) : les permissions viennent des
-// capacités, calculées par le domaine (`toolPolicyFor`). Valeurs connues et doublons : domaine.
 const agentIdentity = {
   name: z.string(),
   role: z.string(),
@@ -107,6 +105,10 @@ const agentIdentity = {
   model: z.string(),
   appearance: z.strictObject({ color: z.string() }),
 };
+/**
+ * Jamais de liste d'outils ni de politique à l'embauche (#187) : les permissions viennent des
+ * capacités, calculées par le domaine (`toolPolicyFor`). Valeurs connues et doublons : domaine.
+ */
 export const agentCreateSchema = z.strictObject({
   ...agentIdentity,
   capabilities: z.array(z.string()),
