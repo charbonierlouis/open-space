@@ -1,4 +1,4 @@
-import type { DeliverableKind, Id } from "@open-space/shared/domain";
+import type { AgentCapability, DeliverableKind, Id } from "@open-space/shared/domain";
 import type { Agent, AgentChanges, AgentDraft } from "../domain/agent";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskAssignment } from "../domain/dispatch";
@@ -152,6 +152,15 @@ export interface OrganisationApi {
   changeAgentModel(
     agentId: Id,
     choice: ModelChoice,
+  ): Promise<Result<Agent, OrganisationApiFailure>>;
+  /**
+   * Restreint un agent d'avant #69 aux capacités choisies (#185) : pose sa liste d'outils permis
+   * (`[]` : rien ne peut être demandé). Prend effet à la prochaine tâche. Refus : `not_found`,
+   * `agent_already_restricted` (déjà restreint), `ceo_locked`, `invalid` (champ `capabilities`).
+   */
+  restrictAgent(
+    agentId: Id,
+    capabilities: readonly AgentCapability[],
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;

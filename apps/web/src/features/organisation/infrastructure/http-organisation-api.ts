@@ -3,6 +3,7 @@ import {
   DELIVERABLE_KINDS,
   DELIVERABLE_ORIGINS,
   STEP_KINDS,
+  type AgentCapability,
   type Id,
   type StepKind,
   type TaskFailureReason,
@@ -595,6 +596,21 @@ export class HttpOrganisationApi implements OrganisationApi {
       `/api/agents/${encodeURIComponent(agentId)}`,
       { model: modelChoiceToModel(choice) },
       "le changement de modèle a été refusé",
+    );
+    if (!body.ok) return body;
+    const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
+    return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
+  async restrictAgent(
+    agentId: Id,
+    capabilities: readonly AgentCapability[],
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    const body = await this.send(
+      "POST",
+      `/api/agents/${encodeURIComponent(agentId)}/restriction`,
+      { capabilities },
+      "la restriction a été refusée",
     );
     if (!body.ok) return body;
     const agent = isObject(body.value) ? toAgent(body.value.agent) : null;

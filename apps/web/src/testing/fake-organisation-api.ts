@@ -1,3 +1,4 @@
+import type { AgentCapability } from "@open-space/shared/domain";
 import { modelChoiceToModel, type ModelChoice } from "@/features/organisation/domain/model-choice";
 import { INHERIT_TOOL_ACCESS } from "@/features/organisation/domain/tool-access";
 import { toTaskView } from "./to-task-view";
@@ -32,7 +33,11 @@ import {
   type TaskView,
 } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
-import { updateAgent as applyAgentChanges, type Agent } from "@/features/organisation/domain/agent";
+import {
+  restrictAgent as applyRestriction,
+  updateAgent as applyAgentChanges,
+  type Agent,
+} from "@/features/organisation/domain/agent";
 import {
   createCustomProfile as buildCustomProfile,
   customProfileToRecruitment,
@@ -350,6 +355,20 @@ export class FakeOrganisationApi implements OrganisationApi {
     const changed: Agent = { ...agent, model: modelChoiceToModel(choice) };
     this.agents[index] = changed;
     return ok(changed);
+  }
+
+  /** Comme l'API réelle : agent inconnu `not_found`, déjà restreint `agent_already_restricted`. */
+  async restrictAgent(
+    id: string,
+    capabilities: readonly AgentCapability[],
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    const index = this.agents.findIndex((agent) => agent.id === id);
+    const agent = this.agents[index];
+    if (!agent) return err(NOT_FOUND_AGENT);
+    const restricted = applyRestriction(agent, capabilities, 1);
+    if (!restricted.ok) return err(refusal(restricted.error));
+    this.agents[index] = restricted.value;
+    return ok(restricted.value);
   }
 
   /** Comme l'API réelle : agent inconnu `not_found`, agent occupé `agent_has_open_tasks`, sinon renvoyé. */
