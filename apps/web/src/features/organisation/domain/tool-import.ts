@@ -39,6 +39,12 @@ interface ImportEntryBase {
   readonly origins: readonly ImportOrigin[];
   /** NOMBRE de secrets laissés sur l'ordinateur (jamais leurs noms ni leurs valeurs). */
   readonly secretCount: number;
+  /**
+   * Parmi eux, ceux que le bridge sait ranger dans le coffre local (en-têtes et variables littéraux) :
+   * au plus `secretCount`. Les autres (parties retirées de l'URL, références `${VAR}`) se saisissent
+   * à la liaison.
+   */
+  readonly storableSecretCount: number;
   /** Plugin : `nom@marketplace` et version du registre de Claude Code. */
   readonly plugin?: string;
   readonly pluginVersion?: string;
@@ -72,7 +78,10 @@ export function toolDuplicateKey(tool: ToolRef): string | null {
   if (tool.url !== undefined) {
     let normalised = tool.url;
     try {
-      normalised = new URL(tool.url).href;
+      const parsed = new URL(tool.url);
+      // Le fragment n'est jamais envoyé au serveur (et le bridge l'a retiré) : `https://x/#` est `https://x/`.
+      parsed.hash = "";
+      normalised = parsed.href;
     } catch {
       // URL illisible : le texte brut sert de clé, et la validation du domaine la refusera.
     }

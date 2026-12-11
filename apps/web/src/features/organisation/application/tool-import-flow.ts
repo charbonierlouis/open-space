@@ -33,7 +33,12 @@ export type ImportFlowState =
       readonly phase: "done";
       readonly outcome: ImportOutcome;
       readonly reply: SecretsReply | null;
+      /** La réponse du coffre n'est jamais venue (`lost`) ou a été refusée (`refused`). */
+      readonly secretsIssue?: SecretsIssue;
     };
+
+/** Pourquoi le rangement des secrets n'a pas abouti sans réponse du coffre. */
+export type SecretsIssue = "lost" | "refused";
 
 export type ImportFlowEvent =
   | { readonly type: "discovered"; readonly report: DiscoveryReport }
@@ -42,12 +47,22 @@ export type ImportFlowEvent =
   | { readonly type: "importing" }
   | { readonly type: "imported"; readonly outcome: ImportOutcome }
   | { readonly type: "secrets_stored"; readonly reply: SecretsReply }
+  | { readonly type: "secrets_timeout" }
+  | { readonly type: "secrets_error"; readonly requestId: string }
   | { readonly type: "unavailable" }
   | { readonly type: "unlinked" };
 
 export const INITIAL_IMPORT_FLOW: ImportFlowState = { phase: "idle" };
 
 export const startImportFlow = (): ImportFlowState => ({ phase: "loading" });
+
+/** Le rangement a été demandé et n'a encore ni réponse ni échec connu. */
+export const awaitsSecrets = (state: ImportFlowState): boolean =>
+  state.phase === "done" &&
+  state.reply === null &&
+  state.secretsIssue === undefined &&
+  state.outcome.secrets.requestId !== null &&
+  state.outcome.secrets.sent;
 
 export function applyImportFlow(state: ImportFlowState, event: ImportFlowEvent): ImportFlowState {
   switch (event.type) {
@@ -74,14 +89,26 @@ export function applyImportFlow(state: ImportFlowState, event: ImportFlowEvent):
       return state.phase === "done" && state.outcome.secrets.requestId === event.reply.requestId
         ? { ...state, reply: event.reply }
         : state;
+    case "secrets_timeout":
+      return awaitsSecrets(state) && state.phase === "done"
+        ? { ...state, secretsIssue: "lost" }
+        : state;
+    case "secrets_error":
+      return awaitsSecrets(state) &&
+        state.phase === "done" &&
+        state.outcome.secrets.requestId === event.requestId
+        ? { ...state, secretsIssue: "refused" }
+        : state;
     case "unavailable":
       return state.phase === "loading" || state.phase === "ready"
         ? { phase: "unavailable" }
         : state;
     case "unlinked":
-      // L'import en cours et son issue restent : seuls la liste et ses `entryId` ne sont plus fiables.
-      return state.phase === "loading" || state.phase === "ready"
-        ? { phase: "unavailable" }
+      // L'import en cours reste ; la liste et ses `entryId` ne sont plus fiables ; une réponse du coffre
+      // attendue est perdue avec le lien.
+      if (state.phase === "loading" || state.phase === "ready") return { phase: "unavailable" };
+      return state.phase === "done" && awaitsSecrets(state)
+        ? { ...state, secretsIssue: "lost" }
         : state;
   }
 }

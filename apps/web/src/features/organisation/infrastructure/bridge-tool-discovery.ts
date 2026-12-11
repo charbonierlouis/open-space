@@ -96,12 +96,22 @@ function toEntry(value: unknown): ImportEntry | null {
   ) {
     return null;
   }
+  if (
+    typeof value.storableSecretCount !== "number" ||
+    !Number.isInteger(value.storableSecretCount) ||
+    value.storableSecretCount < 0 ||
+    value.storableSecretCount > secretCount
+  ) {
+    return null;
+  }
+  const storableSecretCount = value.storableSecretCount;
   const plugin = text(value.plugin, 80);
   const pluginVersion = text(value.pluginVersion, 64);
   const base = {
     entryId,
     origins: mapped,
     secretCount,
+    storableSecretCount,
     ...(plugin !== undefined && { plugin }),
     ...(pluginVersion !== undefined && { pluginVersion }),
   };
@@ -172,6 +182,11 @@ function toNotice(m: ChannelMessage): DiscoveryNotice | null {
           .filter((result): result is SecretsStoreResult => result !== null),
       };
     }
+    case "error":
+      // Une erreur rattachée à une demande (le rangement des secrets) : le message n'est jamais relayé.
+      return typeof m.requestId === "string" && m.requestId !== ""
+        ? { type: "secrets_error", requestId: m.requestId }
+        : null;
     default:
       return null;
   }

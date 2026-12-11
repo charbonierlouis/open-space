@@ -19,3 +19,14 @@ export function isCommandAllowedAt(type: string, negotiatedVersion: number | nul
 export function supportsToolDiscovery(negotiatedVersion: number | null): boolean {
   return (negotiatedVersion ?? 0) >= TOOL_DISCOVERY_PROTOCOL_VERSION;
 }
+
+/**
+ * « Importer depuis mon Claude » n'est proposé que si l'ordinateur est relié ET que la version
+ * négociée connaît la découverte : règle pure, appliquée par la composition.
+ */
+export function isToolDiscoveryAvailable(state: {
+  readonly status: string;
+  readonly negotiatedProtocolVersion: number | null;
+}): boolean {
+  return state.status === "connected" && supportsToolDiscovery(state.negotiatedProtocolVersion);
+}

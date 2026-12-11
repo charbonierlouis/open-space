@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ImportInstalledTools, type ToolImportTarget } from "../application/import-installed-tools";
 import {
   INITIAL_IMPORT_FLOW,
+  awaitsSecrets,
   applyImportFlow,
   startImportFlow,
   type ImportFlowEvent,
@@ -15,6 +16,8 @@ import type { ClaudeImportAccess } from "./claude-import-access";
 
 /** Au-delà, le bridge est réputé muet : la boîte propose de réessayer. */
 export const DISCOVERY_TIMEOUT_MS = 20_000;
+/** Au-delà, la réponse du coffre local est réputée perdue. */
+export const SECRETS_TIMEOUT_MS = 20_000;
 
 export interface ClaudeImport {
   readonly state: ImportFlowState;
@@ -54,7 +57,9 @@ export function useClaudeImport(
     () =>
       access.bridge.subscribe((notice) => {
         if (notice.type === "discovered") dispatch({ type: "discovered", report: notice.report });
-        else if (notice.type === "secrets_stored") {
+        else if (notice.type === "secrets_error") {
+          dispatch({ type: "secrets_error", requestId: notice.requestId });
+        } else if (notice.type === "secrets_stored") {
           dispatch({
             type: "secrets_stored",
             reply: { requestId: notice.requestId, results: notice.results },
@@ -70,6 +75,21 @@ export function useClaudeImport(
     const timer = setTimeout(() => dispatch({ type: "unavailable" }), DISCOVERY_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [state.phase, dispatch]);
+
+  // Le coffre ne répond pas : « Rangement en cours… » ne reste pas affiché indéfiniment.
+  const waitingSecrets = awaitsSecrets(state);
+  useEffect(() => {
+    if (!waitingSecrets) return;
+    const timer = setTimeout(() => dispatch({ type: "secrets_timeout" }), SECRETS_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [waitingSecrets, dispatch]);
+
+  // L'import n'est plus possible (version, lien) boîte ouverte : la liste n'est plus fiable.
+  useEffect(() => {
+    if (access.available) return;
+    const timer = setTimeout(() => dispatch({ type: "unlinked" }), 0);
+    return () => clearTimeout(timer);
+  }, [access.available, dispatch]);
 
   const open = useCallback(() => {
     setState(startImportFlow());

@@ -20,6 +20,8 @@ export type DiscoveryNotice =
       readonly requestId: string;
       readonly results: readonly SecretsStoreResult[];
     }
+  /** Le bridge a refusé une demande portant ce `requestId` (le rangement des secrets, par exemple). */
+  | { readonly type: "secrets_error"; readonly requestId: string }
   /** La liaison avec l'ordinateur est perdue : la liste et ses `entryId` ne sont plus fiables. */
   | { readonly type: "unlinked" };
 

@@ -42,7 +42,7 @@ import {
 import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
 import { composeToolDiscovery } from "@/features/organisation/ui/compose-tool-discovery";
 import type { ClaudeImportAccess } from "@/features/organisation/ui/claude-import-access";
-import { supportsToolDiscovery } from "@/features/bridge-connection/domain/command-policy";
+import { isToolDiscoveryAvailable } from "@/features/bridge-connection/domain/command-policy";
 import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
 import { useToolLinks } from "@/features/organisation/ui/use-tool-links";
 import { composeTaskExecution } from "@/features/organisation/ui/compose-task-execution";
@@ -277,7 +277,10 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
 
   const claudeImport = useMemo<ClaudeImportAccess>(
     () => ({
-      available: state.status === "connected" && supportsToolDiscovery(negotiatedVersion),
+      available: isToolDiscoveryAvailable({
+        status: state.status,
+        negotiatedProtocolVersion: negotiatedVersion,
+      }),
       bridge: discoveryBridge,
     }),
     [state.status, negotiatedVersion, discoveryBridge],

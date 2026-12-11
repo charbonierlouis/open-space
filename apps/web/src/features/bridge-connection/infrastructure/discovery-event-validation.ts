@@ -100,6 +100,14 @@ function isCommand(value: unknown): boolean {
   return STDIO_PROGRAM_PATTERN.test(program);
 }
 
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 function isUrl(value: unknown): boolean {
   if (!isText(value, 1, MAX_TOOL_URL_LENGTH)) return false;
   let url: URL;
@@ -113,10 +121,13 @@ function isUrl(value: unknown): boolean {
   const local = url.protocol === "http:" && LOCAL_TOOL_HOSTS.includes(url.hostname);
   if (!secure && !local) return false;
   if (url.hash !== "" || url.username !== "" || url.password !== "") return false;
-  for (const name of url.searchParams.keys()) {
+  for (const [name, parameter] of url.searchParams) {
     if (SECRET_PARAMETER_NAME.test(name)) return false;
+    // Défense en profondeur : un jeton connu (`ghp_…`, `sk-…`) en valeur de paramètre.
+    if (SECRET_IN_COMMAND.test(parameter)) return false;
   }
-  return true;
+  // … ou dans un segment du chemin (`/s/sk-ant-…/mcp`), testé segment par segment.
+  return !url.pathname.split("/").some((segment) => SECRET_IN_COMMAND.test(safeDecode(segment)));
 }
 
 function isPluginPath(value: unknown): boolean {
@@ -158,7 +169,7 @@ function isEntry(value: unknown): boolean {
     return false;
   if (!areOrigins(value.origins)) return false;
   if (!isBoundedInt(value.secretCount, 0, MAX_DISCOVERED_SECRET_COUNT)) return false;
-  // Secrets rangeables : jamais plus que les secrets détectés.
+  // Rangeables : au plus `secretCount` (le reste se saisit à la liaison).
   if (!isBoundedInt(value.storableSecretCount, 0, value.secretCount as number)) return false;
   if (value.plugin !== undefined && !isText(value.plugin, 1, MAX_TOOL_NAME_LENGTH)) return false;
   if (
@@ -178,17 +189,35 @@ function isEntry(value: unknown): boolean {
   return value.transport === undefined || isOneOf(value.transport, TOOL_TRANSPORTS);
 }
 
-/** `tools.discovered` : états de source, entrées (uniques par `entryId`) et `truncated`, rien d'autre. */
-export function isValidToolsDiscovered(value: Record<string, unknown>): boolean {
-  if (!hasOnlyKeys(value, ["type", "sources", "entries", "truncated"])) return false;
+/**
+ * `tools.discovered` : l'enveloppe et les états de source sont validés STRICTEMENT (sinon le message est
+ * rejeté). Une entrée fautive (forme, bornes, secret, référence refusée par les règles du domaine) est
+ * ÉCARTÉE, jamais relayée, et `truncated` passe à `true` : un bridge qui se trompe sur une entrée ne
+ * prive pas l'utilisateur des autres. Les entrées gardées sont uniques par `entryId`.
+ */
+export function sanitizeToolsDiscovered(
+  value: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (!hasOnlyKeys(value, ["type", "sources", "entries", "truncated"])) return null;
   const { sources, entries, truncated } = value;
-  if (typeof truncated !== "boolean") return false;
-  if (!Array.isArray(sources) || sources.length > MAX_DISCOVERY_SOURCE_REPORTS) return false;
-  if (!sources.every(isSourceReport)) return false;
-  if (!Array.isArray(entries) || entries.length > MAX_DISCOVERED_TOOLS) return false;
-  if (!entries.every(isEntry)) return false;
-  const ids = new Set(entries.map((entry) => (entry as { entryId: string }).entryId));
-  return ids.size === entries.length;
+  if (typeof truncated !== "boolean") return null;
+  if (!Array.isArray(sources) || sources.length > MAX_DISCOVERY_SOURCE_REPORTS) return null;
+  if (!sources.every(isSourceReport)) return null;
+  if (!Array.isArray(entries) || entries.length > MAX_DISCOVERED_TOOLS) return null;
+  const seen = new Set<string>();
+  const kept = entries.filter((entry) => {
+    if (!isEntry(entry)) return false;
+    const id = (entry as { entryId: string }).entryId;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return {
+    type: value.type,
+    sources,
+    entries: kept,
+    truncated: truncated || kept.length < entries.length,
+  };
 }
 
 /** `tools.secrets_stored` : une issue (sans valeur) par couple, au plus `MAX_STORED_SECRETS_ENTRIES`. */

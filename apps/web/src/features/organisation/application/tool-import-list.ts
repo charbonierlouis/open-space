@@ -24,7 +24,7 @@ export const IMPORT_TEXT = {
   empty: "Aucun connecteur ni plugin trouvé dans Claude Code ou Claude Desktop",
   claudeAi:
     "Les connecteurs ajoutés sur claude.ai ne peuvent pas être importés : reliez-les une fois dans Open Space.",
-  truncated: "La liste est incomplète : seules les premières entrées sont affichées.",
+  truncated: "La liste est incomplète : certaines entrées ne sont pas affichées.",
   pluginWarning: "Un plugin peut exécuter du code : n'importez que des sources de confiance",
   stdioWarning: "La commande s'exécutera sur votre ordinateur",
   keepSecrets: "Les garder dans le coffre local",
@@ -103,7 +103,11 @@ export function toggleKeepSecrets(selection: ImportSelection, entryId: string): 
 
 export interface ImportSecretsView {
   readonly text: string;
-  /** La case « Les garder dans le coffre local » est utilisable (entrée cochée). */
+  /** Secrets que le bridge ne peut pas ranger (retirés de l'URL, références à des variables) : à saisir à la liaison. */
+  readonly otherText: string | null;
+  /** La case « Les garder dans le coffre local » est proposée : il y a au moins un secret rangeable. */
+  readonly offerKeep: boolean;
+  /** La case est utilisable (entrée cochée). */
   readonly canKeep: boolean;
   readonly keep: boolean;
 }
@@ -129,7 +133,12 @@ export interface ImportGroupView {
   readonly source: ToolDiscoverySource;
   readonly label: string;
   /** États de lecture en échec (la source, ou un `.mcp.json` de projet). */
-  readonly states: readonly { readonly scope: string | null; readonly text: string }[];
+  readonly states: readonly {
+    readonly scope: string | null;
+    readonly text: string;
+    /** `info` : une source absente est banale ; `warning` : illisible, invalide ou trop volumineuse. */
+    readonly severity: "info" | "warning";
+  }[];
   readonly entries: readonly ImportEntryView[];
 }
 
@@ -189,6 +198,8 @@ function viewOf(
           : IMPORT_TEXT.invalid;
   }
   const count = entry.secretCount;
+  const storable = Math.min(entry.storableSecretCount, count);
+  const otherSecrets = count - storable;
   return {
     entryId: entry.entryId,
     name: entry.importable ? entry.tool.name : entry.name,
@@ -207,8 +218,15 @@ function viewOf(
               count === 1
                 ? "1 secret détecté, il reste sur votre ordinateur"
                 : `${count} secrets détectés, ils restent sur votre ordinateur`,
-            canKeep: checked,
-            keep: checked && selection.keepSecrets.has(entry.entryId),
+            otherText:
+              otherSecrets === 0
+                ? null
+                : otherSecrets === 1
+                  ? "1 secret non rangeable (retiré de l'URL ou référence à une variable) : à saisir lors de la liaison"
+                  : `${otherSecrets} secrets non rangeables (retirés de l'URL ou références à des variables) : à saisir lors de la liaison`,
+            offerKeep: storable > 0,
+            canKeep: storable > 0 && checked,
+            keep: storable > 0 && checked && selection.keepSecrets.has(entry.entryId),
           }
         : null,
   };
@@ -236,6 +254,7 @@ export function buildImportList(input: {
       .map((s) => ({
         scope: s.project === undefined ? null : `projet ${s.project}`,
         text: IMPORT_TEXT.sourceStates[s.state as Exclude<DiscoverySourceState, "ok">],
+        severity: s.state === "absent" ? ("info" as const) : ("warning" as const),
       }));
     if (entries.length === 0 && states.length === 0) continue;
     groups.push({ source, label: IMPORT_TEXT.sources[source], states, entries });

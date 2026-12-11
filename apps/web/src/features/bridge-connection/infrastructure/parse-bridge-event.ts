@@ -1,6 +1,6 @@
 import { BRIDGE_EVENT_TYPES, type BridgeEvent } from "@open-space/shared/contracts";
 
-import { isValidSecretsStored, isValidToolsDiscovered } from "./discovery-event-validation";
+import { isValidSecretsStored, sanitizeToolsDiscovered } from "./discovery-event-validation";
 
 const EVENT_TYPES: ReadonlySet<string> = new Set(BRIDGE_EVENT_TYPES);
 
@@ -18,7 +18,7 @@ export function parseBridgeEvent(data: unknown): BridgeEvent | null {
   if (typeof type !== "string" || !EVENT_TYPES.has(type)) return null;
   // Événements dont le contenu est revalidé ici (#148) : références proposées à l'import.
   const fields = value as Record<string, unknown>;
-  if (type === "tools.discovered" && !isValidToolsDiscovered(fields)) return null;
+  if (type === "tools.discovered") return sanitizeToolsDiscovered(fields) as BridgeEvent | null;
   if (type === "tools.secrets_stored" && !isValidSecretsStored(fields)) return null;
   return value as BridgeEvent;
 }

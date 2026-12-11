@@ -1,5 +1,6 @@
 import type { ToolSecretsOutcome } from "@open-space/shared/domain";
 import type { ImportOutcome } from "./import-installed-tools";
+import type { SecretsIssue } from "./tool-import-flow";
 import type { SecretsStoreResult } from "./tool-discovery-bridge";
 
 /** Réponse du bridge au rangement des secrets, rattachée à sa demande. */
@@ -39,6 +40,11 @@ const OUTCOME_TEXT: Record<ToolSecretsOutcome, string> = {
   failed: "Rangement impossible : le coffre local n'a pas pu les enregistrer",
 };
 
+const ISSUE_TEXT: Record<SecretsIssue, string> = {
+  lost: "Réponse perdue : relancez l'import",
+  refused: "Rangement refusé par le bridge : relancez l'import",
+};
+
 const PENDING = "Rangement des secrets en cours…";
 const NOT_SENT =
   "Les secrets n'ont pas pu être rangés : l'ordinateur ne répond pas. Ils restent dans la configuration de Claude.";
@@ -51,6 +57,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : 
 export function importResultView(
   outcome: ImportOutcome,
   reply: SecretsReply | null,
+  issue: SecretsIssue | null = null,
 ): ImportResultView {
   const { secrets } = outcome;
   const awaited = secrets.requestId !== null && secrets.sent;
@@ -64,6 +71,7 @@ export function importResultView(
       let detail: string | null = null;
       if (result) detail = OUTCOME_TEXT[result.outcome];
       else if (asked && !secrets.sent) detail = NOT_SENT;
+      else if (asked && issue !== null) detail = ISSUE_TEXT[issue];
       else if (asked && answer === null) detail = PENDING;
       return { entryId, name: tool.name, status: "added", text: "Ajouté", detail };
     }),
@@ -88,7 +96,7 @@ export function importResultView(
     summary: parts.join(", ") || "Aucun outil ajouté",
     rows,
     partial: outcome.failed.length > 0,
-    secretsPending: awaited && answer === null,
+    secretsPending: awaited && answer === null && issue === null,
     linkNotice: outcome.added.length > 0 ? LINK_NOTICE : null,
   };
 }

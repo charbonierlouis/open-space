@@ -97,7 +97,8 @@ export class ImportInstalledTools {
         continue;
       }
       current.push(created.value);
-      const keptSecrets = entry.secretCount > 0 && selection.keepSecrets.has(entry.entryId);
+      // Seuls les secrets rangeables (en-têtes, variables littérales) s'envoient au coffre.
+      const keptSecrets = entry.storableSecretCount > 0 && selection.keepSecrets.has(entry.entryId);
       added.push({ entryId: entry.entryId, tool: created.value, keptSecrets });
       if (keptSecrets) toStore.push({ entryId: entry.entryId, toolId: created.value.id });
     }
