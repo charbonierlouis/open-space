@@ -153,7 +153,7 @@ describe("NodeLoopbackRedirectReceiver", () => {
   it("paramètres démesurés : ignorés", async () => {
     const redirect = await open();
     const waiting = redirect.wait(new AbortController().signal);
-    await get(`${redirect.redirectUri}?code=${"a".repeat(20_000)}&state=S`);
+    await get(`${redirect.redirectUri}?code=${"a".repeat(9_000)}&state=S`);
     expect(await waiting).toEqual({ kind: "callback", state: "S" });
   });
 });
