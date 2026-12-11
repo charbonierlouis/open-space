@@ -57,7 +57,8 @@ function App() {
   };
   return (
     <main className="p-6">
-      <h1 className="text-xl font-bold">Fiche d'Ada</h1>
+      <h1 className="text-2xl font-bold">Mon équipe</h1>
+      <h2 className="text-xl font-bold">Fiche d'Ada</h2>
       <AgentPermissionsPanel agent={agent} restrictsAtSource={true} restrict={restrict} />
     </main>
   );
