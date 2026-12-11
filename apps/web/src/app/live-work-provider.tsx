@@ -40,6 +40,9 @@ import {
   type DeliverableAccessValue,
 } from "@/features/organisation/ui/deliverable-access-context";
 import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
+import { composeToolDiscovery } from "@/features/organisation/ui/compose-tool-discovery";
+import type { ClaudeImportAccess } from "@/features/organisation/ui/claude-import-access";
+import { isToolDiscoveryAvailable } from "@/features/bridge-connection/domain/command-policy";
 import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
 import { useToolLinks } from "@/features/organisation/ui/use-tool-links";
 import { composeTaskExecution } from "@/features/organisation/ui/compose-task-execution";
@@ -61,6 +64,8 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
  *  - `projectCatalogue` : les projets de l'ordinateur (formulaire « Construire une pièce ») ;
  *  - `toolLinks` : la liaison des outils à l'ordinateur (#117) : états connus, demande de liaison
  *    (jamais un accord : il se donne sur l'ordinateur) et vérification d'état ;
+ *  - `claudeImport` : « Importer depuis mon Claude » (#148) : disponible seulement si l'ordinateur est
+ *    relié et que la version négociée du protocole connaît la découverte (v16) ;
  *  - `requestDispatch()` : à appeler après un changement local des tâches (création, affectation…) ;
  *  - `ceo` : la répartition par le CEO (#88) : décisions en cours (par tâche) et leurs actions ;
  *  - `usage` : l'utilisation de Claude (#15) : jauge, alerte à 80 %, pause à 100 % (la répartition des
@@ -79,6 +84,7 @@ export interface LiveWork {
   readonly projectCatalogue: ProjectCatalogue;
   readonly ceo: LiveCeo;
   readonly toolLinks: LiveToolLinks;
+  readonly claudeImport: ClaudeImportAccess;
   readonly usage: LiveUsage;
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
   interrupt: (agentId: Id) => boolean;
@@ -161,6 +167,8 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const projectCatalogue = useMemo(() => composeProjectCatalogue(channel), [channel]);
   const toolBridge = useMemo(() => composeToolLink(channel), [channel]);
   const toolLinkState = useToolLinks(toolBridge);
+  // Outils déjà installés dans Claude (#148) : demandés à l'ouverture de la boîte d'import, jamais à la connexion.
+  const discoveryBridge = useMemo(() => composeToolDiscovery(channel), [channel]);
   // Modèles accessibles au compte (#125) : demandés à l'ouverture d'un sélecteur de modèle, jamais à la
   // connexion. `check` ne dépend que du canal : la réponse ne relance pas la demande.
   const modelBridge = useMemo(() => composeModelAvailability(channel), [channel]);
@@ -267,6 +275,17 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     [toolBridge],
   );
 
+  const claudeImport = useMemo<ClaudeImportAccess>(
+    () => ({
+      available: isToolDiscoveryAvailable({
+        status: state.status,
+        negotiatedProtocolVersion: negotiatedVersion,
+      }),
+      bridge: discoveryBridge,
+    }),
+    [state.status, negotiatedVersion, discoveryBridge],
+  );
+
   const value = useMemo<LiveWork>(
     () => ({
       linked: state.status === "connected",
@@ -278,6 +297,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       projectCatalogue,
       ceo: { requests: ceoState.requests, ...ceoActions },
       toolLinks: { state: toolLinkState, ...toolLinkActions },
+      claudeImport,
       usage: liveUsage,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
@@ -294,6 +314,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       ceoActions,
       toolLinkState,
       toolLinkActions,
+      claudeImport,
       liveUsage,
     ],
   );

@@ -1,5 +1,9 @@
 import type { ClaudeSignInStatus } from "@open-space/shared/contracts";
-import { PROTOCOL_VERSION, REACT_COMPONENT_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import {
+  PROTOCOL_VERSION,
+  REACT_COMPONENT_PROTOCOL_VERSION,
+  TOOL_DISCOVERY_SOURCES,
+} from "@open-space/shared/domain";
 import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import {
   MAX_BROWSER_WATCHES_PER_CONNECTION,
@@ -8,6 +12,9 @@ import {
 } from "@open-space/shared/contracts";
 import type { AssignTask } from "../../application/assign-task";
 import type { DecideCeo } from "../../application/decide-ceo";
+import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
+import type { StoreDiscoveredSecrets } from "../../application/store-discovered-secrets";
+import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
 import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
 import type { DeliverableRequest, ReadDeliverable } from "../../application/read-deliverable";
@@ -22,6 +29,7 @@ import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-brows
 import { supportsBridgeUpdate } from "../../domain/update/update-policy";
 import type { UpdateBridge } from "../../application/update-bridge";
 import type { BrowserAction, ParseResult } from "./command-parser";
+import { toToolsDiscovered, toToolsSecretsStored } from "./discovery-mapper";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
 
@@ -33,6 +41,9 @@ export interface CommandDispatcherDeps {
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
   linkTool: Pick<LinkTool, "execute">;
   checkTools: Pick<CheckTools, "execute">;
+  /** Connecteurs et plugins déjà installés dans Claude (#148). */
+  discoverTools: Pick<DiscoverInstalledTools, "execute">;
+  storeToolSecrets: Pick<StoreDiscoveredSecrets, "execute">;
   /** Modèles accessibles au compte (#125). */
   checkModels: Pick<CheckModels, "execute">;
   checkClaudeSignIn: Pick<CheckClaudeSignIn, "execute">;
@@ -84,6 +95,7 @@ export class CommandDispatcher {
         type: "error",
         message: `commande invalide : ${parsed.error}`,
         ...(parsed.taskId ? { taskId: parsed.taskId } : {}),
+        ...(parsed.requestId ? { requestId: parsed.requestId } : {}),
       });
       return;
     }
@@ -134,6 +146,51 @@ export class CommandDispatcher {
       case "checkTools":
         reply({ type: "tools.checked", tools: this.deps.checkTools.execute(command.tools) });
         return;
+      case "discoverTools":
+        if (!supportsToolDiscovery(context.protocolVersion ?? PROTOCOL_VERSION)) {
+          // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+          reply({ type: "error", message: "type de commande inconnu" });
+          return;
+        }
+        // Asynchrone (lecture des fichiers) ; jamais d'`error` : chaque source a son état. Réponse à
+        // l'émetteur seul, sans secret ni chemin.
+        void this.deps.discoverTools
+          .execute(context.connectionId)
+          .then((outcome) => reply(toToolsDiscovered(outcome)))
+          .catch(() =>
+            reply(
+              toToolsDiscovered({
+                sources: TOOL_DISCOVERY_SOURCES.map((source) => ({ source, state: "unreadable" })),
+                entries: [],
+                truncated: false,
+              }),
+            ),
+          );
+        return;
+      case "storeToolSecrets": {
+        if (!supportsToolDiscovery(context.protocolVersion ?? PROTOCOL_VERSION)) {
+          reply({
+            type: "error",
+            message: "type de commande inconnu",
+            requestId: command.requestId,
+          });
+          return;
+        }
+        // Asynchrone (relecture des sources) ; aucune valeur ne transite, issue par couple.
+        const { requestId, entries } = command;
+        void this.deps.storeToolSecrets
+          .execute(context.connectionId, entries)
+          .then((results) => reply(toToolsSecretsStored(requestId, results)))
+          .catch(() =>
+            reply(
+              toToolsSecretsStored(
+                requestId,
+                entries.map((entry) => ({ ...entry, outcome: "failed" as const })),
+              ),
+            ),
+          );
+        return;
+      }
       case "checkModels":
         // Asynchrone (interroge la CLI) ; ne rejette jamais : tout échec donne `unknown`. Réponse à
         // l'émetteur seul, sans nom d'affichage ni identifiant de version.

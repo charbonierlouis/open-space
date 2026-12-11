@@ -24,6 +24,7 @@ export interface ShellLocalConsentOptions {
 interface Open {
   requestId: number;
   collects: LinkPrompt["collects"];
+  storedCredential: boolean;
   settle: (decision: LinkDecision) => void;
 }
 
@@ -73,6 +74,7 @@ export class ShellLocalConsent implements LocalConsent {
       this.open = {
         requestId,
         collects: prompt.collects,
+        storedCredential: prompt.storedCredential === true,
         settle: (decision) => finish(decision, false),
       };
       this.send({ type: "consent-request", requestId, prompt });
@@ -84,7 +86,12 @@ export class ShellLocalConsent implements LocalConsent {
     const open = this.open;
     if (open?.requestId !== requestId) return;
     if (!decision.approved) return open.settle(REFUSED);
-    const { credential } = decision;
+    const { credential, clearCredential } = decision;
+    if (clearCredential) {
+      // Suppression de la clé rangée : seulement si la demande en annonçait une, et sans nouvelle saisie.
+      const allowed = open.storedCredential && open.collects !== "none" && credential === undefined;
+      return open.settle(allowed ? { approved: true, clearCredential: true } : REFUSED);
+    }
     if (credential === undefined) return open.settle({ approved: true });
     const expected =
       open.collects === "access_key" ? "headers" : open.collects === "environment" ? "env" : null;

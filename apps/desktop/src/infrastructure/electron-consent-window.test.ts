@@ -237,6 +237,36 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
     });
   });
 
+  it("transmet à la page l'indication « clé déjà rangée » (#148)", () => {
+    const { open, ipc } = setup();
+    const { sender } = open({ ...keyPrompt, storedCredential: true });
+    expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).toMatchObject({ storedCredential: true });
+  });
+
+  it("clé rangée : « - » dans le champ de clé = suppression de la clé rangée (#148)", async () => {
+    const { open, ipc } = setup();
+    const { sender, result } = open({ ...keyPrompt, storedCredential: true });
+    expect(submit(ipc, sender, { header: "", key: " - " })).toEqual({ ok: true });
+    expect(await result).toEqual({ approved: true, clearCredential: true });
+  });
+
+  it("variables rangées : « - » comme seul nom = suppression de la clé rangée (#148)", async () => {
+    const { open, ipc } = setup();
+    const { sender, result } = open({ ...envPrompt, storedCredential: true });
+    expect(submit(ipc, sender, { variables: [["-", ""]] })).toEqual({ ok: true });
+    expect(await result).toEqual({ approved: true, clearCredential: true });
+  });
+
+  it("sans clé rangée : « - » est une clé ordinaire", async () => {
+    const { open, ipc } = setup();
+    const { sender, result } = open(keyPrompt);
+    expect(submit(ipc, sender, { header: "", key: "-" })).toEqual({ ok: true });
+    expect(await result).toEqual({
+      approved: true,
+      credential: { kind: "headers", headers: { Authorization: "Bearer -" } },
+    });
+  });
+
   it("ne répond pas à une page qui n'est pas la fenêtre d'accord", async () => {
     const { open, ipc } = setup();
     const { result } = open(keyPrompt);

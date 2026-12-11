@@ -63,6 +63,8 @@ import type {
   CeoFailureReason,
   DeliverableOrigin,
   DeliverableReadMode,
+  DiscoveryRefusal,
+  DiscoverySourceState,
   Id,
   LaunchMode,
   ModelAlias,
@@ -75,7 +77,10 @@ import type {
   TaskFailureReason,
   TaskRejectionReason,
   TaskUsage,
+  ToolDiscoverySource,
   ToolLinkStatus,
+  ToolSecretsOutcome,
+  ToolTransport,
 } from "../domain";
 import type { BROWSER_TOOL_ID } from "../domain";
 
@@ -92,6 +97,7 @@ export {
   BRIDGE_UPDATE_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
   REACT_COMPONENT_PROTOCOL_VERSION,
+  TOOL_DISCOVERY_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -224,6 +230,109 @@ export interface ToolLinkReport {
   toolId: string;
   status: ToolLinkStatus;
   message?: string;
+}
+
+/**
+ * Référence d'outil proposée à l'import (#148) : un `SessionToolRef` de connecteur ou de plugin
+ * (jamais le navigateur), conforme aux règles partagées (`shared/domain/tools.ts`). `id` est
+ * l'identifiant SUGGÉRÉ (slug du nom, normalisé : Claude Desktop accepte les espaces), que le site
+ * peut changer ; `url` est NETTOYÉE (identifiants `user:pass@`, fragment et paramètres nommés comme
+ * un secret retirés, et comptés dans `secretCount`) ; `path` (plugin) est relatif au dossier des
+ * plugins du bridge, jamais un chemin absolu.
+ */
+export type DiscoveredToolRef = Exclude<SessionToolRef, { kind: "browser" }>;
+
+/**
+ * Origine d'une entrée découverte. `project` : NOM du projet (dernier segment de son chemin, au plus
+ * `MAX_PROJECT_NAME_LENGTH`, caractères de contrôle et de direction neutralisés), présent seulement
+ * pour `claude_code_project` ; jamais son chemin.
+ */
+export interface DiscoveredToolOrigin {
+  source: ToolDiscoverySource;
+  project?: string;
+}
+
+/**
+ * État d'une source dans `tools.discovered`. Exactement un état SANS `project` par source de
+ * `TOOL_DISCOVERY_SOURCES`, dans cet ordre (pour `claude_code_project`, il décrit la partie
+ * `projects` de `~/.claude.json`) ; puis un état AVEC `project` par `.mcp.json` de projet connu
+ * illisible, invalide ou trop gros (un `.mcp.json` absent est la norme : pas d'état).
+ */
+export interface DiscoverySourceReport {
+  source: ToolDiscoverySource;
+  state: DiscoverySourceState;
+  project?: string;
+}
+
+/** Champs communs à toute entrée découverte. */
+interface DiscoveredToolBase {
+  /** Opaque (`DISCOVERY_ENTRY_ID_PATTERN`), unique dans la réponse ; sert à `tools.store_secrets`. */
+  entryId: string;
+  /**
+   * Sources où la même référence a été trouvée (au moins une, sans doublon, au plus
+   * `MAX_DISCOVERED_TOOL_ORIGINS` : au-delà, le bridge coupe et positionne `truncated: true`). Les
+   * doublons entre sources sont FUSIONNÉS par le bridge : même URL nettoyée (le transport n'entre
+   * pas dans la clé : `http` et `sse` vers la même URL sont un doublon), même commande ou même chemin
+   * de plugin. Le doublon face aux outils déjà présents dans l'entreprise est calculé par le site,
+   * avec la même clé.
+   */
+  origins: DiscoveredToolOrigin[];
+  /**
+   * NOMBRE de secrets détectés et laissés sur l'ordinateur (variables `env`, en-têtes `headers`,
+   * parties retirées de l'URL), de 0 à `MAX_DISCOVERED_SECRET_COUNT` ; jamais leurs noms ni leurs
+   * valeurs. Une référence `${VAR}` dans `env` ou `headers` compte comme un secret.
+   */
+  secretCount: number;
+  /**
+   * NOMBRE de secrets que `tools.store_secrets` peut réellement ranger, de 0 à `secretCount` : en-têtes
+   * `headers` à valeur littérale pour un connecteur distant, variables `env` à valeur littérale pour
+   * une commande locale. Ne comptent PAS : les parties retirées de l'URL ni les références `${VAR}`
+   * (jamais expansées). Le site n'affiche la case « Les garder dans le coffre local » que si
+   * `storableSecretCount > 0`, et explique à part les `secretCount - storableSecretCount` autres
+   * secrets (par exemple « retiré de l'URL : à saisir lors de la liaison »).
+   */
+  storableSecretCount: number;
+  /**
+   * Plugin seulement : `nom@marketplace` du registre des plugins installés (au plus
+   * `MAX_TOOL_NAME_LENGTH`) et sa version (au plus `MAX_PLUGIN_VERSION_LENGTH`). Jamais
+   * `installPath` (chemin absolu de l'ordinateur).
+   */
+  plugin?: string;
+  pluginVersion?: string;
+}
+
+/**
+ * Entrée de `tools.discovered`, discriminée par `importable` :
+ *  - `true` : `tool` est la référence à proposer, ajoutée par le site via l'ajout existant (validation
+ *    du domaine Organisation, `MAX_COMPANY_TOOLS`) ;
+ *  - `false` : motif `refusal`, et seulement `kind`, `name` (au plus `MAX_TOOL_NAME_LENGTH`, coupé,
+ *    caractères de contrôle neutralisés) et `transport` s'il fait partie de `TOOL_TRANSPORTS` : ni
+ *    commande, ni URL, ni chemin. Le site l'affiche désactivée, non cochable.
+ */
+export type DiscoveredTool =
+  | (DiscoveredToolBase & { importable: true; tool: DiscoveredToolRef })
+  | (DiscoveredToolBase & {
+      importable: false;
+      refusal: DiscoveryRefusal;
+      kind: "connector" | "plugin";
+      name: string;
+      transport?: ToolTransport;
+    });
+
+/**
+ * Couple de `tools.store_secrets` : ranger les secrets de l'entrée découverte `entryId` pour l'outil
+ * `toolId` de l'entreprise (créé par l'import). Aucun secret ne transite : le bridge les relit.
+ */
+export interface ToolSecretsImport {
+  entryId: string;
+  toolId: string;
+}
+
+/** Issue du rangement pour un couple de `tools.store_secrets`, dans le même ordre, sans valeur. */
+export interface ToolSecretsResult {
+  entryId: string;
+  toolId: string;
+  outcome: ToolSecretsOutcome;
 }
 
 /**
@@ -775,6 +884,28 @@ export type BridgeEvent =
    */
   | { type: "tools.checked"; tools: ToolLinkReport[] }
   /**
+   * Réponse à `tools.discover` (#148), adressée à l'émetteur seul, jamais relayée au serveur ni
+   * journalisée avec ses valeurs. Jamais d'`error` : chaque source a son état. Au plus
+   * `MAX_DISCOVERY_SOURCE_REPORTS` états et `MAX_DISCOVERED_TOOLS` entrées ; `truncated: true` si des
+   * états ou des entrées ont été omis. Aucun secret, aucun chemin de l'ordinateur.
+   *
+   * Valeurs NON fiables côté site : forme et bornes revalidées ; une entrée importable passe par la
+   * validation du domaine Organisation avant tout ajout ; textes affichés en texte brut.
+   */
+  | {
+      type: "tools.discovered";
+      sources: DiscoverySourceReport[];
+      entries: DiscoveredTool[];
+      truncated: boolean;
+    }
+  /**
+   * Réponse à `tools.store_secrets` (#148), à l'émetteur seul : une issue par couple reçu, dans le
+   * même ordre. Jamais de valeur ni de nom de secret. Ranger un secret ne RELIE pas l'outil : il
+   * reste soumis à la confirmation locale de #117 (`tool.link`) ; le bridge diffuse ensuite
+   * `tool.status` comme d'habitude.
+   */
+  | { type: "tools.secrets_stored"; requestId: Id; results: ToolSecretsResult[] }
+  /**
    * Réponse à `models.check` (#125), adressée à l'émetteur seul. Jamais d'`error` : tout échec
    * donne `unknown`. Rien n'est relayé au serveur.
    */
@@ -1087,6 +1218,37 @@ export type AppCommand =
    */
   | { type: "tools.check"; tools: SessionToolRef[] }
   /**
+   * Demande les connecteurs et plugins déjà installés dans Claude Code et Claude Desktop (#148),
+   * version négociée ≥ `TOOL_DISCOVERY_PROTOCOL_VERSION` (sinon `error`). Sans champ : le site ne
+   * désigne aucun fichier. Réponse `tools.discovered` à l'émetteur seul.
+   *
+   * Contrat (bridge) : lecture SEULE des sources de `TOOL_DISCOVERY_SOURCES`, rien n'est écrit dans
+   * la configuration de Claude ; taille lue bornée par fichier (`too_large`) ; un message de
+   * `JSON.parse` n'est jamais relayé ni journalisé ; une seule découverte en cours par connexion (une
+   * demande reçue pendant la lecture reçoit la même réponse) ; les correspondances `entryId` → source
+   * restent en mémoire du bridge (jamais les valeurs secrètes) et expirent après
+   * `DISCOVERY_ENTRY_TTL_MS`. Les sessions des agents gardent `settingSources: []` : l'import copie des
+   * références, il ne charge jamais la configuration de l'utilisateur.
+   */
+  | { type: "tools.discover" }
+  /**
+   * Range dans le coffre local (#117) les secrets d'entrées importées (#148), à la demande explicite
+   * de l'utilisateur ; version négociée ≥ `TOOL_DISCOVERY_PROTOCOL_VERSION` (sinon `error`). Réponse
+   * `tools.secrets_stored` à l'émetteur seul.
+   *
+   * Contrat de sécurité (valeurs NON fiables, venant de l'app) :
+   *  - `requestId` : `TOOL_SECRETS_REQUEST_ID_PATTERN` ; `entries` : 1 à `MAX_STORED_SECRETS_ENTRIES`
+   *    couples, `entryId` conformes à `DISCOVERY_ENTRY_ID_PATTERN` et sans doublon ; sinon `error`
+   *    (avec `requestId` s'il est lisible), rien n'est rangé ;
+   *  - `toolId` invalide : `invalid_tool_id` pour ce couple ;
+   *  - le bridge RELIT la source de l'entrée (aucun secret ne transite par le protocole) et range ses
+   *    secrets sous l'identifiant de l'outil ET l'empreinte de la référence découverte : un `toolId`
+   *    qui désigne une autre référence (autre URL, autre commande) n'en hérite jamais ;
+   *  - ranger n'est pas relier : l'outil n'est chargé qu'après la confirmation locale de #117 ;
+   *  - aucune valeur, aucun nom de secret n'est journalisé.
+   */
+  | { type: "tools.store_secrets"; requestId: Id; entries: ToolSecretsImport[] }
+  /**
    * Demande les modèles accessibles au compte Claude de l'ordinateur (#125), à l'ouverture d'un
    * choix de modèle ; réponse `models.checked` à l'émetteur seul. Sans champ : le bridge interroge
    * le compte avec les options d'authentification des sessions, sans lancer de tâche ni consommer
@@ -1188,6 +1350,8 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "ceo.decide": true,
   "tool.link": true,
   "tools.check": true,
+  "tools.discover": true,
+  "tools.store_secrets": true,
   "models.check": true,
   "claude.check": true,
   "deliverable.read": true,
@@ -1225,6 +1389,8 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "ceo.failed": true,
   "tool.status": true,
   "tools.checked": true,
+  "tools.discovered": true,
+  "tools.secrets_stored": true,
   "models.checked": true,
   "claude.checked": true,
   "claude.usage": true,

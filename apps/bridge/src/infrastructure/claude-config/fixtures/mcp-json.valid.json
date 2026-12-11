@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "team-docs": { "type": "http", "url": "https://docs.example.invalid/mcp" },
+    "team-sse": { "type": "sse", "url": "https://sse.team.example.invalid/sse" },
+    "team-stdio": {
+      "command": "npx",
+      "args": ["-y", "@acme/mcp-server", "--root", "${CLAUDE_PROJECT_DIR:-.}"]
+    },
+    "stripe": { "type": "http", "url": "https://mcp.stripe.example.invalid/mcp" }
+  }
+}

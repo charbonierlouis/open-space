@@ -10,6 +10,7 @@ export {
 } from "./domain/tools/credential";
 export type { LinkCollects, LinkPrompt } from "./domain/tools/link-prompt";
 export {
+  CLEAR_STORED_CREDENTIAL_INPUT,
   MAX_PROMPT_LINE,
   MAX_PROMPT_LINES,
   MAX_PROMPT_QUESTION,

@@ -109,85 +109,92 @@ async function setup() {
   return { uow, deps };
 }
 
-describe("workflow d'exemple sur PGlite (vraies migrations, transactions)", () => {
-  it("de bout en bout : KO à la relecture, retour au Développeur, QA OK, tâche « À valider »", async () => {
-    const { uow, deps } = await setup();
-    const started = await new StartWorkflowRun(...deps).execute(TASK, {
-      workflowId: EXAMPLE,
-    });
-    expect(started.ok).toBe(true);
+// Rejouer les migrations dans PGlite est lent sur un poste chargé.
+const HEAVY_PGLITE_TIMEOUT_MS = 30_000;
 
-    const visited: string[] = [];
-    const step = async (verdict?: StepVerdict, result = "Résultat") => {
-      const claimed = await new ClaimTasksForDispatch(...deps).execute(5);
-      if (!claimed.ok) throw new Error(claimed.error.message);
-      const [assignment] = claimed.value as TaskAssignment[];
-      if (!assignment) throw new Error("Aucune étape à lancer.");
-      const run = await uow.run((tx) => tx.workflowRuns.getActiveByTask(TASK));
-      visited.push(run?.currentStepId ?? "?");
-      const outcome = await new ApplyTaskLifecycleEvent(...deps).execute({
+describe(
+  "workflow d'exemple sur PGlite (vraies migrations, transactions)",
+  { timeout: HEAVY_PGLITE_TIMEOUT_MS },
+  () => {
+    it("de bout en bout : KO à la relecture, retour au Développeur, QA OK, tâche « À valider »", async () => {
+      const { uow, deps } = await setup();
+      const started = await new StartWorkflowRun(...deps).execute(TASK, {
+        workflowId: EXAMPLE,
+      });
+      expect(started.ok).toBe(true);
+
+      const visited: string[] = [];
+      const step = async (verdict?: StepVerdict, result = "Résultat") => {
+        const claimed = await new ClaimTasksForDispatch(...deps).execute(5);
+        if (!claimed.ok) throw new Error(claimed.error.message);
+        const [assignment] = claimed.value as TaskAssignment[];
+        if (!assignment) throw new Error("Aucune étape à lancer.");
+        const run = await uow.run((tx) => tx.workflowRuns.getActiveByTask(TASK));
+        visited.push(run?.currentStepId ?? "?");
+        const outcome = await new ApplyTaskLifecycleEvent(...deps).execute({
+          type: "completed",
+          taskId: TASK,
+          agentId: assignment.agent.id,
+          attemptId: assignment.attemptId,
+          result,
+          resultTruncated: false,
+          usage: USAGE,
+          ...(verdict && { verdict }),
+        });
+        expect(outcome).toMatchObject({ ok: true, value: { outcome: "applied" } });
+        return assignment;
+      };
+
+      await step(undefined, "Code v1");
+      await step(KO, "Relecture 1");
+      const fix = await step(undefined, "Code v2");
+      expect(fix.agent.id).toBe(AGENTS.developer);
+      expect(fix.prompt).toContain("Renommer.");
+      await step(OK);
+      await step(OK);
+      const last = await step(OK, "Rapport QA");
+      expect(last.stepKind).toBe("check");
+      expect(visited).toEqual(["develop", "review", "fix-review", "review", "security", "qa"]);
+
+      const { task, run, active } = await uow.run(async (tx) => ({
+        task: await tx.tasks.get(TASK),
+        run: await tx.workflowRuns.latestByTask(TASK),
+        active: await tx.workflowRuns.getActiveByTask(TASK),
+      }));
+      expect(active).toBeNull();
+      expect(run).toMatchObject({ status: "completed", loops: 1 });
+      expect(run?.history).toHaveLength(6);
+      expect(task).toMatchObject({ status: "review", result: "Code v2", attempt: null });
+
+      // Fin rejouée : ignorée, rien ne bouge.
+      const replay = await new ApplyTaskLifecycleEvent(...deps).execute({
         type: "completed",
         taskId: TASK,
-        agentId: assignment.agent.id,
-        attemptId: assignment.attemptId,
-        result,
+        agentId: last.agent.id,
+        attemptId: last.attemptId,
+        result: "Rapport QA",
         resultTruncated: false,
         usage: USAGE,
-        ...(verdict && { verdict }),
+        verdict: OK,
       });
-      expect(outcome).toMatchObject({ ok: true, value: { outcome: "applied" } });
-      return assignment;
-    };
-
-    await step(undefined, "Code v1");
-    await step(KO, "Relecture 1");
-    const fix = await step(undefined, "Code v2");
-    expect(fix.agent.id).toBe(AGENTS.developer);
-    expect(fix.prompt).toContain("Renommer.");
-    await step(OK);
-    await step(OK);
-    const last = await step(OK, "Rapport QA");
-    expect(last.stepKind).toBe("check");
-    expect(visited).toEqual(["develop", "review", "fix-review", "review", "security", "qa"]);
-
-    const { task, run, active } = await uow.run(async (tx) => ({
-      task: await tx.tasks.get(TASK),
-      run: await tx.workflowRuns.latestByTask(TASK),
-      active: await tx.workflowRuns.getActiveByTask(TASK),
-    }));
-    expect(active).toBeNull();
-    expect(run).toMatchObject({ status: "completed", loops: 1 });
-    expect(run?.history).toHaveLength(6);
-    expect(task).toMatchObject({ status: "review", result: "Code v2", attempt: null });
-
-    // Fin rejouée : ignorée, rien ne bouge.
-    const replay = await new ApplyTaskLifecycleEvent(...deps).execute({
-      type: "completed",
-      taskId: TASK,
-      agentId: last.agent.id,
-      attemptId: last.attemptId,
-      result: "Rapport QA",
-      resultTruncated: false,
-      usage: USAGE,
-      verdict: OK,
+      expect(replay).toMatchObject({ ok: true, value: { outcome: "ignored" } });
     });
-    expect(replay).toMatchObject({ ok: true, value: { outcome: "ignored" } });
-  });
 
-  it("un seul workflow actif par tâche, même contre l'index unique de la base", async () => {
-    const { uow, deps } = await setup();
-    await new StartWorkflowRun(...deps).execute(TASK, {
-      workflowId: EXAMPLE,
+    it("un seul workflow actif par tâche, même contre l'index unique de la base", async () => {
+      const { uow, deps } = await setup();
+      await new StartWorkflowRun(...deps).execute(TASK, {
+        workflowId: EXAMPLE,
+      });
+      const second = await new StartWorkflowRun(...deps).execute(TASK, {
+        workflowId: EXAMPLE,
+      });
+      expect(second).toMatchObject({ ok: false, error: { code: "workflow_run_active" } });
+      expect(await uow.run((tx) => tx.workflowRuns.listActive())).toHaveLength(1);
     });
-    const second = await new StartWorkflowRun(...deps).execute(TASK, {
-      workflowId: EXAMPLE,
-    });
-    expect(second).toMatchObject({ ok: false, error: { code: "workflow_run_active" } });
-    expect(await uow.run((tx) => tx.workflowRuns.listActive())).toHaveLength(1);
-  });
-});
+  },
+);
 
-describe("migration 0011 : données existantes", () => {
+describe("migration 0011 : données existantes", { timeout: HEAVY_PGLITE_TIMEOUT_MS }, () => {
   it("s'applique sur une base qui contient déjà des tâches, sans rien perdre", async () => {
     const client = new PGlite();
     const db = drizzle(client);

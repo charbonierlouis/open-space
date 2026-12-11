@@ -109,6 +109,18 @@ const PROMPT = {
 const SECRET = "SUPER-SECRET-VALUE-123";
 
 describe("accord local : messages de l'hôte (#156)", () => {
+  it("accepte l'indication « clé déjà rangée » de la demande (#148)", () => {
+    const message = {
+      type: "consent-request",
+      requestId: 1,
+      prompt: { ...PROMPT, storedCredential: true },
+    };
+    expect(parseHostMessage(message)).toMatchObject({
+      type: "consent-request",
+      prompt: { storedCredential: true },
+    });
+  });
+
   it.each([
     [{ type: "consent-request", requestId: 4, prompt: PROMPT }],
     [{ type: "consent-request", requestId: 0, prompt: { ...PROMPT, question: "Relier ?" } }],
@@ -186,6 +198,7 @@ describe("accord local : réponses de la coque (#156)", () => {
   it.each([
     [response({ approved: false })],
     [response({ approved: true })],
+    [response({ approved: true, clearCredential: true })],
     [
       response({
         approved: true,

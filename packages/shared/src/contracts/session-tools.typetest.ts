@@ -108,13 +108,24 @@ export type SessionToolsContractTypeTests = [
   Expect<Equal<TaskStarted["unavailableTools"], ToolLinkReport[] | undefined>>,
   Expect<Equal<keyof ToolLinkReport, "toolId" | "status" | "message">>,
   Expect<Equal<ToolLinkReport["status"], ToolLinkStatus>>,
-  // Le navigateur ne peut que DEMANDER une liaison ou un état : aucune commande d'accord.
-  Expect<Equal<Extract<AppCommandType, `tool${string}`>, "tool.link" | "tools.check">>,
+  // Le navigateur ne peut que DEMANDER une liaison ou un état : aucune commande d'accord. Les
+  // commandes de la découverte (#148) ne relient rien non plus : ranger un secret n'est pas relier.
+  Expect<
+    Equal<
+      Extract<AppCommandType, `tool${string}`>,
+      "tool.link" | "tools.check" | "tools.discover" | "tools.store_secrets"
+    >
+  >,
   Expect<Equal<keyof ToolLink, "type" | "tool">>,
   Expect<Equal<ToolLink["tool"], SessionToolRef>>,
   Expect<Equal<keyof ToolsCheck, "type" | "tools">>,
   Expect<Equal<ToolsCheck["tools"], SessionToolRef[]>>,
-  Expect<Equal<Extract<BridgeEventType, `tool${string}`>, "tool.status" | "tools.checked">>,
+  Expect<
+    Equal<
+      Extract<BridgeEventType, `tool${string}`>,
+      "tool.status" | "tools.checked" | "tools.discovered" | "tools.secrets_stored"
+    >
+  >,
   Expect<Equal<Omit<ToolStatus, "type">, ToolLinkReport>>,
   Expect<Equal<keyof ToolsChecked, "type" | "tools">>,
   Expect<Equal<ToolsChecked["tools"], ToolLinkReport[]>>,

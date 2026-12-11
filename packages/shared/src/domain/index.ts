@@ -8,6 +8,7 @@ export * from "./sessions";
 export * from "./permissions";
 export * from "./organisation";
 export * from "./tools";
+export * from "./tool-discovery";
 export * from "./browser";
 export * from "./ceo";
 export * from "./deliverables";

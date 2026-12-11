@@ -1,0 +1,45 @@
+{
+  "numStartups": 42,
+  "installMethod": "native",
+  "oauthAccount": { "emailAddress": "alice@example.invalid", "organizationName": "Acme (fictif)" },
+  "mcpServers": {
+    "fs-local": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/alice/work"],
+      "env": {}
+    },
+    "legacy-stdio": {
+      "command": "node",
+      "args": ["/home/alice/tools/server.js", "--port", "8080"]
+    },
+    "stripe": { "type": "http", "url": "https://mcp.stripe.example.invalid/mcp" },
+    "old-sse": { "type": "sse", "url": "https://sse.example.invalid/sse" },
+    "ws-server": { "type": "ws", "url": "wss://ws.example.invalid/mcp" },
+    "sdk-only": { "type": "sdk", "name": "in-process" }
+  },
+  "projects": {
+    "/home/alice/work/shop": {
+      "allowedTools": [],
+      "history": [],
+      "mcpServers": {
+        "shop-db": {
+          "type": "stdio",
+          "command": "uvx",
+          "args": ["mcp-server-sqlite", "--db-path", "./shop.db"]
+        }
+      },
+      "enabledMcpjsonServers": ["team-docs"],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": true
+    },
+    "/home/alice/work/blog": {
+      "mcpServers": {},
+      "hasTrustDialogAccepted": true
+    },
+    "/home/alice/work/empty": {
+      "hasTrustDialogAccepted": false
+    }
+  },
+  "disabledMcpServers": ["claude.ai Slack"]
+}

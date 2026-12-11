@@ -83,8 +83,14 @@
  *    (`REACT_COMPONENT_PROTOCOL_VERSION`) : un site v15 n'envoie `mode` qu'à un bridge v15 (un bridge
  *    v14 l'ignorerait et rendrait la source) ; un bridge v15 refuse `compiled` (`invalid_request`)
  *    d'une connexion négociée plus bas. Audio, vidéo et bureautique : lecture brute inchangée.
+ *  - v16 (#148) : outils installés dans Claude. Commande `tools.discover` → réponse
+ *    `tools.discovered` (états des sources, entrées sans secret, `truncated`) ; commande
+ *    `tools.store_secrets` → réponse `tools.secrets_stored` (issue par entrée, sans valeur) ; toutes
+ *    deux à l'émetteur seul, jamais relayées. Ajout pur, négocié (`TOOL_DISCOVERY_PROTOCOL_VERSION`) :
+ *    un site v16 n'envoie ces commandes qu'à un bridge v16 (sinon pas de bouton d'import) ; un bridge
+ *    v16 les refuse (`error`) d'une connexion négociée plus bas.
  */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -145,6 +151,13 @@ export const CLAUDE_USAGE_PROTOCOL_VERSION = 14;
  * garde l'onglet Code), et le bridge refuse `compiled` (`invalid_request`) en dessous.
  */
 export const REACT_COMPONENT_PROTOCOL_VERSION = 15;
+
+/**
+ * Version du protocole qui introduit la découverte des outils installés dans Claude (#148) :
+ * `tools.discover` et `tools.store_secrets` ne sont envoyées, et acceptées, que si la version
+ * négociée l'atteint ; en dessous, le site n'affiche pas « Importer depuis mon Claude ».
+ */
+export const TOOL_DISCOVERY_PROTOCOL_VERSION = 16;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

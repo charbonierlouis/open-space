@@ -1,0 +1,1 @@
+{ "version": 2, "plugins": { "acme-tools@acme-market": [ { "installPath": "/home/alice/.claude/plugins/cache/ghp_FAUXFAUXFAUXFAUXFAUXFAUXFAUXFAUX0017

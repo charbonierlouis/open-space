@@ -35,6 +35,7 @@ const promptSchema = z.strictObject({
   warnings: z.array(z.string().max(MAX_PROMPT_WARNING)).max(MAX_PROMPT_WARNINGS),
   collects: z.enum(["none", "environment", "access_key"]),
   question: z.string().min(1).max(MAX_PROMPT_QUESTION).optional(),
+  storedCredential: z.boolean().optional(),
 });
 
 const secretMap = z
@@ -61,7 +62,11 @@ const credentialSchema = z.discriminatedUnion("kind", [
 
 const answerSchema = z.union([
   z.strictObject({ approved: z.literal(false) }),
-  z.strictObject({ approved: z.literal(true), credential: credentialSchema.optional() }),
+  z.strictObject({
+    approved: z.literal(true),
+    credential: credentialSchema.optional(),
+    clearCredential: z.literal(true).optional(),
+  }),
 ]);
 
 /** Version publiée : semver strict `X.Y.Z` (même règle que le bridge). */

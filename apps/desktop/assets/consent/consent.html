@@ -18,11 +18,13 @@
       <section id="access-key" hidden>
         <label for="header">En-tête de la clé (vide : Authorization: Bearer)</label>
         <input id="header" type="text" autocomplete="off" spellcheck="false" />
-        <label for="key">Clé d'accès (saisie masquée, vide : aucune clé)</label>
+        <label id="key-label" for="key">Clé d'accès (saisie masquée, vide : aucune clé)</label>
         <input id="key" type="password" autocomplete="off" spellcheck="false" />
       </section>
       <section id="environment" hidden>
-        <p>Variables d'environnement secrètes (valeurs masquées, vides : aucune).</p>
+        <p id="environment-label">
+          Variables d'environnement secrètes (valeurs masquées, vides : aucune).
+        </p>
         <div id="variables"></div>
         <button id="add" type="button">Ajouter une variable</button>
       </section>

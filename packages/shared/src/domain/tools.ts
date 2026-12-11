@@ -102,6 +102,22 @@ export const SECRET_IN_COMMAND = new RegExp(
 export const SECRET_PARAMETER_NAME =
   /token|key|secret|passw|pwd|auth|bearer|credential|sig(?:nature)?$/i;
 
+/**
+ * Chemin NON relatif d'un plugin (#148, remonté du web) : racine (`/`, `\`, donc UNC), `~` ou lecteur
+ * Windows (`C:`). Le chemin d'un plugin est relatif au dossier des plugins du bridge : un chemin
+ * absolu permettrait au site de désigner n'importe quel dossier de l'ordinateur.
+ */
+export const ABSOLUTE_TOOL_PATH_PATTERN = /^(?:[\\/~]|[A-Za-z]:)/;
+
+/** Séparateurs de segments d'un chemin de plugin : `/` et `\`, quel que soit le système. */
+export const TOOL_PATH_SEPARATOR = /[\\/]/;
+
+/**
+ * Segment parent, refusé ENTIER dans un chemin de plugin (on sortirait du dossier des plugins) ; un
+ * nom de dossier qui contient deux points (`mon..plugin`) reste permis.
+ */
+export const PARENT_PATH_SEGMENT = "..";
+
 /** Hôtes pour lesquels un connecteur peut être en `http:` ; partout ailleurs, `https:` exigé. */
 export const LOCAL_TOOL_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "[::1]"];
 
@@ -109,9 +125,9 @@ export const LOCAL_TOOL_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "[
  * État de liaison d'un outil SUR CET ORDINATEUR, calculé par le bridge à partir de la référence
  * reçue, de ses autorisations locales et de son coffre. Un outil n'est chargé dans une session que
  * s'il est `linked`.
- *  - `linked` : relié ; pour un connecteur distant, une clé est enregistrée (ou l'utilisateur a
- *    confirmé localement un serveur sans clé) ; pour une commande locale ou un plugin, l'utilisateur
- *    l'a approuvé sur l'ordinateur. Toujours pour cette référence EXACTE (son empreinte).
+ *  - `linked` : relié, c'est-à-dire accord LOCAL de l'utilisateur (terminal du bridge ou fenêtre de la
+ *    coque) pour cette référence EXACTE (son empreinte). Une clé rangée dans le coffre (saisie à la
+ *    liaison, ou importée par `tools.store_secrets`) ne suffit JAMAIS : ranger n'est pas relier.
  *  - `unlinked` : rien sur cet ordinateur pour cet outil : à relier (`tool.link`).
  *  - `changed` : relié autrefois, mais la commande, l'adresse ou le chemin a changé depuis :
  *    l'ancienne autorisation et l'ancienne clé ne valent PAS pour la nouvelle référence ; à relier.

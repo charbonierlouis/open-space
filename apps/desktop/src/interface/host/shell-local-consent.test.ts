@@ -55,6 +55,21 @@ describe("ShellLocalConsent (accord local relayé à la coque)", () => {
     await expect(pending).resolves.toEqual({ approved: true, credential: ENV });
   });
 
+  it("rend la suppression de la clé rangée quand la demande en annonçait une (#148)", async () => {
+    const pending = consent.ask(
+      { ...prompt("access_key"), storedCredential: true },
+      new AbortController().signal,
+    );
+    consent.handleResponse(0, { approved: true, clearCredential: true });
+    await expect(pending).resolves.toEqual({ approved: true, clearCredential: true });
+  });
+
+  it("refuse une suppression de clé quand aucune clé n'est rangée (la coque ne peut pas l'imposer)", async () => {
+    const pending = consent.ask(prompt("access_key"), new AbortController().signal);
+    consent.handleResponse(0, { approved: true, clearCredential: true });
+    await expect(pending).resolves.toEqual({ approved: false });
+  });
+
   it("rend le refus", async () => {
     const pending = consent.ask(prompt(), new AbortController().signal);
     consent.handleResponse(0, { approved: false });

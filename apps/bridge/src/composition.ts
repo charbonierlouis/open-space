@@ -2,6 +2,7 @@
 // l'horloge, les minuteries, les secrets, le journal, le SDK Claude, le cœur (cas d'usage), le
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
 // en bout, qui n'y substituent que `queryFn` (le SDK) et la destination du journal.
+import { homedir } from "node:os";
 import path from "node:path";
 import { neutralizeControlCharacters } from "./domain/text/neutralize";
 import { CheckClaudeSignIn, type ClaudeSignInCheck } from "./application/check-claude-sign-in";
@@ -40,6 +41,11 @@ import type { LocalConsent } from "./application/ports/local-consent";
 import type { ProgramResolver } from "./application/ports/program-resolver";
 import type { ToolApprovalRegistry } from "./application/ports/tool-approval-registry";
 import { createToolCore } from "./application/tool-core";
+import { createDiscoveryCore } from "./application/discovery-core";
+import type { ClaudeConfigReader } from "./application/ports/claude-config-reader";
+import { locateClaudeConfig } from "./infrastructure/claude-config/claude-config-locations";
+import { FileClaudeConfigReader } from "./infrastructure/claude-config/file-claude-config-reader";
+import { CryptoDiscoveryEntryIds } from "./infrastructure/system/crypto-discovery-entry-ids";
 import type { Logger } from "./application/ports/logger";
 import type { PairingSecrets } from "./application/ports/pairing-secrets";
 import type { Scheduler } from "./application/ports/scheduler";
@@ -122,6 +128,12 @@ export interface ComposeBridgeOptions {
    * terminal. Les tests de bout en bout y substituent des doubles : jamais le vrai dossier personnel.
    */
   tools?: Partial<ToolAdapters>;
+  /**
+   * Lecteur des configurations de Claude (#148), EN LECTURE SEULE. Par défaut : les fichiers de
+   * Claude Code et de Claude Desktop du dossier personnel. Les tests y substituent un double : jamais
+   * le vrai dossier personnel.
+   */
+  claudeConfig?: ClaudeConfigReader;
   /**
    * Adapters du navigateur. Par défaut : recherche de Chrome, d'Edge ou du Chromium téléchargé dans
    * `config.dataDir/browsers`, et téléchargement par `playwright-core`. Les tests y substituent des
@@ -254,6 +266,31 @@ export async function composeBridge(
     logger,
     pluginsRoot: config.pluginsRoot,
   });
+  // Projets connus : les mêmes que ceux de `projects.list` ; leur `.mcp.json` est lu à la découverte.
+  const listProjects = new ListProjects(fs, config.workspaceRoot, logger);
+  // Découverte des connecteurs et plugins déjà installés dans Claude (#148) : lecture seule.
+  const discovery = createDiscoveryCore({
+    reader:
+      options.claudeConfig ??
+      new FileClaudeConfigReader({
+        fs,
+        locations: locateClaudeConfig({
+          home: homedir(),
+          env: process.env,
+          platform: process.platform,
+        }),
+        logger,
+      }),
+    projects: listProjects,
+    fs,
+    ids: new CryptoDiscoveryEntryIds(),
+    clock,
+    logger,
+    pluginsRoot: config.pluginsRoot,
+    inspector: tools.inspector,
+    credentials: toolAdapters.credentials,
+    approvals: toolAdapters.registry,
+  });
   const core = createSessionCore({
     tools,
     browser: {
@@ -330,7 +367,9 @@ export async function composeBridge(
       unwatchBrowser: core.unwatchBrowser,
       takeOverBrowser: core.takeOverBrowser,
       resumeBrowser: core.resumeBrowser,
-      listProjects: new ListProjects(fs, config.workspaceRoot, logger),
+      listProjects,
+      discoverTools: discovery.discover,
+      storeToolSecrets: discovery.storeSecrets,
       readDeliverable,
       revealDeliverable,
       decideCeo,
@@ -355,6 +394,8 @@ export async function composeBridge(
       // Lecture et ouverture de livrable en cours : abandonnées avec la connexion.
       readDeliverable.release(connectionId);
       revealDeliverable.release(connectionId);
+      // Les correspondances entryId → source de la découverte (#148) sont oubliées.
+      discovery.release(connectionId);
     },
     shutdown: () => {
       rotation.stop();

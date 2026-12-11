@@ -1,0 +1,1 @@
+{ "mcpServers": { "oops": { "type": "stdio", "command": "npx", "env": { "TOKEN": "ghp_FAUXFAUXFAUXFAUXFAUXFAUXFAUXFAUX0010" 

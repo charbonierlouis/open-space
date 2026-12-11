@@ -6,6 +6,7 @@ import type { ToolRef } from "../domain/tool";
 import { toolFailureView, type ToolLinks } from "./company-tools-view";
 import { toolsToCheck } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
+import type { ClaudeImportAccess } from "./claude-import-access";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
@@ -26,7 +27,14 @@ const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lanc�
  * Contenu de la fenêtre « Outils de l'entreprise » (réglages de l'entreprise) : le catalogue d'outils,
  * écrit par l'API. Retirer un outil le retire en cascade des bureaux et agents : l'Organisation est relue.
  */
-export function CompanyToolsWindow({ linking }: { linking?: ToolLinking }) {
+export function CompanyToolsWindow({
+  linking,
+  claudeImport,
+}: {
+  linking?: ToolLinking;
+  /** « Importer depuis mon Claude » (#148), fourni par la composition. */
+  claudeImport?: ClaudeImportAccess;
+}) {
   const { state, api, setTools, retry } = useCompanyTools();
   const { reload } = useOrganisation();
 
@@ -104,6 +112,7 @@ export function CompanyToolsWindow({ linking }: { linking?: ToolLinking }) {
       onAdd={onAdd}
       onRemove={onRemove}
       confirmRemoval
+      claudeImport={claudeImport}
     />
   );
 }

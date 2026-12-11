@@ -11,6 +11,8 @@ export interface LinkRequestInput {
   /** Une autre empreinte est déjà autorisée pour cet identifiant : la liaison la remplace. */
   changed: boolean;
   target: ResolvedTool;
+  /** Une clé est déjà rangée pour cet identifiant ET cette empreinte (ex. importée, #148). */
+  storedCredential?: boolean;
 }
 
 /** Ce que l'utilisateur doit saisir en plus de son accord. */
@@ -24,6 +26,8 @@ export interface LinkPrompt {
   collects: LinkCollects;
   /** Question posée dans le terminal ; absente : « Relier cet outil ? ». */
   question?: string;
+  /** Une clé est déjà rangée : une saisie vide la garde (les afficheurs adaptent leur libellé). */
+  storedCredential?: boolean;
 }
 
 /**
@@ -37,6 +41,16 @@ export const MAX_PROMPT_LINE = 4_000;
 export const MAX_PROMPT_WARNINGS = 20;
 export const MAX_PROMPT_WARNING = 1_000;
 export const MAX_PROMPT_QUESTION = 500;
+
+/**
+ * Saisie qui, quand une clé est déjà rangée, la SUPPRIME au lieu de la garder ou de la remplacer
+ * (geste explicite : champ de clé, ou premier nom de variable). Jamais interprétée sans clé rangée.
+ */
+export const CLEAR_STORED_CREDENTIAL_INPUT = "-";
+
+/** Dit à l'utilisateur qu'une saisie vide garde la clé rangée (elle n'est jamais affichée). */
+export const STORED_CREDENTIAL_LINE =
+  "Une clé est déjà rangée sur cet ordinateur : Entrée pour la garder, ou saisissez-en une nouvelle.";
 
 const safe = (text: string): string => neutralizeControlCharacters(text);
 
@@ -131,6 +145,7 @@ export function describeLinkRequest(input: LinkRequestInput): LinkPrompt {
       : input.target.kind === "remote"
         ? "access_key"
         : "none";
+  const keepStored = input.storedCredential === true && collects !== "none";
   return {
     title: cap(`Demande de liaison de l'outil « ${safe(input.name)} »`, MAX_PROMPT_TITLE),
     lines: [
@@ -138,6 +153,7 @@ export function describeLinkRequest(input: LinkRequestInput): LinkPrompt {
       `  Outil : ${safe(input.name)} (${safe(input.toolId)})`,
       ...lines,
       `  Empreinte : ${shortFingerprint(input.fingerprint)}`,
+      ...(keepStored ? [`  ${STORED_CREDENTIAL_LINE}`] : []),
     ]
       .slice(0, MAX_PROMPT_LINES)
       .map((line) => cap(line, MAX_PROMPT_LINE)),
@@ -145,5 +161,6 @@ export function describeLinkRequest(input: LinkRequestInput): LinkPrompt {
       .slice(0, MAX_PROMPT_WARNINGS)
       .map((warning) => cap(safe(warning), MAX_PROMPT_WARNING)),
     collects,
+    ...(keepStored ? { storedCredential: true } : {}),
   };
 }

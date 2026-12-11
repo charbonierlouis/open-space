@@ -13,6 +13,8 @@ export interface ConsentPrompt {
   collects: ConsentCollects;
   /** Question à poser ; absente : « Relier cet outil ? ». */
   question?: string;
+  /** Une clé est déjà rangée : une saisie vide la garde. */
+  storedCredential?: boolean;
 }
 
 /** Identifiant saisi (masqué) pendant l'accord : secret, jamais journalisé. */
@@ -22,7 +24,7 @@ export type ConsentCredential =
 
 /** Réponse de l'utilisateur ; le refus est la réponse par défaut. */
 export type ConsentAnswer =
-  { approved: false } | { approved: true; credential?: ConsentCredential };
+  { approved: false } | { approved: true; credential?: ConsentCredential; clearCredential?: true };
 
 /**
  * Affichage de la demande sur l'ordinateur (boîte native ou petite fenêtre dédiée) : attend la

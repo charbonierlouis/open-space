@@ -1,4 +1,5 @@
 import {
+  CLEAR_STORED_CREDENTIAL_INPUT,
   environmentCredential,
   headerCredential,
   MAX_ENVIRONMENT_VARIABLES,
@@ -201,6 +202,7 @@ export class ElectronConsentWindow implements ConsentPresenter {
               warnings: prompt.warnings,
               collects: prompt.collects,
               question: prompt.question,
+              storedCredential: prompt.storedCredential,
               maxVariables: MAX_ENVIRONMENT_VARIABLES,
             }
           : null,
@@ -216,7 +218,9 @@ export class ElectronConsentWindow implements ConsentPresenter {
           finish(
             result.credential
               ? { approved: true, credential: result.credential }
-              : { approved: true },
+              : result.clear
+                ? { approved: true, clearCredential: true }
+                : { approved: true },
           );
           return { ok: true };
         }
@@ -258,15 +262,20 @@ export class ElectronConsentWindow implements ConsentPresenter {
   }
 }
 
-type Parsed = { ok: true; credential: Credential | undefined } | { ok: false; message: string };
+type Parsed =
+  { ok: true; credential: Credential | undefined; clear?: true } | { ok: false; message: string };
 
 /** Saisie de la page (non fiable) → identifiant, avec les règles du domaine du bridge. */
 function credentialFrom(prompt: ConsentPrompt, input: unknown): Parsed {
   if (prompt.collects === "access_key") {
     const parsed = keyInput.safeParse(input);
     if (!parsed.success) return INVALID;
-    // Clé vide : accord sans clé, comme « Entrée = aucune clé » dans le terminal.
+    // Clé vide : accord sans clé (le bridge garde alors la clé déjà rangée, s'il y en a une).
     if (parsed.data.key.trim() === "") return { ok: true, credential: undefined };
+    // « - » : suppression de la clé rangée (geste explicite, seulement quand la demande en annonce une).
+    if (prompt.storedCredential && parsed.data.key.trim() === CLEAR_STORED_CREDENTIAL_INPUT) {
+      return { ok: true, credential: undefined, clear: true };
+    }
     return headerCredential(parsed.data.header, parsed.data.key);
   }
   if (prompt.collects === "environment") {
@@ -275,6 +284,16 @@ function credentialFrom(prompt: ConsentPrompt, input: unknown): Parsed {
     const entries = parsed.data.variables
       .map(([name, value]) => [name.trim(), value] as const)
       .filter(([name, value]) => name !== "" || value !== "");
+    // Un seul nom « - » sans valeur : suppression de la clé rangée.
+    const [only] = entries;
+    if (
+      prompt.storedCredential &&
+      entries.length === 1 &&
+      only![0] === CLEAR_STORED_CREDENTIAL_INPUT &&
+      only![1] === ""
+    ) {
+      return { ok: true, credential: undefined, clear: true };
+    }
     // Jamais d'écrasement silencieux d'une valeur par une autre.
     if (new Set(entries.map(([name]) => name)).size !== entries.length) {
       return { ok: false, message: "Nom de variable en double." };

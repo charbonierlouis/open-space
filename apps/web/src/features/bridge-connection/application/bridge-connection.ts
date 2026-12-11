@@ -4,6 +4,7 @@ import { computeBackoff } from "../domain/backoff";
 import { beginUpdate } from "../domain/bridge-update";
 import { MIN_BRIDGE_VERSION } from "../domain/bridge-version-policy";
 import type { BridgeCommand } from "../domain/commands";
+import { isCommandAllowedAt } from "../domain/command-policy";
 import {
   INITIAL_BRIDGE_STATE,
   OPEN_TIMEOUT_MS,
@@ -160,7 +161,11 @@ export class BridgeConnection {
   private mayTransmit(command: BridgeCommand): boolean {
     switch (this.current.status) {
       case "connected":
-        return true;
+        // Commandes récentes (v16…) : seulement si la version négociée les connaît.
+        return (
+          command.type !== "Forward" ||
+          isCommandAllowedAt(command.message.type, this.current.negotiatedProtocolVersion)
+        );
       case "update_required":
         return (
           canRequestUpdate(this.current) &&
