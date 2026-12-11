@@ -42,11 +42,16 @@ async function main() {
   if (request.collects === "access_key") {
     $("access-key").hidden = false;
     if (request.storedCredential) {
-      $("key-label").textContent = "Clé d'accès (saisie masquée, vide : garder la clé rangée)";
+      $("key-label").textContent =
+        "Clé d'accès (saisie masquée, vide : garder la clé rangée, - : la supprimer)";
     }
   }
   if (request.collects === "environment") {
     $("environment").hidden = false;
+    if (request.storedCredential) {
+      $("environment-label").textContent =
+        "Variables d'environnement secrètes (valeurs masquées, vides : garder la clé rangée, nom « - » seul : la supprimer).";
+    }
     addVariableRow();
     rows = 1;
     $("add").addEventListener("click", () => {

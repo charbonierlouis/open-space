@@ -62,7 +62,11 @@ const credentialSchema = z.discriminatedUnion("kind", [
 
 const answerSchema = z.union([
   z.strictObject({ approved: z.literal(false) }),
-  z.strictObject({ approved: z.literal(true), credential: credentialSchema.optional() }),
+  z.strictObject({
+    approved: z.literal(true),
+    credential: credentialSchema.optional(),
+    clearCredential: z.literal(true).optional(),
+  }),
 ]);
 
 /** Version publiée : semver strict `X.Y.Z` (même règle que le bridge). */
