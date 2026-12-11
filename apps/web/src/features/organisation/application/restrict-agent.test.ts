@@ -26,9 +26,9 @@ describe("RestrictAgent", () => {
 
   it("not_found pour un agent inconnu", async () => {
     const world = createOrganisationWorld();
-    expect(await new RestrictAgent(world.uow, world.clock).execute("absent", ["read"])).toMatchObject(
-      { ok: false, error: { code: "not_found" } },
-    );
+    expect(
+      await new RestrictAgent(world.uow, world.clock).execute("absent", ["read"]),
+    ).toMatchObject({ ok: false, error: { code: "not_found" } });
   });
 
   it("refuse un agent déjà restreint, sans le modifier", async () => {
