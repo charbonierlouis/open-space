@@ -106,8 +106,19 @@
  *    lui-même toute `permission.request` d'un outil interdit. Un bridge v18 applique la liste dès
  *    qu'elle est présente et valide, quelle que soit la version négociée (elle ne fait que
  *    restreindre).
+ *  - v19 (#191) : connexion OAuth des connecteurs distants. `ToolLinkStatus` gagne `connecting`
+ *    (accord local donné, page de connexion du service ouverte dans le navigateur de l'ordinateur) ;
+ *    `tool.link.method` facultatif (`ToolLinkMethod` : `auto` par défaut, `access_key` pour imposer
+ *    la clé saisie sur l'ordinateur). Aucun message nouveau, aucun jeton dans le protocole. Ajout
+ *    pur, négocié (`OAUTH_CONNECTION_PROTOCOL_VERSION`) : un bridge v19 envoie
+ *    `awaiting_local_approval` (même `message`) au lieu de `connecting` à une connexion négociée
+ *    plus bas, et fait la connexion OAuth quelle que soit la version négociée (seul le statut est
+ *    adapté) ; un site v19 n'envoie `method` qu'à un bridge v19, et face à un bridge v12 à v18
+ *    affiche « mettez à jour l'assistant pour vous connecter » au lieu de la connexion en un clic.
+ *    Un bridge v19 applique `access_key` dès qu'il est présent et valide (il ne fait que
+ *    restreindre).
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -192,6 +203,14 @@ export const CEO_CHAT_PROTOCOL_VERSION = 17;
  * négociée plus bas (une restriction ignorée serait le choix le moins sûr).
  */
 export const REQUESTABLE_TOOLS_PROTOCOL_VERSION = 18;
+
+/**
+ * Version du protocole qui introduit la connexion OAuth des connecteurs distants (#191) : le statut
+ * `connecting` n'est émis, et `tool.link.method` n'est envoyé, que si la version négociée l'atteint.
+ * En dessous, le bridge rend `connecting` par `awaiting_local_approval` (même `message`) et le site
+ * remplace la connexion en un clic par « mettez à jour l'assistant pour vous connecter ».
+ */
+export const OAUTH_CONNECTION_PROTOCOL_VERSION = 19;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

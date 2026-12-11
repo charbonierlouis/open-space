@@ -409,8 +409,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
 - **Version d'introduction** : une fonction ajoutée en N a sa constante `…_PROTOCOL_VERSION = N`
   (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
   `REACT_COMPONENT_PROTOCOL_VERSION` 15, `TOOL_DISCOVERY_PROTOCOL_VERSION` 16,
-  `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18), comparée à la version
-  négociée des deux côtés. Protocole actuel : v18, `MIN_PROTOCOL_VERSION = 12` (#69).
+  `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
+  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19), comparée à la version négociée des deux côtés. Protocole
+  actuel : v19, `MIN_PROTOCOL_VERSION = 12` (#191).
 - **Champ qui ne fait que restreindre** (#69) : l'émetteur ne l'envoie qu'à la version négociée qui
   le contient, mais le récepteur l'applique dès qu'il est présent et valide, quelle que soit la
   version négociée (l'ignorer serait le choix le moins sûr). Un bridge dont le cas d'usage n'est pas

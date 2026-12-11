@@ -133,7 +133,13 @@ export const LOCAL_TOOL_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "[
  *    l'ancienne autorisation et l'ancienne clé ne valent PAS pour la nouvelle référence ; à relier.
  *  - `awaiting_local_approval` : une demande de liaison est affichée sur l'ordinateur (terminal du
  *    bridge) et attend la réponse de l'utilisateur, ou ne peut pas être affichée (`message` le dit).
- *  - `expired` : la clé ou le jeton enregistré est refusé par le service : à relier de nouveau.
+ *  - `connecting` (#191, v19) : l'utilisateur a accordé la connexion sur l'ordinateur et la page de
+ *    connexion du service (OAuth) est ouverte dans le navigateur de l'ordinateur ; le bridge attend
+ *    le retour (au plus quelques minutes), puis `linked` ou `unlinked` avec un `message`. N'est émis
+ *    que vers une connexion négociée en v19 ou plus ; en dessous, le bridge envoie à la place
+ *    `awaiting_local_approval` avec le même `message`.
+ *  - `expired` : la clé ou le jeton enregistré est refusé par le service, ou le jeton OAuth n'a pas
+ *    pu être renouvelé (#191) : à relier de nouveau.
  *  - `unreachable` : le serveur n'a pas répondu (ou la commande n'a pas démarré) au dernier essai.
  *  - `invalid` : la référence est refusée par les règles du bridge (secret visible, métacaractère,
  *    programme non nu, URL non sûre, chemin hors du dossier des plugins…) ; jamais chargée.
@@ -151,6 +157,7 @@ export type ToolLinkStatus =
   | "unlinked"
   | "changed"
   | "awaiting_local_approval"
+  | "connecting"
   | "expired"
   | "unreachable"
   | "invalid"
@@ -161,6 +168,7 @@ export const TOOL_LINK_STATUSES = [
   "unlinked",
   "changed",
   "awaiting_local_approval",
+  "connecting",
   "expired",
   "unreachable",
   "invalid",
@@ -172,3 +180,21 @@ export const TOOL_LINK_STATUSES = [
  * la sortie brute d'un serveur), coupée au-delà.
  */
 export const MAX_TOOL_LINK_MESSAGE_LENGTH = 200;
+
+/**
+ * Méthode de liaison d'un connecteur distant demandée par `tool.link` (#191, v19) :
+ *  - `auto` (défaut, champ absent) : le bridge interroge le serveur ; s'il exige OAuth (réponse 401
+ *    avec métadonnées de ressource protégée) et permet l'enregistrement dynamique du client, la
+ *    liaison passe par la page de connexion du service après l'accord local, sans aucune saisie ;
+ *    sinon, comme avant v19 (accord sans clé, ou clé saisie sur l'ordinateur) ;
+ *  - `access_key` : jamais OAuth ni navigateur ; la clé d'accès se saisit sur l'ordinateur
+ *    (terminal du bridge ou fenêtre de la coque), comme avant v19 (« Avancé › Clé d'accès »).
+ * La page ne peut pas imposer OAuth : seul le serveur le déclenche. Sans effet pour une commande
+ * locale, un plugin ou le navigateur.
+ */
+export type ToolLinkMethod = "auto" | "access_key";
+
+export const TOOL_LINK_METHODS = [
+  "auto",
+  "access_key",
+] as const satisfies readonly ToolLinkMethod[];
