@@ -322,7 +322,7 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
           await page.getByRole("button", { name: "Restreindre Ada" }).click();
           await page.getByRole("button", { name: "Continuer" }).click();
           await page.getByRole("button", { name: "Restreindre Ada" }).click();
-          const alert = page.getByRole("alert").filter({ hasText: "déjà restreint" });
+          const alert = page.getByRole("alert").filter({ hasText: "déjà été restreintes" });
           await alert.waitFor();
           await page.getByRole("button", { name: "Retour" }).waitFor();
           await shot(page, "refus", width);
@@ -370,7 +370,7 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
           const next = page.getByRole("button", { name: "Continuer" });
           expect(await next.getAttribute("aria-disabled")).toBe("true");
           await page.getByText(/au moins une capacité/).waitFor();
-          await next.click();
+          await next.click({ force: true });
           expect(await page.getByRole("button", { name: "Retour" }).count()).toBe(0);
           const audit = await violations(page);
           expect(audit.violations).toEqual([]);
