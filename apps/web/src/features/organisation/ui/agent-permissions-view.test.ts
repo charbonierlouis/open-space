@@ -41,7 +41,7 @@ describe("agentPermissions : ce que la fiche d'un agent dit de ses permissions (
     const rows = agentPermissions(agentOf(["read", "edit"]))!.rows;
     expect(rows.map((row) => row.label)).toEqual([
       "Lire vos fichiers",
-      "Modifier des fichiers",
+      "Modifier vos fichiers",
       "Consulter des sites web",
       "Lancer des commandes",
     ]);

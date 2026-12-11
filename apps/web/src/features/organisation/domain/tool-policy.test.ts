@@ -1,6 +1,6 @@
 import { CAPABILITY_TOOLS, READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { forbiddenCapabilities, isForbiddenTool, toolPolicyFor } from "./tool-policy";
+import { forbiddenCapabilities, isToolForbiddenForAgent, toolPolicyFor } from "./tool-policy";
 
 describe("toolPolicyFor : outils dérivés des capacités cochées (#69)", () => {
   it("lecture seule : outils de lecture auto-approuvés, rien à demander", () => {
@@ -47,49 +47,45 @@ describe("forbiddenCapabilities : ce qui s'affiche « Jamais »", () => {
   });
 });
 
-describe("isForbiddenTool : outil interdit à un agent (défense en profondeur)", () => {
+describe("isToolForbiddenForAgent : outil interdit à un agent, règle du shared kernel (#69)", () => {
   const reader = {
+    id: "a1",
     allowedTools: [...READ_ONLY_TOOLS],
     requestableTools: [] as string[],
     toolApproval: "auto_read_only" as const,
   };
   const developer = {
     ...reader,
+    id: "a2",
     requestableTools: ["Edit", "Bash"],
     toolApproval: "ask_always" as const,
   };
+  const legacy = { id: "a3", allowedTools: ["Read"], toolApproval: "ask_always" as const };
+  const roster = { o1: [reader], o2: [developer, legacy] };
 
-  it("un outil hors des outils permis est interdit", () => {
-    expect(isForbiddenTool(reader, "Bash")).toBe(true);
-    expect(isForbiddenTool(reader, "Write")).toBe(true);
-    expect(isForbiddenTool(developer, "WebFetch")).toBe(true);
+  it("un outil hors des outils permis est interdit, dans n'importe quel bureau", () => {
+    expect(isToolForbiddenForAgent(roster, "a1", "Bash")).toBe(true);
+    expect(isToolForbiddenForAgent(roster, "a2", "WebFetch")).toBe(true);
   });
 
-  it("un outil auto-approuvé, demandable ou de lecture seule en auto_read_only est permis", () => {
-    expect(isForbiddenTool(reader, "Read")).toBe(false);
-    expect(isForbiddenTool(developer, "Edit")).toBe(false);
-    expect(isForbiddenTool(developer, "Bash")).toBe(false);
-    expect(
-      isForbiddenTool({ ...reader, allowedTools: [], toolApproval: "auto_read_only" }, "Grep"),
-    ).toBe(false);
+  it("un outil permis ne l'est pas", () => {
+    expect(isToolForbiddenForAgent(roster, "a1", "Read")).toBe(false);
+    expect(isToolForbiddenForAgent(roster, "a2", "Bash")).toBe(false);
   });
 
-  it("sans lecture auto-approuvée (ask_always), la lecture hors liste est interdite", () => {
-    expect(
-      isForbiddenTool(
-        { allowedTools: [], requestableTools: ["Bash"], toolApproval: "ask_always" },
-        "Read",
-      ),
-    ).toBe(true);
+  it.each(["ToolSearch", "TodoWrite", "Skill", "ListMcpResourcesTool", "ReadMcpResourceTool"])(
+    "l'outil de fonctionnement %s n'est jamais interdit : la demande est montrée normalement",
+    (tool) => {
+      expect(isToolForbiddenForAgent(roster, "a1", tool)).toBe(false);
+    },
+  );
+
+  it("un outil MCP n'est jamais interdit", () => {
+    expect(isToolForbiddenForAgent(roster, "a1", "mcp__github__search")).toBe(false);
   });
 
-  it("les outils MCP ne sont jamais concernés (filtrés par task.assign.tools)", () => {
-    expect(isForbiddenTool(reader, "mcp__github__search")).toBe(false);
-  });
-
-  it("un agent sans liste (créé avant #69) garde l'ancien comportement : rien n'est interdit", () => {
-    expect(isForbiddenTool({ allowedTools: ["Read"], toolApproval: "ask_always" }, "Bash")).toBe(
-      false,
-    );
+  it("agent inconnu ou sans liste (créé avant #69) : rien n'est interdit", () => {
+    expect(isToolForbiddenForAgent(roster, "a3", "Bash")).toBe(false);
+    expect(isToolForbiddenForAgent(roster, "inconnu", "Bash")).toBe(false);
   });
 });

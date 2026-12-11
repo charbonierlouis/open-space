@@ -64,6 +64,13 @@ describe("teamGroups : agents groupés par bureau", () => {
     expect(rows.map((row) => row.badge)).toEqual(["Demande avant", "Lit librement"]);
   });
 
+  it("signale « non restreint » un agent embauché avant les permissions (sans liste d'outils)", () => {
+    const restricted = agentFixture({ id: "r1", name: "R", officeId: "a", requestableTools: [] });
+    const legacy = agentFixture({ id: "r2", name: "L", officeId: "a" });
+    const rows = teamGroups([studio], { a: [restricted, legacy] }, all)[0]!.rows;
+    expect(rows.map((row) => row.unrestricted)).toEqual([false, true]);
+  });
+
   it("badge du modèle Claude sur chaque ligne, sans identifiant de version (#125)", () => {
     const models = [
       agentFixture({ id: "m1", name: "A", officeId: "a", model: "" }),

@@ -185,3 +185,55 @@ describe("LiveSessions : refus automatique des outils interdits (#69)", () => {
     expect(link.sent).toEqual([]);
   });
 });
+
+describe("LiveSessions : règle réévaluée quand les agents changent (#69)", () => {
+  // La règle ignore d'abord l'agent (organisation pas encore chargée), puis le connaît.
+  const setup = () => {
+    const link = new FakeSessionLink();
+    const rules = { forbidden: false };
+    const sessions = new LiveSessions(link, new FakeClock(1_000), () => rules.forbidden);
+    sessions.start();
+    return { link, sessions, rules };
+  };
+
+  it("rejoue le refus sur les demandes en attente : refus envoyé, demande retirée", () => {
+    const { link, sessions, rules } = setup();
+    link.emit({ type: "permission_requested", request: request("r1", 9_000) });
+    link.emit({ type: "permission_requested", request: { ...request("r2", 9_000), tool: "Read" } });
+    expect(sessions.getState().permissions).toHaveLength(2);
+    rules.forbidden = true;
+    sessions.refuseForbiddenPending();
+    expect(link.sent).toEqual([
+      { type: "AnswerPermission", requestId: "r1", allow: false, message: FORBIDDEN_TOOL_MESSAGE },
+      { type: "AnswerPermission", requestId: "r2", allow: false, message: FORBIDDEN_TOOL_MESSAGE },
+    ]);
+    expect(sessions.getState().permissions).toEqual([]);
+  });
+
+  it("ne touche à rien tant que la règle ne dit rien", () => {
+    const { link, sessions } = setup();
+    link.emit({ type: "permission_requested", request: request("r1", 9_000) });
+    const before = sessions.getState();
+    sessions.refuseForbiddenPending();
+    expect(link.sent).toEqual([]);
+    expect(sessions.getState()).toBe(before);
+  });
+
+  it("garde la demande si le refus n'a pas pu partir (lien perdu)", () => {
+    const { link, sessions, rules } = setup();
+    link.emit({ type: "permission_requested", request: request("r1", 9_000) });
+    rules.forbidden = true;
+    link.linked = false;
+    sessions.refuseForbiddenPending();
+    expect(sessions.getState().permissions).toHaveLength(1);
+  });
+
+  it("isForbiddenRequest : vrai pour une demande en attente dont l'outil est devenu interdit", () => {
+    const { link, sessions, rules } = setup();
+    link.emit({ type: "permission_requested", request: request("r1", 9_000) });
+    expect(sessions.isForbiddenRequest("r1")).toBe(false);
+    rules.forbidden = true;
+    expect(sessions.isForbiddenRequest("r1")).toBe(true);
+    expect(sessions.isForbiddenRequest("inconnue")).toBe(false);
+  });
+});

@@ -56,7 +56,7 @@ describe("shopCards", () => {
     };
     expect(shopCards([profile])[0]!.capabilities).toEqual([
       { kind: "read", label: "Lit votre projet", asksFirst: false },
-      { kind: "commands", label: "Lance les tests", asksFirst: true },
+      { kind: "commands", label: "Lance des commandes (git, tests)", asksFirst: true },
     ]);
   });
 
@@ -71,13 +71,22 @@ describe("shopCards", () => {
   });
 
   it("liste, avec « Jamais », ce que le profil n'a pas coché (#69)", () => {
-    expect(cards[0]!.forbidden).toEqual([{ kind: "web", label: "Consulter des sites web" }]);
+    expect(cards[0]!.permissions.never?.labels).toEqual(["Consulter des sites web"]);
     const reviewer = cards.find((card) => card.id === "reviewer")!;
-    expect(reviewer.forbidden.map((capability) => capability.kind)).toEqual(["edit", "web"]);
+    expect(reviewer.permissions.never?.labels).toEqual([
+      "Modifier vos fichiers",
+      "Consulter des sites web",
+    ]);
     const all = shopCards([
       { ...RECRUITMENT_CATALOGUE[0]!, capabilities: ["read", "edit", "web", "commands"] },
     ])[0]!;
-    expect(all.forbidden).toEqual([]);
+    expect(all.permissions.never).toBeNull();
+  });
+
+  it("le relecteur (commandes sans modification) ne « lance pas les tests » : libellé exact", () => {
+    const reviewer = cards.find((card) => card.id === "reviewer")!;
+    const commands = reviewer.capabilities.find((capability) => capability.kind === "commands");
+    expect(commands?.label).toBe("Lance des commandes (git, tests)");
   });
 
   it("titre « Ce qu'elle sait faire » / « Ce qu'il sait faire » selon le profil", () => {
@@ -192,6 +201,11 @@ describe("légendes", () => {
     expect(SAFETY_FOOTNOTE).toContain("vos droits");
     expect(SAFETY_FOOTNOTE).toContain("#33");
   });
+
+  it("ne promet pas le refus d'office aux agents embauchés avant les permissions", () => {
+    expect(SAFETY_FOOTNOTE).toContain("embauché avant les permissions n'est pas restreint");
+    expect(SAFETY_FOOTNOTE).toContain("Mon équipe");
+  });
 });
 
 describe("permissionSections : sans demander, avant de faire, jamais", () => {
@@ -238,10 +252,20 @@ describe("permissionSections : sans demander, avant de faire, jamais", () => {
 
   it("ne promet plus l'accord pour toute autre action : le reste est refusé d'office", () => {
     const closing = sectionsOf(["read"], "il").closing;
-    expect(closing).toBe(
+    expect(closing).toContain(
       "Ce qu'il ou elle ne fera jamais est refusé d'office : aucune demande ne vous est posée.",
     );
     expect(closing).not.toMatch(/toute autre action/i);
+  });
+
+  it("les outils reliés (connecteurs) suivent leur propre accès : mentionné", () => {
+    expect(sectionsOf(["read"], "il").closing).toContain("outils reliés");
+  });
+
+  it("avec les commandes cochées, « jamais » vaut sauf au travers d'une commande que vous approuvez", () => {
+    const withCommands = sectionsOf(["read", "commands"], "il").closing;
+    expect(withCommands).toContain("sauf au travers d'une commande que vous approuvez");
+    expect(sectionsOf(["read"], "il").closing).not.toContain("commande que vous approuvez");
   });
 });
 

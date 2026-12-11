@@ -26,7 +26,7 @@ describe("formulaire « Créer un agent »", () => {
   it("dit les capacités en mots simples, avec Automatique pour la lecture seulement", () => {
     expect(CAPABILITY_CHOICES.map((c) => [c.id, c.label, c.badge])).toEqual([
       ["read", "Lire vos fichiers", "Automatique"],
-      ["edit", "Modifier des fichiers", "Vous demande avant"],
+      ["edit", "Modifier vos fichiers", "Vous demande avant"],
       ["web", "Consulter des sites web", "Vous demande avant"],
       ["commands", "Lancer des commandes", "Vous demande avant"],
     ]);
@@ -139,7 +139,7 @@ describe("formulaire « Créer un agent »", () => {
       ["edit", true],
       ["web", true],
     ]);
-    expect(preview.forbidden.map((capability) => capability.kind)).toEqual(["commands"]);
+    expect(preview.permissions.never?.labels).toEqual(["Lancer des commandes"]);
   });
 
   it("aperçu sans saisie : valeurs par défaut lisibles", () => {
