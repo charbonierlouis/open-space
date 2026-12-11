@@ -225,6 +225,15 @@ describe.skipIf(!available)("fenêtre de discussion avec le CEO : axe-core — C
   };
 
   const violations = async (page: Page) => {
+    // Le contraste est mesuré au pire moment des animations : chacune est figée à mi-parcours
+    // (creux d'un `animate-pulse`), sinon le résultat dépend de l'instant de la mesure.
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations()) {
+        const duration = Number(animation.effect?.getTiming().duration ?? 0);
+        animation.pause();
+        animation.currentTime = duration / 2;
+      }
+    });
     await page.addScriptTag({ content: axeSource });
     return page.evaluate(async (tags) => {
       const axe = (

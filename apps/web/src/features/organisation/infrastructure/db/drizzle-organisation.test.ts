@@ -46,7 +46,7 @@ let database: Awaited<ReturnType<typeof createPgliteDatabase>>;
 
 beforeAll(async () => {
   database = await createPgliteDatabase();
-});
+}, HEAVY_PGLITE_TIMEOUT_MS);
 
 afterAll(async () => {
   removeTemporaryMigrationFolders();
