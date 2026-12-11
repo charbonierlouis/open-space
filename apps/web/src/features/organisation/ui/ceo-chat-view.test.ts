@@ -32,6 +32,7 @@ const state = (override: Partial<CeoChatState> = {}): CeoChatState => ({
   exchange: null,
   sendError: null,
   proposals: {},
+  lapsedProposals: [],
   ...override,
 });
 
