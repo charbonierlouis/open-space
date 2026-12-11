@@ -44,3 +44,8 @@ export const inertDiscoveryDeps: Pick<CommandDispatcherDeps, "discoverTools" | "
     },
     storeToolSecrets: { execute: () => Promise.resolve([]) },
   };
+
+/** Sonde d'adresse MCP (#192) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertProbeDeps: Pick<CommandDispatcherDeps, "probeTool"> = {
+  probeTool: { execute: () => Promise.resolve({ outcome: "unreachable" }) },
+};
