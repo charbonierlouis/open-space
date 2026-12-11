@@ -1,8 +1,7 @@
-import { FORBIDDEN_TOOL_MESSAGE } from "@open-space/shared/domain";
+import { FORBIDDEN_TOOL_MESSAGE, forbiddenToolDenial } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
   decideToolUse,
-  forbiddenToolDenial,
   outsideWorkspaceDenial,
   type ToolGuardFacts,
   type ToolPolicy,
@@ -16,8 +15,12 @@ const readOnlyAgent: ToolPolicy = {
 };
 
 describe("decideToolUse : outils interdits (#69)", () => {
-  it("forbiddenToolDenial renvoie le message commun, sans nom d'outil", () => {
-    expect(forbiddenToolDenial()).toEqual({ decision: "deny", reason: FORBIDDEN_TOOL_MESSAGE });
+  it("le refus porte la cause « forbidden » et le message commun, sans nom d'outil", () => {
+    expect(decideToolUse(readOnlyAgent, "Write", safe)).toEqual({
+      decision: "deny",
+      cause: "forbidden",
+      reason: FORBIDDEN_TOOL_MESSAGE,
+    });
   });
 
   it("refuse définitivement un outil hors des outils permis, même demandé en `ask`", () => {

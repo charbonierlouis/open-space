@@ -15,6 +15,7 @@ describe("AssignTask : outils interdits (#69)", () => {
     const { guard } = start({ spec: readOnly });
     expect(await guard({ tool: "Write", input: { file_path: "a.txt", content: "x" } })).toEqual({
       decision: "deny",
+      cause: "forbidden",
       reason: FORBIDDEN_TOOL_MESSAGE,
     });
     expect(await guard({ tool: "Bash", input: { command: "ls" } })).toMatchObject({

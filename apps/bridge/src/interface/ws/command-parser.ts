@@ -142,7 +142,7 @@ function isToolApprovalPolicy(value: unknown): value is ToolApprovalPolicy {
  * Valide la config d'agent embarquée dans `task.assign` (champs superflus retirés) et la traduit en
  * spécification de session ; le dossier de travail vient de la commande.
  */
-function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec | null {
+export function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec | null {
   if (!isRecord(value)) return null;
   const { id, name, systemPrompt, allowedTools, toolApproval, model } = value;
   if (!isNonEmptyString(id) || !isNonEmptyString(name)) return null;

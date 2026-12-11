@@ -1,6 +1,6 @@
 import { MAX_AGENT_TOOL_NAME_LENGTH, MAX_REQUESTABLE_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { parseAppCommand } from "./command-parser";
+import { parseAppCommand, parseSessionSpec } from "./command-parser";
 
 const AGENT = {
   id: "a1",
@@ -69,5 +69,21 @@ describe("task.assign : requestableTools (#69)", () => {
       error: expect.stringContaining("requestableTools"),
       taskId: "t1",
     });
+  });
+});
+
+describe("parseSessionSpec : fermé par construction (#69)", () => {
+  it.each([["Bash"], [null], [["Bash", 3]], [["Bash", "Bash"]]])(
+    "liste requestableTools invalide (%j) : aucune spécification, jamais une spécification sans restriction",
+    (requestableTools) => {
+      expect(parseSessionSpec({ ...AGENT, requestableTools }, "projet")).toBeNull();
+    },
+  );
+
+  it("liste valide ou absente : spécification construite", () => {
+    expect(parseSessionSpec({ ...AGENT, requestableTools: ["Bash"] }, "projet")).toMatchObject({
+      requestableTools: ["Bash"],
+    });
+    expect(parseSessionSpec(AGENT, "projet")).not.toBeNull();
   });
 });
