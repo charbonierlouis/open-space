@@ -73,8 +73,7 @@ describe("buildCeoChatOptions : aucun outil du SDK, quatre outils internes", () 
   it("borne les tours, n'a aucun dossier de projet, diffuse le texte au fil de l'eau", () => {
     const o = build();
     expect(o.cwd).toBe("/tmp/ceo-chat-x");
-    expect(o.maxTurns).toBeGreaterThan(0);
-    expect(o.maxTurns).toBeLessThanOrEqual(10);
+    expect(o.maxTurns).toBe(12);
     expect(o.includePartialMessages).toBe(true);
     expect(o.systemPrompt).toBe(CEO_CHAT_SYSTEM_PROMPT);
   });

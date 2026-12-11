@@ -172,8 +172,17 @@ describe("ceo.message (#126)", () => {
     invalid({ ...MESSAGE, context: [] });
     invalid(withContext({ now: "hier" }));
     invalid(withContext({ now: Number.POSITIVE_INFINITY }));
+    invalid(withContext({ now: 8.64e15 + 1 }));
+    invalid(withContext({ now: -1 }));
     invalid(withContext({ tasksTruncated: "non" }));
     invalid(withContext({ routinesTruncated: undefined }));
+  });
+
+  it("heure du contexte : toute la plage d'une Date est acceptée, rien au-delà", () => {
+    for (const now of [0, 8.64e15]) {
+      const result = parse(withContext({ now }));
+      expect(result.ok).toBe(true);
+    }
   });
 
   it("fuseau horaire hors motif : invalid_request", () => {

@@ -122,6 +122,29 @@ describe("ChatWithCeo", () => {
     expect(text.startsWith(streamed)).toBe(true);
   });
 
+  it("fin coupée par le répondeur (trop de tours) : ceo.done truncated avec le texte et la proposition", async () => {
+    const { responder, start, emitted } = setup();
+    const done = start();
+    responder.calls[0]!.hooks.proposeTask(proposal);
+    responder.calls[0]!.hooks.onText("Je propose ceci");
+    responder.calls[0]!.resolve({ truncated: true });
+    await done;
+    expect(emitted.at(-1)).toMatchObject({
+      kind: "CeoChatDone",
+      text: "Je propose ceci",
+      truncated: true,
+      proposal,
+    });
+  });
+
+  it("fin coupée sans aucun texte ni proposition : execution_error", async () => {
+    const { responder, start, emitted } = setup();
+    const done = start();
+    responder.calls[0]!.resolve({ truncated: true });
+    await done;
+    expect(emitted.at(-1)).toMatchObject({ kind: "CeoChatFailed", reason: "execution_error" });
+  });
+
   it("découpe un long texte en morceaux d'au plus MAX_CEO_DELTA_LENGTH", async () => {
     const { responder, start, emitted } = setup();
     const done = start();
@@ -350,6 +373,14 @@ describe("ChatWithCeo", () => {
   });
 
   describe("limites", () => {
+    it("ceo_busy global : message neutre, sans parler d'onglets", () => {
+      const { start, emitted } = setup();
+      for (let i = 0; i <= MAX_CEO_CHATS_PER_BRIDGE; i++) void start(`c${i}`, `m${i}`);
+      const last = emitted.at(-1);
+      expect(last).toMatchObject({ kind: "CeoChatFailed", reason: "ceo_busy" });
+      expect(last && last.kind === "CeoChatFailed" ? last.message : "").not.toMatch(/onglet/i);
+    });
+
     it("une seule réponse à la fois par connexion : ceo_busy, sans session", () => {
       const { responder, start, emitted } = setup();
       void start("c1", "m1");

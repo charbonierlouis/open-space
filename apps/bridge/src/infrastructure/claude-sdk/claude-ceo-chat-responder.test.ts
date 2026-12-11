@@ -174,6 +174,18 @@ describe("ClaudeCeoChatResponder", () => {
     await expect(respond(fakeQuery([]), recorder().hooks)).rejects.toThrow(/sans résultat/);
   });
 
+  it("trop de tours après du texte : fin coupée (truncated), avec la consommation", async () => {
+    const { hooks, texts } = recorder();
+    const q = fakeQuery([
+      delta("Voici un début"),
+      success({ subtype: "error_max_turns", is_error: true }),
+    ]);
+    const outcome = await respond(q, hooks);
+    expect(texts.join("")).toBe("Voici un début");
+    expect(outcome).toMatchObject({ truncated: true });
+    expect(outcome.usage).toBeDefined();
+  });
+
   it("erreur du flux : propagée, et la session est fermée", async () => {
     const q = fakeQuery([], new Error("réseau"));
     await expect(respond(q, recorder().hooks)).rejects.toThrow("réseau");
