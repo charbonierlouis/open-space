@@ -269,9 +269,12 @@ interface DiscoveredToolBase {
   /** Opaque (`DISCOVERY_ENTRY_ID_PATTERN`), unique dans la réponse ; sert à `tools.store_secrets`. */
   entryId: string;
   /**
-   * Sources où la même référence a été trouvée (au moins une, sans doublon) : les doublons entre
-   * sources sont FUSIONNÉS par le bridge (même URL nettoyée, même commande ou même chemin de plugin).
-   * Le doublon face aux outils déjà présents dans l'entreprise est calculé par le site (même clé).
+   * Sources où la même référence a été trouvée (au moins une, sans doublon, au plus
+   * `MAX_DISCOVERED_TOOL_ORIGINS` : au-delà, le bridge coupe et positionne `truncated: true`). Les
+   * doublons entre sources sont FUSIONNÉS par le bridge : même URL nettoyée (le transport n'entre
+   * pas dans la clé : `http` et `sse` vers la même URL sont un doublon), même commande ou même chemin
+   * de plugin. Le doublon face aux outils déjà présents dans l'entreprise est calculé par le site,
+   * avec la même clé.
    */
   origins: DiscoveredToolOrigin[];
   /**
@@ -280,6 +283,15 @@ interface DiscoveredToolBase {
    * valeurs. Une référence `${VAR}` dans `env` ou `headers` compte comme un secret.
    */
   secretCount: number;
+  /**
+   * NOMBRE de secrets que `tools.store_secrets` peut réellement ranger, de 0 à `secretCount` : en-têtes
+   * `headers` à valeur littérale pour un connecteur distant, variables `env` à valeur littérale pour
+   * une commande locale. Ne comptent PAS : les parties retirées de l'URL ni les références `${VAR}`
+   * (jamais expansées). Le site n'affiche la case « Les garder dans le coffre local » que si
+   * `storableSecretCount > 0`, et explique à part les `secretCount - storableSecretCount` autres
+   * secrets (par exemple « retiré de l'URL : à saisir lors de la liaison »).
+   */
+  storableSecretCount: number;
   /**
    * Plugin seulement : `nom@marketplace` du registre des plugins installés (au plus
    * `MAX_TOOL_NAME_LENGTH`) et sa version (au plus `MAX_PLUGIN_VERSION_LENGTH`). Jamais

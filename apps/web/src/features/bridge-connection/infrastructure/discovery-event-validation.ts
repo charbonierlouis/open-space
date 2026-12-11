@@ -9,6 +9,7 @@ import {
   DISCOVERY_SOURCE_STATES,
   LOCAL_TOOL_HOSTS,
   MAX_DISCOVERED_SECRET_COUNT,
+  MAX_DISCOVERED_TOOL_ORIGINS,
   MAX_DISCOVERED_TOOLS,
   MAX_DISCOVERY_SOURCE_REPORTS,
   MAX_PLUGIN_VERSION_LENGTH,
@@ -69,7 +70,7 @@ function isSourceReport(value: unknown): boolean {
 }
 
 function areOrigins(value: unknown): boolean {
-  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_DISCOVERY_SOURCE_REPORTS) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_DISCOVERED_TOOL_ORIGINS) {
     return false;
   }
   const seen = new Set<string>();
@@ -141,7 +142,15 @@ function isImportableRef(value: unknown): boolean {
     : hasOnlyKeys(value, ["id", "kind", "name", "transport", "url"]) && isUrl(value.url);
 }
 
-const BASE_KEYS = ["entryId", "origins", "secretCount", "importable", "plugin", "pluginVersion"];
+const BASE_KEYS = [
+  "entryId",
+  "origins",
+  "secretCount",
+  "storableSecretCount",
+  "importable",
+  "plugin",
+  "pluginVersion",
+];
 
 function isEntry(value: unknown): boolean {
   if (!isObject(value)) return false;
@@ -149,6 +158,8 @@ function isEntry(value: unknown): boolean {
     return false;
   if (!areOrigins(value.origins)) return false;
   if (!isBoundedInt(value.secretCount, 0, MAX_DISCOVERED_SECRET_COUNT)) return false;
+  // Secrets rangeables : jamais plus que les secrets détectés.
+  if (!isBoundedInt(value.storableSecretCount, 0, value.secretCount as number)) return false;
   if (value.plugin !== undefined && !isText(value.plugin, 1, MAX_TOOL_NAME_LENGTH)) return false;
   if (
     value.pluginVersion !== undefined &&

@@ -151,6 +151,12 @@ export const MAX_DISCOVERED_TOOLS = 200;
  */
 export const MAX_DISCOVERY_SOURCE_REPORTS = 32;
 
+/**
+ * Nombre maximal d'origines d'une entrée découverte (sources où la même référence a été trouvée) ;
+ * au-delà, le bridge coupe et positionne `truncated: true`. Au plus `MAX_DISCOVERY_SOURCE_REPORTS`.
+ */
+export const MAX_DISCOVERED_TOOL_ORIGINS = 32;
+
 /** Plafond du nombre de secrets détectés annoncé pour une entrée (au-delà, le bridge annonce ce plafond). */
 export const MAX_DISCOVERED_SECRET_COUNT = 99;
 

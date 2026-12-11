@@ -3490,8 +3490,13 @@ inchangé à 12) : `tools.discover` (sans champ) → `tools.discovered` (`source
   exécution de commande (`headers_helper`). Les serveurs `sdk` ne sont pas listés.
 - Un plugin n'est importable que si son dossier réel est dans le dossier des plugins du bridge (la
   référence de plugin de #117 y est relative) ; sinon `outside_plugins_root`.
-- Doublons fusionnés par le bridge entre sources (même URL nettoyée, même commande, même chemin) ; le
-  doublon face aux outils de l'entreprise est calculé par le web avec la même clé.
+- Doublons fusionnés par le bridge entre sources (même URL nettoyée, sans le transport ; même
+  commande ; même chemin), au plus `MAX_DISCOVERED_TOOL_ORIGINS` origines par entrée (au-delà :
+  `truncated`) ; le doublon face aux outils de l'entreprise est calculé par le web avec la même clé.
+- Deux compteurs par entrée : `secretCount` (tous les secrets laissés sur l'ordinateur) et
+  `storableSecretCount` (ceux que `tools.store_secrets` peut ranger : en-têtes et variables `env`
+  littéraux ; ni parties retirées de l'URL, ni `${VAR}`). Le web n'affiche la case du coffre que si
+  `storableSecretCount > 0` et explique les autres à part.
 - Rangement : le bridge relit la source (aucun secret sur le fil) et range sous l'outil ET l'empreinte
   de la référence découverte ; un `toolId` qui désigne une autre référence n'en hérite pas. Ranger
   n'est pas relier.
