@@ -298,7 +298,8 @@ packages/shared/src/
                      CEO_DECISION_TIMEOUT_MS (#88) ; CeoTaskProposal, CeoChatAuthor,
                      CeoProposalOutcome, CeoChatFailureReason, MAX_CEO_CHAT_*,
                      MAX_CEO_REPLY_LENGTH, MAX_CEO_PROPOSAL_*, CEO_CHAT_TIMEOUT_MS,
-                     CEO_CHAT_TIME_ZONE_PATTERN (#126)
+                     CEO_CHAT_TIME_ZONE_PATTERN, MAX_CEO_DELTA_LENGTH,
+                     MAX_CEO_CHAT_COMMAND_BYTES (#126)
     usage.ts         ClaudeUsage, UsageWindow, UsageWindowKind, UsageLevel, USAGE_WINDOW_KINDS,
                      USAGE_LEVELS, USAGE_WARNING_PERCENT, USAGE_LIMIT_PERCENT,
                      MAX_USAGE_RESET_HORIZON_MS (#15)
@@ -317,7 +318,7 @@ packages/shared/src/
     protocol.ts      BridgeEvent, AppCommand, BridgeEventType, AppCommandType, AgentSessionConfig,
                      SessionToolRef, ToolLinkReport (#117), ModelAvailability (#125),
                      CeoChatTurn, CeoChatContext, CeoChatOffice, CeoChatTask, CeoChatRoutine,
-                     MAX_CEO_DELTA_LENGTH, MAX_CEO_CHAT_COMMAND_BYTES (#126),
+                     réexporte MAX_CEO_DELTA_LENGTH et MAX_CEO_CHAT_COMMAND_BYTES (#126),
                      BRIDGE_CLOSE_CODES, APP_COMMAND_TYPES, BRIDGE_EVENT_TYPES,
                      DEFAULT_BRIDGE_PORT, DEFAULT_ALLOWED_ORIGINS, MAX_EVENT_TEXT_LENGTH,
                      MAX_PERMISSION_*_LENGTH ; réexporte PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
@@ -2836,8 +2837,10 @@ l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
   (`CeoTaskProposal`, objet-valeur : titre, description facultative, bureau, agent, raison) ;
   _auteur_ (`CeoChatAuthor` : `user` | `ceo`) ; _suite d'une proposition_ (`CeoProposalOutcome` :
   `pending` | `accepted` | `declined`, rappelée au CEO dans l'historique) ; _échec de réponse_
-  (`CeoChatFailureReason`). **Contrats** : `CeoChatTurn`, `CeoChatProposalTrace`, `CeoChatContext`
-  et ses éléments, `MAX_CEO_DELTA_LENGTH`, `MAX_CEO_CHAT_COMMAND_BYTES`.
+  (`CeoChatFailureReason`) ; toutes les bornes de la discussion, y compris `MAX_CEO_DELTA_LENGTH`
+  et `MAX_CEO_CHAT_COMMAND_BYTES` (décision 10 : les domaines du web et du bridge les importent
+  depuis `@open-space/shared/domain`, sans recopie ni test d'égalité ; `contracts` les réexporte).
+  **Contrats** : `CeoChatTurn`, `CeoChatProposalTrace`, `CeoChatContext` et ses éléments.
 - **Diffusion** : tout à l'**émetteur seul**, jamais relayé (contrairement à `ceo.decide`) : les
   morceaux sont nombreux, le texte contient des données de l'entreprise, et les autres onglets
   relisent l'historique sur le serveur. La fermeture de la connexion arrête la session sans rien

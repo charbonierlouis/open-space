@@ -740,18 +740,10 @@ export interface CeoChatContext {
 }
 
 /**
- * Longueur maximale (`String.length`) d'un morceau de réponse (`ceo.delta.text`). Le bridge découpe
- * aux frontières de points de code, jamais au milieu d'un marqueur `[U+XXXX]`.
+ * Bornes de la discussion avec le CEO (shared kernel, `domain/ceo.ts`, décision 10 de #126),
+ * réexportées pour que le contrat se lise d'un bloc.
  */
-export const MAX_CEO_DELTA_LENGTH = 1_000;
-
-/**
- * Taille maximale (octets UTF-8 du JSON) d'une commande `ceo.message`, sous la limite des messages
- * du bridge (au-delà de laquelle il fermerait la connexion) : au-delà, `ceo.chat_failed`
- * (`invalid_request`). Le navigateur s'y tient en retirant d'abord les plus anciens messages de
- * l'historique, puis les tâches terminées (avec `tasksTruncated`).
- */
-export const MAX_CEO_CHAT_COMMAND_BYTES = 768 * 1024;
+export { MAX_CEO_CHAT_COMMAND_BYTES, MAX_CEO_DELTA_LENGTH } from "../domain/ceo";
 
 /** Messages envoyés par le bridge vers l'app. */
 export type BridgeEvent =
