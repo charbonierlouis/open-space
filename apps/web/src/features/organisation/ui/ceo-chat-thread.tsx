@@ -11,6 +11,7 @@ import {
   formatMessageTime,
   groupMessages,
   bubbleText,
+  lapsedProposalNote,
   needsResend,
   proposalCardView,
   screenOf,
@@ -160,6 +161,7 @@ export function CeoChatThread({
             {group.messages.map((message) => {
               const card = proposalCardView(message, state.proposals[message.id], directory);
               const text = bubbleText(message);
+              const lapsed = lapsedProposalNote(state, message.id);
               return (
                 <div
                   key={message.id}
@@ -170,6 +172,11 @@ export function CeoChatThread({
                       className={`${BUBBLE} ${mine ? "bg-[#4F46E5] text-white" : "bg-[#EFEDE6] text-[#1C1B22]"}`}
                     >
                       {text}
+                    </p>
+                  )}
+                  {lapsed && (
+                    <p role="note" className="px-1 text-xs font-bold text-[#7A4B00]">
+                      {lapsed}
                     </p>
                   )}
                   {card && (

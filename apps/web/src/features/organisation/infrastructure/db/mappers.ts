@@ -441,6 +441,7 @@ export const toConversationMessage = (
   author: toKind(row.author, MESSAGE_AUTHORS, "auteur de message"),
   content: row.content,
   proposal: row.proposal === null ? null : structuredClone(row.proposal),
+  ...(row.requestId !== null && { requestId: row.requestId }),
   createdAt: ms(row.createdAt),
 });
 
@@ -453,5 +454,6 @@ export const fromConversationMessage = (
   author: message.author,
   content: message.content,
   proposal: message.proposal === null ? null : structuredClone(message.proposal),
+  requestId: message.requestId ?? null,
   createdAt: date(message.createdAt),
 });

@@ -69,6 +69,8 @@ export interface CeoChatState {
   readonly sendError: string | null;
   /** Suivi des clics sur les cartes de proposition, par message. */
   readonly proposals: Readonly<Record<Id, ProposalProgress>>;
+  /** Réponses dont la proposition n'était plus valable à l'enregistrement (retirée, texte conservé). */
+  readonly lapsedProposals: readonly Id[];
 }
 
 const UNAVAILABLE_MESSAGE = "Le serveur ne répond pas. Réessayez dans un instant.";
@@ -117,6 +119,7 @@ export class CeoChat {
     exchange: null,
     sendError: null,
     proposals: {},
+    lapsedProposals: [],
   };
   private readonly listeners = new Set<() => void>();
   private nextBefore: number | null = null;
@@ -295,6 +298,7 @@ export class CeoChat {
       exchange: null,
       sendError: null,
       proposals: {},
+      lapsedProposals: [],
     });
     if (exchange?.phase === "writing") this.deps.link.cancel(exchange.requestId);
   }
@@ -389,6 +393,7 @@ export class CeoChat {
     if (conversationId === null) return;
     const saved = await this.deps.conversation.recordReply({
       conversationId,
+      requestId: exchange.requestId,
       content: done.text,
       proposal: done.proposal,
     });
@@ -400,12 +405,14 @@ export class CeoChat {
       this.set({ exchange: closed ? null : this.failure(exchange.messageId, "not_saved") });
       return;
     }
+    const { message, proposalDropped } = saved.value;
     this.set({
-      messages: this.withMessage(saved.value),
+      messages: this.withMessage(message),
       exchange: null,
       unreadCount: this.isOpen ? this.state.unreadCount : this.state.unreadCount + 1,
+      ...(proposalDropped && { lapsedProposals: [...this.state.lapsedProposals, message.id] }),
     });
-    if (this.isOpen) await this.deps.conversation.markRead(saved.value.seq);
+    if (this.isOpen) await this.deps.conversation.markRead(message.seq);
   }
 
   private failure(messageId: Id, reason: ExchangeFailureReason): Exchange {

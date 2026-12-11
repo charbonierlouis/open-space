@@ -964,10 +964,12 @@ export const sendConversationMessage = (request: Request, deps: OrganisationHttp
   );
 
 /**
- * `POST /api/conversation/ceo-replies` `{ conversationId, content, proposal? }` : enregistre la réponse
- * du CEO (texte final) et sa proposition de tâche, qui ne crée rien. 404 : conversation inconnue ; 409
- * `conversation_closed` : l'utilisateur en a ouvert une autre entre-temps ; 422 : proposition invalide
- * (bureau ou agent introuvable, agent hors du bureau).
+ * `POST /api/conversation/ceo-replies` `{ conversationId, requestId, content, proposal? }` : enregistre
+ * la réponse du CEO (texte final) et sa proposition de tâche, qui ne crée rien. Idempotent par
+ * `requestId`. `content` peut être vide si la réponse porte une proposition. Une proposition devenue
+ * invalide (bureau ou agent introuvable, agent hors du bureau) est retirée sans perdre le texte :
+ * `proposalDropped`. 404 : conversation inconnue ; 409 `conversation_closed` : l'utilisateur en a
+ * ouvert une autre entre-temps ; 422 : texte vide sans proposition.
  */
 export const recordCeoReply = (request: Request, deps: OrganisationHttpDeps) =>
   handle(
@@ -976,11 +978,14 @@ export const recordCeoReply = (request: Request, deps: OrganisationHttpDeps) =>
     async (cases) => {
       const body = await validateBody(request, ceoReplySchema);
       if (!body.ok) return body.response;
-      return respond(await cases.recordCeoReply.execute(body.value), ({ conversation, message }) =>
-        created(`/api/conversation/messages/${message.id}`, {
-          conversation: conversationDto(conversation),
-          message: conversationMessageDto(message),
-        }),
+      return respond(
+        await cases.recordCeoReply.execute(body.value),
+        ({ conversation, message, proposalDropped }) =>
+          created(`/api/conversation/messages/${message.id}`, {
+            conversation: conversationDto(conversation),
+            message: conversationMessageDto(message),
+            proposalDropped,
+          }),
       );
     },
     "creation",

@@ -142,16 +142,23 @@ export class HttpConversationApi implements ConversationApi {
 
   async recordReply(
     draft: ReplyDraft,
-  ): Promise<Result<ConversationMessage, ConversationApiFailure>> {
+  ): Promise<
+    Result<{ message: ConversationMessage; proposalDropped: boolean }, ConversationApiFailure>
+  > {
     const body = await this.call(
       "/api/conversation/ceo-replies",
       this.write({
         conversationId: draft.conversationId,
+        requestId: draft.requestId,
         content: draft.content,
         ...(draft.proposal && { proposal: proposalBody(draft.proposal) }),
       }),
     );
-    return this.oneMessage(body);
+    if (!body.ok) return body;
+    const message = isObject(body.value) ? toMessage(body.value.message) : null;
+    return message && isObject(body.value)
+      ? ok({ message, proposalDropped: body.value.proposalDropped === true })
+      : err(UNAVAILABLE);
   }
 
   async startNew(): Promise<Result<{ conversationId: Id }, ConversationApiFailure>> {

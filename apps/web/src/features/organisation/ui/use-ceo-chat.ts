@@ -15,6 +15,7 @@ const NONE: CeoChatState = {
   exchange: null,
   sendError: null,
   proposals: {},
+  lapsedProposals: [],
 };
 
 /** L'état de la discussion avec le CEO, observé depuis React (se met à jour à chaque changement). */

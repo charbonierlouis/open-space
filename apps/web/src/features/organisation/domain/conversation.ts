@@ -44,6 +44,11 @@ export interface ConversationMessage {
   readonly content: string;
   /** Proposition de tâche du CEO ; seul un message du CEO en porte une. */
   readonly proposal: MessageProposal | null;
+  /**
+   * Identifiant de la demande au CEO dont ce message est la réponse (réponses du CEO seulement) : il
+   * rend l'enregistrement idempotent, un second envoi du même `requestId` renvoie ce message.
+   */
+  readonly requestId?: string;
   readonly createdAt: number;
 }
 
@@ -51,7 +56,12 @@ export interface MessageInput {
   readonly author: MessageAuthor;
   readonly content: string;
   readonly proposal?: TaskProposal | null;
+  /** Demande à laquelle répond le message du CEO (voir `ConversationMessage.requestId`). */
+  readonly requestId?: string;
 }
+
+/** Texte enregistré quand la réponse du CEO ne portait que sa proposition et que celle-ci n'est plus valable. */
+export const LAPSED_PROPOSAL_TEXT = "Ma proposition de tâche n'est plus valable.";
 
 export const isConversationOpen = (conversation: Pick<Conversation, "endedAt">): boolean =>
   conversation.endedAt === null;
@@ -108,6 +118,7 @@ export function appendMessage(
       author: input.author,
       content,
       proposal: input.proposal ? { task: input.proposal, decision: { status: "pending" } } : null,
+      ...(input.requestId !== undefined && { requestId: input.requestId }),
       createdAt: now,
     },
   });

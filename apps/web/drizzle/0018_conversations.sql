@@ -6,8 +6,10 @@ CREATE TABLE "conversation_messages" (
 	"author" text NOT NULL,
 	"content" text NOT NULL,
 	"proposal" jsonb,
+	"request_id" text,
 	"created_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "conversation_messages_conversation_seq_unique" UNIQUE("conversation_id","seq"),
+	CONSTRAINT "conversation_messages_conversation_request_unique" UNIQUE("conversation_id","request_id"),
 	CONSTRAINT "conversation_messages_seq_check" CHECK ("conversation_messages"."seq" >= 1),
 	CONSTRAINT "conversation_messages_author_check" CHECK ("conversation_messages"."author" IN ('user', 'ceo')),
 	CONSTRAINT "conversation_messages_proposal_check" CHECK ("conversation_messages"."proposal" IS NULL OR "conversation_messages"."author" = 'ceo')

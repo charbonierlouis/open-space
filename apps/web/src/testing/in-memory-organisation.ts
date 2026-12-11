@@ -645,6 +645,16 @@ class Session {
               other.seq === message.seq,
           );
           if (clash) throw new Error("Numéro d'ordre déjà pris dans cette conversation.");
+          // Comme l'unicité (conversation, requestId) ; les messages sans requestId sont libres.
+          const requestClash =
+            message.requestId !== undefined &&
+            [...s.conversationMessages.values()].some(
+              (other) =>
+                other.id !== message.id &&
+                other.conversationId === message.conversationId &&
+                other.requestId === message.requestId,
+            );
+          if (requestClash) throw new Error("Demande déjà enregistrée dans cette conversation.");
           s.conversationMessages.set(message.id, message);
         }),
       listBefore: async (conversationId, { before, limit }) =>
@@ -658,6 +668,10 @@ class Session {
         [...this.view().conversationMessages.values()]
           .filter((m) => m.conversationId === conversationId && m.seq > afterSeq)
           .sort((a, b) => a.seq - b.seq),
+      findByRequestId: async (conversationId, requestId) =>
+        [...this.view().conversationMessages.values()].find(
+          (m) => m.conversationId === conversationId && m.requestId === requestId,
+        ) ?? null,
       countCeoAfter: async (conversationId, afterSeq) =>
         [...this.view().conversationMessages.values()].filter(
           (m) => m.conversationId === conversationId && m.author === "ceo" && m.seq > afterSeq,

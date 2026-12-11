@@ -1,5 +1,5 @@
 {
-  "id": "52828666-d29f-4000-a735-9dc7109bd31e",
+  "id": "1395cda7-24b2-40a6-8316-db835243273e",
   "prevId": "b02e5682-a249-4e9c-89bf-1617e72402c8",
   "version": "7",
   "dialect": "postgresql",
@@ -582,6 +582,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -644,6 +650,14 @@
           "columns": [
             "conversation_id",
             "seq"
+          ]
+        },
+        "conversation_messages_conversation_request_unique": {
+          "name": "conversation_messages_conversation_request_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "conversation_id",
+            "request_id"
           ]
         }
       },

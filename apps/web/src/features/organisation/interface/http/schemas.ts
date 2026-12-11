@@ -1,4 +1,9 @@
-import { DELIVERABLE_KINDS, type Id, type ToolApprovalPolicy } from "@open-space/shared/domain";
+import {
+  CEO_REQUEST_ID_PATTERN,
+  DELIVERABLE_KINDS,
+  type Id,
+  type ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 import { z } from "zod";
 import { MAX_DELIVERABLE_SEARCH_LENGTH } from "../../application/list-deliverables";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
@@ -332,6 +337,8 @@ export const conversationQuerySchema = z.strictObject({
 /** Réponse du CEO : texte et proposition éventuelle (bornes, bureau, agent : règles du domaine). */
 export const ceoReplySchema = z.strictObject({
   conversationId: id,
+  /** Demande à laquelle le CEO répond : l'enregistrement est idempotent par `requestId`. */
+  requestId: z.string().regex(CEO_REQUEST_ID_PATTERN),
   content: z.string(),
   proposal: z
     .strictObject({

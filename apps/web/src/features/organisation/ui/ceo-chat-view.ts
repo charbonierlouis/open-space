@@ -112,6 +112,11 @@ export function bubbleText(message: ConversationMessage): string | null {
   return message.content === "" ? null : message.content;
 }
 
+/** Mention sous une réponse du CEO dont la proposition n'était plus valable à l'enregistrement. */
+export function lapsedProposalNote(state: CeoChatState, messageId: Id): string | null {
+  return state.lapsedProposals.includes(messageId) ? "La proposition n'est plus valable." : null;
+}
+
 // --- Disponibilité et états de la fenêtre -------------------------------------------------------------
 
 export interface AvailabilityBanner {

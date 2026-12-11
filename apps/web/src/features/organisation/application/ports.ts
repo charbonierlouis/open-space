@@ -363,6 +363,8 @@ export interface ConversationMessageRepository {
   ): Promise<ConversationMessage[]>;
   /** Du plus ancien au plus récent : les messages de numéro strictement supérieur à `afterSeq`. */
   listAfter(conversationId: Id, afterSeq: number): Promise<ConversationMessage[]>;
+  /** La réponse du CEO enregistrée pour cette demande dans cette conversation (idempotence), sinon `null`. */
+  findByRequestId(conversationId: Id, requestId: string): Promise<ConversationMessage | null>;
   /** Réponses du CEO de numéro strictement supérieur à `afterSeq` (badge des non-lus). */
   countCeoAfter(conversationId: Id, afterSeq: number): Promise<number>;
 }

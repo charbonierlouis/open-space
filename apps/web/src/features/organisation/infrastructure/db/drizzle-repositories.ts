@@ -900,6 +900,23 @@ export class DrizzleConversationMessageRepository implements ConversationMessage
     return rows.map(toConversationMessage);
   }
 
+  async findByRequestId(
+    conversationId: Id,
+    requestId: string,
+  ): Promise<ConversationMessage | null> {
+    const [row] = await this.db
+      .select()
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.companyId, this.companyId),
+          eq(conversationMessages.conversationId, conversationId),
+          eq(conversationMessages.requestId, requestId),
+        ),
+      );
+    return row ? toConversationMessage(row) : null;
+  }
+
   async countCeoAfter(conversationId: Id, afterSeq: number): Promise<number> {
     const [row] = await this.db
       .select({ total: count() })

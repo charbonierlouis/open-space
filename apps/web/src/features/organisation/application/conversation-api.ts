@@ -28,6 +28,8 @@ export interface ConversationWindow {
 /** Réponse finale du CEO à enregistrer ; la proposition ne crée rien. */
 export interface ReplyDraft {
   readonly conversationId: Id;
+  /** La demande dont c'est la réponse : l'enregistrement est idempotent par `requestId`. */
+  readonly requestId: string;
   readonly content: string;
   readonly proposal: CeoTaskProposal | null;
 }
@@ -51,8 +53,15 @@ export interface ConversationApi {
   send(
     content: string,
   ): Promise<Result<{ conversationId: Id; message: ConversationMessage }, ConversationApiFailure>>;
-  /** Refus `conversation_closed` : l'utilisateur a ouvert une nouvelle conversation, ignorer la réponse. */
-  recordReply(draft: ReplyDraft): Promise<Result<ConversationMessage, ConversationApiFailure>>;
+  /**
+   * Refus `conversation_closed` : l'utilisateur a ouvert une nouvelle conversation, ignorer la réponse.
+   * `proposalDropped` : la proposition n'était plus valable, le texte est enregistré sans elle.
+   */
+  recordReply(
+    draft: ReplyDraft,
+  ): Promise<
+    Result<{ message: ConversationMessage; proposalDropped: boolean }, ConversationApiFailure>
+  >;
   startNew(): Promise<Result<{ conversationId: Id }, ConversationApiFailure>>;
   markRead(upToSeq?: number): Promise<Result<{ unreadCount: number }, ConversationApiFailure>>;
   /** Crée la tâche (idempotent). Refus : agent congédié (422), proposition déjà refusée (409). */

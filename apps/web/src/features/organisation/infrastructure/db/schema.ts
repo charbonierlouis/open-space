@@ -599,6 +599,7 @@ export const conversationMessages = pgTable(
     author: text("author").notNull(),
     content: text("content").notNull(),
     proposal: jsonb("proposal").$type<MessageProposal>(),
+    requestId: text("request_id"),
     createdAt: instant("created_at"),
   },
   (table) => [
@@ -608,6 +609,11 @@ export const conversationMessages = pgTable(
       foreignColumns: [conversations.companyId, conversations.id],
     }).onDelete("restrict"),
     unique("conversation_messages_conversation_seq_unique").on(table.conversationId, table.seq),
+    // Idempotence de l'enregistrement d'une réponse du CEO ; NULL (messages de l'utilisateur) est libre.
+    unique("conversation_messages_conversation_request_unique").on(
+      table.conversationId,
+      table.requestId,
+    ),
     index("conversation_messages_company_id_idx").on(table.companyId),
     check("conversation_messages_seq_check", sql`${table.seq} >= 1`),
     check("conversation_messages_author_check", sql`${table.author} IN ('user', 'ceo')`),
