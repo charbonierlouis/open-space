@@ -39,6 +39,12 @@ class NodeLoopbackRedirect implements LoopbackRedirect {
     private readonly host: string,
   ) {
     server.on("request", (req, res) => this.handle(req, res));
+    // Une erreur après `listen` ne doit jamais faire tomber le bridge : l'attente s'achève.
+    server.on("error", () => {
+      this.outcome ??= { kind: "aborted" };
+      this.settle?.(this.outcome);
+      void this.close();
+    });
   }
 
   wait(signal: AbortSignal): Promise<RedirectOutcome> {

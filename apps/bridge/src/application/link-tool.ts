@@ -1,4 +1,3 @@
-import { OAUTH_CONNECTION_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describeBrowserInstall } from "../domain/browser/install-prompt";
 import { credentialKey, type Credential } from "../domain/tools/credential";
 import type { ResolvedTool } from "../domain/tools/fingerprint";
@@ -6,10 +5,7 @@ import { describeLinkRequest, type LinkPrompt } from "../domain/tools/link-promp
 import { toolLinkReport, type ToolLinkReport } from "../domain/tools/link-status";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import type { ToolLinkMethod, ToolLinkStatus } from "@open-space/shared/domain";
-import {
-  NO_AUTOMATIC_CONNECTION_MESSAGE,
-  type ConnectToolWithOAuth,
-} from "./connect-tool-with-oauth";
+import type { ConnectToolWithOAuth } from "./connect-tool-with-oauth";
 import type { BrowserInstaller } from "./ports/browser-installer";
 import type { BrowserLocator } from "./ports/browser-locator";
 import type { CredentialStore } from "./ports/credential-store";
@@ -42,7 +38,7 @@ export interface LinkToolDeps {
 export interface LinkToolOptions {
   /** `access_key` : jamais OAuth ni navigateur. Absent : `auto`. */
   method?: ToolLinkMethod;
-  /** Version du protocole négociée par la connexion ; absente : la dernière. */
+  /** Version du protocole négociée par la connexion (informative : le repli est le même pour toutes). */
   protocolVersion?: number;
 }
 
@@ -73,8 +69,6 @@ interface PendingTool {
   credentialKind: Credential["kind"] | "none";
   /** `access_key` : jamais OAuth. */
   method: ToolLinkMethod;
-  /** Version négociée de la connexion qui a demandé ; sans elle, la dernière. */
-  protocolVersion: number;
   /** `connecting` : la page de connexion du service est ouverte, l'accord local est donné. */
   phase: "awaiting" | "connecting";
 }
@@ -158,11 +152,10 @@ export class LinkTool {
       target: inspection.resolved,
       credentialKind: tool.kind === "stdio" ? "env" : tool.kind === "remote" ? "headers" : "none",
       method: options.method ?? "auto",
-      protocolVersion: options.protocolVersion ?? PROTOCOL_VERSION,
       phase: "awaiting",
     });
     awaiting("confirmez la demande sur cet ordinateur");
-    void this.drain();
+    this.startDrain();
   }
 
   /**
@@ -194,7 +187,7 @@ export class LinkTool {
     }
     this.queue.push({ kind: "browser", key: BROWSER_KEY, toolId, fingerprint: "", origin });
     status("awaiting_local_approval", "confirmez la demande sur cet ordinateur");
-    void this.drain();
+    this.startDrain();
   }
 
   /** Une demande de liaison pour cette référence exacte attend-elle la réponse locale ? */
@@ -218,14 +211,32 @@ export class LinkTool {
     this.controller.abort();
   }
 
+  private startDrain(): void {
+    this.drain().catch((err: unknown) => {
+      this.deps.logger.error("liaison d'outil : la file a échoué", err);
+    });
+  }
+
   private async drain(): Promise<void> {
     if (this.draining) return;
     this.draining = true;
     try {
       while (this.queue.length > 0) {
         const pending = this.queue[0]!;
-        const report = await this.decide(pending);
-        this.queue.shift();
+        let report: ToolLinkReport;
+        try {
+          report = await this.decide(pending);
+        } catch (err) {
+          // Panne inattendue : la demande est refusée et la file continue.
+          this.deps.logger.error("liaison d'outil : panne inattendue", err);
+          report = toolLinkReport(
+            pending.toolId,
+            "unlinked",
+            "la demande n'a pas pu être traitée sur cet ordinateur",
+          );
+        } finally {
+          this.queue.shift();
+        }
         this.deps.publisher.publish({ kind: "ToolStatusChanged", report });
       }
     } finally {
@@ -308,10 +319,9 @@ export class LinkTool {
       case "not_applicable":
         return undefined;
       case "no_registration":
-        // Un ancien site ne peut pas envoyer `access_key` : la clé se demande directement ici.
-        return pending.protocolVersion < OAUTH_CONNECTION_PROTOCOL_VERSION
-          ? undefined
-          : toolLinkReport(pending.toolId, "unlinked", NO_AUTOMATIC_CONNECTION_MESSAGE);
+        // Quelle que soit la version : la clé se demande sur l'ordinateur (pas d'impasse tant que le
+        // site n'envoie pas `access_key`).
+        return undefined;
       case "failed":
         return toolLinkReport(pending.toolId, "unlinked", outcome.message);
       case "connected":

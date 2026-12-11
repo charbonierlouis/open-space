@@ -115,17 +115,18 @@ export class BoundedHttpClient implements HttpClient {
     const chunks: Uint8Array[] = [];
     let size = 0;
     const reader = response.body?.getReader();
+    // Une seule promesse d'interruption pour toute la lecture ; ses écouteurs sont retirés à la fin.
+    let stop = () => {};
+    const interrupted = new Promise<never>((_, reject) => {
+      stop = () => reject(this.failure(timeout, signal));
+      if (timeout.aborted || signal?.aborted) stop();
+      timeout.addEventListener("abort", stop, { once: true });
+      signal?.addEventListener("abort", stop, { once: true });
+    });
+    interrupted.catch(() => undefined);
     try {
       while (reader) {
-        const next = await Promise.race([
-          reader.read(),
-          new Promise<never>((_, reject) => {
-            const stop = () => reject(this.failure(timeout, signal));
-            if (timeout.aborted || signal?.aborted) stop();
-            timeout.addEventListener("abort", stop, { once: true });
-            signal?.addEventListener("abort", stop, { once: true });
-          }),
-        ]);
+        const next = await Promise.race([reader.read(), interrupted]);
         if (next.done) break;
         size += next.value.byteLength;
         if (size > this.maxBytes) throw new HttpClientError("too_large");
@@ -134,6 +135,9 @@ export class BoundedHttpClient implements HttpClient {
     } catch (err) {
       await reader?.cancel().catch(() => undefined);
       throw err instanceof HttpClientError ? err : new HttpClientError("network");
+    } finally {
+      timeout.removeEventListener("abort", stop);
+      signal?.removeEventListener("abort", stop);
     }
     return {
       status: response.status,

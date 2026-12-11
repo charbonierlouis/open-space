@@ -59,6 +59,8 @@ export class HttpMcpAuthDiscovery implements McpAuthDiscovery {
             },
             body: INITIALIZE,
             followRedirects: false,
+            // Seul le statut compte : jamais de flux (SSE) lu jusqu'au bout.
+            discardBody: true,
           },
       signal,
     );

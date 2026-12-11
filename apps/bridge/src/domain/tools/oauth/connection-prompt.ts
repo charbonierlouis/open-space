@@ -18,6 +18,8 @@ export interface OAuthConnectionInput {
   connectorUrl: string;
   /** Émetteur retenu dans les métadonnées du connecteur : texte non fiable. */
   authorizationServerUrl: string;
+  /** Page d'autorisation annoncée : nommée aussi si son hôte diffère de celui de l'émetteur. */
+  authorizationEndpointUrl?: string;
 }
 
 const safe = (text: string): string => neutralizeControlCharacters(text);
@@ -43,13 +45,23 @@ export function describeOAuthConnection(input: OAuthConnectionInput): LinkPrompt
   const connectorHost = hostOf(input.connectorUrl);
   const serverHost = hostOf(input.authorizationServerUrl);
   const differs = serverHost !== connectorHost;
+  const endpointHost =
+    input.authorizationEndpointUrl === undefined
+      ? serverHost
+      : hostOf(input.authorizationEndpointUrl);
+  const endpointDiffers = endpointHost !== serverHost;
   const warnings: string[] = [];
   if (differs) {
     warnings.push(
       `Le service confie la connexion à un autre domaine (${serverHost}) : ne continuez que si vous le reconnaissez.`,
     );
   }
-  if (connectorHost.includes("xn--") || serverHost.includes("xn--")) {
+  if (endpointDiffers) {
+    warnings.push(
+      `La page de connexion s'ouvrira sur un autre domaine (${endpointHost}) que celui du serveur d'autorisation.`,
+    );
+  }
+  if ([connectorHost, serverHost, endpointHost].some((host) => host.includes("xn--"))) {
     warnings.push(
       "Un domaine est écrit en caractères internationaux (xn--) : il peut imiter un autre nom.",
     );
@@ -62,6 +74,7 @@ export function describeOAuthConnection(input: OAuthConnectionInput): LinkPrompt
       `  Outil : ${safe(input.name)} (${safe(input.toolId)})`,
       `  Adresse : ${safe(input.connectorUrl)}`,
       ...(differs ? [`  Serveur d'autorisation : ${serverHost}`] : []),
+      ...(endpointDiffers ? [`  Page de connexion : ${endpointHost}`] : []),
       "  La page de connexion du service s'ouvrira dans votre navigateur ; les jetons restent sur cet ordinateur.",
     ]
       .slice(0, MAX_PROMPT_LINES)

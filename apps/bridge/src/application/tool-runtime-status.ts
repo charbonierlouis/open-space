@@ -2,6 +2,7 @@ import { runtimeStatusOf, toolLinkReport } from "../domain/tools/link-status";
 import { mcpToolName } from "../domain/tools/session-tools";
 import type { McpServerState } from "./ports/agent-session-launcher";
 import type { CredentialStore } from "./ports/credential-store";
+import type { Logger } from "./ports/logger";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import { RECONNECT_MESSAGE, type RefreshOAuthCredentials } from "./refresh-oauth-credentials";
 import type { LoadedTool } from "./select-session-tools";
@@ -27,6 +28,7 @@ export class ToolRuntimeStatus {
       health: ToolHealth;
       /** Renouvellement des jetons OAuth (#191) : tenté quand le service refuse le jeton. */
       renewal: Pick<RefreshOAuthCredentials, "renew">;
+      logger: Logger;
     },
   ) {}
 
@@ -41,7 +43,9 @@ export class ToolRuntimeStatus {
       const credential = credentials.get(tool.key);
       if (state.status === "needs-auth" && credential?.kind === "oauth") {
         // Jeton refusé : renouvellement d'abord (pour les sessions suivantes), `expired` sinon.
-        void this.renewAfterRefusal(tool);
+        this.renewAfterRefusal(tool).catch((err: unknown) =>
+          this.deps.logger.error("renouvellement OAuth : échec inattendu", err),
+        );
         continue;
       }
       const status = runtimeStatusOf(state.status, credential !== undefined);

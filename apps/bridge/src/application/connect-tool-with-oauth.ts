@@ -26,8 +26,8 @@ export const OAUTH_BROWSER_TIMEOUT_MS = 5 * 60_000;
 /** Un connecteur interrogé est mémorisé quelques minutes : une page ne fait pas répéter les requêtes. */
 export const OAUTH_DISCOVERY_CACHE_MS = 5 * 60_000;
 
-export const NO_AUTOMATIC_CONNECTION_MESSAGE =
-  "ce service ne permet pas la connexion automatique : utilisez Avancé › Clé d'accès";
+/** Nombre de connecteurs dont la découverte est mémorisée : au-delà, les plus anciens sont oubliés. */
+export const OAUTH_DISCOVERY_CACHE_MAX_ENTRIES = 32;
 
 const MESSAGES = {
   refusedLocally: "connexion refusée sur l'ordinateur",
@@ -41,6 +41,7 @@ const MESSAGES = {
   browserUnavailable: "impossible d'ouvrir le navigateur de cet ordinateur",
   receiverUnavailable: "impossible de préparer le retour de la connexion sur cet ordinateur",
   abandoned: "connexion abandonnée",
+  registrationUnreachable: "connexion impossible chez le service : réessayez",
 } as const;
 
 /** Connecteur distant à relier, tel que la liaison l'a inspecté. */
@@ -58,7 +59,7 @@ export interface OAuthConnectionRequest {
 /**
  * Issue de la tentative :
  *  - `not_applicable` : pas d'OAuth sur ce connecteur (ou sondage impossible) : parcours d'avant ;
- *  - `no_registration` : OAuth exigé mais le client ne peut pas s'enregistrer seul ;
+ *  - `no_registration` : OAuth exigé mais le client ne peut pas s'enregistrer seul (clé sur l'ordinateur) ;
  *  - `connected` : identifiant `oauth` obtenu (à ranger par l'appelant) ;
  *  - `failed` : échec, `message` est une phrase du bridge, jamais un secret ni un texte du service.
  */
@@ -137,12 +138,27 @@ export class ConnectToolWithOAuth {
         { url: request.url, transport: request.transport },
         signal,
       );
-      this.discoveries.set(request.key, { at: clock.now(), result });
+      this.remember(request.key, result);
       return result;
     } catch (err) {
       logger.error(`connexion OAuth : sondage du connecteur impossible (${errorName(err)})`);
       return { kind: "none" };
     }
+  }
+
+  /** Mémorise une découverte ; les entrées échues sont purgées, les plus anciennes évincées. */
+  private remember(key: string, result: AuthDiscovery): void {
+    const now = this.deps.clock.now();
+    for (const [other, entry] of this.discoveries) {
+      if (now - entry.at >= OAUTH_DISCOVERY_CACHE_MS) this.discoveries.delete(other);
+    }
+    this.discoveries.delete(key);
+    while (this.discoveries.size >= OAUTH_DISCOVERY_CACHE_MAX_ENTRIES) {
+      const oldest = this.discoveries.keys().next().value;
+      if (oldest === undefined) break;
+      this.discoveries.delete(oldest);
+    }
+    this.discoveries.set(key, { at: now, result });
   }
 
   /** Confirmation locale en un clic. `undefined` : accordée. */
@@ -162,6 +178,7 @@ export class ConnectToolWithOAuth {
           name: request.name,
           connectorUrl: request.url,
           authorizationServerUrl: discovered.authorizationServer.issuer,
+          authorizationEndpointUrl: discovered.authorizationServer.authorizationEndpoint,
         }),
         signal,
       );
@@ -191,9 +208,10 @@ export class ConnectToolWithOAuth {
       );
     } catch (err) {
       logger.error(`connexion OAuth : enregistrement impossible (${errorName(err)})`);
-      return failed(NO_AUTOMATIC_CONNECTION_MESSAGE);
+      return failed(MESSAGES.registrationUnreachable);
     }
-    if (!registration.ok) return failed(NO_AUTOMATIC_CONNECTION_MESSAGE);
+    // Enregistrement refusé : le service ne permet pas la connexion automatique (clé sur l'ordinateur).
+    if (!registration.ok) return { kind: "no_registration" };
     const { client } = registration;
 
     const state = secrets.newState();
@@ -225,12 +243,14 @@ export class ConnectToolWithOAuth {
       const outcome = await callback;
       if (timedOut) return failed(MESSAGES.timeout);
       if (outcome.kind === "aborted") return failed(MESSAGES.abandoned);
+      // `state` d'abord : une erreur ne vaut que si elle vient bien de CETTE connexion.
+      if (outcome.state !== state) return failed(MESSAGES.unexpectedResponse);
       if (outcome.error !== undefined) {
         return failed(
           outcome.error === "access_denied" ? MESSAGES.deniedByService : MESSAGES.failedAtService,
         );
       }
-      if (outcome.state !== state || outcome.code === undefined || outcome.code === "") {
+      if (outcome.code === undefined || outcome.code === "") {
         return failed(MESSAGES.unexpectedResponse);
       }
       const exchanged = await tokens.exchangeCode(

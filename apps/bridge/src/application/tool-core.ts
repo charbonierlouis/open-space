@@ -124,6 +124,7 @@ export function createToolCore(deps: ToolCoreDeps): ToolCore {
       publisher,
       health,
       renewal: oauthRenewal,
+      logger,
     }),
     oauthRenewal,
     health,

@@ -124,6 +124,13 @@ export class RefreshOAuthCredentials {
     if (!issued.ok) return { status: "failed", reason: issued.reason };
     const renewed = renewedOAuthCredential(credential, { token: issued.tokens, now: clock.now() });
     if (!renewed.ok) return { status: "failed", reason: "rejected" };
+    // Un identifiant rangé entre-temps (nouvelle liaison) est plus récent : il n'est pas écrasé.
+    const current = credentials.get(key);
+    if (current !== credential) {
+      return current?.kind === "oauth"
+        ? { status: "renewed", credential: current }
+        : { status: "failed", reason: "none" };
+    }
     try {
       credentials.set(key, renewed.credential);
     } catch (err) {
