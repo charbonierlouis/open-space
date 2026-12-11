@@ -1,5 +1,4 @@
-import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
-import type { AgentDraft } from "../domain/agent";
+import type { AgentHire } from "../domain/agent";
 import { isCeoOffice } from "../domain/ceo";
 import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
@@ -9,17 +8,16 @@ import type { OpenOffice } from "./open-office";
 import type { OrganisationUnitOfWork } from "./ports";
 
 /**
- * Équipe de départ : lecture seule vraie (#69), jamais `Bash`, `Write` ni `Edit` : aucun outil à
- * demander, tout le reste est interdit.
+ * Équipe de départ : une seule capacité, la lecture (#69, #187) : jamais `Bash`, `Write` ni `Edit`,
+ * aucun outil à demander, tout le reste est interdit. La politique (`auto_read_only`) est celle que
+ * `toolPolicyFor` calcule, comme pour tout agent embauché.
  */
-const STARTER_AGENTS: readonly AgentDraft[] = [
+const STARTER_AGENTS: readonly AgentHire[] = [
   {
     name: "Ada",
     role: "Développeuse",
     systemPrompt: "Tu es Ada, développeuse. Tu lis le code avant de proposer une modification.",
-    allowedTools: [...READ_ONLY_TOOLS],
-    requestableTools: [],
-    toolApproval: "auto_read_only",
+    capabilities: ["read"],
     model: "",
     appearance: { color: "#e76f51" },
   },
@@ -27,9 +25,7 @@ const STARTER_AGENTS: readonly AgentDraft[] = [
     name: "Grace",
     role: "Relectrice",
     systemPrompt: "Tu es Grace, relectrice. Tu signales les risques et les incohérences.",
-    allowedTools: [...READ_ONLY_TOOLS],
-    requestableTools: [],
-    toolApproval: "ask_always",
+    capabilities: ["read"],
     model: "",
     appearance: { color: "#2a9d8f" },
   },
@@ -37,9 +33,7 @@ const STARTER_AGENTS: readonly AgentDraft[] = [
     name: "Linus",
     role: "Architecte",
     systemPrompt: "Tu es Linus, architecte. Tu expliques la structure du projet et ses choix.",
-    allowedTools: [...READ_ONLY_TOOLS],
-    requestableTools: [],
-    toolApproval: "auto_read_only",
+    capabilities: ["read"],
     model: "",
     appearance: { color: "#264653" },
   },

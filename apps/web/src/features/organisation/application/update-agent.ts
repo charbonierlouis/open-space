@@ -1,5 +1,5 @@
 import type { Id } from "@open-space/shared/domain";
-import { updateAgent, type Agent, type AgentDraft } from "../domain/agent";
+import { updateAgent, type Agent, type AgentUpdate } from "../domain/agent";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
@@ -13,7 +13,7 @@ export class UpdateAgent {
     private readonly clock: Clock,
   ) {}
 
-  execute(agentId: Id, changes: Partial<AgentDraft>): Promise<Result<Agent, OrganisationError>> {
+  execute(agentId: Id, changes: AgentUpdate): Promise<Result<Agent, OrganisationError>> {
     return this.uow.run((tx) => this.executeIn(tx, agentId, changes));
   }
 
@@ -21,7 +21,7 @@ export class UpdateAgent {
   async executeIn(
     tx: OrganisationTransaction,
     agentId: Id,
-    changes: Partial<AgentDraft>,
+    changes: AgentUpdate,
   ): Promise<Result<Agent, OrganisationError>> {
     const agent = await tx.agents.getForUpdate(agentId);
     if (!agent) return notFound("Agent introuvable.");

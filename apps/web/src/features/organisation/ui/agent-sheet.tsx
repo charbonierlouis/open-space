@@ -6,6 +6,7 @@ import { ArrowLeftIcon } from "@/shared/ui/icons";
 import type { Agent } from "../domain/agent";
 import {
   APPROVAL_CHOICES,
+  canChooseApproval,
   arrivalLabel,
   describeAgentFailure,
   effectiveOfficeId,
@@ -343,41 +344,43 @@ export function AgentSheet({
             </p>
           </div>
 
-          <fieldset
-            id={`${uid}-toolApproval`}
-            aria-describedby={describedBy("toolApproval")}
-            className="min-w-0 border-0 p-0"
-          >
-            <legend className={label}>Façon de travailler</legend>
-            <div className="flex flex-col gap-2">
-              {APPROVAL_CHOICES.map((choice) => (
-                <label
-                  key={choice.value}
-                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[#D4D4DE] p-3 has-checked:border-[#4F46E5] has-checked:bg-[#EEF2FF] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#4F46E5]"
-                >
-                  <input
-                    type="radio"
-                    name={`${uid}-approval`}
-                    value={choice.value}
-                    checked={form.toolApproval === choice.value}
-                    onChange={() => edit({ toolApproval: choice.value })}
-                    className="mt-0.5 size-5 shrink-0 accent-[#4F46E5]"
-                  />
-                  <span>
-                    <span className="block text-sm font-bold">{choice.label}</span>
-                    <span className="block text-sm text-[#5B5A66]">{choice.hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <p
-              id={`${uid}-toolApproval-err`}
-              role="alert"
-              className={errors.toolApproval ? errorText : "sr-only"}
+          {canChooseApproval(agent) && (
+            <fieldset
+              id={`${uid}-toolApproval`}
+              aria-describedby={describedBy("toolApproval")}
+              className="min-w-0 border-0 p-0"
             >
-              {errors.toolApproval}
-            </p>
-          </fieldset>
+              <legend className={label}>Façon de travailler</legend>
+              <div className="flex flex-col gap-2">
+                {APPROVAL_CHOICES.map((choice) => (
+                  <label
+                    key={choice.value}
+                    className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[#D4D4DE] p-3 has-checked:border-[#4F46E5] has-checked:bg-[#EEF2FF] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#4F46E5]"
+                  >
+                    <input
+                      type="radio"
+                      name={`${uid}-approval`}
+                      value={choice.value}
+                      checked={form.toolApproval === choice.value}
+                      onChange={() => edit({ toolApproval: choice.value })}
+                      className="mt-0.5 size-5 shrink-0 accent-[#4F46E5]"
+                    />
+                    <span>
+                      <span className="block text-sm font-bold">{choice.label}</span>
+                      <span className="block text-sm text-[#5B5A66]">{choice.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p
+                id={`${uid}-toolApproval-err`}
+                role="alert"
+                className={errors.toolApproval ? errorText : "sr-only"}
+              >
+                {errors.toolApproval}
+              </p>
+            </fieldset>
+          )}
 
           <div>
             <label htmlFor={`${uid}-systemPrompt`} className={label}>

@@ -1,5 +1,5 @@
 import { AGENT_CAPABILITIES, type AgentCapability } from "@open-space/shared/domain";
-import type { AgentDraft } from "./agent";
+import type { AgentDraft, AgentHire } from "./agent";
 import type { ModelChoice } from "./model-choice";
 import { toolPolicyFor } from "./tool-policy";
 import { FRONTEND_LEAD_PROMPT } from "./catalogue/prompts/frontend-lead";
@@ -555,4 +555,13 @@ export function profileCapabilities(profile: RecruitmentProfile): readonly Capab
     kind,
     asksFirst: kind !== "read",
   }));
+}
+
+/**
+ * Embauche d'un profil (#187) : ses capacités seules, jamais les listes d'outils de `draft` (elles
+ * n'en sont que le calcul affiché) ; l'agent est restreint par `toolPolicyFor` côté domaine.
+ */
+export function hireDraftOf(profile: RecruitmentProfile): AgentHire {
+  const { name, role, systemPrompt, model, appearance } = profile.draft;
+  return { name, role, systemPrompt, capabilities: profile.capabilities, model, appearance };
 }

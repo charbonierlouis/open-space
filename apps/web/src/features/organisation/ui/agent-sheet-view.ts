@@ -3,6 +3,7 @@ import type { AgentRevisionRequest } from "../application/organisation-api";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import {
   agentChangesFrom,
+  isUnrestrictedAgent,
   type Agent,
   type AgentChangeErrors,
   type AgentChanges,
@@ -63,6 +64,13 @@ export function pendingChanges(agent: Agent, form: AgentForm): PendingChanges {
     count: Object.keys(changes).length + (moving ? 1 : 0),
   };
 }
+
+/**
+ * « Façon de travailler » : seulement pour un agent non restreint (#187). Pour un agent restreint, la
+ * politique découle de ses capacités (section « Ce que X peut faire »), l'API refuse de la changer.
+ */
+export const canChooseApproval = (agent: Pick<Agent, "kind" | "requestableTools">): boolean =>
+  isUnrestrictedAgent(agent);
 
 /**
  * Le même agent a été relu (modification depuis un autre onglet, ou enregistrement) : les champs que

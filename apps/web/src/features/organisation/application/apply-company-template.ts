@@ -1,6 +1,6 @@
 import { findCompanyTemplate, templateSeats } from "../domain/company-template";
 import { conflict, type OrganisationError } from "../domain/errors";
-import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
+import { findRecruitmentProfile, hireDraftOf } from "../domain/recruitment-catalogue";
 import { err, ok, type Result } from "../domain/result";
 import type { ToolDraft } from "../domain/tool";
 import { AddCompanyTool } from "./add-company-tool";
@@ -95,7 +95,7 @@ export class ApplyCompanyTemplate {
             const profile = findRecruitmentProfile(profileId);
             if (!profile) throw new Error(`Profil inconnu dans le modèle : ${profileId}`);
             const hired = await this.hireAgent.executeIn(tx, {
-              ...profile.draft,
+              ...hireDraftOf(profile),
               officeId: opened.value.id,
             });
             if (!hired.ok) throw new TemplateRefused(hired.error);

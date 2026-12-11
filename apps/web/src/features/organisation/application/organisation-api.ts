@@ -1,5 +1,5 @@
 import type { AgentCapability, DeliverableKind, Id } from "@open-space/shared/domain";
-import type { Agent, AgentChanges, AgentDraft } from "../domain/agent";
+import type { Agent, AgentChanges, AgentHire } from "../domain/agent";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskAssignment } from "../domain/dispatch";
 import type { TaskDeliverable } from "../domain/deliverable";
@@ -13,7 +13,7 @@ import type { AliveSession, CeoDecisionSource, TaskDraft, TaskView } from "../do
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
-export type HireAgentRequest = AgentDraft & { readonly officeId: Id };
+export type HireAgentRequest = AgentHire & { readonly officeId: Id };
 
 /**
  * Modification d'un agent : sa configuration (champs de la fiche) et, s'il change de bureau, le

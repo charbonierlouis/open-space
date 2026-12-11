@@ -1,14 +1,14 @@
 import type { Id } from "@open-space/shared/domain";
 import { agentActivity } from "../domain/activity";
 import { uniqueAgentName } from "../domain/agent-naming";
-import { hireAgent, type Agent, type AgentDraft } from "../domain/agent";
+import { hireAgent, type Agent, type AgentHire } from "../domain/agent";
 import { unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { ensureSeatAvailable } from "../domain/staffing";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 
-export type HireAgentInput = AgentDraft & { readonly officeId: Id | null };
+export type HireAgentInput = AgentHire & { readonly officeId: Id | null };
 
 /**
  * Cas d'usage : recruter un agent. Le bureau est verrouillé le temps de la transaction : deux
