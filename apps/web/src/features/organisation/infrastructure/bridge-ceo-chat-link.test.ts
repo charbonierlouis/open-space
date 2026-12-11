@@ -127,10 +127,41 @@ describe("toChatNotice (couche anti-corruption des événements de la discussion
     ).toMatchObject({ type: "done", truncated: true, proposal: PROPOSAL });
   });
 
+  it("un ceo.done sans texte mais avec une proposition est accepté (la carte seule)", () => {
+    expect(
+      toChatNotice({
+        type: "ceo.done",
+        requestId: "r1",
+        text: "",
+        truncated: false,
+        proposal: PROPOSAL,
+      }),
+    ).toMatchObject({ type: "done", requestId: "r1", text: "", proposal: PROPOSAL });
+    expect(
+      toChatNotice({
+        type: "ceo.done",
+        requestId: "r1",
+        text: "  ",
+        truncated: false,
+        proposal: PROPOSAL,
+      }),
+    ).toMatchObject({ type: "done", text: "", proposal: PROPOSAL });
+  });
+
+  it("un ceo.done sans texte ni proposition, ou sans texte et à la proposition invalide, reste refusé", () => {
+    const done = { type: "ceo.done", requestId: "r1", truncated: false };
+    for (const bad of [
+      { ...done, text: "" },
+      { ...done, text: "", proposal: null },
+      { ...done, text: "", proposal: { ...PROPOSAL, agentId: "" } },
+    ]) {
+      expect(toChatNotice(bad)).toMatchObject({ type: "failed", reason: "execution_error" });
+    }
+  });
+
   it("un ceo.done au texte vide, trop long ou à la proposition invalide est refusé comme un échec lisible", () => {
     const done = { type: "ceo.done", requestId: "r1", text: "ok", truncated: false };
     for (const bad of [
-      { ...done, text: "   " },
       { ...done, text: 12 },
       { ...done, text: "x".repeat(MAX_CEO_REPLY_LENGTH + 1) },
       { ...done, truncated: "oui" },

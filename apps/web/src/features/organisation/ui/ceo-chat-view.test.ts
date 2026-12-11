@@ -6,6 +6,7 @@ import type { ProposalDecision } from "../domain/task-proposal";
 import {
   GROUP_GAP_MS,
   availabilityBanner,
+  bubbleText,
   composerView,
   exchangeView,
   formatMessageTime,
@@ -437,5 +438,14 @@ describe("proposalCorrections : « Modifier » avant de créer", () => {
       ok: false,
       errors: { agentId: "Choisissez un agent de l'équipe." },
     });
+  });
+});
+
+describe("bubbleText : la réponse du CEO réduite à sa carte n'a pas de bulle vide", () => {
+  it("rend le texte du message, ou null quand il est vide (carte seule)", () => {
+    expect(bubbleText(conversationMessageFixture({ author: "ceo", content: "Bonjour" }))).toBe(
+      "Bonjour",
+    );
+    expect(bubbleText(conversationMessageFixture({ author: "ceo", content: "" }))).toBeNull();
   });
 });

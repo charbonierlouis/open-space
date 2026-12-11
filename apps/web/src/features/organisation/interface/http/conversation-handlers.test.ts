@@ -130,6 +130,31 @@ describe("POST /api/conversation/ceo-replies", () => {
     expect(w.uowFor().snapshot().tasks).toEqual([]);
   });
 
+  it("accepte une réponse sans texte quand elle porte une proposition ; sans proposition, 422", async () => {
+    const w = await world();
+    const sent = await send(w);
+    const conversationId = sent.conversation.id;
+    const alone = await handlers.recordCeoReply(
+      call("POST", "/api/conversation/ceo-replies", {
+        conversationId,
+        content: "",
+        proposal: PROPOSAL,
+      }),
+      w.deps,
+    );
+    expect(alone.status).toBe(201);
+    expect((await json(alone)).message).toMatchObject({
+      author: "ceo",
+      content: "",
+      proposal: { decision: { status: "pending" } },
+    });
+    const empty = await handlers.recordCeoReply(
+      call("POST", "/api/conversation/ceo-replies", { conversationId, content: "" }),
+      w.deps,
+    );
+    expect(empty.status).toBe(422);
+  });
+
   it("refuse un agent hors du bureau proposé (422), un agent inconnu (422), une conversation inconnue (404)", async () => {
     const w = await world();
     const sent = await send(w);

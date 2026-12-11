@@ -99,6 +99,18 @@ describe("appendMessage", () => {
     });
   });
 
+  it("la réponse du CEO peut n'être qu'une proposition (texte vide) ; sans proposition, elle reste refusée", () => {
+    const { message } = appended(fresh(), { author: "ceo", content: "  ", proposal });
+    expect(message).toMatchObject({ content: "", proposal: { decision: { status: "pending" } } });
+    expect(append(fresh(), { author: "ceo", content: "" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "content" },
+    });
+    expect(append(fresh(), { author: "user", content: "", proposal })).toMatchObject({
+      ok: false,
+    });
+  });
+
   it("refuse d'écrire dans une conversation terminée", () => {
     const ended = endConversation(fresh(), 300);
     expect(append(ended, { author: "user", content: "Allô ?" })).toMatchObject({
