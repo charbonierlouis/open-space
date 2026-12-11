@@ -375,11 +375,17 @@ function parseList<T>(
   return { ok: true, value: items };
 }
 
+/** Plus grande valeur d'une `Date` en millisecondes. */
+const MAX_DATE_MS = 8.64e15;
+
 /** Contexte de l'entreprise : formes, bornes, unicité des identifiants, équipe ↔ bureaux. */
 function parseChatContext(value: unknown): Parsed<CeoChatContext> {
   if (!isRecord(value)) return bad("contexte invalide");
   const { now, timeZone, tasksTruncated, routinesTruncated } = value;
-  if (typeof now !== "number" || !Number.isFinite(now)) return bad("heure du contexte invalide");
+  // Plage d'une `Date` : au-delà, `toISOString()` lèverait plus loin.
+  if (typeof now !== "number" || !Number.isFinite(now) || now < 0 || now > MAX_DATE_MS) {
+    return bad("heure du contexte invalide");
+  }
   if (typeof timeZone !== "string" || !CEO_CHAT_TIME_ZONE_PATTERN.test(timeZone)) {
     return bad("fuseau horaire invalide");
   }

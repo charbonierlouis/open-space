@@ -83,7 +83,7 @@ export class ChatWithCeo {
       return;
     }
     if (chats.length >= MAX_CEO_CHATS_PER_BRIDGE) {
-      this.fail(emit, requestId, "ceo_busy", "le CEO discute déjà avec trop d'onglets");
+      this.fail(emit, requestId, "ceo_busy", "le CEO est occupé, réessayez dans un instant");
       return;
     }
     let resolveConcluded: () => void = () => undefined;
@@ -197,7 +197,7 @@ export class ChatWithCeo {
       );
       return;
     }
-    this.conclude(chat, this.done(chat, false, outcome.usage), false);
+    this.conclude(chat, this.done(chat, outcome.truncated === true, outcome.usage), false);
   }
 
   private onError(chat: Chat, error: unknown): void {

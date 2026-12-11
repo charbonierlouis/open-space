@@ -4,6 +4,8 @@ import type { CeoChatRequest } from "../../domain/ceo/chat/ceo-chat-request";
 /** Fin normale d'une session : la consommation, si le SDK l'a fournie. */
 export interface CeoChatOutcome {
   usage?: TaskUsage;
+  /** La session a atteint son nombre de tours maximum : le texte déjà produit est rendu coupé. */
+  truncated?: boolean;
 }
 
 /** Réponse du cas d'usage à `propose_task` : acceptée, ou refusée au modèle avec une raison. */

@@ -22,8 +22,8 @@ export const CEO_CHAT_ALLOWED_TOOLS: readonly string[] = CEO_CHAT_TOOL_NAMES.map
   (name) => `mcp__${CEO_CHAT_SERVER_NAME}__${name}`,
 );
 
-/** Tours maximum d'une réponse : appels d'outils de lecture, puis la réponse. */
-const CEO_CHAT_MAX_TURNS = 8;
+/** Tours maximum d'une réponse : lectures, proposition refusée puis corrigée, puis la réponse. */
+const CEO_CHAT_MAX_TURNS = 12;
 
 /**
  * Prompt système du CEO : son rôle, ses outils et la règle des données. Le message de l'utilisateur,

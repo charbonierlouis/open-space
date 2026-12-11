@@ -124,6 +124,11 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
         newTurn = true;
         streamed = false;
       } else if (message.type === "result") {
+        if (message.subtype === "error_max_turns" && emitted) {
+          // Trop de tours : le texte déjà relayé est rendu tel quel, coupé.
+          const usage = usageOf(message);
+          return { truncated: true, ...(usage ? { usage } : {}) };
+        }
         if (message.subtype !== "success" || message.is_error) {
           throw new Error(`la session du CEO a échoué (${message.subtype})`);
         }
