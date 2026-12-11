@@ -77,3 +77,133 @@ export const MAX_CEO_REFORMULATED_PROMPT_LENGTH = 8_000;
 
 /** Délai maximal (ms) d'une décision ; au-delà, le bridge arrête la session (`timeout`). */
 export const CEO_DECISION_TIMEOUT_MS = 120_000;
+
+/*
+ * Discussion avec le CEO (#126, protocole v17) : le navigateur envoie un message (`ceo.message`)
+ * avec tout le contexte, le bridge (sans état) répond au fil de l'eau et peut proposer une tâche.
+ * Langage ubiquitaire et bornes que le domaine web (`Conversation`, `Message`, `TaskProposal`) et
+ * le bridge appliquent à l'identique (voir docs/architecture.md, « Discussion avec le CEO (#126) »).
+ */
+
+/** Auteur d'un message de la discussion : l'utilisateur ou le CEO (jamais le « système »). */
+export type CeoChatAuthor = "user" | "ceo";
+
+/** Liste exhaustive des auteurs, vérifiée à la compilation. */
+const CEO_CHAT_AUTHOR_RECORD: Record<CeoChatAuthor, true> = { user: true, ceo: true };
+export const CEO_CHAT_AUTHORS = Object.keys(CEO_CHAT_AUTHOR_RECORD) as readonly CeoChatAuthor[];
+
+/**
+ * Proposition de tâche du CEO (objet-valeur), rendue par l'outil interne `propose_task` et affichée
+ * en carte « Tâche proposée ». Le bridge ne crée rien : seul le serveur crée la tâche, après un clic
+ * de l'utilisateur, par le cas d'usage existant.
+ *  - `title` : 1 à `MAX_CEO_PROPOSAL_TITLE_LENGTH` caractères après rognage ;
+ *  - `description` : facultative (absente si vide), au plus `MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH` ;
+ *  - `agentId` : agent de l'équipe transmise (`ceo.message.context.team`), jamais le CEO ;
+ *  - `officeId` : bureau de cet agent (`CeoTeamMember.officeId`), présent dans `context.offices` ;
+ *  - `reason` : raison du choix, 1 à `MAX_CEO_REASON_LENGTH` caractères.
+ * Tous les textes viennent du modèle : non fiables, neutralisés par le bridge, revalidés par le
+ * navigateur et le serveur, affichés en texte brut.
+ */
+export interface CeoTaskProposal {
+  title: string;
+  description?: string;
+  officeId: Id;
+  agentId: Id;
+  reason: string;
+}
+
+/**
+ * Suite donnée par l'utilisateur à une proposition, rappelée au CEO dans l'historique
+ * (`CeoChatTurn.proposal`) pour qu'il ne repropose pas une tâche déjà créée ou refusée.
+ */
+export type CeoProposalOutcome = "pending" | "accepted" | "declined";
+
+/** Liste exhaustive des suites d'une proposition, vérifiée à la compilation. */
+const CEO_PROPOSAL_OUTCOME_RECORD: Record<CeoProposalOutcome, true> = {
+  pending: true,
+  accepted: true,
+  declined: true,
+};
+export const CEO_PROPOSAL_OUTCOMES = Object.keys(
+  CEO_PROPOSAL_OUTCOME_RECORD,
+) as readonly CeoProposalOutcome[];
+
+/**
+ * Raison d'un échec de réponse du CEO (`ceo.chat_failed`). Le message de l'utilisateur reste
+ * enregistré ; l'app propose de renvoyer. Une proposition invalide n'est PAS un échec : le bridge
+ * la refuse au modèle (résultat d'outil en erreur), qui peut corriger ou s'en passer.
+ */
+export type CeoChatFailureReason =
+  /** Commande `ceo.message` mal formée ou hors bornes (aucune session démarrée). */
+  | "invalid_request"
+  /** Une réponse est déjà en cours pour cette connexion, ou trop de discussions sur ce bridge. */
+  | "ceo_busy"
+  /** Pas de fin de réponse dans les `CEO_CHAT_TIMEOUT_MS` (la session est arrêtée). */
+  | "timeout"
+  /** Limite d'utilisation de Claude atteinte pendant la réponse (#15). */
+  | "usage_limit"
+  /** Toute autre erreur (SDK, réseau, authentification Claude…). */
+  | "execution_error"
+  /** Réponse arrêtée par l'utilisateur (`ceo.chat_cancel`). */
+  | "cancelled";
+
+/** Liste exhaustive des raisons d'échec de la discussion, vérifiée à la compilation. */
+const CEO_CHAT_FAILURE_REASON_RECORD: Record<CeoChatFailureReason, true> = {
+  invalid_request: true,
+  ceo_busy: true,
+  timeout: true,
+  usage_limit: true,
+  execution_error: true,
+  cancelled: true,
+};
+export const CEO_CHAT_FAILURE_REASONS = Object.keys(
+  CEO_CHAT_FAILURE_REASON_RECORD,
+) as readonly CeoChatFailureReason[];
+
+/** Longueur maximale (`String.length`) du message de l'utilisateur (`ceo.message.message`). */
+export const MAX_CEO_CHAT_MESSAGE_LENGTH = 2_000;
+
+/**
+ * Longueur maximale de la réponse complète du CEO (`ceo.done.text`, texte neutralisé). Au-delà, le
+ * bridge arrête la session et rend le début avec `truncated: true`. Réponses courtes par consigne.
+ */
+export const MAX_CEO_REPLY_LENGTH = 3_000;
+
+/** Longueur maximale du texte d'un message de l'historique (`CeoChatTurn.text`, tout auteur). */
+export const MAX_CEO_CHAT_TURN_LENGTH = 3_000;
+
+/**
+ * Nombre maximal de messages de l'historique transmis (`ceo.message.history`, les plus récents) :
+ * borne de la fenêtre de contexte du domaine web, qui peut en envoyer moins.
+ */
+export const MAX_CEO_CHAT_HISTORY_MESSAGES = 12;
+
+/** Longueur maximale du résumé des messages plus anciens (`ceo.message.summary`). */
+export const MAX_CEO_CHAT_SUMMARY_LENGTH = 2_000;
+
+/** Nombre maximal de bureaux dans `ceo.message.context.offices`. */
+export const MAX_CEO_CHAT_OFFICES = 100;
+
+/** Nombre maximal de tâches dans `ceo.message.context.tasks` (au-delà : `tasksTruncated`). */
+export const MAX_CEO_CHAT_TASKS = 200;
+
+/** Nombre maximal de routines dans `ceo.message.context.routines` (au-delà : `routinesTruncated`). */
+export const MAX_CEO_CHAT_ROUTINES = 50;
+
+/** Longueur maximale de `CeoTaskProposal.title` (borne du titre d'une tâche côté web). */
+export const MAX_CEO_PROPOSAL_TITLE_LENGTH = 200;
+
+/** Longueur maximale de `CeoTaskProposal.description`. */
+export const MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH = 4_000;
+
+/** Nombre maximal de propositions par réponse : un message porte au plus une proposition. */
+export const MAX_CEO_PROPOSALS_PER_REPLY = 1;
+
+/** Délai maximal (ms) d'une réponse ; au-delà, le bridge arrête la session (`timeout`). */
+export const CEO_CHAT_TIMEOUT_MS = 120_000;
+
+/**
+ * Forme du fuseau horaire de l'utilisateur (`ceo.message.context.timeZone`, nom IANA tel que
+ * `Europe/Paris`) : lettres, chiffres, `_`, `+`, `-` et `/`, 64 au plus. Sans drapeau `g` / `y`.
+ */
+export const CEO_CHAT_TIME_ZONE_PATTERN = /^[A-Za-z0-9_+\-/]{1,64}$/;

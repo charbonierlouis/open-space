@@ -89,8 +89,15 @@
  *    deux à l'émetteur seul, jamais relayées. Ajout pur, négocié (`TOOL_DISCOVERY_PROTOCOL_VERSION`) :
  *    un site v16 n'envoie ces commandes qu'à un bridge v16 (sinon pas de bouton d'import) ; un bridge
  *    v16 les refuse (`error`) d'une connexion négociée plus bas.
+ *  - v17 (#126) : discussion avec le CEO. Commande `ceo.message` (message, historique borné, résumé,
+ *    contexte de l'entreprise, modèle) → `ceo.delta` (texte au fil de l'eau), `ceo.proposal`
+ *    (proposition de tâche, au plus une), puis `ceo.done` (réponse complète, `usage`) ou
+ *    `ceo.chat_failed` ; commande `ceo.chat_cancel`. Tout à l'émetteur seul, jamais relayé. Ajout
+ *    pur, négocié (`CEO_CHAT_PROTOCOL_VERSION`) : un site v17 ne propose « Messages » qu'à un bridge
+ *    v17 (sinon CEO indisponible) ; un bridge v17 refuse ces commandes (`error`) d'une connexion
+ *    négociée plus bas.
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -158,6 +165,13 @@ export const REACT_COMPONENT_PROTOCOL_VERSION = 15;
  * négociée l'atteint ; en dessous, le site n'affiche pas « Importer depuis mon Claude ».
  */
 export const TOOL_DISCOVERY_PROTOCOL_VERSION = 16;
+
+/**
+ * Version du protocole qui introduit la discussion avec le CEO (#126) : `ceo.message` et
+ * `ceo.chat_cancel` ne sont envoyées, et acceptées, que si la version négociée l'atteint ; en
+ * dessous, le site affiche le CEO indisponible (« mettez à jour l'assistant »).
+ */
+export const CEO_CHAT_PROTOCOL_VERSION = 17;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

@@ -355,6 +355,11 @@ export function parseAppCommand(raw: string): ParseResult {
       return { ok: true, command: { kind: "checkClaudeSignIn" } };
     case "ceo.decide":
       return parseCeoDecide(data);
+    case "ceo.message":
+    case "ceo.chat_cancel":
+      // TODO(#126) : discussion avec le CEO (protocole v17) pas encore servie par le bridge ; refus
+      // explicite, aucune session, jusqu'à la validation du contrat et au cas d'usage.
+      return { ok: false, error: `${data.type} : discussion avec le CEO non prise en charge` };
     case "task.assign": {
       // Validation de forme uniquement : le confinement de workingDirectory à la racine
       // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).

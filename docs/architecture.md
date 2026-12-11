@@ -295,7 +295,10 @@ packages/shared/src/
                      MAX_TOOL_LINK_MESSAGE_LENGTH (#117)
     ceo.ts           CeoDecision, CeoDecisionKind, CeoFailureReason, CEO_DECISION_KINDS,
                      CEO_FAILURE_REASONS, CEO_REQUEST_ID_PATTERN, MAX_CEO_*_LENGTH,
-                     CEO_DECISION_TIMEOUT_MS (#88)
+                     CEO_DECISION_TIMEOUT_MS (#88) ; CeoTaskProposal, CeoChatAuthor,
+                     CeoProposalOutcome, CeoChatFailureReason, MAX_CEO_CHAT_*,
+                     MAX_CEO_REPLY_LENGTH, MAX_CEO_PROPOSAL_*, CEO_CHAT_TIMEOUT_MS,
+                     CEO_CHAT_TIME_ZONE_PATTERN (#126)
     usage.ts         ClaudeUsage, UsageWindow, UsageWindowKind, UsageLevel, USAGE_WINDOW_KINDS,
                      USAGE_LEVELS, USAGE_WARNING_PERCENT, USAGE_LIMIT_PERCENT,
                      MAX_USAGE_RESET_HORIZON_MS (#15)
@@ -303,7 +306,8 @@ packages/shared/src/
                      HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS, MIN_PROTOCOL_VERSION,
                      LaunchMode, OutdatedSide, BridgeUpdateState,
                      MAINTENANCE_SESSION_TIMEOUT_MS, BRIDGE_UPDATE_PROTOCOL_VERSION (#155),
-                     CLAUDE_USAGE_PROTOCOL_VERSION (#15), REACT_COMPONENT_PROTOCOL_VERSION (#153)
+                     CLAUDE_USAGE_PROTOCOL_VERSION (#15), REACT_COMPONENT_PROTOCOL_VERSION (#153),
+                     TOOL_DISCOVERY_PROTOCOL_VERSION (#148), CEO_CHAT_PROTOCOL_VERSION (#126)
     deliverables.ts  DeliverableKind, DELIVERABLE_TYPES_BY_EXTENSION, chemins sensibles, bornes (#124),
                      DeliverableReadMode, REACT_COMPONENT_EXTENSIONS, REACT_COMPONENT_MODULES,
                      MAX_REACT_COMPONENT_SOURCE_BYTES, MAX_COMPILED_COMPONENT_BYTES,
@@ -312,6 +316,8 @@ packages/shared/src/
   contracts/       → @open-space/shared/contracts  (DTO du protocole WebSocket)
     protocol.ts      BridgeEvent, AppCommand, BridgeEventType, AppCommandType, AgentSessionConfig,
                      SessionToolRef, ToolLinkReport (#117), ModelAvailability (#125),
+                     CeoChatTurn, CeoChatContext, CeoChatOffice, CeoChatTask, CeoChatRoutine,
+                     MAX_CEO_DELTA_LENGTH, MAX_CEO_CHAT_COMMAND_BYTES (#126),
                      BRIDGE_CLOSE_CODES, APP_COMMAND_TYPES, BRIDGE_EVENT_TYPES,
                      DEFAULT_BRIDGE_PORT, DEFAULT_ALLOWED_ORIGINS, MAX_EVENT_TEXT_LENGTH,
                      MAX_PERMISSION_*_LENGTH ; réexporte PROTOCOL_VERSION, HANDSHAKE_TIMEOUT_MS,
@@ -393,8 +399,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   aucune donnée de session ni version du bridge divulguée).
 - **Version d'introduction** : une fonction ajoutée en N a sa constante `…_PROTOCOL_VERSION = N`
   (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
-  `REACT_COMPONENT_PROTOCOL_VERSION` 15), comparée à la version négociée des deux côtés. Protocole
-  actuel : v15, `MIN_PROTOCOL_VERSION = 12` (#153).
+  `REACT_COMPONENT_PROTOCOL_VERSION` 15, `TOOL_DISCOVERY_PROTOCOL_VERSION` 16,
+  `CEO_CHAT_PROTOCOL_VERSION` 17), comparée à la version négociée des deux côtés. Protocole actuel :
+  v17, `MIN_PROTOCOL_VERSION = 12` (#126).
 - **Noyau de maintenance figé** : `app.hello`, `app.pair`, `bridge.hello`, `bridge.rejected`,
   `bridge.heartbeat`, `bridge.update`, `bridge.update_status` ne perdent jamais un champ ni ne
   changent de sens ; seulement des ajouts facultatifs.
@@ -2799,6 +2806,65 @@ consigne?)` (« Modifier » : consigne éditée, vide = sans reformulation) → 
 - **Tests du shared kernel** : `pnpm --filter @open-space/shared test` lance `tsc --noEmit` sur les
   tests de types (`*.typetest.ts`, `Expect<Equal<…>>` et `@ts-expect-error`) : `shared` n'a ni
   fonction ni dépendance de test.
+
+### Discussion avec le CEO (#126)
+
+Bouton « Messages » de la barre : on discute avec le CEO, qui répond sur l'état réel de
+l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
+
+```
+ navigateur                                         bridge (127.0.0.1), sans état
+ ── ceo.message { requestId, message, history, summary, context, model } ──►
+                                                    session Claude du CEO : aucun outil du SDK,
+                                                    outils internes list_team, list_tasks,
+                                                    list_routines (lecture de context), propose_task
+ ◄── ceo.delta { requestId, seq, text }*            (à l'émetteur seul)
+ ◄── ceo.proposal { requestId, proposal }?          (validée : agent et bureau de context)
+ ◄── ceo.done { requestId, text, truncated, proposal?, usage? } | ceo.chat_failed { requestId, reason, message }
+ ── ceo.chat_cancel { requestId } ──►               (→ ceo.chat_failed cancelled)
+ puis, sur clic « Créer la tâche » : API serveur, qui revalide et crée la tâche
+```
+
+- **Où** : la session tourne sur le bridge (seul à exécuter Claude). Le bridge n'a pas accès au
+  serveur et ne garde rien : le **navigateur** envoie à chaque message l'historique récent (au plus
+  `MAX_CEO_CHAT_HISTORY_MESSAGES`, la fenêtre du domaine web peut être plus courte), le résumé des
+  plus anciens et le contexte de l'entreprise (`CeoChatContext` : bureaux, équipe `CeoTeamMember`
+  comme #88, tâches, routines, heure et fuseau), lus par l'API du serveur limitée à l'entreprise
+  (#123). L'historique vit sur le serveur, par entreprise (contexte Organisation, domaine web :
+  `Conversation`, `Message`, `TaskProposal`).
+- **Langage ubiquitaire** (shared kernel `domain/ceo.ts`) : _proposition de tâche_
+  (`CeoTaskProposal`, objet-valeur : titre, description facultative, bureau, agent, raison) ;
+  _auteur_ (`CeoChatAuthor` : `user` | `ceo`) ; _suite d'une proposition_ (`CeoProposalOutcome` :
+  `pending` | `accepted` | `declined`, rappelée au CEO dans l'historique) ; _échec de réponse_
+  (`CeoChatFailureReason`). **Contrats** : `CeoChatTurn`, `CeoChatProposalTrace`, `CeoChatContext`
+  et ses éléments, `MAX_CEO_DELTA_LENGTH`, `MAX_CEO_CHAT_COMMAND_BYTES`.
+- **Diffusion** : tout à l'**émetteur seul**, jamais relayé (contrairement à `ceo.decide`) : les
+  morceaux sont nombreux, le texte contient des données de l'entreprise, et les autres onglets
+  relisent l'historique sur le serveur. La fermeture de la connexion arrête la session sans rien
+  émettre (aucun coût pour une réponse que personne ne recevra). `ceo.done` fait foi : l'onglet
+  émetteur l'enregistre tel quel (enregistrement idempotent par `requestId` recommandé côté serveur).
+- **Règles** : une réponse à la fois par connexion et quelques discussions au plus par bridge
+  (`ceo_busy`), indépendamment de la décision #88, hors capacité et hors snapshot ; délai
+  `CEO_CHAT_TIMEOUT_MS` ; réponse bornée (`MAX_CEO_REPLY_LENGTH`, au-delà coupée, `truncated`,
+  session arrêtée) ; au plus `MAX_CEO_PROPOSALS_PER_REPLY` (1) proposition par réponse ; une
+  proposition invalide n'est pas un échec : elle est refusée au modèle (résultat d'outil en erreur).
+  Annulation : `ceo.chat_cancel` (bouton « Arrêter »), demande inconnue ou terminée ignorée.
+- **Modèle et coût** : `model` = modèle choisi pour le CEO (#125), vide = modèle par défaut du
+  compte ; `ceo.done.usage` (`TaskUsage`) comme `ceo.decided`. Réponses courtes par consigne.
+- **Sécurité** : session sans aucun outil du SDK (`tools` vide, `settingSources` vide, aucun dossier
+  de projet, tours bornés), seuls les quatre outils internes en processus, tout autre appel refusé
+  (vérifié par un test sur la configuration de session) ; commande validée (forme, bornes, unicité
+  des identifiants, `officeId` de chaque membre présent dans `offices`, taille totale) ; message,
+  historique, résumé et contexte, y compris les anciennes réponses du CEO, passés au modèle comme
+  **données**, jamais comme instructions (socle de #92) ; textes du modèle neutralisés
+  (`[U+XXXX]`, sauf `\n`) et bornés par le bridge, revalidés par le navigateur, affichés en texte
+  brut. Une injection ne peut au pire que fausser le texte ou la proposition, bornée à un agent et un
+  bureau du contexte ; la tâche n'est créée que par le serveur, après un clic, qui revalide que
+  l'agent appartient à l'entreprise et au bureau.
+- **Version** : v17, `CEO_CHAT_PROTOCOL_VERSION = 17`, `MIN_PROTOCOL_VERSION` inchangé (12). Le site
+  n'envoie `ceo.message` / `ceo.chat_cancel` qu'à une version négociée ≥ 17 (en dessous : CEO
+  indisponible, « mettez à jour l'assistant ») ; le bridge les refuse (`error`) en dessous. Le
+  bridge n'émet ces événements qu'en réponse : rien à adapter pour les connexions plus anciennes.
 
 ### Bureau du CEO dans la scène (#89)
 
