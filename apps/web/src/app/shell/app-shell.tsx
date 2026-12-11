@@ -60,11 +60,17 @@ import { ModalWindow } from "@/shared/ui/modal-window";
 import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
 import { SideDrawer } from "@/shared/ui/side-drawer";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
+import { useCeoChat } from "../ceo-chat-provider";
 import { useLiveWork } from "../live-work-provider";
 import { OfficeFloor } from "../office-floor";
 import { PermissionsLayer } from "../permissions/permissions-layer";
+import {
+  focusRequest as newFocusRequest,
+  type FocusRequest,
+} from "@/features/organisation/ui/task-board-focus";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
+import { CeoChatHost } from "./ceo-chat-host";
 import { shouldPromptConnection } from "./first-launch";
 import {
   acceptsBuiltRoom,
@@ -118,6 +124,7 @@ function PanelContent({
   onOpenTasks,
   routineId,
   onOpenRoutines,
+  focusRequest,
   start,
   onStart,
 }: {
@@ -138,6 +145,8 @@ function PanelContent({
   /** Routine à ouvrir d'emblée dans la fenêtre « Routines » (lien depuis la carte d'une tâche). */
   routineId: string | null;
   onOpenRoutines: (routineId: string | null) => void;
+  /** Demande « Voir la tâche » : la carte visée de « Tâches » reçoit le focus (à chaque clic). */
+  focusRequest: FocusRequest | null;
   start: StartAction;
   onStart: () => void;
 }) {
@@ -174,7 +183,13 @@ function PanelContent({
         />
       );
     case "tasks":
-      return <TasksWindow onOpenShop={onOpenShop} onOpenRoutines={onOpenRoutines} />;
+      return (
+        <TasksWindow
+          onOpenShop={onOpenShop}
+          onOpenRoutines={onOpenRoutines}
+          focusRequest={focusRequest}
+        />
+      );
     case "workflows":
       return <WorkflowsWindow />;
     case "routines":
@@ -213,6 +228,9 @@ export function AppShell() {
   const [createAt, setCreateAt] = useState<FloorSlot | null>(null);
   // Routine à ouvrir d'emblée dans « Routines » : le lien de la carte d'une tâche (#122).
   const [routineId, setRoutineId] = useState<string | null>(null);
+  // Tâche visée par « Voir la tâche » (discussion avec le CEO) : sa carte reçoit le focus dans « Tâches ».
+  const [chatFocus, setChatFocus] = useState<FocusRequest | null>(null);
+  if (openPanel !== "tasks" && chatFocus !== null) setChatFocus(null);
   // Une pièce se construit : la fenêtre « Construire une pièce » ne se ferme pas avant le résultat.
   const [building, setBuilding] = useState(false);
   // Une carte de « Mes bureaux » enregistre une action : la fenêtre ne se ferme pas avant le résultat.
@@ -232,6 +250,28 @@ export function AppShell() {
   const accountRef = useRef<HTMLButtonElement>(null);
   const officesRef = useRef<HTMLButtonElement>(null);
   const tasksRef = useRef<HTMLButtonElement>(null);
+  const messagesRef = useRef<HTMLButtonElement>(null);
+
+  // Discussion avec le CEO (#126) : fenêtre non modale, ancrée près de la barre ; elle ne compte pas parmi
+  // les fenêtres (`openPanel`) : la scène et la barre restent utilisables, et le focus lui est rendu
+  // à sa fermeture sur le bouton « Messages ».
+  const ceoChat = useCeoChat();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMinimized, setChatMinimized] = useState(false);
+  const toggleChat = () => {
+    if (chatOpen) {
+      setChatOpen(false);
+      ceoChat.close();
+      return;
+    }
+    setChatMinimized(false);
+    setChatOpen(true);
+    ceoChat.open();
+  };
+  const closeChat = () => {
+    setChatOpen(false);
+    ceoChat.close();
+  };
 
   // Modifications non enregistrées de la fiche ouverte dans le tiroir, et tentatives de fermeture retenues.
   const [teamPending, setTeamPending] = useState(false);
@@ -345,6 +385,15 @@ export function AppShell() {
   const openTasksFromTeam = () => {
     if (!request({ type: "open", panel: "tasks" })) return;
     setCreateAt(null);
+  };
+
+  // « Voir la tâche » (carte acceptée de la discussion) : la fenêtre Tâches s'ouvre ; à sa fermeture le
+  // focus revient au bouton « Tâches ».
+  const openTasksFromChat = (taskId: string) => {
+    if (!request({ type: "open", panel: "tasks" })) return;
+    setTrigger(tasksRef.current);
+    setCreateAt(null);
+    setChatFocus(newFocusRequest(taskId));
   };
 
   // Menu du compte : « Ordinateur relié sur cet appareil : réglages » ; le focus revient au bouton du compte.
@@ -494,6 +543,10 @@ export function AppShell() {
       <ActionBar
         officesRef={officesRef}
         tasksRef={tasksRef}
+        messagesRef={messagesRef}
+        onOpenMessages={toggleChat}
+        messagesOpen={chatOpen}
+        unreadCount={ceoChat.state.unreadCount}
         onOpenShop={open("shop")}
         onOpenOffices={open("offices")}
         onOpenTasks={open("tasks")}
@@ -514,6 +567,19 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
+      {chatOpen && (
+        <CeoChatHost
+          minimized={chatMinimized}
+          onToggleMinimized={() => {
+            setChatMinimized(!chatMinimized);
+            ceoChat.setMinimized(!chatMinimized);
+          }}
+          onClose={closeChat}
+          onOpenTask={openTasksFromChat}
+          returnFocus={() => messagesRef.current}
+          {...(layout && { rightOffset: layout.cameraRight })}
+        />
+      )}
       <WelcomeDialog />
       <CompanyTemplateDialog
         catalogue={projectCatalogue}
@@ -587,6 +653,7 @@ export function AppShell() {
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
             onOpenTasks={() => dispatch({ type: "open", panel: "tasks" })}
             routineId={routineId}
+            focusRequest={chatFocus}
             onOpenRoutines={(id) => {
               setRoutineId(id);
               dispatch({ type: "open", panel: "routines" });

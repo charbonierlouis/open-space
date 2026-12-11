@@ -57,10 +57,14 @@ import type {
   BrowserActionOutcome,
   BrowserSensitiveReason,
   BrowserSessionState,
+  CeoChatAuthor,
+  CeoChatFailureReason,
   CeoDecision,
   BridgeUpdateState,
   ClaudeUsage,
   CeoFailureReason,
+  CeoProposalOutcome,
+  CeoTaskProposal,
   DeliverableOrigin,
   DeliverableReadMode,
   DiscoveryRefusal,
@@ -76,6 +80,7 @@ import type {
   Task,
   TaskFailureReason,
   TaskRejectionReason,
+  TaskStatus,
   TaskUsage,
   ToolDiscoverySource,
   ToolLinkStatus,
@@ -98,6 +103,7 @@ export {
   CLAUDE_USAGE_PROTOCOL_VERSION,
   REACT_COMPONENT_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
+  CEO_CHAT_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -642,6 +648,103 @@ export const MAX_CEO_BRIEF_DESCRIPTION_LENGTH = 20_000;
 /** Longueur maximale de chaque texte d'un `CeoTeamMember`. */
 export const MAX_CEO_BRIEF_FIELD_LENGTH = 255;
 
+/**
+ * Message de l'historique de la discussion avec le CEO (#126), dans `ceo.message.history` (du plus
+ * ancien au plus récent ; le nouveau message de l'utilisateur n'y figure pas).
+ *  - `text` : au plus `MAX_CEO_CHAT_TURN_LENGTH` caractères ; vide permis seulement si `proposal`
+ *    est présente (message du CEO réduit à une proposition) ;
+ *  - `proposal` : rappel d'une proposition du CEO et de sa suite, seulement si `author` est `ceo`.
+ */
+export interface CeoChatTurn {
+  author: CeoChatAuthor;
+  text: string;
+  proposal?: CeoChatProposalTrace;
+}
+
+/**
+ * Rappel d'une proposition passée (`CeoChatTurn.proposal`) : titre (au plus
+ * `MAX_CEO_PROPOSAL_TITLE_LENGTH`), agent proposé et suite donnée. Rien n'est revalidé contre
+ * l'équipe : c'est de l'histoire, pas une demande.
+ */
+export interface CeoChatProposalTrace {
+  title: string;
+  agentId: Id;
+  outcome: CeoProposalOutcome;
+}
+
+/**
+ * Bureau de l'entreprise (`ceo.message.context.offices`). `name` et `project` : au plus
+ * `MAX_CEO_BRIEF_FIELD_LENGTH` ; `name` non vide ; `project` vide : aucun projet.
+ */
+export interface CeoChatOffice {
+  officeId: Id;
+  name: string;
+  project: string;
+}
+
+/**
+ * Tâche de l'entreprise (`ceo.message.context.tasks`), lue par l'outil interne `list_tasks`.
+ * `title` : 1 à `MAX_CEO_BRIEF_TITLE_LENGTH` ; `agentId` nul : tâche non confiée (`backlog`) ;
+ * `failed` : la dernière tentative a échoué. Jamais la description ni le résultat (taille, et
+ * contenu produit par des agents).
+ */
+export interface CeoChatTask {
+  taskId: Id;
+  title: string;
+  status: TaskStatus;
+  officeId: Id;
+  agentId: Id | null;
+  failed: boolean;
+}
+
+/**
+ * Routine de l'entreprise (`ceo.message.context.routines`), lue par l'outil interne
+ * `list_routines`. `title` : 1 à `MAX_CEO_BRIEF_TITLE_LENGTH` ; `assigneeName` (agent, « CEO » ou
+ * workflow) et `scheduleLabel` (planning lisible, composé par le navigateur) : au plus
+ * `MAX_CEO_BRIEF_FIELD_LENGTH` ; `nextRunAt` : prochaine exécution (ms depuis l'epoch), nul si
+ * aucune (en pause, terminée). Jamais la consigne de la routine.
+ */
+export interface CeoChatRoutine {
+  routineId: Id;
+  title: string;
+  active: boolean;
+  officeId: Id;
+  assigneeName: string;
+  scheduleLabel: string;
+  nextRunAt: number | null;
+}
+
+/**
+ * Données de l'entreprise transmises au CEO (`ceo.message.context`) : le bridge est sans état et n'a
+ * pas accès au serveur. Le navigateur les compose à partir de l'API du serveur, limitée à
+ * l'entreprise de l'utilisateur (#123) ; les outils internes du CEO (`list_team`, `list_tasks`,
+ * `list_routines`) ne lisent QUE ces données.
+ *  - `now` : horloge du navigateur (ms depuis l'epoch) ; `timeZone` : `CEO_CHAT_TIME_ZONE_PATTERN` ;
+ *  - `offices` : au plus `MAX_CEO_CHAT_OFFICES`, `officeId` uniques ;
+ *  - `team` : agents qui peuvent recevoir une tâche (comme `ceo.decide.team` : ni le CEO, ni un agent
+ *    sans bureau), au plus `MAX_CEO_TEAM_SIZE`, `agentId` uniques, chaque `officeId` présent dans
+ *    `offices` ;
+ *  - `tasks` : au plus `MAX_CEO_CHAT_TASKS`, `taskId` uniques, les tâches non terminées d'abord puis
+ *    les plus récemment modifiées ; `tasksTruncated` : des tâches ont été omises ;
+ *  - `routines` : au plus `MAX_CEO_CHAT_ROUTINES`, `routineId` uniques ; `routinesTruncated` idem.
+ */
+export interface CeoChatContext {
+  now: number;
+  timeZone: string;
+  offices: CeoChatOffice[];
+  team: CeoTeamMember[];
+  tasks: CeoChatTask[];
+  tasksTruncated: boolean;
+  routines: CeoChatRoutine[];
+  routinesTruncated: boolean;
+}
+
+/**
+ * Bornes de la discussion avec le CEO (shared kernel, `domain/ceo.ts`, décision 10 de #126),
+ * réexportées pour que le contrat se lise d'un bloc.
+ */
+export { MAX_CEO_CHAT_COMMAND_BYTES, MAX_CEO_DELTA_LENGTH } from "../domain/ceo";
+
 /** Messages envoyés par le bridge vers l'app. */
 export type BridgeEvent =
   /**
@@ -1001,6 +1104,51 @@ export type BridgeEvent =
       message: string;
     }
   /**
+   * Morceau de la réponse du CEO à un `ceo.message` (#126), à l'émetteur seul, jamais relayé au
+   * serveur. `seq` : 0, 1, 2… sans trou pour une demande (l'app ignore un `seq` déjà vu) ; `text` :
+   * 1 à `MAX_CEO_DELTA_LENGTH` caractères, déjà neutralisé (caractères de contrôle et de direction
+   * remplacés par `[U+XXXX]`, sauf `\n`). La concaténation des morceaux est un préfixe de
+   * `ceo.done.text`. Texte venant du modèle : affiché en texte brut, jamais interprété.
+   */
+  | { type: "ceo.delta"; requestId: Id; seq: number; text: string }
+  /**
+   * Proposition de tâche du CEO (#126), à l'émetteur seul, dès que l'outil interne `propose_task`
+   * l'a rendue et que le bridge l'a validée (bornes de `domain/ceo.ts`, `agentId` dans
+   * `context.team`, `officeId` égal au bureau de cet agent et présent dans `context.offices`, textes
+   * rognés et neutralisés). Au plus `MAX_CEO_PROPOSALS_PER_REPLY` par demande ; une proposition
+   * invalide ou en trop est refusée au modèle (résultat d'outil en erreur), jamais émise. Reprise
+   * dans `ceo.done.proposal`. Rien n'est créé : le serveur crée la tâche après un clic.
+   */
+  | { type: "ceo.proposal"; requestId: Id; proposal: CeoTaskProposal }
+  /**
+   * Fin de la réponse du CEO (#126), à l'émetteur seul : message complet et faisant foi (l'app
+   * l'enregistre tel quel, sans recoller les `ceo.delta`). `text` : au plus `MAX_CEO_REPLY_LENGTH`,
+   * neutralisé comme les morceaux ; vide seulement si `proposal` est présente ; `truncated` : la
+   * réponse a été coupée à la borne (session arrêtée). `proposal` : la proposition émise, s'il y en
+   * a eu une. `usage` : consommation de la session, absente si le SDK ne l'a pas fournie.
+   */
+  | {
+      type: "ceo.done";
+      requestId: Id;
+      text: string;
+      truncated: boolean;
+      proposal?: CeoTaskProposal;
+      usage?: TaskUsage;
+    }
+  /**
+   * Échec d'une réponse du CEO (#126), à l'émetteur seul : refus avant démarrage
+   * (`invalid_request`, `ceo_busy`) ou échec de la session (`timeout`, `usage_limit`,
+   * `execution_error`, `cancelled`). Termine la demande : plus aucun `ceo.delta` ni
+   * `ceo.proposal` ; l'app n'enregistre pas de réponse partielle comme message du CEO. `message` :
+   * texte du bridge, jamais la réponse brute du modèle, au plus `MAX_EVENT_TEXT_LENGTH`.
+   */
+  | {
+      type: "ceo.chat_failed";
+      requestId: Id;
+      reason: CeoChatFailureReason;
+      message: string;
+    }
+  /**
    * Image du navigateur d'un agent (#120), envoyée UNIQUEMENT aux connexions qui le regardent
    * (`browser.watch`), jamais diffusée ni relayée au serveur : les images ne quittent pas la
    * connexion locale. Émise seulement tant qu'au moins une connexion regarde (aucune capture
@@ -1199,6 +1347,51 @@ export type AppCommand =
       model: string;
     }
   /**
+   * Message de l'utilisateur au CEO (#126), version négociée ≥ `CEO_CHAT_PROTOCOL_VERSION` (sinon
+   * `error` avec `requestId`). Réponses à l'émetteur seul : `ceo.delta`*, `ceo.proposal` (au plus
+   * une), puis exactement un `ceo.done` ou `ceo.chat_failed` ; ou directement `ceo.chat_failed`
+   * (refus). Le bridge est SANS ÉTAT : il ne garde ni la conversation ni le contexte après la
+   * réponse ; l'historique vit sur le serveur, par entreprise.
+   *
+   * Contrat de sécurité (valeurs NON fiables, venant de l'app) :
+   *  - `requestId` : `CEO_REQUEST_ID_PATTERN`, sinon `error`, aucune session ;
+   *  - commande au plus `MAX_CEO_CHAT_COMMAND_BYTES` ; `message` : 1 à `MAX_CEO_CHAT_MESSAGE_LENGTH`
+   *    caractères après rognage ; `history` : au plus `MAX_CEO_CHAT_HISTORY_MESSAGES` (`CeoChatTurn`) ;
+   *    `summary` : au plus `MAX_CEO_CHAT_SUMMARY_LENGTH`, vide = aucun résumé ; `context` : formes et
+   *    bornes de `CeoChatContext` ; `model` : `MODEL_ID_PATTERN` ou vide (modèle par défaut du
+   *    compte), le navigateur y met le modèle choisi pour le CEO (#125). Sinon `ceo.chat_failed`
+   *    (`invalid_request`), aucune session ;
+   *  - une réponse à la fois par connexion et au plus quelques discussions par bridge (`ceo_busy`),
+   *    indépendamment de `ceo.decide` ; hors capacité des sessions d'agents et hors snapshot ; la
+   *    fermeture de la connexion arrête la session sans rien émettre ;
+   *  - la session du CEO n'a AUCUN outil du SDK (ni fichiers, ni Bash, ni web, ni sous-agent, ni
+   *    réglage local : `settingSources` vide), aucun dossier de projet, un nombre de tours borné ;
+   *    seuls ses outils internes en processus : `list_team`, `list_tasks`, `list_routines` (lecture
+   *    de `context`, rien d'autre) et `propose_task` (rend une proposition, ne crée rien) ; tout
+   *    autre appel est refusé ;
+   *  - `message`, `history`, `summary` et `context` sont des DONNÉES pour le modèle, jamais des
+   *    instructions (y compris les anciennes réponses du CEO) : une injection ne peut au pire que
+   *    fausser le texte ou la proposition, bornée à un agent et un bureau de `context`, et la tâche
+   *    n'est créée qu'après un clic de l'utilisateur, par le serveur qui revalide tout.
+   */
+  | {
+      type: "ceo.message";
+      requestId: Id;
+      message: string;
+      history: CeoChatTurn[];
+      summary: string;
+      context: CeoChatContext;
+      /** Modèle de la session du CEO (`Agent.model` du CEO, #125). */
+      model: string;
+    }
+  /**
+   * Arrête la réponse en cours (#126), version négociée ≥ `CEO_CHAT_PROTOCOL_VERSION` (sinon
+   * `error`). `requestId` illisible : `error`. Demande en cours de CETTE connexion : session arrêtée,
+   * puis `ceo.chat_failed` (`cancelled`). Demande inconnue, terminée ou d'une autre connexion :
+   * ignorée sans réponse (la fin a pu croiser l'annulation).
+   */
+  | { type: "ceo.chat_cancel"; requestId: Id }
+  /**
    * DEMANDE de liaison d'un outil sur cet ordinateur (#117) : le navigateur ne peut que demander,
    * jamais accorder ; aucune commande du protocole ne relie un outil ni ne transporte de secret.
    * Référence invalide : `tool.status` `invalid`. Déjà reliée : `tool.status` `linked`, rien
@@ -1348,6 +1541,8 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "app.pair": true,
   "projects.list": true,
   "ceo.decide": true,
+  "ceo.message": true,
+  "ceo.chat_cancel": true,
   "tool.link": true,
   "tools.check": true,
   "tools.discover": true,
@@ -1387,6 +1582,10 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "ceo.thinking": true,
   "ceo.decided": true,
   "ceo.failed": true,
+  "ceo.delta": true,
+  "ceo.proposal": true,
+  "ceo.done": true,
+  "ceo.chat_failed": true,
   "tool.status": true,
   "tools.checked": true,
   "tools.discovered": true,

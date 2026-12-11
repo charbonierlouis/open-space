@@ -5,6 +5,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   ilike,
   inArray,
   isNotNull,
@@ -22,6 +23,8 @@ import {
   type AgentRepository,
   type CompanyRepository,
   type CompanyToolRepository,
+  type ConversationMessageRepository,
+  type ConversationRepository,
   type CustomProfileRepository,
   type DeliverableQuery,
   type DeliverableRepository,
@@ -36,6 +39,7 @@ import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Company } from "../../domain/company";
+import type { Conversation, ConversationMessage } from "../../domain/conversation";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import type { Routine, RoutineSkip } from "../../domain/routine";
@@ -48,6 +52,8 @@ import {
   fromActivityEntry,
   fromAgent,
   fromCompany,
+  fromConversation,
+  fromConversationMessage,
   fromCustomProfile,
   fromDeliverable,
   fromTool,
@@ -59,6 +65,8 @@ import {
   toActivityEntry,
   toAgent,
   toCompany,
+  toConversation,
+  toConversationMessage,
   toCustomProfile,
   toDeliverable,
   toTool,
@@ -74,6 +82,8 @@ import {
   agents,
   companies,
   companyTools,
+  conversationMessages,
+  conversations,
   customProfiles,
   deliverables,
   offices,
@@ -762,6 +772,164 @@ export class DrizzleDeliverableRepository implements DeliverableRepository {
       .limit(query.limit)
       .offset(query.offset ?? 0);
     return rows.map(toDeliverable);
+  }
+}
+
+export class DrizzleConversationRepository implements ConversationRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  /** Une ligne n'est visible que dans son entreprise : l'identifiant d'une autre est introuvable. */
+  private mine(id: Id): SQL | undefined {
+    return and(eq(conversations.id, id), eq(conversations.companyId, this.companyId));
+  }
+
+  private active(): SQL | undefined {
+    return and(eq(conversations.companyId, this.companyId), isNull(conversations.endedAt));
+  }
+
+  async get(id: Id): Promise<Conversation | null> {
+    const [row] = await this.db.select().from(conversations).where(this.mine(id));
+    return row ? toConversation(row) : null;
+  }
+
+  async getForUpdate(id: Id): Promise<Conversation | null> {
+    const [row] = await this.db.select().from(conversations).where(this.mine(id)).for("update");
+    return row ? toConversation(row) : null;
+  }
+
+  async getActive(): Promise<Conversation | null> {
+    const [row] = await this.db.select().from(conversations).where(this.active());
+    return row ? toConversation(row) : null;
+  }
+
+  async getActiveForUpdate(): Promise<Conversation | null> {
+    const [row] = await this.db.select().from(conversations).where(this.active()).for("update");
+    return row ? toConversation(row) : null;
+  }
+
+  async lockActivation(): Promise<void> {
+    await lockForCompany(this.db, "conversation-activation", this.companyId);
+  }
+
+  async save(conversation: Conversation): Promise<void> {
+    const row = { ...fromConversation(conversation), companyId: this.companyId };
+    const written = await this.db
+      .insert(conversations)
+      .values(row)
+      .onConflictDoUpdate({
+        target: conversations.id,
+        set: withoutIdentity(row),
+        setWhere: eq(conversations.companyId, this.companyId),
+      })
+      .returning({ id: conversations.id });
+    assertWritten(written, "conversation", conversation.id);
+  }
+}
+
+export class DrizzleConversationMessageRepository implements ConversationMessageRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  private mine(id: Id): SQL | undefined {
+    return and(eq(conversationMessages.id, id), eq(conversationMessages.companyId, this.companyId));
+  }
+
+  async get(id: Id): Promise<ConversationMessage | null> {
+    const [row] = await this.db.select().from(conversationMessages).where(this.mine(id));
+    return row ? toConversationMessage(row) : null;
+  }
+
+  async getForUpdate(id: Id): Promise<ConversationMessage | null> {
+    const [row] = await this.db
+      .select()
+      .from(conversationMessages)
+      .where(this.mine(id))
+      .for("update");
+    return row ? toConversationMessage(row) : null;
+  }
+
+  async save(message: ConversationMessage): Promise<void> {
+    const row = { ...fromConversationMessage(message), companyId: this.companyId };
+    const written = await this.db
+      .insert(conversationMessages)
+      .values(row)
+      .onConflictDoUpdate({
+        target: conversationMessages.id,
+        set: withoutIdentity(row),
+        setWhere: eq(conversationMessages.companyId, this.companyId),
+      })
+      .returning({ id: conversationMessages.id });
+    assertWritten(written, "message", message.id);
+  }
+
+  async listBefore(
+    conversationId: Id,
+    query: { before?: number; limit: number },
+  ): Promise<ConversationMessage[]> {
+    const conditions: SQL[] = [
+      eq(conversationMessages.companyId, this.companyId),
+      eq(conversationMessages.conversationId, conversationId),
+    ];
+    if (query.before !== undefined) conditions.push(lt(conversationMessages.seq, query.before));
+    const rows = await this.db
+      .select()
+      .from(conversationMessages)
+      .where(and(...conditions))
+      .orderBy(desc(conversationMessages.seq))
+      .limit(query.limit);
+    return rows.map(toConversationMessage);
+  }
+
+  async listAfter(conversationId: Id, afterSeq: number): Promise<ConversationMessage[]> {
+    const rows = await this.db
+      .select()
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.companyId, this.companyId),
+          eq(conversationMessages.conversationId, conversationId),
+          gt(conversationMessages.seq, afterSeq),
+        ),
+      )
+      .orderBy(asc(conversationMessages.seq));
+    return rows.map(toConversationMessage);
+  }
+
+  async findByRequestId(
+    conversationId: Id,
+    requestId: string,
+  ): Promise<ConversationMessage | null> {
+    const [row] = await this.db
+      .select()
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.companyId, this.companyId),
+          eq(conversationMessages.conversationId, conversationId),
+          eq(conversationMessages.requestId, requestId),
+        ),
+      );
+    return row ? toConversationMessage(row) : null;
+  }
+
+  async countCeoAfter(conversationId: Id, afterSeq: number): Promise<number> {
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.companyId, this.companyId),
+          eq(conversationMessages.conversationId, conversationId),
+          eq(conversationMessages.author, "ceo"),
+          gt(conversationMessages.seq, afterSeq),
+        ),
+      );
+    return row?.total ?? 0;
   }
 }
 

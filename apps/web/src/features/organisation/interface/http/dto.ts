@@ -2,6 +2,7 @@ import type { AppCommand, SessionToolRef } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
 import type { TaskDeliverable } from "../../domain/deliverable";
 import type { CeoTeamMember } from "../../domain/ceo-team";
+import type { Conversation, ConversationMessage } from "../../domain/conversation";
 import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
 import type { TaskAssignment } from "../../domain/dispatch";
@@ -342,3 +343,29 @@ export const routineHistoryEntryDto = (entry: RoutineHistoryEntry) =>
         reason: entry.reason,
         missedCount: entry.missedCount,
       };
+
+// --- Discussion avec le CEO (#126) ---------------------------------------------------------------
+
+/** Sans le résumé : détail interne du contexte envoyé au CEO, jamais affiché. */
+export const conversationDto = (conversation: Conversation) => ({
+  id: conversation.id,
+  createdAt: conversation.createdAt,
+  updatedAt: conversation.updatedAt,
+  endedAt: conversation.endedAt,
+  lastSeq: conversation.lastSeq,
+  lastReadSeq: conversation.lastReadSeq,
+});
+
+/**
+ * Un message ; `proposal` : `{ task, decision }` ou `null`. `decision.status` vaut `pending`,
+ * `accepted` (avec `taskId` et `at`) ou `declined` (avec `at`).
+ */
+export const conversationMessageDto = (message: ConversationMessage) => ({
+  id: message.id,
+  conversationId: message.conversationId,
+  seq: message.seq,
+  author: message.author,
+  content: message.content,
+  proposal: message.proposal,
+  createdAt: message.createdAt,
+});

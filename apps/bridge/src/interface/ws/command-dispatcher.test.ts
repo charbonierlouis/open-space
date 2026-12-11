@@ -69,6 +69,7 @@ function setup(
       },
       reject: (requestId, taskId, message) => calls.push(["rejectCeo", requestId, taskId, message]),
     },
+    chatWithCeo: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
     linkTool: { execute: () => {} },
     checkTools: { execute: () => [] },
   });

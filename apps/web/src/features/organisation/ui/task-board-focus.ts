@@ -32,6 +32,27 @@ export function planCardFocus(input: {
   return { cardId, tab: switchTab ? destination : null, expected: destination };
 }
 
+/**
+ * « Voir la tâche » depuis une autre fenêtre (discussion avec le CEO) : le focus va à la carte de la
+ * tâche, avec la même règle que pour une action sur une carte (en onglets, on bascule sur son onglet).
+ * `null` si la tâche n'est pas (ou pas encore) connue.
+ */
+export function planTaskFocus(input: {
+  taskId: Id;
+  tasks: readonly { readonly id: Id; readonly status: TaskStatus }[];
+  layout: ReturnType<typeof boardLayout>;
+  currentTab: TaskStatus;
+}): PendingFocus | null {
+  const task = input.tasks.find((candidate) => candidate.id === input.taskId);
+  if (!task) return null;
+  return planCardFocus({
+    cardId: task.id,
+    layout: input.layout,
+    currentTab: input.currentTab,
+    destination: task.status,
+  });
+}
+
 /** `focus` : la carte est prête ; `wait` : pas encore dans la colonne attendue ; `drop` : disparue. */
 export function readyToFocus(
   pending: PendingFocus,
@@ -40,4 +61,18 @@ export function readyToFocus(
   const card = cards.find((candidate) => candidate.id === pending.cardId);
   if (!card) return "drop";
   return pending.expected === null || card.status === pending.expected ? "focus" : "wait";
+}
+
+/** Une demande « Voir la tâche » : chaque clic en crée une, même pour la tâche déjà visée. */
+export interface FocusRequest {
+  readonly taskId: Id;
+}
+
+export function focusRequest(taskId: Id): FocusRequest {
+  return { taskId };
+}
+
+/** La demande n'a pas encore reçu son focus (identité de l'objet : un second clic est une nouvelle demande). */
+export function isNewFocusRequest(promised: FocusRequest | null, request: FocusRequest): boolean {
+  return promised !== request;
 }

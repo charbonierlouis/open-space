@@ -21,6 +21,7 @@ import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
 import { MODEL_CHOICES } from "../../domain/model-choice";
 import { TOOL_KINDS, TOOL_TRANSPORTS } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
+import type { MessageProposal } from "../../domain/task-proposal";
 import type { WorkflowStep } from "../../domain/workflow";
 import type { StepRecord } from "../../domain/workflow-run";
 import { MISSED_POLICIES, ROUTINE_SKIP_REASONS } from "../../domain/routine";
@@ -544,6 +545,81 @@ export const deliverables = pgTable(
     check(
       "deliverables_origin_check",
       sql`${table.origin} IN (${sql.raw(DELIVERABLE_ORIGINS.map((origin) => `'${origin}'`).join(", "))})`,
+    ),
+  ],
+);
+
+/**
+ * Discussion avec le CEO (#126). Une entreprise a au plus UNE conversation ouverte (`ended_at` nul :
+ * index unique partiel) ; les terminées sont conservées. `last_seq` numérote les messages (sous le
+ * verrou de la ligne), `last_read_seq` est le repère « lu » du badge (stocké côté serveur : même badge
+ * sur tous les appareils), `summary` / `summarized_through` le résumé déterministe des plus anciens
+ * messages (voir `domain/conversation-context.ts`).
+ */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    lastSeq: integer("last_seq").notNull().default(0),
+    lastReadSeq: integer("last_read_seq").notNull().default(0),
+    summary: text("summary").notNull().default(""),
+    summarizedThrough: integer("summarized_through").notNull().default(0),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    // Cible de la clé étrangère composite des messages (#123).
+    unique("conversations_company_id_id_unique").on(table.companyId, table.id),
+    uniqueIndex("conversations_one_active")
+      .on(table.companyId)
+      .where(sql`${table.endedAt} IS NULL`),
+    check(
+      "conversations_seq_check",
+      sql`${table.lastSeq} >= 0 AND ${table.lastReadSeq} BETWEEN 0 AND ${table.lastSeq} AND ${table.summarizedThrough} BETWEEN 0 AND ${table.lastSeq}`,
+    ),
+  ],
+);
+
+/**
+ * Messages d'une conversation. La proposition de tâche (titre, bureau, agent, raison) et son sort
+ * (en attente, acceptée avec l'identifiant de la tâche, refusée) forment un tout : une colonne `jsonb`
+ * validée par le domaine. Elle ne référence ni bureau, ni agent, ni tâche par clé étrangère : la
+ * proposition est un instantané, le bureau ou l'agent peuvent disparaître sans effacer l'historique.
+ * Jamais supprimés (la conversation est terminée, pas effacée).
+ */
+export const conversationMessages = pgTable(
+  "conversation_messages",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    conversationId: uuid("conversation_id").notNull(),
+    seq: integer("seq").notNull(),
+    author: text("author").notNull(),
+    content: text("content").notNull(),
+    proposal: jsonb("proposal").$type<MessageProposal>(),
+    requestId: text("request_id"),
+    createdAt: instant("created_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "conversation_messages_company_conversation_fk",
+      columns: [table.companyId, table.conversationId],
+      foreignColumns: [conversations.companyId, conversations.id],
+    }).onDelete("restrict"),
+    unique("conversation_messages_conversation_seq_unique").on(table.conversationId, table.seq),
+    // Idempotence de l'enregistrement d'une réponse du CEO ; NULL (messages de l'utilisateur) est libre.
+    unique("conversation_messages_conversation_request_unique").on(
+      table.conversationId,
+      table.requestId,
+    ),
+    index("conversation_messages_company_id_idx").on(table.companyId),
+    check("conversation_messages_seq_check", sql`${table.seq} >= 1`),
+    check("conversation_messages_author_check", sql`${table.author} IN ('user', 'ceo')`),
+    check(
+      "conversation_messages_proposal_check",
+      sql`${table.proposal} IS NULL OR ${table.author} = 'ceo'`,
     ),
   ],
 );

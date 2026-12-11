@@ -1,4 +1,9 @@
-import { DELIVERABLE_KINDS, type Id, type ToolApprovalPolicy } from "@open-space/shared/domain";
+import {
+  CEO_REQUEST_ID_PATTERN,
+  DELIVERABLE_KINDS,
+  type Id,
+  type ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 import { z } from "zod";
 import { MAX_DELIVERABLE_SEARCH_LENGTH } from "../../application/list-deliverables";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
@@ -320,3 +325,42 @@ export const routineHistoryQuerySchema = z.strictObject({
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
 export const DEFAULT_ROUTINE_HISTORY_LIMIT = 20;
+
+// --- Discussion avec le CEO (#126) -------------------------------------------------------------------
+
+/** Longueur et contenu du message : règles du domaine (`appendMessage`). */
+export const conversationMessageSchema = z.strictObject({ content: z.string() });
+export const conversationQuerySchema = z.strictObject({
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+  before: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+/** Réponse du CEO : texte et proposition éventuelle (bornes, bureau, agent : règles du domaine). */
+export const ceoReplySchema = z.strictObject({
+  conversationId: id,
+  /** Demande à laquelle le CEO répond : l'enregistrement est idempotent par `requestId`. */
+  requestId: z.string().regex(CEO_REQUEST_ID_PATTERN),
+  content: z.string(),
+  proposal: z
+    .strictObject({
+      title: z.string(),
+      description: z.string().nullable().optional(),
+      officeId: id,
+      agentId: id,
+      reason: z.string(),
+    })
+    .optional(),
+});
+/** « Nouvelle conversation » : aucun paramètre (un corps `{}` est requis comme pour toute écriture). */
+export const conversationNewSchema = z.strictObject({});
+/** Sans `upToSeq`, tout ce qui est écrit est marqué lu. */
+export const conversationReadSchema = z.strictObject({
+  upToSeq: z.number().int().nonnegative().optional(),
+});
+/** « Modifier » avant de créer : les corrections de l'utilisateur ; bornes et références : domaine. */
+export const proposalAcceptSchema = z.strictObject({
+  title: z.string().optional(),
+  description: z.string().optional(),
+  officeId: id.optional(),
+  agentId: id.nullable().optional(),
+});
+export const proposalDeclineSchema = z.strictObject({});

@@ -5,6 +5,7 @@ import type { Agent } from "../../domain/agent";
 import { isAmbiance, type Ambiance } from "../../domain/ambiance";
 import { readCeoDecisionSource } from "../../domain/ceo-decision";
 import type { Company } from "../../domain/company";
+import type { Conversation, ConversationMessage } from "../../domain/conversation";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
 import {
@@ -23,6 +24,8 @@ import type {
   agents,
   companies,
   companyTools,
+  conversationMessages,
+  conversations,
   customProfiles,
   deliverables,
   offices,
@@ -401,4 +404,56 @@ export const toRoutineSkip = (
   dueAt: ms(row.dueAt),
   reason: toKind(row.reason, ROUTINE_SKIP_REASONS, "échéance sautée"),
   missedCount: row.missedCount,
+});
+
+// --- Discussion avec le CEO (#126) ---------------------------------------------------------------
+
+export const toConversation = (row: Row<typeof conversations>): Conversation => ({
+  id: row.id,
+  endedAt: row.endedAt === null ? null : ms(row.endedAt),
+  lastSeq: row.lastSeq,
+  lastReadSeq: row.lastReadSeq,
+  summary: row.summary,
+  summarizedThrough: row.summarizedThrough,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromConversation = (conversation: Conversation): Row<typeof conversations> => ({
+  id: conversation.id,
+  endedAt: conversation.endedAt === null ? null : date(conversation.endedAt),
+  lastSeq: conversation.lastSeq,
+  lastReadSeq: conversation.lastReadSeq,
+  summary: conversation.summary,
+  summarizedThrough: conversation.summarizedThrough,
+  createdAt: date(conversation.createdAt),
+  updatedAt: date(conversation.updatedAt),
+});
+
+const MESSAGE_AUTHORS = ["user", "ceo"] as const;
+
+export const toConversationMessage = (
+  row: Row<typeof conversationMessages>,
+): ConversationMessage => ({
+  id: row.id,
+  conversationId: row.conversationId,
+  seq: row.seq,
+  author: toKind(row.author, MESSAGE_AUTHORS, "auteur de message"),
+  content: row.content,
+  proposal: row.proposal === null ? null : structuredClone(row.proposal),
+  ...(row.requestId !== null && { requestId: row.requestId }),
+  createdAt: ms(row.createdAt),
+});
+
+export const fromConversationMessage = (
+  message: ConversationMessage,
+): Row<typeof conversationMessages> => ({
+  id: message.id,
+  conversationId: message.conversationId,
+  seq: message.seq,
+  author: message.author,
+  content: message.content,
+  proposal: message.proposal === null ? null : structuredClone(message.proposal),
+  requestId: message.requestId ?? null,
+  createdAt: date(message.createdAt),
 });

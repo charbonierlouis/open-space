@@ -10,6 +10,7 @@ import { err, ok } from "@/features/organisation/domain/result";
 import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
 import type { BoardCeo, BoardRoutines } from "@/features/organisation/ui/task-board-actions";
 import type { BoardLive } from "@/features/organisation/ui/task-board-view";
+import type { FocusRequest } from "@/features/organisation/ui/task-board-focus";
 import { tasksOnDisconnectedComputer } from "./disconnected-computer";
 import { useLiveWork } from "./live-work-provider";
 import { unavailableToolsByTask } from "@/features/organisation/ui/tool-link-view";
@@ -23,10 +24,13 @@ import { requestingDispatch } from "./task-actions";
 export function TasksWindow({
   onOpenShop,
   onOpenRoutines,
+  focusRequest = null,
 }: {
   onOpenShop: () => void;
   /** Ouvre la fenêtre « Routines » (sur une routine, si l'identifiant est donné). */
   onOpenRoutines: (routineId: string | null) => void;
+  /** Demande « Voir la tâche » de la discussion avec le CEO : la carte visée reçoit le focus (à chaque clic). */
+  focusRequest?: FocusRequest | null;
 }) {
   const organisation = useOrganisation();
   const {
@@ -112,6 +116,7 @@ export function TasksWindow({
       ceo={ceo}
       workflows={workflows}
       routines={routines}
+      focusRequest={focusRequest}
       onOpenShop={onOpenShop}
       onReload={organisation.reload}
     />

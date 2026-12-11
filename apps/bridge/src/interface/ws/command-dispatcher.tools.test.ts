@@ -31,6 +31,7 @@ function setup() {
     respondToPermission: { execute: () => true },
     listProjects: { execute: () => ({ names: [], truncated: false }) },
     decideCeo: { execute: () => Promise.resolve(), reject: () => {} },
+    chatWithCeo: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
     linkTool: { execute: (tool, origin) => linked.push([tool, origin]) },
     checkTools: {
       execute: (tools) => {

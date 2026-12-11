@@ -13,6 +13,7 @@ import { UpdateBridge } from "./application/update-bridge";
 import type { ClaudeAccountProbe } from "./application/ports/claude-account-probe";
 import type { ClaudeUsageSource } from "./application/ports/claude-usage-source";
 import { ClaudeUsageApiSource } from "./infrastructure/claude-sdk/claude-usage-source";
+import { ChatWithCeo } from "./application/chat-with-ceo";
 import { DecideCeo } from "./application/decide-ceo";
 import { AuthenticateConnection } from "./application/authenticate-connection";
 import { ListProjects } from "./application/list-projects";
@@ -50,6 +51,7 @@ import type { Logger } from "./application/ports/logger";
 import type { PairingSecrets } from "./application/ports/pairing-secrets";
 import type { Scheduler } from "./application/ports/scheduler";
 import { createSessionCore } from "./application/session-core";
+import { ClaudeCeoChatResponder } from "./infrastructure/claude-sdk/claude-ceo-chat-responder";
 import { ClaudeCeoDecider } from "./infrastructure/claude-sdk/claude-ceo-decider";
 import { ClaudeModelCatalog } from "./infrastructure/claude-sdk/claude-model-catalog";
 import {
@@ -233,6 +235,13 @@ export async function composeBridge(
     scheduler,
     logger,
   });
+  // Discussion avec le CEO (#126) : hors pool, hors snapshot et indépendante de la décision ; les
+  // événements ne vont qu'à l'émetteur (jamais par le publisher de diffusion).
+  const chatWithCeo = new ChatWithCeo({
+    responder: new ClaudeCeoChatResponder(options.queryFn, claude),
+    scheduler,
+    logger,
+  });
   const toolAdapters: ToolAdapters = {
     hasher: options.tools?.hasher ?? new NodeHasher(),
     resolver: options.tools?.resolver ?? new PathProgramResolver(),
@@ -324,9 +333,10 @@ export async function composeBridge(
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
   });
   // Agents au travail pour la coque (#81) : sessions actives, sessions interrompues dont le
-  // sous-processus tourne encore, et décision du CEO en cours (une session Claude elle aussi).
+  // sous-processus tourne encore, décision du CEO en cours et discussions avec le CEO (des sessions Claude).
   options.onRunningAgentsReader?.(
-    () => core.activeCount + core.stoppingCount + (decideCeo.busy ? 1 : 0),
+    () =>
+      core.activeCount + core.stoppingCount + (decideCeo.busy ? 1 : 0) + chatWithCeo.activeCount,
   );
   // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier » ; compilation locale
   // des composants React (#153).
@@ -373,6 +383,7 @@ export async function composeBridge(
       readDeliverable,
       revealDeliverable,
       decideCeo,
+      chatWithCeo,
       updateBridge: new UpdateBridge({
         updater: options.updater,
         launchMode,
@@ -396,12 +407,15 @@ export async function composeBridge(
       revealDeliverable.release(connectionId);
       // Les correspondances entryId → source de la découverte (#148) sont oubliées.
       discovery.release(connectionId);
+      // Réponse du CEO en cours : la session s'arrête sans rien émettre (#126).
+      chatWithCeo.release(connectionId);
     },
     shutdown: () => {
       rotation.stop();
       // Minuterie de remise à zéro de l'utilisation de Claude (#15).
       core.usage.stop();
       decideCeo.abort();
+      chatWithCeo.abort();
       // Les demandes de liaison affichées dans le terminal sont refusées.
       tools.abort();
       return core.shutdown.execute();

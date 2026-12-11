@@ -13,6 +13,10 @@ import {
   describeRoutineRepositoryContract,
 } from "../../../../testing/routine-repository-contract";
 import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import {
+  describeConversationIsolationContract,
+  describeConversationRepositoryContract,
+} from "../../../../testing/conversation-repository-contract";
 import { FakeClock } from "../../../../testing/fake-clock";
 import { describeRateLimiterContract } from "../../../../testing/rate-limiter-contract";
 import { engageCeo, openCeoOffice } from "../../domain/ceo";
@@ -42,7 +46,7 @@ let database: Awaited<ReturnType<typeof createPgliteDatabase>>;
 
 beforeAll(async () => {
   database = await createPgliteDatabase();
-});
+}, HEAVY_PGLITE_TIMEOUT_MS);
 
 afterAll(async () => {
   removeTemporaryMigrationFolders();
@@ -74,6 +78,22 @@ describeRoutineMaterializationContract("Drizzle/PGlite", async () => {
 });
 
 describeRoutineIsolationContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  await insertCompany(database.db.$client, TEST_COMPANY_A);
+  await insertCompany(database.db.$client, TEST_COMPANY_B);
+  return {
+    store: new DrizzleOrganisationStore(database.db),
+    companyA: TEST_COMPANY_A,
+    companyB: TEST_COMPANY_B,
+  };
+});
+
+describeConversationRepositoryContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  return new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
+});
+
+describeConversationIsolationContract("Drizzle/PGlite", async () => {
   await database.reset();
   await insertCompany(database.db.$client, TEST_COMPANY_A);
   await insertCompany(database.db.$client, TEST_COMPANY_B);

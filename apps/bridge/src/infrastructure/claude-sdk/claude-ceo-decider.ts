@@ -1,5 +1,4 @@
-import { query, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { TaskUsage } from "@open-space/shared/domain";
+import { query, type Query } from "@anthropic-ai/claude-agent-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,21 +6,7 @@ import type { CeoAnswer, CeoDecider } from "../../application/ports/ceo-decider"
 import type { CeoRequest } from "../../domain/ceo/ceo-request";
 import type { QueryFn } from "./claude-agent-session-launcher";
 import { buildCeoOptions, buildCeoPrompt } from "./ceo-session-options";
-
-type ResultMessage = Extract<SDKMessage, { type: "result" }>;
-
-function usageOf(message: ResultMessage): TaskUsage | undefined {
-  if (!message.usage) return undefined;
-  return {
-    inputTokens: message.usage.input_tokens ?? 0,
-    outputTokens: message.usage.output_tokens ?? 0,
-    cacheReadInputTokens: message.usage.cache_read_input_tokens ?? 0,
-    cacheCreationInputTokens: message.usage.cache_creation_input_tokens ?? 0,
-    costUsd: message.total_cost_usd ?? 0,
-    durationMs: message.duration_ms ?? 0,
-    numTurns: message.num_turns ?? 0,
-  };
-}
+import { usageOf } from "./result-usage";
 
 /** JSON strict d'un texte (éventuellement entouré d'un bloc de code) ; `undefined` sinon. */
 function parseJsonText(text: string): unknown {

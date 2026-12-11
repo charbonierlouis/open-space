@@ -10,6 +10,9 @@
 }
 
 @theme {
+  /* Très petits écrans (< 360 px) : la barre d'actions à 5 boutons se resserre (`max-xs:`). */
+  --breakpoint-xs: 22.5rem;
+
   /* Feuille du bas (fenêtres sous 640 px). */
   --animate-sheet-up: sheet-up 0.22s ease-out;
 

@@ -1,5 +1,9 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
+import type {
+  Conversation,
+  ConversationMessage,
+} from "@/features/organisation/domain/conversation";
 import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { CustomProfile } from "@/features/organisation/domain/custom-profile";
 import type { Workflow } from "@/features/organisation/domain/workflow";
@@ -15,6 +19,8 @@ import {
   type ActivityLogRepository,
   type AgentRepository,
   type CompanyToolRepository,
+  type ConversationMessageRepository,
+  type ConversationRepository,
   type CustomProfileRepository,
   type DeliverableRepository,
   type WorkflowRepository,
@@ -39,6 +45,8 @@ interface State {
   tools: Map<string, ToolRef>;
   activity: ActivityEntry[];
   deliverables: TaskDeliverable[];
+  conversations: Map<Id, Conversation>;
+  conversationMessages: Map<Id, ConversationMessage>;
 }
 
 /** Écriture en attente, rejouée sur l'état validé à la fin de la transaction. */
@@ -70,6 +78,8 @@ const emptyState = (): State => ({
   tools: new Map(),
   activity: [],
   deliverables: [],
+  conversations: new Map(),
+  conversationMessages: new Map(),
 });
 
 /** Entreprise utilisée quand un test n'en précise aucune (une seule entreprise). */
@@ -163,6 +173,8 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     tools: ToolRef[];
     activity: ActivityEntry[];
     deliverables: TaskDeliverable[];
+    conversations: Conversation[];
+    conversationMessages: ConversationMessage[];
   } {
     const committed = this.store.state(this.companyId);
     return {
@@ -177,6 +189,10 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
       tools: byId(committed.tools.values()),
       activity: [...committed.activity],
       deliverables: [...committed.deliverables],
+      conversations: byCreation(committed.conversations.values()),
+      conversationMessages: [...committed.conversationMessages.values()].sort(
+        (a, b) => a.createdAt - b.createdAt || a.seq - b.seq,
+      ),
     };
   }
 }
@@ -202,6 +218,8 @@ class Session {
       activity: this.activityRepository(),
       tools: this.toolRepository(),
       deliverables: this.deliverableRepository(),
+      conversations: this.conversationRepository(),
+      conversationMessages: this.conversationMessageRepository(),
     };
   }
 
@@ -574,6 +592,90 @@ class Session {
           .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
           .slice(offset, offset + limit);
       },
+    };
+  }
+
+  private conversationRepository(): ConversationRepository {
+    const active = (conversations: Map<Id, Conversation>) =>
+      [...conversations.values()].find((conversation) => conversation.endedAt === null) ?? null;
+    return {
+      get: async (id) => this.view().conversations.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("conversation", id);
+        return this.view().conversations.get(id) ?? null;
+      },
+      getActive: async () => active(this.view().conversations),
+      getActiveForUpdate: async () => {
+        const current = active(this.view().conversations);
+        if (!current) return null;
+        await this.lock("conversation", current.id);
+        // Relue après le verrou : une autre transaction a pu l'écrire ou la terminer entre-temps.
+        return this.view().conversations.get(current.id) ?? null;
+      },
+      lockActivation: () => this.lock("conversation-activation", "*"),
+      save: async (conversation) =>
+        this.write((s) => {
+          // Comme l'index partiel `conversations_one_active`.
+          const other = active(s.conversations);
+          if (conversation.endedAt === null && other && other.id !== conversation.id) {
+            throw new Error("Une conversation est déjà ouverte.");
+          }
+          s.conversations.set(conversation.id, conversation);
+        }),
+    };
+  }
+
+  private conversationMessageRepository(): ConversationMessageRepository {
+    return {
+      get: async (id) => this.view().conversationMessages.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("conversation-message", id);
+        return this.view().conversationMessages.get(id) ?? null;
+      },
+      save: async (message) =>
+        this.write((s) => {
+          // Comme la clé étrangère composite (entreprise + conversation) et l'unicité (conversation, numéro).
+          if (!s.conversations.has(message.conversationId)) {
+            throw new Error("Clé étrangère : conversation inexistante.");
+          }
+          const clash = [...s.conversationMessages.values()].some(
+            (other) =>
+              other.id !== message.id &&
+              other.conversationId === message.conversationId &&
+              other.seq === message.seq,
+          );
+          if (clash) throw new Error("Numéro d'ordre déjà pris dans cette conversation.");
+          // Comme l'unicité (conversation, requestId) ; les messages sans requestId sont libres.
+          const requestClash =
+            message.requestId !== undefined &&
+            [...s.conversationMessages.values()].some(
+              (other) =>
+                other.id !== message.id &&
+                other.conversationId === message.conversationId &&
+                other.requestId === message.requestId,
+            );
+          if (requestClash) throw new Error("Demande déjà enregistrée dans cette conversation.");
+          s.conversationMessages.set(message.id, message);
+        }),
+      listBefore: async (conversationId, { before, limit }) =>
+        [...this.view().conversationMessages.values()]
+          .filter(
+            (m) => m.conversationId === conversationId && (before === undefined || m.seq < before),
+          )
+          .sort((a, b) => b.seq - a.seq)
+          .slice(0, limit),
+      listAfter: async (conversationId, afterSeq) =>
+        [...this.view().conversationMessages.values()]
+          .filter((m) => m.conversationId === conversationId && m.seq > afterSeq)
+          .sort((a, b) => a.seq - b.seq),
+      findByRequestId: async (conversationId, requestId) =>
+        [...this.view().conversationMessages.values()].find(
+          (m) => m.conversationId === conversationId && m.requestId === requestId,
+        ) ?? null,
+      countCeoAfter: async (conversationId, afterSeq) =>
+        [...this.view().conversationMessages.values()].filter(
+          (m) => m.conversationId === conversationId && m.author === "ceo" && m.seq > afterSeq,
+        ).length,
     };
   }
 

@@ -26,7 +26,14 @@ import { ceoAnnouncement, findCeo } from "./ceo-view";
 import { TaskAssignPanel } from "./task-assign-panel";
 import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
 import type { BoardActions, BoardCeo, BoardRoutines, BoardWorkflows } from "./task-board-actions";
-import { planCardFocus, readyToFocus, type PendingFocus } from "./task-board-focus";
+import {
+  isNewFocusRequest,
+  planCardFocus,
+  planTaskFocus,
+  readyToFocus,
+  type FocusRequest,
+  type PendingFocus,
+} from "./task-board-focus";
 import {
   describeTaskFailure,
   initialOverlay,
@@ -105,6 +112,7 @@ export function TaskBoard({
   ceo,
   workflows,
   routines,
+  focusRequest = null,
   onOpenShop,
   onReload,
 }: {
@@ -123,6 +131,8 @@ export function TaskBoard({
   workflows: BoardWorkflows;
   /** Les routines (#122) : bouton « ↻ Routines », badge des cartes, « Quand ? » de la nouvelle tâche. */
   routines: BoardRoutines;
+  /** Tâche à viser à l'ouverture (« Voir la tâche » de la discussion avec le CEO) : sa carte reçoit le focus. */
+  focusRequest?: FocusRequest | null;
   /** Ouvre la Boutique (suggestion d'embauche du CEO). */
   onOpenShop: () => void;
   onReload: () => void;
@@ -177,6 +187,25 @@ export function TaskBoard({
     [tasks, offices, agents, officeFilter, live, ceoInfo, workflows.runs, routines.byId],
   );
   const cards = view.columns.flatMap((column) => column.cards);
+
+  // « Voir la tâche » : la carte visée reçoit le focus dès que la tâche est connue (elles peuvent arriver
+  // après l'ouverture), une seule fois par tâche visée ; en onglets, on bascule d'abord sur son onglet.
+  const targetPlan =
+    focusRequest === null
+      ? null
+      : planTaskFocus({ taskId: focusRequest.taskId, tasks, layout, currentTab: tab });
+  const [tabbedFor, setTabbedFor] = useState<FocusRequest | null>(null);
+  if (focusRequest && targetPlan && tabbedFor !== focusRequest) {
+    setTabbedFor(focusRequest);
+    if (targetPlan.tab !== null) setTab(targetPlan.tab);
+  }
+  const promisedFor = useRef<FocusRequest | null>(null);
+  useEffect(() => {
+    if (targetPlan === null || focusRequest === null) return;
+    if (!isNewFocusRequest(promisedFor.current, focusRequest)) return;
+    promisedFor.current = focusRequest;
+    pendingFocus.current = { ...targetPlan, tab: null };
+  });
 
   // Le focus ne reste jamais perdu : à la fermeture d'une fenêtre ou d'un panneau, il retourne à ce qui l'a
   // ouvert, ou à défaut à la carte, ou au bouton « Nouvelle tâche » (la carte a pu changer de colonne).

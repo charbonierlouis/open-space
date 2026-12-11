@@ -412,6 +412,60 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
           agentId: UNKNOWN,
         }),
     ],
+    [
+      "GET /api/conversation",
+      (d) => handlers.getConversation(request("/api/conversation", "GET"), d),
+    ],
+    [
+      "GET /api/conversation/context",
+      (d) => handlers.getConversationContext(request("/api/conversation/context", "GET"), d),
+    ],
+    [
+      "POST /api/conversation/new",
+      (d) => handlers.startNewConversation(request("/api/conversation/new", "POST", {}), d),
+    ],
+    [
+      "POST /api/conversation/read",
+      (d) => handlers.markConversationRead(request("/api/conversation/read", "POST", {}), d),
+    ],
+    [
+      "POST /api/conversation/messages",
+      (d) =>
+        handlers.sendConversationMessage(
+          request("/api/conversation/messages", "POST", { content: "Salut" }),
+          d,
+        ),
+    ],
+    [
+      "POST /api/conversation/ceo-replies",
+      (d) =>
+        handlers.recordCeoReply(
+          request("/api/conversation/ceo-replies", "POST", {
+            conversationId: UNKNOWN,
+            requestId: "req-1",
+            content: "Bonjour",
+          }),
+          d,
+        ),
+    ],
+    [
+      "POST /api/conversation/messages/:id/accept",
+      (d) =>
+        handlers.acceptTaskProposal(
+          request(`/api/conversation/messages/${UNKNOWN}/accept`, "POST", {}),
+          d,
+          { messageId: UNKNOWN },
+        ),
+    ],
+    [
+      "POST /api/conversation/messages/:id/decline",
+      (d) =>
+        handlers.declineTaskProposal(
+          request(`/api/conversation/messages/${UNKNOWN}/decline`, "POST", {}),
+          d,
+          { messageId: UNKNOWN },
+        ),
+    ],
     ["GET /api/company", (d) => handlers.getCompany(request("/api/company", "GET"), d)],
     [
       "PATCH /api/company",

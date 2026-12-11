@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { planCardFocus, readyToFocus } from "./task-board-focus";
+import {
+  focusRequest,
+  isNewFocusRequest,
+  planCardFocus,
+  planTaskFocus,
+  readyToFocus,
+} from "./task-board-focus";
 
 describe("planCardFocus : où va le focus après une action sur une carte", () => {
   it("colonnes : la carte reçoit le focus dans sa nouvelle colonne, sans changer d'onglet", () => {
@@ -53,5 +59,52 @@ describe("readyToFocus : quand consommer le focus en attente", () => {
 
   it("abandonne quand la carte a disparu", () => {
     expect(readyToFocus({ ...pending, cardId: "zzz" }, cards)).toBe("drop");
+  });
+});
+
+describe("planTaskFocus : « Voir la tâche » depuis la discussion avec le CEO", () => {
+  const tasks = [
+    { id: "t1", status: "backlog" as const },
+    { id: "t2", status: "todo" as const },
+  ];
+
+  it("colonnes : le focus va à la carte de la tâche, sans changer d'onglet", () => {
+    expect(
+      planTaskFocus({ taskId: "t2", tasks, layout: "columns", currentTab: "backlog" }),
+    ).toEqual({
+      cardId: "t2",
+      tab: null,
+      expected: "todo",
+    });
+  });
+
+  it("onglets : bascule sur l'onglet de la tâche, ou reste sur le sien", () => {
+    expect(planTaskFocus({ taskId: "t2", tasks, layout: "tabs", currentTab: "backlog" })).toEqual({
+      cardId: "t2",
+      tab: "todo",
+      expected: "todo",
+    });
+    expect(planTaskFocus({ taskId: "t1", tasks, layout: "tabs", currentTab: "backlog" })).toEqual({
+      cardId: "t1",
+      tab: null,
+      expected: "backlog",
+    });
+  });
+
+  it("tâche inconnue (supprimée, pas encore chargée) : rien à viser", () => {
+    expect(
+      planTaskFocus({ taskId: "absente", tasks, layout: "tabs", currentTab: "todo" }),
+    ).toBeNull();
+  });
+});
+
+describe("focusRequest : un clic sur « Voir la tâche » est une demande à part entière", () => {
+  it("deux clics sur la même tâche donnent deux demandes distinctes, chacune nouvelle", () => {
+    const first = focusRequest("t1");
+    const second = focusRequest("t1");
+    expect(second.taskId).toBe("t1");
+    expect(isNewFocusRequest(null, first)).toBe(true);
+    expect(isNewFocusRequest(first, first)).toBe(false);
+    expect(isNewFocusRequest(first, second)).toBe(true);
   });
 });
