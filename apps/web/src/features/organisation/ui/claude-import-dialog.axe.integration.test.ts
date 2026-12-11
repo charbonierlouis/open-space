@@ -378,9 +378,11 @@ describe.skipIf(!available)(
           try {
             await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
             const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            // Le texte est aussi dans la région vocale permanente (sr-only) : on attend la ligne visible.
             await dialog
               .getByText("Aucun connecteur ni plugin trouvé dans Claude Code ou Claude Desktop")
-              .waitFor();
+              .first()
+              .waitFor({ state: "attached" });
             await shot(page, "vide", width);
             expect((await violations(page)).violations).toEqual([]);
           } finally {
