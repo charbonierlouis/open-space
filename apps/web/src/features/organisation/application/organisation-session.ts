@@ -1,4 +1,4 @@
-import type { Id } from "@open-space/shared/domain";
+import type { AgentCapability, Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
@@ -17,6 +17,7 @@ import type {
   TaskStatusChange,
 } from "./organisation-api";
 import type { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
+import type { RestrictAgentFromBrowser } from "./restrict-agent-from-browser";
 import type { ModelChoice } from "../domain/model-choice";
 import type { AgentChangeFailure, ReviseAgentFromBrowser } from "./revise-agent-from-browser";
 import type { TaskChangeFailure, TaskCommandsFromBrowser } from "./task-commands-from-browser";
@@ -75,6 +76,7 @@ const STALE_AGENT_CODES: readonly string[] = [
   "unknown_reference",
   "office_full",
   "agent_has_open_tasks",
+  "agent_already_restricted",
 ];
 const isStaleAgentChange = (failure: AgentChangeFailure): boolean =>
   failure.kind === "unavailable" ||
@@ -225,6 +227,7 @@ export class OrganisationSession {
     private readonly dismissAgentFromBrowser: DismissAgentFromBrowser,
     private readonly taskCommands: TaskCommandsFromBrowser,
     private readonly changeAgentModelFromBrowser: ChangeAgentModelFromBrowser,
+    private readonly restrictAgentFromBrowser: RestrictAgentFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -513,6 +516,29 @@ export class OrganisationSession {
     const agent = changed.value;
     this.commitWrite((current) => withRevisedAgent(current, agent));
     return changed;
+  }
+
+  /**
+   * Restreint un agent embauché avant les permissions (#185) à des capacités choisies ; effet à sa
+   * prochaine tâche. L'agent renvoyé par l'API remplace l'ancien sans rechargement. Hors état « prêt » :
+   * `not_ready`, sans appel. Un refus qui révèle un état périmé (agent disparu, déjà restreint dans un
+   * autre onglet) ou une panne relit la liste en silence ; `ceo_locked` et `invalid` ne changent rien.
+   */
+  async restrictAgent(
+    agentId: Id,
+    capabilities: readonly AgentCapability[],
+  ): Promise<Result<Agent, AgentChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const restricted = await this.restrictAgentFromBrowser.execute(agentId, capabilities);
+    if (!restricted.ok) {
+      if (isStaleAgentChange(restricted.error) && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return restricted;
+    }
+    const agent = restricted.value;
+    this.commitWrite((current) => withRevisedAgent(current, agent));
+    return restricted;
   }
 
   /**

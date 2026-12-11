@@ -115,6 +115,8 @@ export const agentUpdateSchema = z
   .strictObject({ ...agentConfig, officeId: id.nullable() })
   .partial()
   .refine(nonEmpty, NON_EMPTY);
+/** Capacités choisies : seule la forme est vérifiée ici, valeurs connues et doublons sont des règles du domaine. */
+export const agentRestrictionSchema = z.strictObject({ capabilities: z.array(z.string()) });
 export const agentsQuerySchema = z.strictObject({
   officeId: z.union([id, z.literal("none")]).optional(),
 });

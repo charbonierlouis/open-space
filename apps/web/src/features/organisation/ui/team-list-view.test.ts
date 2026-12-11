@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import {
   approvalBadge,
+  PERMISSIONS_BADGE_PREFIX,
+  UNRESTRICTED_BADGE,
   officeFilterChoices,
   reconcileFilter,
   searchEscape,
@@ -187,5 +189,12 @@ describe("constat 6 : le message vide n'apparaît qu'une fois", () => {
 
   it("sans filtre, un bureau vide dit qu'il n'a personne", () => {
     expect(groupEmptyMessage(groupOf(all), null)).toBe("Aucun agent pour l'instant.");
+  });
+});
+
+describe("badge « Non restreint » dit en texte (#185)", () => {
+  it("le badge porte le préfixe « Permissions : » pour les lecteurs d'écran", () => {
+    expect(PERMISSIONS_BADGE_PREFIX).toBe("Permissions : ");
+    expect(UNRESTRICTED_BADGE).toBe("Non restreint");
   });
 });

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { toolPolicyFor } from "./tool-policy";
 import { agentFixture } from "../../../testing/organisation-fixtures";
 import {
   agentChangesFrom,
   checkAgentChanges,
   hireAgent,
+  isUnrestrictedAgent,
   moveAgent,
+  restrictAgent,
   setAgentToolAccess,
   updateAgent,
   type Agent,
@@ -428,5 +431,88 @@ describe("accès aux outils d'un agent (#116)", () => {
       ok: false,
       error: { code: "ceo_locked" },
     });
+  });
+});
+
+describe("restrictAgent (agent d'avant #69)", () => {
+  const legacy = (): Agent => agentFixture({ allowedTools: ["Read", "Edit", "Bash"] });
+
+  it("la seule lecture : rien à demander, lecture sans demande, auto lecture seule", () => {
+    const result = restrictAgent(legacy(), ["read"], 50);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        requestableTools: [],
+        allowedTools: toolPolicyFor(["read"]).allowedTools,
+        toolApproval: "auto_read_only",
+        updatedAt: 50,
+      },
+    });
+  });
+
+  it("les capacités demandées se demandent toujours (ask_always), comme à l'embauche", () => {
+    const result = restrictAgent(legacy(), ["read", "edit", "commands"], 50);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { toolApproval: "ask_always", allowedTools: toolPolicyFor(["read"]).allowedTools },
+    });
+    expect(result.ok && result.value.requestableTools?.length).toBeGreaterThan(0);
+  });
+
+  it("refuse une liste vide, comme à l'embauche : au moins une capacité (invalid)", () => {
+    expect(restrictAgent(legacy(), [], 50)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "capabilities" },
+    });
+  });
+
+  it("le refus de capacités cite les identifiants de l'API", () => {
+    const result = restrictAgent(legacy(), ["teleport"], 50);
+    expect(!result.ok && result.error.message).toMatch(/read, edit, web, commands/);
+  });
+
+  it("refuse un agent déjà restreint (409 agent_already_restricted)", () => {
+    const restricted = agentFixture({ requestableTools: [] });
+    expect(restrictAgent(restricted, ["read"], 50)).toMatchObject({
+      ok: false,
+      error: { code: "agent_already_restricted" },
+    });
+  });
+
+  it("refuse une capacité inconnue et un doublon (invalid, champ capabilities)", () => {
+    expect(restrictAgent(legacy(), ["read", "teleport"], 50)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "capabilities" },
+    });
+    expect(restrictAgent(legacy(), ["read", "read"], 50)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "capabilities" },
+    });
+  });
+
+  it("refuse le CEO (ceo_locked)", () => {
+    expect(restrictAgent(agentFixture({ kind: "ceo" }), ["read"], 50)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+  });
+});
+
+describe("isUnrestrictedAgent : agent d'avant #69, sans liste d'outils à demander (#185)", () => {
+  it("un agent sans requestableTools n'est pas restreint", () => {
+    expect(isUnrestrictedAgent(agentFixture())).toBe(true);
+  });
+
+  it("une liste vide est une restriction (rien à demander)", () => {
+    expect(isUnrestrictedAgent(agentFixture({ requestableTools: [] }))).toBe(false);
+  });
+
+  it("le CEO n'est jamais « non restreint » : il n'a pas de fiche de permissions", () => {
+    expect(isUnrestrictedAgent(agentFixture({ kind: "ceo" }))).toBe(false);
+  });
+
+  it("un agent restreint par restrictAgent ne l'est plus", () => {
+    const restricted = restrictAgent(agentFixture(), ["read"], 5);
+    expect(restricted.ok && isUnrestrictedAgent(restricted.value)).toBe(false);
   });
 });

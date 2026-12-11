@@ -44,6 +44,7 @@ import {
   DEFAULT_ROUTINE_HISTORY_LIMIT,
   activityQuerySchema,
   agentCreateSchema,
+  agentRestrictionSchema,
   agentUpdateSchema,
   companyTemplateApplySchema,
   companyUpdateSchema,
@@ -592,6 +593,26 @@ export const updateAgent = (
     const { officeId, ...config } = body.value;
     const result = await cases.reviseAgent.execute(id.value, { changes: config, officeId });
     return respond(result, (agent) => jsonResponse(200, { agent: agentDto(agent) }));
+  });
+
+/**
+ * `POST /api/agents/:id/restriction` `{ capabilities }` : restreint un agent d'avant #69 (sans liste
+ * d'outils permis). 409 s'il est déjà restreint (ou est le CEO), 422 pour une capacité inconnue ou
+ * en double. La restriction s'applique tout de suite.
+ */
+export const restrictAgent = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, agentRestrictionSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.restrictAgent.execute(id.value, body.value.capabilities), (agent) =>
+      jsonResponse(200, { agent: agentDto(agent) }),
+    );
   });
 
 export const deleteAgent = (

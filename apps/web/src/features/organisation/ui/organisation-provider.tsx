@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { Id } from "@open-space/shared/domain";
+import type { AgentCapability, Id } from "@open-space/shared/domain";
 import {
   INITIAL_ORGANISATION_STATE,
   selectFocusedOffice,
@@ -49,6 +49,8 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  * - `hireAgent(profileId, officeId)` : recrute un profil du catalogue ; l'agent rejoint
  *   `agentsByOffice[officeId]` sans rechargement.
  * - `changeAgentModel(id, choice)` : change le modèle Claude d'un agent (prend effet à la prochaine tâche).
+ * - `restrictAgent(id, capabilities)` : restreint un agent d'avant les permissions (#185), définitif ;
+ *   l'agent renvoyé remplace l'ancien dans la liste.
  * - `updateAgent(id, revision)` (fiche : prénom, métier, couleur, façon de travailler, consignes, et
  *   bureau) et `dismissAgent(id)` (renvoi) : l'état est mis à jour sans rechargement.
  * - `tasks` : toutes les tâches (rechargées après chaque événement de l'ordinateur) ; `createTask`,
@@ -68,6 +70,10 @@ export interface UseOrganisation extends OrganisationState {
     model?: ModelChoice,
   ) => Promise<Result<Agent, HireFromCatalogueFailure>>;
   changeAgentModel: (id: Id, choice: ModelChoice) => Promise<Result<Agent, AgentChangeFailure>>;
+  restrictAgent: (
+    id: Id,
+    capabilities: readonly AgentCapability[],
+  ) => Promise<Result<Agent, AgentChangeFailure>>;
   updateAgent: (
     id: Id,
     revision: AgentRevisionRequest,
@@ -129,6 +135,10 @@ export function useOrganisation(): UseOrganisation {
     (id: Id, choice: ModelChoice) => session.changeAgentModel(id, choice),
     [session],
   );
+  const restrictAgent = useCallback(
+    (id: Id, capabilities: readonly AgentCapability[]) => session.restrictAgent(id, capabilities),
+    [session],
+  );
   const updateAgent = useCallback(
     (id: Id, revision: AgentRevisionRequest) => session.updateAgent(id, revision),
     [session],
@@ -165,6 +175,7 @@ export function useOrganisation(): UseOrganisation {
       closeOffice,
       hireAgent,
       changeAgentModel,
+      restrictAgent,
       updateAgent,
       dismissAgent,
       createTask,
@@ -184,6 +195,7 @@ export function useOrganisation(): UseOrganisation {
       closeOffice,
       hireAgent,
       changeAgentModel,
+      restrictAgent,
       updateAgent,
       dismissAgent,
       createTask,

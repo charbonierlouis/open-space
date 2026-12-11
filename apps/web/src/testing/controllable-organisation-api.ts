@@ -1,3 +1,4 @@
+import type { AgentCapability } from "@open-space/shared/domain";
 import type {
   CeoAssignmentRequest,
   DeliverablePage,
@@ -289,6 +290,16 @@ export class ControllableOrganisationApi implements OrganisationApi {
     this.modelRequests.push({ id, choice });
     const call = deferred<Reply<Agent>>();
     this.modelChanges.push(call);
+    return call.promise;
+  }
+
+  readonly restrictRequests: { id: string; capabilities: readonly AgentCapability[] }[] = [];
+  readonly restrictions: Deferred<Reply<Agent>>[] = [];
+
+  restrictAgent(id: string, capabilities: readonly AgentCapability[]): Promise<Reply<Agent>> {
+    this.restrictRequests.push({ id, capabilities });
+    const call = deferred<Reply<Agent>>();
+    this.restrictions.push(call);
     return call.promise;
   }
 

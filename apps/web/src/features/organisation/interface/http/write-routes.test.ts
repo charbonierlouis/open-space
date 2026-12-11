@@ -43,6 +43,12 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.setOfficeToolAccess(r, d, { officeId: ID }),
   ],
   [
+    "POST /api/agents/:id/restriction",
+    "POST",
+    `/api/agents/${ID}/restriction`,
+    (d, r) => handlers.restrictAgent(r, d, { agentId: ID }),
+  ],
+  [
     "PUT /api/agents/:id/tools",
     "PUT",
     `/api/agents/${ID}/tools`,

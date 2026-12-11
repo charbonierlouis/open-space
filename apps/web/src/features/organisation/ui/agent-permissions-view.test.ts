@@ -63,6 +63,9 @@ describe("agentPermissions : ce que la fiche d'un agent dit de ses permissions (
     const view = agentPermissions(agentFixture());
     expect(view).toEqual({ rows: [], notice: UNRESTRICTED_AGENT_NOTICE });
     expect(UNRESTRICTED_AGENT_NOTICE).toMatch(/pas restreint/);
+    // Faux si ses outils autorisés contiennent déjà Edit ou Bash : on ne promet pas qu'il demande toujours.
+    expect(UNRESTRICTED_AGENT_NOTICE).not.toMatch(/demande avant toute action/);
+    expect(UNRESTRICTED_AGENT_NOTICE).toMatch(/sans vous demander/);
   });
 
   it("le CEO n'a aucune fiche de permissions", () => {

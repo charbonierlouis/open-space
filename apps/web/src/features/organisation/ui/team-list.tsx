@@ -9,6 +9,8 @@ import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
 import type { TeamFocusRegistry } from "./team-focus";
 import {
   groupEmptyMessage,
+  PERMISSIONS_BADGE_PREFIX,
+  UNRESTRICTED_BADGE,
   officeFilterChoices,
   searchEscape,
   teamEmptyMessage,
@@ -208,7 +210,8 @@ export function TeamList({
                         </span>
                         {row.unrestricted && (
                           <span className="rounded-full bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#78350F]">
-                            Non restreint
+                            <span className="sr-only">{PERMISSIONS_BADGE_PREFIX}</span>
+                            {UNRESTRICTED_BADGE}
                           </span>
                         )}
                         <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">

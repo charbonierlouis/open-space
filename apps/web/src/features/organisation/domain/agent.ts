@@ -7,11 +7,12 @@ import {
 } from "@open-space/shared/domain";
 import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
-import { invalid, type OrganisationError } from "./errors";
+import { conflict, invalid, type OrganisationError } from "./errors";
 import { checkModelChoice } from "./model-choice";
 import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
+import { checkCapabilities, toolPolicyFor } from "./tool-policy";
 
 export const MAX_PROMPT_LENGTH = 20_000;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -294,4 +295,33 @@ export function setAgentToolAccess(
   const within = ensureAccessWithin(toolAccess, parentToolIds);
   if (!within.ok) return within;
   return ok({ ...agent, toolAccess: within.value, updatedAt: now });
+}
+
+/**
+ * Agent embauché avant les permissions (#69) : sans liste d'outils à demander, rien ne lui est
+ * interdit. Le CEO (agent système) n'est jamais « non restreint » : il n'a pas de fiche de permissions.
+ */
+export const isUnrestrictedAgent = (agent: Pick<Agent, "kind" | "requestableTools">): boolean =>
+  agent.kind !== "ceo" && agent.requestableTools === undefined;
+
+/**
+ * Restreint un agent d'avant #69 (#185), le seul sans liste d'outils à demander : la liste et
+ * `allowedTools` viennent des capacités choisies, par `toolPolicyFor`, exactement comme à
+ * l'embauche. Un agent déjà restreint est refusé (409), le CEO aussi ; les capacités doivent être
+ * connues, sans doublon, et au moins une (`checkCapabilities`, comme à l'embauche). La restriction
+ * s'applique tout de suite.
+ */
+export function restrictAgent(
+  agent: Agent,
+  capabilities: readonly string[],
+  now: number,
+): Result<Agent, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
+  if (agent.requestableTools !== undefined) {
+    return conflict("agent_already_restricted", "Cet agent est déjà restreint.");
+  }
+  const checked = checkCapabilities(capabilities);
+  if (!checked.ok) return checked;
+  return ok({ ...agent, ...toolPolicyFor(checked.value), updatedAt: now });
 }

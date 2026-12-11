@@ -54,6 +54,7 @@ import { ListRoutines } from "../../application/list-routines";
 import { ReviseRoutine } from "../../application/revise-routine";
 import { RunRoutineNow } from "../../application/run-routine-now";
 import { ReviseAgent } from "../../application/revise-agent";
+import { RestrictAgent } from "../../application/restrict-agent";
 import { SetAgentToolAccess } from "../../application/set-agent-tool-access";
 import { SetOfficeToolAccess } from "../../application/set-office-tool-access";
 import { ReviseTask } from "../../application/revise-task";
@@ -129,6 +130,8 @@ export interface OrganisationUseCases {
   readonly updateAgent: UpdateAgent;
   /** Configuration + déplacement d'un agent dans une seule transaction (`PATCH /api/agents/:id`). */
   readonly reviseAgent: ReviseAgent;
+  /** Restreint un agent d'avant #69 (`POST /api/agents/:id/restriction`, #185). */
+  readonly restrictAgent: RestrictAgent;
   readonly moveAgent: MoveAgent;
   readonly dismissAgent: DismissAgent;
   readonly createTask: CreateTask;
@@ -227,6 +230,7 @@ function createUseCases(
     getAgent: new GetAgent(uow),
     updateAgent: new UpdateAgent(uow, ids, clock),
     reviseAgent: new ReviseAgent(uow, ids, clock),
+    restrictAgent: new RestrictAgent(uow, clock),
     moveAgent: new MoveAgent(uow, ids, clock),
     dismissAgent: new DismissAgent(uow, ids, clock),
     createTask: new CreateTask(uow, ids, clock),

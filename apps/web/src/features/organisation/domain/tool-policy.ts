@@ -1,3 +1,5 @@
+import { invalid, type OrganisationError } from "./errors";
+import { ok, type Result } from "./result";
 import {
   AGENT_CAPABILITIES,
   CAPABILITY_TOOLS,
@@ -36,6 +38,26 @@ export function toolPolicyFor(capabilities: readonly AgentCapability[]): ToolPol
     requestableTools,
     toolApproval: reads && requestableTools.length === 0 ? "auto_read_only" : "ask_always",
   };
+}
+
+const CAPABILITY_IDS = AGENT_CAPABILITIES.join(", ");
+
+/**
+ * Validation unique des capacités choisies (embauche d'un profil personnalisé et restriction d'un
+ * agent, #185) : valeurs connues, au moins une, sans doublon. Rendues dans l'ordre d'affichage.
+ * Les messages citent les identifiants de l'API.
+ */
+export function checkCapabilities(
+  values: readonly string[],
+): Result<AgentCapability[], OrganisationError> {
+  if (values.length === 0) {
+    return invalid("capabilities", `Choisissez au moins une capacité parmi : ${CAPABILITY_IDS}.`);
+  }
+  const known = AGENT_CAPABILITIES.filter((capability) => values.includes(capability));
+  if (known.length !== values.length || new Set(values).size !== values.length) {
+    return invalid("capabilities", `Capacités inconnues ou en double (${CAPABILITY_IDS}).`);
+  }
+  return ok(known);
 }
 
 /** Capacités non cochées, dans l'ordre d'affichage : ce que l'interface appelle « Jamais ». */
