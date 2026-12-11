@@ -195,7 +195,7 @@ describe("ProbeMcpServer : ancien transport SSE", () => {
 });
 
 describe("ProbeMcpServer : trace chez le serveur", () => {
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const tick = () => Promise.resolve();
 
   it("ferme la session annoncée par un DELETE, sans attendre", async () => {
     probe.onInitialize = () => Promise.resolve(openInitialize({ sessionId: "sess-1" }));
