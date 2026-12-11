@@ -8,11 +8,10 @@ import {
   connectorFieldsFor,
   linkMethodFor,
   oauthUpdateNotice,
-  formFromSuggestion,
   validateConnectorForm,
   validatePluginForm,
 } from "./connector-form-view";
-import { CONNECTOR_SUGGESTIONS, TOOLS_TEXT } from "./company-tools-view";
+import { TOOLS_TEXT } from "./company-tools-view";
 
 const remote = { ...EMPTY_CONNECTOR_FORM, name: "Docs", url: "https://docs.example.com/mcp" };
 
@@ -234,27 +233,6 @@ describe("validateConnectorForm : limite de l'entreprise", () => {
     );
     const result = validateConnectorForm(many, remote);
     expect(result).toMatchObject({ ok: false, errors: { form: expect.stringContaining("50") } });
-  });
-});
-
-describe("formFromSuggestion : connecteurs courants", () => {
-  it("pré-remplit le nom et l'adresse quand elle est connue, en mode « se connecter »", () => {
-    const withUrl = CONNECTOR_SUGGESTIONS.find((s) => s.url !== undefined)!;
-    expect(formFromSuggestion(withUrl)).toEqual({
-      ...EMPTY_CONNECTOR_FORM,
-      name: withUrl.name,
-      url: withUrl.url,
-      mode: "sign-in",
-    });
-  });
-
-  it("sans adresse connue : seulement le nom, l'adresse reste à saisir", () => {
-    const without = CONNECTOR_SUGGESTIONS.find((s) => s.url === undefined)!;
-    expect(formFromSuggestion(without)).toEqual({
-      ...EMPTY_CONNECTOR_FORM,
-      name: without.name,
-      url: "",
-    });
   });
 });
 
