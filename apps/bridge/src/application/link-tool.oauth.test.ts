@@ -128,8 +128,12 @@ describe("LinkTool : connexion OAuth d'un connecteur distant (#191)", () => {
   it("access_denied : unlinked « connexion refusée chez le service »", async () => {
     const h = createToolHarness();
     protectedByOAuth(h);
-    h.oauth.browser.onOpen = () =>
-      h.oauth.receiver.last.deliver({ kind: "callback", error: "access_denied" });
+    h.oauth.browser.onOpen = (url) =>
+      h.oauth.receiver.last.deliver({
+        kind: "callback",
+        error: "access_denied",
+        state: url.searchParams.get("state") ?? "",
+      });
     h.core.linkTool.execute(remoteRef(), ORIGIN);
     await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
     h.consent.answer({ approved: true });

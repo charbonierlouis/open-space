@@ -1,5 +1,6 @@
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { createConnection } from "node:net";
+import type * as Http from "node:http";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LoopbackRedirect } from "../../application/ports/loopback-redirect-receiver";
@@ -8,7 +9,7 @@ import { NodeLoopbackRedirectReceiver } from "./loopback-redirect-server";
 /** Serveurs créés par l'adapter : permet d'y provoquer une erreur après `listen`. */
 const created = vi.hoisted(() => [] as Server[]);
 vi.mock("node:http", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:http")>();
+  const actual = await importOriginal<typeof Http>();
   return {
     ...actual,
     createServer: (...args: Parameters<typeof actual.createServer>) => {
