@@ -11,7 +11,9 @@ import { ColorPalette } from "./color-palette";
 import { useModelAvailability } from "./model-availability-context";
 import { ModelChoiceGroup } from "./model-choice-group";
 import {
+  CAPABILITIES_HINT,
   CAPABILITY_CHOICES,
+  capabilityBadge,
   STARTER_TEMPLATES,
   applyTemplate,
   describeCreationFailure,
@@ -21,6 +23,13 @@ import {
   toggleCapability,
   type CreationErrors,
 } from "./custom-agent-form-view";
+
+/** Couleurs des étiquettes : l'état est toujours écrit, la couleur ne fait que l'appuyer. */
+const BADGE_STYLES = {
+  Automatique: "bg-[#DCFCE7] text-[#166534]",
+  "Vous demande avant": "bg-[#FEF3C7] text-[#78350F]",
+  Jamais: "bg-[#E4E4EB] text-[#3F3E4A]",
+} as const;
 
 const field =
   "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-[#B91C1C] " +
@@ -152,9 +161,7 @@ export function CustomAgentDialog({
               <legend className="mb-1 text-sm font-bold">
                 Ce qu&apos;il ou elle fait, ou vous demandera avant de faire
               </legend>
-              <p className="text-xs text-[#5B5A66]">
-                Pour toute autre action, il ou elle vous demandera toujours votre accord.
-              </p>
+              <p className="text-xs text-[#5B5A66]">{CAPABILITIES_HINT}</p>
               {CAPABILITY_CHOICES.map((choice) => (
                 <label
                   key={choice.id}
@@ -170,13 +177,9 @@ export function CustomAgentDialog({
                     <span className="flex flex-wrap items-center gap-2 text-sm font-bold">
                       {choice.label}
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                          choice.badge === "Libre"
-                            ? "bg-[#DCFCE7] text-[#166534]"
-                            : "bg-[#FEF3C7] text-[#78350F]"
-                        }`}
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${BADGE_STYLES[capabilityBadge(choice, form)]}`}
                       >
-                        {choice.badge}
+                        {capabilityBadge(choice, form)}
                       </span>
                     </span>
                     <span className="text-xs text-[#5B5A66]">{choice.hint}</span>

@@ -1,3 +1,4 @@
+import { CAPABILITY_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
@@ -29,6 +30,13 @@ describe("HireFromCatalogue", () => {
       role: profile.draft.role,
       officeId: "o1",
     });
+  });
+
+  it("envoie aussi les outils à demander du profil : une capacité décochée reste interdite (#69)", async () => {
+    const { api, hire } = setup();
+    await hire.execute({ profileId: "reviewer", office, agents: api.agents });
+    expect(api.hired[0]?.requestableTools).toEqual([...CAPABILITY_TOOLS.commands]);
+    expect(api.hired[0]?.requestableTools).not.toContain("Edit");
   });
 
   it("envoie le nom de base : le serveur (autorité) choisit le suffixe", async () => {
@@ -141,6 +149,7 @@ describe("HireFromCatalogue : profil créé par vous (#13)", () => {
       name: "Léa",
       systemPrompt: "Tu relis les textes.",
       allowedTools: ["Read", "Glob", "Grep", "LS"],
+      requestableTools: [...CAPABILITY_TOOLS.commands],
       toolApproval: "ask_always",
       model: "haiku",
       officeId: "o1",

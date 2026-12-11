@@ -22,9 +22,10 @@ export function composeTaskExecution(
   channel: ChannelLike,
   session: Pick<OrganisationSession, "refresh">,
   gate: DispatchGate = OPEN_GATE,
+  negotiatedVersion: () => number | null = () => null,
 ): RunTaskExecution {
   const api = new HttpOrganisationApi(browserFetch);
-  const link = new BridgeTaskExecutionLink(channel);
+  const link = new BridgeTaskExecutionLink(channel, negotiatedVersion);
   const queue = new SerialQueue();
   const reload = () => session.refresh();
   const scheduler = new BrowserScheduler();

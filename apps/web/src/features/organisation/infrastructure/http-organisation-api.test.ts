@@ -1192,13 +1192,14 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
     jobTitle: "Relectrice",
     pronoun: "il",
     description: "Tu relis.",
-    expectedApprovalTools: ["Edit", "Write"],
+    capabilities: ["read", "edit"],
     recommendedModel: "haiku",
     draft: {
       name: "Léa",
       role: "Relectrice",
       systemPrompt: "Tu relis.",
       allowedTools: ["Read"],
+      requestableTools: ["Edit", "Write"],
       toolApproval: "ask_always",
       model: "haiku",
       appearance: { color: "#3b82f6" },
@@ -1244,6 +1245,20 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
     ]);
   });
 
+  it("ignore un profil dont les capacités sont inconnues ou les outils à demander mal formés (#69)", async () => {
+    const bad = [
+      { ...profileDto, capabilities: ["teleport"] },
+      { ...profileDto, capabilities: "read" },
+      { ...profileDto, capabilities: undefined },
+      { ...profileDto, draft: { ...profileDto.draft, requestableTools: [1] } },
+    ];
+    const { fetchFn } = fakeFetch(() => json(200, { profiles: [...bad, profileDto] }));
+    expect(await new HttpOrganisationApi(fetchFn).listCatalogue()).toEqual({
+      ok: true,
+      value: [profileDto],
+    });
+  });
+
   it("est « indisponible » si la réponse n'est pas une liste", async () => {
     const { fetchFn } = fakeFetch(() => json(200, { profiles: "x" }));
     expect(await new HttpOrganisationApi(fetchFn).listCatalogue()).toEqual(unavailable);
@@ -1276,6 +1291,66 @@ describe("HttpOrganisationApi — catalogue personnel (#13)", () => {
       ok: false,
       error: { kind: "rejected", code: "invalid", message: "Nom invalide.", field: "name" },
     });
+  });
+});
+
+describe("HttpOrganisationApi : outils à demander d'un agent (#69)", () => {
+  it("lit la liste d'un agent, vide comprise ; absente, elle reste absente", async () => {
+    const read = async (dto: object) => {
+      const { fetchFn } = fakeFetch(() => json(200, { agents: [dto] }));
+      const result = await new HttpOrganisationApi(fetchFn).listAgents();
+      if (!result.ok) throw new Error("lecture attendue");
+      return result.value[0]!;
+    };
+    expect((await read({ ...agentDto, requestableTools: ["Edit"] })).requestableTools).toEqual([
+      "Edit",
+    ]);
+    expect((await read({ ...agentDto, requestableTools: [] })).requestableTools).toEqual([]);
+    expect(await read(agentDto)).not.toHaveProperty("requestableTools");
+  });
+
+  it("est « indisponible » si la liste n'est pas une liste de textes", async () => {
+    for (const requestableTools of [[1], "Edit", null]) {
+      const { fetchFn } = fakeFetch(() =>
+        json(200, { agents: [{ ...agentDto, requestableTools }] }),
+      );
+      expect(await new HttpOrganisationApi(fetchFn).listAgents()).toEqual(unavailable);
+    }
+  });
+
+  it("envoie la liste à l'embauche, et la garde dans l'affectation réclamée", async () => {
+    const hire = fakeFetch(() => json(201, { agent: agentDto }));
+    const request = {
+      name: "Camille",
+      role: "Dev",
+      systemPrompt: "",
+      allowedTools: ["Read"],
+      requestableTools: ["Edit"],
+      toolApproval: "ask_always" as const,
+      model: "",
+      appearance: { color: "#3b82f6" },
+      officeId: officeDto.id,
+    };
+    await new HttpOrganisationApi(hire.fetchFn).hireAgent(request);
+    expect(JSON.parse(String(hire.calls[0]?.init.body)).requestableTools).toEqual(["Edit"]);
+
+    const withList = {
+      ...assignmentDto,
+      agent: { ...assignmentDto.agent, requestableTools: ["Edit"] },
+    };
+    const claim = fakeFetch(() => json(200, { assignments: [withList] }));
+    expect(await new HttpOrganisationApi(claim.fetchFn).claimTasks(1)).toEqual({
+      ok: true,
+      value: [withList],
+    });
+    const bad = fakeFetch(() =>
+      json(200, {
+        assignments: [
+          { ...assignmentDto, agent: { ...assignmentDto.agent, requestableTools: [1] } },
+        ],
+      }),
+    );
+    expect(await new HttpOrganisationApi(bad.fetchFn).claimTasks(1)).toEqual(unavailable);
   });
 });
 

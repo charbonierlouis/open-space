@@ -15,6 +15,12 @@ export class AnswerPermission {
   ) {}
 
   execute(requestId: Id, answer: { allow: boolean; message?: string }): boolean {
+    // La règle est relue à la réponse (#69) : un accord pour un outil devenu interdit devient un refus.
+    if (answer.allow && this.sessions.isForbiddenRequest(requestId)) {
+      const refused = this.sessions.sendRefusal(requestId);
+      if (refused) this.sessions.forget(requestId);
+      return refused;
+    }
     const sent = this.link.send({
       type: "AnswerPermission",
       requestId,

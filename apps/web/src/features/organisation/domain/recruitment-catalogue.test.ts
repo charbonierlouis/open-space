@@ -1,4 +1,4 @@
-import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
+import { AGENT_CAPABILITIES, CAPABILITY_TOOLS, READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { hireAgent } from "./agent";
 import { MODEL_CHOICES } from "./model-choice";
@@ -10,6 +10,7 @@ import {
   profileTools,
   type RecruitmentProfile,
 } from "./recruitment-catalogue";
+import { toolPolicyFor } from "./tool-policy";
 
 const SEED_COLORS = ["#e76f51", "#2a9d8f", "#264653"];
 
@@ -96,7 +97,7 @@ describe("catalogue de recrutement", () => {
       if (beyondReading) expect(profile.draft.toolApproval).toBe("ask_always");
     }
     const front = RECRUITMENT_CATALOGUE[0]!;
-    expect(front.expectedApprovalTools).toEqual(expect.arrayContaining(["Edit", "Write", "Bash"]));
+    expect(front.capabilities).toEqual(["read", "edit", "commands"]);
   });
 
   it("ne présente aucune restriction d'outils comme un plafond dans les descriptions", () => {
@@ -112,7 +113,7 @@ describe("catalogue de recrutement", () => {
 
   it("attribue les outils prévus à chaque profil", () => {
     const tools = (id: string) => profileTools(findRecruitmentProfile(id)!);
-    expect(tools("reviewer")).toEqual([...READ_ONLY_TOOLS, "Bash"]);
+    expect(tools("reviewer")).toEqual([...READ_ONLY_TOOLS, ...CAPABILITY_TOOLS.commands]);
     for (const id of ["frontend-developer", "backend-developer"]) {
       expect(tools(id)).toEqual(expect.arrayContaining(["Edit", "Write", "Bash"]));
     }
@@ -222,38 +223,45 @@ describe("métier grand public et catégorie (#45)", () => {
   });
 });
 
-describe("profileCapabilities : « ce qu'il sait faire » dérivé des outils (#45)", () => {
+describe("profileCapabilities : « ce qu'il sait faire » dérivé des capacités (#45, #69)", () => {
   const read = { kind: "read", asksFirst: false };
   const edit = { kind: "edit", asksFirst: true };
+  const web = { kind: "web", asksFirst: true };
   const commands = { kind: "commands", asksFirst: true };
   const byId = (id: string) => profileCapabilities(findRecruitmentProfile(id)!);
-  const base: RecruitmentProfile = {
-    ...findRecruitmentProfile("reviewer")!,
-    expectedApprovalTools: [],
-  };
-  const custom = (
-    overrides: Partial<Omit<RecruitmentProfile, "draft">> & {
-      draft?: Partial<RecruitmentProfile["draft"]>;
-    },
-  ): RecruitmentProfile => ({
+  const base = findRecruitmentProfile("reviewer")!;
+  const custom = (capabilities: RecruitmentProfile["capabilities"]): RecruitmentProfile => ({
     ...base,
-    ...overrides,
-    draft: { ...base.draft, ...overrides.draft },
+    capabilities,
   });
 
   it("lecture seule : seulement la lecture, sans demande", () => {
-    expect(profileCapabilities(base)).toEqual([read]);
+    expect(profileCapabilities(custom(["read"]))).toEqual([read]);
     expect(byId("reviewer")).toEqual([read, commands]);
   });
 
-  it("Edit ou Write prévus : modifier, sur demande", () => {
+  it("modifier : sur demande", () => {
     expect(byId("documentation-writer")).toEqual([read, edit, commands]);
+    expect(profileCapabilities(custom(["read", "edit"]))).toEqual([read, edit]);
   });
 
-  it("Bash prévu : commandes, sur demande", () => {
+  it("commandes : sur demande", () => {
     expect(byId("frontend-developer")).toEqual([read, edit, commands]);
     expect(byId("backend-developer")).toEqual([read, edit, commands]);
     expect(byId("qa-tester")).toEqual([read, edit, commands]);
+  });
+
+  it("web : sur demande (plus de « autres actions »)", () => {
+    expect(profileCapabilities(custom(["read", "web"]))).toEqual([read, web]);
+    expect(byId("trend-scout")).toEqual([read, edit, web]);
+  });
+
+  it("garde l'ordre d'affichage lecture, modifier, web, commandes, quel que soit l'ordre du profil", () => {
+    expect(profileCapabilities(custom(["commands", "read", "web"])).map((c) => c.kind)).toEqual([
+      "read",
+      "web",
+      "commands",
+    ]);
   });
 
   it("ne donne le domaine aucun libellé d'interface", () => {
@@ -262,51 +270,37 @@ describe("profileCapabilities : « ce qu'il sait faire » dérivé des outils (#
         expect(capability).not.toHaveProperty("label");
     }
   });
+});
 
-  it("n'inscrit « modifier » que pour Edit ou Write (un seul des deux suffit)", () => {
-    const only = (tool: string) => custom({ expectedApprovalTools: [tool] });
-    expect(profileCapabilities(only("Write")).map((c) => c.kind)).toEqual(["read", "edit"]);
-    expect(profileCapabilities(only("Edit")).map((c) => c.kind)).toEqual(["read", "edit"]);
+describe("capacités réelles du catalogue intégré (#69)", () => {
+  it("chaque profil dérive ses outils de ses capacités, sans autre source", () => {
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      const policy = toolPolicyFor(profile.capabilities);
+      expect(profile.draft.allowedTools).toEqual(policy.allowedTools);
+      expect(profile.draft.requestableTools).toEqual(policy.requestableTools);
+      expect(profile.draft.toolApproval).toBe(policy.toolApproval);
+    }
   });
 
-  it("un outil prévu hors des trois familles ne disparaît pas : « autres actions », sur demande", () => {
-    const capabilities = profileCapabilities(custom({ expectedApprovalTools: ["WebFetch"] }));
-    expect(capabilities).toEqual([read, { kind: "other", asksFirst: true }]);
+  it("tout profil peut lire, et ne dépasse jamais les quatre familles connues", () => {
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      expect(profile.capabilities).toContain("read");
+      for (const capability of profile.capabilities)
+        expect(AGENT_CAPABILITIES).toContain(capability);
+      expect(new Set(profile.capabilities).size).toBe(profile.capabilities.length);
+    }
   });
 
-  it("un outil d'écriture autorisé sans demande ne « demande » pas avant", () => {
-    const profile = custom({
-      expectedApprovalTools: ["Write"],
-      draft: { allowedTools: [...READ_ONLY_TOOLS, "Edit"], toolApproval: "ask_always" },
-    });
-    // Edit autorisé mais Write (prévu) demande encore : la famille demande tant qu'un outil demande.
-    expect(profileCapabilities(profile)).toContainEqual({ kind: "edit", asksFirst: true });
-    const allAllowed = custom({
-      expectedApprovalTools: ["Edit"],
-      draft: { allowedTools: [...READ_ONLY_TOOLS, "Edit"], toolApproval: "ask_always" },
-    });
-    expect(profileCapabilities(allAllowed)).toContainEqual({ kind: "edit", asksFirst: false });
-  });
-
-  it("une lecture hors allowedTools avec ask_always demande avant", () => {
-    const profile = custom({
-      expectedApprovalTools: ["Read"],
-      draft: { allowedTools: [], toolApproval: "ask_always" },
-    });
-    expect(profileCapabilities(profile)).toEqual([{ kind: "read", asksFirst: true }]);
-  });
-
-  it("auto_read_only : la lecture ne demande pas, même absente de allowedTools", () => {
-    const profile = custom({
-      expectedApprovalTools: ["Read"],
-      draft: { allowedTools: [], toolApproval: "auto_read_only" },
-    });
-    expect(profileCapabilities(profile)).toEqual([read]);
-  });
-
-  it("ask_always sur un profil dont la lecture est dans allowedTools : la lecture ne demande pas (autorisée d'avance)", () => {
-    const profile = custom({ draft: { toolApproval: "ask_always" } });
-    expect(profileCapabilities(profile)).toEqual([read]);
+  it("les profils sans commande n'ont aucun outil de commande à demander", () => {
+    for (const profile of RECRUITMENT_CATALOGUE) {
+      if (profile.capabilities.includes("commands")) continue;
+      for (const tool of CAPABILITY_TOOLS.commands) {
+        expect(profile.draft.requestableTools).not.toContain(tool);
+      }
+    }
+    expect(findRecruitmentProfile("head-of-product")!.draft.requestableTools).toEqual([
+      ...CAPABILITY_TOOLS.edit,
+    ]);
   });
 });
 
@@ -319,7 +313,7 @@ describe("profil Head of Engineering (#90)", () => {
       category: "leadership",
       jobTitle: "Directrice technique",
       pronoun: "elle",
-      expectedApprovalTools: ["Write", "Edit", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     });
     expect(profile!.draft).toMatchObject({
       name: "Margaux",
@@ -357,7 +351,7 @@ describe("profil Lead front-end (#91)", () => {
       category: "development",
       jobTitle: "Responsable des interfaces",
       pronoun: "il",
-      expectedApprovalTools: ["Edit", "Write", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     });
     expect(profile!.draft).toMatchObject({
       name: "Hugo",
@@ -398,7 +392,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Nadia",
       role: "Lead back-end",
       color: "#7c3aed",
-      approval: ["Edit", "Write", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "frontend-developer",
@@ -409,7 +403,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Camille",
       role: "Développeuse front-end",
       color: "#3b82f6",
-      approval: ["Edit", "Write", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "backend-developer",
@@ -420,7 +414,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Basile",
       role: "Développeur back-end",
       color: "#8b5cf6",
-      approval: ["Edit", "Write", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "reviewer",
@@ -431,7 +425,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Rose",
       role: "Code reviewer",
       color: "#f59e0b",
-      approval: ["Bash"],
+      capabilities: ["read", "commands"],
     },
     {
       id: "security-reviewer",
@@ -442,7 +436,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Sofia",
       role: "Security code reviewer",
       color: "#dc2626",
-      approval: ["Bash"],
+      capabilities: ["read", "commands"],
     },
     {
       id: "devops-engineer",
@@ -453,7 +447,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Diego",
       role: "Ingénieur DevOps (CI/CD)",
       color: "#ea580c",
-      approval: ["Edit", "Write", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "qa-tester",
@@ -464,7 +458,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Quentin",
       role: "Testeur QA",
       color: "#ec4899",
-      approval: ["Bash", "Write", "Edit"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "software-architect",
@@ -475,7 +469,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Arthur",
       role: "Architecte logiciel",
       color: "#0e7490",
-      approval: ["Write", "Edit", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "database-expert",
@@ -486,7 +480,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Inès",
       role: "Experte bases de données",
       color: "#059669",
-      approval: ["Edit", "Write", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "documentation-writer",
@@ -497,7 +491,7 @@ describe("agents tech (#93 à #102)", () => {
       name: "Dorothée",
       role: "Rédactrice technique",
       color: "#84cc16",
-      approval: ["Write", "Edit", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
   ] as const;
 
@@ -509,7 +503,7 @@ describe("agents tech (#93 à #102)", () => {
       jobTitle: expected.jobTitle,
       pronoun: expected.pronoun,
     });
-    expect([...profile!.expectedApprovalTools]).toEqual([...expected.approval]);
+    expect([...profile!.capabilities]).toEqual([...expected.capabilities]);
     expect(profile!.draft).toMatchObject({
       name: expected.name,
       role: expected.role,
@@ -523,9 +517,12 @@ describe("agents tech (#93 à #102)", () => {
   });
 
   it("les relecteurs ne prévoient aucun outil d'écriture", () => {
+    // Ils lancent `git diff` (commandes) mais ne modifient rien : modifier est interdit (#69).
     for (const id of ["reviewer", "security-reviewer"]) {
-      expect(findRecruitmentProfile(id)!.expectedApprovalTools).not.toContain("Edit");
-      expect(findRecruitmentProfile(id)!.expectedApprovalTools).not.toContain("Write");
+      const profile = findRecruitmentProfile(id)!;
+      expect(profile.capabilities).toEqual(["read", "commands"]);
+      expect(profile.draft.requestableTools).not.toContain("Edit");
+      expect(profile.draft.requestableTools).not.toContain("Write");
     }
   });
 
@@ -587,7 +584,7 @@ describe("agents product (#103 à #106)", () => {
       pronoun: expected.pronoun,
     });
     // Documents, maquettes et design tokens : écriture sur accord, jamais de commande.
-    expect([...profile!.expectedApprovalTools]).toEqual(["Write", "Edit"]);
+    expect([...profile!.capabilities]).toEqual(["read", "edit"]);
     expect(profile!.draft).toMatchObject({
       name: expected.name,
       role: expected.role,
@@ -619,7 +616,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Jade",
       role: "Head of Content",
       color: "#9333ea",
-      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+      capabilities: ["read", "edit", "web"],
     },
     {
       id: "trend-scout",
@@ -629,7 +626,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Malik",
       role: "Veille et idées",
       color: "#14b8a6",
-      approval: ["WebSearch", "WebFetch", "Write", "Edit"],
+      capabilities: ["read", "edit", "web"],
     },
     {
       id: "youtube-scriptwriter",
@@ -639,7 +636,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Clara",
       role: "Scénariste format long",
       color: "#ef4444",
-      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+      capabilities: ["read", "edit", "web"],
     },
     {
       id: "short-form-scriptwriter",
@@ -649,7 +646,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Tom",
       role: "Scénariste formats courts",
       color: "#111827",
-      approval: ["Write", "Edit"],
+      capabilities: ["read", "edit"],
     },
     {
       id: "packaging-expert",
@@ -659,7 +656,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Lina",
       role: "Packaging et référencement",
       color: "#facc15",
-      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+      capabilities: ["read", "edit", "web"],
     },
     {
       id: "community-manager",
@@ -669,7 +666,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Sacha",
       role: "Community manager",
       color: "#0ea5e9",
-      approval: ["Write", "Edit"],
+      capabilities: ["read", "edit"],
     },
     {
       id: "editing-assistant",
@@ -679,7 +676,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Noé",
       role: "Assistant de montage",
       color: "#64748b",
-      approval: ["Write", "Edit", "Bash"],
+      capabilities: ["read", "edit", "commands"],
     },
     {
       id: "partnerships-manager",
@@ -689,7 +686,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       name: "Eva",
       role: "Partenariats et sponsoring",
       color: "#16a34a",
-      approval: ["Write", "Edit", "WebSearch", "WebFetch"],
+      capabilities: ["read", "edit", "web"],
     },
   ] as const;
 
@@ -701,7 +698,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       jobTitle: expected.jobTitle,
       pronoun: expected.pronoun,
     });
-    expect([...profile!.expectedApprovalTools]).toEqual([...expected.approval]);
+    expect([...profile!.capabilities]).toEqual([...expected.capabilities]);
     expect(profile!.draft).toMatchObject({
       name: expected.name,
       role: expected.role,

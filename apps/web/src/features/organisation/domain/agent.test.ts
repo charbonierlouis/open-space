@@ -97,6 +97,32 @@ describe("hireAgent", () => {
     },
   );
 
+  it("conserve la liste des outils à demander, sans doublon ; `[]` n'est pas « absente » (#69)", () => {
+    expect(refused({ requestableTools: ["Edit", "Bash", "Edit"] })).toMatchObject({
+      ok: true,
+      value: { requestableTools: ["Edit", "Bash"] },
+    });
+    expect(refused({ requestableTools: [] })).toMatchObject({
+      ok: true,
+      value: { requestableTools: [] },
+    });
+    const absent = refused({});
+    expect(absent.ok && "requestableTools" in absent.value).toBe(false);
+  });
+
+  it.each([
+    ["nom invalide", ["Bash(*)"]],
+    ["nom vide", [""]],
+    ["tiret en tête", ["--help"]],
+    ["65 outils", Array.from({ length: 65 }, (_, i) => `T${i}`)],
+    ["nom de 129 caractères", ["a".repeat(129)]],
+  ])("refuse des outils à demander invalides : %s", (_name, requestableTools) => {
+    expect(refused({ requestableTools })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "requestableTools" },
+    });
+  });
+
   it("accepte un prompt vide et un prompt de 20 000 caractères", () => {
     expect(refused({ systemPrompt: "" }).ok).toBe(true);
     expect(refused({ systemPrompt: "x".repeat(20_000) }).ok).toBe(true);

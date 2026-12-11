@@ -2,6 +2,7 @@ import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared
 import {
   DELIVERABLE_ORIGINS,
   MAX_DELIVERABLES_PER_TASK,
+  REQUESTABLE_TOOLS_PROTOCOL_VERSION,
   type TaskFailureReason,
   type TaskRejectionReason,
   type TaskUsage,
@@ -204,7 +205,14 @@ export function toExecutionNotice(m: ChannelMessage): ExecutionNotice | null {
 
 /** Couche anti-corruption : l'exécution des tâches, vue à travers le canal vers le bridge. */
 export class BridgeTaskExecutionLink implements TaskExecutionLink {
-  constructor(private readonly channel: ChannelLike) {}
+  /**
+   * `negotiatedVersion` : version du protocole négociée avec le bridge connecté (`null` hors
+   * connexion), lue à chaque lancement. Elle décide d'envoyer ou non `requestableTools` (v18).
+   */
+  constructor(
+    private readonly channel: ChannelLike,
+    private readonly negotiatedVersion: () => number | null = () => null,
+  ) {}
 
   subscribe(listener: (notice: ExecutionNotice) => void): () => void {
     return this.channel.subscribe((signal) => {
@@ -225,6 +233,10 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
   launch(assignment: TaskAssignment): boolean {
     const { taskId, attemptId, agent, workingDirectory, prompt, stepKind, tools } = assignment;
     const refs = toSessionToolRefs(tools);
+    // Un bridge plus ancien refuserait le champ inconnu : l'assignation part sans (le site refuse
+    // lui-même les outils interdits). Une restriction n'est jamais retirée pour un bridge v18.
+    const version = this.negotiatedVersion();
+    const sendsRequestable = version !== null && version >= REQUESTABLE_TOOLS_PROTOCOL_VERSION;
     return this.channel.post({
       type: "task.assign",
       taskId,
@@ -234,6 +246,10 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
         name: agent.name,
         systemPrompt: agent.systemPrompt,
         allowedTools: [...agent.allowedTools],
+        ...(sendsRequestable &&
+          agent.requestableTools !== undefined && {
+            requestableTools: [...agent.requestableTools],
+          }),
         toolApproval: agent.toolApproval,
         model: agent.model,
       },

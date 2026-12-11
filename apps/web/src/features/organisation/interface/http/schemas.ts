@@ -103,6 +103,8 @@ const agentConfig = {
   role: z.string(),
   systemPrompt: z.string(),
   allowedTools: z.array(z.string()),
+  // Facultatif (#69) : absent = agent d'avant, rien n'est interdit. Noms et bornes : règles du domaine.
+  requestableTools: z.array(z.string()).optional(),
   // La valeur autorisée est une règle du domaine : ici on vérifie seulement qu'il s'agit d'un texte.
   toolApproval: z.custom<ToolApprovalPolicy>((value) => typeof value === "string"),
   model: z.string(),

@@ -174,6 +174,7 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     systemPrompt: "",
     allowedTools: ["Read"],
     toolApproval: "ask_always",
+    requestableTools: null,
     model: "",
     appearance: { color: "#112233" },
     officeId: row.id,
@@ -189,6 +190,17 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     expect(written.toolAccess).toEqual(explicit);
     expect(written.toolAccess).not.toBe(office.toolAccess);
     expect(fromOffice(toOffice(row)).toolAccess).toEqual({ mode: "inherit" });
+  });
+
+  it("agent : les outils à demander (#69) — NULL en base = absente, `{}` = liste vide", () => {
+    expect(toAgent({ ...agentRow, requestableTools: null })).not.toHaveProperty("requestableTools");
+    expect(toAgent({ ...agentRow, requestableTools: [] }).requestableTools).toEqual([]);
+    const listed = toAgent({ ...agentRow, requestableTools: ["Edit"] });
+    expect(listed.requestableTools).toEqual(["Edit"]);
+    expect(fromAgent(listed).requestableTools).toEqual(["Edit"]);
+    expect(fromAgent(listed).requestableTools).not.toBe(listed.requestableTools);
+    expect(fromAgent(toAgent({ ...agentRow, requestableTools: null })).requestableTools).toBeNull();
+    expect(fromAgent(toAgent({ ...agentRow, requestableTools: [] })).requestableTools).toEqual([]);
   });
 
   it("agent : lit et écrit l'accès", () => {

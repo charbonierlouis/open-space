@@ -8,13 +8,17 @@ import type { HireAgent } from "./hire-agent";
 import type { OpenOffice } from "./open-office";
 import type { OrganisationUnitOfWork } from "./ports";
 
-/** Équipe de départ : outils en lecture seule (jamais `Bash`, `Write` ni `Edit` par défaut). */
+/**
+ * Équipe de départ : lecture seule vraie (#69), jamais `Bash`, `Write` ni `Edit` : aucun outil à
+ * demander, tout le reste est interdit.
+ */
 const STARTER_AGENTS: readonly AgentDraft[] = [
   {
     name: "Ada",
     role: "Développeuse",
     systemPrompt: "Tu es Ada, développeuse. Tu lis le code avant de proposer une modification.",
     allowedTools: [...READ_ONLY_TOOLS],
+    requestableTools: [],
     toolApproval: "auto_read_only",
     model: "",
     appearance: { color: "#e76f51" },
@@ -24,6 +28,7 @@ const STARTER_AGENTS: readonly AgentDraft[] = [
     role: "Relectrice",
     systemPrompt: "Tu es Grace, relectrice. Tu signales les risques et les incohérences.",
     allowedTools: [...READ_ONLY_TOOLS],
+    requestableTools: [],
     toolApproval: "ask_always",
     model: "",
     appearance: { color: "#2a9d8f" },
@@ -33,6 +38,7 @@ const STARTER_AGENTS: readonly AgentDraft[] = [
     role: "Architecte",
     systemPrompt: "Tu es Linus, architecte. Tu expliques la structure du projet et ses choix.",
     allowedTools: [...READ_ONLY_TOOLS],
+    requestableTools: [],
     toolApproval: "auto_read_only",
     model: "",
     appearance: { color: "#264653" },

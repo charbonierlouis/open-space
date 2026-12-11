@@ -203,6 +203,9 @@ export function stepAssignment(
       name: agent.name,
       systemPrompt: agent.systemPrompt,
       allowedTools: [...agent.allowedTools],
+      ...(agent.requestableTools !== undefined && {
+        requestableTools: [...agent.requestableTools],
+      }),
       toolApproval: agent.toolApproval,
       model: agent.model,
     },

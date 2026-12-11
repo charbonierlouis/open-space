@@ -134,6 +134,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       browser: { sessions: browserSessions, run: runBrowserTool },
       tools: deps.tools,
       workspaceRoot: deps.workspaceRoot,
+      logger: deps.logger,
     }),
     interruptAgent,
     respondToPermission: new RespondToPermission(desk),

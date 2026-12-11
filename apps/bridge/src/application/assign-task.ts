@@ -1,4 +1,9 @@
-import type { Id, StepKind, TaskRejectionReason } from "@open-space/shared/domain";
+import {
+  type Id,
+  isForbiddenToolDenial,
+  type StepKind,
+  type TaskRejectionReason,
+} from "@open-space/shared/domain";
 import type { BrowserPolicy } from "../domain/browser/browser-policy";
 import { errorMessage } from "../domain/errors";
 import type { AgentSession } from "../domain/sessions/agent-session";
@@ -14,6 +19,7 @@ import { guardToolUse } from "./guard-tool-use";
 import type { HandleSessionMessage } from "./handle-session-message";
 import type { AgentSessionLauncher, SessionCallbacks } from "./ports/agent-session-launcher";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
+import type { Logger } from "./ports/logger";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 import type { RequestPermission } from "./request-permission";
 import type { RunBrowserTool } from "./run-browser-tool";
@@ -51,6 +57,8 @@ export interface AssignTaskDeps {
   browser: { sessions: BrowserSessions; run: RunBrowserTool };
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
+  /** Journal local : refus d'un outil interdit (#69), jamais l'entrée de l'outil. */
+  logger: Logger;
 }
 
 /**
@@ -146,19 +154,27 @@ export class AssignTask {
     signal: AbortSignal,
     hasBrowser: boolean,
   ): SessionCallbacks {
-    const { fs, requestPermission, tools, browser } = this.deps;
-    const { allowedTools, toolApproval } = session.spec;
+    const { fs, requestPermission, tools, browser, logger } = this.deps;
+    const { allowedTools, toolApproval, requestableTools } = session.spec;
     const guardOptions = {
       cwd,
       allowedTools,
       toolApproval,
+      ...(requestableTools === undefined ? {} : { requestableTools }),
       stepKind: session.stepKind,
       browser: hasBrowser,
     };
     // Outils de connecteurs annotés lecture seule par un serveur RELIÉ de cette session.
     const readOnlyTools = new Set<string>();
     return {
-      guard: async (call) => guardToolUse(fs, guardOptions, call.tool, call.input),
+      guard: async (call) => {
+        const decision = guardToolUse(fs, guardOptions, call.tool, call.input);
+        // Outil interdit (#69) : trace locale de l'agent et de l'outil, jamais de l'entrée.
+        if (isForbiddenToolDenial(decision)) {
+          logger.info(`outil interdit refusé : agent ${session.spec.agentId}, outil ${call.tool}`);
+        }
+        return decision;
+      },
       askPermission: (ask, signal) =>
         isAutoApprovedConnectorTool(toolApproval, readOnlyTools, ask.tool)
           ? Promise.resolve({ behavior: "allow" })

@@ -16,11 +16,13 @@ import {
   BROWSER_AGENT_TOOLS,
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
+  autoApprovedTools,
+  operatingTools,
+  permittedTools,
 } from "@open-space/shared/domain";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../../domain/sessions/deliverable-tool";
 import { browserToolName } from "../../domain/browser/tool-input";
 import { errorMessage } from "../../domain/errors";
-import { autoApprovedTools } from "../../domain/permissions/approval-policy";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { unavailableToolsNotice } from "../../domain/tools/session-tools";
@@ -132,6 +134,10 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         .join("\n\n") || undefined;
     // `canUseTool` n'est atteint que pour un outil que le hook a renvoyé en `ask` (jamais `allow`).
     const canUseTool: CanUseTool = async (tool, input, { signal, toolUseID, decisionReason }) => {
+      // Défense en profondeur (#69) : la garde est rejouée ici ; un refus (outil interdit,
+      // confinement) ne devient jamais une demande à l'utilisateur, même si le crochet a été contourné.
+      const guard = await callbacks.guard({ tool, input });
+      if (guard.decision === "deny") return { behavior: "deny", message: guard.reason };
       const verdict = await callbacks.askPermission(
         {
           tool,
@@ -161,6 +167,19 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         preset: "claude_code",
         ...(append === undefined ? {} : { append }),
       },
+      ...(spec.requestableTools === undefined
+        ? {}
+        : {
+            // Outils intégrés présentés au modèle (#69) : les outils permis, plus ceux de
+            // fonctionnement. N'agit pas sur les outils MCP (`mcpServers`, `plugins`).
+            tools: [
+              ...permittedTools(spec.allowedTools, spec.requestableTools, spec.toolApproval),
+              ...operatingTools({
+                connector: tools.some((tool) => tool.kind === "stdio" || tool.kind === "remote"),
+                plugin: tools.some((tool) => tool.kind === "plugin"),
+              }),
+            ],
+          }),
       // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
       // L'outil de verdict (contrôle seulement) n'a aucun effet de bord : auto-approuvé, et lui seul.
       // Les outils du navigateur (relié) se gardent eux-mêmes : actions sensibles soumises à

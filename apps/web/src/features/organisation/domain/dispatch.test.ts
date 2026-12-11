@@ -439,6 +439,22 @@ describe("toTaskAssignment", () => {
     expect([before.agent.model, after.agent.model]).toEqual(["haiku", "opus"]);
   });
 
+  it("transmet les outils à demander de l'agent, copiés ; `[]` reste transmis (#69)", () => {
+    const agent = agentFixture({ allowedTools: ["Read"], requestableTools: ["Edit"] });
+    const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []);
+    expect(assignment.agent.requestableTools).toEqual(["Edit"]);
+    expect(assignment.agent.requestableTools).not.toBe(agent.requestableTools);
+    const closed = agentFixture({ requestableTools: [] });
+    expect(toTaskAssignment(todo("t1"), closed, officeFixture(), "a", []).agent).toMatchObject({
+      requestableTools: [],
+    });
+  });
+
+  it("un agent sans liste (créé avant #69) n'en envoie aucune", () => {
+    const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", []);
+    expect(assignment.agent).not.toHaveProperty("requestableTools");
+  });
+
   it("copie la liste d'outils (aucun partage avec l'entité)", () => {
     const agent = agentFixture({ allowedTools: ["Read"] });
     const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []);

@@ -1,4 +1,5 @@
 import {
+  AGENT_CAPABILITIES,
   DELIVERABLE_KINDS,
   DELIVERABLE_ORIGINS,
   STEP_KINDS,
@@ -118,6 +119,13 @@ function toOffice(raw: unknown): Office | null {
   };
 }
 
+/** Outils à demander (#69) : absents (agent d'avant) = pas de clé ; mal formés = `null`. */
+function toRequestableTools(raw: unknown): { requestableTools?: string[] } | null {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw) || !raw.every(isString)) return null;
+  return { requestableTools: [...raw] };
+}
+
 function toAgent(raw: unknown): Agent | null {
   if (!isObject(raw)) return null;
   const { id, kind, name, role, systemPrompt, allowedTools, toolApproval, model } = raw;
@@ -126,6 +134,8 @@ function toAgent(raw: unknown): Agent | null {
   if (!isString(id) || !isString(name) || !isString(role)) return null;
   if (!isString(systemPrompt) || !isString(model)) return null;
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
+  const requestableTools = toRequestableTools(raw.requestableTools);
+  if (requestableTools === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (officeId !== null && !isString(officeId)) return null;
   if (!isObject(appearance) || !isString(appearance.color) || !COLOR.test(appearance.color)) {
@@ -141,6 +151,7 @@ function toAgent(raw: unknown): Agent | null {
     role,
     systemPrompt,
     allowedTools,
+    ...requestableTools,
     toolApproval,
     model,
     officeId,
@@ -154,12 +165,18 @@ function toAgent(raw: unknown): Agent | null {
 /** Profil de catalogue (intégré ou personnel) : forme exacte, sinon `null`. */
 function toProfile(raw: unknown): RecruitmentProfile | null {
   if (!isObject(raw)) return null;
-  const { id, category, createdByUser, jobTitle, pronoun, description, expectedApprovalTools } =
-    raw;
+  const { id, category, createdByUser, jobTitle, pronoun, description, capabilities } = raw;
   if (!isString(id) || !isString(jobTitle) || !isString(description)) return null;
   if (!isString(category) || ![...RECRUITMENT_CATEGORIES, "custom"].includes(category)) return null;
   if (pronoun !== "elle" && pronoun !== "il" && pronoun !== "neutre") return null;
-  if (!Array.isArray(expectedApprovalTools) || !expectedApprovalTools.every(isString)) return null;
+  if (
+    !Array.isArray(capabilities) ||
+    !capabilities.every((capability) =>
+      (AGENT_CAPABILITIES as readonly unknown[]).includes(capability),
+    )
+  ) {
+    return null;
+  }
   const agent = toAgent({
     id,
     ...(isObject(raw.draft) ? raw.draft : {}),
@@ -169,7 +186,8 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
     updatedAt: 0,
   });
   if (!agent) return null;
-  const { name, role, systemPrompt, allowedTools, toolApproval, model, appearance } = agent;
+  const { name, role, systemPrompt, allowedTools, requestableTools, toolApproval } = agent;
+  const { model, appearance } = agent;
   return {
     id,
     category: category as RecruitmentProfile["category"],
@@ -177,11 +195,20 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
     jobTitle,
     pronoun,
     description,
-    expectedApprovalTools,
+    capabilities: [...capabilities],
     recommendedModel: MODEL_CHOICES.includes(raw.recommendedModel as ModelChoice)
       ? (raw.recommendedModel as ModelChoice)
       : "default",
-    draft: { name, role, systemPrompt, allowedTools, toolApproval, model, appearance },
+    draft: {
+      name,
+      role,
+      systemPrompt,
+      allowedTools,
+      ...(requestableTools !== undefined && { requestableTools }),
+      toolApproval,
+      model,
+      appearance,
+    },
   };
 }
 
@@ -226,12 +253,22 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   const { id, name, systemPrompt, allowedTools, toolApproval, model } = agent;
   if (!isString(id) || !isString(name) || !isString(systemPrompt) || !isString(model)) return null;
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
+  const requestableTools = toRequestableTools(agent.requestableTools);
+  if (requestableTools === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (stepKind !== undefined && !STEP_KINDS.includes(stepKind as StepKind)) return null;
   return {
     taskId,
     attemptId,
-    agent: { id, name, systemPrompt, allowedTools: [...allowedTools], toolApproval, model },
+    agent: {
+      id,
+      name,
+      systemPrompt,
+      allowedTools: [...allowedTools],
+      ...requestableTools,
+      toolApproval,
+      model,
+    },
     workingDirectory,
     prompt,
     ...(stepKind !== undefined && { stepKind: stepKind as StepKind }),

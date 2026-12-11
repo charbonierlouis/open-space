@@ -32,6 +32,8 @@ import {
   STEP_KINDS,
   type StepKind,
   TOOL_NAME_PATTERN,
+  MAX_AGENT_TOOL_NAME_LENGTH,
+  MAX_REQUESTABLE_TOOLS,
   DISCOVERY_ENTRY_ID_PATTERN,
   MAX_STORED_SECRETS_ENTRIES,
   MAX_TOOL_ID_LENGTH,
@@ -140,7 +142,7 @@ function isToolApprovalPolicy(value: unknown): value is ToolApprovalPolicy {
  * Valide la config d'agent embarquée dans `task.assign` (champs superflus retirés) et la traduit en
  * spécification de session ; le dossier de travail vient de la commande.
  */
-function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec | null {
+export function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec | null {
   if (!isRecord(value)) return null;
   const { id, name, systemPrompt, allowedTools, toolApproval, model } = value;
   if (!isNonEmptyString(id) || !isNonEmptyString(name)) return null;
@@ -155,14 +157,50 @@ function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec
   ) {
     return null;
   }
+  // Liste mal formée : aucune spécification (fermé par construction, jamais une spécification sans
+  // restriction) ; l'appelant en tire l'`error` avec `taskId`.
+  const requestable = parseRequestableTools(value.requestableTools);
+  if (requestable && !requestable.ok) return null;
   return {
     agentId: id,
     systemPrompt,
     model,
     allowedTools: [...allowedTools],
     toolApproval,
+    ...(requestable ? { requestableTools: requestable.tools } : {}),
     workingDirectory,
   };
+}
+
+/**
+ * `requestableTools` de `task.assign` (#69) : absent = `undefined` ; sinon tableau d'au plus
+ * `MAX_REQUESTABLE_TOOLS` noms conformes à `TOOL_NAME_PATTERN`, chacun d'au plus
+ * `MAX_AGENT_TOOL_NAME_LENGTH` caractères, sans doublon. Appliquée dès qu'elle est présente, quelle
+ * que soit la version de protocole négociée : une restriction ne doit jamais être ignorée.
+ */
+function parseRequestableTools(
+  value: unknown,
+): { ok: true; tools: string[] } | { ok: false; message: string } | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return { ok: false, message: "requestableTools doit être une liste" };
+  if (value.length > MAX_REQUESTABLE_TOOLS) {
+    return { ok: false, message: `requestableTools : au plus ${MAX_REQUESTABLE_TOOLS} outils` };
+  }
+  const tools: string[] = [];
+  for (const name of value as unknown[]) {
+    if (
+      typeof name !== "string" ||
+      name.length > MAX_AGENT_TOOL_NAME_LENGTH ||
+      !TOOL_NAME_PATTERN.test(name)
+    ) {
+      return { ok: false, message: "requestableTools : nom d'outil invalide" };
+    }
+    if (tools.includes(name)) {
+      return { ok: false, message: "requestableTools : nom d'outil en double" };
+    }
+    tools.push(name);
+  }
+  return { ok: true, tools };
 }
 
 /**
@@ -607,6 +645,13 @@ export function parseAppCommand(raw: string): ParseResult {
       const spec = isNonEmptyString(data.workingDirectory)
         ? parseSessionSpec(data.agent, data.workingDirectory)
         : null;
+      // Outils à demander (#69, valeurs non fiables) : liste mal formée = refus, aucune session.
+      if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
+        const requestable = parseRequestableTools(data.agent.requestableTools);
+        if (requestable && !requestable.ok) {
+          return { ok: false, error: `task.assign : ${requestable.message}`, taskId: data.taskId };
+        }
+      }
       // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
       if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
         return {

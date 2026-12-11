@@ -117,6 +117,8 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
   role: row.role,
   systemPrompt: row.systemPrompt,
   allowedTools: row.allowedTools,
+  // NULL en base : agent d'avant #69, la clé reste absente (ancien comportement).
+  ...(row.requestableTools !== null && { requestableTools: row.requestableTools }),
   toolApproval: row.toolApproval as Agent["toolApproval"],
   model: row.model,
   officeId: row.officeId,
@@ -129,6 +131,7 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
 export const fromAgent = (agent: Agent): Row<typeof agents> => ({
   ...agent,
   allowedTools: [...agent.allowedTools],
+  requestableTools: agent.requestableTools === undefined ? null : [...agent.requestableTools],
   toolAccess: fromToolAccess(agent.toolAccess),
   createdAt: date(agent.createdAt),
   updatedAt: date(agent.updatedAt),

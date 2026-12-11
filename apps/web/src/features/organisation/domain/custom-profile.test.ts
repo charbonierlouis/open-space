@@ -1,4 +1,4 @@
-import { READ_ONLY_TOOLS } from "@open-space/shared/domain";
+import { CAPABILITY_TOOLS, READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { hireAgent } from "./agent";
@@ -6,7 +6,6 @@ import { AGENT_COLORS } from "./agent-palette";
 import {
   createCustomProfile,
   customProfileToRecruitment,
-  toolPolicyFor,
   type CustomProfileDraft,
 } from "./custom-profile";
 import { toTaskAssignment } from "./dispatch";
@@ -49,37 +48,6 @@ describe("createCustomProfile : validation", () => {
   });
 });
 
-describe("toolPolicyFor : seule la lecture est auto-approuvée", () => {
-  it("lecture seule : outils de lecture, approbation automatique de la lecture", () => {
-    expect(toolPolicyFor(["read"])).toEqual({
-      allowedTools: [...READ_ONLY_TOOLS],
-      expectedApprovalTools: [],
-      toolApproval: "auto_read_only",
-    });
-  });
-
-  it("modifier, web, commandes : jamais dans allowedTools, toujours sur demande", () => {
-    const policy = toolPolicyFor(["read", "edit", "web", "commands"]);
-    expect(policy.allowedTools).toEqual([...READ_ONLY_TOOLS]);
-    expect(policy.expectedApprovalTools).toEqual([
-      "Edit",
-      "Write",
-      "WebFetch",
-      "WebSearch",
-      "Bash",
-    ]);
-    expect(policy.toolApproval).toBe("ask_always");
-  });
-
-  it("sans lecture : rien n'est auto-approuvé", () => {
-    expect(toolPolicyFor(["commands"])).toEqual({
-      allowedTools: [],
-      expectedApprovalTools: ["Bash"],
-      toolApproval: "ask_always",
-    });
-  });
-});
-
 describe("customProfileToRecruitment", () => {
   const profile = (capabilities: CustomProfileDraft["capabilities"]) => {
     const created = createCustomProfile(creation, { ...draft, capabilities });
@@ -104,14 +72,20 @@ describe("customProfileToRecruitment", () => {
       recommendedModel: "sonnet",
     });
     expect(recruitment.draft.allowedTools).toEqual([...READ_ONLY_TOOLS]);
+    expect(recruitment.capabilities).toEqual(["read", "edit"]);
+    expect(recruitment.draft.requestableTools).toEqual([...CAPABILITY_TOOLS.edit]);
+  });
+
+  it("un profil en lecture seule n'a aucun outil à demander (tout le reste est interdit)", () => {
+    expect(profile(["read"]).draft.requestableTools).toEqual([]);
   });
 
   it("les capacités affichées demandent avant, sauf la lecture", () => {
     expect(profileCapabilities(profile(["read", "edit", "web", "commands"]))).toEqual([
       { kind: "read", asksFirst: false },
       { kind: "edit", asksFirst: true },
+      { kind: "web", asksFirst: true },
       { kind: "commands", asksFirst: true },
-      { kind: "other", asksFirst: true },
     ]);
   });
 
@@ -122,6 +96,7 @@ describe("customProfileToRecruitment", () => {
     const assignment = toTaskAssignment(taskFixture(), hired.value, officeFixture(), "att", []);
     expect(assignment.agent.systemPrompt).toBe(draft.instructions);
     expect(assignment.agent.allowedTools).toEqual([...READ_ONLY_TOOLS]);
+    expect(assignment.agent.requestableTools).toEqual([...CAPABILITY_TOOLS.commands]);
     expect(assignment.agent.toolApproval).toBe("ask_always");
     expect(assignment.agent.model).toBe("sonnet");
   });

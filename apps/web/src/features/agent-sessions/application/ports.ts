@@ -13,3 +13,6 @@ export interface SessionLink {
 export interface Clock {
   now(): number;
 }
+
+/** L'outil est-il interdit à cet agent (#69) ? Règle fournie par la composition (contexte Organisation). */
+export type ToolForbiddenCheck = (agentId: string, tool: string) => boolean;

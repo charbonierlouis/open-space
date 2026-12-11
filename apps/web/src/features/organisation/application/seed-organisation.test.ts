@@ -55,6 +55,8 @@ describe("SeedOrganisation", () => {
       expect(agent.allowedTools.length).toBeGreaterThan(0);
       expect(agent.allowedTools.every((tool) => readOnly.includes(tool))).toBe(true);
     }
+    // Lecture seule vraie (#69) : aucun outil à demander, donc ni modifier ni commande possibles.
+    expect(agents.every((agent) => agent.requestableTools?.length === 0)).toBe(true);
     const policies = new Set(agents.map((agent) => agent.toolApproval));
     expect(policies).toEqual(new Set(["auto_read_only", "ask_always"]));
   });

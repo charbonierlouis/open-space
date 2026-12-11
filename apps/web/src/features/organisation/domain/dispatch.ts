@@ -125,6 +125,8 @@ export interface TaskAssignment {
     readonly name: string;
     readonly systemPrompt: string;
     readonly allowedTools: string[];
+    /** Outils à demander (#69), absents pour un agent d'avant #69 ; le lien ne les envoie qu'à un bridge v18+. */
+    readonly requestableTools?: string[];
     readonly toolApproval: ToolApprovalPolicy;
     readonly model: string;
   };
@@ -155,6 +157,9 @@ export function toTaskAssignment(
       name: agent.name,
       systemPrompt: agent.systemPrompt,
       allowedTools: [...agent.allowedTools],
+      ...(agent.requestableTools !== undefined && {
+        requestableTools: [...agent.requestableTools],
+      }),
       toolApproval: agent.toolApproval,
       model: agent.model,
     },

@@ -1,4 +1,6 @@
 import {
+  MAX_AGENT_TOOL_NAME_LENGTH,
+  MAX_REQUESTABLE_TOOLS,
   TOOL_NAME_PATTERN,
   type Agent as SharedAgent,
   type ToolApprovalPolicy,
@@ -12,15 +14,19 @@ import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
 
 export const MAX_PROMPT_LENGTH = 20_000;
-const MAX_TOOLS = 64;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const POLICIES: readonly ToolApprovalPolicy[] = ["ask_always", "auto_read_only"];
 
 /** Type d'agent : embauché, ou le CEO (agent système unique par entreprise, voir `ceo.ts`). */
 export type AgentKind = "hired" | "ceo";
 
-export type Agent = Readonly<Omit<SharedAgent, "allowedTools">> & {
+export type Agent = Readonly<Omit<SharedAgent, "allowedTools" | "requestableTools">> & {
   readonly allowedTools: readonly string[];
+  /**
+   * Outils que l'agent peut demander (#69), en plus de `allowedTools` : un outil hors des deux est
+   * interdit. Absente (agent créé avant #69) : ancien comportement, rien n'est interdit.
+   */
+  readonly requestableTools?: readonly string[];
   readonly kind: AgentKind;
   /** Outils de l'agent (#116) : tous ceux de son bureau (`inherit`) ou une sélection incluse. */
   readonly toolAccess: ToolAccess;
@@ -32,6 +38,8 @@ export interface AgentDraft {
   readonly role: string;
   readonly systemPrompt: string;
   readonly allowedTools: readonly string[];
+  /** Outils à demander (#69) ; absente : ancien comportement (voir `Agent.requestableTools`). */
+  readonly requestableTools?: readonly string[];
   readonly toolApproval: ToolApprovalPolicy;
   readonly model: string;
   readonly appearance: { readonly color: string };
@@ -57,13 +65,17 @@ function trimmedLabel(field: "name" | "role", raw: string): Result<string, Organ
   return ok(value);
 }
 
-function validateTools(tools: readonly string[]): Result<readonly string[], OrganisationError> {
-  if (tools.length > MAX_TOOLS) return invalid("allowedTools", `Au plus ${MAX_TOOLS} outils.`);
-  if (!tools.every((tool) => TOOL_NAME_PATTERN.test(tool))) {
-    return invalid(
-      "allowedTools",
-      "Nom d'outil invalide (nom simple attendu, sans règle ni motif).",
-    );
+function validateTools(
+  field: "allowedTools" | "requestableTools",
+  tools: readonly string[],
+): Result<readonly string[], OrganisationError> {
+  if (tools.length > MAX_REQUESTABLE_TOOLS)
+    return invalid(field, `Au plus ${MAX_REQUESTABLE_TOOLS} outils.`);
+  // Les noms à demander sont aussi bornés comme le bridge les vérifie (`task.assign`).
+  const tooLong = (tool: string) =>
+    field === "requestableTools" && tool.length > MAX_AGENT_TOOL_NAME_LENGTH;
+  if (!tools.every((tool) => TOOL_NAME_PATTERN.test(tool) && !tooLong(tool))) {
+    return invalid(field, "Nom d'outil invalide (nom simple attendu, sans règle ni motif).");
   }
   return ok([...new Set(tools)]);
 }
@@ -90,9 +102,14 @@ function validateConfig(draft: Partial<AgentDraft>): Result<Partial<Config>, Org
     config.systemPrompt = draft.systemPrompt;
   }
   if (draft.allowedTools !== undefined) {
-    const tools = validateTools(draft.allowedTools);
+    const tools = validateTools("allowedTools", draft.allowedTools);
     if (!tools.ok) return tools;
     config.allowedTools = tools.value;
+  }
+  if (draft.requestableTools !== undefined) {
+    const tools = validateTools("requestableTools", draft.requestableTools);
+    if (!tools.ok) return tools;
+    config.requestableTools = tools.value;
   }
   if (draft.toolApproval !== undefined) {
     if (!POLICIES.includes(draft.toolApproval)) {

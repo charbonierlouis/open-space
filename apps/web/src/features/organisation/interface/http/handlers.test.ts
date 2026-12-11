@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Id } from "@open-space/shared/domain";
+import { CAPABILITY_TOOLS, type Id } from "@open-space/shared/domain";
 import type { IdGenerator, OrganisationStore } from "../../application/ports";
 import { FakeClock } from "../../../../testing/fake-clock";
 import { createHttpWorld } from "./testing/http-world";
@@ -551,6 +551,47 @@ describe("agents", () => {
     );
     expect(response.status).toBe(422);
     expect((await json(response)).error.field).toBe("allowedTools");
+  });
+
+  it("enregistre et renvoie les outils à demander ; sans liste, l'agent n'en a pas (#69)", async () => {
+    const { deps } = setup();
+    const withList = await handlers.createAgent(
+      call("/api/agents", {
+        method: "POST",
+        body: { ...agentBody, requestableTools: ["Edit", "Bash"] },
+      }),
+      deps,
+    );
+    expect(withList.status).toBe(201);
+    expect((await json(withList)).agent.requestableTools).toEqual(["Edit", "Bash"]);
+    const closed = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, requestableTools: [] } }),
+      deps,
+    );
+    expect((await json(closed)).agent.requestableTools).toEqual([]);
+    const legacy = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: agentBody }),
+      deps,
+    );
+    expect((await json(legacy)).agent).not.toHaveProperty("requestableTools");
+  });
+
+  it("refuse des outils à demander non conformes en 422, une forme invalide en 400 (#69)", async () => {
+    const { deps } = setup();
+    const invalid = await handlers.createAgent(
+      call("/api/agents", {
+        method: "POST",
+        body: { ...agentBody, requestableTools: ["Bash(*)"] },
+      }),
+      deps,
+    );
+    expect(invalid.status).toBe(422);
+    expect((await json(invalid)).error.field).toBe("requestableTools");
+    const malformed = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: { ...agentBody, requestableTools: "Edit" } }),
+      deps,
+    );
+    expect(malformed.status).toBe(400);
   });
 
   it("refuse une forme invalide : clé inconnue, appearance incomplète (400)", async () => {
@@ -1151,6 +1192,24 @@ describe("catalogue personnel (#13)", () => {
       createdByUser: true,
       draft: { name: "Léa", systemPrompt: "Tu relis les textes.", toolApproval: "auto_read_only" },
     });
+  });
+
+  it("expose les capacités du profil et ses outils à demander, plus d'outils « prévus » (#69)", async () => {
+    const { deps } = setup();
+    await handlers.createCustomProfile(
+      call("/api/catalogue", {
+        method: "POST",
+        body: { ...profileBody, capabilities: ["read", "commands"] },
+      }),
+      deps,
+    );
+    const listed = await json(await handlers.listCatalogue(call("/api/catalogue"), deps));
+    const profile = listed.profiles.at(-1);
+    expect(profile.capabilities).toEqual(["read", "commands"]);
+    expect(profile.draft.requestableTools).toEqual([...CAPABILITY_TOOLS.commands]);
+    expect(profile).not.toHaveProperty("expectedApprovalTools");
+    const reviewer = listed.profiles.find((p: { id: string }) => p.id === "reviewer");
+    expect(reviewer.capabilities).toEqual(["read", "commands"]);
   });
 
   it("refuse une règle métier en 422 avec le champ", async () => {

@@ -1,3 +1,4 @@
+import { forbiddenCapabilities } from "../domain/tool-policy";
 import {
   profileCapabilities,
   type Capability,
@@ -5,6 +6,7 @@ import {
   type RecruitmentProfile,
 } from "../domain/recruitment-catalogue";
 import { avatarBackground } from "./office-cards-view";
+import { CAPABILITY_LABELS } from "./capability-labels";
 
 /** Carte de la boutique : ce qu'elle affiche d'un profil du catalogue. */
 export interface ShopCard {
@@ -21,7 +23,7 @@ export interface ShopCard {
   readonly createdByUser: boolean;
   /** « Ce qu'elle / il sait faire » (titre accordé). */
   readonly capabilitiesTitle: string;
-  /** Ce qu'il sait faire, dérivé des outils du profil, avec ses libellés. */
+  /** Ce qu'il sait faire, dérivé des capacités du profil, avec ses libellés. */
   readonly capabilities: readonly ShopCapability[];
   /** Ce qu'il fait sans demander, ce qu'il demandera avant de faire, et l'accord pour le reste. */
   readonly permissions: PermissionSections;
@@ -50,13 +52,31 @@ export interface PermissionSections {
   readonly free: PermissionSection | null;
   /** Ce qui sera demandé avant chaque usage ; `null` si rien. */
   readonly ask: PermissionSection | null;
-  /** Promesse valable pour tout le reste : une capacité non cochée n'est jamais « interdite ». */
+  /** Ce qui est interdit (« Jamais »), sans demande ; `null` si tout est permis. */
+  readonly never: PermissionSection | null;
+  /** Promesse valable pour tout le reste : l'interdit est refusé d'office, jamais proposé. */
   readonly closing: string;
 }
 
 /**
- * Permissions honnêtes (#69 : le blocage technique reste à venir) : ce qui est fait sans demander,
- * ce qui demande l'accord, et l'accord toujours demandé pour toute autre action.
+ * Promesse « jamais » honnête : une commande approuvée n'est pas confinée (elle peut écrire ou
+ * appeler le réseau), et les outils reliés (connecteurs) ont leur propre accès.
+ */
+function closingOf(runsCommands: boolean): string {
+  return [
+    "Ce qu'il ou elle ne fera jamais est refusé d'office : aucune demande ne vous est posée.",
+    ...(runsCommands
+      ? [
+          "Cela vaut sauf au travers d'une commande que vous approuvez : elle s'exécute avec vos droits.",
+        ]
+      : []),
+    "Les outils reliés (connecteurs) suivent leur propre accès.",
+  ].join(" ");
+}
+
+/**
+ * Permissions (#69) : ce qui est fait sans demander, ce qui demande l'accord, et ce qui est interdit
+ * (capacités non cochées), refusé d'office sans demande.
  */
 export function permissionSections(
   capabilities: readonly ShopCapability[],
@@ -67,6 +87,7 @@ export function permissionSections(
     capabilities
       .filter((capability) => capability.asksFirst === asksFirst)
       .map(({ label }) => label);
+  const never = forbiddenCapabilities(capabilities.map((capability) => capability.kind));
   const free = labelsOf(false);
   const ask = labelsOf(true);
   return {
@@ -76,7 +97,14 @@ export function permissionSections(
       ask.length === 0
         ? null
         : { title: `Ce qu'${who} vous demandera avant de faire`, labels: ask },
-    closing: "Pour toute autre action, il ou elle vous demandera toujours votre accord.",
+    never:
+      never.length === 0
+        ? null
+        : {
+            title: `Ce qu'${who} ne fera jamais`,
+            labels: never.map((kind) => CAPABILITY_LABELS[kind]),
+          },
+    closing: closingOf(capabilities.some((capability) => capability.kind === "commands")),
   };
 }
 
@@ -87,10 +115,10 @@ function capabilityLabel(kind: Capability["kind"], editsFiles: boolean): string 
     case "edit":
       return "Modifie vos fichiers";
     case "commands":
-      // Sans modification de fichiers, les commandes sont celles d'un testeur.
-      return editsFiles ? "Lance des commandes" : "Lance les tests";
-    case "other":
-      return "Autres actions";
+      // Sans modification de fichiers, les commandes sont celles d'une vérification (git, tests).
+      return editsFiles ? "Lance des commandes" : "Lance des commandes (git, tests)";
+    case "web":
+      return "Consulte des sites web";
   }
 }
 
@@ -101,11 +129,11 @@ const COMMANDS_NOTE = "Une commande approuvée s'exécute avec vos droits (bac �
 export const PERMISSION_LEGEND = "= l'agent vous demande la permission à chaque fois";
 
 /**
- * Légende honnête de #12 : le bridge n'a pas de liste blanche, ce que la carte annonce est un usage
- * prévu, pas un plafond.
+ * Légende des cartes (#12, #69) : ce qui est coché demande l'accord à chaque usage, ce qui ne l'est
+ * pas est refusé d'office.
  */
 export const SAFETY_FOOTNOTE =
-  "Tout outil autre que la lecture demande votre accord, à chaque usage. Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).";
+  "Tout outil autre que la lecture demande votre accord, à chaque usage ; ce qui n'est pas prévu est refusé d'office. Un agent embauché avant les permissions n'est pas restreint (signalé dans « Mon équipe »). Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).";
 
 export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
   return profiles.map((profile) => {

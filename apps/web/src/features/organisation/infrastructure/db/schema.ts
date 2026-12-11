@@ -134,6 +134,9 @@ export const agents = pgTable(
     role: text("role").notNull(),
     systemPrompt: text("system_prompt").notNull(),
     allowedTools: text("allowed_tools").array().notNull(),
+    // Outils que l'agent peut demander (#69). NULL = agent d'avant #69 (ancien comportement : rien
+    // n'est interdit) ; `{}` = rien à demander. Aucune valeur par défaut : l'absence a un sens.
+    requestableTools: text("requestable_tools").array(),
     toolApproval: text("tool_approval").notNull(),
     model: text("model").notNull(),
     appearance: jsonb("appearance").$type<{ color: string }>().notNull(),

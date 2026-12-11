@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
-import { findRecruitmentProfile, profileCapabilities } from "../domain/recruitment-catalogue";
+import {
+  findRecruitmentProfile,
+  profileCapabilities,
+  type RecruitmentProfile,
+} from "../domain/recruitment-catalogue";
 import {
   hireButtonLabel,
   hireButtonShortLabel,
@@ -136,10 +140,10 @@ describe("permissionReminder : honnête sur ce qui demande l'accord, sans promet
   const reminder = (id: string, name: string) =>
     permissionReminder(name, profileCapabilities(findRecruitmentProfile(id)!));
   // Profils de test : les outils prévus du catalogue évoluent, la règle d'affichage non.
-  const withTools = (name: string, expectedApprovalTools: readonly string[]) =>
+  const withTools = (name: string, capabilities: RecruitmentProfile["capabilities"]) =>
     permissionReminder(
       name,
-      profileCapabilities({ ...findRecruitmentProfile("reviewer")!, expectedApprovalTools }),
+      profileCapabilities({ ...findRecruitmentProfile("reviewer")!, capabilities }),
     );
 
   it("modifier et commandes", () => {
@@ -148,12 +152,12 @@ describe("permissionReminder : honnête sur ce qui demande l'accord, sans promet
     );
   });
   it("modifier seulement", () => {
-    expect(withTools("Dorothée", ["Edit", "Write"])).toBe(
+    expect(withTools("Dorothée", ["read", "edit"])).toBe(
       "Dorothée lèvera la main avant de modifier un fichier : vous gardez la main sur ces actions.",
     );
   });
   it("commandes seulement", () => {
-    expect(withTools("Quentin", ["Bash"])).toBe(
+    expect(withTools("Quentin", ["read", "commands"])).toBe(
       "Quentin lèvera la main avant de lancer une commande : vous gardez la main sur ces actions.",
     );
   });
@@ -163,12 +167,11 @@ describe("permissionReminder : honnête sur ce qui demande l'accord, sans promet
     }
   });
   it("lecture seule : ne promet pas de modifier", () => {
-    const text = withTools("Rose", []);
+    const text = withTools("Rose", ["read"]);
     expect(text).toBe(
-      "Rose a pour consigne de lire sans rien modifier : toute autre action demande d'abord votre accord.",
+      "Rose ne peut que lire : tout le reste lui est interdit, sans même vous le demander.",
     );
-    expect(text).not.toMatch(/lèvera la main/);
-    expect(text.match(/accord/g)).toHaveLength(1);
+    expect(text).not.toMatch(/lèvera la main|consigne/);
   });
   it("n'annonce « lèvera la main » que pour ce qui demande avant", () => {
     const capabilities = [
@@ -187,14 +190,14 @@ describe("permissionReminder : honnête sur ce qui demande l'accord, sans promet
     ]);
     expect(text).toBe("Paul utilise ses outils autorisés sans demander votre accord.");
   });
-  it("outil hors des trois familles : « une autre action »", () => {
+  it("web : « consulter un site web »", () => {
     expect(
       permissionReminder("Paul", [
         { kind: "read", asksFirst: false },
-        { kind: "other", asksFirst: true },
+        { kind: "web", asksFirst: true },
       ]),
     ).toBe(
-      "Paul lèvera la main avant d'effectuer une autre action : vous gardez la main sur ces actions.",
+      "Paul lèvera la main avant de consulter un site web : vous gardez la main sur ces actions.",
     );
   });
 });

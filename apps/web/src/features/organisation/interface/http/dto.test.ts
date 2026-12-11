@@ -83,6 +83,15 @@ describe("DTO JSON", () => {
     });
   });
 
+  it("expose les outils à demander d'un agent, copiés ; absents, ils n'apparaissent pas (#69)", () => {
+    const requestableTools = ["Edit", "Bash"];
+    const dto = agentDto(agentFixture({ requestableTools }));
+    expect(dto.requestableTools).toEqual(["Edit", "Bash"]);
+    expect(dto.requestableTools).not.toBe(requestableTools);
+    expect(agentDto(agentFixture({ requestableTools: [] })).requestableTools).toEqual([]);
+    expect(agentDto(agentFixture())).not.toHaveProperty("requestableTools");
+  });
+
   it("expose une tâche (résultat, échec, consommation)", () => {
     const failure = { kind: "failed", reason: "max_turns", message: "trop long" } as const;
     expect(taskDto(taskFixture({ status: "review", result: "fait", failure }))).toEqual({
@@ -178,6 +187,20 @@ describe("DTO JSON", () => {
     expect(Object.keys(dto).sort()).toEqual(
       ["agent", "attemptId", "prompt", "taskId", "tools", "workingDirectory"].sort(),
     );
+  });
+
+  it("transmet les outils à demander dans l'affectation, avec la forme de task.assign (#69)", () => {
+    const assignment: TaskAssignment = {
+      ...assignmentFixture("t1"),
+      agent: { ...assignmentFixture("t1").agent, requestableTools: ["Edit"] },
+    };
+    const dto = assignmentDto(assignment);
+    expect(dto.agent.requestableTools).toEqual(["Edit"]);
+    const { tools, ...rest } = dto;
+    const wire: Omit<AssignCommand, "type"> = rest;
+    expect(wire.agent.requestableTools).toEqual(["Edit"]);
+    expect(tools).toEqual([]);
+    expect(assignmentDto(assignmentFixture("t1")).agent).not.toHaveProperty("requestableTools");
   });
 
   it("expose les outils effectifs de l'affectation (copiés, sans champ inconnu)", () => {

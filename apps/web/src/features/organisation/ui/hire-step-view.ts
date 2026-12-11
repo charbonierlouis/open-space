@@ -131,7 +131,7 @@ export function hireButtonShortLabel(
 /**
  * Rappel adapté à ce que le profil prévoit : un profil en lecture seule ne promet pas de modifier
  * quoi que ce soit, et seul ce qui demande vraiment l'accord annonce « lèvera la main ». La lecture
- * seule est une consigne donnée à l'agent, pas une restriction technique.
+ * seule est une vraie restriction (#69) : tout autre outil est refusé d'office.
  */
 export function permissionReminder(name: string, capabilities: readonly Capability[]): string {
   const asking = capabilities.filter(
@@ -139,19 +139,21 @@ export function permissionReminder(name: string, capabilities: readonly Capabili
   );
   const actions = asking.map((capability) => {
     switch (capability.kind) {
+      case "read":
+        return "de lire un fichier";
       case "edit":
         return "de modifier un fichier";
       case "commands":
         return "de lancer une commande";
-      default:
-        return "d'effectuer une autre action";
+      case "web":
+        return "de consulter un site web";
     }
   });
   if (actions.length === 0 && capabilities.some((capability) => capability.kind !== "read")) {
     return `${name} utilise ses outils autorisés sans demander votre accord.`;
   }
   if (actions.length === 0) {
-    return `${name} a pour consigne de lire sans rien modifier : toute autre action demande d'abord votre accord.`;
+    return `${name} ne peut que lire : tout le reste lui est interdit, sans même vous le demander.`;
   }
   return `${name} lèvera la main avant ${actions.join(" ou ")} : vous gardez la main sur ces actions.`;
 }
