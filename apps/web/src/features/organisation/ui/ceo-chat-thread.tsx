@@ -10,6 +10,7 @@ import {
   exchangeView,
   formatMessageTime,
   groupMessages,
+  bubbleText,
   needsResend,
   proposalCardView,
   screenOf,
@@ -158,16 +159,19 @@ export function CeoChatThread({
             </p>
             {group.messages.map((message) => {
               const card = proposalCardView(message, state.proposals[message.id], directory);
+              const text = bubbleText(message);
               return (
                 <div
                   key={message.id}
                   className={`flex w-full flex-col ${mine ? "items-end" : "items-start"}`}
                 >
-                  <p
-                    className={`${BUBBLE} ${mine ? "bg-[#4F46E5] text-white" : "bg-[#EFEDE6] text-[#1C1B22]"}`}
-                  >
-                    {message.content}
-                  </p>
+                  {text !== null && (
+                    <p
+                      className={`${BUBBLE} ${mine ? "bg-[#4F46E5] text-white" : "bg-[#EFEDE6] text-[#1C1B22]"}`}
+                    >
+                      {text}
+                    </p>
+                  )}
                   {card && (
                     <div className="w-full max-w-[95%]">
                       <CeoChatProposalCard

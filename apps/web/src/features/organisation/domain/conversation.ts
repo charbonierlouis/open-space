@@ -89,11 +89,14 @@ export function appendMessage(
   }
   const max = input.author === "user" ? MAX_USER_MESSAGE_LENGTH : MAX_CEO_MESSAGE_LENGTH;
   const content = input.content.trim();
-  if (content.length < 1 || content.length > max) {
-    return invalid("content", `Le message doit contenir de 1 à ${max} caractères.`);
-  }
   if (input.proposal && input.author !== "ceo") {
     return invalid("proposal", "Seul le CEO propose une tâche.");
+  }
+  // Le CEO peut ne répondre que par une carte de proposition (le protocole l'autorise) : seul ce cas
+  // admet un texte vide.
+  const min = input.author === "ceo" && input.proposal ? 0 : 1;
+  if (content.length < min || content.length > max) {
+    return invalid("content", `Le message doit contenir de ${min} à ${max} caractères.`);
   }
   const seq = conversation.lastSeq + 1;
   return ok({

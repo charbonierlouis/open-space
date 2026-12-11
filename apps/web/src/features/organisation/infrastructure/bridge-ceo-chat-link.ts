@@ -27,11 +27,11 @@ const id = (value: unknown): string | null =>
 const requestId = (value: unknown): string | null =>
   typeof value === "string" && CEO_REQUEST_ID_PATTERN.test(value) ? value : null;
 
-/** Texte non vide après rognage et dans la borne, sinon `null`. */
-function boundedText(value: unknown, max: number): string | null {
+/** Texte dans la borne après rognage (`allowEmpty` : le vide est lu comme `""`), sinon `null`. */
+function boundedText(value: unknown, max: number, allowEmpty = false): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
-  return text.length > 0 && text.length <= max ? text : null;
+  return (allowEmpty || text.length > 0) && text.length <= max ? text : null;
 }
 
 /**
@@ -90,13 +90,15 @@ export function toChatNotice(m: ChannelMessage): CeoChatNotice | null {
       return proposal ? { type: "proposal", requestId: request, proposal } : null;
     }
     case "ceo.done": {
-      const text = boundedText(m.text, MAX_CEO_REPLY_LENGTH);
+      const text = boundedText(m.text, MAX_CEO_REPLY_LENGTH, true);
       const proposal =
         m.proposal === undefined || m.proposal === null ? null : toProposal(m.proposal);
       if (text === null || typeof m.truncated !== "boolean") return unreadable(request);
       if (proposal === null && m.proposal !== undefined && m.proposal !== null) {
         return unreadable(request);
       }
+      // Contrat : `text` n'est vide que si la réponse porte une proposition.
+      if (text === "" && proposal === null) return unreadable(request);
       return { type: "done", requestId: request, text, truncated: m.truncated, proposal };
     }
     case "ceo.chat_failed": {

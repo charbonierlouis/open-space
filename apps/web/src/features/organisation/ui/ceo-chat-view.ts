@@ -107,6 +107,11 @@ export function formatMessageTime(at: number, now: number, timeZone: string): st
     : `${format.day.format(at)} ${time}`;
 }
 
+/** Texte de la bulle d'un message ; `null` pour une réponse du CEO réduite à sa carte de proposition. */
+export function bubbleText(message: ConversationMessage): string | null {
+  return message.content === "" ? null : message.content;
+}
+
 // --- Disponibilité et états de la fenêtre -------------------------------------------------------------
 
 export interface AvailabilityBanner {
