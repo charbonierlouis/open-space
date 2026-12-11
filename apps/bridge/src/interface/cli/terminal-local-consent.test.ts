@@ -124,6 +124,30 @@ describe("TerminalLocalConsent", () => {
     });
   });
 
+  it("clé déjà rangée : la question dit « Entrée = garder la clé rangée », pas « aucune clé »", async () => {
+    const stored = describeLinkRequest({
+      origin: "https://app.example",
+      toolId: "outil",
+      name: "Outil",
+      fingerprint: "0123456789abcdef",
+      changed: false,
+      storedCredential: true,
+      target: { kind: "remote", transport: "http", url: "https://mcp.example/x" },
+    });
+    expect(stored.storedCredential).toBe(true);
+    const { consent, output } = setup(["oui", "", ""]);
+    expect(await consent.ask(stored, signal())).toEqual({ approved: true });
+    expect(output()).toContain("Entrée = garder la clé rangée");
+    expect(output()).not.toContain("Entrée = aucune clé");
+  });
+
+  it("sans clé rangée : la question reste « Entrée = aucune clé »", async () => {
+    const { consent, output } = setup(["oui", "", ""]);
+    await consent.ask(prompt("remote"), signal());
+    expect(output()).toContain("Entrée = aucune clé");
+    expect(output()).not.toContain("garder la clé rangée");
+  });
+
   it("serveur distant : clé vide = accord sans clé", async () => {
     const { consent } = setup(["oui", "", ""]);
     expect(await consent.ask(prompt("remote"), signal())).toEqual({ approved: true });
