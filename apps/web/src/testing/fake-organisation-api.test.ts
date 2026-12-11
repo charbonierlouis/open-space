@@ -441,3 +441,20 @@ describe("FakeOrganisationApi.listDeliverables (#124)", () => {
     expect(await api.listDeliverables({})).toEqual({ ok: false, error: { kind: "unavailable" } });
   });
 });
+
+describe("FakeOrganisationApi.restrictAgent (fidèle à l'API, #185)", () => {
+  it("restreint un agent non restreint, refuse le deuxième appel et l'agent inconnu", async () => {
+    const api = new FakeOrganisationApi({ agents: [agentFixture({ id: "ada" })] });
+    const first = await api.restrictAgent("ada", ["read"]);
+    expect(first).toMatchObject({ ok: true, value: { requestableTools: [] } });
+    expect(api.agents[0]).toMatchObject({ requestableTools: [], toolApproval: "auto_read_only" });
+    expect(await api.restrictAgent("ada", ["read"])).toMatchObject({
+      ok: false,
+      error: { code: "agent_already_restricted" },
+    });
+    expect(await api.restrictAgent("absent", ["read"])).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+  });
+});

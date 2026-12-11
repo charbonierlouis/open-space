@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import type { Id } from "@open-space/shared/domain";
+import * as handlers from "./handlers";
+import { createHttpWorld } from "./testing/http-world";
+
+// `POST /api/agents/:id/restriction` (#185) : restreint un agent d'avant #69 (sans liste d'outils permis).
+
+const call = (path: string, body?: unknown) =>
+  new Request(`http://localhost:3000${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      host: "localhost:3000",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = async (response: Response) => (await response.json()) as Record<string, any>;
+
+const legacyBody = {
+  name: "Ada",
+  role: "Dev",
+  systemPrompt: "",
+  allowedTools: ["Read", "Edit", "Bash"],
+  toolApproval: "ask_always",
+  model: "",
+  appearance: { color: "#112233" },
+  officeId: null,
+};
+
+async function setup(extra: Record<string, unknown> = {}) {
+  const world = createHttpWorld();
+  world.companyIdOf("user-test");
+  const created = await json(
+    await handlers.createAgent(call("/api/agents", { ...legacyBody, ...extra }), world.deps),
+  );
+  const agentId = created.agent.id as Id;
+  const restrict = (body: unknown) =>
+    handlers.restrictAgent(call(`/api/agents/${agentId}/restriction`, body), world.deps, {
+      agentId,
+    });
+  return { world, agentId, restrict };
+}
+
+describe("POST /api/agents/:agentId/restriction", () => {
+  it("restreint un agent non restreint : 200 et l'agent avec ses outils permis", async () => {
+    const { restrict } = await setup();
+    const response = await restrict({ capabilities: ["read"] });
+    expect(response.status).toBe(200);
+    expect((await json(response)).agent).toMatchObject({
+      requestableTools: [],
+      allowedTools: ["Read", "Glob", "Grep"],
+      toolApproval: "auto_read_only",
+    });
+  });
+
+  it("409 agent_already_restricted pour un agent déjà restreint", async () => {
+    const { restrict } = await setup({ requestableTools: [] });
+    const response = await restrict({ capabilities: ["read"] });
+    expect(response.status).toBe(409);
+    expect((await json(response)).error).toMatchObject({ code: "agent_already_restricted" });
+  });
+
+  it("une seconde restriction est refusée (409)", async () => {
+    const { restrict } = await setup();
+    expect((await restrict({ capabilities: ["read", "edit"] })).status).toBe(200);
+    expect((await restrict({ capabilities: ["read"] })).status).toBe(409);
+  });
+
+  it("accepte une liste vide : rien ne peut être demandé", async () => {
+    const { restrict } = await setup();
+    const response = await restrict({ capabilities: [] });
+    expect(response.status).toBe(200);
+    expect((await json(response)).agent).toMatchObject({ requestableTools: [], allowedTools: [] });
+  });
+
+  it("422 pour une capacité inconnue ou en double, 400 si le corps est mal formé", async () => {
+    const { restrict } = await setup();
+    const unknown = await restrict({ capabilities: ["teleport"] });
+    expect(unknown.status).toBe(422);
+    expect((await json(unknown)).error).toMatchObject({ field: "capabilities" });
+    expect((await restrict({ capabilities: ["read", "read"] })).status).toBe(422);
+    expect((await restrict({})).status).toBe(400);
+    expect((await restrict({ capabilities: ["read"], extra: 1 })).status).toBe(400);
+  });
+
+  it("404 pour un agent inconnu", async () => {
+    const { world } = await setup();
+    const unknown = "20000000-0000-4000-8000-000000000000";
+    const response = await handlers.restrictAgent(
+      call(`/api/agents/${unknown}/restriction`, { capabilities: ["read"] }),
+      world.deps,
+      { agentId: unknown },
+    );
+    expect(response.status).toBe(404);
+  });
+});

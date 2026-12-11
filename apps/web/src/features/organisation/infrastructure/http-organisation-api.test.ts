@@ -1531,6 +1531,32 @@ describe("HttpOrganisationApi : modèle de l'agent (#125)", () => {
   });
 });
 
+describe("HttpOrganisationApi : restreindre un agent (#185)", () => {
+  const AGENT = "55555555-5555-4555-8555-555555555555";
+  it("POST /api/agents/:id/restriction avec les capacités, renvoie l'agent", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { agent: agentDto }));
+    const result = await new HttpOrganisationApi(fetchFn).restrictAgent(AGENT, ["read", "edit"]);
+    expect(calls[0]?.url).toBe(`/api/agents/${AGENT}/restriction`);
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ capabilities: ["read", "edit"] });
+    expect(result.ok && result.value.id).toBe(agentDto.id);
+  });
+
+  it("renvoie le refus (déjà restreint) et « indisponible » si le serveur l'est", async () => {
+    const refused = fakeFetch(() =>
+      json(409, { error: { code: "agent_already_restricted", message: "Déjà restreint." } }),
+    );
+    expect(await new HttpOrganisationApi(refused.fetchFn).restrictAgent(AGENT, ["read"])).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "agent_already_restricted", message: "Déjà restreint." },
+    });
+    const down = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(down.fetchFn).restrictAgent(AGENT, ["read"])).toEqual(
+      unavailable,
+    );
+  });
+});
+
 describe("HttpOrganisationApi : livrables (#124)", () => {
   const dto = {
     id: "33333333-3333-4333-8333-333333333333",

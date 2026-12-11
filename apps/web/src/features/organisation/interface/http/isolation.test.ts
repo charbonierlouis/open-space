@@ -397,6 +397,15 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "POST /api/agents/:id/restriction",
+      (d) =>
+        handlers.restrictAgent(
+          request(`/api/agents/${UNKNOWN}/restriction`, "POST", { capabilities: ["read"] }),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
       "PUT /api/agents/:id/tools",
       (d) =>
         handlers.setAgentToolAccess(

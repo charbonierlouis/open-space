@@ -5,6 +5,7 @@ import {
   checkAgentChanges,
   hireAgent,
   moveAgent,
+  restrictAgent,
   setAgentToolAccess,
   updateAgent,
   type Agent,
@@ -425,6 +426,65 @@ describe("accès aux outils d'un agent (#116)", () => {
   it("le refus du CEO (409) passe avant l'inclusion (422)", () => {
     const ceo = { ...agentFixture(), kind: "ceo" as const };
     expect(setAgentToolAccess(ceo, { mode: "explicit", toolIds: ["x"] }, [], 2)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+  });
+});
+
+describe("restrictAgent (agent d'avant #69)", () => {
+  const legacy = (): Agent => agentFixture({ allowedTools: ["Read", "Edit", "Bash"] });
+
+  it("la seule lecture : rien à demander, lecture sans demande, auto lecture seule", () => {
+    const result = restrictAgent(legacy(), ["read"], 50);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        requestableTools: [],
+        allowedTools: ["Read", "Glob", "Grep"],
+        toolApproval: "auto_read_only",
+        updatedAt: 50,
+      },
+    });
+  });
+
+  it("les capacités demandées se demandent toujours (ask_always), comme à l'embauche", () => {
+    const result = restrictAgent(legacy(), ["read", "edit", "commands"], 50);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { toolApproval: "ask_always", allowedTools: ["Read", "Glob", "Grep"] },
+    });
+    expect(result.ok && result.value.requestableTools?.length).toBeGreaterThan(0);
+  });
+
+  it("une liste vide est permise : rien ne peut être demandé ni exécuté", () => {
+    expect(restrictAgent(legacy(), [], 50)).toMatchObject({
+      ok: true,
+      value: { requestableTools: [], allowedTools: [], toolApproval: "ask_always" },
+    });
+  });
+
+  it("refuse un agent déjà restreint (409 agent_already_restricted)", () => {
+    const restricted = agentFixture({ requestableTools: [] });
+    expect(restrictAgent(restricted, ["read"], 50)).toMatchObject({
+      ok: false,
+      error: { code: "agent_already_restricted" },
+    });
+  });
+
+  it("refuse une capacité inconnue et un doublon (invalid, champ capabilities)", () => {
+    expect(restrictAgent(legacy(), ["read", "teleport"], 50)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "capabilities" },
+    });
+    expect(restrictAgent(legacy(), ["read", "read"], 50)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "capabilities" },
+    });
+  });
+
+  it("refuse le CEO (ceo_locked)", () => {
+    expect(restrictAgent(agentFixture({ kind: "ceo" }), ["read"], 50)).toMatchObject({
       ok: false,
       error: { code: "ceo_locked" },
     });
