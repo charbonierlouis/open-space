@@ -276,6 +276,9 @@ export const ceoChatContractValues = {
     MAX_CEO_CHAT_COMMAND_BYTES,
   ] satisfies number[],
   patterns: [CEO_REQUEST_ID_PATTERN, CEO_CHAT_TIME_ZONE_PATTERN] satisfies RegExp[],
+  authors: CEO_CHAT_AUTHORS satisfies readonly CeoChatAuthor[],
+  outcomes: CEO_PROPOSAL_OUTCOMES satisfies readonly CeoProposalOutcome[],
+  failureReasons: CEO_CHAT_FAILURE_REASONS satisfies readonly CeoChatFailureReason[],
 };
 
 export const ceoChatContractRejections = {
