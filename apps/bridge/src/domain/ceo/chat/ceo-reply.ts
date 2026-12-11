@@ -1,5 +1,4 @@
-import { MAX_CEO_DELTA_LENGTH } from "./ceo-chat-limits";
-import { MAX_CEO_REPLY_LENGTH } from "@open-space/shared/domain";
+import { MAX_CEO_DELTA_LENGTH, MAX_CEO_REPLY_LENGTH } from "@open-space/shared/domain";
 import { neutralizeControlCharacters } from "../../text/neutralize";
 
 /** Morceau de réponse à émettre. */

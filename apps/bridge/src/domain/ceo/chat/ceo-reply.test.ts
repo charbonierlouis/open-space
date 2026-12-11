@@ -1,6 +1,5 @@
-import { MAX_CEO_REPLY_LENGTH } from "@open-space/shared/domain";
+import { MAX_CEO_DELTA_LENGTH, MAX_CEO_REPLY_LENGTH } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
-import { MAX_CEO_DELTA_LENGTH } from "./ceo-chat-limits";
 import { CeoReplyBuilder } from "./ceo-reply";
 
 describe("CeoReplyBuilder", () => {
