@@ -107,8 +107,9 @@ intégré hors de `allowedTools`, de la lecture seule en `auto_read_only` et de 
 comportement d'avant la v18. Les outils MCP (connecteurs, plugins, navigateur) ne sont pas concernés.
 
 Le bridge n'approuve jamais de lui-même. Pour chaque appel d'outil, il applique dans l'ordre :
-confinement (refus), outil interdit (refus), outil auto-approuvé (exécuté), outils interactifs `AskUserQuestion` /
-`EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), sinon demande à l'utilisateur. Pendant
+confinement (refus), outil interdit (refus), écriture d'un fichier auto-exécuté (demande), outils
+interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil
+auto-approuvé (exécuté), sinon demande à l'utilisateur. Pendant
 l'attente, l'agent passe en `waiting_permission`. Sans réponse sous 5 minutes, l'outil est refusé
 (`permission.resolved` avec `timeout`) et l'agent poursuit sa tâche. Une demande est annulée
 (`cancelled`) si la tâche est interrompue ou terminée. Un onglet qui se (re)connecte reçoit à

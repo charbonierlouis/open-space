@@ -100,7 +100,7 @@ contrats) : le cœur importe `@open-space/shared/domain`.
   - `import type` d'un module interdit est **aussi refusé** (volontaire : un type d'adapter ou de
     bibliothèque dans le cœur est déjà un couplage).
   - Fichiers : bridge et shared dans `eslint.config.mjs` (racine) — `apps/bridge/src/domain/**`,
-    `apps/bridge/src/application/**`, `packages/shared/**` (aucun import non relatif),
+    `apps/bridge/src/application/**`, `packages/shared/**` (aucun import non relatif ; ses tests et `vitest.config.ts` : Vitest seulement),
     `packages/shared/src/domain/**` (relatifs résolus dans `shared/src/domain` uniquement) ; coque de
     bureau (`apps/desktop/src/{domain,application}/**` et `testing/**`, sans Electron ni Node ni
     bibliothèque) ; web dans
@@ -110,8 +110,9 @@ contrats) : le cœur importe `@open-space/shared/domain`.
   instructions) sur `apps/bridge/src/{domain,application}/**` et
   `apps/web/src/**/{domain,application}/**/*.{ts,tsx}` et `apps/desktop/src/{domain,application}/**`. Tous les fichiers de ces dossiers comptent, même ceux
   qu'aucun test n'importe. Tant que ces dossiers sont vides, le seuil passe (0/0).
-  `packages/shared/src/domain` ne contient que des types et des constantes : il recevra un script
-  `test` et le même seuil dans #25 si des fonctions y entrent.
+  `packages/shared/src/domain` contient des types, des constantes et, depuis #69, quelques fonctions
+  pures sans dépendance (règle « outil interdit ») : il a donc son script `test` (`tsc --noEmit` puis
+  `vitest run --coverage`) et le même seuil sur `src/domain/**`. Ses tests n'importent que Vitest.
 - **Interdit** : désactiver une de ces règles (`eslint-disable`), baisser le seuil, exclure un fichier
   de la couverture pour passer. Si une règle bloque, le code est dans la mauvaise couche.
 
@@ -269,7 +270,7 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Contexte          | Agrégats / entités                                                                                                                                                                                                                                              | Objets-valeur                                                                                                                                                      | Politiques (services de domaine)                                                                                                                                                                                                                                                 | Événements de domaine                                                                                                                |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Sessions          | `SessionPool` (racine : sessions actives + agents en arrêt ; `start` refuse ce qu'`admit` refuserait, seule voie de création et de fin d'une session, `markStopping` exige une session terminée) ; `AgentSession` (`finished` garantit un seul événement final) | `SessionSpec`, `TaskUsage`, `AgentActivity`, `TaskRejectionReason`, `TaskFailureReason`                                                                            | ordre des refus d'`assign` ; activité d'un appel d'outil (`describeToolUse`) ; activité après résolution d'une demande                                                                                                                                                           | `TaskStarted`, `TaskRejected`, `TaskCompleted`, `TaskFailed`, `AgentActivityChanged`, `AgentSpoke`, `ToolUsed`, `ToolResultReceived` |
-| Permissions       | `PermissionRequest` (règle « la première issue l'emporte », `settle`), rattachée à une `AgentSession`                                                                                                                                                           | `ToolApprovalPolicy`, `ToolDecision`, `PermissionOutcome`                                                                                                          | garde d'outil (`decideToolUse` : confinement → fichier auto-exécuté → outil interactif → auto-approuvé → demande) ; `autoApprovedTools`                                                                                                                                          | `PermissionRequested`, `PermissionResolved`                                                                                          |
+| Permissions       | `PermissionRequest` (règle « la première issue l'emporte », `settle`), rattachée à une `AgentSession`                                                                                                                                                           | `ToolApprovalPolicy`, `ToolDecision`, `PermissionOutcome`                                                                                                          | garde d'outil (`decideToolUse` : confinement → outil interdit → fichier auto-exécuté → outil interactif → auto-approuvé → demande) ; règle « outil interdit » du shared kernel                                                                                                   | `PermissionRequested`, `PermissionResolved`                                                                                          |
 | Espace de travail | —                                                                                                                                                                                                                                                               | `WorkspaceRoot` (invariants de `assertWorkspaceRootAllowed`), `WorkingDirectory`, `PathSegments`                                                                   | appartenance d'un chemin (`isInside`), interdits `.git` et `AUTO_EXECUTED_PATHS`, catalogue des outils fichiers (`FILE_TOOL_PATH_FIELDS`)                                                                                                                                        | —                                                                                                                                    |
 | Connexion         | bridge : `Handshake` (ordre `invalid_message` → `protocol_mismatch` → `invalid_token`, version négociée, session de maintenance #155) ; web : `BridgeConnection` (`BridgeState`)                                                                                | `PairingToken`, `ProtocolVersion`, `Pairing` (token + port), `RejectionReason`                                                                                     | refus fatal ou non (`invalid_token`, `protocol_mismatch`) ; backoff                                                                                                                                                                                                              | web : `ConnectionEstablished`, `PairingRejected`, `ConnectionLost`                                                                   |
 | Organisation      | `Office` (racine : nom, dossier de travail, places, emplacement, ambiance) ; `Agent` (racine : configuration de session, rôle, apparence, `officeId`) ; `Task` (racine : machine à états) ; `ActivityEntry` (entité append-only)                                | `WorkingDirectory` (relatif normalisé), `Seats`, `FloorSlot`, `Ambiance`, `ToolName`, `ModelId`, `Color`, `TaskFailure`, `TaskLifecycleEvent`, `OrganisationError` | règle d'effectif (`ensureSeatAvailable`, places ≥ effectif) ; placement d'un bureau (`chooseSlot`, `freeSlots`) ; tâches ouvertes bloquent déplacement et congé ; transitions de tâche (`applyTaskLifecycleEvent`, `approve`, `rework`, `reset`) ; agent et tâche du même bureau | — (les entrées du journal sont écrites par les cas d'usage, dans la même unité de travail que le changement d'état)                  |
@@ -2036,11 +2037,25 @@ clic réflexe sur « Autoriser » suffisait à exécuter. Décision (protocole v
   (option `tools` du SDK, plus quelques outils de fonctionnement sans effet hors de la session,
   décidés par le bridge : `ToolSearch` pour les outils MCP différés, `TodoWrite`, et selon les outils
   chargés `ListMcpResourcesTool` / `ReadMcpResourceTool` (connecteur) ou `Skill` (plugin)) ; la garde
-  du domaine (`decideToolUse`) refuse tout outil intégré hors des outils permis. Ordre : confinement →
-  outil interactif → outils internes → navigateur → **outil interdit** → écriture d'un fichier
-  auto-exécuté (`ask`) → auto-approuvé → `ask`. L'interdiction passe **avant** l'écriture d'un fichier
-  auto-exécuté, qui sinon serait demandée. `canUseTool` refuse aussi, par défense en profondeur, un
-  outil interdit qui l'atteindrait.
+  du domaine (`decideToolUse`) refuse tout outil intégré hors des outils permis. Ordre réel
+  (`tool-guard.ts`) : confinement → **outil interdit** (sauf outil interactif, qui garde son propre
+  refus, plus précis) → écriture d'un fichier auto-exécuté (`ask`) → outil interactif (refus) → outils
+  internes (verdict, livrable) → navigateur → auto-approuvé → `ask`. Placer l'interdiction juste après
+  le confinement équivaut à la placer après les outils internes et du navigateur, puisque ceux-ci, comme
+  les connecteurs, sont tous des `mcp__…` que la règle n'interdit jamais ; c'est plus sûr : aucune
+  branche ajoutée plus tard entre les deux ne peut laisser passer un outil interdit, et l'interdiction
+  passe **avant** l'écriture d'un fichier auto-exécuté, qui sinon serait demandée. `canUseTool` refuse
+  aussi, par défense en profondeur, un outil interdit qui l'atteindrait.
+- **Règle « outil interdit » dans le shared kernel** (`shared/domain/permissions.ts`, fonctions pures
+  sans dépendance) : `MCP_TOOL_PREFIX`, `OPERATING_TOOLS` / `operatingTools({ connector, plugin })`,
+  `autoApprovedTools`, `permittedTools`, `isForbiddenTool(outil, règles)` (faux sans
+  `requestableTools`, pour un `mcp__…` et pour un outil de fonctionnement) et le refus discriminé
+  `forbiddenToolDenial()` / `isForbiddenToolDenial` (`cause: "forbidden"`, jamais reconnu à son texte).
+  Écrite d'abord deux fois, elle avait divergé : le site refusait d'office `ToolSearch`, `TodoWrite` et
+  `Skill`. Bridge et site l'importent de `@open-space/shared/domain`, sans copie.
+- **Risque non vérifié** : `Skill` est exempté (outil de fonctionnement) ; reste à vérifier contre le
+  vrai SDK qu'un skill de plugin ne peut pas exécuter un bloc `!` (commande shell) hors du hook
+  `PreToolUse` / de `canUseTool`, ce qui contournerait l'interdiction de `Bash`.
 - **Validation** (`command-parser.ts`, valeurs non fiables) : tableau d'au plus
   `MAX_REQUESTABLE_TOOLS` (64) noms conformes à `TOOL_NAME_PATTERN`, d'au plus
   `MAX_AGENT_TOOL_NAME_LENGTH` (128) caractères, sans doublon ; sinon `error` avec `taskId`, aucune
@@ -2054,7 +2069,7 @@ clic réflexe sur « Autoriser » suffisait à exécuter. Décision (protocole v
   Le refus côté site s'applique quelle que soit la version (défense en profondeur). Un bridge v18
   applique la liste dès qu'elle est présente, même d'une connexion négociée plus bas.
 - **Côté bridge (livré)** : le parseur valide la liste ; `decideToolUse` refuse tout outil intégré
-  hors des outils permis (domaine `permissions/permitted-tools.ts`) ; l'option `tools` du SDK ne
+  hors des outils permis (`isForbiddenTool` du shared kernel) ; l'option `tools` du SDK ne
   présente que les outils permis et ceux de fonctionnement (`ToolSearch`, `TodoWrite`, ressources
   MCP avec un connecteur, `Skill` avec un plugin) ; `canUseTool` rejoue la garde (défense en
   profondeur) ; le refus est journalisé localement (agent et nom de l'outil, jamais l'entrée). La
@@ -2063,9 +2078,9 @@ clic réflexe sur « Autoriser » suffisait à exécuter. Décision (protocole v
 - **Web (livré)** :
   - `domain/tool-policy.ts` : `toolPolicyFor(capacités)` renvoie `allowedTools` (lecture),
     `requestableTools` (modifier, web, commandes cochés, d'après `CAPABILITY_TOOLS`) et la politique ;
-    `forbiddenCapabilities` (le « Jamais » de l'interface) ; `isForbiddenTool(agent, outil)` (outils
-    permis = `allowedTools` ∪ `requestableTools` ∪ lecture en `auto_read_only`, jamais un `mcp__…`, rien
-    d'interdit sans liste).
+    `forbiddenCapabilities` (le « Jamais » de l'interface). Le refus automatique applique
+    `isForbiddenTool` du shared kernel (même règle que le bridge : jamais un `mcp__…` ni un outil de
+    fonctionnement, rien d'interdit sans liste).
   - **Stockage** : `Agent.requestableTools?`, colonne `agents.requestable_tools text[]` **nullable**
     (migration `0019`, sans défaut : `NULL` = agent d'avant #69, `{}` = rien à demander). **Rattrapage** :
     aucun. Un agent ne mémorise pas ses capacités (seulement `allowedTools` / `toolApproval`, que
