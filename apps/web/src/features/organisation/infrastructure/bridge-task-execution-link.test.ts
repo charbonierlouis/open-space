@@ -56,7 +56,7 @@ describe("BridgeTaskExecutionLink : outils à demander selon la version négoci�
   const launchAt = (version: number | null, assignment = withList()) => {
     const channel = new FakeChannel();
     new BridgeTaskExecutionLink(channel, () => version).launch(assignment);
-    return channel.posted[0] as { agent: Record<string, unknown> };
+    return channel.posted[0] as unknown as { agent: Record<string, unknown> };
   };
 
   it("envoie la liste à un bridge de version 18 ou plus", () => {
