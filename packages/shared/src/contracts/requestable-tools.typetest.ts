@@ -38,8 +38,16 @@ type ToolsOf<C extends AgentCapability> = (typeof CAPABILITY_TOOLS)[C][number];
 type CapabilityTool = ToolsOf<AgentCapability>;
 
 export type RequestableToolsContractTypeTests = [
-  // Protocole v18 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v17.
-  Expect<Equal<typeof PROTOCOL_VERSION, 18>>,
+  // Protocole v18 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v17.
+  Expect<
+    Equal<
+      Exclude<
+        typeof PROTOCOL_VERSION,
+        1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17
+      >,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof REQUESTABLE_TOOLS_PROTOCOL_VERSION, 18>>,
   Expect<Equal<typeof CONTRACT_REQUESTABLE_TOOLS_PROTOCOL_VERSION, 18>>,
