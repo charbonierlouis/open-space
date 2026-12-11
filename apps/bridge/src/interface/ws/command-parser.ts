@@ -37,6 +37,7 @@ import {
   DISCOVERY_ENTRY_ID_PATTERN,
   MAX_STORED_SECRETS_ENTRIES,
   MAX_TOOL_ID_LENGTH,
+  TOOL_PROBE_REQUEST_ID_PATTERN,
   TOOL_SECRETS_REQUEST_ID_PATTERN,
   type Id,
   type ToolApprovalPolicy,
@@ -740,6 +741,16 @@ export function parseAppCommand(raw: string): ParseResult {
       return { ok: true, command: { kind: "discoverTools" } };
     case "tools.store_secrets":
       return parseStoreSecrets(data);
+    case "tools.probe":
+      // TODO(#192) : sonde d'adresse MCP pas encore implémentée. Refusée comme une commande inconnue
+      // (aucune requête), avec le `requestId` lisible pour que le site rattache le refus.
+      return {
+        ok: false,
+        error: "type de commande inconnu",
+        ...(typeof data.requestId === "string" && TOOL_PROBE_REQUEST_ID_PATTERN.test(data.requestId)
+          ? { requestId: data.requestId }
+          : {}),
+      };
     case "browser.watch":
     case "browser.unwatch":
     case "browser.stop":
