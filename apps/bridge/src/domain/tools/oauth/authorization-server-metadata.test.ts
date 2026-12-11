@@ -32,8 +32,7 @@ describe("parseAuthorizationServerMetadata (RFC 8414)", () => {
   });
 
   it("sans registration_endpoint : accepté, l'enregistrement est simplement absent", () => {
-    const { registration_endpoint: _omitted, ...without } = GOOD;
-    const result = parse(without);
+    const result = parse({ ...GOOD, registration_endpoint: undefined });
     expect(result.ok && result.value.registrationEndpoint).toBeUndefined();
   });
 
