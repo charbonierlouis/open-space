@@ -23,6 +23,8 @@ export class FakeConversationApi implements ConversationApi {
   messages: ConversationMessage[] = [];
   unreadCount = 0;
   summary: string | null = null;
+  /** Le serveur retire la proposition des prochaines réponses (agent congédié entre-temps). */
+  dropProposals = false;
   /** Pages plus anciennes : `history({ before })` rend les messages de numéro inférieur. */
   pageSize = 30;
   readonly calls: { method: Method; args: unknown }[] = [];
@@ -114,28 +116,34 @@ export class FakeConversationApi implements ConversationApi {
 
   async recordReply(
     draft: ReplyDraft,
-  ): Promise<Result<ConversationMessage, ConversationApiFailure>> {
+  ): Promise<
+    Result<{ message: ConversationMessage; proposalDropped: boolean }, ConversationApiFailure>
+  > {
     const failure = this.begin("recordReply", draft);
     if (failure) return err(failure);
+    // Idempotent par requestId, comme le serveur.
+    const known = this.messages.find((m) => m.requestId === draft.requestId);
+    if (known) return ok({ message: known, proposalDropped: false });
     this.unreadCount += 1;
-    return ok(
-      this.append(
-        "ceo",
-        draft.content,
-        draft.proposal
-          ? {
-              task: {
-                title: draft.proposal.title,
-                description: draft.proposal.description ?? null,
-                officeId: draft.proposal.officeId,
-                agentId: draft.proposal.agentId,
-                reason: draft.proposal.reason,
-              },
-              decision: { status: "pending" },
-            }
-          : null,
-      ),
+    const proposalDropped = this.dropProposals && draft.proposal !== null;
+    const message = this.append(
+      "ceo",
+      draft.content,
+      draft.proposal && !this.dropProposals
+        ? {
+            task: {
+              title: draft.proposal.title,
+              description: draft.proposal.description ?? null,
+              officeId: draft.proposal.officeId,
+              agentId: draft.proposal.agentId,
+              reason: draft.proposal.reason,
+            },
+            decision: { status: "pending" },
+          }
+        : null,
     );
+    this.messages[this.messages.length - 1] = { ...message, requestId: draft.requestId };
+    return ok({ message: this.messages.at(-1)!, proposalDropped });
   }
 
   async startNew(): Promise<Result<{ conversationId: string }, ConversationApiFailure>> {

@@ -345,6 +345,7 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         if (!sent.ok) throw new Error(sent.error.message);
         const reply = await new RecordCeoReply(uow, ids, clock).execute({
           conversationId: sent.value.conversation.id,
+          requestId: "req-1",
           content: "Je propose.",
           proposal: PROPOSAL,
         });

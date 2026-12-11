@@ -66,6 +66,7 @@ async function propose(w: World, proposal: object = PROPOSAL) {
   const reply = await handlers.recordCeoReply(
     call("POST", "/api/conversation/ceo-replies", {
       conversationId: sent.conversation.id,
+      requestId: "req-propose",
       content: "Je propose cette tâche.",
       proposal,
     }),
@@ -137,6 +138,7 @@ describe("POST /api/conversation/ceo-replies", () => {
     const alone = await handlers.recordCeoReply(
       call("POST", "/api/conversation/ceo-replies", {
         conversationId,
+        requestId: "req-alone",
         content: "",
         proposal: PROPOSAL,
       }),
@@ -149,13 +151,17 @@ describe("POST /api/conversation/ceo-replies", () => {
       proposal: { decision: { status: "pending" } },
     });
     const empty = await handlers.recordCeoReply(
-      call("POST", "/api/conversation/ceo-replies", { conversationId, content: "" }),
+      call("POST", "/api/conversation/ceo-replies", {
+        conversationId,
+        requestId: "req-empty",
+        content: "",
+      }),
       w.deps,
     );
     expect(empty.status).toBe(422);
   });
 
-  it("refuse un agent hors du bureau proposé (422), un agent inconnu (422), une conversation inconnue (404)", async () => {
+  it("une proposition devenue invalide (agent hors du bureau, inconnu) n'efface pas la réponse : texte enregistré sans la proposition, proposalDropped", async () => {
     const w = await world();
     const sent = await send(w);
     const conversationId = sent.conversation.id;
@@ -163,23 +169,72 @@ describe("POST /api/conversation/ceo-replies", () => {
       handlers.recordCeoReply(call("POST", "/api/conversation/ceo-replies", body), w.deps);
     const wrongOffice = await post({
       conversationId,
+      requestId: "req-1",
       content: "Voici",
       proposal: { ...PROPOSAL, agentId: OTHER_AGENT },
     });
-    expect(wrongOffice.status).toBe(422);
-    expect((await json(wrongOffice)).error.code).toBe("agent_not_in_office");
+    expect(wrongOffice.status).toBe(201);
+    expect(await json(wrongOffice)).toMatchObject({
+      message: { content: "Voici", proposal: null },
+      proposalDropped: true,
+    });
     const unknown = await post({
       conversationId,
-      content: "Voici",
+      requestId: "req-2",
+      content: "Voici encore",
       proposal: { ...PROPOSAL, agentId: UNKNOWN },
     });
-    expect(unknown.status).toBe(422);
-    expect((await json(unknown)).error).toMatchObject({
-      code: "unknown_reference",
-      field: "agentId",
+    expect(unknown.status).toBe(201);
+    expect(await json(unknown)).toMatchObject({
+      message: { content: "Voici encore", proposal: null },
+      proposalDropped: true,
     });
-    expect((await post({ conversationId: UNKNOWN, content: "Allô" })).status).toBe(404);
-    expect((await post({ conversationId: "pas-un-uuid", content: "Allô" })).status).toBe(400);
+    const valid = await post({
+      conversationId,
+      requestId: "req-3",
+      content: "Et voilà",
+      proposal: PROPOSAL,
+    });
+    expect(await json(valid)).toMatchObject({ proposalDropped: false });
+  });
+
+  it("404 conversation inconnue, 400 hors forme (identifiant, requestId manquant ou illisible)", async () => {
+    const w = await world();
+    const post = async (body: object) =>
+      handlers.recordCeoReply(call("POST", "/api/conversation/ceo-replies", body), w.deps);
+    expect(
+      (await post({ conversationId: UNKNOWN, requestId: "req-1", content: "Allô" })).status,
+    ).toBe(404);
+    expect(
+      (await post({ conversationId: "pas-un-uuid", requestId: "req-1", content: "Allô" })).status,
+    ).toBe(400);
+    expect((await post({ conversationId: UNKNOWN, content: "Allô" })).status).toBe(400);
+    expect(
+      (await post({ conversationId: UNKNOWN, requestId: "pas lisible !", content: "Allô" })).status,
+    ).toBe(400);
+  });
+
+  it("idempotent par requestId : un second envoi renvoie le même message, sans doublon", async () => {
+    const w = await world();
+    const sent = await send(w);
+    const body = {
+      conversationId: sent.conversation.id,
+      requestId: "req-once",
+      content: "Une seule fois.",
+    };
+    const first = await json(
+      await handlers.recordCeoReply(call("POST", "/api/conversation/ceo-replies", body), w.deps),
+    );
+    const second = await json(
+      await handlers.recordCeoReply(call("POST", "/api/conversation/ceo-replies", body), w.deps),
+    );
+    expect(second.message.id).toBe(first.message.id);
+    expect(
+      w
+        .uowFor()
+        .snapshot()
+        .conversationMessages.filter((m) => m.author === "ceo"),
+    ).toHaveLength(1);
   });
 
   it("répond 409 conversation_closed quand l'utilisateur a démarré une nouvelle conversation entre-temps", async () => {
@@ -189,6 +244,7 @@ describe("POST /api/conversation/ceo-replies", () => {
     const late = await handlers.recordCeoReply(
       call("POST", "/api/conversation/ceo-replies", {
         conversationId: sent.conversation.id,
+        requestId: "req-late",
         content: "Trop tard",
       }),
       w.deps,
@@ -218,6 +274,7 @@ describe("GET /api/conversation : historique paginé, du plus récent au plus an
       await handlers.recordCeoReply(
         call("POST", "/api/conversation/ceo-replies", {
           conversationId: sent.conversation.id,
+          requestId: `req-${content}`,
           content,
         }),
         w.deps,

@@ -49,6 +49,7 @@ describe("bornes HTTP de la discussion", () => {
       handlers.recordCeoReply(
         call("/api/conversation/ceo-replies", {
           conversationId: conversation.id,
+          requestId: `req-${length}`,
           content: "y".repeat(length),
         }),
         w.deps,

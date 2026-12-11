@@ -442,6 +442,7 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         handlers.recordCeoReply(
           request("/api/conversation/ceo-replies", "POST", {
             conversationId: UNKNOWN,
+            requestId: "req-1",
             content: "Bonjour",
           }),
           d,

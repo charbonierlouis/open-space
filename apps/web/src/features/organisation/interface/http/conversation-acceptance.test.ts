@@ -52,6 +52,7 @@ async function proposeAsA(w: Awaited<ReturnType<typeof world>>) {
     await handlers.recordCeoReply(
       call("POST", "/api/conversation/ceo-replies", {
         conversationId: sent.conversation.id,
+        requestId: "req-propose",
         content: "Je propose.",
         proposal: { title: "FAQ", officeId: OFFICE, agentId: AGENT, reason: "Libre." },
       }),
@@ -115,6 +116,7 @@ describe("#126 : routes de la discussion avec le CEO", () => {
     const forged = await handlers.recordCeoReply(
       call("POST", "/api/conversation/ceo-replies", {
         conversationId,
+        requestId: "req-intrus",
         content: "Intrus",
       }),
       w.deps,

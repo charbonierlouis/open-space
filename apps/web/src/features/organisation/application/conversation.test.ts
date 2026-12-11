@@ -8,7 +8,7 @@ import { DeclineTaskProposal } from "./decline-task-proposal";
 import { GetConversationContext } from "./get-conversation-context";
 import { ListConversationMessages, MAX_CONVERSATION_PAGE } from "./list-conversation-messages";
 import { MarkConversationRead } from "./mark-conversation-read";
-import { RecordCeoReply } from "./record-ceo-reply";
+import { RecordCeoReply, type CeoReplyInput } from "./record-ceo-reply";
 import { RecordUserMessage } from "./record-user-message";
 import { StartNewConversation } from "./start-new-conversation";
 
@@ -27,7 +27,13 @@ const setup = async () => {
     agents: [agentFixture(), agentFixture({ id: "other", officeId: "office-2" })],
   });
   const user = new RecordUserMessage(...world.deps);
-  const ceo = new RecordCeoReply(...world.deps);
+  const recordReply = new RecordCeoReply(...world.deps);
+  // Chaque réponse porte son propre requestId, sauf quand le test en impose un (idempotence).
+  let requestCounter = 0;
+  const ceo = {
+    execute: (input: Omit<CeoReplyInput, "requestId"> & { requestId?: string }) =>
+      recordReply.execute({ requestId: `req-${(requestCounter += 1)}`, ...input }),
+  };
   const accept = new AcceptTaskProposal(...world.deps);
   const decline = new DeclineTaskProposal(world.uow, world.clock);
   return { world, user, ceo, accept, decline };
@@ -126,33 +132,88 @@ describe("RecordCeoReply", () => {
     ).toMatchObject({ ok: true, value: { message: { proposal: null } } });
   });
 
-  it("refuse une proposition dont l'agent n'est pas dans le bureau, ou inconnu", async () => {
+  it("une proposition devenue invalide n'efface pas la réponse : le texte est enregistré sans la proposition", async () => {
     const { world, user, ceo } = await setup();
     const sent = await user.execute({ content: "Salut" });
     if (!sent.ok) throw new Error("attendu");
     const conversationId = sent.value.conversation.id;
+    for (const [content, proposal] of [
+      ["Agent d'un autre bureau", { ...PROPOSAL, agentId: "other" }],
+      ["Agent congédié", { ...PROPOSAL, agentId: "absent" }],
+      ["Bureau fermé", { ...PROPOSAL, officeId: "absent" }],
+    ] as const) {
+      expect(await ceo.execute({ conversationId, content, proposal })).toMatchObject({
+        ok: true,
+        value: { message: { author: "ceo", content, proposal: null }, proposalDropped: true },
+      });
+    }
+    expect(world.uow.snapshot().conversationMessages).toHaveLength(4);
+    expect(world.uow.snapshot().tasks).toEqual([]);
+  });
+
+  it("une proposition valide n'est pas signalée comme retirée", async () => {
+    const { user, ceo } = await setup();
+    const sent = await user.execute({ content: "Salut" });
+    if (!sent.ok) throw new Error("attendu");
     expect(
       await ceo.execute({
-        conversationId,
+        conversationId: sent.value.conversation.id,
         content: "Voici",
-        proposal: { ...PROPOSAL, agentId: "other" },
+        proposal: PROPOSAL,
       }),
-    ).toMatchObject({ ok: false, error: { code: "agent_not_in_office" } });
+    ).toMatchObject({ ok: true, value: { proposalDropped: false } });
+  });
+
+  it("sans texte et à la proposition invalide : un texte fixe est enregistré (jamais de message vide ni de réponse perdue)", async () => {
+    const { user, ceo } = await setup();
+    const sent = await user.execute({ content: "Salut" });
+    if (!sent.ok) throw new Error("attendu");
+    const result = await ceo.execute({
+      conversationId: sent.value.conversation.id,
+      content: "",
+      proposal: { ...PROPOSAL, agentId: "absent" },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        message: { content: "Ma proposition de tâche n'est plus valable.", proposal: null },
+        proposalDropped: false,
+      },
+    });
+  });
+
+  it("sans texte et sans proposition : refusé (content)", async () => {
+    const { user, ceo } = await setup();
+    const sent = await user.execute({ content: "Salut" });
+    if (!sent.ok) throw new Error("attendu");
     expect(
-      await ceo.execute({
-        conversationId,
-        content: "Voici",
-        proposal: { ...PROPOSAL, agentId: "absent" },
-      }),
-    ).toMatchObject({ ok: false, error: { code: "unknown_reference", field: "agentId" } });
-    expect(
-      await ceo.execute({
-        conversationId,
-        content: "Voici",
-        proposal: { ...PROPOSAL, officeId: "absent" },
-      }),
-    ).toMatchObject({ ok: false, error: { code: "unknown_reference", field: "officeId" } });
-    expect(world.uow.snapshot().conversationMessages).toHaveLength(1);
+      await ceo.execute({ conversationId: sent.value.conversation.id, content: " " }),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "content" } });
+  });
+
+  it("idempotent par requestId : le second envoi renvoie le même message, sans doublon ni nouvelle proposition", async () => {
+    const { world, user, ceo } = await setup();
+    const sent = await user.execute({ content: "Salut" });
+    if (!sent.ok) throw new Error("attendu");
+    const conversationId = sent.value.conversation.id;
+    const first = await ceo.execute({
+      conversationId,
+      requestId: "req-x",
+      content: "Voici",
+      proposal: PROPOSAL,
+    });
+    const second = await ceo.execute({
+      conversationId,
+      requestId: "req-x",
+      content: "Voici",
+      proposal: PROPOSAL,
+    });
+    if (!first.ok || !second.ok) throw new Error("attendu");
+    expect(second.value.message).toEqual(first.value.message);
+    expect(second.value.conversation.lastSeq).toBe(2);
+    expect(world.uow.snapshot().conversationMessages).toHaveLength(2);
+    const other = await ceo.execute({ conversationId, requestId: "req-y", content: "Autre" });
+    expect(other).toMatchObject({ ok: true, value: { message: { seq: 3 } } });
   });
 
   it("refuse une conversation inconnue (not_found) ou terminée (conversation_closed)", async () => {

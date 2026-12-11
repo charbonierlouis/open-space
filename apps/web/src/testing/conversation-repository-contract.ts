@@ -146,6 +146,56 @@ export function describeConversationRepositoryContract(name: string, create: Fac
       });
     });
 
+    it("retrouve la réponse du CEO par son requestId, dans sa conversation seulement", async () => {
+      const uow = await create();
+      await uow.run(async ({ conversations, conversationMessages: messages }) => {
+        await conversations.save(conversation({ lastSeq: 2 }));
+        await conversations.save(conversation({ id: uid("conv-2"), endedAt: 4, lastSeq: 1 }));
+        await messages.save(message({ id: uid("m1"), seq: 1 }));
+        await messages.save(message({ id: uid("m2"), seq: 2, author: "ceo", requestId: "req-1" }));
+        await messages.save(
+          message({
+            id: uid("m3"),
+            conversationId: uid("conv-2"),
+            seq: 1,
+            author: "ceo",
+            requestId: "req-1",
+          }),
+        );
+        expect(await messages.findByRequestId(uid("conv-1"), "req-1")).toEqual(
+          message({ id: uid("m2"), seq: 2, author: "ceo", requestId: "req-1" }),
+        );
+        expect(await messages.findByRequestId(uid("conv-2"), "req-1")).toMatchObject({
+          id: uid("m3"),
+        });
+        expect(await messages.findByRequestId(uid("conv-1"), "req-autre")).toBeNull();
+        // Un message sans requestId ne répond à aucune recherche.
+        expect(await messages.findByRequestId(uid("conv-1"), "")).toBeNull();
+      });
+    });
+
+    it("deux messages d'une même conversation ne partagent pas un requestId", async () => {
+      const uow = await create();
+      await uow.run(async ({ conversations, conversationMessages: messages }) => {
+        await conversations.save(conversation({ lastSeq: 1 }));
+        await messages.save(message({ id: uid("m1"), seq: 1, author: "ceo", requestId: "req-1" }));
+      });
+      await expect(
+        uow.run(async ({ conversations, conversationMessages: messages }) => {
+          await conversations.save(conversation({ lastSeq: 2 }));
+          await messages.save(
+            message({ id: uid("m2"), seq: 2, author: "ceo", requestId: "req-1" }),
+          );
+        }),
+      ).rejects.toThrow();
+      // Les messages sans requestId, eux, sont libres d'être nombreux.
+      await uow.run(async ({ conversations, conversationMessages: messages }) => {
+        await conversations.save(conversation({ lastSeq: 3 }));
+        await messages.save(message({ id: uid("m3"), seq: 2 }));
+        await messages.save(message({ id: uid("m4"), seq: 3 }));
+      });
+    });
+
     it("un message d'une conversation inconnue est refusé (clé étrangère)", async () => {
       const uow = await create();
       await expect(
@@ -169,7 +219,7 @@ export function describeConversationIsolationContract(
       const { store, companyA, companyB } = await create();
       await store.forCompany(companyA).run(async (tx) => {
         await tx.conversations.save(conversation({ lastSeq: 1 }));
-        await tx.conversationMessages.save(message({ author: "ceo", seq: 1 }));
+        await tx.conversationMessages.save(message({ author: "ceo", seq: 1, requestId: "req-a" }));
       });
       await store.forCompany(companyB).run(async ({ conversations, conversationMessages }) => {
         expect(await conversations.get(uid("conv-1"))).toBeNull();
@@ -177,6 +227,7 @@ export function describeConversationIsolationContract(
         expect(await conversations.getActive()).toBeNull();
         expect(await conversationMessages.get(uid("msg-1"))).toBeNull();
         expect(await conversationMessages.getForUpdate(uid("msg-1"))).toBeNull();
+        expect(await conversationMessages.findByRequestId(uid("conv-1"), "req-a")).toBeNull();
         expect(await conversationMessages.listBefore(uid("conv-1"), { limit: 10 })).toEqual([]);
         expect(await conversationMessages.listAfter(uid("conv-1"), 0)).toEqual([]);
         expect(await conversationMessages.countCeoAfter(uid("conv-1"), 0)).toBe(0);

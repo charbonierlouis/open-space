@@ -7,6 +7,7 @@ import {
   GROUP_GAP_MS,
   availabilityBanner,
   bubbleText,
+  lapsedProposalNote,
   composerView,
   exchangeView,
   formatMessageTime,
@@ -447,5 +448,13 @@ describe("bubbleText : la réponse du CEO réduite à sa carte n'a pas de bulle 
       "Bonjour",
     );
     expect(bubbleText(conversationMessageFixture({ author: "ceo", content: "" }))).toBeNull();
+  });
+});
+
+describe("lapsedProposalNote : la proposition retirée de la réponse est signalée", () => {
+  it("une mention pour le message dont la proposition n'est plus valable, rien sinon", () => {
+    const current = state({ lapsedProposals: ["m-2"] });
+    expect(lapsedProposalNote(current, "m-2")).toBe("La proposition n'est plus valable.");
+    expect(lapsedProposalNote(current, "m-1")).toBeNull();
   });
 });

@@ -169,12 +169,14 @@ describe("écritures", () => {
     const api = new HttpConversationApi(fetchFn);
     await api.recordReply({
       conversationId: "conv-1",
+      requestId: "req-1",
       content: "Je propose.",
       proposal: { title: "FAQ", officeId: "o", agentId: "a", reason: "Parce que." },
     });
     expect(calls[0]?.url).toBe("/api/conversation/ceo-replies");
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
       conversationId: "conv-1",
+      requestId: "req-1",
       content: "Je propose.",
       proposal: {
         title: "FAQ",
@@ -184,10 +186,34 @@ describe("écritures", () => {
         reason: "Parce que.",
       },
     });
-    await api.recordReply({ conversationId: "conv-1", content: "Seul.", proposal: null });
+    await api.recordReply({
+      conversationId: "conv-1",
+      requestId: "req-2",
+      content: "Seul.",
+      proposal: null,
+    });
     expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({
       conversationId: "conv-1",
+      requestId: "req-2",
       content: "Seul.",
+    });
+  });
+
+  it("recordReply : rend le message et si la proposition a été retirée par le serveur", async () => {
+    const draft = { conversationId: "conv-1", requestId: "req-1", content: "x", proposal: null };
+    const kept = fakeFetch(() =>
+      json(201, { conversation: { id: "conv-1" }, message: ceo, proposalDropped: false }),
+    );
+    expect(await new HttpConversationApi(kept.fetchFn).recordReply(draft)).toEqual({
+      ok: true,
+      value: { message: ceo, proposalDropped: false },
+    });
+    const dropped = fakeFetch(() =>
+      json(201, { conversation: { id: "conv-1" }, message: ceo, proposalDropped: true }),
+    );
+    expect(await new HttpConversationApi(dropped.fetchFn).recordReply(draft)).toEqual({
+      ok: true,
+      value: { message: ceo, proposalDropped: true },
     });
   });
 
@@ -200,6 +226,7 @@ describe("écritures", () => {
     expect(
       await new HttpConversationApi(fetchFn).recordReply({
         conversationId: "c",
+        requestId: "req-1",
         content: "x",
         proposal: null,
       }),

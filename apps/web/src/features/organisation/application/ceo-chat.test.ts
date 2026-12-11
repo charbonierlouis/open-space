@@ -259,7 +259,12 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       });
       await flush();
       expect(api.callsOf("recordReply")).toEqual([
-        { conversationId: "conv-1", content: "Je propose une page FAQ.", proposal: PROPOSAL },
+        {
+          conversationId: "conv-1",
+          requestId: id,
+          content: "Je propose une page FAQ.",
+          proposal: PROPOSAL,
+        },
       ]);
       expect(state().exchange).toBeNull();
       const last = state().messages.at(-1)!;
@@ -277,8 +282,31 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       reply(id, "Finalement non.");
       await flush();
       expect(api.callsOf("recordReply")).toEqual([
-        { conversationId: "conv-1", content: "Finalement non.", proposal: null },
+        { conversationId: "conv-1", requestId: id, content: "Finalement non.", proposal: null },
       ]);
+    });
+
+    it("une réponse réduite à sa proposition (texte vide) est enregistrée : la carte seule", async () => {
+      await chat.send("Il faudrait une page FAQ");
+      reply(lastRequestId(), "", PROPOSAL);
+      await flush();
+      expect(state().messages.at(-1)).toMatchObject({
+        author: "ceo",
+        content: "",
+        proposal: { decision: { status: "pending" } },
+      });
+      expect(state().exchange).toBeNull();
+    });
+
+    it("la proposition devenue invalide pendant la réponse : le texte est enregistré, l'onglet le sait", async () => {
+      api.dropProposals = true;
+      await chat.send("Il faudrait une page FAQ");
+      reply(lastRequestId(), "Je propose Camille.", PROPOSAL);
+      await flush();
+      const last = state().messages.at(-1)!;
+      expect(last).toMatchObject({ author: "ceo", content: "Je propose Camille.", proposal: null });
+      expect(state().lapsedProposals).toEqual([last.id]);
+      expect(state().exchange).toBeNull();
     });
 
     it("ignore les notices d'une autre demande", async () => {
