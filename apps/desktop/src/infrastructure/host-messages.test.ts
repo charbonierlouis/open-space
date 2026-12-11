@@ -198,6 +198,7 @@ describe("accord local : réponses de la coque (#156)", () => {
   it.each([
     [response({ approved: false })],
     [response({ approved: true })],
+    [response({ approved: true, clearCredential: true })],
     [
       response({
         approved: true,

@@ -33,6 +33,10 @@ describe("page locale d'accord (fichiers embarqués)", () => {
     expect(renderer).toContain('$("key-label").textContent');
   });
 
+  it("clé rangée : le libellé annonce aussi le geste « - » pour la supprimer (#148)", () => {
+    expect(renderer).toContain("- : la supprimer");
+  });
+
   it("les champs de saisie secrets sont masqués", () => {
     expect(html).toMatch(/id="key"\s+type="password"/);
     expect(renderer).toContain('value.type = "password"');
