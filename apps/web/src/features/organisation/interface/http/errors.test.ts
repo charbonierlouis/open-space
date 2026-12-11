@@ -22,6 +22,8 @@ describe("table code d'erreur → statut HTTP", () => {
       workflow_not_launchable: 409,
       workflow_run_active: 409,
       tool_exists: 409,
+      conversation_closed: 409,
+      proposal_decided: 409,
       slot_taken: 409,
       company_already_owned: 409,
       ceo_office_locked: 409,
