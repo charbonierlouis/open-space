@@ -369,4 +369,30 @@ export default tseslint.config(
       ],
     },
   },
+  // Tests du shared kernel et leur configuration : Vitest seulement (outil de test, absent du code
+  // livré). Le code de production de `packages/shared` reste sans aucune dépendance.
+  {
+    files: ["packages/shared/src/**/*.test.ts", "packages/shared/vitest.config.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            pattern(
+              "^(?!\\.|vitest(?:/|$)).+",
+              "Les tests de packages/shared n'importent que Vitest et des modules relatifs.",
+            ),
+          ],
+        },
+      ],
+      "layers/allowed-imports": [
+        "error",
+        {
+          layer: "shared (tests)",
+          relativeTargets: [layerTarget(SHARED_SRC, "domain")],
+          packages: [VITEST],
+        },
+      ],
+    },
+  },
 );
