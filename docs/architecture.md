@@ -3519,14 +3519,27 @@ inchangé à 12) : `tools.discover` (sans champ) → `tools.discovered` (`source
   `infrastructure/system/crypto-discovery-entry-ids` (144 bits).
 - `interface/ws/` : analyse (`command-parser`), aiguillage et refus sous la v16
   (`command-dispatcher`), `discovery-mapper` (recopie champ par champ).
-- Clé de doublon : `connector|stdio|<commande>`, `connector|<transport>|<URL nettoyée>`,
-  `plugin|<chemin relatif>`. Les plugins de `~/.claude/plugins` sont listés mais
+- Clé de doublon : `connector|stdio|<commande>`, `connector|url|<URL nettoyée>` (le transport n'en
+  fait pas partie : un même serveur déclaré en http et en sse est une seule entrée, et la source relue
+  pour ranger doit proposer le même transport), `plugin|<chemin relatif>`. Les plugins de `~/.claude/plugins` sont listés mais
   `outside_plugins_root` (import réel renvoyé à une issue de suivi).
 - Clé déjà rangée (import, #148) : la demande de liaison le dit (« Entrée pour la garder, ou saisissez-en
   une nouvelle ») seulement si une clé existe pour cet outil ET cette empreinte ; une saisie vide la
   garde, une nouvelle saisie la remplace, une clé d'une autre empreinte n'est jamais proposée. Pas de
-  geste de suppression dédié : relier avec une nouvelle clé la remplace, ou retirer l'entrée de
-  `~/.open-space/credentials.json`.
+  geste explicite : à la liaison, saisir `-` (champ de clé d'un connecteur distant, ou premier nom de
+  variable d'une commande locale) supprime la clé rangée de cette empreinte (`clearCredential` dans
+  `LinkDecision`), dans le terminal comme dans la fenêtre d'accord de la coque ; sans clé rangée, `-`
+  est une saisie ordinaire. Ranger (`tools.store_secrets`) n'écrase jamais : ni une clé déjà rangée
+  pour cet outil et cette empreinte, ni la clé d'un outil déjà relié avec cette empreinte (`failed`).
+- Limites assumées de la découverte :
+  - un chemin absolu présent dans les arguments d'une commande importable part vers le site avec la
+    référence (`command`) : c'est inhérent à la référence, que l'utilisateur voit avant d'importer ;
+    seuls les secrets reconnus sont refusés (`secret_in_args`) ou retirés d'une URL ;
+  - les lectures de configuration sont synchrones (`readFileSync` borné par le port `readFile`) et
+    chaque fichier est limité à 8 Mio (`MAX_CONFIG_FILE_BYTES`, `too_large` au-delà) : `~/.claude.json`
+    contient aussi l'historique de Claude Code ;
+  - hors #148 : lancer la CLI Claude pour afficher l'utilisation (quotas) réécrit `~/.claude.json` ;
+    la découverte, elle, ne lance jamais Claude et n'écrit rien dans ses fichiers.
 - #117 : le fragment vide (`https://x/#`) est accepté par le bridge comme par le web, et le chemin de
   plugin du bridge adopte les règles partagées (`~`, rognage, séparateurs).
 
