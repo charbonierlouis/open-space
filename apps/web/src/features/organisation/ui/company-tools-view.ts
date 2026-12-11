@@ -1,6 +1,9 @@
 import type { CompanyApiFailure } from "../application/company-api";
-import { BROWSER_TOOL_ID, slugifyToolName, type ToolRef } from "../domain/tool";
+import type { ConnectOutcome } from "../application/connect-featured-connector";
+import { FEATURED_CONNECTORS, featuredConnectorId } from "../domain/catalogue/featured-connectors";
+import { BROWSER_TOOL_ID, type ToolRef } from "../domain/tool";
 import type { ToolLinkReport } from "../domain/tool-link";
+import { oauthUpdateNotice } from "./connector-form-view";
 import { toolInitial } from "./tool-access-view";
 import { toolLinkView, type ToolLinkView } from "./tool-link-view";
 
@@ -13,24 +16,6 @@ export const TOOLS_TEXT = {
   pluginWarning:
     "Un plugin peut exécuter du code sur votre ordinateur : n'ajoutez que des plugins de confiance.",
 } as const;
-
-/** Connecteur courant proposé à l'ajout. `url` : adresse MCP publique connue ; sinon elle reste à saisir. */
-export interface ConnectorSuggestion {
-  readonly name: string;
-  readonly url?: string;
-}
-
-/**
- * Connecteurs courants. Seules les adresses publiques dont on est sûr sont pré-remplies ; pour les
- * autres (Google Drive, Slack), l'adresse du serveur MCP reste à saisir.
- */
-export const CONNECTOR_SUGGESTIONS: readonly ConnectorSuggestion[] = [
-  { name: "GitHub", url: "https://api.githubcopilot.com/mcp/" },
-  { name: "Notion", url: "https://mcp.notion.com/mcp" },
-  { name: "Google Drive" },
-  { name: "Slack" },
-  { name: "Linear", url: "https://mcp.linear.app/mcp" },
-];
 
 /**
  * Liaison des outils à l'ordinateur (#117), telle que le bridge la rapporte : `bridgeLinked` dit si
@@ -52,12 +37,40 @@ export interface ConnectorRowView {
   readonly target: string;
 }
 
-export interface SuggestionRowView {
+/** État d'une ligne de connecteur proposé (#193). */
+export type FeaturedState =
+  | "available"
+  | "connecting"
+  | "connected"
+  | "failed"
+  | "offline"
+  | "update-bridge"
+  | "pending-creation"
+  | "checking";
+
+export interface FeaturedAction {
+  readonly kind: "connect" | "retry" | "update-bridge";
+  readonly label: string;
+  /** Nom lu par un lecteur d'écran (le bouton nomme le connecteur). */
+  readonly accessibleLabel: string;
+  readonly disabled: boolean;
+}
+
+export interface FeaturedRowView {
   readonly key: string;
+  /** Identifiant de l'outil une fois ajouté. */
+  readonly id: string;
   readonly name: string;
   readonly initial: string;
-  readonly on: false;
-  readonly url?: string;
+  readonly description: string | null;
+  readonly state: FeaturedState;
+  /** Texte d'état annoncé dans la région `role="status"` ; `null` pour « disponible ». */
+  readonly statusText: string | null;
+  readonly tone: "ok" | "warning" | "error" | "neutral";
+  /** Le seul bouton d'état de la ligne, ou `null`. */
+  readonly action: FeaturedAction | null;
+  /** « Retirer » est proposé (le connecteur est dans l'entreprise). */
+  readonly canRemove: boolean;
 }
 
 export interface PluginRowView {
@@ -71,7 +84,8 @@ export interface PluginRowView {
 
 export interface CompanyToolsView {
   readonly connectors: readonly ConnectorRowView[];
-  readonly suggestions: readonly SuggestionRowView[];
+  /** Connecteurs proposés, dans l'ordre du catalogue ; les autres sont dans `connectors`. */
+  readonly featured: readonly FeaturedRowView[];
   readonly plugins: readonly PluginRowView[];
   readonly browser: { readonly on: boolean; readonly status: ToolLinkView | null };
 }
@@ -80,20 +94,108 @@ function connectorTarget(tool: ToolRef): string {
   return tool.transport === "stdio" ? `Commande locale : ${tool.command ?? ""}` : (tool.url ?? "");
 }
 
+const CONNECTING_STATUSES = new Set(["awaiting_local_approval", "connecting"]);
+const FAILED_STATUSES = new Set(["changed", "expired", "unreachable", "invalid", "unsupported"]);
+const CONNECT = "Connecter";
+const ACCESSIBLE_VERB = {
+  connect: "Connecter",
+  retry: "Réessayer",
+  "update-bridge": "Mettre à jour l'assistant pour connecter",
+} as const;
+
+function featuredRowView(
+  connector: (typeof FEATURED_CONNECTORS)[number],
+  tool: ToolRef | undefined,
+  links: ToolLinks | undefined,
+  bridgeVersion: number | null,
+): FeaturedRowView {
+  const id = featuredConnectorId(connector);
+  const base = {
+    key: id,
+    id,
+    name: connector.name,
+    initial: toolInitial(connector.name),
+    description: connector.description ?? null,
+    canRemove: tool !== undefined,
+  };
+  const action = (
+    kind: FeaturedAction["kind"],
+    label: string,
+    disabled = false,
+  ): FeaturedAction => ({
+    kind,
+    label,
+    accessibleLabel: `${ACCESSIBLE_VERB[kind]} ${connector.name}`,
+    disabled,
+  });
+  const row = (
+    state: FeaturedState,
+    statusText: string | null,
+    tone: FeaturedRowView["tone"],
+    act: FeaturedAction | null,
+  ): FeaturedRowView => ({ ...base, state, statusText, tone, action: act });
+
+  // Création de l'entreprise : aucune liaison, le connecteur attend la création.
+  if (!links) {
+    return tool
+      ? row("pending-creation", "À connecter après la création", "neutral", null)
+      : row("available", null, "neutral", action("connect", CONNECT));
+  }
+  if (!links.bridgeLinked) {
+    return row("offline", "Reliez d'abord votre ordinateur", "neutral", null);
+  }
+  const report = tool ? links.reports[tool.id] : undefined;
+  if (report?.status === "linked") return row("connected", "Connecté", "ok", null);
+  const notice = oauthUpdateNotice("sign-in", bridgeVersion);
+  if (notice) {
+    return row(
+      "update-bridge",
+      notice.text,
+      "warning",
+      notice.action ? action("update-bridge", "Mettre à jour") : null,
+    );
+  }
+  if (!tool) return row("available", null, "neutral", action("connect", CONNECT));
+  if (!report)
+    return row("checking", "Vérification…", "neutral", action("connect", "Vérification…", true));
+  const view = toolLinkView(tool, { bridgeLinked: true, report });
+  // « Lancez le bridge dans un terminal » : la demande n'a pas pu s'afficher, on peut réessayer.
+  if (CONNECTING_STATUSES.has(report.status) && view.action === null) {
+    return row(
+      "connecting",
+      `Connexion en cours… ${view.text}`,
+      "warning",
+      action("connect", "Connexion en cours…", true),
+    );
+  }
+  if (FAILED_STATUSES.has(report.status) || CONNECTING_STATUSES.has(report.status)) {
+    return row(
+      "failed",
+      report.message ? `Échec : ${report.message}` : "Échec",
+      "error",
+      action("retry", "Réessayer"),
+    );
+  }
+  return row("available", null, "neutral", action("connect", CONNECT));
+}
+
 export function companyToolsView(input: {
   tools: readonly ToolRef[];
   links?: ToolLinks;
+  /** Version du protocole négociée avec le bridge, `null` si inconnue. */
+  bridgeVersion?: number | null;
 }): CompanyToolsView {
-  const { tools, links } = input;
+  const { tools, links, bridgeVersion = null } = input;
   const statusOf = (tool: ToolRef): ToolLinkView | null =>
     links
       ? toolLinkView(tool, { bridgeLinked: links.bridgeLinked, report: links.reports[tool.id] })
       : null;
   const ids = new Set(tools.map((tool) => tool.id));
+  const featuredIds = new Set(FEATURED_CONNECTORS.map(featuredConnectorId));
   const browserTool = tools.find((tool) => tool.id === BROWSER_TOOL_ID);
   return {
     connectors: tools
-      .filter((tool) => tool.kind === "connector")
+      .filter((tool) => tool.kind === "connector" && !featuredIds.has(tool.id))
       .map((tool) => ({
         id: tool.id,
         name: tool.name,
@@ -102,15 +204,14 @@ export function companyToolsView(input: {
         status: statusOf(tool),
         target: connectorTarget(tool),
       })),
-    suggestions: CONNECTOR_SUGGESTIONS.filter(
-      (suggestion) => !ids.has(slugifyToolName(suggestion.name)),
-    ).map((suggestion) => ({
-      key: slugifyToolName(suggestion.name),
-      name: suggestion.name,
-      initial: toolInitial(suggestion.name),
-      on: false,
-      ...(suggestion.url !== undefined && { url: suggestion.url }),
-    })),
+    featured: FEATURED_CONNECTORS.map((connector) =>
+      featuredRowView(
+        connector,
+        tools.find((tool) => tool.id === featuredConnectorId(connector)),
+        links,
+        bridgeVersion,
+      ),
+    ),
     plugins: tools
       .filter((tool) => tool.kind === "plugin")
       .map((tool) => ({
@@ -195,4 +296,15 @@ export function toolsUnavailableNote(level: "office" | "agent"): string {
   return level === "office"
     ? "Outils indisponibles : le bureau aura tous ceux de l'entreprise."
     : "Outils indisponibles : l'agent aura tous ceux de son bureau.";
+}
+
+const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.";
+
+/**
+ * Message à afficher sur la ligne après « Connecter », `null` si tout est parti. À la création de
+ * l'entreprise (`linkExpected` faux), la liaison attend la création : elle n'est pas une erreur.
+ */
+export function connectOutcomeMessage(outcome: ConnectOutcome, linkExpected = true): string | null {
+  if (!outcome.ok) return describeToolsFailure(outcome.error);
+  return outcome.linkRequested || !linkExpected ? null : LINK_FAILED;
 }

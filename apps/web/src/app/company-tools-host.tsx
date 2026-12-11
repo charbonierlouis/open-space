@@ -5,6 +5,7 @@ import {
   CompanyToolsWindow,
   type ToolLinking,
 } from "@/features/organisation/ui/company-tools-window";
+import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { useLiveWork } from "./live-work-provider";
 
 /**
@@ -14,9 +15,15 @@ import { useLiveWork } from "./live-work-provider";
 export function CompanyToolsHost() {
   const { linked, toolLinks, claudeImport } = useLiveWork();
   const { state, link, check } = toolLinks;
+  const { requestUpdate } = useSharedBridgeConnection();
   const linking = useMemo<ToolLinking>(
-    () => ({ links: { bridgeLinked: linked, reports: state.reports }, link, check }),
-    [linked, state.reports, link, check],
+    () => ({
+      links: { bridgeLinked: linked, reports: state.reports },
+      link,
+      check,
+      updateBridge: requestUpdate,
+    }),
+    [linked, state.reports, link, check, requestUpdate],
   );
   return <CompanyToolsWindow linking={linking} claudeImport={claudeImport} />;
 }

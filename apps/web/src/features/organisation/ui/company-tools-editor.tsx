@@ -1,16 +1,21 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
+import {
+  FEATURED_CONNECTORS,
+  featuredConnectorId,
+  type FeaturedConnector,
+} from "../domain/catalogue/featured-connectors";
 import { BROWSER_TOOL_ID, type ToolDraft, type ToolRef } from "../domain/tool";
 import {
   TOOLS_TEXT,
   companyToolsView,
   formErrorsOfFailure,
   removalPrompt,
+  type FeaturedRowView,
   type ToolLinks,
-  type ConnectorSuggestion,
   type ToolFailureView,
 } from "./company-tools-view";
 import {
@@ -19,7 +24,6 @@ import {
   EMPTY_PLUGIN_FORM,
   connectorFieldsFor,
   oauthUpdateNotice,
-  formFromSuggestion,
   validateConnectorForm,
   validatePluginForm,
   type ConnectorForm,
@@ -52,6 +56,11 @@ const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] ho
 /** Écrit l'outil (API, ou liste locale de la création) ; rend le refus (message, champ visé), `null` si c'est fait. */
 export type AddTool = (draft: ToolDraft, tool: ToolRef) => Promise<ToolFailureView | null>;
 /** Retire l'outil ; rend le message d'un refus, `null` si c'est fait. */
+/** « Connecter » un connecteur proposé ; rend le message d'un refus, `null` si c'est parti. */
+export type ConnectTool = (
+  connector: FeaturedConnector,
+  existing?: ToolRef,
+) => Promise<string | null>;
 export type RemoveTool = (toolId: string) => Promise<string | null>;
 
 function Field({
@@ -424,6 +433,89 @@ function Row({
   );
 }
 
+/**
+ * Ligne d'un connecteur proposé (#193) : un seul bouton d'état à droite. L'état est annoncé dans une
+ * région `role="status"` toujours présente ; pendant la connexion le bouton reste dans la page
+ * (`aria-disabled`) pour garder le focus, et si le bouton disparaît le focus passe à la ligne.
+ */
+function FeaturedRow({
+  row,
+  pending,
+  error,
+  onAct,
+  onRemove,
+  confirmation,
+}: {
+  row: FeaturedRowView;
+  pending: boolean;
+  error: string | null;
+  onAct: () => void;
+  onRemove: () => void;
+  confirmation?: ReactNode;
+}) {
+  const item = useRef<HTMLLIElement>(null);
+  const hadFocus = useRef(false);
+  const { action } = row;
+  useEffect(() => {
+    // Le bouton qui avait le focus a disparu (« Connecté ») : le focus reste sur la ligne.
+    const node = item.current;
+    if (node && hadFocus.current && document.activeElement === document.body) node.focus();
+  }, [row.state]);
+  const inactive = pending || action?.disabled === true;
+  const busy = pending || row.state === "connecting";
+  const status = [error ?? row.statusText].filter(Boolean).join("");
+  return (
+    <li
+      ref={item}
+      tabIndex={-1}
+      onFocusCapture={() => (hadFocus.current = true)}
+      onBlurCapture={(event) => {
+        if (!item.current?.contains(event.relatedTarget as Node | null)) hadFocus.current = false;
+      }}
+      className={`flex flex-col gap-2 rounded-2xl border border-[#D4D4DE] bg-white p-2 outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]`}
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <ToolBadge initial={row.initial} />
+        <div className="min-w-40 flex-1">
+          <p className="text-sm font-bold">{row.name}</p>
+          {row.description && <p className="text-xs text-[#5B5A66]">{row.description}</p>}
+          <p
+            role="status"
+            className={`text-xs font-semibold ${error ? STATUS_TONES.error : STATUS_TONES[row.tone]}`}
+          >
+            {status}
+          </p>
+        </div>
+        {(action || pending) && (
+          <button
+            type="button"
+            aria-label={inactive ? undefined : action?.accessibleLabel}
+            aria-disabled={inactive || undefined}
+            aria-busy={busy || undefined}
+            onClick={() => {
+              if (!inactive) onAct();
+            }}
+            className={`${secondary} shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+          >
+            {pending ? "Connexion en cours…" : action?.label}
+          </button>
+        )}
+        {row.canRemove && (
+          <button
+            type="button"
+            aria-label={`Retirer ${row.name}`}
+            onClick={onRemove}
+            className={`${quiet} shrink-0`}
+          >
+            Retirer
+          </button>
+        )}
+      </div>
+      {confirmation}
+    </li>
+  );
+}
+
 /** Couleur du statut de liaison selon son ton (contraste AA sur fond blanc). */
 const STATUS_TONES = {
   ok: "text-[#065F46]",
@@ -452,6 +544,8 @@ export function CompanyToolsEditor({
   onLink,
   onAdd,
   onRemove,
+  onConnect,
+  onUpdateBridge,
   confirmRemoval = false,
   claudeImport,
 }: {
@@ -462,13 +556,23 @@ export function CompanyToolsEditor({
   onLink?: (tool: ToolRef) => string | null;
   onAdd: AddTool;
   onRemove: RemoveTool;
+  /**
+   * « Connecter » un connecteur proposé (#193) : ajoute puis demande la liaison. Rend le message à
+   * afficher sur la ligne, `null` sinon. `existing` : le connecteur est déjà ajouté (réessai).
+   */
+  onConnect: ConnectTool;
+  /** Met à jour l'assistant (le bridge) quand il est trop ancien pour la connexion en un clic. */
+  onUpdateBridge?: () => void;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
   confirmRemoval?: boolean;
   /** « Importer depuis mon Claude » (#148) : absent, aucun bouton ; le bouton n'apparaît que si `available`. */
   claudeImport?: ClaudeImportAccess;
 }) {
   const uid = useId();
-  const view = companyToolsView({ tools, links });
+  const bridgeVersion = useAssistantVersion();
+  const view = companyToolsView({ tools, links, bridgeVersion });
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState<Adding>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -555,8 +659,23 @@ export function CompanyToolsEditor({
     openings.current += 1;
     setAdding({ ...next, key: openings.current });
   };
-  const openSuggestion = (suggestion: ConnectorSuggestion) =>
-    open({ kind: "connector", initial: formFromSuggestion(suggestion) });
+
+  /** « Connecter » / « Réessayer » : un geste, l'erreur éventuelle s'affiche sur la ligne. */
+  const act = async (row: FeaturedRowView) => {
+    if (row.action?.kind === "update-bridge") return onUpdateBridge?.();
+    const connector = FEATURED_CONNECTORS.find((c) => featuredConnectorId(c) === row.id);
+    if (!connector) return;
+    setConnecting(row.id);
+    setRowErrors((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => id !== row.id)),
+    );
+    const failure = await onConnect(
+      connector,
+      tools.find((tool) => tool.id === row.id),
+    );
+    setConnecting(null);
+    if (failure) setRowErrors((current) => ({ ...current, [row.id]: failure }));
+  };
 
   return (
     <div className="flex flex-col gap-6 text-left">
@@ -592,16 +711,15 @@ export function CompanyToolsEditor({
               confirmation={askRemoval(connector.id, connector.name, "connectors")}
             />
           ))}
-          {view.suggestions.map((suggestion) => (
-            <Row
-              key={suggestion.key}
-              initial={suggestion.initial}
-              name={suggestion.name}
-              detail={null}
-              on={false}
-              switchLabel={`${suggestion.name} : désactivé, activer ouvre l'ajout`}
-              disabled={pending || adding?.kind === "connector"}
-              onChange={() => openSuggestion(suggestion)}
+          {view.featured.map((row) => (
+            <FeaturedRow
+              key={row.key}
+              row={row}
+              pending={connecting === row.id}
+              error={rowErrors[row.id] ?? null}
+              onAct={() => void act(row)}
+              onRemove={() => requestRemoval(row.id, "connectors")}
+              confirmation={askRemoval(row.id, row.name, "connectors")}
             />
           ))}
         </ul>

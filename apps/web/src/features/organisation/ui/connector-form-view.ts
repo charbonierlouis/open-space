@@ -11,7 +11,6 @@ import {
   type ToolDraft,
   type ToolRef,
 } from "../domain/tool";
-import type { ConnectorSuggestion } from "./company-tools-view";
 
 // Formulaires « Ajouter un connecteur » et « Ajouter un plugin » (#118). Les refus du domaine
 // (`addTool`) sont rendus sur le champ concerné. AUCUN secret n'est saisi : « clé d'accès » et « se
@@ -106,11 +105,6 @@ export function oauthUpdateNotice(
  */
 export function connectionModeOf(tool: ToolRef): "local-command" | "remote" {
   return tool.transport === "stdio" ? "local-command" : "remote";
-}
-
-/** Formulaire prérempli par un connecteur courant : le nom, et l'adresse seulement si elle est connue. */
-export function formFromSuggestion(suggestion: ConnectorSuggestion): ConnectorForm {
-  return { ...EMPTY_CONNECTOR_FORM, name: suggestion.name, url: suggestion.url ?? "" };
 }
 
 export interface ConnectorFormErrors {
