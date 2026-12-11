@@ -4,6 +4,7 @@ import {
   agentChangesFrom,
   checkAgentChanges,
   hireAgent,
+  isUnrestrictedAgent,
   moveAgent,
   restrictAgent,
   setAgentToolAccess,
@@ -488,5 +489,24 @@ describe("restrictAgent (agent d'avant #69)", () => {
       ok: false,
       error: { code: "ceo_locked" },
     });
+  });
+});
+
+describe("isUnrestrictedAgent : agent d'avant #69, sans liste d'outils à demander (#185)", () => {
+  it("un agent sans requestableTools n'est pas restreint", () => {
+    expect(isUnrestrictedAgent(agentFixture())).toBe(true);
+  });
+
+  it("une liste vide est une restriction (rien à demander)", () => {
+    expect(isUnrestrictedAgent(agentFixture({ requestableTools: [] }))).toBe(false);
+  });
+
+  it("le CEO n'est jamais « non restreint » : il n'a pas de fiche de permissions", () => {
+    expect(isUnrestrictedAgent(agentFixture({ kind: "ceo" }))).toBe(false);
+  });
+
+  it("un agent restreint par restrictAgent ne l'est plus", () => {
+    const restricted = restrictAgent(agentFixture(), ["read"], 5);
+    expect(restricted.ok && isUnrestrictedAgent(restricted.value)).toBe(false);
   });
 });
