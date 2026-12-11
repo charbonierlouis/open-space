@@ -438,6 +438,22 @@ describe("stepAssignment : l'affectation envoyée au bridge", () => {
     expect(assignment.tools).toEqual([docs]);
   });
 
+  it("porte les outils à demander de l'agent de l'étape, une étape de workflow n'est pas moins restreinte (#69)", () => {
+    const w = world();
+    const agent = { ...(agents[0] as (typeof agents)[0]), requestableTools: ["Edit"] };
+    const assignment = stepAssignment(w.task, agent, officeFixture(), "att-1", w.run, []);
+    expect(assignment.agent.requestableTools).toEqual(["Edit"]);
+    const legacy = stepAssignment(
+      w.task,
+      agents[0] as (typeof agents)[0],
+      officeFixture(),
+      "a",
+      w.run,
+      [],
+    );
+    expect(legacy.agent).not.toHaveProperty("requestableTools");
+  });
+
   it("un contrôle reçoit le travail à vérifier et la sorte « check »", () => {
     const w = world();
     w.complete(undefined, "Code v1");

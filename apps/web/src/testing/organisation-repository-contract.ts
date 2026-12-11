@@ -266,6 +266,28 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("conserve les outils à demander (#69) : liste, liste vide et absence sont trois états distincts", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents }) => {
+          await offices.save(officeFixture());
+          await agents.save(
+            agentFixture({
+              id: uid("a-list"),
+              officeId: uid("office-1"),
+              requestableTools: ["Edit", "Bash"],
+            }),
+          );
+          await agents.save(
+            agentFixture({ id: uid("a-closed"), officeId: uid("office-1"), requestableTools: [] }),
+          );
+          await agents.save(agentFixture({ id: uid("a-legacy"), officeId: uid("office-1") }));
+          expect((await agents.get(uid("a-list")))?.requestableTools).toEqual(["Edit", "Bash"]);
+          expect((await agents.get(uid("a-closed")))?.requestableTools).toEqual([]);
+          const legacy = await agents.get(uid("a-legacy"));
+          expect(legacy).not.toHaveProperty("requestableTools");
+        });
+      });
+
       it("conserve le type de l'agent (aller-retour) : embauché par défaut, ceo", async () => {
         const uow = await create();
         await uow.run(async (tx) => {

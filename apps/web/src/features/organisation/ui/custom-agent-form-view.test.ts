@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_COLORS } from "../domain/agent-palette";
 import {
+  CAPABILITIES_HINT,
   CAPABILITY_CHOICES,
+  capabilityBadge,
   STARTER_TEMPLATES,
   applyTemplate,
   describeCreationFailure,
@@ -21,13 +23,40 @@ describe("formulaire « Créer un agent »", () => {
     ]);
   });
 
-  it("dit les capacités en mots simples, avec Libre pour la lecture seulement", () => {
+  it("dit les capacités en mots simples, avec Automatique pour la lecture seulement", () => {
     expect(CAPABILITY_CHOICES.map((c) => [c.id, c.label, c.badge])).toEqual([
-      ["read", "Lire vos fichiers", "Libre"],
+      ["read", "Lire vos fichiers", "Automatique"],
       ["edit", "Modifier des fichiers", "Vous demande avant"],
       ["web", "Consulter des sites web", "Vous demande avant"],
       ["commands", "Lancer des commandes", "Vous demande avant"],
     ]);
+  });
+
+  it("une capacité non cochée affiche « Jamais » : ni demandée, ni exécutée (#69)", () => {
+    const form = emptyForm();
+    const badges = CAPABILITY_CHOICES.map((choice) => [choice.id, capabilityBadge(choice, form)]);
+    expect(badges).toEqual([
+      ["read", "Automatique"],
+      ["edit", "Jamais"],
+      ["web", "Jamais"],
+      ["commands", "Jamais"],
+    ]);
+    const withCommands = toggleCapability(form, "commands");
+    expect(
+      CAPABILITY_CHOICES.map((choice) => [choice.id, capabilityBadge(choice, withCommands)]),
+    ).toContainEqual(["commands", "Vous demande avant"]);
+  });
+
+  it("décocher la lecture l'affiche aussi « Jamais »", () => {
+    const form = toggleCapability(emptyForm(), "read");
+    expect(capabilityBadge(CAPABILITY_CHOICES[0]!, form)).toBe("Jamais");
+  });
+
+  it("l'aide du formulaire ne promet plus l'accord pour tout : ce qui n'est pas coché est interdit", () => {
+    expect(CAPABILITIES_HINT).toBe(
+      "Ce que vous ne cochez pas lui est interdit : il ou elle ne le fera jamais.",
+    );
+    expect(CAPABILITIES_HINT).not.toMatch(/toute autre action/i);
   });
 
   it("ne propose plus de « Rapidité » : le choix est le modèle Claude (#125)", () => {
@@ -108,8 +137,9 @@ describe("formulaire « Créer un agent »", () => {
     expect(preview.capabilities.map((c) => [c.kind, c.asksFirst])).toEqual([
       ["read", false],
       ["edit", true],
-      ["other", true],
+      ["web", true],
     ]);
+    expect(preview.forbidden.map((capability) => capability.kind)).toEqual(["commands"]);
   });
 
   it("aperçu sans saisie : valeurs par défaut lisibles", () => {

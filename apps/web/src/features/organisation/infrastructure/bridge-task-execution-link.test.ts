@@ -1,5 +1,9 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
-import { MISSING_VERDICT_COMMENT } from "@open-space/shared/domain";
+import {
+  MISSING_VERDICT_COMMENT,
+  PROTOCOL_VERSION,
+  REQUESTABLE_TOOLS_PROTOCOL_VERSION,
+} from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import { assignmentFixture, toolFixture } from "../../../testing/organisation-fixtures";
 import { MAX_DISPATCH_CAPACITY, type ExecutionNotice } from "../application/task-execution";
@@ -43,6 +47,47 @@ const USAGE = {
   durationMs: 6,
   numTurns: 7,
 };
+
+describe("BridgeTaskExecutionLink : outils à demander selon la version négociée (#69)", () => {
+  const withList = () => {
+    const base = assignmentFixture("t1");
+    return { ...base, agent: { ...base.agent, requestableTools: ["Edit", "Bash"] } };
+  };
+  const launchAt = (version: number | null, assignment = withList()) => {
+    const channel = new FakeChannel();
+    new BridgeTaskExecutionLink(channel, () => version).launch(assignment);
+    return channel.posted[0] as { agent: Record<string, unknown> };
+  };
+
+  it("envoie la liste à un bridge de version 18 ou plus", () => {
+    expect(REQUESTABLE_TOOLS_PROTOCOL_VERSION).toBe(18);
+    expect(launchAt(18).agent.requestableTools).toEqual(["Edit", "Bash"]);
+    expect(launchAt(PROTOCOL_VERSION).agent.requestableTools).toEqual(["Edit", "Bash"]);
+  });
+
+  it("envoie aussi une liste vide : « rien à demander » est une restriction", () => {
+    const base = assignmentFixture("t1");
+    const closed = { ...base, agent: { ...base.agent, requestableTools: [] } };
+    expect(launchAt(18, closed).agent.requestableTools).toEqual([]);
+  });
+
+  it("ne l'envoie pas à un bridge plus ancien (il refuserait le champ) ni sans version connue", () => {
+    for (const version of [17, 12, null]) {
+      expect(launchAt(version).agent).not.toHaveProperty("requestableTools");
+    }
+  });
+
+  it("n'invente pas de liste pour un agent d'avant #69", () => {
+    expect(launchAt(18, assignmentFixture("t1") as never).agent).not.toHaveProperty(
+      "requestableTools",
+    );
+  });
+
+  it("l'assignation part quand même vers un bridge ancien (disponibilité)", () => {
+    const channel = new FakeChannel();
+    expect(new BridgeTaskExecutionLink(channel, () => 17).launch(withList())).toBe(true);
+  });
+});
 
 describe("BridgeTaskExecutionLink", () => {
   let channel: FakeChannel;

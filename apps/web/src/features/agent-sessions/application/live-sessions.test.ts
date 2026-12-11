@@ -1,3 +1,4 @@
+import { FORBIDDEN_TOOL_MESSAGE } from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeClock } from "../../../testing/fake-clock";
 import { FakeSessionLink } from "../../../testing/fake-session-link";
@@ -126,5 +127,61 @@ describe("LiveSessions", () => {
     expect(notified).toBe(1);
     link.emit({ type: "unlinked" });
     expect(sessions.getState().browsers).toEqual({});
+  });
+});
+
+describe("LiveSessions : refus automatique des outils interdits (#69)", () => {
+  const forbids = (agentId: string, tool: string) => agentId === "a1" && tool === "Bash";
+
+  const setup = () => {
+    const link = new FakeSessionLink();
+    const sessions = new LiveSessions(link, new FakeClock(1_000), forbids);
+    let notified = 0;
+    sessions.subscribe(() => (notified += 1));
+    sessions.start();
+    return { link, sessions, notified: () => notified };
+  };
+
+  it("refuse sans la montrer : réponse « allow: false » avec le message, aucune demande en attente", () => {
+    const { link, sessions, notified } = setup();
+    link.emit({ type: "permission_requested", request: request("r1", 9_000) });
+    expect(link.sent).toEqual([
+      {
+        type: "AnswerPermission",
+        requestId: "r1",
+        allow: false,
+        message: FORBIDDEN_TOOL_MESSAGE,
+      },
+    ]);
+    expect(sessions.getState().permissions).toEqual([]);
+    expect(notified()).toBe(0);
+  });
+
+  it("montre une demande d'un outil permis, sans rien envoyer", () => {
+    const { link, sessions } = setup();
+    link.emit({ type: "permission_requested", request: { ...request("r1", 9_000), tool: "Edit" } });
+    link.emit({
+      type: "permission_requested",
+      request: { ...request("r2", 9_000), agentId: "a2" },
+    });
+    expect(sessions.getState().permissions.map((r) => r.requestId)).toEqual(["r1", "r2"]);
+    expect(link.sent).toEqual([]);
+  });
+
+  it("ne montre pas la demande interdite même si le lien est perdu avant la réponse", () => {
+    const { link, sessions } = setup();
+    link.linked = false;
+    link.emit({ type: "permission_requested", request: request("r1", 9_000) });
+    expect(link.sent).toEqual([]);
+    expect(sessions.getState().permissions).toEqual([]);
+  });
+
+  it("sans règle de refus (agents d'avant #69), toute demande est montrée", () => {
+    const link = new FakeSessionLink();
+    const sessions = new LiveSessions(link, new FakeClock(1_000));
+    sessions.start();
+    link.emit({ type: "permission_requested", request: request("r1", 9_000) });
+    expect(sessions.getState().permissions).toHaveLength(1);
+    expect(link.sent).toEqual([]);
   });
 });

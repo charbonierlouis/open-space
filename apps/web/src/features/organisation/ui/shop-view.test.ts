@@ -45,40 +45,39 @@ describe("shopCards", () => {
       { kind: "edit", label: "Modifie vos fichiers", asksFirst: true },
       { kind: "commands", label: "Lance des commandes", asksFirst: true },
     ]);
-    const readOnly = shopCards([{ ...RECRUITMENT_CATALOGUE[2]!, expectedApprovalTools: [] }])[0]!;
+    const readOnly = shopCards([{ ...RECRUITMENT_CATALOGUE[2]!, capabilities: ["read"] }])[0]!;
     expect(readOnly.capabilities.every((capability) => !capability.asksFirst)).toBe(true);
   });
 
   it("libellés d'interface pour un profil qui demande avant : lire, modifier, lancer des commandes", () => {
-    const profile = { ...findRecruitmentProfile("qa-tester")!, expectedApprovalTools: ["Bash"] };
+    const profile = {
+      ...findRecruitmentProfile("qa-tester")!,
+      capabilities: ["read", "commands"] as const,
+    };
     expect(shopCards([profile])[0]!.capabilities).toEqual([
       { kind: "read", label: "Lit votre projet", asksFirst: false },
       { kind: "commands", label: "Lance les tests", asksFirst: true },
     ]);
   });
 
-  it("« Autres actions » (sur demande) pour un outil prévu hors des trois familles", () => {
+  it("« Consulte des sites web » (sur demande) pour la capacité web", () => {
     const base = RECRUITMENT_CATALOGUE[2]!;
-    const card = shopCards([{ ...base, expectedApprovalTools: ["WebFetch"] }])[0]!;
+    const card = shopCards([{ ...base, capabilities: ["read", "web"] }])[0]!;
     expect(card.capabilities).toContainEqual({
-      kind: "other",
-      label: "Autres actions",
+      kind: "web",
+      label: "Consulte des sites web",
       asksFirst: true,
     });
   });
 
-  it("n'affiche pas « vous demande avant » pour ce que le profil fait sans demande", () => {
-    const base = RECRUITMENT_CATALOGUE[0]!;
-    const card = shopCards([
-      {
-        ...base,
-        expectedApprovalTools: ["Edit"],
-        draft: { ...base.draft, allowedTools: [...base.draft.allowedTools, "Edit"] },
-      },
+  it("liste, avec « Jamais », ce que le profil n'a pas coché (#69)", () => {
+    expect(cards[0]!.forbidden).toEqual([{ kind: "web", label: "Consulter des sites web" }]);
+    const reviewer = cards.find((card) => card.id === "reviewer")!;
+    expect(reviewer.forbidden.map((capability) => capability.kind)).toEqual(["edit", "web"]);
+    const all = shopCards([
+      { ...RECRUITMENT_CATALOGUE[0]!, capabilities: ["read", "edit", "web", "commands"] },
     ])[0]!;
-    expect(card.capabilities.find((capability) => capability.kind === "edit")!.asksFirst).toBe(
-      false,
-    );
+    expect(all.forbidden).toEqual([]);
   });
 
   it("titre « Ce qu'elle sait faire » / « Ce qu'il sait faire » selon le profil", () => {
@@ -90,7 +89,7 @@ describe("shopCards", () => {
 
   it("garde la mise en garde honnête sur Bash, sous une forme courte, pour les profils qui le prévoient", () => {
     for (const [index, profile] of RECRUITMENT_CATALOGUE.entries()) {
-      const plansBash = profile.expectedApprovalTools.includes("Bash");
+      const plansBash = profile.capabilities.includes("commands");
       if (plansBash) {
         expect(cards[index]!.commandsNote).toBe(
           "Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).",
@@ -188,37 +187,24 @@ describe("légendes", () => {
 
   it("garde la légende honnête de #12 : tout outil hors lecture demande l'accord, droits de l'utilisateur", () => {
     expect(SAFETY_FOOTNOTE).toContain("Tout outil autre que la lecture demande votre accord");
+    expect(SAFETY_FOOTNOTE).toContain("refusé d'office");
     expect(SAFETY_FOOTNOTE).toContain("à chaque usage");
     expect(SAFETY_FOOTNOTE).toContain("vos droits");
     expect(SAFETY_FOOTNOTE).toContain("#33");
   });
 });
 
-describe("permissionSections : ce qui est fait sans demander, ce qui demande l'accord", () => {
-  const card = (
-    capabilities: readonly ("read" | "edit" | "commands")[],
+describe("permissionSections : sans demander, avant de faire, jamais", () => {
+  const sectionsOf = (
+    capabilities: readonly ("read" | "edit" | "web" | "commands")[],
     pronoun: "il" | "elle" | "neutre",
-  ) =>
-    permissionSections(
-      shopCards([
-        {
-          ...RECRUITMENT_CATALOGUE[0]!,
-          pronoun,
-          draft: {
-            ...RECRUITMENT_CATALOGUE[0]!.draft,
-            allowedTools: capabilities.includes("read") ? ["Read"] : [],
-          },
-          expectedApprovalTools: [
-            ...(capabilities.includes("edit") ? ["Edit"] : []),
-            ...(capabilities.includes("commands") ? ["Bash"] : []),
-          ],
-        },
-      ])[0]!.capabilities,
-      pronoun,
-    );
+  ) => {
+    const profile = { ...RECRUITMENT_CATALOGUE[0]!, pronoun, capabilities };
+    return permissionSections(shopCards([profile])[0]!.capabilities, pronoun);
+  };
 
   it("la lecture est faite sans demander, le reste est demandé avant", () => {
-    const sections = card(["read", "edit"], "neutre");
+    const sections = sectionsOf(["read", "edit"], "neutre");
     expect(sections.free).toEqual({
       title: "Ce qu'il ou elle fait sans vous demander",
       labels: ["Lit votre projet"],
@@ -229,23 +215,33 @@ describe("permissionSections : ce qui est fait sans demander, ce qui demande l'a
     });
   });
 
-  it("une capacité décochée n'apparaît nulle part, jamais comme interdite", () => {
-    const sections = card(["read"], "elle");
+  it("une capacité décochée apparaît sous « jamais », en toutes lettres", () => {
+    const sections = sectionsOf(["read"], "elle");
     expect(sections.ask).toBeNull();
     expect(sections.free?.title).toBe("Ce qu'elle fait sans vous demander");
-    expect(JSON.stringify(sections)).not.toMatch(/interdit|ne peut pas|ne fait pas/i);
+    expect(sections.never).toEqual({
+      title: "Ce qu'elle ne fera jamais",
+      labels: ["Modifier vos fichiers", "Consulter des sites web", "Lancer des commandes"],
+    });
   });
 
-  it("sans lecture, seule la section « demandera avant » existe", () => {
-    const sections = card(["edit"], "il");
+  it("tout coché : aucune section « jamais »", () => {
+    expect(sectionsOf(["read", "edit", "web", "commands"], "il").never).toBeNull();
+  });
+
+  it("sans lecture, la lecture est « jamais » et seule la section « demandera avant » existe", () => {
+    const sections = sectionsOf(["edit"], "il");
     expect(sections.free).toBeNull();
     expect(sections.ask?.title).toBe("Ce qu'il vous demandera avant de faire");
+    expect(sections.never?.labels).toContain("Lire vos fichiers");
   });
 
-  it("promet toujours l'accord pour toute autre action", () => {
-    expect(card(["read"], "il").closing).toBe(
-      "Pour toute autre action, il ou elle vous demandera toujours votre accord.",
+  it("ne promet plus l'accord pour toute autre action : le reste est refusé d'office", () => {
+    const closing = sectionsOf(["read"], "il").closing;
+    expect(closing).toBe(
+      "Ce qu'il ou elle ne fera jamais est refusé d'office : aucune demande ne vous est posée.",
     );
+    expect(closing).not.toMatch(/toute autre action/i);
   });
 });
 
