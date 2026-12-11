@@ -2053,8 +2053,13 @@ clic réflexe sur « Autoriser » suffisait à exécuter. Décision (protocole v
   traitée expire en refus. Il signale qu'une mise à jour de l'assistant apporte le refus à la source.
   Le refus côté site s'applique quelle que soit la version (défense en profondeur). Un bridge v18
   applique la liste dès qu'elle est présente, même d'une connexion négociée plus bas.
-- **Étape transitoire** : tant que le cas d'usage du bridge n'est pas livré, le bridge refuse tout
-  `task.assign` qui porte `requestableTools` (`TODO(#69)`) plutôt que de l'ignorer.
+- **Côté bridge (livré)** : le parseur valide la liste ; `decideToolUse` refuse tout outil intégré
+  hors des outils permis (domaine `permissions/permitted-tools.ts`) ; l'option `tools` du SDK ne
+  présente que les outils permis et ceux de fonctionnement (`ToolSearch`, `TodoWrite`, ressources
+  MCP avec un connecteur, `Skill` avec un plugin) ; `canUseTool` rejoue la garde (défense en
+  profondeur) ; le refus est journalisé localement (agent et nom de l'outil, jamais l'entrée). La
+  garde place le refus d'outil interdit juste après le confinement et avant l'écriture d'un fichier
+  auto-exécuté ; un outil interactif garde son refus propre.
 
 ### Mon équipe (#52)
 

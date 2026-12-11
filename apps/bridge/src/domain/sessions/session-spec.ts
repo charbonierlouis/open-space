@@ -11,6 +11,11 @@ export interface SessionSpec {
   model: string;
   allowedTools: readonly string[];
   toolApproval: ToolApprovalPolicy;
+  /**
+   * Outils intégrés que l'agent peut demander en plus de ses outils auto-approuvés (#69). Présente,
+   * la liste est fermée (`[]` = rien ne peut être demandé) ; absente : agent d'avant la v18.
+   */
+  requestableTools?: readonly string[];
   /** Dossier de travail demandé (relatif ou absolu), à résoudre dans la racine autorisée. */
   workingDirectory: string;
 }

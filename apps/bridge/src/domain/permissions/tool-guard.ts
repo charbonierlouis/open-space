@@ -1,8 +1,13 @@
-import type { StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
+import {
+  FORBIDDEN_TOOL_MESSAGE,
+  type StepKind,
+  type ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 import { parseBrowserToolName } from "../browser/tool-input";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../sessions/deliverable-tool";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
 import { autoApprovedTools } from "./approval-policy";
+import { isForbiddenTool } from "./permitted-tools";
 import { isInteractiveTool } from "./tool-catalog";
 
 export type ToolDenial = { decision: "deny"; reason: string };
@@ -19,6 +24,12 @@ export interface ToolPolicy {
   allowedTools: readonly string[];
   /** Sort des autres outils : demande à l'utilisateur, sauf lecture seule en `auto_read_only`. */
   toolApproval: ToolApprovalPolicy;
+  /**
+   * Outils intégrés que l'agent peut demander en plus de ses outils auto-approuvés (#69). Présente,
+   * la liste est fermée : tout autre outil intégré est refusé définitivement, sans demande
+   * (`[]` = rien ne peut être demandé). Absente : comportement d'avant la v18.
+   */
+  requestableTools?: readonly string[];
   /** Sorte d'étape ; absente = `work`. Seul un contrôle dispose de l'outil de verdict. */
   stepKind?: StepKind;
   /**
@@ -52,12 +63,19 @@ export const interactiveToolDenial = (toolName: string): ToolDenial => ({
   reason: `L'outil « ${toolName} » n'est pas disponible : cette session n'a pas d'interface pour interagir. Décide seul, ou termine en expliquant ce qui te manque.`,
 });
 
+/** Refus définitif d'un outil interdit (#69) : le même message pour tous, sans nom d'outil. */
+export const forbiddenToolDenial = (): ToolDenial => ({
+  decision: "deny",
+  reason: FORBIDDEN_TOOL_MESSAGE,
+});
+
 /**
  * Décision pure pour un appel d'outil. Ordre : confinement (refus définitif, même pour un outil non
- * listé), écriture d'un fichier auto-exécuté (toujours `ask`, avant l'auto-approbation), outil
- * interactif (refus, même s'il figure dans `allowedTools`), outil du navigateur d'une session qui
- * en dispose (`none`), outil auto-approuvé (`none` :
- * `allowedTools` tranche), sinon `ask`.
+ * listé), outil interdit (#69 : refus définitif, sans demande ; les outils MCP, donc internes et du
+ * navigateur, n'en sont jamais), écriture d'un fichier auto-exécuté (toujours `ask`, avant
+ * l'auto-approbation), outil interactif (refus, même s'il figure dans `allowedTools`), outils
+ * internes (verdict, livrable) et du navigateur d'une session qui en dispose (`none`), outil
+ * auto-approuvé (`none` : `allowedTools` tranche), sinon `ask`.
  */
 export function decideToolUse(
   policy: ToolPolicy,
@@ -65,6 +83,11 @@ export function decideToolUse(
   facts: ToolGuardFacts,
 ): ToolDecision {
   if (facts.confinementDenial) return facts.confinementDenial;
+  // Outil interdit (#69) : refus définitif, jamais de demande, y compris pour un fichier
+  // auto-exécuté. Un outil interactif garde son propre refus (message plus précis).
+  if (!isInteractiveTool(toolName) && isForbiddenTool(policy, toolName)) {
+    return forbiddenToolDenial();
+  }
   if (facts.writesAutoExecutedFile) return { decision: "ask" };
   if (isInteractiveTool(toolName)) return interactiveToolDenial(toolName);
   // Outil de verdict : enregistre une valeur validée, sans aucun effet de bord ; contrôle seulement.

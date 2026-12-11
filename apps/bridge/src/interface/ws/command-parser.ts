@@ -32,6 +32,8 @@ import {
   STEP_KINDS,
   type StepKind,
   TOOL_NAME_PATTERN,
+  MAX_AGENT_TOOL_NAME_LENGTH,
+  MAX_REQUESTABLE_TOOLS,
   DISCOVERY_ENTRY_ID_PATTERN,
   MAX_STORED_SECRETS_ENTRIES,
   MAX_TOOL_ID_LENGTH,
@@ -155,14 +157,48 @@ function parseSessionSpec(value: unknown, workingDirectory: string): SessionSpec
   ) {
     return null;
   }
+  // Liste mal formée : refusée avec `taskId` par l'appelant ; ici, la spécification ne la porte pas.
+  const requestable = parseRequestableTools(value.requestableTools);
   return {
     agentId: id,
     systemPrompt,
     model,
     allowedTools: [...allowedTools],
     toolApproval,
+    ...(requestable?.ok ? { requestableTools: requestable.tools } : {}),
     workingDirectory,
   };
+}
+
+/**
+ * `requestableTools` de `task.assign` (#69) : absent = `undefined` ; sinon tableau d'au plus
+ * `MAX_REQUESTABLE_TOOLS` noms conformes à `TOOL_NAME_PATTERN`, chacun d'au plus
+ * `MAX_AGENT_TOOL_NAME_LENGTH` caractères, sans doublon. Appliquée dès qu'elle est présente, quelle
+ * que soit la version de protocole négociée : une restriction ne doit jamais être ignorée.
+ */
+function parseRequestableTools(
+  value: unknown,
+): { ok: true; tools: string[] } | { ok: false; message: string } | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return { ok: false, message: "requestableTools doit être une liste" };
+  if (value.length > MAX_REQUESTABLE_TOOLS) {
+    return { ok: false, message: `requestableTools : au plus ${MAX_REQUESTABLE_TOOLS} outils` };
+  }
+  const tools: string[] = [];
+  for (const name of value as unknown[]) {
+    if (
+      typeof name !== "string" ||
+      name.length > MAX_AGENT_TOOL_NAME_LENGTH ||
+      !TOOL_NAME_PATTERN.test(name)
+    ) {
+      return { ok: false, message: "requestableTools : nom d'outil invalide" };
+    }
+    if (tools.includes(name)) {
+      return { ok: false, message: "requestableTools : nom d'outil en double" };
+    }
+    tools.push(name);
+  }
+  return { ok: true, tools };
 }
 
 /**
@@ -607,19 +643,12 @@ export function parseAppCommand(raw: string): ParseResult {
       const spec = isNonEmptyString(data.workingDirectory)
         ? parseSessionSpec(data.agent, data.workingDirectory)
         : null;
-      // TODO(#69) : outils permis d'un agent (protocole v18) pas encore appliqués par ce bridge.
-      // Ignorer la liste laisserait l'agent demander un outil interdit : refus explicite, aucune
-      // session, jusqu'au cas d'usage (garde PreToolUse, option `tools` du SDK).
-      if (
-        isNonEmptyString(data.taskId) &&
-        isRecord(data.agent) &&
-        data.agent.requestableTools !== undefined
-      ) {
-        return {
-          ok: false,
-          error: "task.assign : requestableTools pas encore appliqué par ce bridge",
-          taskId: data.taskId,
-        };
+      // Outils à demander (#69, valeurs non fiables) : liste mal formée = refus, aucune session.
+      if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
+        const requestable = parseRequestableTools(data.agent.requestableTools);
+        if (requestable && !requestable.ok) {
+          return { ok: false, error: `task.assign : ${requestable.message}`, taskId: data.taskId };
+        }
       }
       // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
       if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
