@@ -198,3 +198,60 @@ export const TOOL_LINK_METHODS = [
   "auto",
   "access_key",
 ] as const satisfies readonly ToolLinkMethod[];
+
+/**
+ * Issue de la sonde d'une adresse de serveur MCP (#192, v20, `tools.probe` → `tools.probed`),
+ * calculée par le bridge sans jamais relayer le contenu de la réponse :
+ *  - `open` : serveur MCP joignable sans identifiant (`initialize` valide en HTTP, ou flux SSE qui
+ *    annonce son `endpoint` pour l'ancien transport) ;
+ *  - `oauth` : le serveur répond 401 et ses métadonnées OAuth sont valides : `tool.link` en `auto`
+ *    fera la connexion par le service ;
+ *  - `key_required` : 401 sans métadonnées OAuth valides, ou 403 : clé saisie sur l'ordinateur ;
+ *  - `not_mcp` : l'adresse répond, mais ce n'est pas un serveur MCP (ou la réponse est démesurée) ;
+ *  - `unreachable` : réseau, nom inconnu, délai dépassé, serveur saturé (429) ou en erreur (5xx) ;
+ *  - `invalid` : adresse refusée par les règles partagées des connecteurs (forme, `http:` vers un
+ *    hôte hors `LOCAL_TOOL_HOSTS`, identifiants, fragment, paramètre nommé comme un secret), avant
+ *    toute requête ;
+ *  - `forbidden_address` : adresse conforme, mais hôte non local en adresse IP littérale de
+ *    bouclage, privée ou lien-local : refusée par le bridge avant toute requête (« Avancé » reste
+ *    possible) ;
+ *  - `rate_limited` : budget de sondes de la connexion épuisé, ou une sonde déjà en cours ; aucune
+ *    requête envoyée.
+ */
+export type ToolProbeOutcome =
+  | "open"
+  | "oauth"
+  | "key_required"
+  | "not_mcp"
+  | "unreachable"
+  | "invalid"
+  | "forbidden_address"
+  | "rate_limited";
+
+export const TOOL_PROBE_OUTCOMES = [
+  "open",
+  "oauth",
+  "key_required",
+  "not_mcp",
+  "unreachable",
+  "invalid",
+  "forbidden_address",
+  "rate_limited",
+] as const satisfies readonly ToolProbeOutcome[];
+
+/** Forme exigée par le bridge pour `tools.probe.requestId` (sinon `error`). */
+export const TOOL_PROBE_REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Budget de sondes d'une connexion : au plus `MAX_TOOL_PROBES_PER_WINDOW` sondes qui touchent le
+ * réseau par fenêtre glissante de `TOOL_PROBE_WINDOW_MS`, et une seule en cours. Au-delà :
+ * `rate_limited`. Les adresses refusées avant toute requête ne comptent pas.
+ */
+export const MAX_TOOL_PROBES_PER_WINDOW = 10;
+export const TOOL_PROBE_WINDOW_MS = 60_000;
+
+/**
+ * Durée maximale d'une sonde côté bridge, toutes requêtes comprises : au-delà, l'issue est
+ * `unreachable`. Le site attend un peu plus avant de proposer « Avancé ».
+ */
+export const TOOL_PROBE_DEADLINE_MS = 15_000;

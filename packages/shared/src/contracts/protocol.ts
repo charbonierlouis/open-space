@@ -107,6 +107,7 @@ export {
   CEO_CHAT_PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
   OAUTH_CONNECTION_PROTOCOL_VERSION,
+  TOOL_PROBE_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -254,6 +255,20 @@ export interface ToolLinkReport {
   status: ToolLinkStatus;
   message?: string;
 }
+
+/**
+ * Résultat d'une sonde d'adresse MCP (#192, `tools.probed`), discriminé par `outcome`
+ * (`ToolProbeOutcome`) : le transport et le nom annoncé n'existent que là où ils ont un sens.
+ *  - `open` : `transport` toujours connu ; `serverName` (`serverInfo.title`, sinon `name`) seulement
+ *    en `http`, caractères de contrôle et de direction neutralisés, coupé à `MAX_TOOL_NAME_LENGTH` ;
+ *  - `oauth` / `key_required` : `transport` absent quand l'authentification le cache (refus dès le
+ *    POST) ; le site retombe alors sur sa règle (`/sse` ⇒ `sse`) ;
+ *  - autres issues : rien d'autre que l'issue.
+ */
+export type ToolProbeResult =
+  | { outcome: "open"; transport: "http" | "sse"; serverName?: string }
+  | { outcome: "oauth" | "key_required"; transport?: "http" | "sse" }
+  | { outcome: "not_mcp" | "unreachable" | "invalid" | "forbidden_address" | "rate_limited" };
 
 /**
  * Référence d'outil proposée à l'import (#148) : un `SessionToolRef` de connecteur ou de plugin
@@ -1027,6 +1042,17 @@ export type BridgeEvent =
    */
   | { type: "tools.secrets_stored"; requestId: Id; results: ToolSecretsResult[] }
   /**
+   * Réponse à `tools.probe` (#192, v20), à l'émetteur seul, jamais relayée au serveur, une seule par
+   * demande. Ni corps, ni en-tête, ni texte du serveur sondé : seulement l'issue, le transport et le
+   * nom annoncé neutralisé (voir `ToolProbeResult`).
+   *
+   * Valeurs NON fiables côté site : forme revalidée (`requestId`, `outcome` de `TOOL_PROBE_OUTCOMES`,
+   * `transport` `http` ou `sse` là où il est permis, `serverName` de 1 à `MAX_TOOL_NAME_LENGTH`
+   * caractères sans caractère de contrôle) ; le nom est une suggestion affichée en texte brut,
+   * modifiable avant tout ajout.
+   */
+  | ({ type: "tools.probed"; requestId: Id } & ToolProbeResult)
+  /**
    * Réponse à `models.check` (#125), adressée à l'émetteur seul. Jamais d'`error` : tout échec
    * donne `unknown`. Rien n'est relayé au serveur.
    */
@@ -1472,6 +1498,24 @@ export type AppCommand =
    */
   | { type: "tools.store_secrets"; requestId: Id; entries: ToolSecretsImport[] }
   /**
+   * Sonde une adresse de serveur MCP (#192), version négociée ≥ `TOOL_PROBE_PROTOCOL_VERSION`
+   * (sinon `error` avec `requestId`). Réponse `tools.probed` à l'émetteur seul.
+   *
+   * Contrat de sécurité (valeurs NON fiables, venant de l'app) :
+   *  - `requestId` : `TOOL_PROBE_REQUEST_ID_PATTERN`, sinon `error` ; `url` : chaîne de 1 à
+   *    `MAX_TOOL_URL_LENGTH` caractères, sinon `error` avec `requestId` ;
+   *  - avant toute requête : adresse refusée par les règles partagées ⇒ `invalid` ; hôte non local en
+   *    IP littérale de bouclage, privée ou lien-local ⇒ `forbidden_address` ; budget épuisé
+   *    (`MAX_TOOL_PROBES_PER_WINDOW` par `TOOL_PROBE_WINDOW_MS`) ou sonde déjà en cours pour cette
+   *    connexion ⇒ `rate_limited` ;
+   *  - requêtes bornées (délai, taille), sans cookie ni identifiant (jamais le coffre local) : un POST
+   *    `initialize` (streamable HTTP), puis, sur 4xx hors 401, 403 et 429, un GET SSE (ancien
+   *    transport) ; jamais `notifications/initialized` ni appel d'outil ; la session éventuellement
+   *    ouverte (`Mcp-Session-Id`) est fermée par un DELETE ;
+   *  - au plus `TOOL_PROBE_DEADLINE_MS` en tout, sinon `unreachable`.
+   */
+  | { type: "tools.probe"; requestId: Id; url: string }
+  /**
    * Demande les modèles accessibles au compte Claude de l'ordinateur (#125), à l'ouverture d'un
    * choix de modèle ; réponse `models.checked` à l'émetteur seul. Sans champ : le bridge interroge
    * le compte avec les options d'authentification des sessions, sans lancer de tâche ni consommer
@@ -1577,6 +1621,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "tools.check": true,
   "tools.discover": true,
   "tools.store_secrets": true,
+  "tools.probe": true,
   "models.check": true,
   "claude.check": true,
   "deliverable.read": true,
@@ -1620,6 +1665,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "tools.checked": true,
   "tools.discovered": true,
   "tools.secrets_stored": true,
+  "tools.probed": true,
   "models.checked": true,
   "claude.checked": true,
   "claude.usage": true,
