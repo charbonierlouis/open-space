@@ -4302,6 +4302,69 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   pas refusé (ses échéances sont tracées `assignee_unavailable`) ; congédier un agent supprime ses
   routines.
 
+### Discussion avec le CEO (#126)
+
+- **Statut** : domaine, stockage et API faits (cases « Domaine » et « Serveur » de l'issue). Le
+  protocole `ceo.*`, la session du CEO sur le bridge et l'interface sont faits à part.
+- **Décision de contexte : sous-domaine d'`organisation`, pas un nouveau contexte `conversation`.**
+  Même raisonnement que pour les routines (#122) : une proposition de tâche ne vit que par les
+  bureaux, les agents et les tâches de l'Organisation (`createTaskProposal` lit un `Office` et un
+  `Agent`, `AcceptTaskProposal` appelle la création de tâche dans la même transaction). Un contexte
+  séparé imposerait une couche anticorruption pour des entités qu'il ne ferait que citer.
+- **Langage ubiquitaire** : _conversation_ (une seule ouverte par entreprise), _message_ (auteur
+  `user` ou `ceo`), _proposition de tâche_ (titre, description éventuelle, bureau, agent, raison) et
+  son _sort_ (en attente, acceptée avec la tâche créée, refusée), _fenêtre de contexte_, _résumé_,
+  _non lu_.
+- **Domaine** : `conversation.ts` (`Conversation`, `ConversationMessage`, `appendMessage`,
+  `markConversationRead`, `acceptMessageProposal`, `declineMessageProposal`), `task-proposal.ts`
+  (`createTaskProposal`), `conversation-context.ts` (fenêtre, résumé). Les messages sont numérotés
+  (`seq`) : numérotation, pagination, résumé et « lu » reposent sur ce numéro, jamais sur l'horloge.
+- **Proposition** : `createTaskProposal(draft, office, agent)` garantit que le bureau et l'agent sont
+  ceux de l'entreprise (introuvables : `unknown_reference`), que l'agent appartient au bureau
+  (`agent_not_in_office`) et n'est pas le CEO ; titre et description suivent les bornes d'une tâche,
+  la raison celles de `MAX_CEO_REASON_LENGTH`. **Une proposition ne crée jamais de tâche** : seul
+  `AcceptTaskProposal` (clic de l'utilisateur) le fait.
+- **Fenêtre de contexte** : les **10 derniers messages** (5 échanges) en clair, plus un **résumé** des
+  plus anciens. Le résumé est **déterministe, sans appel au modèle** : une ligne par message (auteur,
+  texte réduit à 200 caractères, proposition et son sort), 2 000 caractères au plus (les plus anciennes
+  lignes entières tombent, `[…]` en tête). Justification : aucun crédit ni délai de plus (l'issue vise à
+  limiter la consommation), aucune donnée supplémentaire envoyée au modèle, comportement entièrement
+  testable. Limite assumée : un résumé mécanique perd les nuances ; les propositions et leur sort y
+  figurent, le CEO sait donc ce qui est déjà décidé. Le résumé se calcule **à l'écriture**
+  (`recordConversationMessage` : ce qui sort de la fenêtre y passe) et se stocke avec la conversation
+  (`summary`, `summarized_through`) : le lire (`GetConversationContext`) est gratuit et sans écriture.
+- **Non lus : côté serveur.** `conversations.last_read_seq` ; le badge est le nombre de réponses du
+  CEO de numéro supérieur (`countCeoAfter`). Un compte n'a qu'une entreprise, donc ce repère est celui
+  de l'utilisateur. Côté serveur parce que le badge doit être le même sur tous ses appareils et
+  survivre à un rechargement ou à un autre navigateur ; un `localStorage` mentirait dès le second
+  appareil. Coût : un appel `POST /api/conversation/read` à l'ouverture de la fenêtre.
+- **Idempotence de l'acceptation** : `AcceptTaskProposal` verrouille le message (`getForUpdate`,
+  `SELECT … FOR UPDATE`), crée la tâche par `createTaskIn` (la brique de `CreateTask`, extraite pour ne
+  pas dupliquer ses règles ni son journal) et enregistre le sort de la proposition dans la **même
+  transaction**. Deux clics simultanés : le second attend le verrou, lit « acceptée » et renvoie la
+  tâche du premier. Refus de création (agent congédié depuis) : rien n'est écrit, la proposition reste
+  en attente. Prouvé en mémoire, et sur un Postgres réel (suite opt-in `TEST_DATABASE_URL`).
+- **Nouvelle conversation** : `StartNewConversation` termine la conversation ouverte (conservée, pas
+  effacée) et en ouvre une vide ; si l'ouverte est déjà vide, elle est renvoyée. Une réponse du CEO à
+  une conversation terminée est refusée (`conversation_closed`, 409) : elle ne tombe pas dans la
+  nouvelle. Les ouvertures sont sérialisées (`lockActivation`, verrou consultatif par entreprise) ; un
+  index unique partiel (`conversations_one_active`) en est le filet.
+- **Stockage** (migration `0018_conversations`) : `conversations` et `conversation_messages`, avec
+  `company_id`, clé composite `(company_id, conversation_id)` (#123), `CHECK` des repères (`lu` et
+  `résumé` ≤ dernier numéro), de l'auteur et « seul le CEO propose ». La proposition et son sort sont
+  un `jsonb` **sans clé étrangère** : c'est un instantané, un bureau ou un agent supprimé ensuite
+  n'efface pas l'historique (la création refuse alors, voir ci-dessus).
+- **API** (toutes derrière `handle()` : garde, identité, limite, entreprise ; matrice d'isolation) :
+  `GET /api/conversation?limit=&before=` (historique, du plus récent au plus ancien, `nextBefore`,
+  `unreadCount`), `GET /api/conversation/context` (résumé et 10 derniers messages, à envoyer au CEO),
+  `POST /api/conversation/messages` (message de l'utilisateur), `POST /api/conversation/ceo-replies`
+  (réponse du CEO et proposition), `POST /api/conversation/new`, `POST /api/conversation/read`,
+  `POST /api/conversation/messages/:id/accept` (corrections « Modifier » facultatives) et
+  `…/decline`.
+- **Confiance** : la réponse du CEO est enregistrée par le navigateur (qui la reçoit du bridge) : elle
+  est validée comme toute saisie (bornes, bureau et agent de l'entreprise) et affichée en texte brut.
+  Un utilisateur qui forgerait une réponse n'écrit que dans sa propre entreprise.
+
 ### Découpage
 
 #5 reste **une** issue (une PR), livrée en étapes, chacune avec ses commits `test(…)` rouges avant

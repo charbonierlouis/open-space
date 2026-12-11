@@ -1,0 +1,104 @@
+import type { Conversation, ConversationMessage } from "./conversation";
+
+// Fenêtre de contexte envoyée au CEO à chaque message (#126) : les N derniers messages en clair plus
+// un résumé des plus anciens, pour borner la consommation de crédits.
+//
+// Le résumé est DÉTERMINISTE, sans appel au modèle : une ligne tronquée par message. Choix assumé :
+// aucun crédit consommé ni délai ajouté pour résumer, aucune donnée de plus envoyée au modèle, et un
+// comportement entièrement testable. Il perd les nuances d'un résumé rédigé ; comme les propositions
+// et leur sort y figurent, le CEO sait ce qui a déjà été décidé. Le résumé est calculé à l'écriture et
+// stocké avec la conversation : le lire ne coûte rien.
+
+/** Messages gardés en clair : 10, soit 5 échanges (question et réponse). */
+export const CONTEXT_WINDOW_MESSAGES = 10;
+/** Longueur maximale du résumé (une dizaine de messages résumés ; au-delà, les plus anciens tombent). */
+export const MAX_SUMMARY_LENGTH = 2_000;
+/** Longueur d'un message dans le résumé avant l'ellipse. */
+export const SUMMARY_EXCERPT_LENGTH = 200;
+
+const TRUNCATED_PREFIX = "[…]\n";
+
+export interface ContextWindow {
+  /** Résumé des messages sortis de la fenêtre ; `null` s'il n'y en a pas. */
+  readonly summary: string | null;
+  /** Du plus ancien au plus récent, au plus `CONTEXT_WINDOW_MESSAGES`. */
+  readonly messages: readonly ConversationMessage[];
+}
+
+/**
+ * Fenêtre à envoyer au CEO. `unsummarized` : les messages que le résumé ne couvre pas (numéro d'ordre
+ * croissant) ; seuls les N derniers sont gardés, même si le résumé avait du retard.
+ */
+export function buildContextWindow(
+  conversation: Pick<Conversation, "summary">,
+  unsummarized: readonly ConversationMessage[],
+): ContextWindow {
+  return {
+    summary: conversation.summary === "" ? null : conversation.summary,
+    messages: unsummarized.slice(-CONTEXT_WINDOW_MESSAGES),
+  };
+}
+
+/**
+ * Fait passer dans le résumé les messages qui dépassent la fenêtre : appelée après chaque écriture
+ * avec les messages non résumés. Sans dépassement, la conversation est rendue telle quelle.
+ */
+export function compactConversation(
+  conversation: Conversation,
+  unsummarized: readonly ConversationMessage[],
+  now: number,
+): Conversation {
+  const overflow = unsummarized.length - CONTEXT_WINDOW_MESSAGES;
+  if (overflow <= 0) return conversation;
+  const folded = unsummarized.slice(0, overflow);
+  return {
+    ...conversation,
+    summary: summariseMessages(conversation.summary, folded),
+    summarizedThrough: folded[folded.length - 1]!.seq,
+    updatedAt: now,
+  };
+}
+
+const AUTHOR_LABEL = { user: "Utilisateur", ceo: "CEO" } as const;
+const DECISION_LABEL = {
+  pending: "en attente",
+  accepted: "acceptée",
+  declined: "refusée",
+} as const;
+
+function excerpt(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > SUMMARY_EXCERPT_LENGTH ? `${flat.slice(0, SUMMARY_EXCERPT_LENGTH)}…` : flat;
+}
+
+function line(message: ConversationMessage): string {
+  const proposal = message.proposal
+    ? ` [tâche proposée « ${excerpt(message.proposal.task.title)} » : ${DECISION_LABEL[message.proposal.decision.status]}]`
+    : "";
+  return `${AUTHOR_LABEL[message.author]} : ${excerpt(message.content)}${proposal}`;
+}
+
+/**
+ * Ajoute une ligne par message au résumé existant. Au-delà de `MAX_SUMMARY_LENGTH`, les plus anciennes
+ * lignes (entières) tombent et le résumé commence par « […] ».
+ */
+export function summariseMessages(
+  previous: string,
+  messages: readonly ConversationMessage[],
+): string {
+  const lines = [
+    ...(previous === "" ? [] : previous.replace(TRUNCATED_PREFIX, "").split("\n")),
+    ...messages.map(line),
+  ];
+  const whole = lines.join("\n");
+  if (whole.length <= MAX_SUMMARY_LENGTH) return whole;
+  const kept: string[] = [];
+  let length = TRUNCATED_PREFIX.length;
+  for (const next of [...lines].reverse()) {
+    const cost = next.length + (kept.length > 0 ? 1 : 0);
+    if (length + cost > MAX_SUMMARY_LENGTH) break;
+    kept.unshift(next);
+    length += cost;
+  }
+  return `${TRUNCATED_PREFIX}${kept.join("\n")}`;
+}

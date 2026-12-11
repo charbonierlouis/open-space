@@ -4,6 +4,7 @@ import type { Agent } from "../domain/agent";
 import type { Company } from "../domain/company";
 import type { DeliverableKind } from "@open-space/shared/domain";
 import type { TaskDeliverable } from "../domain/deliverable";
+import type { Conversation, ConversationMessage } from "../domain/conversation";
 import type { CustomProfile } from "../domain/custom-profile";
 import type { Office } from "../domain/office";
 import type { Routine, RoutineSkip } from "../domain/routine";
@@ -72,6 +73,8 @@ export interface OrganisationTransaction {
   activity: ActivityLogRepository;
   tools: CompanyToolRepository;
   deliverables: DeliverableRepository;
+  conversations: ConversationRepository;
+  conversationMessages: ConversationMessageRepository;
 }
 
 /**
@@ -318,6 +321,50 @@ export interface DeliverableRepository {
   saveAll(deliverables: readonly TaskDeliverable[]): Promise<void>;
   /** Du plus récent au plus ancien (date, puis identifiant). */
   list(query: DeliverableQuery): Promise<TaskDeliverable[]>;
+}
+
+/**
+ * Conversations avec le CEO (#126). Au plus une est ouverte (`endedAt: null`) par entreprise : `save`
+ * d'une seconde ouverte lève une erreur (index unique partiel, filet : `lockActivation` sérialise
+ * déjà les ouvertures). Les conversations terminées sont conservées.
+ */
+export interface ConversationRepository {
+  get(id: Id): Promise<Conversation | null>;
+  /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (numérote les messages). */
+  getForUpdate(id: Id): Promise<Conversation | null>;
+  /** La conversation ouverte, s'il y en a une. */
+  getActive(): Promise<Conversation | null>;
+  /** Idem avec verrou de ligne. */
+  getActiveForUpdate(): Promise<Conversation | null>;
+  /**
+   * Sérialise les ouvertures de conversation d'UNE entreprise : verrou exclusif tenu jusqu'à la fin de
+   * la transaction. « Aucune conversation ouverte » ne se lit pas sur une ligne (elle n'existe pas
+   * encore) : sans verrou, deux premiers messages simultanés en ouvriraient chacun une.
+   */
+  lockActivation(): Promise<void>;
+  /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
+  save(conversation: Conversation): Promise<void>;
+}
+
+/** Messages des conversations, avec leur proposition de tâche et son sort. Jamais supprimés. */
+export interface ConversationMessageRepository {
+  get(id: Id): Promise<ConversationMessage | null>;
+  /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction : sérialise accepter / refuser. */
+  getForUpdate(id: Id): Promise<ConversationMessage | null>;
+  /** Insertion ou mise à jour (la décision d'une proposition change ; jamais l'entreprise). */
+  save(message: ConversationMessage): Promise<void>;
+  /**
+   * Du plus récent au plus ancien ; `before` : numéro d'ordre, renvoie les strictement plus anciens
+   * (page suivante).
+   */
+  listBefore(
+    conversationId: Id,
+    query: { before?: number; limit: number },
+  ): Promise<ConversationMessage[]>;
+  /** Du plus ancien au plus récent : les messages de numéro strictement supérieur à `afterSeq`. */
+  listAfter(conversationId: Id, afterSeq: number): Promise<ConversationMessage[]>;
+  /** Réponses du CEO de numéro strictement supérieur à `afterSeq` (badge des non-lus). */
+  countCeoAfter(conversationId: Id, afterSeq: number): Promise<number>;
 }
 
 /** Identifiants des entités (UUID v4 en production). */

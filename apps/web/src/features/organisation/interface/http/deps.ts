@@ -1,4 +1,12 @@
 import { AddCompanyTool } from "../../application/add-company-tool";
+import { AcceptTaskProposal } from "../../application/accept-task-proposal";
+import { DeclineTaskProposal } from "../../application/decline-task-proposal";
+import { GetConversationContext } from "../../application/get-conversation-context";
+import { ListConversationMessages } from "../../application/list-conversation-messages";
+import { MarkConversationRead } from "../../application/mark-conversation-read";
+import { RecordCeoReply } from "../../application/record-ceo-reply";
+import { RecordUserMessage } from "../../application/record-user-message";
+import { StartNewConversation } from "../../application/start-new-conversation";
 import { ApplyCompanyTemplate } from "../../application/apply-company-template";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { AssignTask } from "../../application/assign-task";
@@ -166,6 +174,15 @@ export interface OrganisationUseCases {
   readonly deleteRoutine: DeleteRoutine;
   readonly runRoutineNow: RunRoutineNow;
   readonly getRoutineHistory: GetRoutineHistory;
+  /** Discussion avec le CEO et ses propositions de tâche (`/api/conversation`, #126). */
+  readonly listConversationMessages: ListConversationMessages;
+  readonly getConversationContext: GetConversationContext;
+  readonly recordUserMessage: RecordUserMessage;
+  readonly recordCeoReply: RecordCeoReply;
+  readonly startNewConversation: StartNewConversation;
+  readonly markConversationRead: MarkConversationRead;
+  readonly acceptTaskProposal: AcceptTaskProposal;
+  readonly declineTaskProposal: DeclineTaskProposal;
 }
 
 export function createOrganisationHttpDeps(
@@ -246,5 +263,13 @@ function createUseCases(
     deleteRoutine: new DeleteRoutine(uow),
     runRoutineNow: new RunRoutineNow(uow, ids, clock),
     getRoutineHistory: new GetRoutineHistory(uow),
+    listConversationMessages: new ListConversationMessages(uow),
+    getConversationContext: new GetConversationContext(uow),
+    recordUserMessage: new RecordUserMessage(uow, ids, clock),
+    recordCeoReply: new RecordCeoReply(uow, ids, clock),
+    startNewConversation: new StartNewConversation(uow, ids, clock),
+    markConversationRead: new MarkConversationRead(uow, clock),
+    acceptTaskProposal: new AcceptTaskProposal(uow, ids, clock),
+    declineTaskProposal: new DeclineTaskProposal(uow, clock),
   };
 }

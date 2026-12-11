@@ -24,7 +24,9 @@ export type ConflictCode =
   | "workflow_builtin"
   | "workflow_not_launchable"
   | "workflow_run_active"
-  | "tool_exists";
+  | "tool_exists"
+  | "conversation_closed"
+  | "proposal_decided";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
 export type OrganisationError =

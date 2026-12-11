@@ -14,6 +14,8 @@ import {
   ceoTeamDto,
   companyDto,
   companyTemplateDto,
+  conversationDto,
+  conversationMessageDto,
   deliverableDto,
   officeDto,
   profileDto,
@@ -49,6 +51,13 @@ import {
   deliverablesQuerySchema,
   agentsQuerySchema,
   ceoAssignmentSchema,
+  ceoReplySchema,
+  conversationMessageSchema,
+  conversationNewSchema,
+  conversationQuerySchema,
+  conversationReadSchema,
+  proposalAcceptSchema,
+  proposalDeclineSchema,
   dispatchSchema,
   officeCreateSchema,
   officeUpdateSchema,
@@ -892,6 +901,164 @@ export const getRoutineHistory = (
         query.value.limit ?? DEFAULT_ROUTINE_HISTORY_LIMIT,
       ),
       (entries) => jsonResponse(200, { entries: entries.map(routineHistoryEntryDto) }),
+    );
+  });
+
+// --- Discussion avec le CEO (#126) ---------------------------------------------------------------
+
+/**
+ * `GET /api/conversation?limit=&before=` : l'historique de la conversation ouverte, du plus récent au
+ * plus ancien (30 par page, 100 au plus) ; `nextBefore` s'ajoute en `before` pour la page suivante
+ * (`null` : fin). `unreadCount` : réponses du CEO pas encore vues (badge). Sans conversation : page vide.
+ */
+export const getConversation = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) => {
+    const query = validateQuery(request, conversationQuerySchema);
+    if (!query.ok) return query.response;
+    return respond(await cases.listConversationMessages.execute(query.value), (page) =>
+      jsonResponse(200, {
+        conversation: page.conversation && conversationDto(page.conversation),
+        messages: page.messages.map(conversationMessageDto),
+        nextBefore: page.nextBefore,
+        unreadCount: page.unreadCount,
+      }),
+    );
+  });
+
+/**
+ * `GET /api/conversation/context` : ce qu'on envoie au CEO à chaque message, le résumé des anciens
+ * messages et les 10 derniers (du plus ancien au plus récent), plus l'identifiant de la conversation.
+ */
+export const getConversationContext = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.getConversationContext.execute(), (context) =>
+      jsonResponse(200, {
+        conversationId: context.conversationId,
+        summary: context.summary,
+        messages: context.messages.map(conversationMessageDto),
+      }),
+    ),
+  );
+
+/**
+ * `POST /api/conversation/messages` `{ content }` : enregistre le message de l'utilisateur (la
+ * conversation s'ouvre au premier). 201 avec le message et la conversation ; 422 : vide ou trop long.
+ */
+export const sendConversationMessage = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, conversationMessageSchema);
+      if (!body.ok) return body.response;
+      return respond(
+        await cases.recordUserMessage.execute(body.value),
+        ({ conversation, message }) =>
+          created(`/api/conversation/messages/${message.id}`, {
+            conversation: conversationDto(conversation),
+            message: conversationMessageDto(message),
+          }),
+      );
+    },
+    "creation",
+  );
+
+/**
+ * `POST /api/conversation/ceo-replies` `{ conversationId, content, proposal? }` : enregistre la réponse
+ * du CEO (texte final) et sa proposition de tâche, qui ne crée rien. 404 : conversation inconnue ; 409
+ * `conversation_closed` : l'utilisateur en a ouvert une autre entre-temps ; 422 : proposition invalide
+ * (bureau ou agent introuvable, agent hors du bureau).
+ */
+export const recordCeoReply = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, ceoReplySchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.recordCeoReply.execute(body.value), ({ conversation, message }) =>
+        created(`/api/conversation/messages/${message.id}`, {
+          conversation: conversationDto(conversation),
+          message: conversationMessageDto(message),
+        }),
+      );
+    },
+    "creation",
+  );
+
+/** `POST /api/conversation/new` `{}` : « Nouvelle conversation » ; l'ancienne est conservée, terminée. */
+export const startNewConversation = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, conversationNewSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.startNewConversation.execute(), (conversation) =>
+        created("/api/conversation", { conversation: conversationDto(conversation) }),
+      );
+    },
+    "creation",
+  );
+
+/**
+ * `POST /api/conversation/read` `{ upToSeq? }` : l'utilisateur a vu les messages (jusqu'à `upToSeq`, ou
+ * tous). Renvoie le nombre de réponses encore non lues.
+ */
+export const markConversationRead = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) => {
+    const body = await validateBody(request, conversationReadSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.markConversationRead.execute(body.value), (read) =>
+      jsonResponse(200, { unreadCount: read.unreadCount }),
+    );
+  });
+
+/**
+ * `POST /api/conversation/messages/:id/accept` `{ title?, description?, officeId?, agentId? }` :
+ * « Créer la tâche » (les champs corrigent la proposition : « Modifier »). Crée la tâche par le cas
+ * d'usage de création, 200 avec le message (proposition acceptée) et la tâche. Idempotent : une
+ * proposition déjà acceptée renvoie la même tâche, sans en créer une seconde. 409 `proposal_decided` :
+ * déjà refusée ; 422 : correction invalide ou agent introuvable (la proposition reste en attente).
+ */
+export const acceptTaskProposal = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { messageId: string },
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const id = pathId(params.messageId);
+      if (!id.ok) return id.response;
+      const body = await validateBody(request, proposalAcceptSchema);
+      if (!body.ok) return body.response;
+      return respond(
+        await cases.acceptTaskProposal.execute({ messageId: id.value, overrides: body.value }),
+        ({ message, task }) =>
+          jsonResponse(200, {
+            message: conversationMessageDto(message),
+            task: task && taskDto(task),
+          }),
+      );
+    },
+    "creation",
+  );
+
+/** `POST /api/conversation/messages/:id/decline` `{}` : « Non merci ». Idempotent ; 409 si déjà acceptée. */
+export const declineTaskProposal = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { messageId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.messageId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, proposalDeclineSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.declineTaskProposal.execute({ messageId: id.value }), (message) =>
+      jsonResponse(200, { message: conversationMessageDto(message) }),
     );
   });
 
