@@ -15,7 +15,11 @@ export function CompanyToolsHost() {
   const { linked, toolLinks, claudeImport } = useLiveWork();
   const { state, link, check } = toolLinks;
   const linking = useMemo<ToolLinking>(
-    () => ({ links: { bridgeLinked: linked, reports: state.reports }, link, check }),
+    () => ({
+      links: { bridgeLinked: linked, reports: state.reports },
+      link,
+      check,
+    }),
     [linked, state.reports, link, check],
   );
   return <CompanyToolsWindow linking={linking} claudeImport={claudeImport} />;

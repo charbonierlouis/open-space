@@ -218,7 +218,7 @@ function PanelContent({
  */
 export function AppShell() {
   const organisation = useOrganisation();
-  const { projectCatalogue, linked, claudeImport } = useLiveWork();
+  const { projectCatalogue, linked, claudeImport, toolLinks } = useLiveWork();
   const { showFloor, focusOffice, focusedOfficeId, hiring } = organisation;
   const start = startAction(organisation);
   const [commands] = useState(createCameraCommands);
@@ -585,6 +585,7 @@ export function AppShell() {
         catalogue={projectCatalogue}
         linked={linked}
         claudeImport={claudeImport}
+        link={toolLinks.link}
       />
       <PermissionsLayer
         blocked={permissionsBlocked(openPanel, drawerMode(viewportWidth))}

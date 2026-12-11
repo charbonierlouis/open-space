@@ -3,7 +3,8 @@
 import { useEffect, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
-import { toolFailureView, type ToolLinks } from "./company-tools-view";
+import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
+import { composeConnectFeatured } from "./compose-connect-featured";
 import { toolsToCheck } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
 import type { ClaudeImportAccess } from "./claude-import-access";
@@ -21,8 +22,6 @@ export interface ToolLinking {
   link: (tool: ToolRef, method?: ToolLinkMethod) => boolean;
   check: (tools: readonly ToolRef[]) => boolean;
 }
-
-const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.";
 
 /**
  * Contenu de la fenêtre « Outils de l'entreprise » (réglages de l'entreprise) : le catalogue d'outils,
@@ -105,9 +104,21 @@ export function CompanyToolsWindow({
     reload();
     return null;
   };
+  // « Connecter » : le cas d'usage ajoute par l'API (la liste locale suit), puis demande la liaison.
+  const onConnect = composeConnectFeatured(
+    {
+      add: async (draft) => {
+        const result = await api.add(draft);
+        if (result.ok) setTools((current) => [...current, result.value]);
+        return result;
+      },
+    },
+    { link: (tool) => linking?.link(tool) ?? false },
+  );
   return (
     <CompanyToolsEditor
       tools={tools}
+      onConnect={onConnect}
       links={linking?.links}
       onLink={linking ? (tool) => (linking.link(tool) ? null : LINK_FAILED) : undefined}
       onAdd={onAdd}
