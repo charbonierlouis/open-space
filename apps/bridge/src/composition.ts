@@ -59,7 +59,7 @@ import {
   type QueryFn,
 } from "./infrastructure/claude-sdk/claude-agent-session-launcher";
 import type { BridgeConfig } from "./infrastructure/config/load-config";
-import { BoundedHttpClient } from "./infrastructure/oauth/bounded-http-client";
+import { BoundedHttpClient } from "./infrastructure/http/bounded-http-client";
 import { CryptoOAuthSecrets } from "./infrastructure/oauth/crypto-oauth-secrets";
 import { ExecFileSystemBrowserOpener } from "./infrastructure/oauth/exec-file-system-browser-opener";
 import { HttpMcpAuthDiscovery } from "./infrastructure/oauth/http-mcp-auth-discovery";

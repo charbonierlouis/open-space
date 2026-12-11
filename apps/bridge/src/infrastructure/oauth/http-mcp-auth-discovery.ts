@@ -3,6 +3,7 @@ import {
   authorizationServerMetadataUrls,
   parseAuthorizationServerMetadata,
 } from "../../domain/tools/oauth/authorization-server-metadata";
+import { MCP_INITIALIZE_REQUEST } from "../../domain/tools/mcp/initialize-request";
 import { isAcceptableEndpoint } from "../../domain/tools/oauth/endpoint-rules";
 import {
   chooseAuthorizationServer,
@@ -10,22 +11,13 @@ import {
   wellKnownResourceMetadataUrl,
 } from "../../domain/tools/oauth/protected-resource-metadata";
 import { resourceMetadataUrlOf } from "../../domain/tools/oauth/www-authenticate";
-import { HttpClientError } from "./bounded-http-client";
-import type { HttpClient } from "./http-client";
+import { HttpClientError } from "../http/bounded-http-client";
+import type { HttpClient } from "../http/http-client";
 
 /** Au-delà, les portées annoncées ne sont pas demandées (jamais un jeu de portées démesuré). */
 const MAX_SCOPE_LENGTH = 500;
 
-const INITIALIZE = JSON.stringify({
-  jsonrpc: "2.0",
-  id: 1,
-  method: "initialize",
-  params: {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "open-space", version: "0" },
-  },
-});
+const INITIALIZE = JSON.stringify(MCP_INITIALIZE_REQUEST);
 
 /**
  * Découverte OAuth d'un connecteur distant (spécification d'autorisation MCP). Le connecteur est

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { HttpClient, HttpRequest, HttpResponse } from "./http-client";
-import { HttpClientError } from "./bounded-http-client";
+import type { HttpClient, HttpRequest, HttpResponse } from "../http/http-client";
+import { HttpClientError } from "../http/bounded-http-client";
 import { HttpMcpAuthDiscovery } from "./http-mcp-auth-discovery";
 
 const CONNECTOR = "https://mcp.example/mcp";
