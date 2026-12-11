@@ -3,17 +3,12 @@
 import { useEffect, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
-import { connectOutcomeMessage, toolFailureView, type ToolLinks } from "./company-tools-view";
-import { ConnectFeaturedConnector } from "../application/connect-featured-connector";
+import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
+import { composeConnectFeatured } from "./compose-connect-featured";
 import { toolsToCheck } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
 import type { ClaudeImportAccess } from "./claude-import-access";
-import {
-  CompanyToolsEditor,
-  type AddTool,
-  type ConnectTool,
-  type RemoveTool,
-} from "./company-tools-editor";
+import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
 import type { ToolLinkMethod } from "@open-space/shared/domain";
@@ -26,11 +21,7 @@ export interface ToolLinking {
   readonly links: ToolLinks;
   link: (tool: ToolRef, method?: ToolLinkMethod) => boolean;
   check: (tools: readonly ToolRef[]) => boolean;
-  /** Met à jour l'assistant (le bridge) ; absent, le bouton de mise à jour n'est pas proposé. */
-  updateBridge?: () => void;
 }
-
-const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.";
 
 /**
  * Contenu de la fenêtre « Outils de l'entreprise » (réglages de l'entreprise) : le catalogue d'outils,
@@ -114,24 +105,20 @@ export function CompanyToolsWindow({
     return null;
   };
   // « Connecter » : le cas d'usage ajoute par l'API (la liste locale suit), puis demande la liaison.
-  const onConnect: ConnectTool = async (connector, existing) => {
-    const connect = new ConnectFeaturedConnector(
-      {
-        add: async (draft) => {
-          const result = await api.add(draft);
-          if (result.ok) setTools((current) => [...current, result.value]);
-          return result;
-        },
+  const onConnect = composeConnectFeatured(
+    {
+      add: async (draft) => {
+        const result = await api.add(draft);
+        if (result.ok) setTools((current) => [...current, result.value]);
+        return result;
       },
-      { link: (tool) => linking?.link(tool) ?? false },
-    );
-    return connectOutcomeMessage(await connect.execute(connector, existing));
-  };
+    },
+    { link: (tool) => linking?.link(tool) ?? false },
+  );
   return (
     <CompanyToolsEditor
       tools={tools}
       onConnect={onConnect}
-      onUpdateBridge={linking?.updateBridge}
       links={linking?.links}
       onLink={linking ? (tool) => (linking.link(tool) ? null : LINK_FAILED) : undefined}
       onAdd={onAdd}

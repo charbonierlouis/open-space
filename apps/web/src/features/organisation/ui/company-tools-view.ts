@@ -1,8 +1,15 @@
 import type { CompanyApiFailure } from "../application/company-api";
 import type { ConnectOutcome } from "../application/connect-featured-connector";
-import { FEATURED_CONNECTORS, featuredConnectorId } from "../domain/catalogue/featured-connectors";
+import {
+  FEATURED_CONNECTORS,
+  featuredConnectorId,
+  featuredConnectorOf,
+  isFeaturedTool,
+  type FeaturedConnector,
+} from "../domain/catalogue/featured-connectors";
 import { BROWSER_TOOL_ID, type ToolRef } from "../domain/tool";
 import type { ToolLinkReport } from "../domain/tool-link";
+import type { ToolLinkStatus } from "@open-space/shared/domain";
 import { oauthUpdateNotice } from "./connector-form-view";
 import { toolInitial } from "./tool-access-view";
 import { toolLinkView, type ToolLinkView } from "./tool-link-view";
@@ -49,7 +56,7 @@ export type FeaturedState =
   | "checking";
 
 export interface FeaturedAction {
-  readonly kind: "connect" | "retry" | "update-bridge";
+  readonly kind: "connect" | "retry";
   readonly label: string;
   /** Nom lu par un lecteur d'écran (le bouton nomme le connecteur). */
   readonly accessibleLabel: string;
@@ -94,21 +101,31 @@ function connectorTarget(tool: ToolRef): string {
   return tool.transport === "stdio" ? `Commande locale : ${tool.command ?? ""}` : (tool.url ?? "");
 }
 
-const CONNECTING_STATUSES = new Set(["awaiting_local_approval", "connecting"]);
-const FAILED_STATUSES = new Set(["changed", "expired", "unreachable", "invalid", "unsupported"]);
+const CONNECTING_STATUSES = new Set<ToolLinkStatus>(["awaiting_local_approval", "connecting"]);
+const FAILED_STATUSES = new Set<ToolLinkStatus>([
+  "changed",
+  "expired",
+  "unreachable",
+  "invalid",
+  "unsupported",
+]);
 const CONNECT = "Connecter";
-const ACCESSIBLE_VERB = {
-  connect: "Connecter",
-  retry: "Réessayer",
-  "update-bridge": "Mettre à jour l'assistant pour connecter",
-} as const;
+const ACCESSIBLE_VERB = { connect: "Connecter", retry: "Réessayer" } as const;
+/** Phrase du bridge quand aucun terminal n'est ouvert pour afficher la demande (voir `toolLinkView`). */
+const TERMINAL_NEEDED = "À faire";
 
-function featuredRowView(
-  connector: (typeof FEATURED_CONNECTORS)[number],
-  tool: ToolRef | undefined,
-  links: ToolLinks | undefined,
-  bridgeVersion: number | null,
-): FeaturedRowView {
+interface FeaturedInput {
+  readonly connector: FeaturedConnector;
+  readonly tool: ToolRef | undefined;
+  readonly links: ToolLinks | undefined;
+  readonly bridgeVersion: number | null;
+  readonly linkAfterCreation: boolean;
+  /** Erreur de la dernière tentative sur cette ligne (refus d'ajout, bridge injoignable). */
+  readonly error: string | undefined;
+}
+
+function featuredRowView(input: FeaturedInput): FeaturedRowView {
+  const { connector, tool, links, bridgeVersion, linkAfterCreation, error } = input;
   const id = featuredConnectorId(connector);
   const base = {
     key: id,
@@ -121,12 +138,12 @@ function featuredRowView(
   const action = (
     kind: FeaturedAction["kind"],
     label: string,
-    disabled = false,
+    options: { disabled?: boolean; accessibleLabel?: string } = {},
   ): FeaturedAction => ({
     kind,
     label,
-    accessibleLabel: `${ACCESSIBLE_VERB[kind]} ${connector.name}`,
-    disabled,
+    accessibleLabel: options.accessibleLabel ?? `${ACCESSIBLE_VERB[kind]} ${connector.name}`,
+    disabled: options.disabled ?? false,
   });
   const row = (
     state: FeaturedState,
@@ -135,48 +152,77 @@ function featuredRowView(
     act: FeaturedAction | null,
   ): FeaturedRowView => ({ ...base, state, statusText, tone, action: act });
 
-  // Création de l'entreprise : aucune liaison, le connecteur attend la création.
-  if (!links) {
-    return tool
-      ? row("pending-creation", "À connecter après la création", "neutral", null)
-      : row("available", null, "neutral", action("connect", CONNECT));
+  const computed = computeState();
+  // Une erreur locale n'est montrée que si la ligne attend une action de l'utilisateur ; dès que
+  // l'état change (en cours, connecté, bridge non relié…), elle n'a plus de sens et disparaît.
+  if (error && (computed.state === "available" || computed.state === "failed")) {
+    return row("failed", error, "error", action("retry", "Réessayer"));
   }
-  if (!links.bridgeLinked) {
-    return row("offline", "Reliez d'abord votre ordinateur", "neutral", null);
+  return computed;
+
+  function computeState(): FeaturedRowView {
+    // Création de l'entreprise : aucune liaison, le connecteur attend la création.
+    if (!links) {
+      if (!tool) return row("available", null, "neutral", action("connect", CONNECT));
+      const text = linkAfterCreation
+        ? "Se connectera après la création"
+        : "À connecter après la création";
+      return row("pending-creation", text, "neutral", null);
+    }
+    if (!links.bridgeLinked) {
+      return row("offline", "Reliez d'abord votre ordinateur", "neutral", null);
+    }
+    const report = tool ? links.reports[tool.id] : undefined;
+    if (report?.status === "linked") return row("connected", "Connecté", "ok", null);
+    // Sans bouton : la mise à jour de l'assistant a son propre écran (guide de connexion).
+    const notice = oauthUpdateNotice("sign-in", bridgeVersion);
+    if (notice) return row("update-bridge", notice.text, "warning", null);
+    if (!tool) return row("available", null, "neutral", action("connect", CONNECT));
+    if (!report) {
+      return row(
+        "checking",
+        "Vérification…",
+        "neutral",
+        action("connect", "Vérification…", {
+          disabled: true,
+          accessibleLabel: `Vérification de ${connector.name}`,
+        }),
+      );
+    }
+    const view = toolLinkView(tool, { bridgeLinked: true, report });
+    // Le bridge n'a pas de terminal ouvert : la demande n'a pas pu s'afficher, on peut réessayer.
+    const needsTerminal = report.status === "awaiting_local_approval" && view.action !== null;
+    if (needsTerminal) {
+      return row(
+        "failed",
+        `${TERMINAL_NEEDED} : ${report.message}`,
+        "warning",
+        action("retry", "Réessayer"),
+      );
+    }
+    if (CONNECTING_STATUSES.has(report.status)) {
+      return row(
+        "connecting",
+        `Connexion en cours… ${view.text}`,
+        "warning",
+        action("connect", "Connexion en cours…", {
+          disabled: true,
+          accessibleLabel: `Connexion en cours pour ${connector.name}`,
+        }),
+      );
+    }
+    // Le bridge rapporte ses refus (confirmation refusée, délai, échec) en « non relié » avec une phrase.
+    const refused = report.status === "unlinked" && Boolean(report.message);
+    if (FAILED_STATUSES.has(report.status) || refused) {
+      return row(
+        "failed",
+        report.message ? `Échec : ${report.message}` : "Échec",
+        "error",
+        action("retry", "Réessayer"),
+      );
+    }
+    return row("available", null, "neutral", action("connect", CONNECT));
   }
-  const report = tool ? links.reports[tool.id] : undefined;
-  if (report?.status === "linked") return row("connected", "Connecté", "ok", null);
-  const notice = oauthUpdateNotice("sign-in", bridgeVersion);
-  if (notice) {
-    return row(
-      "update-bridge",
-      notice.text,
-      "warning",
-      notice.action ? action("update-bridge", "Mettre à jour") : null,
-    );
-  }
-  if (!tool) return row("available", null, "neutral", action("connect", CONNECT));
-  if (!report)
-    return row("checking", "Vérification…", "neutral", action("connect", "Vérification…", true));
-  const view = toolLinkView(tool, { bridgeLinked: true, report });
-  // « Lancez le bridge dans un terminal » : la demande n'a pas pu s'afficher, on peut réessayer.
-  if (CONNECTING_STATUSES.has(report.status) && view.action === null) {
-    return row(
-      "connecting",
-      `Connexion en cours… ${view.text}`,
-      "warning",
-      action("connect", "Connexion en cours…", true),
-    );
-  }
-  if (FAILED_STATUSES.has(report.status) || CONNECTING_STATUSES.has(report.status)) {
-    return row(
-      "failed",
-      report.message ? `Échec : ${report.message}` : "Échec",
-      "error",
-      action("retry", "Réessayer"),
-    );
-  }
-  return row("available", null, "neutral", action("connect", CONNECT));
 }
 
 export function companyToolsView(input: {
@@ -184,18 +230,21 @@ export function companyToolsView(input: {
   links?: ToolLinks;
   /** Version du protocole négociée avec le bridge, `null` si inconnue. */
   bridgeVersion?: number | null;
+  /** Erreurs de la dernière tentative, par identifiant de ligne proposée. */
+  rowErrors?: Readonly<Record<string, string>>;
+  /** Création : l'ordinateur est relié, la connexion partira après la création. */
+  linkAfterCreation?: boolean;
 }): CompanyToolsView {
-  const { tools, links, bridgeVersion = null } = input;
+  const { tools, links, bridgeVersion = null, rowErrors = {}, linkAfterCreation = false } = input;
   const statusOf = (tool: ToolRef): ToolLinkView | null =>
     links
       ? toolLinkView(tool, { bridgeLinked: links.bridgeLinked, report: links.reports[tool.id] })
       : null;
   const ids = new Set(tools.map((tool) => tool.id));
-  const featuredIds = new Set(FEATURED_CONNECTORS.map(featuredConnectorId));
   const browserTool = tools.find((tool) => tool.id === BROWSER_TOOL_ID);
   return {
     connectors: tools
-      .filter((tool) => tool.kind === "connector" && !featuredIds.has(tool.id))
+      .filter((tool) => tool.kind === "connector" && !featuredConnectorOf(tool))
       .map((tool) => ({
         id: tool.id,
         name: tool.name,
@@ -205,12 +254,14 @@ export function companyToolsView(input: {
         target: connectorTarget(tool),
       })),
     featured: FEATURED_CONNECTORS.map((connector) =>
-      featuredRowView(
+      featuredRowView({
         connector,
-        tools.find((tool) => tool.id === featuredConnectorId(connector)),
+        tool: tools.find((tool) => isFeaturedTool(tool, connector)),
         links,
         bridgeVersion,
-      ),
+        linkAfterCreation,
+        error: rowErrors[featuredConnectorId(connector)],
+      }),
     ),
     plugins: tools
       .filter((tool) => tool.kind === "plugin")
@@ -298,7 +349,7 @@ export function toolsUnavailableNote(level: "office" | "agent"): string {
     : "Outils indisponibles : l'agent aura tous ceux de son bureau.";
 }
 
-const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.";
+export const LINK_FAILED = "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.";
 
 /**
  * Message à afficher sur la ligne après « Connecter », `null` si tout est parti. À la création de

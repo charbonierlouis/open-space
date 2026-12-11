@@ -10,11 +10,10 @@ import type { ToolRef } from "../domain/tool";
 import type { ClaudeImportAccess } from "./claude-import-access";
 import { LinkFeaturedAfterCreation } from "../application/link-featured-after-creation";
 import type { ToolLinkBridge } from "../application/tool-link-bridge";
-import { ConnectFeaturedConnector } from "../application/connect-featured-connector";
 import { addTool } from "../domain/tool";
 import { err, ok } from "../domain/result";
 import { CompanyToolsEditor } from "./company-tools-editor";
-import { connectOutcomeMessage } from "./company-tools-view";
+import { composeConnectFeatured } from "./compose-connect-featured";
 import { composeCompanyTemplates } from "./compose-company-template";
 import { useCompany } from "./company-provider";
 import { useOrganisation } from "./organisation-provider";
@@ -212,24 +211,22 @@ function TemplateWindow({
           <p className="text-sm text-[#3F3E4A]">{TEMPLATE_TEXT.toolsIntro}</p>
           <CompanyToolsEditor
             tools={tools}
-            onConnect={async (connector) => {
-              // Création : le connecteur rejoint la liste locale ; sa liaison attend la création.
-              const connect = new ConnectFeaturedConnector(
-                {
-                  add: async (draft) => {
-                    const added = addTool(tools, draft);
-                    if (!added.ok) {
-                      const { code, message } = added.error;
-                      return err({ kind: "rejected", code, message });
-                    }
-                    setTools((current) => [...current, added.value]);
-                    return ok(added.value);
-                  },
+            onConnect={composeConnectFeatured(
+              {
+                add: async (draft) => {
+                  const added = addTool(tools, draft);
+                  if (!added.ok) {
+                    const { code, message } = added.error;
+                    return err({ kind: "rejected", code, message });
+                  }
+                  setTools((current) => [...current, added.value]);
+                  return ok(added.value);
                 },
-                { link: () => false },
-              );
-              return connectOutcomeMessage(await connect.execute(connector), false);
-            }}
+              },
+              { link: () => false },
+              false,
+            )}
+            linkAfterCreation={linked}
             claudeImport={claudeImport}
             onAdd={async (_draft, tool) => {
               setTools((current) => [...current, tool]);

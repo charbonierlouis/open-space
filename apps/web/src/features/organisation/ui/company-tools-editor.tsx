@@ -6,6 +6,7 @@ import { PlusIcon } from "@/shared/ui/icons";
 import {
   FEATURED_CONNECTORS,
   featuredConnectorId,
+  isFeaturedTool,
   type FeaturedConnector,
 } from "../domain/catalogue/featured-connectors";
 import { BROWSER_TOOL_ID, type ToolDraft, type ToolRef } from "../domain/tool";
@@ -55,12 +56,12 @@ const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] ho
 
 /** Écrit l'outil (API, ou liste locale de la création) ; rend le refus (message, champ visé), `null` si c'est fait. */
 export type AddTool = (draft: ToolDraft, tool: ToolRef) => Promise<ToolFailureView | null>;
-/** Retire l'outil ; rend le message d'un refus, `null` si c'est fait. */
 /** « Connecter » un connecteur proposé ; rend le message d'un refus, `null` si c'est parti. */
 export type ConnectTool = (
   connector: FeaturedConnector,
   existing?: ToolRef,
 ) => Promise<string | null>;
+/** Retire l'outil ; rend le message d'un refus, `null` si c'est fait. */
 export type RemoveTool = (toolId: string) => Promise<string | null>;
 
 function Field({
@@ -441,14 +442,12 @@ function Row({
 function FeaturedRow({
   row,
   pending,
-  error,
   onAct,
   onRemove,
   confirmation,
 }: {
   row: FeaturedRowView;
   pending: boolean;
-  error: string | null;
   onAct: () => void;
   onRemove: () => void;
   confirmation?: ReactNode;
@@ -463,7 +462,7 @@ function FeaturedRow({
   }, [row.state]);
   const inactive = pending || action?.disabled === true;
   const busy = pending || row.state === "connecting";
-  const status = [error ?? row.statusText].filter(Boolean).join("");
+  const status = row.statusText ?? "";
   return (
     <li
       ref={item}
@@ -479,17 +478,14 @@ function FeaturedRow({
         <div className="min-w-40 flex-1">
           <p className="text-sm font-bold">{row.name}</p>
           {row.description && <p className="text-xs text-[#5B5A66]">{row.description}</p>}
-          <p
-            role="status"
-            className={`text-xs font-semibold ${error ? STATUS_TONES.error : STATUS_TONES[row.tone]}`}
-          >
+          <p role="status" className={`text-xs font-semibold ${STATUS_TONES[row.tone]}`}>
             {status}
           </p>
         </div>
         {(action || pending) && (
           <button
             type="button"
-            aria-label={inactive ? undefined : action?.accessibleLabel}
+            aria-label={pending ? `Connexion en cours pour ${row.name}` : action?.accessibleLabel}
             aria-disabled={inactive || undefined}
             aria-busy={busy || undefined}
             onClick={() => {
@@ -545,7 +541,7 @@ export function CompanyToolsEditor({
   onAdd,
   onRemove,
   onConnect,
-  onUpdateBridge,
+  linkAfterCreation = false,
   confirmRemoval = false,
   claudeImport,
 }: {
@@ -561,8 +557,8 @@ export function CompanyToolsEditor({
    * afficher sur la ligne, `null` sinon. `existing` : le connecteur est déjà ajouté (réessai).
    */
   onConnect: ConnectTool;
-  /** Met à jour l'assistant (le bridge) quand il est trop ancien pour la connexion en un clic. */
-  onUpdateBridge?: () => void;
+  /** Création de l'entreprise : l'ordinateur est relié, la connexion partira après la création. */
+  linkAfterCreation?: boolean;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
   confirmRemoval?: boolean;
   /** « Importer depuis mon Claude » (#148) : absent, aucun bouton ; le bouton n'apparaît que si `available`. */
@@ -570,9 +566,9 @@ export function CompanyToolsEditor({
 }) {
   const uid = useId();
   const bridgeVersion = useAssistantVersion();
-  const view = companyToolsView({ tools, links, bridgeVersion });
-  const [connecting, setConnecting] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<ReadonlySet<string>>(new Set());
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const view = companyToolsView({ tools, links, bridgeVersion, rowErrors, linkAfterCreation });
   const [adding, setAdding] = useState<Adding>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -662,19 +658,27 @@ export function CompanyToolsEditor({
 
   /** « Connecter » / « Réessayer » : un geste, l'erreur éventuelle s'affiche sur la ligne. */
   const act = async (row: FeaturedRowView) => {
-    if (row.action?.kind === "update-bridge") return onUpdateBridge?.();
     const connector = FEATURED_CONNECTORS.find((c) => featuredConnectorId(c) === row.id);
     if (!connector) return;
-    setConnecting(row.id);
+    const mark = (set: (ids: Set<string>) => void) =>
+      setConnecting((current) => {
+        const next = new Set(current);
+        set(next);
+        return next;
+      });
+    mark((ids) => ids.add(row.id));
     setRowErrors((current) =>
       Object.fromEntries(Object.entries(current).filter(([id]) => id !== row.id)),
     );
-    const failure = await onConnect(
-      connector,
-      tools.find((tool) => tool.id === row.id),
-    );
-    setConnecting(null);
-    if (failure) setRowErrors((current) => ({ ...current, [row.id]: failure }));
+    try {
+      const failure = await onConnect(
+        connector,
+        tools.find((tool) => isFeaturedTool(tool, connector)),
+      );
+      if (failure) setRowErrors((current) => ({ ...current, [row.id]: failure }));
+    } finally {
+      mark((ids) => ids.delete(row.id));
+    }
   };
 
   return (
@@ -715,8 +719,7 @@ export function CompanyToolsEditor({
             <FeaturedRow
               key={row.key}
               row={row}
-              pending={connecting === row.id}
-              error={rowErrors[row.id] ?? null}
+              pending={connecting.has(row.id)}
               onAct={() => void act(row)}
               onRemove={() => requestRemoval(row.id, "connectors")}
               confirmation={askRemoval(row.id, row.name, "connectors")}

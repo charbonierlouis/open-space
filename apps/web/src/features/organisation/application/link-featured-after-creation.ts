@@ -1,4 +1,4 @@
-import { FEATURED_CONNECTORS, featuredConnectorId } from "../domain/catalogue/featured-connectors";
+import { featuredConnectorOf } from "../domain/catalogue/featured-connectors";
 import type { ToolRef } from "../domain/tool";
 import type { ToolLinkBridge } from "./tool-link-bridge";
 
@@ -12,7 +12,6 @@ export class LinkFeaturedAfterCreation {
 
   execute(created: readonly ToolRef[], bridgeLinked: boolean): void {
     if (!bridgeLinked) return;
-    const featured = new Set(FEATURED_CONNECTORS.map(featuredConnectorId));
-    for (const tool of created) if (featured.has(tool.id)) this.bridge.link(tool);
+    for (const tool of created) if (featuredConnectorOf(tool)) this.bridge.link(tool);
   }
 }
