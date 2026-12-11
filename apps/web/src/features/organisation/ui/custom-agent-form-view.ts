@@ -1,9 +1,6 @@
+import type { AgentCapability } from "@open-space/shared/domain";
 import { AGENT_COLORS } from "../domain/agent-palette";
-import {
-  customProfileToRecruitment,
-  type CapabilityId,
-  type CustomProfileDraft,
-} from "../domain/custom-profile";
+import { customProfileToRecruitment, type CustomProfileDraft } from "../domain/custom-profile";
 import type { ModelAvailability, ModelChoice } from "../domain/model-choice";
 import type { OrganisationApiFailure } from "../application/organisation-api";
 import { effectiveModelChoice } from "./model-choice-view";
@@ -17,18 +14,33 @@ export interface CustomAgentForm {
   readonly name: string;
   readonly jobTitle: string;
   readonly instructions: string;
-  readonly capabilities: readonly CapabilityId[];
+  readonly capabilities: readonly AgentCapability[];
   /** Modèle Claude choisi (#125) : « Par défaut » ou un alias. */
   readonly model: ModelChoice;
   readonly color: string;
 }
 
 export interface CapabilityChoice {
-  readonly id: CapabilityId;
+  readonly id: AgentCapability;
   readonly label: string;
   readonly hint: string;
-  /** « Libre » : sans demande ; « Vous demande avant » : l'agent attend votre accord à chaque usage. */
-  readonly badge: "Libre" | "Vous demande avant";
+  /**
+   * Étiquette de la capacité **cochée** : « Automatique » (sans demande) ou « Vous demande avant »
+   * (l'agent attend votre accord à chaque usage). Décochée, c'est « Jamais » : `capabilityBadge`.
+   */
+  readonly badge: "Automatique" | "Vous demande avant";
+}
+
+/** Aide du formulaire : ce qui n'est pas coché est interdit, pas seulement soumis à l'accord (#69). */
+export const CAPABILITIES_HINT =
+  "Ce que vous ne cochez pas lui est interdit : il ou elle ne le fera jamais.";
+
+/** Étiquette affichée à côté de la capacité, en texte : « Jamais » dès qu'elle n'est pas cochée. */
+export function capabilityBadge(
+  choice: CapabilityChoice,
+  form: Pick<CustomAgentForm, "capabilities">,
+): CapabilityChoice["badge"] | "Jamais" {
+  return form.capabilities.includes(choice.id) ? choice.badge : "Jamais";
 }
 
 export const CAPABILITY_CHOICES: readonly CapabilityChoice[] = [
@@ -36,7 +48,7 @@ export const CAPABILITY_CHOICES: readonly CapabilityChoice[] = [
     id: "read",
     label: "Lire vos fichiers",
     hint: "Ouvrir et chercher dans le projet du bureau.",
-    badge: "Libre",
+    badge: "Automatique",
   },
   {
     id: "edit",
@@ -63,7 +75,7 @@ export interface StarterTemplate {
   readonly label: string;
   readonly jobTitle: string;
   readonly instructions: string;
-  readonly capabilities: readonly CapabilityId[];
+  readonly capabilities: readonly AgentCapability[];
 }
 
 export const STARTER_TEMPLATES: readonly StarterTemplate[] = [
@@ -124,7 +136,7 @@ export function applyTemplate(form: CustomAgentForm, templateId: string): Custom
   };
 }
 
-export function toggleCapability(form: CustomAgentForm, id: CapabilityId): CustomAgentForm {
+export function toggleCapability(form: CustomAgentForm, id: AgentCapability): CustomAgentForm {
   const capabilities = form.capabilities.includes(id)
     ? form.capabilities.filter((capability) => capability !== id)
     : [...form.capabilities, id];

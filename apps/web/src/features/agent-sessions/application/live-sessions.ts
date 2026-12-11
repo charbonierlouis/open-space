@@ -1,4 +1,4 @@
-import type { Id } from "@open-space/shared/domain";
+import { FORBIDDEN_TOOL_MESSAGE, type Id } from "@open-space/shared/domain";
 import { applyToBrowsers, type BrowserBoard } from "../domain/browser-session";
 import { applyToJournals, type JournalBoard } from "../domain/activity-journal";
 import { applyToBoard, type LiveBoard } from "../domain/live-activity";
@@ -9,7 +9,7 @@ import {
   type PendingPermissions,
 } from "../domain/pending-permissions";
 import type { PermissionRequest } from "../domain/session-events";
-import type { Clock, SessionLink } from "./ports";
+import type { Clock, SessionLink, ToolForbiddenCheck } from "./ports";
 
 /** État observable du travail en direct (immuable : un nouvel objet à chaque changement). */
 export interface LiveSessionsState {
@@ -50,11 +50,16 @@ export class LiveSessions {
   constructor(
     private readonly link: SessionLink,
     private readonly clock: Clock,
+    /** Outil interdit à l'agent (#69) ? Sans règle, toute demande est montrée. */
+    private readonly forbids: ToolForbiddenCheck = () => false,
   ) {}
 
   /** Se met à l'écoute du lien ; renvoie l'arrêt. */
   start(): () => void {
     return this.link.subscribe((event) => {
+      // Défense en profondeur (#69) : un bridge qui n'applique pas la liste (v12 à v17) demande un
+      // outil interdit ; le site refuse sans montrer la demande, quelle que soit la version.
+      if (event.type === "permission_requested" && this.refuseIfForbidden(event.request)) return;
       const now = this.clock.now();
       const activities = applyToBoard(this.activities, event, now);
       const journals = applyToJournals(this.journals, event, now);
@@ -102,6 +107,17 @@ export class LiveSessions {
     if (pending === this.pending) return;
     this.pending = pending;
     this.publish(true);
+  }
+
+  private refuseIfForbidden(request: PermissionRequest): boolean {
+    if (!this.forbids(request.agentId, request.tool)) return false;
+    this.link.send({
+      type: "AnswerPermission",
+      requestId: request.requestId,
+      allow: false,
+      message: FORBIDDEN_TOOL_MESSAGE,
+    });
+    return true;
   }
 
   private publish(notify: boolean): void {

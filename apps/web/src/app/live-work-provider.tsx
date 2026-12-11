@@ -24,7 +24,12 @@ import type { ClaudeUsageState } from "@/features/claude-usage/application/claud
 import { composeClaudeUsage } from "@/features/claude-usage/ui/compose-claude-usage";
 import { useClaudeUsage } from "@/features/claude-usage/ui/use-claude-usage";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
-import { useOrganisationSession } from "@/features/organisation/ui/organisation-provider";
+import {
+  useOrganisation,
+  useOrganisationSession,
+} from "@/features/organisation/ui/organisation-provider";
+import { isForbiddenTool } from "@/features/organisation/domain/tool-policy";
+import { AssistantVersionProvider } from "@/features/organisation/ui/assistant-restriction-context";
 import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
 import { composeProjectCatalogue } from "@/features/organisation/ui/compose-project-catalogue";
 import type { ToolRef } from "@/features/organisation/domain/tool";
@@ -134,6 +139,23 @@ export interface LiveCeo {
   onOutcome: CeoDelegation["onOutcome"];
 }
 
+/** Lecteur stable de la dernière valeur : les composeurs le lisent à la demande, sans être recréés. */
+class Latest<T> {
+  constructor(private value: T) {}
+  set(value: T): void {
+    this.value = value;
+  }
+  get(): T {
+    return this.value;
+  }
+}
+
+function useLatest<T>(value: T): () => T {
+  const [cell] = useState(() => new Latest(value));
+  useEffect(() => cell.set(value), [cell, value]);
+  return useCallback(() => cell.get(), [cell]);
+}
+
 const LiveWorkContext = createContext<LiveWork | null>(null);
 
 /**
@@ -145,16 +167,38 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const { channel, state } = useSharedBridgeConnection();
   const session = useOrganisationSession();
 
-  const live = useMemo(() => composeLiveSessions(channel), [channel]);
+  // Défense en profondeur (#69) : le site refuse lui-même une demande d'outil interdit à l'agent, sans la
+  // montrer, quelle que soit la version de l'assistant. Les agents sont lus à la demande (référence).
+  const { agentsByOffice } = useOrganisation();
+  const currentAgents = useLatest(agentsByOffice);
+  const forbids = useCallback(
+    (agentId: string, tool: string) => {
+      for (const agents of Object.values(currentAgents())) {
+        const agent = agents.find((candidate) => candidate.id === agentId);
+        if (agent) return isForbiddenTool(agent, tool);
+      }
+      return false;
+    },
+    [currentAgents],
+  );
+  const live = useMemo(() => composeLiveSessions(channel, undefined, forbids), [channel, forbids]);
   // Utilisation de Claude (#15) : une seule source ; la pause ferme la porte du répartiteur.
   const usageStore = useMemo(() => composeClaudeUsage(channel), [channel]);
   const usage = useClaudeUsage(usageStore);
+  const negotiatedVersion = state.status === "connected" ? state.negotiatedProtocolVersion : null;
+  // Lue à chaque lancement : la liste d'outils à demander ne part qu'à un assistant v18 ou plus (#69).
+  const currentVersion = useLatest(negotiatedVersion);
   const execution = useMemo(
-    () => composeTaskExecution(channel, session, { isPaused: () => usageStore.isPaused() }),
-    [channel, session, usageStore],
+    () =>
+      composeTaskExecution(
+        channel,
+        session,
+        { isPaused: () => usageStore.isPaused() },
+        currentVersion,
+      ),
+    [channel, session, usageStore, currentVersion],
   );
   const paused = usage.pause !== null;
-  const negotiatedVersion = state.status === "connected" ? state.negotiatedProtocolVersion : null;
   const liveUsage = useMemo<LiveUsage>(
     () => ({
       state: usage,
@@ -322,7 +366,9 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   return (
     <LiveWorkContext value={value}>
       <ModelAvailabilityProvider value={models}>
-        <DeliverableAccessProvider value={deliverables}>{children}</DeliverableAccessProvider>
+        <AssistantVersionProvider version={negotiatedVersion}>
+          <DeliverableAccessProvider value={deliverables}>{children}</DeliverableAccessProvider>
+        </AssistantVersionProvider>
       </ModelAvailabilityProvider>
     </LiveWorkContext>
   );

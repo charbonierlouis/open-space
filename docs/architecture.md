@@ -1418,7 +1418,7 @@ L'Agence de recrutement embauche des agents prêts à l'emploi par l'API existan
   suffisent à l'identifier ; pas de colonne ni de champ de plus).
 - **Modèle** : chaîne vide partout (modèle par défaut du compte, règle du domaine) ; aucun identifiant
   de modèle n'est figé, il vieillirait.
-- **Outils et approbation** : côté bridge, `allowedTools` est la liste des outils exécutés **sans
+- **Outils et approbation** (état d'avant #69, remplacé : voir « Outils permis d'un agent (#69) », `expectedApprovalTools` n'existe plus, le profil porte ses `capabilities` réelles et ce qui n'est pas coché est interdit) : côté bridge, `allowedTools` est la liste des outils exécutés **sans
   demande**, quelle que soit la politique, mais il n'y a **aucune liste blanche** : tout autre outil
   peut être demandé par l'agent et s'exécute si l'utilisateur approuve. Les outils d'écriture ou de
   commande (`Edit`, `Write`, `Bash`…) ne sont donc **jamais** dans `allowedTools` d'un profil :
@@ -2060,6 +2060,32 @@ clic réflexe sur « Autoriser » suffisait à exécuter. Décision (protocole v
   profondeur) ; le refus est journalisé localement (agent et nom de l'outil, jamais l'entrée). La
   garde place le refus d'outil interdit juste après le confinement et avant l'écriture d'un fichier
   auto-exécuté ; un outil interactif garde son refus propre.
+- **Web (livré)** :
+  - `domain/tool-policy.ts` : `toolPolicyFor(capacités)` renvoie `allowedTools` (lecture),
+    `requestableTools` (modifier, web, commandes cochés, d'après `CAPABILITY_TOOLS`) et la politique ;
+    `forbiddenCapabilities` (le « Jamais » de l'interface) ; `isForbiddenTool(agent, outil)` (outils
+    permis = `allowedTools` ∪ `requestableTools` ∪ lecture en `auto_read_only`, jamais un `mcp__…`, rien
+    d'interdit sans liste).
+  - **Stockage** : `Agent.requestableTools?`, colonne `agents.requestable_tools text[]` **nullable**
+    (migration `0019`, sans défaut : `NULL` = agent d'avant #69, `{}` = rien à demander). **Rattrapage** :
+    aucun. Un agent ne mémorise pas ses capacités (seulement `allowedTools` / `toolApproval`, que
+    plusieurs jeux de capacités produisent) et rien ne le relie à son profil : en dériver une liste serait
+    inventer une restriction. Les agents existants gardent l'ancien comportement (`NULL`) ; leur fiche le
+    dit et propose de les embaucher de nouveau. L'équipe de départ (seed) est en lecture seule vraie (`[]`).
+  - **Envoi** : `task.assign.agent.requestableTools` (tâches et workflows) n'est envoyé que si la version
+    négociée est ≥ `REQUESTABLE_TOOLS_PROTOCOL_VERSION` (`BridgeTaskExecutionLink`, version lue à chaque
+    lancement) ; sinon l'assignation part sans (disponibilité).
+  - **Refus automatique** : `LiveSessions` refuse une `permission.request` d'un outil interdit
+    (`permission.response` `allow: false` + `FORBIDDEN_TOOL_MESSAGE`) sans la montrer, quelle que soit la
+    version. La règle est injectée par `LiveWorkProvider` (seul endroit qui connaît les deux contextes).
+  - **Interface** : une capacité non cochée affiche « Jamais » (formulaire « Créer un agent », cartes de
+    la boutique, fiche de l'agent), cochée « Vous demande avant » (« Automatique » pour la lecture), en
+    texte (jamais la couleur seule). La fiche signale un assistant < 18 : « mettez à jour l'assistant pour
+    que le refus se fasse à la source ».
+  - **Catalogue intégré** : `RecruitmentProfile.capabilities` remplace `expectedApprovalTools` ; `draft`
+    est dérivé par `toolPolicyFor`. Relecteurs : lecture + commandes (`git diff`), jamais modifier ;
+    produit, design, formats courts, communauté : lecture + modifier ; veille, stratégie, scénarios longs,
+    packaging, partenariats : lecture + modifier + web ; les autres : lecture + modifier + commandes.
 
 ### Mon équipe (#52)
 

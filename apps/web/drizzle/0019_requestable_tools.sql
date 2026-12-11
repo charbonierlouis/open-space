@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD COLUMN "requestable_tools" text[];

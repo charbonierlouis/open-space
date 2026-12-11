@@ -1,3 +1,5 @@
+import type { AgentCapability } from "@open-space/shared/domain";
+import { forbiddenCapabilities } from "../domain/tool-policy";
 import {
   profileCapabilities,
   type Capability,
@@ -21,13 +23,28 @@ export interface ShopCard {
   readonly createdByUser: boolean;
   /** « Ce qu'elle / il sait faire » (titre accordé). */
   readonly capabilitiesTitle: string;
-  /** Ce qu'il sait faire, dérivé des outils du profil, avec ses libellés. */
+  /** Ce qu'il sait faire, dérivé des capacités du profil, avec ses libellés. */
   readonly capabilities: readonly ShopCapability[];
+  /** Ce qu'il ne fera jamais (#69) : les capacités non cochées, interdites. */
+  readonly forbidden: readonly ForbiddenCapability[];
   /** Ce qu'il fait sans demander, ce qu'il demandera avant de faire, et l'accord pour le reste. */
   readonly permissions: PermissionSections;
   /** Mise en garde honnête (#12) sur les commandes, courte ; `null` si le profil n'en lance pas. */
   readonly commandsNote: string | null;
 }
+
+/** Une capacité interdite telle qu'affichée (« Jamais ») : famille et libellé à l'infinitif. */
+export interface ForbiddenCapability {
+  readonly kind: AgentCapability;
+  readonly label: string;
+}
+
+const NEVER_LABELS: Readonly<Record<AgentCapability, string>> = {
+  read: "Lire vos fichiers",
+  edit: "Modifier vos fichiers",
+  web: "Consulter des sites web",
+  commands: "Lancer des commandes",
+};
 
 /** Une capacité telle qu'affichée : le domaine donne la famille, l'interface le libellé. */
 export interface ShopCapability extends Capability {
@@ -50,13 +67,15 @@ export interface PermissionSections {
   readonly free: PermissionSection | null;
   /** Ce qui sera demandé avant chaque usage ; `null` si rien. */
   readonly ask: PermissionSection | null;
-  /** Promesse valable pour tout le reste : une capacité non cochée n'est jamais « interdite ». */
+  /** Ce qui est interdit (« Jamais »), sans demande ; `null` si tout est permis. */
+  readonly never: PermissionSection | null;
+  /** Promesse valable pour tout le reste : l'interdit est refusé d'office, jamais proposé. */
   readonly closing: string;
 }
 
 /**
- * Permissions honnêtes (#69 : le blocage technique reste à venir) : ce qui est fait sans demander,
- * ce qui demande l'accord, et l'accord toujours demandé pour toute autre action.
+ * Permissions (#69) : ce qui est fait sans demander, ce qui demande l'accord, et ce qui est interdit
+ * (capacités non cochées), refusé d'office sans demande.
  */
 export function permissionSections(
   capabilities: readonly ShopCapability[],
@@ -67,6 +86,7 @@ export function permissionSections(
     capabilities
       .filter((capability) => capability.asksFirst === asksFirst)
       .map(({ label }) => label);
+  const never = forbiddenCapabilities(capabilities.map((capability) => capability.kind));
   const free = labelsOf(false);
   const ask = labelsOf(true);
   return {
@@ -76,7 +96,12 @@ export function permissionSections(
       ask.length === 0
         ? null
         : { title: `Ce qu'${who} vous demandera avant de faire`, labels: ask },
-    closing: "Pour toute autre action, il ou elle vous demandera toujours votre accord.",
+    never:
+      never.length === 0
+        ? null
+        : { title: `Ce qu'${who} ne fera jamais`, labels: never.map((kind) => NEVER_LABELS[kind]) },
+    closing:
+      "Ce qu'il ou elle ne fera jamais est refusé d'office : aucune demande ne vous est posée.",
   };
 }
 
@@ -89,8 +114,8 @@ function capabilityLabel(kind: Capability["kind"], editsFiles: boolean): string 
     case "commands":
       // Sans modification de fichiers, les commandes sont celles d'un testeur.
       return editsFiles ? "Lance des commandes" : "Lance les tests";
-    case "other":
-      return "Autres actions";
+    case "web":
+      return "Consulte des sites web";
   }
 }
 
@@ -101,11 +126,11 @@ const COMMANDS_NOTE = "Une commande approuvée s'exécute avec vos droits (bac �
 export const PERMISSION_LEGEND = "= l'agent vous demande la permission à chaque fois";
 
 /**
- * Légende honnête de #12 : le bridge n'a pas de liste blanche, ce que la carte annonce est un usage
- * prévu, pas un plafond.
+ * Légende des cartes (#12, #69) : ce qui est coché demande l'accord à chaque usage, ce qui ne l'est
+ * pas est refusé d'office.
  */
 export const SAFETY_FOOTNOTE =
-  "Tout outil autre que la lecture demande votre accord, à chaque usage. Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).";
+  "Tout outil autre que la lecture demande votre accord, à chaque usage ; ce qui n'est pas prévu est refusé d'office. Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).";
 
 export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
   return profiles.map((profile) => {
@@ -129,6 +154,10 @@ export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
       createdByUser: profile.createdByUser === true,
       capabilitiesTitle: capabilitiesTitle(profile.pronoun),
       capabilities,
+      forbidden: forbiddenCapabilities(profile.capabilities).map((kind) => ({
+        kind,
+        label: NEVER_LABELS[kind],
+      })),
       permissions: permissionSections(capabilities, profile.pronoun),
       commandsNote: capabilities.some((capability) => capability.kind === "commands")
         ? COMMANDS_NOTE
