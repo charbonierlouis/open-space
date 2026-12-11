@@ -441,8 +441,7 @@ describe("HttpOrganisationApi — recrutement", () => {
     name: "Camille",
     role: "Développeur front",
     systemPrompt: "Tu es Camille.",
-    allowedTools: ["Read", "Grep"],
-    toolApproval: "ask_always" as const,
+    capabilities: ["read", "edit"],
     model: "",
     appearance: { color: "#3b82f6" },
     officeId: officeDto.id,
@@ -1318,21 +1317,19 @@ describe("HttpOrganisationApi : outils à demander d'un agent (#69)", () => {
     }
   });
 
-  it("envoie la liste à l'embauche, et la garde dans l'affectation réclamée", async () => {
+  it("envoie les capacités à l'embauche (jamais de liste), et garde la liste dans l'affectation réclamée", async () => {
     const hire = fakeFetch(() => json(201, { agent: agentDto }));
     const request = {
       name: "Camille",
       role: "Dev",
       systemPrompt: "",
-      allowedTools: ["Read"],
-      requestableTools: ["Edit"],
-      toolApproval: "ask_always" as const,
+      capabilities: ["read", "edit"],
       model: "",
       appearance: { color: "#3b82f6" },
       officeId: officeDto.id,
     };
     await new HttpOrganisationApi(hire.fetchFn).hireAgent(request);
-    expect(JSON.parse(String(hire.calls[0]?.init.body)).requestableTools).toEqual(["Edit"]);
+    expect(JSON.parse(String(hire.calls[0]?.init.body)).capabilities).toEqual(["read", "edit"]);
 
     const withList = {
       ...assignmentDto,

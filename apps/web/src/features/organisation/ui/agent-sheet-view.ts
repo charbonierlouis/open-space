@@ -3,6 +3,7 @@ import type { AgentRevisionRequest } from "../application/organisation-api";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import {
   agentChangesFrom,
+  isUnrestrictedAgent,
   type Agent,
   type AgentChangeErrors,
   type AgentChanges,
@@ -53,7 +54,8 @@ export function pendingChanges(agent: Agent, form: AgentForm): PendingChanges {
     name: form.name,
     role: form.role,
     color: form.color,
-    toolApproval: form.toolApproval,
+    // Un agent restreint ne change pas de politique (API : 422), même si la saisie en garde une.
+    toolApproval: canChooseApproval(agent) ? form.toolApproval : agent.toolApproval,
     systemPrompt: form.systemPrompt,
   });
   const moving = form.officeId !== null && form.officeId !== agent.officeId;
@@ -63,6 +65,13 @@ export function pendingChanges(agent: Agent, form: AgentForm): PendingChanges {
     count: Object.keys(changes).length + (moving ? 1 : 0),
   };
 }
+
+/**
+ * « Façon de travailler » : seulement pour un agent non restreint (#187). Pour un agent restreint, la
+ * politique découle de ses capacités (section « Ce que X peut faire »), l'API refuse de la changer.
+ */
+export const canChooseApproval = (agent: Pick<Agent, "kind" | "requestableTools">): boolean =>
+  isUnrestrictedAgent(agent);
 
 /**
  * Le même agent a été relu (modification depuis un autre onglet, ou enregistrement) : les champs que
@@ -78,7 +87,8 @@ export function rebaseForm(base: AgentForm, form: AgentForm, agent: Agent): Agen
     role: pick("role"),
     color: pick("color"),
     officeId: pick("officeId"),
-    toolApproval: pick("toolApproval"),
+    // Agent restreint entre-temps : le choix a disparu de la fiche, il ne reste rien à enregistrer.
+    toolApproval: canChooseApproval(agent) ? pick("toolApproval") : fresh.toolApproval,
     systemPrompt: pick("systemPrompt"),
   };
 }

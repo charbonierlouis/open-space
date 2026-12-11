@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CAPABILITY_TOOLS, type Id } from "@open-space/shared/domain";
 import type { IdGenerator, OrganisationStore } from "../../application/ports";
+import { toolPolicyFor } from "../../domain/tool-policy";
 import { FakeClock } from "../../../../testing/fake-clock";
 import { createHttpWorld } from "./testing/http-world";
 import {
@@ -60,8 +61,7 @@ const agentBody = {
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "",
-  allowedTools: ["Read"],
-  toolApproval: "ask_always",
+  capabilities: ["read"],
   model: "",
   appearance: { color: "#112233" },
   officeId: null as Id | null,
@@ -487,7 +487,9 @@ describe("agents", () => {
     expect(response.headers.get("location")).toBe(`/api/agents/${agent.id}`);
     expect(agent).toMatchObject({
       officeId,
-      allowedTools: ["Read"],
+      allowedTools: toolPolicyFor(["read"]).allowedTools,
+      requestableTools: [],
+      toolApproval: "auto_read_only",
       appearance: { color: "#112233" },
     });
 
@@ -531,67 +533,124 @@ describe("agents", () => {
     );
     expect(full.status).toBe(409);
     expect((await json(full)).error.code).toBe("office_full");
-
-    const invalid = await handlers.createAgent(
-      call("/api/agents", {
-        method: "POST",
-        body: { ...agentBody, toolApproval: "toujours", officeId: null },
-      }),
-      deps,
-    );
-    expect(invalid.status).toBe(422);
-    expect((await json(invalid)).error.field).toBe("toolApproval");
   });
 
-  it("refuse des outils non conformes (Bash(*)) en 422", async () => {
+  it("crée toujours un agent restreint, politique calculée par toolPolicyFor (#187)", async () => {
     const { deps } = setup();
-    const response = await handlers.createAgent(
-      call("/api/agents", { method: "POST", body: { ...agentBody, allowedTools: ["Bash(*)"] } }),
-      deps,
-    );
-    expect(response.status).toBe(422);
-    expect((await json(response)).error.field).toBe("allowedTools");
+    for (const capabilities of [["read"], ["read", "edit", "commands"], ["web"]]) {
+      const response = await handlers.createAgent(
+        call("/api/agents", { method: "POST", body: { ...agentBody, capabilities } }),
+        deps,
+      );
+      expect(response.status).toBe(201);
+      const { agent } = await json(response);
+      expect(agent).toMatchObject(toolPolicyFor(capabilities as never));
+      expect(agent.requestableTools).toBeDefined();
+    }
   });
 
-  it("enregistre et renvoie les outils à demander ; sans liste, l'agent n'en a pas (#69)", async () => {
+  it("refuse une création sans capacités : absentes (400), vides, inconnues ou en double (422)", async () => {
     const { deps } = setup();
-    const withList = await handlers.createAgent(
-      call("/api/agents", {
-        method: "POST",
-        body: { ...agentBody, requestableTools: ["Edit", "Bash"] },
-      }),
+    const withoutCapabilities = { ...agentBody, capabilities: undefined };
+    const absent = await handlers.createAgent(
+      call("/api/agents", { method: "POST", body: withoutCapabilities }),
       deps,
     );
-    expect(withList.status).toBe(201);
-    expect((await json(withList)).agent.requestableTools).toEqual(["Edit", "Bash"]);
-    const closed = await handlers.createAgent(
-      call("/api/agents", { method: "POST", body: { ...agentBody, requestableTools: [] } }),
-      deps,
-    );
-    expect((await json(closed)).agent.requestableTools).toEqual([]);
-    const legacy = await handlers.createAgent(
-      call("/api/agents", { method: "POST", body: agentBody }),
-      deps,
-    );
-    expect((await json(legacy)).agent).not.toHaveProperty("requestableTools");
+    expect(absent.status).toBe(400);
+    for (const capabilities of [[], ["teleport"], ["read", "read"]]) {
+      const response = await handlers.createAgent(
+        call("/api/agents", { method: "POST", body: { ...agentBody, capabilities } }),
+        deps,
+      );
+      expect(response.status).toBe(422);
+      expect((await json(response)).error.field).toBe("capabilities");
+    }
+    const all = await json(await handlers.listAgents(call("/api/agents"), deps));
+    expect(all.agents).toEqual([]);
   });
 
-  it("refuse des outils à demander non conformes en 422, une forme invalide en 400 (#69)", async () => {
+  it("refuse des listes d'outils ou une politique brutes à la création (400), sans créer d'agent", async () => {
     const { deps } = setup();
-    const invalid = await handlers.createAgent(
-      call("/api/agents", {
-        method: "POST",
-        body: { ...agentBody, requestableTools: ["Bash(*)"] },
+    for (const extra of [
+      { allowedTools: ["Bash"] },
+      { requestableTools: [] },
+      { requestableTools: ["Edit", "Bash"] },
+      { toolApproval: "auto_read_only" },
+    ]) {
+      const response = await handlers.createAgent(
+        call("/api/agents", { method: "POST", body: { ...agentBody, ...extra } }),
+        deps,
+      );
+      expect(response.status).toBe(400);
+    }
+    const all = await json(await handlers.listAgents(call("/api/agents"), deps));
+    expect(all.agents).toEqual([]);
+  });
+
+  it("refuse au PATCH toute liste d'outils brute (400) : l'agent reste intact (#187)", async () => {
+    const { deps } = setup();
+    const id = await createAgent(deps, null);
+    const before = await json(
+      await handlers.getAgent(call(`/api/agents/${id}`), deps, { agentId: id }),
+    );
+    for (const body of [
+      { allowedTools: ["Bash"] },
+      { requestableTools: ["Edit", "Bash"] },
+      { requestableTools: [] },
+      { name: "Grace", allowedTools: ["Bash"] },
+    ]) {
+      const response = await handlers.updateAgent(
+        call(`/api/agents/${id}`, { method: "PATCH", body }),
+        deps,
+        { agentId: id },
+      );
+      expect(response.status).toBe(400);
+    }
+    const after = await json(
+      await handlers.getAgent(call(`/api/agents/${id}`), deps, { agentId: id }),
+    );
+    expect(after.agent).toEqual(before.agent);
+  });
+
+  it("refuse en 422 de changer la politique d'un agent restreint ; la même valeur passe (no-op)", async () => {
+    const { deps } = setup();
+    const id = await createAgent(deps, null);
+    const refused = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { toolApproval: "ask_always" } }),
+      deps,
+      { agentId: id },
+    );
+    expect(refused.status).toBe(422);
+    expect((await json(refused)).error).toMatchObject({ code: "invalid", field: "toolApproval" });
+    const same = await handlers.updateAgent(
+      call(`/api/agents/${id}`, {
+        method: "PATCH",
+        body: { toolApproval: "auto_read_only", name: "Grace" },
       }),
       deps,
+      { agentId: id },
     );
-    expect(invalid.status).toBe(422);
-    expect((await json(invalid)).error.field).toBe("requestableTools");
-    const malformed = await handlers.createAgent(
-      call("/api/agents", { method: "POST", body: { ...agentBody, requestableTools: "Edit" } }),
+    expect(same.status).toBe(200);
+    expect((await json(same)).agent).toMatchObject({
+      name: "Grace",
+      toolApproval: "auto_read_only",
+      requestableTools: [],
+    });
+  });
+
+  it("change la politique d'un agent non restreint (d'avant #69) au PATCH", async () => {
+    const { deps, uow } = setup();
+    const id = uuid(30);
+    await uow.run(async (tx) => {
+      await tx.agents.save(agentFixture({ id, officeId: null, toolApproval: "auto_read_only" }));
+    });
+    const response = await handlers.updateAgent(
+      call(`/api/agents/${id}`, { method: "PATCH", body: { toolApproval: "ask_always" } }),
       deps,
+      { agentId: id },
     );
-    expect(malformed.status).toBe(400);
+    expect(response.status).toBe(200);
+    expect((await json(response)).agent.toolApproval).toBe("ask_always");
   });
 
   it("refuse une forme invalide : clé inconnue, appearance incomplète (400)", async () => {

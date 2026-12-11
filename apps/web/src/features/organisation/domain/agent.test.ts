@@ -11,15 +11,14 @@ import {
   setAgentToolAccess,
   updateAgent,
   type Agent,
-  type AgentDraft,
+  type AgentHire,
 } from "./agent";
 
-const draft: AgentDraft = {
+const draft: AgentHire = {
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "Tu es Ada.",
-  allowedTools: ["Read", "Grep"],
-  toolApproval: "auto_read_only",
+  capabilities: ["read"],
   model: "",
   appearance: { color: "#AABBCC" },
 };
@@ -32,7 +31,7 @@ const hired = (): Agent => {
   return result.value;
 };
 
-const refused = (override: Partial<AgentDraft>) =>
+const refused = (override: Partial<AgentHire>) =>
   hireAgent({ id: "a", now: 1 }, { ...draft, ...override }, null);
 
 describe("hireAgent", () => {
@@ -43,8 +42,7 @@ describe("hireAgent", () => {
       name: "Ada",
       role: "Développeuse",
       systemPrompt: "Tu es Ada.",
-      allowedTools: ["Read", "Grep"],
-      toolApproval: "auto_read_only",
+      ...toolPolicyFor(["read"]),
       model: "",
       officeId: "office-1",
       appearance: { color: "#aabbcc" },
@@ -74,56 +72,35 @@ describe("hireAgent", () => {
     });
   });
 
-  it("retire les doublons d'outils en conservant l'ordre", () => {
-    expect(refused({ allowedTools: ["Read", "Grep", "Read"] })).toMatchObject({
-      ok: true,
-      value: { allowedTools: ["Read", "Grep"] },
-    });
-  });
-
-  it("accepte un outil MCP dont le serveur contient un tiret", () => {
-    expect(
-      refused({ allowedTools: ["mcp__my-server__search", "mcp__a-b-c__do-it", "Read"] }),
-    ).toMatchObject({
-      ok: true,
-      value: { allowedTools: ["mcp__my-server__search", "mcp__a-b-c__do-it", "Read"] },
-    });
-  });
-
-  it.each(["-Read", "--help", "-", "a b", "Read,Write", "Bash(*)", "mcp__s__t;rm"])(
-    "refuse le nom d'outil %j (tiret en tête, espace, règle)",
-    (tool) => {
-      expect(refused({ allowedTools: [tool] })).toMatchObject({
-        ok: false,
-        error: { field: "allowedTools" },
+  it("les permissions viennent des capacités, par toolPolicyFor : toujours restreint", () => {
+    for (const capabilities of [["read"], ["read", "edit", "commands"], ["web"]]) {
+      const result = refused({ capabilities });
+      expect(result).toMatchObject({
+        ok: true,
+        value: toolPolicyFor(capabilities as never),
       });
-    },
-  );
-
-  it("conserve la liste des outils à demander, sans doublon ; `[]` n'est pas « absente » (#69)", () => {
-    expect(refused({ requestableTools: ["Edit", "Bash", "Edit"] })).toMatchObject({
-      ok: true,
-      value: { requestableTools: ["Edit", "Bash"] },
-    });
-    expect(refused({ requestableTools: [] })).toMatchObject({
-      ok: true,
-      value: { requestableTools: [] },
-    });
-    const absent = refused({});
-    expect(absent.ok && "requestableTools" in absent.value).toBe(false);
+      expect(result.ok && result.value.requestableTools).toBeDefined();
+      expect(result.ok && isUnrestrictedAgent(result.value)).toBe(false);
+    }
   });
 
-  it.each([
-    ["nom invalide", ["Bash(*)"]],
-    ["nom vide", [""]],
-    ["tiret en tête", ["--help"]],
-    ["65 outils", Array.from({ length: 65 }, (_, i) => `T${i}`)],
-    ["nom de 129 caractères", ["a".repeat(129)]],
-  ])("refuse des outils à demander invalides : %s", (_name, requestableTools) => {
-    expect(refused({ requestableTools })).toMatchObject({
+  it("refuse l'absence de capacités, une liste vide, une capacité inconnue ou en double", () => {
+    expect(refused({ capabilities: undefined as never })).toMatchObject({
       ok: false,
-      error: { code: "invalid", field: "requestableTools" },
+      error: { code: "invalid", field: "capabilities" },
     });
+    for (const capabilities of [[], ["teleport"], ["read", "read"]]) {
+      expect(refused({ capabilities })).toMatchObject({
+        ok: false,
+        error: { code: "invalid", field: "capabilities" },
+      });
+    }
+  });
+
+  it("ignore des listes d'outils brutes glissées dans la demande", () => {
+    const sneaky = { ...draft, allowedTools: ["Bash"], requestableTools: [] } as AgentHire;
+    const result = hireAgent({ id: "a", now: 1 }, sneaky, null);
+    expect(result).toMatchObject({ ok: true, value: toolPolicyFor(["read"]) });
   });
 
   it("accepte un prompt vide et un prompt de 20 000 caractères", () => {
@@ -137,11 +114,6 @@ describe("hireAgent", () => {
     ["rôle vide", { role: "" }, "role"],
     ["rôle trop long", { role: "x".repeat(81) }, "role"],
     ["prompt trop long", { systemPrompt: "x".repeat(20_001) }, "systemPrompt"],
-    ["outil avec règle", { allowedTools: ["Bash(*)"] }, "allowedTools"],
-    ["outil vide", { allowedTools: [""] }, "allowedTools"],
-    ["65 outils", { allowedTools: Array.from({ length: 65 }, (_, i) => `T${i}`) }, "allowedTools"],
-    ["politique inconnue", { toolApproval: "yolo" as never }, "toolApproval"],
-    ["politique absente", { toolApproval: undefined as never }, "toolApproval"],
     ["modèle commençant par un tiret", { model: "--help" }, "model"],
     ["modèle de 101 caractères", { model: "a".repeat(101) }, "model"],
     ["identifiant complet de modèle", { model: "modele-hors-liste" }, "model"],
@@ -152,8 +124,7 @@ describe("hireAgent", () => {
     expect(refused(override)).toMatchObject({ ok: false, error: { code: "invalid", field } });
   });
 
-  it("accepte 64 outils distincts, un alias et le modèle par défaut", () => {
-    expect(refused({ allowedTools: Array.from({ length: 64 }, (_, i) => `T${i}`) }).ok).toBe(true);
+  it("accepte un alias et le modèle par défaut", () => {
     expect(refused({ model: "haiku" }).ok).toBe(true);
     expect(refused({ model: "" }).ok).toBe(true);
   });
@@ -179,12 +150,75 @@ describe("updateAgent", () => {
       ok: false,
       error: { field: "name" },
     });
-    expect(updateAgent(hired(), { allowedTools: ["a b"] }, 99).ok).toBe(false);
+    expect(updateAgent(hired(), { model: "gpt" }, 99).ok).toBe(false);
   });
 
   it("modifie tous les champs d'un coup", () => {
-    const result = updateAgent(hired(), { ...draft, name: "Bob", model: "opus" }, 5);
+    const result = updateAgent(
+      hired(),
+      {
+        name: "Bob",
+        role: "Dev",
+        systemPrompt: "x",
+        model: "opus",
+        appearance: { color: "#000000" },
+        toolApproval: "auto_read_only",
+      },
+      5,
+    );
     expect(result).toMatchObject({ ok: true, value: { name: "Bob", model: "opus" } });
+  });
+
+  it("ne change jamais les outils : des listes brutes glissées sont ignorées", () => {
+    const sneaky = { allowedTools: ["Bash"], requestableTools: undefined, name: "Bob" };
+    const result = updateAgent(hired(), sneaky as never, 5);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { name: "Bob", ...toolPolicyFor(["read"]) },
+    });
+  });
+});
+
+describe("updateAgent : toolApproval (la politique découle des capacités d'un agent restreint)", () => {
+  it("refuse de changer la politique d'un agent restreint (invalid, champ toolApproval), agent intact", () => {
+    const restricted = hired();
+    expect(updateAgent(restricted, { toolApproval: "ask_always" }, 99)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "toolApproval" },
+    });
+  });
+
+  it("accepte la valeur identique à l'actuelle (no-op) pour un agent restreint", () => {
+    const result = updateAgent(hired(), { toolApproval: "auto_read_only", name: "Bob" }, 99);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { name: "Bob", toolApproval: "auto_read_only" },
+    });
+  });
+
+  it("change la politique d'un agent non restreint (d'avant #69)", () => {
+    const legacy = agentFixture({ toolApproval: "auto_read_only" });
+    expect(updateAgent(legacy, { toolApproval: "ask_always" }, 99)).toMatchObject({
+      ok: true,
+      value: { toolApproval: "ask_always" },
+    });
+  });
+
+  it("refuse de passer en auto_read_only un agent restreint qui demande des outils (sens dangereux)", () => {
+    const web = hireAgent({ id: "w", now: 1 }, { ...draft, capabilities: ["web"] }, null);
+    if (!web.ok) throw new Error(web.error.message);
+    expect(web.value).toMatchObject({ allowedTools: [], toolApproval: "ask_always" });
+    expect(updateAgent(web.value, { toolApproval: "auto_read_only" }, 99)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "toolApproval" },
+    });
+  });
+
+  it("refuse une politique inconnue", () => {
+    expect(updateAgent(agentFixture(), { toolApproval: "yolo" as never }, 99)).toMatchObject({
+      ok: false,
+      error: { field: "toolApproval" },
+    });
   });
 });
 
@@ -361,8 +395,7 @@ describe("agent CEO (#87)", () => {
         name: "Ada",
         role: "Dev",
         systemPrompt: "",
-        allowedTools: [],
-        toolApproval: "ask_always",
+        capabilities: ["read"],
         model: "",
         appearance: { color: "#aabbcc" },
       },

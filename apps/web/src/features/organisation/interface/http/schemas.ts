@@ -98,21 +98,33 @@ export const companyUpdateSchema = z
 
 // --- Agents --------------------------------------------------------------------------------------
 
-const agentConfig = {
+const agentIdentity = {
   name: z.string(),
   role: z.string(),
   systemPrompt: z.string(),
-  allowedTools: z.array(z.string()),
-  // Facultatif (#69) : absent = agent d'avant, rien n'est interdit. Noms et bornes : règles du domaine.
-  requestableTools: z.array(z.string()).optional(),
-  // La valeur autorisée est une règle du domaine : ici on vérifie seulement qu'il s'agit d'un texte.
-  toolApproval: z.custom<ToolApprovalPolicy>((value) => typeof value === "string"),
   model: z.string(),
   appearance: z.strictObject({ color: z.string() }),
 };
-export const agentCreateSchema = z.strictObject({ ...agentConfig, officeId: id.nullable() });
+/**
+ * Jamais de liste d'outils ni de politique à l'embauche (#187) : les permissions viennent des
+ * capacités, calculées par le domaine (`toolPolicyFor`). Valeurs connues et doublons : domaine.
+ */
+export const agentCreateSchema = z.strictObject({
+  ...agentIdentity,
+  capabilities: z.array(z.string()),
+  officeId: id.nullable(),
+});
+/**
+ * Modification : aucun outil (`allowedTools`, `requestableTools` : clé inconnue, 400). `toolApproval`
+ * ne vaut que pour un agent non restreint, ou en valeur inchangée : règle du domaine (`updateAgent`).
+ */
 export const agentUpdateSchema = z
-  .strictObject({ ...agentConfig, officeId: id.nullable() })
+  .strictObject({
+    ...agentIdentity,
+    // La valeur autorisée est une règle du domaine : ici on vérifie seulement qu'il s'agit d'un texte.
+    toolApproval: z.custom<ToolApprovalPolicy>((value) => typeof value === "string"),
+    officeId: id.nullable(),
+  })
   .partial()
   .refine(nonEmpty, NON_EMPTY);
 /** Capacités choisies : seule la forme est vérifiée ici, valeurs connues et doublons sont des règles du domaine. */

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { modelChoiceToModel } from "../domain/model-choice";
-import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { RECRUITMENT_CATALOGUE, hireDraftOf } from "../domain/recruitment-catalogue";
 import { HireFromCatalogue } from "./hire-from-catalogue";
 
 const profile = RECRUITMENT_CATALOGUE[0]!;
@@ -15,7 +15,7 @@ const setup = (agents = [agentFixture({ id: "x", officeId: "o1", name: "Ada" })]
 };
 
 describe("HireFromCatalogue", () => {
-  it("envoie le brouillon du profil, rattaché au bureau, et renvoie l'agent recruté", async () => {
+  it("envoie le profil par ses capacités, rattaché au bureau, et renvoie l'agent recruté", async () => {
     const { api, hire } = setup();
     const result = await hire.execute({
       profileId: profile.id,
@@ -23,7 +23,11 @@ describe("HireFromCatalogue", () => {
       agents: api.agents,
     });
     expect(api.hired).toEqual([
-      { ...profile.draft, model: modelChoiceToModel(profile.recommendedModel), officeId: "o1" },
+      {
+        ...hireDraftOf(profile),
+        model: modelChoiceToModel(profile.recommendedModel),
+        officeId: "o1",
+      },
     ]);
     expect(result.ok && result.value).toMatchObject({
       name: profile.draft.name,
@@ -32,11 +36,15 @@ describe("HireFromCatalogue", () => {
     });
   });
 
-  it("envoie aussi les outils à demander du profil : une capacité décochée reste interdite (#69)", async () => {
+  it("n'envoie que les capacités du profil, jamais de liste d'outils brute (#187)", async () => {
     const { api, hire } = setup();
     await hire.execute({ profileId: "reviewer", office, agents: api.agents });
-    expect(api.hired[0]?.requestableTools).toEqual([...CAPABILITY_TOOLS.commands]);
-    expect(api.hired[0]?.requestableTools).not.toContain("Edit");
+    expect(api.hired[0]?.capabilities).toEqual(["read", "commands"]);
+    expect(api.hired[0]).not.toHaveProperty("allowedTools");
+    expect(api.hired[0]).not.toHaveProperty("requestableTools");
+    expect(api.hired[0]).not.toHaveProperty("toolApproval");
+    // Le faux calcule la politique comme le serveur : l'agent recruté reste restreint.
+    expect(api.agents.at(-1)?.requestableTools).toEqual([...CAPABILITY_TOOLS.commands]);
   });
 
   it("envoie le nom de base : le serveur (autorité) choisit le suffixe", async () => {
@@ -133,7 +141,7 @@ describe("HireFromCatalogue : modèle de l'agent (#125)", () => {
 });
 
 describe("HireFromCatalogue : profil créé par vous (#13)", () => {
-  it("embauche un profil personnel avec ses consignes et ses seuls outils de lecture auto-approuvés", async () => {
+  it("embauche un profil personnel avec ses consignes et ses capacités", async () => {
     const { api, hire } = setup();
     const created = await api.createCustomProfile({
       name: "Léa",
@@ -148,13 +156,17 @@ describe("HireFromCatalogue : profil créé par vous (#13)", () => {
     expect(api.hired[0]).toMatchObject({
       name: "Léa",
       systemPrompt: "Tu relis les textes.",
-      allowedTools: ["Read", "Glob", "Grep", "LS"],
-      requestableTools: [...CAPABILITY_TOOLS.commands],
-      toolApproval: "ask_always",
+      capabilities: ["read", "commands"],
       model: "haiku",
       officeId: "o1",
     });
     expect(result.ok && result.value.name).toBe("Léa");
+    // Seule la lecture est auto-approuvée : calculé comme le serveur, depuis les capacités.
+    expect(api.agents.at(-1)).toMatchObject({
+      allowedTools: ["Read", "Glob", "Grep", "LS"],
+      requestableTools: [...CAPABILITY_TOOLS.commands],
+      toolApproval: "ask_always",
+    });
   });
 
   it("profil inconnu même après lecture du catalogue personnel", async () => {

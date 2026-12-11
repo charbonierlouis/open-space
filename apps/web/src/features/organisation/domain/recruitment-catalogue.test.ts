@@ -6,6 +6,7 @@ import { MAX_NAME_LENGTH } from "./entity";
 import {
   RECRUITMENT_CATALOGUE,
   findRecruitmentProfile,
+  hireDraftOf,
   profileCapabilities,
   profileTools,
   type RecruitmentProfile,
@@ -53,7 +54,7 @@ describe("catalogue de recrutement", () => {
   it.each(RECRUITMENT_CATALOGUE.map((profile) => [profile.id, profile] as const))(
     "le profil %s passe la validation du domaine, sans rien normaliser",
     (_id, profile) => {
-      const hired = hireAgent({ id: "agent-1", now: 1 }, profile.draft, null);
+      const hired = hireAgent({ id: "agent-1", now: 1 }, hireDraftOf(profile), null);
       expect(hired.ok).toBe(true);
       if (!hired.ok) return;
       expect(hired.value).toMatchObject(profile.draft);

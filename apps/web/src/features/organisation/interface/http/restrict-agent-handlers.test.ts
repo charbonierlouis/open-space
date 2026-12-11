@@ -2,6 +2,7 @@ import { toolPolicyFor } from "../../domain/tool-policy";
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
 import type { IdGenerator } from "../../application/ports";
+import { agentFixture } from "../../../../testing/organisation-fixtures";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";
 
@@ -28,24 +29,24 @@ const call = (path: string, body?: unknown) =>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 
-const legacyBody = {
-  name: "Ada",
-  role: "Dev",
-  systemPrompt: "",
-  allowedTools: ["Read", "Edit", "Bash"],
-  toolApproval: "ask_always",
-  model: "",
-  appearance: { color: "#112233" },
-  officeId: null,
-};
+/** Un agent d'avant #69 : l'API ne sait plus en créer (#187), il existe déjà en base. */
+const LEGACY_AGENT_ID = "10000000-0000-4000-8000-000000000099";
 
 async function setup(extra: Record<string, unknown> = {}) {
   const world = createHttpWorld({ ids: new UuidSequence() });
   world.companyIdOf("user-test");
-  const created = await json(
-    await handlers.createAgent(call("/api/agents", { ...legacyBody, ...extra }), world.deps),
+  const agentId = LEGACY_AGENT_ID as Id;
+  await world.uowFor().run((tx) =>
+    tx.agents.save(
+      agentFixture({
+        id: agentId,
+        officeId: null,
+        allowedTools: ["Read", "Edit", "Bash"],
+        toolApproval: "ask_always",
+        ...extra,
+      }),
+    ),
   );
-  const agentId = created.agent.id as Id;
   const restrict = (body: unknown) =>
     handlers.restrictAgent(call(`/api/agents/${agentId}/restriction`, body), world.deps, {
       agentId,

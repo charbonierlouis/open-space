@@ -2,7 +2,11 @@ import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import { modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
-import { findRecruitmentProfile, type RecruitmentProfile } from "../domain/recruitment-catalogue";
+import {
+  findRecruitmentProfile,
+  hireDraftOf,
+  type RecruitmentProfile,
+} from "../domain/recruitment-catalogue";
 import { ensureSeatAvailable } from "../domain/staffing";
 import type { OrganisationApi } from "./organisation-api";
 
@@ -63,7 +67,7 @@ export class HireFromCatalogue {
     }
     // Nom de base : le serveur (autorité, sous verrou) choisit le suffixe d'après ses propres agents.
     const hired = await this.api.hireAgent({
-      ...profile.draft,
+      ...hireDraftOf(profile),
       model: modelChoiceToModel(model ?? profile.recommendedModel),
       officeId: office.id,
     });

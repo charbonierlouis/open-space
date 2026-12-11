@@ -36,7 +36,7 @@ import { SlotTakenError } from "../../application/ports";
 import { MoveAgent } from "../../application/move-agent";
 import { SeedOrganisation } from "../../application/seed-organisation";
 import { UpdateOffice } from "../../application/update-office";
-import type { AgentDraft } from "../../domain/agent";
+import type { AgentHire } from "../../domain/agent";
 import { openOffice } from "../../domain/office";
 import type { Result } from "../../domain/result";
 import { CryptoIdGenerator } from "../system/crypto-id-generator";
@@ -518,12 +518,11 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
 
   describe("concurrence : les vrais cas d'usage en parallèle (verrous FOR UPDATE)", () => {
     const ROUNDS = 5;
-    const draft: AgentDraft = {
+    const draft: AgentHire = {
       name: "Ada",
       role: "Développeuse",
       systemPrompt: "",
-      allowedTools: ["Read"],
-      toolApproval: "ask_always",
+      capabilities: ["read"],
       model: "",
       appearance: { color: "#112233" },
     };

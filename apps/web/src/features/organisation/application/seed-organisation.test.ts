@@ -57,8 +57,8 @@ describe("SeedOrganisation", () => {
     }
     // Lecture seule vraie (#69) : aucun outil à demander, donc ni modifier ni commande possibles.
     expect(agents.every((agent) => agent.requestableTools?.length === 0)).toBe(true);
-    const policies = new Set(agents.map((agent) => agent.toolApproval));
-    expect(policies).toEqual(new Set(["auto_read_only", "ask_always"]));
+    // Politique dérivée des capacités (lecture seule : auto), plus de valeur choisie à la main.
+    expect(agents.every((agent) => agent.toolApproval === "auto_read_only")).toBe(true);
   });
 
   it("journalise l'ouverture et les recrutements par les cas d'usage", async () => {

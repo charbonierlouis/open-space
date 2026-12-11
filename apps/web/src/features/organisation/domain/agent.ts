@@ -1,10 +1,4 @@
-import {
-  MAX_AGENT_TOOL_NAME_LENGTH,
-  MAX_REQUESTABLE_TOOLS,
-  TOOL_NAME_PATTERN,
-  type Agent as SharedAgent,
-  type ToolApprovalPolicy,
-} from "@open-space/shared/domain";
+import { type Agent as SharedAgent, type ToolApprovalPolicy } from "@open-space/shared/domain";
 import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { conflict, invalid, type OrganisationError } from "./errors";
@@ -33,6 +27,28 @@ export type Agent = Readonly<Omit<SharedAgent, "allowedTools" | "requestableTool
   readonly toolAccess: ToolAccess;
 } & Timestamps;
 
+/**
+ * Embauche d'un agent (#187) : ses permissions ne se donnent que par des **capacités**, la politique
+ * d'outils (`allowedTools`, `requestableTools`, `toolApproval`) en est calculée par `toolPolicyFor`.
+ * Aucune liste d'outils brute n'entre par ici : un agent embauché est donc toujours restreint.
+ */
+export interface AgentHire {
+  readonly name: string;
+  readonly role: string;
+  readonly systemPrompt: string;
+  readonly capabilities: readonly string[];
+  readonly model: string;
+  readonly appearance: { readonly color: string };
+}
+
+/**
+ * Modifications d'un agent par l'API (`updateAgent`) : jamais d'outils (ils ne changent que par
+ * `restrictAgent`) ; `toolApproval` seulement pour un agent non restreint (voir `updateAgent`).
+ */
+export type AgentUpdate = Partial<
+  Pick<AgentDraft, "name" | "role" | "systemPrompt" | "toolApproval" | "model" | "appearance">
+>;
+
 /** Configuration d'un agent (tout sauf l'identité et le bureau). */
 export interface AgentDraft {
   readonly name: string;
@@ -50,13 +66,15 @@ const REQUIRED_FIELDS = [
   "name",
   "role",
   "systemPrompt",
-  "allowedTools",
-  "toolApproval",
+  "capabilities",
   "model",
   "appearance",
-] as const satisfies readonly (keyof AgentDraft)[];
+] as const satisfies readonly (keyof AgentHire)[];
 
-type Config = Pick<Agent, keyof AgentDraft>;
+type Config = Pick<
+  Agent,
+  "name" | "role" | "systemPrompt" | "toolApproval" | "model" | "appearance"
+>;
 
 function trimmedLabel(field: "name" | "role", raw: string): Result<string, OrganisationError> {
   const value = raw.trim();
@@ -66,22 +84,7 @@ function trimmedLabel(field: "name" | "role", raw: string): Result<string, Organ
   return ok(value);
 }
 
-function validateTools(
-  field: "allowedTools" | "requestableTools",
-  tools: readonly string[],
-): Result<readonly string[], OrganisationError> {
-  if (tools.length > MAX_REQUESTABLE_TOOLS)
-    return invalid(field, `Au plus ${MAX_REQUESTABLE_TOOLS} outils.`);
-  // Les noms à demander sont aussi bornés comme le bridge les vérifie (`task.assign`).
-  const tooLong = (tool: string) =>
-    field === "requestableTools" && tool.length > MAX_AGENT_TOOL_NAME_LENGTH;
-  if (!tools.every((tool) => TOOL_NAME_PATTERN.test(tool) && !tooLong(tool))) {
-    return invalid(field, "Nom d'outil invalide (nom simple attendu, sans règle ni motif).");
-  }
-  return ok([...new Set(tools)]);
-}
-
-function validateConfig(draft: Partial<AgentDraft>): Result<Partial<Config>, OrganisationError> {
+function validateConfig(draft: AgentUpdate): Result<Partial<Config>, OrganisationError> {
   const config: { -readonly [K in keyof Config]?: Config[K] } = {};
   if (draft.name !== undefined) {
     const name = trimmedLabel("name", draft.name);
@@ -101,16 +104,6 @@ function validateConfig(draft: Partial<AgentDraft>): Result<Partial<Config>, Org
       );
     }
     config.systemPrompt = draft.systemPrompt;
-  }
-  if (draft.allowedTools !== undefined) {
-    const tools = validateTools("allowedTools", draft.allowedTools);
-    if (!tools.ok) return tools;
-    config.allowedTools = tools.value;
-  }
-  if (draft.requestableTools !== undefined) {
-    const tools = validateTools("requestableTools", draft.requestableTools);
-    if (!tools.ok) return tools;
-    config.requestableTools = tools.value;
   }
   if (draft.toolApproval !== undefined) {
     if (!POLICIES.includes(draft.toolApproval)) {
@@ -220,27 +213,30 @@ export function checkAgentChanges(
 }
 
 /**
- * Recrute un agent dans `office` (ou dans aucun). Tous les champs sont requis (`toolApproval`
- * absent est refusé) ; le bureau du CEO n'accepte aucune embauche ; la règle d'effectif du bureau
- * relève de `staffing`.
+ * Recrute un agent dans `office` (ou dans aucun). Tous les champs sont requis, dont les capacités
+ * (au moins une, connues, sans doublon : `checkCapabilities`) d'où vient la politique d'outils ;
+ * le bureau du CEO n'accepte aucune embauche ; la règle d'effectif du bureau relève de `staffing`.
  */
 export function hireAgent(
   { id, now }: Creation,
-  draft: AgentDraft,
+  hire: AgentHire,
   office: Pick<Office, "id" | "kind"> | null,
 ): Result<Agent, OrganisationError> {
   if (office) {
     const open = ensureOfficeAcceptsHires(office);
     if (!open.ok) return open;
   }
-  const missing = REQUIRED_FIELDS.find((field) => draft[field] === undefined);
+  const missing = REQUIRED_FIELDS.find((field) => hire[field] === undefined);
   if (missing) return invalid(missing, "Ce champ est requis.");
-  const config = validateConfig(draft);
+  const config = validateConfig(hire);
   if (!config.ok) return config;
+  const capabilities = checkCapabilities(hire.capabilities);
+  if (!capabilities.ok) return capabilities;
   return ok({
     id,
     kind: "hired",
     ...(config.value as Config),
+    ...toolPolicyFor(capabilities.value),
     officeId: office?.id ?? null,
     toolAccess: INHERIT_TOOL_ACCESS,
     createdAt: now,
@@ -248,16 +244,32 @@ export function hireAgent(
   });
 }
 
-/** Modifie les champs de configuration fournis (le bureau change par `moveAgent`). */
+/**
+ * Modifie les champs de configuration fournis (le bureau change par `moveAgent`). Les outils ne
+ * changent jamais ici. La politique `toolApproval` d'un agent restreint découle de ses capacités :
+ * la changer est refusé (422), la valeur actuelle est un no-op ; seul un agent non restreint
+ * (d'avant #69, sans capacités) la choisit.
+ */
 export function updateAgent(
   agent: Agent,
-  changes: Partial<AgentDraft>,
+  changes: AgentUpdate,
   now: number,
 ): Result<Agent, OrganisationError> {
   const editable = ensureAgentNotCeo(agent);
   if (!editable.ok) return editable;
   const config = validateConfig(changes);
   if (!config.ok) return err(config.error);
+  const { toolApproval } = config.value;
+  if (
+    toolApproval !== undefined &&
+    toolApproval !== agent.toolApproval &&
+    !isUnrestrictedAgent(agent)
+  ) {
+    return invalid(
+      "toolApproval",
+      "La façon de travailler d'un agent restreint découle de ses capacités.",
+    );
+  }
   return ok({ ...agent, ...config.value, updatedAt: now });
 }
 

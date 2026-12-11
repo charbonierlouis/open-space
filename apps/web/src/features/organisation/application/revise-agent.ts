@@ -1,5 +1,5 @@
 import type { Id } from "@open-space/shared/domain";
-import type { Agent, AgentDraft } from "../domain/agent";
+import type { Agent, AgentUpdate } from "../domain/agent";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { runAtomically } from "./atomic";
@@ -9,7 +9,7 @@ import { UpdateAgent } from "./update-agent";
 
 export interface AgentRevision {
   /** Configuration à modifier (vide : aucune). */
-  readonly changes: Partial<AgentDraft>;
+  readonly changes: AgentUpdate;
   /** Absent : l'agent ne bouge pas ; `null` : l'agent quitte son bureau. */
   readonly officeId?: Id | null;
 }
