@@ -13,6 +13,7 @@ import {
   CEO_CHAT_TIMEOUT_MS,
   CEO_PROPOSAL_OUTCOMES,
   CEO_REQUEST_ID_PATTERN,
+  MAX_CEO_CHAT_COMMAND_BYTES as DOMAIN_MAX_CEO_CHAT_COMMAND_BYTES,
   MAX_CEO_CHAT_HISTORY_MESSAGES,
   MAX_CEO_CHAT_MESSAGE_LENGTH,
   MAX_CEO_CHAT_OFFICES,
@@ -20,6 +21,7 @@ import {
   MAX_CEO_CHAT_SUMMARY_LENGTH,
   MAX_CEO_CHAT_TASKS,
   MAX_CEO_CHAT_TURN_LENGTH,
+  MAX_CEO_DELTA_LENGTH as DOMAIN_MAX_CEO_DELTA_LENGTH,
   MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH,
   MAX_CEO_PROPOSAL_TITLE_LENGTH,
   MAX_CEO_PROPOSALS_PER_REPLY,
@@ -279,6 +281,21 @@ export const ceoChatContractValues = {
   authors: CEO_CHAT_AUTHORS satisfies readonly CeoChatAuthor[],
   outcomes: CEO_PROPOSAL_OUTCOMES satisfies readonly CeoProposalOutcome[],
   failureReasons: CEO_CHAT_FAILURE_REASONS satisfies readonly CeoChatFailureReason[],
+};
+
+/**
+ * Décision 10 (#126) : les bornes de la discussion vivent dans le shared kernel (`domain/ceo.ts`),
+ * pour que les domaines du web et du bridge les importent sans recopie ; le contrat les réexporte
+ * (même liaison, pas une copie).
+ */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export const ceoChatLimitsLiveInDomain = {
+  delta: true satisfies Same<typeof DOMAIN_MAX_CEO_DELTA_LENGTH, typeof MAX_CEO_DELTA_LENGTH>,
+  commandBytes: true satisfies Same<
+    typeof DOMAIN_MAX_CEO_CHAT_COMMAND_BYTES,
+    typeof MAX_CEO_CHAT_COMMAND_BYTES
+  >,
+  values: [DOMAIN_MAX_CEO_DELTA_LENGTH, DOMAIN_MAX_CEO_CHAT_COMMAND_BYTES] satisfies number[],
 };
 
 export const ceoChatContractRejections = {
