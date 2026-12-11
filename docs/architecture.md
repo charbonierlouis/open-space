@@ -4356,19 +4356,32 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   index unique partiel (`conversations_one_active`) en est le filet.
 - **Stockage** (migration `0018_conversations`) : `conversations` et `conversation_messages`, avec
   `company_id`, clé composite `(company_id, conversation_id)` (#123), `CHECK` des repères (`lu` et
-  `résumé` ≤ dernier numéro), de l'auteur et « seul le CEO propose ». La proposition et son sort sont
+  `résumé` ≤ dernier numéro), de l'auteur et « seul le CEO propose ». `request_id` (réponses du CEO,
+  unique par conversation, `NULL` libre) rend l'enregistrement idempotent. La proposition et son sort sont
   un `jsonb` **sans clé étrangère** : c'est un instantané, un bureau ou un agent supprimé ensuite
   n'efface pas l'historique (la création refuse alors, voir ci-dessus).
 - **API** (toutes derrière `handle()` : garde, identité, limite, entreprise ; matrice d'isolation) :
   `GET /api/conversation?limit=&before=` (historique, du plus récent au plus ancien, `nextBefore`,
   `unreadCount`), `GET /api/conversation/context` (résumé et 10 derniers messages, à envoyer au CEO),
   `POST /api/conversation/messages` (message de l'utilisateur), `POST /api/conversation/ceo-replies`
-  (réponse du CEO et proposition), `POST /api/conversation/new`, `POST /api/conversation/read`,
+  (`{ conversationId, requestId, content, proposal? }` : réponse du CEO et proposition, idempotent par
+  `requestId`, `content` vide permis si une proposition l'accompagne), `POST /api/conversation/new`, `POST /api/conversation/read`,
   `POST /api/conversation/messages/:id/accept` (corrections « Modifier » facultatives) et
   `…/decline`.
 - **Confiance** : la réponse du CEO est enregistrée par le navigateur (qui la reçoit du bridge) : elle
   est validée comme toute saisie (bornes, bureau et agent de l'entreprise) et affichée en texte brut.
   Un utilisateur qui forgerait une réponse n'écrit que dans sa propre entreprise.
+  **Risque accepté** : `POST /api/conversation/ceo-replies` permet à l'utilisateur d'écrire lui-même des
+  « réponses du CEO » dans SA conversation (le serveur ne peut pas prouver qu'elles viennent du bridge).
+  L'impact est borné : jamais inter-entreprises (#123), texte brut, bornes du protocole, proposition
+  revalidée (bureau et agent de l'entreprise) et aucune tâche créée sans clic. Ces textes retournent
+  ensuite au modèle comme **données**, jamais comme instructions (socle de #92).
+- **Proposition devenue invalide** : l'agent congédié ou changé de bureau pendant la réponse (≤ 120 s)
+  ne fait pas perdre la réponse, déjà payée : `RecordCeoReply` enregistre le texte **sans** la
+  proposition et répond `proposalDropped` (l'onglet affiche « La proposition n'est plus valable. »).
+  Réponse sans texte dont la proposition tombe : texte fixe « Ma proposition de tâche n'est plus
+  valable. » (jamais de message vide ni de refus payant). Une réponse sans texte ni proposition reste
+  refusée (422).
 
 #### Interface de la discussion (#126)
 
@@ -4380,8 +4393,11 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
 - **Composition de la requête** (domaine, `ceo-chat.ts`, pur) : `toHistory` (les 12 derniers messages au
   plus, `content` devient `text`, trace de la proposition avec son sort), `buildChatContext` (bureaux,
   équipe dont le bureau est connu, tâches non terminées d'abord puis les plus récentes, routines,
-  `…Truncated`, `now`, `timeZone`), `composeChatRequest` et `fitToCommandBudget` (sous
-  `MAX_CEO_CHAT_COMMAND_BYTES` : les plus anciens messages d'abord, puis les tâches terminées).
+  `…Truncated`, `now`, `timeZone`), `composeChatRequest` et `fitToCommandBudget`. Le domaine ne garde que
+  l'**ordre de retrait** (les plus anciens messages d'abord, puis les tâches terminées) avec un prédicat
+  `fits(request)` fourni par le port `CeoChatLink` ; la mesure (JSON UTF-8 de la commande `ceo.message`
+  sous `MAX_CEO_CHAT_COMMAND_BYTES`, importé de `@open-space/shared/domain`) est dans
+  `BridgeCeoChatLink`. Listes tronquées en amont ou routines illisibles : `…Truncated: true`.
   Aucune description, consigne ni résultat n'en fait partie. Le destinataire d'une routine « workflow »
   y est nommé « Workflow » (le navigateur ne charge pas leurs noms pour cela).
 - **Cas d'usage** `CeoChat` (application) : un échange à la fois. Le message est enregistré par le
@@ -4389,7 +4405,13 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   fil de l'eau n'est **jamais** enregistré, seul `ceo.done` l'est (avec la proposition, `description`
   absente = `null`). États de l'échange : `preparing`, `queued` (ordinateur non relié : l'envoi part à
   la reconnexion, `setAvailability`), `writing`, `failed` (message clair, « Renvoyer »). Version
-  négociée < 17 : CEO indisponible, rien n'est enregistré. Annulation (`ceo.chat_cancel`), perte de la
+  négociée < 17 : CEO indisponible, rien n'est enregistré. **Message resté sans réponse** (rechargement,
+  ordinateur non relié) : à l'ouverture de la fenêtre il passe en `queued` puis part à la liaison ; un
+  verrou entre onglets (port `ExchangeLock`, Web Locks API `navigator.locks` en `ifAvailable`, tenu
+  pendant tout échange) fait qu'un seul onglet le reprend, les autres proposent « Renvoyer » ; seule la
+  fenêtre ouverte reprend (jamais le rafraîchissement du badge). **Délai local** :
+  `CEO_CHAT_TIMEOUT_MS` + 10 s sans fin de réponse = échec `timeout` ; « Arrêter » rend toujours la
+  main tout de suite. Fenêtre réduite = réponses non lues. Annulation (`ceo.chat_cancel`), perte de la
   connexion, `conversation_closed` (réponse ignorée) sont gérés. Le modèle est celui de l'agent CEO
   (#125), vide = modèle par défaut du compte.
 - **Adapter anticorruption** `BridgeCeoChatLink` (infrastructure) : revalide les quatre événements
