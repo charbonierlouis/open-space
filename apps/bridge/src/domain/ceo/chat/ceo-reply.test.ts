@@ -1,4 +1,5 @@
-import { MAX_CEO_DELTA_LENGTH, MAX_CEO_REPLY_LENGTH } from "@open-space/shared/contracts";
+import { MAX_CEO_DELTA_LENGTH } from "@open-space/shared/contracts";
+import { MAX_CEO_REPLY_LENGTH } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { CeoReplyBuilder } from "./ceo-reply";
 

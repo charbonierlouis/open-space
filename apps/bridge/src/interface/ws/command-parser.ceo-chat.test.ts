@@ -1,5 +1,5 @@
+import { MAX_CEO_CHAT_COMMAND_BYTES } from "@open-space/shared/contracts";
 import {
-  MAX_CEO_CHAT_COMMAND_BYTES,
   MAX_CEO_CHAT_HISTORY_MESSAGES,
   MAX_CEO_CHAT_MESSAGE_LENGTH,
   MAX_CEO_CHAT_OFFICES,
@@ -7,8 +7,8 @@ import {
   MAX_CEO_CHAT_SUMMARY_LENGTH,
   MAX_CEO_CHAT_TASKS,
   MAX_CEO_CHAT_TURN_LENGTH,
-  MAX_CEO_TEAM_SIZE,
-} from "@open-space/shared/contracts";
+} from "@open-space/shared/domain";
+import { MAX_CEO_TEAM_SIZE } from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
 import { chatContext, chatRequest } from "../../testing/ceo-chat-fixtures";
 import { parseAppCommand } from "./command-parser";

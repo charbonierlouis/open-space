@@ -1,8 +1,5 @@
-import {
-  CEO_CHAT_TIMEOUT_MS,
-  MAX_CEO_DELTA_LENGTH,
-  MAX_CEO_REPLY_LENGTH,
-} from "@open-space/shared/domain";
+import { MAX_CEO_DELTA_LENGTH } from "@open-space/shared/contracts";
+import { CEO_CHAT_TIMEOUT_MS, MAX_CEO_REPLY_LENGTH } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import type { CeoChatEvent } from "../domain/ceo/chat/events";
 import { MAX_CEO_CHATS_PER_BRIDGE } from "../domain/ceo/chat/ceo-chat-limits";
