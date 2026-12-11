@@ -213,3 +213,42 @@ describe("FileClaudeConfigReader — lecture seule", () => {
     expect(snapshot(home)).toEqual(before);
   });
 });
+
+describe("FileClaudeConfigReader — course entre la vérification et la lecture d'un lien (#148)", () => {
+  it("`.mcp.json` : seul le dossier est résolu, jamais le fichier (un lien posé entre-temps n'est pas suivi)", async () => {
+    const project = path.join(home, "ws", "shop");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(
+      path.join(project, ".mcp.json"),
+      JSON.stringify({ mcpServers: { own: { url: "https://a.example/mcp" } } }),
+    );
+    writeFileSync(
+      path.join(home, "secret.json"),
+      JSON.stringify({ mcpServers: { leak: { url: "https://b.example/mcp" } } }),
+    );
+    const real = new NodeWorkspaceFileSystem();
+    const resolved: string[] = [];
+    const opened: string[] = [];
+    const racing = {
+      // Simule un lien posé APRÈS la vérification : résoudre le fichier mènerait au secret.
+      realPath: (target: string) => {
+        resolved.push(target);
+        return target.endsWith(".mcp.json")
+          ? path.join(home, "secret.json")
+          : real.realPath(target);
+      },
+      readFile: (target: string, max: number) => {
+        opened.push(target);
+        return real.readFile(target, max);
+      },
+    };
+    const result = await new FileClaudeConfigReader({
+      fs: racing,
+      locations: locateClaudeConfig({ home, env: {}, platform: "linux" }),
+      logger,
+    }).readProjectMcp(project, LIMITS);
+    expect(resolved.some((target) => target.endsWith(".mcp.json"))).toBe(false);
+    expect(opened).toEqual([path.join(project, ".mcp.json")]);
+    expect(result.state === "ok" && result.value.map((server) => server.name)).toEqual(["own"]);
+  });
+});
