@@ -34,6 +34,20 @@ describe("describeOAuthConnection (confirmation locale en un clic)", () => {
     expect(prompt.warnings.join("\n")).toContain("login.autre.example");
   });
 
+  it("nomme l'hôte de authorization_endpoint quand il diffère de l'émetteur", () => {
+    const prompt = describeOAuthConnection({
+      ...BASE,
+      authorizationEndpointUrl: "https://login.piege.example/authorize",
+    });
+    expect(prompt.lines.join("\n")).toContain("login.piege.example");
+    expect(prompt.warnings.join("\n")).toContain("login.piege.example");
+    const same = describeOAuthConnection({
+      ...BASE,
+      authorizationEndpointUrl: "https://mcp.slack.example/authorize",
+    });
+    expect(same.lines.join("\n")).not.toContain("Page de connexion");
+  });
+
   it("neutralise les caractères de contrôle de l'origine, du nom et de l'identifiant", () => {
     const prompt = describeOAuthConnection({
       ...BASE,

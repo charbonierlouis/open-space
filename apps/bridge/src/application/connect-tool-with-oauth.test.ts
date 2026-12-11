@@ -15,6 +15,7 @@ import { ManualScheduler } from "../testing/manual-scheduler";
 import {
   ConnectToolWithOAuth,
   OAUTH_BROWSER_TIMEOUT_MS,
+  OAUTH_DISCOVERY_CACHE_MAX_ENTRIES,
   OAUTH_DISCOVERY_CACHE_MS,
   type OAuthConnectionOutcome,
 } from "./connect-tool-with-oauth";
@@ -226,24 +227,24 @@ describe("ConnectToolWithOAuth : sans OAuth ou sans enregistrement dynamique", (
     expect(s.consent.asked).toHaveLength(0);
   });
 
-  it("le service refuse l'enregistrement du client : échec orientant vers la clé d'accès", async () => {
+  it("le service refuse l'enregistrement du client : no_registration (clé sur l'ordinateur), navigateur fermé", async () => {
     const s = setup();
     s.registrar.result = { ok: false };
     const pending = s.run();
     await vi.waitFor(() => expect(s.consent.asked).toHaveLength(1));
     s.consent.answer({ approved: true });
-    expect(failed(await pending)).toMatch(/Avancé › Clé d'accès/);
+    expect(await pending).toEqual({ kind: "no_registration" });
     expect(s.browser.opened).toEqual([]);
     expect(s.receiver.last.closed).toBe(true);
   });
 
-  it("enregistrement qui lève : même échec, cause journalisée", async () => {
+  it("erreur réseau ou délai pendant l'enregistrement : « réessayez », cause journalisée", async () => {
     const s = setup();
     s.registrar.failure = new Error("boom");
     const pending = s.run();
     await vi.waitFor(() => expect(s.consent.asked).toHaveLength(1));
     s.consent.answer({ approved: true });
-    expect(failed(await pending)).toMatch(/Avancé › Clé d'accès/);
+    expect(failed(await pending)).toBe("connexion impossible chez le service : réessayez");
     expect(s.logger.errors).toHaveLength(1);
   });
 });
@@ -302,6 +303,14 @@ describe("ConnectToolWithOAuth : retour du navigateur", () => {
     s.browser.onOpen = () => s.receiver.last.deliver({ kind: "callback", code: "CODE-1" });
     expect(failed(await approved(s))).toMatch(/refus/);
     expect(s.tokens.exchanges).toEqual([]);
+  });
+
+  it("error sans le bon state : refus, jamais « refusée chez le service »", async () => {
+    const s = setup();
+    s.browser.onOpen = () =>
+      s.receiver.last.deliver({ kind: "callback", error: "access_denied", state: "autre" });
+    const message = failed(await approved(s));
+    expect(message).toBe("réponse inattendue du service : connexion refusée");
   });
 
   it("error=access_denied : « connexion refusée chez le service »", async () => {
@@ -438,5 +447,37 @@ describe("ConnectToolWithOAuth : découverte mise en cache", () => {
     await s.run();
     await s.run({ ...REQUEST, key: "slack@autre" });
     expect(s.discovery.calls).toHaveLength(2);
+  });
+});
+
+describe("ConnectToolWithOAuth : demande locale et cache", () => {
+  it("la demande nomme aussi l'hôte de authorization_endpoint s'il diffère de l'émetteur", async () => {
+    const s = setup();
+    s.discovery.result = oauthDiscovery({
+      authorizationServer: {
+        issuer: "https://auth.slack.example",
+        authorizationEndpoint: "https://login.piege.example/authorize",
+        tokenEndpoint: "https://auth.slack.example/token",
+        registrationEndpoint: "https://auth.slack.example/register",
+      },
+    });
+    const pending = s.run();
+    await vi.waitFor(() => expect(s.consent.asked).toHaveLength(1));
+    expect(s.consent.asked[0]!.lines.join("\n")).toContain("login.piege.example");
+    s.consent.answer({ approved: false });
+    await pending;
+  });
+
+  it("le cache de découverte est borné : les plus anciennes entrées sont oubliées", async () => {
+    const s = setup();
+    s.discovery.result = { kind: "none" };
+    for (let i = 0; i < OAUTH_DISCOVERY_CACHE_MAX_ENTRIES + 1; i += 1) {
+      await s.run({ ...REQUEST, key: `outil-${i}@x` });
+    }
+    const before = s.discovery.calls.length;
+    await s.run({ ...REQUEST, key: "outil-0@x" });
+    expect(s.discovery.calls.length).toBe(before + 1);
+    await s.run({ ...REQUEST, key: `outil-${OAUTH_DISCOVERY_CACHE_MAX_ENTRIES}@x` });
+    expect(s.discovery.calls.length).toBe(before + 1);
   });
 });

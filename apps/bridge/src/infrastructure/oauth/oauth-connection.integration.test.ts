@@ -480,17 +480,21 @@ describe("connexion OAuth d'un connecteur distant, de bout en bout (#191)", () =
     expect(tools.registry.approvals.size).toBe(0);
   });
 
-  it("service sans enregistrement dynamique : unlinked orientant vers la clé d'accès, sans demande", async () => {
+  it("service sans enregistrement dynamique : demande de clé sur l'ordinateur, pas d'impasse en v19", async () => {
     fakes.noRegistration = true;
     const { server: s, tools, browser } = await start();
     const { ws, messages } = await connect(s.port);
     ws.send(JSON.stringify({ type: "tool.link", tool: connector() }));
-    await vi.waitFor(() => expect(toolStatuses(messages)).toContain("unlinked"));
-    expect(messages.filter((m) => m.type === "tool.status").at(-1)).toMatchObject({
-      message: expect.stringContaining("Clé d'accès"),
-    });
-    expect(tools.consent.asked).toHaveLength(0);
+    await vi.waitFor(() => expect(tools.consent.asked).toHaveLength(1));
+    expect(tools.consent.asked[0]!.collects).toBe("access_key");
     expect(browser.opened).toEqual([]);
+    expect(fakes.authorizeQueries).toEqual([]);
+    tools.consent.answer({
+      approved: true,
+      credential: { kind: "headers", headers: { Authorization: "Bearer CLE-SAISIE" } },
+    });
+    await vi.waitFor(() => expect(toolStatuses(messages)).toContain("linked"));
+    expect(toolStatuses(messages)).not.toContain("connecting");
   });
 
   it("method access_key : jamais OAuth, la clé se saisit sur l'ordinateur", async () => {

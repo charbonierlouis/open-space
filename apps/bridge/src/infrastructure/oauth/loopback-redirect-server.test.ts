@@ -1,6 +1,7 @@
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { createConnection } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import * as http from "node:http";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LoopbackRedirect } from "../../application/ports/loopback-redirect-receiver";
 import { NodeLoopbackRedirectReceiver } from "./loopback-redirect-server";
 
@@ -155,5 +156,23 @@ describe("NodeLoopbackRedirectReceiver", () => {
     const waiting = redirect.wait(new AbortController().signal);
     await get(`${redirect.redirectUri}?code=${"a".repeat(9_000)}&state=S`);
     expect(await waiting).toEqual({ kind: "callback", state: "S" });
+  });
+
+  it("une erreur du serveur après listen n'est pas fatale : l'attente s'achève en aborted", async () => {
+    const created: http.Server[] = [];
+    const real = http.createServer;
+    vi.spyOn(http, "createServer").mockImplementation(((...args: unknown[]) => {
+      const server = (real as (...a: unknown[]) => http.Server)(...args);
+      created.push(server);
+      return server;
+    }) as typeof http.createServer);
+    try {
+      const redirect = await open();
+      const waiting = redirect.wait(new AbortController().signal);
+      expect(() => created[0]!.emit("error", new Error("EMFILE"))).not.toThrow();
+      expect(await waiting).toEqual({ kind: "aborted" });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

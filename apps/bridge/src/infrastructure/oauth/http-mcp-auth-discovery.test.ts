@@ -73,7 +73,7 @@ describe("HttpMcpAuthDiscovery", () => {
     await discover(http, "http");
     await discover(http, "sse");
     const [post, get] = http.requests;
-    expect(post).toMatchObject({ method: "POST", followRedirects: false });
+    expect(post).toMatchObject({ method: "POST", followRedirects: false, discardBody: true });
     expect(JSON.parse(post!.body!)).toMatchObject({ method: "initialize" });
     expect(Object.keys(post!.headers ?? {}).map((h) => h.toLowerCase())).not.toContain(
       "authorization",

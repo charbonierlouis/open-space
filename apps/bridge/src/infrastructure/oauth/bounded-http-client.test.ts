@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { getEventListeners } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
 import { BoundedHttpClient, HttpClientError } from "./bounded-http-client";
 
@@ -116,6 +117,29 @@ describe("BoundedHttpClient", () => {
     });
     expect(response.status).toBe(200);
     expect(response.text).toBe("");
+  });
+
+  it("n'accumule pas d'écouteurs sur le signal d'arrêt, quel que soit le nombre de morceaux lus", async () => {
+    const base = await serve(async (_req, res) => {
+      res.writeHead(200);
+      for (let i = 0; i < 200; i += 1) {
+        res.write("x".repeat(10));
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+      res.end();
+    });
+    const controller = new AbortController();
+    let peak = 0;
+    const watch = setInterval(() => {
+      peak = Math.max(peak, getEventListeners(controller.signal, "abort").length);
+    }, 2);
+    await new BoundedHttpClient().send(
+      { url: base, method: "GET", followRedirects: false },
+      controller.signal,
+    );
+    clearInterval(watch);
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 
   it("suit une redirection vers le même hôte", async () => {

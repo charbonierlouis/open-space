@@ -123,6 +123,19 @@ describe("RefreshOAuthCredentials : renouvellement avant chaque session", () => 
     expect(h.oauth.tokens.refreshes).toHaveLength(1);
   });
 
+  it("un identifiant rangé pendant le renouvellement n'est pas écrasé", async () => {
+    const h = createToolHarness();
+    const tool = linkedWith(h, credentialOf({ expiresAt: h.clock.now() }));
+    let release!: () => void;
+    h.oauth.tokens.holdRefresh = new Promise<void>((resolve) => (release = resolve));
+    const pending = h.core.oauthRenewal.prepare([tool]);
+    const relinked = credentialOf({ accessToken: "AT-RELIE", refreshToken: "RT-RELIE" });
+    h.credentials.set(tool.key, relinked);
+    release();
+    await pending;
+    expect(h.credentials.get(tool.key)).toEqual(relinked);
+  });
+
   it("un identifiant qui n'est pas oauth n'est jamais touché", async () => {
     const h = createToolHarness();
     const inspection = h.core.inspector.inspect(remoteRef());
