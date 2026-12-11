@@ -1,6 +1,5 @@
 import type { AgentCapability } from "@open-space/shared/domain";
 import { modelChoiceToModel, type ModelChoice } from "@/features/organisation/domain/model-choice";
-import { toolPolicyFor } from "@/features/organisation/domain/tool-policy";
 import { INHERIT_TOOL_ACCESS } from "@/features/organisation/domain/tool-access";
 import { toTaskView } from "./to-task-view";
 import type {
@@ -35,6 +34,7 @@ import {
 } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import {
+  hireAgent as domainHireAgent,
   restrictAgent as applyRestriction,
   updateAgent as applyAgentChanges,
   type Agent,
@@ -289,23 +289,19 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!seat.ok) {
       return err({ kind: "rejected", code: seat.error.code, message: seat.error.message });
     }
+    // Comme le serveur : le domaine valide l'embauche et calcule la politique des capacités.
+    const hired = domainHireAgent(
+      { id: `agent-${this.agents.length + 1}`, now: 1 },
+      request,
+      office,
+    );
+    if (!hired.ok) return err(refusal(hired.error));
     // Comme le serveur : le nom est rendu unique dans le bureau, d'après ses agents réels.
     const name = uniqueAgentName(
-      request.name,
+      hired.value.name,
       this.agents.filter((other) => other.officeId === office.id).map((other) => other.name),
     );
-    // Comme le serveur : seules les capacités comptent, la politique en est calculée.
-    const { capabilities, ...config } = request;
-    const agent: Agent = {
-      ...config,
-      name,
-      ...toolPolicyFor(capabilities as readonly AgentCapability[]),
-      id: `agent-${this.agents.length + 1}`,
-      kind: "hired",
-      toolAccess: INHERIT_TOOL_ACCESS,
-      createdAt: 1,
-      updatedAt: 1,
-    };
+    const agent: Agent = { ...hired.value, name };
     this.agents.push(agent);
     return this.hireFailure ? err(this.hireFailure) : ok(agent);
   }

@@ -341,6 +341,19 @@ describe("rebaseForm : une relecture ne perd ni la saisie ni les nouvelles valeu
     expect(rebaseForm(base, base, reread)).toMatchObject({ officeId: "b", color: "#ec4899" });
   });
 
+  it("l'agent est restreint entre-temps : la politique touchée est abandonnée (fieldset masqué)", () => {
+    const form = { ...base, toolApproval: "ask_always" as const };
+    const restricted = { ...ada, requestableTools: [], toolApproval: "auto_read_only" as const };
+    expect(rebaseForm(base, form, restricted).toolApproval).toBe("auto_read_only");
+    expect(pendingChanges(restricted, rebaseForm(base, form, restricted)).count).toBe(0);
+  });
+
+  it("un agent restreint n'envoie jamais la politique, même saisie à la main", () => {
+    const restricted = { ...ada, requestableTools: [], toolApproval: "auto_read_only" as const };
+    const form = { ...formFromAgent(restricted), toolApproval: "ask_always" as const };
+    expect(pendingChanges(restricted, form)).toMatchObject({ changes: {}, count: 0 });
+  });
+
   it("une saisie revenue à la valeur d'origine n'est plus une saisie", () => {
     const reread = { ...ada, role: "Cheffe" };
     expect(rebaseForm(base, { ...base, role: "Développeuse" }, reread).role).toBe("Cheffe");

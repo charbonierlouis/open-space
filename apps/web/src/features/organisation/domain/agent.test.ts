@@ -204,6 +204,16 @@ describe("updateAgent : toolApproval (la politique découle des capacités d'un 
     });
   });
 
+  it("refuse de passer en auto_read_only un agent restreint qui demande des outils (sens dangereux)", () => {
+    const web = hireAgent({ id: "w", now: 1 }, { ...draft, capabilities: ["web"] }, null);
+    if (!web.ok) throw new Error(web.error.message);
+    expect(web.value).toMatchObject({ allowedTools: [], toolApproval: "ask_always" });
+    expect(updateAgent(web.value, { toolApproval: "auto_read_only" }, 99)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "toolApproval" },
+    });
+  });
+
   it("refuse une politique inconnue", () => {
     expect(updateAgent(agentFixture(), { toolApproval: "yolo" as never }, 99)).toMatchObject({
       ok: false,

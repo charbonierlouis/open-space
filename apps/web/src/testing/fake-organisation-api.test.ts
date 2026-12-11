@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ControllableOrganisationApi } from "./controllable-organisation-api";
+import { toolPolicyFor } from "@/features/organisation/domain/tool-policy";
 import { FakeOrganisationApi } from "./fake-organisation-api";
 import {
   agentFixture,
@@ -439,6 +440,40 @@ describe("FakeOrganisationApi.listDeliverables (#124)", () => {
     const api = new FakeOrganisationApi();
     api.readFailure = { kind: "unavailable" };
     expect(await api.listDeliverables({})).toEqual({ ok: false, error: { kind: "unavailable" } });
+  });
+});
+
+describe("FakeOrganisationApi.hireAgent (fidèle à l'API, #187)", () => {
+  const request = {
+    name: "Ada",
+    role: "Dev",
+    systemPrompt: "",
+    model: "",
+    appearance: { color: "#112233" },
+    officeId: "o1",
+  };
+  const setup = () => new FakeOrganisationApi({ offices: [officeFixture({ id: "o1", seats: 3 })] });
+
+  it("valide les capacités comme le domaine : vides, inconnues ou en double refusées", async () => {
+    for (const capabilities of [[], ["teleport"], ["read", "read"]]) {
+      const api = setup();
+      expect(await api.hireAgent({ ...request, capabilities })).toMatchObject({
+        ok: false,
+        error: { kind: "rejected", code: "invalid", field: "capabilities" },
+      });
+      expect(api.agents).toEqual([]);
+    }
+  });
+
+  it("valide aussi le reste (nom vide) et crée un agent restreint par ses capacités", async () => {
+    expect(
+      await setup().hireAgent({ ...request, name: " ", capabilities: ["read"] }),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "name" } });
+    const api = setup();
+    expect(await api.hireAgent({ ...request, capabilities: ["read", "edit"] })).toMatchObject({
+      ok: true,
+      value: toolPolicyFor(["read", "edit"]),
+    });
   });
 });
 
