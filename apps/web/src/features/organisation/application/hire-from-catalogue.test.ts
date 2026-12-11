@@ -141,7 +141,7 @@ describe("HireFromCatalogue : modèle de l'agent (#125)", () => {
 });
 
 describe("HireFromCatalogue : profil créé par vous (#13)", () => {
-  it("embauche un profil personnel avec ses consignes et ses seuls outils de lecture auto-approuvés", async () => {
+  it("embauche un profil personnel avec ses consignes et ses capacités", async () => {
     const { api, hire } = setup();
     const created = await api.createCustomProfile({
       name: "Léa",
@@ -156,13 +156,17 @@ describe("HireFromCatalogue : profil créé par vous (#13)", () => {
     expect(api.hired[0]).toMatchObject({
       name: "Léa",
       systemPrompt: "Tu relis les textes.",
-      allowedTools: ["Read", "Glob", "Grep", "LS"],
-      requestableTools: [...CAPABILITY_TOOLS.commands],
-      toolApproval: "ask_always",
+      capabilities: ["read", "commands"],
       model: "haiku",
       officeId: "o1",
     });
     expect(result.ok && result.value.name).toBe("Léa");
+    // Seule la lecture est auto-approuvée : calculé comme le serveur, depuis les capacités.
+    expect(api.agents.at(-1)).toMatchObject({
+      allowedTools: ["Read", "Glob", "Grep", "LS"],
+      requestableTools: [...CAPABILITY_TOOLS.commands],
+      toolApproval: "ask_always",
+    });
   });
 
   it("profil inconnu même après lecture du catalogue personnel", async () => {

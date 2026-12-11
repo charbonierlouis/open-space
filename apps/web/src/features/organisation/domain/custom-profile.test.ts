@@ -90,7 +90,11 @@ describe("customProfileToRecruitment", () => {
   });
 
   it("l'agent embauché envoie ses consignes et ses seules capacités de lecture au bridge", () => {
-    const hired = hireAgent({ id: "a1", now: 1 }, hireDraftOf(profile(["read", "commands"])), officeFixture());
+    const hired = hireAgent(
+      { id: "a1", now: 1 },
+      hireDraftOf(profile(["read", "commands"])),
+      officeFixture(),
+    );
     if (!hired.ok) throw new Error("embauche attendue");
     const assignment = toTaskAssignment(taskFixture(), hired.value, officeFixture(), "att", []);
     expect(assignment.agent.systemPrompt).toBe(draft.instructions);

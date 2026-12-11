@@ -533,7 +533,6 @@ describe("agents", () => {
     );
     expect(full.status).toBe(409);
     expect((await json(full)).error.code).toBe("office_full");
-
   });
 
   it("crée toujours un agent restreint, politique calculée par toolPolicyFor (#187)", async () => {
@@ -552,7 +551,7 @@ describe("agents", () => {
 
   it("refuse une création sans capacités : absentes (400), vides, inconnues ou en double (422)", async () => {
     const { deps } = setup();
-    const { capabilities: _omitted, ...withoutCapabilities } = agentBody;
+    const withoutCapabilities = { ...agentBody, capabilities: undefined };
     const absent = await handlers.createAgent(
       call("/api/agents", { method: "POST", body: withoutCapabilities }),
       deps,
