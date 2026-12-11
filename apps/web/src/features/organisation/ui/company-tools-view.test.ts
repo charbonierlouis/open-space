@@ -6,6 +6,7 @@ import {
   toolsUnavailableNote,
   TOOLS_TEXT,
   companyToolsView,
+  connectOutcomeMessage,
   describeToolsFailure,
   formErrorsOfFailure,
   removalPrompt,
@@ -231,6 +232,38 @@ describe("companyToolsView : état d'une ligne proposée", () => {
     expect(
       slackRow({ tools: [slackTool], links: linked("linked"), bridgeVersion: 12 }).state,
     ).toBe("connected");
+  });
+});
+
+describe("connectOutcomeMessage : message affiché sur la ligne après « Connecter »", () => {
+  const added = toolFixture({ id: "slack", name: "Slack" });
+
+  it("tout est parti : aucun message", () => {
+    expect(connectOutcomeMessage({ ok: true, tool: added, linkRequested: true })).toBeNull();
+  });
+
+  it("refus de l'ajout : la phrase du serveur", () => {
+    expect(
+      connectOutcomeMessage({
+        ok: false,
+        error: { kind: "rejected", code: "tool_exists", message: "Déjà là." },
+      }),
+    ).toBe("Déjà là.");
+    expect(connectOutcomeMessage({ ok: false, error: { kind: "unavailable" } })).toBe(
+      "Les outils ne sont pas disponibles pour le moment. Réessayez.",
+    );
+  });
+
+  it("liaison non partie : on dit de vérifier le bridge", () => {
+    expect(connectOutcomeMessage({ ok: true, tool: added, linkRequested: false })).toBe(
+      "Impossible de joindre le bridge : vérifiez qu'il est lancé et relié.",
+    );
+  });
+
+  it("création de l'entreprise : une liaison non partie n'est pas une erreur", () => {
+    expect(
+      connectOutcomeMessage({ ok: true, tool: added, linkRequested: false }, false),
+    ).toBeNull();
   });
 });
 
