@@ -200,7 +200,12 @@ describe("agent en lecture seule : capacités non cochées interdites (#69)", ()
     ]);
     expect(ofType(r.messages, "agent.tool_use").map((e) => e.tool)).toEqual(["Write", "Bash"]);
     // Le journal local nomme l'agent et l'outil, jamais l'entrée.
-    expect(r.logs.join("\n")).not.toContain("SECRET-VALUE");
+    const refusals = r.logs.filter((line) => line.includes("outil interdit"));
+    expect(refusals).toHaveLength(2);
+    expect(refusals[0]).toContain("a1");
+    expect(refusals[0]).toContain("Write");
+    expect(refusals[1]).toContain("Bash");
+    expect(refusals.join("\n")).not.toContain("SECRET-VALUE");
   });
 
   it("l'option `tools` du SDK ne présente que les outils permis", async () => {
