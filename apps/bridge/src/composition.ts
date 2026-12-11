@@ -41,7 +41,7 @@ import type { Hasher } from "./application/ports/hasher";
 import type { LocalConsent } from "./application/ports/local-consent";
 import type { ProgramResolver } from "./application/ports/program-resolver";
 import type { ToolApprovalRegistry } from "./application/ports/tool-approval-registry";
-import { createToolCore } from "./application/tool-core";
+import { createToolCore, type OAuthPorts } from "./application/tool-core";
 import { createDiscoveryCore } from "./application/discovery-core";
 import type { ClaudeConfigReader } from "./application/ports/claude-config-reader";
 import { locateClaudeConfig } from "./infrastructure/claude-config/claude-config-locations";
@@ -59,6 +59,13 @@ import {
   type QueryFn,
 } from "./infrastructure/claude-sdk/claude-agent-session-launcher";
 import type { BridgeConfig } from "./infrastructure/config/load-config";
+import { BoundedHttpClient } from "./infrastructure/oauth/bounded-http-client";
+import { CryptoOAuthSecrets } from "./infrastructure/oauth/crypto-oauth-secrets";
+import { ExecFileSystemBrowserOpener } from "./infrastructure/oauth/exec-file-system-browser-opener";
+import { HttpMcpAuthDiscovery } from "./infrastructure/oauth/http-mcp-auth-discovery";
+import { HttpOAuthClientRegistrar } from "./infrastructure/oauth/http-oauth-client-registrar";
+import { HttpTokenExchanger } from "./infrastructure/oauth/http-token-exchanger";
+import { NodeLoopbackRedirectReceiver } from "./infrastructure/oauth/loopback-redirect-server";
 import { FsBrowserLocator } from "./infrastructure/browser/fs-browser-locator";
 import { PlaywrightBrowserDriver } from "./infrastructure/browser/playwright-browser-driver";
 import { PlaywrightBrowserInstaller } from "./infrastructure/browser/playwright-browser-installer";
@@ -130,6 +137,12 @@ export interface ComposeBridgeOptions {
    * terminal. Les tests de bout en bout y substituent des doubles : jamais le vrai dossier personnel.
    */
   tools?: Partial<ToolAdapters>;
+  /**
+   * Adapters de la connexion OAuth des connecteurs distants (#191). Par défaut : requêtes HTTP
+   * bornées, serveur de retour `node:http` sur 127.0.0.1 et navigateur du système (`execFile`, sans
+   * shell). Les tests y substituent des doubles : jamais le vrai navigateur de la machine.
+   */
+  oauth?: Partial<OAuthPorts>;
   /**
    * Lecteur des configurations de Claude (#148), EN LECTURE SEULE. Par défaut : les fichiers de
    * Claude Code et de Claude Desktop du dossier personnel. Les tests y substituent un double : jamais
@@ -258,6 +271,15 @@ export async function composeBridge(
       })),
     consent: options.tools?.consent ?? new TerminalLocalConsent(),
   };
+  const http = new BoundedHttpClient();
+  const oauthAdapters: OAuthPorts = {
+    discovery: options.oauth?.discovery ?? new HttpMcpAuthDiscovery(http),
+    registrar: options.oauth?.registrar ?? new HttpOAuthClientRegistrar(http),
+    receiver: options.oauth?.receiver ?? new NodeLoopbackRedirectReceiver(),
+    browser: options.oauth?.browser ?? new ExecFileSystemBrowserOpener(),
+    tokens: options.oauth?.tokens ?? new HttpTokenExchanger(http),
+    secrets: options.oauth?.secrets ?? new CryptoOAuthSecrets(),
+  };
   const browsersDir = path.join(config.dataDir, BROWSERS_DIRNAME);
   const browserAdapters: BrowserAdapters = {
     locator: options.browser?.locator ?? new FsBrowserLocator({ browsersDir }),
@@ -274,6 +296,9 @@ export async function composeBridge(
     publisher,
     logger,
     pluginsRoot: config.pluginsRoot,
+    oauth: oauthAdapters,
+    clock,
+    scheduler,
   });
   // Projets connus : les mêmes que ceux de `projects.list` ; leur `.mcp.json` est lu à la découverte.
   const listProjects = new ListProjects(fs, config.workspaceRoot, logger);

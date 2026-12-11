@@ -1,4 +1,4 @@
-import { credentialKey } from "../domain/tools/credential";
+import { bearerHeadersOf, credentialKey } from "../domain/tools/credential";
 import { partitionByLink, toolLinkReport, type ToolLinkReport } from "../domain/tools/link-status";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import type { LaunchTool } from "./ports/agent-session-launcher";
@@ -74,6 +74,8 @@ export class SelectSessionTools {
             transport: resolved.transport,
             url: resolved.url,
             ...(credential?.kind === "headers" ? { headers: credential.headers } : {}),
+            // Connexion OAuth (#191) : le jeton d'accès part en `Authorization: Bearer`.
+            ...(credential?.kind === "oauth" ? { headers: bearerHeadersOf(credential) } : {}),
           };
           break;
         case "plugin":

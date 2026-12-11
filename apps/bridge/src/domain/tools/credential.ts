@@ -10,6 +10,9 @@ export type Credential =
   | { kind: "env"; env: Record<string, string> }
   | OAuthCredential;
 
+/** Identifiant saisi par l'utilisateur sur l'ordinateur (clé d'accès, variables) : jamais `oauth`. */
+export type TypedCredential = Extract<Credential, { kind: "headers" | "env" }>;
+
 export interface OAuthCredential {
   kind: "oauth";
   accessToken: string;
@@ -26,7 +29,7 @@ export interface OAuthCredential {
 }
 
 export type CredentialInput =
-  { ok: true; credential: Credential | undefined } | { ok: false; message: string };
+  { ok: true; credential: TypedCredential | undefined } | { ok: false; message: string };
 
 /** Jetons renvoyés par le serveur d'autorisation (déjà lus, valeurs NON fiables). */
 export interface IssuedTokens {

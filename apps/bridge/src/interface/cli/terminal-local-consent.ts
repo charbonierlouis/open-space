@@ -5,7 +5,7 @@ import {
   environmentCredential,
   headerCredential,
   MAX_ENVIRONMENT_VARIABLES,
-  type Credential,
+  type TypedCredential,
 } from "../../domain/tools/credential";
 import { CLEAR_STORED_CREDENTIAL_INPUT, type LinkPrompt } from "../../domain/tools/link-prompt";
 
@@ -171,7 +171,7 @@ export class TerminalLocalConsent implements LocalConsent {
     question: (text: string, masked?: boolean) => Promise<string | null>,
     say: (line: string) => void,
     storedCredential = false,
-  ): Promise<Credential | typeof CLEAR | undefined | null> {
+  ): Promise<TypedCredential | typeof CLEAR | undefined | null> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const header = await question("En-tête de la clé (Entrée = Authorization: Bearer) : ");
       if (header === null) return null;
@@ -194,7 +194,7 @@ export class TerminalLocalConsent implements LocalConsent {
     question: (text: string, masked?: boolean) => Promise<string | null>,
     say: (line: string) => void,
     storedCredential = false,
-  ): Promise<Credential | typeof CLEAR | undefined | null> {
+  ): Promise<TypedCredential | typeof CLEAR | undefined | null> {
     const entries: Array<[string, string]> = [];
     let invalid = 0;
     while (entries.length < MAX_ENVIRONMENT_VARIABLES && invalid < MAX_ATTEMPTS) {

@@ -3,13 +3,14 @@ import { mcpToolName } from "../domain/tools/session-tools";
 import type { McpServerState } from "./ports/agent-session-launcher";
 import type { CredentialStore } from "./ports/credential-store";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
+import { RECONNECT_MESSAGE, type RefreshOAuthCredentials } from "./refresh-oauth-credentials";
 import type { LoadedTool } from "./select-session-tools";
 import type { ToolHealth } from "./tool-health";
 
 const MESSAGES = {
   unreachable: "le serveur n'a pas répondu ou la commande n'a pas démarré",
   expired: "la clé enregistrée est refusée : reliez l'outil de nouveau",
-  unlinked: "le service demande une connexion (OAuth) que ce bridge ne gère pas encore",
+  unlinked: "le service demande une connexion : reliez l'outil pour la lancer",
 } as const;
 
 /**
@@ -24,6 +25,8 @@ export class ToolRuntimeStatus {
       credentials: CredentialStore;
       publisher: DomainEventPublisher;
       health: ToolHealth;
+      /** Renouvellement des jetons OAuth (#191) : tenté quand le service refuse le jeton. */
+      renewal: Pick<RefreshOAuthCredentials, "renew">;
     },
   ) {}
 
@@ -35,7 +38,13 @@ export class ToolRuntimeStatus {
       const tool = loaded.find((candidate) => candidate.id === state.name);
       if (!tool) continue;
       readOnly.push(...state.readOnlyTools.map((name) => mcpToolName(tool.id, name)));
-      const status = runtimeStatusOf(state.status, credentials.get(tool.key) !== undefined);
+      const credential = credentials.get(tool.key);
+      if (state.status === "needs-auth" && credential?.kind === "oauth") {
+        // Jeton refusé : renouvellement d'abord (pour les sessions suivantes), `expired` sinon.
+        void this.renewAfterRefusal(tool);
+        continue;
+      }
+      const status = runtimeStatusOf(state.status, credential !== undefined);
       if (status === undefined) continue;
       if (status === "linked") {
         // Retour à la normale : annoncé seulement s'il y avait une panne connue.
@@ -51,5 +60,15 @@ export class ToolRuntimeStatus {
       });
     }
     return readOnly;
+  }
+
+  private async renewAfterRefusal(tool: LoadedTool): Promise<void> {
+    const { publisher, health, renewal } = this.deps;
+    if ((await renewal.renew(tool.key)).status === "renewed") return;
+    health.set(tool.key, "expired");
+    publisher.publish({
+      kind: "ToolStatusChanged",
+      report: toolLinkReport(tool.id, "expired", RECONNECT_MESSAGE),
+    });
   }
 }

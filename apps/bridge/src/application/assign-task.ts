@@ -118,19 +118,25 @@ export class AssignTask {
     signal: AbortSignal,
     selection: ToolSelection,
   ): Promise<void> {
-    const { launcher, finish, handleMessage } = this.deps;
+    const { launcher, finish, handleMessage, tools } = this.deps;
     try {
+      // Jetons OAuth proches de l'échéance : renouvelés avant le lancement (#191). Sans eux, le
+      // lancement reste immédiat ; un jeton échu et non renouvelable retire l'outil (`expired`).
+      const { loaded, expired } = tools.oauthRenewal.hasWork(selection.loaded)
+        ? await tools.oauthRenewal.prepare(selection.loaded)
+        : { loaded: selection.loaded, expired: [] };
+      if (session.finished) return;
       const messages = launcher.launch(
         {
           spec: session.spec,
           prompt,
           stepKind: session.stepKind,
           cwd,
-          tools: selection.loaded.map((tool) => tool.launch),
-          unavailableTools: selection.unavailable,
+          tools: loaded.map((tool) => tool.launch),
+          unavailableTools: [...selection.unavailable, ...expired],
           browser: selection.browser !== undefined,
         },
-        this.callbacks(session, cwd, selection.loaded, signal, selection.browser !== undefined),
+        this.callbacks(session, cwd, loaded, signal, selection.browser !== undefined),
         signal,
       );
       for await (const message of messages) {

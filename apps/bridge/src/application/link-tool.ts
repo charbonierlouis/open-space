@@ -1,3 +1,4 @@
+import { OAUTH_CONNECTION_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describeBrowserInstall } from "../domain/browser/install-prompt";
 import { credentialKey, type Credential } from "../domain/tools/credential";
 import type { ResolvedTool } from "../domain/tools/fingerprint";
@@ -5,6 +6,10 @@ import { describeLinkRequest, type LinkPrompt } from "../domain/tools/link-promp
 import { toolLinkReport, type ToolLinkReport } from "../domain/tools/link-status";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import type { ToolLinkMethod, ToolLinkStatus } from "@open-space/shared/domain";
+import {
+  NO_AUTOMATIC_CONNECTION_MESSAGE,
+  type ConnectToolWithOAuth,
+} from "./connect-tool-with-oauth";
 import type { BrowserInstaller } from "./ports/browser-installer";
 import type { BrowserLocator } from "./ports/browser-locator";
 import type { CredentialStore } from "./ports/credential-store";
@@ -29,6 +34,8 @@ export interface LinkToolDeps {
   /** Navigateur (#120) : localisation après téléchargement, et téléchargement de Chromium. */
   locator: BrowserLocator;
   installer: BrowserInstaller;
+  /** Connexion OAuth des connecteurs distants (#191), dans la même file que la liaison. */
+  oauth: Pick<ConnectToolWithOAuth, "execute">;
 }
 
 /** Ce que la connexion qui demande la liaison apporte en plus de la référence. */
@@ -38,6 +45,8 @@ export interface LinkToolOptions {
   /** Version du protocole négociée par la connexion ; absente : la dernière. */
   protocolVersion?: number;
 }
+
+const CONNECTING_MESSAGE = "terminez la connexion dans votre navigateur";
 
 /** Clé de file du navigateur : une seule demande de téléchargement à la fois. */
 const BROWSER_KEY = "browser";
@@ -62,6 +71,12 @@ interface PendingTool {
   target: ResolvedTool;
   /** Quelle forme d'identifiant l'outil accepte (une commande : variables ; un distant : en-têtes). */
   credentialKind: Credential["kind"] | "none";
+  /** `access_key` : jamais OAuth. */
+  method: ToolLinkMethod;
+  /** Version négociée de la connexion qui a demandé ; sans elle, la dernière. */
+  protocolVersion: number;
+  /** `connecting` : la page de connexion du service est ouverte, l'accord local est donné. */
+  phase: "awaiting" | "connecting";
 }
 
 type PendingLink = PendingTool | PendingBrowser;
@@ -79,7 +94,7 @@ export class LinkTool {
   constructor(private readonly deps: LinkToolDeps) {}
 
   /** `origin` : origine (déjà vérifiée) de la page qui demande, affichée dans la demande locale. */
-  execute(ref: ToolRef, origin: string, _options: LinkToolOptions = {}): void {
+  execute(ref: ToolRef, origin: string, options: LinkToolOptions = {}): void {
     const { inspector, consent, publisher, health } = this.deps;
     const inspection = inspector.inspect(ref);
     if (inspection.outcome === "unusable") {
@@ -112,8 +127,14 @@ export class LinkTool {
       awaiting("lancez le bridge dans un terminal pour relier cet outil");
       return;
     }
-    if (this.queue.some((pending) => pending.key === key)) {
-      awaiting("confirmez la demande sur cet ordinateur");
+    const duplicate = this.queue.find((pending) => pending.key === key);
+    if (duplicate) {
+      if (duplicate.kind === "tool" && duplicate.phase === "connecting") {
+        publisher.publish({
+          kind: "ToolStatusChanged",
+          report: toolLinkReport(tool.id, "connecting", CONNECTING_MESSAGE),
+        });
+      } else awaiting("confirmez la demande sur cet ordinateur");
       return;
     }
     if (this.queue.length >= MAX_PENDING_LINKS) {
@@ -136,6 +157,9 @@ export class LinkTool {
       origin,
       target: inspection.resolved,
       credentialKind: tool.kind === "stdio" ? "env" : tool.kind === "remote" ? "headers" : "none",
+      method: options.method ?? "auto",
+      protocolVersion: options.protocolVersion ?? PROTOCOL_VERSION,
+      phase: "awaiting",
     });
     awaiting("confirmez la demande sur cet ordinateur");
     void this.drain();
@@ -176,6 +200,17 @@ export class LinkTool {
   /** Une demande de liaison pour cette référence exacte attend-elle la réponse locale ? */
   isAwaiting(toolId: string, fingerprint: string): boolean {
     return this.queue.some((p) => p.toolId === toolId && p.fingerprint === fingerprint);
+  }
+
+  /** La page de connexion du service est-elle ouverte pour cette référence exacte ? */
+  isConnecting(toolId: string, fingerprint: string): boolean {
+    return this.queue.some(
+      (p) =>
+        p.kind === "tool" &&
+        p.phase === "connecting" &&
+        p.toolId === toolId &&
+        p.fingerprint === fingerprint,
+    );
   }
 
   /** Arrêt du bridge : la demande affichée et celles en file sont refusées. */
@@ -244,9 +279,78 @@ export class LinkTool {
       : toolLinkReport(pending.toolId, "linked");
   }
 
+  /**
+   * Connecteur distant protégé par OAuth : le serveur seul le déclenche (la page ne peut qu'imposer
+   * la clé, `access_key`). `undefined` : pas d'OAuth ici, la demande de clé s'affiche comme avant.
+   */
+  private async decideOAuth(pending: PendingTool): Promise<ToolLinkReport | undefined> {
+    const { oauth, publisher } = this.deps;
+    if (pending.target.kind !== "remote") return undefined;
+    const outcome = await oauth.execute(
+      {
+        key: pending.key,
+        toolId: pending.toolId,
+        name: pending.name,
+        origin: pending.origin,
+        url: pending.target.url,
+        transport: pending.target.transport,
+      },
+      this.controller.signal,
+      () => {
+        pending.phase = "connecting";
+        publisher.publish({
+          kind: "ToolStatusChanged",
+          report: toolLinkReport(pending.toolId, "connecting", CONNECTING_MESSAGE),
+        });
+      },
+    );
+    switch (outcome.kind) {
+      case "not_applicable":
+        return undefined;
+      case "no_registration":
+        // Un ancien site ne peut pas envoyer `access_key` : la clé se demande directement ici.
+        return pending.protocolVersion < OAUTH_CONNECTION_PROTOCOL_VERSION
+          ? undefined
+          : toolLinkReport(pending.toolId, "unlinked", NO_AUTOMATIC_CONNECTION_MESSAGE);
+      case "failed":
+        return toolLinkReport(pending.toolId, "unlinked", outcome.message);
+      case "connected":
+        return this.storeOrRefuse(pending, outcome.credential);
+    }
+  }
+
+  /** Enregistrement de la liaison ; une panne d'écriture annule la liaison sans citer d'erreur. */
+  private storeOrRefuse(
+    pending: PendingTool,
+    credential: Credential | undefined,
+    clearCredential = false,
+  ): ToolLinkReport {
+    const { logger } = this.deps;
+    try {
+      this.store(pending, credential, clearCredential);
+    } catch (err) {
+      // Le message d'une erreur d'écriture ne doit jamais contenir de secret : le journal reçoit
+      // seulement son type.
+      logger.error(
+        `liaison d'outil : enregistrement impossible (${err instanceof Error ? err.name : "erreur"})`,
+      );
+      return toolLinkReport(
+        pending.toolId,
+        "unlinked",
+        "enregistrement local impossible : liaison annulée",
+      );
+    }
+    return toolLinkReport(pending.toolId, "linked");
+  }
+
   private async decideTool(pending: PendingTool): Promise<ToolLinkReport> {
     const { consent, logger } = this.deps;
     const refused = (message: string) => toolLinkReport(pending.toolId, "unlinked", message);
+    // Sans OAuth possible (commande, plugin, clé imposée), rien n'est attendu avant la demande locale.
+    if (pending.target.kind === "remote" && pending.method !== "access_key") {
+      const connected = await this.decideOAuth(pending);
+      if (connected) return connected;
+    }
     let decision: LinkDecision;
     try {
       decision = this.controller.signal.aborted
@@ -265,17 +369,7 @@ export class LinkTool {
     if (!this.credentialMatches(pending, decision.credential)) {
       return refused("identifiant incompatible avec cet outil : liaison refusée");
     }
-    try {
-      this.store(pending, decision.credential, decision.clearCredential === true);
-    } catch (err) {
-      // Le message d'une erreur d'écriture ne doit jamais contenir de secret : le journal reçoit
-      // seulement son type.
-      logger.error(
-        `liaison d'outil : enregistrement impossible (${err instanceof Error ? err.name : "erreur"})`,
-      );
-      return refused("enregistrement local impossible : liaison annulée");
-    }
-    return toolLinkReport(pending.toolId, "linked");
+    return this.storeOrRefuse(pending, decision.credential, decision.clearCredential === true);
   }
 
   /**
