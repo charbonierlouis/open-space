@@ -85,7 +85,7 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   },
   connection: {
     title: "Reliez votre ordinateur",
-    subtitle: "Trois étapes, une seule fois.",
+    subtitle: "Téléchargez l'application : elle relie votre ordinateur toute seule.",
     wide: true,
   },
   workflows: {
