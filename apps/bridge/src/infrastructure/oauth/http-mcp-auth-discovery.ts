@@ -3,6 +3,7 @@ import {
   authorizationServerMetadataUrls,
   parseAuthorizationServerMetadata,
 } from "../../domain/tools/oauth/authorization-server-metadata";
+import { MCP_INITIALIZE_REQUEST } from "../../domain/tools/mcp/initialize-request";
 import { isAcceptableEndpoint } from "../../domain/tools/oauth/endpoint-rules";
 import {
   chooseAuthorizationServer,
@@ -10,22 +11,13 @@ import {
   wellKnownResourceMetadataUrl,
 } from "../../domain/tools/oauth/protected-resource-metadata";
 import { resourceMetadataUrlOf } from "../../domain/tools/oauth/www-authenticate";
-import { HttpClientError } from "./bounded-http-client";
-import type { HttpClient } from "./http-client";
+import { HttpClientError } from "../http/bounded-http-client";
+import type { HttpClient } from "../http/http-client";
 
 /** Au-delà, les portées annoncées ne sont pas demandées (jamais un jeu de portées démesuré). */
 const MAX_SCOPE_LENGTH = 500;
 
-const INITIALIZE = JSON.stringify({
-  jsonrpc: "2.0",
-  id: 1,
-  method: "initialize",
-  params: {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "open-space", version: "0" },
-  },
-});
+const INITIALIZE = JSON.stringify(MCP_INITIALIZE_REQUEST);
 
 /**
  * Découverte OAuth d'un connecteur distant (spécification d'autorisation MCP). Le connecteur est
@@ -65,25 +57,29 @@ export class HttpMcpAuthDiscovery implements McpAuthDiscovery {
       signal,
     );
     if (probe.status !== 401) return { kind: "none" };
+    return this.discoverFromChallenge(connector.url, probe.header("www-authenticate"), signal);
+  }
 
-    const resource = await this.readResourceMetadata(
-      connector.url,
-      probe.header("www-authenticate"),
-      signal,
-    );
+  /** Instruit un défi 401 déjà reçu : métadonnées de ressource, puis du serveur d'autorisation. */
+  async discoverFromChallenge(
+    connectorUrl: string,
+    challenge: string | undefined,
+    signal: AbortSignal,
+  ): Promise<AuthDiscovery> {
+    const resource = await this.readResourceMetadata(connectorUrl, challenge, signal);
     if (resource === undefined) return { kind: "none" };
-    const parsed = parseProtectedResourceMetadata(resource, connector.url);
+    const parsed = parseProtectedResourceMetadata(resource, connectorUrl);
     if (!parsed.ok) return { kind: "unsupported" };
 
-    const issuer = chooseAuthorizationServer(parsed.value.authorizationServers, connector.url);
+    const issuer = chooseAuthorizationServer(parsed.value.authorizationServers, connectorUrl);
     if (issuer === undefined) return { kind: "unsupported" };
-    const authorizationServer = await this.readAuthorizationServer(issuer, connector.url, signal);
+    const authorizationServer = await this.readAuthorizationServer(issuer, connectorUrl, signal);
     if (authorizationServer === undefined) return { kind: "unsupported" };
 
     const scope = parsed.value.scopes?.join(" ") ?? "";
     return {
       kind: "oauth",
-      resource: connector.url,
+      resource: connectorUrl,
       authorizationServer,
       ...(scope !== "" && scope.length <= MAX_SCOPE_LENGTH ? { scope } : {}),
     };

@@ -117,8 +117,14 @@
  *    affiche « mettez à jour l'assistant pour vous connecter » au lieu de la connexion en un clic.
  *    Un bridge v19 applique `access_key` dès qu'il est présent et valide (il ne fait que
  *    restreindre).
+ *  - v20 (#192) : sonde d'une adresse de serveur MCP. Commande `tools.probe { requestId, url }` →
+ *    réponse `tools.probed` à l'émetteur seul (`ToolProbeOutcome`, `transport` pour `open` et parfois
+ *    `oauth` / `key_required`, `serverName` neutralisé pour `open`), jamais relayée ; aucun corps,
+ *    en-tête ni texte du serveur sondé. Ajout pur, négocié (`TOOL_PROBE_PROTOCOL_VERSION`) : un site
+ *    v20 n'envoie `tools.probe` qu'à un bridge v20 (sinon formulaire « Avancé ») ; un bridge v20 la
+ *    refuse (`error` avec `requestId`) d'une connexion négociée plus bas.
  */
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -211,6 +217,13 @@ export const REQUESTABLE_TOOLS_PROTOCOL_VERSION = 18;
  * remplace la connexion en un clic par « mettez à jour l'assistant pour vous connecter ».
  */
 export const OAUTH_CONNECTION_PROTOCOL_VERSION = 19;
+
+/**
+ * Version du protocole qui introduit la sonde d'adresse MCP (#192) : `tools.probe` n'est envoyée,
+ * et acceptée, que si la version négociée l'atteint ; en dessous, le site ouvre directement le
+ * formulaire « Avancé » (transport et mode de connexion choisis à la main).
+ */
+export const TOOL_PROBE_PROTOCOL_VERSION = 20;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

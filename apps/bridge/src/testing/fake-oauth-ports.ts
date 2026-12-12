@@ -44,9 +44,16 @@ export class FakeMcpAuthDiscovery implements McpAuthDiscovery {
   /** Si défini, `discover` lève cette erreur. */
   failure: unknown;
   readonly calls: string[] = [];
+  /** Défis instruits par `discoverFromChallenge` (#192) : adresse et `WWW-Authenticate`. */
+  readonly challenges: Array<{ url: string; challenge: string | undefined }> = [];
 
   discover(connector: { url: string }): Promise<AuthDiscovery> {
     this.calls.push(connector.url);
+    return this.failure === undefined ? Promise.resolve(this.result) : Promise.reject(this.failure);
+  }
+
+  discoverFromChallenge(url: string, challenge: string | undefined): Promise<AuthDiscovery> {
+    this.challenges.push({ url, challenge });
     return this.failure === undefined ? Promise.resolve(this.result) : Promise.reject(this.failure);
   }
 }

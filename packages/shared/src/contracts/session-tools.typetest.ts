@@ -110,11 +110,12 @@ export type SessionToolsContractTypeTests = [
   Expect<Equal<keyof ToolLinkReport, "toolId" | "status" | "message">>,
   Expect<Equal<ToolLinkReport["status"], ToolLinkStatus>>,
   // Le navigateur ne peut que DEMANDER une liaison ou un état : aucune commande d'accord. Les
-  // commandes de la découverte (#148) ne relient rien non plus : ranger un secret n'est pas relier.
+  // commandes de la découverte (#148) ne relient rien non plus : ranger un secret n'est pas relier ;
+  // la sonde d'adresse (#192) non plus.
   Expect<
     Equal<
       Extract<AppCommandType, `tool${string}`>,
-      "tool.link" | "tools.check" | "tools.discover" | "tools.store_secrets"
+      "tool.link" | "tools.check" | "tools.discover" | "tools.store_secrets" | "tools.probe"
     >
   >,
   // `method` (#191, v19) : facultatif, choisit seulement entre OAuth et clé, jamais un secret.
@@ -125,7 +126,7 @@ export type SessionToolsContractTypeTests = [
   Expect<
     Equal<
       Extract<BridgeEventType, `tool${string}`>,
-      "tool.status" | "tools.checked" | "tools.discovered" | "tools.secrets_stored"
+      "tool.status" | "tools.checked" | "tools.discovered" | "tools.secrets_stored" | "tools.probed"
     >
   >,
   Expect<Equal<Omit<ToolStatus, "type">, ToolLinkReport>>,

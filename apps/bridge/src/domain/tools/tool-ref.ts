@@ -82,37 +82,53 @@ function validateCommand(id: string, name: string, command: string): ToolValidat
   return { ok: true, tool: { kind: "stdio", id, name, program, args } };
 }
 
+/** Adresse distante validée : forme normalisée, ou motif de refus (jamais la valeur refusée). */
+export type RemoteUrlValidation = { ok: true; url: string } | { ok: false; message: string };
+
+/**
+ * Règles partagées des adresses de connecteurs distants : `https:`, ou `http:` seulement vers
+ * `LOCAL_TOOL_HOSTS` ; ni identifiants, ni fragment, ni paramètre nommé comme un secret. Réutilisée
+ * par la sonde d'adresse (#192), qui refuse ainsi avant toute requête.
+ */
+export function validateRemoteToolUrl(raw: string): RemoteUrlValidation {
+  if (typeof raw !== "string" || raw.length > MAX_TOOL_URL_LENGTH) {
+    return { ok: false, message: "adresse trop longue" };
+  }
+  if (TOOL_CONTROL_CHARACTERS.test(raw)) {
+    return { ok: false, message: "adresse : caractère de contrôle refusé" };
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { ok: false, message: "adresse (URL) invalide" };
+  }
+  const local = url.protocol === "http:" && LOCAL_TOOL_HOSTS.includes(url.hostname);
+  if (url.hostname === "" || (url.protocol !== "https:" && !local)) {
+    return { ok: false, message: "adresse : https exigé (http seulement vers cet ordinateur)" };
+  }
+  if (url.username !== "" || url.password !== "") {
+    return { ok: false, message: "adresse : identifiants dans l'URL refusés" };
+  }
+  // Fragment vide (`https://x/#`) accepté, comme dans le web : il ne porte aucun jeton.
+  if (url.hash !== "") return { ok: false, message: "adresse : fragment refusé" };
+  for (const key of url.searchParams.keys()) {
+    if (SECRET_PARAMETER_NAME.test(key)) {
+      return { ok: false, message: "adresse : paramètre nommé comme un secret refusé" };
+    }
+  }
+  return { ok: true, url: url.href };
+}
+
 function validateUrl(
   id: string,
   name: string,
   transport: "http" | "sse",
   raw: string,
 ): ToolValidation {
-  if (typeof raw !== "string" || raw.length > MAX_TOOL_URL_LENGTH) {
-    return refuse("adresse trop longue");
-  }
-  if (TOOL_CONTROL_CHARACTERS.test(raw)) return refuse("adresse : caractère de contrôle refusé");
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return refuse("adresse (URL) invalide");
-  }
-  const local = url.protocol === "http:" && LOCAL_TOOL_HOSTS.includes(url.hostname);
-  if (url.hostname === "" || (url.protocol !== "https:" && !local)) {
-    return refuse("adresse : https exigé (http seulement vers cet ordinateur)");
-  }
-  if (url.username !== "" || url.password !== "") {
-    return refuse("adresse : identifiants dans l'URL refusés");
-  }
-  // Fragment vide (`https://x/#`) accepté, comme dans le web : il ne porte aucun jeton.
-  if (url.hash !== "") return refuse("adresse : fragment refusé");
-  for (const key of url.searchParams.keys()) {
-    if (SECRET_PARAMETER_NAME.test(key)) {
-      return refuse("adresse : paramètre nommé comme un secret refusé");
-    }
-  }
-  return { ok: true, tool: { kind: "remote", id, name, transport, url: url.href } };
+  const checked = validateRemoteToolUrl(raw);
+  if (!checked.ok) return refuse(checked.message);
+  return { ok: true, tool: { kind: "remote", id, name, transport, url: checked.url } };
 }
 
 function validatePath(id: string, name: string, raw: string): ToolValidation {

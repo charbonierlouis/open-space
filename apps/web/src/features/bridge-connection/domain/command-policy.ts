@@ -1,6 +1,7 @@
 import {
   CEO_CHAT_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
+  TOOL_PROBE_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
 /**
@@ -12,6 +13,7 @@ const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "tools.store_secrets": TOOL_DISCOVERY_PROTOCOL_VERSION,
   "ceo.message": CEO_CHAT_PROTOCOL_VERSION,
   "ceo.chat_cancel": CEO_CHAT_PROTOCOL_VERSION,
+  "tools.probe": TOOL_PROBE_PROTOCOL_VERSION,
 };
 
 /** La version négociée permet-elle d'envoyer cette commande ? Sans version négociée, seules les commandes de base. */
@@ -34,6 +36,14 @@ export function isToolDiscoveryAvailable(state: {
   readonly negotiatedProtocolVersion: number | null;
 }): boolean {
   return state.status === "connected" && supportsToolDiscovery(state.negotiatedProtocolVersion);
+}
+
+/**
+ * La détection d'un serveur MCP par son adresse (#192) n'est possible qu'avec un bridge qui connaît
+ * la sonde (v20) ; en dessous, ou sans version négociée, le site ouvre le formulaire « Avancé ».
+ */
+export function supportsToolProbe(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= TOOL_PROBE_PROTOCOL_VERSION;
 }
 
 /** La discussion avec le CEO n'est possible qu'avec un bridge qui la connaît (v17). */

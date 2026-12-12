@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getEventListeners } from "node:events";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BoundedHttpClient, HttpClientError } from "./bounded-http-client";
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
@@ -221,5 +221,221 @@ describe("BoundedHttpClient", () => {
       expect((err as HttpClientError).reason).toBe("network");
       expect((err as Error).message).not.toContain("secret-path");
     }
+  });
+});
+
+describe("BoundedHttpClient : sonde d'adresse MCP (#192)", () => {
+  it("maxBytes de la requête : plus strict que celui du client", async () => {
+    const base = await serve((_req, res) => res.writeHead(200).end("x".repeat(500)));
+    const client = new BoundedHttpClient({ maxBytes: 10_000 });
+    expect(
+      await failureOf(
+        client.send({ url: base, method: "GET", followRedirects: false, maxBytes: 100 }),
+      ),
+    ).toBe("too_large");
+    const ok = await client.send({
+      url: base,
+      method: "GET",
+      followRedirects: false,
+      maxBytes: 1_000,
+    });
+    expect(ok.text).toHaveLength(500);
+  });
+
+  it("stopWhen : la lecture s'arrête dès que le texte lu suffit, même sur un flux sans fin", async () => {
+    let closed = false;
+    const base = await serve((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write("event: endpoint\ndata: /m\n\n");
+      res.on("close", () => (closed = true));
+    });
+    const response = await new BoundedHttpClient({ timeoutMs: 5_000 }).send({
+      url: base,
+      method: "GET",
+      followRedirects: false,
+      maxBytes: 16_384,
+      stopWhen: (text) => text.includes("\n\n"),
+    });
+    expect(response.text).toBe("event: endpoint\ndata: /m\n\n");
+    await vi.waitFor(() => expect(closed).toBe(true));
+  });
+
+  it("stopWhen jamais vrai : borné par maxBytes puis par le délai", async () => {
+    const base = await serve((_req, res) => {
+      res.writeHead(200);
+      res.write("a".repeat(300));
+    });
+    expect(
+      await failureOf(
+        new BoundedHttpClient({ timeoutMs: 2_000 }).send({
+          url: base,
+          method: "GET",
+          followRedirects: false,
+          maxBytes: 100,
+          stopWhen: () => false,
+        }),
+      ),
+    ).toBe("too_large");
+  });
+
+  it("DELETE : méthode et en-têtes transmis", async () => {
+    let seen: IncomingMessage | undefined;
+    const base = await serve((req, res) => {
+      seen = req;
+      res.writeHead(204).end();
+    });
+    const response = await new BoundedHttpClient().send({
+      url: base,
+      method: "DELETE",
+      headers: { "Mcp-Session-Id": "s-1" },
+      followRedirects: false,
+    });
+    expect(response.status).toBe(204);
+    expect(seen?.method).toBe("DELETE");
+    expect(seen?.headers["mcp-session-id"]).toBe("s-1");
+  });
+
+  it.each([307, 308])(
+    "POST : une redirection %i vers le même hôte est suivie, corps compris",
+    async (status) => {
+      const bodies: string[] = [];
+      const base = await serve((req, res) => {
+        if (req.url === "/mcp") {
+          res.writeHead(status, { Location: "/mcp/" }).end();
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => (body += String(chunk)));
+        req.on("end", () => {
+          bodies.push(`${req.method} ${req.url} ${body}`);
+          res.writeHead(200).end("ok");
+        });
+      });
+      const response = await new BoundedHttpClient().send({
+        url: `${base}/mcp`,
+        method: "POST",
+        body: '{"a":1}',
+        followRedirects: true,
+      });
+      expect(response.text).toBe("ok");
+      expect(bodies).toEqual(['POST /mcp/ {"a":1}']);
+    },
+  );
+
+  it.each([301, 302, 303])("POST : une redirection %i n'est jamais suivie", async (status) => {
+    const base = await serve((_req, res) => res.writeHead(status, { Location: "/suite" }).end());
+    const response = await new BoundedHttpClient().send({
+      url: base,
+      method: "POST",
+      body: "x",
+      followRedirects: true,
+    });
+    expect(response.status).toBe(status);
+  });
+
+  it("POST : une redirection 307 vers un autre hôte est refusée", async () => {
+    const other = await serve((_req, res) => res.writeHead(200).end("secret"));
+    const base = await serve((_req, res) =>
+      res.writeHead(307, { Location: other.replace("127.0.0.1", "localhost") }).end(),
+    );
+    expect(
+      await failureOf(
+        new BoundedHttpClient().send({
+          url: base,
+          method: "POST",
+          body: "x",
+          followRedirects: true,
+        }),
+      ),
+    ).toBe("redirect_refused");
+  });
+
+  it("readBodyWhen faux : le corps est abandonné, sans erreur de taille", async () => {
+    const base = await serve((_req, res) => res.writeHead(503).end("x".repeat(100_000)));
+    const response = await new BoundedHttpClient().send({
+      url: base,
+      method: "GET",
+      followRedirects: false,
+      maxBytes: 1_000,
+      readBodyWhen: (status) => status >= 200 && status < 300,
+    });
+    expect(response.status).toBe(503);
+    expect(response.text).toBe("");
+  });
+
+  it("readBodyWhen vrai : le corps est lu et borné", async () => {
+    const base = await serve((_req, res) => res.writeHead(200).end("x".repeat(100_000)));
+    expect(
+      await failureOf(
+        new BoundedHttpClient().send({
+          url: base,
+          method: "GET",
+          followRedirects: false,
+          maxBytes: 1_000,
+          readBodyWhen: () => true,
+        }),
+      ),
+    ).toBe("too_large");
+  });
+
+  it("strictRedirects : un GET ne suit que 307 et 308", async () => {
+    const base = await serve((req, res) => {
+      if (req.url === "/302") res.writeHead(302, { Location: "/fin" }).end();
+      else if (req.url === "/307") res.writeHead(307, { Location: "/fin" }).end();
+      else res.writeHead(200).end("fin");
+    });
+    const client = new BoundedHttpClient();
+    const refused = await client.send({
+      url: `${base}/302`,
+      method: "GET",
+      followRedirects: true,
+      strictRedirects: true,
+    });
+    expect(refused.status).toBe(302);
+    const followed = await client.send({
+      url: `${base}/307`,
+      method: "GET",
+      followRedirects: true,
+      strictRedirects: true,
+    });
+    expect(followed.text).toBe("fin");
+  });
+
+  it("stopWhen n'est appelé qu'à l'arrivée d'une ligne vide, même à cheval sur deux morceaux", async () => {
+    const base = await serve((_req, res) => {
+      res.writeHead(200);
+      res.write("data: a\n");
+      setTimeout(() => {
+        res.write("\n");
+      }, 50);
+    });
+    const seenTexts: string[] = [];
+    const response = await new BoundedHttpClient().send({
+      url: base,
+      method: "GET",
+      followRedirects: false,
+      stopWhen: (text) => {
+        seenTexts.push(text);
+        return true;
+      },
+    });
+    expect(seenTexts).toEqual(["data: a\n\n"]);
+    expect(response.text).toBe("data: a\n\n");
+  });
+
+  it("décode correctement un caractère multi-octets coupé entre deux morceaux", async () => {
+    const bytes = Buffer.from("é\n\n", "utf8");
+    const base = await serve((_req, res) => {
+      res.writeHead(200);
+      res.write(bytes.subarray(0, 1));
+      setTimeout(() => res.end(bytes.subarray(1)), 50);
+    });
+    const response = await new BoundedHttpClient().send({
+      url: base,
+      method: "GET",
+      followRedirects: false,
+      stopWhen: () => false,
+    });
+    expect(response.text).toBe("é\n\n");
   });
 });

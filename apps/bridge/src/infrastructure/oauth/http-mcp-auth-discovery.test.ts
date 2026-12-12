@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { HttpClient, HttpRequest, HttpResponse } from "./http-client";
-import { HttpClientError } from "./bounded-http-client";
+import type { HttpClient, HttpRequest, HttpResponse } from "../http/http-client";
+import { HttpClientError } from "../http/bounded-http-client";
 import { HttpMcpAuthDiscovery } from "./http-mcp-auth-discovery";
 
 const CONNECTOR = "https://mcp.example/mcp";
@@ -194,5 +194,53 @@ describe("HttpMcpAuthDiscovery", () => {
       }),
     });
     expect((await discover(http, "http", connector)).kind).toBe("oauth");
+  });
+});
+
+describe("HttpMcpAuthDiscovery.discoverFromChallenge (#192)", () => {
+  const fromChallenge = (http: HttpClient, challenge: string | undefined, url = CONNECTOR) =>
+    new HttpMcpAuthDiscovery(http).discoverFromChallenge(
+      url,
+      challenge,
+      new AbortController().signal,
+    );
+
+  it("instruit le défi sans renvoyer d'initialize : métadonnées de ressource puis du serveur d'autorisation", async () => {
+    const http = new ScriptedHttp({
+      [METADATA_URL]: json(200, RESOURCE),
+      "https://auth.example/.well-known/oauth-authorization-server": json(200, AS),
+    });
+    const result = await fromChallenge(http, `Bearer resource_metadata="${METADATA_URL}"`);
+    expect(result.kind).toBe("oauth");
+    expect(http.requests.map((r) => r.method)).toEqual(["GET", "GET"]);
+    expect(http.requests.some((r) => r.url === CONNECTOR)).toBe(false);
+  });
+
+  it("sans en-tête WWW-Authenticate : emplacement bien connu", async () => {
+    const http = new ScriptedHttp({
+      [METADATA_URL]: json(200, RESOURCE),
+      "https://auth.example/.well-known/oauth-authorization-server": json(200, AS),
+    });
+    expect((await fromChallenge(http, undefined)).kind).toBe("oauth");
+  });
+
+  it("aucune métadonnée trouvable : none", async () => {
+    expect(await fromChallenge(new ScriptedHttp({}), 'Bearer realm="x"')).toEqual({ kind: "none" });
+  });
+
+  it("métadonnées refusées : unsupported", async () => {
+    const http = new ScriptedHttp({
+      [METADATA_URL]: json(200, { ...RESOURCE, resource: "https://autre.example/mcp" }),
+    });
+    expect(await fromChallenge(http, undefined)).toEqual({ kind: "unsupported" });
+  });
+
+  it("discover reste « initialize puis défi » : même résultat qu'avant", async () => {
+    const http = new ScriptedHttp({
+      [CONNECTOR]: unauthorized(METADATA_URL),
+      [METADATA_URL]: json(200, RESOURCE),
+      "https://auth.example/.well-known/oauth-authorization-server": json(200, AS),
+    });
+    expect((await discover(http)).kind).toBe("oauth");
   });
 });

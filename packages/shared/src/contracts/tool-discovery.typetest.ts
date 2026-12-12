@@ -78,17 +78,18 @@ export type ToolDiscoveryContractTypeTests = [
   Expect<Equal<typeof CONTRACT_TOOL_DISCOVERY_PROTOCOL_VERSION, 16>>,
   Expect<Equal<typeof REACT_COMPONENT_PROTOCOL_VERSION, 15>>,
   Expect<Equal<typeof CLAUDE_USAGE_PROTOCOL_VERSION, 14>>,
-  // Deux commandes et deux réponses, toutes au préfixe `tools.`.
+  // Deux commandes et deux réponses de la découverte au préfixe `tools.`, plus `tools.check` (#117)
+  // et la sonde d'adresse (#192).
   Expect<
     Equal<
       Extract<AppCommandType, `tools.${string}`>,
-      "tools.check" | "tools.discover" | "tools.store_secrets"
+      "tools.check" | "tools.discover" | "tools.store_secrets" | "tools.probe"
     >
   >,
   Expect<
     Equal<
       Extract<BridgeEventType, `tools.${string}`>,
-      "tools.checked" | "tools.discovered" | "tools.secrets_stored"
+      "tools.checked" | "tools.discovered" | "tools.secrets_stored" | "tools.probed"
     >
   >,
   // Langage ubiquitaire : sources, états, motifs de refus, issues du rangement.

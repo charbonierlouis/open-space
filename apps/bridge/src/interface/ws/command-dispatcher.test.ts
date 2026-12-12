@@ -16,6 +16,7 @@ import {
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertModelDeps,
+  inertProbeDeps,
   inertUpdateDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
@@ -44,6 +45,7 @@ function setup(
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
+    ...inertProbeDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

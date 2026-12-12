@@ -32,8 +32,16 @@ type ToolLink = Extract<AppCommand, { type: "tool.link" }>;
 type ToolStatus = Extract<BridgeEvent, { type: "tool.status" }>;
 
 export type OAuthConnectionContractTypeTests = [
-  // Protocole v19 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v18.
-  Expect<Equal<typeof PROTOCOL_VERSION, 19>>,
+  // Protocole v19 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v18.
+  Expect<
+    Equal<
+      Exclude<
+        typeof PROTOCOL_VERSION,
+        1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18
+      >,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof OAUTH_CONNECTION_PROTOCOL_VERSION, 19>>,
   Expect<Equal<typeof CONTRACT_OAUTH_CONNECTION_PROTOCOL_VERSION, 19>>,
@@ -55,17 +63,18 @@ export type OAuthConnectionContractTypeTests = [
   Expect<Equal<keyof ToolLink, "type" | "tool" | "method">>,
   Expect<Equal<ToolLink["method"], ToolLinkMethod | undefined>>,
   Expect<Equal<ToolLink["tool"], SessionToolRef>>,
-  // Aucune commande ni événement nouveau : le déclencheur reste `tool.link`, le suivi `tool.status`.
+  // Aucune commande ni événement nouveau en v19 : le déclencheur reste `tool.link`, le suivi
+  // `tool.status` (la sonde `tools.probe` / `tools.probed` arrive en v20, #192).
   Expect<
     Equal<
       Extract<AppCommandType, `tool${string}`>,
-      "tool.link" | "tools.check" | "tools.discover" | "tools.store_secrets"
+      "tool.link" | "tools.check" | "tools.discover" | "tools.store_secrets" | "tools.probe"
     >
   >,
   Expect<
     Equal<
       Extract<BridgeEventType, `tool${string}`>,
-      "tool.status" | "tools.checked" | "tools.discovered" | "tools.secrets_stored"
+      "tool.status" | "tools.checked" | "tools.discovered" | "tools.secrets_stored" | "tools.probed"
     >
   >,
 ];

@@ -5,7 +5,7 @@ import type {
   TokenResult,
 } from "../../application/ports/token-exchanger";
 import type { IssuedTokens } from "../../domain/tools/credential";
-import type { HttpClient } from "./http-client";
+import type { HttpClient } from "../http/http-client";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

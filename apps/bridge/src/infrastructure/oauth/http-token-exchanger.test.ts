@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { HttpClientError } from "./bounded-http-client";
-import type { HttpClient, HttpRequest, HttpResponse } from "./http-client";
+import { HttpClientError } from "../http/bounded-http-client";
+import type { HttpClient, HttpRequest, HttpResponse } from "../http/http-client";
 import { HttpTokenExchanger } from "./http-token-exchanger";
 
 class OneShot implements HttpClient {

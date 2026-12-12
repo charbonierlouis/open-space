@@ -14,9 +14,11 @@ import type { AssignTask } from "../../application/assign-task";
 import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
+import type { ProbeMcpServer } from "../../application/probe-mcp-server";
 import type { StoreDiscoveredSecrets } from "../../application/store-discovered-secrets";
 import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
+import { supportsToolProbe } from "../../domain/tools/probe/protocol-support";
 import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
 import type { DeliverableRequest, ReadDeliverable } from "../../application/read-deliverable";
@@ -34,6 +36,7 @@ import type { CeoChatEvent } from "../../domain/ceo/chat/events";
 import type { BrowserAction, ParseResult, ParsedCommand } from "./command-parser";
 import { toCeoChatBridgeEvent } from "./ceo-chat-mapper";
 import { toToolsDiscovered, toToolsSecretsStored } from "./discovery-mapper";
+import { toToolsProbed } from "./probe-mapper";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
 
@@ -50,6 +53,8 @@ export interface CommandDispatcherDeps {
   /** Connecteurs et plugins déjà installés dans Claude (#148). */
   discoverTools: Pick<DiscoverInstalledTools, "execute">;
   storeToolSecrets: Pick<StoreDiscoveredSecrets, "execute">;
+  /** Sonde d'une adresse de serveur MCP (#192). */
+  probeTool: Pick<ProbeMcpServer, "execute">;
   /** Modèles accessibles au compte (#125). */
   checkModels: Pick<CheckModels, "execute">;
   checkClaudeSignIn: Pick<CheckClaudeSignIn, "execute">;
@@ -205,6 +210,21 @@ export class CommandDispatcher {
               ),
             ),
           );
+        return;
+      }
+      case "probeTool": {
+        const { requestId } = command;
+        if (!supportsToolProbe(context.protocolVersion ?? PROTOCOL_VERSION)) {
+          // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+          reply({ type: "error", message: "type de commande inconnu", requestId });
+          return;
+        }
+        // Asynchrone (requêtes réseau) ; ne rejette jamais : tout échec donne `unreachable`. Réponse à
+        // l'émetteur seul, sans corps, en-tête ni adresse.
+        void this.deps.probeTool
+          .execute(context.connectionId, command.url)
+          .then((result) => reply(toToolsProbed(requestId, result)))
+          .catch(() => reply(toToolsProbed(requestId, { outcome: "unreachable" })));
         return;
       }
       case "checkModels":
