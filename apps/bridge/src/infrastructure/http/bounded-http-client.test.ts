@@ -406,7 +406,7 @@ describe("BoundedHttpClient : sonde d'adresse MCP (#192)", () => {
       res.writeHead(200);
       res.write("data: a\n");
       setTimeout(() => {
-        res.write("\ndata: b\n\n");
+        res.write("\n");
       }, 50);
     });
     const seenTexts: string[] = [];

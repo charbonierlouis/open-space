@@ -16,6 +16,7 @@ interface Seen {
   url: string;
   headers: IncomingMessage["headers"];
   body: string;
+  socket: IncomingMessage["socket"];
 }
 
 const servers: Server[] = [];
@@ -35,6 +36,7 @@ async function serve(
         url: req.url ?? "",
         headers: req.headers,
         body,
+        socket: req.socket,
       };
       seen.push(entry);
       handler(entry, res, base);
