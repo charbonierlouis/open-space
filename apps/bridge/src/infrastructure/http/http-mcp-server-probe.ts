@@ -12,6 +12,9 @@ const MAX_EVENT_STREAM_BYTES = 16 * 1024;
 /** Délai de la fermeture de session (au mieux). */
 const END_SESSION_TIMEOUT_MS = 2_000;
 
+/** Hors 2xx, seul le statut compte : un 401, 403, 429 ou 5xx peut porter une page démesurée. */
+const readBodyOnSuccess = (status: number): boolean => status >= 200 && status < 300;
+
 const INITIALIZE_BODY = JSON.stringify(MCP_INITIALIZE_REQUEST);
 
 function toExchange(response: HttpResponse): ProbeExchange {
@@ -48,6 +51,7 @@ export class HttpMcpServerProbe implements McpServerProbe {
         body: INITIALIZE_BODY,
         followRedirects: true,
         maxBytes: MAX_INITIALIZE_BYTES,
+        readBodyWhen: readBodyOnSuccess,
         stopWhen: hasInitializeResult,
       },
       signal,
@@ -62,6 +66,9 @@ export class HttpMcpServerProbe implements McpServerProbe {
         headers: { Accept: "text/event-stream" },
         followRedirects: true,
         maxBytes: MAX_EVENT_STREAM_BYTES,
+        // Le GET de repli ne suit que 307 et 308 : les autres 3xx donnent not_mcp.
+        strictRedirects: true,
+        readBodyWhen: readBodyOnSuccess,
         stopWhen: hasFirstSseEvent,
       },
       signal,

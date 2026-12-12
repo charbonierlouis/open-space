@@ -3664,7 +3664,8 @@ renvoie que `needs-auth`. Le bridge enchaîne donc lui-même la spécification d
   `LoopbackRedirectReceiver`, `SystemBrowserOpener`, `TokenExchanger`, `OAuthSecrets`, plus
   `LocalConsent`, `CredentialStore`, `Clock`, `Scheduler`.
 - `infrastructure/http/` (partagé avec #192) : `BoundedHttpClient` (délai 10 s, 1 Mo, aucun cookie,
-  pas de redirection sauf GET de métadonnées vers le même hôte et jamais de `https` vers `http`).
+  pas de redirection sauf GET de métadonnées vers le même hôte et jamais de `https` vers `http` ; depuis
+  #192, un POST ou un DELETE suit aussi les 307 et 308 vers le même hôte).
 - `infrastructure/oauth/` : `HttpMcpAuthDiscovery`,
   `HttpOAuthClientRegistrar`, `HttpTokenExchanger` (aucune redirection suivie),
   `NodeLoopbackRedirectReceiver` (`node:http` sur `127.0.0.1`, port 0), `ExecFileSystemBrowserOpener`
@@ -3808,7 +3809,13 @@ interne hors `LOCAL_TOOL_HOSTS` (`forbidden_address`) ; budget (`rate_limited`) 
 (`TOOL_PROBE_DEADLINE_MS`, port `Scheduler`, issue `unreachable`), corps lu au plus 64 Kio (POST) ou
 16 Kio (GET SSE) et lecture coupée dès que le domaine a ce qu'il faut, aucun cookie ni en-tête
 d'identité (`User-Agent`, `Content-Type`, `Accept`), jamais le coffre local. La sonde en cours est
-interrompue (`AbortSignal`) à la fermeture de la connexion, dont le budget est oublié.
+interrompue (`AbortSignal`) à la fermeture de la connexion, dont le budget est oublié. Le budget est
+**par connexion** : le plafond global de 4 sondes en cours borne le reste (plusieurs connexions ne
+peuvent pas multiplier les requêtes simultanées). La découverte OAuth de la sonde passe par le même
+client à 5 s par requête. Hors 2xx, le corps est abandonné (seul le statut compte), et le GET de repli
+ne suit que 307 et 308. Les refus `invalid`, `forbidden_address` et `rate_limited` ne sont pas
+journalisés (une page ne doit pas inonder le journal). Côté #191, un connecteur local refuse aussi en
+découverte OAuth les adresses internes hors `LOCAL_TOOL_HOSTS` (réseau privé).
 
 **Trace chez le serveur** : un seul `initialize`, jamais `notifications/initialized`, `tools/list`,
 `ping` ni appel d'outil. Si la réponse 2xx porte un `Mcp-Session-Id` de 1 à 256 caractères ASCII
@@ -3821,7 +3828,7 @@ session. Ancien transport SSE : fermer le flux suffit.
   quel port (balayage local possible) ; limité à 10 sondes par minute, une à la fois. Même limite
   assumée que `tools.check`, avec la page déjà authentifiée (token `app.hello`, `Origin` vérifiée).
 - _Aucun contenu brut ne part_ : seuls l'issue, le transport et le nom neutralisé sortent du domaine ;
-  le mapper recopie champ par champ ; le journal ne contient que l'issue (jamais l'adresse ni le nom).
+  le mapper recopie champ par champ ; le journal ne contient que l'issue des sondes réseau (jamais l'adresse ni le nom).
 - _Requête imposée à un service local_ : un POST au corps fixe (`initialize`) et un GET, sans
   identifiant ; la page choisit le chemin, ni la méthode, ni le corps, ni les en-têtes. Risque jugé
   faible.

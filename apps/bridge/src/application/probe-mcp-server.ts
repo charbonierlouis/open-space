@@ -48,14 +48,15 @@ export class ProbeMcpServer {
 
   async execute(connectionId: string, rawUrl: string): Promise<ProbeResult> {
     const address = checkProbeAddress(rawUrl);
-    if (!address.ok) return this.conclude({ outcome: address.outcome });
+    // Ni budget ni journal pour ces refus : une page ne doit pas pouvoir inonder le journal.
+    if (!address.ok) return { outcome: address.outcome };
 
     const budget = this.budgetOf(connectionId);
     if (
       this.running.size >= MAX_CONCURRENT_PROBES_PER_BRIDGE ||
       !budget.tryStart(this.deps.clock.now())
     ) {
-      return this.conclude({ outcome: "rate_limited" });
+      return { outcome: "rate_limited" };
     }
     const abort = new AbortController();
     this.running.set(connectionId, { abort });

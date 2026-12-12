@@ -12,6 +12,13 @@ export interface HttpRequest {
   followRedirects: boolean;
   /** Rend la main dès les en-têtes, sans lire le corps (flux sans fin d'un point d'accès SSE). */
   discardBody?: boolean;
+  /** Redirections : seulement 307 et 308 (méthode conservée), même pour un GET. */
+  strictRedirects?: boolean;
+  /**
+   * Lit le corps seulement si ce prédicat est vrai pour le statut ; sinon il est abandonné (texte
+   * vide), sans erreur de taille (un 401 ou un 503 peut porter une page démesurée).
+   */
+  readBodyWhen?: (status: number) => boolean;
   /** Taille maximale du corps pour cette requête (par défaut : celle du client). */
   maxBytes?: number;
   /**

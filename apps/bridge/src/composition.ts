@@ -288,10 +288,12 @@ export async function composeBridge(
     tokens: options.oauth?.tokens ?? new HttpTokenExchanger(http),
     secrets: options.oauth?.secrets ?? new CryptoOAuthSecrets(),
   };
-  // Sonde d'adresse (#192) : client dédié (5 s par requête), découverte OAuth partagée avec #191.
+  // Sonde d'adresse (#192) : client dédié (5 s par requête), logique de découverte OAuth partagée avec #191.
+  const probeHttp = new BoundedHttpClient({ timeoutMs: 5_000 });
   const probeMcpServer = new ProbeMcpServer({
-    probe: options.probe ?? new HttpMcpServerProbe(new BoundedHttpClient({ timeoutMs: 5_000 })),
-    discovery: oauthAdapters.discovery,
+    probe: options.probe ?? new HttpMcpServerProbe(probeHttp),
+    // Même délai de 5 s pour la découverte OAuth de la sonde (client dédié, comme le POST).
+    discovery: options.oauth?.discovery ?? new HttpMcpAuthDiscovery(probeHttp),
     clock,
     scheduler,
     logger,
