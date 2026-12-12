@@ -319,4 +319,20 @@ describe("ProbeMcpServer : journal", () => {
     expect(logged).not.toContain("Acme");
     expect(logged).not.toContain(INITIALIZE_REPLY);
   });
+
+  it.each(["http://mcp.example/mcp", "https://10.0.0.5/mcp"])(
+    "un refus avant toute requête (%s) n'écrit rien : il ne consomme aucun budget",
+    async (url) => {
+      await useCase.execute("c1", url);
+      expect(logger.infos).toEqual([]);
+    },
+  );
+
+  it("un refus de budget n'écrit rien non plus", async () => {
+    probe.onInitialize = never;
+    void useCase.execute("c1", URL_OK);
+    logger.infos.length = 0;
+    await useCase.execute("c1", URL_OK);
+    expect(logger.infos).toEqual([]);
+  });
 });

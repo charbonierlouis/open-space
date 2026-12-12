@@ -72,6 +72,22 @@ describe("isAcceptableEndpoint : adresses internes (SSRF)", () => {
     expect(isAcceptableEndpoint(endpoint, CONNECTOR)).toBe(true);
   });
 
+  it.each([
+    "https://10.0.0.5/x",
+    "https://192.168.1.10/x",
+    "https://169.254.169.254/latest/meta-data",
+    "https://[fd12::1]/x",
+    "https://[::ffff:10.0.0.1]/x",
+    "https://app.localhost/x",
+  ])("connecteur local : %s (réseau privé) refusé", (endpoint) => {
+    expect(isAcceptableEndpoint(endpoint, "http://127.0.0.1:8/mcp")).toBe(false);
+  });
+
+  it("connecteur local : une adresse publique en https reste acceptée", () => {
+    expect(isAcceptableEndpoint("https://auth.example/x", "http://127.0.0.1:8/mcp")).toBe(true);
+    expect(isAcceptableEndpoint("https://8.8.8.8/x", "http://127.0.0.1:8/mcp")).toBe(true);
+  });
+
   it("connecteur local : les adresses de bouclage restent acceptées", () => {
     expect(isAcceptableEndpoint("http://127.0.0.1:9/x", "http://127.0.0.1:8/mcp")).toBe(true);
     expect(isAcceptableEndpoint("https://localhost/x", "http://localhost:8/mcp")).toBe(true);

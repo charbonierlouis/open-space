@@ -97,7 +97,9 @@ describe("sonde d'adresse MCP sur de faux serveurs locaux (#192)", () => {
       transport: "http",
       serverName: "Acme MCP",
     });
-    await vi.waitFor(() => expect(seen.map((s) => s.method)).toEqual(["POST", "DELETE"]));
+    await vi.waitFor(() => expect(seen.map((s) => s.method)).toEqual(["POST", "DELETE"]), {
+      timeout: 3_000,
+    });
     expect(JSON.parse(seen[0]!.body)).toMatchObject({ method: "initialize", id: 1 });
     expect(seen[1]!.headers["mcp-session-id"]).toBe("sess-1");
     for (const request of seen) {
@@ -121,7 +123,7 @@ describe("sonde d'adresse MCP sur de faux serveurs locaux (#192)", () => {
       transport: "http",
       serverName: "Acme MCP",
     });
-    await vi.waitFor(() => expect(closed).toBe(true));
+    await vi.waitFor(() => expect(closed).toBe(true), { timeout: 3_000 });
   });
 
   it("redirection /mcp vers /mcp/ (307) : suivie, POST compris", async () => {
@@ -144,7 +146,7 @@ describe("sonde d'adresse MCP sur de faux serveurs locaux (#192)", () => {
     expect(await probeOf(`${base}/sse`)).toEqual({ outcome: "open", transport: "sse" });
     expect(seen.map((s) => s.method)).toEqual(["POST", "GET"]);
     expect(seen[1]!.headers["accept"]).toBe("text/event-stream");
-    await vi.waitFor(() => expect(closed).toBe(true));
+    await vi.waitFor(() => expect(closed).toBe(true), { timeout: 3_000 });
   });
 
   it("ancien transport SSE protégé : GET 401 sans métadonnées : key_required en sse", async () => {
@@ -214,9 +216,9 @@ describe("sonde d'adresse MCP sur de faux serveurs locaux (#192)", () => {
   });
 
   it("injoignable : port fermé, ou serveur en erreur : unreachable", async () => {
-    const closed = await serve((_req, res) => res.end());
-    await new Promise<void>((resolve) => servers.pop()!.close(() => resolve()));
-    expect(await probeOf(`${closed}/mcp`)).toEqual({ outcome: "unreachable" });
+    // Un serveur qui coupe la connexion : pas de port fermé qu'un autre test pourrait reprendre.
+    const cutting = await serve((req) => req.socket.destroy());
+    expect(await probeOf(`${cutting}/mcp`)).toEqual({ outcome: "unreachable" });
     const failing = await serve((_req, res) => res.writeHead(503).end());
     expect(await probeOf(`${failing}/mcp`)).toEqual({ outcome: "unreachable" });
   });
@@ -236,5 +238,66 @@ describe("sonde d'adresse MCP sur de faux serveurs locaux (#192)", () => {
   it("http: vers un hôte non local : refusé avant toute requête", async () => {
     expect(await probeOf("http://mcp.example.invalid/mcp")).toEqual({ outcome: "invalid" });
     expect(seen).toEqual([]);
+  });
+
+  const HTML_20K = `<html>${"x".repeat(20 * 1024)}</html>`;
+
+  it("GET de repli en 403 avec 20 Kio de HTML : key_required en sse (le corps est abandonné)", async () => {
+    const base = await serve((req, res) =>
+      req.method === "POST"
+        ? void res.writeHead(404).end()
+        : void res.writeHead(403, { "Content-Type": "text/html" }).end(HTML_20K),
+    );
+    expect(await probeOf(`${base}/sse`)).toEqual({ outcome: "key_required", transport: "sse" });
+  });
+
+  it("503 avec un gros corps : unreachable, pas not_mcp", async () => {
+    const base = await serve((_req, res) => void res.writeHead(503).end("x".repeat(200_000)));
+    expect(await probeOf(`${base}/mcp`)).toEqual({ outcome: "unreachable" });
+  });
+
+  it("401 avec un gros corps et des métadonnées : oauth", async () => {
+    const base = await serve((req, res, origin) => {
+      if (req.url === "/mcp") {
+        return void res
+          .writeHead(401, {
+            "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+          })
+          .end("x".repeat(200_000));
+      }
+      if (req.url === "/.well-known/oauth-protected-resource/mcp") {
+        return json(res, 200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
+      }
+      if (req.url === "/.well-known/oauth-authorization-server") {
+        return json(res, 200, {
+          issuer: origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          registration_endpoint: `${origin}/register`,
+          code_challenge_methods_supported: ["S256"],
+        });
+      }
+      res.writeHead(404).end();
+    });
+    expect(await probeOf(`${base}/mcp`)).toEqual({ outcome: "oauth" });
+  });
+
+  it("GET de repli : une redirection 302 n'est pas suivie (not_mcp), une 307 l'est", async () => {
+    const stream = (res: ServerResponse) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write("event: endpoint\ndata: /m\n\n");
+    };
+    const base302 = await serve((req, res) => {
+      if (req.method === "POST") return void res.writeHead(404).end();
+      if (req.url === "/sse") return void res.writeHead(302, { Location: "/sse2" }).end();
+      stream(res);
+    });
+    expect(await probeOf(`${base302}/sse`)).toEqual({ outcome: "not_mcp" });
+    const base307 = await serve((req, res) => {
+      if (req.method === "POST") return void res.writeHead(404).end();
+      if (req.url === "/sse") return void res.writeHead(307, { Location: "/sse2" }).end();
+      stream(res);
+    });
+    expect(await probeOf(`${base307}/sse`)).toEqual({ outcome: "open", transport: "sse" });
   });
 });

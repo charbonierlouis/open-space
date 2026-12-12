@@ -42,6 +42,11 @@ describe("HttpMcpServerProbe.initialize", () => {
       Accept: "application/json, text/event-stream",
     });
     expect(sent).toBe(signal);
+    // Hors 2xx (401, 403, 429, 5xx…), seul le statut compte : le corps est abandonné.
+    expect(request.readBodyWhen?.(200)).toBe(true);
+    for (const status of [401, 403, 404, 429, 503]) {
+      expect(request.readBodyWhen?.(status)).toBe(false);
+    }
   });
 
   it("s'arrête de lire dès que la réponse initialize est complète", async () => {
@@ -102,6 +107,10 @@ describe("HttpMcpServerProbe.openEventStream", () => {
     expect(request).toMatchObject({ method: "GET", followRedirects: true, maxBytes: 16 * 1024 });
     expect(request.headers).toEqual({ Accept: "text/event-stream" });
     expect(request.body).toBeUndefined();
+    // Seuls 307 et 308 sont suivis pour ce GET de repli : les autres 3xx donnent not_mcp.
+    expect(request.strictRedirects).toBe(true);
+    expect(request.readBodyWhen?.(200)).toBe(true);
+    expect(request.readBodyWhen?.(403)).toBe(false);
     expect(request.stopWhen?.("event: endpoint\ndata: /m\n\n")).toBe(true);
     expect(request.stopWhen?.("event: endpoint\ndata: /m\n")).toBe(false);
   });

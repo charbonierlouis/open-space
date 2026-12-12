@@ -26,11 +26,13 @@ describe("suggestServerName", () => {
     expect(suggestServerName({ name: "  Acme    Corp  " })).toBe("Acme Corp");
   });
 
-  it("coupe à MAX_TOOL_NAME_LENGTH points de code, sans casser une paire de substitution", () => {
-    const long = "😀".repeat(MAX_TOOL_NAME_LENGTH + 20);
-    const name = suggestServerName({ name: long });
-    expect(Array.from(name ?? "")).toHaveLength(MAX_TOOL_NAME_LENGTH);
-    expect(name).toBe("😀".repeat(MAX_TOOL_NAME_LENGTH));
+  it("coupe à MAX_TOOL_NAME_LENGTH unités UTF-16 (comme le site), sans casser une paire de substitution", () => {
+    const name = suggestServerName({ name: "😀".repeat(MAX_TOOL_NAME_LENGTH) });
+    expect(name).toBe("😀".repeat(MAX_TOOL_NAME_LENGTH / 2));
+    expect(name?.length).toBeLessThanOrEqual(MAX_TOOL_NAME_LENGTH);
+    // Un emoji à cheval sur la limite est retiré en entier.
+    const odd = suggestServerName({ name: `${"a".repeat(MAX_TOOL_NAME_LENGTH - 1)}😀` });
+    expect(odd).toBe("a".repeat(MAX_TOOL_NAME_LENGTH - 1));
   });
 
   it("une chaîne brute de plus de 1 000 caractères : aucun nom", () => {
