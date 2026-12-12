@@ -13,7 +13,7 @@ import { createConnectionPromptStore } from "@/features/bridge-connection/ui/con
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-pill";
 import { AdvancedConnectionSettings } from "@/features/bridge-connection/ui/advanced-connection-settings";
-import { ConnectionGuide } from "@/features/bridge-connection/ui/connection-guide";
+import { DesktopDownloadPanel } from "@/features/bridge-connection/ui/desktop-download-panel";
 import { SiteVersionBanner } from "@/features/site-version/ui/site-version-banner";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
 import { CameraControls } from "@/features/office-scene/ui/camera-controls";
@@ -88,7 +88,6 @@ import {
   type PanelId,
 } from "./open-panel";
 import { toastAfterPanelChange, type JoinedToast } from "./joined-toast";
-import { startAction, type StartAction } from "./start-action";
 import { ShellHeader } from "./shell-header";
 import { MyDayPanel } from "./my-day-panel";
 import { UsageBanners } from "./usage-banners";
@@ -119,14 +118,11 @@ function PanelContent({
   onGoTo,
   onHired,
   onClose,
-  onOpenSettings,
   onOpenShop,
   onOpenTasks,
   routineId,
   onOpenRoutines,
   focusRequest,
-  start,
-  onStart,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
@@ -139,7 +135,6 @@ function PanelContent({
   onGoTo: () => void;
   onHired: (agent: Agent, officeId: string) => void;
   onClose: () => void;
-  onOpenSettings: () => void;
   onOpenShop: () => void;
   onOpenTasks: () => void;
   /** Routine à ouvrir d'emblée dans la fenêtre « Routines » (lien depuis la carte d'une tâche). */
@@ -147,8 +142,6 @@ function PanelContent({
   onOpenRoutines: (routineId: string | null) => void;
   /** Demande « Voir la tâche » : la carte visée de « Tâches » reçoit le focus (à chaque clic). */
   focusRequest: FocusRequest | null;
-  start: StartAction;
-  onStart: () => void;
 }) {
   switch (panel) {
     case "shop":
@@ -174,14 +167,7 @@ function PanelContent({
         />
       );
     case "connection":
-      return (
-        <ConnectionGuide
-          onLater={onClose}
-          onStart={onStart}
-          startLabel={start.label}
-          onOpenSettings={onOpenSettings}
-        />
-      );
+      return <DesktopDownloadPanel onLater={onClose} />;
     case "tasks":
       return (
         <TasksWindow
@@ -220,7 +206,6 @@ export function AppShell() {
   const organisation = useOrganisation();
   const { projectCatalogue, linked, claudeImport, toolLinks } = useLiveWork();
   const { showFloor, focusOffice, focusedOfficeId, hiring } = organisation;
-  const start = startAction(organisation);
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -650,7 +635,6 @@ export function AppShell() {
             onGoTo={goToOffice}
             onHired={agentHired}
             onClose={() => dispatch({ type: "close" })}
-            onOpenSettings={() => dispatch({ type: "open", panel: "settings" })}
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
             onOpenTasks={() => dispatch({ type: "open", panel: "tasks" })}
             routineId={routineId}
@@ -659,8 +643,6 @@ export function AppShell() {
               setRoutineId(id);
               dispatch({ type: "open", panel: "routines" });
             }}
-            start={start}
-            onStart={() => dispatch(start.action)}
           />
         </ModalWindow>
       )}

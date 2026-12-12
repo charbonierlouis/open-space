@@ -128,3 +128,14 @@ export function shouldWatchForBridge(offer: DownloadOffer | null): boolean {
 
 /** Parcours actuel (guide de connexion de l'accueil), discret : réservé aux développeurs. */
 export const DEVELOPER_LINK = { label: "Je suis développeur", href: "/" } as const;
+
+/** Systèmes proposés dans la fenêtre « Reliez votre ordinateur » (#201), dans cet ordre. */
+const PANEL_SYSTEMS: readonly DesktopSystem[] = ["mac-arm64", "mac-x64", "windows"];
+
+/** Boutons de téléchargement de la dernière version, un par système proposé (#201). */
+export function desktopDownloadButtons(urls: DownloadUrls): DownloadLink[] {
+  return PANEL_SYSTEMS.map((system) => ({
+    label: `Télécharger pour ${LINK_NAME[system]}`,
+    href: urls[system],
+  }));
+}

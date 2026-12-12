@@ -49,8 +49,9 @@ import { JsonSettingsStore } from "../../infrastructure/json-settings-store";
 import { shellPaths } from "../../infrastructure/shell-paths";
 import { TerminalClaudeLogin } from "../../infrastructure/terminal-claude-login";
 
-/** URL de l'app web : `OPEN_SPACE_WEB_URL`, sinon le serveur de développement local. */
-const DEFAULT_WEB_URL = "http://localhost:3000";
+/** URL de l'app web : `OPEN_SPACE_WEB_URL`, sinon le site en ligne (empaquetée) ou le serveur local (développement). */
+const PUBLISHED_WEB_URL = "https://open-space-nu.vercel.app";
+const DEV_WEB_URL = "http://localhost:3000";
 /**
  * Dossier Documents. Sous Linux sans dossiers XDG, Electron renvoie le dossier personnel lui-même
  * (refusé comme racine par le bridge) : on retombe alors sur `~/Documents`.
@@ -112,7 +113,8 @@ async function main(): Promise<void> {
 
   const logFile = path.join(app.getPath("logs"), "open-space.log");
   const logger = new FileLogger({ file: logFile });
-  const webUrl = process.env.OPEN_SPACE_WEB_URL?.trim() || DEFAULT_WEB_URL;
+  const webUrl =
+    process.env.OPEN_SPACE_WEB_URL?.trim() || (app.isPackaged ? PUBLISHED_WEB_URL : DEV_WEB_URL);
 
   const store = new ShellStore();
   // Empaquetée : le SDK ne sait pas lancer le binaire de l'archive asar, le bridge reçoit le nôtre.
