@@ -185,7 +185,7 @@ describe("fenêtre « Reliez votre ordinateur » (#46)", () => {
   it("titre et sous-titre du guide, en fenêtre large, sans mot technique", () => {
     expect(PANEL_VIEWS.connection).toEqual({
       title: "Reliez votre ordinateur",
-      subtitle: "Trois étapes, une seule fois.",
+      subtitle: "Téléchargez l'application : elle relie votre ordinateur toute seule.",
       wide: true,
     });
   });
