@@ -109,6 +109,8 @@ async function stylesheet(): Promise<string> {
     [
       path.join(UI, "company-tools-editor.tsx"),
       path.join(UI, "tool-switch.tsx"),
+      path.join(UI, "tool-form-parts.tsx"),
+      path.join(UI, "connector-form-panel.tsx"),
       path.join(SRC, "shared/ui/icons.tsx"),
       path.join(SRC, "shared/ui/focus-ring.ts"),
     ].map((file) => readFile(file, "utf8")),
