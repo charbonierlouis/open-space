@@ -103,6 +103,7 @@ describe("POST /api/tasks/dispatch", () => {
           systemPrompt: "Tu es Ada.",
           allowedTools: ["Read", "Grep"],
           connectorLevels: {},
+          skillLevels: {},
           toolApproval: "auto_read_only",
           model: "",
         },
