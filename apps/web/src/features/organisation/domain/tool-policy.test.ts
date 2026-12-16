@@ -246,7 +246,7 @@ describe("allowedLevelsFor : niveaux proposés par capacité (#203)", () => {
 
 describe("hasAnyCapability et messages en français (#203)", () => {
   it("hasAnyCapability : vrai dès qu'une capacité n'est pas « never »", () => {
-    expect(hasAnyCapability(levels({ read: "never" }))).toBe(true);
+    expect(hasAnyCapability(levels({ read: "never", edit: "ask" }))).toBe(true);
     expect(
       hasAnyCapability({ read: "never", edit: "never", web: "never", commands: "never" }),
     ).toBe(false);
@@ -267,6 +267,8 @@ describe("hasAnyCapability et messages en français (#203)", () => {
       web: "never",
       commands: "never",
     });
-    expect(!none.ok && none.error.message).toBe("Gardez au moins une capacité autre que « Jamais ».");
+    expect(!none.ok && none.error.message).toBe(
+      "Gardez au moins une capacité autre que « Jamais ».",
+    );
   });
 });

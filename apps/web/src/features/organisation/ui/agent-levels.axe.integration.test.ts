@@ -221,11 +221,16 @@ describe.skipIf(!available)("régler les droits d'un agent : axe-core — Chromi
         const page = await open(width, height);
         try {
           await page.getByLabel("Lancer des commandes").selectOption("auto");
-          await page.getByText("Ada lancera des commandes sans vous demander.").waitFor();
+          await page
+            .getByText(/Ada lancera des commandes sans vous demander, avec tous vos droits/)
+            .waitFor();
           await shot(page, "avertissement", width);
           expect((await violations(page)).violations).toEqual([]);
           await page.getByRole("button", { name: "Enregistrer" }).click();
-          await page.getByRole("status").filter({ hasText: "prochaine tâche" }).waitFor();
+          await page
+            .getByRole("status")
+            .filter({ hasText: "session en cours garde les siens" })
+            .waitFor();
           expect(
             await page.evaluate(() => (window as unknown as { __CALLS__: unknown[] }).__CALLS__),
           ).toEqual([{ read: "auto", edit: "ask", web: "never", commands: "auto" }]);

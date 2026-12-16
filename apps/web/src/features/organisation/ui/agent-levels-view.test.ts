@@ -58,14 +58,12 @@ describe("agent-levels-view : régler les droits d'un agent restreint (#203)", (
           "Ada lancera des commandes sans vous demander, avec tous vos droits, y compris hors du dossier du projet (une commande peut aussi modifier vos fichiers).",
       },
     ]);
-    expect(
-      levelWarnings(ada, withLevel(withLevel(asking, "commands", "auto"), "edit", "auto")).map(
-        (w) => [w.capability, w.message.slice(0, 40)],
-      ),
-    ).toEqual([
-      ["edit", "Ada modifiera vos fichiers sans vous dem"],
-      ["commands", "Ada lancera des commandes sans vous "],
-    ]);
+    const both = levelWarnings(
+      ada,
+      withLevel(withLevel(asking, "commands", "auto"), "edit", "auto"),
+    );
+    expect(both.map((w) => w.capability)).toEqual(["edit", "commands"]);
+    expect(both[0]?.message).toBe("Ada modifiera vos fichiers sans vous demander.");
   });
 
   it("pas d'avertissement pour la lecture automatique ni pour un automatique déjà enregistré", () => {
@@ -83,9 +81,9 @@ describe("agent-levels-view : régler les droits d'un agent restreint (#203)", (
       message: "Sans lecture, Ada risque de ne pas pouvoir modifier vos fichiers.",
     };
     expect(levelWarnings(ada, withLevel(asking, "read", "never"))).toEqual([warning]);
-    expect(levelWarnings(ada, withLevel(withLevel(asking, "read", "never"), "edit", "auto"))).toEqual(
-      expect.arrayContaining([warning]),
-    );
+    expect(
+      levelWarnings(ada, withLevel(withLevel(asking, "read", "never"), "edit", "auto")),
+    ).toEqual(expect.arrayContaining([warning]));
     const noEdit = withLevel(withLevel(asking, "read", "never"), "edit", "never");
     expect(levelWarnings(ada, noEdit)).toEqual([]);
   });
