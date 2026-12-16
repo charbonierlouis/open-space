@@ -559,6 +559,13 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
       await handlers.updateAgent(call(path, "PATCH", { officeId: null }), deps, { agentId: agent }),
       await handlers.updateAgent(call(path, "PATCH", { model: "opus" }), deps, { agentId: agent }),
       await handlers.deleteAgent(call(path, "DELETE"), deps, { agentId: agent }),
+      await handlers.setAgentPermissions(
+        call(`${path}/permissions`, "PUT", {
+          levels: { read: "auto", edit: "auto", web: "never", commands: "auto" },
+        }),
+        deps,
+        { agentId: agent },
+      ),
     ]) {
       expect(response.status).toBe(404);
     }
@@ -919,6 +926,13 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
       officeId: office,
     });
     await handlers.deleteAgent(call(`/api/agents/${agent}`, "DELETE"), deps, { agentId: agent });
+    await handlers.setAgentPermissions(
+      call(`/api/agents/${agent}/permissions`, "PUT", {
+        levels: { read: "auto", edit: "auto", web: "never", commands: "auto" },
+      }),
+      deps,
+      { agentId: agent },
+    );
     await handlers.deleteTask(call(`/api/tasks/${task}`, "DELETE"), deps, { taskId: task });
     world.currentUser.signIn("user-a");
     expect(
@@ -931,6 +945,12 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     expect(
       (await handlers.getAgent(call(`/api/agents/${agent}`), deps, { agentId: agent })).status,
     ).toBe(200);
+    // Les droits de l'agent de A n'ont pas bougé : aucune commande automatique.
+    const before = (
+      await json(await handlers.getAgent(call(`/api/agents/${agent}`), deps, { agentId: agent }))
+    ).agent;
+    expect(before.allowedTools).not.toContain("Bash");
+    expect(before.allowedTools).not.toContain("Edit");
     expect(
       (await json(await handlers.getTask(call(`/api/tasks/${task}`), deps, { taskId: task }))).task
         .title,
