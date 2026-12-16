@@ -19,36 +19,74 @@ export function addressFlowFor(negotiatedVersion: number | null): AddressFlow {
     : "detect";
 }
 
+export type ReadyDetection = Extract<AddressDetection, { kind: "ready" }>;
+export type KeyRequiredDetection = Extract<AddressDetection, { kind: "key_required" }>;
+
 export type AddressState =
   | { readonly phase: "input" }
-  | { readonly phase: "checking" }
-  | {
-      readonly phase: "ready";
-      readonly detection: Extract<AddressDetection, { kind: "ready" }>;
-    }
+  /** `url` : l'adresse (sans espaces autour) en cours de vérification. */
+  | { readonly phase: "checking"; readonly url: string }
+  | { readonly phase: "ready"; readonly detection: ReadyDetection }
   | { readonly phase: "error"; readonly reason: ProbeRefusal }
-  | { readonly phase: "key_required" };
+  | { readonly phase: "key_required"; readonly detection: KeyRequiredDetection };
 
 export const EMPTY_ADDRESS_STATE: AddressState = { phase: "input" };
 
 export type AddressAction =
   | { readonly type: "edited" }
-  | { readonly type: "checking" }
-  | { readonly type: "detected"; readonly detection: AddressDetection };
+  | { readonly type: "checking"; readonly url: string }
+  /** `url` : l'adresse que cette détection concerne (le refus n'en porte pas). */
+  | { readonly type: "detected"; readonly url: string; readonly detection: AddressDetection };
 
-export function addressReducer(_state: AddressState, action: AddressAction): AddressState {
+/**
+ * Une détection n'est retenue que si elle répond à la vérification en cours, pour la même adresse :
+ * une réponse tardive (adresse modifiée, autre vérification lancée depuis) est ignorée.
+ */
+export function addressReducer(state: AddressState, action: AddressAction): AddressState {
   switch (action.type) {
     case "edited":
       return { phase: "input" };
     case "checking":
-      return { phase: "checking" };
+      return { phase: "checking", url: action.url.trim() };
     case "detected": {
+      if (state.phase !== "checking" || state.url !== action.url.trim()) return state;
       const { detection } = action;
       if (detection.kind === "ready") return { phase: "ready", detection };
-      if (detection.kind === "key_required") return { phase: "key_required" };
+      if (detection.kind === "key_required") return { phase: "key_required", detection };
       return { phase: "error", reason: detection.reason };
     }
   }
+}
+
+/** Détection prête pour cette adresse, à réutiliser sans sonder de nouveau (budget limité) ; sinon `null`. */
+export function readyDetectionFor(state: AddressState, url: string): ReadyDetection | null {
+  return state.phase === "ready" && state.detection.url === url.trim() ? state.detection : null;
+}
+
+/** Transport annoncé par le bridge pour cette adresse (prête ou clé requise) ; `undefined` si inconnu ou si l'adresse a changé. */
+export function detectedTransportFor(state: AddressState, url: string): "http" | "sse" | undefined {
+  return (state.phase === "ready" || state.phase === "key_required") &&
+    state.detection.url === url.trim()
+    ? state.detection.transport
+    : undefined;
+}
+
+/** Nom du champ après une détection : le nom proposé, sauf si l'utilisateur a saisi le sien. */
+export function nameAfterDetection(input: {
+  readonly touched: boolean;
+  readonly current: string;
+  readonly suggested: string;
+}): string {
+  return input.touched ? input.current : input.suggested;
+}
+
+/** Nom envoyé à « Connecter » : celui du champ s'il est saisi ou rempli, sinon le nom proposé. */
+export function connectName(input: {
+  readonly touched: boolean;
+  readonly current: string;
+  readonly suggested: string;
+}): string {
+  return input.touched || input.current.trim() !== "" ? input.current : input.suggested;
 }
 
 const REFUSALS: Readonly<Record<ProbeRefusal, string>> = {
@@ -60,6 +98,7 @@ const REFUSALS: Readonly<Record<ProbeRefusal, string>> = {
   rate_limited: "Trop de vérifications d'affilée. Patientez un instant, puis réessayez.",
   not_linked: "Reliez d'abord votre ordinateur pour vérifier cette adresse.",
   timeout: "L'assistant n'a pas répondu à temps. Réessayez.",
+  failed: "L'assistant n'a pas pu vérifier cette adresse. Réessayez.",
 };
 
 /** Message, en français, rendu sur le champ « Adresse du serveur » quand la détection échoue. */

@@ -38,6 +38,7 @@ import {
   secondary,
   type AddTool,
 } from "./tool-form-parts";
+import type { ToolLinkMethod } from "@open-space/shared/domain";
 import type { AddressConnector } from "../application/add-connector-by-address";
 import { ConnectorFormPanel } from "./connector-form-panel";
 
@@ -333,7 +334,7 @@ export function CompanyToolsEditor({
   /** Liaison des outils à l'ordinateur (réglages) ; absente à la création : aucun statut. */
   links?: ToolLinks;
   /** DEMANDE de liaison d'un outil ; rend un message si elle n'est pas partie, `null` sinon. */
-  onLink?: (tool: ToolRef) => string | null;
+  onLink?: (tool: ToolRef, method?: ToolLinkMethod) => string | null;
   onAdd: AddTool;
   onRemove: RemoveTool;
   /**

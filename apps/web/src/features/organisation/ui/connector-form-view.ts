@@ -139,7 +139,7 @@ export type ConnectorFormResult =
   | { readonly ok: true; readonly draft: ToolDraft; readonly tool: ToolRef }
   | { readonly ok: false; readonly errors: ConnectorFormErrors };
 
-function connectorDraft(form: ConnectorForm): ToolDraft {
+function connectorDraft(form: ConnectorForm, transport?: "http" | "sse"): ToolDraft {
   if (form.mode === "local-command") {
     const command = form.command.trim();
     return {
@@ -152,7 +152,7 @@ function connectorDraft(form: ConnectorForm): ToolDraft {
   return {
     kind: "connector",
     name: form.name,
-    transport: transportOfAddress(form.url),
+    transport: transport ?? transportOfAddress(form.url),
     url: form.url,
   };
 }
@@ -161,11 +161,10 @@ const NAME_TAKEN = "Un outil de ce nom existe déjà dans l'entreprise.";
 const NAME_UNUSABLE = "Le nom doit contenir au moins une lettre ou un chiffre.";
 
 /** Refus du domaine → champ du formulaire (l'identifiant se déduit du nom : son refus porte sur le nom). */
-export function connectorErrorOf(error: OrganisationError, name: string) {
-  return fieldOf(error, name);
-}
-
-function fieldOf(error: OrganisationError, name: string): { field: string; message: string } {
+export function connectorErrorOf(
+  error: OrganisationError,
+  name: string,
+): { field: string; message: string } {
   if (error.code === "tool_exists") return { field: "name", message: NAME_TAKEN };
   if (error.code === "invalid" && error.field === "id") {
     const reserved = slugifyToolName(name) === BROWSER_TOOL_ID;
@@ -179,20 +178,22 @@ function fieldOf(error: OrganisationError, name: string): { field: string; messa
     : { field: "form", message: error.message };
 }
 
+/** `transport` : celui que le bridge a détecté pour cette adresse (sinon la règle de l'adresse, « /sse »). */
 export function validateConnectorForm(
   existing: readonly ToolRef[],
   form: ConnectorForm,
+  transport?: "http" | "sse",
 ): ConnectorFormResult {
-  const draft = connectorDraft(form);
+  const draft = connectorDraft(form, transport);
   const added = addTool(existing, draft);
   if (added.ok) return { ok: true, draft, tool: added.value };
-  const { field, message } = fieldOf(added.error, form.name);
+  const { field, message } = connectorErrorOf(added.error, form.name);
   // Les arguments sont collés à la commande dans le brouillon : si la commande seule passe, le refus vient d'eux.
   if (
     field === "command" &&
     form.mode === "local-command" &&
     form.args.trim() !== "" &&
-    addTool(existing, connectorDraft({ ...form, args: "" })).ok
+    addTool(existing, connectorDraft({ ...form, args: "" }, transport)).ok
   ) {
     return { ok: false, errors: { args: message } };
   }
@@ -224,7 +225,7 @@ export function validatePluginForm(
   const draft: ToolDraft = { kind: "plugin", name: form.name, path: form.path };
   const added = addTool(existing, draft);
   if (added.ok) return { ok: true, draft, tool: added.value };
-  const { field, message } = fieldOf(added.error, form.name);
+  const { field, message } = connectorErrorOf(added.error, form.name);
   const known = ["name", "path"].includes(field) ? field : "form";
   return { ok: false, errors: { [known]: message } };
 }

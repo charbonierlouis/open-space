@@ -1,8 +1,9 @@
 import type { ToolProbeOutcome } from "@open-space/shared/domain";
 
 /**
- * Réponse à la détection d'une adresse (#192 `tools.probed`) : les issues du bridge, plus deux issues
- * propres au lien : `not_linked` (rien n'est parti, ou le lien est perdu) et `timeout` (aucune réponse).
+ * Réponse à la détection d'une adresse (#192 `tools.probed`) : les issues du bridge, plus trois issues
+ * propres au lien : `not_linked` (rien n'est parti, ou le lien est perdu), `timeout` (aucune réponse) et
+ * `failed` (le bridge a refusé la demande par une erreur).
  */
 export type ProbeAnswer =
   | {
@@ -16,7 +17,10 @@ export type ProbeAnswer =
     }
   | {
       readonly outcome:
-        Exclude<ToolProbeOutcome, "open" | "oauth" | "key_required"> | "not_linked" | "timeout";
+        | Exclude<ToolProbeOutcome, "open" | "oauth" | "key_required">
+        | "not_linked"
+        | "timeout"
+        | "failed";
     };
 
 /**

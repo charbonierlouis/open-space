@@ -68,6 +68,11 @@ export class BridgeToolProbe implements ToolProbeBridge {
     this.newRequestId = options.newRequestId ?? (() => globalThis.crypto.randomUUID());
   }
 
+  /**
+   * Plusieurs sondes peuvent être en vol (la page n'en lance qu'une à la fois, le bridge limite le
+   * reste) : chacune se clôt seule (réponse, lien perdu ou délai) et retire son écoute ; une réponse
+   * tardive d'un écran fermé est sans effet.
+   */
   probe(url: string): Promise<ProbeAnswer> {
     const requestId = this.newRequestId();
     return new Promise<ProbeAnswer>((resolve) => {
@@ -83,7 +88,7 @@ export class BridgeToolProbe implements ToolProbeBridge {
         if (signal.type === "unlinked") return settle({ outcome: "not_linked" });
         // Un message rejoué est ancien : jamais la réponse à cette demande.
         if (signal.replayed || signal.message.requestId !== requestId) return;
-        if (signal.message.type === "error") return settle({ outcome: "invalid" });
+        if (signal.message.type === "error") return settle({ outcome: "failed" });
         if (signal.message.type !== "tools.probed") return;
         const answer = toAnswer(signal.message);
         if (answer) settle(answer);

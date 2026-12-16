@@ -3,13 +3,20 @@
 import { useEffect, useId, useReducer, useRef, useState, type FormEvent } from "react";
 import type { AddressConnector, AddressDetection } from "../application/add-connector-by-address";
 import { addressDomain } from "../domain/connector-address";
+import type { ToolLinkMethod } from "@open-space/shared/domain";
 import type { ToolRef } from "../domain/tool";
 import {
   EMPTY_ADDRESS_STATE,
   addressFlowFor,
   addressReducer,
   addressView,
+  connectName,
+  detectedTransportFor,
+  nameAfterDetection,
+  readyDetectionFor,
   submitPlanFor,
+  type KeyRequiredDetection,
+  type ReadyDetection,
 } from "./address-form-view";
 import { useAssistantVersion } from "./assistant-restriction-context";
 import {
@@ -22,6 +29,7 @@ import {
   connectionModesFor,
   connectorErrorOf,
   connectorFieldsFor,
+  linkMethodFor,
   oauthUpdateNotice,
   validateConnectorForm,
   type ConnectorForm,
@@ -42,7 +50,8 @@ type FieldName = (typeof CONNECTOR_FIELDS)[number] | "form";
 /** Pause après la dernière frappe avant de sonder l'adresse (un collage la sonde tout de suite). */
 const DETECT_DELAY_MS = 1_200;
 
-type ReadyDetection = Extract<AddressDetection, { kind: "ready" }>;
+const isConnectorField = (field: string): field is (typeof CONNECTOR_FIELDS)[number] =>
+  (CONNECTOR_FIELDS as readonly string[]).includes(field);
 
 /**
  * « Ajouter un autre connecteur » (#194) : un seul champ, l'adresse du serveur. Le bridge détecte le
@@ -69,7 +78,7 @@ export function ConnectorFormPanel({
   /** Ajout sans fermer le formulaire : l'écran se ferme par `onDone`. */
   onAdd: AddTool;
   /** DEMANDE de liaison ; rend un message si elle n'est pas partie, `null` sinon. */
-  onLink?: (tool: ToolRef) => string | null;
+  onLink?: (tool: ToolRef, method?: ToolLinkMethod) => string | null;
   onOpenPlugin: () => void;
   /** Le connecteur est ajouté : ferme le formulaire ; le message dit si la liaison n'est pas partie. */
   onDone: (notice: string | null) => void;
@@ -85,7 +94,10 @@ export function ConnectorFormPanel({
   // Champ à focaliser une fois le rendu fait (le fieldset réactivé, « Avancé » ouvert).
   const [focusRequest, setFocusRequest] = useState<{ readonly id: string } | null>(null);
   const [address, dispatch] = useReducer(addressReducer, EMPTY_ADDRESS_STATE);
-  const token = useRef(0);
+  // Adresse la plus récente, pour ne pas appliquer les effets d'une détection périmée au formulaire.
+  const latestUrl = useRef(initial.url.trim());
+  // Garde de double envoi, synchrone (l'état `pending` n'est lu qu'au rendu suivant).
+  const submitting = useRef(false);
   const nameTouched = useRef(false);
   const pasted = useRef(false);
 
@@ -99,24 +111,39 @@ export function ConnectorFormPanel({
   const set = (patch: Partial<ConnectorForm>) => setForm((current) => ({ ...current, ...patch }));
 
   /** La clé d'accès est demandée : « Avancé » s'ouvre sur ce choix, adresse et nom conservés. */
-  const openKeyChoice = (detection: Extract<AddressDetection, { kind: "key_required" }>) => {
+  const openKeyChoice = (detection: KeyRequiredDetection) => {
     setAdvancedOpen(true);
     setForm((current) => ({
       ...current,
       mode: "access-key",
       url: detection.url,
-      name: nameTouched.current ? current.name : detection.name,
+      name: nameAfterDetection({
+        touched: nameTouched.current,
+        current: current.name,
+        suggested: detection.name,
+      }),
     }));
   };
 
-  /** Sonde l'adresse ; rend la détection, `null` si l'adresse a changé entre-temps (résultat périmé). */
+  /**
+   * Sonde l'adresse ; rend la détection, `null` si l'adresse a changé entre-temps (résultat périmé :
+   * le réducteur l'ignore aussi, et ses effets sur le formulaire ne sont pas appliqués).
+   */
   const detect = async (url: string): Promise<AddressDetection | null> => {
-    const mine = ++token.current;
-    dispatch({ type: "checking" });
+    dispatch({ type: "checking", url });
     const detection = await byAddress!.detect(url);
-    if (token.current !== mine) return null;
-    dispatch({ type: "detected", detection });
-    if (detection.kind === "ready" && !nameTouched.current) set({ name: detection.name });
+    if (latestUrl.current !== url.trim()) return null;
+    dispatch({ type: "detected", url, detection });
+    if (detection.kind === "ready") {
+      setForm((current) => ({
+        ...current,
+        name: nameAfterDetection({
+          touched: nameTouched.current,
+          current: current.name,
+          suggested: detection.name,
+        }),
+      }));
+    }
     if (detection.kind === "key_required") openKeyChoice(detection);
     return detection;
   };
@@ -124,9 +151,9 @@ export function ConnectorFormPanel({
   // Détection automatique : après une pause de frappe, ou tout de suite après un collage.
   useEffect(() => {
     if (plan.kind !== "detect" || address.phase !== "input") return;
-    if (addressDomain(form.url) === null) return;
     const delay = pasted.current ? 0 : DETECT_DELAY_MS;
     pasted.current = false;
+    if (addressDomain(form.url) === null) return;
     const timer = setTimeout(() => void detect(form.url), delay);
     return () => clearTimeout(timer);
     // `detect` ne dépend que de refs et de `byAddress` : seule une nouvelle adresse relance.
@@ -145,7 +172,7 @@ export function ConnectorFormPanel({
 
   /** Formulaire d'avant (commande locale, assistant ancien) ou clé d'accès : validation du domaine, ajout, liaison. */
   const submitForm = async () => {
-    const result = validateConnectorForm(existing, form);
+    const result = validateConnectorForm(existing, form, detectedTransportFor(address, form.url));
     if (!result.ok) {
       setErrors(result.errors);
       focusFirst(uid, CONNECTOR_FIELDS, result.errors);
@@ -156,17 +183,14 @@ export function ConnectorFormPanel({
     const failure = await onAdd(result.draft, result.tool);
     setPending(false);
     if (failure) return showErrors(formErrorsOfFailure(failure, CONNECTOR_FIELDS));
-    onDone(plan.kind === "key" && onLink ? onLink(result.tool) : null);
+    onDone(plan.kind === "key" && onLink ? onLink(result.tool, linkMethodFor(form.mode)) : null);
   };
 
   /** Détection (si besoin), puis ajout et demande de liaison. */
   const submitDetect = async () => {
     setErrors({});
     setPending(true);
-    let detection: AddressDetection | null =
-      address.phase === "ready" && address.detection.url === form.url.trim()
-        ? address.detection
-        : null;
+    let detection: AddressDetection | null = readyDetectionFor(address, form.url);
     detection ??= await detect(form.url);
     if (detection === null) return setPending(false);
     if (detection.kind === "key_required") {
@@ -178,7 +202,11 @@ export function ConnectorFormPanel({
       return setFocusRequest({ id: `${uid}-url` });
     }
     const ready: ReadyDetection = detection;
-    const name = nameTouched.current || form.name.trim() !== "" ? form.name : ready.name;
+    const name = connectName({
+      touched: nameTouched.current,
+      current: form.name,
+      suggested: ready.name,
+    });
     const outcome = await byAddress!.connect({
       url: ready.url,
       name,
@@ -191,9 +219,7 @@ export function ConnectorFormPanel({
         return onDone(outcome.linkRequested ? null : LINK_FAILED);
       case "rejected": {
         const { field, message } = connectorErrorOf(outcome.error, name);
-        return showErrors({
-          [CONNECTOR_FIELDS.includes(field as never) ? field : "form"]: message,
-        });
+        return showErrors({ [isConnectorField(field) ? field : "form"]: message });
       }
       case "failed":
         return showErrors(formErrorsOfFailure(toolFailureView(outcome.error), CONNECTOR_FIELDS));
@@ -204,9 +230,14 @@ export function ConnectorFormPanel({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending || view.connect.disabled) return;
-    if (plan.kind === "detect") await submitDetect();
-    else await submitForm();
+    if (submitting.current || view.connect.disabled) return;
+    submitting.current = true;
+    try {
+      if (plan.kind === "detect") await submitDetect();
+      else await submitForm();
+    } finally {
+      submitting.current = false;
+    }
   };
 
   const urlError = view.error ?? errors.url;
@@ -245,7 +276,7 @@ export function ConnectorFormPanel({
                 onChange={(event) => {
                   set({ url: event.target.value });
                   setErrors((current) => ({ ...current, url: undefined }));
-                  token.current += 1;
+                  latestUrl.current = event.target.value.trim();
                   dispatch({ type: "edited" });
                 }}
                 className={input}
@@ -281,9 +312,7 @@ export function ConnectorFormPanel({
           onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
           className="rounded-xl border border-[#D4D4DE] bg-white p-3"
         >
-          <summary
-            className={`min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold text-[#1C1B22] marker:text-[#5B5A66] ${"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"}`}
-          >
+          <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold text-[#1C1B22] marker:text-[#5B5A66] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]">
             Avancé
           </summary>
           <div className="mt-2 flex flex-col gap-4">

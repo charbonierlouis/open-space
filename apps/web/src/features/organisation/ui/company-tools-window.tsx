@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
 import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
@@ -69,6 +69,27 @@ export function CompanyToolsWindow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey, bridgeLinked]);
 
+  // « Ajouter un autre connecteur » par adresse : détection, ajout par l'API, puis demande de liaison.
+  const probe = linking?.probe;
+  const link = linking?.link;
+  const byAddress = useMemo(
+    () =>
+      probe && link
+        ? composeAddByAddress(
+            probe,
+            {
+              add: async (draft) => {
+                const result = await api.add(draft);
+                if (result.ok) setTools((current) => [...current, result.value]);
+                return result;
+              },
+            },
+            { link: (tool) => link(tool) },
+          )
+        : undefined,
+    [probe, link, api, setTools],
+  );
+
   if (state.status === "loading") {
     return (
       <p role="status" className="text-sm text-[#5B5A66]">
@@ -119,27 +140,15 @@ export function CompanyToolsWindow({
     },
     { link: (tool) => linking?.link(tool) ?? false },
   );
-  // « Ajouter un autre connecteur » par adresse : détection, ajout par l'API, puis demande de liaison.
-  const byAddress = linking?.probe
-    ? composeAddByAddress(
-        linking.probe,
-        {
-          add: async (draft) => {
-            const result = await api.add(draft);
-            if (result.ok) setTools((current) => [...current, result.value]);
-            return result;
-          },
-        },
-        { link: (tool) => linking.link(tool) },
-      )
-    : undefined;
   return (
     <CompanyToolsEditor
       tools={tools}
       onConnect={onConnect}
       byAddress={byAddress}
       links={linking?.links}
-      onLink={linking ? (tool) => (linking.link(tool) ? null : LINK_FAILED) : undefined}
+      onLink={
+        linking ? (tool, method) => (linking.link(tool, method) ? null : LINK_FAILED) : undefined
+      }
       onAdd={onAdd}
       onRemove={onRemove}
       confirmRemoval
