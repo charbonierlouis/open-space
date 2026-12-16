@@ -1670,3 +1670,26 @@ describe("HttpOrganisationApi : livrables (#124)", () => {
     expect(await new HttpOrganisationApi(fetchFn).listDeliverables({})).toEqual(unavailable);
   });
 });
+
+describe("HttpOrganisationApi : niveaux par connecteur d'un agent (#207)", () => {
+  const read = async (dto: object) => {
+    const { fetchFn } = fakeFetch(() => json(200, { agents: [dto] }));
+    return new HttpOrganisationApi(fetchFn).listAgents();
+  };
+
+  it("lit les niveaux ; absents, ils restent absents", async () => {
+    const withLevels = await read({ ...agentDto, connectorLevels: { jira: "auto", docs: "ask" } });
+    expect(withLevels.ok && withLevels.value[0]?.connectorLevels).toEqual({
+      jira: "auto",
+      docs: "ask",
+    });
+    const without = await read(agentDto);
+    expect(without.ok && without.value[0]).not.toHaveProperty("connectorLevels");
+  });
+
+  it("est « indisponible » si les niveaux sont mal formés", async () => {
+    for (const connectorLevels of [[], "auto", null, { jira: "toujours" }, { jira: 1 }]) {
+      expect(await read({ ...agentDto, connectorLevels })).toEqual(unavailable);
+    }
+  });
+});

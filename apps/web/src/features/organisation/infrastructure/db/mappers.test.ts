@@ -175,6 +175,7 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     allowedTools: ["Read"],
     toolApproval: "ask_always",
     requestableTools: null,
+    connectorLevels: null,
     model: "",
     appearance: { color: "#112233" },
     officeId: row.id,
@@ -190,6 +191,27 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     expect(written.toolAccess).toEqual(explicit);
     expect(written.toolAccess).not.toBe(office.toolAccess);
     expect(fromOffice(toOffice(row)).toolAccess).toEqual({ mode: "inherit" });
+  });
+
+  it("agent : niveaux par connecteur (#207) — NULL en base = absents, aller-retour sans partage", () => {
+    expect(toAgent(agentRow)).not.toHaveProperty("connectorLevels");
+    const levels = { jira: "auto", docs: "never" } as const;
+    const listed = toAgent({ ...agentRow, connectorLevels: levels });
+    expect(listed.connectorLevels).toEqual(levels);
+    expect(listed.connectorLevels).not.toBe(levels);
+    expect(fromAgent(listed).connectorLevels).toEqual(levels);
+    expect(fromAgent(listed).connectorLevels).not.toBe(listed.connectorLevels);
+    expect(fromAgent(toAgent(agentRow)).connectorLevels).toBeNull();
+  });
+
+  it("agent : ignore une valeur de niveau inconnue ou un objet mal formé lu en base (#207)", () => {
+    const bad = { jira: "auto", docs: "toujours" } as never;
+    expect(toAgent({ ...agentRow, connectorLevels: bad }).connectorLevels).toEqual({
+      jira: "auto",
+    });
+    expect(toAgent({ ...agentRow, connectorLevels: [] as never })).not.toHaveProperty(
+      "connectorLevels",
+    );
   });
 
   it("agent : les outils à demander (#69) — NULL en base = absente, `{}` = liste vide", () => {

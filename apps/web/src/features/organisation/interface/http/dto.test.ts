@@ -92,6 +92,14 @@ describe("DTO JSON", () => {
     expect(agentDto(agentFixture())).not.toHaveProperty("requestableTools");
   });
 
+  it("expose les niveaux par connecteur, copiés ; absents, ils n'apparaissent pas (#207)", () => {
+    const connectorLevels = { jira: "auto", docs: "never" } as const;
+    const dto = agentDto(agentFixture({ connectorLevels }));
+    expect(dto.connectorLevels).toEqual({ jira: "auto", docs: "never" });
+    expect(dto.connectorLevels).not.toBe(connectorLevels);
+    expect(agentDto(agentFixture())).not.toHaveProperty("connectorLevels");
+  });
+
   it("expose une tâche (résultat, échec, consommation)", () => {
     const failure = { kind: "failed", reason: "max_turns", message: "trop long" } as const;
     expect(taskDto(taskFixture({ status: "review", result: "fait", failure }))).toEqual({
