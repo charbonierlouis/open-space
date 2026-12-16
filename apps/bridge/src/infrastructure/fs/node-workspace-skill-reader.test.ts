@@ -3,7 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DiscoverWorkspaceSkills } from "../../application/discover-workspace-skills";
-import { MAX_SKILL_FOLDER_FILES } from "../../domain/workspace/skill-discovery";
+import {
+  MAX_SKILL_FOLDER_DEPTH,
+  MAX_SKILL_FOLDER_DIRECTORIES,
+  MAX_SKILL_FOLDER_FILES,
+} from "../../domain/workspace/skill-discovery";
 import { NodeWorkspaceSkillReader } from "./node-workspace-skill-reader";
 
 let tmp: string;
@@ -102,5 +106,17 @@ describe("NodeWorkspaceSkillReader : découverte sur un vrai disque (#209)", () 
     fs.writeFileSync(path.join(root, ".claude", "skills", "fichier"), "x");
     writeSkill(root, "Majuscule");
     expect(names(root)).toEqual([]);
+  });
+
+  it("trop de dossiers ou profondeur excessive : ignorée (parcours borné)", () => {
+    writeSkill(root, "profonde");
+    const deep = Array.from({ length: MAX_SKILL_FOLDER_DEPTH + 2 }, () => "d").join("/");
+    fs.mkdirSync(path.join(skillDir(root, "profonde"), deep), { recursive: true });
+    writeSkill(root, "ramifiee");
+    for (let i = 0; i <= MAX_SKILL_FOLDER_DIRECTORIES; i += 1) {
+      fs.mkdirSync(path.join(skillDir(root, "ramifiee"), `d${i}`));
+    }
+    writeSkill(root, "legere");
+    expect(names(root)).toEqual(["legere"]);
   });
 });

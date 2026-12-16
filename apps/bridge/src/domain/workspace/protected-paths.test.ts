@@ -3,7 +3,14 @@ import { AUTO_EXECUTED_PATHS, isAutoExecutedSegment, isGitSegment } from "./prot
 
 describe("fichiers auto-exécutés", () => {
   it("liste les dossiers et fichiers qui s'exécutent tout seuls", () => {
-    expect(AUTO_EXECUTED_PATHS).toEqual([".envrc", ".vscode", ".idea", ".husky", ".devcontainer"]);
+    expect(AUTO_EXECUTED_PATHS).toEqual([
+      ".envrc",
+      ".vscode",
+      ".idea",
+      ".husky",
+      ".devcontainer",
+      ".claude",
+    ]);
   });
 
   it("reconnaît un segment auto-exécuté", () => {

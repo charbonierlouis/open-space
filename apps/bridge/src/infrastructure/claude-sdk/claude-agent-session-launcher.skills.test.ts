@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   LaunchRequest,
   LaunchTool,
@@ -256,6 +256,51 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
     expect(options.allowedTools).not.toContain("Write");
     expect(options.allowedTools).not.toContain("Skill");
     expect(options).not.toHaveProperty("settings");
+  });
+});
+
+describe("robustesse du plugin (#209)", () => {
+  it("skill dont la copie échoue : ignorée et journalisée, la session démarre sans elle", async () => {
+    const bad = writeSkill("a-skill");
+    const good = writeSkill("b-skill");
+    fs.rmSync(path.join(bad.directory, "SKILL.md"));
+    fs.symlinkSync(path.join(tmp, "espace"), path.join(bad.directory, "SKILL.md"));
+    const logs: string[] = [];
+    const { queryFn, calls } = fakeQuery();
+    const stream = new ClaudeAgentSessionLauncher(queryFn, {
+      statusRetryDelayMs: 0,
+      log: (line) => logs.push(line),
+    }).launch(request({ skills: [bad, good] }), callbacks(), new AbortController().signal);
+    for await (const _ of stream) void _;
+    const plugin = calls[0]!.plugin!;
+    expect(Object.keys(plugin.files).some((f) => f.includes("a-skill"))).toBe(false);
+    expect(plugin.files[path.join("skills", "b-skill", "SKILL.md")]).toBeDefined();
+    expect(logs.some((l) => l.includes("a-skill"))).toBe(true);
+  });
+
+  it("dispose() qui échoue ne masque pas l'erreur d'origine du démarrage", () => {
+    const queryFn: QueryFn = () => {
+      throw new Error("démarrage impossible");
+    };
+    const real = fs.rmSync;
+    const spy = vi.spyOn(fs, "rmSync").mockImplementation((target, opts) => {
+      if (String(target).includes("open-space-skills-")) {
+        real(target, opts);
+        throw new Error("suppression impossible");
+      }
+      return real(target, opts);
+    });
+    try {
+      expect(() =>
+        new ClaudeAgentSessionLauncher(queryFn, { log: () => {} }).launch(
+          request({ skills: [writeSkill("a-skill")] }),
+          callbacks(),
+          new AbortController().signal,
+        ),
+      ).toThrow("démarrage impossible");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

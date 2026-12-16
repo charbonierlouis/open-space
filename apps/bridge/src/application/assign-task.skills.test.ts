@@ -190,4 +190,17 @@ describe("AssignTask : skills de l'espace de travail (#209)", () => {
       ).toBeUndefined();
     });
   });
+
+  describe("robustesse de la découverte", () => {
+    it("découverte qui lève : la tâche échoue proprement (TaskFailed), sans exception ni agent bloqué", async () => {
+      const h = createHarness();
+      h.skills.addSkill("/ws", "a-skill");
+      vi.spyOn(h.skills, "listFolders").mockImplementation(() => {
+        throw new Error("disque illisible");
+      });
+      expect(() => h.core.assignTask.execute(assignCommand())).not.toThrow();
+      await vi.waitFor(() => expect(h.publisher.ofKind("TaskFailed")).toHaveLength(1));
+      expect(h.core.activeCount).toBe(0);
+    });
+  });
 });
