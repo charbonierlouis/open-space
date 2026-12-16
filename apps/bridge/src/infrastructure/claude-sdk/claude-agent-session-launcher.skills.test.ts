@@ -266,6 +266,7 @@ describe("canUseTool : qualification de la skill du plugin (#209)", () => {
     return options.canUseTool!(tool, toolInput, {
       signal: new AbortController().signal,
       toolUseID: "u1",
+      requestId: "r1",
     });
   };
 
