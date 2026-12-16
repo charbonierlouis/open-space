@@ -311,3 +311,27 @@ export const PERMISSION_TIMEOUT_MS = 5 * 60_000;
  *    annulation par le SDK) ; l'agent reçoit un refus s'il attend encore.
  */
 export type PermissionOutcome = "allowed" | "denied" | "timeout" | "cancelled";
+
+/**
+ * Fichiers et dossiers (relatifs au dossier de travail) dont le contenu s'exécute tout seul chez
+ * l'utilisateur, hors de tout confinement : à l'ouverture de l'éditeur, à l'entrée dans le dossier,
+ * à un commit… Le bridge y soumet toute écriture à l'utilisateur, même pour un outil autorisé ; le
+ * site ne propose pas « Toujours autoriser » pour elle (#207).
+ */
+export const AUTO_EXECUTED_PATHS: readonly string[] = [
+  ".envrc",
+  ".vscode",
+  ".idea",
+  ".husky",
+  ".devcontainer",
+];
+
+/** Vrai si le segment désigne un fichier ou dossier auto-exécuté (à n'importe quelle profondeur). */
+export function isAutoExecutedSegment(segment: string): boolean {
+  return AUTO_EXECUTED_PATHS.includes(segment);
+}
+
+/** Vrai si l'un des segments d'un chemin (séparateurs `/` ou `\\`) est auto-exécuté. */
+export function isAutoExecutedPath(path: string): boolean {
+  return path.split(/[\\/]/).some(isAutoExecutedSegment);
+}
