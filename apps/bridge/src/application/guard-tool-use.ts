@@ -35,11 +35,18 @@ export function guardToolUse(
   options: ToolGuardOptions,
   toolName: string,
   input: unknown,
+  annotatedReadOnly = false,
 ): ToolDecision {
-  return decideToolUse(options, toolName, {
-    confinementDenial: checkConfinement(fs, options, toolName, input),
-    writesAutoExecutedFile: writesAutoExecutedFile(fs, options, toolName, input),
-  });
+  return decideToolUse(
+    options,
+    toolName,
+    {
+      confinementDenial: checkConfinement(fs, options, toolName, input),
+      writesAutoExecutedFile: writesAutoExecutedFile(fs, options, toolName, input),
+      annotatedReadOnly,
+    },
+    input,
+  );
 }
 
 /** Vrai si le chemin (relatif au `cwd`, éventuellement inexistant) reste dans le dossier de travail. */

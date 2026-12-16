@@ -1,14 +1,19 @@
 import {
   autoApprovedTools,
+  CONNECTOR_NEVER_MESSAGE,
+  type ConnectorLevels,
+  connectorLevelOf,
   type ForbiddenToolDenial,
   forbiddenToolDenial,
   isForbiddenTool,
+  isOperatingTool,
   type StepKind,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import { parseBrowserToolName } from "../browser/tool-input";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../sessions/deliverable-tool";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
+import { connectorToolLevel } from "../tools/session-tools";
 import { isInteractiveTool } from "./tool-catalog";
 
 export type ToolDenial = { decision: "deny"; reason: string };
@@ -40,6 +45,16 @@ export interface ToolPolicy {
    * d'outil ordinaire.
    */
   browser?: boolean;
+  /**
+   * Identifiants des connecteurs reliés de la session (#207) : seuls leurs outils `mcp__<id>__…`
+   * suivent `connectorLevels` ; le serveur interne et le navigateur n'en sont jamais.
+   */
+  connectorIds?: readonly string[];
+  /**
+   * Niveaux par connecteur de l'agent (#207, protocole v21). Présent : l'outil d'un connecteur suit
+   * son niveau, indépendamment de `toolApproval` et `allowedTools`. Absent : ancienne règle.
+   */
+  connectorLevels?: ConnectorLevels;
 }
 
 /** Faits sur le système de fichiers, établis par la couche application avant la décision. */
@@ -48,6 +63,8 @@ export interface ToolGuardFacts {
   confinementDenial: ToolDenial | null;
   /** Un outil d'écriture vise un fichier auto-exécuté (`AUTO_EXECUTED_PATHS`). */
   writesAutoExecutedFile: boolean;
+  /** Le serveur relié annote cet outil de connecteur « lecture seule » (#207) ; absent = non. */
+  annotatedReadOnly?: boolean;
 }
 
 export const outsideWorkspaceDenial = (toolName: string): ToolDenial => ({
@@ -71,12 +88,16 @@ export const interactiveToolDenial = (toolName: string): ToolDenial => ({
  * navigateur, n'en sont jamais), écriture d'un fichier auto-exécuté (toujours `ask`, avant
  * l'auto-approbation), outil interactif (refus, même s'il figure dans `allowedTools`), outils
  * internes (verdict, livrable) et du navigateur d'une session qui en dispose (`none`), outil
- * auto-approuvé (`none` : `allowedTools` tranche), sinon `ask`.
+ * auto-approuvé (`none` : `allowedTools` tranche), sinon `ask`. Sans demande aussi (#207) : les
+ * outils de fonctionnement (sauf `ReadMcpResourceTool` visant un connecteur sur « Jamais », refusé) ;
+ * et, quand `connectorLevels` est présent, les outils d'un connecteur relié selon son niveau
+ * (`auto` : `none`, `never` : refus, `ask` : `ask`), avant `allowedTools` et `toolApproval`.
  */
 export function decideToolUse(
   policy: ToolPolicy,
   toolName: string,
   facts: ToolGuardFacts,
+  input?: unknown,
 ): ToolDecision {
   if (facts.confinementDenial) return facts.confinementDenial;
   // Outil interdit (#69) : refus définitif, jamais de demande, y compris pour un fichier
@@ -92,8 +113,35 @@ export function decideToolUse(
   if (toolName === DECLARE_DELIVERABLE_TOOL_NAME) return { decision: "none" };
   // Outils du navigateur : jugés par leur gestionnaire, qui sait ce que vise l'action (#120).
   if (policy.browser && parseBrowserToolName(toolName) !== undefined) return { decision: "none" };
+  // Outils de fonctionnement (#207) : jamais de demande ; ils ne font que préparer le travail.
+  if (isOperatingTool(toolName)) {
+    return toolName === "ReadMcpResourceTool" && readsNeverConnector(policy, input)
+      ? { decision: "deny", reason: CONNECTOR_NEVER_MESSAGE }
+      : { decision: "none" };
+  }
+  // Niveau du connecteur (#207) : indépendant de `toolApproval` et de `allowedTools`.
+  const level = connectorToolLevel(
+    policy.connectorIds,
+    policy.connectorLevels,
+    toolName,
+    facts.annotatedReadOnly === true,
+  );
+  if (level === "never") return { decision: "deny", reason: CONNECTOR_NEVER_MESSAGE };
+  if (level === "auto") return { decision: "none" };
+  if (level === "ask") return { decision: "ask" };
   if (autoApprovedTools(policy.allowedTools, policy.toolApproval).includes(toolName)) {
     return { decision: "none" };
   }
   return { decision: "ask" };
+}
+
+/** `ReadMcpResourceTool` vise-t-il (`input.server`) un connecteur relié réglé sur « Jamais » ? */
+function readsNeverConnector(policy: ToolPolicy, input: unknown): boolean {
+  if (typeof input !== "object" || input === null) return false;
+  const server = (input as { server?: unknown }).server;
+  return (
+    typeof server === "string" &&
+    policy.connectorIds?.includes(server) === true &&
+    connectorLevelOf(policy.connectorLevels, server) === "never"
+  );
 }

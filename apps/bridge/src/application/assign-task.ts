@@ -1,6 +1,8 @@
 import {
+  CONNECTOR_NEVER_MESSAGE,
   type Id,
   isForbiddenToolDenial,
+  isOperatingTool,
   type StepKind,
   type TaskRejectionReason,
 } from "@open-space/shared/domain";
@@ -9,7 +11,7 @@ import { errorMessage } from "../domain/errors";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
 import type { SessionSpec } from "../domain/sessions/session-spec";
-import { isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
+import { connectorToolLevel, isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import { announceActivity } from "./announce-activity";
 import type { BrowserSessions } from "./browser-sessions";
@@ -161,12 +163,15 @@ export class AssignTask {
     hasBrowser: boolean,
   ): SessionCallbacks {
     const { fs, requestPermission, tools, browser, logger } = this.deps;
-    const { allowedTools, toolApproval, requestableTools } = session.spec;
+    const { allowedTools, toolApproval, requestableTools, connectorLevels } = session.spec;
+    // Connecteurs reliés (#207) : les plugins n'en sont pas, ni le serveur interne ni le navigateur.
+    const connectorIds = loaded.filter((t) => t.launch.kind !== "plugin").map((t) => t.id);
     const guardOptions = {
       cwd,
       allowedTools,
       toolApproval,
       ...(requestableTools === undefined ? {} : { requestableTools }),
+      ...(connectorLevels === undefined ? {} : { connectorLevels, connectorIds }),
       stepKind: session.stepKind,
       browser: hasBrowser,
     };
@@ -174,17 +179,44 @@ export class AssignTask {
     const readOnlyTools = new Set<string>();
     return {
       guard: async (call) => {
-        const decision = guardToolUse(fs, guardOptions, call.tool, call.input);
+        const decision = guardToolUse(
+          fs,
+          guardOptions,
+          call.tool,
+          call.input,
+          readOnlyTools.has(call.tool),
+        );
         // Outil interdit (#69) : trace locale de l'agent et de l'outil, jamais de l'entrée.
         if (isForbiddenToolDenial(decision)) {
           logger.info(`outil interdit refusé : agent ${session.spec.agentId}, outil ${call.tool}`);
         }
         return decision;
       },
-      askPermission: (ask, signal) =>
-        isAutoApprovedConnectorTool(toolApproval, readOnlyTools, ask.tool)
+      askPermission: (ask, signal) => {
+        // Outil de fonctionnement et niveau du connecteur (#207) : décidés sans demande.
+        if (isOperatingTool(ask.tool)) {
+          const verdict = guardToolUse(fs, guardOptions, ask.tool, ask.input);
+          if (verdict.decision === "deny") {
+            return Promise.resolve({ behavior: "deny", message: verdict.reason });
+          }
+          return Promise.resolve({ behavior: "allow" });
+        }
+        const level = connectorToolLevel(
+          connectorIds,
+          connectorLevels,
+          ask.tool,
+          readOnlyTools.has(ask.tool),
+        );
+        if (level === "auto") return Promise.resolve({ behavior: "allow" });
+        if (level === "never") {
+          return Promise.resolve({ behavior: "deny", message: CONNECTOR_NEVER_MESSAGE });
+        }
+        // `ask` : toujours demandé ; sans niveaux (ancienne règle) : lecture seule + auto_read_only.
+        return level === undefined &&
+          isAutoApprovedConnectorTool(toolApproval, readOnlyTools, ask.tool)
           ? Promise.resolve({ behavior: "allow" })
-          : requestPermission.execute(session, ask, signal),
+          : requestPermission.execute(session, ask, signal);
+      },
       recordVerdict: (input) => session.recordVerdict(input),
       declareDeliverable: (input) => new DeclareDeliverable(fs).execute(session, input),
       runBrowserTool: (call) => browser.run.execute(session, call, signal),

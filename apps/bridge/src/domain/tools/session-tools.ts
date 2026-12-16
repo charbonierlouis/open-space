@@ -1,4 +1,8 @@
 import {
+  type ConnectorLevel,
+  type ConnectorLevels,
+  connectorLevelOf,
+  effectiveConnectorLevel,
   MAX_TOOL_ID_LENGTH,
   TOOL_ID_PATTERN,
   type ToolApprovalPolicy,
@@ -31,6 +35,23 @@ export function isAutoApprovedConnectorTool(
   toolName: string,
 ): boolean {
   return toolApproval === "auto_read_only" && readOnlyTools.has(toolName);
+}
+
+/**
+ * Niveau appliqué à un outil `mcp__<id>__…` d'un connecteur relié de la session (#207), indépendant
+ * de `toolApproval` et de `allowedTools` ; `undefined` si l'agent ne porte pas de niveaux (ancienne
+ * règle) ou si l'outil n'appartient à aucun connecteur relié (serveur interne, navigateur, plugin).
+ */
+export function connectorToolLevel(
+  connectorIds: readonly string[] | undefined,
+  levels: ConnectorLevels | undefined,
+  toolName: string,
+  annotatedReadOnly: boolean,
+): ConnectorLevel | undefined {
+  if (levels === undefined || connectorIds === undefined) return undefined;
+  const id = loadedToolOf(connectorIds, toolName);
+  if (id === undefined) return undefined;
+  return effectiveConnectorLevel(connectorLevelOf(levels, id), annotatedReadOnly);
 }
 
 const REASON: Record<Exclude<ToolLinkStatus, "linked">, string> = {
