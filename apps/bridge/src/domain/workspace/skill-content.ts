@@ -4,7 +4,7 @@
  */
 
 /** Champs de l'en-tête conservés (liste blanche) ; `allowed-tools`, `hooks`, `model`… sont retirés. */
-const KEPT_FIELDS = new Set(["name", "description"]);
+const KEPT_FIELDS = new Set(["description"]);
 
 /**
  * Neutralise les commandes exécutées au chargement d'une skill : `` !`cmd` `` (n'importe où) devient
@@ -12,15 +12,14 @@ const KEPT_FIELDS = new Set(["name", "description"]);
  * reconnu comme une commande à exécuter.
  */
 export function neutralizeLoadTimeCommands(text: string): string {
-  return text.replace(/!`/g, "! `").replace(/^(\s*```)!/gm, "$1 !");
+  return text.replace(/!`/g, "! `").replace(/(`{3,})!/g, "$1 !");
 }
 
 /** Une ligne de continuation (indentée ou vide) appartient au champ qui la précède. */
 const isContinuation = (line: string) => /^\s/.test(line);
 
 /**
- * Réécrit `SKILL.md` : en-tête réduit à `name` et `description`, `name` ajouté (nom du dossier) s'il
- * manque, commandes de chargement neutralisées dans tout le texte. Fonction pure ; fins de ligne
+ * Réécrit `SKILL.md` : en-tête réduit à `name` (toujours le nom du dossier) et `description`, commandes de chargement neutralisées dans tout le texte. Fonction pure ; fins de ligne
  * normalisées en `\n`. Un en-tête jamais refermé est lu en entier comme en-tête (aucun corps).
  */
 export function rewriteSkillText(text: string, folderName: string): string {
@@ -41,6 +40,8 @@ export function rewriteSkillText(text: string, folderName: string): string {
     }
     if (keeping) kept.push(line);
   }
-  if (!kept.some((line) => /^name\s*:/.test(line))) kept.unshift(`name: ${folderName}`);
-  return neutralizeLoadTimeCommands(["---", ...kept, "---", ...body].join("\n"));
+  // `name` est toujours celui du dossier (jamais une valeur du fichier) : seul champ d'identité.
+  return neutralizeLoadTimeCommands(
+    ["---", `name: ${folderName}`, ...kept, "---", ...body].join("\n"),
+  );
 }

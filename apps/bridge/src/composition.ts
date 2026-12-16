@@ -128,6 +128,12 @@ export interface ComposeBridgeOptions {
    * tests : jamais une vraie CLI.
    */
   usageSource?: ClaudeUsageSource;
+  /**
+   * Dossier temporaire où purger les plugins de skills orphelins au démarrage (#209) : celui du
+   * système par défaut ; `null` désactive la purge (tests). Seuls les dossiers d'un bridge mort sont
+   * supprimés.
+   */
+  skillTempDirectory?: string | null;
   /** Destination des lignes du journal d'événements (journal console par défaut). */
   log?: (line: string) => void;
   logger?: Logger;
@@ -224,7 +230,8 @@ export async function composeBridge(
   const claude =
     config.claudeExecutable === undefined ? {} : { claudeExecutable: config.claudeExecutable };
   // Plugins de skills laissés par un bridge interrompu : purgés avant de servir (#209).
-  const purged = purgeOrphanSkillPlugins();
+  const purged =
+    options.skillTempDirectory === null ? 0 : purgeOrphanSkillPlugins(options.skillTempDirectory);
   if (purged > 0) log(`[skills] ${purged} dossier(s) temporaire(s) orphelin(s) supprimé(s)`);
   const live: { server?: BridgeServer } = {};
   const desk = new PairingDesk();

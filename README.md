@@ -131,7 +131,7 @@ agents de confiance.
   commandes qu'une skill lance passent par la garde comme les autres outils. La skill est **copiée**
   dans un plugin temporaire de la session : la copie ne suit aucun lien (recontrôlée fichier par
   fichier, bornée en fichiers, dossiers, profondeur et octets ; une skill dont la copie échoue est
-  ignorée et journalisée). L'en-tête de `SKILL.md` y est réduit à `name` et `description`
+  ignorée et journalisée ; les dossiers temporaires `open-space-skills-<pid>-…` d'un bridge interrompu sont purgés au démarrage suivant, jamais ceux d'un bridge encore actif). L'en-tête de `SKILL.md` y est réduit à `name` (toujours le nom du dossier) et `description`
   (`allowed-tools`, `hooks`, `model`… sont retirés) et les commandes exécutées au chargement
   (`` !`cmd` `` et blocs ` ```! `) ne sont pas exécutées automatiquement : elles sont neutralisées
   (`` ! `cmd` ``). Toute écriture sous un dossier `.claude` est toujours demandée, sans « Toujours

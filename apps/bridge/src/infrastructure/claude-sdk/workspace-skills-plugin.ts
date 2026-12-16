@@ -14,9 +14,13 @@ import {
   MAX_SKILL_FOLDER_FILES,
 } from "../../domain/workspace/skill-discovery";
 
-/** Préfixe des dossiers temporaires du bridge ; `mkdtemp` y ajoute 6 caractères aléatoires. */
+/**
+ * Préfixe des dossiers temporaires du bridge. Le dossier d'une session s'appelle
+ * `open-space-skills-<pid>-XXXXXX` (6 caractères aléatoires de `mkdtemp`) : le pid permet de ne
+ * purger que les dossiers d'un bridge qui n'existe plus.
+ */
 export const SKILL_PLUGIN_PREFIX = "open-space-skills-";
-const ORPHAN_NAME = new RegExp(`^${SKILL_PLUGIN_PREFIX}[A-Za-z0-9]{6}$`);
+const ORPHAN_NAME = new RegExp(`^${SKILL_PLUGIN_PREFIX}(\\d+)-[A-Za-z0-9]{6}$`);
 
 /** Plugin local synthétique d'une session : dossier temporaire privé, à supprimer à la fin. */
 export interface WorkspaceSkillsPlugin {
@@ -39,7 +43,7 @@ export function createWorkspaceSkillsPlugin(
   skills: readonly LaunchSkill[],
   onSkipped: (name: string, reason: string) => void = () => {},
 ): WorkspaceSkillsPlugin {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), SKILL_PLUGIN_PREFIX));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), `${SKILL_PLUGIN_PREFIX}${process.pid}-`));
   const dispose = () => fs.rmSync(root, { recursive: true, force: true });
   const copied: string[] = [];
   try {
@@ -94,6 +98,14 @@ function copyDirectory(
   skillName: string,
 ): void {
   if (depth > MAX_SKILL_FOLDER_DEPTH) throw new Error("dossier trop profond");
+  const identity = fs.lstatSync(source);
+  // Le dossier doit rester le même (inode) tant qu'on y lit : sinon, il a été substitué.
+  const assertUnchanged = () => {
+    const now = fs.lstatSync(source);
+    if (now.ino !== identity.ino || now.dev !== identity.dev || !now.isDirectory()) {
+      throw new Error(`dossier substitué : ${source}`);
+    }
+  };
   if (fs.realpathSync(source) !== source) throw new Error(`chemin substitué : ${source}`);
   fs.mkdirSync(destination, { recursive: true });
   for (const name of fs.readdirSync(source).sort()) {
@@ -108,6 +120,7 @@ function copyDirectory(
     } else if (stat.isFile()) {
       const isSkillFile = depth === 0 && name === "SKILL.md";
       const content = readRegularFile(root, from, stat, isSkillFile, budget);
+      assertUnchanged();
       fs.writeFileSync(
         to,
         isSkillFile ? rewriteSkillText(content.toString("utf8"), skillName) : content,
@@ -117,6 +130,7 @@ function copyDirectory(
       );
     }
   }
+  assertUnchanged();
 }
 
 /** Lit un fichier ordinaire sans suivre de lien : `O_NOFOLLOW`, même inode que `lstat`, sous la racine. */
@@ -157,12 +171,27 @@ function readRegularFile(
   }
 }
 
+/** Le processus existe-t-il ? `EPERM` : il existe (autre utilisateur) ; seul `ESRCH` dit qu'il est mort. */
+function processExists(pid: number, probe: (pid: number) => void): boolean {
+  try {
+    probe(pid);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
 /**
- * Supprime les dossiers temporaires `open-space-skills-XXXXXX` laissés par un bridge interrompu :
- * dans `directory` (le dossier temporaire du système), nom exact, vrais dossiers (jamais un lien)
- * appartenant à l'utilisateur courant. Renvoie le nombre supprimé ; jamais d'exception.
+ * Supprime les dossiers temporaires `open-space-skills-<pid>-XXXXXX` laissés par un bridge interrompu :
+ * dans `directory` (le dossier temporaire du système par défaut), nom exact, vrais dossiers (jamais
+ * un lien) de l'utilisateur courant, et seulement si le processus `<pid>` n'existe plus (un autre
+ * bridge actif garde les siens). Les anciens noms sans pid ne sont jamais touchés. Renvoie le nombre
+ * supprimé ; jamais d'exception. `probe` (équivalent de `kill(pid, 0)`) est injectable pour les tests.
  */
-export function purgeOrphanSkillPlugins(directory: string = os.tmpdir()): number {
+export function purgeOrphanSkillPlugins(
+  directory: string = os.tmpdir(),
+  probe: (pid: number) => void = (pid) => void process.kill(pid, 0),
+): number {
   let removed = 0;
   let names: string[];
   try {
@@ -172,7 +201,9 @@ export function purgeOrphanSkillPlugins(directory: string = os.tmpdir()): number
   }
   const uid = process.getuid?.();
   for (const name of names) {
-    if (!ORPHAN_NAME.test(name)) continue;
+    const pid = ORPHAN_NAME.exec(name)?.[1];
+    if (pid === undefined || Number(pid) === process.pid || processExists(Number(pid), probe))
+      continue;
     const full = path.join(directory, name);
     try {
       const stat = fs.lstatSync(full);
