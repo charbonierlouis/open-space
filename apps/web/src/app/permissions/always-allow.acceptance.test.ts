@@ -55,7 +55,7 @@ function setup() {
     new AlwaysAllowFromBrowser(api),
   );
   const find = (id: string) =>
-    session.getState().agentsByOffice["o"]?.find((agent) => agent.id === id)!;
+    session.getState().agentsByOffice["o"]!.find((agent) => agent.id === id)!;
   const press = async (agentId: string, tool: string, input: unknown = {}) => {
     const offer = alwaysAllowOffer({
       tool,
