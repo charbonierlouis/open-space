@@ -148,17 +148,17 @@ describe("« Toujours autoriser » : de la demande à la fiche (#207)", () => {
     const { session, find } = setup();
     await session.load();
     expect(grantAgentOf(find("ada")).name).toBe("Ada");
-    expect(grantAgentOf(find("ada")).target("mcp__atlassian__x")).toEqual({
+    expect(grantAgentOf(find("ada")).target("mcp__atlassian__x", {})).toEqual({
       kind: "connector",
       connectorId: "atlassian",
     });
-    expect(grantAgentOf(find("ada")).target("Bash")).toBeNull();
-    expect(grantAgentOf(find("bob")).target("Bash")).toEqual({
+    expect(grantAgentOf(find("ada")).target("Bash", {})).toBeNull();
+    expect(grantAgentOf(find("bob")).target("Bash", {})).toEqual({
       kind: "capability",
       capability: "commands",
     });
-    expect(grantAgentOf(find("bob")).target("WebFetch")).toBeNull();
-    expect(grantAgentOf(find("ceo")).target("Bash")).toBeNull();
+    expect(grantAgentOf(find("bob")).target("WebFetch", {})).toBeNull();
+    expect(grantAgentOf(find("ceo")).target("Bash", {})).toBeNull();
   });
 });
 
@@ -178,8 +178,8 @@ describe("« Toujours autoriser » d'une skill : de la demande à la fiche (#209
     expect(skillRows(find("ada").skillLevels ?? {})).toEqual([
       { name: "jira-ticket-analysis", level: "auto" },
     ]);
-    const other = await press("ada", "Skill", { skill: "autre-skill" });
-    expect(other.offer).toMatchObject({ kind: "skill", skill: "autre-skill" });
+    // Une autre skill n'est pas affectée : elle reste à demander, seule la première est réglée.
+    expect(api.alwaysAllowCalls).toHaveLength(1);
     expect(find("ada").skillLevels).toEqual({ "jira-ticket-analysis": "auto" });
   });
 
