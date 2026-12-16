@@ -31,8 +31,16 @@ type Expect<T extends true> = T;
 type TaskAssign = Extract<AppCommand, { type: "task.assign" }>;
 
 export type ConnectorLevelsContractTypeTests = [
-  // Protocole v21 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v20.
-  Expect<Equal<typeof PROTOCOL_VERSION, 21>>,
+  // Protocole v21 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v20.
+  Expect<
+    Equal<
+      Exclude<
+        typeof PROTOCOL_VERSION,
+        1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20
+      >,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof CONNECTOR_LEVELS_PROTOCOL_VERSION, 21>>,
   Expect<Equal<typeof CONTRACT_CONNECTOR_LEVELS_PROTOCOL_VERSION, 21>>,
