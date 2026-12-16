@@ -1,4 +1,4 @@
-import type { AgentCapability, ConnectorLevels, Id } from "@open-space/shared/domain";
+import type { AgentCapability, ConnectorLevels, Id, SkillLevels } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
@@ -557,12 +557,14 @@ export class OrganisationSession {
     agentId: Id,
     levels: CapabilityLevels | undefined,
     connectorLevels?: ConnectorLevels,
+    skillLevels?: SkillLevels,
   ): Promise<Result<Agent, AgentChangeFailure>> {
     if (this.state.status !== "ready") return err({ kind: "not_ready" });
     const updated = await this.setAgentPermissionsFromBrowser.execute(
       agentId,
       levels,
       connectorLevels,
+      skillLevels,
     );
     if (!updated.ok) {
       if (isStaleAgentChange(updated.error) && this.getState().status === "ready") {
@@ -581,9 +583,13 @@ export class OrganisationSession {
    * « prêt » : `not_ready`, sans appel. Un refus ou une panne n'écrit rien ; un refus qui révèle un
    * état périmé relit la liste.
    */
-  async alwaysAllow(agentId: Id, tool: string): Promise<Result<AlwaysAllowed, AgentChangeFailure>> {
+  async alwaysAllow(
+    agentId: Id,
+    tool: string,
+    skill?: string,
+  ): Promise<Result<AlwaysAllowed, AgentChangeFailure>> {
     if (this.state.status !== "ready") return err({ kind: "not_ready" });
-    const granted = await this.alwaysAllowFromBrowser.execute(agentId, tool);
+    const granted = await this.alwaysAllowFromBrowser.execute(agentId, tool, skill);
     if (!granted.ok) {
       if (isStaleAgentChange(granted.error) && this.getState().status === "ready") {
         await this.reconcile();

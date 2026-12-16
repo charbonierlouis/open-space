@@ -1,4 +1,4 @@
-import type { ConnectorLevels, Id } from "@open-space/shared/domain";
+import type { ConnectorLevels, Id, SkillLevels } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { err, ok, type Result } from "../domain/result";
 import type { CapabilityLevels } from "../domain/tool-policy";
@@ -18,8 +18,14 @@ export class SetAgentPermissionsFromBrowser {
     agentId: Id,
     levels: CapabilityLevels | undefined,
     connectorLevels?: ConnectorLevels,
+    skillLevels?: SkillLevels,
   ): Promise<Result<Agent, AgentChangeFailure>> {
-    const updated = await this.api.setAgentPermissions(agentId, levels, connectorLevels);
+    const updated = await this.api.setAgentPermissions(
+      agentId,
+      levels,
+      connectorLevels,
+      skillLevels,
+    );
     if (updated.ok) return ok(updated.value);
     const failure = updated.error;
     if (failure.kind === "unavailable") return err(failure);

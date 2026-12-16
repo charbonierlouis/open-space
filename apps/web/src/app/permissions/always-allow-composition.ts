@@ -16,8 +16,10 @@ import type { GrantAgent } from "@/features/agent-sessions/ui/always-allow-view"
 export const grantAgentOf = (agent: Agent): GrantAgent => ({
   name: agent.name,
   target: (tool) => {
-    const granted = alwaysAllowTarget(agent, tool);
+    const granted = alwaysAllowTarget(agent, tool, undefined);
     if (!granted.ok) return null;
+    // Skill (#209) : pas encore proposée par le bouton (offre et entrée de l'outil : interface web).
+    if (granted.value.kind === "skill") return null;
     return granted.value.kind === "connector"
       ? { kind: "connector", connectorId: granted.value.connectorId }
       : { kind: "capability", capability: granted.value.capability };

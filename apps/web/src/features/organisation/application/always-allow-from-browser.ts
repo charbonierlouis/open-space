@@ -14,8 +14,12 @@ import type { AgentChangeFailure } from "./revise-agent-from-browser";
 export class AlwaysAllowFromBrowser {
   constructor(private readonly api: OrganisationApi) {}
 
-  async execute(agentId: Id, tool: string): Promise<Result<AlwaysAllowed, AgentChangeFailure>> {
-    const granted = await this.api.alwaysAllow(agentId, tool);
+  async execute(
+    agentId: Id,
+    tool: string,
+    skill?: string,
+  ): Promise<Result<AlwaysAllowed, AgentChangeFailure>> {
+    const granted = await this.api.alwaysAllow(agentId, tool, skill);
     if (granted.ok) return ok(granted.value);
     const failure = granted.error;
     if (failure.kind === "unavailable") return err(failure);

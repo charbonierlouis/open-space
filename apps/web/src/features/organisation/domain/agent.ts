@@ -1,13 +1,18 @@
 import {
   MAX_CONNECTOR_LEVELS,
+  MAX_SKILL_LEVELS,
   MAX_TOOL_ID_LENGTH,
   TOOL_ID_PATTERN,
   alwaysAllowTargetOf,
   connectorLevelOf,
   isConnectorLevel,
+  isSkillLevel,
+  isSkillName,
+  skillLevelOf,
   type AgentCapability,
   type Agent as SharedAgent,
   type ConnectorLevel,
+  type SkillLevel,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "./ceo";
@@ -423,10 +428,44 @@ export function setAgentConnectorLevels(
   );
 }
 
-/** Droit passé en « Automatique » par `alwaysAllow` : une capacité, ou un connecteur. */
+/**
+ * Règle les niveaux par skill d'un agent (#209) : `never` | `ask` | `auto` pour chaque skill citée ;
+ * une skill absente est demandée. Remplace les niveaux précédents ; `{}` les efface. Le CEO est
+ * refusé (409 `ceo_locked`). Comme les connecteurs, aucun agent « restreint » n'est exigé. Les noms
+ * sont validés par leur forme (`isSkillName`) : les skills dépendent du dossier de la tâche, le
+ * domaine ne les connaît pas.
+ */
+export function setAgentSkillLevels(
+  agent: Agent,
+  levels: Readonly<Record<string, unknown>>,
+  now: number,
+): Result<Agent, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
+  const entries = Object.entries(levels);
+  if (entries.length > MAX_SKILL_LEVELS) {
+    return invalid("skillLevels", `Au plus ${MAX_SKILL_LEVELS} skills peuvent être réglées.`);
+  }
+  const checked: Record<string, SkillLevel> = {};
+  for (const [name, level] of entries) {
+    if (!isSkillName(name)) return invalid("skillLevels", "Nom de skill invalide.");
+    if (!isSkillLevel(level)) {
+      return invalid(`skillLevels.${name}`, "Choisissez un niveau parmi : never, ask, auto.");
+    }
+    checked[name] = level;
+  }
+  const updated: Agent = { ...agent, updatedAt: now };
+  if (entries.length > 0) return ok({ ...updated, skillLevels: checked });
+  return ok(
+    Object.fromEntries(Object.entries(updated).filter(([key]) => key !== "skillLevels")) as Agent,
+  );
+}
+
+/** Droit passé en « Automatique » par `alwaysAllow` : une capacité, un connecteur ou une skill. */
 export type AlwaysAllowGrant =
   | { readonly kind: "capability"; readonly capability: AgentCapability; readonly level: "auto" }
-  | { readonly kind: "connector"; readonly connectorId: string; readonly level: "auto" };
+  | { readonly kind: "connector"; readonly connectorId: string; readonly level: "auto" }
+  | { readonly kind: "skill"; readonly skill: string; readonly level: "auto" };
 
 /**
  * Règle unique de « Toujours autoriser » (#207), pour le cas d'usage (`alwaysAllow`) et l'offre du
@@ -439,15 +478,18 @@ export type AlwaysAllowGrant =
  *  - Outil de connecteur (`mcp__<id>__<outil>`) : permis même à un agent non restreint, sauf si le
  *    connecteur est réglé sur « Jamais » (comme une capacité « Jamais »). Que `<id>` soit un
  *    connecteur de l'entreprise (et non un plugin ou le navigateur) est vérifié par le cas d'usage.
+ *  - Outil `Skill` (#209) : la cible est la skill de `input`, permise même à un agent non restreint,
+ *    sauf si elle est réglée sur « Jamais » ; entrée sans nom de skill valide : 422 `invalid`.
  *  - Tout autre outil : 422 `invalid`. Le CEO est refusé (409 `ceo_locked`).
  */
 export function alwaysAllowTarget(
   agent: Agent,
   toolName: string,
+  input: unknown,
 ): Result<AlwaysAllowGrant, OrganisationError> {
   const editable = ensureAgentNotCeo(agent);
   if (!editable.ok) return editable;
-  const target = alwaysAllowTargetOf(toolName);
+  const target = alwaysAllowTargetOf(toolName, input);
   if (target === undefined) {
     return invalid("tool", "Cet outil n'est rattaché à aucun droit réglable.");
   }
@@ -456,6 +498,12 @@ export function alwaysAllowTarget(
       return invalid("tool", "Ce connecteur est réglé sur « Jamais » : il n'a pas été demandé.");
     }
     return ok({ kind: "connector", connectorId: target.connectorId, level: "auto" });
+  }
+  if (target.kind === "skill") {
+    if (skillLevelOf(agent.skillLevels, target.skill) === "never") {
+      return invalid("tool", "Cette skill est réglée sur « Jamais » : elle n'a pas été demandée.");
+    }
+    return ok({ kind: "skill", skill: target.skill, level: "auto" });
   }
   const { capability } = target;
   if (!allowedLevelsFor(capability).includes("auto")) {
@@ -475,14 +523,15 @@ export function alwaysAllowTarget(
 
 /**
  * « Toujours autoriser » (#207) : passe en « Automatique » le droit désigné par `alwaysAllowTarget`
- * (capacité ou connecteur) ; mêmes refus.
+ * (capacité, connecteur ou skill) ; mêmes refus.
  */
 export function alwaysAllow(
   agent: Agent,
   toolName: string,
+  input: unknown,
   now: number,
 ): Result<{ readonly agent: Agent; readonly grant: AlwaysAllowGrant }, OrganisationError> {
-  const grant = alwaysAllowTarget(agent, toolName);
+  const grant = alwaysAllowTarget(agent, toolName, input);
   if (!grant.ok) return grant;
   if (grant.value.kind === "connector") {
     const { connectorId } = grant.value;
@@ -491,6 +540,12 @@ export function alwaysAllow(
       { ...agent.connectorLevels, [connectorId]: "auto" },
       now,
     );
+    if (!updated.ok) return updated;
+    return ok({ agent: updated.value, grant: grant.value });
+  }
+  if (grant.value.kind === "skill") {
+    const { skill } = grant.value;
+    const updated = setAgentSkillLevels(agent, { ...agent.skillLevels, [skill]: "auto" }, now);
     if (!updated.ok) return updated;
     return ok({ agent: updated.value, grant: grant.value });
   }

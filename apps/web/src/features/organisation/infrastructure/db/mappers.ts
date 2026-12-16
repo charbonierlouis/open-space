@@ -3,8 +3,12 @@ import {
   DELIVERABLE_KINDS,
   DELIVERABLE_ORIGINS,
   isConnectorLevel,
+  isSkillLevel,
+  isSkillName,
   type ConnectorLevel,
   type ConnectorLevels,
+  type SkillLevel,
+  type SkillLevels,
 } from "@open-space/shared/domain";
 import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Agent } from "../../domain/agent";
@@ -129,6 +133,19 @@ function connectorLevelsOf(raw: unknown): { connectorLevels?: ConnectorLevels } 
   return Object.keys(levels).length > 0 ? { connectorLevels: levels } : {};
 }
 
+/**
+ * Niveaux par skill lus en base (#209) : NULL ou forme inattendue = absents ; un nom invalide ou une
+ * valeur inconnue est ignoré (le défaut s'applique) plutôt que de faire échouer la lecture.
+ */
+function skillLevelsOf(raw: unknown): { skillLevels?: SkillLevels } {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const levels: Record<string, SkillLevel> = {};
+  for (const [name, level] of Object.entries(raw)) {
+    if (isSkillName(name) && isSkillLevel(level)) levels[name] = level;
+  }
+  return Object.keys(levels).length > 0 ? { skillLevels: levels } : {};
+}
+
 export const toAgent = (row: Row<typeof agents>): Agent => ({
   id: row.id,
   kind: toKind(row.kind, ["hired", "ceo"], "agent"),
@@ -139,6 +156,7 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
   // NULL en base : agent d'avant #69, la clé reste absente (ancien comportement).
   ...(row.requestableTools !== null && { requestableTools: row.requestableTools }),
   ...connectorLevelsOf(row.connectorLevels),
+  ...skillLevelsOf(row.skillLevels),
   toolApproval: row.toolApproval as Agent["toolApproval"],
   model: row.model,
   officeId: row.officeId,
@@ -155,12 +173,18 @@ const connectorLevelsToRecord = (levels: ConnectorLevels): Record<string, string
     ),
   );
 
+const skillLevelsToRecord = (levels: SkillLevels): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(levels).filter((entry): entry is [string, SkillLevel] => entry[1] !== undefined),
+  );
+
 export const fromAgent = (agent: Agent): Row<typeof agents> => ({
   ...agent,
   allowedTools: [...agent.allowedTools],
   requestableTools: agent.requestableTools === undefined ? null : [...agent.requestableTools],
   connectorLevels:
     agent.connectorLevels === undefined ? null : connectorLevelsToRecord(agent.connectorLevels),
+  skillLevels: agent.skillLevels === undefined ? null : skillLevelsToRecord(agent.skillLevels),
   toolAccess: fromToolAccess(agent.toolAccess),
   createdAt: date(agent.createdAt),
   updatedAt: date(agent.updatedAt),
