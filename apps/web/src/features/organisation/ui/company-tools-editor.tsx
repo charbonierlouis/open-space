@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import {
   FEATURED_CONNECTORS,
@@ -9,7 +8,7 @@ import {
   isFeaturedTool,
   type FeaturedConnector,
 } from "../domain/catalogue/featured-connectors";
-import { BROWSER_TOOL_ID, type ToolDraft, type ToolRef } from "../domain/tool";
+import { BROWSER_TOOL_ID, type ToolRef } from "../domain/tool";
 import {
   TOOLS_TEXT,
   companyToolsView,
@@ -17,15 +16,10 @@ import {
   removalPrompt,
   type FeaturedRowView,
   type ToolLinks,
-  type ToolFailureView,
 } from "./company-tools-view";
 import {
-  CONNECTION_MODES,
   EMPTY_CONNECTOR_FORM,
   EMPTY_PLUGIN_FORM,
-  connectorFieldsFor,
-  oauthUpdateNotice,
-  validateConnectorForm,
   validatePluginForm,
   type ConnectorForm,
   type PluginForm,
@@ -35,27 +29,22 @@ import type { ClaudeImportAccess } from "./claude-import-access";
 import { ClaudeImportSection } from "./claude-import-section";
 import type { ToolLinkView } from "./tool-link-view";
 import { ToolBadge, ToolSwitch } from "./tool-switch";
+import {
+  Field,
+  focusFirst,
+  input,
+  primary,
+  quiet,
+  secondary,
+  type AddTool,
+} from "./tool-form-parts";
+import type { ToolLinkMethod } from "@open-space/shared/domain";
+import type { AddressConnector } from "../application/add-connector-by-address";
+import { ConnectorFormPanel } from "./connector-form-panel";
 
-const CONNECTOR_FIELDS = ["name", "url", "command", "args"] as const;
 const PLUGIN_FIELDS = ["name", "path"] as const;
 
-/** Met le focus sur le premier champ en erreur (dans l'ordre du formulaire). */
-function focusFirst(uid: string, fields: readonly string[], errors: object) {
-  const first = fields.find((field) => (errors as Record<string, string | undefined>)[field]);
-  if (first) document.getElementById(`${uid}-${first}`)?.focus();
-}
-
-const input =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
-  FOCUS_RING;
-const label = "mb-1.5 block text-sm font-bold";
-const errorText = "mt-1 text-sm text-red-700";
-const secondary = `min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
-
-/** Écrit l'outil (API, ou liste locale de la création) ; rend le refus (message, champ visé), `null` si c'est fait. */
-export type AddTool = (draft: ToolDraft, tool: ToolRef) => Promise<ToolFailureView | null>;
+export type { AddTool };
 /** « Connecter » un connecteur proposé ; rend le message d'un refus, `null` si c'est parti. */
 export type ConnectTool = (
   connector: FeaturedConnector,
@@ -63,211 +52,6 @@ export type ConnectTool = (
 ) => Promise<string | null>;
 /** Retire l'outil ; rend le message d'un refus, `null` si c'est fait. */
 export type RemoveTool = (toolId: string) => Promise<string | null>;
-
-function Field({
-  id,
-  text,
-  error,
-  children,
-}: {
-  id: string;
-  text: string;
-  error?: string;
-  children: (props: {
-    id: string;
-    "aria-invalid": true | undefined;
-    "aria-describedby": string | undefined;
-  }) => React.ReactNode;
-}) {
-  return (
-    <div>
-      <label htmlFor={id} className={label}>
-        {text}
-      </label>
-      {children({
-        id,
-        "aria-invalid": error ? true : undefined,
-        "aria-describedby": error ? `${id}-err` : undefined,
-      })}
-      <p id={`${id}-err`} role="alert" className={error ? errorText : "sr-only"}>
-        {error}
-      </p>
-    </div>
-  );
-}
-
-function ConnectorFormPanel({
-  existing,
-  initial,
-  onAdd,
-  onCancel,
-}: {
-  existing: readonly ToolRef[];
-  initial: ConnectorForm;
-  onAdd: AddTool;
-  onCancel: () => void;
-}) {
-  const uid = useId();
-  const [form, setForm] = useState(initial);
-  const [errors, setErrors] = useState<
-    Partial<Record<"name" | "url" | "command" | "args" | "form", string>>
-  >({});
-  const [pending, setPending] = useState(false);
-  const fields = connectorFieldsFor(form.mode);
-  const mode = CONNECTION_MODES.find((choice) => choice.value === form.mode)!;
-  const oauthNotice = oauthUpdateNotice(form.mode, useAssistantVersion());
-  const set = (patch: Partial<ConnectorForm>) => setForm((current) => ({ ...current, ...patch }));
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (pending) return;
-    const result = validateConnectorForm(existing, form);
-    if (!result.ok) {
-      setErrors(result.errors);
-      focusFirst(uid, CONNECTOR_FIELDS, result.errors);
-      return;
-    }
-    setErrors({});
-    setPending(true);
-    const failure = await onAdd(result.draft, result.tool);
-    setPending(false);
-    if (failure) {
-      const refused = formErrorsOfFailure(failure, CONNECTOR_FIELDS);
-      setErrors(refused);
-      // Le fieldset vient d'être réactivé : le champ visé peut recevoir le focus au prochain rendu.
-      queueMicrotask(() => focusFirst(uid, CONNECTOR_FIELDS, refused));
-    }
-  };
-
-  return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      noValidate
-      aria-label="Ajouter un connecteur"
-      className="flex flex-col gap-4 rounded-2xl bg-[#F4F4F8] p-4"
-    >
-      <h4 className="text-base font-bold">Ajouter un connecteur</h4>
-      <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-semibold text-[#78350F]">
-        {TOOLS_TEXT.trust}
-      </p>
-      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4 border-0 p-0">
-        <Field id={`${uid}-name`} text="Nom du connecteur" error={errors.name}>
-          {(props) => (
-            <input
-              {...props}
-              type="text"
-              autoComplete="off"
-              autoFocus
-              value={form.name}
-              onChange={(event) => set({ name: event.target.value })}
-              className={input}
-            />
-          )}
-        </Field>
-        <fieldset className="min-w-0 border-0 p-0">
-          <legend className={label}>Mode de connexion</legend>
-          <div className="flex flex-col gap-2">
-            {CONNECTION_MODES.map((choice) => (
-              <label
-                key={choice.value}
-                className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[#D4D4DE] bg-white p-3 has-checked:border-[#4F46E5] has-checked:bg-[#EEF2FF] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#4F46E5]"
-              >
-                <input
-                  type="radio"
-                  name={`${uid}-mode`}
-                  value={choice.value}
-                  checked={form.mode === choice.value}
-                  onChange={() => set({ mode: choice.value })}
-                  className="mt-0.5 size-5 shrink-0 accent-[#4F46E5]"
-                />
-                <span>
-                  <span className="block text-sm font-bold">{choice.label}</span>
-                  <span className="block text-sm text-[#5B5A66]">{choice.hint}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        {oauthNotice && (
-          <p
-            role="note"
-            className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-semibold text-[#78350F]"
-          >
-            {oauthNotice.text}. La clé d&apos;accès reste utilisable.
-          </p>
-        )}
-        {mode.warning && (
-          <p
-            role="note"
-            className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-semibold text-[#78350F]"
-          >
-            {mode.warning}
-          </p>
-        )}
-        {fields.includes("url") && (
-          <Field id={`${uid}-url`} text="Adresse du serveur MCP" error={errors.url}>
-            {(props) => (
-              <input
-                {...props}
-                type="url"
-                inputMode="url"
-                autoComplete="off"
-                placeholder="https://…"
-                value={form.url}
-                onChange={(event) => set({ url: event.target.value })}
-                className={input}
-              />
-            )}
-          </Field>
-        )}
-        {fields.includes("command") && (
-          <>
-            <Field id={`${uid}-command`} text="Commande" error={errors.command}>
-              {(props) => (
-                <input
-                  {...props}
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={form.command}
-                  onChange={(event) => set({ command: event.target.value })}
-                  className={`${input} font-mono`}
-                />
-              )}
-            </Field>
-            <Field id={`${uid}-args`} text="Arguments (facultatif)" error={errors.args}>
-              {(props) => (
-                <input
-                  {...props}
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={form.args}
-                  onChange={(event) => set({ args: event.target.value })}
-                  className={`${input} font-mono`}
-                />
-              )}
-            </Field>
-          </>
-        )}
-        <p className="text-sm text-[#5B5A66]">{TOOLS_TEXT.credentials}</p>
-      </fieldset>
-      {errors.form && (
-        <p role="alert" className="text-sm font-medium text-red-700">
-          {errors.form}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={pending} className={primary}>
-          {pending ? "Ajout…" : "Ajouter le connecteur"}
-        </button>
-        <button type="button" onClick={onCancel} disabled={pending} className={quiet}>
-          Annuler
-        </button>
-      </div>
-    </form>
-  );
-}
 
 function PluginFormPanel({
   existing,
@@ -541,6 +325,7 @@ export function CompanyToolsEditor({
   onAdd,
   onRemove,
   onConnect,
+  byAddress,
   linkAfterCreation = false,
   confirmRemoval = false,
   claudeImport,
@@ -549,7 +334,7 @@ export function CompanyToolsEditor({
   /** Liaison des outils à l'ordinateur (réglages) ; absente à la création : aucun statut. */
   links?: ToolLinks;
   /** DEMANDE de liaison d'un outil ; rend un message si elle n'est pas partie, `null` sinon. */
-  onLink?: (tool: ToolRef) => string | null;
+  onLink?: (tool: ToolRef, method?: ToolLinkMethod) => string | null;
   onAdd: AddTool;
   onRemove: RemoveTool;
   /**
@@ -557,6 +342,11 @@ export function CompanyToolsEditor({
    * afficher sur la ligne, `null` sinon. `existing` : le connecteur est déjà ajouté (réessai).
    */
   onConnect: ConnectTool;
+  /**
+   * « Ajouter un autre connecteur » en collant son adresse (#194) : détection par le bridge, ajout,
+   * liaison. Absent (création de l'entreprise) : le formulaire avec le choix du mode dans « Avancé ».
+   */
+  byAddress?: AddressConnector;
   /** Création de l'entreprise : l'ordinateur est relié, la connexion partira après la création. */
   linkAfterCreation?: boolean;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
@@ -573,14 +363,13 @@ export function CompanyToolsEditor({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const connectorButton = useRef<HTMLButtonElement>(null);
-  const pluginButton = useRef<HTMLButtonElement>(null);
   const openings = useRef(0);
   const [confirming, setConfirming] = useState<string | null>(null);
 
-  const closeForm = (to: "connector" | "plugin") => {
+  /** Le formulaire disparaît : le focus revient à « Ajouter un autre connecteur » (le plugin s'ouvre depuis « Avancé »). */
+  const closeForm = () => {
     setAdding(null);
-    // Le formulaire disparaît : le focus revient au bouton qui l'avait ouvert.
-    queueMicrotask(() => (to === "connector" ? connectorButton : pluginButton).current?.focus());
+    queueMicrotask(() => connectorButton.current?.focus());
   };
 
   /** « Relier » : demande au bridge ; la réponse est dans le terminal, le statut suit par `tool.status`. */
@@ -647,7 +436,7 @@ export function CompanyToolsEditor({
 
   const add: AddTool = async (draft, tool) => {
     const failure = await onAdd(draft, tool);
-    if (failure === null) closeForm(draft.kind === "plugin" ? "plugin" : "connector");
+    if (failure === null) closeForm();
     return failure;
   };
 
@@ -731,8 +520,15 @@ export function CompanyToolsEditor({
             key={adding.key}
             existing={tools}
             initial={adding.initial}
-            onAdd={add}
-            onCancel={() => closeForm("connector")}
+            byAddress={byAddress}
+            onAdd={onAdd}
+            onLink={onLink}
+            onOpenPlugin={() => open({ kind: "plugin" })}
+            onDone={(notice) => {
+              closeForm();
+              if (notice) setError(notice);
+            }}
+            onCancel={() => closeForm()}
           />
         ) : (
           <div>
@@ -744,7 +540,7 @@ export function CompanyToolsEditor({
               className={`${secondary} flex items-center gap-2`}
             >
               <PlusIcon className="size-4" />
-              Ajouter un connecteur
+              Ajouter un autre connecteur
             </button>
           </div>
         )}
@@ -782,26 +578,8 @@ export function CompanyToolsEditor({
             />
           ))}
         </ul>
-        {adding?.kind === "plugin" ? (
-          <PluginFormPanel
-            key={adding.key}
-            existing={tools}
-            onAdd={add}
-            onCancel={() => closeForm("plugin")}
-          />
-        ) : (
-          <div>
-            <button
-              ref={pluginButton}
-              type="button"
-              disabled={pending}
-              onClick={() => open({ kind: "plugin" })}
-              className={`${secondary} flex items-center gap-2`}
-            >
-              <PlusIcon className="size-4" />
-              Ajouter un plugin
-            </button>
-          </div>
+        {adding?.kind === "plugin" && (
+          <PluginFormPanel key={adding.key} existing={tools} onAdd={add} onCancel={closeForm} />
         )}
       </section>
 

@@ -3793,6 +3793,15 @@ transport (`http` ou `sse`), OAuth, clé ou rien, nom annoncé. Le site ne relai
 `rate_limited`. Sous v19 ou moins : `error` « type de commande inconnu » avec `requestId` ; le site
 ouvre alors directement le formulaire « Avancé ».
 
+**Côté web (#194, contexte Organisation)** : « Ajouter un autre connecteur » ne demande que l'adresse.
+Port `ToolProbeBridge` (`application/tool-probe-bridge.ts`), adapter `BridgeToolProbe` (`tools.probe`
+puis `tools.probed` reconnu à son `requestId`, délai de 20 s, issues propres au lien `not_linked` et
+`timeout`, jamais de rejet). Cas d'usage `AddConnectorByAddress` : `detect` (nom annoncé, sinon
+domaine de l'adresse) puis `connect` (validation `addTool`, ajout par l'API, demande de liaison :
+`oauth` et `open` suivent le même chemin) ; `key_required` ouvre « Avancé › Clé d'accès » avec
+l'adresse, les autres issues sont un message sur le champ et rien n'est ajouté. Sous v19 ou moins
+(ou à la création de l'entreprise), le formulaire d'avant reste, avec le choix du mode dans « Avancé ».
+
 **Ordre des essais** : POST `initialize` (streamable HTTP, `Accept: application/json,
 text/event-stream`) ; 2xx avec une réponse `initialize` valide : `open` ; 401 : `discoverFromChallenge`
 (`oauth` si les métadonnées RFC 9728 puis RFC 8414 sont valides, sinon `key_required`, comme

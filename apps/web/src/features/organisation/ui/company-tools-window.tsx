@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
 import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
+import type { ToolProbeBridge } from "../application/tool-probe-bridge";
+import { composeAddByAddress } from "./compose-add-by-address";
 import { composeConnectFeatured } from "./compose-connect-featured";
 import { toolsToCheck } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
@@ -21,6 +23,8 @@ export interface ToolLinking {
   readonly links: ToolLinks;
   link: (tool: ToolRef, method?: ToolLinkMethod) => boolean;
   check: (tools: readonly ToolRef[]) => boolean;
+  /** Détection d'un serveur MCP par son adresse (#194) ; absente : « Ajouter un connecteur » sans détection. */
+  readonly probe?: ToolProbeBridge;
 }
 
 /**
@@ -64,6 +68,27 @@ export function CompanyToolsWindow({
     // `loaded` n'est lu que quand `checkKey` change : un nouvel état des liaisons ne relance rien.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey, bridgeLinked]);
+
+  // « Ajouter un autre connecteur » par adresse : détection, ajout par l'API, puis demande de liaison.
+  const probe = linking?.probe;
+  const link = linking?.link;
+  const byAddress = useMemo(
+    () =>
+      probe && link
+        ? composeAddByAddress(
+            probe,
+            {
+              add: async (draft) => {
+                const result = await api.add(draft);
+                if (result.ok) setTools((current) => [...current, result.value]);
+                return result;
+              },
+            },
+            { link: (tool) => link(tool) },
+          )
+        : undefined,
+    [probe, link, api, setTools],
+  );
 
   if (state.status === "loading") {
     return (
@@ -119,8 +144,11 @@ export function CompanyToolsWindow({
     <CompanyToolsEditor
       tools={tools}
       onConnect={onConnect}
+      byAddress={byAddress}
       links={linking?.links}
-      onLink={linking ? (tool) => (linking.link(tool) ? null : LINK_FAILED) : undefined}
+      onLink={
+        linking ? (tool, method) => (linking.link(tool, method) ? null : LINK_FAILED) : undefined
+      }
       onAdd={onAdd}
       onRemove={onRemove}
       confirmRemoval
