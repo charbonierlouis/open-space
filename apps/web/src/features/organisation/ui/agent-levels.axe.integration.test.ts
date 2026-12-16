@@ -271,11 +271,16 @@ describe.skipIf(!available)("régler les droits d'un agent : axe-core — Chromi
           ]);
           await shot(page, "skills", width);
           expect((await violations(page)).violations).toEqual([]);
-          await page.getByRole("button", { name: "Retirer le réglage de jira-ticket-analysis" }).click();
+          await page
+            .getByRole("button", { name: "Retirer le réglage de jira-ticket-analysis" })
+            .click();
           expect(await page.getByLabel("jira-ticket-analysis", { exact: true }).count()).toBe(0);
           await page.getByLabel("autre-skill", { exact: true }).selectOption("never");
           await page.getByRole("button", { name: "Enregistrer" }).click();
-          await page.getByRole("status").filter({ hasText: "Les droits de Ada sont enregistrés" }).waitFor();
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Les droits de Ada sont enregistrés" })
+            .waitFor();
           expect(
             await page.evaluate(() => (window as unknown as { __CALLS__: unknown[] }).__CALLS__),
           ).toEqual([{ skillLevels: { "autre-skill": "never" } }]);

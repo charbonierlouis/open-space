@@ -108,7 +108,13 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
   let bundle = "";
   let css = "";
   let axeSource = "";
-  let scenario: { fail?: boolean; slow?: boolean; race?: boolean; sessionRaised?: boolean; skill?: boolean };
+  let scenario: {
+    fail?: boolean;
+    slow?: boolean;
+    race?: boolean;
+    sessionRaised?: boolean;
+    skill?: boolean;
+  };
 
   beforeAll(async () => {
     const result = await build({

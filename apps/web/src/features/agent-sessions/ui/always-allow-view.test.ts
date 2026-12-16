@@ -145,7 +145,9 @@ describe("alwaysAllowOffer : la skill d'un appel de Skill (#209)", () => {
   });
 
   it("absente si la règle du domaine refuse (skill Jamais, CEO, entrée sans skill)", () => {
-    expect(offer("Skill", { agent: refusing, skillLevelsSupported: true }, { skill: "x" })).toBeNull();
+    expect(
+      offer("Skill", { agent: refusing, skillLevelsSupported: true }, { skill: "x" }),
+    ).toBeNull();
     expect(skillOffer({})).toBeNull();
   });
 });
