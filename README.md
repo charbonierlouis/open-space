@@ -110,6 +110,9 @@ agents de confiance.
   n'est exécuté que sur `permission.response` avec `allow: true` (l'accord ne vaut que pour cet
   appel).
 - `auto_read_only` : comme `ask_always`, mais Read, Glob, Grep et LS sont exécutés sans demande.
+- Modifier des fichiers et lancer des commandes ne sont automatiques (dans `allowedTools`) que par choix
+  explicite de l'utilisateur, depuis la fiche d'un agent restreint (niveau « Automatique », #203) ; le
+  web ne l'est jamais.
 
 Capacités non cochées (`requestableTools`, protocole v18) : quand la liste est présente, tout outil
 intégré hors de `allowedTools`, de la lecture seule en `auto_read_only` et de cette liste est
