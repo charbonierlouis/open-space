@@ -1,8 +1,10 @@
 /**
  * Shared kernel — contexte « Permissions » : sort d'un appel d'outil et cycle de vie d'une demande
  * de permission (voir docs/architecture.md). Contient aussi la règle « outil interdit » (#69) en
- * fonctions pures, sans dépendance, pour que le bridge et le site l'appliquent à l'identique.
+ * fonctions pures, sans dépendance, pour que le bridge et le site l'appliquent à l'identique, ainsi
+ * que le vocabulaire des niveaux par connecteur (#207).
  */
+import { MAX_COMPANY_TOOLS, MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "./tools";
 
 /**
  * Politique d'approbation des outils d'un agent (validation par le manager, #4). À ne pas
@@ -14,7 +16,10 @@
  * Dans les deux cas, le confinement des outils fichiers au dossier de travail reste un refus
  * définitif : un accès hors du dossier n'est jamais soumis à l'utilisateur. La politique ne rend
  * jamais un outil permis : avec `requestableTools` (#69), un outil intégré hors des outils permis
- * est refusé sans demande (voir `AgentSessionConfig`).
+ * est refusé sans demande (voir `AgentSessionConfig`). Deux règles ne dépendent pas de la politique
+ * (#207) : les outils de fonctionnement (`OPERATING_TOOLS`) passent toujours sans demande, et, dès
+ * que l'agent porte des niveaux par connecteur (`connectorLevels`), les outils d'un connecteur
+ * suivent son niveau (`ConnectorLevel`), quelle que soit la politique.
  */
 export type ToolApprovalPolicy = "ask_always" | "auto_read_only";
 
@@ -103,7 +108,10 @@ export const MCP_TOOL_PREFIX = "mcp__";
  * Outils de fonctionnement (#69) : sans effet hors de la session, ils ne relèvent d'aucune capacité
  * d'agent et ne sont jamais interdits (`ToolSearch` charge les outils différés des connecteurs,
  * `TodoWrite` tient la liste de tâches, les ressources MCP et `Skill` n'existent qu'avec un
- * connecteur ou un plugin chargé). Le bridge les présente au modèle via `operatingTools`.
+ * connecteur ou un plugin chargé). Le bridge les présente au modèle via `operatingTools`, et les
+ * exécute toujours sans demande (#207), quels que soient `allowedTools` et `toolApproval` : ils ne
+ * font que préparer le travail, l'appel d'outil qui en découle reste gardé normalement. Le
+ * confinement et le refus des outils interdits ne les concernent pas (jamais interdits).
  */
 export const OPERATING_TOOLS = [
   "ToolSearch",
@@ -112,6 +120,11 @@ export const OPERATING_TOOLS = [
   "ReadMcpResourceTool",
   "Skill",
 ] as const satisfies readonly string[];
+
+/** L'outil est-il un outil de fonctionnement (#69), exécuté sans demande (#207) ? */
+export function isOperatingTool(toolName: string): boolean {
+  return (OPERATING_TOOLS as readonly string[]).includes(toolName);
+}
 
 /** Outils de fonctionnement présentés au modèle selon ce que la session charge (#69). */
 export function operatingTools(loaded: {
@@ -164,7 +177,7 @@ export interface ToolPermissions {
 export function isForbiddenTool(toolName: string, policy: ToolPermissions): boolean {
   if (policy.requestableTools === undefined) return false;
   if (toolName.startsWith(MCP_TOOL_PREFIX)) return false;
-  if ((OPERATING_TOOLS as readonly string[]).includes(toolName)) return false;
+  if (isOperatingTool(toolName)) return false;
   return !permittedTools(
     policy.allowedTools,
     policy.requestableTools,
@@ -193,6 +206,94 @@ export function isForbiddenToolDenial(decision: {
   readonly reason?: string;
 }): decision is ForbiddenToolDenial {
   return decision.decision === "deny" && decision.cause === "forbidden";
+}
+
+/**
+ * Niveau d'un connecteur pour un agent (#207) : réglé sur la fiche de l'agent, une ligne par
+ * connecteur (« Jamais », « Demander », « Automatique »). Vaut pour TOUS les outils du serveur MCP
+ * du connecteur (`mcp__<id>__<outil>`), annotés ou non, indépendamment de `toolApproval` :
+ *  - `never` : chaque appel est refusé sans demande, l'agent reçoit `CONNECTOR_NEVER_MESSAGE` ;
+ *  - `ask` : chaque appel est soumis à l'utilisateur, y compris ceux annotés lecture seule ;
+ *  - `auto` : chaque appel est exécuté sans demande.
+ * Sans réglage (connecteur absent de `ConnectorLevels`) : niveau par défaut, voir
+ * `effectiveConnectorLevel`. Même vocabulaire que les niveaux par capacité du web (#203).
+ */
+export type ConnectorLevel = "never" | "ask" | "auto";
+
+/** Liste ordonnée des niveaux d'un connecteur (ordre d'affichage de la fiche). */
+export const CONNECTOR_LEVELS = [
+  "never",
+  "ask",
+  "auto",
+] as const satisfies readonly ConnectorLevel[];
+
+/**
+ * Niveaux par connecteur d'un agent (#207) : identifiant de connecteur (`TOOL_ID_PATTERN`, celui de
+ * sa `SessionToolRef`) → niveau. Un connecteur absent garde le niveau par défaut ; `{}` = tous au
+ * défaut. Toujours lu par `connectorLevelOf` (propriétés propres seulement : `constructor` est un
+ * identifiant valide).
+ */
+export type ConnectorLevels = { readonly [toolId: string]: ConnectorLevel | undefined };
+
+/**
+ * Au plus autant de niveaux que d'outils d'une entreprise (`MAX_COMPANY_TOOLS`, qui borne aussi
+ * `task.assign.tools`). Le web les respecte, le bridge les vérifie à la réception de `task.assign`.
+ */
+export const MAX_CONNECTOR_LEVELS = MAX_COMPANY_TOOLS;
+
+/**
+ * Message renvoyé à l'agent quand il appelle un outil d'un connecteur réglé sur « Jamais » (#207) :
+ * refus du bridge, sans `permission.request`. Constante sans gabarit (aucun nom de connecteur).
+ */
+export const CONNECTOR_NEVER_MESSAGE: string =
+  "Ce connecteur n'est pas permis à cet agent : son accès est réglé sur « Jamais ». Ne le redemande pas ; poursuis sans lui, ou termine en expliquant ce qui te manque.";
+
+/** Garde d'une valeur NON fiable (message reçu, corps de requête, base) : est-ce un niveau connu ? */
+export function isConnectorLevel(value: unknown): value is ConnectorLevel {
+  return (CONNECTOR_LEVELS as readonly unknown[]).includes(value);
+}
+
+/**
+ * Niveau réglé pour un connecteur, ou `undefined` (défaut) : propriétés propres seulement, et une
+ * valeur inconnue vaut absence de réglage.
+ */
+export function connectorLevelOf(
+  levels: ConnectorLevels | undefined,
+  toolId: string,
+): ConnectorLevel | undefined {
+  if (levels === undefined || !Object.prototype.hasOwnProperty.call(levels, toolId)) {
+    return undefined;
+  }
+  const level = levels[toolId];
+  return isConnectorLevel(level) ? level : undefined;
+}
+
+/**
+ * Niveau appliqué à un appel d'outil de connecteur (#207) : le niveau réglé s'il existe ; sinon le
+ * défaut, `auto` si le serveur annote l'outil en lecture seule (`readOnlyHint`), `ask` sinon.
+ * Indépendant de `toolApproval`.
+ */
+export function effectiveConnectorLevel(
+  level: ConnectorLevel | undefined,
+  annotatedReadOnly: boolean,
+): ConnectorLevel {
+  return level ?? (annotatedReadOnly ? "auto" : "ask");
+}
+
+/**
+ * Identifiant du serveur MCP d'un nom d'outil `mcp__<id>__<outil>` (#207), si `<id>` respecte
+ * `TOOL_ID_PATTERN` (au plus `MAX_TOOL_ID_LENGTH` caractères) et que `<outil>` n'est pas vide ;
+ * sinon `undefined`. Règle purement syntaxique : le nom du navigateur (`open_space_browser`) n'est
+ * jamais rendu, mais celui d'un serveur interne du bridge peut l'être ; seul l'appelant sait si
+ * l'identifiant est un connecteur de la session (`task.assign.tools`, `kind: "connector"`).
+ */
+export function connectorIdOfTool(toolName: string): string | undefined {
+  if (!toolName.startsWith(MCP_TOOL_PREFIX)) return undefined;
+  const rest = toolName.slice(MCP_TOOL_PREFIX.length);
+  const separator = rest.indexOf("__");
+  if (separator <= 0 || separator === rest.length - 2) return undefined;
+  const id = rest.slice(0, separator);
+  return id.length <= MAX_TOOL_ID_LENGTH && TOOL_ID_PATTERN.test(id) ? id : undefined;
 }
 
 /**

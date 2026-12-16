@@ -108,6 +108,7 @@ export {
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
   OAUTH_CONNECTION_PROTOCOL_VERSION,
   TOOL_PROBE_PROTOCOL_VERSION,
+  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -199,21 +200,44 @@ export const MAX_PERMISSION_MESSAGE_LENGTH = 2_000;
  *    l'ordre ci-dessous, ceux du navigateur et les outils internes du bridge ont leurs règles.
  *    Le bridge ne présente au modèle que les outils intégrés permis (option `tools` du SDK) et
  *    refuse tout autre appel dans sa garde (défense en profondeur).
+ *  - `connectorLevels` (#207, v21, facultatif, valeurs NON fiables) : niveau par connecteur
+ *    (`ConnectorLevels` : identifiant → `ConnectorLevel`). Objet JSON d'au plus
+ *    `MAX_CONNECTOR_LEVELS` entrées, clés conformes à `TOOL_ID_PATTERN` (au plus
+ *    `MAX_TOOL_ID_LENGTH`), valeurs `never` | `ask` | `auto` (`isConnectorLevel`) ; sinon `error`
+ *    avec `taskId`, aucune session. Une clé qui ne désigne aucun connecteur (`kind: "connector"`) de
+ *    `task.assign.tools` est ignorée (connecteur retiré, plugin, navigateur). Lu par
+ *    `connectorLevelOf` (propriétés propres). Présent : pour un outil `mcp__<id>__<outil>`
+ *    (`connectorIdOfTool`) d'un connecteur relié de la session, la décision est
+ *    `effectiveConnectorLevel(niveau, annoté lecture seule)`, indépendante de `toolApproval` et de
+ *    `allowedTools` : `never` refus définitif sans demande (`CONNECTOR_NEVER_MESSAGE` renvoyé à
+ *    l'agent), `ask` demande, `auto` exécuté. Absent (site ou bridge ≤ v20) : ancienne règle (étape
+ *    3 ci-dessous, lecture seule annotée seulement en `auto_read_only`). N'est envoyé que si la
+ *    version négociée atteint `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
  *  - `toolApproval` : sort des outils permis (voir `ToolApprovalPolicy`). Ordre de décision du
  *    bridge pour chaque appel d'outil (y compris ceux des sous-agents) :
  *      1. outil fichier (Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS) visant un
  *         chemin hors du dossier de travail de la tâche : refus définitif, jamais soumis ;
  *      2. outil intégré interdit (`requestableTools` présent et outil hors des outils permis) :
  *         refus définitif, jamais soumis, `FORBIDDEN_TOOL_MESSAGE` renvoyé à l'agent ;
- *      3. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
- *      4. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
+ *      3. outil de fonctionnement (`OPERATING_TOOLS`, #207) : exécuté, sans demande ;
+ *      4. outil d'un connecteur de la session avec `connectorLevels` présent : selon son niveau
+ *         (voir ci-dessus) ;
+ *      5. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
+ *      6. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
  *         `allow: true`.
  *    Un outil Bash approuvé dispose des droits complets de l'utilisateur (sandbox : issue #33).
  *  - `model` : identifiant de modèle du SDK (`[A-Za-z0-9._:[\]-]`, commence par un alphanumérique) ; chaîne vide = modèle par défaut du compte.
  */
 export type AgentSessionConfig = Pick<
   Agent,
-  "id" | "name" | "systemPrompt" | "allowedTools" | "requestableTools" | "toolApproval" | "model"
+  | "id"
+  | "name"
+  | "systemPrompt"
+  | "allowedTools"
+  | "requestableTools"
+  | "connectorLevels"
+  | "toolApproval"
+  | "model"
 >;
 
 /**
@@ -1322,8 +1346,9 @@ export type AppCommand =
    * que RESTREINDRE : un outil absent n'est jamais chargé (aucun réglage local, `.mcp.json` ni
    * plugin du projet), et une référence ne peut rien ajouter que l'utilisateur n'ait relié
    * lui-même sur l'ordinateur. Tout appel d'un outil de connecteur suit l'ordre de décision de
-   * `AgentSessionConfig` : demandé, sauf s'il est dans `allowedTools`, ou annoté en lecture seule
-   * (`readOnlyHint`) par un connecteur relié avec la politique `auto_read_only`.
+   * `AgentSessionConfig` : avec `agent.connectorLevels` (v21), selon le niveau du connecteur ;
+   * sinon demandé, sauf s'il est dans `allowedTools`, ou annoté en lecture seule (`readOnlyHint`)
+   * par un connecteur relié avec la politique `auto_read_only`.
    *
    * Navigateur (#120) : si `tools` contient l'outil `browser` et qu'il est `linked`, la session reçoit
    * les outils `BROWSER_AGENT_TOOLS` (serveur `BROWSER_MCP_SERVER_NAME`). Ils ne passent pas par

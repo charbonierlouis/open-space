@@ -6,19 +6,15 @@
  * inutile est lui-même une erreur : chaque forme interdite doit bien être refusée. Ce fichier n'est
  * exporté par aucun point d'entrée.
  */
-import {
-  CONNECTOR_LEVELS,
-  CONNECTOR_NEVER_MESSAGE,
-  MAX_CONNECTOR_LEVELS,
-  type Agent,
-  type ConnectorLevel,
-  type ConnectorLevels,
-} from "../domain";
+import { CONNECTOR_LEVELS, type Agent, type ConnectorLevel, type ConnectorLevels } from "../domain";
 import type {
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TOOL_PROBE_PROTOCOL_VERSION,
+  CONNECTOR_NEVER_MESSAGE,
+  MAX_COMPANY_TOOLS,
+  MAX_CONNECTOR_LEVELS,
 } from "../domain";
 import type {
   AgentSessionConfig,
@@ -44,7 +40,8 @@ export type ConnectorLevelsContractTypeTests = [
   // Langage ubiquitaire : les trois niveaux de la fiche (Jamais, Demander, Automatique).
   Expect<Equal<ConnectorLevel, "never" | "ask" | "auto">>,
   Expect<Equal<(typeof CONNECTOR_LEVELS)[number], ConnectorLevel>>,
-  Expect<Equal<typeof MAX_CONNECTOR_LEVELS, number>>,
+  // Borne commune avec `task.assign.tools` : jamais plus de niveaux que d'outils d'une entreprise.
+  Expect<Equal<typeof MAX_CONNECTOR_LEVELS, typeof MAX_COMPANY_TOOLS>>,
   Expect<Equal<typeof CONNECTOR_NEVER_MESSAGE, string>>,
   // Identifiant de connecteur → niveau ; un connecteur absent garde le défaut.
   Expect<Equal<ConnectorLevels[string], ConnectorLevel | undefined>>,
