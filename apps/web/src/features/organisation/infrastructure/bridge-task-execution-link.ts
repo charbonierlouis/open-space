@@ -254,8 +254,8 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
           agent.requestableTools !== undefined && {
             requestableTools: [...agent.requestableTools],
           }),
-        ...(sendsConnectorLevels &&
-          agent.connectorLevels !== undefined && { connectorLevels: { ...agent.connectorLevels } }),
+        // `{}` pour un agent sans réglage : le bridge v21 applique alors la nouvelle règle.
+        ...(sendsConnectorLevels && { connectorLevels: { ...agent.connectorLevels } }),
         toolApproval: agent.toolApproval,
         model: agent.model,
       },

@@ -162,7 +162,9 @@ export function toTaskAssignment(
       ...(agent.requestableTools !== undefined && {
         requestableTools: [...agent.requestableTools],
       }),
-      ...(agent.connectorLevels !== undefined && { connectorLevels: { ...agent.connectorLevels } }),
+      // Toujours présent (#207) : `{}` pour un agent sans réglage, afin que le bridge applique la
+      // nouvelle règle (lecture seule sans demande) et non l'ancienne ; le lien l'écarte vers un bridge v20.
+      connectorLevels: { ...agent.connectorLevels },
       toolApproval: agent.toolApproval,
       model: agent.model,
     },
