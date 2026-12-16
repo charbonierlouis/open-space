@@ -50,6 +50,22 @@ export const withSkillLevel = (
 export const withoutSkill = (draft: SkillLevels, name: string): SkillLevels =>
   Object.fromEntries(Object.entries(draft).filter(([key]) => key !== name));
 
+/** Où mettre le focus après un retrait : « Retirer » d'une ligne, ou « Enregistrer » (stable) s'il ne reste rien. */
+export type SkillRemovalFocus = { kind: "remove-button"; name: string } | { kind: "save" };
+
+/** Cible du focus : la ligne suivante, sinon la précédente, sinon « Enregistrer ». */
+export function focusAfterSkillRemoval(
+  rows: readonly { name: string }[],
+  removed: string,
+): SkillRemovalFocus {
+  const index = rows.findIndex((row) => row.name === removed);
+  const target = rows[index + 1] ?? rows[index - 1];
+  return target && index >= 0 ? { kind: "remove-button", name: target.name } : { kind: "save" };
+}
+
+/** Annonce (région aria-live) du retrait d'un réglage. */
+export const skillRemovedMessage = (name: string): string => `Réglage de la skill ${name} retiré`;
+
 /** Le brouillon diffère-t-il des niveaux enregistrés ? */
 export function isSkillsDirty(saved: SkillLevels | undefined, draft: SkillLevels): boolean {
   const before = entriesOf(saved);

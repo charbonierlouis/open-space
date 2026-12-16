@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { Agent } from "../domain/agent";
@@ -19,7 +19,9 @@ import {
   type PermissionChange,
 } from "./connector-levels-view";
 import {
+  focusAfterSkillRemoval,
   rebaseSkillLevels,
+  skillRemovedMessage,
   skillChoiceOptions,
   skillRows,
   withSkillLevel,
@@ -81,6 +83,9 @@ export function AgentLevelsEditor({
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
 
   const connectorList = connectorRows(connectors, connectorDraft);
   const warnings = restricted ? levelWarnings(agent, draft) : [];
@@ -100,6 +105,19 @@ export function AgentLevelsEditor({
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
+  // Après un retrait, la ligne (et son bouton focalisé) a disparu : le focus va sur une cible stable.
+  const [pendingFocus, setPendingFocus] = useState<ReturnType<
+    typeof focusAfterSkillRemoval
+  > | null>(null);
+  useEffect(() => {
+    if (pendingFocus === null) return;
+    if (pendingFocus.kind === "save") saveButton.current?.focus();
+    else
+      root.current
+        ?.querySelector<HTMLElement>(`[data-skill-remove="${CSS.escape(pendingFocus.name)}"]`)
+        ?.focus();
+    setPendingFocus(null);
+  }, [pendingFocus]);
   const warningId = (capability: string) => `${uid}-warning-${capability}`;
 
   const save = async () => {
@@ -114,7 +132,7 @@ export function AgentLevelsEditor({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={root} className="flex flex-col gap-3">
       {restricted && (
         <ul className="flex flex-col gap-2 text-sm text-[#4B4A55]">
           {levelRows(draft).map((row) => (
@@ -213,11 +231,14 @@ export function AgentLevelsEditor({
                   </select>
                   <button
                     type="button"
+                    data-skill-remove={row.name}
                     aria-label={`Retirer le réglage de ${row.name}`}
                     onClick={() => {
                       setDone(null);
                       setFailure(null);
                       setSkillDraft(withoutSkill(skillDraft, row.name));
+                      setRemoved(skillRemovedMessage(row.name));
+                      setPendingFocus(focusAfterSkillRemoval(skillList, row.name));
                     }}
                     className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm font-bold hover:bg-zinc-50 ${FOCUS_RING}`}
                   >
@@ -236,6 +257,7 @@ export function AgentLevelsEditor({
             {warning.message}
           </p>
         ))}
+        {removed && <p className="sr-only">{removed}</p>}
       </div>
       {blocked && (
         <p id={`${uid}-blocked`} className="text-sm text-[#78350F]">
@@ -244,6 +266,7 @@ export function AgentLevelsEditor({
       )}
       <div>
         <button
+          ref={saveButton}
           type="button"
           aria-disabled={disabled}
           aria-describedby={blocked ? `${uid}-blocked` : undefined}
