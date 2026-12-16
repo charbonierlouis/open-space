@@ -6,6 +6,7 @@ import {
   allowedLevelsFor,
   checkCapabilityLevels,
   forbiddenCapabilities,
+  hasAnyCapability,
   isToolForbiddenForAgent,
   toolPolicyFor,
   toolPolicyForLevels,
@@ -240,5 +241,32 @@ describe("allowedLevelsFor : niveaux proposés par capacité (#203)", () => {
     for (const capability of ["read", "edit", "commands"] as const) {
       expect(allowedLevelsFor(capability)).toEqual(["never", "ask", "auto"]);
     }
+  });
+});
+
+describe("hasAnyCapability et messages en français (#203)", () => {
+  it("hasAnyCapability : vrai dès qu'une capacité n'est pas « never »", () => {
+    expect(hasAnyCapability(levels({ read: "never" }))).toBe(true);
+    expect(
+      hasAnyCapability({ read: "never", edit: "never", web: "never", commands: "never" }),
+    ).toBe(false);
+  });
+
+  it("les messages disent Jamais / Vous demande avant / Automatique, pas les identifiants", () => {
+    const unknown = checkCapabilityLevels({ ...levels(), edit: "always" });
+    expect(!unknown.ok && unknown.error.message).toBe(
+      "Choisissez un niveau parmi : Jamais, Vous demande avant, Automatique.",
+    );
+    const web = checkCapabilityLevels({ ...levels(), web: "auto" });
+    expect(!web.ok && web.error.message).toBe(
+      "Le niveau « Automatique » n'est pas permis pour la capacité « web ».",
+    );
+    const none = checkCapabilityLevels({
+      read: "never",
+      edit: "never",
+      web: "never",
+      commands: "never",
+    });
+    expect(!none.ok && none.error.message).toBe("Gardez au moins une capacité autre que « Jamais ».");
   });
 });

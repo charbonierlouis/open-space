@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { toolPolicyForLevels } from "../domain/tool-policy";
 import {
   approvalBadge,
   PERMISSIONS_BADGE_PREFIX,
@@ -9,6 +10,7 @@ import {
   searchEscape,
   groupEmptyMessage,
   teamEmptyMessage,
+  teamBadge,
   teamGroups,
   type TeamFilter,
 } from "./team-list-view";
@@ -64,6 +66,18 @@ describe("teamGroups : agents groupés par bureau", () => {
     expect(approvalBadge("auto_read_only")).toBe("Lit librement");
     const rows = teamGroups(offices, roster, all)[0]!.rows;
     expect(rows.map((row) => row.badge)).toEqual(["Demande avant", "Lit librement"]);
+  });
+
+  it("le badge d'un agent restreint dit ce qu'il peut faire, pas seulement la politique (#203)", () => {
+    const of = (levels: Parameters<typeof toolPolicyForLevels>[0]) =>
+      teamBadge(agentFixture({ ...toolPolicyForLevels(levels) }));
+    const base = { read: "auto", edit: "never", web: "never", commands: "never" } as const;
+    expect(of(base)).toBe("Lit librement");
+    expect(of({ ...base, edit: "ask" })).toBe("Demande avant");
+    // ask_always alors que Bash s'exécute sans demande : le badge ne doit pas dire « Demande avant ».
+    expect(of({ ...base, edit: "ask", commands: "auto" })).toBe("Agit sans demander");
+    expect(of({ ...base, edit: "auto", commands: "auto" })).toBe("Agit sans demander");
+    expect(of({ ...base, edit: "auto" })).toBe("Agit sans demander");
   });
 
   it("signale « non restreint » un agent embauché avant les permissions (sans liste d'outils)", () => {

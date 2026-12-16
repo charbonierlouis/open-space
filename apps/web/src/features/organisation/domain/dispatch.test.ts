@@ -5,7 +5,8 @@ import {
   taskFixture,
   toolFixture,
 } from "../../../testing/organisation-fixtures";
-import { updateAgent } from "./agent";
+import { setAgentPermissions, updateAgent } from "./agent";
+import { toolPolicyFor, type CapabilityLevels } from "./tool-policy";
 import { dispatchWaitReason, selectDispatchable, taskPrompt, toTaskAssignment } from "./dispatch";
 import { DISPATCH_LEASE_MS, isClaimLive, type Task } from "./task";
 
@@ -497,5 +498,37 @@ describe("selectDispatchable : le CEO ne lance pas de session (#87)", () => {
     expect(select([forCeo, todo("t1")], 1, [ceo, ...agents], [ceoOffice, ...offices])).toEqual([
       "t1",
     ]);
+  });
+});
+
+describe("droits réglés -> affectation envoyée au bridge (#203)", () => {
+  const assignmentFor = (levels: CapabilityLevels) => {
+    const set = setAgentPermissions(
+      agentFixture({ ...toolPolicyFor(["read", "edit"]) }),
+      levels,
+      9,
+    );
+    if (!set.ok) throw new Error("niveaux refusés");
+    return toTaskAssignment(
+      todo("t1"),
+      set.value,
+      officeFixture({ workingDirectory: "open-space" }),
+      "att-1",
+      [],
+    );
+  };
+  const base: CapabilityLevels = { read: "auto", edit: "ask", web: "never", commands: "never" };
+
+  it("commands = auto : Bash part dans allowedTools, sans demande", () => {
+    const { agent } = assignmentFor({ ...base, commands: "auto" });
+    expect(agent.allowedTools).toContain("Bash");
+    expect(agent.requestableTools).not.toContain("Bash");
+  });
+
+  it("commands = never : Bash ni dans allowedTools ni dans requestableTools", () => {
+    const { agent } = assignmentFor(base);
+    expect(agent.allowedTools).not.toContain("Bash");
+    expect(agent.requestableTools).not.toContain("Bash");
+    expect(agent.requestableTools).toContain("Edit");
   });
 });

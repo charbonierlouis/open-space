@@ -6,12 +6,13 @@ import {
   type CapabilityLevels,
 } from "../domain/tool-policy";
 import {
-  autoWarnings,
+  levelWarnings,
   describeSetPermissionsFailure,
   isDirty,
   levelOptions,
   levelRows,
   permissionsSavedMessage,
+  rebaseLevels,
   saveBlockedReason,
   withLevel,
 } from "./agent-levels-view";
@@ -48,16 +49,22 @@ describe("agent-levels-view : régler les droits d'un agent restreint (#203)", (
     expect(isDirty(ada, withLevel(asking, "edit", "never"))).toBe(true);
   });
 
-  it("avertit d'un passage en automatique de edit / commands, en nommant l'agent", () => {
-    expect(autoWarnings(ada, asking)).toEqual([]);
-    expect(autoWarnings(ada, withLevel(asking, "commands", "auto"))).toEqual([
-      "Ada lancera des commandes sans vous demander.",
+  it("avertit d'un passage en automatique de edit / commands, en nommant l'agent et la capacité", () => {
+    expect(levelWarnings(ada, asking)).toEqual([]);
+    expect(levelWarnings(ada, withLevel(asking, "commands", "auto"))).toEqual([
+      {
+        capability: "commands",
+        message:
+          "Ada lancera des commandes sans vous demander, avec tous vos droits, y compris hors du dossier du projet (une commande peut aussi modifier vos fichiers).",
+      },
     ]);
     expect(
-      autoWarnings(ada, withLevel(withLevel(asking, "commands", "auto"), "edit", "auto")),
+      levelWarnings(ada, withLevel(withLevel(asking, "commands", "auto"), "edit", "auto")).map(
+        (w) => [w.capability, w.message.slice(0, 40)],
+      ),
     ).toEqual([
-      "Ada modifiera vos fichiers sans vous demander.",
-      "Ada lancera des commandes sans vous demander.",
+      ["edit", "Ada modifiera vos fichiers sans vous dem"],
+      ["commands", "Ada lancera des commandes sans vous "],
     ]);
   });
 
@@ -66,8 +73,32 @@ describe("agent-levels-view : régler les droits d'un agent restreint (#203)", (
       name: "Ada",
       ...toolPolicyForLevels({ ...asking, commands: "auto" }),
     });
-    expect(autoWarnings(saved, capabilityLevelsOf(saved))).toEqual([]);
-    expect(autoWarnings(ada, withLevel(asking, "read", "auto"))).toEqual([]);
+    expect(levelWarnings(saved, capabilityLevelsOf(saved))).toEqual([]);
+    expect(levelWarnings(ada, withLevel(asking, "read", "auto"))).toEqual([]);
+  });
+
+  it("avertit doucement (sans interdire) si la lecture est refusée alors qu'on peut modifier", () => {
+    const warning = {
+      capability: "read",
+      message: "Sans lecture, Ada risque de ne pas pouvoir modifier vos fichiers.",
+    };
+    expect(levelWarnings(ada, withLevel(asking, "read", "never"))).toEqual([warning]);
+    expect(levelWarnings(ada, withLevel(withLevel(asking, "read", "never"), "edit", "auto"))).toEqual(
+      expect.arrayContaining([warning]),
+    );
+    const noEdit = withLevel(withLevel(asking, "read", "never"), "edit", "never");
+    expect(levelWarnings(ada, noEdit)).toEqual([]);
+  });
+
+  it("rebaseLevels : une relecture garde les niveaux touchés et met à jour les autres", () => {
+    const base = asking;
+    const draft = withLevel(base, "edit", "never"); // touché
+    const reread = agentFixture({
+      name: "Ada",
+      ...toolPolicyForLevels({ ...base, commands: "auto", edit: "auto" }),
+    });
+    expect(rebaseLevels(base, draft, reread)).toEqual({ ...base, edit: "never", commands: "auto" });
+    expect(rebaseLevels(base, base, reread)).toEqual(capabilityLevelsOf(reread));
   });
 
   it("refuse d'enregistrer si tout est Jamais, avec la raison", () => {
@@ -81,10 +112,11 @@ describe("agent-levels-view : régler les droits d'un agent restreint (#203)", (
     expect(saveBlockedReason(asking)).toBeNull();
   });
 
-  it("confirmation : s'applique à la prochaine tâche", () => {
+  it("confirmation : la session en cours garde ses droits, les suivantes utilisent les nouveaux", () => {
     const message = permissionsSavedMessage("Ada");
     expect(message).toContain("Ada");
-    expect(message).toMatch(/prochaine tâche/);
+    expect(message).toMatch(/session en cours garde les siens/);
+    expect(message).toMatch(/prochaines étapes et tâches/);
   });
 
   it("traduit chaque refus en texte", () => {
