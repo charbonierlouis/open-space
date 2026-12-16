@@ -21,6 +21,7 @@ import type { Agent } from "../domain/agent";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { ModelChoice } from "../domain/model-choice";
 import type { Result } from "../domain/result";
+import type { CapabilityLevels } from "../domain/tool-policy";
 import type {
   AgentRevisionRequest,
   TaskCreationRequest,
@@ -51,6 +52,8 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  * - `changeAgentModel(id, choice)` : change le modèle Claude d'un agent (prend effet à la prochaine tâche).
  * - `restrictAgent(id, capabilities)` : restreint un agent d'avant les permissions (#185), définitif ;
  *   l'agent renvoyé remplace l'ancien dans la liste.
+ * - `setAgentPermissions(id, levels)` : règle les droits d'un agent restreint (un niveau `never` | `ask` |
+ *   `auto` par capacité) ; effet à sa prochaine tâche.
  * - `updateAgent(id, revision)` (fiche : prénom, métier, couleur, façon de travailler, consignes, et
  *   bureau) et `dismissAgent(id)` (renvoi) : l'état est mis à jour sans rechargement.
  * - `tasks` : toutes les tâches (rechargées après chaque événement de l'ordinateur) ; `createTask`,
@@ -73,6 +76,10 @@ export interface UseOrganisation extends OrganisationState {
   restrictAgent: (
     id: Id,
     capabilities: readonly AgentCapability[],
+  ) => Promise<Result<Agent, AgentChangeFailure>>;
+  setAgentPermissions: (
+    id: Id,
+    levels: CapabilityLevels,
   ) => Promise<Result<Agent, AgentChangeFailure>>;
   updateAgent: (
     id: Id,
@@ -139,6 +146,10 @@ export function useOrganisation(): UseOrganisation {
     (id: Id, capabilities: readonly AgentCapability[]) => session.restrictAgent(id, capabilities),
     [session],
   );
+  const setAgentPermissions = useCallback(
+    (id: Id, levels: CapabilityLevels) => session.setAgentPermissions(id, levels),
+    [session],
+  );
   const updateAgent = useCallback(
     (id: Id, revision: AgentRevisionRequest) => session.updateAgent(id, revision),
     [session],
@@ -176,6 +187,7 @@ export function useOrganisation(): UseOrganisation {
       hireAgent,
       changeAgentModel,
       restrictAgent,
+      setAgentPermissions,
       updateAgent,
       dismissAgent,
       createTask,
@@ -196,6 +208,7 @@ export function useOrganisation(): UseOrganisation {
       hireAgent,
       changeAgentModel,
       restrictAgent,
+      setAgentPermissions,
       updateAgent,
       dismissAgent,
       createTask,

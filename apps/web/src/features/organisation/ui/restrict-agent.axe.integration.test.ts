@@ -300,8 +300,9 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
             await page.evaluate(() => (window as unknown as { __CALLS__: unknown[] }).__CALLS__),
           ).toEqual([["read"]]);
           expect(await focused(page, "Ce que Ada peut faire")).toBe(true);
-          expect(await page.getByText("Jamais", { exact: true }).count()).toBe(3);
-          await page.getByText("Automatique", { exact: true }).waitFor();
+          expect(await page.getByLabel("Consulter des sites web").inputValue()).toBe("never");
+          expect(await page.getByLabel("Lancer des commandes").inputValue()).toBe("never");
+          expect(await page.getByLabel("Lire vos fichiers").inputValue()).toBe("auto");
           expect(await page.getByText("ses actions ne sont pas restreintes").count()).toBe(0);
           expect(await page.getByRole("button", { name: /Restreindre/ }).count()).toBe(0);
           await shot(page, "succes", width);
@@ -352,7 +353,7 @@ describe.skipIf(!available)("restreindre un agent : axe-core — Chromium réel"
           await alert.waitFor();
           await alert.getByText(/autre onglet/).waitFor();
           await alert.getByText(/voici ce que Ada peut faire/).waitFor();
-          await page.getByText("Jamais", { exact: true }).first().waitFor();
+          await page.getByLabel("Consulter des sites web").waitFor();
           expect(await page.getByRole("button", { name: /Restreindre/ }).count()).toBe(0);
           expect(await focused(page, "Ce que Ada peut faire")).toBe(true);
           const audit = await violations(page);

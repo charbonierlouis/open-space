@@ -6,7 +6,12 @@ import { checkModelChoice } from "./model-choice";
 import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
-import { checkCapabilities, toolPolicyFor } from "./tool-policy";
+import {
+  checkCapabilities,
+  checkCapabilityLevels,
+  toolPolicyFor,
+  toolPolicyForLevels,
+} from "./tool-policy";
 
 export const MAX_PROMPT_LENGTH = 20_000;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -336,4 +341,28 @@ export function restrictAgent(
   const checked = checkCapabilities(capabilities);
   if (!checked.ok) return checked;
   return ok({ ...agent, ...toolPolicyFor(checked.value), updatedAt: now });
+}
+
+/**
+ * Règle les droits d'un agent restreint, un niveau par capacité (`never` | `ask` | `auto`) : la
+ * politique d'outils en est dérivée (`toolPolicyForLevels`). Le CEO est refusé (409 `ceo_locked`),
+ * un agent non restreint aussi (409 `agent_not_restricted`) : il passe par `restrictAgent`. Les
+ * niveaux sont validés par `checkCapabilityLevels`. Effet à la prochaine tâche lancée.
+ */
+export function setAgentPermissions(
+  agent: Agent,
+  levels: Readonly<Record<string, unknown>>,
+  now: number,
+): Result<Agent, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
+  if (isUnrestrictedAgent(agent)) {
+    return conflict(
+      "agent_not_restricted",
+      "Cet agent n'est pas restreint : utilisez « Restreindre » d'abord.",
+    );
+  }
+  const checked = checkCapabilityLevels(levels);
+  if (!checked.ok) return checked;
+  return ok({ ...agent, ...toolPolicyForLevels(checked.value), updatedAt: now });
 }

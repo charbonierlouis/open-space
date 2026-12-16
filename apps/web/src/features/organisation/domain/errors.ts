@@ -20,6 +20,7 @@ export type ConflictCode =
   | "ceo_office_exists"
   | "ceo_locked"
   | "agent_already_restricted"
+  | "agent_not_restricted"
   | "task_not_with_ceo"
   | "company_not_empty"
   | "workflow_builtin"

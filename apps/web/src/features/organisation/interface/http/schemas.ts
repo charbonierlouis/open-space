@@ -129,6 +129,15 @@ export const agentUpdateSchema = z
   .refine(nonEmpty, NON_EMPTY);
 /** Capacités choisies : seule la forme est vérifiée ici, valeurs connues et doublons sont des règles du domaine. */
 export const agentRestrictionSchema = z.strictObject({ capabilities: z.array(z.string()) });
+/** Niveaux par capacité : seule la forme est vérifiée ici, les valeurs permises sont des règles du domaine. */
+export const agentPermissionsSchema = z.strictObject({
+  levels: z.strictObject({
+    read: z.string(),
+    edit: z.string(),
+    web: z.string(),
+    commands: z.string(),
+  }),
+});
 export const agentsQuerySchema = z.strictObject({
   officeId: z.union([id, z.literal("none")]).optional(),
 });

@@ -7,6 +7,7 @@ import type { FloorSlot } from "../domain/floor-slot";
 import type { ModelChoice } from "../domain/model-choice";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+import type { CapabilityLevels } from "../domain/tool-policy";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { AliveSession, CeoDecisionSource, TaskDraft, TaskView } from "../domain/task";
@@ -161,6 +162,14 @@ export interface OrganisationApi {
   restrictAgent(
     agentId: Id,
     capabilities: readonly AgentCapability[],
+  ): Promise<Result<Agent, OrganisationApiFailure>>;
+  /**
+   * Règle les droits d'un agent restreint, un niveau par capacité. Prend effet à la prochaine tâche.
+   * Refus : `not_found`, `agent_not_restricted`, `ceo_locked`, `invalid` (champ `levels.<capacité>`).
+   */
+  setAgentPermissions(
+    agentId: Id,
+    levels: CapabilityLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;

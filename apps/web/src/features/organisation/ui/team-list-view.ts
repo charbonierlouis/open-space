@@ -1,5 +1,6 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 import { isUnrestrictedAgent, type Agent } from "../domain/agent";
+import { capabilityLevelsOf } from "../domain/tool-policy";
 import type { Office } from "../domain/office";
 import type { Roster } from "../domain/roster";
 import { modelBadgeLabel } from "./model-choice-view";
@@ -39,6 +40,21 @@ export function approvalBadge(policy: ToolApprovalPolicy): string {
   return policy === "ask_always" ? "Demande avant" : "Lit librement";
 }
 
+export const ACTS_FREELY_BADGE = "Agit sans demander";
+
+/**
+ * Badge d'une ligne. Un agent restreint est lu depuis ses droits réels : modifier ou lancer des
+ * commandes en automatique s'exécute sans demande, quelle que soit la politique (#203). Les autres
+ * gardent le libellé de leur politique.
+ */
+export function teamBadge(agent: Agent): string {
+  if (!isUnrestrictedAgent(agent) && agent.kind !== "ceo") {
+    const levels = capabilityLevelsOf(agent);
+    if (levels.edit === "auto" || levels.commands === "auto") return ACTS_FREELY_BADGE;
+  }
+  return approvalBadge(agent.toolApproval);
+}
+
 /** Minuscules sans accents, pour chercher « eloise » et trouver « Éloïse ». */
 function searchable(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr").trim();
@@ -58,7 +74,7 @@ function toRow(agent: Agent): TeamRowView {
     ...toAvatar(agent),
     role: agent.role,
     color: agent.appearance.color,
-    badge: approvalBadge(agent.toolApproval),
+    badge: teamBadge(agent),
     modelBadge: modelBadgeLabel(agent.model),
     unrestricted: isUnrestrictedAgent(agent),
   };

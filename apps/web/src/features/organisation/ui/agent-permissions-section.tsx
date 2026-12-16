@@ -5,27 +5,37 @@ import type { AgentCapability } from "@open-space/shared/domain";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import type { Result } from "../domain/result";
+import type { CapabilityLevels } from "../domain/tool-policy";
 import { agentPermissions, OUTDATED_ASSISTANT_NOTICE } from "./agent-permissions-view";
 import { useAssistantRestrictsAtSource } from "./assistant-restriction-context";
 import { useOrganisation } from "./organisation-provider";
+import { AgentLevelsEditor } from "./agent-levels-editor";
 import { RestrictAgentPanel } from "./restrict-agent-panel";
 import { restrictedMessage } from "./restrict-agent-view";
 
 /**
  * Section « Ce que X peut faire » de la fiche d'un agent (#69) : une ligne par capacité, dite en
  * toutes lettres (« Automatique », « Vous demande avant », « Jamais »), et un avertissement quand
- * l'assistant connecté est trop ancien pour refuser à la source. Les capacités se choisissent à
- * l'embauche ; un agent d'avant les permissions peut être restreint (« Restreindre », #185). Le CEO
- * n'a pas cette section.
+ * l'assistant connecté est trop ancien pour refuser à la source. Les droits d'un agent restreint se
+ * règlent depuis cette fiche (#203) ; un agent d'avant les permissions peut être restreint
+ * (« Restreindre », #185). Le CEO n'a pas cette section.
  */
-export function AgentPermissionsSection({ agent }: { agent: Agent }) {
-  const { restrictAgent } = useOrganisation();
+export function AgentPermissionsSection({
+  agent,
+  onDirtyChange,
+}: {
+  agent: Agent;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const { restrictAgent, setAgentPermissions } = useOrganisation();
   const restrictsAtSource = useAssistantRestrictsAtSource();
   return (
     <AgentPermissionsPanel
       agent={agent}
       restrictsAtSource={restrictsAtSource}
       restrict={(capabilities) => restrictAgent(agent.id, capabilities)}
+      setPermissions={(levels) => setAgentPermissions(agent.id, levels)}
+      {...(onDirtyChange && { onDirtyChange })}
     />
   );
 }
@@ -35,12 +45,16 @@ export function AgentPermissionsPanel({
   agent,
   restrictsAtSource,
   restrict,
+  setPermissions,
+  onDirtyChange,
 }: {
   agent: Agent;
   restrictsAtSource: boolean;
   restrict: (
     capabilities: readonly AgentCapability[],
   ) => Promise<Result<Agent, AgentChangeFailure>>;
+  setPermissions: (levels: CapabilityLevels) => Promise<Result<Agent, AgentChangeFailure>>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const uid = useId();
   const title = useRef<HTMLHeadingElement>(null);
@@ -61,16 +75,11 @@ export function AgentPermissionsPanel({
         Ce que {agent.name} peut faire
       </h3>
       {view.rows.length > 0 && (
-        <ul className="flex flex-col gap-1.5 text-sm text-[#4B4A55]">
-          {view.rows.map((row) => (
-            <li key={row.capability} className="flex flex-wrap items-center justify-between gap-2">
-              <span>{row.label}</span>
-              <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">
-                {row.status}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <AgentLevelsEditor
+          agent={agent}
+          setPermissions={setPermissions}
+          {...(onDirtyChange && { onDirtyChange })}
+        />
       )}
       {view.notice && (
         <p role="note" className="text-sm text-[#78350F]">

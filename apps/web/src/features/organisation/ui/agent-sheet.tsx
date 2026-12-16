@@ -111,7 +111,9 @@ export function AgentSheet({
   // Le bureau envoyé est celui affiché : un bureau disparu revient à celui de l'agent.
   const officeId = effectiveOfficeId(form.officeId, agent, offices);
   const changes = pendingChanges(agent, { ...form, officeId });
-  const hasChanges = changes.count > 0;
+  // Le brouillon des droits (#203) compte comme une modification non enregistrée.
+  const [levelsDirty, setLevelsDirty] = useState(false);
+  const hasChanges = changes.count > 0 || levelsDirty;
   useEffect(() => {
     onPendingChange(hasChanges);
     return () => onPendingChange(false);
@@ -446,7 +448,7 @@ export function AgentSheet({
 
       <AgentModelSection agent={agent} />
 
-      <AgentPermissionsSection agent={agent} />
+      <AgentPermissionsSection agent={agent} onDirtyChange={setLevelsDirty} />
 
       <AgentToolsSection agent={agent} onOpenOffices={onOpenOffices} />
 

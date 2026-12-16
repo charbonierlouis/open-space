@@ -36,6 +36,7 @@ import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lif
 import {
   hireAgent as domainHireAgent,
   restrictAgent as applyRestriction,
+  setAgentPermissions as applyPermissions,
   updateAgent as applyAgentChanges,
   type Agent,
 } from "@/features/organisation/domain/agent";
@@ -58,6 +59,7 @@ import {
 import type { OrganisationError } from "@/features/organisation/domain/errors";
 import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
+import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import { ensureAgentIdle, ensureSeatAvailable } from "@/features/organisation/domain/staffing";
 
 const NOT_FOUND: OrganisationApiFailure = {
@@ -368,6 +370,20 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!restricted.ok) return err(refusal(restricted.error));
     this.agents[index] = restricted.value;
     return ok(restricted.value);
+  }
+
+  /** Comme l'API réelle : agent inconnu `not_found`, non restreint `agent_not_restricted`. */
+  async setAgentPermissions(
+    id: string,
+    levels: CapabilityLevels,
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    const index = this.agents.findIndex((agent) => agent.id === id);
+    const agent = this.agents[index];
+    if (!agent) return err(NOT_FOUND_AGENT);
+    const updated = applyPermissions(agent, levels, 1);
+    if (!updated.ok) return err(refusal(updated.error));
+    this.agents[index] = updated.value;
+    return ok(updated.value);
   }
 
   /** Comme l'API réelle : agent inconnu `not_found`, agent occupé `agent_has_open_tasks`, sinon renvoyé. */

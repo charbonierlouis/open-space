@@ -33,6 +33,7 @@ import type { TaskAssignment } from "../domain/dispatch";
 import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
+import type { CapabilityLevels } from "../domain/tool-policy";
 import { err, ok, type Result } from "../domain/result";
 import type {
   AliveSession,
@@ -617,6 +618,21 @@ export class HttpOrganisationApi implements OrganisationApi {
     return agent ? ok(agent) : err(UNAVAILABLE);
   }
 
+  async setAgentPermissions(
+    agentId: Id,
+    levels: CapabilityLevels,
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    const body = await this.send(
+      "PUT",
+      `/api/agents/${encodeURIComponent(agentId)}/permissions`,
+      { levels },
+      "le réglage des droits a été refusé",
+    );
+    if (!body.ok) return body;
+    const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
+    return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
   async dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>> {
     const body = await this.send(
       "DELETE",
@@ -807,12 +823,12 @@ export class HttpOrganisationApi implements OrganisationApi {
   }
 
   /**
-   * Écriture JSON (POST, PATCH, DELETE) : le corps d'un succès (`null` pour un 204), sinon l'échec.
+   * Écriture JSON (POST, PUT, PATCH, DELETE) : le corps d'un succès (`null` pour un 204), sinon l'échec.
    * 503 (API désactivée), erreurs serveur, réseau et délai : indisponible (la requête a pu aboutir :
    * l'appelant relit la liste) ; un refus 4xx porte le message de l'API.
    */
   private async send(
-    method: "POST" | "PATCH" | "DELETE",
+    method: "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     payload: unknown,
     refusal: string,

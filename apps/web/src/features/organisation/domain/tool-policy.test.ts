@@ -2,9 +2,15 @@ import { CAPABILITY_TOOLS, READ_ONLY_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
   checkCapabilities,
+  capabilityLevelsOf,
+  allowedLevelsFor,
+  checkCapabilityLevels,
   forbiddenCapabilities,
+  hasAnyCapability,
   isToolForbiddenForAgent,
   toolPolicyFor,
+  toolPolicyForLevels,
+  type CapabilityLevels,
 } from "./tool-policy";
 
 describe("toolPolicyFor : outils dérivés des capacités cochées (#69)", () => {
@@ -119,5 +125,150 @@ describe("checkCapabilities : validation unique, embauche et restriction (#185)"
       expect(result).toMatchObject({ ok: false, error: { field: "capabilities" } });
       expect(!result.ok && result.error.message).toMatch(/read, edit, web, commands/);
     }
+  });
+});
+
+const levels = (overrides: Partial<CapabilityLevels> = {}): CapabilityLevels => ({
+  read: "auto",
+  edit: "never",
+  web: "never",
+  commands: "never",
+  ...overrides,
+});
+
+describe("toolPolicyForLevels : outils dérivés d'un niveau par capacité", () => {
+  it("auto : les outils de la capacité sont exécutés sans demande", () => {
+    const policy = toolPolicyForLevels(levels({ edit: "auto", commands: "auto" }));
+    expect(policy.allowedTools).toEqual([
+      ...READ_ONLY_TOOLS,
+      ...CAPABILITY_TOOLS.edit,
+      ...CAPABILITY_TOOLS.commands,
+    ]);
+    expect(policy.requestableTools).toEqual([]);
+  });
+
+  it("ask : les outils se demandent ; never : nulle part", () => {
+    const policy = toolPolicyForLevels(levels({ edit: "ask", web: "ask" }));
+    expect(policy.allowedTools).toEqual([...READ_ONLY_TOOLS]);
+    expect(policy.requestableTools).toEqual([...CAPABILITY_TOOLS.edit, ...CAPABILITY_TOOLS.web]);
+  });
+
+  it("auto_read_only seulement si la lecture est automatique et que rien d'autre ne se demande", () => {
+    expect(toolPolicyForLevels(levels()).toolApproval).toBe("auto_read_only");
+    expect(toolPolicyForLevels(levels({ edit: "auto" })).toolApproval).toBe("auto_read_only");
+    expect(toolPolicyForLevels(levels({ edit: "ask" })).toolApproval).toBe("ask_always");
+    expect(toolPolicyForLevels(levels({ read: "ask" })).toolApproval).toBe("ask_always");
+    expect(toolPolicyForLevels(levels({ read: "never", edit: "auto" })).toolApproval).toBe(
+      "ask_always",
+    );
+  });
+
+  it("l'embauche par capacités donne le même résultat qu'avant (lecture auto, le reste demandé)", () => {
+    expect(toolPolicyFor(["read", "edit", "commands"])).toEqual(
+      toolPolicyForLevels(levels({ edit: "ask", commands: "ask" })),
+    );
+    expect(toolPolicyFor(["edit"])).toEqual(
+      toolPolicyForLevels(levels({ read: "never", edit: "ask" })),
+    );
+  });
+});
+
+describe("capabilityLevelsOf : relit les niveaux d'un agent restreint", () => {
+  it("est l'inverse de toolPolicyForLevels", () => {
+    const cases: CapabilityLevels[] = [
+      levels(),
+      levels({ edit: "auto", web: "ask", commands: "auto" }),
+      levels({ read: "ask", edit: "ask" }),
+      levels({ read: "never", commands: "ask" }),
+    ];
+    for (const expected of cases) {
+      expect(capabilityLevelsOf(toolPolicyForLevels(expected))).toEqual(expected);
+    }
+  });
+
+  it("la lecture est automatique en auto_read_only même hors allowedTools", () => {
+    expect(
+      capabilityLevelsOf({
+        allowedTools: [],
+        requestableTools: [],
+        toolApproval: "auto_read_only",
+      }),
+    ).toEqual(levels());
+  });
+});
+
+describe("checkCapabilityLevels : validation des niveaux", () => {
+  it("accepte un niveau valide par capacité", () => {
+    expect(
+      checkCapabilityLevels({ read: "auto", edit: "ask", web: "never", commands: "auto" }),
+    ).toEqual({ ok: true, value: { read: "auto", edit: "ask", web: "never", commands: "auto" } });
+  });
+
+  it("refuse web en automatique", () => {
+    expect(checkCapabilityLevels({ ...levels(), web: "auto" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "levels.web" },
+    });
+  });
+
+  it("refuse un niveau inconnu, manquant, ou une capacité inconnue", () => {
+    expect(checkCapabilityLevels({ ...levels(), edit: "always" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "levels.edit" },
+    });
+    const missing: Record<string, unknown> = { ...levels() };
+    delete missing.commands;
+    expect(checkCapabilityLevels(missing)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "levels.commands" },
+    });
+    expect(checkCapabilityLevels({ ...levels(), teleport: "ask" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "levels" },
+    });
+  });
+
+  it("refuse de tout mettre sur Jamais : au moins une capacité", () => {
+    expect(
+      checkCapabilityLevels({ read: "never", edit: "never", web: "never", commands: "never" }),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "levels" } });
+  });
+});
+
+describe("allowedLevelsFor : niveaux proposés par capacité (#203)", () => {
+  it("le web n'est jamais automatique, les autres capacités ont les trois niveaux", () => {
+    expect(allowedLevelsFor("web")).toEqual(["never", "ask"]);
+    for (const capability of ["read", "edit", "commands"] as const) {
+      expect(allowedLevelsFor(capability)).toEqual(["never", "ask", "auto"]);
+    }
+  });
+});
+
+describe("hasAnyCapability et messages en français (#203)", () => {
+  it("hasAnyCapability : vrai dès qu'une capacité n'est pas « never »", () => {
+    expect(hasAnyCapability(levels({ read: "never", edit: "ask" }))).toBe(true);
+    expect(
+      hasAnyCapability({ read: "never", edit: "never", web: "never", commands: "never" }),
+    ).toBe(false);
+  });
+
+  it("les messages disent Jamais / Vous demande avant / Automatique, pas les identifiants", () => {
+    const unknown = checkCapabilityLevels({ ...levels(), edit: "always" });
+    expect(!unknown.ok && unknown.error.message).toBe(
+      "Choisissez un niveau parmi : Jamais, Vous demande avant, Automatique.",
+    );
+    const web = checkCapabilityLevels({ ...levels(), web: "auto" });
+    expect(!web.ok && web.error.message).toBe(
+      "Le niveau « Automatique » n'est pas permis pour la capacité « web ».",
+    );
+    const none = checkCapabilityLevels({
+      read: "never",
+      edit: "never",
+      web: "never",
+      commands: "never",
+    });
+    expect(!none.ok && none.error.message).toBe(
+      "Gardez au moins une capacité autre que « Jamais ».",
+    );
   });
 });

@@ -18,6 +18,8 @@ import type {
 } from "./organisation-api";
 import type { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
 import type { RestrictAgentFromBrowser } from "./restrict-agent-from-browser";
+import type { SetAgentPermissionsFromBrowser } from "./set-agent-permissions-from-browser";
+import type { CapabilityLevels } from "../domain/tool-policy";
 import type { ModelChoice } from "../domain/model-choice";
 import type { AgentChangeFailure, ReviseAgentFromBrowser } from "./revise-agent-from-browser";
 import type { TaskChangeFailure, TaskCommandsFromBrowser } from "./task-commands-from-browser";
@@ -77,6 +79,7 @@ const STALE_AGENT_CODES: readonly string[] = [
   "office_full",
   "agent_has_open_tasks",
   "agent_already_restricted",
+  "agent_not_restricted",
 ];
 const isStaleAgentChange = (failure: AgentChangeFailure): boolean =>
   failure.kind === "unavailable" ||
@@ -228,6 +231,7 @@ export class OrganisationSession {
     private readonly taskCommands: TaskCommandsFromBrowser,
     private readonly changeAgentModelFromBrowser: ChangeAgentModelFromBrowser,
     private readonly restrictAgentFromBrowser: RestrictAgentFromBrowser,
+    private readonly setAgentPermissionsFromBrowser: SetAgentPermissionsFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -539,6 +543,28 @@ export class OrganisationSession {
     const agent = restricted.value;
     this.commitWrite((current) => withRevisedAgent(current, agent));
     return restricted;
+  }
+
+  /**
+   * Règle les droits d'un agent restreint (un niveau par capacité) ; effet à sa prochaine tâche. L'agent
+   * renvoyé par l'API remplace l'ancien sans rechargement. Hors état « prêt » : `not_ready`, sans appel.
+   * Un refus qui révèle un état périmé (agent disparu, plus restreint) ou une panne relit la liste.
+   */
+  async setAgentPermissions(
+    agentId: Id,
+    levels: CapabilityLevels,
+  ): Promise<Result<Agent, AgentChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const updated = await this.setAgentPermissionsFromBrowser.execute(agentId, levels);
+    if (!updated.ok) {
+      if (isStaleAgentChange(updated.error) && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return updated;
+    }
+    const agent = updated.value;
+    this.commitWrite((current) => withRevisedAgent(current, agent));
+    return updated;
   }
 
   /**

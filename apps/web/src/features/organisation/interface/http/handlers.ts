@@ -44,6 +44,7 @@ import {
   DEFAULT_ROUTINE_HISTORY_LIMIT,
   activityQuerySchema,
   agentCreateSchema,
+  agentPermissionsSchema,
   agentRestrictionSchema,
   agentUpdateSchema,
   companyTemplateApplySchema,
@@ -611,6 +612,26 @@ export const restrictAgent = (
     const body = await validateBody(request, agentRestrictionSchema);
     if (!body.ok) return body.response;
     return respond(await cases.restrictAgent.execute(id.value, body.value.capabilities), (agent) =>
+      jsonResponse(200, { agent: agentDto(agent) }),
+    );
+  });
+
+/**
+ * `PUT /api/agents/:id/permissions` `{ levels: { read, edit, web, commands } }` : règle les droits d'un
+ * agent restreint (`never` | `ask` | `auto` par capacité). 409 pour le CEO ou un agent non restreint,
+ * 422 pour un niveau interdit (web automatique, tout sur « never »). Effet à la prochaine tâche.
+ */
+export const setAgentPermissions = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, agentPermissionsSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.setAgentPermissions.execute(id.value, body.value.levels), (agent) =>
       jsonResponse(200, { agent: agentDto(agent) }),
     );
   });

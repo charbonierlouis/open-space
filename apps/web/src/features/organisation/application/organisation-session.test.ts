@@ -12,6 +12,7 @@ import { LoadOrganisation } from "./load-organisation";
 import { TaskCommandsFromBrowser } from "./task-commands-from-browser";
 import { OpenOfficeFromBrowser } from "./open-office-from-browser";
 import { RestrictAgentFromBrowser } from "./restrict-agent-from-browser";
+import { SetAgentPermissionsFromBrowser } from "./set-agent-permissions-from-browser";
 import { ReviseAgentFromBrowser } from "./revise-agent-from-browser";
 import {
   INITIAL_ORGANISATION_STATE,
@@ -33,6 +34,7 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
     new TaskCommandsFromBrowser(api),
     new ChangeAgentModelFromBrowser(api),
     new RestrictAgentFromBrowser(api),
+    new SetAgentPermissionsFromBrowser(api),
   );
   return { api, session };
 };
@@ -259,6 +261,7 @@ describe("OrganisationSession — courses", () => {
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     return { api, session };
   };
@@ -591,6 +594,7 @@ describe("OrganisationSession — recrutement refusé : bureau supprimé côté 
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     await session.load();
     // Un autre onglet supprime le bureau « a » : le nôtre le croit encore ouvert.
@@ -625,6 +629,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -715,6 +720,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     const loading = session.load();
     api.settleLoad(
@@ -838,6 +844,7 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1028,6 +1035,7 @@ describe("OrganisationSession — modifier et fermer pendant une lecture (#44)",
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     return { api, session };
   };
@@ -1154,6 +1162,7 @@ describe("OrganisationSession — caméra sur un bureau construit pendant un cha
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1244,6 +1253,7 @@ describe("OrganisationSession — recrutement pendant une relecture silencieuse 
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1414,6 +1424,7 @@ describe("OrganisationSession — modifier et renvoyer un agent pendant une lect
       new TaskCommandsFromBrowser(api),
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
+      new SetAgentPermissionsFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A], [ada, bob]);
@@ -1667,6 +1678,7 @@ describe("OrganisationSession — tableau des tâches (#10)", () => {
         new TaskCommandsFromBrowser(api),
         new ChangeAgentModelFromBrowser(api),
         new RestrictAgentFromBrowser(api),
+        new SetAgentPermissionsFromBrowser(api),
       );
       const first = session.load();
       api.settleLoad(0, [A], [rose], []);
@@ -1882,5 +1894,55 @@ describe("OrganisationSession — restreindre un agent d'avant #69 (#185)", () =
     const result = await session.restrictAgent("old", ["fly" as never]);
     expect(result).toMatchObject({ ok: false, error: { kind: "rejected", field: "capabilities" } });
     expect(find(session, "old")?.requestableTools).toBeUndefined();
+  });
+});
+
+describe("OrganisationSession — droits d'un agent restreint", () => {
+  const A = officeFixture({ id: "a", name: "Studio Web", seats: 6 });
+  const world = {
+    offices: [A],
+    agents: [
+      agentFixture({ id: "old", name: "Ada", officeId: "a" }),
+      agentFixture({
+        id: "new",
+        name: "Bob",
+        officeId: "a",
+        requestableTools: [],
+        allowedTools: ["Read"],
+      }),
+    ],
+  };
+  const levels = { read: "auto", edit: "auto", web: "never", commands: "ask" } as const;
+  const find = (session: OrganisationSession, id: string) =>
+    session.getState().agentsByOffice["a"]?.find((agent) => agent.id === id);
+
+  it("remplace l'agent par celui que renvoie l'API, sans relecture", async () => {
+    const { api, session } = setup(world);
+    await session.load();
+    const reads = api.listOfficesCalls;
+    const result = await session.setAgentPermissions("new", levels);
+    expect(result.ok).toBe(true);
+    expect(find(session, "new")?.allowedTools).toContain("Edit");
+    expect(find(session, "new")?.requestableTools).toContain("Bash");
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("refuse hors état « prêt », sans appel", async () => {
+    const { session } = setup(world);
+    expect(await session.setAgentPermissions("new", levels)).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+  });
+
+  it("agent non restreint (autre onglet) : refus rendu, liste relue", async () => {
+    const { api, session } = setup(world);
+    await session.load();
+    const reads = api.listOfficesCalls;
+    expect(await session.setAgentPermissions("old", levels)).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "agent_not_restricted" },
+    });
+    expect(api.listOfficesCalls).toBe(reads + 1);
   });
 });
