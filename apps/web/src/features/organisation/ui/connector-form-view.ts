@@ -3,6 +3,7 @@ import {
   OAUTH_CONNECTION_PROTOCOL_VERSION,
   type ToolLinkMethod,
 } from "@open-space/shared/domain";
+import { transportOfAddress } from "../domain/connector-address";
 import type { OrganisationError } from "../domain/errors";
 import {
   BROWSER_TOOL_ID,
@@ -48,6 +49,24 @@ export const CONNECTION_MODES: readonly ConnectionModeChoice[] = [
       "Cette commande sera exécutée sur votre ordinateur, avec vos droits. Ne l'ajoutez que si vous faites confiance à son auteur.",
   },
 ];
+
+/**
+ * Choix de mode proposés dans « Avancé » selon le parcours (#194). Avec la détection, « Se connecter
+ * avec le service » disparaît : le bridge détecte le besoin d'OAuth ; il reste la détection
+ * automatique (par défaut), la clé d'accès et la commande locale. Assistant ancien : les trois modes.
+ */
+export function connectionModesFor(flow: "detect" | "legacy"): readonly ConnectionModeChoice[] {
+  if (flow === "legacy") return CONNECTION_MODES;
+  return [
+    {
+      value: "sign-in",
+      label: "Détection automatique",
+      hint: "Le type de connexion est détecté à partir de l'adresse (recommandé).",
+      warning: null,
+    },
+    ...CONNECTION_MODES.filter((mode) => mode.value !== "sign-in"),
+  ];
+}
 
 export interface ConnectorForm {
   readonly name: string;
@@ -120,15 +139,6 @@ export type ConnectorFormResult =
   | { readonly ok: true; readonly draft: ToolDraft; readonly tool: ToolRef }
   | { readonly ok: false; readonly errors: ConnectorFormErrors };
 
-/** Transport d'une adresse : `sse` si elle se termine par `/sse`, sinon `http`. */
-function transportFor(url: string): "http" | "sse" {
-  try {
-    return /\/sse\/?$/i.test(new URL(url.trim()).pathname) ? "sse" : "http";
-  } catch {
-    return "http";
-  }
-}
-
 function connectorDraft(form: ConnectorForm): ToolDraft {
   if (form.mode === "local-command") {
     const command = form.command.trim();
@@ -139,13 +149,22 @@ function connectorDraft(form: ConnectorForm): ToolDraft {
       command: command === "" ? "" : `${command} ${form.args.trim()}`.trim(),
     };
   }
-  return { kind: "connector", name: form.name, transport: transportFor(form.url), url: form.url };
+  return {
+    kind: "connector",
+    name: form.name,
+    transport: transportOfAddress(form.url),
+    url: form.url,
+  };
 }
 
 const NAME_TAKEN = "Un outil de ce nom existe déjà dans l'entreprise.";
 const NAME_UNUSABLE = "Le nom doit contenir au moins une lettre ou un chiffre.";
 
 /** Refus du domaine → champ du formulaire (l'identifiant se déduit du nom : son refus porte sur le nom). */
+export function connectorErrorOf(error: OrganisationError, name: string) {
+  return fieldOf(error, name);
+}
+
 function fieldOf(error: OrganisationError, name: string): { field: string; message: string } {
   if (error.code === "tool_exists") return { field: "name", message: NAME_TAKEN };
   if (error.code === "invalid" && error.field === "id") {

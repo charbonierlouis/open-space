@@ -45,6 +45,8 @@ import {
   type DeliverableAccessValue,
 } from "@/features/organisation/ui/deliverable-access-context";
 import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
+import { composeToolProbe } from "@/features/organisation/ui/compose-tool-probe";
+import type { ToolProbeBridge } from "@/features/organisation/application/tool-probe-bridge";
 import { composeToolDiscovery } from "@/features/organisation/ui/compose-tool-discovery";
 import type { ClaudeImportAccess } from "@/features/organisation/ui/claude-import-access";
 import { isToolDiscoveryAvailable } from "@/features/bridge-connection/domain/command-policy";
@@ -90,6 +92,8 @@ export interface LiveWork {
   readonly ceo: LiveCeo;
   readonly toolLinks: LiveToolLinks;
   readonly claudeImport: ClaudeImportAccess;
+  /** Détection d'un serveur MCP par son adresse (#194), demandée à « Ajouter un autre connecteur ». */
+  readonly toolProbe: ToolProbeBridge;
   readonly usage: LiveUsage;
   answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
   interrupt: (agentId: Id) => boolean;
@@ -215,6 +219,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const toolLinkState = useToolLinks(toolBridge);
   // Outils déjà installés dans Claude (#148) : demandés à l'ouverture de la boîte d'import, jamais à la connexion.
   const discoveryBridge = useMemo(() => composeToolDiscovery(channel), [channel]);
+  const toolProbe = useMemo(() => composeToolProbe(channel), [channel]);
   // Modèles accessibles au compte (#125) : demandés à l'ouverture d'un sélecteur de modèle, jamais à la
   // connexion. `check` ne dépend que du canal : la réponse ne relance pas la demande.
   const modelBridge = useMemo(() => composeModelAvailability(channel), [channel]);
@@ -344,6 +349,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       ceo: { requests: ceoState.requests, ...ceoActions },
       toolLinks: { state: toolLinkState, ...toolLinkActions },
       claudeImport,
+      toolProbe,
       usage: liveUsage,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
@@ -361,6 +367,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       toolLinkState,
       toolLinkActions,
       claudeImport,
+      toolProbe,
       liveUsage,
     ],
   );
