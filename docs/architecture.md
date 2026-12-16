@@ -3850,6 +3850,33 @@ session. Ancien transport SSE : fermer le flux suffit.
 (`session-id.ts`) ; le journal de l'issue est écrit par `ProbeMcpServer` (port `Logger`) car les
 réponses à l'émetteur ne passent pas par le publieur de diffusion ni par `formatEventLog`.
 
+### Recherche dans le registre officiel MCP (#195)
+
+**Bounded context** : Organisation. Aucun changement de `packages/shared` ni du protocole : l'appel
+au registre est **serveur → serveur** (la CSP du navigateur n'a pas à autoriser le registre).
+
+- **Domaine** (`domain/connector-registry.ts`, pur) : `suggestionFromRegistryEntry` transforme une
+  `RegistryEntry` (non fiable, déjà recopiée par l'adapter) en `ConnectorSuggestion` :
+  `connectable` (remote https accepté par `createTool`, sans gabarit `{…}`), `key_required` (un
+  seul en-tête obligatoire, secret, au nom d'en-tête valide : « Avancé › Clé d'accès »),
+  `local_install` (paquets seulement, non connectable au MVP) ou rien. `streamable-http` (transport
+  `http`) passe avant `sse` ; un remote dont l'en-tête obligatoire n'est pas secret, ou qui a
+  plusieurs en-têtes obligatoires, est écarté au MVP. `suggestionsFromRegistry` classe (connectables,
+  clés, installations locales), dédoublonne par nom et borne à 10. Nom 80 caractères, description 200
+  (tronquée par « … »), au plus 5 paquets.
+- **Application** : port `ConnectorRegistry.search(query)` → `ok { entries }` ou `unavailable` ;
+  cas d'usage `SearchConnectorRegistry` (requête de 2 à 80 caractères, sinon aucun appel ; registre
+  en panne = `unavailable`, distinct de « aucun résultat ») ; port navigateur `ConnectorSearchApi`.
+- **Infrastructure** : `OfficialMcpRegistry` (`GET /v0.1/servers?search=…&version=latest&limit=30`),
+  délai 5 s (`AbortController`, corps compris), corps lu en flux et coupé à 512 Kio, non 2xx ou JSON
+  invalide = indisponible, redirections refusées, ne garde que `isLatest` et `status: "active"`,
+  recopie champ par champ (la valeur d'un en-tête n'est jamais lue), cache de 60 s par requête
+  normalisée (50 entrées, rien en cache en cas de panne). Côté navigateur : `HttpConnectorSearchApi`.
+- **Route** : `GET /api/connector-registry?q=…` (`interface/http`), authentifiée comme toutes les
+  routes (401 sans session, ligne de la matrice d'isolation), schéma strict (400 au-delà de 80
+  caractères ou paramètre en trop), débit limité par la classe `search` (20 par minute et par
+  utilisateur). Réponse `{ status: "ok", suggestions }` ou `{ status: "unavailable" }`.
+
 ### Découverte des outils installés dans Claude (#148)
 
 **Bounded context** : « Liaison des outils », sous-domaine « découverte » côté bridge

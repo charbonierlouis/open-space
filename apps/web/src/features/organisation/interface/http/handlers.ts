@@ -49,6 +49,7 @@ import {
   agentUpdateSchema,
   companyTemplateApplySchema,
   companyUpdateSchema,
+  connectorRegistryQuerySchema,
   customProfileCreateSchema,
   deliverablesQuerySchema,
   agentsQuerySchema,
@@ -416,6 +417,26 @@ export const deleteOffice = (
     if (!id.ok) return id.response;
     return respond(await cases.closeOffice.execute(id.value), noContentWithRoutines);
   });
+
+// --- Registre des connecteurs (#195) -------------------------------------------------------------
+
+/**
+ * `GET /api/connector-registry?q=…` : cherche un connecteur par son nom dans le registre officiel MCP
+ * (appel sortant fait ici, jamais par le navigateur). Authentifiée, débit limité (`search`), requête
+ * bornée (400 au-delà de 80 caractères ou si un paramètre est en trop). Répond toujours 200
+ * `{ status: "ok", suggestions }` (liste vide si la requête est trop courte) ou `{ status: "unavailable" }`.
+ */
+export const searchConnectorRegistry = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async () => {
+      const query = validateQuery(request, connectorRegistryQuerySchema);
+      if (!query.ok) return query.response;
+      return jsonResponse(200, await deps.searchConnectorRegistry.execute(query.value.q));
+    },
+    "search",
+  );
 
 // --- Catalogue personnel -------------------------------------------------------------------------
 
