@@ -196,14 +196,16 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
   });
 
   it("sans skill : aucun plugin, options identiques à celles d'aujourd'hui", async () => {
+    const listed = () =>
+      fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("open-space-skills"));
+    const before = listed();
     const baseline = await run(request());
     const empty = await run(request({ skills: [] }));
     expect(empty.options).not.toHaveProperty("plugins");
     expect(Object.keys(empty.options).sort()).toEqual(Object.keys(baseline.options).sort());
     expect(empty.plugin).toBeUndefined();
-    expect(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("open-space-skills"))).toEqual(
-      [],
-    );
+    // Aucun dossier créé par cette session (l'état global du tmpdir n'est pas supposé vide).
+    expect(listed()).toEqual(before);
   });
 
   it("garde les plugins reliés, avant le plugin synthétique", async () => {

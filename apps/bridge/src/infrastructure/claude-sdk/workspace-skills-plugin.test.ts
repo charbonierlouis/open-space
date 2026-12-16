@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_SKILL_FOLDER_DEPTH,
   MAX_SKILL_FOLDER_DIRECTORIES,
@@ -135,28 +136,81 @@ describe("copie sûre des skills (#209) : recontrôle complet à la copie", () =
 });
 
 describe("purge des dossiers temporaires orphelins au démarrage (#209)", () => {
-  it("supprime seulement les dossiers `open-space-skills-XXXXXX` du bridge", () => {
-    const orphan = path.join(tmp, `${SKILL_PLUGIN_PREFIX}abc123`);
+  /** Pid d'un processus terminé : n'existe plus. */
+  const deadPid = spawnSync(process.execPath, ["-e", ""]).pid!;
+  const orphan = (pid: number, suffix = "abc123") =>
+    path.join(tmp, `${SKILL_PLUGIN_PREFIX}${pid}-${suffix}`);
+  const make = (dir: string) => fs.mkdirSync(path.join(dir, "skills"), { recursive: true });
+
+  it("le dossier du plugin porte le pid du bridge", () => {
+    const plugin = createWorkspaceSkillsPlugin([]);
+    try {
+      expect(path.basename(plugin.path)).toMatch(
+        new RegExp(`^${SKILL_PLUGIN_PREFIX}${process.pid}-[A-Za-z0-9]{6}$`),
+      );
+    } finally {
+      plugin.dispose();
+    }
+  });
+
+  it("supprime seulement les dossiers d'un bridge qui n'existe plus", () => {
+    const dead = orphan(deadPid);
+    const alive = orphan(process.pid);
     const other = path.join(tmp, "open-space-skills-notes-importantes");
-    const near = path.join(tmp, "xopen-space-skills-abc123");
-    const file = path.join(tmp, `${SKILL_PLUGIN_PREFIX}fic123`);
-    for (const dir of [orphan, other, near])
-      fs.mkdirSync(path.join(dir, "skills"), { recursive: true });
+    const near = path.join(tmp, `xopen-space-skills-${deadPid}-abc123`);
+    const legacy = path.join(tmp, `${SKILL_PLUGIN_PREFIX}abc123`);
+    for (const dir of [dead, alive, other, near, legacy]) make(dir);
+    const file = orphan(deadPid, "fic123");
     fs.writeFileSync(file, "x");
     const target = path.join(tmp, "cible");
     fs.mkdirSync(target);
     fs.writeFileSync(path.join(target, "precieux"), "x");
-    fs.symlinkSync(target, path.join(tmp, `${SKILL_PLUGIN_PREFIX}lnk123`));
+    fs.symlinkSync(target, orphan(deadPid, "lnk123"));
 
     expect(purgeOrphanSkillPlugins(tmp)).toBe(1);
-    expect(fs.existsSync(orphan)).toBe(false);
-    expect(fs.existsSync(other)).toBe(true);
-    expect(fs.existsSync(near)).toBe(true);
-    expect(fs.existsSync(file)).toBe(true);
+    expect(fs.existsSync(dead)).toBe(false);
+    for (const kept of [alive, other, near, legacy, file]) expect(fs.existsSync(kept)).toBe(true);
     expect(fs.existsSync(path.join(target, "precieux"))).toBe(true);
+  });
+
+  it("un processus dont on ne peut pas tester l'existence (EPERM) est considéré vivant", () => {
+    const dir = orphan(deadPid);
+    make(dir);
+    const eperm = () => {
+      throw Object.assign(new Error("perm"), { code: "EPERM" });
+    };
+    expect(purgeOrphanSkillPlugins(tmp, eperm)).toBe(0);
+    expect(fs.existsSync(dir)).toBe(true);
   });
 
   it("dossier temporaire illisible : 0, sans lever", () => {
     expect(purgeOrphanSkillPlugins(path.join(tmp, "absent"))).toBe(0);
+  });
+});
+
+describe("copie : dossier parent substitué pendant la lecture (#209)", () => {
+  it("un dossier remplacé entre l'ouverture et la fin de la lecture : la skill est ignorée", () => {
+    const skill = writeSkill("a-skill", { "ref/guide.md": "guide" });
+    const real = fs.fstatSync.bind(fs);
+    let swapped = false;
+    const spy = vi.spyOn(fs, "fstatSync").mockImplementation(((fd: number) => {
+      const stat = real(fd);
+      if (!swapped && stat.isFile() && stat.size === 5) {
+        swapped = true;
+        const ref = path.join(skill.directory, "ref");
+        fs.renameSync(ref, `${ref}-ancien`);
+        fs.mkdirSync(ref);
+        fs.writeFileSync(path.join(ref, "guide.md"), "guide");
+      }
+      return stat;
+    }) as typeof fs.fstatSync);
+    const skipped: string[] = [];
+    try {
+      createWorkspaceSkillsPlugin([skill], (name) => skipped.push(name)).dispose();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(swapped).toBe(true);
+    expect(skipped).toEqual(["a-skill"]);
   });
 });

@@ -29,6 +29,8 @@ export function createTestBridgeServer(
   const locator = new FakeBrowserLocator(null);
   return composeBridge(config, {
     ...options,
+    // Jamais de purge du vrai dossier temporaire du système (#209).
+    skillTempDirectory: options.skillTempDirectory ?? null,
     // Jamais une vraie CLI Claude pour lire l'utilisation (#15).
     usageSource: options.usageSource ?? new FakeClaudeUsageSource(),
     // Jamais les vrais fichiers de configuration de Claude du dossier personnel (#148).

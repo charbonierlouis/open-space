@@ -39,7 +39,7 @@ describe("rewriteSkillText : en-tête réduit à name et description (#209)", ()
     );
   });
 
-  it("en-tête jamais refermé : tout est traité comme corps (aucun champ conservé)", () => {
+  it("en-tête jamais refermé : tout est traité comme en-tête (aucun champ conservé)", () => {
     const out = rewriteSkillText("---\nname: x\nallowed-tools: Bash\nsuite", "x");
     expect(out.startsWith("---\nname: x\n---\n")).toBe(true);
     expect(out).not.toMatch(/^allowed-tools:/m);
@@ -50,6 +50,15 @@ describe("rewriteSkillText : en-tête réduit à name et description (#209)", ()
     const out = rewriteSkillText(text, "x");
     expect(out).not.toContain("!`");
     expect(out).toContain("description: voir ! `id`");
+  });
+
+  it("réécrit toujours `name` avec le nom du dossier, même s'il en déclare un autre", () => {
+    expect(rewriteSkillText("---\nname: autre\ndescription: d\n---\nC", "dossier")).toBe(
+      "---\nname: dossier\ndescription: d\n---\nC",
+    );
+    expect(rewriteSkillText("---\nname: >\n  multi\n---\nC", "dossier")).toBe(
+      "---\nname: dossier\n---\nC",
+    );
   });
 
   it("fins de ligne CRLF acceptées", () => {
@@ -73,6 +82,14 @@ describe("neutralizeLoadTimeCommands", () => {
     expect(neutralizeLoadTimeCommands("Bonjour !\n```ts\nconst a = 1;\n```")).toBe(
       "Bonjour !\n```ts\nconst a = 1;\n```",
     );
+  });
+
+  it("neutralise ```! où que ce soit : après du texte, une citation, des accents graves", () => {
+    for (const text of ["````!\nid", "texte ```!\nid", "> ```!\nid", "> > ```!bash"]) {
+      expect(neutralizeLoadTimeCommands(text)).not.toMatch(/```!/);
+    }
+    expect(neutralizeLoadTimeCommands("texte ```!")).toBe("texte ``` !");
+    expect(neutralizeLoadTimeCommands("````!")).toBe("```` !");
   });
 
   it("résiste aux reconstitutions (`!!``)", () => {
