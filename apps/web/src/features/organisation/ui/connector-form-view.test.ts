@@ -5,6 +5,8 @@ import {
   EMPTY_CONNECTOR_FORM,
   EMPTY_PLUGIN_FORM,
   connectionModeOf,
+  connectionModesFor,
+  connectorErrorOf,
   connectorFieldsFor,
   linkMethodFor,
   oauthUpdateNotice,
@@ -305,5 +307,38 @@ describe("assistant trop ancien pour la connexion du service (#191)", () => {
     expect(oauthUpdateNotice("sign-in", null)).toBeNull();
     expect(oauthUpdateNotice("access-key", 12)).toBeNull();
     expect(oauthUpdateNotice("local-command", 12)).toBeNull();
+  });
+});
+
+describe("choix de mode selon le parcours (#194)", () => {
+  it("assistant ancien : les trois modes, dont « Se connecter avec le service »", () => {
+    expect(connectionModesFor("legacy").map((mode) => mode.value)).toEqual([
+      "sign-in",
+      "access-key",
+      "local-command",
+    ]);
+  });
+
+  it("détection : « Se connecter avec le service » disparaît, remplacée par la détection automatique", () => {
+    const modes = connectionModesFor("detect");
+    expect(modes.map((mode) => mode.value)).toEqual(["sign-in", "access-key", "local-command"]);
+    expect(modes.map((mode) => mode.label)).not.toContain("Se connecter avec le service");
+    expect(modes[0]!.label).toBe("Détection automatique");
+  });
+
+  it("la commande locale garde son avertissement dans les deux parcours", () => {
+    for (const flow of ["detect", "legacy"] as const) {
+      expect(
+        connectionModesFor(flow).find((mode) => mode.value === "local-command")!.warning,
+      ).toMatch(/exécutée sur votre ordinateur/);
+    }
+  });
+});
+
+describe("refus du domaine rendus sur un champ (#194)", () => {
+  it("un nom déjà pris est rendu sur « nom »", () => {
+    expect(
+      connectorErrorOf({ code: "tool_exists", message: "Un outil « x » existe déjà." }, "Exemple"),
+    ).toEqual({ field: "name", message: "Un outil de ce nom existe déjà dans l'entreprise." });
   });
 });
