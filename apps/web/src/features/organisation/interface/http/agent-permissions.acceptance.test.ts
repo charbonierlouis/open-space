@@ -17,6 +17,7 @@ import {
 import { createPgliteDatabase } from "../../infrastructure/db/testing/test-database";
 import { BridgeTaskExecutionLink } from "../../infrastructure/bridge-task-execution-link";
 import { CryptoIdGenerator } from "../../infrastructure/system/crypto-id-generator";
+import { FakeConnectorRegistry } from "@/testing/fake-connector-registry";
 import { createOrganisationHttpDeps } from "./deps";
 import * as handlers from "./handlers";
 
@@ -50,6 +51,7 @@ beforeEach(async () => {
       ids: new CryptoIdGenerator(),
       clock,
       rateLimiter: new InMemoryRateLimiter(clock),
+      registry: new FakeConnectorRegistry(),
     },
     { vercel: false },
     { mayClaimLegacy: true },
