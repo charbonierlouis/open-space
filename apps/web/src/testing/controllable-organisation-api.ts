@@ -11,6 +11,7 @@ import type {
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import type { ModelChoice } from "@/features/organisation/domain/model-choice";
 import type { CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
@@ -295,6 +296,16 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   readonly restrictRequests: { id: string; capabilities: readonly AgentCapability[] }[] = [];
   readonly restrictions: Deferred<Reply<Agent>>[] = [];
+
+  readonly permissionRequests: { id: string; levels: CapabilityLevels }[] = [];
+  readonly permissionChanges: Deferred<Reply<Agent>>[] = [];
+
+  setAgentPermissions(id: string, levels: CapabilityLevels): Promise<Reply<Agent>> {
+    this.permissionRequests.push({ id, levels });
+    const call = deferred<Reply<Agent>>();
+    this.permissionChanges.push(call);
+    return call.promise;
+  }
 
   restrictAgent(id: string, capabilities: readonly AgentCapability[]): Promise<Reply<Agent>> {
     this.restrictRequests.push({ id, capabilities });

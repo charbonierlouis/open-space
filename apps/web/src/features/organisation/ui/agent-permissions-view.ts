@@ -1,11 +1,11 @@
 import {
   AGENT_CAPABILITIES,
-  CAPABILITY_TOOLS,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
   type AgentCapability,
 } from "@open-space/shared/domain";
 import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import { isCeoAgent } from "../domain/ceo";
+import { capabilityLevelsOf, type CapabilityLevel } from "../domain/tool-policy";
 import { CAPABILITY_LABELS } from "./capability-labels";
 
 // Modèle de vue des permissions d'un agent (#69) : pour chaque capacité, un état dit en toutes
@@ -32,13 +32,11 @@ export const UNRESTRICTED_AGENT_NOTICE =
 export const OUTDATED_ASSISTANT_NOTICE =
   "Votre assistant n'est pas à jour : Open Space refuse lui-même ce qui est interdit, mais mettez à jour l'assistant pour que le refus se fasse à la source.";
 
-function statusOf(agent: Agent, capability: AgentCapability): PermissionStatus {
-  const tools: readonly string[] = CAPABILITY_TOOLS[capability];
-  const some = (list: readonly string[]) => tools.some((tool) => list.includes(tool));
-  if (some(agent.allowedTools)) return "Automatique";
-  if (capability === "read" && agent.toolApproval === "auto_read_only") return "Automatique";
-  return some(agent.requestableTools ?? []) ? "Vous demande avant" : "Jamais";
-}
+const STATUS_OF_LEVEL: Readonly<Record<CapabilityLevel, PermissionStatus>> = {
+  auto: "Automatique",
+  ask: "Vous demande avant",
+  never: "Jamais",
+};
 
 /**
  * Permissions de l'agent : une ligne par capacité. Un agent sans liste d'outils à demander (créé avant
@@ -48,12 +46,13 @@ function statusOf(agent: Agent, capability: AgentCapability): PermissionStatus {
 export function agentPermissions(agent: Agent): AgentPermissionsView | null {
   if (isCeoAgent(agent)) return null;
   if (isUnrestrictedAgent(agent)) return { rows: [], notice: UNRESTRICTED_AGENT_NOTICE };
+  const levels = capabilityLevelsOf(agent);
   return {
     notice: null,
     rows: AGENT_CAPABILITIES.map((capability) => ({
       capability,
       label: CAPABILITY_LABELS[capability],
-      status: statusOf(agent, capability),
+      status: STATUS_OF_LEVEL[levels[capability]],
     })),
   };
 }
