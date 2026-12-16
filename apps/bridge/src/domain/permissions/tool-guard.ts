@@ -7,6 +7,7 @@ import {
   forbiddenToolDenial,
   isForbiddenTool,
   isOperatingTool,
+  isSilentOperatingTool,
   type StepKind,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -89,7 +90,7 @@ export const interactiveToolDenial = (toolName: string): ToolDenial => ({
  * l'auto-approbation), outil interactif (refus, même s'il figure dans `allowedTools`), outils
  * internes (verdict, livrable) et du navigateur d'une session qui en dispose (`none`), outil
  * auto-approuvé (`none` : `allowedTools` tranche), sinon `ask`. Sans demande aussi (#207) : les
- * outils de fonctionnement (sauf `ReadMcpResourceTool` visant un connecteur sur « Jamais », refusé) ;
+ * outils de fonctionnement silencieux, tous sauf `Skill` (sauf `ReadMcpResourceTool` visant un connecteur sur « Jamais », refusé) ;
  * et, quand `connectorLevels` est présent, les outils d'un connecteur relié selon son niveau
  * (`auto` : `none`, `never` : refus, `ask` : `ask`), avant `allowedTools` et `toolApproval`.
  */
@@ -113,12 +114,15 @@ export function decideToolUse(
   if (toolName === DECLARE_DELIVERABLE_TOOL_NAME) return { decision: "none" };
   // Outils du navigateur : jugés par leur gestionnaire, qui sait ce que vise l'action (#120).
   if (policy.browser && parseBrowserToolName(toolName) !== undefined) return { decision: "none" };
-  // Outils de fonctionnement (#207) : jamais de demande ; ils ne font que préparer le travail.
-  if (isOperatingTool(toolName)) {
+  // Outils de fonctionnement sans demande (#207) : ils ne font que préparer le travail. `Skill`
+  // n'en fait pas partie : permis (jamais interdit), chaque appel suit la règle ordinaire (`ask`).
+  if (isSilentOperatingTool(toolName)) {
     return toolName === "ReadMcpResourceTool" && readsNeverConnector(policy, input)
       ? { decision: "deny", reason: CONNECTOR_NEVER_MESSAGE }
       : { decision: "none" };
   }
+  // Autre outil de fonctionnement (`Skill`) : toujours demandé, même listé dans `allowedTools`.
+  if (isOperatingTool(toolName)) return { decision: "ask" };
   // Niveau du connecteur (#207) : indépendant de `toolApproval` et de `allowedTools`.
   const level = connectorToolLevel(
     policy.connectorIds,

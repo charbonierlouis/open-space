@@ -268,7 +268,14 @@ export class CommandDispatcher {
           ? truncate(command.message, MAX_PERMISSION_MESSAGE_LENGTH).value
           : undefined;
         // Inconnue ou déjà résolue : erreur à l'émetteur.
-        if (!this.deps.respondToPermission.execute(command.requestId, command.allow, message)) {
+        if (
+          !this.deps.respondToPermission.execute(
+            command.requestId,
+            command.allow,
+            message,
+            command.alwaysAllow === true,
+          )
+        ) {
           reply({
             type: "error",
             message: "demande de permission inconnue ou déjà résolue",

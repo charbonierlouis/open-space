@@ -85,7 +85,7 @@ export type ParsedCommand =
   | { kind: "cancelCeoChat"; requestId: Id }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
-  | { kind: "respond"; requestId: Id; allow: boolean; message?: string }
+  | { kind: "respond"; requestId: Id; allow: boolean; message?: string; alwaysAllow?: true }
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
   | { kind: "linkTool"; tool: ToolRef; method?: ToolLinkMethod }
   | { kind: "checkTools"; tools: ToolRef[] }
@@ -854,12 +854,21 @@ export function parseAppCommand(raw: string): ParseResult {
       if (data.message !== undefined && typeof data.message !== "string") {
         return { ok: false, error: "permission.response : message invalide" };
       }
+      // « Toujours autoriser » (#207) : `true` seulement, et seulement avec un accord.
+      if (data.alwaysAllow !== undefined && (data.alwaysAllow !== true || !data.allow)) {
+        return {
+          ok: false,
+          error: "permission.response : alwaysAllow invalide",
+          requestId: data.requestId,
+        };
+      }
       return {
         ok: true,
         command: {
           kind: "respond",
           requestId: data.requestId,
           allow: data.allow,
+          ...(data.alwaysAllow === true ? { alwaysAllow: true as const } : {}),
           // Raison de refus : texte libre non fiable (coupé par le dispatcher) ; vide = absente.
           ...(data.message ? { message: data.message } : {}),
         },

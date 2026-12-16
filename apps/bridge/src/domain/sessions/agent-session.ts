@@ -1,4 +1,10 @@
-import type { AgentActivity, Id, StepKind, StepVerdict } from "@open-space/shared/domain";
+import type {
+  AgentActivity,
+  ConnectorLevels,
+  Id,
+  StepKind,
+  StepVerdict,
+} from "@open-space/shared/domain";
 import type { SessionSpec } from "./session-spec";
 import { DeliverableLedger } from "./deliverable-ledger";
 import { missingVerdict, validateStepVerdict } from "./step-verdict";
@@ -26,6 +32,9 @@ export class AgentSession {
   private lastDetail: string | undefined;
   private lastVerdict: StepVerdict | undefined;
   private projectDir: string | undefined;
+  /** Droits relevés par « Toujours autoriser » (#207) : valables pour cette session seulement. */
+  private levelsOverride: ConnectorLevels | undefined;
+  private extraAllowedTools: readonly string[] = [];
   /** Livrables de la tâche (#124) : fichiers créés par `Write` ou déclarés par l'agent. */
   readonly deliverables = new DeliverableLedger();
 
@@ -64,6 +73,32 @@ export class AgentSession {
   /** Fixe le dossier de travail réel, une seule fois (à l'affectation de la tâche). */
   useProjectDirectory(directory: string): void {
     this.projectDir ??= directory;
+  }
+
+  /** Outils exécutés sans demande : ceux de l'agent, plus ceux relevés pendant la session. */
+  get allowedTools(): readonly string[] {
+    return this.extraAllowedTools.length === 0
+      ? this.spec.allowedTools
+      : [...new Set([...this.spec.allowedTools, ...this.extraAllowedTools])];
+  }
+
+  /** Niveaux par connecteur en vigueur : ceux de l'agent, avec les connecteurs relevés. */
+  get connectorLevels(): ConnectorLevels | undefined {
+    return this.levelsOverride ?? this.spec.connectorLevels;
+  }
+
+  /**
+   * Passe un connecteur en `auto` pour le reste de la session (« Toujours autoriser », #207). Sans
+   * niveaux d'origine (ancienne règle), crée `{ [id]: "auto" }` : les autres connecteurs suivent
+   * alors la règle par défaut des niveaux, non plus l'ancienne règle de `toolApproval`.
+   */
+  raiseConnector(connectorId: Id): void {
+    this.levelsOverride = { ...this.connectorLevels, [connectorId]: "auto" };
+  }
+
+  /** Ajoute des outils exécutés sans demande pour le reste de la session (« Toujours autoriser »). */
+  allowWithoutAsking(tools: readonly string[]): void {
+    this.extraAllowedTools = [...new Set([...this.extraAllowedTools, ...tools])];
   }
 
   /** Dernière activité de la session (`thinking` au démarrage). */

@@ -110,9 +110,9 @@ function checkConfinement(
 }
 
 /** Vrai si un outil d'écriture vise un fichier exécuté automatiquement (`AUTO_EXECUTED_PATHS`). */
-function writesAutoExecutedFile(
+export function writesAutoExecutedFile(
   fs: WorkspaceFileSystem,
-  options: ToolGuardOptions,
+  options: Pick<ToolGuardOptions, "cwd">,
   toolName: string,
   input: unknown,
 ): boolean {
