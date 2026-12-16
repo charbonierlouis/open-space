@@ -310,7 +310,7 @@ describe.skipIf(!available)(
               .waitFor({ state: "detached" });
             expect(
               await page.evaluate(() => (window as unknown as { __LINKED__: string[] }).__LINKED__),
-            ).toEqual(["mcp-notion-example"]);
+            ).toEqual(["notion"]);
             expect(await added(page)).toMatchObject([{ name: "Notion" }]);
             expect((await violations(page)).violations).toEqual([]);
           } finally {
