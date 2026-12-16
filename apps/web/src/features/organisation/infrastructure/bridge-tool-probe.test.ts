@@ -158,9 +158,9 @@ describe("BridgeToolProbe", () => {
     expect(await answer).toEqual({ outcome: "not_linked" });
   });
 
-  it("le bridge refuse la demande (error avec cet identifiant) : « invalid »", async () => {
+  it("le bridge refuse la demande (error avec cet identifiant) : « failed », pas « invalid »", async () => {
     const answer = probe.probe("https://exemple.fr/mcp");
     channel.receive({ type: "error", requestId: requestId(), message: "détail du bridge" });
-    expect(await answer).toEqual({ outcome: "invalid" });
+    expect(await answer).toEqual({ outcome: "failed" });
   });
 });

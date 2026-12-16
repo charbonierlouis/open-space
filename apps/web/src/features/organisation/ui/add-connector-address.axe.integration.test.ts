@@ -45,6 +45,7 @@ import { AddConnectorByAddress } from "@/features/organisation/application/add-c
 import { createTool } from "@/features/organisation/domain/tool";
 const scenario = window.__SCENARIO__;
 window.__LINKED__ = [];
+window.__METHODS__ = [];
 window.__ADDED__ = [];
 function App() {
   const [tools, setTools] = useState([]);
@@ -73,7 +74,8 @@ function App() {
           tools={tools}
           links={{ bridgeLinked: true, reports: {} }}
           onConnect={async () => null}
-          onAdd={async () => null}
+          onAdd={async (draft, tool) => { window.__ADDED__.push(draft); setTools((c) => [...c, tool]); return null; }}
+          onLink={(tool, method) => { window.__LINKED__.push(tool.id); window.__METHODS__.push(method ?? null); return null; }}
           onRemove={async () => null}
           byAddress={byAddress}
           confirmRemoval
@@ -335,6 +337,34 @@ describe.skipIf(!available)(
             expect(await page.locator("input[type=password]").count()).toBe(0);
             await shot(page, "cle", width);
             expect((await violations(page)).violations).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        it("clé requise puis « Connecter » : transport détecté gardé et clé imposée (access_key)", async () => {
+          const page = await open(
+            { ...OPEN, answer: { outcome: "key_required", transport: "sse" } },
+            width,
+            height,
+          );
+          try {
+            const field = await start(page);
+            await field.fill(ADDRESS);
+            await page.getByRole("button", { name: "Connecter", exact: true }).click();
+            await page.getByRole("status").filter({ hasText: "clé d'accès" }).waitFor();
+            await page.getByRole("button", { name: "Connecter", exact: true }).click();
+            await page
+              .getByRole("form", { name: "Ajouter un connecteur" })
+              .waitFor({ state: "detached" });
+            const seen = await page.evaluate(() => {
+              const w = window as unknown as {
+                __ADDED__: { transport: string }[];
+                __METHODS__: unknown[];
+              };
+              return { transports: w.__ADDED__.map((d) => d.transport), methods: w.__METHODS__ };
+            });
+            expect(seen).toEqual({ transports: ["sse"], methods: ["access_key"] });
           } finally {
             await page.close();
           }

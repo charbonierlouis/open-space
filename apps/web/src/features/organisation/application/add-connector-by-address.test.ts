@@ -92,7 +92,7 @@ describe("détection d'une adresse", () => {
     },
   );
 
-  it.each(["not_linked", "timeout"] as const)(
+  it.each(["not_linked", "timeout", "failed"] as const)(
     "%s (bridge) : refus avec cette raison",
     async (outcome) => {
       const { useCase } = setup({ outcome });

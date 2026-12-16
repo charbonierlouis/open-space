@@ -342,3 +342,15 @@ describe("refus du domaine rendus sur un champ (#194)", () => {
     ).toEqual({ field: "name", message: "Un outil de ce nom existe déjà dans l'entreprise." });
   });
 });
+
+describe("transport détecté par le bridge (#194)", () => {
+  it("le transport annoncé l'emporte sur la règle « /sse » de l'adresse", () => {
+    const result = validateConnectorForm([], remote, "sse");
+    expect(result.ok && result.draft).toMatchObject({ transport: "sse", url: remote.url });
+  });
+
+  it("sans transport annoncé, la règle de l'adresse s'applique toujours", () => {
+    const result = validateConnectorForm([], remote);
+    expect(result.ok && result.draft).toMatchObject({ transport: "http" });
+  });
+});
