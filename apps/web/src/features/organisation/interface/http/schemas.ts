@@ -130,15 +130,28 @@ export const agentUpdateSchema = z
   .refine(nonEmpty, NON_EMPTY);
 /** Capacités choisies : seule la forme est vérifiée ici, valeurs connues et doublons sont des règles du domaine. */
 export const agentRestrictionSchema = z.strictObject({ capabilities: z.array(z.string()) });
-/** Niveaux par capacité : seule la forme est vérifiée ici, les valeurs permises sont des règles du domaine. */
-export const agentPermissionsSchema = z.strictObject({
-  levels: z.strictObject({
-    read: z.string(),
-    edit: z.string(),
-    web: z.string(),
-    commands: z.string(),
-  }),
-});
+/**
+ * Droits d'un agent : niveaux par capacité (`levels`) et/ou par connecteur (`connectorLevels`, #207),
+ * au moins l'un des deux. Seule la forme est vérifiée ici ; valeurs, bornes et connecteurs connus
+ * sont des règles du domaine.
+ */
+export const agentPermissionsSchema = z
+  .strictObject({
+    levels: z
+      .strictObject({
+        read: z.string(),
+        edit: z.string(),
+        web: z.string(),
+        commands: z.string(),
+      })
+      .optional(),
+    connectorLevels: z.record(z.string(), z.string()).optional(),
+  })
+  .refine((body) => body.levels !== undefined || body.connectorLevels !== undefined, {
+    message: "Précisez `levels` et/ou `connectorLevels`.",
+  });
+/** « Toujours autoriser » (#207) : le nom de l'outil de la demande, jamais un identifiant d'agent ni de droit. */
+export const alwaysAllowSchema = z.strictObject({ tool: z.string().min(1).max(256) });
 export const agentsQuerySchema = z.strictObject({
   officeId: z.union([id, z.literal("none")]).optional(),
 });

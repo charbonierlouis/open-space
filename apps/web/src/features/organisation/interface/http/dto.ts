@@ -79,6 +79,11 @@ export const agentDto = (agent: Agent) => ({
   systemPrompt: agent.systemPrompt,
   allowedTools: [...agent.allowedTools],
   ...(agent.requestableTools !== undefined && { requestableTools: [...agent.requestableTools] }),
+  ...(agent.connectorLevels !== undefined && {
+    connectorLevels: Object.fromEntries(
+      Object.entries(agent.connectorLevels).filter(([, level]) => level !== undefined),
+    ),
+  }),
   toolApproval: agent.toolApproval,
   model: agent.model,
   officeId: agent.officeId,

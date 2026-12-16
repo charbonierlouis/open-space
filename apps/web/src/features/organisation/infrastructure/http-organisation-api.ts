@@ -3,7 +3,10 @@ import {
   DELIVERABLE_KINDS,
   DELIVERABLE_ORIGINS,
   STEP_KINDS,
+  isConnectorLevel,
   type AgentCapability,
+  type ConnectorLevel,
+  type ConnectorLevels,
   type Id,
   type StepKind,
   type TaskFailureReason,
@@ -128,6 +131,18 @@ function toRequestableTools(raw: unknown): { requestableTools?: string[] } | nul
   return { requestableTools: [...raw] };
 }
 
+/** Niveaux par connecteur (#207) : absents = pas de clé ; mal formés (objet, niveau connu) = `null`. */
+function toConnectorLevels(raw: unknown): { connectorLevels?: ConnectorLevels } | null {
+  if (raw === undefined) return {};
+  if (!isObject(raw) || Array.isArray(raw)) return null;
+  const levels: Record<string, ConnectorLevel> = {};
+  for (const [id, level] of Object.entries(raw)) {
+    if (!isConnectorLevel(level)) return null;
+    levels[id] = level;
+  }
+  return { connectorLevels: levels };
+}
+
 function toAgent(raw: unknown): Agent | null {
   if (!isObject(raw)) return null;
   const { id, kind, name, role, systemPrompt, allowedTools, toolApproval, model } = raw;
@@ -138,6 +153,8 @@ function toAgent(raw: unknown): Agent | null {
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
   const requestableTools = toRequestableTools(raw.requestableTools);
   if (requestableTools === null) return null;
+  const connectorLevels = toConnectorLevels(raw.connectorLevels);
+  if (connectorLevels === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (officeId !== null && !isString(officeId)) return null;
   if (!isObject(appearance) || !isString(appearance.color) || !COLOR.test(appearance.color)) {
@@ -154,6 +171,7 @@ function toAgent(raw: unknown): Agent | null {
     systemPrompt,
     allowedTools,
     ...requestableTools,
+    ...connectorLevels,
     toolApproval,
     model,
     officeId,

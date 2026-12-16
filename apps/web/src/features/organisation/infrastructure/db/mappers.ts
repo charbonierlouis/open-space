@@ -1,5 +1,11 @@
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
-import { DELIVERABLE_KINDS, DELIVERABLE_ORIGINS } from "@open-space/shared/domain";
+import {
+  DELIVERABLE_KINDS,
+  DELIVERABLE_ORIGINS,
+  isConnectorLevel,
+  type ConnectorLevel,
+  type ConnectorLevels,
+} from "@open-space/shared/domain";
 import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Agent } from "../../domain/agent";
 import { isAmbiance, type Ambiance } from "../../domain/ambiance";
@@ -110,6 +116,19 @@ export const fromOffice = (office: Office): Row<typeof offices> => ({
   updatedAt: date(office.updatedAt),
 });
 
+/**
+ * Niveaux par connecteur lus en base (#207) : NULL ou forme inattendue = absents ; une valeur
+ * inconnue est ignorée (le défaut s'applique) plutôt que de faire échouer la lecture de l'agent.
+ */
+function connectorLevelsOf(raw: unknown): { connectorLevels?: ConnectorLevels } {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const levels: Record<string, ConnectorLevel> = {};
+  for (const [id, level] of Object.entries(raw)) {
+    if (isConnectorLevel(level)) levels[id] = level;
+  }
+  return Object.keys(levels).length > 0 ? { connectorLevels: levels } : {};
+}
+
 export const toAgent = (row: Row<typeof agents>): Agent => ({
   id: row.id,
   kind: toKind(row.kind, ["hired", "ceo"], "agent"),
@@ -119,6 +138,7 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
   allowedTools: row.allowedTools,
   // NULL en base : agent d'avant #69, la clé reste absente (ancien comportement).
   ...(row.requestableTools !== null && { requestableTools: row.requestableTools }),
+  ...connectorLevelsOf(row.connectorLevels),
   toolApproval: row.toolApproval as Agent["toolApproval"],
   model: row.model,
   officeId: row.officeId,
@@ -128,10 +148,19 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
   updatedAt: ms(row.updatedAt),
 });
 
+const connectorLevelsToRecord = (levels: ConnectorLevels): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(levels).filter(
+      (entry): entry is [string, ConnectorLevel] => entry[1] !== undefined,
+    ),
+  );
+
 export const fromAgent = (agent: Agent): Row<typeof agents> => ({
   ...agent,
   allowedTools: [...agent.allowedTools],
   requestableTools: agent.requestableTools === undefined ? null : [...agent.requestableTools],
+  connectorLevels:
+    agent.connectorLevels === undefined ? null : connectorLevelsToRecord(agent.connectorLevels),
   toolAccess: fromToolAccess(agent.toolAccess),
   createdAt: date(agent.createdAt),
   updatedAt: date(agent.updatedAt),
