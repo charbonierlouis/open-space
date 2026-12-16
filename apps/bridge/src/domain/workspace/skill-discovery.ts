@@ -8,6 +8,9 @@ export const MAX_SKILL_FILE_BYTES = 256 * 1024;
 /** Dossier d'une skill : 2 Mio et 100 fichiers au plus. */
 export const MAX_SKILL_FOLDER_BYTES = 2 * 1024 * 1024;
 export const MAX_SKILL_FOLDER_FILES = 100;
+/** Sous-dossiers d'une skill : 50 au plus, sur 8 niveaux au plus. */
+export const MAX_SKILL_FOLDER_DIRECTORIES = 50;
+export const MAX_SKILL_FOLDER_DEPTH = 8;
 
 /** Skill de l'espace de travail retenue : son nom et son dossier RÉEL (confiné à la racine). */
 export interface DiscoveredSkill {

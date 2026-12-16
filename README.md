@@ -128,7 +128,14 @@ agents de confiance.
   (`.claude/settings.json`, `CLAUDE.md`, `.mcp.json`) restent ignorés. Chaque appel de `Skill` est
   demandé ; « Toujours autoriser » sur la demande passe cette skill en « Automatique » pour l'agent
   (fiche de l'agent, section « Skills » : Jamais / Vous demande avant / Automatique, et « Retirer »). Les
-  commandes qu'une skill lance passent par la garde comme les autres outils.
+  commandes qu'une skill lance passent par la garde comme les autres outils. La skill est **copiée**
+  dans un plugin temporaire de la session : la copie ne suit aucun lien (recontrôlée fichier par
+  fichier, bornée en fichiers, dossiers, profondeur et octets ; une skill dont la copie échoue est
+  ignorée et journalisée). L'en-tête de `SKILL.md` y est réduit à `name` et `description`
+  (`allowed-tools`, `hooks`, `model`… sont retirés) et les commandes exécutées au chargement
+  (`` !`cmd` `` et blocs ` ```! `) ne sont pas exécutées automatiquement : elles sont neutralisées
+  (`` ! `cmd` ``). Toute écriture sous un dossier `.claude` est toujours demandée, sans « Toujours
+  autoriser » : une skill « Automatique » ne peut pas être réécrite par un agent sans votre accord.
 
 Capacités non cochées (`requestableTools`, protocole v18) : quand la liste est présente, tout outil
 intégré hors de `allowedTools`, de la lecture seule en `auto_read_only` et de cette liste est

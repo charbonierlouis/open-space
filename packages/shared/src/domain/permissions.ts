@@ -393,6 +393,9 @@ export const AUTO_EXECUTED_PATHS: readonly string[] = [
   ".idea",
   ".husky",
   ".devcontainer",
+  // Skills, réglages et hooks de Claude Code : une skill « Automatique » tient à son nom, pas à son
+  // contenu ; qui peut la réécrire sans demande la fait exécuter ensuite sans demande (#209).
+  ".claude",
 ];
 
 /** Vrai si le segment désigne un fichier ou dossier auto-exécuté (à n'importe quelle profondeur). */

@@ -74,6 +74,7 @@ import { PlaywrightBrowserDriver } from "./infrastructure/browser/playwright-bro
 import { PlaywrightBrowserInstaller } from "./infrastructure/browser/playwright-browser-installer";
 import { EsbuildComponentCompiler } from "./infrastructure/esbuild/esbuild-component-compiler";
 import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
+import { purgeOrphanSkillPlugins } from "./infrastructure/claude-sdk/workspace-skills-plugin";
 import { NodeWorkspaceSkillReader } from "./infrastructure/fs/node-workspace-skill-reader";
 import { NodeHasher } from "./infrastructure/system/node-hasher";
 import { SystemFileRevealer } from "./infrastructure/system/system-file-revealer";
@@ -222,6 +223,9 @@ export async function composeBridge(
   // Binaire Claude imposé par la configuration (app de bureau empaquetée, #81), sinon celui du SDK.
   const claude =
     config.claudeExecutable === undefined ? {} : { claudeExecutable: config.claudeExecutable };
+  // Plugins de skills laissés par un bridge interrompu : purgés avant de servir (#209).
+  const purged = purgeOrphanSkillPlugins();
+  if (purged > 0) log(`[skills] ${purged} dossier(s) temporaire(s) orphelin(s) supprimé(s)`);
   const live: { server?: BridgeServer } = {};
   const desk = new PairingDesk();
   const rotation = new RotatePairingCode({
@@ -362,6 +366,7 @@ export async function composeBridge(
     logger,
     launcher: new ClaudeAgentSessionLauncher(options.queryFn, {
       ...claude,
+      log,
       ...(options.onAuthenticationExpired
         ? { onAuthenticationFailed: options.onAuthenticationExpired }
         : {}),

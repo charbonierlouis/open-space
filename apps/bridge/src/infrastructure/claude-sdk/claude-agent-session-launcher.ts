@@ -58,6 +58,8 @@ export interface LauncherOptions {
   onAuthenticationFailed?: () => void;
   /** Binaire Claude à lancer (#81) ; absent, le SDK cherche celui de son paquet de plateforme. */
   claudeExecutable?: string;
+  /** Journal du lanceur (skills ignorées, nettoyage en échec…) ; absent : silencieux. */
+  log?: (line: string) => void;
 }
 
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
@@ -65,6 +67,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   private readonly statusWatch: Omit<McpStatusWatchOptions, "isClosed">;
   private readonly onAuthenticationFailed: (() => void) | undefined;
   private readonly claudeExecutable: string | undefined;
+  private readonly log: (line: string) => void;
 
   constructor(
     private readonly queryFn: QueryFn = (params) => query(params),
@@ -72,6 +75,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   ) {
     this.onAuthenticationFailed = options.onAuthenticationFailed;
     this.claudeExecutable = options.claudeExecutable;
+    this.log = options.log ?? (() => {});
     this.statusWatch = {
       ...DEFAULT_STATUS_WATCH,
       ...(options.statusRetryDelayMs === undefined
@@ -94,12 +98,21 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     let skillsPlugin: WorkspaceSkillsPlugin | undefined;
     const removeListener = () => {
       signal.removeEventListener("abort", forwardAbort);
-      skillsPlugin?.dispose();
+      // Un nettoyage en échec ne doit pas masquer l'erreur d'origine.
+      try {
+        skillsPlugin?.dispose();
+      } catch (err) {
+        this.log(`[skills] suppression du plugin impossible : ${errorMessage(err)}`);
+      }
     };
     let q: Query;
     try {
       const skills = request.skills ?? [];
-      if (skills.length > 0) skillsPlugin = createWorkspaceSkillsPlugin(skills);
+      if (skills.length > 0) {
+        skillsPlugin = createWorkspaceSkillsPlugin(skills, (name, reason) =>
+          this.log(`[skills] skill « ${name} » ignorée (copie impossible) : ${reason}`),
+        );
+      }
       q = this.queryFn({
         prompt: request.prompt,
         options: this.buildOptions(request, callbacks, abort, skillsPlugin),
@@ -133,7 +146,12 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     abortController: AbortController,
     skillsPlugin?: WorkspaceSkillsPlugin,
   ): Options {
-    const skillNames = new Set((skills ?? []).map((skill) => skill.name));
+    // Seules les skills effectivement copiées sont présentées au moteur.
+    const skillNames = new Set(
+      (skills ?? [])
+        .map((skill) => skill.name)
+        .filter((n) => !skillsPlugin || skillsPlugin.copied.includes(n)),
+    );
     const model = modelOf(spec);
     const isCheck = stepKind === "check";
     // Consigne de verdict ajoutée APRÈS le prompt de l'agent, pour un contrôle seulement.

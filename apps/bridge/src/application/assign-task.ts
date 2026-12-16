@@ -125,9 +125,7 @@ export class AssignTask {
     });
     announceActivity(publisher, session, "thinking");
 
-    // Skills de l'espace de travail (#209) : découvertes une fois, au démarrage de la tâche.
-    const skills = this.deps.skills?.execute(cwd.path, this.deps.workspaceRoot) ?? [];
-    runs.track(session, this.run(session, cwd.path, prompt, signal, selection, skills));
+    runs.track(session, this.run(session, cwd.path, prompt, signal, selection));
   }
 
   private async run(
@@ -136,10 +134,13 @@ export class AssignTask {
     prompt: string,
     signal: AbortSignal,
     selection: ToolSelection,
-    skills: readonly DiscoveredSkill[],
   ): Promise<void> {
     const { launcher, finish, handleMessage, tools } = this.deps;
     try {
+      // Skills de l'espace de travail (#209) : découvertes une fois, au démarrage de la tâche ; une
+      // lecture du disque qui échoue fait échouer la tâche proprement (jamais d'agent bloqué).
+      const skills: readonly DiscoveredSkill[] =
+        this.deps.skills?.execute(cwd, this.deps.workspaceRoot) ?? [];
       // Jetons OAuth proches de l'échéance : renouvelés avant le lancement (#191). Sans eux, le
       // lancement reste immédiat ; un jeton échu et non renouvelable retire l'outil (`expired`).
       const { loaded, expired } = tools.oauthRenewal.hasWork(selection.loaded)

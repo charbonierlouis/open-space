@@ -4,6 +4,8 @@ import type { WorkspaceSkillReader } from "../../application/ports/workspace-ski
 import { isInside } from "../../domain/workspace/path-segments";
 import {
   MAX_SKILL_FILE_BYTES,
+  MAX_SKILL_FOLDER_DEPTH,
+  MAX_SKILL_FOLDER_DIRECTORIES,
   MAX_SKILL_FOLDER_BYTES,
   MAX_SKILL_FOLDER_FILES,
   type SkillFolderFacts,
@@ -78,7 +80,13 @@ function readSkillFile(
  */
 function walk(directory: string, root: string): SkillFolderFacts["folder"] {
   const result = { files: 0, bytes: 0, escapes: false };
-  const visit = (current: string): void => {
+  let directories = 0;
+  const visit = (current: string, depth: number): void => {
+    // Trop de dossiers ou trop profond : compté comme trop gros (la skill est ignorée).
+    if (depth > MAX_SKILL_FOLDER_DEPTH || directories > MAX_SKILL_FOLDER_DIRECTORIES) {
+      result.files = MAX_SKILL_FOLDER_FILES + 1;
+      return;
+    }
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (result.escapes || overBound(result)) return;
       const full = path.join(current, entry.name);
@@ -86,7 +94,8 @@ function walk(directory: string, root: string): SkillFolderFacts["folder"] {
         const target = realOrNull(full);
         if (target !== null && !isInside(root, target, path.sep)) result.escapes = true;
       } else if (entry.isDirectory()) {
-        visit(full);
+        directories += 1;
+        visit(full, depth + 1);
       } else if (entry.isFile()) {
         result.files += 1;
         result.bytes += fs.lstatSync(full).size;
@@ -94,7 +103,7 @@ function walk(directory: string, root: string): SkillFolderFacts["folder"] {
     }
   };
   try {
-    visit(directory);
+    visit(directory, 0);
   } catch {
     // Dossier illisible : compté comme trop gros, donc ignoré.
     result.files = MAX_SKILL_FOLDER_FILES + 1;
