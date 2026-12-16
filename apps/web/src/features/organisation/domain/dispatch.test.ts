@@ -416,6 +416,7 @@ describe("toTaskAssignment", () => {
         name: "Ada",
         systemPrompt: "Tu es Ada.",
         allowedTools: ["Read"],
+        connectorLevels: {},
         toolApproval: "ask_always",
         model: "m",
       },
