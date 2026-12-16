@@ -315,6 +315,37 @@ describe.skipIf(!available)("régler les droits d'un agent : axe-core — Chromi
         }
       }, 60_000);
 
+      it("fiche : l'annonce du retrait disparaît à la modification suivante et à l'enregistrement", async () => {
+        const page = await open(width, height);
+        try {
+          await page.getByRole("group", { name: "Skills" }).waitFor();
+          const announced = (text: string) =>
+            page.evaluate(
+              (t) =>
+                [...document.querySelectorAll("[aria-live=polite]")].some((el) =>
+                  el.textContent?.includes(t),
+                ),
+              text,
+            );
+          await page.getByRole("button", { name: "Retirer le réglage de autre-skill" }).click();
+          expect(await announced("Réglage de la skill autre-skill retiré")).toBe(true);
+          await page.getByLabel("Lancer des commandes").selectOption("auto");
+          expect(await announced("Réglage de la skill autre-skill retiré")).toBe(false);
+          await page
+            .getByRole("button", { name: "Retirer le réglage de jira-ticket-analysis" })
+            .click();
+          expect(await announced("Réglage de la skill jira-ticket-analysis retiré")).toBe(true);
+          await page.getByRole("button", { name: "Enregistrer" }).click();
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Les droits de Ada sont enregistrés" })
+            .waitFor();
+          expect(await announced("Réglage de la skill jira-ticket-analysis retiré")).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
       it("Automatique pour les commandes : avertissement en texte, aucune violation ; enregistrement confirmé", async () => {
         const page = await open(width, height);
         try {

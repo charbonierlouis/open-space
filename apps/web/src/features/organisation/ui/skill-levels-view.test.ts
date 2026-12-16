@@ -4,6 +4,7 @@ import { permissionChange } from "./connector-levels-view";
 import {
   focusAfterSkillRemoval,
   isSkillsDirty,
+  nextAnnouncement,
   skillRemovedMessage,
   rebaseSkillLevels,
   skillChoiceOptions,
@@ -74,5 +75,12 @@ describe("skill-levels-view : les skills réglées d'un agent (#209)", () => {
 
   it("retrait : message annoncé", () => {
     expect(skillRemovedMessage("jira")).toBe("Réglage de la skill jira retiré");
+  });
+
+  it("annonce : un même texte répété reçoit un numéro différent (réannoncé)", () => {
+    const first = nextAnnouncement(null, "Réglage retiré");
+    const second = nextAnnouncement(first, "Réglage retiré");
+    expect(first).toEqual({ message: "Réglage retiré", count: 1 });
+    expect(second).toEqual({ message: "Réglage retiré", count: 2 });
   });
 });
