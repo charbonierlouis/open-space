@@ -66,6 +66,17 @@ export function focusAfterSkillRemoval(
 /** Annonce (région aria-live) du retrait d'un réglage. */
 export const skillRemovedMessage = (name: string): string => `Réglage de la skill ${name} retiré`;
 
+/** Annonce aria-live numérotée : le numéro change à chaque annonce, même à texte identique. */
+export interface Announcement {
+  readonly message: string;
+  readonly count: number;
+}
+
+export const nextAnnouncement = (previous: Announcement | null, message: string): Announcement => ({
+  message,
+  count: (previous?.count ?? 0) + 1,
+});
+
 /** Le brouillon diffère-t-il des niveaux enregistrés ? */
 export function isSkillsDirty(saved: SkillLevels | undefined, draft: SkillLevels): boolean {
   const before = entriesOf(saved);

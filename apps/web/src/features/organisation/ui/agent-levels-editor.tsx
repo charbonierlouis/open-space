@@ -20,6 +20,8 @@ import {
 } from "./connector-levels-view";
 import {
   focusAfterSkillRemoval,
+  nextAnnouncement,
+  type Announcement,
   rebaseSkillLevels,
   skillRemovedMessage,
   skillChoiceOptions,
@@ -83,7 +85,7 @@ export function AgentLevelsEditor({
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [removed, setRemoved] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<Announcement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
 
@@ -123,6 +125,7 @@ export function AgentLevelsEditor({
     if (disabled || change === null) return;
     setPending(true);
     setDone(null);
+    setRemoved(null);
     setFailure(null);
     const result = await setPermissions(change);
     setPending(false);
@@ -147,6 +150,7 @@ export function AgentLevelsEditor({
                 }
                 onChange={(event) => {
                   setDone(null);
+                  setRemoved(null);
                   setFailure(null);
                   setDraft(
                     withLevel(
@@ -180,6 +184,7 @@ export function AgentLevelsEditor({
                   value={row.choice}
                   onChange={(event) => {
                     setDone(null);
+                    setRemoved(null);
                     setFailure(null);
                     setConnectorDraft(
                       withConnectorChoice(
@@ -215,6 +220,7 @@ export function AgentLevelsEditor({
                     value={row.level}
                     onChange={(event) => {
                       setDone(null);
+                      setRemoved(null);
                       setFailure(null);
                       setSkillDraft(
                         withSkillLevel(skillDraft, row.name, event.target.value as SkillLevel),
@@ -236,7 +242,7 @@ export function AgentLevelsEditor({
                       setDone(null);
                       setFailure(null);
                       setSkillDraft(withoutSkill(skillDraft, row.name));
-                      setRemoved(skillRemovedMessage(row.name));
+                      setRemoved(nextAnnouncement(removed, skillRemovedMessage(row.name)));
                       pendingFocus.current = focusAfterSkillRemoval(skillList, row.name);
                     }}
                     className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm font-bold hover:bg-zinc-50 ${FOCUS_RING}`}
@@ -256,7 +262,11 @@ export function AgentLevelsEditor({
             {warning.message}
           </p>
         ))}
-        {removed && <p className="sr-only">{removed}</p>}
+        {removed && (
+          <p key={removed.count} className="sr-only">
+            {removed.message}
+          </p>
+        )}
       </div>
       {blocked && (
         <p id={`${uid}-blocked`} className="text-sm text-[#78350F]">
