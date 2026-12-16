@@ -73,6 +73,7 @@ export type RequestableToolsContractTypeTests = [
       | "allowedTools"
       | "requestableTools"
       | "connectorLevels"
+      | "skillLevels"
       | "toolApproval"
       | "model"
     >
