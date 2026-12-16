@@ -32,6 +32,10 @@ const ALLOWED_LEVELS: Readonly<Record<AgentCapability, readonly CapabilityLevel[
   commands: LEVEL_IDS,
 };
 
+/** Niveaux qu'on peut choisir pour une capacité, du plus prudent au plus libre (le web n'a pas « auto »). */
+export const allowedLevelsFor = (capability: AgentCapability): readonly CapabilityLevel[] =>
+  ALLOWED_LEVELS[capability];
+
 /**
  * Politique d'outils dérivée d'un niveau par capacité : `auto` place les outils de la capacité dans
  * `allowedTools` (exécutés sans demande), `ask` dans `requestableTools` (demandés à l'utilisateur),
