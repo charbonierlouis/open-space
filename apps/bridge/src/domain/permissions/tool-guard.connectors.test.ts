@@ -40,9 +40,9 @@ describe("decideToolUse : outils de fonctionnement (#207)", () => {
 
   it("ReadMcpResourceTool est refusé si le serveur visé est un connecteur sur « Jamais »", () => {
     const p = policy({ connectorLevels: { atlassian: "never" } });
-    expect(decideToolUse(p, "ReadMcpResourceTool", safe, { server: "atlassian", uri: "x" })).toEqual(
-      { decision: "deny", reason: CONNECTOR_NEVER_MESSAGE },
-    );
+    expect(
+      decideToolUse(p, "ReadMcpResourceTool", safe, { server: "atlassian", uri: "x" }),
+    ).toEqual({ decision: "deny", reason: CONNECTOR_NEVER_MESSAGE });
     expect(decideToolUse(p, "ReadMcpResourceTool", safe, { server: "slack", uri: "x" })).toEqual({
       decision: "none",
     });
@@ -87,12 +87,18 @@ describe("decideToolUse : niveau par connecteur (#207)", () => {
       decision: "ask",
     });
     expect(
-      decideToolUse(policy({ allowedTools: ["mcp__atlassian__search"] }), "mcp__atlassian__search", safe),
+      decideToolUse(
+        policy({ allowedTools: ["mcp__atlassian__search"] }),
+        "mcp__atlassian__search",
+        safe,
+      ),
     ).toEqual({ decision: "none" });
   });
 
   it("un serveur non relié (ou interne) n'est jamais un connecteur", () => {
-    const p = policy({ connectorLevels: { open_space: "auto", "open-space": "auto", ghost: "auto" } });
+    const p = policy({
+      connectorLevels: { open_space: "auto", "open-space": "auto", ghost: "auto" },
+    });
     expect(decideToolUse(p, "mcp__ghost__x", safe)).toEqual({ decision: "ask" });
     expect(decideToolUse(p, "mcp__open_space__x", safe)).toEqual({ decision: "ask" });
   });
@@ -105,7 +111,9 @@ describe("decideToolUse : niveau par connecteur (#207)", () => {
   it("le confinement, l'outil interdit et le fichier auto-exécuté passent avant", () => {
     const p = policy({ connectorLevels: { atlassian: "auto" }, requestableTools: [] });
     expect(decideToolUse(p, "Bash", safe)).toMatchObject({ decision: "deny", cause: "forbidden" });
-    expect(decideToolUse(p, "mcp__atlassian__x", { ...safe, writesAutoExecutedFile: true })).toEqual({
+    expect(
+      decideToolUse(p, "mcp__atlassian__x", { ...safe, writesAutoExecutedFile: true }),
+    ).toEqual({
       decision: "ask",
     });
   });

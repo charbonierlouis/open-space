@@ -1,5 +1,5 @@
 import { CONNECTOR_NEVER_MESSAGE, type ConnectorLevels } from "@open-space/shared/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import { assignCommand, createHarness } from "../testing/session-harness";
 import { remoteRef } from "../testing/tool-harness";
@@ -77,8 +77,7 @@ describe("AssignTask : niveaux par connecteur (#207)", () => {
       decision: "ask",
     });
     void callbacks.askPermission(ask("mcp__slack__search"), signal());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1);
+    await vi.waitFor(() => expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1));
   });
 
   it("champ présent, connecteur sans réglage : annoté auto même en ask_always, le reste demandé", async () => {
@@ -93,15 +92,13 @@ describe("AssignTask : niveaux par connecteur (#207)", () => {
       decision: "ask",
     });
     void callbacks.askPermission(ask("mcp__slack__post"), signal());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1);
+    await vi.waitFor(() => expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1));
   });
 
   it("champ absent : ancienne règle (annoté auto seulement en auto_read_only)", async () => {
     const asked = started({ toolApproval: "ask_always" });
     void asked.callbacks.askPermission(ask("mcp__slack__search"), signal());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(asked.h.publisher.ofKind("PermissionRequested")).toHaveLength(1);
+    await vi.waitFor(() => expect(asked.h.publisher.ofKind("PermissionRequested")).toHaveLength(1));
     const auto = started({ toolApproval: "auto_read_only" });
     expect(await auto.callbacks.askPermission(ask("mcp__slack__search"), signal())).toEqual({
       behavior: "allow",
@@ -114,7 +111,6 @@ describe("AssignTask : niveaux par connecteur (#207)", () => {
       decision: "ask",
     });
     void callbacks.askPermission(ask("mcp__pirate__x"), signal());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1);
+    await vi.waitFor(() => expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1));
   });
 });

@@ -20,8 +20,7 @@ const assign = (agent: Record<string, unknown>) =>
     prompt: "go",
   });
 
-const parse = (connectorLevels: unknown) =>
-  parseAppCommand(assign({ ...AGENT, connectorLevels }));
+const parse = (connectorLevels: unknown) => parseAppCommand(assign({ ...AGENT, connectorLevels }));
 
 const specOf = (connectorLevels: unknown) => {
   const parsed = parse(connectorLevels);
