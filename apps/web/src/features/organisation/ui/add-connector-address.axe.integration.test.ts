@@ -251,10 +251,11 @@ describe.skipIf(!available)(
               await page.getByRole("button", { name: "Ajouter un plugin local" }).isVisible(),
             ).toBe(false);
             expect(
-              await page.getByRole("button", { name: "Connecter" }).boundingBox(),
+              await page.getByRole("button", { name: "Connecter", exact: true }).boundingBox(),
             ).toMatchObject({});
             expect(
-              (await page.getByRole("button", { name: "Connecter" }).boundingBox())!.height,
+              (await page.getByRole("button", { name: "Connecter", exact: true }).boundingBox())!
+                .height,
             ).toBeGreaterThanOrEqual(44);
             await shot(page, "saisie", width);
             const audit = await violations(page);
@@ -299,7 +300,7 @@ describe.skipIf(!available)(
           try {
             const field = await start(page);
             await field.fill(ADDRESS);
-            await page.getByRole("button", { name: "Connecter" }).click();
+            await page.getByRole("button", { name: "Connecter", exact: true }).click();
             await page
               .getByRole("form", { name: "Ajouter un connecteur" })
               .waitFor({ state: "detached" });
@@ -321,7 +322,7 @@ describe.skipIf(!available)(
           try {
             const field = await start(page);
             await field.fill(ADDRESS);
-            await page.getByRole("button", { name: "Connecter" }).click();
+            await page.getByRole("button", { name: "Connecter", exact: true }).click();
             await page.getByRole("status").filter({ hasText: "clé d'accès" }).waitFor();
             const details = page.locator("details", { hasText: "Avancé" });
             expect(await details.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(true);
@@ -344,7 +345,7 @@ describe.skipIf(!available)(
           try {
             const field = await start(page);
             await field.fill(ADDRESS);
-            await page.getByRole("button", { name: "Connecter" }).click();
+            await page.getByRole("button", { name: "Connecter", exact: true }).click();
             await page.getByText("pas un serveur MCP").waitFor();
             expect(await field.getAttribute("aria-invalid")).toBe("true");
             const describedBy = await field.getAttribute("aria-describedby");
