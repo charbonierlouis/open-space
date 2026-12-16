@@ -40,6 +40,7 @@ import {
 } from "./tool-form-parts";
 import type { ToolLinkMethod } from "@open-space/shared/domain";
 import type { AddressConnector } from "../application/add-connector-by-address";
+import type { ConnectorSearchApi } from "../application/connector-search-api";
 import { ConnectorFormPanel } from "./connector-form-panel";
 
 const PLUGIN_FIELDS = ["name", "path"] as const;
@@ -326,6 +327,7 @@ export function CompanyToolsEditor({
   onRemove,
   onConnect,
   byAddress,
+  connectorSearch,
   linkAfterCreation = false,
   confirmRemoval = false,
   claudeImport,
@@ -347,6 +349,8 @@ export function CompanyToolsEditor({
    * liaison. Absent (création de l'entreprise) : le formulaire avec le choix du mode dans « Avancé ».
    */
   byAddress?: AddressConnector;
+  /** Recherche dans le registre officiel MCP (#195) ; absente (création) : pas de champ de recherche. */
+  connectorSearch?: ConnectorSearchApi;
   /** Création de l'entreprise : l'ordinateur est relié, la connexion partira après la création. */
   linkAfterCreation?: boolean;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
@@ -521,6 +525,7 @@ export function CompanyToolsEditor({
             existing={tools}
             initial={adding.initial}
             byAddress={byAddress}
+            search={connectorSearch}
             onAdd={onAdd}
             onLink={onLink}
             onOpenPlugin={() => open({ kind: "plugin" })}

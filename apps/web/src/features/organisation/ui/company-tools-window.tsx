@@ -6,6 +6,7 @@ import type { ToolRef } from "../domain/tool";
 import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
 import type { ToolProbeBridge } from "../application/tool-probe-bridge";
 import { composeAddByAddress } from "./compose-add-by-address";
+import { composeConnectorSearch } from "./compose-connector-search";
 import { composeConnectFeatured } from "./compose-connect-featured";
 import { toolsToCheck } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
@@ -90,6 +91,8 @@ export function CompanyToolsWindow({
     [probe, link, api, setTools],
   );
 
+  const connectorSearch = useMemo(() => composeConnectorSearch(), []);
+
   if (state.status === "loading") {
     return (
       <p role="status" className="text-sm text-[#5B5A66]">
@@ -145,6 +148,7 @@ export function CompanyToolsWindow({
       tools={tools}
       onConnect={onConnect}
       byAddress={byAddress}
+      connectorSearch={connectorSearch}
       links={linking?.links}
       onLink={
         linking ? (tool, method) => (linking.link(tool, method) ? null : LINK_FAILED) : undefined
