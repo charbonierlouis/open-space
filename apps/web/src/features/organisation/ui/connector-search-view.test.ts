@@ -6,6 +6,7 @@ import {
   UNVERIFIED_NOTICE,
   connectorSearchReducer,
   connectorSearchView,
+  keyHeaderNotice,
   normalizeSearchQuery,
   type ConnectorSearchState,
 } from "./connector-search-view";
@@ -80,6 +81,19 @@ describe("états de la recherche", () => {
       kindLabel: "Demande une clé d'accès",
       action: { kind: "key", label: "Connecter Api Cle" },
     });
+  });
+
+  it("clé d'accès : l'en-tête à indiquer sur l'ordinateur est affiché", () => {
+    const state = connectorSearchReducer(searching("cle"), {
+      type: "answered",
+      query: "cle",
+      outcome: { status: "ok", suggestions: [KEY] },
+    });
+    const [item] = connectorSearchView(state).items;
+    expect(item!.hint).toContain("X-Api-Key");
+    expect(keyHeaderNotice("X-Api-Key")).toBe(
+      "Au moment de saisir la clé sur votre ordinateur, indiquez l'en-tête : X-Api-Key",
+    );
   });
 
   it("un seul résultat : singulier", () => {

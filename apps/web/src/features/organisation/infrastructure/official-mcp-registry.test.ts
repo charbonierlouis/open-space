@@ -293,3 +293,30 @@ describe("OfficialMcpRegistry : cache court", () => {
     expect(calls).toHaveLength(4);
   });
 });
+
+describe("OfficialMcpRegistry : requêtes simultanées", () => {
+  it("deux recherches identiques en même temps ne font qu'un appel sortant", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { registry, calls } = setup(async () => {
+      await gate;
+      return json({ servers: [] });
+    });
+    const first = registry.search("Notion");
+    const second = registry.search("  notion ");
+    release();
+    expect(await first).toEqual(await second);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("une panne partagée n'est pas gardée : la recherche suivante réinterroge", async () => {
+    let fail = true;
+    const { registry, calls } = setup(() =>
+      fail ? new Response("x", { status: 500 }) : json({ servers: [] }),
+    );
+    expect(await registry.search("notion")).toEqual({ status: "unavailable" });
+    fail = false;
+    expect(await registry.search("notion")).toMatchObject({ status: "ok" });
+    expect(calls).toHaveLength(2);
+  });
+});

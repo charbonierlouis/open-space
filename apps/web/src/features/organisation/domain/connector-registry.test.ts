@@ -160,6 +160,20 @@ describe("entrée du registre vers suggestion", () => {
     ["gabarit à remplir", "https://{tenant}.acme.test/mcp"],
     ["pas une adresse", "pas une adresse"],
     ["schéma inconnu", "ftp://acme.test/mcp"],
+    ["tabulation dans l'hôte", "https://bon.test\t.pirate.com/mcp"],
+    ["retour à la ligne dans l'adresse", "https://acme.test/\nmcp"],
+    ["espace dans l'adresse", "https://acme.test/m cp"],
+    ["localhost", "https://localhost/mcp"],
+    ["boucle locale IPv4", "https://127.0.0.1/mcp"],
+    ["boucle locale IPv6", "https://[::1]/mcp"],
+    ["réseau privé 10/8", "https://10.1.2.3/mcp"],
+    ["réseau privé 172.16/12", "https://172.20.0.1/mcp"],
+    ["réseau privé 192.168/16", "https://192.168.1.10/mcp"],
+    ["link-local IPv4", "https://169.254.169.254/mcp"],
+    ["unique-local IPv6", "https://[fd00::1]/mcp"],
+    ["link-local IPv6", "https://[fe80::1]/mcp"],
+    ["domaine .local", "https://nas.local/mcp"],
+    ["domaine .internal", "https://api.corp.internal/mcp"],
   ])("écarte un remote refusé par les règles des outils : %s", (_label, url) => {
     expect(
       suggestionFromRegistryEntry(
@@ -274,5 +288,18 @@ describe("liste de suggestions", () => {
   it("ne renvoie jamais plus de résultats que la borne", () => {
     const many = Array.from({ length: 40 }, (_, i) => ({ ...notion, name: `acme/serveur-${i}` }));
     expect(suggestionsFromRegistry(many)).toHaveLength(MAX_REGISTRY_SUGGESTIONS);
+  });
+});
+
+describe("texte du registre : caractères invisibles", () => {
+  it("retire les caractères bidirectionnels et de largeur nulle du nom et de la description", () => {
+    const suggestion = suggestionFromRegistryEntry(
+      entry({
+        title: "No\u202Etion\u200B\uFEFF",
+        description: "\u2066Notes\u200E \u200Fpro\u2069 \u200Dok",
+        remotes: [{ type: "streamable-http", url: "https://acme.test/mcp", headers: [] }],
+      }),
+    );
+    expect(suggestion).toMatchObject({ name: "Notion", description: "Notes pro ok" });
   });
 });

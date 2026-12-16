@@ -331,6 +331,8 @@ describe.skipIf(!available)(
               await page.getByRole("textbox", { name: "Adresse du serveur" }).inputValue(),
             ).toBe("https://cle.example/mcp");
             expect(await added(page)).toEqual([]);
+            // L'en-tête attendu par le serveur est rappelé dans « Avancé » (saisie de la clé sur l'ordinateur).
+            expect(await details.getByText("indiquez l'en-tête : X-Api-Key").count()).toBe(1);
             await shot(page, "cle", width);
             expect((await violations(page)).violations).toEqual([]);
           } finally {

@@ -168,6 +168,15 @@ describe("connecteur http ou sse", () => {
     },
   );
 
+  it.each([
+    ["tabulation", "https://bon.example\t.pirate.com/mcp"],
+    ["retour à la ligne", "https://docs.example.com/\nmcp"],
+    ["espace", "https://docs.example.com/m cp"],
+    ["caractère de contrôle", "https://docs.example.com/\u0001mcp"],
+  ])("refuse une URL qui contient un caractère blanc ou de contrôle : %s", (_label, url) => {
+    expect(refusal({ ...http, url })).toMatchObject({ field: "url" });
+  });
+
   it("exige une URL, et refuse une commande", () => {
     expect(refusal({ ...http, url: undefined })).toMatchObject({ field: "url" });
     expect(refusal({ ...http, command: "npx x" })).toMatchObject({ field: "command" });
