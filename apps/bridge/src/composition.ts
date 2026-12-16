@@ -74,6 +74,7 @@ import { PlaywrightBrowserDriver } from "./infrastructure/browser/playwright-bro
 import { PlaywrightBrowserInstaller } from "./infrastructure/browser/playwright-browser-installer";
 import { EsbuildComponentCompiler } from "./infrastructure/esbuild/esbuild-component-compiler";
 import { NodeWorkspaceFileSystem } from "./infrastructure/fs/node-workspace-file-system";
+import { NodeWorkspaceSkillReader } from "./infrastructure/fs/node-workspace-skill-reader";
 import { NodeHasher } from "./infrastructure/system/node-hasher";
 import { SystemFileRevealer } from "./infrastructure/system/system-file-revealer";
 import { FileCredentialStore } from "./infrastructure/tools/file-credential-store";
@@ -367,6 +368,7 @@ export async function composeBridge(
     }),
     usageSource: options.usageSource ?? new ClaudeUsageApiSource(undefined, undefined, claude),
     fs,
+    skills: new NodeWorkspaceSkillReader(),
     clock,
     scheduler,
     ids: new CryptoIdGenerator(),

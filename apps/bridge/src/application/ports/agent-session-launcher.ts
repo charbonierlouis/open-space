@@ -93,6 +93,12 @@ export interface SessionCallbacks {
   runBrowserTool(call: ToolCall): Promise<BrowserToolResult>;
 }
 
+/** Skill de l'espace de travail à fournir à la session (#209) : nom et dossier réel déjà confiné. */
+export interface LaunchSkill {
+  name: string;
+  directory: string;
+}
+
 export interface LaunchRequest {
   spec: SessionSpec;
   prompt: string;
@@ -110,6 +116,14 @@ export interface LaunchRequest {
    * gardent eux-mêmes).
    */
   browser: boolean;
+  /**
+   * Skills de l'espace de travail à fournir (#209), hors celles sur « Jamais » : le moteur les
+   * COPIE dans un plugin local synthétique supprimé à la fin de la session. Absent ou vide : aucun
+   * plugin, la session est celle d'avant.
+   */
+  skills?: readonly LaunchSkill[];
+  /** Consigne ajoutée au prompt système pour les skills citées par `/nom` dans le prompt (#209). */
+  skillNotice?: string;
 }
 
 /**

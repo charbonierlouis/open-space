@@ -1,4 +1,9 @@
-import type { ConnectorLevels, Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import type {
+  ConnectorLevels,
+  Id,
+  SkillLevels,
+  ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 
 /**
  * Ce que le bridge (sans état) sait d'un agent pour exécuter une tâche : reçu avec chaque
@@ -21,6 +26,8 @@ export interface SessionSpec {
    * suivent ces niveaux, quelle que soit `toolApproval` ; absent : ancienne règle.
    */
   connectorLevels?: ConnectorLevels;
+  /** Niveaux par skill de l'agent (#209, protocole v22) ; absent : toutes les skills sont demandées. */
+  skillLevels?: SkillLevels;
   /** Dossier de travail demandé (relatif ou absolu), à résoudre dans la racine autorisée. */
   workingDirectory: string;
 }
