@@ -106,18 +106,17 @@ export function AgentLevelsEditor({
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
   // Après un retrait, la ligne (et son bouton focalisé) a disparu : le focus va sur une cible stable.
-  const [pendingFocus, setPendingFocus] = useState<ReturnType<
-    typeof focusAfterSkillRemoval
-  > | null>(null);
+  const pendingFocus = useRef<ReturnType<typeof focusAfterSkillRemoval> | null>(null);
   useEffect(() => {
-    if (pendingFocus === null) return;
-    if (pendingFocus.kind === "save") saveButton.current?.focus();
+    const target = pendingFocus.current;
+    if (target === null) return;
+    pendingFocus.current = null;
+    if (target.kind === "save") saveButton.current?.focus();
     else
       root.current
-        ?.querySelector<HTMLElement>(`[data-skill-remove="${CSS.escape(pendingFocus.name)}"]`)
+        ?.querySelector<HTMLElement>(`[data-skill-remove="${CSS.escape(target.name)}"]`)
         ?.focus();
-    setPendingFocus(null);
-  }, [pendingFocus]);
+  }, [skillDraft]);
   const warningId = (capability: string) => `${uid}-warning-${capability}`;
 
   const save = async () => {
@@ -238,7 +237,7 @@ export function AgentLevelsEditor({
                       setFailure(null);
                       setSkillDraft(withoutSkill(skillDraft, row.name));
                       setRemoved(skillRemovedMessage(row.name));
-                      setPendingFocus(focusAfterSkillRemoval(skillList, row.name));
+                      pendingFocus.current = focusAfterSkillRemoval(skillList, row.name);
                     }}
                     className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm font-bold hover:bg-zinc-50 ${FOCUS_RING}`}
                   >
