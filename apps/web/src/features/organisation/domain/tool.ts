@@ -186,6 +186,9 @@ function validateUrl(raw: string): Result<string, OrganisationError> {
   const text = raw.trim();
   if (text.length > MAX_TOOL_URL_LENGTH)
     return refusal(`L'URL ne doit pas dépasser ${MAX_TOOL_URL_LENGTH} caractères.`);
+  // `new URL()` retire en silence tabulations et retours à la ligne : l'adresse contactée
+  // différerait du texte affiché. Aucun blanc ni caractère de contrôle n'est toléré.
+  if (/[\u0000-\u001f\u007f\s]/.test(text)) return refusal("URL invalide.");
   let url: URL;
   try {
     url = new URL(text);

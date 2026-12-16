@@ -21,6 +21,7 @@ import {
   type ReadyDetection,
 } from "./address-form-view";
 import { ConnectorSearchPanel } from "./connector-search-panel";
+import { keyHeaderNotice } from "./connector-search-view";
 import { useAssistantVersion } from "./assistant-restriction-context";
 import {
   LINK_FAILED,
@@ -105,6 +106,10 @@ export function ConnectorFormPanel({
   // Garde de double envoi, synchrone (l'état `pending` n'est lu qu'au rendu suivant).
   const submitting = useRef(false);
   const nameTouched = useRef(false);
+  // Le nom vient d'un résultat du registre (et non d'une saisie) : une nouvelle adresse tapée le libère.
+  const nameFromRegistry = useRef(false);
+  // En-tête de la clé annoncé par le registre, rappelé dans « Avancé » (jusqu'à une nouvelle adresse).
+  const [keyHeader, setKeyHeader] = useState<string | null>(null);
   const pasted = useRef(false);
 
   const plan = submitPlanFor(flow, form.mode);
@@ -259,6 +264,8 @@ export function ConnectorFormPanel({
     setErrors({});
     latestUrl.current = url.trim();
     nameTouched.current = true;
+    nameFromRegistry.current = true;
+    setKeyHeader(suggestion.kind === "key_required" ? suggestion.headerName : null);
     if (suggestion.kind === "key_required") {
       setForm((current) => ({ ...current, url, name, mode: "access-key" }));
       if (flow === "detect") {
@@ -330,6 +337,11 @@ export function ConnectorFormPanel({
                   set({ url: event.target.value });
                   setErrors((current) => ({ ...current, url: undefined }));
                   latestUrl.current = event.target.value.trim();
+                  if (nameFromRegistry.current) {
+                    nameFromRegistry.current = false;
+                    nameTouched.current = false;
+                  }
+                  setKeyHeader(null);
                   dispatch({ type: "edited" });
                 }}
                 className={input}
@@ -394,6 +406,11 @@ export function ConnectorFormPanel({
                 ))}
               </div>
             </fieldset>
+            {keyHeader !== null && form.mode === "access-key" && (
+              <p role="note" className="rounded-xl bg-[#EEF2FF] px-3 py-2 text-sm font-semibold">
+                {keyHeaderNotice(keyHeader)}
+              </p>
+            )}
             {oauthNotice && (
               <p
                 role="note"

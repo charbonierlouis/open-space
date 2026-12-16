@@ -72,8 +72,44 @@ const MAX_PACKAGE_IDENTIFIER_LENGTH = 100;
 /** Nom d'en-tête HTTP (jeton) : lettres, chiffres et tirets seulement. */
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 const WHITESPACE_OR_CONTROL = /[\u0000-\u001f\u007f\s]+/g;
+/** Marques bidirectionnelles (U+202A-202E, U+2066-2069, U+200E/F) et largeur nulle (U+200B-200D, U+FEFF) : retirées. */
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
-const clean = (text: string) => text.replace(WHITESPACE_OR_CONTROL, " ").trim();
+const clean = (text: string) =>
+  text.replace(INVISIBLE, "").replace(WHITESPACE_OR_CONTROL, " ").trim();
+
+/**
+ * Hôte local, privé ou link-local : jamais proposé par le registre (une entrée ne doit pas pousser
+ * l'ordinateur de l'utilisateur à contacter son réseau). `hostname` est celui de `URL`, déjà normalisé.
+ */
+function isLocalOrPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "localhost" || /\.(localhost|local|internal)$/.test(host)) return true;
+  if (host.startsWith("[")) {
+    const v6 = host.slice(1, -1);
+    return (
+      v6 === "::" ||
+      v6 === "::1" ||
+      v6.startsWith("::ffff:") ||
+      /^f[cd]/.test(v6) ||
+      /^fe[89ab]/.test(v6)
+    );
+  }
+  const octets = host
+    .match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+    ?.slice(1)
+    .map(Number);
+  if (octets === undefined) return false;
+  const [a, b] = octets as [number, number];
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
 
 function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
@@ -104,6 +140,7 @@ function candidateOf(remote: RegistryRemote): Candidate | null {
   if (/[{}]/.test(url) || !url.toLowerCase().startsWith("https://")) return null;
   const tool = createTool({ kind: "connector", name: "x", transport, url });
   if (!tool.ok || tool.value.url === undefined) return null;
+  if (isLocalOrPrivateHost(new URL(tool.value.url).hostname)) return null;
   const required = remote.headers.filter((header) => header.isRequired);
   const order = transport === "http" ? 0 : 1;
   if (required.length === 0) return { rank: order, url: tool.value.url, transport };

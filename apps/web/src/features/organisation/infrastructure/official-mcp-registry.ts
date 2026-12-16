@@ -43,6 +43,8 @@ const text = (value: unknown): value is string => typeof value === "string";
  */
 export class OfficialMcpRegistry implements ConnectorRegistry {
   private readonly cache = new Map<string, { at: number; answer: RegistryAnswer }>();
+  /** Recherches en cours par clé de cache : des requêtes identiques simultanées partagent un seul appel. */
+  private readonly inFlight = new Map<string, Promise<RegistryAnswer>>();
   private readonly options: Required<Omit<OfficialMcpRegistryOptions, "fetch" | "now">>;
 
   constructor(private readonly deps: OfficialMcpRegistryOptions) {
@@ -61,9 +63,16 @@ export class OfficialMcpRegistry implements ConnectorRegistry {
     const cached = this.cache.get(key);
     if (cached && this.deps.now() - cached.at < this.options.cacheTtlMs) return cached.answer;
     this.cache.delete(key);
-    const answer = await this.fetchEntries(query);
-    if (answer.status === "ok") this.remember(key, answer);
-    return answer;
+    const pending = this.inFlight.get(key);
+    if (pending) return pending;
+    const request = this.fetchEntries(query)
+      .then((answer) => {
+        if (answer.status === "ok") this.remember(key, answer);
+        return answer;
+      })
+      .finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, request);
+    return request;
   }
 
   private remember(key: string, answer: RegistryAnswer): void {

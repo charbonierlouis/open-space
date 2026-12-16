@@ -82,6 +82,11 @@ export interface ConnectorSearchView {
   readonly items: readonly SuggestionItem[];
 }
 
+/** En-tête à indiquer quand le bridge demande la clé (le nom a déjà été validé par le domaine). */
+export function keyHeaderNotice(headerName: string): string {
+  return `Au moment de saisir la clé sur votre ordinateur, indiquez l'en-tête : ${headerName}`;
+}
+
 function itemOf(suggestion: ConnectorSuggestion, index: number): SuggestionItem {
   const base = {
     key: `${index}-${suggestion.name}`,
@@ -103,7 +108,7 @@ function itemOf(suggestion: ConnectorSuggestion, index: number): SuggestionItem 
       return {
         ...base,
         kindLabel: "Demande une clé d'accès",
-        hint: "La clé se saisit sur votre ordinateur, jamais dans cette page.",
+        hint: `La clé se saisit sur votre ordinateur, jamais dans cette page. ${keyHeaderNotice(suggestion.headerName)}`,
         action: { kind: "key", label },
       };
     case "local_install":
