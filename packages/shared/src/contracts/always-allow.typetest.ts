@@ -52,8 +52,8 @@ export const alwaysAllowContractValues = {
 export const alwaysDenied: AppCommand = {
   type: "permission.response",
   requestId: "r1",
-  // @ts-expect-error « toujours » n'accompagne qu'un accord
   allow: false,
+  // @ts-expect-error « toujours » n'accompagne qu'un accord
   alwaysAllow: true,
 };
 
