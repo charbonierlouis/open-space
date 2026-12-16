@@ -47,7 +47,11 @@ const CONNECTORS = [
 ];
 const start = { read: "auto", edit: "ask", web: "never", commands: "ask" };
 function App() {
-  const [agent, setAgent] = useState({ ...base, ...toolPolicyForLevels(start) });
+  const [agent, setAgent] = useState({
+    ...base,
+    ...toolPolicyForLevels(start),
+    skillLevels: { "jira-ticket-analysis": "auto", "autre-skill": "ask" },
+  });
   const setPermissions = async (change) => {
     window.__CALLS__.push(change.levels ?? change);
     if (scenario.failure) return { ok: false, error: scenario.failure };
@@ -55,6 +59,7 @@ function App() {
       ...agent,
       ...(change.levels ? toolPolicyForLevels(change.levels) : {}),
       ...(change.connectorLevels ? { connectorLevels: change.connectorLevels } : {}),
+      ...(change.skillLevels ? { skillLevels: change.skillLevels } : {}),
     };
     setAgent(next);
     return { ok: true, value: next };
@@ -247,6 +252,33 @@ describe.skipIf(!available)("régler les droits d'un agent : axe-core — Chromi
           expect(
             await page.evaluate(() => (window as unknown as { __CALLS__: unknown[] }).__CALLS__),
           ).toEqual([{ connectorLevels: { atlassian: "auto" } }]);
+          expect((await violations(page)).violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("fiche : section Skills des skills réglées, retrait d'une skill, enregistrement, aucune violation", async () => {
+        const page = await open(width, height);
+        try {
+          await page.getByRole("group", { name: "Skills" }).waitFor();
+          const jira = page.getByLabel("jira-ticket-analysis", { exact: true });
+          expect(await jira.inputValue()).toBe("auto");
+          expect(await jira.locator("option").allTextContents()).toEqual([
+            "Jamais",
+            "Vous demande avant",
+            "Automatique",
+          ]);
+          await shot(page, "skills", width);
+          expect((await violations(page)).violations).toEqual([]);
+          await page.getByRole("button", { name: "Retirer le réglage de jira-ticket-analysis" }).click();
+          expect(await page.getByLabel("jira-ticket-analysis", { exact: true }).count()).toBe(0);
+          await page.getByLabel("autre-skill", { exact: true }).selectOption("never");
+          await page.getByRole("button", { name: "Enregistrer" }).click();
+          await page.getByRole("status").filter({ hasText: "Les droits de Ada sont enregistrés" }).waitFor();
+          expect(
+            await page.evaluate(() => (window as unknown as { __CALLS__: unknown[] }).__CALLS__),
+          ).toEqual([{ skillLevels: { "autre-skill": "never" } }]);
           expect((await violations(page)).violations).toEqual([]);
         } finally {
           await page.close();

@@ -143,3 +143,30 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
     expect(outcome.status).toBe("gone");
   });
 });
+
+describe("alwaysAllowAndAnswer : une skill (#209)", () => {
+  it("transmet le nom de la skill à l'enregistrement, puis répond", async () => {
+    const skillOffer: AlwaysAllowOffer = {
+      kind: "skill",
+      skill: "jira-ticket-analysis",
+      scope: "Skill jira-ticket-analysis",
+      announcement: "Skill jira-ticket-analysis réglée sur Automatique",
+      hint: "x",
+    };
+    const alwaysAllow = vi.fn(async () => ({ ok: true }) as const);
+    const outcome = await alwaysAllowAndAnswer({
+      offer: skillOffer,
+      agentId: "a1",
+      tool: "Skill",
+      alwaysAllow,
+      answer: () => true,
+      sessionRaised: true,
+      stillPending: () => true,
+    });
+    expect(alwaysAllow).toHaveBeenCalledWith("a1", "Skill", "jira-ticket-analysis");
+    expect(outcome).toEqual({
+      status: "done",
+      announcement: "Skill jira-ticket-analysis réglée sur Automatique",
+    });
+  });
+});
