@@ -290,6 +290,31 @@ describe.skipIf(!available)("régler les droits d'un agent : axe-core — Chromi
         }
       }, 60_000);
 
+      it("fiche : retrait d'une skill au clavier, le focus reste sur un bouton Retirer et le retrait est annoncé", async () => {
+        const page = await open(width, height);
+        try {
+          await page.getByRole("group", { name: "Skills" }).waitFor();
+          const retirer = (name: string) =>
+            page.getByRole("button", { name: `Retirer le réglage de ${name}` });
+          await retirer("autre-skill").focus();
+          await page.keyboard.press("Enter");
+          expect(
+            await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+          ).toBe("Retirer le réglage de jira-ticket-analysis");
+          await page
+            .locator("[aria-live=polite]")
+            .filter({ hasText: "Réglage de la skill autre-skill retiré" })
+            .waitFor();
+          await page.keyboard.press("Space");
+          expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(
+            "Enregistrer",
+          );
+          expect((await violations(page)).violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
       it("Automatique pour les commandes : avertissement en texte, aucune violation ; enregistrement confirmé", async () => {
         const page = await open(width, height);
         try {

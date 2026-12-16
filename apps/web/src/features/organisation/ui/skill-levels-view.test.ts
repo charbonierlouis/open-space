@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { agentFixture } from "../../../testing/organisation-fixtures";
 import { permissionChange } from "./connector-levels-view";
 import {
+  focusAfterSkillRemoval,
   isSkillsDirty,
+  skillRemovedMessage,
   rebaseSkillLevels,
   skillChoiceOptions,
   skillLevelsToSave,
@@ -59,5 +61,18 @@ describe("skill-levels-view : les skills réglées d'un agent (#209)", () => {
     expect(
       permissionChange(agent, {} as never, {}, [], [], { "jira-ticket-analysis": "auto" }),
     ).toBeNull();
+  });
+
+  it("retrait : le focus passe sur la ligne suivante, sinon la précédente, sinon l'enregistrement", () => {
+    const rows = [{ name: "a" }, { name: "b" }, { name: "c" }] as never;
+    expect(focusAfterSkillRemoval(rows, "a")).toEqual({ kind: "remove-button", name: "b" });
+    expect(focusAfterSkillRemoval(rows, "b")).toEqual({ kind: "remove-button", name: "c" });
+    expect(focusAfterSkillRemoval(rows, "c")).toEqual({ kind: "remove-button", name: "b" });
+    expect(focusAfterSkillRemoval([{ name: "a" }] as never, "a")).toEqual({ kind: "save" });
+    expect(focusAfterSkillRemoval([] as never, "a")).toEqual({ kind: "save" });
+  });
+
+  it("retrait : message annoncé", () => {
+    expect(skillRemovedMessage("jira")).toBe("Réglage de la skill jira retiré");
   });
 });
