@@ -1585,6 +1585,26 @@ describe("HttpOrganisationApi : droits d'un agent restreint", () => {
 });
 
 describe("HttpOrganisationApi : droits par connecteur et « Toujours autoriser » (#207)", () => {
+  it("relit les niveaux par connecteur d'une affectation, refuse une valeur inconnue", async () => {
+    const withLevels = {
+      ...assignmentDto,
+      agent: { ...assignmentDto.agent, connectorLevels: { atlassian: "auto", docs: "never" } },
+    };
+    const claim = fakeFetch(() => json(200, { assignments: [withLevels] }));
+    expect(await new HttpOrganisationApi(claim.fetchFn).claimTasks(1)).toEqual({
+      ok: true,
+      value: [withLevels],
+    });
+    const bad = fakeFetch(() =>
+      json(200, {
+        assignments: [
+          { ...assignmentDto, agent: { ...assignmentDto.agent, connectorLevels: { docs: "oui" } } },
+        ],
+      }),
+    );
+    expect(await new HttpOrganisationApi(bad.fetchFn).claimTasks(1)).toEqual(unavailable);
+  });
+
   const AGENT = "55555555-5555-4555-8555-555555555555";
 
   it("PUT permissions avec seulement les niveaux de connecteurs (sans `levels`)", async () => {

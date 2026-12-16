@@ -211,6 +211,18 @@ describe("DTO JSON", () => {
     expect(assignmentDto(assignmentFixture("t1")).agent).not.toHaveProperty("requestableTools");
   });
 
+  it("transmet les niveaux par connecteur dans l'affectation, avec la forme de task.assign (#207)", () => {
+    const assignment: TaskAssignment = {
+      ...assignmentFixture("t1"),
+      agent: { ...assignmentFixture("t1").agent, connectorLevels: { atlassian: "auto" } },
+    };
+    const { tools, ...rest } = assignmentDto(assignment);
+    const wire: Omit<AssignCommand, "type"> = rest;
+    expect(wire.agent.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(tools).toEqual([]);
+    expect(assignmentDto(assignmentFixture("t1")).agent).not.toHaveProperty("connectorLevels");
+  });
+
   it("expose les outils effectifs de l'affectation (copiés, sans champ inconnu)", () => {
     const docs = toolFixture();
     const tainted = { ...toolFixture({ id: "gh" }), token: "ghp_x" } as never;
