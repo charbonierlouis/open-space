@@ -39,4 +39,32 @@ describe("SetAgentPermissionsFromBrowser", () => {
       error: { kind: "rejected", code: "not_found" },
     });
   });
+
+  it("règle seulement les connecteurs d'un agent non restreint (#207)", async () => {
+    const { api, useCase } = setup();
+    const result = await useCase.execute("old", undefined, { atlassian: "auto" });
+    expect(result.ok && result.value.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(api.permissionCalls.at(-1)).toEqual({
+      id: "old",
+      levels: undefined,
+      connectorLevels: { atlassian: "auto" },
+    });
+  });
+
+  it("règle capacités et connecteurs en un seul appel (#207)", async () => {
+    const { api, useCase } = setup();
+    const result = await useCase.execute("new", levels, { atlassian: "never" });
+    expect(result.ok && result.value.connectorLevels).toEqual({ atlassian: "never" });
+    expect(api.permissionCalls).toHaveLength(1);
+  });
+
+  it("garde le refus de l'API pour un connecteur (CEO verrouillé) avec son code (#207)", async () => {
+    const api = new FakeOrganisationApi({
+      offices: [officeFixture({ id: "a" })],
+      agents: [agentFixture({ id: "ceo", kind: "ceo", officeId: "a" })],
+    });
+    expect(
+      await new SetAgentPermissionsFromBrowser(api).execute("ceo", undefined, { docs: "auto" }),
+    ).toMatchObject({ ok: false, error: { kind: "rejected", code: "ceo_locked" } });
+  });
 });

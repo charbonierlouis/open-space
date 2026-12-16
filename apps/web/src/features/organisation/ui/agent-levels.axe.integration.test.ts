@@ -41,13 +41,21 @@ const base = {
   model: "", officeId: "o", appearance: { color: "#aabbcc" }, toolAccess: { mode: "inherit" },
   createdAt: 1, updatedAt: 1,
 };
+const CONNECTORS = [
+  { id: "atlassian", kind: "connector", name: "Atlassian", transport: "http", url: "https://a.example.com/mcp" },
+  { id: "docs", kind: "connector", name: "Documentation", transport: "http", url: "https://d.example.com/mcp" },
+];
 const start = { read: "auto", edit: "ask", web: "never", commands: "ask" };
 function App() {
   const [agent, setAgent] = useState({ ...base, ...toolPolicyForLevels(start) });
-  const setPermissions = async (levels) => {
-    window.__CALLS__.push(levels);
+  const setPermissions = async (change) => {
+    window.__CALLS__.push(change.levels ?? change);
     if (scenario.failure) return { ok: false, error: scenario.failure };
-    const next = { ...agent, ...toolPolicyForLevels(levels) };
+    const next = {
+      ...agent,
+      ...(change.levels ? toolPolicyForLevels(change.levels) : {}),
+      ...(change.connectorLevels ? { connectorLevels: change.connectorLevels } : {}),
+    };
     setAgent(next);
     return { ok: true, value: next };
   };
@@ -55,7 +63,7 @@ function App() {
     <main className="p-6">
       <h1 className="text-2xl font-bold">Mon équipe</h1>
       <h2 className="text-xl font-bold">Fiche d'Ada</h2>
-      <AgentPermissionsPanel agent={agent} restrictsAtSource={true} restrict={async () => ({ ok: false, error: { kind: "unavailable" } })} setPermissions={setPermissions} />
+      <AgentPermissionsPanel agent={agent} restrictsAtSource={true} connectors={CONNECTORS} restrict={async () => ({ ok: false, error: { kind: "unavailable" } })} setPermissions={setPermissions} />
     </main>
   );
 }
@@ -211,6 +219,34 @@ describe.skipIf(!available)("régler les droits d'un agent : axe-core — Chromi
           const save = page.getByRole("button", { name: "Enregistrer" });
           expect(await save.getAttribute("aria-disabled")).toBe("true");
           await shot(page, "fiche", width);
+          expect((await violations(page)).violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("fiche : une ligne par connecteur, défaut « Automatique pour la lecture seule », enregistrement d'un connecteur", async () => {
+        const page = await open(width, height);
+        try {
+          const jira = page.getByLabel("Atlassian");
+          expect(await jira.inputValue()).toBe("default");
+          expect(await jira.locator("option").allTextContents()).toEqual([
+            "Automatique pour la lecture seule",
+            "Jamais",
+            "Vous demande avant",
+            "Automatique",
+          ]);
+          await shot(page, "connecteurs", width);
+          expect((await violations(page)).violations).toEqual([]);
+          await jira.selectOption("auto");
+          await page.getByRole("button", { name: "Enregistrer" }).click();
+          await page
+            .getByRole("status")
+            .filter({ hasText: "session en cours garde les siens" })
+            .waitFor();
+          expect(
+            await page.evaluate(() => (window as unknown as { __CALLS__: unknown[] }).__CALLS__),
+          ).toEqual([{ connectorLevels: { atlassian: "auto" } }]);
           expect((await violations(page)).violations).toEqual([]);
         } finally {
           await page.close();

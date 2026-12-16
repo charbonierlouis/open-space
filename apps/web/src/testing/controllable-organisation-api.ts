@@ -10,6 +10,7 @@ import type {
   TaskList,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
+import type { AlwaysAllowed } from "@/features/organisation/application/always-allow-tool";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import type { ModelChoice } from "@/features/organisation/domain/model-choice";
@@ -299,6 +300,11 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   readonly permissionRequests: { id: string; levels: CapabilityLevels }[] = [];
   readonly permissionChanges: Deferred<Reply<Agent>>[] = [];
+
+  /** « Toujours autoriser » (#207) : non piloté par ce double, refus d'indisponibilité. */
+  async alwaysAllow(): Promise<Reply<AlwaysAllowed>> {
+    return err({ kind: "unavailable" });
+  }
 
   setAgentPermissions(id: string, levels: CapabilityLevels): Promise<Reply<Agent>> {
     this.permissionRequests.push({ id, levels });

@@ -3,6 +3,7 @@ import { ControllableOrganisationApi } from "../../../testing/controllable-organ
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
+import { AlwaysAllowFromBrowser } from "./always-allow-from-browser";
 import { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
 import { ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import { CloseOfficeFromBrowser } from "./close-office-from-browser";
@@ -35,6 +36,7 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
     new ChangeAgentModelFromBrowser(api),
     new RestrictAgentFromBrowser(api),
     new SetAgentPermissionsFromBrowser(api),
+    new AlwaysAllowFromBrowser(api),
   );
   return { api, session };
 };
@@ -262,6 +264,7 @@ describe("OrganisationSession — courses", () => {
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     return { api, session };
   };
@@ -595,6 +598,7 @@ describe("OrganisationSession — recrutement refusé : bureau supprimé côté 
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     await session.load();
     // Un autre onglet supprime le bureau « a » : le nôtre le croit encore ouvert.
@@ -630,6 +634,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -721,6 +726,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     const loading = session.load();
     api.settleLoad(
@@ -845,6 +851,7 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1036,6 +1043,7 @@ describe("OrganisationSession — modifier et fermer pendant une lecture (#44)",
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     return { api, session };
   };
@@ -1163,6 +1171,7 @@ describe("OrganisationSession — caméra sur un bureau construit pendant un cha
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1254,6 +1263,7 @@ describe("OrganisationSession — recrutement pendant une relecture silencieuse 
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1425,6 +1435,7 @@ describe("OrganisationSession — modifier et renvoyer un agent pendant une lect
       new ChangeAgentModelFromBrowser(api),
       new RestrictAgentFromBrowser(api),
       new SetAgentPermissionsFromBrowser(api),
+      new AlwaysAllowFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A], [ada, bob]);
@@ -1679,6 +1690,7 @@ describe("OrganisationSession — tableau des tâches (#10)", () => {
         new ChangeAgentModelFromBrowser(api),
         new RestrictAgentFromBrowser(api),
         new SetAgentPermissionsFromBrowser(api),
+        new AlwaysAllowFromBrowser(api),
       );
       const first = session.load();
       api.settleLoad(0, [A], [rose], []);
@@ -1944,5 +1956,67 @@ describe("OrganisationSession — droits d'un agent restreint", () => {
       error: { kind: "rejected", code: "agent_not_restricted" },
     });
     expect(api.listOfficesCalls).toBe(reads + 1);
+  });
+});
+
+describe("OrganisationSession : droits par connecteur et « Toujours autoriser » (#207)", () => {
+  const world = {
+    offices: [officeFixture({ id: "a", name: "Studio Web", seats: 6 })],
+    agents: [
+      agentFixture({ id: "old", name: "Ada", officeId: "a" }),
+      agentFixture({
+        id: "new",
+        name: "Bob",
+        officeId: "a",
+        requestableTools: [],
+        allowedTools: ["Read", "Bash"],
+        toolApproval: "ask_always",
+      }),
+    ],
+  };
+  const find = (session: OrganisationSession, id: string) =>
+    session.getState().agentsByOffice["a"]?.find((agent) => agent.id === id);
+
+  it("règle les connecteurs d'un agent non restreint, sans relecture", async () => {
+    const { api, session } = setup(world);
+    await session.load();
+    const reads = api.listOfficesCalls;
+    const result = await session.setAgentPermissions("old", undefined, { docs: "never" });
+    expect(result.ok).toBe(true);
+    expect(find(session, "old")?.connectorLevels).toEqual({ docs: "never" });
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("« Toujours autoriser » un connecteur : l'agent de l'état porte Automatique", async () => {
+    const { api, session } = setup(world);
+    await session.load();
+    const reads = api.listOfficesCalls;
+    const result = await session.alwaysAllow("old", "mcp__atlassian__getJiraIssue");
+    expect(result).toMatchObject({
+      ok: true,
+      value: { grant: { kind: "connector", connectorId: "atlassian" } },
+    });
+    expect(find(session, "old")?.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(api.listOfficesCalls).toBe(reads);
+  });
+
+  it("« Toujours autoriser » refusé hors état « prêt », sans appel", async () => {
+    const { api, session } = setup(world);
+    expect(await session.alwaysAllow("old", "mcp__atlassian__x")).toEqual({
+      ok: false,
+      error: { kind: "not_ready" },
+    });
+    expect(api.alwaysAllowCalls).toEqual([]);
+  });
+
+  it("un refus laisse l'état intact et est rendu avec son code", async () => {
+    const { session } = setup(world);
+    await session.load();
+    const before = find(session, "old");
+    expect(await session.alwaysAllow("old", "WebFetch")).toMatchObject({
+      ok: false,
+      error: { kind: "rejected" },
+    });
+    expect(find(session, "old")).toBe(before);
   });
 });
