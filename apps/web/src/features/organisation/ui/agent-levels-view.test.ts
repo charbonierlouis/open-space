@@ -90,7 +90,7 @@ describe("agent-levels-view : régler les droits d'un agent restreint (#203)", (
   it("traduit chaque refus en texte", () => {
     const d = (f: Parameters<typeof describeSetPermissionsFailure>[0]) =>
       describeSetPermissionsFailure(f, "Ada");
-    expect(d({ kind: "invalid", errors: { "levels.web": "Pas permis." } })).toBe("Pas permis.");
+    expect(d({ kind: "invalid", errors: { changes: "Pas permis." } })).toBe("Pas permis.");
     expect(d({ kind: "unavailable" })).toMatch(/n'a pas répondu/);
     expect(d({ kind: "not_ready" })).toMatch(/\S/);
     expect(d({ kind: "rejected", code: "ceo_locked", message: "x" })).toMatch(/CEO/);
