@@ -42,8 +42,9 @@ export interface WorkspaceSkillsPlugin {
 export function createWorkspaceSkillsPlugin(
   skills: readonly LaunchSkill[],
   onSkipped: (name: string, reason: string) => void = () => {},
+  parentDirectory: string = os.tmpdir(),
 ): WorkspaceSkillsPlugin {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), `${SKILL_PLUGIN_PREFIX}${process.pid}-`));
+  const root = fs.mkdtempSync(path.join(parentDirectory, `${SKILL_PLUGIN_PREFIX}${process.pid}-`));
   const dispose = () => fs.rmSync(root, { recursive: true, force: true });
   const copied: string[] = [];
   try {

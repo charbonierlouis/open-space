@@ -60,6 +60,8 @@ export interface LauncherOptions {
   claudeExecutable?: string;
   /** Journal du lanceur (skills ignorées, nettoyage en échec…) ; absent : silencieux. */
   log?: (line: string) => void;
+  /** Dossier parent des plugins de skills temporaires ; défaut : le dossier temporaire du système. */
+  skillPluginsDirectory?: string;
 }
 
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
@@ -68,6 +70,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   private readonly onAuthenticationFailed: (() => void) | undefined;
   private readonly claudeExecutable: string | undefined;
   private readonly log: (line: string) => void;
+  private readonly skillPluginsDirectory: string | undefined;
 
   constructor(
     private readonly queryFn: QueryFn = (params) => query(params),
@@ -76,6 +79,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     this.onAuthenticationFailed = options.onAuthenticationFailed;
     this.claudeExecutable = options.claudeExecutable;
     this.log = options.log ?? (() => {});
+    this.skillPluginsDirectory = options.skillPluginsDirectory;
     this.statusWatch = {
       ...DEFAULT_STATUS_WATCH,
       ...(options.statusRetryDelayMs === undefined
@@ -109,8 +113,11 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     try {
       const skills = request.skills ?? [];
       if (skills.length > 0) {
-        skillsPlugin = createWorkspaceSkillsPlugin(skills, (name, reason) =>
-          this.log(`[skills] skill « ${name} » ignorée (copie impossible) : ${reason}`),
+        skillsPlugin = createWorkspaceSkillsPlugin(
+          skills,
+          (name, reason) =>
+            this.log(`[skills] skill « ${name} » ignorée (copie impossible) : ${reason}`),
+          this.skillPluginsDirectory,
         );
       }
       q = this.queryFn({
