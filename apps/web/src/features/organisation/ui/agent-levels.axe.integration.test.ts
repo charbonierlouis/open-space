@@ -304,7 +304,7 @@ describe.skipIf(!available)("régler les droits d'un agent : axe-core — Chromi
           await page
             .locator("[aria-live=polite]")
             .filter({ hasText: "Réglage de la skill autre-skill retiré" })
-            .waitFor();
+            .waitFor({ state: "attached" });
           await page.keyboard.press("Space");
           expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(
             "Enregistrer",
