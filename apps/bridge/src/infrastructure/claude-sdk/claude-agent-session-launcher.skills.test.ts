@@ -67,8 +67,12 @@ function fakeQuery() {
 }
 
 let tmp: string;
+/** Dossier parent des plugins de ces tests : dédié, jamais le tmpdir partagé avec d'autres fichiers. */
+let pluginsDir: string;
 beforeEach(() => {
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "os-launch-")));
+  pluginsDir = path.join(tmp, "plugins");
+  fs.mkdirSync(pluginsDir);
 });
 afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -106,11 +110,10 @@ function request(over: Partial<LaunchRequest> = {}, spec: Record<string, unknown
 
 async function run(req: LaunchRequest, cb = callbacks()) {
   const { queryFn, calls } = fakeQuery();
-  const stream = new ClaudeAgentSessionLauncher(queryFn, { statusRetryDelayMs: 0 }).launch(
-    req,
-    cb,
-    new AbortController().signal,
-  );
+  const stream = new ClaudeAgentSessionLauncher(queryFn, {
+    statusRetryDelayMs: 0,
+    skillPluginsDirectory: pluginsDir,
+  }).launch(req, cb, new AbortController().signal);
   for await (const _ of stream) void _;
   return calls[0]!;
 }
@@ -133,7 +136,7 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
       "guide",
     );
     expect(plugin.nonRegular).toEqual([]);
-    expect(plugin.path.startsWith(fs.realpathSync(os.tmpdir()))).toBe(true);
+    expect(path.dirname(plugin.path)).toBe(pluginsDir);
   });
 
   it("dossier du plugin privé (0700) et distinct à chaque session", async () => {
@@ -156,7 +159,7 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
       throw new Error("démarrage impossible");
     };
     expect(() =>
-      new ClaudeAgentSessionLauncher(queryFn).launch(
+      new ClaudeAgentSessionLauncher(queryFn, { skillPluginsDirectory: pluginsDir }).launch(
         request({ skills: [writeSkill("a-skill")] }),
         callbacks(),
         new AbortController().signal,
@@ -196,8 +199,7 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
   });
 
   it("sans skill : aucun plugin, options identiques à celles d'aujourd'hui", async () => {
-    const listed = () =>
-      fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("open-space-skills"));
+    const listed = () => fs.readdirSync(pluginsDir);
     const before = listed();
     const baseline = await run(request());
     const empty = await run(request({ skills: [] }));
@@ -271,6 +273,7 @@ describe("robustesse du plugin (#209)", () => {
     const { queryFn, calls } = fakeQuery();
     const stream = new ClaudeAgentSessionLauncher(queryFn, {
       statusRetryDelayMs: 0,
+      skillPluginsDirectory: pluginsDir,
       log: (line) => logs.push(line),
     }).launch(request({ skills: [bad, good] }), callbacks(), new AbortController().signal);
     for await (const _ of stream) void _;
@@ -294,7 +297,10 @@ describe("robustesse du plugin (#209)", () => {
     });
     try {
       expect(() =>
-        new ClaudeAgentSessionLauncher(queryFn, { log: () => {} }).launch(
+        new ClaudeAgentSessionLauncher(queryFn, {
+          log: () => {},
+          skillPluginsDirectory: pluginsDir,
+        }).launch(
           request({ skills: [writeSkill("a-skill")] }),
           callbacks(),
           new AbortController().signal,
