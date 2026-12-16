@@ -1554,6 +1554,36 @@ describe("HttpOrganisationApi : restreindre un agent (#185)", () => {
   });
 });
 
+describe("HttpOrganisationApi : droits d'un agent restreint", () => {
+  const AGENT = "55555555-5555-4555-8555-555555555555";
+  const levels = { read: "auto", edit: "ask", web: "never", commands: "auto" } as const;
+
+  it("PUT /api/agents/:id/permissions avec les niveaux, renvoie l'agent", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { agent: agentDto }));
+    const result = await new HttpOrganisationApi(fetchFn).setAgentPermissions(AGENT, levels);
+    expect(calls[0]?.url).toBe(`/api/agents/${AGENT}/permissions`);
+    expect(calls[0]?.init.method).toBe("PUT");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ levels });
+    expect(result.ok && result.value.id).toBe(agentDto.id);
+  });
+
+  it("renvoie le refus et « indisponible » si le serveur l'est", async () => {
+    const refused = fakeFetch(() =>
+      json(409, { error: { code: "agent_not_restricted", message: "Non restreint." } }),
+    );
+    expect(
+      await new HttpOrganisationApi(refused.fetchFn).setAgentPermissions(AGENT, levels),
+    ).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "agent_not_restricted", message: "Non restreint." },
+    });
+    const down = fakeFetch(() => json(500, {}));
+    expect(await new HttpOrganisationApi(down.fetchFn).setAgentPermissions(AGENT, levels)).toEqual(
+      unavailable,
+    );
+  });
+});
+
 describe("HttpOrganisationApi : livrables (#124)", () => {
   const dto = {
     id: "33333333-3333-4333-8333-333333333333",

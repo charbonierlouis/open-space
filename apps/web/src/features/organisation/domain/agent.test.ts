@@ -8,6 +8,7 @@ import {
   isUnrestrictedAgent,
   moveAgent,
   restrictAgent,
+  setAgentPermissions,
   setAgentToolAccess,
   updateAgent,
   type Agent,
@@ -547,5 +548,48 @@ describe("isUnrestrictedAgent : agent d'avant #69, sans liste d'outils à demand
   it("un agent restreint par restrictAgent ne l'est plus", () => {
     const restricted = restrictAgent(agentFixture(), ["read"], 5);
     expect(restricted.ok && isUnrestrictedAgent(restricted.value)).toBe(false);
+  });
+});
+
+describe("setAgentPermissions (droits d'un agent restreint)", () => {
+  const restricted = (): Agent => agentFixture({ ...toolPolicyFor(["read", "edit"]) });
+  const all = { read: "auto", edit: "auto", web: "never", commands: "auto" } as const;
+
+  it("pose la politique dérivée des niveaux et date la modification", () => {
+    const result = setAgentPermissions(restricted(), all, 70);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { toolApproval: "auto_read_only", requestableTools: [], updatedAt: 70 },
+    });
+    expect(result.ok && result.value.allowedTools).toContain("Bash");
+    expect(result.ok && result.value.allowedTools).toContain("Edit");
+  });
+
+  it("refuse le CEO (ceo_locked)", () => {
+    expect(setAgentPermissions(agentFixture({ kind: "ceo" }), all, 70)).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+  });
+
+  it("refuse un agent non restreint : il passe par « Restreindre » (agent_not_restricted)", () => {
+    expect(setAgentPermissions(agentFixture(), all, 70)).toMatchObject({
+      ok: false,
+      error: { code: "agent_not_restricted" },
+    });
+  });
+
+  it("refuse des niveaux invalides (web automatique, tout sur Jamais)", () => {
+    expect(setAgentPermissions(restricted(), { ...all, web: "auto" }, 70)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "levels.web" },
+    });
+    expect(
+      setAgentPermissions(
+        restricted(),
+        { read: "never", edit: "never", web: "never", commands: "never" },
+        70,
+      ),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "levels" } });
   });
 });

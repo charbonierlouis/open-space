@@ -49,6 +49,12 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.restrictAgent(r, d, { agentId: ID }),
   ],
   [
+    "PUT /api/agents/:id/permissions",
+    "PUT",
+    `/api/agents/${ID}/permissions`,
+    (d, r) => handlers.setAgentPermissions(r, d, { agentId: ID }),
+  ],
+  [
     "PUT /api/agents/:id/tools",
     "PUT",
     `/api/agents/${ID}/tools`,

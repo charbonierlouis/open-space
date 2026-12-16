@@ -405,6 +405,17 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "PUT /api/agents/:id/permissions",
+      (d) =>
+        handlers.setAgentPermissions(
+          request(`/api/agents/${UNKNOWN}/permissions`, "PUT", {
+            levels: { read: "auto", edit: "ask", web: "never", commands: "never" },
+          }),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
       "PUT /api/agents/:id/tools",
       (d) =>
         handlers.setAgentToolAccess(

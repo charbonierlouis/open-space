@@ -493,3 +493,29 @@ describe("FakeOrganisationApi.restrictAgent (fidèle à l'API, #185)", () => {
     });
   });
 });
+
+describe("FakeOrganisationApi.setAgentPermissions (fidèle à l'API)", () => {
+  const levels = { read: "auto", edit: "auto", web: "never", commands: "ask" } as const;
+
+  it("règle un agent restreint, refuse un agent non restreint et inconnu", async () => {
+    const api = new FakeOrganisationApi({
+      agents: [
+        agentFixture({ id: "ada", requestableTools: [], allowedTools: ["Read"] }),
+        agentFixture({ id: "old" }),
+      ],
+    });
+    expect(await api.setAgentPermissions("ada", levels)).toMatchObject({
+      ok: true,
+      value: { toolApproval: "ask_always" },
+    });
+    expect(api.agents[0]?.allowedTools).toContain("Edit");
+    expect(await api.setAgentPermissions("old", levels)).toMatchObject({
+      ok: false,
+      error: { code: "agent_not_restricted" },
+    });
+    expect(await api.setAgentPermissions("absent", levels)).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+  });
+});
