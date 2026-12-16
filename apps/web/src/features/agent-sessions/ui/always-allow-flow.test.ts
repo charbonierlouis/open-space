@@ -27,6 +27,8 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
       tool: "mcp__atlassian__getJiraIssue",
       alwaysAllow,
       answer,
+      sessionRaised: true,
+      stillPending: () => true,
     });
     expect(alwaysAllow).toHaveBeenCalledWith("a1", "mcp__atlassian__getJiraIssue");
     expect(order).toEqual(["droit", "réponse"]);
@@ -44,6 +46,8 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
       tool: "mcp__atlassian__x",
       alwaysAllow: async () => ({ ok: false, message: "Le serveur n'a pas répondu." }),
       answer,
+      sessionRaised: true,
+      stillPending: () => true,
     });
     expect(answer).not.toHaveBeenCalled();
     expect(outcome).toEqual({
@@ -60,9 +64,82 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
       tool: "mcp__atlassian__x",
       alwaysAllow: async () => ({ ok: true }),
       answer: () => false,
+      sessionRaised: true,
+      stillPending: () => true,
     });
     expect(outcome.status).toBe("not_sent");
     expect(outcome.announcement).toContain("Connecteur Atlassian réglé sur Automatique");
     expect(outcome.announcement).toMatch(/réponse n'a pas pu être envoyée/);
+  });
+
+  it("bridge < 21 et connecteur : le droit est enregistré, pris en compte après la mise à jour", async () => {
+    const outcome = await alwaysAllowAndAnswer({
+      offer,
+      agentId: "a1",
+      tool: "mcp__atlassian__x",
+      alwaysAllow: async () => ({ ok: true }),
+      answer: () => true,
+      sessionRaised: false,
+      stillPending: () => true,
+    });
+    expect(outcome).toEqual({
+      status: "done",
+      announcement:
+        "Connecteur Atlassian réglé sur Automatique (pris en compte après la mise à jour de l'application)",
+    });
+  });
+
+  it("bridge < 21 et capacité : message inchangé (le droit s'applique à la prochaine tâche)", async () => {
+    const outcome = await alwaysAllowAndAnswer({
+      offer: {
+        kind: "capability",
+        capability: "commands",
+        scope: "Lancer des commandes",
+        announcement: "Lancer des commandes réglé sur Automatique",
+        hint: "x",
+      },
+      agentId: "a1",
+      tool: "Bash",
+      alwaysAllow: async () => ({ ok: true }),
+      answer: () => true,
+      sessionRaised: false,
+      stillPending: () => true,
+    });
+    expect(outcome.announcement).toBe("Lancer des commandes réglé sur Automatique");
+  });
+
+  it("la demande n'attend plus à la fin de l'enregistrement : aucune réponse, le droit est dit enregistré", async () => {
+    const answer = vi.fn(() => true);
+    const outcome = await alwaysAllowAndAnswer({
+      offer,
+      agentId: "a1",
+      tool: "mcp__atlassian__x",
+      alwaysAllow: async () => ({ ok: true }),
+      answer,
+      sessionRaised: true,
+      stillPending: () => false,
+    });
+    expect(answer).not.toHaveBeenCalled();
+    expect(outcome.status).toBe("gone");
+    expect(outcome.announcement).toBe(
+      "Connecteur Atlassian réglé sur Automatique, mais la demande n'attendait plus.",
+    );
+  });
+
+  it("l'état de la demande est relu après l'enregistrement, pas avant", async () => {
+    let pending = true;
+    const outcome = await alwaysAllowAndAnswer({
+      offer,
+      agentId: "a1",
+      tool: "mcp__atlassian__x",
+      alwaysAllow: async () => {
+        pending = false;
+        return { ok: true };
+      },
+      answer: () => true,
+      sessionRaised: true,
+      stillPending: () => pending,
+    });
+    expect(outcome.status).toBe("gone");
   });
 });

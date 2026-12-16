@@ -24,7 +24,7 @@ const SRC = path.join(WEB_ROOT, "src");
 const require = createRequire(import.meta.url);
 
 const HARNESS = `
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { PermissionsLayer } from "@/features/agent-sessions/ui/permissions-layer";
 const scenario = window.__SCENARIO__;
@@ -43,20 +43,25 @@ const offer = {
 };
 function App() {
   const ref = useRef(null);
+  const [permissions, setPermissions] = useState([request]);
+  window.__DROP__ = () => setPermissions([]);
   return (
     <main className="p-6">
       <h1 ref={ref} tabIndex={-1} className="text-2xl font-bold">Open Space</h1>
       <button type="button" id="tasks">Tâches</button>
       <PermissionsLayer
         blocked={false}
-        permissions={[request]}
+        permissions={permissions}
         answerPermission={(id, answer) => { window.__ANSWERS__.push([id, answer]); return true; }}
         requesterOf={() => who}
         renderAvatar={() => <span aria-hidden="true">A</span>}
         fallbackFocusRef={ref}
+        sessionRaised={scenario.sessionRaised !== false}
         alwaysAllowOffer={() => offer}
         alwaysAllow={async (agentId, tool) => {
           window.__GRANTS__.push([agentId, tool]);
+          if (scenario.slow) await new Promise((resolve) => { window.__RELEASE__ = resolve; });
+          if (scenario.race) { window.__DROP__(); await new Promise((resolve) => setTimeout(resolve, 50)); }
           return scenario.fail ? { ok: false, message: "Le serveur est injoignable" } : { ok: true };
         }}
       />
@@ -97,7 +102,7 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
   let bundle = "";
   let css = "";
   let axeSource = "";
-  let scenario: { fail: boolean };
+  let scenario: { fail?: boolean; slow?: boolean; race?: boolean; sessionRaised?: boolean };
 
   beforeAll(async () => {
     const result = await build({
@@ -136,8 +141,12 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
     await new Promise<void>((resolve) => (http ? http.close(() => resolve()) : resolve()));
   });
 
-  const open = async (width: number, height: number, fail = false): Promise<Page> => {
-    scenario = { fail };
+  const open = async (
+    width: number,
+    height: number,
+    options: typeof scenario = {},
+  ): Promise<Page> => {
+    scenario = options;
     const page = await browser.newPage({ viewport: { width, height } });
     await page.goto(origin);
     await page
@@ -199,14 +208,14 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
           expect(grants).toEqual([["ada", "mcp__atlassian__getJiraIssue"]]);
           expect(answers).toHaveLength(1);
           expect(answers[0]?.[0]).toBe("r1");
-          expect((answers[0]?.[1] as { allow: boolean }).allow).toBe(true);
+          expect(answers[0]?.[1]).toMatchObject({ allow: true, alwaysAllow: true });
         } finally {
           await page.close();
         }
       }, 60_000);
 
       it("échec de l'enregistrement : fenêtre ouverte, erreur en role=alert, aucune réponse envoyée, aucune violation", async () => {
-        const page = await open(width, height, true);
+        const page = await open(width, height, { fail: true });
         try {
           await page.getByRole("button", { name: "Toujours autoriser" }).click();
           await page.getByRole("alert").filter({ hasText: "injoignable" }).waitFor();
@@ -217,7 +226,55 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
             () => (window as never as { __ANSWERS__: unknown[] }).__ANSWERS__,
           );
           expect(answers).toEqual([]);
+          // L'échec n'est annoncé qu'une fois : l'alerte, pas aussi la région de statut.
+          expect(await page.getByRole("status").filter({ hasText: "injoignable" }).count()).toBe(0);
           expect(await violations(page)).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("pendant l'enregistrement, Autoriser et Refuser sont désactivés (pas de réponse en course)", async () => {
+        const page = await open(width, height, { slow: true });
+        try {
+          await page.getByRole("button", { name: "Toujours autoriser" }).click();
+          const allow = page.getByRole("button", { name: "Autoriser", exact: true });
+          const refuse = page.getByRole("button", { name: "Refuser" });
+          await page.getByRole("button", { name: "Enregistrement…" }).waitFor();
+          expect(await allow.isDisabled()).toBe(true);
+          expect(await refuse.isDisabled()).toBe(true);
+          await page.evaluate(() => (window as never as { __RELEASE__: () => void }).__RELEASE__());
+          await page.getByRole("status").filter({ hasText: "passé en Automatique" }).waitFor();
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("la demande disparaît pendant l'enregistrement : aucune réponse, le droit est dit enregistré", async () => {
+        const page = await open(width, height, { race: true });
+        try {
+          await page.getByRole("button", { name: "Toujours autoriser" }).click();
+          await page
+            .getByRole("status")
+            .filter({ hasText: "la demande n'attendait plus" })
+            .waitFor();
+          const answers = await page.evaluate(
+            () => (window as never as { __ANSWERS__: unknown[] }).__ANSWERS__,
+          );
+          expect(answers).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("bridge < 21 et connecteur : l'annonce précise que le droit sera pris en compte après la mise à jour", async () => {
+        const page = await open(width, height, { sessionRaised: false });
+        try {
+          await page.getByRole("button", { name: "Toujours autoriser" }).click();
+          await page
+            .getByRole("status")
+            .filter({ hasText: "pris en compte après la mise à jour de l'application" })
+            .waitFor();
         } finally {
           await page.close();
         }

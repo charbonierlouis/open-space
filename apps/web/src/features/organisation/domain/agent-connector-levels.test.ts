@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CONNECTOR_LEVELS } from "@open-space/shared/domain";
+import { MAX_CONNECTOR_LEVELS, MAX_TOOL_ID_LENGTH } from "@open-space/shared/domain";
 import { agentFixture } from "../../../testing/organisation-fixtures";
-import { alwaysAllow, setAgentConnectorLevels } from "./agent";
+import { alwaysAllow, alwaysAllowTarget, setAgentConnectorLevels } from "./agent";
 import { toolPolicyFor, toolPolicyForLevels } from "./tool-policy";
 
 const restricted = () => agentFixture({ ...toolPolicyFor(["read", "edit", "web", "commands"]) });
@@ -137,5 +137,72 @@ describe("alwaysAllow (« Toujours autoriser », #207)", () => {
         error: { code: "invalid", field: "tool" },
       });
     }
+  });
+});
+
+describe("setAgentConnectorLevels : longueur des identifiants (#207)", () => {
+  it("refuse un identifiant plus long que MAX_TOOL_ID_LENGTH", () => {
+    const tooLong = "a".repeat(MAX_TOOL_ID_LENGTH + 1);
+    expect(setAgentConnectorLevels(agentFixture(), { [tooLong]: "auto" }, 70)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "connectorLevels" },
+    });
+  });
+
+  it("accepte un identifiant de MAX_TOOL_ID_LENGTH caractères", () => {
+    const longest = "a".repeat(MAX_TOOL_ID_LENGTH);
+    expect(setAgentConnectorLevels(agentFixture(), { [longest]: "auto" }, 70).ok).toBe(true);
+  });
+});
+
+describe("alwaysAllowTarget : règle unique du cas d'usage et du bouton (#207)", () => {
+  it("connecteur : proposé à tout agent, même non restreint", () => {
+    expect(alwaysAllowTarget(agentFixture(), "mcp__atlassian__getJiraIssue")).toEqual({
+      ok: true,
+      value: { kind: "connector", connectorId: "atlassian", level: "auto" },
+    });
+  });
+
+  it("connecteur réglé sur « Jamais » : refusé, comme une capacité « Jamais »", () => {
+    const agent = agentFixture({ connectorLevels: { atlassian: "never" } });
+    expect(alwaysAllowTarget(agent, "mcp__atlassian__getJiraIssue")).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "tool" },
+    });
+    expect(alwaysAllow(agent, "mcp__atlassian__getJiraIssue", 70)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "tool" },
+    });
+  });
+
+  it("connecteur déjà « Vous demande avant » ou « Automatique » : autorisé", () => {
+    for (const level of ["ask", "auto"] as const) {
+      const agent = agentFixture({ connectorLevels: { atlassian: level } });
+      expect(alwaysAllowTarget(agent, "mcp__atlassian__x").ok).toBe(true);
+    }
+  });
+
+  it("capacité : la capacité de l'outil, pour un agent restreint", () => {
+    expect(alwaysAllowTarget(restricted(), "Bash")).toEqual({
+      ok: true,
+      value: { kind: "capability", capability: "commands", level: "auto" },
+    });
+  });
+
+  it("refuse le web, une capacité « Jamais », un agent non restreint, le CEO, un outil sans droit", () => {
+    expect(alwaysAllowTarget(restricted(), "WebFetch").ok).toBe(false);
+    const never = agentFixture({
+      ...toolPolicyForLevels({ read: "auto", edit: "ask", web: "never", commands: "never" }),
+    });
+    expect(alwaysAllowTarget(never, "Bash").ok).toBe(false);
+    expect(alwaysAllowTarget(agentFixture(), "Bash")).toMatchObject({
+      ok: false,
+      error: { code: "agent_not_restricted" },
+    });
+    expect(alwaysAllowTarget(agentFixture({ kind: "ceo" }), "Bash")).toMatchObject({
+      ok: false,
+      error: { code: "ceo_locked" },
+    });
+    expect(alwaysAllowTarget(restricted(), "ToolSearch").ok).toBe(false);
   });
 });

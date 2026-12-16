@@ -34,6 +34,20 @@ describe("AnswerPermission", () => {
     expect(sessions.getState().permissions).toEqual([]);
   });
 
+  it("transmet « toujours » à la commande (le lien décide s'il part, selon la version)", () => {
+    const { link, answer } = setup();
+    answer.execute("r1", { allow: true, alwaysAllow: true });
+    expect(link.sent).toEqual([
+      { type: "AnswerPermission", requestId: "r1", allow: true, alwaysAllow: true },
+    ]);
+  });
+
+  it("un refus ne porte jamais « toujours »", () => {
+    const { link, answer } = setup();
+    answer.execute("r1", { allow: false, alwaysAllow: true });
+    expect(link.sent).toEqual([{ type: "AnswerPermission", requestId: "r1", allow: false }]);
+  });
+
   it("transmet la raison du refus", () => {
     const { link, answer } = setup();
     answer.execute("r1", { allow: false, message: "Trop risqué" });

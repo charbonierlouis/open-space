@@ -72,6 +72,8 @@ function setup() {
       tool,
       alwaysAllow: alwaysAllowAdapter(session, find(agentId).name),
       answer,
+      sessionRaised: true,
+      stillPending: () => true,
     });
     return { offer, outcome, answer };
   };
@@ -124,19 +126,31 @@ describe("« Toujours autoriser » : de la demande à la fiche (#207)", () => {
     expect(outcome?.announcement).toMatch(/La demande reste ouverte/);
   });
 
-  it("grantAgentOf : restreint ou non, CEO, niveaux des capacités", async () => {
+  it("connecteur réglé sur « Jamais » : le bouton n'est pas proposé, et le cas d'usage refuse", async () => {
+    const { api, session, find, press } = setup();
+    await session.load();
+    await session.setAgentPermissions("ada", undefined, { atlassian: "never" });
+    expect(find("ada").connectorLevels).toEqual({ atlassian: "never" });
+    expect((await press("ada", "mcp__atlassian__x")).offer).toBeNull();
+    const direct = await alwaysAllowAdapter(session, "Ada")("ada", "mcp__atlassian__x");
+    expect(direct.ok).toBe(false);
+    expect(api.alwaysAllowCalls).toEqual([{ id: "ada", tool: "mcp__atlassian__x" }]);
+  });
+
+  it("grantAgentOf : la même règle que le cas d'usage (alwaysAllowTarget du domaine)", async () => {
     const { session, find } = setup();
     await session.load();
-    expect(grantAgentOf(find("ada"))).toMatchObject({
-      name: "Ada",
-      isCeo: false,
-      restricted: false,
+    expect(grantAgentOf(find("ada")).name).toBe("Ada");
+    expect(grantAgentOf(find("ada")).target("mcp__atlassian__x")).toEqual({
+      kind: "connector",
+      connectorId: "atlassian",
     });
-    expect(grantAgentOf(find("bob"))).toMatchObject({
-      isCeo: false,
-      restricted: true,
-      capabilityLevels: { read: "auto", edit: "ask", web: "ask", commands: "ask" },
+    expect(grantAgentOf(find("ada")).target("Bash")).toBeNull();
+    expect(grantAgentOf(find("bob")).target("Bash")).toEqual({
+      kind: "capability",
+      capability: "commands",
     });
-    expect(grantAgentOf(find("ceo")).isCeo).toBe(true);
+    expect(grantAgentOf(find("bob")).target("WebFetch")).toBeNull();
+    expect(grantAgentOf(find("ceo")).target("Bash")).toBeNull();
   });
 });

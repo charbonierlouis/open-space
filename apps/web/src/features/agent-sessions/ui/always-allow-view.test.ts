@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alwaysAllowOffer, type GrantAgent } from "./always-allow-view";
+import { alwaysAllowOffer, type GrantAgent, type GrantTarget } from "./always-allow-view";
 
 const LABELS = {
   read: "Lire vos fichiers",
@@ -8,14 +8,24 @@ const LABELS = {
   commands: "Lancer des commandes",
 } as const;
 
-const restricted: GrantAgent = {
-  name: "Ada",
-  isCeo: false,
-  restricted: true,
-  capabilityLevels: { read: "auto", edit: "ask", web: "ask", commands: "ask" },
+// La règle (qui a droit à « Toujours autoriser ») est celle du domaine de l'Organisation, passée par
+// la composition ; la vue ne garde que le texte et le cas du fichier auto-exécuté. Ici, un agent dont
+// la règle ne connaît que ces outils.
+const CAPABILITY_OF: Record<string, GrantTarget> = {
+  Bash: { kind: "capability", capability: "commands" },
+  Read: { kind: "capability", capability: "read" },
+  Write: { kind: "capability", capability: "edit" },
+  Edit: { kind: "capability", capability: "edit" },
+  MultiEdit: { kind: "capability", capability: "edit" },
+  NotebookEdit: { kind: "capability", capability: "edit" },
 };
-const unrestricted: GrantAgent = { ...restricted, restricted: false };
-const ceo: GrantAgent = { ...restricted, isCeo: true };
+const targetOf = (tool: string): GrantTarget | null => {
+  const connector = /^mcp__([^_]+(?:-[^_]+)*)__.+/.exec(tool)?.[1];
+  if (connector !== undefined) return { kind: "connector", connectorId: connector };
+  return CAPABILITY_OF[tool] ?? null;
+};
+const agent: GrantAgent = { name: "Ada", target: targetOf };
+const refusing: GrantAgent = { name: "Ada", target: () => null };
 const TOOLS = [
   { id: "atlassian", kind: "connector", name: "Atlassian" },
   { id: "mon-plugin", kind: "plugin", name: "Plugin" },
@@ -29,7 +39,7 @@ const offer = (
   alwaysAllowOffer({
     tool,
     input,
-    agent: restricted,
+    agent,
     companyTools: TOOLS,
     capabilityLabels: LABELS,
     ...overrides,
@@ -65,11 +75,6 @@ describe("alwaysAllowOffer : quand proposer « Toujours autoriser » (#207)", ()
     expect(offer("mcp__mon-plugin__run")).toBeNull();
   });
 
-  it("agent non restreint : un connecteur est proposé (ses capacités ne le sont pas)", () => {
-    expect(offer("mcp__atlassian__x", { agent: unrestricted })).not.toBeNull();
-    expect(offer("Bash", { agent: unrestricted })).toBeNull();
-  });
-
   it("outil de capacité d'un agent restreint : la capacité, libellée", () => {
     expect(offer("Bash")).toEqual({
       kind: "capability",
@@ -84,21 +89,16 @@ describe("alwaysAllowOffer : quand proposer « Toujours autoriser » (#207)", ()
     });
   });
 
-  it.each(["WebFetch", "WebSearch"])("%s : jamais (le web n'est jamais automatique)", (tool) => {
-    expect(offer(tool)).toBeNull();
-  });
+  it.each(["WebFetch", "WebSearch", "ToolSearch", "Agent"])(
+    "%s : aucun droit rattachable, rien",
+    (tool) => {
+      expect(offer(tool)).toBeNull();
+    },
+  );
 
-  it("capacité réglée sur « Jamais » : rien à proposer", () => {
-    const agent = {
-      ...restricted,
-      capabilityLevels: { ...restricted.capabilityLevels, commands: "never" } as const,
-    };
-    expect(offer("Bash", { agent })).toBeNull();
-  });
-
-  it("CEO verrouillé : jamais, ni capacité ni connecteur", () => {
-    expect(offer("Bash", { agent: ceo })).toBeNull();
-    expect(offer("mcp__atlassian__x", { agent: ceo })).toBeNull();
+  it("la règle du domaine refuse l'outil (CEO, connecteur ou capacité « Jamais », web, agent non restreint) : rien", () => {
+    expect(offer("Bash", { agent: refusing })).toBeNull();
+    expect(offer("mcp__atlassian__x", { agent: refusing })).toBeNull();
   });
 
   it("agent inconnu : rien", () => {
@@ -118,10 +118,5 @@ describe("alwaysAllowOffer : quand proposer « Toujours autoriser » (#207)", ()
 
   it("un fichier ordinaire dont le nom ressemble n'est pas concerné", () => {
     expect(offer("Write", {}, { file_path: "src/vscode.ts" })).not.toBeNull();
-  });
-
-  it("outil sans droit rattachable (ToolSearch, Agent…) : rien", () => {
-    expect(offer("ToolSearch")).toBeNull();
-    expect(offer("Agent")).toBeNull();
   });
 });

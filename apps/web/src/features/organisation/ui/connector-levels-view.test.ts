@@ -5,6 +5,7 @@ import {
   connectorChoiceOptions,
   connectorLevelsToSave,
   connectorRows,
+  connectorScopeOf,
   isConnectorsDirty,
   permissionChange,
   rebaseConnectorLevels,
@@ -66,6 +67,35 @@ describe("connector-levels-view : une ligne par connecteur de l'entreprise (#207
     ).toEqual({ docs: "auto" });
   });
 
+  it("connectorLevelsToSave conserve tel quel le niveau d'un connecteur de l'entreprise qui n'est plus disponible pour l'agent", () => {
+    expect(
+      connectorLevelsToSave({ docs: "auto", atlassian: "never" }, [docs], ["atlassian"]),
+    ).toEqual({ docs: "auto", atlassian: "never" });
+  });
+
+  it("connectorScopeOf : les connecteurs disponibles pour l'agent, et ceux de l'entreprise qui ne le sont pas", () => {
+    const office = { name: "Bureau", toolAccess: { mode: "explicit", toolIds: ["docs"] } } as const;
+    const scope = connectorScopeOf([atlassian, docs, plugin, browser], office, {
+      kind: "hired",
+      toolAccess: { mode: "inherit" },
+    });
+    expect(scope.available.map((tool) => tool.id)).toEqual(["docs"]);
+    expect(scope.retainedIds).toEqual(["atlassian"]);
+  });
+
+  it("connectorScopeOf : sans bureau, tout est disponible ; le CEO n'a rien", () => {
+    const all = connectorScopeOf([atlassian, docs], null, {
+      kind: "hired",
+      toolAccess: { mode: "inherit" },
+    });
+    expect(all.available.map((tool) => tool.id)).toEqual(["atlassian", "docs"]);
+    expect(all.retainedIds).toEqual([]);
+    expect(
+      connectorScopeOf([atlassian], null, { kind: "ceo", toolAccess: { mode: "inherit" } })
+        .available,
+    ).toEqual([]);
+  });
+
   it("rebase : un connecteur non touché prend la valeur relue, un connecteur touché garde la saisie", () => {
     expect(
       rebaseConnectorLevels(
@@ -106,6 +136,19 @@ describe("permissionChange : ce que « Enregistrer » envoie (#207)", () => {
     expect(
       permissionChange(restricted, { ...saved, edit: "auto" }, { docs: "never" }, connectors),
     ).toEqual({ levels: { ...saved, edit: "auto" }, connectorLevels: { docs: "never" } });
+  });
+
+  it("un connecteur réglé mais non disponible pour l'agent reste dans ce qui est envoyé", () => {
+    const withHidden = agentFixture({ connectorLevels: { atlassian: "never" } });
+    expect(
+      permissionChange(
+        withHidden,
+        saved,
+        { atlassian: "never", docs: "auto" },
+        [docs],
+        ["atlassian"],
+      ),
+    ).toEqual({ connectorLevels: { atlassian: "never", docs: "auto" } });
   });
 
   it("repasser un connecteur au défaut envoie `{}` (efface)", () => {
