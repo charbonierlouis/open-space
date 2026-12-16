@@ -255,6 +255,34 @@ describe("parseAppCommand", () => {
 });
 
 describe("parseAppCommand : permission.response", () => {
+  it("transmet alwaysAllow: true avec un accord (#207)", () => {
+    expect(
+      parseAppCommand(
+        JSON.stringify({
+          type: "permission.response",
+          requestId: "r",
+          allow: true,
+          alwaysAllow: true,
+        }),
+      ),
+    ).toEqual({
+      ok: true,
+      command: { kind: "respond", requestId: "r", allow: true, alwaysAllow: true },
+    });
+  });
+
+  it.each([
+    ["false", { allow: true, alwaysAllow: false }],
+    ["une chaîne", { allow: true, alwaysAllow: "true" }],
+    ["un nombre", { allow: true, alwaysAllow: 1 }],
+    ["null", { allow: true, alwaysAllow: null }],
+    ["avec un refus", { allow: false, alwaysAllow: true }],
+  ])("refuse alwaysAllow invalide (%s) avec le requestId", (_label, fields) => {
+    expect(
+      parseAppCommand(JSON.stringify({ type: "permission.response", requestId: "r9", ...fields })),
+    ).toMatchObject({ ok: false, requestId: "r9" });
+  });
+
   it("retire un message vide (la raison de refus est alors absente)", () => {
     const empty = parseAppCommand(
       JSON.stringify({ type: "permission.response", requestId: "r", allow: true, message: "" }),

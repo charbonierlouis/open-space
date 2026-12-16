@@ -33,6 +33,11 @@ import {
   type StepKind,
   TOOL_NAME_PATTERN,
   MAX_AGENT_TOOL_NAME_LENGTH,
+  type ConnectorLevel,
+  type ConnectorLevels,
+  isConnectorLevel,
+  MAX_CONNECTOR_LEVELS,
+  TOOL_ID_PATTERN,
   MAX_REQUESTABLE_TOOLS,
   DISCOVERY_ENTRY_ID_PATTERN,
   MAX_STORED_SECRETS_ENTRIES,
@@ -80,7 +85,7 @@ export type ParsedCommand =
   | { kind: "cancelCeoChat"; requestId: Id }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
-  | { kind: "respond"; requestId: Id; allow: boolean; message?: string }
+  | { kind: "respond"; requestId: Id; allow: boolean; message?: string; alwaysAllow?: true }
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
   | { kind: "linkTool"; tool: ToolRef; method?: ToolLinkMethod }
   | { kind: "checkTools"; tools: ToolRef[] }
@@ -171,6 +176,8 @@ export function parseSessionSpec(value: unknown, workingDirectory: string): Sess
   // restriction) ; l'appelant en tire l'`error` avec `taskId`.
   const requestable = parseRequestableTools(value.requestableTools);
   if (requestable && !requestable.ok) return null;
+  const levels = parseConnectorLevels(value.connectorLevels);
+  if (levels && !levels.ok) return null;
   return {
     agentId: id,
     systemPrompt,
@@ -178,8 +185,44 @@ export function parseSessionSpec(value: unknown, workingDirectory: string): Sess
     allowedTools: [...allowedTools],
     toolApproval,
     ...(requestable ? { requestableTools: requestable.tools } : {}),
+    ...(levels ? { connectorLevels: levels.levels } : {}),
     workingDirectory,
   };
+}
+
+/**
+ * `connectorLevels` de `task.assign` (#207, v21) : absent = `undefined` ; sinon objet d'au plus
+ * `MAX_CONNECTOR_LEVELS` entrées, clés conformes à `TOOL_ID_PATTERN` (au plus `MAX_TOOL_ID_LENGTH`),
+ * valeurs `never` | `ask` | `auto`. Valeurs non fiables : une forme invalide refuse la commande.
+ */
+function parseConnectorLevels(
+  value: unknown,
+): { ok: true; levels: ConnectorLevels } | { ok: false; message: string } | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || Array.isArray(value)) {
+    return { ok: false, message: "connectorLevels doit être un objet" };
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAX_CONNECTOR_LEVELS) {
+    return { ok: false, message: `connectorLevels : au plus ${MAX_CONNECTOR_LEVELS} connecteurs` };
+  }
+  const levels: Record<string, ConnectorLevel> = {};
+  for (const [id, level] of entries) {
+    if (id.length > MAX_TOOL_ID_LENGTH || !TOOL_ID_PATTERN.test(id)) {
+      return { ok: false, message: "connectorLevels : identifiant de connecteur invalide" };
+    }
+    if (!isConnectorLevel(level)) {
+      return { ok: false, message: "connectorLevels : niveau invalide" };
+    }
+    // `defineProperty` : `__proto__` ne passe pas TOOL_ID_PATTERN, mais restons sans effet de bord.
+    Object.defineProperty(levels, id, {
+      value: level,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return { ok: true, levels };
 }
 
 /**
@@ -662,6 +705,13 @@ export function parseAppCommand(raw: string): ParseResult {
           return { ok: false, error: `task.assign : ${requestable.message}`, taskId: data.taskId };
         }
       }
+      // Niveaux par connecteur (#207, valeurs non fiables) : forme invalide = refus, aucune session.
+      if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
+        const levels = parseConnectorLevels(data.agent.connectorLevels);
+        if (levels && !levels.ok) {
+          return { ok: false, error: `task.assign : ${levels.message}`, taskId: data.taskId };
+        }
+      }
       // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
       if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
         return {
@@ -804,12 +854,21 @@ export function parseAppCommand(raw: string): ParseResult {
       if (data.message !== undefined && typeof data.message !== "string") {
         return { ok: false, error: "permission.response : message invalide" };
       }
+      // « Toujours autoriser » (#207) : `true` seulement, et seulement avec un accord.
+      if (data.alwaysAllow !== undefined && (data.alwaysAllow !== true || !data.allow)) {
+        return {
+          ok: false,
+          error: "permission.response : alwaysAllow invalide",
+          requestId: data.requestId,
+        };
+      }
       return {
         ok: true,
         command: {
           kind: "respond",
           requestId: data.requestId,
           allow: data.allow,
+          ...(data.alwaysAllow === true ? { alwaysAllow: true as const } : {}),
           // Raison de refus : texte libre non fiable (coupé par le dispatcher) ; vide = absente.
           ...(data.message ? { message: data.message } : {}),
         },

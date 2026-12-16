@@ -14,7 +14,10 @@ export class AnswerPermission {
     private readonly sessions: LiveSessions,
   ) {}
 
-  execute(requestId: Id, answer: { allow: boolean; message?: string }): boolean {
+  execute(
+    requestId: Id,
+    answer: { allow: boolean; message?: string; alwaysAllow?: true },
+  ): boolean {
     // La règle est relue à la réponse (#69) : un accord pour un outil devenu interdit devient un refus.
     if (answer.allow && this.sessions.isForbiddenRequest(requestId)) {
       const refused = this.sessions.sendRefusal(requestId);
@@ -26,6 +29,7 @@ export class AnswerPermission {
       requestId,
       allow: answer.allow,
       ...(answer.message !== undefined ? { message: answer.message } : {}),
+      ...(answer.allow && answer.alwaysAllow === true ? { alwaysAllow: true as const } : {}),
     });
     if (sent) this.sessions.forget(requestId);
     return sent;

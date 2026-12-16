@@ -72,6 +72,7 @@ export type RequestableToolsContractTypeTests = [
       | "systemPrompt"
       | "allowedTools"
       | "requestableTools"
+      | "connectorLevels"
       | "toolApproval"
       | "model"
     >

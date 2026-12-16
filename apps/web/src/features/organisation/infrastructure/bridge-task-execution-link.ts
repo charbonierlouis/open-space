@@ -1,5 +1,6 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import {
+  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   DELIVERABLE_ORIGINS,
   MAX_DELIVERABLES_PER_TASK,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
@@ -237,6 +238,9 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     // lui-même les outils interdits). Une restriction n'est jamais retirée pour un bridge v18.
     const version = this.negotiatedVersion();
     const sendsRequestable = version !== null && version >= REQUESTABLE_TOOLS_PROTOCOL_VERSION;
+    // Les niveaux par connecteur (#207) sont un ajout de la v21 : un bridge v20 (ou version inconnue)
+    // garde l'ancien comportement (décision par `toolApproval`), le champ n'est pas envoyé.
+    const sendsConnectorLevels = version !== null && version >= CONNECTOR_LEVELS_PROTOCOL_VERSION;
     return this.channel.post({
       type: "task.assign",
       taskId,
@@ -250,6 +254,8 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
           agent.requestableTools !== undefined && {
             requestableTools: [...agent.requestableTools],
           }),
+        // `{}` pour un agent sans réglage : le bridge v21 applique alors la nouvelle règle.
+        ...(sendsConnectorLevels && { connectorLevels: { ...agent.connectorLevels } }),
         toolApproval: agent.toolApproval,
         model: agent.model,
       },

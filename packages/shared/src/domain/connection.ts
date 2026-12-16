@@ -123,8 +123,22 @@
  *    en-tête ni texte du serveur sondé. Ajout pur, négocié (`TOOL_PROBE_PROTOCOL_VERSION`) : un site
  *    v20 n'envoie `tools.probe` qu'à un bridge v20 (sinon formulaire « Avancé ») ; un bridge v20 la
  *    refuse (`error` avec `requestId`) d'une connexion négociée plus bas.
+ *  - v21 (#207) : niveaux par connecteur. `AgentSessionConfig.connectorLevels` facultatif
+ *    (identifiant de connecteur → `ConnectorLevel` : `never` | `ask` | `auto`, au plus
+ *    `MAX_CONNECTOR_LEVELS`) : les outils `mcp__<id>__…` d'un connecteur de la session suivent son
+ *    niveau, indépendamment de `toolApproval` (`never` : refus sans demande ; `ask` : toujours
+ *    demandé ; `auto` : jamais demandé ; sans réglage : automatique si annoté lecture seule, sinon
+ *    demandé). Aucun message nouveau. Ajout pur, négocié (`CONNECTOR_LEVELS_PROTOCOL_VERSION`) : un
+ *    site v21 ne l'envoie qu'à un bridge v21 ; un bridge v12 à v20 ne le reçoit donc jamais (il
+ *    l'ignorerait) et garde l'ancien comportement. Extension avant publication (même version) :
+ *    `permission.response.alwaysAllow?: true` (seulement avec `allow: true`) « Toujours
+ *    autoriser » : le bridge relève, pour le reste de la session, le droit de
+ *    `alwaysAllowTargetOf(tool)` (connecteur relié → `auto` ; capacité hors web → ses outils sans
+ *    demande), sauf web, connecteur `never` / non relié, outil sans cible ou fichier auto-exécuté
+ *    (simple accord). Le site ne l'envoie qu'à un bridge v21. Hors protocole, le bridge v21 exécute
+ *    aussi toujours sans demande les outils de `SILENT_OPERATING_TOOLS` (pas `Skill`, demandé).
  */
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -224,6 +238,16 @@ export const OAUTH_CONNECTION_PROTOCOL_VERSION = 19;
  * formulaire « Avancé » (transport et mode de connexion choisis à la main).
  */
 export const TOOL_PROBE_PROTOCOL_VERSION = 20;
+
+/**
+ * Version du protocole qui introduit les niveaux par connecteur (#207) :
+ * `AgentSessionConfig.connectorLevels` n'est envoyé que si la version négociée l'atteint ; en
+ * dessous, le site n'envoie rien et le bridge garde l'ancienne règle (outil de connecteur
+ * auto-approuvé seulement s'il est annoté lecture seule et que la politique est `auto_read_only`).
+ * Un bridge v21 applique les niveaux reçus quelle que soit la version négociée : un site qui les
+ * envoie a négocié la v21.
+ */
+export const CONNECTOR_LEVELS_PROTOCOL_VERSION = 21;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

@@ -1,4 +1,15 @@
-import { type Agent as SharedAgent, type ToolApprovalPolicy } from "@open-space/shared/domain";
+import {
+  MAX_CONNECTOR_LEVELS,
+  MAX_TOOL_ID_LENGTH,
+  TOOL_ID_PATTERN,
+  alwaysAllowTargetOf,
+  connectorLevelOf,
+  isConnectorLevel,
+  type AgentCapability,
+  type Agent as SharedAgent,
+  type ConnectorLevel,
+  type ToolApprovalPolicy,
+} from "@open-space/shared/domain";
 import { ensureAgentNotCeo, ensureOfficeAcceptsHires } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { conflict, invalid, type OrganisationError } from "./errors";
@@ -7,6 +18,8 @@ import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
 import {
+  allowedLevelsFor,
+  capabilityLevelsOf,
   checkCapabilities,
   checkCapabilityLevels,
   toolPolicyFor,
@@ -365,4 +378,127 @@ export function setAgentPermissions(
   const checked = checkCapabilityLevels(levels);
   if (!checked.ok) return checked;
   return ok({ ...agent, ...toolPolicyForLevels(checked.value), updatedAt: now });
+}
+
+/**
+ * Règle les niveaux par connecteur d'un agent (#207) : `never` | `ask` | `auto` pour chaque
+ * connecteur cité ; un connecteur absent garde le défaut (lecture seule annotée automatique, le
+ * reste demandé). Remplace les niveaux précédents ; `{}` les efface. Le CEO est refusé (409
+ * `ceo_locked`). Contrairement aux capacités, aucun agent « restreint » n'est exigé : les
+ * connecteurs ne dérivent pas de `requestableTools` (ils sont gouvernés par `task.assign.tools`), un
+ * agent d'avant #69 peut donc aussi régler les siens. Les identifiants ne sont validés que par leur
+ * forme ici ; que chacun désigne un connecteur de l'entreprise est vérifié par le cas d'usage (le
+ * domaine ne connaît pas les outils de l'entreprise).
+ */
+export function setAgentConnectorLevels(
+  agent: Agent,
+  levels: Readonly<Record<string, unknown>>,
+  now: number,
+): Result<Agent, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
+  const entries = Object.entries(levels);
+  if (entries.length > MAX_CONNECTOR_LEVELS) {
+    return invalid(
+      "connectorLevels",
+      `Au plus ${MAX_CONNECTOR_LEVELS} connecteurs peuvent être réglés.`,
+    );
+  }
+  const checked: Record<string, ConnectorLevel> = {};
+  for (const [id, level] of entries) {
+    if (id.length > MAX_TOOL_ID_LENGTH || !TOOL_ID_PATTERN.test(id)) {
+      return invalid("connectorLevels", "Identifiant de connecteur invalide.");
+    }
+    if (!isConnectorLevel(level)) {
+      return invalid(`connectorLevels.${id}`, "Choisissez un niveau parmi : never, ask, auto.");
+    }
+    checked[id] = level;
+  }
+  const updated: Agent = { ...agent, updatedAt: now };
+  if (entries.length > 0) return ok({ ...updated, connectorLevels: checked });
+  return ok(
+    Object.fromEntries(
+      Object.entries(updated).filter(([key]) => key !== "connectorLevels"),
+    ) as Agent,
+  );
+}
+
+/** Droit passé en « Automatique » par `alwaysAllow` : une capacité, ou un connecteur. */
+export type AlwaysAllowGrant =
+  | { readonly kind: "capability"; readonly capability: AgentCapability; readonly level: "auto" }
+  | { readonly kind: "connector"; readonly connectorId: string; readonly level: "auto" };
+
+/**
+ * Règle unique de « Toujours autoriser » (#207), pour le cas d'usage (`alwaysAllow`) et l'offre du
+ * bouton : le droit que l'outil d'une demande de permission ferait passer en « Automatique » pour
+ * cet agent, ou le refus.
+ *  - Outil de capacité (`CAPABILITY_TOOLS`) : permis si la capacité est « Demander » (ou déjà
+ *    automatique). Refusé (422 `invalid`, champ `tool`) pour le web (jamais automatique,
+ *    `allowedLevelsFor`) et pour une capacité réglée sur « Jamais » (aucune élévation sans demande) ;
+ *    409 `agent_not_restricted` pour un agent non restreint (ses capacités ne sont pas réglables).
+ *  - Outil de connecteur (`mcp__<id>__<outil>`) : permis même à un agent non restreint, sauf si le
+ *    connecteur est réglé sur « Jamais » (comme une capacité « Jamais »). Que `<id>` soit un
+ *    connecteur de l'entreprise (et non un plugin ou le navigateur) est vérifié par le cas d'usage.
+ *  - Tout autre outil : 422 `invalid`. Le CEO est refusé (409 `ceo_locked`).
+ */
+export function alwaysAllowTarget(
+  agent: Agent,
+  toolName: string,
+): Result<AlwaysAllowGrant, OrganisationError> {
+  const editable = ensureAgentNotCeo(agent);
+  if (!editable.ok) return editable;
+  const target = alwaysAllowTargetOf(toolName);
+  if (target === undefined) {
+    return invalid("tool", "Cet outil n'est rattaché à aucun droit réglable.");
+  }
+  if (target.kind === "connector") {
+    if (connectorLevelOf(agent.connectorLevels, target.connectorId) === "never") {
+      return invalid("tool", "Ce connecteur est réglé sur « Jamais » : il n'a pas été demandé.");
+    }
+    return ok({ kind: "connector", connectorId: target.connectorId, level: "auto" });
+  }
+  const { capability } = target;
+  if (!allowedLevelsFor(capability).includes("auto")) {
+    return invalid("tool", "Cette capacité ne peut jamais être automatique.");
+  }
+  if (isUnrestrictedAgent(agent)) {
+    return conflict(
+      "agent_not_restricted",
+      "Cet agent n'est pas restreint : utilisez « Restreindre » d'abord.",
+    );
+  }
+  if (capabilityLevelsOf(agent)[capability] === "never") {
+    return invalid("tool", "Cette capacité est réglée sur « Jamais » : elle n'a pas été demandée.");
+  }
+  return ok({ kind: "capability", capability, level: "auto" });
+}
+
+/**
+ * « Toujours autoriser » (#207) : passe en « Automatique » le droit désigné par `alwaysAllowTarget`
+ * (capacité ou connecteur) ; mêmes refus.
+ */
+export function alwaysAllow(
+  agent: Agent,
+  toolName: string,
+  now: number,
+): Result<{ readonly agent: Agent; readonly grant: AlwaysAllowGrant }, OrganisationError> {
+  const grant = alwaysAllowTarget(agent, toolName);
+  if (!grant.ok) return grant;
+  if (grant.value.kind === "connector") {
+    const { connectorId } = grant.value;
+    const updated = setAgentConnectorLevels(
+      agent,
+      { ...agent.connectorLevels, [connectorId]: "auto" },
+      now,
+    );
+    if (!updated.ok) return updated;
+    return ok({ agent: updated.value, grant: grant.value });
+  }
+  const levels = capabilityLevelsOf(agent);
+  const { capability } = grant.value;
+  const policy = toolPolicyForLevels({ ...levels, [capability]: "auto" });
+  return ok({
+    agent: { ...agent, ...policy, updatedAt: now },
+    grant: grant.value,
+  });
 }

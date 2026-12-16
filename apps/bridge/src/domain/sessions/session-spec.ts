@@ -1,4 +1,4 @@
-import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { ConnectorLevels, Id, ToolApprovalPolicy } from "@open-space/shared/domain";
 
 /**
  * Ce que le bridge (sans état) sait d'un agent pour exécuter une tâche : reçu avec chaque
@@ -16,6 +16,11 @@ export interface SessionSpec {
    * la liste est fermée (`[]` = rien ne peut être demandé) ; absente : agent d'avant la v18.
    */
   requestableTools?: readonly string[];
+  /**
+   * Niveaux par connecteur de l'agent (#207, protocole v21). Présent : les outils des connecteurs
+   * suivent ces niveaux, quelle que soit `toolApproval` ; absent : ancienne règle.
+   */
+  connectorLevels?: ConnectorLevels;
   /** Dossier de travail demandé (relatif ou absolu), à résoudre dans la racine autorisée. */
   workingDirectory: string;
 }

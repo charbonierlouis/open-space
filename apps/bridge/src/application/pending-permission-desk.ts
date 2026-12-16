@@ -8,6 +8,11 @@ export interface PendingPermission {
   session: AgentSession;
   /** Résolution idempotente : la première source l'emporte. */
   settle(outcome: PermissionOutcome, message?: string): void;
+  /**
+   * « Toujours autoriser » (#207) : relève le droit de la demande pour le reste de la session.
+   * Absent = rien à relever (demande du navigateur, par exemple).
+   */
+  raise?: () => void;
 }
 
 /** Demandes de permission en attente, par `requestId`, dans l'ordre d'arrivée. */

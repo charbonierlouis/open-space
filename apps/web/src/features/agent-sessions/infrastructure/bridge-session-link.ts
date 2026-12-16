@@ -11,6 +11,7 @@ import {
 } from "@open-space/shared/contracts";
 import {
   BROWSER_ACTION_KINDS,
+  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   BROWSER_ACTION_OUTCOMES,
   BROWSER_SENSITIVE_REASONS,
   BROWSER_SESSION_STATES,
@@ -301,7 +302,10 @@ export function toSessionEvent(m: ChannelMessage): SessionEvent | null {
 }
 
 /** Commande de session → message du protocole. */
-export function toChannelMessage(command: SessionCommand): ChannelMessage {
+export function toChannelMessage(
+  command: SessionCommand,
+  sendsAlwaysAllow: boolean = false,
+): ChannelMessage {
   switch (command.type) {
     case "InterruptAgent":
       return { type: "agent.interrupt", agentId: command.agentId };
@@ -321,13 +325,21 @@ export function toChannelMessage(command: SessionCommand): ChannelMessage {
         requestId: command.requestId,
         allow: command.allow,
         ...(command.message !== undefined ? { message: command.message } : {}),
+        // « Toujours autoriser » (#207) : ajout de la v21, un bridge plus ancien refuserait le champ.
+        ...(sendsAlwaysAllow && command.alwaysAllow === true && command.allow
+          ? { alwaysAllow: true }
+          : {}),
       };
   }
 }
 
 /** Couche anti-corruption : les sessions des agents, vues à travers le canal vers le bridge. */
 export class BridgeSessionLink implements SessionLink {
-  constructor(private readonly channel: ChannelLike) {}
+  /** `negotiatedVersion` : relue à chaque envoi (la version change à la reconnexion) ; inconnue : v20. */
+  constructor(
+    private readonly channel: ChannelLike,
+    private readonly negotiatedVersion: () => number | null = () => null,
+  ) {}
 
   subscribe(listener: (event: SessionEvent) => void): () => void {
     return this.channel.subscribe((signal) => {
@@ -338,6 +350,8 @@ export class BridgeSessionLink implements SessionLink {
   }
 
   send(command: SessionCommand): boolean {
-    return this.channel.post(toChannelMessage(command));
+    const version = this.negotiatedVersion();
+    const sendsAlwaysAllow = version !== null && version >= CONNECTOR_LEVELS_PROTOCOL_VERSION;
+    return this.channel.post(toChannelMessage(command, sendsAlwaysAllow));
   }
 }

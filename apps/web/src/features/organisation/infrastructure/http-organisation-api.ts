@@ -3,7 +3,10 @@ import {
   DELIVERABLE_KINDS,
   DELIVERABLE_ORIGINS,
   STEP_KINDS,
+  isConnectorLevel,
   type AgentCapability,
+  type ConnectorLevel,
+  type ConnectorLevels,
   type Id,
   type StepKind,
   type TaskFailureReason,
@@ -23,7 +26,8 @@ import type {
   TaskList,
   TaskStatusChange,
 } from "../application/organisation-api";
-import type { Agent } from "../domain/agent";
+import type { AlwaysAllowed } from "../application/always-allow-tool";
+import type { Agent, AlwaysAllowGrant } from "../domain/agent";
 import type { TaskDeliverable } from "../domain/deliverable";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { CustomProfileDraft } from "../domain/custom-profile";
@@ -128,6 +132,30 @@ function toRequestableTools(raw: unknown): { requestableTools?: string[] } | nul
   return { requestableTools: [...raw] };
 }
 
+/** Niveaux par connecteur (#207) : absents = pas de clé ; mal formés (objet, niveau connu) = `null`. */
+function toConnectorLevels(raw: unknown): { connectorLevels?: ConnectorLevels } | null {
+  if (raw === undefined) return {};
+  if (!isObject(raw) || Array.isArray(raw)) return null;
+  const levels: Record<string, ConnectorLevel> = {};
+  for (const [id, level] of Object.entries(raw)) {
+    if (!isConnectorLevel(level)) return null;
+    levels[id] = level;
+  }
+  return { connectorLevels: levels };
+}
+
+/** Droit accordé par « Toujours autoriser » (#207) : capacité ou connecteur, toujours en automatique. */
+function toGrant(raw: unknown): AlwaysAllowGrant | null {
+  if (!isObject(raw) || raw.level !== "auto") return null;
+  if (raw.kind === "capability" && AGENT_CAPABILITIES.some((c) => c === raw.capability)) {
+    return { kind: "capability", capability: raw.capability as AgentCapability, level: "auto" };
+  }
+  if (raw.kind === "connector" && isString(raw.connectorId)) {
+    return { kind: "connector", connectorId: raw.connectorId, level: "auto" };
+  }
+  return null;
+}
+
 function toAgent(raw: unknown): Agent | null {
   if (!isObject(raw)) return null;
   const { id, kind, name, role, systemPrompt, allowedTools, toolApproval, model } = raw;
@@ -138,6 +166,8 @@ function toAgent(raw: unknown): Agent | null {
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
   const requestableTools = toRequestableTools(raw.requestableTools);
   if (requestableTools === null) return null;
+  const connectorLevels = toConnectorLevels(raw.connectorLevels);
+  if (connectorLevels === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (officeId !== null && !isString(officeId)) return null;
   if (!isObject(appearance) || !isString(appearance.color) || !COLOR.test(appearance.color)) {
@@ -154,6 +184,7 @@ function toAgent(raw: unknown): Agent | null {
     systemPrompt,
     allowedTools,
     ...requestableTools,
+    ...connectorLevels,
     toolApproval,
     model,
     officeId,
@@ -257,6 +288,8 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
   const requestableTools = toRequestableTools(agent.requestableTools);
   if (requestableTools === null) return null;
+  const connectorLevels = toConnectorLevels(agent.connectorLevels);
+  if (connectorLevels === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (stepKind !== undefined && !STEP_KINDS.includes(stepKind as StepKind)) return null;
   return {
@@ -268,6 +301,7 @@ function toAssignment(raw: unknown): TaskAssignment | null {
       systemPrompt,
       allowedTools: [...allowedTools],
       ...requestableTools,
+      ...connectorLevels,
       toolApproval,
       model,
     },
@@ -620,17 +654,38 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   async setAgentPermissions(
     agentId: Id,
-    levels: CapabilityLevels,
+    levels: CapabilityLevels | undefined,
+    connectorLevels?: ConnectorLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>> {
     const body = await this.send(
       "PUT",
       `/api/agents/${encodeURIComponent(agentId)}/permissions`,
-      { levels },
+      {
+        ...(levels !== undefined && { levels }),
+        ...(connectorLevels !== undefined && { connectorLevels }),
+      },
       "le réglage des droits a été refusé",
     );
     if (!body.ok) return body;
     const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
     return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
+  async alwaysAllow(
+    agentId: Id,
+    tool: string,
+  ): Promise<Result<AlwaysAllowed, OrganisationApiFailure>> {
+    const body = await this.send(
+      "POST",
+      `/api/agents/${encodeURIComponent(agentId)}/permissions/always-allow`,
+      { tool },
+      "« Toujours autoriser » a été refusé",
+    );
+    if (!body.ok) return body;
+    if (!isObject(body.value)) return err(UNAVAILABLE);
+    const agent = toAgent(body.value.agent);
+    const grant = toGrant(body.value.grant);
+    return agent && grant ? ok({ agent, grant }) : err(UNAVAILABLE);
   }
 
   async dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>> {

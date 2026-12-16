@@ -1,0 +1,93 @@
+/**
+ * « Toujours autoriser » pendant la session (#207, extension de la v21) : outils de fonctionnement
+ * exécutés sans demande (sans `Skill`) et droit relevé à partir du nom d'outil d'une demande. Une
+ * seule écriture, appliquée à l'identique par le site (offre du bouton, `alwaysAllow`) et par le
+ * bridge (`permission.response.alwaysAllow`).
+ */
+import { describe, expect, it } from "vitest";
+import {
+  CAPABILITY_TOOLS,
+  OPERATING_TOOLS,
+  SILENT_OPERATING_TOOLS,
+  alwaysAllowTargetOf,
+  isForbiddenTool,
+  isOperatingTool,
+  isSilentOperatingTool,
+} from "./index";
+
+describe("outils de fonctionnement exécutés sans demande (#207)", () => {
+  it("liste fermée : outils différés, liste de tâches, ressources MCP ; jamais Skill", () => {
+    expect(SILENT_OPERATING_TOOLS).toEqual([
+      "ToolSearch",
+      "TodoWrite",
+      "ListMcpResourcesTool",
+      "ReadMcpResourceTool",
+    ]);
+  });
+
+  it("sous-ensemble des outils de fonctionnement", () => {
+    for (const tool of SILENT_OPERATING_TOOLS) expect(isOperatingTool(tool)).toBe(true);
+    expect(OPERATING_TOOLS.filter((tool) => !isSilentOperatingTool(tool))).toEqual(["Skill"]);
+  });
+
+  it("Skill est demandé, mais reste un outil de fonctionnement jamais interdit", () => {
+    expect(isSilentOperatingTool("Skill")).toBe(false);
+    expect(isOperatingTool("Skill")).toBe(true);
+    expect(
+      isForbiddenTool("Skill", {
+        allowedTools: [],
+        requestableTools: [],
+        toolApproval: "ask_always",
+      }),
+    ).toBe(false);
+  });
+
+  it("vrai pour les seuls outils de la liste, à la casse près", () => {
+    for (const tool of SILENT_OPERATING_TOOLS) expect(isSilentOperatingTool(tool)).toBe(true);
+    expect(isSilentOperatingTool("toolsearch")).toBe(false);
+    expect(isSilentOperatingTool("Read")).toBe(false);
+    expect(isSilentOperatingTool("mcp__atlassian__getJiraIssue")).toBe(false);
+  });
+});
+
+describe("alwaysAllowTargetOf (#207)", () => {
+  it("outil de connecteur : le connecteur de son serveur MCP", () => {
+    expect(alwaysAllowTargetOf("mcp__atlassian__getJiraIssue")).toEqual({
+      kind: "connector",
+      connectorId: "atlassian",
+    });
+    expect(alwaysAllowTargetOf("mcp__my-server__search")).toEqual({
+      kind: "connector",
+      connectorId: "my-server",
+    });
+  });
+
+  it("outil d'une capacité hors web : la capacité", () => {
+    for (const capability of ["read", "edit", "commands"] as const) {
+      for (const tool of CAPABILITY_TOOLS[capability]) {
+        expect(alwaysAllowTargetOf(tool)).toEqual({ kind: "capability", capability });
+      }
+    }
+  });
+
+  it("capacité web : jamais relevée", () => {
+    for (const tool of CAPABILITY_TOOLS.web) expect(alwaysAllowTargetOf(tool)).toBeUndefined();
+  });
+
+  it("outil rattaché à aucun droit réglable : rien", () => {
+    for (const tool of [
+      "Skill",
+      "Agent",
+      "ToolSearch",
+      "read",
+      "",
+      "mcp__open_space_browser__navigate",
+      "mcp__atlassian__",
+      "mcp__Atlassian__getJiraIssue",
+      "constructor",
+      "__proto__",
+    ]) {
+      expect(alwaysAllowTargetOf(tool)).toBeUndefined();
+    }
+  });
+});

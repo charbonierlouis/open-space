@@ -92,6 +92,14 @@ describe("DTO JSON", () => {
     expect(agentDto(agentFixture())).not.toHaveProperty("requestableTools");
   });
 
+  it("expose les niveaux par connecteur, copiés ; absents, ils n'apparaissent pas (#207)", () => {
+    const connectorLevels = { jira: "auto", docs: "never" } as const;
+    const dto = agentDto(agentFixture({ connectorLevels }));
+    expect(dto.connectorLevels).toEqual({ jira: "auto", docs: "never" });
+    expect(dto.connectorLevels).not.toBe(connectorLevels);
+    expect(agentDto(agentFixture())).not.toHaveProperty("connectorLevels");
+  });
+
   it("expose une tâche (résultat, échec, consommation)", () => {
     const failure = { kind: "failed", reason: "max_turns", message: "trop long" } as const;
     expect(taskDto(taskFixture({ status: "review", result: "fait", failure }))).toEqual({
@@ -201,6 +209,18 @@ describe("DTO JSON", () => {
     expect(wire.agent.requestableTools).toEqual(["Edit"]);
     expect(tools).toEqual([]);
     expect(assignmentDto(assignmentFixture("t1")).agent).not.toHaveProperty("requestableTools");
+  });
+
+  it("transmet les niveaux par connecteur dans l'affectation, avec la forme de task.assign (#207)", () => {
+    const assignment: TaskAssignment = {
+      ...assignmentFixture("t1"),
+      agent: { ...assignmentFixture("t1").agent, connectorLevels: { atlassian: "auto" } },
+    };
+    const { tools, ...rest } = assignmentDto(assignment);
+    const wire: Omit<AssignCommand, "type"> = rest;
+    expect(wire.agent.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(tools).toEqual([]);
+    expect(assignmentDto(assignmentFixture("t1")).agent).not.toHaveProperty("connectorLevels");
   });
 
   it("expose les outils effectifs de l'affectation (copiés, sans champ inconnu)", () => {

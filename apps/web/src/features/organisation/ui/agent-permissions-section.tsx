@@ -5,7 +5,9 @@ import type { AgentCapability } from "@open-space/shared/domain";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import type { Result } from "../domain/result";
-import type { CapabilityLevels } from "../domain/tool-policy";
+import type { ToolRef } from "../domain/tool";
+import { connectorScopeOf, type PermissionChange } from "./connector-levels-view";
+import { useCompanyTools } from "./use-company-tools";
 import { agentPermissions, OUTDATED_ASSISTANT_NOTICE } from "./agent-permissions-view";
 import { useAssistantRestrictsAtSource } from "./assistant-restriction-context";
 import { useOrganisation } from "./organisation-provider";
@@ -27,14 +29,25 @@ export function AgentPermissionsSection({
   agent: Agent;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const { restrictAgent, setAgentPermissions } = useOrganisation();
+  const { restrictAgent, setAgentPermissions, offices } = useOrganisation();
   const restrictsAtSource = useAssistantRestrictsAtSource();
+  // Les connecteurs réellement disponibles pour l'agent (#207) : tant que la liste n'est pas lue, aucune ligne.
+  const { state } = useCompanyTools();
+  const office = offices.find((candidate) => candidate.id === agent.officeId) ?? null;
+  const { available: connectors, retainedIds } =
+    state.status === "ready"
+      ? connectorScopeOf(state.tools, office, agent)
+      : { available: [], retainedIds: [] };
   return (
     <AgentPermissionsPanel
       agent={agent}
       restrictsAtSource={restrictsAtSource}
       restrict={(capabilities) => restrictAgent(agent.id, capabilities)}
-      setPermissions={(levels) => setAgentPermissions(agent.id, levels)}
+      connectors={connectors}
+      retainedConnectorIds={retainedIds}
+      setPermissions={(change) =>
+        setAgentPermissions(agent.id, change.levels, change.connectorLevels)
+      }
       {...(onDirtyChange && { onDirtyChange })}
     />
   );
@@ -44,16 +57,22 @@ export function AgentPermissionsSection({
 export function AgentPermissionsPanel({
   agent,
   restrictsAtSource,
+  connectors = [],
+  retainedConnectorIds = [],
   restrict,
   setPermissions,
   onDirtyChange,
 }: {
   agent: Agent;
   restrictsAtSource: boolean;
+  /** Outils de l'entreprise (#207) : une ligne de niveau par connecteur. */
+  connectors?: readonly ToolRef[];
+  /** Connecteurs de l'entreprise sans ligne pour cet agent (niveau conservé à l'enregistrement). */
+  retainedConnectorIds?: readonly string[];
   restrict: (
     capabilities: readonly AgentCapability[],
   ) => Promise<Result<Agent, AgentChangeFailure>>;
-  setPermissions: (levels: CapabilityLevels) => Promise<Result<Agent, AgentChangeFailure>>;
+  setPermissions: (change: PermissionChange) => Promise<Result<Agent, AgentChangeFailure>>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const uid = useId();
@@ -74,9 +93,11 @@ export function AgentPermissionsPanel({
       <h3 id={`${uid}-title`} ref={title} tabIndex={-1} className="text-sm font-bold outline-none">
         Ce que {agent.name} peut faire
       </h3>
-      {view.rows.length > 0 && (
+      {(view.rows.length > 0 || connectors.some((tool) => tool.kind === "connector")) && (
         <AgentLevelsEditor
           agent={agent}
+          connectors={connectors}
+          retainedConnectorIds={retainedConnectorIds}
           setPermissions={setPermissions}
           {...(onDirtyChange && { onDirtyChange })}
         />

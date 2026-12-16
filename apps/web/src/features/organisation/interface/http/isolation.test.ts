@@ -416,6 +416,15 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "POST /api/agents/:id/permissions/always-allow",
+      (d) =>
+        handlers.alwaysAllowTool(
+          request(`/api/agents/${UNKNOWN}/permissions/always-allow`, "POST", { tool: "Bash" }),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
       "PUT /api/agents/:id/tools",
       (d) =>
         handlers.setAgentToolAccess(
@@ -568,6 +577,16 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
         call(`${path}/permissions`, "PUT", {
           levels: { read: "auto", edit: "auto", web: "never", commands: "auto" },
         }),
+        deps,
+        { agentId: agent },
+      ),
+      await handlers.setAgentPermissions(
+        call(`${path}/permissions`, "PUT", { connectorLevels: { docs: "auto" } }),
+        deps,
+        { agentId: agent },
+      ),
+      await handlers.alwaysAllowTool(
+        call(`${path}/permissions/always-allow`, "POST", { tool: "Bash" }),
         deps,
         { agentId: agent },
       ),

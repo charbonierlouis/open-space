@@ -45,6 +45,7 @@ import {
   activityQuerySchema,
   agentCreateSchema,
   agentPermissionsSchema,
+  alwaysAllowSchema,
   agentRestrictionSchema,
   agentUpdateSchema,
   companyTemplateApplySchema,
@@ -652,8 +653,34 @@ export const setAgentPermissions = (
     if (!id.ok) return id.response;
     const body = await validateBody(request, agentPermissionsSchema);
     if (!body.ok) return body.response;
-    return respond(await cases.setAgentPermissions.execute(id.value, body.value.levels), (agent) =>
-      jsonResponse(200, { agent: agentDto(agent) }),
+    return respond(
+      await cases.setAgentPermissions.execute(
+        id.value,
+        body.value.levels,
+        body.value.connectorLevels,
+      ),
+      (agent) => jsonResponse(200, { agent: agentDto(agent) }),
+    );
+  });
+
+/**
+ * « Toujours autoriser » (#207) : `POST /api/agents/:id/permissions/always-allow` `{ tool }` passe en
+ * « Automatique » le droit (capacité ou connecteur) de l'outil d'une demande de permission. 200
+ * `{ agent, grant }` ; 404 agent inconnu ; 409 CEO ou capacité d'un agent non restreint ; 422 outil
+ * non rattachable (web, capacité « Jamais », serveur hors connecteurs de l'entreprise).
+ */
+export const alwaysAllowTool = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.agentId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, alwaysAllowSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.alwaysAllowTool.execute(id.value, body.value.tool), (allowed) =>
+      jsonResponse(200, { agent: agentDto(allowed.agent), grant: allowed.grant }),
     );
   });
 

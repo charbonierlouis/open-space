@@ -27,6 +27,7 @@ export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
   { route: "DELETE /api/agents/:id", handler: "deleteAgent" },
   { route: "POST /api/agents/:id/restriction", handler: "restrictAgent" },
   { route: "PUT /api/agents/:id/permissions", handler: "setAgentPermissions" },
+  { route: "POST /api/agents/:id/permissions/always-allow", handler: "alwaysAllowTool" },
   { route: "GET /api/tasks", handler: "listTasks" },
   { route: "POST /api/tasks", handler: "createTask" },
   { route: "GET /api/tasks/:id", handler: "getTask" },

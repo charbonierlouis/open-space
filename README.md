@@ -113,6 +113,14 @@ agents de confiance.
 - Modifier des fichiers et lancer des commandes ne sont automatiques (dans `allowedTools`) que par choix
   explicite de l'utilisateur, depuis la fiche d'un agent restreint (niveau « Automatique », #203) ; le
   web ne l'est jamais.
+- Connecteurs (outils `mcp__<serveur>__…`, protocole v21, #207) : niveau par agent et par connecteur
+  (Jamais / Vous demande avant / Automatique) réglable depuis la fiche, indépendant de `toolApproval` ;
+  sans réglage, un outil annoté « lecture seule » par le serveur passe sans demande, les autres sont
+  demandés. Le bouton « Toujours autoriser » d'une demande passe le droit concerné (capacité ou
+  connecteur) en « Automatique » ; il n'est jamais proposé pour le web, le CEO ni l'écriture d'un
+  fichier auto-exécuté.
+- Outils de fonctionnement (`ToolSearch`, `TodoWrite`, `ListMcpResourcesTool`, `ReadMcpResourceTool`,
+  `Skill`) : jamais de demande.
 
 Capacités non cochées (`requestableTools`, protocole v18) : quand la liste est présente, tout outil
 intégré hors de `allowedTools`, de la lecture seule en `auto_read_only` et de cette liste est
@@ -122,7 +130,7 @@ comportement d'avant la v18. Les outils MCP (connecteurs, plugins, navigateur) n
 
 Le bridge n'approuve jamais de lui-même. Pour chaque appel d'outil, il applique dans l'ordre :
 confinement (refus), outil interdit (refus), écriture d'un fichier auto-exécuté (demande), outils
-interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil
+interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil de fonctionnement et niveau du connecteur (exécuté, refusé ou demandé selon son niveau), outil
 auto-approuvé (exécuté), sinon demande à l'utilisateur. Pendant
 l'attente, l'agent passe en `waiting_permission`. Sans réponse sous 5 minutes, l'outil est refusé
 (`permission.resolved` avec `timeout`) et l'agent poursuit sa tâche. Une demande est annulée

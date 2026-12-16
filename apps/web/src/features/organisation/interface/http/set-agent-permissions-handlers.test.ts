@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import { agentFixture } from "../../../../testing/organisation-fixtures";
+import { agentFixture, toolFixture } from "../../../../testing/organisation-fixtures";
 import { toolPolicyFor } from "../../domain/tool-policy";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";
@@ -71,5 +71,66 @@ describe("PUT /api/agents/:agentId/permissions", () => {
     const response = await call({ levels: LEVELS });
     expect(response.status).toBe(409);
     expect((await json(response)).error.code).toBe("agent_not_restricted");
+  });
+});
+
+describe("PUT /api/agents/:agentId/permissions : connecteurs (#207)", () => {
+  const withTools = async (extra: Record<string, unknown> = {}) => {
+    const setupped = await setup(extra);
+    await setupped.world
+      .uowFor()
+      .run((tx) => tx.tools.save(toolFixture({ id: "jira", name: "Jira" })));
+    return setupped;
+  };
+
+  it("200 : règle un connecteur seul et renvoie connectorLevels dans l'agent", async () => {
+    const { call } = await withTools();
+    const response = await call({ connectorLevels: { jira: "auto" } });
+    expect(response.status).toBe(200);
+    expect((await json(response)).agent.connectorLevels).toEqual({ jira: "auto" });
+  });
+
+  it("200 : règle un agent non restreint (connecteurs seuls)", async () => {
+    const { call } = await withTools({ requestableTools: undefined });
+    expect((await call({ connectorLevels: { jira: "never" } })).status).toBe(200);
+  });
+
+  it("200 : capacités et connecteurs ensemble", async () => {
+    const { call } = await withTools();
+    const { agent } = await json(await call({ levels: LEVELS, connectorLevels: { jira: "ask" } }));
+    expect(agent.connectorLevels).toEqual({ jira: "ask" });
+    expect(agent.requestableTools).toContain("Edit");
+  });
+
+  it("400 : corps vide, niveau de connecteur non textuel", async () => {
+    const { call } = await withTools();
+    expect((await call({})).status).toBe(400);
+    expect((await call({ connectorLevels: { jira: 3 } })).status).toBe(400);
+  });
+
+  it("422 : niveau inconnu (invalid) ou connecteur inconnu (unknown_reference)", async () => {
+    const { call } = await withTools();
+    const level = await call({ connectorLevels: { jira: "toujours" } });
+    expect(level.status).toBe(422);
+    expect((await json(level)).error).toMatchObject({ code: "invalid" });
+    const unknown = await call({ connectorLevels: { absent: "auto" } });
+    expect(unknown.status).toBe(422);
+    expect((await json(unknown)).error.code).toBe("unknown_reference");
+  });
+
+  it("409 ceo_locked pour le CEO", async () => {
+    const { call } = await withTools({ kind: "ceo" });
+    const response = await call({ connectorLevels: { jira: "auto" } });
+    expect(response.status).toBe(409);
+    expect((await json(response)).error.code).toBe("ceo_locked");
+  });
+
+  it("404 pour un agent inconnu", async () => {
+    const { call } = await withTools();
+    const response = await call(
+      { connectorLevels: { jira: "auto" } },
+      "10000000-0000-4000-8000-0000000000aa",
+    );
+    expect(response.status).toBe(404);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture, toolFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { toolPolicyFor } from "../domain/tool-policy";
 import { SetAgentPermissions } from "./set-agent-permissions";
@@ -38,5 +38,71 @@ describe("SetAgentPermissions", () => {
     const result = await new SetAgentPermissions(world.uow, world.clock).execute("agent-1", levels);
     expect(result).toMatchObject({ ok: false, error: { code: "agent_not_restricted" } });
     expect(world.uow.snapshot().agents[0]).toEqual(legacy);
+  });
+});
+
+describe("SetAgentPermissions : niveaux par connecteur (#207)", () => {
+  const seed = (world: ReturnType<typeof createOrganisationWorld>, agent = agentFixture()) =>
+    world.put({
+      offices: [officeFixture()],
+      agents: [agent],
+      tools: [toolFixture({ id: "jira" }), toolFixture({ id: "plug", kind: "plugin", path: "/p" })],
+    });
+  const run = (world: ReturnType<typeof createOrganisationWorld>, ...args: [unknown?, unknown?]) =>
+    new SetAgentPermissions(world.uow, world.clock).execute(
+      "agent-1",
+      args[0] as never,
+      args[1] as never,
+    );
+
+  it("règle les connecteurs d'un agent NON restreint (sans niveaux de capacité)", async () => {
+    const world = createOrganisationWorld();
+    await seed(world);
+    const result = await run(world, undefined, { jira: "auto" });
+    expect(result).toMatchObject({ ok: true, value: { connectorLevels: { jira: "auto" } } });
+    expect(world.uow.snapshot().agents[0]?.connectorLevels).toEqual({ jira: "auto" });
+  });
+
+  it("règle capacités et connecteurs ensemble, dans une seule écriture", async () => {
+    const world = createOrganisationWorld();
+    await seed(world, agentFixture({ ...toolPolicyFor(["read"]) }));
+    const result = await run(world, levels, { jira: "never" });
+    expect(result).toMatchObject({ ok: true, value: { connectorLevels: { jira: "never" } } });
+    expect(world.uow.snapshot().agents[0]?.requestableTools).toContain("Edit");
+  });
+
+  it("unknown_reference pour un connecteur absent de l'entreprise, sans rien modifier", async () => {
+    const world = createOrganisationWorld();
+    await seed(world);
+    expect(await run(world, undefined, { fantome: "auto" })).toMatchObject({
+      ok: false,
+      error: { code: "unknown_reference", field: "connectorLevels.fantome" },
+    });
+    expect(world.uow.snapshot().agents[0]).not.toHaveProperty("connectorLevels");
+  });
+
+  it("invalid pour un outil qui n'est pas un connecteur (plugin)", async () => {
+    const world = createOrganisationWorld();
+    await seed(world);
+    expect(await run(world, undefined, { plug: "auto" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "connectorLevels.plug" },
+    });
+  });
+
+  it("refus des capacités : rien n'est écrit, connecteurs compris", async () => {
+    const world = createOrganisationWorld();
+    await seed(world);
+    expect(await run(world, levels, { jira: "auto" })).toMatchObject({
+      ok: false,
+      error: { code: "agent_not_restricted" },
+    });
+    expect(world.uow.snapshot().agents[0]).not.toHaveProperty("connectorLevels");
+  });
+
+  it("invalid si rien n'est à régler", async () => {
+    const world = createOrganisationWorld();
+    await seed(world);
+    expect(await run(world)).toMatchObject({ ok: false, error: { code: "invalid" } });
   });
 });

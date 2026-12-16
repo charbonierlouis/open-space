@@ -79,6 +79,11 @@ export const agentDto = (agent: Agent) => ({
   systemPrompt: agent.systemPrompt,
   allowedTools: [...agent.allowedTools],
   ...(agent.requestableTools !== undefined && { requestableTools: [...agent.requestableTools] }),
+  ...(agent.connectorLevels !== undefined && {
+    connectorLevels: Object.fromEntries(
+      Object.entries(agent.connectorLevels).filter(([, level]) => level !== undefined),
+    ),
+  }),
   toolApproval: agent.toolApproval,
   model: agent.model,
   officeId: agent.officeId,
@@ -171,6 +176,9 @@ export const assignmentDto = (
     allowedTools: [...assignment.agent.allowedTools],
     ...(assignment.agent.requestableTools !== undefined && {
       requestableTools: [...assignment.agent.requestableTools],
+    }),
+    ...(assignment.agent.connectorLevels !== undefined && {
+      connectorLevels: { ...assignment.agent.connectorLevels },
     }),
     toolApproval: assignment.agent.toolApproval,
     model: assignment.agent.model,

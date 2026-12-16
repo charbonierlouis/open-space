@@ -55,6 +55,12 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.setAgentPermissions(r, d, { agentId: ID }),
   ],
   [
+    "POST /api/agents/:id/permissions/always-allow",
+    "POST",
+    `/api/agents/${ID}/permissions/always-allow`,
+    (d, r) => handlers.alwaysAllowTool(r, d, { agentId: ID }),
+  ],
+  [
     "PUT /api/agents/:id/tools",
     "PUT",
     `/api/agents/${ID}/tools`,

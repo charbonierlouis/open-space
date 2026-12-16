@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { CONNECTOR_LEVELS_PROTOCOL_VERSION } from "@open-space/shared/domain";
 import type { Id, ToolLinkMethod } from "@open-space/shared/domain";
 import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
@@ -95,7 +96,15 @@ export interface LiveWork {
   /** Détection d'un serveur MCP par son adresse (#194), demandée à « Ajouter un autre connecteur ». */
   readonly toolProbe: ToolProbeBridge;
   readonly usage: LiveUsage;
-  answerPermission: (requestId: Id, answer: { allow: boolean; message?: string }) => boolean;
+  answerPermission: (
+    requestId: Id,
+    answer: { allow: boolean; message?: string; alwaysAllow?: true },
+  ) => boolean;
+  /**
+   * L'assistant relevé pour la session en cours un droit passé en « Toujours autoriser » (#207) :
+   * version négociée du protocole ≥ `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
+   */
+  readonly alwaysAllowRaisesSession: boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
 }
@@ -179,7 +188,13 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     (agentId: string, tool: string) => isToolForbiddenForAgent(currentAgents(), agentId, tool),
     [currentAgents],
   );
-  const live = useMemo(() => composeLiveSessions(channel, undefined, forbids), [channel, forbids]);
+  const negotiatedVersion = state.status === "connected" ? state.negotiatedProtocolVersion : null;
+  // Lue à chaque lancement : la liste d'outils à demander ne part qu'à un assistant v18 ou plus (#69) ; « Toujours autoriser » (#207) ne part qu'à un assistant v21 ou plus.
+  const currentVersion = useLatest(negotiatedVersion);
+  const live = useMemo(
+    () => composeLiveSessions(channel, undefined, forbids, currentVersion),
+    [channel, forbids, currentVersion],
+  );
   // La liste des agents a changé (organisation chargée, agent embauché) : rejouer le refus sur les
   // demandes déjà en attente. Déclaré après `useLatest`, dont l'effet a déjà mis la liste à jour.
   useEffect(() => {
@@ -188,9 +203,6 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   // Utilisation de Claude (#15) : une seule source ; la pause ferme la porte du répartiteur.
   const usageStore = useMemo(() => composeClaudeUsage(channel), [channel]);
   const usage = useClaudeUsage(usageStore);
-  const negotiatedVersion = state.status === "connected" ? state.negotiatedProtocolVersion : null;
-  // Lue à chaque lancement : la liste d'outils à demander ne part qu'à un assistant v18 ou plus (#69).
-  const currentVersion = useLatest(negotiatedVersion);
   const execution = useMemo(
     () =>
       composeTaskExecution(
@@ -351,6 +363,8 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       claudeImport,
       toolProbe,
       usage: liveUsage,
+      alwaysAllowRaisesSession:
+        negotiatedVersion !== null && negotiatedVersion >= CONNECTOR_LEVELS_PROTOCOL_VERSION,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
       requestDispatch: () => void execution.requestDispatch(),
@@ -369,6 +383,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       claudeImport,
       toolProbe,
       liveUsage,
+      negotiatedVersion,
     ],
   );
 

@@ -1584,6 +1584,105 @@ describe("HttpOrganisationApi : droits d'un agent restreint", () => {
   });
 });
 
+describe("HttpOrganisationApi : droits par connecteur et « Toujours autoriser » (#207)", () => {
+  it("relit les niveaux par connecteur d'une affectation, refuse une valeur inconnue", async () => {
+    const withLevels = {
+      ...assignmentDto,
+      agent: { ...assignmentDto.agent, connectorLevels: { atlassian: "auto", docs: "never" } },
+    };
+    const claim = fakeFetch(() => json(200, { assignments: [withLevels] }));
+    expect(await new HttpOrganisationApi(claim.fetchFn).claimTasks(1)).toEqual({
+      ok: true,
+      value: [withLevels],
+    });
+    const bad = fakeFetch(() =>
+      json(200, {
+        assignments: [
+          { ...assignmentDto, agent: { ...assignmentDto.agent, connectorLevels: { docs: "oui" } } },
+        ],
+      }),
+    );
+    expect(await new HttpOrganisationApi(bad.fetchFn).claimTasks(1)).toEqual(unavailable);
+  });
+
+  const AGENT = "55555555-5555-4555-8555-555555555555";
+
+  it("PUT permissions avec seulement les niveaux de connecteurs (sans `levels`)", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, { agent: { ...agentDto, connectorLevels: { atlassian: "auto" } } }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).setAgentPermissions(AGENT, undefined, {
+      atlassian: "auto",
+    });
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      connectorLevels: { atlassian: "auto" },
+    });
+    expect(result.ok && result.value.connectorLevels).toEqual({ atlassian: "auto" });
+  });
+
+  it("PUT permissions avec capacités et connecteurs ensemble", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { agent: agentDto }));
+    const levels = { read: "auto", edit: "ask", web: "never", commands: "ask" } as const;
+    await new HttpOrganisationApi(fetchFn).setAgentPermissions(AGENT, levels, { docs: "never" });
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      levels,
+      connectorLevels: { docs: "never" },
+    });
+  });
+
+  it("POST always-allow avec l'outil, renvoie l'agent et le droit accordé", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, {
+        agent: { ...agentDto, connectorLevels: { atlassian: "auto" } },
+        grant: { kind: "connector", connectorId: "atlassian", level: "auto" },
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).alwaysAllow(
+      AGENT,
+      "mcp__atlassian__getJiraIssue",
+    );
+    expect(calls[0]?.url).toBe(`/api/agents/${AGENT}/permissions/always-allow`);
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      tool: "mcp__atlassian__getJiraIssue",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { grant: { kind: "connector", connectorId: "atlassian", level: "auto" } },
+    });
+  });
+
+  it("POST always-allow : droit de capacité", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        agent: agentDto,
+        grant: { kind: "capability", capability: "commands", level: "auto" },
+      }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).alwaysAllow(AGENT, "Bash")).toMatchObject({
+      ok: true,
+      value: { grant: { kind: "capability", capability: "commands" } },
+    });
+  });
+
+  it("POST always-allow : le refus du serveur est rendu avec son code", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(409, { error: { code: "ceo_locked", message: "Verrouillé." } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).alwaysAllow(AGENT, "Bash")).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "ceo_locked", message: "Verrouillé." },
+    });
+  });
+
+  it("POST always-allow : réponse sans droit reconnu = indisponible", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { agent: agentDto, grant: { kind: "autre", level: "auto" } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).alwaysAllow(AGENT, "Bash")).toEqual(unavailable);
+  });
+});
+
 describe("HttpOrganisationApi : livrables (#124)", () => {
   const dto = {
     id: "33333333-3333-4333-8333-333333333333",
@@ -1668,5 +1767,28 @@ describe("HttpOrganisationApi : livrables (#124)", () => {
   it("erreur serveur : indisponible", async () => {
     const { fetchFn } = fakeFetch(() => json(500, {}));
     expect(await new HttpOrganisationApi(fetchFn).listDeliverables({})).toEqual(unavailable);
+  });
+});
+
+describe("HttpOrganisationApi : niveaux par connecteur d'un agent (#207)", () => {
+  const read = async (dto: object) => {
+    const { fetchFn } = fakeFetch(() => json(200, { agents: [dto] }));
+    return new HttpOrganisationApi(fetchFn).listAgents();
+  };
+
+  it("lit les niveaux ; absents, ils restent absents", async () => {
+    const withLevels = await read({ ...agentDto, connectorLevels: { jira: "auto", docs: "ask" } });
+    expect(withLevels.ok && withLevels.value[0]?.connectorLevels).toEqual({
+      jira: "auto",
+      docs: "ask",
+    });
+    const without = await read(agentDto);
+    expect(without.ok && without.value[0]).not.toHaveProperty("connectorLevels");
+  });
+
+  it("est « indisponible » si les niveaux sont mal formés", async () => {
+    for (const connectorLevels of [[], "auto", null, { jira: "toujours" }, { jira: 1 }]) {
+      expect(await read({ ...agentDto, connectorLevels })).toEqual(unavailable);
+    }
   });
 });

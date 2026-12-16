@@ -137,6 +137,9 @@ export const agents = pgTable(
     // Outils que l'agent peut demander (#69). NULL = agent d'avant #69 (ancien comportement : rien
     // n'est interdit) ; `{}` = rien à demander. Aucune valeur par défaut : l'absence a un sens.
     requestableTools: text("requestable_tools").array(),
+    // Niveau par connecteur (#207) : objet identifiant → `never` | `ask` | `auto`. NULL = aucun
+    // réglage (défaut : lecture seule annotée automatique, le reste demandé).
+    connectorLevels: jsonb("connector_levels").$type<Record<string, string>>(),
     toolApproval: text("tool_approval").notNull(),
     model: text("model").notNull(),
     appearance: jsonb("appearance").$type<{ color: string }>().notNull(),

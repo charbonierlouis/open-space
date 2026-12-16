@@ -1,6 +1,7 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import {
   MISSING_VERDICT_COMMENT,
+  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -86,6 +87,53 @@ describe("BridgeTaskExecutionLink : outils à demander selon la version négoci�
   it("l'assignation part quand même vers un bridge ancien (disponibilité)", () => {
     const channel = new FakeChannel();
     expect(new BridgeTaskExecutionLink(channel, () => 17).launch(withList())).toBe(true);
+  });
+});
+
+describe("BridgeTaskExecutionLink : niveaux par connecteur selon la version négociée (#207)", () => {
+  const withLevels = () => {
+    const base = assignmentFixture("t1");
+    return {
+      ...base,
+      agent: { ...base.agent, connectorLevels: { atlassian: "auto", docs: "never" } },
+    };
+  };
+  const launchAt = (version: number | null, assignment = withLevels()) => {
+    const channel = new FakeChannel();
+    new BridgeTaskExecutionLink(channel, () => version).launch(assignment as never);
+    return channel.posted[0] as unknown as { agent: Record<string, unknown> };
+  };
+
+  it("envoie les niveaux à un bridge de version 21 ou plus", () => {
+    expect(CONNECTOR_LEVELS_PROTOCOL_VERSION).toBe(21);
+    expect(launchAt(21).agent.connectorLevels).toEqual({ atlassian: "auto", docs: "never" });
+    expect(launchAt(PROTOCOL_VERSION).agent.connectorLevels).toEqual({
+      atlassian: "auto",
+      docs: "never",
+    });
+  });
+
+  it("ne les envoie pas à un bridge v20 ou plus ancien, ni sans version connue", () => {
+    for (const version of [20, 18, 12, null]) {
+      expect(launchAt(version).agent).not.toHaveProperty("connectorLevels");
+    }
+  });
+
+  it("un agent sans réglage envoie des niveaux vides à un bridge v21 (la lecture seule passe sans demande)", () => {
+    expect(launchAt(21, assignmentFixture("t1") as never).agent.connectorLevels).toEqual({});
+  });
+
+  it("un agent sans réglage n'envoie rien à un bridge v20 ou de version inconnue", () => {
+    for (const version of [20, null]) {
+      expect(launchAt(version, assignmentFixture("t1") as never).agent).not.toHaveProperty(
+        "connectorLevels",
+      );
+    }
+  });
+
+  it("l'assignation part quand même vers un bridge v20 (ancien comportement, sans erreur)", () => {
+    const channel = new FakeChannel();
+    expect(new BridgeTaskExecutionLink(channel, () => 20).launch(withLevels() as never)).toBe(true);
   });
 });
 

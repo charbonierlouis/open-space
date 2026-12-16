@@ -36,6 +36,8 @@ import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lif
 import {
   hireAgent as domainHireAgent,
   restrictAgent as applyRestriction,
+  alwaysAllow as applyAlwaysAllow,
+  setAgentConnectorLevels as applyConnectorLevels,
   setAgentPermissions as applyPermissions,
   updateAgent as applyAgentChanges,
   type Agent,
@@ -60,6 +62,8 @@ import type { OrganisationError } from "@/features/organisation/domain/errors";
 import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
+import type { AlwaysAllowed } from "@/features/organisation/application/always-allow-tool";
+import type { ConnectorLevels } from "@open-space/shared/domain";
 import { ensureAgentIdle, ensureSeatAvailable } from "@/features/organisation/domain/staffing";
 
 const NOT_FOUND: OrganisationApiFailure = {
@@ -372,18 +376,55 @@ export class FakeOrganisationApi implements OrganisationApi {
     return ok(restricted.value);
   }
 
-  /** Comme l'API réelle : agent inconnu `not_found`, non restreint `agent_not_restricted`. */
+  /**
+   * Comme l'API réelle : agent inconnu `not_found`, non restreint `agent_not_restricted` (niveaux de
+   * capacités seulement : les niveaux de connecteurs (#207) se règlent aussi sur un agent non
+   * restreint). Un seul des deux champs suffit ; refus du CEO par le domaine.
+   */
   async setAgentPermissions(
     id: string,
-    levels: CapabilityLevels,
+    levels: CapabilityLevels | undefined,
+    connectorLevels?: ConnectorLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>> {
+    this.permissionCalls.push({ id, levels, connectorLevels });
     const index = this.agents.findIndex((agent) => agent.id === id);
     const agent = this.agents[index];
     if (!agent) return err(NOT_FOUND_AGENT);
-    const updated = applyPermissions(agent, levels, 1);
+    let updated: Result<Agent, OrganisationError> = ok(agent);
+    if (levels !== undefined) updated = applyPermissions(agent, levels, 1);
+    if (updated.ok && connectorLevels !== undefined) {
+      updated = applyConnectorLevels(updated.value, connectorLevels, 1);
+    }
     if (!updated.ok) return err(refusal(updated.error));
     this.agents[index] = updated.value;
     return ok(updated.value);
+  }
+
+  /** Appels de `setAgentPermissions`, dans l'ordre. */
+  readonly permissionCalls: {
+    id: string;
+    levels: CapabilityLevels | undefined;
+    connectorLevels: ConnectorLevels | undefined;
+  }[] = [];
+
+  /** Appels de `alwaysAllow` (#207), dans l'ordre, et refus à rendre au prochain appel. */
+  readonly alwaysAllowCalls: { id: string; tool: string }[] = [];
+  alwaysAllowFailure: OrganisationApiFailure | null = null;
+
+  /** Comme l'API réelle : « Toujours autoriser » applique la règle du domaine (`alwaysAllow`). */
+  async alwaysAllow(
+    id: string,
+    tool: string,
+  ): Promise<Result<AlwaysAllowed, OrganisationApiFailure>> {
+    this.alwaysAllowCalls.push({ id, tool });
+    if (this.alwaysAllowFailure) return err(this.alwaysAllowFailure);
+    const index = this.agents.findIndex((agent) => agent.id === id);
+    const agent = this.agents[index];
+    if (!agent) return err(NOT_FOUND_AGENT);
+    const granted = applyAlwaysAllow(agent, tool, 1);
+    if (!granted.ok) return err(refusal(granted.error));
+    this.agents[index] = granted.value.agent;
+    return ok(granted.value);
   }
 
   /** Comme l'API réelle : agent inconnu `not_found`, agent occupé `agent_has_open_tasks`, sinon renvoyé. */

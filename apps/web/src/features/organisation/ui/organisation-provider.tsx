@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { AgentCapability, Id } from "@open-space/shared/domain";
+import type { AgentCapability, ConnectorLevels, Id } from "@open-space/shared/domain";
 import {
   INITIAL_ORGANISATION_STATE,
   selectFocusedOffice,
@@ -29,6 +29,7 @@ import type {
 } from "../application/organisation-api";
 import type { TaskChangeFailure } from "../application/task-commands-from-browser";
 import type { TaskDraft, TaskView } from "../domain/task";
+import type { AlwaysAllowed } from "../application/always-allow-tool";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
@@ -52,8 +53,11 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  * - `changeAgentModel(id, choice)` : change le modèle Claude d'un agent (prend effet à la prochaine tâche).
  * - `restrictAgent(id, capabilities)` : restreint un agent d'avant les permissions (#185), définitif ;
  *   l'agent renvoyé remplace l'ancien dans la liste.
- * - `setAgentPermissions(id, levels)` : règle les droits d'un agent restreint (un niveau `never` | `ask` |
- *   `auto` par capacité) ; effet à sa prochaine tâche.
+ * - `setAgentPermissions(id, levels, connectorLevels?)` : règle les droits d'un agent : un niveau
+ *   `never` | `ask` | `auto` par capacité (agent restreint ; `undefined` : inchangés) et/ou par
+ *   connecteur (#207) ; effet à sa prochaine tâche.
+ * - `alwaysAllow(id, tool)` : « Toujours autoriser » (#207), passe en `auto` la capacité ou le
+ *   connecteur d'un outil demandé ; l'agent renvoyé remplace l'ancien.
  * - `updateAgent(id, revision)` (fiche : prénom, métier, couleur, façon de travailler, consignes, et
  *   bureau) et `dismissAgent(id)` (renvoi) : l'état est mis à jour sans rechargement.
  * - `tasks` : toutes les tâches (rechargées après chaque événement de l'ordinateur) ; `createTask`,
@@ -79,8 +83,10 @@ export interface UseOrganisation extends OrganisationState {
   ) => Promise<Result<Agent, AgentChangeFailure>>;
   setAgentPermissions: (
     id: Id,
-    levels: CapabilityLevels,
+    levels: CapabilityLevels | undefined,
+    connectorLevels?: ConnectorLevels,
   ) => Promise<Result<Agent, AgentChangeFailure>>;
+  alwaysAllow: (id: Id, tool: string) => Promise<Result<AlwaysAllowed, AgentChangeFailure>>;
   updateAgent: (
     id: Id,
     revision: AgentRevisionRequest,
@@ -147,7 +153,12 @@ export function useOrganisation(): UseOrganisation {
     [session],
   );
   const setAgentPermissions = useCallback(
-    (id: Id, levels: CapabilityLevels) => session.setAgentPermissions(id, levels),
+    (id: Id, levels: CapabilityLevels | undefined, connectorLevels?: ConnectorLevels) =>
+      session.setAgentPermissions(id, levels, connectorLevels),
+    [session],
+  );
+  const alwaysAllow = useCallback(
+    (id: Id, tool: string) => session.alwaysAllow(id, tool),
     [session],
   );
   const updateAgent = useCallback(
@@ -188,6 +199,7 @@ export function useOrganisation(): UseOrganisation {
       changeAgentModel,
       restrictAgent,
       setAgentPermissions,
+      alwaysAllow,
       updateAgent,
       dismissAgent,
       createTask,
@@ -209,6 +221,7 @@ export function useOrganisation(): UseOrganisation {
       changeAgentModel,
       restrictAgent,
       setAgentPermissions,
+      alwaysAllow,
       updateAgent,
       dismissAgent,
       createTask,

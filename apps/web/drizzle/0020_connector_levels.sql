@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD COLUMN "connector_levels" jsonb;
