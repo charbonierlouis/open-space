@@ -24,6 +24,17 @@ export type CapabilityLevels = Readonly<Record<AgentCapability, CapabilityLevel>
 
 const LEVEL_IDS: readonly CapabilityLevel[] = ["never", "ask", "auto"];
 
+/** Nom de chaque niveau, tel que l'utilisateur le lit (une seule table : interface et messages). */
+export const LEVEL_NAMES = {
+  never: "Jamais",
+  ask: "Vous demande avant",
+  auto: "Automatique",
+} as const satisfies Record<CapabilityLevel, string>;
+
+/** Au moins une capacité n'est pas « Jamais » : un agent sans aucune capacité n'a rien à faire. */
+export const hasAnyCapability = (levels: CapabilityLevels): boolean =>
+  AGENT_CAPABILITIES.some((capability) => levels[capability] !== "never");
+
 /** Niveaux permis par capacité : le web ne s'exécute jamais sans demande (fuite de données possible). */
 const ALLOWED_LEVELS: Readonly<Record<AgentCapability, readonly CapabilityLevel[]>> = {
   read: LEVEL_IDS,
@@ -134,20 +145,20 @@ export function checkCapabilityLevels(
     if (!LEVEL_IDS.some((level) => level === value)) {
       return invalid(
         `levels.${capability}`,
-        `Choisissez un niveau parmi : ${LEVEL_IDS.join(", ")}.`,
+        `Choisissez un niveau parmi : ${LEVEL_IDS.map((level) => LEVEL_NAMES[level]).join(", ")}.`,
       );
     }
     if (!ALLOWED_LEVELS[capability].some((level) => level === value)) {
       return invalid(
         `levels.${capability}`,
-        `Le niveau « ${String(value)} » n'est pas permis pour cette capacité.`,
+        `Le niveau « ${LEVEL_NAMES[value as CapabilityLevel]} » n'est pas permis pour la capacité « ${capability} ».`,
       );
     }
     levels[capability] = value as CapabilityLevel;
   }
   const checked = levels as CapabilityLevels;
-  if (AGENT_CAPABILITIES.every((capability) => checked[capability] === "never")) {
-    return invalid("levels", "Gardez au moins une capacité autre que « never ».");
+  if (!hasAnyCapability(checked)) {
+    return invalid("levels", "Gardez au moins une capacité autre que « Jamais ».");
   }
   return ok(checked);
 }

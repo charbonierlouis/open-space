@@ -1,17 +1,18 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { Agent } from "../domain/agent";
 import type { Result } from "../domain/result";
 import { capabilityLevelsOf, type CapabilityLevels } from "../domain/tool-policy";
 import {
-  autoWarnings,
+  levelWarnings,
   describeSetPermissionsFailure,
   isDirty,
   levelRows,
   permissionsSavedMessage,
+  rebaseLevels,
   saveBlockedReason,
   withLevel,
 } from "./agent-levels-view";
@@ -27,19 +28,35 @@ const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold te
 export function AgentLevelsEditor({
   agent,
   setPermissions,
+  onDirtyChange,
 }: {
   agent: Agent;
   setPermissions: (levels: CapabilityLevels) => Promise<Result<Agent, AgentChangeFailure>>;
+  /** Le brouillon diffère-t-il des droits enregistrés ? (garde « modifications non enregistrées ») */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const uid = useId();
   const [draft, setDraft] = useState<CapabilityLevels>(() => capabilityLevelsOf(agent));
+  // Les droits sur lesquels `draft` est basé : une relecture de l'agent en apporte de nouveaux.
+  const [base, setBase] = useState(agent);
+  if (base !== agent) {
+    // Niveaux non touchés : nouvelle valeur ; niveaux touchés : la saisie reste (ajustement pendant le rendu).
+    setDraft((current) => rebaseLevels(capabilityLevelsOf(base), current, agent));
+    setBase(agent);
+  }
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const warnings = autoWarnings(agent, draft);
+  const warnings = levelWarnings(agent, draft);
   const blocked = saveBlockedReason(draft);
-  const disabled = pending || !isDirty(agent, draft) || blocked !== null;
+  const dirty = isDirty(agent, draft);
+  const disabled = pending || !dirty || blocked !== null;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  const warningId = (capability: string) => `${uid}-warning-${capability}`;
 
   const save = async () => {
     if (disabled) return;
@@ -61,8 +78,14 @@ export function AgentLevelsEditor({
             <select
               id={`${uid}-${row.capability}`}
               value={row.level}
+              aria-describedby={
+                warnings.some((w) => w.capability === row.capability)
+                  ? warningId(row.capability)
+                  : undefined
+              }
               onChange={(event) => {
                 setDone(null);
+                setFailure(null);
                 setDraft(
                   withLevel(draft, row.capability, event.target.value as CapabilityLevels["read"]),
                 );
@@ -78,16 +101,27 @@ export function AgentLevelsEditor({
           </li>
         ))}
       </ul>
-      {warnings.length > 0 && (
-        <div role="note" className="flex flex-col gap-1 text-sm font-medium text-[#78350F]">
-          {warnings.map((warning) => (
-            <p key={warning}>{warning}</p>
-          ))}
-        </div>
+      {/* Région présente dès le rendu : un avertissement qui apparaît est annoncé. */}
+      <div aria-live="polite" className="flex flex-col gap-1 text-sm font-medium text-[#78350F]">
+        {warnings.map((warning) => (
+          <p key={warning.capability} id={warningId(warning.capability)}>
+            {warning.message}
+          </p>
+        ))}
+      </div>
+      {blocked && (
+        <p id={`${uid}-blocked`} className="text-sm text-[#78350F]">
+          {blocked}
+        </p>
       )}
-      {blocked && <p className="text-sm text-[#78350F]">{blocked}</p>}
       <div>
-        <button type="button" aria-disabled={disabled} onClick={save} className={primary}>
+        <button
+          type="button"
+          aria-disabled={disabled}
+          aria-describedby={blocked ? `${uid}-blocked` : undefined}
+          onClick={save}
+          className={primary}
+        >
           {pending ? "Enregistrement…" : "Enregistrer"}
         </button>
       </div>

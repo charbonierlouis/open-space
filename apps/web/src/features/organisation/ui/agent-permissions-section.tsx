@@ -16,11 +16,17 @@ import { restrictedMessage } from "./restrict-agent-view";
 /**
  * Section « Ce que X peut faire » de la fiche d'un agent (#69) : une ligne par capacité, dite en
  * toutes lettres (« Automatique », « Vous demande avant », « Jamais »), et un avertissement quand
- * l'assistant connecté est trop ancien pour refuser à la source. Les capacités se choisissent à
- * l'embauche ; un agent d'avant les permissions peut être restreint (« Restreindre », #185). Le CEO
- * n'a pas cette section.
+ * l'assistant connecté est trop ancien pour refuser à la source. Les droits d'un agent restreint se
+ * règlent depuis cette fiche (#203) ; un agent d'avant les permissions peut être restreint
+ * (« Restreindre », #185). Le CEO n'a pas cette section.
  */
-export function AgentPermissionsSection({ agent }: { agent: Agent }) {
+export function AgentPermissionsSection({
+  agent,
+  onDirtyChange,
+}: {
+  agent: Agent;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const { restrictAgent, setAgentPermissions } = useOrganisation();
   const restrictsAtSource = useAssistantRestrictsAtSource();
   return (
@@ -29,6 +35,7 @@ export function AgentPermissionsSection({ agent }: { agent: Agent }) {
       restrictsAtSource={restrictsAtSource}
       restrict={(capabilities) => restrictAgent(agent.id, capabilities)}
       setPermissions={(levels) => setAgentPermissions(agent.id, levels)}
+      {...(onDirtyChange && { onDirtyChange })}
     />
   );
 }
@@ -39,6 +46,7 @@ export function AgentPermissionsPanel({
   restrictsAtSource,
   restrict,
   setPermissions,
+  onDirtyChange,
 }: {
   agent: Agent;
   restrictsAtSource: boolean;
@@ -46,6 +54,7 @@ export function AgentPermissionsPanel({
     capabilities: readonly AgentCapability[],
   ) => Promise<Result<Agent, AgentChangeFailure>>;
   setPermissions: (levels: CapabilityLevels) => Promise<Result<Agent, AgentChangeFailure>>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const uid = useId();
   const title = useRef<HTMLHeadingElement>(null);
@@ -65,7 +74,13 @@ export function AgentPermissionsPanel({
       <h3 id={`${uid}-title`} ref={title} tabIndex={-1} className="text-sm font-bold outline-none">
         Ce que {agent.name} peut faire
       </h3>
-      {view.rows.length > 0 && <AgentLevelsEditor agent={agent} setPermissions={setPermissions} />}
+      {view.rows.length > 0 && (
+        <AgentLevelsEditor
+          agent={agent}
+          setPermissions={setPermissions}
+          {...(onDirtyChange && { onDirtyChange })}
+        />
+      )}
       {view.notice && (
         <p role="note" className="text-sm text-[#78350F]">
           {view.notice}

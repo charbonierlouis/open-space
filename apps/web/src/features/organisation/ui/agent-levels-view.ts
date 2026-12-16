@@ -4,6 +4,8 @@ import type { Agent } from "../domain/agent";
 import {
   allowedLevelsFor,
   capabilityLevelsOf,
+  hasAnyCapability,
+  LEVEL_NAMES,
   type CapabilityLevel,
   type CapabilityLevels,
 } from "../domain/tool-policy";
@@ -13,12 +15,6 @@ import { NOT_READY_MESSAGE } from "./office-errors-view";
 
 // Modèle de vue du réglage des droits d'un agent restreint depuis sa fiche (#203). Les niveaux
 // permis viennent du domaine (`allowedLevelsFor`) : aucune règle dupliquée. Pur, sans React.
-
-export const LEVEL_LABELS: Readonly<Record<CapabilityLevel, string>> = {
-  never: "Jamais",
-  ask: "Vous demande avant",
-  auto: "Automatique",
-};
 
 export interface LevelOption {
   readonly level: CapabilityLevel;
@@ -34,7 +30,7 @@ export interface LevelRow {
 
 /** Choix proposés pour une capacité (sans « Automatique » pour le web). */
 export const levelOptions = (capability: AgentCapability): LevelOption[] =>
-  allowedLevelsFor(capability).map((level) => ({ level, label: LEVEL_LABELS[level] }));
+  allowedLevelsFor(capability).map((level) => ({ level, label: LEVEL_NAMES[level] }));
 
 /** Une ligne par capacité, dans l'ordre d'affichage, avec le niveau du brouillon. */
 export const levelRows = (levels: CapabilityLevels): LevelRow[] =>
@@ -57,31 +53,61 @@ export function isDirty(agent: Agent, draft: CapabilityLevels): boolean {
   return AGENT_CAPABILITIES.some((capability) => saved[capability] !== draft[capability]);
 }
 
-const AUTO_ACTIONS: Readonly<Partial<Record<AgentCapability, string>>> = {
-  edit: "modifiera vos fichiers",
-  commands: "lancera des commandes",
+const AUTO_WARNINGS: Readonly<Partial<Record<AgentCapability, (name: string) => string>>> = {
+  edit: (name) => `${name} modifiera vos fichiers sans vous demander.`,
+  commands: (name) =>
+    `${name} lancera des commandes sans vous demander, avec tous vos droits, y compris hors du dossier du projet (une commande peut aussi modifier vos fichiers).`,
 };
 
-/** Avertit d'un passage en « Automatique » de modifier / commandes : l'agent agira sans demander. */
-export function autoWarnings(agent: Agent, draft: CapabilityLevels): string[] {
+/** Un avertissement, rattaché à la capacité dont le sélecteur le provoque. */
+export interface LevelWarning {
+  readonly capability: AgentCapability;
+  readonly message: string;
+}
+
+/**
+ * Avertit d'un passage en « Automatique » de modifier / commandes (l'agent agira sans demander), et,
+ * sans l'interdire, d'une lecture refusée alors que l'agent peut modifier.
+ */
+export function levelWarnings(agent: Agent, draft: CapabilityLevels): LevelWarning[] {
   const saved = capabilityLevelsOf(agent);
-  return AGENT_CAPABILITIES.flatMap((capability) => {
-    const action = AUTO_ACTIONS[capability];
-    return action && draft[capability] === "auto" && saved[capability] !== "auto"
-      ? [`${agent.name} ${action} sans vous demander.`]
+  const warnings: LevelWarning[] = AGENT_CAPABILITIES.flatMap((capability) => {
+    const warn = AUTO_WARNINGS[capability];
+    return warn && draft[capability] === "auto" && saved[capability] !== "auto"
+      ? [{ capability, message: warn(agent.name) }]
       : [];
   });
+  if (draft.read === "never" && draft.edit !== "never") {
+    warnings.push({
+      capability: "read",
+      message: `Sans lecture, ${agent.name} risque de ne pas pouvoir modifier vos fichiers.`,
+    });
+  }
+  return warnings;
+}
+
+/**
+ * Le même agent a été relu (autre onglet, enregistrement) : les niveaux que l'utilisateur n'a pas
+ * touchés (égaux à `base`) prennent la nouvelle valeur ; les niveaux touchés gardent la saisie.
+ */
+export function rebaseLevels(
+  base: CapabilityLevels,
+  draft: CapabilityLevels,
+  agent: Agent,
+): CapabilityLevels {
+  const fresh = capabilityLevelsOf(agent);
+  const pick = (capability: AgentCapability): CapabilityLevel =>
+    draft[capability] === base[capability] ? fresh[capability] : draft[capability];
+  return { read: pick("read"), edit: pick("edit"), web: pick("web"), commands: pick("commands") };
 }
 
 /** Pourquoi « Enregistrer » est indisponible ; `null` : on peut enregistrer. */
 export function saveBlockedReason(draft: CapabilityLevels): string | null {
-  return AGENT_CAPABILITIES.every((capability) => draft[capability] === "never")
-    ? "Gardez au moins une capacité autre que « Jamais »."
-    : null;
+  return hasAnyCapability(draft) ? null : "Gardez au moins une capacité autre que « Jamais ».";
 }
 
 export const permissionsSavedMessage = (name: string): string =>
-  `Les droits de ${name} sont enregistrés. Ils s'appliquent à sa prochaine tâche ; une tâche déjà lancée garde les siens.`;
+  `Les droits de ${name} sont enregistrés. La session en cours garde les siens ; les prochaines étapes et tâches utilisent les nouveaux.`;
 
 /** Le refus affiché en texte. */
 export function describeSetPermissionsFailure(failure: AgentChangeFailure, name: string): string {

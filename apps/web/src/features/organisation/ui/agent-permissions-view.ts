@@ -5,7 +5,7 @@ import {
 } from "@open-space/shared/domain";
 import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import { isCeoAgent } from "../domain/ceo";
-import { capabilityLevelsOf, type CapabilityLevel } from "../domain/tool-policy";
+import { capabilityLevelsOf, LEVEL_NAMES } from "../domain/tool-policy";
 import { CAPABILITY_LABELS } from "./capability-labels";
 
 // Modèle de vue des permissions d'un agent (#69) : pour chaque capacité, un état dit en toutes
@@ -32,12 +32,6 @@ export const UNRESTRICTED_AGENT_NOTICE =
 export const OUTDATED_ASSISTANT_NOTICE =
   "Votre assistant n'est pas à jour : Open Space refuse lui-même ce qui est interdit, mais mettez à jour l'assistant pour que le refus se fasse à la source.";
 
-const STATUS_OF_LEVEL: Readonly<Record<CapabilityLevel, PermissionStatus>> = {
-  auto: "Automatique",
-  ask: "Vous demande avant",
-  never: "Jamais",
-};
-
 /**
  * Permissions de l'agent : une ligne par capacité. Un agent sans liste d'outils à demander (créé avant
  * #69) n'a pas de restriction : aucune ligne « Jamais » qu'on ne pourrait pas tenir, seulement un
@@ -52,7 +46,7 @@ export function agentPermissions(agent: Agent): AgentPermissionsView | null {
     rows: AGENT_CAPABILITIES.map((capability) => ({
       capability,
       label: CAPABILITY_LABELS[capability],
-      status: STATUS_OF_LEVEL[levels[capability]],
+      status: LEVEL_NAMES[levels[capability]],
     })),
   };
 }
