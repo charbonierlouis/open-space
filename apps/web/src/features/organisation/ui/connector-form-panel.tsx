@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useReducer, useRef, useState, type FormEvent } from "react";
 import type { AddressConnector, AddressDetection } from "../application/add-connector-by-address";
+import type { ConnectorSearchApi } from "../application/connector-search-api";
 import { addressDomain } from "../domain/connector-address";
+import type { ConnectorSuggestion } from "../domain/connector-registry";
 import type { ToolLinkMethod } from "@open-space/shared/domain";
 import type { ToolRef } from "../domain/tool";
 import {
@@ -18,6 +20,8 @@ import {
   type KeyRequiredDetection,
   type ReadyDetection,
 } from "./address-form-view";
+import { ConnectorSearchPanel } from "./connector-search-panel";
+import { keyHeaderNotice } from "./connector-search-view";
 import { useAssistantVersion } from "./assistant-restriction-context";
 import {
   LINK_FAILED,
@@ -65,6 +69,7 @@ export function ConnectorFormPanel({
   existing,
   initial,
   byAddress,
+  search,
   onAdd,
   onLink,
   onOpenPlugin,
@@ -75,6 +80,8 @@ export function ConnectorFormPanel({
   initial: ConnectorForm;
   /** Détection par l'adresse ; absente (création) : le formulaire d'avant. */
   byAddress?: AddressConnector;
+  /** Recherche dans le registre officiel MCP (#195) ; absente : pas de champ de recherche. */
+  search?: ConnectorSearchApi;
   /** Ajout sans fermer le formulaire : l'écran se ferme par `onDone`. */
   onAdd: AddTool;
   /** DEMANDE de liaison ; rend un message si elle n'est pas partie, `null` sinon. */
@@ -99,6 +106,10 @@ export function ConnectorFormPanel({
   // Garde de double envoi, synchrone (l'état `pending` n'est lu qu'au rendu suivant).
   const submitting = useRef(false);
   const nameTouched = useRef(false);
+  // Le nom vient d'un résultat du registre (et non d'une saisie) : une nouvelle adresse tapée le libère.
+  const nameFromRegistry = useRef(false);
+  // En-tête de la clé annoncé par le registre, rappelé dans « Avancé » (jusqu'à une nouvelle adresse).
+  const [keyHeader, setKeyHeader] = useState<string | null>(null);
   const pasted = useRef(false);
 
   const plan = submitPlanFor(flow, form.mode);
@@ -187,11 +198,11 @@ export function ConnectorFormPanel({
   };
 
   /** Détection (si besoin), puis ajout et demande de liaison. */
-  const submitDetect = async () => {
+  const submitDetect = async (target: { url: string; name: string } = form) => {
     setErrors({});
     setPending(true);
-    let detection: AddressDetection | null = readyDetectionFor(address, form.url);
-    detection ??= await detect(form.url);
+    let detection: AddressDetection | null = readyDetectionFor(address, target.url);
+    detection ??= await detect(target.url);
     if (detection === null) return setPending(false);
     if (detection.kind === "key_required") {
       setPending(false);
@@ -204,7 +215,7 @@ export function ConnectorFormPanel({
     const ready: ReadyDetection = detection;
     const name = connectName({
       touched: nameTouched.current,
-      current: form.name,
+      current: target.name,
       suggested: ready.name,
     });
     const outcome = await byAddress!.connect({
@@ -240,6 +251,48 @@ export function ConnectorFormPanel({
     }
   };
 
+  /**
+   * Un résultat du registre (#195) rejoint le parcours de l'adresse, sans rien contourner : l'adresse
+   * et le nom du résultat remplissent le formulaire, puis « Connecter » est enchaîné (détection, qui
+   * décide OAuth / ouvert / clé, puis ajout et demande de liaison) : aucune saisie, la confirmation
+   * se donne sur l'ordinateur. Clé d'accès : « Avancé » s'ouvre, adresse et transport gardés. Assistant
+   * ancien (sans détection) : le formulaire d'avant est seulement prérempli.
+   */
+  const chooseSuggestion = async (suggestion: ConnectorSuggestion) => {
+    if (suggestion.kind === "local_install" || submitting.current) return;
+    const { url, name } = suggestion;
+    setErrors({});
+    latestUrl.current = url.trim();
+    nameTouched.current = true;
+    nameFromRegistry.current = true;
+    setKeyHeader(suggestion.kind === "key_required" ? suggestion.headerName : null);
+    if (suggestion.kind === "key_required") {
+      setForm((current) => ({ ...current, url, name, mode: "access-key" }));
+      if (flow === "detect") {
+        // Même état que la détection d'un serveur qui exige une clé : le transport annoncé est gardé.
+        const detection: KeyRequiredDetection = {
+          kind: "key_required",
+          url,
+          transport: suggestion.transport,
+          name,
+        };
+        dispatch({ type: "checking", url });
+        dispatch({ type: "detected", url, detection });
+      }
+      setAdvancedOpen(true);
+      return setFocusRequest({ id: `${uid}-key` });
+    }
+    setForm((current) => ({ ...current, url, name, mode: "sign-in" }));
+    dispatch({ type: "edited" });
+    if (flow !== "detect") return setFocusRequest({ id: `${uid}-url` });
+    submitting.current = true;
+    try {
+      await submitDetect({ url, name });
+    } finally {
+      submitting.current = false;
+    }
+  };
+
   const urlError = view.error ?? errors.url;
   const connectLabel = pending
     ? plan.kind === "form"
@@ -260,6 +313,13 @@ export function ConnectorFormPanel({
       <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-semibold text-[#78350F]">
         {TOOLS_TEXT.trust}
       </p>
+      {search && (
+        <ConnectorSearchPanel
+          api={search}
+          disabled={pending}
+          onChoose={(suggestion) => void chooseSuggestion(suggestion)}
+        />
+      )}
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4 border-0 p-0">
         {fields.includes("url") && (
           <Field id={`${uid}-url`} text="Adresse du serveur" error={urlError ?? undefined}>
@@ -277,6 +337,11 @@ export function ConnectorFormPanel({
                   set({ url: event.target.value });
                   setErrors((current) => ({ ...current, url: undefined }));
                   latestUrl.current = event.target.value.trim();
+                  if (nameFromRegistry.current) {
+                    nameFromRegistry.current = false;
+                    nameTouched.current = false;
+                  }
+                  setKeyHeader(null);
                   dispatch({ type: "edited" });
                 }}
                 className={input}
@@ -341,6 +406,11 @@ export function ConnectorFormPanel({
                 ))}
               </div>
             </fieldset>
+            {keyHeader !== null && form.mode === "access-key" && (
+              <p role="note" className="rounded-xl bg-[#EEF2FF] px-3 py-2 text-sm font-semibold">
+                {keyHeaderNotice(keyHeader)}
+              </p>
+            )}
             {oauthNotice && (
               <p
                 role="note"

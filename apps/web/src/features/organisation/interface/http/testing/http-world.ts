@@ -8,6 +8,7 @@ import { engageCeo, openCeoOffice } from "@/features/organisation/domain/ceo";
 import { createCompany } from "@/features/organisation/domain/company";
 import { createOrganisationHttpDeps, type OrganisationHttpDeps } from "../deps";
 import { FakeClock } from "@/testing/fake-clock";
+import { FakeConnectorRegistry } from "@/testing/fake-connector-registry";
 import { FakeCurrentUserProvider } from "@/testing/fake-current-user";
 import { InMemoryCompanyUnitOfWork } from "@/testing/in-memory-companies";
 import { InMemoryOrganisationStore } from "@/testing/in-memory-organisation";
@@ -37,6 +38,7 @@ export function createHttpWorld(
   const memory = new InMemoryOrganisationStore();
   const companies = new InMemoryCompanyUnitOfWork(memory);
   const currentUser = new FakeCurrentUserProvider(DEFAULT_TEST_USER);
+  const registry = new FakeConnectorRegistry();
   const clock = options.clock ?? new FakeClock(1_000);
   const deps: OrganisationHttpDeps = createOrganisationHttpDeps(
     {
@@ -46,6 +48,7 @@ export function createHttpWorld(
       ids: options.ids ?? new SequentialIdGenerator("http"),
       clock,
       rateLimiter: options.rateLimiter ?? new InMemoryRateLimiter(clock),
+      registry,
     },
     { vercel: options.vercel ?? false },
     { mayClaimLegacy: true },
@@ -56,6 +59,8 @@ export function createHttpWorld(
     memory,
     companies,
     currentUser,
+    /** Registre officiel des connecteurs (faux, pilotable). */
+    registry,
     /** Identifiant de l'entreprise d'un utilisateur (créée à la demande, sans toucher aux ids). */
     companyIdOf(userId: string): Id {
       let id = companyIds.get(userId);

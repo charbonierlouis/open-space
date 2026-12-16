@@ -73,6 +73,8 @@ import { GetWorkflowRun } from "../../application/get-workflow-run";
 import { RetryWorkflowRun } from "../../application/retry-workflow-run";
 import { StartWorkflowRun } from "../../application/start-workflow-run";
 import { StopWorkflowRun } from "../../application/stop-workflow-run";
+import type { ConnectorRegistry } from "../../application/connector-registry";
+import { SearchConnectorRegistry } from "../../application/search-connector-registry";
 import type { RateLimiter } from "../../application/rate-limiter";
 import type { GuardOptions } from "./guards";
 import { RATE_LIMITS, type RateLimits } from "./rate-limit-policy";
@@ -88,6 +90,8 @@ export interface OrganisationPorts {
   readonly clock: Clock;
   /** Compteur de requêtes partagé entre instances (Postgres en production). */
   readonly rateLimiter: RateLimiter;
+  /** Registre officiel des connecteurs MCP (adapter HTTP en production, faux en test). */
+  readonly registry: ConnectorRegistry;
 }
 
 /**
@@ -98,6 +102,8 @@ export interface OrganisationHttpDeps {
   readonly guard: GuardOptions;
   readonly currentUser: CurrentUserProvider;
   readonly rateLimiter: RateLimiter;
+  /** Recherche dans le registre des connecteurs (`GET /api/connector-registry`, #195) : pas liée à l'entreprise. */
+  readonly searchConnectorRegistry: SearchConnectorRegistry;
   /** Limites par classe de route (`RATE_LIMITS` par défaut). */
   readonly rateLimits: RateLimits;
   /** Valeurs secrètes de l'environnement, masquées des journaux (voir `redact.ts`). */
@@ -192,7 +198,7 @@ export interface OrganisationUseCases {
 }
 
 export function createOrganisationHttpDeps(
-  { store, companies, currentUser, ids, clock, rateLimiter }: OrganisationPorts,
+  { store, companies, currentUser, ids, clock, rateLimiter, registry }: OrganisationPorts,
   guard: GuardOptions,
   policy: ResolveCompanyPolicy,
   options: { rateLimits?: RateLimits; secrets?: readonly string[] } = {},
@@ -201,6 +207,7 @@ export function createOrganisationHttpDeps(
     guard,
     currentUser,
     rateLimiter,
+    searchConnectorRegistry: new SearchConnectorRegistry(registry),
     rateLimits: options.rateLimits ?? RATE_LIMITS,
     secrets: options.secrets ?? [],
     resolveCompany: new ResolveCompany(companies, ids, clock, policy),

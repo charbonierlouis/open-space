@@ -20,6 +20,7 @@ import {
 } from "../../infrastructure/db/drizzle-unit-of-work";
 import { DrizzleRateLimiter } from "../../infrastructure/db/drizzle-rate-limiter";
 import { CryptoIdGenerator } from "../../infrastructure/system/crypto-id-generator";
+import { OfficialMcpRegistry } from "../../infrastructure/official-mcp-registry";
 import { SystemClock } from "../../infrastructure/system/system-clock";
 import {
   chooseCurrentUserSource,
@@ -47,6 +48,10 @@ export function getOrganisationDeps(): OrganisationHttpDeps {
       ids: new CryptoIdGenerator(),
       clock,
       rateLimiter: lazyRateLimiter(clock),
+      registry: new OfficialMcpRegistry({
+        fetch: (url, init) => fetch(url, init),
+        now: () => clock.now(),
+      }),
     },
     // Sans Clerk (fail-closed) : API réservée au poste local, désactivée sur Vercel. Avec Clerk,
     // l'authentification protège les données : hôtes non locaux et Vercel sont admis (#76).

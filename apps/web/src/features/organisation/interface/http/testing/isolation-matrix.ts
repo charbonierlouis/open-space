@@ -71,6 +71,7 @@ export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
   { route: "PUT /api/offices/:id/tools", handler: "setOfficeToolAccess" },
   { route: "PUT /api/agents/:id/tools", handler: "setAgentToolAccess" },
   { route: "GET /api/agents/:id/tools/effective", handler: "getEffectiveTools" },
+  { route: "GET /api/connector-registry", handler: "searchConnectorRegistry" },
   { route: "GET /api/company", handler: "getCompany" },
   { route: "PATCH /api/company", handler: "updateCompany" },
   { route: "GET /api/company-templates", handler: "listCompanyTemplates" },

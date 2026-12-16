@@ -6,6 +6,7 @@ import {
 } from "@open-space/shared/domain";
 import { z } from "zod";
 import { MAX_DELIVERABLE_SEARCH_LENGTH } from "../../application/list-deliverables";
+import { MAX_REGISTRY_QUERY_LENGTH } from "../../application/search-connector-registry";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
 import { MISSED_POLICIES } from "../../domain/routine";
 import {
@@ -222,6 +223,13 @@ export const workflowRunStartSchema = z.strictObject({
 
 /** « Relancer » et « Arrêter » ne portent aucune donnée : un objet vide (toute clé est refusée). */
 export const workflowRunCommandSchema = z.strictObject({});
+
+// --- Registre des connecteurs (#195) --------------------------------------------------------------
+
+/** Recherche : un seul paramètre `q`, borné en longueur (la borne basse est celle du cas d'usage). */
+export const connectorRegistryQuerySchema = z.strictObject({
+  q: z.string().max(MAX_REGISTRY_QUERY_LENGTH),
+});
 
 // --- Journal -------------------------------------------------------------------------------------
 

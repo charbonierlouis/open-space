@@ -432,6 +432,11 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         }),
     ],
     [
+      "GET /api/connector-registry",
+      (d) =>
+        handlers.searchConnectorRegistry(request("/api/connector-registry?q=notion", "GET"), d),
+    ],
+    [
       "GET /api/conversation",
       (d) => handlers.getConversation(request("/api/conversation", "GET"), d),
     ],
