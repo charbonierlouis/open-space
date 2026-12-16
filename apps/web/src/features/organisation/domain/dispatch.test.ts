@@ -451,6 +451,18 @@ describe("toTaskAssignment", () => {
     });
   });
 
+  it("transmet les niveaux par connecteur de l'agent, copiés (#207)", () => {
+    const agent = agentFixture({ connectorLevels: { atlassian: "auto", docs: "never" } });
+    const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []);
+    expect(assignment.agent.connectorLevels).toEqual({ atlassian: "auto", docs: "never" });
+    expect(assignment.agent.connectorLevels).not.toBe(agent.connectorLevels);
+  });
+
+  it("un agent sans niveau par connecteur n'en envoie aucun (#207)", () => {
+    const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", []);
+    expect(assignment.agent).not.toHaveProperty("connectorLevels");
+  });
+
   it("un agent sans liste (créé avant #69) n'en envoie aucune", () => {
     const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", []);
     expect(assignment.agent).not.toHaveProperty("requestableTools");
