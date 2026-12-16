@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkCapabilities,
   capabilityLevelsOf,
+  allowedLevelsFor,
   checkCapabilityLevels,
   forbiddenCapabilities,
   isToolForbiddenForAgent,
@@ -214,7 +215,8 @@ describe("checkCapabilityLevels : validation des niveaux", () => {
       ok: false,
       error: { code: "invalid", field: "levels.edit" },
     });
-    const { commands: _commands, ...missing } = levels();
+    const missing: Record<string, unknown> = { ...levels() };
+    delete missing.commands;
     expect(checkCapabilityLevels(missing)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "levels.commands" },
@@ -229,5 +231,14 @@ describe("checkCapabilityLevels : validation des niveaux", () => {
     expect(
       checkCapabilityLevels({ read: "never", edit: "never", web: "never", commands: "never" }),
     ).toMatchObject({ ok: false, error: { code: "invalid", field: "levels" } });
+  });
+});
+
+describe("allowedLevelsFor : niveaux proposés par capacité (#203)", () => {
+  it("le web n'est jamais automatique, les autres capacités ont les trois niveaux", () => {
+    expect(allowedLevelsFor("web")).toEqual(["never", "ask"]);
+    for (const capability of ["read", "edit", "commands"] as const) {
+      expect(allowedLevelsFor(capability)).toEqual(["never", "ask", "auto"]);
+    }
   });
 });
