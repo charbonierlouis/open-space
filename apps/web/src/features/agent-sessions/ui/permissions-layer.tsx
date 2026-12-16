@@ -55,10 +55,14 @@ export function PermissionsLayer({
   fallbackFocusRef,
   alwaysAllowOffer,
   alwaysAllow,
+  sessionRaised = false,
 }: {
   blocked: boolean;
   permissions: readonly PermissionRequest[];
-  answerPermission: (requestId: string, answer: { allow: boolean; message?: string }) => boolean;
+  answerPermission: (
+    requestId: string,
+    answer: { allow: boolean; message?: string; alwaysAllow?: true },
+  ) => boolean;
   requesterOf: (agentId: string) => Requester;
   renderAvatar: (agentId: string) => ReactNode;
   /** Où rendre le focus si ni le déclencheur ni la pastille n'existent plus. */
@@ -67,6 +71,8 @@ export function PermissionsLayer({
   alwaysAllowOffer?: (request: PermissionRequest) => AlwaysAllowOffer | null;
   /** Enregistre ce droit pour l'agent ; la réponse `allow` n'est envoyée qu'après son succès. */
   alwaysAllow?: (agentId: string, tool: string) => Promise<AlwaysAllowResult>;
+  /** L'assistant relève le droit pour la session en cours (protocole v21+) : sinon l'annonce nuance. */
+  sessionRaised?: boolean;
 }) {
   const now = useNow();
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
@@ -86,6 +92,12 @@ export function PermissionsLayer({
     () => (now === 0 ? [] : permissions.filter((request) => request.expiresAt > now)),
     [permissions, now],
   );
+
+  // La file à jour, lisible après un `await` (la fermeture de `grant` porte celle d'avant l'attente).
+  const latestPending = useRef(pending);
+  useEffect(() => {
+    latestPending.current = pending;
+  }, [pending]);
 
   // Ajustements pendant le rendu (sinon une nouvelle demande rouvrirait la fenêtre) : la fenêtre se
   // vide quand une autre fenêtre passe devant ou quand plus rien n'attend, et suit la file.
@@ -132,7 +144,7 @@ export function PermissionsLayer({
   };
 
   const respond = (allow: boolean) => {
-    if (!current || current.gone) return;
+    if (!current || current.gone || granting) return;
     const id = current.request.requestId;
     const sent = answerPermission(id, answerFor(allow, note));
     setSendFailed(!sent);
@@ -149,21 +161,32 @@ export function PermissionsLayer({
     const { requestId, agentId, tool } = current.request;
     setGranting(true);
     setGrantFailure(null);
-    const outcome = await alwaysAllowAndAnswer({
-      offer,
-      agentId,
-      tool,
-      alwaysAllow,
-      answer: () => answerPermission(requestId, answerFor(true, "")),
-    });
-    setGranting(false);
-    setAnnouncement(outcome.announcement);
-    if (outcome.status === "done") {
-      // Même suite qu'une réponse : la demande suivante, sous son propre id.
-      setNote("");
-      setOpen(focusAfterAnswer(pending, requestId, current.index));
-    } else {
-      setGrantFailure(outcome.announcement);
+    try {
+      const outcome = await alwaysAllowAndAnswer({
+        offer,
+        agentId,
+        tool,
+        alwaysAllow,
+        answer: () => answerPermission(requestId, { allow: true, alwaysAllow: true }),
+        sessionRaised,
+        // Relue après l'enregistrement : la demande a pu expirer ou être traitée ailleurs.
+        stillPending: () =>
+          latestPending.current.some((request) => request.requestId === requestId),
+      });
+      if (outcome.status === "failed" || outcome.status === "not_sent") {
+        // Une seule annonce (échec, réponse non partie) : l'alerte de la fenêtre (`role="alert"`), pas aussi la région de statut.
+        setAnnouncement("");
+        setGrantFailure(outcome.announcement);
+        return;
+      }
+      setAnnouncement(outcome.announcement);
+      if (outcome.status === "done") {
+        // Même suite qu'une réponse : la demande suivante, sous son propre id.
+        setNote("");
+        setOpen(focusAfterAnswer(latestPending.current, requestId, current.index));
+      }
+    } finally {
+      setGranting(false);
     }
   };
 
@@ -286,7 +309,7 @@ export function PermissionsLayer({
               <div className="flex gap-3 max-sm:w-full">
                 <button
                   type="button"
-                  disabled={!view}
+                  disabled={!view || granting}
                   onClick={() => respond(false)}
                   className={`h-12 rounded-2xl border border-zinc-300 px-6 font-bold text-[#B91C1C] enabled:hover:bg-zinc-50 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                 >
@@ -305,7 +328,7 @@ export function PermissionsLayer({
                 )}
                 <button
                   type="button"
-                  disabled={!view}
+                  disabled={!view || granting}
                   onClick={() => respond(true)}
                   className={`h-12 rounded-2xl bg-[#4F46E5] px-6 font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                 >

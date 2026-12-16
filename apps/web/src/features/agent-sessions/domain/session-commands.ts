@@ -17,4 +17,9 @@ export type SessionCommand =
       readonly allow: boolean;
       /** Raison du refus transmise à l'agent ; sans effet si `allow`. */
       readonly message?: string;
+      /**
+       * « Toujours autoriser » (#207) : le bridge relève le droit pour le reste de la session.
+       * Seulement avec `allow` ; le lien ne l'envoie qu'à un bridge v21 ou plus.
+       */
+      readonly alwaysAllow?: true;
     };

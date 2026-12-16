@@ -40,12 +40,15 @@ const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold te
 export function AgentLevelsEditor({
   agent,
   connectors = [],
+  retainedConnectorIds = [],
   setPermissions,
   onDirtyChange,
 }: {
   agent: Agent;
   /** Outils de l'entreprise : une ligne par connecteur (les plugins et le navigateur sont ignorés). */
   connectors?: readonly ToolRef[];
+  /** Connecteurs de l'entreprise sans ligne pour cet agent : leur niveau enregistré est conservé (#207). */
+  retainedConnectorIds?: readonly string[];
   setPermissions: (change: PermissionChange) => Promise<Result<Agent, AgentChangeFailure>>;
   /** Le brouillon diffère-t-il des droits enregistrés ? (garde « modifications non enregistrées ») */
   onDirtyChange?: (dirty: boolean) => void;
@@ -73,7 +76,7 @@ export function AgentLevelsEditor({
   const connectorList = connectorRows(connectors, connectorDraft);
   const warnings = restricted ? levelWarnings(agent, draft) : [];
   const blocked = restricted ? saveBlockedReason(draft) : null;
-  const change = permissionChange(agent, draft, connectorDraft, connectors);
+  const change = permissionChange(agent, draft, connectorDraft, connectors, retainedConnectorIds);
   const dirty = change !== null;
   const disabled = pending || !dirty || blocked !== null;
   useEffect(() => {

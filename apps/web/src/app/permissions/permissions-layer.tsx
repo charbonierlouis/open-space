@@ -26,7 +26,7 @@ export function PermissionsLayer({
   blocked: boolean;
   tasksRef: RefObject<HTMLElement | null>;
 }) {
-  const { permissions, answerPermission } = useLiveWork();
+  const { permissions, answerPermission, alwaysAllowRaisesSession } = useLiveWork();
   const organisation = useOrganisation();
   const { offices, agentsByOffice } = organisation;
   // Les outils de l'entreprise (#207) nomment le connecteur d'une demande et écartent plugin et navigateur.
@@ -74,6 +74,7 @@ export function PermissionsLayer({
       requesterOf={requesterOf}
       renderAvatar={renderAvatar}
       fallbackFocusRef={tasksRef}
+      sessionRaised={alwaysAllowRaisesSession}
       alwaysAllowOffer={(request) =>
         alwaysAllowOffer({
           tool: request.tool,

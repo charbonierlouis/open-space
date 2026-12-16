@@ -9,6 +9,8 @@ export type AlwaysAllowOutcome =
   | { readonly status: "done"; readonly announcement: string }
   /** Droit enregistré, mais la réponse n'est pas partie (ordinateur injoignable) : la demande reste. */
   | { readonly status: "not_sent"; readonly announcement: string }
+  /** Droit enregistré, mais la demande n'attend plus (expirée, traitée ailleurs) : aucune réponse. */
+  | { readonly status: "gone"; readonly announcement: string }
   /** Droit non enregistré : rien n'a changé, la demande reste ouverte. */
   | { readonly status: "failed"; readonly announcement: string };
 
@@ -22,10 +24,17 @@ export async function alwaysAllowAndAnswer(args: {
   agentId: string;
   tool: string;
   alwaysAllow: (agentId: string, tool: string) => Promise<AlwaysAllowResult>;
-  /** Répond `allow` à la demande ; `false` : la réponse n'a pas pu partir. */
+  /** Répond `allow` (avec « toujours ») à la demande ; `false` : la réponse n'a pas pu partir. */
   answer: () => boolean;
+  /**
+   * Le bridge relève le droit pour la session en cours (version négociée ≥ 21). Sinon, un connecteur
+   * n'est pris en compte qu'après la mise à jour de l'application : l'annonce le dit.
+   */
+  sessionRaised: boolean;
+  /** La demande est-elle toujours en attente ? Relu après l'enregistrement (la file a pu changer). */
+  stillPending: () => boolean;
 }): Promise<AlwaysAllowOutcome> {
-  const { offer, agentId, tool, alwaysAllow, answer } = args;
+  const { offer, agentId, tool, alwaysAllow, answer, sessionRaised, stillPending } = args;
   const saved = await alwaysAllow(agentId, tool);
   if (!saved.ok) {
     const reason = /[.!?…]$/.test(saved.message) ? saved.message : `${saved.message}.`;
@@ -34,11 +43,18 @@ export async function alwaysAllowAndAnswer(args: {
       announcement: `« Toujours autoriser » n'a pas été enregistré : ${reason} La demande reste ouverte.`,
     };
   }
+  const announced =
+    offer.kind === "connector" && !sessionRaised
+      ? `${offer.announcement} (pris en compte après la mise à jour de l'application)`
+      : offer.announcement;
+  if (!stillPending()) {
+    return { status: "gone", announcement: `${announced}, mais la demande n'attendait plus.` };
+  }
   if (!answer()) {
     return {
       status: "not_sent",
-      announcement: `${offer.announcement}, mais la réponse n'a pas pu être envoyée : réessayez d'autoriser la demande.`,
+      announcement: `${announced}, mais la réponse n'a pas pu être envoyée : réessayez d'autoriser la demande.`,
     };
   }
-  return { status: "done", announcement: offer.announcement };
+  return { status: "done", announcement: announced };
 }

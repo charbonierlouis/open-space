@@ -8,6 +8,7 @@ import type { Agent } from "../domain/agent";
 import { isUnrestrictedAgent } from "../domain/agent";
 import { LEVEL_NAMES, type CapabilityLevels } from "../domain/tool-policy";
 import type { ToolRef } from "../domain/tool";
+import { effectiveTools, type ToolAccess } from "../domain/tool-access";
 import { isDirty as capabilitiesDirty } from "./agent-levels-view";
 
 // Modèle de vue du réglage des niveaux par connecteur depuis la fiche d'un agent (#207) : une ligne
@@ -69,15 +70,45 @@ export function isConnectorsDirty(
   );
 }
 
-/** Ce qui est enregistré : les niveaux réglés des connecteurs actuels (un connecteur retiré s'oublie). */
+/** Les connecteurs que la fiche règle pour un agent, et ceux de l'entreprise qu'elle ne montre pas. */
+export interface ConnectorScope {
+  /** Outils réellement disponibles pour l'agent (entreprise ∩ bureau ∩ agent) : une ligne par connecteur. */
+  readonly available: readonly ToolRef[];
+  /** Connecteurs de l'entreprise non disponibles pour l'agent : leur niveau enregistré est conservé. */
+  readonly retainedIds: readonly string[];
+}
+
+/** Outils effectifs de l'agent (voir `effectiveTools`) : seuls ses connecteurs ont une ligne (#207). */
+export function connectorScopeOf(
+  companyTools: readonly ToolRef[],
+  office: { readonly toolAccess: ToolAccess } | null,
+  agent: { readonly kind: "hired" | "ceo"; readonly toolAccess: ToolAccess },
+): ConnectorScope {
+  const available = effectiveTools(companyTools, office, agent);
+  const availableIds = new Set(available.map((tool) => tool.id));
+  return {
+    available,
+    retainedIds: connectorsOf(companyTools)
+      .map((tool) => tool.id)
+      .filter((id) => !availableIds.has(id)),
+  };
+}
+
+/**
+ * Ce qui est enregistré : les niveaux réglés des connecteurs disponibles, plus ceux des connecteurs
+ * de l'entreprise non disponibles (`retainedIds`), conservés tels quels. Un connecteur qui n'existe
+ * plus dans l'entreprise s'oublie (le serveur le refuserait).
+ */
 export function connectorLevelsToSave(
   draft: ConnectorLevels,
   tools: readonly ToolRef[],
+  retainedIds: readonly string[] = [],
 ): ConnectorLevels {
   const levels: Record<string, ConnectorLevel> = {};
-  for (const tool of connectorsOf(tools)) {
-    const level = connectorLevelOf(draft, tool.id);
-    if (level !== undefined) levels[tool.id] = level;
+  const ids = [...connectorsOf(tools).map((tool) => tool.id), ...retainedIds];
+  for (const id of ids) {
+    const level = connectorLevelOf(draft, id);
+    if (level !== undefined) levels[id] = level;
   }
   return levels;
 }
@@ -118,12 +149,15 @@ export function permissionChange(
   draft: CapabilityLevels,
   connectorDraft: ConnectorLevels,
   tools: readonly ToolRef[],
+  retainedIds: readonly string[] = [],
 ): PermissionChange | null {
   const levelsChanged = !isUnrestrictedAgent(agent) && capabilitiesDirty(agent, draft);
   const connectorsChanged = isConnectorsDirty(agent.connectorLevels, connectorDraft, tools);
   if (!levelsChanged && !connectorsChanged) return null;
   return {
     ...(levelsChanged && { levels: draft }),
-    ...(connectorsChanged && { connectorLevels: connectorLevelsToSave(connectorDraft, tools) }),
+    ...(connectorsChanged && {
+      connectorLevels: connectorLevelsToSave(connectorDraft, tools, retainedIds),
+    }),
   };
 }

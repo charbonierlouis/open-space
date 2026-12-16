@@ -1,23 +1,27 @@
 import {
   CAPABILITY_TOOLS,
-  connectorIdOfTool,
   isAutoExecutedPath,
   type AgentCapability,
-  type ConnectorLevel,
 } from "@open-space/shared/domain";
 
 // Règle d'offre du bouton « Toujours autoriser » d'une demande de permission (#207) : fonction pure,
 // sans React. Le contexte « agent-sessions » ne connaît pas l'Organisation : l'appelant (la
 // composition de l'application) lui décrit l'agent (`GrantAgent`) et les outils de l'entreprise.
 
-/** Ce que la règle a besoin de savoir de l'agent qui demande. */
+/** Le droit qu'un outil ferait passer en « Automatique », tel que la règle du domaine le désigne. */
+export type GrantTarget =
+  | { readonly kind: "connector"; readonly connectorId: string }
+  | { readonly kind: "capability"; readonly capability: AgentCapability };
+
+/**
+ * Ce que la vue a besoin de savoir de l'agent qui demande. La règle (CEO, web, capacité ou connecteur
+ * « Jamais », agent non restreint) est celle du domaine de l'Organisation, unique pour l'offre et le
+ * cas d'usage : la composition la passe ici sous forme de fonction, la vue ne la redéfinit pas.
+ */
 export interface GrantAgent {
   readonly name: string;
-  /** Le CEO est verrouillé : aucun de ses droits ne se règle. */
-  readonly isCeo: boolean;
-  /** Un agent non restreint n'a pas de capacités réglables (ses connecteurs, si). */
-  readonly restricted: boolean;
-  readonly capabilityLevels: Readonly<Record<AgentCapability, ConnectorLevel>>;
+  /** Le droit que « Toujours autoriser » relèverait pour cet outil, ou `null` si le domaine refuse. */
+  readonly target: (tool: string) => GrantTarget | null;
 }
 
 /** Un outil de l'entreprise, vu par la règle : de quoi nommer un connecteur et écarter un plugin. */
@@ -54,11 +58,6 @@ function writesAutoExecutedFile(tool: string, input: unknown): boolean {
   });
 }
 
-const capabilityOf = (tool: string): AgentCapability | undefined =>
-  (Object.keys(CAPABILITY_TOOLS) as AgentCapability[]).find((capability) =>
-    (CAPABILITY_TOOLS[capability] as readonly string[]).includes(tool),
-  );
-
 const textOf = (scope: string, agent: GrantAgent): OfferText => ({
   scope,
   announcement: `${scope} réglé sur Automatique`,
@@ -67,12 +66,9 @@ const textOf = (scope: string, agent: GrantAgent): OfferText => ({
 
 /**
  * Le bouton « Toujours autoriser » d'une demande, ou `null` s'il ne doit pas s'afficher :
- *  - agent inconnu ou CEO verrouillé ;
- *  - outil de connecteur (`mcp__<id>__…`) : proposé, même à un agent non restreint, sauf si le
- *    serveur est un autre outil de l'entreprise (plugin, navigateur : pas de niveau) ;
- *  - outil de capacité : agent restreint, hors web (jamais automatique), capacité pas « Jamais »,
- *    et pas l'écriture d'un fichier auto-exécuté ;
- *  - tout autre outil : rien.
+ *  - agent inconnu, ou outil que la règle du domaine refuse (`GrantAgent.target`) ;
+ *  - connecteur qui est un autre outil de l'entreprise (plugin, navigateur : pas de niveau) ;
+ *  - écriture d'un fichier auto-exécuté (le bridge demande toujours).
  * `companyTools` à `null` (liste non lue) : le connecteur est nommé par son identifiant.
  */
 export function alwaysAllowOffer(args: {
@@ -83,20 +79,22 @@ export function alwaysAllowOffer(args: {
   capabilityLabels: Readonly<Record<AgentCapability, string>>;
 }): AlwaysAllowOffer | null {
   const { tool, input, agent, companyTools, capabilityLabels } = args;
-  if (agent === null || agent.isCeo) return null;
-  const connectorId = connectorIdOfTool(tool);
-  if (connectorId !== undefined) {
-    const known = companyTools?.find((candidate) => candidate.id === connectorId);
+  if (agent === null) return null;
+  const target = agent.target(tool);
+  if (target === null) return null;
+  if (target.kind === "connector") {
+    const known = companyTools?.find((candidate) => candidate.id === target.connectorId);
     if (known !== undefined && known.kind !== "connector") return null;
     return {
       kind: "connector",
-      connectorId,
-      ...textOf(`Connecteur ${known?.name ?? connectorId}`, agent),
+      connectorId: target.connectorId,
+      ...textOf(`Connecteur ${known?.name ?? target.connectorId}`, agent),
     };
   }
-  const capability = capabilityOf(tool);
-  if (capability === undefined || capability === "web") return null;
-  if (!agent.restricted || agent.capabilityLevels[capability] === "never") return null;
   if (writesAutoExecutedFile(tool, input)) return null;
-  return { kind: "capability", capability, ...textOf(capabilityLabels[capability], agent) };
+  return {
+    kind: "capability",
+    capability: target.capability,
+    ...textOf(capabilityLabels[target.capability], agent),
+  };
 }
