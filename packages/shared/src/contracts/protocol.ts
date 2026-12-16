@@ -1378,10 +1378,39 @@ export type AppCommand =
   /**
    * Réponse de l'utilisateur à une `permission.request`. `message` (facultatif, coupé à
    * `MAX_PERMISSION_MESSAGE_LENGTH`) : raison du refus transmise à l'agent, ignorée si
-   * `allow: true`. L'accord ne vaut que pour cet appel d'outil (pas de « toujours autoriser »).
-   * Identifiant inconnu ou déjà résolu : `error` avec `requestId`.
+   * `allow: true`. Identifiant inconnu ou déjà résolu : `error` avec `requestId`.
+   *
+   * Sans `alwaysAllow`, l'accord ne vaut que pour cet appel d'outil. `alwaysAllow: true` (v21,
+   * #207, seulement avec `allow: true`) : « Toujours autoriser ». L'appel est autorisé et, pour le
+   * reste de la session de cette demande (la tâche en cours de l'agent), le bridge relève le droit
+   * désigné par `alwaysAllowTargetOf(tool)` :
+   *  - `connector` : connecteur relié de la session (`task.assign.tools`, `kind: "connector"`) →
+   *    niveau `auto` ;
+   *  - `capability` : les outils de cette capacité (`CAPABILITY_TOOLS`) s'ajoutent aux outils
+   *    exécutés sans demande.
+   * Le bridge ignore le drapeau (simple accord pour cet appel, sans erreur) si l'outil n'a pas de
+   * cible (capacité `web`, `Skill`, outil non rattachable), si le connecteur n'est pas relié à la
+   * session (plugin, serveur interne, navigateur) ou y est réglé sur `never`, ou si la demande
+   * portait sur un fichier auto-exécuté (`AUTO_EXECUTED_PATHS`, toujours demandé). Le relèvement ne
+   * survit pas à la session et ne rend jamais permis un outil interdit. Valeur non fiable : tout
+   * autre type que `true` (ou absent) est refusé (`error` avec `requestId`). Le site enregistre
+   * d'abord le droit sur la fiche de l'agent (sessions suivantes), puis n'envoie le drapeau qu'à
+   * un bridge ≥ `CONNECTOR_LEVELS_PROTOCOL_VERSION` ; un bridge ≤ v20 reçoit un simple accord.
    */
-  | { type: "permission.response"; requestId: Id; allow: boolean; message?: string }
+  | {
+      type: "permission.response";
+      requestId: Id;
+      allow: true;
+      message?: string;
+      alwaysAllow?: true;
+    }
+  | {
+      type: "permission.response";
+      requestId: Id;
+      allow: false;
+      message?: string;
+      alwaysAllow?: never;
+    }
   /**
    * Demande la liste des projets de l'ordinateur ; réponse `projects.listed` à l'émetteur seul
    * (instantané : si plusieurs demandes se croisent, la dernière réponse l'emporte).

@@ -17,7 +17,7 @@ import { MAX_COMPANY_TOOLS, MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "./tools"
  * définitif : un accès hors du dossier n'est jamais soumis à l'utilisateur. La politique ne rend
  * jamais un outil permis : avec `requestableTools` (#69), un outil intégré hors des outils permis
  * est refusé sans demande (voir `AgentSessionConfig`). Deux règles ne dépendent pas de la politique
- * (#207) : les outils de fonctionnement (`OPERATING_TOOLS`) passent toujours sans demande, et, dès
+ * (#207) : les outils de `SILENT_OPERATING_TOOLS` passent toujours sans demande, et, dès
  * que l'agent porte des niveaux par connecteur (`connectorLevels`), les outils d'un connecteur
  * suivent son niveau (`ConnectorLevel`), quelle que soit la politique.
  */
@@ -108,10 +108,9 @@ export const MCP_TOOL_PREFIX = "mcp__";
  * Outils de fonctionnement (#69) : sans effet hors de la session, ils ne relèvent d'aucune capacité
  * d'agent et ne sont jamais interdits (`ToolSearch` charge les outils différés des connecteurs,
  * `TodoWrite` tient la liste de tâches, les ressources MCP et `Skill` n'existent qu'avec un
- * connecteur ou un plugin chargé). Le bridge les présente au modèle via `operatingTools`, et les
- * exécute toujours sans demande (#207), quels que soient `allowedTools` et `toolApproval` : ils ne
- * font que préparer le travail, l'appel d'outil qui en découle reste gardé normalement. Le
- * confinement et le refus des outils interdits ne les concernent pas (jamais interdits).
+ * connecteur ou un plugin chargé). Le bridge les présente au modèle via `operatingTools`. Le
+ * confinement et le refus des outils interdits ne les concernent pas (jamais interdits). Seuls
+ * ceux de `SILENT_OPERATING_TOOLS` sont exécutés sans demande (#207) : `Skill` est demandé.
  */
 export const OPERATING_TOOLS = [
   "ToolSearch",
@@ -121,9 +120,29 @@ export const OPERATING_TOOLS = [
   "Skill",
 ] as const satisfies readonly string[];
 
-/** L'outil est-il un outil de fonctionnement (#69), exécuté sans demande (#207) ? */
+/** L'outil est-il un outil de fonctionnement (#69), donc jamais interdit ? */
 export function isOperatingTool(toolName: string): boolean {
   return (OPERATING_TOOLS as readonly string[]).includes(toolName);
+}
+
+/**
+ * Outils de fonctionnement exécutés toujours sans demande (#207), quels que soient `allowedTools`,
+ * `toolApproval` et les niveaux par connecteur : ils ne font que préparer le travail, l'appel
+ * d'outil qui en découle reste gardé normalement (`ReadMcpResourceTool` visant un connecteur
+ * « Jamais » est refusé par le bridge). `Skill` n'en fait pas partie : charger une skill peut
+ * exécuter des commandes, sans garantie que la garde du bridge voie chacune d'elles ; il reste
+ * permis (jamais interdit) mais chaque appel est soumis à l'utilisateur.
+ */
+export const SILENT_OPERATING_TOOLS = [
+  "ToolSearch",
+  "TodoWrite",
+  "ListMcpResourcesTool",
+  "ReadMcpResourceTool",
+] as const satisfies readonly (typeof OPERATING_TOOLS)[number][];
+
+/** L'outil est-il un outil de fonctionnement exécuté sans demande (#207) ? */
+export function isSilentOperatingTool(toolName: string): boolean {
+  return (SILENT_OPERATING_TOOLS as readonly string[]).includes(toolName);
 }
 
 /** Outils de fonctionnement présentés au modèle selon ce que la session charge (#69). */
@@ -294,6 +313,40 @@ export function connectorIdOfTool(toolName: string): string | undefined {
   if (separator <= 0 || separator === rest.length - 2) return undefined;
   const id = rest.slice(0, separator);
   return id.length <= MAX_TOOL_ID_LENGTH && TOOL_ID_PATTERN.test(id) ? id : undefined;
+}
+
+/**
+ * Droit relevé par « Toujours autoriser » (#207) à partir du nom d'outil d'une demande de
+ * permission : le connecteur du serveur MCP de l'outil (`mcp__<id>__…`), ou la capacité
+ * (`CAPABILITY_TOOLS`) qui le contient. Jamais la capacité `web` (jamais automatique).
+ */
+export type AlwaysAllowTarget =
+  | { readonly kind: "connector"; readonly connectorId: string }
+  | { readonly kind: "capability"; readonly capability: Exclude<AgentCapability, "web"> };
+
+/** Capacités qui peuvent être relevées par « Toujours autoriser » (toutes sauf `web`). */
+const ALWAYS_ALLOWABLE_CAPABILITIES = [
+  "read",
+  "edit",
+  "commands",
+] as const satisfies readonly Exclude<AgentCapability, "web">[];
+
+/**
+ * Cible de « Toujours autoriser » pour un nom d'outil (#207), règle unique du site (offre du bouton,
+ * `alwaysAllow`) et du bridge (`permission.response.alwaysAllow`) : `connectorIdOfTool` s'il rend un
+ * identifiant, sinon la capacité hors `web` qui contient l'outil, sinon `undefined` (outil web,
+ * `Skill`, `Agent`, outil de fonctionnement, navigateur, nom invalide). Règle purement syntaxique :
+ * l'appelant vérifie encore que le connecteur est relié à la session (ni plugin, ni serveur interne)
+ * et n'est pas réglé sur « Jamais », que la capacité n'est pas « Jamais », et que la demande ne
+ * portait pas sur un fichier auto-exécuté.
+ */
+export function alwaysAllowTargetOf(toolName: string): AlwaysAllowTarget | undefined {
+  const connectorId = connectorIdOfTool(toolName);
+  if (connectorId !== undefined) return { kind: "connector", connectorId };
+  const capability = ALWAYS_ALLOWABLE_CAPABILITIES.find((candidate) =>
+    (CAPABILITY_TOOLS[candidate] as readonly string[]).includes(toolName),
+  );
+  return capability === undefined ? undefined : { kind: "capability", capability };
 }
 
 /**
