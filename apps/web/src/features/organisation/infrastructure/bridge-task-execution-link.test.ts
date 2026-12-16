@@ -119,10 +119,16 @@ describe("BridgeTaskExecutionLink : niveaux par connecteur selon la version nég
     }
   });
 
-  it("n'invente pas de niveaux pour un agent qui n'en a pas", () => {
-    expect(launchAt(21, assignmentFixture("t1") as never).agent).not.toHaveProperty(
-      "connectorLevels",
-    );
+  it("un agent sans réglage envoie des niveaux vides à un bridge v21 (la lecture seule passe sans demande)", () => {
+    expect(launchAt(21, assignmentFixture("t1") as never).agent.connectorLevels).toEqual({});
+  });
+
+  it("un agent sans réglage n'envoie rien à un bridge v20 ou de version inconnue", () => {
+    for (const version of [20, null]) {
+      expect(launchAt(version, assignmentFixture("t1") as never).agent).not.toHaveProperty(
+        "connectorLevels",
+      );
+    }
   });
 
   it("l'assignation part quand même vers un bridge v20 (ancien comportement, sans erreur)", () => {

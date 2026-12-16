@@ -458,9 +458,9 @@ describe("toTaskAssignment", () => {
     expect(assignment.agent.connectorLevels).not.toBe(agent.connectorLevels);
   });
 
-  it("un agent sans niveau par connecteur n'en envoie aucun (#207)", () => {
+  it("un agent sans réglage par connecteur envoie des niveaux vides (#207) : le bridge n'applique pas l'ancienne règle", () => {
     const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", []);
-    expect(assignment.agent).not.toHaveProperty("connectorLevels");
+    expect(assignment.agent.connectorLevels).toEqual({});
   });
 
   it("un agent sans liste (créé avant #69) n'en envoie aucune", () => {
