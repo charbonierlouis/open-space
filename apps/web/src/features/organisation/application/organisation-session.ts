@@ -1,4 +1,4 @@
-import type { AgentCapability, Id } from "@open-space/shared/domain";
+import type { AgentCapability, ConnectorLevels, Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
@@ -18,6 +18,8 @@ import type {
 } from "./organisation-api";
 import type { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
 import type { RestrictAgentFromBrowser } from "./restrict-agent-from-browser";
+import type { AlwaysAllowFromBrowser } from "./always-allow-from-browser";
+import type { AlwaysAllowed } from "./always-allow-tool";
 import type { SetAgentPermissionsFromBrowser } from "./set-agent-permissions-from-browser";
 import type { CapabilityLevels } from "../domain/tool-policy";
 import type { ModelChoice } from "../domain/model-choice";
@@ -232,6 +234,7 @@ export class OrganisationSession {
     private readonly changeAgentModelFromBrowser: ChangeAgentModelFromBrowser,
     private readonly restrictAgentFromBrowser: RestrictAgentFromBrowser,
     private readonly setAgentPermissionsFromBrowser: SetAgentPermissionsFromBrowser,
+    private readonly alwaysAllowFromBrowser: AlwaysAllowFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -552,10 +555,15 @@ export class OrganisationSession {
    */
   async setAgentPermissions(
     agentId: Id,
-    levels: CapabilityLevels,
+    levels: CapabilityLevels | undefined,
+    connectorLevels?: ConnectorLevels,
   ): Promise<Result<Agent, AgentChangeFailure>> {
     if (this.state.status !== "ready") return err({ kind: "not_ready" });
-    const updated = await this.setAgentPermissionsFromBrowser.execute(agentId, levels);
+    const updated = await this.setAgentPermissionsFromBrowser.execute(
+      agentId,
+      levels,
+      connectorLevels,
+    );
     if (!updated.ok) {
       if (isStaleAgentChange(updated.error) && this.getState().status === "ready") {
         await this.reconcile();
@@ -565,6 +573,26 @@ export class OrganisationSession {
     const agent = updated.value;
     this.commitWrite((current) => withRevisedAgent(current, agent));
     return updated;
+  }
+
+  /**
+   * « Toujours autoriser » (#207) : passe en « Automatique » le droit (capacité ou connecteur) d'un
+   * outil demandé ; l'agent renvoyé par l'API remplace l'ancien sans rechargement. Hors état
+   * « prêt » : `not_ready`, sans appel. Un refus ou une panne n'écrit rien ; un refus qui révèle un
+   * état périmé relit la liste.
+   */
+  async alwaysAllow(agentId: Id, tool: string): Promise<Result<AlwaysAllowed, AgentChangeFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const granted = await this.alwaysAllowFromBrowser.execute(agentId, tool);
+    if (!granted.ok) {
+      if (isStaleAgentChange(granted.error) && this.getState().status === "ready") {
+        await this.reconcile();
+      }
+      return granted;
+    }
+    const agent = granted.value.agent;
+    this.commitWrite((current) => withRevisedAgent(current, agent));
+    return granted;
   }
 
   /**

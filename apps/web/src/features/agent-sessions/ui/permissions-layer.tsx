@@ -14,6 +14,8 @@ import {
   syncFocus,
   type Focus,
 } from "./permission-queue";
+import { alwaysAllowAndAnswer, type AlwaysAllowResult } from "./always-allow-flow";
+import type { AlwaysAllowOffer } from "./always-allow-view";
 import { permissionView, type Requester } from "./permission-view";
 import { FOCUS_RING, RequestBody } from "./permission-request-body";
 import { PermissionStatus } from "./permission-status";
@@ -51,6 +53,8 @@ export function PermissionsLayer({
   requesterOf,
   renderAvatar,
   fallbackFocusRef,
+  alwaysAllowOffer,
+  alwaysAllow,
 }: {
   blocked: boolean;
   permissions: readonly PermissionRequest[];
@@ -59,12 +63,21 @@ export function PermissionsLayer({
   renderAvatar: (agentId: string) => ReactNode;
   /** Où rendre le focus si ni le déclencheur ni la pastille n'existent plus. */
   fallbackFocusRef: RefObject<HTMLElement | null>;
+  /** Le droit que « Toujours autoriser » passerait en « Automatique » pour cette demande (#207), ou `null`. */
+  alwaysAllowOffer?: (request: PermissionRequest) => AlwaysAllowOffer | null;
+  /** Enregistre ce droit pour l'agent ; la réponse `allow` n'est envoyée qu'après son succès. */
+  alwaysAllow?: (agentId: string, tool: string) => Promise<AlwaysAllowResult>;
 }) {
   const now = useNow();
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<Focus | null>(null);
   const [note, setNote] = useState("");
   const [sendFailed, setSendFailed] = useState(false);
+  // « Toujours autoriser » (#207) : enregistrement en cours, erreur laissée dans la fenêtre, et résultat
+  // annoncé aux lecteurs d'écran (région hors de la fenêtre : elle survit à sa fermeture).
+  const [granting, setGranting] = useState(false);
+  const [grantFailure, setGrantFailure] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const triggerRef = useRef<Trigger | null>(null);
   const notificationRef = useRef<HTMLButtonElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -114,6 +127,7 @@ export function PermissionsLayer({
     triggerRef.current = from;
     setNote("");
     setSendFailed(false);
+    setGrantFailure(null);
     setOpen(focus);
   };
 
@@ -126,6 +140,31 @@ export function PermissionsLayer({
     // La demande suivante est affichée sous son propre id : la fenêtre ne bascule jamais en silence.
     setNote("");
     setOpen(focusAfterAnswer(pending, id, current.index));
+  };
+
+  const offer = current && !current.gone ? (alwaysAllowOffer?.(current.request) ?? null) : null;
+
+  const grant = async () => {
+    if (!current || current.gone || !offer || !alwaysAllow || granting) return;
+    const { requestId, agentId, tool } = current.request;
+    setGranting(true);
+    setGrantFailure(null);
+    const outcome = await alwaysAllowAndAnswer({
+      offer,
+      agentId,
+      tool,
+      alwaysAllow,
+      answer: () => answerPermission(requestId, answerFor(true, "")),
+    });
+    setGranting(false);
+    setAnnouncement(outcome.announcement);
+    if (outcome.status === "done") {
+      // Même suite qu'une réponse : la demande suivante, sous son propre id.
+      setNote("");
+      setOpen(focusAfterAnswer(pending, requestId, current.index));
+    } else {
+      setGrantFailure(outcome.announcement);
+    }
   };
 
   const view =
@@ -142,6 +181,9 @@ export function PermissionsLayer({
 
   return (
     <>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
       <PermissionStatus
         notification={
           waiting && target
@@ -229,6 +271,16 @@ export function PermissionsLayer({
                 </button>
               </div>
             )}
+            {grantFailure && (
+              <p role="alert" className="text-sm font-bold text-[#B91C1C]">
+                {grantFailure}
+              </p>
+            )}
+            {offer && (
+              <p id="always-allow-hint" className="text-sm text-[#5B5A66]">
+                {offer.hint}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
               <p className="text-sm text-[#5B5A66]">{view?.countdown ?? ""}</p>
               <div className="flex gap-3 max-sm:w-full">
@@ -240,6 +292,17 @@ export function PermissionsLayer({
                 >
                   Refuser
                 </button>
+                {offer && alwaysAllow && (
+                  <button
+                    type="button"
+                    disabled={!view || granting}
+                    aria-describedby="always-allow-hint"
+                    onClick={() => void grant()}
+                    className={`h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  >
+                    {granting ? "Enregistrement…" : "Toujours autoriser"}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={!view}

@@ -177,6 +177,9 @@ export const assignmentDto = (
     ...(assignment.agent.requestableTools !== undefined && {
       requestableTools: [...assignment.agent.requestableTools],
     }),
+    ...(assignment.agent.connectorLevels !== undefined && {
+      connectorLevels: { ...assignment.agent.connectorLevels },
+    }),
     toolApproval: assignment.agent.toolApproval,
     model: assignment.agent.model,
   },

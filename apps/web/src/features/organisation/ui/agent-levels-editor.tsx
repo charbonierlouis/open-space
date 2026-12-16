@@ -5,11 +5,22 @@ import type { AgentChangeFailure } from "../application/revise-agent-from-browse
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { Agent } from "../domain/agent";
 import type { Result } from "../domain/result";
+import type { ConnectorLevels } from "@open-space/shared/domain";
+import { isUnrestrictedAgent } from "../domain/agent";
+import type { ToolRef } from "../domain/tool";
 import { capabilityLevelsOf, type CapabilityLevels } from "../domain/tool-policy";
+import {
+  connectorChoiceOptions,
+  connectorRows,
+  permissionChange,
+  rebaseConnectorLevels,
+  withConnectorChoice,
+  type ConnectorChoice,
+  type PermissionChange,
+} from "./connector-levels-view";
 import {
   levelWarnings,
   describeSetPermissionsFailure,
-  isDirty,
   levelRows,
   permissionsSavedMessage,
   rebaseLevels,
@@ -21,36 +32,49 @@ const field = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 te
 const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS_RING}`;
 
 /**
- * Réglage des droits d'un agent restreint (#203) : un sélecteur par capacité, un avertissement quand
- * « Modifier » ou « Commandes » passe en automatique, « Enregistrer », confirmation (`role="status"`)
- * et refus (`role="alert"`). Toutes les règles viennent de `agent-levels-view`.
+ * Réglage des droits d'un agent (#203, #207) : un sélecteur par capacité (agent restreint), un
+ * sélecteur par connecteur de l'entreprise (tout agent), un avertissement quand « Modifier » ou
+ * « Commandes » passe en automatique, « Enregistrer », confirmation (`role="status"`) et refus
+ * (`role="alert"`). Toutes les règles viennent de `agent-levels-view` et `connector-levels-view`.
  */
 export function AgentLevelsEditor({
   agent,
+  connectors = [],
   setPermissions,
   onDirtyChange,
 }: {
   agent: Agent;
-  setPermissions: (levels: CapabilityLevels) => Promise<Result<Agent, AgentChangeFailure>>;
+  /** Outils de l'entreprise : une ligne par connecteur (les plugins et le navigateur sont ignorés). */
+  connectors?: readonly ToolRef[];
+  setPermissions: (change: PermissionChange) => Promise<Result<Agent, AgentChangeFailure>>;
   /** Le brouillon diffère-t-il des droits enregistrés ? (garde « modifications non enregistrées ») */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const uid = useId();
   const [draft, setDraft] = useState<CapabilityLevels>(() => capabilityLevelsOf(agent));
   // Les droits sur lesquels `draft` est basé : une relecture de l'agent en apporte de nouveaux.
+  const [connectorDraft, setConnectorDraft] = useState<ConnectorLevels>(
+    () => agent.connectorLevels ?? {},
+  );
   const [base, setBase] = useState(agent);
   if (base !== agent) {
     // Niveaux non touchés : nouvelle valeur ; niveaux touchés : la saisie reste (ajustement pendant le rendu).
     setDraft((current) => rebaseLevels(capabilityLevelsOf(base), current, agent));
+    setConnectorDraft((current) =>
+      rebaseConnectorLevels(base.connectorLevels, current, agent.connectorLevels, connectors),
+    );
     setBase(agent);
   }
+  const restricted = !isUnrestrictedAgent(agent);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const warnings = levelWarnings(agent, draft);
-  const blocked = saveBlockedReason(draft);
-  const dirty = isDirty(agent, draft);
+  const connectorList = connectorRows(connectors, connectorDraft);
+  const warnings = restricted ? levelWarnings(agent, draft) : [];
+  const blocked = restricted ? saveBlockedReason(draft) : null;
+  const change = permissionChange(agent, draft, connectorDraft, connectors);
+  const dirty = change !== null;
   const disabled = pending || !dirty || blocked !== null;
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -59,11 +83,11 @@ export function AgentLevelsEditor({
   const warningId = (capability: string) => `${uid}-warning-${capability}`;
 
   const save = async () => {
-    if (disabled) return;
+    if (disabled || change === null) return;
     setPending(true);
     setDone(null);
     setFailure(null);
-    const result = await setPermissions(draft);
+    const result = await setPermissions(change);
     setPending(false);
     if (result.ok) setDone(permissionsSavedMessage(agent.name));
     else setFailure(describeSetPermissionsFailure(result.error, agent.name));
@@ -71,36 +95,76 @@ export function AgentLevelsEditor({
 
   return (
     <div className="flex flex-col gap-3">
-      <ul className="flex flex-col gap-2 text-sm text-[#4B4A55]">
-        {levelRows(draft).map((row) => (
-          <li key={row.capability} className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor={`${uid}-${row.capability}`}>{row.label}</label>
-            <select
-              id={`${uid}-${row.capability}`}
-              value={row.level}
-              aria-describedby={
-                warnings.some((w) => w.capability === row.capability)
-                  ? warningId(row.capability)
-                  : undefined
-              }
-              onChange={(event) => {
-                setDone(null);
-                setFailure(null);
-                setDraft(
-                  withLevel(draft, row.capability, event.target.value as CapabilityLevels["read"]),
-                );
-              }}
-              className={field}
-            >
-              {row.options.map((option) => (
-                <option key={option.level} value={option.level}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </li>
-        ))}
-      </ul>
+      {restricted && (
+        <ul className="flex flex-col gap-2 text-sm text-[#4B4A55]">
+          {levelRows(draft).map((row) => (
+            <li key={row.capability} className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor={`${uid}-${row.capability}`}>{row.label}</label>
+              <select
+                id={`${uid}-${row.capability}`}
+                value={row.level}
+                aria-describedby={
+                  warnings.some((w) => w.capability === row.capability)
+                    ? warningId(row.capability)
+                    : undefined
+                }
+                onChange={(event) => {
+                  setDone(null);
+                  setFailure(null);
+                  setDraft(
+                    withLevel(
+                      draft,
+                      row.capability,
+                      event.target.value as CapabilityLevels["read"],
+                    ),
+                  );
+                }}
+                className={field}
+              >
+                {row.options.map((option) => (
+                  <option key={option.level} value={option.level}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </li>
+          ))}
+        </ul>
+      )}
+      {connectorList.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-bold">Connecteurs</legend>
+          <ul className="flex flex-col gap-2 text-sm text-[#4B4A55]">
+            {connectorList.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={`${uid}-connector-${row.id}`}>{row.name}</label>
+                <select
+                  id={`${uid}-connector-${row.id}`}
+                  value={row.choice}
+                  onChange={(event) => {
+                    setDone(null);
+                    setFailure(null);
+                    setConnectorDraft(
+                      withConnectorChoice(
+                        connectorDraft,
+                        row.id,
+                        event.target.value as ConnectorChoice,
+                      ),
+                    );
+                  }}
+                  className={field}
+                >
+                  {connectorChoiceOptions().map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
       {/* Région présente dès le rendu : un avertissement qui apparaît est annoncé. */}
       <div aria-live="polite" className="flex flex-col gap-1 text-sm font-medium text-[#78350F]">
         {warnings.map((warning) => (

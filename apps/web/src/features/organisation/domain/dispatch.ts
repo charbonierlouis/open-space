@@ -1,4 +1,4 @@
-import type { Id, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
+import type { ConnectorLevels, Id, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import { isCeoAgent } from "./ceo";
 import { hasProject, type Office } from "./office";
@@ -127,6 +127,8 @@ export interface TaskAssignment {
     readonly allowedTools: string[];
     /** Outils à demander (#69), absents pour un agent d'avant #69 ; le lien ne les envoie qu'à un bridge v18+. */
     readonly requestableTools?: string[];
+    /** Niveaux par connecteur (#207) ; le lien ne les envoie qu'à un bridge v21+. */
+    readonly connectorLevels?: ConnectorLevels;
     readonly toolApproval: ToolApprovalPolicy;
     readonly model: string;
   };
@@ -160,6 +162,7 @@ export function toTaskAssignment(
       ...(agent.requestableTools !== undefined && {
         requestableTools: [...agent.requestableTools],
       }),
+      ...(agent.connectorLevels !== undefined && { connectorLevels: { ...agent.connectorLevels } }),
       toolApproval: agent.toolApproval,
       model: agent.model,
     },
