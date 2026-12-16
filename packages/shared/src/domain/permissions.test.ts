@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_EXECUTED_PATHS,
   CAPABILITY_TOOLS,
   CONNECTOR_LEVELS,
   CONNECTOR_NEVER_MESSAGE,
@@ -17,6 +18,8 @@ import {
   READ_ONLY_TOOLS,
   autoApprovedTools,
   connectorIdOfTool,
+  isAutoExecutedPath,
+  isAutoExecutedSegment,
   connectorLevelOf,
   effectiveConnectorLevel,
   forbiddenToolDenial,
@@ -229,5 +232,25 @@ describe("connectorIdOfTool (#207)", () => {
     expect(connectorIdOfTool(`mcp__${"a".repeat(MAX_TOOL_ID_LENGTH)}__x`)).toBe(
       "a".repeat(MAX_TOOL_ID_LENGTH),
     );
+  });
+});
+
+describe("fichiers auto-exécutés (#207)", () => {
+  it("liste les fichiers et dossiers qui s'exécutent tout seuls chez l'utilisateur", () => {
+    expect(AUTO_EXECUTED_PATHS).toEqual([".envrc", ".vscode", ".idea", ".husky", ".devcontainer"]);
+  });
+
+  it("isAutoExecutedSegment : un segment exact seulement", () => {
+    expect(isAutoExecutedSegment(".vscode")).toBe(true);
+    expect(isAutoExecutedSegment("vscode")).toBe(false);
+    expect(isAutoExecutedSegment(".vscode2")).toBe(false);
+  });
+
+  it("isAutoExecutedPath : à toute profondeur, séparateurs / et \\", () => {
+    expect(isAutoExecutedPath(".vscode/tasks.json")).toBe(true);
+    expect(isAutoExecutedPath("/home/u/p/.envrc")).toBe(true);
+    expect(isAutoExecutedPath("C:\\p\\.husky\\pre-commit")).toBe(true);
+    expect(isAutoExecutedPath("src/vscode.ts")).toBe(false);
+    expect(isAutoExecutedPath("")).toBe(false);
   });
 });
