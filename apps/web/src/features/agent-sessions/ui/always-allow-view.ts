@@ -11,7 +11,8 @@ import {
 /** Le droit qu'un outil ferait passer en « Automatique », tel que la règle du domaine le désigne. */
 export type GrantTarget =
   | { readonly kind: "connector"; readonly connectorId: string }
-  | { readonly kind: "capability"; readonly capability: AgentCapability };
+  | { readonly kind: "capability"; readonly capability: AgentCapability }
+  | { readonly kind: "skill"; readonly skill: string };
 
 /**
  * Ce que la vue a besoin de savoir de l'agent qui demande. La règle (CEO, web, capacité ou connecteur
@@ -21,7 +22,7 @@ export type GrantTarget =
 export interface GrantAgent {
   readonly name: string;
   /** Le droit que « Toujours autoriser » relèverait pour cet outil, ou `null` si le domaine refuse. */
-  readonly target: (tool: string) => GrantTarget | null;
+  readonly target: (tool: string, input: unknown) => GrantTarget | null;
 }
 
 /** Un outil de l'entreprise, vu par la règle : de quoi nommer un connecteur et écarter un plugin. */
@@ -34,7 +35,8 @@ export interface CompanyToolInfo {
 /** Le droit que « Toujours autoriser » passerait en « Automatique ». */
 export type AlwaysAllowOffer =
   | (OfferText & { readonly kind: "connector"; readonly connectorId: string })
-  | (OfferText & { readonly kind: "capability"; readonly capability: AgentCapability });
+  | (OfferText & { readonly kind: "capability"; readonly capability: AgentCapability })
+  | (OfferText & { readonly kind: "skill"; readonly skill: string });
 
 interface OfferText {
   /** Le droit, nommé : « Connecteur Atlassian », « Lancer des commandes ». */
@@ -67,6 +69,7 @@ const textOf = (scope: string, agent: GrantAgent): OfferText => ({
 /**
  * Le bouton « Toujours autoriser » d'une demande, ou `null` s'il ne doit pas s'afficher :
  *  - agent inconnu, ou outil que la règle du domaine refuse (`GrantAgent.target`) ;
+ *  - skill sans bridge v22 (`skillLevelsSupported`) ;
  *  - connecteur qui est un autre outil de l'entreprise (plugin, navigateur : pas de niveau) ;
  *  - écriture d'un fichier auto-exécuté (le bridge demande toujours).
  * `companyTools` à `null` (liste non lue) : le connecteur est nommé par son identifiant.
@@ -77,11 +80,24 @@ export function alwaysAllowOffer(args: {
   agent: GrantAgent | null;
   companyTools: readonly CompanyToolInfo[] | null;
   capabilityLabels: Readonly<Record<AgentCapability, string>>;
+  /** Le bridge négocié est ≥ v22 (`SKILL_LEVELS_PROTOCOL_VERSION`) : sinon, pas de bouton pour une skill. */
+  skillLevelsSupported?: boolean;
 }): AlwaysAllowOffer | null {
-  const { tool, input, agent, companyTools, capabilityLabels } = args;
+  const { tool, input, agent, companyTools, capabilityLabels, skillLevelsSupported = false } = args;
   if (agent === null) return null;
-  const target = agent.target(tool);
+  const target = agent.target(tool, input);
   if (target === null) return null;
+  if (target.kind === "skill") {
+    if (!skillLevelsSupported) return null;
+    const scope = `Skill ${target.skill}`;
+    return {
+      kind: "skill",
+      skill: target.skill,
+      scope,
+      announcement: `${scope} réglée sur Automatique`,
+      hint: `« ${scope} » passera sur Automatique pour ${agent.name}.`,
+    };
+  }
   if (target.kind === "connector") {
     const known = companyTools?.find((candidate) => candidate.id === target.connectorId);
     if (known !== undefined && known.kind !== "connector") return null;

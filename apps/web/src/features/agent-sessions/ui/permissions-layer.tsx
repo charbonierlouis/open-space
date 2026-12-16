@@ -70,7 +70,7 @@ export function PermissionsLayer({
   /** Le droit que « Toujours autoriser » passerait en « Automatique » pour cette demande (#207), ou `null`. */
   alwaysAllowOffer?: (request: PermissionRequest) => AlwaysAllowOffer | null;
   /** Enregistre ce droit pour l'agent ; la réponse `allow` n'est envoyée qu'après son succès. */
-  alwaysAllow?: (agentId: string, tool: string) => Promise<AlwaysAllowResult>;
+  alwaysAllow?: (agentId: string, tool: string, skill?: string) => Promise<AlwaysAllowResult>;
   /** L'assistant relève le droit pour la session en cours (protocole v21+) : sinon l'annonce nuance. */
   sessionRaised?: boolean;
 }) {

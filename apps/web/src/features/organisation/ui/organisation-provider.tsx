@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { AgentCapability, ConnectorLevels, Id } from "@open-space/shared/domain";
+import type { AgentCapability, ConnectorLevels, Id, SkillLevels } from "@open-space/shared/domain";
 import {
   INITIAL_ORGANISATION_STATE,
   selectFocusedOffice,
@@ -55,8 +55,8 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  *   l'agent renvoyé remplace l'ancien dans la liste.
  * - `setAgentPermissions(id, levels, connectorLevels?)` : règle les droits d'un agent : un niveau
  *   `never` | `ask` | `auto` par capacité (agent restreint ; `undefined` : inchangés) et/ou par
- *   connecteur (#207) ; effet à sa prochaine tâche.
- * - `alwaysAllow(id, tool)` : « Toujours autoriser » (#207), passe en `auto` la capacité ou le
+ *   connecteur (#207) et/ou par skill (#209) ; effet à sa prochaine tâche.
+ * - `alwaysAllow(id, tool, skill?)` : « Toujours autoriser » (#207), passe en `auto` la capacité ou le
  *   connecteur d'un outil demandé ; l'agent renvoyé remplace l'ancien.
  * - `updateAgent(id, revision)` (fiche : prénom, métier, couleur, façon de travailler, consignes, et
  *   bureau) et `dismissAgent(id)` (renvoi) : l'état est mis à jour sans rechargement.
@@ -85,8 +85,13 @@ export interface UseOrganisation extends OrganisationState {
     id: Id,
     levels: CapabilityLevels | undefined,
     connectorLevels?: ConnectorLevels,
+    skillLevels?: SkillLevels,
   ) => Promise<Result<Agent, AgentChangeFailure>>;
-  alwaysAllow: (id: Id, tool: string) => Promise<Result<AlwaysAllowed, AgentChangeFailure>>;
+  alwaysAllow: (
+    id: Id,
+    tool: string,
+    skill?: string,
+  ) => Promise<Result<AlwaysAllowed, AgentChangeFailure>>;
   updateAgent: (
     id: Id,
     revision: AgentRevisionRequest,
@@ -153,12 +158,17 @@ export function useOrganisation(): UseOrganisation {
     [session],
   );
   const setAgentPermissions = useCallback(
-    (id: Id, levels: CapabilityLevels | undefined, connectorLevels?: ConnectorLevels) =>
-      session.setAgentPermissions(id, levels, connectorLevels),
+    (
+      id: Id,
+      levels: CapabilityLevels | undefined,
+      connectorLevels?: ConnectorLevels,
+      skillLevels?: SkillLevels,
+    ) => session.setAgentPermissions(id, levels, connectorLevels, skillLevels),
     [session],
   );
   const alwaysAllow = useCallback(
-    (id: Id, tool: string) => session.alwaysAllow(id, tool),
+    (id: Id, tool: string, skill?: string) =>
+      skill === undefined ? session.alwaysAllow(id, tool) : session.alwaysAllow(id, tool, skill),
     [session],
   );
   const updateAgent = useCallback(

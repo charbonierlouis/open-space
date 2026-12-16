@@ -10,7 +10,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { CONNECTOR_LEVELS_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import {
+  CONNECTOR_LEVELS_PROTOCOL_VERSION,
+  SKILL_LEVELS_PROTOCOL_VERSION,
+} from "@open-space/shared/domain";
 import type { Id, ToolLinkMethod } from "@open-space/shared/domain";
 import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
@@ -105,6 +108,8 @@ export interface LiveWork {
    * version négociée du protocole ≥ `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
    */
   readonly alwaysAllowRaisesSession: boolean;
+  /** Le bridge négocié gère les niveaux par skill (v22+) : « Toujours autoriser » d'une skill est proposé (#209). */
+  readonly skillLevelsSupported: boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
 }
@@ -365,6 +370,8 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       usage: liveUsage,
       alwaysAllowRaisesSession:
         negotiatedVersion !== null && negotiatedVersion >= CONNECTOR_LEVELS_PROTOCOL_VERSION,
+      skillLevelsSupported:
+        negotiatedVersion !== null && negotiatedVersion >= SKILL_LEVELS_PROTOCOL_VERSION,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
       requestDispatch: () => void execution.requestDispatch(),

@@ -5,7 +5,7 @@ import type { AgentChangeFailure } from "../application/revise-agent-from-browse
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { Agent } from "../domain/agent";
 import type { Result } from "../domain/result";
-import type { ConnectorLevels } from "@open-space/shared/domain";
+import type { ConnectorLevels, SkillLevel, SkillLevels } from "@open-space/shared/domain";
 import { isUnrestrictedAgent } from "../domain/agent";
 import type { ToolRef } from "../domain/tool";
 import { capabilityLevelsOf, type CapabilityLevels } from "../domain/tool-policy";
@@ -18,6 +18,13 @@ import {
   type ConnectorChoice,
   type PermissionChange,
 } from "./connector-levels-view";
+import {
+  rebaseSkillLevels,
+  skillChoiceOptions,
+  skillRows,
+  withSkillLevel,
+  withoutSkill,
+} from "./skill-levels-view";
 import {
   levelWarnings,
   describeSetPermissionsFailure,
@@ -59,6 +66,7 @@ export function AgentLevelsEditor({
   const [connectorDraft, setConnectorDraft] = useState<ConnectorLevels>(
     () => agent.connectorLevels ?? {},
   );
+  const [skillDraft, setSkillDraft] = useState<SkillLevels>(() => agent.skillLevels ?? {});
   const [base, setBase] = useState(agent);
   if (base !== agent) {
     // Niveaux non touchés : nouvelle valeur ; niveaux touchés : la saisie reste (ajustement pendant le rendu).
@@ -66,6 +74,7 @@ export function AgentLevelsEditor({
     setConnectorDraft((current) =>
       rebaseConnectorLevels(base.connectorLevels, current, agent.connectorLevels, connectors),
     );
+    setSkillDraft((current) => rebaseSkillLevels(base.skillLevels, current, agent.skillLevels));
     setBase(agent);
   }
   const restricted = !isUnrestrictedAgent(agent);
@@ -76,7 +85,15 @@ export function AgentLevelsEditor({
   const connectorList = connectorRows(connectors, connectorDraft);
   const warnings = restricted ? levelWarnings(agent, draft) : [];
   const blocked = restricted ? saveBlockedReason(draft) : null;
-  const change = permissionChange(agent, draft, connectorDraft, connectors, retainedConnectorIds);
+  const skillList = skillRows(skillDraft);
+  const change = permissionChange(
+    agent,
+    draft,
+    connectorDraft,
+    connectors,
+    retainedConnectorIds,
+    skillDraft,
+  );
   const dirty = change !== null;
   const disabled = pending || !dirty || blocked !== null;
   useEffect(() => {
@@ -163,6 +180,50 @@ export function AgentLevelsEditor({
                     </option>
                   ))}
                 </select>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
+      {skillList.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-bold">Skills</legend>
+          <ul className="flex flex-col gap-2 text-sm text-[#4B4A55]">
+            {skillList.map((row) => (
+              <li key={row.name} className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={`${uid}-skill-${row.name}`}>{row.name}</label>
+                <span className="flex flex-wrap items-center gap-2">
+                  <select
+                    id={`${uid}-skill-${row.name}`}
+                    value={row.level}
+                    onChange={(event) => {
+                      setDone(null);
+                      setFailure(null);
+                      setSkillDraft(
+                        withSkillLevel(skillDraft, row.name, event.target.value as SkillLevel),
+                      );
+                    }}
+                    className={field}
+                  >
+                    {skillChoiceOptions().map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    aria-label={`Retirer le réglage de ${row.name}`}
+                    onClick={() => {
+                      setDone(null);
+                      setFailure(null);
+                      setSkillDraft(withoutSkill(skillDraft, row.name));
+                    }}
+                    className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm font-bold hover:bg-zinc-50 ${FOCUS_RING}`}
+                  >
+                    Retirer
+                  </button>
+                </span>
               </li>
             ))}
           </ul>

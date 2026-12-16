@@ -26,7 +26,8 @@ export function PermissionsLayer({
   blocked: boolean;
   tasksRef: RefObject<HTMLElement | null>;
 }) {
-  const { permissions, answerPermission, alwaysAllowRaisesSession } = useLiveWork();
+  const { permissions, answerPermission, alwaysAllowRaisesSession, skillLevelsSupported } =
+    useLiveWork();
   const organisation = useOrganisation();
   const { offices, agentsByOffice } = organisation;
   // Les outils de l'entreprise (#207) nomment le connecteur d'une demande et écartent plugin et navigateur.
@@ -85,10 +86,15 @@ export function PermissionsLayer({
           })(),
           companyTools: companyTools.status === "ready" ? companyTools.tools : null,
           capabilityLabels: CAPABILITY_LABELS,
+          skillLevelsSupported,
         })
       }
-      alwaysAllow={(agentId, tool) =>
-        alwaysAllowAdapter(organisation, find(agentId)?.agent.name ?? "L'agent")(agentId, tool)
+      alwaysAllow={(agentId, tool, skill) =>
+        alwaysAllowAdapter(organisation, find(agentId)?.agent.name ?? "L'agent")(
+          agentId,
+          tool,
+          skill,
+        )
       }
     />
   );
