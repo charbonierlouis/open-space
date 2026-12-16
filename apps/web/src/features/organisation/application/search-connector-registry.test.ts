@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { FakeConnectorRegistry } from "@/testing/fake-connector-registry";
 import type { RegistryEntry } from "../domain/connector-registry";
+import type { ConnectorRegistry, RegistryAnswer } from "./connector-registry";
 import { SearchConnectorRegistry } from "./search-connector-registry";
+
+/** Faux registre : répond ce qu'on lui donne et retient les requêtes reçues. */
+class FakeConnectorRegistry implements ConnectorRegistry {
+  readonly queries: string[] = [];
+  constructor(private readonly answer: RegistryAnswer | Error = { status: "ok", entries: [] }) {}
+  async search(query: string): Promise<RegistryAnswer> {
+    this.queries.push(query);
+    if (this.answer instanceof Error) throw this.answer;
+    return this.answer;
+  }
+}
 
 const notion: RegistryEntry = {
   name: "com.notion/mcp",
