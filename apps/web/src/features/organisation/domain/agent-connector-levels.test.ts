@@ -64,7 +64,7 @@ describe("alwaysAllow (« Toujours autoriser », #207)", () => {
     const agent = agentFixture({
       ...toolPolicyForLevels({ read: "auto", edit: "ask", web: "never", commands: "ask" }),
     });
-    const result = alwaysAllow(agent, "Bash", 70);
+    const result = alwaysAllow(agent, "Bash", undefined, 70);
     expect(result).toMatchObject({
       ok: true,
       value: { grant: { kind: "capability", capability: "commands", level: "auto" } },
@@ -80,12 +80,12 @@ describe("alwaysAllow (« Toujours autoriser », #207)", () => {
     const agent = agentFixture({
       ...toolPolicyForLevels({ read: "auto", edit: "auto", web: "never", commands: "ask" }),
     });
-    const result = alwaysAllow(agent, "Write", 70);
+    const result = alwaysAllow(agent, "Write", undefined, 70);
     expect(result).toMatchObject({ ok: true, value: { grant: { capability: "edit" } } });
   });
 
   it("refuse le web : il ne peut jamais être automatique (invalid, champ tool)", () => {
-    expect(alwaysAllow(restricted(), "WebFetch", 70)).toMatchObject({
+    expect(alwaysAllow(restricted(), "WebFetch", undefined, 70)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "tool" },
     });
@@ -95,14 +95,14 @@ describe("alwaysAllow (« Toujours autoriser », #207)", () => {
     const agent = agentFixture({
       ...toolPolicyForLevels({ read: "auto", edit: "never", web: "never", commands: "ask" }),
     });
-    expect(alwaysAllow(agent, "Edit", 70)).toMatchObject({
+    expect(alwaysAllow(agent, "Edit", undefined, 70)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "tool" },
     });
   });
 
   it("refuse une capacité sur un agent non restreint (agent_not_restricted)", () => {
-    expect(alwaysAllow(agentFixture(), "Bash", 70)).toMatchObject({
+    expect(alwaysAllow(agentFixture(), "Bash", undefined, 70)).toMatchObject({
       ok: false,
       error: { code: "agent_not_restricted" },
     });
@@ -110,7 +110,7 @@ describe("alwaysAllow (« Toujours autoriser », #207)", () => {
 
   it("connecteur : le passe en « Automatique », même sur un agent non restreint, sans toucher aux autres", () => {
     const agent = agentFixture({ connectorLevels: { docs: "never" } });
-    const result = alwaysAllow(agent, "mcp__atlassian__getJiraIssue", 70);
+    const result = alwaysAllow(agent, "mcp__atlassian__getJiraIssue", undefined, 70);
     expect(result).toMatchObject({
       ok: true,
       value: {
@@ -123,7 +123,7 @@ describe("alwaysAllow (« Toujours autoriser », #207)", () => {
   it("refuse le CEO (ceo_locked), pour une capacité comme pour un connecteur", () => {
     const ceo = agentFixture({ kind: "ceo" });
     for (const tool of ["Bash", "mcp__atlassian__getJiraIssue"]) {
-      expect(alwaysAllow(ceo, tool, 70)).toMatchObject({
+      expect(alwaysAllow(ceo, tool, undefined, 70)).toMatchObject({
         ok: false,
         error: { code: "ceo_locked" },
       });
@@ -132,7 +132,7 @@ describe("alwaysAllow (« Toujours autoriser », #207)", () => {
 
   it("refuse un outil rattachable à aucun droit (invalid, champ tool)", () => {
     for (const tool of ["Agent", "ToolSearch", "mcp__", "mcp__seul", "n'importe quoi"]) {
-      expect(alwaysAllow(restricted(), tool, 70)).toMatchObject({
+      expect(alwaysAllow(restricted(), tool, undefined, 70)).toMatchObject({
         ok: false,
         error: { code: "invalid", field: "tool" },
       });
@@ -157,7 +157,7 @@ describe("setAgentConnectorLevels : longueur des identifiants (#207)", () => {
 
 describe("alwaysAllowTarget : règle unique du cas d'usage et du bouton (#207)", () => {
   it("connecteur : proposé à tout agent, même non restreint", () => {
-    expect(alwaysAllowTarget(agentFixture(), "mcp__atlassian__getJiraIssue")).toEqual({
+    expect(alwaysAllowTarget(agentFixture(), "mcp__atlassian__getJiraIssue", undefined)).toEqual({
       ok: true,
       value: { kind: "connector", connectorId: "atlassian", level: "auto" },
     });
@@ -165,11 +165,11 @@ describe("alwaysAllowTarget : règle unique du cas d'usage et du bouton (#207)",
 
   it("connecteur réglé sur « Jamais » : refusé, comme une capacité « Jamais »", () => {
     const agent = agentFixture({ connectorLevels: { atlassian: "never" } });
-    expect(alwaysAllowTarget(agent, "mcp__atlassian__getJiraIssue")).toMatchObject({
+    expect(alwaysAllowTarget(agent, "mcp__atlassian__getJiraIssue", undefined)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "tool" },
     });
-    expect(alwaysAllow(agent, "mcp__atlassian__getJiraIssue", 70)).toMatchObject({
+    expect(alwaysAllow(agent, "mcp__atlassian__getJiraIssue", undefined, 70)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "tool" },
     });
@@ -178,31 +178,31 @@ describe("alwaysAllowTarget : règle unique du cas d'usage et du bouton (#207)",
   it("connecteur déjà « Vous demande avant » ou « Automatique » : autorisé", () => {
     for (const level of ["ask", "auto"] as const) {
       const agent = agentFixture({ connectorLevels: { atlassian: level } });
-      expect(alwaysAllowTarget(agent, "mcp__atlassian__x").ok).toBe(true);
+      expect(alwaysAllowTarget(agent, "mcp__atlassian__x", undefined).ok).toBe(true);
     }
   });
 
   it("capacité : la capacité de l'outil, pour un agent restreint", () => {
-    expect(alwaysAllowTarget(restricted(), "Bash")).toEqual({
+    expect(alwaysAllowTarget(restricted(), "Bash", undefined)).toEqual({
       ok: true,
       value: { kind: "capability", capability: "commands", level: "auto" },
     });
   });
 
   it("refuse le web, une capacité « Jamais », un agent non restreint, le CEO, un outil sans droit", () => {
-    expect(alwaysAllowTarget(restricted(), "WebFetch").ok).toBe(false);
+    expect(alwaysAllowTarget(restricted(), "WebFetch", undefined).ok).toBe(false);
     const never = agentFixture({
       ...toolPolicyForLevels({ read: "auto", edit: "ask", web: "never", commands: "never" }),
     });
-    expect(alwaysAllowTarget(never, "Bash").ok).toBe(false);
-    expect(alwaysAllowTarget(agentFixture(), "Bash")).toMatchObject({
+    expect(alwaysAllowTarget(never, "Bash", undefined).ok).toBe(false);
+    expect(alwaysAllowTarget(agentFixture(), "Bash", undefined)).toMatchObject({
       ok: false,
       error: { code: "agent_not_restricted" },
     });
-    expect(alwaysAllowTarget(agentFixture({ kind: "ceo" }), "Bash")).toMatchObject({
+    expect(alwaysAllowTarget(agentFixture({ kind: "ceo" }), "Bash", undefined)).toMatchObject({
       ok: false,
       error: { code: "ceo_locked" },
     });
-    expect(alwaysAllowTarget(restricted(), "ToolSearch").ok).toBe(false);
+    expect(alwaysAllowTarget(restricted(), "ToolSearch", undefined).ok).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared
 import {
   MISSING_VERDICT_COMMENT,
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
+  SKILL_LEVELS_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -629,5 +630,33 @@ describe("BridgeTaskExecutionLink", () => {
     off();
     channel.unlink();
     expect(seen).toEqual([]);
+  });
+});
+
+describe("BridgeTaskExecutionLink : niveaux par skill selon la version négociée (#209)", () => {
+  const withSkills = (agentExtra: object = { skillLevels: { deploy: "auto" } }) => {
+    const base = assignmentFixture("t1");
+    return { ...base, agent: { ...base.agent, ...agentExtra } };
+  };
+  const launchAt = (version: number | null, assignment: object = withSkills()) => {
+    const channel = new FakeChannel();
+    new BridgeTaskExecutionLink(channel, () => version).launch(assignment as never);
+    return channel.posted[0] as unknown as { agent: Record<string, unknown> };
+  };
+
+  it("envoie les niveaux à un bridge de version 22 ou plus", () => {
+    expect(SKILL_LEVELS_PROTOCOL_VERSION).toBe(22);
+    expect(launchAt(22).agent.skillLevels).toEqual({ deploy: "auto" });
+    expect(launchAt(PROTOCOL_VERSION).agent.skillLevels).toEqual({ deploy: "auto" });
+  });
+
+  it("ne les envoie pas à un bridge v21 ou plus ancien, ni sans version connue", () => {
+    for (const version of [21, 20, 12, null]) {
+      expect(launchAt(version).agent).not.toHaveProperty("skillLevels");
+    }
+  });
+
+  it("un agent sans réglage envoie des niveaux vides à un bridge v22", () => {
+    expect(launchAt(22, assignmentFixture("t1")).agent.skillLevels).toEqual({});
   });
 });
