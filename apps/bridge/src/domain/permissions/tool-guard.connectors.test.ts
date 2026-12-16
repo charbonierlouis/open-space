@@ -13,13 +13,7 @@ const policy = (over: Partial<ToolPolicy> = {}): ToolPolicy => ({
 });
 
 describe("decideToolUse : outils de fonctionnement (#207)", () => {
-  for (const tool of [
-    "ToolSearch",
-    "TodoWrite",
-    "ListMcpResourcesTool",
-    "ReadMcpResourceTool",
-    "Skill",
-  ]) {
+  for (const tool of ["ToolSearch", "TodoWrite", "ListMcpResourcesTool", "ReadMcpResourceTool"]) {
     it(`${tool} est toujours exécuté sans demande, quels que soient les réglages`, () => {
       expect(decideToolUse(policy(), tool, safe)).toEqual({ decision: "none" });
       expect(decideToolUse(policy({ requestableTools: [] }), tool, safe)).toEqual({
@@ -30,6 +24,16 @@ describe("decideToolUse : outils de fonctionnement (#207)", () => {
       });
     });
   }
+
+  it("Skill reste permis mais chaque appel est demandé, quels que soient les réglages", () => {
+    expect(decideToolUse(policy(), "Skill", safe)).toEqual({ decision: "ask" });
+    expect(decideToolUse(policy({ allowedTools: ["Skill"] }), "Skill", safe)).toEqual({
+      decision: "ask",
+    });
+    expect(decideToolUse(policy({ requestableTools: [] }), "Skill", safe)).toEqual({
+      decision: "ask",
+    });
+  });
 
   it("le confinement reste prioritaire", () => {
     const denial = { decision: "deny" as const, reason: "hors dossier" };

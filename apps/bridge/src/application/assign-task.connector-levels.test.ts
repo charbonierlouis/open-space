@@ -36,12 +36,19 @@ describe("AssignTask : niveaux par connecteur (#207)", () => {
   it("ToolSearch et consorts : jamais de demande, en ask_always comme sans niveaux", async () => {
     for (const levels of [undefined, { slack: "ask" as const }]) {
       const { h, callbacks } = started({ connectorLevels: levels });
-      for (const tool of ["ToolSearch", "TodoWrite", "ListMcpResourcesTool", "Skill"]) {
+      for (const tool of ["ToolSearch", "TodoWrite", "ListMcpResourcesTool"]) {
         expect(await callbacks.guard({ tool, input: {} })).toEqual({ decision: "none" });
         expect(await callbacks.askPermission(ask(tool), signal())).toEqual({ behavior: "allow" });
       }
       expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(0);
     }
+  });
+
+  it("Skill reste demandé, jamais exécuté sans demande", async () => {
+    const { h, callbacks } = started({ connectorLevels: { slack: "auto" } });
+    expect(await callbacks.guard({ tool: "Skill", input: {} })).toEqual({ decision: "ask" });
+    void callbacks.askPermission(ask("Skill"), signal());
+    await vi.waitFor(() => expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1));
   });
 
   it("Web = Demander (ask_always) + connecteur auto : outil non annoté sans demande", async () => {

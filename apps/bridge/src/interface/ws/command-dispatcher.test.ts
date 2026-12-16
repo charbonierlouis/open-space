@@ -53,8 +53,12 @@ function setup(
     assignTask: { execute: (command) => calls.push(["assign", command]) },
     interruptAgent: { execute: (agentId) => calls.push(["interrupt", agentId]) },
     respondToPermission: {
-      execute: (requestId, allow, message) => {
-        calls.push(["respond", requestId, allow, message]);
+      execute: (requestId, allow, message, alwaysAllow) => {
+        calls.push(
+          alwaysAllow
+            ? ["respond", requestId, allow, message, "toujours"]
+            : ["respond", requestId, allow, message],
+        );
         return respondResult;
       },
     },
@@ -116,6 +120,12 @@ describe("CommandDispatcher", () => {
     const { calls, dispatch } = setup();
     dispatch({ kind: "respond", requestId: "r1", allow: true });
     expect(calls).toEqual([["respond", "r1", true, undefined]]);
+  });
+
+  it("transmet « toujours autoriser » au cas d'usage (#207)", () => {
+    const { calls, dispatch } = setup();
+    dispatch({ kind: "respond", requestId: "r1", allow: true, alwaysAllow: true });
+    expect(calls).toEqual([["respond", "r1", true, undefined, "toujours"]]);
   });
 
   it("demande inconnue ou déjà résolue : erreur à l'émetteur avec le requestId", () => {
