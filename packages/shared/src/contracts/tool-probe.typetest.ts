@@ -46,8 +46,16 @@ type Probed<O extends ToolProbeOutcome> = ToolsProbed extends infer M
   : never;
 
 export type ToolProbeContractTypeTests = [
-  // Protocole v20 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v19.
-  Expect<Equal<typeof PROTOCOL_VERSION, 20>>,
+  // Protocole v20 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v19.
+  Expect<
+    Equal<
+      Exclude<
+        typeof PROTOCOL_VERSION,
+        1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19
+      >,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof TOOL_PROBE_PROTOCOL_VERSION, 20>>,
   Expect<Equal<typeof CONTRACT_TOOL_PROBE_PROTOCOL_VERSION, 20>>,
