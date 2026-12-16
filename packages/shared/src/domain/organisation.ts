@@ -6,6 +6,7 @@
  */
 import type { Id } from "./ids";
 import type { ConnectorLevels, ToolApprovalPolicy } from "./permissions";
+import type { SkillLevels } from "./skills";
 
 /**
  * Bornes du nombre de places d'un bureau : partagées par Organisation (invariant) et la scène
@@ -46,6 +47,13 @@ export interface Agent {
    * bridge que si la version négociée atteint `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
    */
   connectorLevels?: ConnectorLevels;
+  /**
+   * Niveau par skill de l'espace de travail (#209, `SkillLevel`) : nom de skill → niveau. Absent,
+   * ou skill absente : chaque appel de `Skill` est demandé. Renseigné par « Toujours autoriser »
+   * (`auto`) puis modifiable sur la fiche. Ne passe au bridge que si la version négociée atteint
+   * `SKILL_LEVELS_PROTOCOL_VERSION`.
+   */
+  skillLevels?: SkillLevels;
   /** Que faire des outils permis hors `allowedTools` (voir `ToolApprovalPolicy`). */
   toolApproval: ToolApprovalPolicy;
   model: string;
