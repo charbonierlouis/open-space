@@ -39,7 +39,7 @@ describe("garde — outils d'organisation (#212)", () => {
     expect(decideToolUse(policy({ organisation: false }), CREATE_TASK, safe)).toEqual({
       decision: "ask",
     });
-    const { organisation: _omitted, ...without } = policy();
+    const without: ToolPolicy = { allowedTools: [], toolApproval: "ask_always" };
     expect(decideToolUse(without, LIST_TEAM, safe)).toEqual({ decision: "ask" });
   });
 
