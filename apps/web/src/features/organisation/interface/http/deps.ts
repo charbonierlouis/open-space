@@ -17,6 +17,7 @@ import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatc
 import { CloseOffice } from "../../application/close-office";
 import { CreateCustomProfile } from "../../application/create-custom-profile";
 import { CreateTask } from "../../application/create-task";
+import { CreateTaskFromAgent } from "../../application/create-task-from-agent";
 import { DeleteTask } from "../../application/delete-task";
 import { DismissAgent } from "../../application/dismiss-agent";
 import { GetAgent } from "../../application/get-agent";
@@ -147,6 +148,8 @@ export interface OrganisationUseCases {
   readonly moveAgent: MoveAgent;
   readonly dismissAgent: DismissAgent;
   readonly createTask: CreateTask;
+  /** Tâche créée par un agent pendant sa tâche, relayée par l'onglet (`POST /api/tasks/from-agent`, #212). */
+  readonly createTaskFromAgent: CreateTaskFromAgent;
   readonly listTasks: ListTasks;
   readonly getTask: GetTask;
   readonly updateTask: UpdateTask;
@@ -249,6 +252,7 @@ function createUseCases(
     moveAgent: new MoveAgent(uow, ids, clock),
     dismissAgent: new DismissAgent(uow, ids, clock),
     createTask: new CreateTask(uow, ids, clock),
+    createTaskFromAgent: new CreateTaskFromAgent(uow, ids, clock),
     listTasks: new ListTasks(uow),
     getTask: new GetTask(uow),
     updateTask: new UpdateTask(uow, ids, clock),

@@ -542,6 +542,29 @@ export class DrizzleTaskRepository implements TaskRepository {
       .where(and(eq(tasks.companyId, this.companyId), eq(tasks.routineId, routineId)));
   }
 
+  async findByAgentRequest(requestId: string): Promise<Task | null> {
+    const [row] = await this.db
+      .select()
+      .from(tasks)
+      .where(
+        and(eq(tasks.companyId, this.companyId), eq(tasks.createdByAgentRequestId, requestId)),
+      );
+    return row ? toTask(row) : null;
+  }
+
+  async countCreatedFromSource(sourceTaskId: Id): Promise<number> {
+    const [row] = await this.db
+      .select({ value: count() })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.companyId, this.companyId),
+          eq(tasks.createdByAgentSourceTaskId, sourceTaskId),
+        ),
+      );
+    return row?.value ?? 0;
+  }
+
   async countOpenByAgent(agentId: Id): Promise<number> {
     const [row] = await this.db
       .select({ value: count() })

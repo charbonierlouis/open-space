@@ -472,6 +472,13 @@ class Session {
               (b.routine?.dueAt as number) - (a.routine?.dueAt as number) || (a.id < b.id ? 1 : -1),
           )
           .slice(0, limit),
+      findByAgentRequest: async (requestId) =>
+        [...this.view().tasks.values()].find((t) => t.createdByAgent?.requestId === requestId) ??
+        null,
+      countCreatedFromSource: async (sourceTaskId) =>
+        [...this.view().tasks.values()].filter(
+          (t) => t.createdByAgent?.sourceTaskId === sourceTaskId,
+        ).length,
       countOpenByAgent: async (agentId) =>
         [...this.view().tasks.values()].filter(
           (t) => t.agentId === agentId && (t.status === "todo" || t.status === "in_progress"),
@@ -507,6 +514,14 @@ class Session {
                   other.routine.dueAt === dueAt,
               );
             if (duplicate) throw new Error("Contrainte d'unicité : une échéance, une tâche.");
+          }
+          if (task.createdByAgent) {
+            // Comme l'index unique `tasks_created_by_agent_request_unique` : une demande, une tâche.
+            const { requestId } = task.createdByAgent;
+            const duplicate = [...s.tasks.values()].some(
+              (other) => other.id !== task.id && other.createdByAgent?.requestId === requestId,
+            );
+            if (duplicate) throw new Error("Contrainte d'unicité : une demande, une tâche.");
           }
           s.tasks.set(task.id, task);
         }),

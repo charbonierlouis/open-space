@@ -4954,6 +4954,18 @@ outcome }`. `PROTOCOL_VERSION` 23, `AGENT_ACTIONS_PROTOCOL_VERSION` ; ajout pur,
   réponses à une demande inconnue ou résolue ; `unavailable` (onglet sans serveur) n'est rendu que si
   toutes les connexions qui ont reçu la demande l'ont rendu, ou à l'échéance `AGENT_ACTION_TIMEOUT_MS`
   (30 s). Aucune connexion v23, délai dépassé, fin de session : erreur d'outil locale, l'agent poursuit.
+- **Côté serveur (web, contexte Organisation)** : `Task.createdByAgent { agentId, sourceTaskId, depth,
+requestId }` (`null` hors création par un agent ; colonnes `created_by_agent_*`, migration 0022, sans clé
+  étrangère : la trace survit à la suppression de la source ; unicité `(company_id, request_id)`). Règle
+  pure `createAgentTask` (`domain/agent-task-creation.ts`) : tâche source `in_progress`, tentative et agent
+  courants, profondeur, budget, puis cible (le CEO et son bureau sont exclus), refus par les codes de
+  `AgentActionRefusalCode`. Cas d'usage `CreateTaskFromAgent` : un verrou sur la tâche source sérialise les
+  demandes, la tâche déjà créée pour ce `requestId` est rendue telle quelle (idempotence), journal
+  « Tâche créée : … (par <agent>, depuis « <source> ») » attribué à l'agent source. Route
+  `POST /api/tasks/from-agent` : toujours 200 avec un `AgentActionOutcome` (un refus est une issue), 400
+  si la forme est invalide. `ClaimTasksForDispatch` joint `organisation` (`buildOrganisationContext`) aux
+  affectations dont la profondeur et le budget le permettent ; `BridgeTaskExecutionLink` ne l'envoie qu'à
+  un bridge négocié ≥ `AGENT_ACTIONS_PROTOCOL_VERSION`.
 - **Extension (#213)** : nouvelles sortes dans `AgentActionKind` / `AgentAction` / `AgentActionResult`
   (même `kind`), champs facultatifs du contexte, outils ajoutés aux deux listes, sous une version
   négociée.

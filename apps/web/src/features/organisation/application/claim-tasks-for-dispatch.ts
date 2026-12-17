@@ -1,7 +1,9 @@
 import { taskActivity } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import { buildOrganisationContext } from "../domain/agent-task-creation";
 import { selectDispatchable, toTaskAssignment, type TaskAssignment } from "../domain/dispatch";
 import type { OrganisationError } from "../domain/errors";
+import type { Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import { claimTask, type Task } from "../domain/task";
 import { effectiveTools } from "../domain/tool-access";
@@ -67,6 +69,7 @@ export class ClaimTasksForDispatch {
       const chosen = selectDispatchable(tasks, agents, await tx.offices.list(), capacity, now);
       const assignments: TaskAssignment[] = [];
       const companyTools = chosen.length === 0 ? [] : await tx.tools.list();
+      const offices = chosen.length === 0 ? [] : await tx.offices.list();
       for (const candidate of chosen) {
         const task = await tx.tasks.getForUpdate(candidate.id);
         if (!task || task.agentId === null) continue;
@@ -86,7 +89,13 @@ export class ClaimTasksForDispatch {
           await tx.workflowRuns.save(started.value);
           const tools = effectiveTools(companyTools, office, agent);
           assignments.push(
-            stepAssignment(claimedTask, agent, office, attemptId, started.value, tools),
+            await this.withOrganisation(
+              tx,
+              stepAssignment(claimedTask, agent, office, attemptId, started.value, tools),
+              claimedTask,
+              agents,
+              offices,
+            ),
           );
           continue;
         }
@@ -94,10 +103,34 @@ export class ClaimTasksForDispatch {
         if (!claimed.ok) continue;
         await tx.tasks.save(claimed.value);
         const tools = effectiveTools(companyTools, office, agent);
-        assignments.push(toTaskAssignment(claimed.value, agent, office, attemptId, tools));
+        assignments.push(
+          await this.withOrganisation(
+            tx,
+            toTaskAssignment(claimed.value, agent, office, attemptId, tools),
+            claimed.value,
+            agents,
+            offices,
+          ),
+        );
       }
       return ok(assignments);
     });
+  }
+
+  /**
+   * Joint le contexte d'organisation (#212) : équipe, bureaux, profondeur et budget restant de la
+   * tâche. Rien quand elle ne peut pas créer de tâche (profondeur maximale, budget épuisé).
+   */
+  private async withOrganisation(
+    tx: OrganisationTransaction,
+    assignment: TaskAssignment,
+    task: Task,
+    agents: readonly Agent[],
+    offices: readonly Office[],
+  ): Promise<TaskAssignment> {
+    const created = await tx.tasks.countCreatedFromSource(task.id);
+    const organisation = buildOrganisationContext(task, created, agents, offices);
+    return organisation ? { ...assignment, organisation } : assignment;
   }
 
   /**

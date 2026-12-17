@@ -115,6 +115,8 @@ export const taskDto = (task: Task) => ({
   ceoDecision: task.ceoDecision,
   /** Routine (#122) qui a créé la tâche : `{ routineId, dueAt, manual }`, ou `null`. */
   routine: task.routine,
+  /** Agent (#212) qui a créé la tâche : `{ agentId, sourceTaskId, depth, requestId }`, ou `null`. */
+  createdByAgent: task.createdByAgent === null ? null : { ...task.createdByAgent },
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });
@@ -194,6 +196,14 @@ export const assignmentDto = (
   workingDirectory: assignment.workingDirectory,
   prompt: assignment.prompt,
   ...(assignment.stepKind !== undefined && { stepKind: assignment.stepKind }),
+  ...(assignment.organisation !== undefined && {
+    organisation: {
+      offices: assignment.organisation.offices.map((office) => ({ ...office })),
+      team: assignment.organisation.team.map((member) => ({ ...member })),
+      sourceDepth: assignment.organisation.sourceDepth,
+      remainingTaskCreations: assignment.organisation.remainingTaskCreations,
+    },
+  }),
   tools: toSessionToolRefs(assignment.tools),
 });
 

@@ -1,10 +1,11 @@
-import type {
-  Id,
-  Task as SharedTask,
-  TaskFailureReason,
-  TaskRejectionReason,
-  TaskStatus,
-  TaskUsage,
+import {
+  MAX_TASK_TITLE_LENGTH as SHARED_MAX_TASK_TITLE_LENGTH,
+  type Id,
+  type Task as SharedTask,
+  type TaskFailureReason,
+  type TaskRejectionReason,
+  type TaskStatus,
+  type TaskUsage,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import type { Creation, Timestamps } from "./entity";
@@ -13,8 +14,8 @@ import { ok, type Result } from "./result";
 
 /** Plafond du résultat et du message d'échec ; égal à `MAX_EVENT_TEXT_LENGTH` du protocole. */
 export const MAX_TASK_RESULT_LENGTH = 8000;
-/** Bornes de la saisie d'une tâche (le formulaire du navigateur les reprend). */
-export const MAX_TASK_TITLE_LENGTH = 200;
+/** Bornes de la saisie d'une tâche (le formulaire du navigateur les reprend). Titre : noyau partagé (#212). */
+export const MAX_TASK_TITLE_LENGTH = SHARED_MAX_TASK_TITLE_LENGTH;
 export const MAX_TASK_DESCRIPTION_LENGTH = 20_000;
 const MAX_TITLE_LENGTH = MAX_TASK_TITLE_LENGTH;
 const MAX_DESCRIPTION_LENGTH = MAX_TASK_DESCRIPTION_LENGTH;
@@ -97,6 +98,18 @@ export interface TaskRoutineLink {
   readonly manual: boolean;
 }
 
+/**
+ * Trace d'une tâche créée par un agent (#212) avec `create_task` : l'agent qui l'a créée, sa tâche
+ * source (peut avoir été supprimée depuis : aucune clé étrangère), la profondeur de délégation (celle
+ * de la source + 1) et le `requestId` de la demande, clé d'idempotence (une demande, une tâche).
+ */
+export interface TaskCreatedByAgent {
+  readonly agentId: Id;
+  readonly sourceTaskId: Id;
+  readonly depth: number;
+  readonly requestId: string;
+}
+
 export type Task = Readonly<SharedTask> &
   Timestamps & {
     readonly resultTruncated: boolean;
@@ -121,6 +134,8 @@ export type Task = Readonly<SharedTask> &
     readonly ceoDecision: TaskCeoDecision | null;
     /** Routine qui a créé la tâche ; `null` pour une tâche saisie à la main. */
     readonly routine: TaskRoutineLink | null;
+    /** Agent qui a créé la tâche pendant une autre tâche (#212) ; `null` pour toute autre origine. */
+    readonly createdByAgent: TaskCreatedByAgent | null;
   };
 
 /** La tâche telle que l'utilisateur la voit : sans la tentative, détail interne de la répartition. */
@@ -254,6 +269,7 @@ export function createTask(
     reviewedResultTruncated: false,
     ceoDecision: null,
     routine: null,
+    createdByAgent: null,
     createdAt: now,
     updatedAt: now,
   });

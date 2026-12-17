@@ -376,6 +376,13 @@ export const tasks = pgTable(
     routineId: uuid("routine_id"),
     routineDueAt: timestamp("routine_due_at", { withTimezone: true, mode: "date" }),
     routineManual: boolean("routine_manual").notNull().default(false),
+    // Tâche créée par un agent pendant une autre tâche (#212) : les quatre colonnes vont ensemble.
+    // Ni l'agent ni la tâche source ne sont des clés étrangères : la trace survit à leur suppression
+    // (l'interface affiche alors « une tâche supprimée »). `request_id` est la clé d'idempotence.
+    createdByAgentId: uuid("created_by_agent_id"),
+    createdByAgentSourceTaskId: uuid("created_by_agent_source_task_id"),
+    createdByAgentDepth: integer("created_by_agent_depth"),
+    createdByAgentRequestId: text("created_by_agent_request_id"),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -406,6 +413,17 @@ export const tasks = pgTable(
       .on(table.routineId, table.routineDueAt)
       .where(sql`${table.routineId} IS NOT NULL AND NOT ${table.routineManual}`),
     index("tasks_routine_id_idx").on(table.routineId),
+    check(
+      "tasks_created_by_agent_check",
+      sql`(${table.createdByAgentId} IS NULL) = (${table.createdByAgentSourceTaskId} IS NULL)
+        AND (${table.createdByAgentId} IS NULL) = (${table.createdByAgentDepth} IS NULL)
+        AND (${table.createdByAgentId} IS NULL) = (${table.createdByAgentRequestId} IS NULL)
+        AND (${table.createdByAgentDepth} IS NULL OR ${table.createdByAgentDepth} >= 1)`,
+    ),
+    uniqueIndex("tasks_created_by_agent_request_unique")
+      .on(table.companyId, table.createdByAgentRequestId)
+      .where(sql`${table.createdByAgentRequestId} IS NOT NULL`),
+    index("tasks_created_by_agent_source_idx").on(table.createdByAgentSourceTaskId),
     check(
       "tasks_attempt_check",
       sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,

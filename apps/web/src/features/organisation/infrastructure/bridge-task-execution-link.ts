@@ -1,5 +1,6 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import {
+  AGENT_ACTIONS_PROTOCOL_VERSION,
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   DELIVERABLE_ORIGINS,
@@ -233,7 +234,8 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
    * secret ; sans outil (le CEO, un agent sans accès), le champ est absent.
    */
   launch(assignment: TaskAssignment): boolean {
-    const { taskId, attemptId, agent, workingDirectory, prompt, stepKind, tools } = assignment;
+    const { taskId, attemptId, agent, workingDirectory, prompt, stepKind, tools, organisation } =
+      assignment;
     const refs = toSessionToolRefs(tools);
     // Un bridge plus ancien refuserait le champ inconnu : l'assignation part sans (le site refuse
     // lui-même les outils interdits). Une restriction n'est jamais retirée pour un bridge v18.
@@ -244,6 +246,8 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     const sendsConnectorLevels = version !== null && version >= CONNECTOR_LEVELS_PROTOCOL_VERSION;
     // Les niveaux par skill (#209) sont un ajout de la v22 : un bridge plus ancien refuserait le champ.
     const sendsSkillLevels = version !== null && version >= SKILL_LEVELS_PROTOCOL_VERSION;
+    // Le contexte d'organisation (#212) est un ajout de la v23 : un bridge plus ancien refuserait le champ.
+    const sendsOrganisation = version !== null && version >= AGENT_ACTIONS_PROTOCOL_VERSION;
     return this.channel.post({
       type: "task.assign",
       taskId,
@@ -267,6 +271,15 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
       prompt,
       ...(stepKind !== undefined && { stepKind }),
       ...(refs.length > 0 && { tools: refs }),
+      ...(sendsOrganisation &&
+        organisation !== undefined && {
+          organisation: {
+            offices: organisation.offices.map((office) => ({ ...office })),
+            team: organisation.team.map((member) => ({ ...member })),
+            sourceDepth: organisation.sourceDepth,
+            remainingTaskCreations: organisation.remainingTaskCreations,
+          },
+        }),
     });
   }
 }

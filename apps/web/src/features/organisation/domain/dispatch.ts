@@ -6,6 +6,7 @@ import type {
   ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import type { OrganisationContext } from "./agent-task-creation";
 import { isCeoAgent } from "./ceo";
 import { hasProject, type Office } from "./office";
 import { composeTaskText, neutralizeMarkers } from "./task-prompt";
@@ -150,6 +151,12 @@ export interface TaskAssignment {
    * champ ; c'est aussi le cas des étapes de workflow (#73). Le CEO n'en a aucun.
    */
   readonly tools: readonly ToolRef[];
+  /**
+   * Contexte d'organisation (#212) : équipe, bureaux, profondeur et budget de création de tâches.
+   * Absent quand la tâche ne peut pas en créer (profondeur maximale, budget épuisé) ; le lien ne
+   * l'envoie qu'à un bridge v23+.
+   */
+  readonly organisation?: OrganisationContext;
 }
 
 export function toTaskAssignment(
