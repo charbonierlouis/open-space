@@ -4,6 +4,7 @@ import { useId, type DragEvent } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { GripIcon, MoreIcon } from "@/shared/ui/icons";
 import { AgentDot } from "./agent-dot";
+import { CreatedByBadge, CreatedTasksDisclosure } from "./agent-origin";
 import type { CardView, LineTone } from "./task-board-view";
 
 const LINE_STYLES: Record<LineTone, string> = {
@@ -106,6 +107,8 @@ export function TaskCard({
         </button>
       )}
 
+      {card.createdBy && <CreatedByBadge label={card.createdBy} />}
+
       {card.line && (
         <p
           className={`flex items-center gap-1.5 rounded-[10px] px-2 py-1.5 text-xs ${LINE_STYLES[card.line.tone]}`}
@@ -170,6 +173,8 @@ export function TaskCard({
           {card.ceo.action.label}
         </button>
       )}
+
+      {card.createdTasks.length > 0 && <CreatedTasksDisclosure items={card.createdTasks} />}
 
       {card.decision && (
         <details className="rounded-[10px] bg-[#F5F3EF] px-2 py-1 text-xs text-[#34333D]">

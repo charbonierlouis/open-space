@@ -5,6 +5,7 @@ import type { FinishedTaskLog } from "../domain/sessions/finished-task-log";
 import type { SessionPool } from "../domain/sessions/session-pool";
 import { activityChanged } from "../domain/sessions/events";
 import type { BrowserSessions } from "./browser-sessions";
+import type { AgentActionDesk } from "./agent-action-desk";
 import type { PendingPermissionDesk } from "./pending-permission-desk";
 import { parseProjectFilePath } from "../domain/workspace/project-file-path";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
@@ -25,6 +26,8 @@ export class FinishSession {
     private readonly browsers?: Pick<BrowserSessions, "end">,
     /** Disque : mesure des livrables à la fin de la tâche (#124). */
     private readonly fs?: WorkspaceFileSystem,
+    /** Actions d'organisation (#212) : la demande en attente de la session est annulée. */
+    private readonly agentActions?: Pick<AgentActionDesk, "cancelAllFor">,
   ) {}
 
   /** `false` si la session était déjà terminée (rien n'est publié). */
@@ -32,6 +35,7 @@ export class FinishSession {
     if (!this.pool.finish(session)) return false;
     // Les demandes en attente sont closes AVANT les événements de fin de tâche.
     this.desk.cancelAllFor(session);
+    this.agentActions?.cancelAllFor(session);
     // Navigateur de l'agent : contexte détruit, état `idle` annoncé.
     this.browsers?.end(session);
     for (const event of events) {

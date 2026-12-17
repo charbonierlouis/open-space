@@ -385,6 +385,8 @@ export async function composeBridge(
     scheduler,
     ids: new CryptoIdGenerator(),
     publisher,
+    // Connexions v23 ou plus : destinataires des actions d'organisation des agents (#212).
+    agentActionAudience: { connections: () => live.server?.agentActionConnections() ?? [] },
     workspaceRoot: config.workspaceRoot,
     maxConcurrentAgents: config.maxConcurrentAgents,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },
@@ -417,6 +419,7 @@ export async function composeBridge(
       core.replayPendingPermissions,
       { desk, rotation, clock },
       core.usage,
+      core.agentActions,
     ),
     dispatcher: new CommandDispatcher({
       ...core,
@@ -469,6 +472,8 @@ export async function composeBridge(
       probeMcpServer.release(connectionId);
       // Réponse du CEO en cours : la session s'arrête sans rien émettre (#126).
       chatWithCeo.release(connectionId);
+      // Action d'organisation en attente : cette connexion n'est plus attendue (#212).
+      core.agentActions.connectionClosed(connectionId);
     },
     shutdown: () => {
       rotation.stop();

@@ -11,6 +11,7 @@ import {
   inertModelDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertAgentActionDeps,
 } from "./testing/browser-deps";
 
 type Call = [string, ...unknown[]];
@@ -25,6 +26,7 @@ function setup(chatEvents: CeoChatEvent[] = []) {
     ...inertModelDeps,
     ...inertClaudeSignInDeps,
     ...inertUpdateDeps,
+    ...inertAgentActionDeps,
     ...inertProbeDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

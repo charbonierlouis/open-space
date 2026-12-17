@@ -208,6 +208,34 @@ function toRoutineLink(row: Row<typeof tasks>): Task["routine"] {
   return { routineId: row.routineId, dueAt: ms(row.routineDueAt), manual: row.routineManual };
 }
 
+/** Les quatre colonnes de la trace vont ensemble (CHECK) ; une ligne incohérente est un défaut de données. */
+function toCreatedByAgent(row: Row<typeof tasks>): Task["createdByAgent"] {
+  const { createdByAgentId, createdByAgentSourceTaskId, createdByAgentDepth } = row;
+  const requestId = row.createdByAgentRequestId;
+  if (
+    createdByAgentId === null &&
+    createdByAgentSourceTaskId === null &&
+    createdByAgentDepth === null &&
+    requestId === null
+  ) {
+    return null;
+  }
+  if (
+    createdByAgentId === null ||
+    createdByAgentSourceTaskId === null ||
+    createdByAgentDepth === null ||
+    requestId === null
+  ) {
+    throw new Error(`Trace de tâche créée par un agent incohérente en base pour ${row.id}.`);
+  }
+  return {
+    agentId: createdByAgentId,
+    sourceTaskId: createdByAgentSourceTaskId,
+    depth: createdByAgentDepth,
+    requestId,
+  };
+}
+
 export const toTask = (row: Row<typeof tasks>): Task => ({
   id: row.id,
   title: row.title,
@@ -227,12 +255,22 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
     ? { ...row.ceoDecision, source: readCeoDecisionSource(row.ceoDecision) }
     : null,
   routine: toRoutineLink(row),
+  createdByAgent: toCreatedByAgent(row),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
 
-export const fromTask = ({ attempt, routine, ...task }: Task): Row<typeof tasks> => ({
+export const fromTask = ({
+  attempt,
+  routine,
+  createdByAgent,
+  ...task
+}: Task): Row<typeof tasks> => ({
   ...task,
+  createdByAgentId: createdByAgent?.agentId ?? null,
+  createdByAgentSourceTaskId: createdByAgent?.sourceTaskId ?? null,
+  createdByAgentDepth: createdByAgent?.depth ?? null,
+  createdByAgentRequestId: createdByAgent?.requestId ?? null,
   routineId: routine?.routineId ?? null,
   routineDueAt: routine === null ? null : date(routine.dueAt),
   routineManual: routine?.manual ?? false,

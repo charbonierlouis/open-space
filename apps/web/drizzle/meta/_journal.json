@@ -155,6 +155,13 @@
       "when": 1797452984104,
       "tag": "0021_skill_levels",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797538458258,
+      "tag": "0022_agent_created_tasks",
+      "breakpoints": true
     }
   ]
 }

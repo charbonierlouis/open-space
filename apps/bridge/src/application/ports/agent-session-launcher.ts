@@ -63,6 +63,21 @@ export type BrowserToolResult =
   | { ok: true; text: string; image?: { data: string; mediaType: string } }
   | { ok: false; message: string };
 
+/**
+ * Résultat d'un outil d'organisation (#212), rendu à l'agent : du texte, ou une erreur d'outil
+ * explicite qu'il peut lire et dont il tient compte (il poursuit sa tâche).
+ */
+export type OrganisationToolResult = { ok: true; text: string } | { ok: false; message: string };
+
+/**
+ * Outils d'organisation d'une session qui a reçu le contexte d'organisation (#212) : `list_team`
+ * (lecture du contexte) et `create_task` (entrée NON fiable de l'agent, validée par le cœur).
+ */
+export interface OrganisationCallbacks {
+  listTeam(): OrganisationToolResult;
+  createTask(input: unknown): Promise<OrganisationToolResult>;
+}
+
 /** Ce que le cœur décide pendant l'exécution d'une session. */
 export interface SessionCallbacks {
   /** Garde : voit TOUS les appels d'outils (confinement, interdits, auto-approbation). */
@@ -91,6 +106,11 @@ export interface SessionCallbacks {
    * journalise et l'exécute ; hors navigateur de la session, le résultat est une erreur.
    */
   runBrowserTool(call: ToolCall): Promise<BrowserToolResult>;
+  /**
+   * Outils d'organisation (#212) : présents seulement si `task.assign` portait le contexte
+   * d'organisation ; le moteur ne charge alors leur serveur MCP, et jamais sans.
+   */
+  organisation?: OrganisationCallbacks;
 }
 
 /** Skill de l'espace de travail à fournir à la session (#209) : nom et dossier réel déjà confiné. */

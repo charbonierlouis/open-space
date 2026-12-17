@@ -5,6 +5,7 @@ import {
   type StepKind,
   type TaskRejectionReason,
 } from "@open-space/shared/domain";
+import type { OrganisationContext } from "../domain/organisation/organisation-context";
 import type { BrowserPolicy } from "../domain/browser/browser-policy";
 import { parseBrowserToolName } from "../domain/browser/tool-input";
 import { errorMessage } from "../domain/errors";
@@ -19,6 +20,8 @@ import {
 import type { DiscoveredSkill } from "../domain/workspace/skill-discovery";
 import { connectorToolLevel, isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
 import type { ToolRef } from "../domain/tools/tool-ref";
+import type { AgentActionDesk } from "./agent-action-desk";
+import { organisationCallbacks } from "./create-agent-task";
 import type { DiscoverWorkspaceSkills } from "./discover-workspace-skills";
 import { announceActivity } from "./announce-activity";
 import type { BrowserSessions } from "./browser-sessions";
@@ -55,6 +58,11 @@ export interface AssignTaskCommand {
   tools?: readonly ToolRef[];
   /** Politique du navigateur (#120, non fiable) ; ignorée sans l'outil `browser` relié. */
   browser?: BrowserPolicy;
+  /**
+   * Contexte d'organisation (#212, validé par l'interface) : sa présence ouvre les outils
+   * d'organisation de la session ; absent, la session est celle d'avant.
+   */
+  organisation?: OrganisationContext;
 }
 
 export interface AssignTaskDeps {
@@ -70,6 +78,8 @@ export interface AssignTaskDeps {
   tools: SessionToolsPort;
   /** Navigateur piloté (#120) : sessions de navigation et exécution des outils. */
   browser: { sessions: BrowserSessions; run: RunBrowserTool };
+  /** Actions d'organisation (#212) : création de tâches demandée par l'agent. */
+  agentActions: Pick<AgentActionDesk, "request">;
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
   /** Skills de l'espace de travail (#209) ; absent : aucune skill n'est fournie aux sessions. */
@@ -93,6 +103,7 @@ export class AssignTask {
     stepKind = "work",
     tools,
     browser,
+    organisation,
   }: AssignTaskCommand): void {
     const { pool, fs, publisher, runs } = this.deps;
     const agentId = spec.agentId;
@@ -125,7 +136,7 @@ export class AssignTask {
     });
     announceActivity(publisher, session, "thinking");
 
-    runs.track(session, this.run(session, cwd.path, prompt, signal, selection));
+    runs.track(session, this.run(session, cwd.path, prompt, signal, selection, organisation));
   }
 
   private async run(
@@ -134,6 +145,7 @@ export class AssignTask {
     prompt: string,
     signal: AbortSignal,
     selection: ToolSelection,
+    organisation: OrganisationContext | undefined,
   ): Promise<void> {
     const { launcher, finish, handleMessage, tools } = this.deps;
     try {
@@ -177,6 +189,7 @@ export class AssignTask {
           signal,
           selection.browser !== undefined,
           skills.map((skill) => skill.name),
+          organisation,
         ),
         signal,
       );
@@ -201,8 +214,9 @@ export class AssignTask {
     signal: AbortSignal,
     hasBrowser: boolean,
     skillNames: readonly string[],
+    organisation: OrganisationContext | undefined,
   ): SessionCallbacks {
-    const { fs, requestPermission, tools, browser, logger } = this.deps;
+    const { fs, requestPermission, tools, browser, logger, agentActions } = this.deps;
     const { toolApproval, requestableTools } = session.spec;
     // Connecteurs reliés (#207) : les plugins n'en sont pas, ni le serveur interne ni le navigateur.
     const connectorIds = loaded.filter((t) => t.launch.kind !== "plugin").map((t) => t.id);
@@ -220,6 +234,7 @@ export class AssignTask {
           : { skills: skillNames, ...(skillLevels === undefined ? {} : { skillLevels }) }),
         stepKind: session.stepKind,
         browser: hasBrowser,
+        ...(organisation === undefined ? {} : { organisation: true }),
       };
     };
     // « Toujours autoriser » (#207) : la règle est au domaine, la session porte l'état relevé.
@@ -285,6 +300,9 @@ export class AssignTask {
       recordVerdict: (input) => session.recordVerdict(input),
       declareDeliverable: (input) => new DeclareDeliverable(fs).execute(session, input),
       runBrowserTool: (call) => browser.run.execute(session, call, signal),
+      ...(organisation === undefined
+        ? {}
+        : { organisation: organisationCallbacks(agentActions, session, organisation) }),
       reportMcpServers: (states) => {
         for (const name of tools.runtimeStatus.apply(loaded, states)) readOnlyTools.add(name);
       },

@@ -1,0 +1,245 @@
+import { describe, expect, it } from "vitest";
+import { MAX_TASKS_CREATED_PER_TASK } from "@open-space/shared/domain";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { createOrganisationWorld } from "../../../testing/organisation-world";
+import type { AgentTaskRequest } from "../domain/agent-task-creation";
+import { recordLocks } from "../../../testing/lock-recorder";
+import { CreateTaskFromAgent } from "./create-task-from-agent";
+
+const request = (
+  action: Partial<AgentTaskRequest["action"]> = {},
+  override: Partial<AgentTaskRequest> = {},
+): AgentTaskRequest => ({
+  requestId: "req-1",
+  taskId: "source",
+  attemptId: "attempt-1",
+  agentId: "agent-1",
+  action: { kind: "create_task", title: "Relire", ...action },
+  ...override,
+});
+
+const setup = async () => {
+  const world = createOrganisationWorld();
+  await world.put({
+    offices: [
+      officeFixture(),
+      officeFixture({ id: "office-2", name: "Marketing", slot: { x: 1, y: 0 } }),
+      officeFixture({ id: "ceo-office", kind: "ceo", slot: { x: 2, y: 0 } }),
+    ],
+    agents: [
+      agentFixture(),
+      agentFixture({ id: "bob", name: "Bob", officeId: "office-2" }),
+      agentFixture({ id: "ceo", kind: "ceo", name: "CEO", officeId: "ceo-office" }),
+    ],
+    tasks: [
+      taskFixture({
+        id: "source",
+        title: "Préparer le lancement",
+        status: "in_progress",
+        attempt: { id: "attempt-1", claimedAt: 5 },
+      }),
+    ],
+  });
+  return world;
+};
+
+const created = (world: Awaited<ReturnType<typeof setup>>) =>
+  world.uow.snapshot().tasks.filter((task) => task.id !== "source");
+
+describe("CreateTaskFromAgent", () => {
+  it("crée la tâche confiée à un agent et rend son identifiant et son statut", async () => {
+    const world = await setup();
+    const outcome = await new CreateTaskFromAgent(...world.deps).execute(
+      request({ agentId: "bob" }),
+    );
+    expect(outcome).toEqual({
+      status: "done",
+      result: { kind: "create_task", taskId: "id-1", taskStatus: "todo", officeId: "office-2" },
+    });
+    expect(created(world)).toMatchObject([
+      {
+        id: "id-1",
+        status: "todo",
+        agentId: "bob",
+        createdByAgent: {
+          agentId: "agent-1",
+          sourceTaskId: "source",
+          depth: 1,
+          requestId: "req-1",
+        },
+      },
+    ]);
+  });
+
+  it("sans agent : backlog du bureau de la tâche source", async () => {
+    const world = await setup();
+    const outcome = await new CreateTaskFromAgent(...world.deps).execute(request());
+    expect(outcome).toMatchObject({
+      status: "done",
+      result: { taskStatus: "backlog", officeId: "office-1" },
+    });
+  });
+
+  it("journalise la création attribuée à l'agent source, et l'affectation", async () => {
+    const world = await setup();
+    await new CreateTaskFromAgent(...world.deps).execute(request({ agentId: "bob" }));
+    const entries = world.uow.snapshot().activity;
+    expect(entries.map((e) => e.kind)).toEqual(["task.created", "task.assigned"]);
+    expect(entries[0]).toMatchObject({
+      agentId: "agent-1",
+      taskId: "id-1",
+      officeId: "office-2",
+    });
+    expect(entries[0]?.message).toContain("Ada");
+    expect(entries[0]?.message).toContain("Préparer le lancement");
+  });
+
+  it("est idempotent par requestId : une seule tâche, même résultat", async () => {
+    const world = await setup();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    const first = await useCase.execute(request({ agentId: "bob" }));
+    const second = await useCase.execute(request({ agentId: "bob" }));
+    expect(second).toEqual(first);
+    expect(created(world)).toHaveLength(1);
+    expect(world.uow.snapshot().activity.filter((e) => e.kind === "task.created")).toHaveLength(1);
+  });
+
+  it("reste idempotent quand la tâche source n'est plus en cours", async () => {
+    const world = await setup();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    const first = await useCase.execute(request());
+    await world.put({ tasks: [taskFixture({ id: "source", status: "review" })] });
+    expect(await useCase.execute(request())).toEqual(first);
+    expect(created(world)).toHaveLength(1);
+  });
+
+  it("refuse un requestId déjà employé par une autre demande", async () => {
+    const world = await setup();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    await useCase.execute(request());
+    expect(await useCase.execute(request({}, { taskId: "autre" }))).toMatchObject({
+      status: "refused",
+      code: "invalid_action",
+    });
+  });
+
+  it("refuse une tâche source inactive, sans rien créer", async () => {
+    const world = await setup();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    expect(await useCase.execute(request({}, { taskId: "absente" }))).toMatchObject({
+      status: "refused",
+      code: "unavailable",
+    });
+    expect(await useCase.execute(request({}, { attemptId: "autre" }))).toMatchObject({
+      status: "refused",
+      code: "source_inactive",
+    });
+    expect(created(world)).toEqual([]);
+  });
+
+  it("refuse le CEO, un agent ou un bureau inconnus, un titre invalide, sans rien créer", async () => {
+    const world = await setup();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    const code = async (
+      action: Partial<AgentTaskRequest["action"]>,
+      requestId: string,
+    ): Promise<string | undefined> => {
+      const outcome = await useCase.execute(request(action, { requestId }));
+      return outcome.status === "refused" ? outcome.code : undefined;
+    };
+    expect(await code({ agentId: "ceo" }, "r1")).toBe("unknown_agent");
+    expect(await code({ agentId: "ghost" }, "r2")).toBe("unknown_agent");
+    expect(await code({ officeId: "ghost" }, "r3")).toBe("unknown_office");
+    expect(await code({ title: " " }, "r4")).toBe("invalid_action");
+    expect(created(world)).toEqual([]);
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("refuse la création de trop depuis une même tâche source, toutes tentatives confondues", async () => {
+    const world = await setup();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    for (let i = 0; i < MAX_TASKS_CREATED_PER_TASK; i += 1) {
+      const outcome = await useCase.execute(request({}, { requestId: `r${i}` }));
+      expect(outcome.status).toBe("done");
+    }
+    expect(await useCase.execute(request({}, { requestId: "de-trop" }))).toMatchObject({
+      status: "refused",
+      code: "budget_exhausted",
+    });
+    expect(created(world)).toHaveLength(MAX_TASKS_CREATED_PER_TASK);
+  });
+
+  it("refuse une demande forgée depuis une tâche à la profondeur maximale", async () => {
+    const world = await setup();
+    await world.put({
+      tasks: [
+        taskFixture({
+          id: "source",
+          status: "in_progress",
+          attempt: { id: "attempt-1", claimedAt: 5 },
+          createdByAgent: { agentId: "x", sourceTaskId: "y", depth: 2, requestId: "r0" },
+        }),
+      ],
+    });
+    expect(await new CreateTaskFromAgent(...world.deps).execute(request())).toMatchObject({
+      status: "refused",
+      code: "depth_exceeded",
+    });
+  });
+
+  it("la tâche créée apparaît « À faire » et peut donc être répartie (agent libre)", async () => {
+    const world = await setup();
+    await new CreateTaskFromAgent(...world.deps).execute(request({ agentId: "bob" }));
+    const todo = await world.uow.run((tx) => tx.tasks.list({ status: "todo" }));
+    expect(todo.map((task) => task.agentId)).toEqual(["bob"]);
+  });
+
+  it("sans agent, avec un officeId explicite : backlog de CE bureau, pas de celui de la source", async () => {
+    const world = await setup();
+    const outcome = await new CreateTaskFromAgent(...world.deps).execute(
+      request({ officeId: "office-2" }),
+    );
+    expect(outcome).toEqual({
+      status: "done",
+      result: { kind: "create_task", taskId: "id-1", taskStatus: "backlog", officeId: "office-2" },
+    });
+    expect(created(world)).toMatchObject([{ officeId: "office-2", agentId: null }]);
+  });
+
+  it("refuse le bureau du CEO comme bureau du backlog", async () => {
+    const world = await setup();
+    expect(
+      await new CreateTaskFromAgent(...world.deps).execute(request({ officeId: "ceo-office" })),
+    ).toMatchObject({ status: "refused", code: "unknown_office" });
+    expect(created(world)).toEqual([]);
+  });
+
+  describe("ordre des verrous : bureau, agent, puis tâche (comme les autres cas d'usage)", () => {
+    const locks = async (action: Partial<AgentTaskRequest["action"]>) => {
+      const world = await setup();
+      const log: string[] = [];
+      await new CreateTaskFromAgent(recordLocks(world.uow, log), world.ids, world.clock).execute(
+        request(action),
+      );
+      return log;
+    };
+
+    it("tâche confiée : bureau de la source, bureau de l'agent, agent, puis tâche source", async () => {
+      expect(await locks({ agentId: "bob" })).toEqual([
+        "office:office-1",
+        "office:office-2",
+        "agent:bob",
+        "task:source",
+      ]);
+    });
+
+    it("backlog : bureau puis tâche source, aucun agent", async () => {
+      expect(await locks({})).toEqual(["office:office-1", "task:source"]);
+      expect(await locks({ officeId: "office-2" })).toEqual([
+        "office:office-1",
+        "office:office-2",
+        "task:source",
+      ]);
+    });
+  });
+});

@@ -118,9 +118,33 @@ describe("DTO JSON", () => {
       reviewedResultTruncated: false,
       ceoDecision: null,
       routine: null,
+      createdByAgent: null,
       createdAt: 1,
       updatedAt: 1,
     });
+  });
+
+  it("expose la trace d'une tâche créée par un agent (#212)", () => {
+    const createdByAgent = { agentId: "a", sourceTaskId: "s", depth: 1, requestId: "r" };
+    const dto = taskDto(taskFixture({ createdByAgent }));
+    expect(dto.createdByAgent).toEqual(createdByAgent);
+    expect(dto.createdByAgent).not.toBe(createdByAgent);
+  });
+
+  it("transmet le contexte d'organisation dans l'affectation, avec la forme de task.assign (#212)", () => {
+    const organisation = {
+      offices: [{ officeId: "office-1", name: "Open Space" }],
+      team: [{ agentId: "agent-1", name: "Ada", role: "Dev", officeId: "office-1" }],
+      sourceDepth: 0,
+      remainingTaskCreations: 5,
+    };
+    const assignment: TaskAssignment = { ...assignmentFixture("t1"), organisation };
+    const { tools, ...rest } = assignmentDto(assignment);
+    const wire: Omit<AssignCommand, "type"> = rest;
+    expect(wire.organisation).toEqual(organisation);
+    expect(wire.organisation).not.toBe(organisation);
+    expect(tools).toEqual([]);
+    expect(assignmentDto(assignmentFixture("t1"))).not.toHaveProperty("organisation");
   });
 
   it("expose le lien d'une tâche avec sa routine (#122)", () => {

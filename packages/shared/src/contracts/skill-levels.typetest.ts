@@ -18,7 +18,6 @@ import type {
   MAX_SKILL_LEVELS,
   MAX_SKILL_NAME_LENGTH,
   MIN_PROTOCOL_VERSION,
-  PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   SKILL_NEVER_MESSAGE,
   SKILL_TOOL_NAME,
@@ -42,8 +41,8 @@ type TaskAssign = Extract<AppCommand, { type: "task.assign" }>;
 type PermissionResponse = Extract<AppCommand, { type: "permission.response" }>;
 
 export type SkillLevelsContractTypeTests = [
-  // Protocole v22 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v21.
-  Expect<Equal<typeof PROTOCOL_VERSION, 22>>,
+  // Protocole v22 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v21. La version
+  // courante est épinglée par le contrat du dernier changement (`agent-actions.typetest.ts`, v23).
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof SKILL_LEVELS_PROTOCOL_VERSION, 22>>,
   Expect<Equal<typeof CONTRACT_SKILL_LEVELS_PROTOCOL_VERSION, 22>>,
@@ -67,8 +66,8 @@ export type SkillLevelsContractTypeTests = [
   // Champ facultatif du profil et de la configuration de session : absent = chaque appel demandé.
   Expect<Equal<Agent["skillLevels"], SkillLevels | undefined>>,
   Expect<Equal<AgentSessionConfig["skillLevels"], SkillLevels | undefined>>,
-  // Porté par la configuration de l'agent : `task.assign` lui-même ne change pas (la découverte des
-  // skills est locale au bridge, dans le dossier de la tâche).
+  // Porté par la configuration de l'agent : `task.assign` lui-même ne change pas en v22 (la
+  // découverte des skills est locale au bridge) ; `organisation` vient de la v23 (#212).
   Expect<
     Equal<
       keyof TaskAssign,
@@ -81,6 +80,8 @@ export type SkillLevelsContractTypeTests = [
       | "stepKind"
       | "tools"
       | "browser"
+      // #212 (v23) : contexte d'organisation (facultatif).
+      | "organisation"
     >
   >,
   // « Toujours autoriser » d'une skill : la réponse existante, sans champ nouveau.

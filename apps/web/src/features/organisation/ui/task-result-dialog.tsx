@@ -5,6 +5,8 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import { AgentDot } from "./agent-dot";
 import { RoutineLinkButton } from "./routine-link-button";
+import { CreatedTasksList, TaskOriginNote } from "./agent-origin";
+import type { CreatedTaskItem, TaskOriginView } from "./agent-origin-view";
 import { DeliverableChips } from "./deliverable-chips";
 import type { AgentChip } from "./task-board-view";
 import { reviewDecision, TASK_FEEDBACK_MAX, type TaskResultView } from "./task-form-view";
@@ -25,6 +27,9 @@ export function TaskResultDialog({
   labels = DEFAULT_LABELS,
   history = null,
   routine = null,
+  origin = null,
+  createdTasks = [],
+  onOpenSource,
   onOpenRoutine,
   onApprove,
   onRework,
@@ -43,6 +48,11 @@ export function TaskResultDialog({
   /** La routine qui a créé la tâche (#122) : lien vers elle. */
   routine?: { routineId: string; label: string } | null;
   onOpenRoutine?: (routineId: string) => void;
+  /** Tâche créée par un agent (#212) : son origine, avec le lien vers la tâche source. */
+  origin?: TaskOriginView | null;
+  /** Tâches créées par un agent pendant cette tâche (#212). */
+  createdTasks?: readonly CreatedTaskItem[];
+  onOpenSource?: (taskId: string) => void;
   onApprove: () => void;
   onRework: (feedback: string) => void;
   onClose: () => void;
@@ -65,6 +75,15 @@ export function TaskResultDialog({
             label={routine.label}
             onOpen={() => onOpenRoutine(routine.routineId)}
           />
+        )}
+        {origin && onOpenSource && <TaskOriginNote origin={origin} onOpenSource={onOpenSource} />}
+        {createdTasks.length > 0 && (
+          <section aria-labelledby={`${uid}-created`} className="flex flex-col gap-1">
+            <h3 id={`${uid}-created`} className="text-sm font-bold">
+              Tâches créées ({createdTasks.length})
+            </h3>
+            <CreatedTasksList items={createdTasks} labelledBy={`${uid}-created`} />
+          </section>
         )}
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#78350F]">

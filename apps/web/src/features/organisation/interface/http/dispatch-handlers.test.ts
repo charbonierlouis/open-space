@@ -110,6 +110,12 @@ describe("POST /api/tasks/dispatch", () => {
         workingDirectory: "open-space",
         prompt: "Écrire\n\nDétails",
         tools: [],
+        organisation: {
+          offices: [{ officeId: OFFICE, name: "Open Space" }],
+          team: [{ agentId: AGENT, name: "Ada", role: "Développeuse", officeId: OFFICE }],
+          sourceDepth: 0,
+          remainingTaskCreations: 5,
+        },
       },
     ]);
     expect(uow.snapshot().tasks[0]?.attempt).toEqual({

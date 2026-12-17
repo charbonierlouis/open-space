@@ -38,6 +38,7 @@ import type { CustomProfileDraft } from "../domain/custom-profile";
 import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
 import { RECRUITMENT_CATEGORIES, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { TaskAssignment } from "../domain/dispatch";
+import type { OrganisationContext } from "../domain/agent-task-creation";
 import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
@@ -47,6 +48,7 @@ import type {
   AliveSession,
   TaskCeoDecision,
   TaskRoutineLink,
+  TaskCreatedByAgent,
   TaskDraft,
   TaskFailure,
   TaskStatus,
@@ -296,6 +298,38 @@ function toTools(raw: unknown): ToolRef[] | null {
   return tools.every((tool) => tool !== null) ? tools : null;
 }
 
+/**
+ * Contexte d'organisation d'une affectation (#212) : forme exacte, un champ en trop n'est jamais
+ * conservé ; absent = `{}` (rien à envoyer), mal formé = `null`.
+ */
+function toOrganisation(raw: unknown): { organisation?: OrganisationContext } | null {
+  if (raw === undefined) return {};
+  if (!isObject(raw) || !Array.isArray(raw.offices) || !Array.isArray(raw.team)) return null;
+  if (!isInteger(raw.sourceDepth) || !isInteger(raw.remainingTaskCreations)) return null;
+  const offices: OrganisationContext["offices"] = [];
+  for (const office of raw.offices) {
+    if (!isObject(office) || !isString(office.officeId) || !isString(office.name)) return null;
+    offices.push({ officeId: office.officeId, name: office.name });
+  }
+  const team: OrganisationContext["team"] = [];
+  for (const member of raw.team) {
+    if (!isObject(member)) return null;
+    const { agentId, name, role, officeId } = member;
+    if (!isString(agentId) || !isString(name) || !isString(role) || !isString(officeId)) {
+      return null;
+    }
+    team.push({ agentId, name, role, officeId });
+  }
+  return {
+    organisation: {
+      offices,
+      team,
+      sourceDepth: raw.sourceDepth,
+      remainingTaskCreations: raw.remainingTaskCreations,
+    },
+  };
+}
+
 /** Affectation `task.assign` (sans `type`) plus les outils effectifs : forme exacte, sinon `null`. */
 function toAssignment(raw: unknown): TaskAssignment | null {
   if (!isObject(raw)) return null;
@@ -314,6 +348,8 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   if (connectorLevels === null) return null;
   const skillLevels = toSkillLevels(agent.skillLevels);
   if (skillLevels === null) return null;
+  const organisation = toOrganisation(raw.organisation);
+  if (organisation === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (stepKind !== undefined && !STEP_KINDS.includes(stepKind as StepKind)) return null;
   return {
@@ -333,6 +369,7 @@ function toAssignment(raw: unknown): TaskAssignment | null {
     workingDirectory,
     prompt,
     ...(stepKind !== undefined && { stepKind: stepKind as StepKind }),
+    ...organisation,
     tools,
   };
 }
@@ -404,6 +441,15 @@ function toRoutineLink(raw: unknown): TaskRoutineLink | undefined {
   return { routineId, dueAt, manual };
 }
 
+/** Trace d'une tâche créée par un agent (#212) ; `undefined` si la forme est invalide. */
+function toCreatedByAgent(raw: unknown): TaskCreatedByAgent | undefined {
+  if (!isObject(raw)) return undefined;
+  const { agentId, sourceTaskId, depth, requestId } = raw;
+  if (!isString(agentId) || !isString(sourceTaskId) || !isString(requestId)) return undefined;
+  if (!isInteger(depth) || depth < 1) return undefined;
+  return { agentId, sourceTaskId, depth, requestId };
+}
+
 /** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
 export function toTask(raw: unknown): TaskView | null {
   if (!isObject(raw)) return null;
@@ -424,6 +470,9 @@ export function toTask(raw: unknown): TaskView | null {
   // Absent (serveur plus ancien) : tâche saisie à la main.
   const routine = raw.routine == null ? null : toRoutineLink(raw.routine);
   if (routine === undefined) return null;
+  // Absent (serveur plus ancien) : tâche qui n'a pas été créée par un agent.
+  const createdByAgent = raw.createdByAgent == null ? null : toCreatedByAgent(raw.createdByAgent);
+  if (createdByAgent === undefined) return null;
   const failure = raw.failure === null ? null : toFailure(raw.failure);
   const usage = raw.usage === null ? null : toUsage(raw.usage);
   if (failure === undefined || (raw.usage !== null && usage === null)) return null;
@@ -443,6 +492,7 @@ export function toTask(raw: unknown): TaskView | null {
     reviewedResultTruncated: raw.reviewedResultTruncated,
     ceoDecision,
     routine,
+    createdByAgent,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };

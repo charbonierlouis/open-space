@@ -85,3 +85,10 @@ export interface Task {
   agentId: Id | null;
   result: string | null;
 }
+
+/**
+ * Longueur maximale du titre d'une tâche, après rognage (invariant de `Task`, #10). Partagée depuis
+ * #212 : le bridge l'applique à `create_task` avant d'émettre `agent.action`, le serveur à toute
+ * création ; un titre plus long est refusé, jamais tronqué.
+ */
+export const MAX_TASK_TITLE_LENGTH = 200;

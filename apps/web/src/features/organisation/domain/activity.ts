@@ -138,4 +138,22 @@ export const taskActivity = (
     detail,
   );
 
+/**
+ * Création d'une tâche par un agent pendant sa tâche source (#212) : l'entrée est attribuée à
+ * l'agent qui l'a créée (`agentId`), pas à l'agent cible.
+ */
+export const agentCreatedTaskActivity = (
+  task: { readonly id: Id; readonly title: string; readonly officeId: Id },
+  creator: { readonly id: Id; readonly name: string },
+  source: { readonly title: string },
+  at: number,
+): ActivityDraft =>
+  draft(
+    "task.created",
+    at,
+    { officeId: task.officeId, agentId: creator.id, taskId: task.id },
+    task.title,
+    `par ${creator.name}, depuis « ${source.title} »`,
+  );
+
 export const toActivityEntry = (id: Id, entry: ActivityDraft): ActivityEntry => ({ id, ...entry });

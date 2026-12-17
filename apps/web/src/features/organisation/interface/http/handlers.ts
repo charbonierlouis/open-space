@@ -73,6 +73,7 @@ import {
   routineHistoryQuerySchema,
   routineRunSchema,
   routineUpdateSchema,
+  agentActionRequestSchema,
   taskCreateSchema,
   taskTransitionSchema,
   taskUpdateSchema,
@@ -721,6 +722,19 @@ export const createTask = (request: Request, deps: OrganisationHttpDeps) =>
     },
     "creation",
   );
+
+/**
+ * `POST /api/tasks/from-agent` (#212) : la demande `agent.action` (`create_task`) d'un agent, relayée
+ * par un onglet connecté au bridge. Renvoie toujours un `AgentActionOutcome` en 200, que la tâche ait
+ * été créée (`done`) ou que le serveur refuse (`refused` + code) : un refus est une issue à rendre au
+ * modèle, pas une erreur HTTP. 400 corps invalide, 401 sans session. Idempotent par `requestId`.
+ */
+export const createTaskFromAgent = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) => {
+    const body = await validateBody(request, agentActionRequestSchema);
+    if (!body.ok) return body.response;
+    return jsonResponse(200, await cases.createTaskFromAgent.execute(body.value));
+  });
 
 export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { taskId: string }) =>
   handle(request, deps, async (cases) => {

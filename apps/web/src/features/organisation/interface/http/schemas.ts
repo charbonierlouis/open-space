@@ -1,4 +1,5 @@
 import {
+  AGENT_ACTION_REQUEST_ID_PATTERN,
   CEO_REQUEST_ID_PATTERN,
   DELIVERABLE_KINDS,
   type Id,
@@ -188,6 +189,26 @@ export const taskCreateSchema = z.strictObject({
   title: z.string(),
   description: z.string(),
   agentId: id.nullable().optional(),
+});
+/**
+ * Demande d'un agent relayée par l'onglet (`agent.action`, #212) : forme seulement, les textes (titre,
+ * description) et toutes les règles sont jugés par le domaine, qui fait foi (refus rendu comme
+ * issue). `requestId` : motif du protocole, clé d'idempotence.
+ */
+export const agentActionRequestSchema = z.strictObject({
+  requestId: z.string().regex(AGENT_ACTION_REQUEST_ID_PATTERN),
+  taskId: id,
+  attemptId: id,
+  agentId: id,
+  action: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("create_task"),
+      title: z.string(),
+      description: z.string().optional(),
+      agentId: id.optional(),
+      officeId: id.optional(),
+    }),
+  ]),
 });
 export const taskUpdateSchema = z
   .strictObject({ title: z.string(), description: z.string(), agentId: id.nullable() })

@@ -16,6 +16,8 @@ import {
   BROWSER_AGENT_TOOLS,
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
+  ORGANISATION_MCP_SERVER_NAME,
+  SILENT_ORGANISATION_TOOLS,
   WORKSPACE_SKILLS_PLUGIN_NAME,
   autoApprovedTools,
   SKILL_TOOL_NAME,
@@ -39,6 +41,7 @@ import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
 import { createBrowserServer } from "./browser-server";
 import { createDeliverableServer } from "./deliverable-server";
+import { createOrganisationServer } from "./organisation-server";
 import { createVerdictServer } from "./verdict-server";
 import { createWorkspaceSkillsPlugin, type WorkspaceSkillsPlugin } from "./workspace-skills-plugin";
 
@@ -229,12 +232,17 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         ...(browser ? BROWSER_AGENT_TOOLS.map(browserToolName) : []),
         // Déclaration d'un livrable (#124) : sans effet de bord, validée par le cœur, toutes étapes.
         DECLARE_DELIVERABLE_TOOL_NAME,
+        // Outils d'organisation (#212) : sans demande, seulement si la session a reçu le contexte.
+        ...(callbacks.organisation ? SILENT_ORGANISATION_TOOLS : []),
         ...(isCheck ? [VERDICT_TOOL_NAME] : []),
       ],
       ...mcpOptions(tools, skillsPlugin, {
         deliverables: createDeliverableServer(callbacks.declareDeliverable),
         ...(isCheck ? { verdict: createVerdictServer(callbacks.recordVerdict) } : {}),
         ...(browser ? { browser: createBrowserServer(callbacks.runBrowserTool) } : {}),
+        ...(callbacks.organisation
+          ? { organisation: createOrganisationServer(callbacks.organisation) }
+          : {}),
       }),
       // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
       // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
@@ -267,6 +275,7 @@ function mcpOptions(
   internal: {
     verdict?: McpServerConfig;
     browser?: McpServerConfig;
+    organisation?: McpServerConfig;
     deliverables: McpServerConfig;
   },
 ): Pick<Options, "mcpServers" | "mcpServersDelivery" | "plugins"> {
@@ -277,6 +286,8 @@ function mcpOptions(
       tool.id === VERDICT_SERVER_NAME ||
       tool.id === BROWSER_MCP_SERVER_NAME ||
       tool.id === DELIVERABLE_MCP_SERVER_NAME ||
+      // Nom réservé au serveur d'organisation (#212) : un connecteur ne le prend pas.
+      tool.id === ORGANISATION_MCP_SERVER_NAME ||
       // Nom réservé au plugin des skills de l'espace de travail (#209) : un plugin relié ne le prend pas.
       tool.id === WORKSPACE_SKILLS_PLUGIN_NAME
     ) {
@@ -308,6 +319,7 @@ function mcpOptions(
   }
   if (internal.verdict) servers[VERDICT_SERVER_NAME] = internal.verdict;
   if (internal.browser) servers[BROWSER_MCP_SERVER_NAME] = internal.browser;
+  if (internal.organisation) servers[ORGANISATION_MCP_SERVER_NAME] = internal.organisation;
   servers[DELIVERABLE_MCP_SERVER_NAME] = internal.deliverables;
   return {
     ...(Object.keys(servers).length > 0

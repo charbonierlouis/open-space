@@ -143,6 +143,17 @@ intégré hors de `allowedTools`, de la lecture seule en `auto_read_only` et de 
 « Autoriser »), avec un message pour l'agent ; le modèle ne voit même pas ces outils. Liste absente :
 comportement d'avant la v18. Les outils MCP (connecteurs, plugins, navigateur) ne sont pas concernés.
 
+Outils d'organisation (protocole v23, #212) : quand `task.assign` porte le contexte `organisation`
+(équipe, bureaux, profondeur, budget), la session reçoit le serveur interne `open_space_organisation`
+(nom réservé : un connecteur ne peut pas le prendre) avec `list_team` (lecture du contexte) et
+`create_task`. Ces deux outils sont **toujours exécutés sans demande**, quelle que soit la politique
+de l'agent. `create_task` valide l'entrée (titre, description, agent de l'équipe, bureau, budget),
+diffuse `agent.action` aux onglets connectés en v23 ou plus et attend la première réponse
+`agent.action_result` définitive (30 s au plus ; une seule action en attente par session) : le site
+crée la tâche, le bridge n'a aucun stockage. Aucun onglet connecté, délai dépassé ou fin de session :
+l'outil rend une erreur claire et l'agent poursuit sa tâche. Sans contexte, aucun de ces outils
+n'existe.
+
 Le bridge n'approuve jamais de lui-même. Pour chaque appel d'outil, il applique dans l'ordre :
 confinement (refus), outil interdit (refus), écriture d'un fichier auto-exécuté (demande), outils
 interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil de fonctionnement, niveau de la skill et niveau du connecteur (exécuté, refusé ou demandé selon son niveau), outil

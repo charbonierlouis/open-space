@@ -648,6 +648,69 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      describe("tâches créées par un agent (#212)", () => {
+        const byAgent = (requestId: string, sourceTaskId = uid("source")) => ({
+          agentId: uid("agent-1"),
+          sourceTaskId,
+          depth: 1,
+          requestId,
+        });
+
+        it("enregistre et relit la trace de l'agent, nulle par défaut", async () => {
+          const uow = await create();
+          await uow.run(async ({ offices, agents, tasks }) => {
+            await offices.save(officeFixture());
+            await agents.save(agentFixture());
+            const task = taskFixture({ id: uid("t1"), createdByAgent: byAgent("req-1") });
+            await tasks.save(task);
+            await tasks.save(taskFixture({ id: uid("t2") }));
+            expect(await tasks.get(uid("t1"))).toEqual(task);
+            expect(await tasks.get(uid("t2"))).toMatchObject({ createdByAgent: null });
+          });
+        });
+
+        it("retrouve la tâche d'une demande par son requestId", async () => {
+          const uow = await create();
+          await uow.run(async ({ offices, agents, tasks }) => {
+            await offices.save(officeFixture());
+            await agents.save(agentFixture());
+            await tasks.save(taskFixture({ id: uid("t1"), createdByAgent: byAgent("req-1") }));
+            await tasks.save(taskFixture({ id: uid("t2") }));
+            expect((await tasks.findByAgentRequest("req-1"))?.id).toBe(uid("t1"));
+            expect(await tasks.findByAgentRequest("absent")).toBeNull();
+          });
+        });
+
+        it("compte les tâches créées depuis une tâche source", async () => {
+          const uow = await create();
+          await uow.run(async ({ offices, agents, tasks }) => {
+            await offices.save(officeFixture());
+            await agents.save(agentFixture());
+            await tasks.save(taskFixture({ id: uid("t1"), createdByAgent: byAgent("r1") }));
+            await tasks.save(taskFixture({ id: uid("t2"), createdByAgent: byAgent("r2") }));
+            await tasks.save(
+              taskFixture({ id: uid("t3"), createdByAgent: byAgent("r3", uid("autre")) }),
+            );
+            await tasks.save(taskFixture({ id: uid("t4") }));
+            expect(await tasks.countCreatedFromSource(uid("source"))).toBe(2);
+            expect(await tasks.countCreatedFromSource(uid("autre"))).toBe(1);
+            expect(await tasks.countCreatedFromSource(uid("rien"))).toBe(0);
+          });
+        });
+
+        it("refuse deux tâches pour un même requestId (unicité)", async () => {
+          const uow = await create();
+          await expect(
+            uow.run(async ({ offices, agents, tasks }) => {
+              await offices.save(officeFixture());
+              await agents.save(agentFixture());
+              await tasks.save(taskFixture({ id: uid("t1"), createdByAgent: byAgent("req-1") }));
+              await tasks.save(taskFixture({ id: uid("t2"), createdByAgent: byAgent("req-1") }));
+            }),
+          ).rejects.toThrow();
+        });
+      });
+
       it("refuse une tâche dans un bureau inexistant (clé étrangère)", async () => {
         const uow = await create();
         await expect(
@@ -1180,6 +1243,22 @@ export function describeCompanyIsolationContract(
         expect(await tasks.countByOffice(uid("office-1"))).toBe(0);
         expect(await tasks.countEngagedByOffice(uid("office-1"))).toBe(0);
       });
+    });
+
+    it("B ne retrouve ni la demande d'un agent de A ni ses tâches créées (#212)", async () => {
+      const { a, b } = await populated();
+      const createdByAgent = {
+        agentId: uid("agent-1"),
+        sourceTaskId: uid("source"),
+        depth: 1,
+        requestId: "req-1",
+      };
+      await a.run(({ tasks }) => tasks.save(taskFixture({ id: uid("t-a"), createdByAgent })));
+      await b.run(async ({ tasks }) => {
+        expect(await tasks.findByAgentRequest("req-1")).toBeNull();
+        expect(await tasks.countCreatedFromSource(uid("source"))).toBe(0);
+      });
+      expect((await a.run(({ tasks }) => tasks.findByAgentRequest("req-1")))?.id).toBe(uid("t-a"));
     });
 
     it("B ne voit ni les profils personnalisés ni le journal de A (même avec un curseur de A)", async () => {

@@ -71,6 +71,8 @@ export type ConnectorLevelsContractTypeTests = [
       | "stepKind"
       | "tools"
       | "browser"
+      // #212 (v23) : contexte d'organisation (facultatif).
+      | "organisation"
     >
   >,
   // Aucun message nouveau : les refus passent par la garde (`agent.tool_use` / `agent.tool_result`),

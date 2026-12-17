@@ -53,10 +53,11 @@ export type RequestableToolsContractTypeTests = [
   Expect<Equal<typeof CONTRACT_REQUESTABLE_TOOLS_PROTOCOL_VERSION, 18>>,
   Expect<Equal<typeof CEO_CHAT_PROTOCOL_VERSION, 17>>,
   // Aucun message nouveau : un refus d'outil interdit passe par les `agent.tool_use` /
-  // `agent.tool_result` existants (jamais par `permission.request`).
+  // `agent.tool_result` existants (jamais par `permission.request`). `agent.action` vient de la
+  // v23 (#212, actions d'organisation), sans rapport avec les outils interdits.
   Expect<
     Equal<
-      Extract<BridgeEventType, `agent.${string}`>,
+      Exclude<Extract<BridgeEventType, `agent.${string}`>, "agent.action">,
       "agent.status" | "agent.tool_use" | "agent.tool_result" | "agent.message"
     >
   >,

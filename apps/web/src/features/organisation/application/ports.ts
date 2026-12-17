@@ -268,6 +268,13 @@ export interface TaskRepository {
   listByRoutine(routineId: Id, limit: number): Promise<Task[]>;
   /** Détache toutes les tâches de la routine (elles survivent, sans lien) : avant de la supprimer. */
   detachRoutine(routineId: Id): Promise<void>;
+  /**
+   * La tâche créée par un agent pour cette demande (#212), `null` s'il n'y en a pas : clé
+   * d'idempotence de `CreateTaskFromAgent`. Une demande ne crée jamais deux tâches (unicité).
+   */
+  findByAgentRequest(requestId: string): Promise<Task | null>;
+  /** Tâches créées par un agent depuis cette tâche source, toutes tentatives confondues (#212). */
+  countCreatedFromSource(sourceTaskId: Id): Promise<number>;
   /** Tâches `todo` + `in_progress`. */
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;

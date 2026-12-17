@@ -4,6 +4,8 @@ import {
   type HandshakeDecision,
 } from "../domain/connection/handshake";
 import type { PairingCodeVerdict, PairingDesk } from "../domain/connection/pairing-desk";
+import { supportsAgentActions } from "../domain/organisation/protocol-support";
+import type { AgentActionDesk } from "./agent-action-desk";
 import type { Clock } from "./ports/clock";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { PairingSecrets } from "./ports/pairing-secrets";
@@ -20,6 +22,8 @@ export type AuthenticationAttempt =
 
 /** Connexion à authentifier : reçoit l'instantané puis les demandes en attente une fois acceptée. */
 export interface ConnectionToAuthenticate extends DomainEventPublisher {
+  /** Identifiant de la connexion (rejeu des actions d'organisation, #212) ; absent : aucun rejeu. */
+  readonly connectionId?: string;
   /**
    * Appelée à la réussite (envoie `bridge.hello`), avant l'instantané et la réémission des demandes.
    * `protocolVersion` : version négociée, qui règle les messages de toute la session.
@@ -50,6 +54,8 @@ export class AuthenticateConnection {
     private readonly pairing: PairingGate,
     /** Utilisation de Claude (#15) : rejouée à la connexion, juste après l'instantané. */
     private readonly usage: Pick<TrackClaudeUsage, "replayTo">,
+    /** Actions d'organisation (#212) : rejouées à une connexion négociée en v23 ou plus. */
+    private readonly agentActions?: Pick<AgentActionDesk, "replayTo">,
   ) {}
 
   /** Renvoie la décision : acceptée (déjà appliquée à la connexion) ou refus à appliquer. */
@@ -71,6 +77,10 @@ export class AuthenticateConnection {
     this.snapshot.execute(connection);
     this.usage.replayTo(connection);
     this.replay.execute(connection);
+    // Après les permission.request en attente : la connexion compte dès lors parmi celles qui répondent.
+    if (connection.connectionId !== undefined && supportsAgentActions(decision.protocolVersion)) {
+      this.agentActions?.replayTo(connection.connectionId, connection);
+    }
     return decision;
   }
 

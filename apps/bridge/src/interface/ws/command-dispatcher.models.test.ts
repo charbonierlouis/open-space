@@ -7,6 +7,7 @@ import {
   inertDeliverableDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertAgentActionDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
 
@@ -15,6 +16,7 @@ function setup(answer: Promise<ModelAvailability>) {
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
+    ...inertAgentActionDeps,
     ...inertProbeDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,

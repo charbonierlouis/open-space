@@ -86,6 +86,12 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.assignTaskFromCeo(r, d, { taskId: ID }),
   ],
   [
+    "POST /api/tasks/from-agent",
+    "POST",
+    "/api/tasks/from-agent",
+    (d, r) => handlers.createTaskFromAgent(r, d),
+  ],
+  [
     "POST /api/tasks/dispatch",
     "POST",
     "/api/tasks/dispatch",

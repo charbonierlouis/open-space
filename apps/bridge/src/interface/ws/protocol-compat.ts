@@ -1,5 +1,6 @@
 import type { BridgeEvent, ToolLinkReport } from "@open-space/shared/contracts";
 import {
+  AGENT_ACTIONS_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
   OAUTH_CONNECTION_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -68,9 +69,14 @@ function adaptForOAuthConnection(event: BridgeEvent): BridgeEvent {
  *  - le statut `connecting` n'existe qu'à partir de `OAUTH_CONNECTION_PROTOCOL_VERSION` : avant, il
  *    devient `awaiting_local_approval` avec le même `message` (`tool.status`, `tools.checked`,
  *    `task.started.unavailableTools`). `bridge.snapshot` ne porte aucun statut d'outil.
+ *  - `agent.action` (#212) n'est envoyé qu'à partir de `AGENT_ACTIONS_PROTOCOL_VERSION` (`null` avant).
  * L'événement d'origine, partagé entre connexions, n'est jamais modifié.
  */
 export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): BridgeEvent | null {
+  // `agent.action` n'existe qu'à partir de `AGENT_ACTIONS_PROTOCOL_VERSION` : jamais envoyé avant.
+  if (event.type === "agent.action" && protocolVersion < AGENT_ACTIONS_PROTOCOL_VERSION) {
+    return null;
+  }
   const current =
     protocolVersion >= CLAUDE_USAGE_PROTOCOL_VERSION ? event : adaptForClaudeUsage(event);
   if (current === null) return null;

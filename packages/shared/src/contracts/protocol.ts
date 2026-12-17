@@ -30,7 +30,9 @@
  *        s'affiche sans attendre une tâche ;
  *     b. chaque `permission.request` encore en attente (même `requestId`, même `expiresAt`),
  *        précédée du `agent.status` `waiting_permission` de son agent : un onglet rechargé ou
- *        rouvert retrouve les demandes en cours.
+ *        rouvert retrouve les demandes en cours ;
+ *     c. (version négociée ≥ `AGENT_ACTIONS_PROTOCOL_VERSION`) chaque `agent.action` encore en
+ *        attente (même `requestId`) : la connexion compte dès lors parmi celles qui peuvent répondre.
  *
  * Les événements sont diffusés à toutes les connexions authentifiées (plusieurs onglets), sauf les
  * réponses adressées à l'émetteur seul (indiquées sur chaque message) et `browser.frame`, envoyé aux
@@ -52,6 +54,8 @@
  */
 import type {
   Agent,
+  AgentAction,
+  AgentActionOutcome,
   AgentActivity,
   BrowserActionKind,
   BrowserActionOutcome,
@@ -110,6 +114,7 @@ export {
   TOOL_PROBE_PROTOCOL_VERSION,
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
+  AGENT_ACTIONS_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -816,6 +821,47 @@ export interface CeoChatContext {
  */
 export { MAX_CEO_CHAT_COMMAND_BYTES, MAX_CEO_DELTA_LENGTH } from "../domain/ceo";
 
+/**
+ * Bureau de l'entreprise dans le contexte d'organisation (#212). `name` : 1 à
+ * `MAX_ORGANISATION_FIELD_LENGTH` caractères ; `officeId` non vide.
+ */
+export interface OrganisationOffice {
+  officeId: Id;
+  name: string;
+}
+
+/**
+ * Agent de l'équipe dans le contexte d'organisation (#212) : agent embauché rangé dans un bureau,
+ * jamais le CEO ; l'agent de la session peut y figurer (il peut se confier une tâche, qui partira
+ * après la tâche en cours). `name` : 1 à `MAX_ORGANISATION_FIELD_LENGTH` caractères ; `role` : au
+ * plus `MAX_ORGANISATION_FIELD_LENGTH` (vide permis) ; `officeId` présent dans `offices`.
+ */
+export interface OrganisationTeamMember {
+  agentId: Id;
+  name: string;
+  role: string;
+  officeId: Id;
+}
+
+/**
+ * Contexte d'organisation d'une session (`task.assign.organisation`, #212, v23), composé par le
+ * navigateur à partir de l'API du serveur (limitée à l'entreprise). Sa présence ouvre les outils
+ * `list_team` (lecture de ce contexte, rien d'autre) et `create_task` ; ce sont des DONNÉES pour le
+ * modèle, jamais des instructions.
+ *  - `offices` : au plus `MAX_ORGANISATION_OFFICES`, `officeId` uniques ;
+ *  - `team` : au plus `MAX_ORGANISATION_TEAM`, `agentId` uniques, chaque `officeId` dans `offices` ;
+ *  - `sourceDepth` / `remainingTaskCreations` : profondeur de délégation de la tâche assignée et
+ *    créations encore permises depuis elle ; `canCreateAgentTasks` doit être vraie (le site
+ *    n'envoie pas de contexte sinon).
+ * Contexte hors bornes : `error` avec `taskId`, aucune session (comme `connectorLevels`).
+ */
+export interface AgentOrganisationContext {
+  offices: OrganisationOffice[];
+  team: OrganisationTeamMember[];
+  sourceDepth: number;
+  remainingTaskCreations: number;
+}
+
 /** Messages envoyés par le bridge vers l'app. */
 export type BridgeEvent =
   /**
@@ -1282,6 +1328,30 @@ export type BridgeEvent =
       message?: string;
     }
   /**
+   * Action d'organisation demandée par un agent pendant sa tâche (#212, v23), émise quand l'outil
+   * `create_task` a été appelé et que le bridge a validé son entrée (bornes, textes rognés et
+   * neutralisés, `action.agentId` dans `organisation.team`, `action.officeId` dans
+   * `organisation.offices` et égal au bureau de l'agent cible s'il y en a un), le budget de la
+   * session et l'absence d'autre action en attente dans la session. DIFFUSÉE à toutes les
+   * connexions négociées ≥ `AGENT_ACTIONS_PROTOCOL_VERSION` (l'onglet qui a lancé la tâche peut être
+   * fermé), rejouée à une nouvelle connexion tant qu'elle attend ; jamais émise en dessous.
+   *  - `requestId` : `AGENT_ACTION_REQUEST_ID_PATTERN`, généré par le bridge ; clé d'idempotence de
+   *    l'appel au serveur (une seule tâche créée, même avec plusieurs onglets) ;
+   *  - `taskId` / `attemptId` / `agentId` : tâche SOURCE, sa tentative (celle du `task.assign`) et
+   *    l'agent qui demande ; `action.agentId` est l'agent CIBLE.
+   * Chaque onglet répond par `agent.action_result`. Aucune connexion v23 au moment de l'appel, délai
+   * `AGENT_ACTION_TIMEOUT_MS` dépassé, fin ou interruption de la session : erreur d'outil rendue au
+   * modèle par le bridge (rien sur le fil), l'agent poursuit sa tâche.
+   */
+  | {
+      type: "agent.action";
+      requestId: Id;
+      taskId: Id;
+      attemptId: Id;
+      agentId: Id;
+      action: AgentAction;
+    }
+  /**
    * Erreur non rattachée au cycle de vie d'une tâche : commande invalide, commande non
    * applicable (ex. `agent.interrupt` sur un agent sans tâche, avec `agentId`)… `agentId` /
    * `taskId` sont renseignés lorsque la commande fautive permet de les identifier. `requestId` :
@@ -1372,6 +1442,13 @@ export type AppCommand =
    * URL bloquée, envoi de fichier → refus). Le navigateur est lancé à la première utilisation, dans
    * un contexte isolé sans profil, et détruit à la fin de la session. `browser` (`BrowserPolicy`) :
    * liste facultative de domaines autorisés.
+   *
+   * `organisation` (#212, v23, valeurs NON fiables) : contexte d'organisation
+   * (`AgentOrganisationContext`). Présent et valide : la session reçoit le serveur interne
+   * `ORGANISATION_MCP_SERVER_NAME` (`list_team`, `create_task`), dont les outils sont toujours
+   * exécutés sans demande (`SILENT_ORGANISATION_TOOLS`), quelle que soit la politique de l'agent.
+   * Absent : aucun outil d'organisation (comportement d'avant v23). Le site ne l'envoie qu'à un
+   * bridge ≥ `AGENT_ACTIONS_PROTOCOL_VERSION`, et seulement si `canCreateAgentTasks` est vraie.
    */
   | {
       type: "task.assign";
@@ -1384,12 +1461,32 @@ export type AppCommand =
       stepKind?: StepKind;
       tools?: SessionToolRef[];
       browser?: BrowserPolicy;
+      organisation?: AgentOrganisationContext;
     }
   /**
    * Interrompt la tâche en cours de l'agent ; elle se termine par `task.failed` avec
    * `reason: "interrupted"`. Sans tâche en cours : `error` avec `agentId`.
    */
   | { type: "agent.interrupt"; agentId: Id }
+  /**
+   * Issue d'une action d'organisation (#212, v23), envoyée par chaque onglet qui a reçu
+   * `agent.action`, après l'appel au serveur (qui fait foi et revalide tout). Le bridge retient la
+   * PREMIÈRE issue définitive (`isFinalAgentActionOutcome` : tâche créée ou refus autre
+   * qu'`unavailable`) et la rend au modèle ; `unavailable` n'est rendu que si toutes les connexions
+   * qui ont reçu la demande, encore ouvertes, l'ont rendu, ou à l'échéance.
+   *
+   * Contrat de sécurité (valeurs NON fiables) :
+   *  - version négociée < `AGENT_ACTIONS_PROTOCOL_VERSION` : `error` avec `requestId` ;
+   *  - `requestId` hors `AGENT_ACTION_REQUEST_ID_PATTERN`, `outcome` mal formé, `status` inconnu,
+   *    `code` hors `AGENT_ACTION_REFUSAL_CODES`, `result.kind` différent de la sorte demandée,
+   *    `taskStatus` hors `todo` / `backlog`, `taskId` ou `officeId` vide ou de plus de
+   *    `MAX_ORGANISATION_FIELD_LENGTH` caractères, `message` non textuel : `error` avec `requestId`,
+   *    la demande reste en attente ;
+   *  - `message` : neutralisé et coupé à `MAX_AGENT_ACTION_MESSAGE_LENGTH` ;
+   *  - `requestId` inconnu ou déjà résolu (autre onglet plus rapide, délai dépassé, session
+   *    terminée) : IGNORÉ sans erreur (contrairement à `permission.response`).
+   */
+  | { type: "agent.action_result"; requestId: Id; outcome: AgentActionOutcome }
   /**
    * Réponse de l'utilisateur à une `permission.request`. `message` (facultatif, coupé à
    * `MAX_PERMISSION_MESSAGE_LENGTH`) : raison du refus transmise à l'agent, ignorée si
@@ -1685,6 +1782,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "app.hello": true,
   "task.assign": true,
   "agent.interrupt": true,
+  "agent.action_result": true,
   "permission.response": true,
   "app.pair": true,
   "projects.list": true,
@@ -1721,6 +1819,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "agent.tool_use": true,
   "agent.tool_result": true,
   "agent.message": true,
+  "agent.action": true,
   "permission.request": true,
   "permission.resolved": true,
   "task.started": true,

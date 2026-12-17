@@ -18,6 +18,7 @@ import {
   inertModelDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertAgentActionDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
 import type { ParsedCommand } from "./command-parser";
@@ -45,6 +46,7 @@ function setup(
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
+    ...inertAgentActionDeps,
     ...inertProbeDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,

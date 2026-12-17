@@ -1,9 +1,12 @@
 import { taskActivity } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import { buildOrganisationContext } from "../domain/agent-task-creation";
 import { selectDispatchable, toTaskAssignment, type TaskAssignment } from "../domain/dispatch";
 import type { OrganisationError } from "../domain/errors";
+import type { Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import { claimTask, type Task } from "../domain/task";
+import type { TaskProvenance } from "../domain/task-prompt";
 import { effectiveTools } from "../domain/tool-access";
 import { stepAssignment } from "../domain/workflow-engine";
 import {
@@ -64,7 +67,8 @@ export class ClaimTasksForDispatch {
       const tasks = [...(await tx.tasks.list({ status: "todo" })), ...inProgress].flatMap(
         (task): Task[] => dispatchView(task, runs.get(task.id)),
       );
-      const chosen = selectDispatchable(tasks, agents, await tx.offices.list(), capacity, now);
+      const allOffices = await tx.offices.list();
+      const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now);
       const assignments: TaskAssignment[] = [];
       const companyTools = chosen.length === 0 ? [] : await tx.tools.list();
       for (const candidate of chosen) {
@@ -86,7 +90,21 @@ export class ClaimTasksForDispatch {
           await tx.workflowRuns.save(started.value);
           const tools = effectiveTools(companyTools, office, agent);
           assignments.push(
-            stepAssignment(claimedTask, agent, office, attemptId, started.value, tools),
+            await this.withOrganisation(
+              tx,
+              stepAssignment(
+                claimedTask,
+                agent,
+                office,
+                attemptId,
+                started.value,
+                tools,
+                await this.provenanceOf(tx, claimedTask, agents),
+              ),
+              claimedTask,
+              agents,
+              allOffices,
+            ),
           );
           continue;
         }
@@ -94,10 +112,57 @@ export class ClaimTasksForDispatch {
         if (!claimed.ok) continue;
         await tx.tasks.save(claimed.value);
         const tools = effectiveTools(companyTools, office, agent);
-        assignments.push(toTaskAssignment(claimed.value, agent, office, attemptId, tools));
+        assignments.push(
+          await this.withOrganisation(
+            tx,
+            toTaskAssignment(
+              claimed.value,
+              agent,
+              office,
+              attemptId,
+              tools,
+              await this.provenanceOf(tx, claimed.value, agents),
+            ),
+            claimed.value,
+            agents,
+            allOffices,
+          ),
+        );
       }
       return ok(assignments);
     });
+  }
+
+  /**
+   * Provenance d'une tâche créée par un agent (#212) : son nom et le titre de la tâche source (`null`
+   * si elle a été supprimée), pour que l'agent qui la reçoit sache que son contenu n'est pas vérifié.
+   */
+  private async provenanceOf(
+    tx: OrganisationTransaction,
+    task: Task,
+    agents: readonly Agent[],
+  ): Promise<TaskProvenance | undefined> {
+    const created = task.createdByAgent;
+    if (!created) return undefined;
+    const creator = agents.find((agent) => agent.id === created.agentId);
+    const source = await tx.tasks.get(created.sourceTaskId);
+    return { agentName: creator?.name ?? "inconnu", sourceTitle: source?.title ?? null };
+  }
+
+  /**
+   * Joint le contexte d'organisation (#212) : équipe, bureaux, profondeur et budget restant de la
+   * tâche. Rien quand elle ne peut pas créer de tâche (profondeur maximale, budget épuisé).
+   */
+  private async withOrganisation(
+    tx: OrganisationTransaction,
+    assignment: TaskAssignment,
+    task: Task,
+    agents: readonly Agent[],
+    offices: readonly Office[],
+  ): Promise<TaskAssignment> {
+    const created = await tx.tasks.countCreatedFromSource(task.id);
+    const organisation = buildOrganisationContext(task, created, agents, offices);
+    return organisation ? { ...assignment, organisation } : assignment;
   }
 
   /**

@@ -1,5 +1,6 @@
 import type { BrowserEvent } from "./browser/events";
 import type { CeoEvent } from "./ceo/events";
+import type { OrganisationEvent } from "./organisation/events";
 import type { PermissionEvent } from "./permissions/events";
 import type { SessionEvent } from "./sessions/events";
 import type { ToolEvent } from "./tools/events";
@@ -14,4 +15,5 @@ export type DomainEvent =
   | ToolEvent
   | BrowserEvent
   | WorkspaceEvent
-  | UsageEvent;
+  | UsageEvent
+  | OrganisationEvent;
