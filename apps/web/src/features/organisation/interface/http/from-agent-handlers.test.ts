@@ -199,7 +199,7 @@ describe("POST /api/tasks/from-agent", () => {
     world.companyIdOf("user-b");
     world.currentUser.signIn("user-b");
     const outcome = await json(await post(deps, body()));
-    expect(outcome).toMatchObject({ status: "refused", code: "source_inactive" });
+    expect(outcome).toMatchObject({ status: "refused", code: "unavailable" });
     expect(uow.snapshot().tasks).toHaveLength(1);
   });
 

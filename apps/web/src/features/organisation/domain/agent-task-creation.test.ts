@@ -191,9 +191,39 @@ describe("createAgentTask : texte de la tâche", () => {
   });
 });
 
+describe("createAgentTask : caractères de contrôle et de direction", () => {
+  it.each([
+    ["inversion de sens U+202E", "Relire\u202Efdp.exe"],
+    ["caractère de contrôle", "Relire\u0007"],
+    ["espace de largeur nulle", "Re\u200Blire"],
+    ["contrôle C1", "Relire\u0085suite"],
+    ["tabulation", "Relire\tvite"],
+  ])("refuse dans le titre : %s (invalid_action)", (_label, title) => {
+    expect(create(request({ title }))).toMatchObject({
+      ok: false,
+      error: { code: "invalid_action" },
+    });
+  });
+
+  it.each([
+    ["inversion de sens U+202E", "Texte\u202Einversé"],
+    ["retour chariot", "a\rb"],
+    ["tabulation", "a\tb"],
+    ["isolat bidirectionnel", "a\u2066b"],
+  ])("refuse dans la description : %s (invalid_action)", (_label, description) => {
+    expect(create(request({ description }))).toMatchObject({
+      ok: false,
+      error: { code: "invalid_action" },
+    });
+  });
+
+  it("accepte les sauts de ligne `\\n` de la description", () => {
+    expect(create(request({ description: "a\nb" })).ok).toBe(true);
+  });
+});
+
 describe("createAgentTask : tâche source", () => {
   it.each([
-    ["absente", null],
     ["pas en cours", { ...SOURCE, status: "todo" as const }],
     ["d'une autre tentative", { ...SOURCE, attempt: { id: "other", claimedAt: 5 } }],
     ["sans tentative", { ...SOURCE, attempt: null }],
@@ -202,6 +232,13 @@ describe("createAgentTask : tâche source", () => {
     expect(create(request(), context({ source }))).toMatchObject({
       ok: false,
       error: { code: "source_inactive" },
+    });
+  });
+
+  it("une source introuvable (autre entreprise) rend « unavailable », non définitif", () => {
+    expect(create(request(), context({ source: null }))).toMatchObject({
+      ok: false,
+      error: { code: "unavailable" },
     });
   });
 

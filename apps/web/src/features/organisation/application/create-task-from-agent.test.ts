@@ -3,6 +3,7 @@ import { MAX_TASKS_CREATED_PER_TASK } from "@open-space/shared/domain";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { AgentTaskRequest } from "../domain/agent-task-creation";
+import { recordLocks } from "../../../testing/lock-recorder";
 import { CreateTaskFromAgent } from "./create-task-from-agent";
 
 const request = (
@@ -127,7 +128,7 @@ describe("CreateTaskFromAgent", () => {
     const useCase = new CreateTaskFromAgent(...world.deps);
     expect(await useCase.execute(request({}, { taskId: "absente" }))).toMatchObject({
       status: "refused",
-      code: "source_inactive",
+      code: "unavailable",
     });
     expect(await useCase.execute(request({}, { attemptId: "autre" }))).toMatchObject({
       status: "refused",
@@ -191,5 +192,54 @@ describe("CreateTaskFromAgent", () => {
     await new CreateTaskFromAgent(...world.deps).execute(request({ agentId: "bob" }));
     const todo = await world.uow.run((tx) => tx.tasks.list({ status: "todo" }));
     expect(todo.map((task) => task.agentId)).toEqual(["bob"]);
+  });
+
+  it("sans agent, avec un officeId explicite : backlog de CE bureau, pas de celui de la source", async () => {
+    const world = await setup();
+    const outcome = await new CreateTaskFromAgent(...world.deps).execute(
+      request({ officeId: "office-2" }),
+    );
+    expect(outcome).toEqual({
+      status: "done",
+      result: { kind: "create_task", taskId: "id-1", taskStatus: "backlog", officeId: "office-2" },
+    });
+    expect(created(world)).toMatchObject([{ officeId: "office-2", agentId: null }]);
+  });
+
+  it("refuse le bureau du CEO comme bureau du backlog", async () => {
+    const world = await setup();
+    expect(
+      await new CreateTaskFromAgent(...world.deps).execute(request({ officeId: "ceo-office" })),
+    ).toMatchObject({ status: "refused", code: "unknown_office" });
+    expect(created(world)).toEqual([]);
+  });
+
+  describe("ordre des verrous : bureau, agent, puis tâche (comme les autres cas d'usage)", () => {
+    const locks = async (action: Partial<AgentTaskRequest["action"]>) => {
+      const world = await setup();
+      const log: string[] = [];
+      await new CreateTaskFromAgent(recordLocks(world.uow, log), world.ids, world.clock).execute(
+        request(action),
+      );
+      return log;
+    };
+
+    it("tâche confiée : bureau de la source, bureau de l'agent, agent, puis tâche source", async () => {
+      expect(await locks({ agentId: "bob" })).toEqual([
+        "office:office-1",
+        "office:office-2",
+        "agent:bob",
+        "task:source",
+      ]);
+    });
+
+    it("backlog : bureau puis tâche source, aucun agent", async () => {
+      expect(await locks({})).toEqual(["office:office-1", "task:source"]);
+      expect(await locks({ officeId: "office-2" })).toEqual([
+        "office:office-1",
+        "office:office-2",
+        "task:source",
+      ]);
+    });
   });
 });
