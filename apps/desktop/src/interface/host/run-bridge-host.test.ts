@@ -58,6 +58,7 @@ function setup(
       broadcast: () => {},
       sendTo: () => {},
       isCongested: () => false,
+      agentActionConnections: () => [],
       close,
     };
     const config = { host: "127.0.0.1" } as never;
