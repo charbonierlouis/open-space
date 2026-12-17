@@ -50,6 +50,8 @@ export type StepVerdictContractTypeTests = [
       | "tools"
       // #120 : politique du navigateur (facultative).
       | "browser"
+      // #212 (v23) : contexte d'organisation (facultatif).
+      | "organisation"
     >
   >,
   Expect<Equal<TaskCompletedEvent["verdict"], StepVerdict | undefined>>,
