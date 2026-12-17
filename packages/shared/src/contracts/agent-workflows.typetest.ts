@@ -257,12 +257,12 @@ export const agentWorkflowsContractValues = {
 
 export const queuedTaskWithRun: AgentActionOutcome = {
   status: "done",
-  // @ts-expect-error une tâche lancée dans un workflow est « En cours », jamais « À faire »
   result: {
     kind: "create_task",
     taskId: "t3",
     taskStatus: "todo",
     officeId: "o1",
+    // @ts-expect-error une tâche lancée dans un workflow est « En cours », jamais « À faire »
     workflowRun: { runId: "run2", workflowId: "w1", agentId: "a2" },
   },
 };
