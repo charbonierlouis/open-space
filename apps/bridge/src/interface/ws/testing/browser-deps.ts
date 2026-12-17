@@ -49,3 +49,8 @@ export const inertDiscoveryDeps: Pick<CommandDispatcherDeps, "discoverTools" | "
 export const inertProbeDeps: Pick<CommandDispatcherDeps, "probeTool"> = {
   probeTool: { execute: () => Promise.resolve({ outcome: "unreachable" }) },
 };
+
+/** Réponses aux actions d'organisation (#212) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertAgentActionDeps: Pick<CommandDispatcherDeps, "agentActions"> = {
+  agentActions: { answer: () => "ignored" },
+};

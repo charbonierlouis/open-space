@@ -9,6 +9,7 @@ import {
   inertModelDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertAgentActionDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
 
@@ -29,6 +30,7 @@ function setup(
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
+    ...inertAgentActionDeps,
     ...inertProbeDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

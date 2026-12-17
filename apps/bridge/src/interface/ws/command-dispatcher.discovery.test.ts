@@ -11,6 +11,7 @@ import {
   inertModelDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertAgentActionDeps,
 } from "./testing/browser-deps";
 
 const OUTCOME: DiscoveryOutcome = {
@@ -31,6 +32,7 @@ function setup(
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
     ...inertUpdateDeps,
+    ...inertAgentActionDeps,
     ...inertProbeDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
