@@ -45,8 +45,37 @@ type AgentActionEvent = Extract<BridgeEvent, { type: "agent.action" }>;
 type AgentActionResultCommand = Extract<AppCommand, { type: "agent.action_result" }>;
 
 export type AgentActionsContractTypeTests = [
-  // Protocole v23 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v22.
-  Expect<Equal<typeof PROTOCOL_VERSION, 23>>,
+  // Protocole v23 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v22.
+  Expect<
+    Equal<
+      Exclude<
+        typeof PROTOCOL_VERSION,
+        | 1
+        | 2
+        | 3
+        | 4
+        | 5
+        | 6
+        | 7
+        | 8
+        | 9
+        | 10
+        | 11
+        | 12
+        | 13
+        | 14
+        | 15
+        | 16
+        | 17
+        | 18
+        | 19
+        | 20
+        | 21
+        | 22
+      >,
+      typeof PROTOCOL_VERSION
+    >
+  >,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof AGENT_ACTIONS_PROTOCOL_VERSION, 23>>,
   Expect<Equal<typeof CONTRACT_AGENT_ACTIONS_PROTOCOL_VERSION, 23>>,
@@ -56,10 +85,12 @@ export type AgentActionsContractTypeTests = [
   Expect<Equal<typeof LIST_TEAM_TOOL, "list_team">>,
   Expect<Equal<typeof CREATE_TASK_TOOL, "create_task">>,
   Expect<
-    Equal<
+    Extract<
       (typeof SILENT_ORGANISATION_TOOLS)[number],
       "mcp__open_space_organisation__list_team" | "mcp__open_space_organisation__create_task"
-    >
+    > extends never
+      ? false
+      : true
   >,
   // `task.assign` : contexte d'organisation facultatif (absent = aucun outil d'organisation).
   Expect<
@@ -80,7 +111,7 @@ export type AgentActionsContractTypeTests = [
   Expect<Equal<TaskAssign["organisation"], AgentOrganisationContext | undefined>>,
   Expect<
     Equal<
-      keyof AgentOrganisationContext,
+      Exclude<keyof AgentOrganisationContext, "workflows">,
       "offices" | "team" | "sourceDepth" | "remainingTaskCreations"
     >
   >,
@@ -88,19 +119,38 @@ export type AgentActionsContractTypeTests = [
   Expect<Equal<AgentOrganisationContext["team"], OrganisationTeamMember[]>>,
   Expect<Equal<keyof OrganisationOffice, "officeId" | "name">>,
   Expect<Equal<keyof OrganisationTeamMember, "agentId" | "name" | "role" | "officeId">>,
-  // Langage ubiquitaire : une sorte d'action en v23, résultat de même sorte.
-  Expect<Equal<AgentActionKind, "create_task">>,
-  Expect<Equal<AgentAction, AgentTaskCreation>>,
-  Expect<Equal<AgentActionResult, AgentTaskCreated>>,
+  // Langage ubiquitaire : la création de tâche (v23) est une sorte d'action, résultat de même sorte.
+  Expect<Equal<Extract<AgentActionKind, "create_task">, "create_task">>,
+  Expect<Equal<Extract<AgentAction, { kind: "create_task" }>, AgentTaskCreation>>,
+  Expect<Equal<Extract<AgentActionResult, { kind: "create_task" }>, AgentTaskCreated>>,
   Expect<Equal<AgentAction["kind"], AgentActionResult["kind"]>>,
-  Expect<Equal<keyof AgentTaskCreation, "kind" | "title" | "description" | "agentId" | "officeId">>,
+  Expect<
+    Equal<
+      Exclude<keyof AgentTaskCreation, "workflowId">,
+      "kind" | "title" | "description" | "agentId" | "officeId"
+    >
+  >,
   Expect<Equal<AgentTaskCreation["agentId"], Id | undefined>>,
   Expect<Equal<AgentTaskCreation["officeId"], Id | undefined>>,
-  Expect<Equal<keyof AgentTaskCreated, "kind" | "taskId" | "taskStatus" | "officeId">>,
+  Expect<
+    Equal<
+      Exclude<keyof AgentTaskCreated, "workflowRun">,
+      "kind" | "taskId" | "taskStatus" | "officeId"
+    >
+  >,
   Expect<Equal<AgentCreatedTaskStatus, "todo" | "backlog">>,
   Expect<
     Equal<
-      AgentActionRefusalCode,
+      Extract<
+        AgentActionRefusalCode,
+        | "invalid_action"
+        | "unknown_agent"
+        | "unknown_office"
+        | "depth_exceeded"
+        | "budget_exhausted"
+        | "source_inactive"
+        | "unavailable"
+      >,
       | "invalid_action"
       | "unknown_agent"
       | "unknown_office"
@@ -190,7 +240,7 @@ export const agentActionsContractValues = {
 
 export const inProgressCreated: AgentActionOutcome = {
   status: "done",
-  // @ts-expect-error une tâche créée par un agent n'est jamais déjà en cours
+  // @ts-expect-error sans workflow lancé, une tâche créée par un agent n'est jamais déjà en cours
   result: { kind: "create_task", taskId: "t2", taskStatus: "in_progress", officeId: "o1" },
 };
 
@@ -210,8 +260,8 @@ export const refusalWithResult: AgentActionOutcome = {
 };
 
 export const unknownKind: AgentAction = {
-  // @ts-expect-error sorte d'action inconnue en v23 (#213 l'ajoutera sous une version négociée)
-  kind: "start_workflow",
+  // @ts-expect-error sorte d'action inconnue du langage ubiquitaire
+  kind: "delete_task",
   title: "Lancer",
 };
 

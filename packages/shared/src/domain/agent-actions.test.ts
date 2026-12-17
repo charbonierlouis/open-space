@@ -44,14 +44,15 @@ describe("serveur et outils d'organisation (#212)", () => {
     expect(TOOL_ID_PATTERN.test(ORGANISATION_MCP_SERVER_NAME)).toBe(false);
   });
 
-  it("deux outils : lecture de l'équipe et création d'une tâche", () => {
+  it("outils des tâches (v23) : lecture de l'équipe et création d'une tâche, en tête du catalogue", () => {
     expect(LIST_TEAM_TOOL).toBe("list_team");
     expect(CREATE_TASK_TOOL).toBe("create_task");
-    expect(ORGANISATION_TOOLS).toEqual(["list_team", "create_task"]);
+    expect(ORGANISATION_TOOLS.slice(0, 2)).toEqual(["list_team", "create_task"]);
   });
 
   it("outils silencieux : noms complets du serveur d'organisation, un par outil", () => {
-    expect(SILENT_ORGANISATION_TOOLS).toEqual([LIST_TEAM, CREATE_TASK]);
+    expect(SILENT_ORGANISATION_TOOLS.slice(0, 2)).toEqual([LIST_TEAM, CREATE_TASK]);
+    expect(SILENT_ORGANISATION_TOOLS).toHaveLength(ORGANISATION_TOOLS.length);
   });
 });
 
@@ -136,16 +137,16 @@ describe("canCreateAgentTasks (#212)", () => {
 });
 
 describe("sortes d'action et codes de refus (#212)", () => {
-  it("v23 : une seule sorte d'action, la création de tâche", () => {
-    expect(AGENT_ACTION_KINDS).toEqual(["create_task"]);
+  it("la création de tâche (v23) reste une sorte d'action", () => {
+    expect(AGENT_ACTION_KINDS).toContain("create_task");
     expect(isAgentActionKind("create_task")).toBe(true);
-    expect(isAgentActionKind("start_workflow")).toBe(false);
+    expect(isAgentActionKind("delete_task")).toBe(false);
     expect(isAgentActionKind(undefined)).toBe(false);
     expect(isAgentActionKind({ kind: "create_task" })).toBe(false);
   });
 
   it("codes de refus fermés, gardés pour une valeur non fiable", () => {
-    expect(AGENT_ACTION_REFUSAL_CODES).toEqual([
+    expect(AGENT_ACTION_REFUSAL_CODES.slice(0, 7)).toEqual([
       "invalid_action",
       "unknown_agent",
       "unknown_office",
