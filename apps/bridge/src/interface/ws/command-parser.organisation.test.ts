@@ -212,7 +212,7 @@ describe("parseAppCommand — agent.action_result (#212)", () => {
   });
 
   it("requestId hors motif : error sans requestId (illisible)", () => {
-    for (const requestId of ["", "a b", "x".repeat(65), 3, undefined]) {
+    for (const requestId of ["", "a b", "x".repeat(65), 3, null]) {
       const parsed = parseAppCommand(actionResult({ status: "done", result: result() }, requestId));
       expect(parsed).toMatchObject({ ok: false, error: expect.stringMatching(/requestId/) });
       expect(parsed).not.toHaveProperty("requestId");
