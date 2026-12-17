@@ -9,6 +9,8 @@ import { AgentChoiceList } from "./agent-choice-list";
 import { CEO_OPTION } from "./ceo-view";
 import { ChoiceGroup } from "./choice-group";
 import { RoutineLinkButton } from "./routine-link-button";
+import { TaskOriginNote } from "./agent-origin";
+import type { TaskOriginView } from "./agent-origin-view";
 import {
   emptyRoutineForm,
   withScheduleKind,
@@ -68,6 +70,8 @@ export function TaskFormDialog({
   ceo = null,
   routines = null,
   routineLink = null,
+  origin = null,
+  onOpenSource,
   pending,
   error,
   onSubmit,
@@ -84,6 +88,9 @@ export function TaskFormDialog({
   routines?: { timeZone: string } | null;
   /** « Modifier la tâche » d'une tâche issue d'une routine : lien vers elle (#122). */
   routineLink?: { routineId: string; label: string; onOpen: () => void } | null;
+  /** « Modifier la tâche » d'une tâche créée par un agent : l'origine et le lien vers la source (#212). */
+  origin?: TaskOriginView | null;
+  onOpenSource?: (taskId: string) => void;
   pending: boolean;
   /** Refus de l'API (ou de la saisie) à afficher. */
   error: string | null;
@@ -248,6 +255,7 @@ export function TaskFormDialog({
           {routineLink && (
             <RoutineLinkButton label={routineLink.label} onOpen={routineLink.onOpen} />
           )}
+          {origin && onOpenSource && <TaskOriginNote origin={origin} onOpenSource={onOpenSource} />}
           <div>
             <label htmlFor={`${uid}-title`} className="mb-1 block text-sm font-bold">
               Titre

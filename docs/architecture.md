@@ -4966,6 +4966,25 @@ requestId }` (`null` hors création par un agent ; colonnes `created_by_agent_*`
   si la forme est invalide. `ClaimTasksForDispatch` joint `organisation` (`buildOrganisationContext`) aux
   affectations dont la profondeur et le budget le permettent ; `BridgeTaskExecutionLink` ne l'envoie qu'à
   un bridge négocié ≥ `AGENT_ACTIONS_PROTOCOL_VERSION`.
+- **Côté navigateur (web, contexte Organisation)** : couche anti-corruption `BridgeAgentActionLink`
+  (`infrastructure/bridge-agent-action-link.ts`) : lit l'événement `agent.action` (motif de `requestId`
+  `AGENT_ACTION_REQUEST_ID_PATTERN`, `isAgentActionKind`, identifiants non vides, recopie champ par champ ;
+  une forme invalide est ignorée, les textes ne sont pas jugés : le serveur fait foi) et renvoie
+  `agent.action_result`. Ports `AgentActionLink` / `AgentActionApi` (`application/agent-action-link.ts`),
+  adapter HTTP `HttpAgentActionApi` (`POST /api/tasks/from-agent`, issue relue champ par champ). Cas d'usage
+  `AnswerAgentAction` : transmet la demande au serveur et rend son issue telle quelle ; un appel en échec
+  (401, 400, 429, 5xx, réseau, session expirée) devient `refused/unavailable` avec un message, que le
+  bridge ne retient pas comme définitif ; un `requestId` déjà répondu ou en cours d'appel n'est pas
+  traité deux fois (rejeu du bridge), sauf si la réponse n'a pas pu partir. Plusieurs onglets : chacun
+  appelle la route, l'idempotence par `requestId` ne crée qu'une tâche. Composition : `composeAgentActions`
+  (`ui/`) et `AgentActionsHost` (`src/app`, sous `LiveWorkProvider`) ; une tâche créée relit les tâches
+  et demande une répartition, comme une proposition du CEO.
+- **Interface (UI)** : modèle de vue pur `ui/agent-origin-view.ts` ; carte du tableau : badge « Créée par
+  <agent> » (agent introuvable : « un agent ») ; sur la tâche source, « Tâches créées (n) » dépliable
+  (filtre des tâches chargées sur `createdByAgent.sourceTaskId`) ; détail (modification d'une tâche à faire
+  ou au Backlog, résultat d'une tâche à valider) : « Créée par <agent> depuis « <source> » » avec « Voir la
+  tâche source » (focus sur sa carte), ou « … depuis une tâche supprimée » sans lien, et liste « Tâches
+  créées » dans le résultat. Textes affichés en texte brut. Aucun changement de la fiche de l'agent.
 - **Extension (#213)** : nouvelles sortes dans `AgentActionKind` / `AgentAction` / `AgentActionResult`
   (même `kind`), champs facultatifs du contexte, outils ajoutés aux deux listes, sous une version
   négociée.

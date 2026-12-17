@@ -14,6 +14,7 @@ import { ASK_CEO_LABEL, ceoEntryLine, decisionTrace, type DecisionTrace } from "
 import type { WorkflowRunView } from "../application/workflow-run-api";
 import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
+import { createdByLabel, createdTasksView, type CreatedTaskItem } from "./agent-origin-view";
 import type { UnavailableToolView } from "./tool-link-view";
 import { runCardLine } from "./workflow-run-view";
 import { routineCardLabel, type RoutineLabelSource } from "./routine-list-view";
@@ -131,6 +132,10 @@ export interface CardView {
   readonly ceo: { readonly action: CeoCardAction | null };
   /** Tâche créée par une routine (#122) : badge ↻, étiquette et lien vers la routine ; `null` sinon. */
   readonly routine: { readonly routineId: Id; readonly label: string } | null;
+  /** « Créée par Ada » : tâche créée par un agent pendant une autre tâche (#212) ; `null` sinon. */
+  readonly createdBy: string | null;
+  /** Tâches chargées créées par un agent depuis cette tâche (#212) ; vide pour toute autre. */
+  readonly createdTasks: readonly CreatedTaskItem[];
 }
 
 export interface ColumnView {
@@ -421,6 +426,8 @@ function toCard(
           label: routineCardLabel(task.routine, input.routines[task.routine.routineId]),
         }
       : null,
+    createdBy: createdByLabel(task, input.agents),
+    createdTasks: createdTasksView(task, input.tasks),
   };
 }
 

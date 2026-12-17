@@ -63,6 +63,7 @@ import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { TaskFormDialog, type TaskFormSubmission } from "./task-form-dialog";
 import { defaultOfficeId, scheduledMessage, taskResultView } from "./task-form-view";
 import { routinesButton, taskRoutineLink } from "./routine-list-view";
+import { createdTasksView, taskOriginView } from "./agent-origin-view";
 import { TaskMenu } from "./task-menu";
 import { menuItems, type MenuKey } from "./task-menu-view";
 import { TaskResultDialog } from "./task-result-dialog";
@@ -304,6 +305,13 @@ export function TaskBoard({
     const plan = planCardFocus({ cardId, layout, currentTab: tab, destination });
     pendingFocus.current = plan;
     if (plan.tab !== null) setTab(plan.tab);
+  };
+
+  /** « Voir la tâche source » : ferme le détail et rend le focus à la carte de la source (sa colonne). */
+  const openSource = (taskId: Id) => {
+    const source = tasks.find((candidate) => candidate.id === taskId);
+    close();
+    if (source) followCard(source.id, source.status);
   };
 
   const canCreate = status === "ready" && offices.length > 0;
@@ -875,6 +883,8 @@ export function TaskBoard({
             officeId: overlayTask.officeId,
           }}
           choicesFor={choicesFor}
+          origin={taskOriginView(overlayTask, tasks, agents)}
+          onOpenSource={openSource}
           routineLink={(() => {
             const link = taskRoutineLink(
               overlayTask.routine,
@@ -917,6 +927,9 @@ export function TaskBoard({
             overlayTask.routine ? routines.byId[overlayTask.routine.routineId] : undefined,
           )}
           onOpenRoutine={(routineId) => routines.open(routineId)}
+          origin={taskOriginView(overlayTask, tasks, agents)}
+          createdTasks={createdTasksView(overlayTask, tasks)}
+          onOpenSource={openSource}
           history={
             resultOf ? (
               <section aria-labelledby={`${uid}-result-history`} className="flex flex-col gap-2">

@@ -1,0 +1,68 @@
+import type { Id, TaskStatus } from "@open-space/shared/domain";
+import type { Agent } from "../domain/agent";
+import type { TaskView } from "../domain/task";
+
+/**
+ * Modèle de vue des tâches créées par un agent (#212) : fonctions pures. Le texte des tâches vient du
+ * modèle : il est affiché en texte brut (React l'échappe).
+ */
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  backlog: "Backlog",
+  todo: "À faire",
+  in_progress: "En cours",
+  review: "À valider",
+  done: "Terminé",
+};
+
+/** Agent introuvable (renvoyé, supprimé) : libellé neutre. */
+const NEUTRAL_AGENT = "un agent";
+
+const creatorName = (task: TaskView, agents: readonly Agent[]): string =>
+  agents.find((agent) => agent.id === task.createdByAgent?.agentId)?.name ?? NEUTRAL_AGENT;
+
+/** Badge de la carte : « Créée par Ada » ; `null` pour une tâche qui n'a pas été créée par un agent. */
+export function createdByLabel(task: TaskView, agents: readonly Agent[]): string | null {
+  return task.createdByAgent ? `Créée par ${creatorName(task, agents)}` : null;
+}
+
+export interface TaskOriginView {
+  readonly text: string;
+  /** La tâche source, si elle existe encore (lien) ; `null` : supprimée. */
+  readonly source: { readonly id: Id; readonly status: TaskStatus } | null;
+}
+
+/** Origine pour le détail : « Créée par Ada depuis « Préparer la sortie » » ou « … une tâche supprimée ». */
+export function taskOriginView(
+  task: TaskView,
+  tasks: readonly TaskView[],
+  agents: readonly Agent[],
+): TaskOriginView | null {
+  if (!task.createdByAgent) return null;
+  const who = creatorName(task, agents);
+  const source = tasks.find((candidate) => candidate.id === task.createdByAgent?.sourceTaskId);
+  return source
+    ? {
+        text: `Créée par ${who} depuis « ${source.title} »`,
+        source: { id: source.id, status: source.status },
+      }
+    : { text: `Créée par ${who} depuis une tâche supprimée`, source: null };
+}
+
+export interface CreatedTaskItem {
+  readonly id: Id;
+  readonly title: string;
+  readonly statusLabel: string;
+}
+
+/** Les tâches chargées créées depuis cette tâche source, de la plus ancienne à la plus récente. */
+export function createdTasksView(task: TaskView, tasks: readonly TaskView[]): CreatedTaskItem[] {
+  return tasks
+    .filter((other) => other.createdByAgent?.sourceTaskId === task.id)
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    .map((other) => ({
+      id: other.id,
+      title: other.title,
+      statusLabel: STATUS_LABELS[other.status],
+    }));
+}
