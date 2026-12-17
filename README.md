@@ -119,8 +119,23 @@ agents de confiance.
   demandés. Le bouton « Toujours autoriser » d'une demande passe le droit concerné (capacité ou
   connecteur) en « Automatique » ; il n'est jamais proposé pour le web, le CEO ni l'écriture d'un
   fichier auto-exécuté.
-- Outils de fonctionnement (`ToolSearch`, `TodoWrite`, `ListMcpResourcesTool`, `ReadMcpResourceTool`,
-  `Skill`) : jamais de demande.
+- Outils de fonctionnement (`ToolSearch`, `TodoWrite`, `ListMcpResourcesTool`, `ReadMcpResourceTool`) :
+  jamais de demande.
+- Skills de l'espace de travail (protocole v22, #209) : placez-les dans `.claude/skills/<nom>/SKILL.md`,
+  dans le dossier de travail de la tâche ou dans un dossier parent, jusqu'à la racine de l'espace de
+  travail incluse (jamais au-delà ; un lien symbolique qui en sort est ignoré). Citez `/<nom>` dans le
+  titre ou la description de la tâche pour que l'agent appelle la skill. Les réglages du projet
+  (`.claude/settings.json`, `CLAUDE.md`, `.mcp.json`) restent ignorés. Chaque appel de `Skill` est
+  demandé ; « Toujours autoriser » sur la demande passe cette skill en « Automatique » pour l'agent
+  (fiche de l'agent, section « Skills » : Jamais / Vous demande avant / Automatique, et « Retirer »). Les
+  commandes qu'une skill lance passent par la garde comme les autres outils. La skill est **copiée**
+  dans un plugin temporaire de la session : la copie ne suit aucun lien (recontrôlée fichier par
+  fichier, bornée en fichiers, dossiers, profondeur et octets ; une skill dont la copie échoue est
+  ignorée et journalisée ; les dossiers temporaires `open-space-skills-<pid>-…` d'un bridge interrompu sont purgés au démarrage suivant, jamais ceux d'un bridge encore actif). L'en-tête de `SKILL.md` y est réduit à `name` (toujours le nom du dossier) et `description`
+  (`allowed-tools`, `hooks`, `model`… sont retirés) et les commandes exécutées au chargement
+  (`` !`cmd` `` et blocs ` ```! `) ne sont pas exécutées automatiquement : elles sont neutralisées
+  (`` ! `cmd` ``). Toute écriture sous un dossier `.claude` est toujours demandée, sans « Toujours
+  autoriser » : une skill « Automatique » ne peut pas être réécrite par un agent sans votre accord.
 
 Capacités non cochées (`requestableTools`, protocole v18) : quand la liste est présente, tout outil
 intégré hors de `allowedTools`, de la lecture seule en `auto_read_only` et de cette liste est
@@ -130,7 +145,7 @@ comportement d'avant la v18. Les outils MCP (connecteurs, plugins, navigateur) n
 
 Le bridge n'approuve jamais de lui-même. Pour chaque appel d'outil, il applique dans l'ordre :
 confinement (refus), outil interdit (refus), écriture d'un fichier auto-exécuté (demande), outils
-interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil de fonctionnement et niveau du connecteur (exécuté, refusé ou demandé selon son niveau), outil
+interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil de fonctionnement, niveau de la skill et niveau du connecteur (exécuté, refusé ou demandé selon son niveau), outil
 auto-approuvé (exécuté), sinon demande à l'utilisateur. Pendant
 l'attente, l'agent passe en `waiting_permission`. Sans réponse sous 5 minutes, l'outil est refusé
 (`permission.resolved` avec `timeout`) et l'agent poursuit sa tâche. Une demande est annulée

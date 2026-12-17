@@ -2,6 +2,8 @@ import { FinishedTaskLog } from "../domain/sessions/finished-task-log";
 import { SessionPool } from "../domain/sessions/session-pool";
 import { BrowserSessions } from "./browser-sessions";
 import { AssignTask } from "./assign-task";
+import { DiscoverWorkspaceSkills } from "./discover-workspace-skills";
+import type { WorkspaceSkillReader } from "./ports/workspace-skill-reader";
 import { FinishSession } from "./finish-session";
 import { HandleSessionMessage } from "./handle-session-message";
 import { InterruptAgent } from "./interrupt-agent";
@@ -36,6 +38,8 @@ export interface SessionCoreDeps {
   /** Outils reliés (#117). */
   tools: SessionToolsPort;
   fs: WorkspaceFileSystem;
+  /** Accès disque aux skills de l'espace de travail (#209) ; absent : aucune skill n'est fournie. */
+  skills?: WorkspaceSkillReader;
   clock: Clock;
   scheduler: Scheduler;
   ids: IdGenerator;
@@ -134,6 +138,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       browser: { sessions: browserSessions, run: runBrowserTool },
       tools: deps.tools,
       workspaceRoot: deps.workspaceRoot,
+      ...(deps.skills ? { skills: new DiscoverWorkspaceSkills(deps.skills) } : {}),
       logger: deps.logger,
     }),
     interruptAgent,

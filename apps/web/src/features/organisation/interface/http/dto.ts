@@ -84,6 +84,11 @@ export const agentDto = (agent: Agent) => ({
       Object.entries(agent.connectorLevels).filter(([, level]) => level !== undefined),
     ),
   }),
+  ...(agent.skillLevels !== undefined && {
+    skillLevels: Object.fromEntries(
+      Object.entries(agent.skillLevels).filter(([, level]) => level !== undefined),
+    ),
+  }),
   toolApproval: agent.toolApproval,
   model: agent.model,
   officeId: agent.officeId,
@@ -179,6 +184,9 @@ export const assignmentDto = (
     }),
     ...(assignment.agent.connectorLevels !== undefined && {
       connectorLevels: { ...assignment.agent.connectorLevels },
+    }),
+    ...(assignment.agent.skillLevels !== undefined && {
+      skillLevels: { ...assignment.agent.skillLevels },
     }),
     toolApproval: assignment.agent.toolApproval,
     model: assignment.agent.model,

@@ -80,4 +80,30 @@ describe("POST /api/agents/:agentId/permissions/always-allow", () => {
     const { call } = await setup();
     expect((await call({ tool: "Bash" }, "10000000-0000-4000-8000-0000000000aa")).status).toBe(404);
   });
+
+  it("200 : skill passée en Automatique (le serveur recalcule la cible)", async () => {
+    const { call } = await setup();
+    const response = await call({ tool: "Skill", skill: "jira-ticket-analysis" });
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(body.grant).toEqual({ kind: "skill", skill: "jira-ticket-analysis", level: "auto" });
+    expect(body.agent.skillLevels).toEqual({ "jira-ticket-analysis": "auto" });
+  });
+
+  it("400 : skill trop longue ou non textuelle ; 422 : nom invalide ou skill « Jamais » ; Skill sans nom", async () => {
+    const { call } = await setup();
+    expect((await call({ tool: "Skill", skill: "a".repeat(300) })).status).toBe(400);
+    expect((await call({ tool: "Skill", skill: 3 })).status).toBe(400);
+    expect((await call({ tool: "Skill", skill: "../x" })).status).toBe(422);
+    expect((await call({ tool: "Skill" })).status).toBe(422);
+    const never = await setup({ skillLevels: { deploy: "never" } });
+    const response = await never.call({ tool: "Skill", skill: "deploy" });
+    expect(response.status).toBe(422);
+    expect((await json(response)).error).toMatchObject({ code: "invalid", field: "tool" });
+  });
+
+  it("409 ceo_locked pour le CEO", async () => {
+    const ceo = await setup({ kind: "ceo" });
+    expect((await ceo.call({ tool: "Skill", skill: "deploy" })).status).toBe(409);
+  });
 });

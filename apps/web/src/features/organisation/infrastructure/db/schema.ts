@@ -140,6 +140,8 @@ export const agents = pgTable(
     // Niveau par connecteur (#207) : objet identifiant → `never` | `ask` | `auto`. NULL = aucun
     // réglage (défaut : lecture seule annotée automatique, le reste demandé).
     connectorLevels: jsonb("connector_levels").$type<Record<string, string>>(),
+    // Niveaux par skill (#209) : nom de skill -> niveau ; NULL = aucun réglage.
+    skillLevels: jsonb("skill_levels").$type<Record<string, string>>(),
     toolApproval: text("tool_approval").notNull(),
     model: text("model").notNull(),
     appearance: jsonb("appearance").$type<{ color: string }>().notNull(),

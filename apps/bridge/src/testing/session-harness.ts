@@ -14,6 +14,7 @@ import {
   FakeBrowserFrameChannel,
 } from "./fake-browser-ports";
 import { FakeLogger } from "./fake-logger";
+import { FakeWorkspaceSkillReader } from "./fake-workspace-skill-reader";
 import { FakeClock } from "./fake-clock";
 import { FakeIdGenerator } from "./fake-id-generator";
 import { InMemoryWorkspaceFileSystem } from "./in-memory-workspace-file-system";
@@ -48,6 +49,8 @@ export interface SessionHarness<D extends BrowserDriver = FakeBrowserDriver> {
   /** Images envoyées à chaque connexion qui regarde. */
   frames: FakeBrowserFrameChannel;
   logger: FakeLogger;
+  /** Skills de l'espace de travail (#209) : faux accès disque. */
+  skills: FakeWorkspaceSkillReader;
 }
 
 export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
@@ -63,12 +66,14 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
   const audience = new FakeBrowserAudience();
   const frames = new FakeBrowserFrameChannel();
   const logger = new FakeLogger();
+  const skills = new FakeWorkspaceSkillReader().addDir("/ws/projet").addDir("/ws/autre");
   const core = createSessionCore({
     tools: tools.core,
     browser: { driver, audience, frames, frameLimits: FRAME_LIMITS },
     logger,
     launcher,
     fs,
+    skills,
     clock,
     scheduler,
     ids: new FakeIdGenerator(),
@@ -89,6 +94,7 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
     audience,
     frames,
     logger,
+    skills,
   };
 }
 

@@ -4,6 +4,7 @@
  * fonctions pures, sans dépendance, pour que le bridge et le site l'appliquent à l'identique, ainsi
  * que le vocabulaire des niveaux par connecteur (#207).
  */
+import { SKILL_TOOL_NAME, skillNameOfToolInput } from "./skills";
 import { MAX_COMPANY_TOOLS, MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "./tools";
 
 /**
@@ -131,7 +132,8 @@ export function isOperatingTool(toolName: string): boolean {
  * d'outil qui en découle reste gardé normalement (`ReadMcpResourceTool` visant un connecteur
  * « Jamais » est refusé par le bridge). `Skill` n'en fait pas partie : charger une skill peut
  * exécuter des commandes, sans garantie que la garde du bridge voie chacune d'elles ; il reste
- * permis (jamais interdit) mais chaque appel est soumis à l'utilisateur.
+ * permis (jamais interdit) mais chaque appel est soumis à l'utilisateur, sauf pour une skill de
+ * l'espace de travail que l'agent a réglée sur `auto` (`SkillLevel`, #209, v22).
  */
 export const SILENT_OPERATING_TOOLS = [
   "ToolSearch",
@@ -316,13 +318,15 @@ export function connectorIdOfTool(toolName: string): string | undefined {
 }
 
 /**
- * Droit relevé par « Toujours autoriser » (#207) à partir du nom d'outil d'une demande de
- * permission : le connecteur du serveur MCP de l'outil (`mcp__<id>__…`), ou la capacité
- * (`CAPABILITY_TOOLS`) qui le contient. Jamais la capacité `web` (jamais automatique).
+ * Droit relevé par « Toujours autoriser » (#207, #209) à partir du nom d'outil et de l'entrée d'une
+ * demande de permission : le connecteur du serveur MCP de l'outil (`mcp__<id>__…`), la capacité
+ * (`CAPABILITY_TOOLS`) qui le contient (jamais `web`, jamais automatique), ou, pour un appel de
+ * l'outil `Skill`, la skill de l'espace de travail qu'il charge (v22, `SkillLevel` → `auto`).
  */
 export type AlwaysAllowTarget =
   | { readonly kind: "connector"; readonly connectorId: string }
-  | { readonly kind: "capability"; readonly capability: Exclude<AgentCapability, "web"> };
+  | { readonly kind: "capability"; readonly capability: Exclude<AgentCapability, "web"> }
+  | { readonly kind: "skill"; readonly skill: string };
 
 /** Capacités qui peuvent être relevées par « Toujours autoriser » (toutes sauf `web`). */
 const ALWAYS_ALLOWABLE_CAPABILITIES = [
@@ -332,15 +336,27 @@ const ALWAYS_ALLOWABLE_CAPABILITIES = [
 ] as const satisfies readonly Exclude<AgentCapability, "web">[];
 
 /**
- * Cible de « Toujours autoriser » pour un nom d'outil (#207), règle unique du site (offre du bouton,
- * `alwaysAllow`) et du bridge (`permission.response.alwaysAllow`) : `connectorIdOfTool` s'il rend un
- * identifiant, sinon la capacité hors `web` qui contient l'outil, sinon `undefined` (outil web,
- * `Skill`, `Agent`, outil de fonctionnement, navigateur, nom invalide). Règle purement syntaxique :
- * l'appelant vérifie encore que le connecteur est relié à la session (ni plugin, ni serveur interne)
- * et n'est pas réglé sur « Jamais », que la capacité n'est pas « Jamais », et que la demande ne
- * portait pas sur un fichier auto-exécuté.
+ * Cible de « Toujours autoriser » pour un appel d'outil (#207, #209), règle unique du site (offre du
+ * bouton, `alwaysAllow`) et du bridge (`permission.response.alwaysAllow`). `input` (NON fiable :
+ * `permission.request.input` côté site, entrée originale côté bridge) ne compte que pour l'outil
+ * `Skill` : la skill nommée par `skillNameOfToolInput`, ou `undefined` sans nom valide (ou skill
+ * d'un autre plugin). Pour tout autre outil : `connectorIdOfTool` s'il rend un identifiant, sinon la
+ * capacité hors `web` qui contient l'outil, sinon `undefined` (outil web, `Agent`, outil de
+ * fonctionnement, navigateur, nom invalide). Règle purement syntaxique : l'appelant vérifie encore
+ * que le connecteur est relié à la session (ni plugin, ni serveur interne) et n'est pas réglé sur
+ * « Jamais », que la capacité n'est pas « Jamais », que la skill est une skill de l'espace de
+ * travail chargée dans la session (bridge), que la version négociée atteint
+ * `SKILL_LEVELS_PROTOCOL_VERSION` pour une skill (site), et que la demande ne portait pas sur un
+ * fichier auto-exécuté.
  */
-export function alwaysAllowTargetOf(toolName: string): AlwaysAllowTarget | undefined {
+export function alwaysAllowTargetOf(
+  toolName: string,
+  input: unknown,
+): AlwaysAllowTarget | undefined {
+  if (toolName === SKILL_TOOL_NAME) {
+    const skill = skillNameOfToolInput(input);
+    return skill === undefined ? undefined : { kind: "skill", skill };
+  }
   const connectorId = connectorIdOfTool(toolName);
   if (connectorId !== undefined) return { kind: "connector", connectorId };
   const capability = ALWAYS_ALLOWABLE_CAPABILITIES.find((candidate) =>
@@ -377,6 +393,9 @@ export const AUTO_EXECUTED_PATHS: readonly string[] = [
   ".idea",
   ".husky",
   ".devcontainer",
+  // Skills, réglages et hooks de Claude Code : une skill « Automatique » tient à son nom, pas à son
+  // contenu ; qui peut la réécrire sans demande la fait exécuter ensuite sans demande (#209).
+  ".claude",
 ];
 
 /** Vrai si le segment désigne un fichier ou dossier auto-exécuté (à n'importe quelle profondeur). */

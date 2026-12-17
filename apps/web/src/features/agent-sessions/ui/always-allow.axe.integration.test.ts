@@ -32,11 +32,17 @@ window.__ANSWERS__ = [];
 window.__GRANTS__ = [];
 const request = {
   requestId: "r1", agentId: "ada", taskId: "t1", toolUseId: "u1",
-  tool: "mcp__atlassian__getJiraIssue", title: "Lire le ticket PROJ-1", input: { issueKey: "PROJ-1" },
+  ...(scenario.skill
+    ? { tool: "Skill", title: "Lancer la skill jira-ticket-analysis", input: { skill: "jira-ticket-analysis" } }
+    : { tool: "mcp__atlassian__getJiraIssue", title: "Lire le ticket PROJ-1", input: { issueKey: "PROJ-1" } }),
   truncated: false, expiresAt: Date.now() + 10 * 60 * 1000,
 };
 const who = { name: "Ada", role: "Développeuse", officeName: "Bureau", initial: "A", color: "#4F46E5" };
-const offer = {
+const offer = scenario.skill ? {
+  kind: "skill", skill: "jira-ticket-analysis", scope: "Skill jira-ticket-analysis",
+  announcement: "Skill jira-ticket-analysis réglée sur Automatique",
+  hint: "« Skill jira-ticket-analysis » passera sur Automatique pour Ada.",
+} : {
   kind: "connector", connectorId: "atlassian", scope: "Connecteur Atlassian",
   announcement: "Connecteur Atlassian passé en Automatique pour Ada. Demande autorisée.",
   hint: "Passe le connecteur Atlassian en Automatique pour Ada, sans autre demande.",
@@ -58,8 +64,8 @@ function App() {
         fallbackFocusRef={ref}
         sessionRaised={scenario.sessionRaised !== false}
         alwaysAllowOffer={() => offer}
-        alwaysAllow={async (agentId, tool) => {
-          window.__GRANTS__.push([agentId, tool]);
+        alwaysAllow={async (agentId, tool, skill) => {
+          window.__GRANTS__.push(skill === undefined ? [agentId, tool] : [agentId, tool, skill]);
           if (scenario.slow) await new Promise((resolve) => { window.__RELEASE__ = resolve; });
           if (scenario.race) { window.__DROP__(); await new Promise((resolve) => setTimeout(resolve, 50)); }
           return scenario.fail ? { ok: false, message: "Le serveur est injoignable" } : { ok: true };
@@ -102,7 +108,13 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
   let bundle = "";
   let css = "";
   let axeSource = "";
-  let scenario: { fail?: boolean; slow?: boolean; race?: boolean; sessionRaised?: boolean };
+  let scenario: {
+    fail?: boolean;
+    slow?: boolean;
+    race?: boolean;
+    sessionRaised?: boolean;
+    skill?: boolean;
+  };
 
   beforeAll(async () => {
     const result = await build({
@@ -209,6 +221,36 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
           expect(answers).toHaveLength(1);
           expect(answers[0]?.[0]).toBe("r1");
           expect(answers[0]?.[1]).toMatchObject({ allow: true, alwaysAllow: true });
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("demande de skill : au clavier, Entrée enregistre la skill puis autorise, annonce « Skill … réglée sur Automatique », aucune violation", async () => {
+        const page = await open(width, height, { skill: true });
+        try {
+          expect(await violations(page)).toEqual([]);
+          let reached = false;
+          for (let i = 0; i < 15 && !reached; i += 1) {
+            await page.keyboard.press("Tab");
+            reached = await page.evaluate(
+              () => document.activeElement?.textContent?.trim() === "Toujours autoriser",
+            );
+          }
+          expect(reached).toBe(true);
+          await page.keyboard.press("Enter");
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Skill jira-ticket-analysis réglée sur Automatique" })
+            .waitFor();
+          expect(
+            await page.evaluate(() => (window as never as { __GRANTS__: unknown[] }).__GRANTS__),
+          ).toEqual([["ada", "Skill", "jira-ticket-analysis"]]);
+          expect(
+            await page.evaluate(
+              () => (window as never as { __ANSWERS__: unknown[][] }).__ANSWERS__[0]?.[1],
+            ),
+          ).toMatchObject({ allow: true, alwaysAllow: true });
         } finally {
           await page.close();
         }

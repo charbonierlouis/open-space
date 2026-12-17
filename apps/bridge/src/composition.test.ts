@@ -1,4 +1,5 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +58,43 @@ const fakeTools = () => ({
   consent: new FakeLocalConsent(),
 });
 
+describe("composeBridge : purge des plugins de skills orphelins (#209)", () => {
+  it("purge le dossier injecté (jamais le tmpdir réel) : orphelins d'un bridge mort seulement", async () => {
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid!;
+    const orphan = path.join(root, `open-space-skills-${dead}-abc123`);
+    const alive = path.join(root, `open-space-skills-${process.pid}-abc123`);
+    mkdirSync(orphan);
+    mkdirSync(alive);
+    const server = await composeBridge(config(), {
+      log: () => {},
+      skillTempDirectory: root,
+      tools: fakeTools(),
+    });
+    try {
+      expect(existsSync(orphan)).toBe(false);
+      expect(existsSync(alive)).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("`skillTempDirectory: null` : aucune purge", async () => {
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid!;
+    const orphan = path.join(root, `open-space-skills-${dead}-abc123`);
+    mkdirSync(orphan);
+    const server = await composeBridge(config(), {
+      log: () => {},
+      skillTempDirectory: null,
+      tools: fakeTools(),
+    });
+    try {
+      expect(existsSync(orphan)).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
 describe("composeBridge", () => {
   it("le code d'appairage n'atteint jamais le Logger, il va sur la sortie du terminal", async () => {
     const written: string[] = [];
@@ -66,6 +104,7 @@ describe("composeBridge", () => {
     }) as typeof process.stdout.write);
     const logger = new FakeLogger();
     const server = await composeBridge(config(), {
+      skillTempDirectory: null,
       tools: fakeTools(),
       logger,
       pairingSecrets: new FixedSecrets(),
@@ -81,6 +120,7 @@ describe("composeBridge", () => {
     const scheduler = new ManualScheduler();
     const display = new CountingDisplay();
     const server = await composeBridge(config(), {
+      skillTempDirectory: null,
       tools: fakeTools(),
       logger: new FakeLogger(),
       pairingSecrets: new FixedSecrets(),

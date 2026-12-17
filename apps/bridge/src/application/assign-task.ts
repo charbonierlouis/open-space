@@ -1,6 +1,7 @@
 import {
   type Id,
   isForbiddenToolDenial,
+  skillLevelOf,
   type StepKind,
   type TaskRejectionReason,
 } from "@open-space/shared/domain";
@@ -10,8 +11,15 @@ import { errorMessage } from "../domain/errors";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
 import type { SessionSpec } from "../domain/sessions/session-spec";
+import {
+  mentionedSkills,
+  neutralizeLeadingSlash,
+  skillTriggerNotice,
+} from "../domain/sessions/skill-trigger";
+import type { DiscoveredSkill } from "../domain/workspace/skill-discovery";
 import { connectorToolLevel, isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
 import type { ToolRef } from "../domain/tools/tool-ref";
+import type { DiscoverWorkspaceSkills } from "./discover-workspace-skills";
 import { announceActivity } from "./announce-activity";
 import type { BrowserSessions } from "./browser-sessions";
 import { DeclareDeliverable } from "./declare-deliverable";
@@ -64,6 +72,8 @@ export interface AssignTaskDeps {
   browser: { sessions: BrowserSessions; run: RunBrowserTool };
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
+  /** Skills de l'espace de travail (#209) ; absent : aucune skill n'est fournie aux sessions. */
+  skills?: DiscoverWorkspaceSkills;
   /** Journal local : refus d'un outil interdit (#69), jamais l'entrée de l'outil. */
   logger: Logger;
 }
@@ -127,23 +137,47 @@ export class AssignTask {
   ): Promise<void> {
     const { launcher, finish, handleMessage, tools } = this.deps;
     try {
+      // Skills de l'espace de travail (#209) : découvertes une fois, au démarrage de la tâche ; une
+      // lecture du disque qui échoue fait échouer la tâche proprement (jamais d'agent bloqué).
+      const skills: readonly DiscoveredSkill[] =
+        this.deps.skills?.execute(cwd, this.deps.workspaceRoot) ?? [];
       // Jetons OAuth proches de l'échéance : renouvelés avant le lancement (#191). Sans eux, le
       // lancement reste immédiat ; un jeton échu et non renouvelable retire l'outil (`expired`).
       const { loaded, expired } = tools.oauthRenewal.hasWork(selection.loaded)
         ? await tools.oauthRenewal.prepare(selection.loaded)
         : { loaded: selection.loaded, expired: [] };
       if (session.finished) return;
+      // Une skill sur « Jamais » n'est pas fournie à la session ; les autres sont citables par `/nom`.
+      const provided = skills.filter(
+        (skill) => skillLevelOf(session.skillLevels, skill.name) !== "never",
+      );
+      const skillNotice = skillTriggerNotice(
+        mentionedSkills(
+          prompt,
+          provided.map((skill) => skill.name),
+        ),
+      );
       const messages = launcher.launch(
         {
           spec: session.spec,
-          prompt,
+          // Jamais de `/` en tête : le SDK développerait la skill sans passer par la garde (#209).
+          prompt: neutralizeLeadingSlash(prompt),
+          skills: provided,
+          ...(skillNotice === undefined ? {} : { skillNotice }),
           stepKind: session.stepKind,
           cwd,
           tools: loaded.map((tool) => tool.launch),
           unavailableTools: [...selection.unavailable, ...expired],
           browser: selection.browser !== undefined,
         },
-        this.callbacks(session, cwd, loaded, signal, selection.browser !== undefined),
+        this.callbacks(
+          session,
+          cwd,
+          loaded,
+          signal,
+          selection.browser !== undefined,
+          skills.map((skill) => skill.name),
+        ),
         signal,
       );
       for await (const message of messages) {
@@ -166,6 +200,7 @@ export class AssignTask {
     loaded: readonly LoadedTool[],
     signal: AbortSignal,
     hasBrowser: boolean,
+    skillNames: readonly string[],
   ): SessionCallbacks {
     const { fs, requestPermission, tools, browser, logger } = this.deps;
     const { toolApproval, requestableTools } = session.spec;
@@ -173,13 +208,16 @@ export class AssignTask {
     const connectorIds = loaded.filter((t) => t.launch.kind !== "plugin").map((t) => t.id);
     // Relu à chaque appel : « Toujours autoriser » relève les droits de la session en cours (#207).
     const guardOptions = (): ToolGuardOptions => {
-      const { allowedTools, connectorLevels } = session;
+      const { allowedTools, connectorLevels, skillLevels } = session;
       return {
         cwd,
         allowedTools,
         toolApproval,
         ...(requestableTools === undefined ? {} : { requestableTools }),
         ...(connectorLevels === undefined ? {} : { connectorLevels, connectorIds }),
+        ...(skillNames.length === 0
+          ? {}
+          : { skills: skillNames, ...(skillLevels === undefined ? {} : { skillLevels }) }),
         stepKind: session.stepKind,
         browser: hasBrowser,
       };
@@ -193,6 +231,9 @@ export class AssignTask {
         ...(session.connectorLevels === undefined
           ? {}
           : { connectorLevels: session.connectorLevels }),
+        input: ask.input,
+        skills: skillNames,
+        ...(session.skillLevels === undefined ? {} : { skillLevels: session.skillLevels }),
         allowedTools: session.allowedTools,
         toolApproval,
         ...(requestableTools === undefined ? {} : { requestableTools }),
@@ -200,6 +241,7 @@ export class AssignTask {
       });
       if (raise?.kind === "connector") session.raiseConnector(raise.connectorId);
       else if (raise?.kind === "tools") session.allowWithoutAsking(raise.tools);
+      else if (raise?.kind === "skill") session.raiseSkill(raise.skill);
     };
     // Outils de connecteurs annotés lecture seule par un serveur RELIÉ de cette session.
     const readOnlyTools = new Set<string>();

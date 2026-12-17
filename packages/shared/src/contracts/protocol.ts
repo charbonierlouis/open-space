@@ -109,6 +109,7 @@ export {
   OAUTH_CONNECTION_PROTOCOL_VERSION,
   TOOL_PROBE_PROTOCOL_VERSION,
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
+  SKILL_LEVELS_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -213,13 +214,26 @@ export const MAX_PERMISSION_MESSAGE_LENGTH = 2_000;
  *    l'agent), `ask` demande, `auto` exécuté. Absent (site ou bridge ≤ v20) : ancienne règle (étape
  *    3 ci-dessous, lecture seule annotée seulement en `auto_read_only`). N'est envoyé que si la
  *    version négociée atteint `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
+ *  - `skillLevels` (#209, v22, facultatif, valeurs NON fiables) : niveau par skill de l'espace de
+ *    travail (`SkillLevels` : nom de skill → `SkillLevel`). Objet JSON (ni tableau, ni `null`) d'au
+ *    plus `MAX_SKILL_LEVELS` entrées, clés conformes à `isSkillName` (`SKILL_NAME_PATTERN`, au plus
+ *    `MAX_SKILL_NAME_LENGTH`), valeurs `never` | `ask` | `auto` (`isSkillLevel`) ; sinon `error` avec
+ *    `taskId`, aucune session. Une clé qui ne désigne aucune skill découverte pour la tâche est
+ *    ignorée. Lu par `skillLevelOf` (propriétés propres, défaut `ask`). Pour un appel de l'outil
+ *    `Skill` dont l'entrée désigne une skill de l'espace de travail chargée dans la session
+ *    (`skillNameOfToolInput`) : `never` refus définitif sans demande (`SKILL_NEVER_MESSAGE`), `ask`
+ *    demande, `auto` exécuté ; indépendant de `toolApproval` et de `allowedTools`. Tout autre appel
+ *    de `Skill` (skill d'un plugin relié, nom invalide) reste demandé. N'est envoyé que si la version
+ *    négociée atteint `SKILL_LEVELS_PROTOCOL_VERSION`.
  *  - `toolApproval` : sort des outils permis (voir `ToolApprovalPolicy`). Ordre de décision du
  *    bridge pour chaque appel d'outil (y compris ceux des sous-agents) :
  *      1. outil fichier (Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS) visant un
  *         chemin hors du dossier de travail de la tâche : refus définitif, jamais soumis ;
  *      2. outil intégré interdit (`requestableTools` présent et outil hors des outils permis) :
  *         refus définitif, jamais soumis, `FORBIDDEN_TOOL_MESSAGE` renvoyé à l'agent ;
- *      3. outil de fonctionnement (`OPERATING_TOOLS`, #207) : exécuté, sans demande ;
+ *      3. outil de fonctionnement (`SILENT_OPERATING_TOOLS`, #207) : exécuté, sans demande ;
+ *         appel de `Skill` d'une skill de l'espace de travail (#209) : selon son niveau
+ *         (`skillLevelOf`, voir `skillLevels`) ; autre appel de `Skill` : demandé ;
  *      4. outil d'un connecteur de la session avec `connectorLevels` présent : selon son niveau
  *         (voir ci-dessus) ;
  *      5. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
@@ -236,6 +250,7 @@ export type AgentSessionConfig = Pick<
   | "allowedTools"
   | "requestableTools"
   | "connectorLevels"
+  | "skillLevels"
   | "toolApproval"
   | "model"
 >;
@@ -1383,19 +1398,24 @@ export type AppCommand =
    * Sans `alwaysAllow`, l'accord ne vaut que pour cet appel d'outil. `alwaysAllow: true` (v21,
    * #207, seulement avec `allow: true`) : « Toujours autoriser ». L'appel est autorisé et, pour le
    * reste de la session de cette demande (la tâche en cours de l'agent), le bridge relève le droit
-   * désigné par `alwaysAllowTargetOf(tool)` :
+   * désigné par `alwaysAllowTargetOf(tool, input)` (entrée originale de l'appel) :
    *  - `connector` : connecteur relié de la session (`task.assign.tools`, `kind: "connector"`) →
    *    niveau `auto` ;
    *  - `capability` : les outils de cette capacité (`CAPABILITY_TOOLS`) s'ajoutent aux outils
-   *    exécutés sans demande.
+   *    exécutés sans demande ;
+   *  - `skill` (v22, #209) : skill de l'espace de travail chargée dans la session → niveau `auto`
+   *    (les autres skills restent demandées).
    * Le bridge ignore le drapeau (simple accord pour cet appel, sans erreur) si l'outil n'a pas de
-   * cible (capacité `web`, `Skill`, outil non rattachable), si le connecteur n'est pas relié à la
-   * session (plugin, serveur interne, navigateur) ou y est réglé sur `never`, ou si la demande
-   * portait sur un fichier auto-exécuté (`AUTO_EXECUTED_PATHS`, toujours demandé). Le relèvement ne
+   * cible (capacité `web`, `Skill` sans nom valide ou d'un autre plugin, outil non rattachable), si
+   * le connecteur n'est pas relié à la session (plugin, serveur interne, navigateur) ou y est réglé
+   * sur `never`, si la skill n'est pas une skill de l'espace de travail de la session, ou si la
+   * demande portait sur un fichier auto-exécuté (`AUTO_EXECUTED_PATHS`, toujours demandé). Le relèvement ne
    * survit pas à la session et ne rend jamais permis un outil interdit. Valeur non fiable : tout
    * autre type que `true` (ou absent) est refusé (`error` avec `requestId`). Le site enregistre
    * d'abord le droit sur la fiche de l'agent (sessions suivantes), puis n'envoie le drapeau qu'à
    * un bridge ≥ `CONNECTOR_LEVELS_PROTOCOL_VERSION` ; un bridge ≤ v20 reçoit un simple accord.
+   * Pour un appel de `Skill`, le site ne propose « Toujours autoriser » qu'à un bridge ≥
+   * `SKILL_LEVELS_PROTOCOL_VERSION` (un bridge v21 l'ignorerait pour `Skill`).
    */
   | {
       type: "permission.response";

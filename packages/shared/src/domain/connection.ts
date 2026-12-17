@@ -137,8 +137,20 @@
  *    demande), sauf web, connecteur `never` / non relié, outil sans cible ou fichier auto-exécuté
  *    (simple accord). Le site ne l'envoie qu'à un bridge v21. Hors protocole, le bridge v21 exécute
  *    aussi toujours sans demande les outils de `SILENT_OPERATING_TOOLS` (pas `Skill`, demandé).
+ *  - v22 (#209) : skills de l'espace de travail. Le bridge découvre les skills
+ *    (`.claude/skills/<nom>/SKILL.md`) du dossier de la tâche et de ses parents jusqu'à la racine de
+ *    l'espace de travail, et les fournit à la session par un plugin local synthétique
+ *    (`WORKSPACE_SKILLS_PLUGIN_NAME`), toujours sans `settingSources`. `AgentSessionConfig.skillLevels`
+ *    facultatif (nom de skill → `SkillLevel` : `never` | `ask` | `auto`, au plus `MAX_SKILL_LEVELS`) :
+ *    un appel de `Skill` pour une skill de l'espace de travail suit son niveau (sans réglage :
+ *    demandé). `AlwaysAllowTarget` gagne `{ kind: "skill", skill }` et `alwaysAllowTargetOf` prend
+ *    l'entrée de l'outil : `permission.response.alwaysAllow` sur un appel `Skill` relève cette skill
+ *    à `auto` pour le reste de la session. Aucun message nouveau : le site ne reçoit pas la liste des
+ *    skills (la fiche montre les skills réglées). Ajout pur, négocié
+ *    (`SKILL_LEVELS_PROTOCOL_VERSION`) : un site v22 n'envoie `skillLevels` qu'à un bridge v22 ; un
+ *    bridge v21 traite `alwaysAllow` sur `Skill` comme un simple accord (comportement v21).
  */
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -248,6 +260,15 @@ export const TOOL_PROBE_PROTOCOL_VERSION = 20;
  * envoie a négocié la v21.
  */
 export const CONNECTOR_LEVELS_PROTOCOL_VERSION = 21;
+
+/**
+ * Version du protocole qui introduit les skills de l'espace de travail (#209) :
+ * `AgentSessionConfig.skillLevels` n'est envoyé, et « Toujours autoriser » n'est proposé sur un appel
+ * de `Skill`, que si la version négociée l'atteint ; en dessous, chaque appel de `Skill` reste un
+ * simple accord. Un bridge v22 fournit les skills de l'espace de travail et applique les niveaux
+ * reçus quelle que soit la version négociée : un site qui les envoie a négocié la v22.
+ */
+export const SKILL_LEVELS_PROTOCOL_VERSION = 22;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

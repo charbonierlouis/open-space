@@ -16,7 +16,10 @@ import {
   BROWSER_AGENT_TOOLS,
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
+  WORKSPACE_SKILLS_PLUGIN_NAME,
   autoApprovedTools,
+  SKILL_TOOL_NAME,
+  skillNameOfToolInput,
   operatingTools,
   permittedTools,
 } from "@open-space/shared/domain";
@@ -37,6 +40,7 @@ import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
 import { createBrowserServer } from "./browser-server";
 import { createDeliverableServer } from "./deliverable-server";
 import { createVerdictServer } from "./verdict-server";
+import { createWorkspaceSkillsPlugin, type WorkspaceSkillsPlugin } from "./workspace-skills-plugin";
 
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
@@ -54,6 +58,10 @@ export interface LauncherOptions {
   onAuthenticationFailed?: () => void;
   /** Binaire Claude à lancer (#81) ; absent, le SDK cherche celui de son paquet de plateforme. */
   claudeExecutable?: string;
+  /** Journal du lanceur (skills ignorées, nettoyage en échec…) ; absent : silencieux. */
+  log?: (line: string) => void;
+  /** Dossier parent des plugins de skills temporaires ; défaut : le dossier temporaire du système. */
+  skillPluginsDirectory?: string;
 }
 
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
@@ -61,6 +69,8 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   private readonly statusWatch: Omit<McpStatusWatchOptions, "isClosed">;
   private readonly onAuthenticationFailed: (() => void) | undefined;
   private readonly claudeExecutable: string | undefined;
+  private readonly log: (line: string) => void;
+  private readonly skillPluginsDirectory: string | undefined;
 
   constructor(
     private readonly queryFn: QueryFn = (params) => query(params),
@@ -68,6 +78,8 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   ) {
     this.onAuthenticationFailed = options.onAuthenticationFailed;
     this.claudeExecutable = options.claudeExecutable;
+    this.log = options.log ?? (() => {});
+    this.skillPluginsDirectory = options.skillPluginsDirectory;
     this.statusWatch = {
       ...DEFAULT_STATUS_WATCH,
       ...(options.statusRetryDelayMs === undefined
@@ -86,12 +98,31 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     if (signal.aborted) forwardAbort();
     else signal.addEventListener("abort", forwardAbort, { once: true });
 
-    const removeListener = () => signal.removeEventListener("abort", forwardAbort);
+    // Plugin des skills de l'espace de travail (#209) : un par session, supprimé avec elle.
+    let skillsPlugin: WorkspaceSkillsPlugin | undefined;
+    const removeListener = () => {
+      signal.removeEventListener("abort", forwardAbort);
+      // Un nettoyage en échec ne doit pas masquer l'erreur d'origine.
+      try {
+        skillsPlugin?.dispose();
+      } catch (err) {
+        this.log(`[skills] suppression du plugin impossible : ${errorMessage(err)}`);
+      }
+    };
     let q: Query;
     try {
+      const skills = request.skills ?? [];
+      if (skills.length > 0) {
+        skillsPlugin = createWorkspaceSkillsPlugin(
+          skills,
+          (name, reason) =>
+            this.log(`[skills] skill « ${name} » ignorée (copie impossible) : ${reason}`),
+          this.skillPluginsDirectory,
+        );
+      }
       q = this.queryFn({
         prompt: request.prompt,
-        options: this.buildOptions(request, callbacks, abort),
+        options: this.buildOptions(request, callbacks, abort, skillsPlugin),
       });
     } catch (err) {
       // Pas de flux à fermer : l'écouteur ne doit pas rester accroché au signal de la session.
@@ -117,10 +148,17 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   }
 
   private buildOptions(
-    { spec, cwd, stepKind, tools, unavailableTools, browser }: LaunchRequest,
+    { spec, cwd, stepKind, tools, unavailableTools, browser, skills, skillNotice }: LaunchRequest,
     callbacks: SessionCallbacks,
     abortController: AbortController,
+    skillsPlugin?: WorkspaceSkillsPlugin,
   ): Options {
+    // Seules les skills effectivement copiées sont présentées au moteur.
+    const skillNames = new Set(
+      (skills ?? [])
+        .map((skill) => skill.name)
+        .filter((n) => !skillsPlugin || skillsPlugin.copied.includes(n)),
+    );
     const model = modelOf(spec);
     const isCheck = stepKind === "check";
     // Consigne de verdict ajoutée APRÈS le prompt de l'agent, pour un contrôle seulement.
@@ -128,6 +166,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       [
         systemPromptAddition(spec),
         unavailableToolsNotice(unavailableTools),
+        skillNotice,
         isCheck ? VERDICT_INSTRUCTIONS : undefined,
       ]
         .filter((part) => part !== undefined)
@@ -147,9 +186,10 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         },
         signal,
       );
-      // L'entrée ORIGINALE (non tronquée) est celle qui est exécutée.
+      // L'entrée ORIGINALE (non tronquée) est celle qui est exécutée ; une skill de l'espace de
+      // travail est appelée sous son nom qualifié par le plugin, jamais confondue avec une autre (#209).
       return verdict.behavior === "allow"
-        ? { behavior: "allow", updatedInput: input }
+        ? { behavior: "allow", updatedInput: qualifiedSkillInput(tool, input, skillNames) }
         : { behavior: "deny", message: verdict.message };
     };
     return {
@@ -176,7 +216,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
               ...permittedTools(spec.allowedTools, spec.requestableTools, spec.toolApproval),
               ...operatingTools({
                 connector: tools.some((tool) => tool.kind === "stdio" || tool.kind === "remote"),
-                plugin: tools.some((tool) => tool.kind === "plugin"),
+                plugin: tools.some((tool) => tool.kind === "plugin") || skillNames.size > 0,
               }),
             ],
           }),
@@ -191,7 +231,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         DECLARE_DELIVERABLE_TOOL_NAME,
         ...(isCheck ? [VERDICT_TOOL_NAME] : []),
       ],
-      ...mcpOptions(tools, {
+      ...mcpOptions(tools, skillsPlugin, {
         deliverables: createDeliverableServer(callbacks.declareDeliverable),
         ...(isCheck ? { verdict: createVerdictServer(callbacks.recordVerdict) } : {}),
         ...(browser ? { browser: createBrowserServer(callbacks.runBrowserTool) } : {}),
@@ -223,6 +263,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
  */
 function mcpOptions(
   tools: readonly LaunchTool[],
+  skillsPlugin: WorkspaceSkillsPlugin | undefined,
   internal: {
     verdict?: McpServerConfig;
     browser?: McpServerConfig;
@@ -235,7 +276,9 @@ function mcpOptions(
     if (
       tool.id === VERDICT_SERVER_NAME ||
       tool.id === BROWSER_MCP_SERVER_NAME ||
-      tool.id === DELIVERABLE_MCP_SERVER_NAME
+      tool.id === DELIVERABLE_MCP_SERVER_NAME ||
+      // Nom réservé au plugin des skills de l'espace de travail (#209) : un plugin relié ne le prend pas.
+      tool.id === WORKSPACE_SKILLS_PLUGIN_NAME
     ) {
       continue;
     }
@@ -259,6 +302,10 @@ function mcpOptions(
         break;
     }
   }
+  // Skills de l'espace de travail (#209) : plugin local synthétique, sans découverte de serveurs MCP.
+  if (skillsPlugin) {
+    plugins.push({ type: "local", path: skillsPlugin.path, skipMcpDiscovery: true });
+  }
   if (internal.verdict) servers[VERDICT_SERVER_NAME] = internal.verdict;
   if (internal.browser) servers[BROWSER_MCP_SERVER_NAME] = internal.browser;
   servers[DELIVERABLE_MCP_SERVER_NAME] = internal.deliverables;
@@ -268,6 +315,22 @@ function mcpOptions(
       : {}),
     ...(plugins.length > 0 ? { plugins } : {}),
   };
+}
+
+/**
+ * Entrée de `Skill` rendue au moteur : pour une skill de la session, `skill` est qualifié par le
+ * plugin (`open-space-workspace:<nom>`), pour qu'une skill intégrée de même nom ne la remplace pas.
+ * Toute autre entrée est inchangée.
+ */
+function qualifiedSkillInput(
+  tool: string,
+  input: Record<string, unknown>,
+  sessionSkills: ReadonlySet<string>,
+): Record<string, unknown> {
+  if (tool !== SKILL_TOOL_NAME) return input;
+  const name = skillNameOfToolInput(input);
+  if (name === undefined || !sessionSkills.has(name)) return input;
+  return { ...input, skill: `${WORKSPACE_SKILLS_PLUGIN_NAME}:${name}` };
 }
 
 /** Flux des messages du domaine ; la requête est fermée à la fin du flux ou quand on le quitte. */

@@ -38,6 +38,7 @@ import {
   restrictAgent as applyRestriction,
   alwaysAllow as applyAlwaysAllow,
   setAgentConnectorLevels as applyConnectorLevels,
+  setAgentSkillLevels as applySkillLevels,
   setAgentPermissions as applyPermissions,
   updateAgent as applyAgentChanges,
   type Agent,
@@ -63,7 +64,7 @@ import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import type { AlwaysAllowed } from "@/features/organisation/application/always-allow-tool";
-import type { ConnectorLevels } from "@open-space/shared/domain";
+import type { ConnectorLevels, SkillLevels } from "@open-space/shared/domain";
 import { ensureAgentIdle, ensureSeatAvailable } from "@/features/organisation/domain/staffing";
 
 const NOT_FOUND: OrganisationApiFailure = {
@@ -385,8 +386,9 @@ export class FakeOrganisationApi implements OrganisationApi {
     id: string,
     levels: CapabilityLevels | undefined,
     connectorLevels?: ConnectorLevels,
+    skillLevels?: SkillLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>> {
-    this.permissionCalls.push({ id, levels, connectorLevels });
+    this.permissionCalls.push({ id, levels, connectorLevels, skillLevels });
     const index = this.agents.findIndex((agent) => agent.id === id);
     const agent = this.agents[index];
     if (!agent) return err(NOT_FOUND_AGENT);
@@ -394,6 +396,9 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (levels !== undefined) updated = applyPermissions(agent, levels, 1);
     if (updated.ok && connectorLevels !== undefined) {
       updated = applyConnectorLevels(updated.value, connectorLevels, 1);
+    }
+    if (updated.ok && skillLevels !== undefined) {
+      updated = applySkillLevels(updated.value, skillLevels, 1);
     }
     if (!updated.ok) return err(refusal(updated.error));
     this.agents[index] = updated.value;
@@ -405,23 +410,25 @@ export class FakeOrganisationApi implements OrganisationApi {
     id: string;
     levels: CapabilityLevels | undefined;
     connectorLevels: ConnectorLevels | undefined;
+    skillLevels: SkillLevels | undefined;
   }[] = [];
 
   /** Appels de `alwaysAllow` (#207), dans l'ordre, et refus à rendre au prochain appel. */
-  readonly alwaysAllowCalls: { id: string; tool: string }[] = [];
+  readonly alwaysAllowCalls: { id: string; tool: string; skill?: string }[] = [];
   alwaysAllowFailure: OrganisationApiFailure | null = null;
 
   /** Comme l'API réelle : « Toujours autoriser » applique la règle du domaine (`alwaysAllow`). */
   async alwaysAllow(
     id: string,
     tool: string,
+    skill?: string,
   ): Promise<Result<AlwaysAllowed, OrganisationApiFailure>> {
-    this.alwaysAllowCalls.push({ id, tool });
+    this.alwaysAllowCalls.push({ id, tool, ...(skill !== undefined && { skill }) });
     if (this.alwaysAllowFailure) return err(this.alwaysAllowFailure);
     const index = this.agents.findIndex((agent) => agent.id === id);
     const agent = this.agents[index];
     if (!agent) return err(NOT_FOUND_AGENT);
-    const granted = applyAlwaysAllow(agent, tool, 1);
+    const granted = applyAlwaysAllow(agent, tool, skill === undefined ? undefined : { skill }, 1);
     if (!granted.ok) return err(refusal(granted.error));
     this.agents[index] = granted.value.agent;
     return ok(granted.value);

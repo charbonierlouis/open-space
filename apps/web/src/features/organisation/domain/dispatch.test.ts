@@ -417,6 +417,7 @@ describe("toTaskAssignment", () => {
         systemPrompt: "Tu es Ada.",
         allowedTools: ["Read"],
         connectorLevels: {},
+        skillLevels: {},
         toolApproval: "ask_always",
         model: "m",
       },
@@ -462,6 +463,18 @@ describe("toTaskAssignment", () => {
   it("un agent sans réglage par connecteur envoie des niveaux vides (#207) : le bridge n'applique pas l'ancienne règle", () => {
     const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", []);
     expect(assignment.agent.connectorLevels).toEqual({});
+  });
+
+  it("transmet les niveaux par skill de l'agent, copiés (#209)", () => {
+    const agent = agentFixture({ skillLevels: { deploy: "auto", lint: "never" } });
+    const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []);
+    expect(assignment.agent.skillLevels).toEqual({ deploy: "auto", lint: "never" });
+    expect(assignment.agent.skillLevels).not.toBe(agent.skillLevels);
+  });
+
+  it("un agent sans réglage par skill envoie des niveaux vides (#209)", () => {
+    const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", []);
+    expect(assignment.agent.skillLevels).toEqual({});
   });
 
   it("un agent sans liste (créé avant #69) n'en envoie aucune", () => {

@@ -211,6 +211,26 @@ describe("DTO JSON", () => {
     expect(assignmentDto(assignmentFixture("t1")).agent).not.toHaveProperty("requestableTools");
   });
 
+  it("agentDto : niveaux par skill copiés, absents sans réglage (#209)", () => {
+    const skillLevels = { deploy: "auto", lint: "never" } as const;
+    const dto = agentDto(agentFixture({ skillLevels }));
+    expect(dto.skillLevels).toEqual({ deploy: "auto", lint: "never" });
+    expect(dto.skillLevels).not.toBe(skillLevels);
+    expect(agentDto(agentFixture())).not.toHaveProperty("skillLevels");
+  });
+
+  it("transmet les niveaux par skill dans l'affectation, avec la forme de task.assign (#209)", () => {
+    const assignment: TaskAssignment = {
+      ...assignmentFixture("t1"),
+      agent: { ...assignmentFixture("t1").agent, skillLevels: { deploy: "auto" } },
+    };
+    const { tools, ...rest } = assignmentDto(assignment);
+    const wire: Omit<AssignCommand, "type"> = rest;
+    expect(wire.agent.skillLevels).toEqual({ deploy: "auto" });
+    expect(tools).toEqual([]);
+    expect(assignmentDto(assignmentFixture("t1")).agent).not.toHaveProperty("skillLevels");
+  });
+
   it("transmet les niveaux par connecteur dans l'affectation, avec la forme de task.assign (#207)", () => {
     const assignment: TaskAssignment = {
       ...assignmentFixture("t1"),

@@ -2,6 +2,7 @@ import type {
   AgentActivity,
   ConnectorLevels,
   Id,
+  SkillLevels,
   StepKind,
   StepVerdict,
 } from "@open-space/shared/domain";
@@ -34,6 +35,7 @@ export class AgentSession {
   private projectDir: string | undefined;
   /** Droits relevés par « Toujours autoriser » (#207) : valables pour cette session seulement. */
   private levelsOverride: ConnectorLevels | undefined;
+  private skillLevelsOverride: SkillLevels | undefined;
   private extraAllowedTools: readonly string[] = [];
   /** Livrables de la tâche (#124) : fichiers créés par `Write` ou déclarés par l'agent. */
   readonly deliverables = new DeliverableLedger();
@@ -94,6 +96,16 @@ export class AgentSession {
    */
   raiseConnector(connectorId: Id): void {
     this.levelsOverride = { ...this.connectorLevels, [connectorId]: "auto" };
+  }
+
+  /** Niveaux par skill en vigueur (#209) : ceux de l'agent, avec les skills relevées. */
+  get skillLevels(): SkillLevels | undefined {
+    return this.skillLevelsOverride ?? this.spec.skillLevels;
+  }
+
+  /** Passe une skill en `auto` pour le reste de la session (« Toujours autoriser », #209). */
+  raiseSkill(skill: string): void {
+    this.skillLevelsOverride = { ...this.skillLevels, [skill]: "auto" };
   }
 
   /** Ajoute des outils exécutés sans demande pour le reste de la session (« Toujours autoriser »). */

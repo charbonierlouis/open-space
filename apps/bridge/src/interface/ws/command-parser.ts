@@ -37,6 +37,11 @@ import {
   type ConnectorLevels,
   isConnectorLevel,
   MAX_CONNECTOR_LEVELS,
+  isSkillLevel,
+  isSkillName,
+  MAX_SKILL_LEVELS,
+  type SkillLevel,
+  type SkillLevels,
   TOOL_ID_PATTERN,
   MAX_REQUESTABLE_TOOLS,
   DISCOVERY_ENTRY_ID_PATTERN,
@@ -178,6 +183,8 @@ export function parseSessionSpec(value: unknown, workingDirectory: string): Sess
   if (requestable && !requestable.ok) return null;
   const levels = parseConnectorLevels(value.connectorLevels);
   if (levels && !levels.ok) return null;
+  const skills = parseSkillLevels(value.skillLevels);
+  if (skills && !skills.ok) return null;
   return {
     agentId: id,
     systemPrompt,
@@ -186,8 +193,39 @@ export function parseSessionSpec(value: unknown, workingDirectory: string): Sess
     toolApproval,
     ...(requestable ? { requestableTools: requestable.tools } : {}),
     ...(levels ? { connectorLevels: levels.levels } : {}),
+    ...(skills ? { skillLevels: skills.levels } : {}),
     workingDirectory,
   };
+}
+
+/**
+ * `skillLevels` de `task.assign` (#209, v22) : absent = `undefined` ; sinon objet d'au plus
+ * `MAX_SKILL_LEVELS` entrées, clés conformes à `isSkillName`, valeurs `never` | `ask` | `auto`.
+ * Valeurs non fiables : une forme invalide refuse la commande.
+ */
+function parseSkillLevels(
+  value: unknown,
+): { ok: true; levels: SkillLevels } | { ok: false; message: string } | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || Array.isArray(value)) {
+    return { ok: false, message: "skillLevels doit être un objet" };
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAX_SKILL_LEVELS) {
+    return { ok: false, message: `skillLevels : au plus ${MAX_SKILL_LEVELS} skills` };
+  }
+  const levels: Record<string, SkillLevel> = {};
+  for (const [name, level] of entries) {
+    if (!isSkillName(name)) return { ok: false, message: "skillLevels : nom de skill invalide" };
+    if (!isSkillLevel(level)) return { ok: false, message: "skillLevels : niveau invalide" };
+    Object.defineProperty(levels, name, {
+      value: level,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return { ok: true, levels };
 }
 
 /**
@@ -710,6 +748,13 @@ export function parseAppCommand(raw: string): ParseResult {
         const levels = parseConnectorLevels(data.agent.connectorLevels);
         if (levels && !levels.ok) {
           return { ok: false, error: `task.assign : ${levels.message}`, taskId: data.taskId };
+        }
+      }
+      // Niveaux par skill (#209, valeurs non fiables) : forme invalide = refus, aucune session.
+      if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
+        const skills = parseSkillLevels(data.agent.skillLevels);
+        if (skills && !skills.ok) {
+          return { ok: false, error: `task.assign : ${skills.message}`, taskId: data.taskId };
         }
       }
       // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.

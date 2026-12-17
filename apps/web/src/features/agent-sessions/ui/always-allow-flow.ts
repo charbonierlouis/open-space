@@ -23,7 +23,7 @@ export async function alwaysAllowAndAnswer(args: {
   offer: AlwaysAllowOffer;
   agentId: string;
   tool: string;
-  alwaysAllow: (agentId: string, tool: string) => Promise<AlwaysAllowResult>;
+  alwaysAllow: (agentId: string, tool: string, skill?: string) => Promise<AlwaysAllowResult>;
   /** Répond `allow` (avec « toujours ») à la demande ; `false` : la réponse n'a pas pu partir. */
   answer: () => boolean;
   /**
@@ -35,7 +35,10 @@ export async function alwaysAllowAndAnswer(args: {
   stillPending: () => boolean;
 }): Promise<AlwaysAllowOutcome> {
   const { offer, agentId, tool, alwaysAllow, answer, sessionRaised, stillPending } = args;
-  const saved = await alwaysAllow(agentId, tool);
+  const saved =
+    offer.kind === "skill"
+      ? await alwaysAllow(agentId, tool, offer.skill)
+      : await alwaysAllow(agentId, tool);
   if (!saved.ok) {
     const reason = /[.!?…]$/.test(saved.message) ? saved.message : `${saved.message}.`;
     return {

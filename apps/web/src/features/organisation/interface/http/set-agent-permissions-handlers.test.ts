@@ -133,4 +133,46 @@ describe("PUT /api/agents/:agentId/permissions : connecteurs (#207)", () => {
     );
     expect(response.status).toBe(404);
   });
+
+  it("200 : règle les skills seules et renvoie skillLevels dans l'agent (#209)", async () => {
+    const { call } = await setup();
+    const response = await call({ skillLevels: { deploy: "auto" } });
+    expect(response.status).toBe(200);
+    expect((await json(response)).agent.skillLevels).toEqual({ deploy: "auto" });
+  });
+
+  it("200 : `{}` efface les niveaux de skills", async () => {
+    const { call } = await setup({ skillLevels: { deploy: "auto" } });
+    const { agent } = await json(await call({ skillLevels: {} }));
+    expect(agent).not.toHaveProperty("skillLevels");
+  });
+
+  it("200 : capacités, connecteurs et skills ensemble", async () => {
+    const { call } = await withTools();
+    const { agent } = await json(
+      await call({
+        levels: LEVELS,
+        connectorLevels: { jira: "ask" },
+        skillLevels: { lint: "never" },
+      }),
+    );
+    expect(agent.skillLevels).toEqual({ lint: "never" });
+    expect(agent.connectorLevels).toEqual({ jira: "ask" });
+  });
+
+  it("400 sur un niveau non textuel ; 422 sur un niveau ou un nom invalide (#209)", async () => {
+    const { call } = await setup();
+    expect((await call({ skillLevels: { deploy: 3 } })).status).toBe(400);
+    const level = await call({ skillLevels: { deploy: "toujours" } });
+    expect(level.status).toBe(422);
+    expect((await json(level)).error).toMatchObject({ field: "skillLevels.deploy" });
+    expect((await call({ skillLevels: { "Mauvais Nom": "auto" } })).status).toBe(422);
+  });
+
+  it("409 ceo_locked pour le CEO (skills)", async () => {
+    const { call } = await setup({ kind: "ceo" });
+    const response = await call({ skillLevels: { deploy: "auto" } });
+    expect(response.status).toBe(409);
+    expect((await json(response)).error.code).toBe("ceo_locked");
+  });
 });

@@ -15,9 +15,10 @@ import type { GrantAgent } from "@/features/agent-sessions/ui/always-allow-view"
  */
 export const grantAgentOf = (agent: Agent): GrantAgent => ({
   name: agent.name,
-  target: (tool) => {
-    const granted = alwaysAllowTarget(agent, tool);
+  target: (tool, input) => {
+    const granted = alwaysAllowTarget(agent, tool, input);
     if (!granted.ok) return null;
+    if (granted.value.kind === "skill") return { kind: "skill", skill: granted.value.skill };
     return granted.value.kind === "connector"
       ? { kind: "connector", connectorId: granted.value.connectorId }
       : { kind: "capability", capability: granted.value.capability };
@@ -34,12 +35,16 @@ export const alwaysAllowAdapter =
       alwaysAllow(
         agentId: string,
         tool: string,
+        skill?: string,
       ): Promise<Result<AlwaysAllowed, AgentChangeFailure>>;
     },
     agentName: string,
   ) =>
-  async (agentId: string, tool: string): Promise<AlwaysAllowResult> => {
-    const granted = await session.alwaysAllow(agentId, tool);
+  async (agentId: string, tool: string, skill?: string): Promise<AlwaysAllowResult> => {
+    const granted =
+      skill === undefined
+        ? await session.alwaysAllow(agentId, tool)
+        : await session.alwaysAllow(agentId, tool, skill);
     return granted.ok
       ? { ok: true }
       : { ok: false, message: describeSetPermissionsFailure(granted.error, agentName) };

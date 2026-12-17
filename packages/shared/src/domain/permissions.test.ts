@@ -237,7 +237,14 @@ describe("connectorIdOfTool (#207)", () => {
 
 describe("fichiers auto-exécutés (#207)", () => {
   it("liste les fichiers et dossiers qui s'exécutent tout seuls chez l'utilisateur", () => {
-    expect(AUTO_EXECUTED_PATHS).toEqual([".envrc", ".vscode", ".idea", ".husky", ".devcontainer"]);
+    expect(AUTO_EXECUTED_PATHS).toEqual([
+      ".envrc",
+      ".vscode",
+      ".idea",
+      ".husky",
+      ".devcontainer",
+      ".claude",
+    ]);
   });
 
   it("isAutoExecutedSegment : un segment exact seulement", () => {
@@ -252,5 +259,13 @@ describe("fichiers auto-exécutés (#207)", () => {
     expect(isAutoExecutedPath("C:\\p\\.husky\\pre-commit")).toBe(true);
     expect(isAutoExecutedPath("src/vscode.ts")).toBe(false);
     expect(isAutoExecutedPath("")).toBe(false);
+  });
+
+  it("`.claude` (skills, réglages, hooks) : toute écriture dessous est toujours demandée (#209)", () => {
+    expect(isAutoExecutedSegment(".claude")).toBe(true);
+    expect(isAutoExecutedPath(".claude/skills/deploy/SKILL.md")).toBe(true);
+    expect(isAutoExecutedPath("/ws/projet/.claude/settings.json")).toBe(true);
+    expect(isAutoExecutedPath("claude/skills/x.md")).toBe(false);
+    expect(isAutoExecutedPath("src/.claudette/x.md")).toBe(false);
   });
 });

@@ -19,7 +19,11 @@ const CAPABILITY_OF: Record<string, GrantTarget> = {
   MultiEdit: { kind: "capability", capability: "edit" },
   NotebookEdit: { kind: "capability", capability: "edit" },
 };
-const targetOf = (tool: string): GrantTarget | null => {
+const targetOf = (tool: string, input?: unknown): GrantTarget | null => {
+  if (tool === "Skill") {
+    const skill = (input as { skill?: unknown } | undefined)?.skill;
+    return typeof skill === "string" ? { kind: "skill", skill } : null;
+  }
   const connector = /^mcp__([^_]+(?:-[^_]+)*)__.+/.exec(tool)?.[1];
   if (connector !== undefined) return { kind: "connector", connectorId: connector };
   return CAPABILITY_OF[tool] ?? null;
@@ -118,5 +122,32 @@ describe("alwaysAllowOffer : quand proposer « Toujours autoriser » (#207)", ()
 
   it("un fichier ordinaire dont le nom ressemble n'est pas concerné", () => {
     expect(offer("Write", {}, { file_path: "src/vscode.ts" })).not.toBeNull();
+  });
+});
+
+describe("alwaysAllowOffer : la skill d'un appel de Skill (#209)", () => {
+  const skillOffer = (input: unknown, supported = true) =>
+    offer("Skill", { skillLevelsSupported: supported }, input);
+
+  it("proposée avec le nom de la skill et l'annonce « Skill <nom> réglée sur Automatique »", () => {
+    expect(skillOffer({ skill: "jira-ticket-analysis" })).toEqual({
+      kind: "skill",
+      skill: "jira-ticket-analysis",
+      scope: "Skill jira-ticket-analysis",
+      announcement: "Skill jira-ticket-analysis réglée sur Automatique",
+      hint: "« Skill jira-ticket-analysis » passera sur Automatique pour Ada.",
+    });
+  });
+
+  it("absente quand le bridge négocié est antérieur à la v22", () => {
+    expect(skillOffer({ skill: "jira-ticket-analysis" }, false)).toBeNull();
+    expect(offer("Skill", {}, { skill: "jira-ticket-analysis" })).toBeNull();
+  });
+
+  it("absente si la règle du domaine refuse (skill Jamais, CEO, entrée sans skill)", () => {
+    expect(
+      offer("Skill", { agent: refusing, skillLevelsSupported: true }, { skill: "x" }),
+    ).toBeNull();
+    expect(skillOffer({})).toBeNull();
   });
 });

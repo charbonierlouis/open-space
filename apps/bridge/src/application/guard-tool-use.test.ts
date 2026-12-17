@@ -106,6 +106,12 @@ describe("fichiers auto-exécutés", () => {
     expect(decide("Write", { file_path: "sous/.husky/pre-commit" }).decision).toBe("ask");
   });
 
+  it("demande pour toute écriture sous `.claude` (skills, réglages), même d'un outil autorisé (#209)", () => {
+    expect(decide("Write", { file_path: ".claude/skills/deploy/SKILL.md" }).decision).toBe("ask");
+    expect(decide("Edit", { file_path: "sous/.claude/settings.json" }).decision).toBe("ask");
+    expect(decide("Read", { file_path: ".claude/skills/deploy/SKILL.md" }).decision).toBe("none");
+  });
+
   it("ne demande pas pour une lecture ni pour un fichier ordinaire", () => {
     expect(decide("Read", { file_path: ".vscode/tasks.json" }).decision).toBe("none");
     expect(decide("Write", { file_path: "a.txt" }).decision).toBe("none");

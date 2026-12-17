@@ -14,6 +14,7 @@ import { SetAgentPermissionsFromBrowser } from "@/features/organisation/applicat
 import { TaskCommandsFromBrowser } from "@/features/organisation/application/task-commands-from-browser";
 import { toolPolicyForLevels } from "@/features/organisation/domain/tool-policy";
 import { CAPABILITY_LABELS } from "@/features/organisation/ui/capability-labels";
+import { skillRows } from "@/features/organisation/ui/skill-levels-view";
 import { connectorRows } from "@/features/organisation/ui/connector-levels-view";
 import { alwaysAllowAndAnswer } from "@/features/agent-sessions/ui/always-allow-flow";
 import { alwaysAllowOffer } from "@/features/agent-sessions/ui/always-allow-view";
@@ -56,13 +57,19 @@ function setup() {
   );
   const find = (id: string) =>
     session.getState().agentsByOffice["o"]!.find((agent) => agent.id === id)!;
-  const press = async (agentId: string, tool: string, input: unknown = {}) => {
+  const press = async (
+    agentId: string,
+    tool: string,
+    input: unknown = {},
+    skillLevelsSupported = true,
+  ) => {
     const offer = alwaysAllowOffer({
       tool,
       input,
       agent: grantAgentOf(find(agentId)),
       companyTools: TOOLS,
       capabilityLabels: CAPABILITY_LABELS,
+      skillLevelsSupported,
     });
     if (!offer) return { offer: null, outcome: null, answer: vi.fn() };
     const answer = vi.fn(() => true);
@@ -141,16 +148,56 @@ describe("« Toujours autoriser » : de la demande à la fiche (#207)", () => {
     const { session, find } = setup();
     await session.load();
     expect(grantAgentOf(find("ada")).name).toBe("Ada");
-    expect(grantAgentOf(find("ada")).target("mcp__atlassian__x")).toEqual({
+    expect(grantAgentOf(find("ada")).target("mcp__atlassian__x", {})).toEqual({
       kind: "connector",
       connectorId: "atlassian",
     });
-    expect(grantAgentOf(find("ada")).target("Bash")).toBeNull();
-    expect(grantAgentOf(find("bob")).target("Bash")).toEqual({
+    expect(grantAgentOf(find("ada")).target("Bash", {})).toBeNull();
+    expect(grantAgentOf(find("bob")).target("Bash", {})).toEqual({
       kind: "capability",
       capability: "commands",
     });
-    expect(grantAgentOf(find("bob")).target("WebFetch")).toBeNull();
-    expect(grantAgentOf(find("ceo")).target("Bash")).toBeNull();
+    expect(grantAgentOf(find("bob")).target("WebFetch", {})).toBeNull();
+    expect(grantAgentOf(find("ceo")).target("Bash", {})).toBeNull();
+  });
+});
+
+describe("« Toujours autoriser » d'une skill : de la demande à la fiche (#209)", () => {
+  it("Skill jira-ticket-analysis : alwaysAllow(id, Skill, nom), demande autorisée, fiche en Automatique, autre skill non affectée", async () => {
+    const { api, session, find, press } = setup();
+    await session.load();
+    const { outcome, answer } = await press("ada", "Skill", { skill: "jira-ticket-analysis" });
+    expect(api.alwaysAllowCalls).toEqual([
+      { id: "ada", tool: "Skill", skill: "jira-ticket-analysis" },
+    ]);
+    expect(answer).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual({
+      status: "done",
+      announcement: "Skill jira-ticket-analysis réglée sur Automatique",
+    });
+    expect(skillRows(find("ada").skillLevels ?? {})).toEqual([
+      { name: "jira-ticket-analysis", level: "auto" },
+    ]);
+    // Une autre skill n'est pas affectée : elle reste à demander, seule la première est réglée.
+    expect(api.alwaysAllowCalls).toHaveLength(1);
+    expect(find("ada").skillLevels).toEqual({ "jira-ticket-analysis": "auto" });
+  });
+
+  it("le nom qualifié par le plugin de l'espace de travail désigne la même skill", async () => {
+    const { api, session, press } = setup();
+    await session.load();
+    await press("ada", "Skill", { skill: "open-space-workspace:jira-ticket-analysis" });
+    expect(api.alwaysAllowCalls[0]?.skill).toBe("jira-ticket-analysis");
+  });
+
+  it("absent avant la v22, pour le CEO, pour une skill Jamais et sans nom de skill valide", async () => {
+    const { session, press } = setup();
+    await session.load();
+    expect((await press("ada", "Skill", { skill: "x" }, false)).offer).toBeNull();
+    expect((await press("ceo", "Skill", { skill: "x" })).offer).toBeNull();
+    expect((await press("ada", "Skill", {})).offer).toBeNull();
+    expect((await press("ada", "Skill", { skill: "Pas Valide" })).offer).toBeNull();
+    await session.setAgentPermissions("ada", undefined, undefined, { bloquee: "never" });
+    expect((await press("ada", "Skill", { skill: "bloquee" })).offer).toBeNull();
   });
 });

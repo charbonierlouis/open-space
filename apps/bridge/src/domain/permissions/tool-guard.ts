@@ -8,6 +8,11 @@ import {
   isForbiddenTool,
   isOperatingTool,
   isSilentOperatingTool,
+  SKILL_NEVER_MESSAGE,
+  SKILL_TOOL_NAME,
+  skillLevelOf,
+  type SkillLevels,
+  skillNameOfToolInput,
   type StepKind,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -56,6 +61,13 @@ export interface ToolPolicy {
    * son niveau, indépendamment de `toolApproval` et `allowedTools`. Absent : ancienne règle.
    */
   connectorLevels?: ConnectorLevels;
+  /**
+   * Skills de l'espace de travail découvertes pour la session (#209), par nom. Seules elles suivent
+   * `skillLevels` ; tout autre appel de `Skill` est demandé.
+   */
+  skills?: readonly string[];
+  /** Niveaux par skill de l'agent (#209, protocole v22) ; absents : toutes demandées. */
+  skillLevels?: SkillLevels;
 }
 
 /** Faits sur le système de fichiers, établis par la couche application avant la décision. */
@@ -120,6 +132,16 @@ export function decideToolUse(
     return toolName === "ReadMcpResourceTool" && readsNeverConnector(policy, input)
       ? { decision: "deny", reason: CONNECTOR_NEVER_MESSAGE }
       : { decision: "none" };
+  }
+  // Skill de l'espace de travail (#209) : selon son niveau (`never` refus, `auto` exécutée, `ask`
+  // demandée), indépendamment de `allowedTools`. Toute autre skill reste demandée.
+  if (toolName === SKILL_TOOL_NAME) {
+    const skill = skillNameOfToolInput(input);
+    if (skill !== undefined && policy.skills?.includes(skill) === true) {
+      const skillLevel = skillLevelOf(policy.skillLevels, skill);
+      if (skillLevel === "never") return { decision: "deny", reason: SKILL_NEVER_MESSAGE };
+      return { decision: skillLevel === "auto" ? "none" : "ask" };
+    }
   }
   // Autre outil de fonctionnement (`Skill`) : toujours demandé, même listé dans `allowedTools`.
   if (isOperatingTool(toolName)) return { decision: "ask" };

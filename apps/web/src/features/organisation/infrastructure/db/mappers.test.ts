@@ -176,6 +176,7 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     toolApproval: "ask_always",
     requestableTools: null,
     connectorLevels: null,
+    skillLevels: null,
     model: "",
     appearance: { color: "#112233" },
     officeId: row.id,
@@ -202,6 +203,23 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     expect(fromAgent(listed).connectorLevels).toEqual(levels);
     expect(fromAgent(listed).connectorLevels).not.toBe(listed.connectorLevels);
     expect(fromAgent(toAgent(agentRow)).connectorLevels).toBeNull();
+  });
+
+  it("agent : niveaux par skill (#209) — NULL en base = absents, aller-retour sans partage", () => {
+    expect(toAgent(agentRow)).not.toHaveProperty("skillLevels");
+    const levels = { "jira-ticket-analysis": "auto", deploy: "never" } as const;
+    const listed = toAgent({ ...agentRow, skillLevels: levels });
+    expect(listed.skillLevels).toEqual(levels);
+    expect(listed.skillLevels).not.toBe(levels);
+    expect(fromAgent(listed).skillLevels).toEqual(levels);
+    expect(fromAgent(listed).skillLevels).not.toBe(listed.skillLevels);
+    expect(fromAgent(toAgent(agentRow)).skillLevels).toBeNull();
+  });
+
+  it("agent : ignore une skill mal nommée, un niveau inconnu ou un objet mal formé lu en base (#209)", () => {
+    const bad = { deploy: "auto", lint: "toujours", "Mauvais Nom": "auto" } as never;
+    expect(toAgent({ ...agentRow, skillLevels: bad }).skillLevels).toEqual({ deploy: "auto" });
+    expect(toAgent({ ...agentRow, skillLevels: [] as never })).not.toHaveProperty("skillLevels");
   });
 
   it("agent : ignore une valeur de niveau inconnue ou un objet mal formé lu en base (#207)", () => {

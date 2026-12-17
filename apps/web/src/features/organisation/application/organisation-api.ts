@@ -1,6 +1,7 @@
 import type {
   AgentCapability,
   ConnectorLevels,
+  SkillLevels,
   DeliverableKind,
   Id,
 } from "@open-space/shared/domain";
@@ -172,7 +173,8 @@ export interface OrganisationApi {
   /**
    * Règle les droits d'un agent : un niveau par capacité (agent restreint seulement ; `undefined` :
    * inchangés) et/ou un niveau par connecteur de l'entreprise (#207, tout agent sauf le CEO ; remplace
-   * l'ensemble des niveaux, `{}` revient au défaut). Prend effet à la prochaine tâche. Refus :
+   * l'ensemble des niveaux, `{}` revient au défaut) et/ou un niveau par skill (#209, mêmes règles,
+   * champ `skillLevels.<nom>`). Prend effet à la prochaine tâche. Refus :
    * `not_found`, `agent_not_restricted`, `ceo_locked`, `invalid` (champ `levels.<capacité>` ou
    * `connectorLevels.<id>`), `unknown_reference` (connecteur inconnu).
    */
@@ -180,14 +182,20 @@ export interface OrganisationApi {
     agentId: Id,
     levels: CapabilityLevels | undefined,
     connectorLevels?: ConnectorLevels,
+    skillLevels?: SkillLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /**
-   * « Toujours autoriser » (#207) : à partir de l'outil d'une demande de permission, passe en
-   * « Automatique » le droit concerné (capacité ou connecteur) et rend l'agent à jour avec le droit
+   * « Toujours autoriser » (#207) : à partir de l'outil d'une demande de permission (et, pour
+   * `Skill`, de la skill appelée, #209), passe en « Automatique » le droit concerné (capacité,
+   * connecteur ou skill) et rend l'agent à jour avec le droit
    * accordé. Refus : `not_found`, `ceo_locked`, `agent_not_restricted` (capacité d'un agent non
    * restreint), `invalid` (web, capacité « Jamais », outil non rattachable), `unknown_reference`.
    */
-  alwaysAllow(agentId: Id, tool: string): Promise<Result<AlwaysAllowed, OrganisationApiFailure>>;
+  alwaysAllow(
+    agentId: Id,
+    tool: string,
+    skill?: string,
+  ): Promise<Result<AlwaysAllowed, OrganisationApiFailure>>;
   /** Renvoie un agent ; refus `agent_has_open_tasks` (tâche à faire ou en cours) ou `not_found`. */
   dismissAgent(agentId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /** Toutes les tâches, dans l'ordre de création (le serveur les pagine : l'adapter les rassemble). */

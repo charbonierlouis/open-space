@@ -1792,3 +1792,85 @@ describe("HttpOrganisationApi : niveaux par connecteur d'un agent (#207)", () =>
     }
   });
 });
+
+describe("HttpOrganisationApi : niveaux par skill (#209)", () => {
+  const AGENT = "55555555-5555-4555-8555-555555555555";
+  const read = async (dto: object) => {
+    const { fetchFn } = fakeFetch(() => json(200, { agents: [dto] }));
+    return new HttpOrganisationApi(fetchFn).listAgents();
+  };
+
+  it("lit les niveaux ; absents, ils restent absents", async () => {
+    const withLevels = await read({ ...agentDto, skillLevels: { deploy: "auto", lint: "ask" } });
+    expect(withLevels.ok && withLevels.value[0]?.skillLevels).toEqual({
+      deploy: "auto",
+      lint: "ask",
+    });
+    const without = await read(agentDto);
+    expect(without.ok && without.value[0]).not.toHaveProperty("skillLevels");
+  });
+
+  it("est « indisponible » si les niveaux sont mal formés", async () => {
+    for (const skillLevels of [[], "auto", null, { deploy: "toujours" }, { deploy: 1 }]) {
+      expect(await read({ ...agentDto, skillLevels })).toEqual(unavailable);
+    }
+  });
+
+  it("relit les niveaux par skill d'une affectation, refuse une valeur inconnue", async () => {
+    const withLevels = {
+      ...assignmentDto,
+      agent: { ...assignmentDto.agent, skillLevels: { deploy: "auto" } },
+    };
+    const claim = fakeFetch(() => json(200, { assignments: [withLevels] }));
+    expect(await new HttpOrganisationApi(claim.fetchFn).claimTasks(1)).toEqual({
+      ok: true,
+      value: [withLevels],
+    });
+    const bad = fakeFetch(() =>
+      json(200, {
+        assignments: [
+          { ...assignmentDto, agent: { ...assignmentDto.agent, skillLevels: { deploy: "oui" } } },
+        ],
+      }),
+    );
+    expect(await new HttpOrganisationApi(bad.fetchFn).claimTasks(1)).toEqual(unavailable);
+  });
+
+  it("PUT permissions avec seulement les niveaux de skills", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, { agent: { ...agentDto, skillLevels: { deploy: "auto" } } }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).setAgentPermissions(
+      AGENT,
+      undefined,
+      undefined,
+      { deploy: "auto" },
+    );
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ skillLevels: { deploy: "auto" } });
+    expect(result.ok && result.value.skillLevels).toEqual({ deploy: "auto" });
+  });
+
+  it("POST always-allow avec la skill, renvoie l'agent et le droit « skill »", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, {
+        agent: { ...agentDto, skillLevels: { deploy: "auto" } },
+        grant: { kind: "skill", skill: "deploy", level: "auto" },
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).alwaysAllow(AGENT, "Skill", "deploy");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ tool: "Skill", skill: "deploy" });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { grant: { kind: "skill", skill: "deploy", level: "auto" } },
+    });
+  });
+
+  it("POST always-allow : droit « skill » mal formé = indisponible", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { agent: agentDto, grant: { kind: "skill", skill: "../x", level: "auto" } }),
+    );
+    expect(await new HttpOrganisationApi(fetchFn).alwaysAllow(AGENT, "Skill", "x")).toEqual(
+      unavailable,
+    );
+  });
+});

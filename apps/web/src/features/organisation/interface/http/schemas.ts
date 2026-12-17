@@ -131,8 +131,8 @@ export const agentUpdateSchema = z
 /** Capacités choisies : seule la forme est vérifiée ici, valeurs connues et doublons sont des règles du domaine. */
 export const agentRestrictionSchema = z.strictObject({ capabilities: z.array(z.string()) });
 /**
- * Droits d'un agent : niveaux par capacité (`levels`) et/ou par connecteur (`connectorLevels`, #207),
- * au moins l'un des deux. Seule la forme est vérifiée ici ; valeurs, bornes et connecteurs connus
+ * Droits d'un agent : niveaux par capacité (`levels`), par connecteur (`connectorLevels`, #207)
+ * et/ou par skill (`skillLevels`, #209), au moins l'un des trois. Seule la forme est vérifiée ici ; valeurs, bornes et connecteurs connus
  * sont des règles du domaine.
  */
 export const agentPermissionsSchema = z
@@ -146,12 +146,24 @@ export const agentPermissionsSchema = z
       })
       .optional(),
     connectorLevels: z.record(z.string(), z.string()).optional(),
+    skillLevels: z.record(z.string(), z.string()).optional(),
   })
-  .refine((body) => body.levels !== undefined || body.connectorLevels !== undefined, {
-    message: "Précisez `levels` et/ou `connectorLevels`.",
-  });
-/** « Toujours autoriser » (#207) : le nom de l'outil de la demande, jamais un identifiant d'agent ni de droit. */
-export const alwaysAllowSchema = z.strictObject({ tool: z.string().min(1).max(256) });
+  .refine(
+    (body) =>
+      body.levels !== undefined ||
+      body.connectorLevels !== undefined ||
+      body.skillLevels !== undefined,
+    { message: "Précisez `levels`, `connectorLevels` et/ou `skillLevels`." },
+  );
+/**
+ * « Toujours autoriser » (#207) : le nom de l'outil de la demande, jamais un identifiant d'agent ni de
+ * droit. Pour l'outil `Skill` (#209), `skill` est le nom de la skill appelée (borné ; sa validité est
+ * une règle du domaine) : le serveur recalcule la cible, il ne reçoit jamais le droit à accorder.
+ */
+export const alwaysAllowSchema = z.strictObject({
+  tool: z.string().min(1).max(256),
+  skill: z.string().max(256).optional(),
+});
 export const agentsQuerySchema = z.strictObject({
   officeId: z.union([id, z.literal("none")]).optional(),
 });

@@ -4,9 +4,13 @@ import {
   DELIVERABLE_ORIGINS,
   STEP_KINDS,
   isConnectorLevel,
+  isSkillLevel,
+  isSkillName,
   type AgentCapability,
   type ConnectorLevel,
   type ConnectorLevels,
+  type SkillLevel,
+  type SkillLevels,
   type Id,
   type StepKind,
   type TaskFailureReason,
@@ -144,6 +148,18 @@ function toConnectorLevels(raw: unknown): { connectorLevels?: ConnectorLevels } 
   return { connectorLevels: levels };
 }
 
+/** Niveaux par skill (#209) : absents = pas de clé ; mal formés (objet, nom de skill, niveau connu) = `null`. */
+function toSkillLevels(raw: unknown): { skillLevels?: SkillLevels } | null {
+  if (raw === undefined) return {};
+  if (!isObject(raw) || Array.isArray(raw)) return null;
+  const levels: Record<string, SkillLevel> = {};
+  for (const [name, level] of Object.entries(raw)) {
+    if (!isSkillName(name) || !isSkillLevel(level)) return null;
+    levels[name] = level;
+  }
+  return { skillLevels: levels };
+}
+
 /** Droit accordé par « Toujours autoriser » (#207) : capacité ou connecteur, toujours en automatique. */
 function toGrant(raw: unknown): AlwaysAllowGrant | null {
   if (!isObject(raw) || raw.level !== "auto") return null;
@@ -152,6 +168,9 @@ function toGrant(raw: unknown): AlwaysAllowGrant | null {
   }
   if (raw.kind === "connector" && isString(raw.connectorId)) {
     return { kind: "connector", connectorId: raw.connectorId, level: "auto" };
+  }
+  if (raw.kind === "skill" && isSkillName(raw.skill)) {
+    return { kind: "skill", skill: raw.skill, level: "auto" };
   }
   return null;
 }
@@ -168,6 +187,8 @@ function toAgent(raw: unknown): Agent | null {
   if (requestableTools === null) return null;
   const connectorLevels = toConnectorLevels(raw.connectorLevels);
   if (connectorLevels === null) return null;
+  const skillLevels = toSkillLevels(raw.skillLevels);
+  if (skillLevels === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (officeId !== null && !isString(officeId)) return null;
   if (!isObject(appearance) || !isString(appearance.color) || !COLOR.test(appearance.color)) {
@@ -185,6 +206,7 @@ function toAgent(raw: unknown): Agent | null {
     allowedTools,
     ...requestableTools,
     ...connectorLevels,
+    ...skillLevels,
     toolApproval,
     model,
     officeId,
@@ -290,6 +312,8 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   if (requestableTools === null) return null;
   const connectorLevels = toConnectorLevels(agent.connectorLevels);
   if (connectorLevels === null) return null;
+  const skillLevels = toSkillLevels(agent.skillLevels);
+  if (skillLevels === null) return null;
   if (!isToolApproval(toolApproval)) return null;
   if (stepKind !== undefined && !STEP_KINDS.includes(stepKind as StepKind)) return null;
   return {
@@ -302,6 +326,7 @@ function toAssignment(raw: unknown): TaskAssignment | null {
       allowedTools: [...allowedTools],
       ...requestableTools,
       ...connectorLevels,
+      ...skillLevels,
       toolApproval,
       model,
     },
@@ -656,6 +681,7 @@ export class HttpOrganisationApi implements OrganisationApi {
     agentId: Id,
     levels: CapabilityLevels | undefined,
     connectorLevels?: ConnectorLevels,
+    skillLevels?: SkillLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>> {
     const body = await this.send(
       "PUT",
@@ -663,6 +689,7 @@ export class HttpOrganisationApi implements OrganisationApi {
       {
         ...(levels !== undefined && { levels }),
         ...(connectorLevels !== undefined && { connectorLevels }),
+        ...(skillLevels !== undefined && { skillLevels }),
       },
       "le réglage des droits a été refusé",
     );
@@ -674,11 +701,12 @@ export class HttpOrganisationApi implements OrganisationApi {
   async alwaysAllow(
     agentId: Id,
     tool: string,
+    skill?: string,
   ): Promise<Result<AlwaysAllowed, OrganisationApiFailure>> {
     const body = await this.send(
       "POST",
       `/api/agents/${encodeURIComponent(agentId)}/permissions/always-allow`,
-      { tool },
+      { tool, ...(skill !== undefined && { skill }) },
       "« Toujours autoriser » a été refusé",
     );
     if (!body.ok) return body;

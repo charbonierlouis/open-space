@@ -46,7 +46,7 @@ export function AgentPermissionsSection({
       connectors={connectors}
       retainedConnectorIds={retainedIds}
       setPermissions={(change) =>
-        setAgentPermissions(agent.id, change.levels, change.connectorLevels)
+        setAgentPermissions(agent.id, change.levels, change.connectorLevels, change.skillLevels)
       }
       {...(onDirtyChange && { onDirtyChange })}
     />
@@ -93,7 +93,9 @@ export function AgentPermissionsPanel({
       <h3 id={`${uid}-title`} ref={title} tabIndex={-1} className="text-sm font-bold outline-none">
         Ce que {agent.name} peut faire
       </h3>
-      {(view.rows.length > 0 || connectors.some((tool) => tool.kind === "connector")) && (
+      {(view.rows.length > 0 ||
+        connectors.some((tool) => tool.kind === "connector") ||
+        Object.keys(agent.skillLevels ?? {}).length > 0) && (
         <AgentLevelsEditor
           agent={agent}
           connectors={connectors}

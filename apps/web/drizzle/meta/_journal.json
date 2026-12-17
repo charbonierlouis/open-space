@@ -148,6 +148,13 @@
       "when": 1797430686505,
       "tag": "0020_connector_levels",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797452984104,
+      "tag": "0021_skill_levels",
+      "breakpoints": true
     }
   ]
 }

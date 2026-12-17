@@ -3,6 +3,7 @@ import {
   connectorLevelOf,
   type ConnectorLevel,
   type ConnectorLevels,
+  type SkillLevels,
 } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { isUnrestrictedAgent } from "../domain/agent";
@@ -10,6 +11,7 @@ import { LEVEL_NAMES, type CapabilityLevels } from "../domain/tool-policy";
 import type { ToolRef } from "../domain/tool";
 import { effectiveTools, type ToolAccess } from "../domain/tool-access";
 import { isDirty as capabilitiesDirty } from "./agent-levels-view";
+import { isSkillsDirty, skillLevelsToSave } from "./skill-levels-view";
 
 // Modèle de vue du réglage des niveaux par connecteur depuis la fiche d'un agent (#207) : une ligne
 // par connecteur de l'entreprise. Le choix « par défaut » (aucun réglage) accorde la lecture seule
@@ -137,12 +139,14 @@ export function rebaseConnectorLevels(
 export interface PermissionChange {
   readonly levels?: CapabilityLevels;
   readonly connectorLevels?: ConnectorLevels;
+  readonly skillLevels?: SkillLevels;
 }
 
 /**
  * Ce qu'il y a à enregistrer, ou `null` si rien n'a changé. Les capacités ne partent que pour un agent
  * restreint (un agent non restreint n'en a pas de réglables) ; les connecteurs partent dès qu'un
- * niveau diffère, `{}` revenant au défaut partout.
+ * niveau diffère, `{}` revenant au défaut partout. Les skills (#209) partent aussi dès qu'un niveau
+ * diffère (retrait compris) ; `skillDraft` omis : skills inchangées.
  */
 export function permissionChange(
   agent: Agent,
@@ -150,14 +154,17 @@ export function permissionChange(
   connectorDraft: ConnectorLevels,
   tools: readonly ToolRef[],
   retainedIds: readonly string[] = [],
+  skillDraft: SkillLevels = agent.skillLevels ?? {},
 ): PermissionChange | null {
   const levelsChanged = !isUnrestrictedAgent(agent) && capabilitiesDirty(agent, draft);
   const connectorsChanged = isConnectorsDirty(agent.connectorLevels, connectorDraft, tools);
-  if (!levelsChanged && !connectorsChanged) return null;
+  const skillsChanged = isSkillsDirty(agent.skillLevels, skillDraft);
+  if (!levelsChanged && !connectorsChanged && !skillsChanged) return null;
   return {
     ...(levelsChanged && { levels: draft }),
     ...(connectorsChanged && {
       connectorLevels: connectorLevelsToSave(connectorDraft, tools, retainedIds),
     }),
+    ...(skillsChanged && { skillLevels: skillLevelsToSave(skillDraft) }),
   };
 }
