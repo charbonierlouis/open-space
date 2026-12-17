@@ -68,6 +68,10 @@ const taskRow = {
   routineId: null,
   routineDueAt: null,
   routineManual: false,
+  createdByAgentId: null,
+  createdByAgentSourceTaskId: null,
+  createdByAgentDepth: null,
+  createdByAgentRequestId: null,
   createdAt: new Date(10),
   updatedAt: new Date(20),
 };
@@ -299,5 +303,47 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     };
     expect(() => toTool({ ...base, kind: "skill" })).toThrow(/outil.*skill/i);
     expect(() => toTool({ ...base, kind: "connector", transport: "ws" })).toThrow(/transport.*ws/i);
+  });
+});
+
+describe("tâche : créée par un agent (ligne ⇄ entité, #212)", () => {
+  const stored = {
+    createdByAgentId: "33333333-3333-4333-8333-333333333333",
+    createdByAgentSourceTaskId: "44444444-4444-4444-8444-444444444444",
+    createdByAgentDepth: 1,
+    createdByAgentRequestId: "req-1",
+  };
+  const entity = {
+    agentId: "33333333-3333-4333-8333-333333333333",
+    sourceTaskId: "44444444-4444-4444-8444-444444444444",
+    depth: 1,
+    requestId: "req-1",
+  };
+
+  it("lit la trace, nulle pour une tâche ordinaire", () => {
+    expect(toTask(taskRow).createdByAgent).toBeNull();
+    expect(toTask({ ...taskRow, ...stored }).createdByAgent).toEqual(entity);
+  });
+
+  it("écrit les quatre colonnes, ou aucune", () => {
+    expect(fromTask({ ...toTask(taskRow), createdByAgent: entity })).toMatchObject(stored);
+    expect(fromTask(toTask(taskRow))).toMatchObject({
+      createdByAgentId: null,
+      createdByAgentSourceTaskId: null,
+      createdByAgentDepth: null,
+      createdByAgentRequestId: null,
+    });
+  });
+
+  it("n'expose pas la trace comme champ de la ligne", () => {
+    expect(fromTask({ ...toTask(taskRow), createdByAgent: entity })).not.toHaveProperty(
+      "createdByAgent",
+    );
+  });
+
+  it("échoue explicitement sur une trace incohérente en base", () => {
+    expect(() => toTask({ ...taskRow, ...stored, createdByAgentRequestId: null })).toThrow(
+      /créée par un agent/i,
+    );
   });
 });

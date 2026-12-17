@@ -822,6 +822,49 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
     });
   });
 
+  describe("contexte d'organisation (#212)", () => {
+    const organisation = {
+      offices: [{ officeId: "o1", name: "Open Space" }],
+      team: [{ agentId: "a1", name: "Ada", role: "Dev", officeId: "o1" }],
+      sourceDepth: 0,
+      remainingTaskCreations: 5,
+    };
+    const claim = (raw: unknown) =>
+      new HttpOrganisationApi(
+        fakeFetch(() => json(200, { assignments: [{ ...assignmentDto, organisation: raw }] }))
+          .fetchFn,
+      ).claimTasks(1);
+
+    it("le conserve, sans champ en trop", async () => {
+      const noisy = {
+        ...organisation,
+        extra: 1,
+        team: [{ ...organisation.team[0], secret: "x" }],
+      };
+      expect(await claim(noisy)).toEqual({
+        ok: true,
+        value: [{ ...assignmentDto, organisation }],
+      });
+    });
+
+    it("absent, l'affectation n'en porte pas", async () => {
+      const { fetchFn } = fakeFetch(() => json(200, { assignments: [assignmentDto] }));
+      const result = await new HttpOrganisationApi(fetchFn).claimTasks(1);
+      expect(result.ok && result.value[0]).not.toHaveProperty("organisation");
+    });
+
+    it.each([
+      ["non objet", 3],
+      ["équipe absente", { ...organisation, team: undefined }],
+      ["membre malformé", { ...organisation, team: [{ agentId: 1 }] }],
+      ["bureau malformé", { ...organisation, offices: [{ officeId: "o" }] }],
+      ["profondeur absente", { ...organisation, sourceDepth: undefined }],
+      ["budget d'un mauvais type", { ...organisation, remainingTaskCreations: "5" }],
+    ])("est « indisponible » si le contexte est mal formé : %s", async (_label, bad) => {
+      expect(await claim(bad)).toEqual(unavailable);
+    });
+  });
+
   it("accepte une liste vide", async () => {
     const { fetchFn } = fakeFetch(() => json(200, { assignments: [] }));
     expect(await new HttpOrganisationApi(fetchFn).claimTasks(1)).toEqual({ ok: true, value: [] });
@@ -940,6 +983,7 @@ const taskEntity = {
   reviewedResultTruncated: true,
   ceoDecision: null,
   routine: null,
+  createdByAgent: null,
   createdAt: 10,
   updatedAt: 20,
 };
@@ -1024,8 +1068,36 @@ describe("HttpOrganisationApi — tâches (#10)", () => {
     expect(result.ok && result.value.tasks.map((task) => task.routine)).toEqual([routine, null]);
   });
 
+  it("lit la trace d'une tâche créée par un agent (#212) ; absente, c'est une tâche ordinaire", async () => {
+    const createdByAgent = {
+      agentId: agentDto.id,
+      sourceTaskId: ROUTINE_ID,
+      depth: 1,
+      requestId: "req-1",
+    };
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        tasks: [
+          { ...taskDto, createdByAgent },
+          { ...taskDto, id: "00000000-0000-4000-8000-0000000000c3" },
+        ],
+        nextOffset: null,
+      }),
+    );
+    const result = await new HttpOrganisationApi(fetchFn).listTasks();
+    expect(result.ok && result.value.tasks.map((task) => task.createdByAgent)).toEqual([
+      createdByAgent,
+      null,
+    ]);
+  });
+
   it.each([
     ["statut inconnu", { ...taskDto, status: "bizarre" }],
+    ["trace d'agent malformée", { ...taskDto, createdByAgent: { agentId: 3 } }],
+    [
+      "trace d'agent sans profondeur",
+      { ...taskDto, createdByAgent: { agentId: "a", sourceTaskId: "s", requestId: "r" } },
+    ],
     ["lien de routine malformé", { ...taskDto, routine: { routineId: 3 } }],
     ["lien de routine sans échéance", { ...taskDto, routine: { routineId: "r", manual: true } }],
     ["décision du CEO absente", { ...taskDto, ceoDecision: undefined }],

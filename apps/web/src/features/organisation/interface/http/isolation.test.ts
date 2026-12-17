@@ -261,6 +261,20 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
     ],
     ["GET /api/ceo/team", (d) => handlers.getCeoTeam(request("/api/ceo/team", "GET"), d)],
     [
+      "POST /api/tasks/from-agent",
+      (d) =>
+        handlers.createTaskFromAgent(
+          request("/api/tasks/from-agent", "POST", {
+            requestId: "req-1",
+            taskId: UNKNOWN,
+            attemptId: ATTEMPT,
+            agentId: UNKNOWN,
+            action: { kind: "create_task", title: "X" },
+          }),
+          d,
+        ),
+    ],
+    [
       "POST /api/tasks/dispatch",
       (d) => handlers.dispatchTasks(request("/api/tasks/dispatch", "POST", { capacity: 1 }), d),
     ],

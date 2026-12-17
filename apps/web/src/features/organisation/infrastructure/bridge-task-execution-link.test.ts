@@ -3,6 +3,7 @@ import {
   MISSING_VERDICT_COMMENT,
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
+  AGENT_ACTIONS_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -658,5 +659,36 @@ describe("BridgeTaskExecutionLink : niveaux par skill selon la version négocié
 
   it("un agent sans réglage envoie des niveaux vides à un bridge v22", () => {
     expect(launchAt(22, assignmentFixture("t1")).agent.skillLevels).toEqual({});
+  });
+});
+
+describe("BridgeTaskExecutionLink : contexte d'organisation selon la version négociée (#212)", () => {
+  const organisation = {
+    offices: [{ officeId: "office-1", name: "Open Space" }],
+    team: [{ agentId: "agent-1", name: "Ada", role: "Dev", officeId: "office-1" }],
+    sourceDepth: 0,
+    remainingTaskCreations: 5,
+  };
+  const launchAt = (version: number | null, assignment: object) => {
+    const channel = new FakeChannel();
+    new BridgeTaskExecutionLink(channel, () => version).launch(assignment as never);
+    return channel.posted[0] as unknown as Record<string, unknown>;
+  };
+  const withContext = () => ({ ...assignmentFixture("t1"), organisation });
+
+  it("envoie le contexte à un bridge de version 23 ou plus", () => {
+    expect(AGENT_ACTIONS_PROTOCOL_VERSION).toBe(23);
+    expect(launchAt(23, withContext()).organisation).toEqual(organisation);
+    expect(launchAt(PROTOCOL_VERSION, withContext()).organisation).toEqual(organisation);
+  });
+
+  it("ne l'envoie pas à un bridge v22 ou plus ancien, ni sans version connue", () => {
+    for (const version of [22, 21, 12, null]) {
+      expect(launchAt(version, withContext())).not.toHaveProperty("organisation");
+    }
+  });
+
+  it("n'envoie rien quand l'affectation n'en porte pas (profondeur maximale, budget épuisé)", () => {
+    expect(launchAt(23, assignmentFixture("t1"))).not.toHaveProperty("organisation");
   });
 });
