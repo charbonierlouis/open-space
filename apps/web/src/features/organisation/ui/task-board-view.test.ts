@@ -816,3 +816,47 @@ describe("taskBoardView : tâche issue d'une routine (#122)", () => {
     expect(card.routine).toBeNull();
   });
 });
+
+describe("taskBoardView : tâche créée par un agent (#212)", () => {
+  const by = (sourceTaskId: string) => ({
+    agentId: "ada",
+    sourceTaskId,
+    depth: 1,
+    requestId: `req-${sourceTaskId}`,
+  });
+  const cardsOf = (tasks: ReturnType<typeof taskFixture>[]) =>
+    taskBoardView({
+      tasks,
+      offices: [studio],
+      agents: [...agents, agentFixture({ id: "ada", name: "Ada", officeId: "a" })],
+      officeFilter: null,
+      live: offline,
+    }).columns.flatMap((column) => column.cards);
+
+  it("porte le badge « Créée par <agent> » et rien sur une tâche saisie à la main", () => {
+    const [source, child] = [
+      taskFixture({ id: "src", status: "in_progress", officeId: "a" }),
+      taskFixture({ id: "child", status: "todo", officeId: "a", createdByAgent: by("src") }),
+    ];
+    const cards = cardsOf([source!, child!]);
+    expect(cards.find((c) => c.id === "child")?.createdBy).toBe("Créée par Ada");
+    expect(cards.find((c) => c.id === "src")?.createdBy).toBeNull();
+  });
+
+  it("la tâche source liste les tâches créées depuis elle", () => {
+    const cards = cardsOf([
+      taskFixture({ id: "src", status: "in_progress", officeId: "a" }),
+      taskFixture({
+        id: "child",
+        title: "Relire",
+        status: "todo",
+        officeId: "a",
+        createdByAgent: by("src"),
+      }),
+    ]);
+    expect(cards.find((c) => c.id === "src")?.createdTasks).toEqual([
+      { id: "child", title: "Relire", statusLabel: "À faire" },
+    ]);
+    expect(cards.find((c) => c.id === "child")?.createdTasks).toEqual([]);
+  });
+});
