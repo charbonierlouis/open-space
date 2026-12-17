@@ -9,6 +9,7 @@ import {
   inertModelDeps,
   inertDiscoveryDeps,
   inertProbeDeps,
+  inertAgentActionDeps,
 } from "./testing/browser-deps";
 
 function setup(statuses: UpdateStatus[]) {
@@ -21,6 +22,7 @@ function setup(statuses: UpdateStatus[]) {
     ...inertDeliverableDeps,
     ...inertModelDeps,
     ...inertClaudeSignInDeps,
+    ...inertAgentActionDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },
