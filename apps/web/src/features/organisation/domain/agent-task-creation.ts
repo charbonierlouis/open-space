@@ -56,7 +56,17 @@ export interface AgentTaskContext {
 const refuse = (code: AgentActionRefusalCode, message: string): Result<never, AgentTaskRefusal> =>
   err({ code, message });
 
-const LINE_BREAK = /[\r\n\u2028\u2029]/;
+/**
+ * Caractères de contrôle (C0, DEL, C1, dont tabulation et retours à la ligne), de direction
+ * bidirectionnelle, invisibles et séparateurs de ligne : mêmes que ceux que le bridge neutralise
+ * (`neutralizeControlCharacters`). Le bridge les remplace ; le serveur, qui fait foi, refuse ceux
+ * qui lui parviennent quand même (jamais de troncature ni de réécriture).
+ */
+const CONTROL_OR_BIDI =
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/u;
+/** Idem pour une description multiligne : seul `\n` est permis. */
+const CONTROL_OR_BIDI_EXCEPT_NEWLINE =
+  /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/u;
 
 /** Profondeur de délégation d'une tâche : 0 si elle n'a pas été créée par un agent. */
 export const taskDepth = (task: Pick<Task, "createdByAgent">): number =>
@@ -77,8 +87,12 @@ export function createAgentTask(
   request: AgentTaskRequest,
   { source, createdCount, agent, offices }: AgentTaskContext,
 ): Result<Task, AgentTaskRefusal> {
+  // Source introuvable : une autre entreprise (autre compte connecté au même bridge) a pu relayer la
+  // demande. Non définitif (`unavailable`) : le bridge attend l'onglet légitime.
+  if (!source) {
+    return refuse("unavailable", "La tâche en cours est introuvable pour cette entreprise.");
+  }
   if (
-    !source ||
     source.status !== "in_progress" ||
     source.attempt?.id !== request.attemptId ||
     source.agentId !== request.agentId
@@ -101,13 +115,16 @@ export function createAgentTask(
 
   const { action } = request;
   const title = action.title.trim();
-  if (title.length < 1 || title.length > MAX_TASK_TITLE_LENGTH || LINE_BREAK.test(title)) {
+  if (title.length < 1 || title.length > MAX_TASK_TITLE_LENGTH || CONTROL_OR_BIDI.test(title)) {
     return refuse(
       "invalid_action",
-      `Le titre doit tenir sur une ligne de 1 à ${MAX_TASK_TITLE_LENGTH} caractères.`,
+      `Le titre doit tenir sur une ligne de 1 à ${MAX_TASK_TITLE_LENGTH} caractères, sans caractère de contrôle.`,
     );
   }
   const description = action.description ?? "";
+  if (CONTROL_OR_BIDI_EXCEPT_NEWLINE.test(description)) {
+    return refuse("invalid_action", "La description contient un caractère de contrôle.");
+  }
   if (description.length > MAX_AGENT_TASK_DESCRIPTION_LENGTH) {
     return refuse(
       "invalid_action",

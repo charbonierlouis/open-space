@@ -1,5 +1,5 @@
 import type { Task } from "./task";
-import { composeTaskText, neutralizeMarkers } from "./task-prompt";
+import { composeTaskText, neutralizeMarkers, type TaskProvenance } from "./task-prompt";
 import type { WorkflowStep } from "./workflow";
 
 // Prompt d'une étape de workflow (#72). Marqueurs **fixes** (jamais le titre d'une étape dedans) ;
@@ -29,8 +29,10 @@ export function stepPrompt(input: {
   step: Pick<WorkflowStep, "instructions">;
   previousWork?: { result: string; truncated: boolean } | null;
   koComment?: string | null;
+  /** Tâche créée par un agent (#212) : mention placée avant le texte de la tâche. */
+  provenance?: TaskProvenance;
 }): string {
-  const { task, step, previousWork, koComment } = input;
+  const { task, step, previousWork, koComment, provenance } = input;
   const previous = previousWork
     ? block(
         PREVIOUS_WORK_START,
@@ -41,7 +43,7 @@ export function stepPrompt(input: {
       )
     : null;
   return [
-    composeTaskText(task),
+    composeTaskText(task, provenance),
     block(STEP_INSTRUCTIONS_START, step.instructions, STEP_INSTRUCTIONS_END),
     // Un résultat vide n'a rien à transmettre, même tronqué.
     previousWork && previousWork.result.trim() === "" ? null : previous,

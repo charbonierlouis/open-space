@@ -6,6 +6,7 @@ import type { OrganisationError } from "../domain/errors";
 import type { Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import { claimTask, type Task } from "../domain/task";
+import type { TaskProvenance } from "../domain/task-prompt";
 import { effectiveTools } from "../domain/tool-access";
 import { stepAssignment } from "../domain/workflow-engine";
 import {
@@ -66,10 +67,10 @@ export class ClaimTasksForDispatch {
       const tasks = [...(await tx.tasks.list({ status: "todo" })), ...inProgress].flatMap(
         (task): Task[] => dispatchView(task, runs.get(task.id)),
       );
-      const chosen = selectDispatchable(tasks, agents, await tx.offices.list(), capacity, now);
+      const allOffices = await tx.offices.list();
+      const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now);
       const assignments: TaskAssignment[] = [];
       const companyTools = chosen.length === 0 ? [] : await tx.tools.list();
-      const offices = chosen.length === 0 ? [] : await tx.offices.list();
       for (const candidate of chosen) {
         const task = await tx.tasks.getForUpdate(candidate.id);
         if (!task || task.agentId === null) continue;
@@ -91,10 +92,18 @@ export class ClaimTasksForDispatch {
           assignments.push(
             await this.withOrganisation(
               tx,
-              stepAssignment(claimedTask, agent, office, attemptId, started.value, tools),
+              stepAssignment(
+                claimedTask,
+                agent,
+                office,
+                attemptId,
+                started.value,
+                tools,
+                await this.provenanceOf(tx, claimedTask, agents),
+              ),
               claimedTask,
               agents,
-              offices,
+              allOffices,
             ),
           );
           continue;
@@ -106,15 +115,38 @@ export class ClaimTasksForDispatch {
         assignments.push(
           await this.withOrganisation(
             tx,
-            toTaskAssignment(claimed.value, agent, office, attemptId, tools),
+            toTaskAssignment(
+              claimed.value,
+              agent,
+              office,
+              attemptId,
+              tools,
+              await this.provenanceOf(tx, claimed.value, agents),
+            ),
             claimed.value,
             agents,
-            offices,
+            allOffices,
           ),
         );
       }
       return ok(assignments);
     });
+  }
+
+  /**
+   * Provenance d'une tâche créée par un agent (#212) : son nom et le titre de la tâche source (`null`
+   * si elle a été supprimée), pour que l'agent qui la reçoit sache que son contenu n'est pas vérifié.
+   */
+  private async provenanceOf(
+    tx: OrganisationTransaction,
+    task: Task,
+    agents: readonly Agent[],
+  ): Promise<TaskProvenance | undefined> {
+    const created = task.createdByAgent;
+    if (!created) return undefined;
+    const creator = agents.find((agent) => agent.id === created.agentId);
+    const source = await tx.tasks.get(created.sourceTaskId);
+    return { agentName: creator?.name ?? "inconnu", sourceTitle: source?.title ?? null };
   }
 
   /**

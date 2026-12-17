@@ -33,7 +33,29 @@ export class CreateTaskFromAgent {
 
   execute(request: AgentTaskRequest): Promise<AgentActionOutcome> {
     return this.uow.run(async (tx): Promise<AgentActionOutcome> => {
-      const source = await tx.tasks.getForUpdate(request.taskId);
+      // Ordre des verrous de tous les cas d'usage : bureau, agent, puis tâche (jamais l'inverse : un
+      // renvoi ou une modification de la source s'y bloquerait). La source est donc lue sans verrou,
+      // verrouillée en dernier, puis tout ce qui en dépend est relu sous ce verrou.
+      const known = await tx.tasks.get(request.taskId);
+      const offices = await tx.offices.list();
+      const wanted = request.action.agentId;
+      const peeked = wanted === undefined ? null : await tx.agents.get(wanted);
+      if (known) await tx.offices.getForUpdate(known.officeId);
+      const targetOfficeId = peeked?.officeId ?? request.action.officeId ?? known?.officeId;
+      if (targetOfficeId !== undefined && targetOfficeId !== known?.officeId) {
+        await tx.offices.getForUpdate(targetOfficeId);
+      }
+      const agent = wanted === undefined ? null : await tx.agents.getForUpdate(wanted);
+      // Relu après son verrou : l'agent a pu changer de bureau pendant l'attente.
+      if (
+        agent?.officeId &&
+        agent.officeId !== targetOfficeId &&
+        agent.officeId !== known?.officeId
+      ) {
+        await tx.offices.getForUpdate(agent.officeId);
+      }
+      const source = known ? await tx.tasks.getForUpdate(request.taskId) : null;
+
       const existing = await tx.tasks.findByAgentRequest(request.requestId);
       if (existing) {
         const sameRequest =
@@ -47,14 +69,6 @@ export class CreateTaskFromAgent {
               message: "Cette demande a déjà servi à une autre action.",
             };
       }
-
-      const offices = await tx.offices.list();
-      const wanted = request.action.agentId;
-      const peeked = wanted === undefined ? null : await tx.agents.get(wanted);
-      // Ordre des verrous des autres cas d'usage de création : bureau, puis agent.
-      const officeId = peeked?.officeId ?? request.action.officeId ?? source?.officeId;
-      if (officeId !== undefined) await tx.offices.getForUpdate(officeId);
-      const agent = wanted === undefined ? null : await tx.agents.getForUpdate(wanted);
 
       const now = this.clock.now();
       const created = createAgentTask({ id: this.ids.newId(), now }, request, {

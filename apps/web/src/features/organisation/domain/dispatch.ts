@@ -9,7 +9,7 @@ import type { Agent } from "./agent";
 import type { OrganisationContext } from "./agent-task-creation";
 import { isCeoAgent } from "./ceo";
 import { hasProject, type Office } from "./office";
-import { composeTaskText, neutralizeMarkers } from "./task-prompt";
+import { composeTaskText, neutralizeMarkers, type TaskProvenance } from "./task-prompt";
 import { copyTool, type ToolRef } from "./tool";
 import { isBlockingFailure, isClaimLive, isRunningElsewhere, type Task } from "./task";
 
@@ -109,8 +109,9 @@ export const PREVIOUS_RESULT_END = "--- Fin du résultat précédent ---";
 export function taskPrompt(
   task: Pick<Task, "title" | "description" | "feedback" | "reviewedResult"> &
     Partial<Pick<Task, "ceoDecision">>,
+  provenance?: TaskProvenance,
 ): string {
-  let prompt = composeTaskText(task);
+  let prompt = composeTaskText(task, provenance);
   if (task.feedback !== null) {
     prompt += `\n\n${FEEDBACK_START}\n${neutralizeMarkers(task.feedback)}\n${FEEDBACK_END}`;
     if (task.reviewedResult !== null && task.reviewedResult.trim() !== "") {
@@ -165,6 +166,7 @@ export function toTaskAssignment(
   office: Pick<Office, "workingDirectory">,
   attemptId: Id,
   tools: readonly ToolRef[],
+  provenance?: TaskProvenance,
 ): TaskAssignment {
   return {
     taskId: task.id,
@@ -186,7 +188,7 @@ export function toTaskAssignment(
       model: agent.model,
     },
     workingDirectory: office.workingDirectory,
-    prompt: taskPrompt(task),
+    prompt: taskPrompt(task, provenance),
     tools: tools.map(copyTool),
   };
 }
