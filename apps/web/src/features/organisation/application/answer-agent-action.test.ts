@@ -52,7 +52,10 @@ class FakeApi implements AgentActionApi {
   }
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Laisse les promesses en attente se résoudre (aucune horloge : tout est en mémoire). */
+const flush = async () => {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
 
 function setup() {
   const link = new FakeLink();
