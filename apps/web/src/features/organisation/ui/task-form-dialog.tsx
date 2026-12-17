@@ -9,8 +9,8 @@ import { AgentChoiceList } from "./agent-choice-list";
 import { CEO_OPTION } from "./ceo-view";
 import { ChoiceGroup } from "./choice-group";
 import { RoutineLinkButton } from "./routine-link-button";
-import { TaskOriginNote } from "./agent-origin";
-import type { TaskOriginView } from "./agent-origin-view";
+import { CreatedTasksList, TaskOriginNote } from "./agent-origin";
+import type { CreatedTaskItem, TaskOriginView } from "./agent-origin-view";
 import {
   emptyRoutineForm,
   withScheduleKind,
@@ -71,6 +71,7 @@ export function TaskFormDialog({
   routines = null,
   routineLink = null,
   origin = null,
+  createdTasks = [],
   onOpenSource,
   pending,
   error,
@@ -90,6 +91,8 @@ export function TaskFormDialog({
   routineLink?: { routineId: string; label: string; onOpen: () => void } | null;
   /** « Modifier la tâche » d'une tâche créée par un agent : l'origine et le lien vers la source (#212). */
   origin?: TaskOriginView | null;
+  /** Tâches créées par un agent pendant cette tâche (#212). */
+  createdTasks?: readonly CreatedTaskItem[];
   onOpenSource?: (taskId: string) => void;
   pending: boolean;
   /** Refus de l'API (ou de la saisie) à afficher. */
@@ -256,6 +259,14 @@ export function TaskFormDialog({
             <RoutineLinkButton label={routineLink.label} onOpen={routineLink.onOpen} />
           )}
           {origin && onOpenSource && <TaskOriginNote origin={origin} onOpenSource={onOpenSource} />}
+          {createdTasks.length > 0 && (
+            <section aria-labelledby={`${uid}-created`} className="flex flex-col gap-1">
+              <h3 id={`${uid}-created`} className="text-sm font-bold">
+                Tâches créées ({createdTasks.length})
+              </h3>
+              <CreatedTasksList items={createdTasks} labelledBy={`${uid}-created`} />
+            </section>
+          )}
           <div>
             <label htmlFor={`${uid}-title`} className="mb-1 block text-sm font-bold">
               Titre

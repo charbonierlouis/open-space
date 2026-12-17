@@ -14,7 +14,12 @@ import { ASK_CEO_LABEL, ceoEntryLine, decisionTrace, type DecisionTrace } from "
 import type { WorkflowRunView } from "../application/workflow-run-api";
 import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
-import { createdByLabel, createdTasksView, type CreatedTaskItem } from "./agent-origin-view";
+import {
+  createdByLabel,
+  createdTasksFrom,
+  indexCreatedTasks,
+  type CreatedTaskItem,
+} from "./agent-origin-view";
 import type { UnavailableToolView } from "./tool-link-view";
 import { runCardLine } from "./workflow-run-view";
 import { routineCardLabel, type RoutineLabelSource } from "./routine-list-view";
@@ -370,6 +375,7 @@ function toCard(
     ceo: BoardCeoInfo;
     runs: Readonly<Record<Id, WorkflowRunView>>;
     routines: Readonly<Record<Id, RoutineLabelSource>>;
+    createdIndex: ReadonlyMap<Id, CreatedTaskItem[]>;
   },
 ): CardView {
   const run = input.runs[task.id];
@@ -427,7 +433,7 @@ function toCard(
         }
       : null,
     createdBy: createdByLabel(task, input.agents),
-    createdTasks: createdTasksView(task, input.tasks),
+    createdTasks: createdTasksFrom(input.createdIndex, task),
   };
 }
 
@@ -456,6 +462,7 @@ export function taskBoardView(input: {
   const ceo = input.ceo ?? NO_CEO;
   const runs = input.runs ?? NO_RUNS;
   const routines = input.routines ?? NO_ROUTINES;
+  const createdIndex = indexCreatedTasks(tasks);
   const shown = tasks.filter((task) => officeFilter === null || task.officeId === officeFilter);
   return {
     filters:
@@ -474,7 +481,7 @@ export function taskBoardView(input: {
       const cards = shown
         .filter((task) => task.status === status)
         .sort(order(status))
-        .map((task) => toCard(task, { ...input, tasks, ceo, runs, routines }));
+        .map((task) => toCard(task, { ...input, tasks, ceo, runs, routines, createdIndex }));
       return {
         status,
         title,

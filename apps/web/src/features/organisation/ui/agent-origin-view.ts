@@ -55,14 +55,39 @@ export interface CreatedTaskItem {
   readonly statusLabel: string;
 }
 
+const toItem = (other: TaskView): CreatedTaskItem => ({
+  id: other.id,
+  title: other.title,
+  statusLabel: STATUS_LABELS[other.status],
+});
+
+/** Index des tâches créées par un agent, par tâche source, de la plus ancienne à la plus récente : une seule passe. */
+export function indexCreatedTasks(tasks: readonly TaskView[]): Map<Id, CreatedTaskItem[]> {
+  const grouped = new Map<Id, TaskView[]>();
+  for (const task of tasks) {
+    const source = task.createdByAgent?.sourceTaskId;
+    if (source === undefined) continue;
+    const list = grouped.get(source);
+    if (list) list.push(task);
+    else grouped.set(source, [task]);
+  }
+  return new Map(
+    [...grouped].map(([source, list]) => [
+      source,
+      list.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map(toItem),
+    ]),
+  );
+}
+
+/** Les tâches créées depuis cette tâche source, lues dans l'index. */
+export function createdTasksFrom(
+  index: ReadonlyMap<Id, CreatedTaskItem[]>,
+  task: TaskView,
+): CreatedTaskItem[] {
+  return index.get(task.id) ?? [];
+}
+
 /** Les tâches chargées créées depuis cette tâche source, de la plus ancienne à la plus récente. */
 export function createdTasksView(task: TaskView, tasks: readonly TaskView[]): CreatedTaskItem[] {
-  return tasks
-    .filter((other) => other.createdByAgent?.sourceTaskId === task.id)
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .map((other) => ({
-      id: other.id,
-      title: other.title,
-      statusLabel: STATUS_LABELS[other.status],
-    }));
+  return createdTasksFrom(indexCreatedTasks(tasks), task);
 }

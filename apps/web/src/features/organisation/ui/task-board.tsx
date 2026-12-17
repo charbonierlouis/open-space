@@ -884,6 +884,7 @@ export function TaskBoard({
           }}
           choicesFor={choicesFor}
           origin={taskOriginView(overlayTask, tasks, agents)}
+          createdTasks={createdTasksView(overlayTask, tasks)}
           onOpenSource={openSource}
           routineLink={(() => {
             const link = taskRoutineLink(
