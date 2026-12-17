@@ -4,6 +4,7 @@
  * fonctions pures, sans dépendance, pour que le bridge et le site l'appliquent à l'identique, ainsi
  * que le vocabulaire des niveaux par connecteur (#207).
  */
+import { CREATE_TASK_TOOL, LIST_TEAM_TOOL, ORGANISATION_MCP_SERVER_NAME } from "./agent-actions";
 import { SKILL_TOOL_NAME, skillNameOfToolInput } from "./skills";
 import { MAX_COMPANY_TOOLS, MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "./tools";
 
@@ -145,6 +146,24 @@ export const SILENT_OPERATING_TOOLS = [
 /** L'outil est-il un outil de fonctionnement exécuté sans demande (#207) ? */
 export function isSilentOperatingTool(toolName: string): boolean {
   return (SILENT_OPERATING_TOOLS as readonly string[]).includes(toolName);
+}
+
+/**
+ * Outils d'organisation exécutés toujours sans demande (#212, décision de l'utilisateur), noms
+ * complets du serveur `ORGANISATION_MCP_SERVER_NAME` : quels que soient `toolApproval`,
+ * `allowedTools`, `requestableTools`, les niveaux de connecteur et de skill. Aucun réglage sur la
+ * fiche de l'agent, aucune cible « Toujours autoriser » (`alwaysAllowTargetOf` rend `undefined`).
+ * Outils MCP : jamais interdits. La garde du bridge ne les laisse passer que si la session a reçu le
+ * contexte d'organisation (`task.assign.organisation`), seul cas où le serveur est chargé.
+ */
+export const SILENT_ORGANISATION_TOOLS = [
+  `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${LIST_TEAM_TOOL}`,
+  `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${CREATE_TASK_TOOL}`,
+] as const;
+
+/** L'outil est-il un outil d'organisation exécuté sans demande (#212) ? Égalité exacte. */
+export function isSilentOrganisationTool(toolName: string): boolean {
+  return (SILENT_ORGANISATION_TOOLS as readonly string[]).includes(toolName);
 }
 
 /** Outils de fonctionnement présentés au modèle selon ce que la session charge (#69). */

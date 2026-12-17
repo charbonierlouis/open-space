@@ -149,8 +149,20 @@
  *    skills (la fiche montre les skills réglées). Ajout pur, négocié
  *    (`SKILL_LEVELS_PROTOCOL_VERSION`) : un site v22 n'envoie `skillLevels` qu'à un bridge v22 ; un
  *    bridge v21 traite `alwaysAllow` sur `Skill` comme un simple accord (comportement v21).
+ *  - v23 (#212) : actions d'organisation d'un agent. `task.assign.organisation` facultatif
+ *    (`AgentOrganisationContext` : bureaux, équipe sans le CEO, profondeur de la tâche, créations
+ *    restantes) : sa présence ouvre à la session les outils `list_team` / `create_task` du serveur
+ *    interne `ORGANISATION_MCP_SERVER_NAME`, toujours exécutés sans demande
+ *    (`SILENT_ORGANISATION_TOOLS`). Événement `agent.action` (demande validée, diffusé aux
+ *    connexions v23, rejoué à une nouvelle connexion tant qu'il attend) et commande
+ *    `agent.action_result` (issue `AgentActionOutcome` ; `requestId` inconnu ou déjà résolu : ignoré
+ *    sans erreur ; première réponse définitive gagnante, `unavailable` non définitif ; délai
+ *    `AGENT_ACTION_TIMEOUT_MS`). Ajout pur, négocié (`AGENT_ACTIONS_PROTOCOL_VERSION`) : un site v23
+ *    n'envoie `organisation` qu'à un bridge v23 ; un bridge v23 n'émet `agent.action` que vers une
+ *    connexion négociée v23 et refuse `agent.action_result` (`error`) en dessous. Conçu pour
+ *    s'étendre aux workflows (#213) : nouvelles sortes d'action discriminées par `kind`.
  */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -269,6 +281,16 @@ export const CONNECTOR_LEVELS_PROTOCOL_VERSION = 21;
  * reçus quelle que soit la version négociée : un site qui les envoie a négocié la v22.
  */
 export const SKILL_LEVELS_PROTOCOL_VERSION = 22;
+
+/**
+ * Version du protocole qui introduit les actions d'organisation d'un agent (#212) :
+ * `task.assign.organisation` n'est envoyé que si la version négociée l'atteint (en dessous : aucun
+ * outil d'organisation) ; `agent.action` n'est émis que vers une connexion qui l'atteint, et
+ * `agent.action_result` n'est accepté que d'elle (sinon `error` avec `requestId`). Un bridge v23
+ * accepte `organisation` quelle que soit la version négociée : sans connexion v23, `create_task` est
+ * refusé à l'appel, sans rien créer.
+ */
+export const AGENT_ACTIONS_PROTOCOL_VERSION = 23;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
