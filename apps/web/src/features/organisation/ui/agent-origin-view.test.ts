@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { toTaskView } from "../../../testing/to-task-view";
-import { createdByLabel, createdTasksView, taskOriginView } from "./agent-origin-view";
+import {
+  createdByLabel,
+  createdTasksFrom,
+  createdTasksView,
+  indexCreatedTasks,
+  taskOriginView,
+} from "./agent-origin-view";
 
 const by = (sourceTaskId: string, agentId = "ada") => ({
   agentId,
@@ -84,5 +90,24 @@ describe("createdTasksView : « Tâches créées » d'une tâche source", () => 
   });
   it("vide quand rien n'a été créé", () => {
     expect(createdTasksView(source, [source, manual])).toEqual([]);
+  });
+});
+
+describe("indexCreatedTasks : index par tâche source (une seule passe)", () => {
+  const mk = (id: string, src: string, createdAt: number) =>
+    toTaskView(taskFixture({ id, title: id, createdAt, createdByAgent: by(src) }));
+  const all = [source, mk("b", "src", 5), mk("a", "src", 3), mk("z", "other", 1), manual];
+
+  it("donne la même liste que createdTasksView pour chaque tâche", () => {
+    const index = indexCreatedTasks(all);
+    for (const task of all) {
+      expect(createdTasksFrom(index, task)).toEqual(createdTasksView(task, all));
+    }
+  });
+
+  it("ne garde que les tâches créées par un agent, groupées par source", () => {
+    const index = indexCreatedTasks(all);
+    expect([...index.keys()].sort()).toEqual(["other", "src"]);
+    expect(createdTasksFrom(index, manual)).toEqual([]);
   });
 });

@@ -860,3 +860,31 @@ describe("taskBoardView : tâche créée par un agent (#212)", () => {
     expect(cards.find((c) => c.id === "child")?.createdTasks).toEqual([]);
   });
 });
+
+describe("taskBoardView : tâches créées indexées (#212)", () => {
+  it("le résultat est celui de createdTasksView, sur un grand tableau", () => {
+    const tasks = [
+      taskFixture({ id: "src", status: "in_progress", officeId: "a" }),
+      ...Array.from({ length: 300 }, (_, i) =>
+        taskFixture({
+          id: `c${i}`,
+          status: "todo",
+          officeId: "a",
+          createdAt: i,
+          createdByAgent: { agentId: "ada", sourceTaskId: "src", depth: 1, requestId: `r${i}` },
+        }),
+      ),
+    ];
+    const cards = taskBoardView({
+      tasks,
+      offices: [studio],
+      agents,
+      officeFilter: null,
+      live: offline,
+    }).columns.flatMap((column) => column.cards);
+    const src = cards.find((c) => c.id === "src")!;
+    expect(src.createdTasks).toHaveLength(300);
+    expect(src.createdTasks[0]?.id).toBe("c0");
+    expect(cards.find((c) => c.id === "c1")?.createdTasks).toEqual([]);
+  });
+});

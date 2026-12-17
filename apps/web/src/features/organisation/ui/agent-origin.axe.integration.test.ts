@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -32,6 +32,7 @@ const HARNESS = `
 import { createRoot } from "react-dom/client";
 import { TaskCard } from "@/features/organisation/ui/task-card";
 import { CreatedTasksList, TaskOriginNote } from "@/features/organisation/ui/agent-origin";
+import { TaskFormDialog } from "@/features/organisation/ui/task-form-dialog";
 window.__CALLS__ = [];
 const noop = () => {};
 const base = {
@@ -58,6 +59,10 @@ createRoot(document.getElementById("root")).render(
     <TaskOriginNote origin={{ text: "Créée par Ada depuis « Préparer la sortie »", source: { id: "src", status: "in_progress" } }} onOpenSource={(id) => window.__CALLS__.push(id)} />
     <TaskOriginNote origin={{ text: "Créée par un agent depuis une tâche supprimée", source: null }} onOpenSource={noop} />
     <CreatedTasksList items={cards[1].createdTasks} />
+    {location.hash === "#form" && (
+      <TaskFormDialog mode="edit" offices={[]} initial={{ title: "Préparer la sortie", description: "", officeId: "o" }}
+        choicesFor={() => []} createdTasks={cards[1].createdTasks} pending={false} error={null} onSubmit={noop} onClose={noop} />
+    )}
   </main>
 );
 `;
@@ -76,7 +81,8 @@ async function stylesheet(): Promise<string> {
   });
   const sources = await Promise.all(
     [
-      path.join(UI, "task-card.tsx"),
+      ...(await readdir(UI)).filter((f) => f.endsWith(".tsx")).map((f) => path.join(UI, f)),
+      path.join(SRC, "shared/ui/sub-dialog.tsx"),
       path.join(UI, "agent-origin.tsx"),
       path.join(UI, "agent-dot.tsx"),
       path.join(SRC, "shared/ui/icons.tsx"),
@@ -214,6 +220,22 @@ describe.skipIf(!available)("tâches créées par un agent : axe-core — Chromi
           await page.keyboard.press("Enter");
           await page.getByText("Tester").first().waitFor();
           await shot(page, "source", width);
+          const audit = await violations(page);
+          expect(audit.violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("« Modifier la tâche » d'une source : liste « Tâches créées (2) » dans le formulaire, aucune violation", async () => {
+        const page = await open(width, height);
+        try {
+          await page.goto(`${origin}/#form`);
+          await page.reload();
+          const dialog = page.getByRole("dialog");
+          await dialog.getByRole("heading", { name: "Tâches créées (2)" }).waitFor();
+          await dialog.getByText("Tester").waitFor();
+          await shot(page, "formulaire", width);
           const audit = await violations(page);
           expect(audit.violations).toEqual([]);
         } finally {
