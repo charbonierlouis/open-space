@@ -17,6 +17,7 @@ afterAll(removeTemporaryMigrationFolders);
 const HEAVY_PGLITE_TIMEOUT_MS = 30_000;
 
 const OFFICE = "00000000-0000-4000-8000-0000000000f1";
+const OFFICE_B = "00000000-0000-4000-8000-0000000000f2";
 const AGENT = "00000000-0000-4000-8000-0000000000a1";
 const SOURCE = "00000000-0000-4000-8000-0000000000b1";
 
@@ -24,13 +25,18 @@ const office = (company: string, id: string) =>
   `INSERT INTO offices (company_id, id, kind, name, working_directory, seats, slot_x, slot_y, ambiance, tool_access, created_at, updated_at)
    VALUES ('${company}', '${id}', 'standard', 'Bureau', 'p', 3, 0, 0, 'light_wood', '{"mode":"inherit"}', now(), now())`;
 
-const task = (company: string, id: string, createdBy?: { request: string; depth?: number }) =>
+const task = (
+  company: string,
+  id: string,
+  createdBy?: { request: string; depth?: number },
+  officeId = OFFICE,
+) =>
   `INSERT INTO tasks (company_id, id, title, description, status, office_id, result_truncated${
     createdBy
       ? ", created_by_agent_id, created_by_agent_source_task_id, created_by_agent_depth, created_by_agent_request_id"
       : ""
   }, created_at, updated_at)
-   VALUES ('${company}', '${id}', 'T', '', 'backlog', '${OFFICE}', false${
+   VALUES ('${company}', '${id}', 'T', '', 'backlog', '${officeId}', false${
      createdBy ? `, '${AGENT}', '${SOURCE}', ${createdBy.depth ?? 1}, '${createdBy.request}'` : ""
    }, now(), now())`;
 
@@ -98,7 +104,7 @@ describe(
       await insertCompany(client, TEST_COMPANY_A);
       await insertCompany(client, TEST_COMPANY_B);
       await client.query(office(TEST_COMPANY_A, OFFICE));
-      await client.query(office(TEST_COMPANY_B, OFFICE));
+      await client.query(office(TEST_COMPANY_B, OFFICE_B));
       await client.query(
         task(TEST_COMPANY_A, "00000000-0000-4000-8000-000000000001", { request: "r1" }),
       );
@@ -109,7 +115,7 @@ describe(
       ).rejects.toThrow(/tasks_created_by_agent_request_unique/);
       // Une autre entreprise peut employer le même requestId (jamais d'information qui fuit).
       await client.query(
-        task(TEST_COMPANY_B, "00000000-0000-4000-8000-000000000003", { request: "r1" }),
+        task(TEST_COMPANY_B, "00000000-0000-4000-8000-000000000003", { request: "r1" }, OFFICE_B),
       );
       await client.close();
     });

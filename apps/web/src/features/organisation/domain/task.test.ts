@@ -100,6 +100,7 @@ describe("createTask", () => {
       reviewedResultTruncated: false,
       ceoDecision: null,
       routine: null,
+      createdByAgent: null,
       createdAt: 7,
       updatedAt: 7,
     });
