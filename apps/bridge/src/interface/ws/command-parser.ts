@@ -44,6 +44,15 @@ import {
   type SkillLevels,
   TOOL_ID_PATTERN,
   MAX_REQUESTABLE_TOOLS,
+  AGENT_ACTION_REQUEST_ID_PATTERN,
+  type AgentActionOutcome,
+  canCreateAgentTasks,
+  isAgentActionKind,
+  isAgentActionRefusalCode,
+  MAX_AGENT_ACTION_MESSAGE_LENGTH,
+  MAX_ORGANISATION_FIELD_LENGTH,
+  MAX_ORGANISATION_OFFICES,
+  MAX_ORGANISATION_TEAM,
   DISCOVERY_ENTRY_ID_PATTERN,
   MAX_STORED_SECRETS_ENTRIES,
   MAX_TOOL_ID_LENGTH,
@@ -68,6 +77,9 @@ import {
   type CeoChatTurn,
 } from "../../domain/ceo/chat/ceo-chat-request";
 import type { CeoRequest, CeoTeamMember } from "../../domain/ceo/ceo-request";
+import type { OrganisationContext } from "../../domain/organisation/organisation-context";
+import { neutralizeControlCharacters } from "../../domain/text/neutralize";
+import { truncate } from "./truncate";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 import { parseToolRef, parseToolRefs } from "./tool-ref-parser";
@@ -90,6 +102,8 @@ export type ParsedCommand =
   | { kind: "cancelCeoChat"; requestId: Id }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
+  /** Issue d'une action d'organisation (#212, v23) ; la version négociée est jugée par le dispatcher. */
+  | { kind: "agentActionResult"; requestId: Id; outcome: AgentActionOutcome }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string; alwaysAllow?: true }
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
   | { kind: "linkTool"; tool: ToolRef; method?: ToolLinkMethod }
@@ -292,6 +306,124 @@ function parseRequestableTools(
     tools.push(name);
   }
   return { ok: true, tools };
+}
+
+/**
+ * `organisation` de `task.assign` (#212, v23, valeurs non fiables) : absent = `undefined` ; sinon
+ * bureaux (au plus `MAX_ORGANISATION_OFFICES`, identifiants uniques), équipe (au plus
+ * `MAX_ORGANISATION_TEAM`, identifiants uniques, bureau parmi les bureaux), textes de 1 à
+ * `MAX_ORGANISATION_FIELD_LENGTH` caractères (rôle vide permis), profondeur et budget conformes à
+ * `canCreateAgentTasks`. Champs superflus retirés ; une forme invalide refuse la commande.
+ */
+function parseOrganisationContext(
+  value: unknown,
+): { ok: true; context: OrganisationContext } | { ok: false; message: string } | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return bad("organisation doit être un objet");
+  const text = (field: unknown, required: boolean): field is string =>
+    isBoundedText(field, MAX_ORGANISATION_FIELD_LENGTH, required);
+  const rawOffices = boundedList(value.offices, MAX_ORGANISATION_OFFICES);
+  if (!rawOffices) return bad(`organisation : au plus ${MAX_ORGANISATION_OFFICES} bureaux`);
+  const offices: OrganisationContext["offices"] = [];
+  for (const raw of rawOffices) {
+    if (!isRecord(raw) || !text(raw.officeId, true) || !text(raw.name, true)) {
+      return bad("organisation : bureau invalide");
+    }
+    offices.push({ officeId: raw.officeId, name: raw.name });
+  }
+  if (!allDistinct(offices.map((office) => office.officeId))) {
+    return bad("organisation : officeId en double");
+  }
+  const rawTeam = boundedList(value.team, MAX_ORGANISATION_TEAM);
+  if (!rawTeam) return bad(`organisation : au plus ${MAX_ORGANISATION_TEAM} agents`);
+  const team: OrganisationContext["team"] = [];
+  for (const raw of rawTeam) {
+    if (
+      !isRecord(raw) ||
+      !text(raw.agentId, true) ||
+      !text(raw.name, true) ||
+      !text(raw.role, false) ||
+      !text(raw.officeId, true) ||
+      !offices.some((office) => office.officeId === raw.officeId)
+    ) {
+      return bad("organisation : agent invalide");
+    }
+    team.push({ agentId: raw.agentId, name: raw.name, role: raw.role, officeId: raw.officeId });
+  }
+  if (!allDistinct(team.map((member) => member.agentId))) {
+    return bad("organisation : agentId en double");
+  }
+  const { sourceDepth, remainingTaskCreations } = value;
+  if (
+    typeof sourceDepth !== "number" ||
+    typeof remainingTaskCreations !== "number" ||
+    !canCreateAgentTasks(sourceDepth, remainingTaskCreations)
+  ) {
+    return bad("organisation : profondeur ou budget de création hors bornes");
+  }
+  return { ok: true, context: { offices, team, sourceDepth, remainingTaskCreations } };
+}
+
+/**
+ * `agent.action_result` (#212) : `requestId` conforme (sinon illisible : `error` seule), puis issue
+ * `done` (sorte connue, `taskId` / `officeId` de 1 à `MAX_ORGANISATION_FIELD_LENGTH`, `taskStatus`
+ * `todo` | `backlog`) ou `refused` (code connu, message neutralisé et coupé). Hors contrat : `error`
+ * avec `requestId` ; la demande reste en attente.
+ */
+function parseAgentActionResult(data: Record<string, unknown>): ParseResult {
+  const { requestId, outcome } = data;
+  if (typeof requestId !== "string" || !AGENT_ACTION_REQUEST_ID_PATTERN.test(requestId)) {
+    return { ok: false, error: "agent.action_result : requestId invalide" };
+  }
+  const invalid = (message: string): ParseResult => ({
+    ok: false,
+    error: `agent.action_result : ${message}`,
+    requestId,
+  });
+  if (!isRecord(outcome)) return invalid("outcome invalide");
+  if (outcome.status === "done") {
+    const result = outcome.result;
+    if (!isRecord(result) || !isAgentActionKind(result.kind)) return invalid("result invalide");
+    const { taskId, officeId, taskStatus } = result;
+    if (
+      !isBoundedText(taskId, MAX_ORGANISATION_FIELD_LENGTH, true) ||
+      !isBoundedText(officeId, MAX_ORGANISATION_FIELD_LENGTH, true) ||
+      (taskStatus !== "todo" && taskStatus !== "backlog")
+    ) {
+      return invalid("result invalide (taskId, officeId ou taskStatus)");
+    }
+    return {
+      ok: true,
+      command: {
+        kind: "agentActionResult",
+        requestId,
+        outcome: {
+          status: "done",
+          result: { kind: result.kind, taskId, taskStatus, officeId },
+        },
+      },
+    };
+  }
+  if (outcome.status === "refused") {
+    const { code, message } = outcome;
+    if (!isAgentActionRefusalCode(code) || typeof message !== "string") {
+      return invalid("refus invalide (code ou message)");
+    }
+    return {
+      ok: true,
+      command: {
+        kind: "agentActionResult",
+        requestId,
+        outcome: {
+          status: "refused",
+          code,
+          message: truncate(neutralizeControlCharacters(message), MAX_AGENT_ACTION_MESSAGE_LENGTH)
+            .value,
+        },
+      },
+    };
+  }
+  return invalid("status inconnu");
 }
 
 /**
@@ -757,6 +889,11 @@ export function parseAppCommand(raw: string): ParseResult {
           return { ok: false, error: `task.assign : ${skills.message}`, taskId: data.taskId };
         }
       }
+      // Contexte d'organisation (#212, valeurs non fiables) : hors bornes = refus, aucune session.
+      const organisation = parseOrganisationContext(data.organisation);
+      if (isNonEmptyString(data.taskId) && organisation && !organisation.ok) {
+        return { ok: false, error: `task.assign : ${organisation.message}`, taskId: data.taskId };
+      }
       // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
       if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
         return {
@@ -810,10 +947,13 @@ export function parseAppCommand(raw: string): ParseResult {
             stepKind: isStepKind(data.stepKind) ? data.stepKind : DEFAULT_STEP_KIND,
             ...(tools?.ok ? { tools: tools.tools } : {}),
             ...(browser.ok && browser.policy ? { browser: browser.policy } : {}),
+            ...(organisation?.ok ? { organisation: organisation.context } : {}),
           },
         },
       };
     }
+    case "agent.action_result":
+      return parseAgentActionResult(data);
     case "agent.interrupt":
       if (!isNonEmptyString(data.agentId)) {
         return { ok: false, error: "agent.interrupt : agentId requis" };

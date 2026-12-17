@@ -176,6 +176,15 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         message: `l'agent ${event.agentId} n'a aucune tâche en cours`,
         agentId: event.agentId,
       };
+    case "AgentActionRequested":
+      return {
+        type: "agent.action",
+        requestId: event.requestId,
+        taskId: event.taskId,
+        attemptId: event.attemptId,
+        agentId: event.agentId,
+        action: event.action,
+      };
     case "PermissionRequested": {
       const title = permissionTitleOf(event.tool, event.input);
       const detail = permissionDetail(event.tool, event.input, event.decisionReason);

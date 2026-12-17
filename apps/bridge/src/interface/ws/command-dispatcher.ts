@@ -10,12 +10,14 @@ import {
   MAX_PERMISSION_MESSAGE_LENGTH,
   type BridgeEvent,
 } from "@open-space/shared/contracts";
+import type { AgentActionDesk } from "../../application/agent-action-desk";
 import type { AssignTask } from "../../application/assign-task";
 import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
 import type { ProbeMcpServer } from "../../application/probe-mcp-server";
 import type { StoreDiscoveredSecrets } from "../../application/store-discovered-secrets";
+import { supportsAgentActions } from "../../domain/organisation/protocol-support";
 import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
 import { supportsToolProbe } from "../../domain/tools/probe/protocol-support";
@@ -44,6 +46,8 @@ export interface CommandDispatcherDeps {
   assignTask: Pick<AssignTask, "execute">;
   interruptAgent: Pick<InterruptAgent, "execute">;
   respondToPermission: Pick<RespondToPermission, "execute">;
+  /** Réponses des onglets aux actions d'organisation des agents (#212). */
+  agentActions: Pick<AgentActionDesk, "answer">;
   listProjects: Pick<ListProjects, "execute">;
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
   /** Discussion avec le CEO (#126) : une réponse à la fois par connexion, à l'émetteur seul. */
@@ -262,6 +266,33 @@ export class CommandDispatcher {
       case "browser":
         this.dispatchBrowser(command.action, command.agentId, reply, context);
         return;
+      case "agentActionResult": {
+        if (!supportsAgentActions(context.protocolVersion ?? PROTOCOL_VERSION)) {
+          // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+          reply({
+            type: "error",
+            message: "type de commande inconnu",
+            requestId: command.requestId,
+          });
+          return;
+        }
+        const answer = this.deps.agentActions.answer(
+          context.connectionId,
+          command.requestId,
+          command.outcome,
+        );
+        // Inconnue ou déjà résolue : ignorée sans erreur (plusieurs onglets répondent). Une issue
+        // d'une autre sorte que la demande est refusée ; la demande reste en attente.
+        if (answer === "invalid") {
+          reply({
+            type: "error",
+            message:
+              "commande invalide : agent.action_result : résultat d'une autre sorte que la demande",
+            requestId: command.requestId,
+          });
+        }
+        return;
+      }
       case "respond": {
         // Raison de refus : texte libre non fiable transmis à l'agent, coupé (limite de transport).
         const message = command.message

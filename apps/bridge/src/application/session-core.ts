@@ -1,5 +1,7 @@
 import { FinishedTaskLog } from "../domain/sessions/finished-task-log";
 import { SessionPool } from "../domain/sessions/session-pool";
+import { AgentActionDesk } from "./agent-action-desk";
+import type { AgentActionAudience } from "./ports/agent-action-audience";
 import { BrowserSessions } from "./browser-sessions";
 import { AssignTask } from "./assign-task";
 import { DiscoverWorkspaceSkills } from "./discover-workspace-skills";
@@ -53,6 +55,11 @@ export interface SessionCoreDeps {
     /** Bornes des images (protocole) : cadence par connexion et taille maximale des données. */
     frameLimits: BrowserFrameLimits;
   };
+  /**
+   * Connexions négociées en v23 ou plus (actions d'organisation, #212) ; absent : aucune connexion,
+   * `create_task` est refusé à l'appel.
+   */
+  agentActionAudience?: AgentActionAudience;
   /** Racine autorisée des dossiers de travail (déjà résolue). */
   workspaceRoot: string;
   /** Nombre maximal de sessions simultanées. */
@@ -69,6 +76,8 @@ export interface SessionCore {
   interruptAgent: InterruptAgent;
   respondToPermission: RespondToPermission;
   replayPendingPermissions: ReplayPendingPermissions;
+  /** Actions d'organisation demandées par les agents (#212) : réponses, rejeu, fermeture. */
+  agentActions: AgentActionDesk;
   snapshotSessions: SnapshotSessions;
   shutdown: Shutdown;
   /** Utilisation de l'abonnement Claude (#15) : état, diffusion, remise à zéro. */
@@ -108,7 +117,21 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     logger: deps.logger,
     health: deps.tools.health,
   });
-  const finish = new FinishSession(pool, desk, publisher, finishedLog, browserSessions, fs);
+  const agentActions = new AgentActionDesk({
+    publisher,
+    scheduler,
+    ids,
+    audience: deps.agentActionAudience ?? { connections: () => [] },
+  });
+  const finish = new FinishSession(
+    pool,
+    desk,
+    publisher,
+    finishedLog,
+    browserSessions,
+    fs,
+    agentActions,
+  );
   const requestPermission = new RequestPermission({ desk, publisher, clock, scheduler, ids });
   const runBrowserTool = new RunBrowserTool({
     sessions: browserSessions,
@@ -136,6 +159,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       handleMessage,
       requestPermission,
       browser: { sessions: browserSessions, run: runBrowserTool },
+      agentActions,
       tools: deps.tools,
       workspaceRoot: deps.workspaceRoot,
       ...(deps.skills ? { skills: new DiscoverWorkspaceSkills(deps.skills) } : {}),
@@ -144,6 +168,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     interruptAgent,
     respondToPermission: new RespondToPermission(desk),
     replayPendingPermissions: new ReplayPendingPermissions(desk),
+    agentActions,
     snapshotSessions: new SnapshotSessions(pool, finishedLog),
     shutdown: new Shutdown(pool, runs, interruptAgent, scheduler),
     usage,

@@ -8,6 +8,7 @@ import {
   isForbiddenTool,
   isOperatingTool,
   isSilentOperatingTool,
+  isSilentOrganisationTool,
   SKILL_NEVER_MESSAGE,
   SKILL_TOOL_NAME,
   skillLevelOf,
@@ -51,6 +52,11 @@ export interface ToolPolicy {
    * d'outil ordinaire.
    */
   browser?: boolean;
+  /**
+   * La session a reçu le contexte d'organisation (#212) : les outils du serveur d'organisation
+   * (`SILENT_ORGANISATION_TOOLS`) s'exécutent toujours sans demande, quelle que soit la politique.
+   */
+  organisation?: boolean;
   /**
    * Identifiants des connecteurs reliés de la session (#207) : seuls leurs outils `mcp__<id>__…`
    * suivent `connectorLevels` ; le serveur interne et le navigateur n'en sont jamais.
@@ -126,6 +132,11 @@ export function decideToolUse(
   if (toolName === DECLARE_DELIVERABLE_TOOL_NAME) return { decision: "none" };
   // Outils du navigateur : jugés par leur gestionnaire, qui sait ce que vise l'action (#120).
   if (policy.browser && parseBrowserToolName(toolName) !== undefined) return { decision: "none" };
+  // Outils d'organisation (#212) : lecture du contexte et création d'une tâche, toujours sans
+  // demande (décision de l'utilisateur), mais seulement si la session a reçu le contexte.
+  if (policy.organisation === true && isSilentOrganisationTool(toolName)) {
+    return { decision: "none" };
+  }
   // Outils de fonctionnement sans demande (#207) : ils ne font que préparer le travail. `Skill`
   // n'en fait pas partie : permis (jamais interdit), chaque appel suit la règle ordinaire (`ask`).
   if (isSilentOperatingTool(toolName)) {

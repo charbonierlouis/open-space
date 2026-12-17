@@ -16,6 +16,7 @@ import {
   isMessageTooLarge,
   MAX_MESSAGE_BYTES,
 } from "../../domain/connection/admission";
+import { supportsAgentActions } from "../../domain/organisation/protocol-support";
 import type { Clock } from "../../application/ports/clock";
 import type { Scheduler } from "../../application/ports/scheduler";
 import type { AuthenticateConnection } from "../../application/authenticate-connection";
@@ -53,6 +54,8 @@ export interface BridgeServer {
   token: string;
   /** Diffuse un événement à toutes les sessions authentifiées. */
   broadcast(event: BridgeEvent): void;
+  /** Identifiants des connexions authentifiées négociées en v23 ou plus (actions d'organisation, #212). */
+  agentActionConnections(): string[];
   /** Envoie un événement à UNE connexion authentifiée (images du navigateur) ; sans effet si elle n'existe plus. */
   sendTo(connectionId: string, event: BridgeEvent): void;
   /** La connexion n'a pas écoulé ce qu'on lui a envoyé (ou n'est plus authentifiée) : sauter l'image. */
@@ -312,6 +315,7 @@ export function createBridgeServer(
             },
             // Le token n'est livré qu'à la connexion appairée par code (jamais diffusé ni journalisé).
             deliverToken: (paired) => send(ws, { type: "bridge.paired", token: paired }),
+            connectionId,
             // Un onglet rechargé ou rouvert retrouve les demandes en cours (cette connexion seulement).
             publish: (event) => sendAdapted(ws, toBridgeEvent(event)),
           },
@@ -365,6 +369,16 @@ export function createBridgeServer(
         token,
         broadcast(event) {
           for (const ws of authenticated) sendAdapted(ws, event);
+        },
+        agentActionConnections() {
+          return [...byId]
+            .filter(
+              ([, ws]) =>
+                authenticated.has(ws) &&
+                ws.readyState === ws.OPEN &&
+                supportsAgentActions(versions.get(ws) ?? PROTOCOL_VERSION),
+            )
+            .map(([id]) => id);
         },
         sendTo(connectionId, event) {
           const ws = byId.get(connectionId);
