@@ -23,6 +23,22 @@ import {
 const id = z.uuid();
 
 /**
+ * Identifiant d'une action d'agent (#213) : un identifiant mal formé (inventé par le modèle) n'est pas une
+ * erreur de requête mais une référence inconnue, que le cas d'usage refuse avec son vrai motif. Il est
+ * donc remplacé par un UUID qui n'existe pas, ce qui garde la garde UUID avant tout accès au dépôt.
+ */
+const UNKNOWN_ID = "00000000-0000-0000-0000-000000000000";
+const referencedId = z
+  .string()
+  .transform((value) => (z.uuid().safeParse(value).success ? value : UNKNOWN_ID));
+/** Idem pour un workflow, dont l'identifiant peut aussi être celui d'un workflow par défaut (refusé par le domaine). */
+const referencedWorkflowId = z
+  .string()
+  .transform((value) =>
+    isDefaultWorkflowId(value) || z.uuid().safeParse(value).success ? value : UNKNOWN_ID,
+  );
+
+/**
  * Identifiant d'un workflow dans un chemin : un UUID (workflow de l'entreprise) ou l'identifiant
  * stable d'un workflow par défaut (#71) ; tout le reste ne peut pas exister (404).
  */
@@ -238,7 +254,7 @@ export const agentActionRequestSchema = z.strictObject({
       description: z.string().optional(),
       agentId: id.optional(),
       officeId: id.optional(),
-      workflowId: id.optional(),
+      workflowId: referencedWorkflowId.optional(),
     }),
     z.strictObject({
       kind: z.literal("create_workflow"),
@@ -248,7 +264,11 @@ export const agentActionRequestSchema = z.strictObject({
       startStepId: z.string(),
       maxLoops: z.number(),
     }),
-    z.strictObject({ kind: z.literal("start_workflow"), workflowId: id, taskId: id }),
+    z.strictObject({
+      kind: z.literal("start_workflow"),
+      workflowId: referencedWorkflowId,
+      taskId: referencedId,
+    }),
   ]),
 });
 export const taskUpdateSchema = z

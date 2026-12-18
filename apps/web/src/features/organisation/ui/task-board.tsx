@@ -646,6 +646,7 @@ export function TaskBoard({
   const overlayRun = overlayTask ? (workflows.runs[overlayTask.id] ?? null) : null;
   // Le résultat ne montre que l'exécution qui l'a produit, jamais une ancienne.
   const resultOf = resultRun(overlayRun ?? undefined);
+  const startedBy = resultOf ? runStartedByLabel(resultOf, agents) : null;
   const choicesFor = (officeId: Id) =>
     agentChoices({
       task: { id: "", officeId, agentId: null },
@@ -939,9 +940,7 @@ export function TaskBoard({
                 <h3 id={`${uid}-result-history`} className="text-sm font-bold">
                   Étapes du workflow
                 </h3>
-                {runStartedByLabel(resultOf, agents) && (
-                  <StartedByNote label={runStartedByLabel(resultOf, agents) ?? ""} />
-                )}
+                {startedBy && <StartedByNote label={startedBy} />}
                 <WorkflowHistory
                   items={runHistory(resultOf, agents)}
                   labelledBy={`${uid}-result-history`}

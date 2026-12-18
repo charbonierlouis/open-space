@@ -19,6 +19,7 @@ import { findDefaultWorkflow } from "../domain/default-workflows";
 import { err, type Result } from "../domain/result";
 import type { Task } from "../domain/task";
 import type { WorkflowRun } from "../domain/workflow-run";
+import { lockOfficesThenAgents } from "./agent-action-locks";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
 import { StartWorkflowRun, type StartPlan } from "./start-workflow-run";
@@ -74,24 +75,15 @@ export class CreateTaskFromAgent {
       // renvoi ou une modification de la source s'y bloquerait). La source est donc lue sans verrou,
       // verrouillée en dernier, puis tout ce qui en dépend est relu sous ce verrou.
       const known = await tx.tasks.get(request.taskId);
-      const offices = await tx.offices.list();
       // L'agent à verrouiller : celui qu'on confie, ou celui de la première étape du workflow.
       const wanted = request.action.agentId ?? (await this.firstStepAgent(tx, request));
-      const peeked = wanted === undefined ? null : await tx.agents.get(wanted);
-      if (known) await tx.offices.getForUpdate(known.officeId);
-      const targetOfficeId = peeked?.officeId ?? request.action.officeId ?? known?.officeId;
-      if (targetOfficeId !== undefined && targetOfficeId !== known?.officeId) {
-        await tx.offices.getForUpdate(targetOfficeId);
-      }
-      const agent = wanted === undefined ? null : await tx.agents.getForUpdate(wanted);
-      // Relu après son verrou : l'agent a pu changer de bureau pendant l'attente.
-      if (
-        agent?.officeId &&
-        agent.officeId !== targetOfficeId &&
-        agent.officeId !== known?.officeId
-      ) {
-        await tx.offices.getForUpdate(agent.officeId);
-      }
+      const requestedOffice = request.action.officeId;
+      await lockOfficesThenAgents(tx, {
+        officeIds: [known?.officeId, requestedOffice].flatMap((id) => (id ? [id] : [])),
+        agentIds: wanted === undefined ? [] : [wanted],
+      });
+      const offices = await tx.offices.list();
+      const agent = wanted === undefined ? null : await tx.agents.get(wanted);
       const source = known ? await tx.tasks.getForUpdate(request.taskId) : null;
 
       const existing = await tx.tasks.findByAgentRequest(request.requestId);
