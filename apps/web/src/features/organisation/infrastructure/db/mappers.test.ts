@@ -5,11 +5,16 @@ import {
   fromOffice,
   fromTask,
   fromTool,
+  fromWorkflow,
+  fromWorkflowRun,
   toAgent,
   toOffice,
   toTask,
   toTool,
+  toWorkflow,
+  toWorkflowRun,
 } from "./mappers";
+import { workflowFixture, workflowRunFixture } from "../../../../testing/organisation-fixtures";
 
 const row = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -344,6 +349,83 @@ describe("tâche : créée par un agent (ligne ⇄ entité, #212)", () => {
   it("échoue explicitement sur une trace incohérente en base", () => {
     expect(() => toTask({ ...taskRow, ...stored, createdByAgentRequestId: null })).toThrow(
       /créée par un agent/i,
+    );
+  });
+});
+
+describe("workflow : créé par un agent (ligne ⇄ entité, #213)", () => {
+  const stored = {
+    createdByAgentId: "33333333-3333-4333-8333-333333333333",
+    createdByAgentSourceTaskId: "44444444-4444-4444-8444-444444444444",
+    createdByAgentRequestId: "req-1",
+  };
+  const entity = {
+    agentId: "33333333-3333-4333-8333-333333333333",
+    sourceTaskId: "44444444-4444-4444-8444-444444444444",
+    requestId: "req-1",
+  };
+  const plain = fromWorkflow(workflowFixture());
+
+  it("lit la trace, nulle pour un workflow ordinaire", () => {
+    expect(toWorkflow({ ...plain, ...nullTrace() }).createdByAgent).toBeNull();
+    expect(toWorkflow({ ...plain, ...stored }).createdByAgent).toEqual(entity);
+  });
+
+  it("écrit les trois colonnes, ou aucune, sans exposer la trace comme champ de la ligne", () => {
+    const written = fromWorkflow(workflowFixture({ createdByAgent: entity }));
+    expect(written).toMatchObject(stored);
+    expect(written).not.toHaveProperty("createdByAgent");
+    expect(fromWorkflow(workflowFixture())).toMatchObject(nullTrace());
+  });
+
+  it("échoue explicitement sur une trace incohérente en base", () => {
+    expect(() => toWorkflow({ ...plain, ...stored, createdByAgentRequestId: null })).toThrow(
+      /créé par un agent/i,
+    );
+  });
+
+  function nullTrace() {
+    return {
+      createdByAgentId: null,
+      createdByAgentSourceTaskId: null,
+      createdByAgentRequestId: null,
+    };
+  }
+});
+
+describe("exécution de workflow : lancée par un agent (ligne ⇄ entité, #213)", () => {
+  const stored = {
+    startedByAgentId: "33333333-3333-4333-8333-333333333333",
+    startedByAgentSourceTaskId: "44444444-4444-4444-8444-444444444444",
+    startedByAgentRequestId: "req-1",
+  };
+  const entity = {
+    agentId: "33333333-3333-4333-8333-333333333333",
+    sourceTaskId: "44444444-4444-4444-8444-444444444444",
+    requestId: "req-1",
+  };
+  const plain = fromWorkflowRun(workflowRunFixture());
+  const none = {
+    startedByAgentId: null,
+    startedByAgentSourceTaskId: null,
+    startedByAgentRequestId: null,
+  };
+
+  it("lit la trace, nulle pour une exécution ordinaire", () => {
+    expect(toWorkflowRun({ ...plain, ...none }).startedByAgent).toBeNull();
+    expect(toWorkflowRun({ ...plain, ...stored }).startedByAgent).toEqual(entity);
+  });
+
+  it("écrit les trois colonnes, ou aucune", () => {
+    const written = fromWorkflowRun(workflowRunFixture({ startedByAgent: entity }));
+    expect(written).toMatchObject(stored);
+    expect(written).not.toHaveProperty("startedByAgent");
+    expect(fromWorkflowRun(workflowRunFixture())).toMatchObject(none);
+  });
+
+  it("échoue explicitement sur une trace incohérente en base", () => {
+    expect(() => toWorkflowRun({ ...plain, ...stored, startedByAgentSourceTaskId: null })).toThrow(
+      /lancée par un agent/i,
     );
   });
 });

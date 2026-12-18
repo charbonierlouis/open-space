@@ -4,6 +4,7 @@ import {
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   AGENT_ACTIONS_PROTOCOL_VERSION,
+  AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -690,5 +691,72 @@ describe("BridgeTaskExecutionLink : contexte d'organisation selon la version né
 
   it("n'envoie rien quand l'affectation n'en porte pas (profondeur maximale, budget épuisé)", () => {
     expect(launchAt(23, assignmentFixture("t1"))).not.toHaveProperty("organisation");
+  });
+});
+
+describe("BridgeTaskExecutionLink : catalogue des workflows selon la version négociée (#213)", () => {
+  const workflows = {
+    catalog: [
+      {
+        workflowId: "wf-1",
+        name: "Rédiger puis relire",
+        description: "",
+        stepCount: 2,
+        agentIds: ["agent-1"],
+        needsRepair: false,
+      },
+    ],
+    truncated: false,
+    remainingWorkflowCreations: 2,
+    remainingWorkflowStarts: 5,
+  };
+  const base = {
+    offices: [{ officeId: "office-1", name: "Open Space" }],
+    team: [{ agentId: "agent-1", name: "Ada", role: "Dev", officeId: "office-1" }],
+    sourceDepth: 0,
+    remainingTaskCreations: 5,
+  };
+  const launchAt = (version: number | null) => {
+    const channel = new FakeChannel();
+    new BridgeTaskExecutionLink(channel, () => version).launch({
+      ...assignmentFixture("t1"),
+      organisation: { ...base, workflows },
+    } as never);
+    return channel.posted[0] as unknown as { organisation?: Record<string, unknown> };
+  };
+
+  it("envoie le catalogue à un bridge de version 24 ou plus", () => {
+    expect(AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION).toBe(24);
+    expect(launchAt(24).organisation).toEqual({ ...base, workflows });
+    expect(launchAt(PROTOCOL_VERSION).organisation).toEqual({ ...base, workflows });
+  });
+
+  it("à un bridge v23, n'envoie que le contexte des tâches (il refuserait le champ)", () => {
+    const { organisation } = launchAt(23);
+    expect(organisation).toEqual(base);
+    expect(organisation).not.toHaveProperty("workflows");
+  });
+
+  it("ne l'envoie pas plus loin : pas de contexte avant la v23, ni sans version connue", () => {
+    for (const version of [22, 12, null]) {
+      expect(launchAt(version)).not.toHaveProperty("organisation");
+    }
+  });
+
+  it("recopie le catalogue champ par champ", () => {
+    const channel = new FakeChannel();
+    new BridgeTaskExecutionLink(channel, () => 24).launch({
+      ...assignmentFixture("t1"),
+      organisation: {
+        ...base,
+        workflows: {
+          ...workflows,
+          extra: 1,
+          catalog: [{ ...workflows.catalog[0], secret: "x" }],
+        },
+      },
+    } as never);
+    const sent = channel.posted[0] as unknown as { organisation: { workflows: unknown } };
+    expect(sent.organisation.workflows).toEqual(workflows);
   });
 });

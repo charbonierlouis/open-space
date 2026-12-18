@@ -16,4 +16,13 @@ describe("TaskCreationBudget", () => {
     expect(new TaskCreationBudget(0).spend()).toBe(false);
     expect(new TaskCreationBudget(-3).remaining).toBe(0);
   });
+
+  it("rend une unité décomptée, sans dépasser le budget initial", () => {
+    const budget = new TaskCreationBudget(1);
+    budget.spend();
+    budget.refund();
+    expect(budget.remaining).toBe(1);
+    budget.refund();
+    expect(budget.remaining).toBe(1);
+  });
 });

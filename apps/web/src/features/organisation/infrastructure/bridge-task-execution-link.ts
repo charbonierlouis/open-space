@@ -1,6 +1,7 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import {
   AGENT_ACTIONS_PROTOCOL_VERSION,
+  AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   DELIVERABLE_ORIGINS,
@@ -248,6 +249,8 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     const sendsSkillLevels = version !== null && version >= SKILL_LEVELS_PROTOCOL_VERSION;
     // Le contexte d'organisation (#212) est un ajout de la v23 : un bridge plus ancien refuserait le champ.
     const sendsOrganisation = version !== null && version >= AGENT_ACTIONS_PROTOCOL_VERSION;
+    // Le catalogue des workflows (#213) est un ajout de la v24 : un bridge v23 refuserait le champ.
+    const sendsWorkflows = version !== null && version >= AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION;
     return this.channel.post({
       type: "task.assign",
       taskId,
@@ -278,6 +281,22 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
             team: organisation.team.map((member) => ({ ...member })),
             sourceDepth: organisation.sourceDepth,
             remainingTaskCreations: organisation.remainingTaskCreations,
+            ...(sendsWorkflows &&
+              organisation.workflows !== undefined && {
+                workflows: {
+                  catalog: organisation.workflows.catalog.map((workflow) => ({
+                    workflowId: workflow.workflowId,
+                    name: workflow.name,
+                    description: workflow.description,
+                    stepCount: workflow.stepCount,
+                    agentIds: [...workflow.agentIds],
+                    needsRepair: workflow.needsRepair,
+                  })),
+                  truncated: organisation.workflows.truncated,
+                  remainingWorkflowCreations: organisation.workflows.remainingWorkflowCreations,
+                  remainingWorkflowStarts: organisation.workflows.remainingWorkflowStarts,
+                },
+              }),
           },
         }),
     });

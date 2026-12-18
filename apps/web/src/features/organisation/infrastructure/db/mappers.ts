@@ -331,6 +331,30 @@ export const fromCustomProfile = (profile: CustomProfile): Row<typeof customProf
   createdAt: date(profile.createdAt),
 });
 
+/** Les trois colonnes de la trace vont ensemble (CHECK) ; une ligne incohérente est un défaut de données. */
+function toWorkflowCreatedByAgent(row: Row<typeof workflows>): Workflow["createdByAgent"] {
+  const agentId = row.createdByAgentId;
+  const sourceTaskId = row.createdByAgentSourceTaskId;
+  const requestId = row.createdByAgentRequestId;
+  if (agentId === null && sourceTaskId === null && requestId === null) return null;
+  if (agentId === null || sourceTaskId === null || requestId === null) {
+    throw new Error(`Trace de workflow créé par un agent incohérente en base pour ${row.id}.`);
+  }
+  return { agentId, sourceTaskId, requestId };
+}
+
+/** Idem pour l'exécution lancée par un agent. */
+function toRunStartedByAgent(row: Row<typeof workflowRuns>): WorkflowRun["startedByAgent"] {
+  const agentId = row.startedByAgentId;
+  const sourceTaskId = row.startedByAgentSourceTaskId;
+  const requestId = row.startedByAgentRequestId;
+  if (agentId === null && sourceTaskId === null && requestId === null) return null;
+  if (agentId === null || sourceTaskId === null || requestId === null) {
+    throw new Error(`Trace d'exécution lancée par un agent incohérente en base pour ${row.id}.`);
+  }
+  return { agentId, sourceTaskId, requestId };
+}
+
 export const toWorkflow = (row: Row<typeof workflows>): Workflow => ({
   id: row.id,
   origin: "custom",
@@ -339,6 +363,7 @@ export const toWorkflow = (row: Row<typeof workflows>): Workflow => ({
   startStepId: row.startStepId,
   maxLoops: row.maxLoops,
   steps: row.steps,
+  createdByAgent: toWorkflowCreatedByAgent(row),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -351,6 +376,9 @@ export const fromWorkflow = (workflow: Workflow): Row<typeof workflows> => ({
   startStepId: workflow.startStepId,
   maxLoops: workflow.maxLoops,
   steps: structuredClone(workflow.steps) as Row<typeof workflows>["steps"],
+  createdByAgentId: workflow.createdByAgent?.agentId ?? null,
+  createdByAgentSourceTaskId: workflow.createdByAgent?.sourceTaskId ?? null,
+  createdByAgentRequestId: workflow.createdByAgent?.requestId ?? null,
   createdAt: date(workflow.createdAt),
   updatedAt: date(workflow.updatedAt),
 });
@@ -374,6 +402,7 @@ export const toWorkflowRun = (row: Row<typeof workflowRuns>): WorkflowRun => ({
   pendingKoComment: row.pendingKoComment,
   lastWork: row.lastWork,
   history: row.history,
+  startedByAgent: toRunStartedByAgent(row),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -393,6 +422,9 @@ export const fromWorkflowRun = (run: WorkflowRun): Row<typeof workflowRuns> => (
   pendingKoComment: run.pendingKoComment,
   lastWork: run.lastWork === null ? null : { ...run.lastWork },
   history: structuredClone(run.history) as Row<typeof workflowRuns>["history"],
+  startedByAgentId: run.startedByAgent?.agentId ?? null,
+  startedByAgentSourceTaskId: run.startedByAgent?.sourceTaskId ?? null,
+  startedByAgentRequestId: run.startedByAgent?.requestId ?? null,
   createdAt: date(run.createdAt),
   updatedAt: date(run.updatedAt),
 });

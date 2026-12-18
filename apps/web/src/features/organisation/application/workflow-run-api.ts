@@ -34,6 +34,7 @@ export interface WorkflowRunView extends Pick<
   | "currentStepId"
   | "loops"
   | "maxLoops"
+  | "startedByAgent"
   | "createdAt"
   | "updatedAt"
 > {

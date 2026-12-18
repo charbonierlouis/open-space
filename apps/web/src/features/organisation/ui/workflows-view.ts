@@ -1,5 +1,8 @@
 import type { CompanyApiFailure } from "../application/company-api";
 import { stepsToRepair, type AgentCheck, type Workflow } from "../domain/workflow";
+import type { Agent } from "../domain/agent";
+import type { TaskView } from "../domain/task";
+import { workflowOriginView, type WorkflowOrigin } from "./agent-origin-view";
 import { launchProblem } from "./workflow-agents";
 
 // Modèle de vue de la fenêtre « Workflows » (#74) : sections, résumés et textes, purs.
@@ -15,6 +18,8 @@ export interface WorkflowCard {
   readonly deletable: boolean;
   /** Une étape a perdu son agent (renvoyé) ou n'en a pas : à réparer, le lancement est refusé. */
   readonly needsRepair: boolean;
+  /** « Créé par Ada » et « depuis « … » » : workflow créé par un agent (#213) ; `null` sinon. */
+  readonly origin: WorkflowOrigin | null;
   /** « Utiliser » (#75) : copie à compléter pour un workflow par défaut, choix d'une tâche pour un des miens. */
   readonly use: {
     readonly mode: "duplicate" | "launch";
@@ -48,10 +53,17 @@ function usageOf(
   };
 }
 
+/** Ce qu'il faut pour nommer l'origine d'un workflow créé par un agent : tâches et agents chargés. */
+export interface OriginContext {
+  readonly tasks: readonly TaskView[];
+  readonly agents: readonly Agent[];
+}
+
 const toCard = (
   workflow: Workflow,
   isAgent: AgentCheck,
   withoutOffice: readonly string[],
+  context: OriginContext,
 ): WorkflowCard => {
   const needsRepair = stepsToRepair(workflow, isAgent).length > 0;
   return {
@@ -65,6 +77,7 @@ const toCard = (
     editable: workflow.origin === "custom",
     deletable: workflow.origin === "custom",
     needsRepair,
+    origin: workflowOriginView(workflow, context.tasks, context.agents),
     use: usageOf(workflow, isAgent, withoutOffice),
   };
 };
@@ -75,6 +88,7 @@ export function workflowSections(
   isAgent: AgentCheck,
   /** Identifiants des agents qui ne sont dans aucun bureau (le lancement les refuse). */
   withoutOffice: readonly string[] = [],
+  context: OriginContext = { tasks: [], agents: [] },
 ): {
   defaults: WorkflowCard[];
   mine: WorkflowCard[];
@@ -82,10 +96,10 @@ export function workflowSections(
   return {
     defaults: workflows
       .filter((w) => w.origin === "builtin")
-      .map((w) => toCard(w, isAgent, withoutOffice)),
+      .map((w) => toCard(w, isAgent, withoutOffice, context)),
     mine: workflows
       .filter((w) => w.origin === "custom")
-      .map((w) => toCard(w, isAgent, withoutOffice)),
+      .map((w) => toCard(w, isAgent, withoutOffice, context)),
   };
 }
 

@@ -89,7 +89,7 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     "POST /api/tasks/from-agent",
     "POST",
     "/api/tasks/from-agent",
-    (d, r) => handlers.createTaskFromAgent(r, d),
+    (d, r) => handlers.performAgentAction(r, d),
   ],
   [
     "POST /api/tasks/dispatch",
@@ -202,15 +202,21 @@ describe("plafond du corps", () => {
   });
 });
 
+/**
+ * Plafond de la route (Kio) : 64 Kio, sauf la demande d'un agent (#213), qui porte l'entrée de 64 Kio
+ * d'un brouillon de workflow plus son enveloppe (68 Kio).
+ */
+const limitKib = (path: string) => (path === "/api/tasks/from-agent" ? 68 : 64);
+
 describe.each(WRITE_ROUTES)("%s", (_route, method, path, run) => {
   it("refuse un corps trop gros : 413, message à jour", async () => {
     const world = createHttpWorld();
-    const big = JSON.stringify({ name: "x".repeat(MAX_REQUEST_BODY_BYTES) });
+    const big = JSON.stringify({ name: "x".repeat(MAX_REQUEST_BODY_BYTES * 2) });
     const response = await run(world.deps, request(method, path, big));
     expect(response.status).toBe(413);
     expect((await json(response)).error).toEqual({
       code: "payload_too_large",
-      message: "Le corps de la requête dépasse 64 Kio.",
+      message: `Le corps de la requête dépasse ${limitKib(path)} Kio.`,
     });
   });
 
@@ -220,7 +226,7 @@ describe.each(WRITE_ROUTES)("%s", (_route, method, path, run) => {
     let sent = 0;
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
-        if (sent > MAX_REQUEST_BODY_BYTES) return controller.close();
+        if (sent > MAX_REQUEST_BODY_BYTES * 2) return controller.close();
         sent += chunk.byteLength;
         controller.enqueue(chunk);
       },

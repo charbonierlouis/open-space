@@ -154,6 +154,19 @@ crée la tâche, le bridge n'a aucun stockage. Aucun onglet connecté, délai d�
 l'outil rend une erreur claire et l'agent poursuit sa tâche. Sans contexte, aucun de ces outils
 n'existe.
 
+Workflows d'un agent (protocole v24, #213) : si le contexte `organisation` porte aussi `workflows`
+(catalogue de l'entreprise, budgets), la session reçoit en plus `list_workflows` (lecture : catalogue,
+workflows créés pendant la session, budgets, format d'un workflow), `create_workflow` (brouillon
+complet : le bridge ne vérifie que la forme, la taille de 64 Kio et les agents de l'équipe, le
+serveur applique les règles du domaine et rend son premier refus au modèle, qui peut corriger),
+`start_workflow` (sur une tâche créée par l'agent depuis la même tâche source) et le champ
+`workflowId` de `create_task` (crée puis lance, tout ou rien). Ces outils sont aussi exécutés sans
+demande, uniquement si le contexte porte `workflows` (garde et `allowedTools` suivent). Budgets
+locaux : 2 créations de workflows et 5 lancements par tâche source (un `create_task` avec
+`workflowId` consomme une tâche et un lancement ; un budget à 0 laisse l'outil présent mais refuse
+l'appel). Une action de workflow n'est émise ni rejouée qu'aux onglets négociés en v24 (aucun :
+erreur claire immédiate), et la réponse d'une connexion plus ancienne est refusée.
+
 Le bridge n'approuve jamais de lui-même. Pour chaque appel d'outil, il applique dans l'ordre :
 confinement (refus), outil interdit (refus), écriture d'un fichier auto-exécuté (demande), outils
 interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil de fonctionnement, niveau de la skill et niveau du connecteur (exécuté, refusé ou demandé selon son niveau), outil

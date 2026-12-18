@@ -10,6 +10,7 @@ const policy = (over: Partial<ToolPolicy> = {}): ToolPolicy => ({
   allowedTools: [],
   toolApproval: "ask_always",
   organisation: true,
+  organisationWorkflows: true,
   ...over,
 });
 

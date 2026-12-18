@@ -23,6 +23,22 @@ import {
 const id = z.uuid();
 
 /**
+ * Identifiant d'une action d'agent (#213) : un identifiant mal formé (inventé par le modèle) n'est pas une
+ * erreur de requête mais une référence inconnue, que le cas d'usage refuse avec son vrai motif. Il est
+ * donc remplacé par un UUID qui n'existe pas, ce qui garde la garde UUID avant tout accès au dépôt.
+ */
+const UNKNOWN_ID = "00000000-0000-0000-0000-000000000000";
+const referencedId = z
+  .string()
+  .transform((value) => (z.uuid().safeParse(value).success ? value : UNKNOWN_ID));
+/** Idem pour un workflow, dont l'identifiant peut aussi être celui d'un workflow par défaut (refusé par le domaine). */
+const referencedWorkflowId = z
+  .string()
+  .transform((value) =>
+    isDefaultWorkflowId(value) || z.uuid().safeParse(value).success ? value : UNKNOWN_ID,
+  );
+
+/**
  * Identifiant d'un workflow dans un chemin : un UUID (workflow de l'entreprise) ou l'identifiant
  * stable d'un workflow par défaut (#71) ; tout le reste ne peut pas exister (404).
  */
@@ -191,9 +207,40 @@ export const taskCreateSchema = z.strictObject({
   agentId: id.nullable().optional(),
 });
 /**
- * Demande d'un agent relayée par l'onglet (`agent.action`, #212) : forme seulement, les textes (titre,
- * description) et toutes les règles sont jugés par le domaine, qui fait foi (refus rendu comme
- * issue). `requestId` : motif du protocole, clé d'idempotence.
+ * Suite d'une étape d'un workflow créé par un agent (#213) : « Terminer » ou une autre étape. Forme
+ * seulement ; l'existence de l'étape est une règle du domaine.
+ */
+const agentContinuation = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("end") }),
+  z.strictObject({ kind: z.literal("step"), stepId: z.string() }),
+]);
+
+/** Étape d'un brouillon de workflow d'un agent : forme seulement (textes, agent et suites : domaine). */
+const agentWorkflowStep = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("work"),
+    id: z.string(),
+    title: z.string(),
+    instructions: z.string(),
+    agentId: z.string(),
+    next: agentContinuation,
+  }),
+  z.strictObject({
+    type: z.literal("check"),
+    id: z.string(),
+    title: z.string(),
+    instructions: z.string(),
+    agentId: z.string(),
+    onOk: agentContinuation,
+    onKo: agentContinuation,
+  }),
+]);
+
+/**
+ * Demande d'un agent relayée par l'onglet (`agent.action`, #212, #213) : forme seulement, les textes
+ * (titre, brouillon de workflow) et toutes les règles sont jugés par le domaine, qui fait foi (refus
+ * rendu comme issue : un brouillon aux valeurs invalides n'est pas une erreur HTTP). `requestId` :
+ * motif du protocole, clé d'idempotence.
  */
 export const agentActionRequestSchema = z.strictObject({
   requestId: z.string().regex(AGENT_ACTION_REQUEST_ID_PATTERN),
@@ -207,6 +254,20 @@ export const agentActionRequestSchema = z.strictObject({
       description: z.string().optional(),
       agentId: id.optional(),
       officeId: id.optional(),
+      workflowId: referencedWorkflowId.optional(),
+    }),
+    z.strictObject({
+      kind: z.literal("create_workflow"),
+      name: z.string(),
+      description: z.string(),
+      steps: z.array(agentWorkflowStep),
+      startStepId: z.string(),
+      maxLoops: z.number(),
+    }),
+    z.strictObject({
+      kind: z.literal("start_workflow"),
+      workflowId: referencedWorkflowId,
+      taskId: referencedId,
     }),
   ]),
 });

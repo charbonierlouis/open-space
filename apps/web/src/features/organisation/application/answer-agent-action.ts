@@ -12,13 +12,13 @@ function unavailable(failure: CompanyApiFailure): AgentActionOutcome {
     code: "unavailable",
     message:
       failure.kind === "unauthenticated"
-        ? "La session du site a expiré : la tâche n'a pas pu être créée depuis cet onglet."
-        : "Le site n'a pas pu joindre le serveur : la tâche n'a pas pu être créée depuis cet onglet.",
+        ? "La session du site a expiré : l'action n'a pas pu être faite depuis cet onglet."
+        : "Le site n'a pas pu joindre le serveur : l'action n'a pas pu être faite depuis cet onglet.",
   };
 }
 
 /**
- * Cas d'usage : répond aux actions d'organisation d'un agent (#212). Chaque demande `agent.action` est
+ * Cas d'usage : répond aux actions d'organisation d'un agent (#212 : tâche ; #213 : créer un workflow, lancer un workflow). Chaque demande `agent.action` est
  * transmise au serveur (qui crée la tâche, valide tout et reste idempotent par `requestId` : plusieurs
  * onglets ne créent qu'une tâche), puis son issue est renvoyée telle quelle au bridge. Un appel en échec
  * devient `refused/unavailable` (non définitif pour le bridge). Un `requestId` déjà répondu, ou en cours
@@ -32,8 +32,10 @@ export class AnswerAgentAction {
   constructor(
     private readonly link: AgentActionLink,
     private readonly api: AgentActionApi,
-    /** Une tâche vient d'être créée : relire le tableau et répartir. */
+    /** Une tâche vient d'être créée ou lancée dans un workflow : relire le tableau (donc les exécutions) et répartir. */
     private readonly onTaskCreated: () => void,
+    /** Un workflow vient d'être créé par un agent : relire la liste des workflows. */
+    private readonly onWorkflowCreated: () => void,
   ) {}
 
   /** Écoute les demandes du bridge ; renvoie l'arrêt. */
@@ -46,10 +48,13 @@ export class AnswerAgentAction {
     if (this.inFlight.has(requestId) || this.answered.has(requestId)) return;
     this.inFlight.add(requestId);
     try {
-      const result = await this.api.createTask(request);
+      const result = await this.api.perform(request);
       const outcome = result.ok ? result.value : unavailable(result.error);
       if (this.link.reply(requestId, outcome)) this.remember(requestId);
-      if (outcome.status === "done") this.onTaskCreated();
+      if (outcome.status === "done") {
+        if (outcome.result.kind === "create_workflow") this.onWorkflowCreated();
+        else this.onTaskCreated();
+      }
     } finally {
       this.inFlight.delete(requestId);
     }

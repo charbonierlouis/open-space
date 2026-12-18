@@ -22,7 +22,10 @@ export interface AgentActionLink {
   reply(requestId: string, outcome: AgentActionOutcome): boolean;
 }
 
-/** Port : le serveur du site, qui exécute l'action et fait foi (`POST /api/tasks/from-agent`). */
+/**
+ * Port : le serveur du site, qui exécute l'action et fait foi (`POST /api/tasks/from-agent`) : création
+ * d'une tâche, d'un workflow, lancement d'un workflow (#212, #213).
+ */
 export interface AgentActionApi {
-  createTask(request: AgentActionRequest): Promise<Result<AgentActionOutcome, CompanyApiFailure>>;
+  perform(request: AgentActionRequest): Promise<Result<AgentActionOutcome, CompanyApiFailure>>;
 }

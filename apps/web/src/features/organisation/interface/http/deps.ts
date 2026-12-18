@@ -18,6 +18,7 @@ import { CloseOffice } from "../../application/close-office";
 import { CreateCustomProfile } from "../../application/create-custom-profile";
 import { CreateTask } from "../../application/create-task";
 import { CreateTaskFromAgent } from "../../application/create-task-from-agent";
+import { CreateWorkflowFromAgent } from "../../application/create-workflow-from-agent";
 import { DeleteTask } from "../../application/delete-task";
 import { DismissAgent } from "../../application/dismiss-agent";
 import { GetAgent } from "../../application/get-agent";
@@ -73,6 +74,7 @@ import { ListWorkflows } from "../../application/list-workflows";
 import { UpdateWorkflow } from "../../application/update-workflow";
 import { GetWorkflowRun } from "../../application/get-workflow-run";
 import { RetryWorkflowRun } from "../../application/retry-workflow-run";
+import { StartWorkflowFromAgent } from "../../application/start-workflow-from-agent";
 import { StartWorkflowRun } from "../../application/start-workflow-run";
 import { StopWorkflowRun } from "../../application/stop-workflow-run";
 import type { ConnectorRegistry } from "../../application/connector-registry";
@@ -150,6 +152,10 @@ export interface OrganisationUseCases {
   readonly createTask: CreateTask;
   /** Tâche créée par un agent pendant sa tâche, relayée par l'onglet (`POST /api/tasks/from-agent`, #212). */
   readonly createTaskFromAgent: CreateTaskFromAgent;
+  /** Workflow créé par un agent pendant sa tâche (`POST /api/tasks/from-agent`, #213). */
+  readonly createWorkflowFromAgent: CreateWorkflowFromAgent;
+  /** Workflow lancé par un agent sur une tâche qu'il a créée (`POST /api/tasks/from-agent`, #213). */
+  readonly startWorkflowFromAgent: StartWorkflowFromAgent;
   readonly listTasks: ListTasks;
   readonly getTask: GetTask;
   readonly updateTask: UpdateTask;
@@ -253,6 +259,8 @@ function createUseCases(
     dismissAgent: new DismissAgent(uow, ids, clock),
     createTask: new CreateTask(uow, ids, clock),
     createTaskFromAgent: new CreateTaskFromAgent(uow, ids, clock),
+    createWorkflowFromAgent: new CreateWorkflowFromAgent(uow, ids, clock),
+    startWorkflowFromAgent: new StartWorkflowFromAgent(uow, ids, clock),
     listTasks: new ListTasks(uow),
     getTask: new GetTask(uow),
     updateTask: new UpdateTask(uow, ids, clock),

@@ -1,4 +1,11 @@
-import type { Id } from "@open-space/shared/domain";
+import {
+  DEFAULT_MAX_LOOPS,
+  MAX_MAX_LOOPS,
+  MAX_WORKFLOW_DESCRIPTION_LENGTH,
+  MAX_WORKFLOW_STEPS,
+  MIN_MAX_LOOPS,
+  type Id,
+} from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import { isCeoAgent } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
@@ -10,14 +17,17 @@ import { ok, type Result } from "./result";
 // si ce n'est pas bon » ; jamais « graphe », « nœud » ni « transition » (identifiants anglais :
 // `check`, `onOk`, `onKo`). Domaine pur : aucun accès technique, les invariants sont portés ici.
 
-export const MIN_MAX_LOOPS = 1;
-export const MAX_MAX_LOOPS = 10;
-/** Limite de tours proposée à la création d'un workflow. */
-export const DEFAULT_MAX_LOOPS = 3;
-export const MAX_WORKFLOW_STEPS = 20;
+// Les invariants que le bridge applique aussi (étapes, tours, description) vivent dans le noyau
+// partagé : ils sont réexportés ici, jamais redéclarés.
+export {
+  DEFAULT_MAX_LOOPS,
+  MAX_MAX_LOOPS,
+  MAX_WORKFLOW_DESCRIPTION_LENGTH,
+  MAX_WORKFLOW_STEPS,
+  MIN_MAX_LOOPS,
+};
 export const MAX_STEP_TITLE_LENGTH = 80;
 export const MAX_STEP_INSTRUCTIONS_LENGTH = 4000;
-export const MAX_WORKFLOW_DESCRIPTION_LENGTH = 500;
 const STEP_ID_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
 
 /** Suite d'une étape : une autre étape, ou « Terminer ». */
@@ -68,10 +78,22 @@ export interface WorkflowDraft {
   readonly maxLoops: number;
 }
 
+/**
+ * Trace de l'agent qui a créé un workflow (#213) : l'agent, la tâche source (pendant laquelle il l'a
+ * créé ; peut avoir été supprimée depuis) et la demande (`requestId`, clé d'idempotence).
+ */
+export interface WorkflowCreatedByAgent {
+  readonly agentId: Id;
+  readonly sourceTaskId: Id;
+  readonly requestId: string;
+}
+
 export interface Workflow extends WorkflowDraft {
   readonly id: Id;
   /** `builtin` : workflow par défaut du code (non modifiable, dates à 0) ; `custom` : de l'entreprise. */
   readonly origin: WorkflowOrigin;
+  /** Agent qui l'a créé pendant une tâche (#213) ; `null` : créé par l'utilisateur, copié ou par défaut. */
+  readonly createdByAgent: WorkflowCreatedByAgent | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -332,7 +354,14 @@ export function createWorkflow(
 ): Result<Workflow, OrganisationError> {
   const checked = checkWorkflowDraft(draft, isAgent);
   if (!checked.ok) return checked;
-  return ok({ ...checked.value, id, origin: "custom", createdAt: now, updatedAt: now });
+  return ok({
+    ...checked.value,
+    id,
+    origin: "custom",
+    createdByAgent: null,
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 const builtinRefused = (): Failure =>
@@ -380,6 +409,8 @@ export function duplicateWorkflow(
   return {
     id,
     origin: "custom",
+    // Une copie est l'œuvre de l'utilisateur : la trace de l'agent ne la suit pas.
+    createdByAgent: null,
     name: name?.trim() || copyName(source.name),
     description: source.description,
     steps: structuredClone(source.steps) as WorkflowStep[],

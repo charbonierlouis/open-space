@@ -1,12 +1,13 @@
 import { taskActivity } from "../domain/activity";
 import type { Agent } from "../domain/agent";
 import { buildOrganisationContext } from "../domain/agent-task-creation";
+import { buildWorkflowContext } from "../domain/agent-workflow-actions";
 import { selectDispatchable, toTaskAssignment, type TaskAssignment } from "../domain/dispatch";
 import type { OrganisationError } from "../domain/errors";
 import type { Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import { claimTask, type Task } from "../domain/task";
-import type { TaskProvenance } from "../domain/task-prompt";
+import type { TaskProvenance, WorkflowProvenance } from "../domain/task-prompt";
 import { effectiveTools } from "../domain/tool-access";
 import { stepAssignment } from "../domain/workflow-engine";
 import {
@@ -17,6 +18,7 @@ import {
   stepUnavailable,
   type WorkflowRun,
 } from "../domain/workflow-run";
+import type { Workflow } from "../domain/workflow";
 import { claimWorkflowStep, workflowDispatchView } from "../domain/workflow-task";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { materializeDueRoutines } from "./materialize-routines";
@@ -71,6 +73,8 @@ export class ClaimTasksForDispatch {
       const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now);
       const assignments: TaskAssignment[] = [];
       const companyTools = chosen.length === 0 ? [] : await tx.tools.list();
+      // Catalogue des workflows de l'entreprise (#213), lu une fois pour toutes les affectations.
+      const companyWorkflows = chosen.length === 0 ? [] : await tx.workflows.list();
       for (const candidate of chosen) {
         const task = await tx.tasks.getForUpdate(candidate.id);
         if (!task || task.agentId === null) continue;
@@ -100,10 +104,12 @@ export class ClaimTasksForDispatch {
                 started.value,
                 tools,
                 await this.provenanceOf(tx, claimedTask, agents),
+                await this.workflowProvenanceOf(tx, started.value, companyWorkflows, agents),
               ),
               claimedTask,
               agents,
               allOffices,
+              companyWorkflows,
             ),
           );
           continue;
@@ -126,6 +132,7 @@ export class ClaimTasksForDispatch {
             claimed.value,
             agents,
             allOffices,
+            companyWorkflows,
           ),
         );
       }
@@ -150,8 +157,41 @@ export class ClaimTasksForDispatch {
   }
 
   /**
+   * Provenance des étapes d'un workflow créé ou lancé par un agent (#213) : une mention par trace, avec
+   * le nom de l'agent et le titre de la tâche source (`null` si elle a été supprimée). Un workflow
+   * supprimé depuis son lancement n'a plus de trace de création.
+   */
+  private async workflowProvenanceOf(
+    tx: OrganisationTransaction,
+    run: WorkflowRun,
+    workflows: readonly Workflow[],
+    agents: readonly Agent[],
+  ): Promise<WorkflowProvenance[]> {
+    const traces = [
+      {
+        relation: "created" as const,
+        by: workflows.find((w) => w.id === run.workflowId)?.createdByAgent,
+      },
+      { relation: "started" as const, by: run.startedByAgent },
+    ];
+    const provenance: WorkflowProvenance[] = [];
+    for (const { relation, by } of traces) {
+      if (!by) continue;
+      const agent = agents.find((candidate) => candidate.id === by.agentId);
+      const source = await tx.tasks.get(by.sourceTaskId);
+      provenance.push({
+        relation,
+        agentName: agent?.name ?? "inconnu",
+        sourceTitle: source?.title ?? null,
+      });
+    }
+    return provenance;
+  }
+
+  /**
    * Joint le contexte d'organisation (#212) : équipe, bureaux, profondeur et budget restant de la
-   * tâche. Rien quand elle ne peut pas créer de tâche (profondeur maximale, budget épuisé).
+   * tâche, plus le catalogue des workflows et leurs budgets (#213). Rien quand elle ne peut pas créer
+   * de tâche (profondeur maximale, budget épuisé).
    */
   private async withOrganisation(
     tx: OrganisationTransaction,
@@ -159,10 +199,19 @@ export class ClaimTasksForDispatch {
     task: Task,
     agents: readonly Agent[],
     offices: readonly Office[],
+    workflows: readonly Workflow[],
   ): Promise<TaskAssignment> {
     const created = await tx.tasks.countCreatedFromSource(task.id);
-    const organisation = buildOrganisationContext(task, created, agents, offices);
-    return organisation ? { ...assignment, organisation } : assignment;
+    const context = buildOrganisationContext(task, created, agents, offices);
+    if (!context) return assignment;
+    const organisation = {
+      ...context,
+      workflows: buildWorkflowContext(workflows, agents, context.team, {
+        created: await tx.workflows.countCreatedFromSource(task.id),
+        started: await tx.workflowRuns.countStartedFromSource(task.id),
+      }),
+    };
+    return { ...assignment, organisation };
   }
 
   /**

@@ -16,6 +16,7 @@ import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
 import {
   createdByLabel,
+  runStartedByLabel,
   createdTasksFrom,
   indexCreatedTasks,
   type CreatedTaskItem,
@@ -139,6 +140,8 @@ export interface CardView {
   readonly routine: { readonly routineId: Id; readonly label: string } | null;
   /** « Créée par Ada » : tâche créée par un agent pendant une autre tâche (#212) ; `null` sinon. */
   readonly createdBy: string | null;
+  /** « Workflow lancé par Ada » : l'exécution de la tâche a été lancée par un agent (#213) ; `null` sinon. */
+  readonly startedBy: string | null;
   /** Tâches chargées créées par un agent depuis cette tâche (#212) ; vide pour toute autre. */
   readonly createdTasks: readonly CreatedTaskItem[];
 }
@@ -433,6 +436,7 @@ function toCard(
         }
       : null,
     createdBy: createdByLabel(task, input.agents),
+    startedBy: runStartedByLabel(run, input.agents),
     createdTasks: createdTasksFrom(input.createdIndex, task),
   };
 }

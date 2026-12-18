@@ -4,8 +4,8 @@ import {
   MAX_TASK_TITLE_LENGTH,
   type AgentTaskCreation,
 } from "@open-space/shared/domain";
-import { neutralizeControlCharacters } from "../text/neutralize";
 import type { OrganisationContext } from "./organisation-context";
+import { boundedText, inputBytes, rawIdentifier } from "./raw-input";
 
 export type AgentTaskCreationValidation =
   | { ok: true; action: AgentTaskCreation }
@@ -14,31 +14,11 @@ export type AgentTaskCreationValidation =
 
 const refuse = (message: string): AgentTaskCreationValidation => ({ ok: false, message });
 
-/** Texte rogné puis neutralisé ; `null` si non textuel ou hors bornes (jamais tronqué). */
-function boundedText(
-  value: unknown,
-  max: number,
-  options: { keepNewlines: boolean; required: boolean },
-): string | null {
-  if (typeof value !== "string") return null;
-  const text = neutralizeControlCharacters(value.trim(), { keepNewlines: options.keepNewlines });
-  if (text.length > max || (options.required && text === "")) return null;
-  return text;
-}
-
-/** Taille de l'entrée en octets (JSON) ; `null` si elle n'est pas sérialisable. */
-function inputBytes(raw: unknown): number | null {
-  try {
-    return new TextEncoder().encode(JSON.stringify(raw)).length;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Valide l'entrée brute (non fiable) de l'outil `create_task` : taille bornée, titre et description
  * rognés et neutralisés sans troncature, `agentId` ∈ équipe du contexte, `officeId` ∈ bureaux du
- * contexte et, avec un agent, égal au bureau de cet agent. Champs superflus retirés.
+ * contexte et, avec un agent, égal au bureau de cet agent. Champs superflus retirés. `workflowId`
+ * (#213) n'existe que si le contexte porte les workflows et exclut `agentId` et `officeId`.
  */
 export function validateAgentTaskCreation(
   raw: unknown,
@@ -71,6 +51,21 @@ export function validateAgentTaskCreation(
       );
     }
   }
+  let workflowId: string | undefined;
+  if (fields.workflowId !== undefined) {
+    if (context.workflows === undefined) {
+      return refuse("workflowId n'est pas disponible (aucun workflow n'est ouvert à cette tâche)");
+    }
+    const id = rawIdentifier(fields.workflowId);
+    if (id === null)
+      return refuse("workflowId invalide (identifiant non vide, voir list_workflows)");
+    if (fields.agentId !== undefined || fields.officeId !== undefined) {
+      return refuse(
+        "workflowId exclut agentId et officeId : l'agent et le bureau sont ceux de la première étape du workflow",
+      );
+    }
+    workflowId = id;
+  }
   let agentId: string | undefined;
   let memberOffice: string | undefined;
   if (fields.agentId !== undefined) {
@@ -96,6 +91,7 @@ export function validateAgentTaskCreation(
       ...(description === "" ? {} : { description }),
       ...(agentId === undefined ? {} : { agentId }),
       ...(officeId === undefined ? {} : { officeId }),
+      ...(workflowId === undefined ? {} : { workflowId }),
     },
   };
 }

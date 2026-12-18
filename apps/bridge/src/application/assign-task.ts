@@ -235,6 +235,7 @@ export class AssignTask {
         stepKind: session.stepKind,
         browser: hasBrowser,
         ...(organisation === undefined ? {} : { organisation: true }),
+        ...(organisation?.workflows === undefined ? {} : { organisationWorkflows: true }),
       };
     };
     // « Toujours autoriser » (#207) : la règle est au domaine, la session porte l'état relevé.

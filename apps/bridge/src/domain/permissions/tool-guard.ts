@@ -8,7 +8,7 @@ import {
   isForbiddenTool,
   isOperatingTool,
   isSilentOperatingTool,
-  isSilentOrganisationTool,
+  silentOrganisationTools,
   SKILL_NEVER_MESSAGE,
   SKILL_TOOL_NAME,
   skillLevelOf,
@@ -57,6 +57,11 @@ export interface ToolPolicy {
    * (`SILENT_ORGANISATION_TOOLS`) s'exécutent toujours sans demande, quelle que soit la politique.
    */
   organisation?: boolean;
+  /**
+   * La session a aussi reçu le catalogue des workflows (#213) : `list_workflows`, `create_workflow`
+   * et `start_workflow` s'exécutent alors sans demande. Sans lui, ils sont demandés comme avant.
+   */
+  organisationWorkflows?: boolean;
   /**
    * Identifiants des connecteurs reliés de la session (#207) : seuls leurs outils `mcp__<id>__…`
    * suivent `connectorLevels` ; le serveur interne et le navigateur n'en sont jamais.
@@ -134,7 +139,10 @@ export function decideToolUse(
   if (policy.browser && parseBrowserToolName(toolName) !== undefined) return { decision: "none" };
   // Outils d'organisation (#212) : lecture du contexte et création d'une tâche, toujours sans
   // demande (décision de l'utilisateur), mais seulement si la session a reçu le contexte.
-  if (policy.organisation === true && isSilentOrganisationTool(toolName)) {
+  if (
+    policy.organisation === true &&
+    silentOrganisationTools({ workflows: policy.organisationWorkflows === true }).includes(toolName)
+  ) {
     return { decision: "none" };
   }
   // Outils de fonctionnement sans demande (#207) : ils ne font que préparer le travail. `Skill`

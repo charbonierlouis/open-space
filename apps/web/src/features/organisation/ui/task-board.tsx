@@ -63,10 +63,11 @@ import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { TaskFormDialog, type TaskFormSubmission } from "./task-form-dialog";
 import { defaultOfficeId, scheduledMessage, taskResultView } from "./task-form-view";
 import { routinesButton, taskRoutineLink } from "./routine-list-view";
-import { createdTasksView, taskOriginView } from "./agent-origin-view";
+import { createdTasksView, runStartedByLabel, taskOriginView } from "./agent-origin-view";
 import { TaskMenu } from "./task-menu";
 import { menuItems, type MenuKey } from "./task-menu-view";
 import { TaskResultDialog } from "./task-result-dialog";
+import { StartedByNote } from "./agent-origin";
 import { WorkflowHistory } from "./workflow-history";
 import { WorkflowLaunchDialog } from "./workflow-launch-dialog";
 import { workflowFailureMessage } from "./workflow-launch-view";
@@ -645,6 +646,7 @@ export function TaskBoard({
   const overlayRun = overlayTask ? (workflows.runs[overlayTask.id] ?? null) : null;
   // Le résultat ne montre que l'exécution qui l'a produit, jamais une ancienne.
   const resultOf = resultRun(overlayRun ?? undefined);
+  const startedBy = resultOf ? runStartedByLabel(resultOf, agents) : null;
   const choicesFor = (officeId: Id) =>
     agentChoices({
       task: { id: "", officeId, agentId: null },
@@ -841,6 +843,7 @@ export function TaskBoard({
         <WorkflowRunDialog
           title={overlayTask.title}
           run={overlayRun}
+          startedBy={runStartedByLabel(overlayRun, agents)}
           agents={agents}
           office={offices.find((office) => office.id === overlayTask.officeId)}
           pending={busy}
@@ -937,6 +940,7 @@ export function TaskBoard({
                 <h3 id={`${uid}-result-history`} className="text-sm font-bold">
                   Étapes du workflow
                 </h3>
+                {startedBy && <StartedByNote label={startedBy} />}
                 <WorkflowHistory
                   items={runHistory(resultOf, agents)}
                   labelledBy={`${uid}-result-history`}

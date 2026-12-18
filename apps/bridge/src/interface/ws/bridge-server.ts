@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { BRIDGE_CLOSE_CODES, type BridgeEvent } from "@open-space/shared/contracts";
 import {
+  AGENT_ACTIONS_PROTOCOL_VERSION,
   HANDSHAKE_TIMEOUT_MS,
   HEARTBEAT_INTERVAL_MS,
   MAINTENANCE_SESSION_TIMEOUT_MS,
@@ -16,7 +17,6 @@ import {
   isMessageTooLarge,
   MAX_MESSAGE_BYTES,
 } from "../../domain/connection/admission";
-import { supportsAgentActions } from "../../domain/organisation/protocol-support";
 import type { Clock } from "../../application/ports/clock";
 import type { Scheduler } from "../../application/ports/scheduler";
 import type { AuthenticateConnection } from "../../application/authenticate-connection";
@@ -54,8 +54,11 @@ export interface BridgeServer {
   token: string;
   /** Diffuse un événement à toutes les sessions authentifiées. */
   broadcast(event: BridgeEvent): void;
-  /** Identifiants des connexions authentifiées négociées en v23 ou plus (actions d'organisation, #212). */
-  agentActionConnections(): string[];
+  /**
+   * Identifiants des connexions authentifiées négociées en `minProtocolVersion` ou plus (actions
+   * d'organisation : v23 par défaut, v24 pour les workflows, #212, #213).
+   */
+  agentActionConnections(minProtocolVersion?: number): string[];
   /** Envoie un événement à UNE connexion authentifiée (images du navigateur) ; sans effet si elle n'existe plus. */
   sendTo(connectionId: string, event: BridgeEvent): void;
   /** La connexion n'a pas écoulé ce qu'on lui a envoyé (ou n'est plus authentifiée) : sauter l'image. */
@@ -370,13 +373,13 @@ export function createBridgeServer(
         broadcast(event) {
           for (const ws of authenticated) sendAdapted(ws, event);
         },
-        agentActionConnections() {
+        agentActionConnections(minProtocolVersion = AGENT_ACTIONS_PROTOCOL_VERSION) {
           return [...byId]
             .filter(
               ([, ws]) =>
                 authenticated.has(ws) &&
                 ws.readyState === ws.OPEN &&
-                supportsAgentActions(versions.get(ws) ?? PROTOCOL_VERSION),
+                (versions.get(ws) ?? PROTOCOL_VERSION) >= minProtocolVersion,
             )
             .map(([id]) => id);
         },

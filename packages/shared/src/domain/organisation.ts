@@ -92,3 +92,18 @@ export interface Task {
  * création ; un titre plus long est refusé, jamais tronqué.
  */
 export const MAX_TASK_TITLE_LENGTH = 200;
+
+/**
+ * Invariants d'un workflow (#71) partagés avec le bridge (#213) : le domaine web les applique à tout
+ * brouillon (`checkWorkflowDraft`), le bridge s'en sert pour décrire `create_workflow` au modèle et
+ * pour borner le catalogue du contexte d'organisation.
+ */
+/** Nombre maximal d'étapes d'un workflow. */
+export const MAX_WORKFLOW_STEPS = 20;
+/** Bornes de la limite de tours d'une boucle de correction (`maxLoops`). */
+export const MIN_MAX_LOOPS = 1;
+export const MAX_MAX_LOOPS = 10;
+/** Limite de tours proposée à la création d'un workflow (et mise par le bridge si l'agent l'omet). */
+export const DEFAULT_MAX_LOOPS = 3;
+/** Longueur maximale de la description d'un workflow. */
+export const MAX_WORKFLOW_DESCRIPTION_LENGTH = 500;

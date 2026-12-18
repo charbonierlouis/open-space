@@ -46,6 +46,13 @@ export interface StepRecord {
   readonly launchedAt: number | null;
 }
 
+/** Trace de l'agent qui a lancé une exécution (#213) : l'agent, la tâche source et la demande. */
+export interface WorkflowRunStartedByAgent {
+  readonly agentId: Id;
+  readonly sourceTaskId: Id;
+  readonly requestId: string;
+}
+
 export interface WorkflowRun {
   readonly id: Id;
   readonly taskId: Id;
@@ -68,6 +75,8 @@ export interface WorkflowRun {
   /** Résultat de la dernière étape de travail : contexte de l'étape suivante. */
   readonly lastWork: { readonly result: string; readonly truncated: boolean } | null;
   readonly history: readonly StepRecord[];
+  /** Agent qui a lancé l'exécution pendant une tâche (#213) ; `null` : lancée par l'utilisateur. */
+  readonly startedByAgent: WorkflowRunStartedByAgent | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -166,6 +175,8 @@ export function startWorkflowRun(
     taskId: Id;
     workflow: Pick<Workflow, "id" | "origin" | "steps" | "startStepId" | "maxLoops">;
     agents: readonly AgentRef[];
+    /** Trace de l'agent qui lance (#213) ; absente : lancement par l'utilisateur. */
+    startedByAgent?: WorkflowRunStartedByAgent;
   },
 ): Result<WorkflowRun, OrganisationError> {
   if (input.workflow.origin === "builtin") {
@@ -206,6 +217,7 @@ export function startWorkflowRun(
     pendingKoComment: null,
     lastWork: null,
     history: [],
+    startedByAgent: input.startedByAgent ?? null,
     createdAt: now,
     updatedAt: now,
   });

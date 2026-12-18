@@ -92,6 +92,97 @@ describe("toAgentActionRequest : lecture défensive de l'événement agent.actio
   });
 });
 
+const CREATE_WORKFLOW = {
+  kind: "create_workflow",
+  name: "Rédiger puis relire",
+  description: "Un texte, une relecture.",
+  startStepId: "write",
+  maxLoops: 3,
+  steps: [
+    {
+      id: "write",
+      type: "work",
+      title: "Rédiger",
+      instructions: "Rédige.",
+      agentId: "agent-2",
+      next: { kind: "step", stepId: "review" },
+    },
+    {
+      id: "review",
+      type: "check",
+      title: "Relire",
+      instructions: "Relis.",
+      agentId: "agent-1",
+      onOk: { kind: "end" },
+      onKo: { kind: "step", stepId: "write" },
+    },
+  ],
+};
+
+describe("toAgentActionRequest : actions de workflow (#213, v24)", () => {
+  const read = (action: unknown) =>
+    toAgentActionRequest({ ...EVENT, action } as unknown as ChannelMessage)?.action;
+
+  it("lit une création de workflow, étape par étape", () => {
+    expect(read(CREATE_WORKFLOW)).toEqual(CREATE_WORKFLOW);
+  });
+
+  it("recopie champ par champ : un champ en trop n'est jamais conservé", () => {
+    const withExtra = {
+      ...CREATE_WORKFLOW,
+      evil: true,
+      steps: CREATE_WORKFLOW.steps.map((step) => ({ ...step, evil: 1 })),
+    };
+    expect(read(withExtra)).toEqual(CREATE_WORKFLOW);
+  });
+
+  it("lit un lancement de workflow", () => {
+    expect(read({ kind: "start_workflow", workflowId: "wf-1", taskId: "t-2", evil: 1 })).toEqual({
+      kind: "start_workflow",
+      workflowId: "wf-1",
+      taskId: "t-2",
+    });
+  });
+
+  it("lit le workflowId d'une création de tâche", () => {
+    expect(read({ kind: "create_task", title: "T", workflowId: "wf-1" })).toEqual({
+      kind: "create_task",
+      title: "T",
+      workflowId: "wf-1",
+    });
+  });
+
+  it.each([
+    ["nom non textuel", { ...CREATE_WORKFLOW, name: 3 }],
+    ["description non textuelle", { ...CREATE_WORKFLOW, description: null }],
+    ["étape de départ absente", { ...CREATE_WORKFLOW, startStepId: undefined }],
+    ["maxLoops non numérique", { ...CREATE_WORKFLOW, maxLoops: "3" }],
+    ["étapes non tableau", { ...CREATE_WORKFLOW, steps: {} }],
+    ["étape non objet", { ...CREATE_WORKFLOW, steps: ["x"] }],
+    [
+      "type d'étape inconnu",
+      { ...CREATE_WORKFLOW, steps: [{ ...CREATE_WORKFLOW.steps[0], type: "loop" }] },
+    ],
+    [
+      "agent d'étape vide",
+      { ...CREATE_WORKFLOW, steps: [{ ...CREATE_WORKFLOW.steps[0], agentId: "" }] },
+    ],
+    [
+      "suite mal formée",
+      { ...CREATE_WORKFLOW, steps: [{ ...CREATE_WORKFLOW.steps[0], next: { kind: "loop" } }] },
+    ],
+    [
+      "suite d'un contrôle absente",
+      { ...CREATE_WORKFLOW, steps: [{ ...CREATE_WORKFLOW.steps[1], onKo: undefined }] },
+    ],
+    ["lancement sans tâche", { kind: "start_workflow", workflowId: "wf-1" }],
+    ["lancement sans workflow", { kind: "start_workflow", taskId: "t" }],
+    ["workflowId de tâche vide", { kind: "create_task", title: "T", workflowId: "" }],
+  ])("ignore une forme invalide : %s", (_name, action) => {
+    expect(read(action)).toBeUndefined();
+  });
+});
+
 describe("BridgeAgentActionLink", () => {
   it("transmet les demandes lues, y compris rejouées, et ignore le reste", () => {
     const channel = new FakeChannel();

@@ -11,11 +11,12 @@ import { browserFetch } from "./browser-fetch";
  */
 export function composeAgentActions(
   channel: ChannelLike,
-  deps: { onTaskCreated: () => void },
+  deps: { onTaskCreated: () => void; onWorkflowCreated: () => void },
 ): AnswerAgentAction {
   return new AnswerAgentAction(
     new BridgeAgentActionLink(channel),
     new HttpAgentActionApi(browserFetch),
     deps.onTaskCreated,
+    deps.onWorkflowCreated,
   );
 }

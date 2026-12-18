@@ -42,6 +42,7 @@ const toView = (run: WorkflowRun): WorkflowRunView => ({
   maxLoops: run.maxLoops,
   steps: run.steps,
   history: run.history,
+  startedByAgent: run.startedByAgent,
   createdAt: run.createdAt,
   updatedAt: run.updatedAt,
 });
@@ -88,6 +89,7 @@ export class FakeWorkflowRunApi implements WorkflowRunApi {
       maxLoops: first?.maxLoops ?? 3,
       steps: first?.steps ?? [],
       history: [],
+      startedByAgent: null,
       createdAt: this.counter,
       updatedAt: this.counter,
       ...override,

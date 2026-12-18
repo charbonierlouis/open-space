@@ -591,3 +591,18 @@ describe("isCurrentRun : l'exécution est-elle celle qui explique la tâche aujo
     }
   });
 });
+
+describe("exécution lancée par un agent (#213)", () => {
+  it("sans trace d'agent par défaut", () => {
+    expect(start().startedByAgent).toBeNull();
+  });
+
+  it("garde la trace de l'agent qui lance : agent, tâche source, demande", () => {
+    const startedByAgent = { agentId: "agent-dev", sourceTaskId: "source", requestId: "req-1" };
+    const started = startWorkflowRun(
+      { id: "run-2", now: 10 },
+      { taskId: "task-1", workflow: assigned(example), agents: AGENTS, startedByAgent },
+    );
+    expect(started).toMatchObject({ ok: true, value: { startedByAgent } });
+  });
+});

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TASKS_CREATED_PER_TASK } from "@open-space/shared/domain";
-import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  MAX_TASKS_CREATED_PER_TASK,
+  MAX_WORKFLOW_STARTS_PER_TASK,
+} from "@open-space/shared/domain";
+import {
+  agentFixture,
+  officeFixture,
+  taskFixture,
+  workflowFixture,
+  workflowRunFixture,
+} from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { AgentTaskRequest } from "../domain/agent-task-creation";
 import { recordLocks } from "../../../testing/lock-recorder";
@@ -233,6 +242,19 @@ describe("CreateTaskFromAgent", () => {
       ]);
     });
 
+    it("bureaux verrouillés par identifiant croissant, quel que soit celui de la source", async () => {
+      const world = await setup();
+      await world.put({
+        offices: [officeFixture({ id: "a-office", name: "Achats", slot: { x: 3, y: 0 } })],
+        agents: [agentFixture({ id: "zed", name: "Zed", officeId: "a-office" })],
+      });
+      const log: string[] = [];
+      await new CreateTaskFromAgent(recordLocks(world.uow, log), world.ids, world.clock).execute(
+        request({ agentId: "zed" }),
+      );
+      expect(log).toEqual(["office:a-office", "office:office-1", "agent:zed", "task:source"]);
+    });
+
     it("backlog : bureau puis tâche source, aucun agent", async () => {
       expect(await locks({})).toEqual(["office:office-1", "task:source"]);
       expect(await locks({ officeId: "office-2" })).toEqual([
@@ -241,5 +263,181 @@ describe("CreateTaskFromAgent", () => {
         "task:source",
       ]);
     });
+  });
+});
+
+describe("CreateTaskFromAgent : avec un workflow (#213)", () => {
+  /** Workflow de l'entreprise : « Rédiger » par Bob (bureau 2), puis « Relire » par Ada. */
+  const BY_BOB_THEN_ADA = workflowFixture({
+    id: "wf-1",
+    name: "Rédiger puis relire",
+    steps: workflowFixture().steps.map((step, index) => ({
+      ...step,
+      agentId: index === 0 ? "bob" : "agent-1",
+    })),
+  });
+  const withWorkflow = async () => {
+    const world = await setup();
+    await world.put({ workflows: [BY_BOB_THEN_ADA] });
+    return world;
+  };
+  const launch = (override: Partial<AgentTaskRequest["action"]> = {}) =>
+    request({ workflowId: "wf-1", ...override });
+
+  it("crée la tâche et la lance dans le workflow : « En cours » chez l'agent de la première étape", async () => {
+    const world = await withWorkflow();
+    const outcome = await new CreateTaskFromAgent(...world.deps).execute(launch());
+    expect(outcome).toEqual({
+      status: "done",
+      result: {
+        kind: "create_task",
+        taskId: "id-1",
+        taskStatus: "in_progress",
+        officeId: "office-2",
+        workflowRun: { runId: "id-2", workflowId: "wf-1", agentId: "bob" },
+      },
+    });
+    expect(created(world)).toMatchObject([
+      {
+        id: "id-1",
+        status: "in_progress",
+        agentId: "bob",
+        officeId: "office-2",
+        createdByAgent: { agentId: "agent-1", sourceTaskId: "source", requestId: "req-1" },
+      },
+    ]);
+    expect(world.uow.snapshot().workflowRuns).toMatchObject([
+      {
+        id: "id-2",
+        taskId: "id-1",
+        workflowId: "wf-1",
+        status: "running",
+        currentStepId: "write",
+        startedByAgent: { agentId: "agent-1", sourceTaskId: "source", requestId: "req-1" },
+      },
+    ]);
+  });
+
+  it("journalise la création et le lancement, attribués à l'agent qui demande", async () => {
+    const world = await withWorkflow();
+    await new CreateTaskFromAgent(...world.deps).execute(launch());
+    const entries = world.uow.snapshot().activity;
+    expect(entries.map((entry) => entry.kind)).toEqual(["task.created", "workflow.started"]);
+    expect(entries[1]).toMatchObject({ agentId: "agent-1", taskId: "id-1" });
+    expect(entries[1]?.message).toContain("Rédiger puis relire");
+    expect(entries[1]?.message).toContain("Ada");
+  });
+
+  it("tout ou rien : un workflow dont un agent a été renvoyé refuse le lancement et ne crée rien", async () => {
+    const world = await setup();
+    await world.put({
+      workflows: [
+        workflowFixture({
+          id: "wf-1",
+          steps: workflowFixture().steps.map((step) => ({ ...step, agentId: "disparu" })),
+        }),
+      ],
+    });
+    const outcome = await new CreateTaskFromAgent(...world.deps).execute(launch());
+    expect(outcome).toMatchObject({ status: "refused", code: "workflow_not_launchable" });
+    expect(created(world)).toEqual([]);
+    expect(world.uow.snapshot().workflowRuns).toEqual([]);
+    expect(world.uow.snapshot().activity).toEqual([]);
+  });
+
+  it("workflow inconnu : unknown_workflow ; workflow par défaut : workflow_not_launchable", async () => {
+    const world = await withWorkflow();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    expect(await useCase.execute(launch({ workflowId: "absent" }))).toMatchObject({
+      status: "refused",
+      code: "unknown_workflow",
+    });
+    expect(await useCase.execute(launch({ workflowId: "dev-reviewed-tested" }))).toMatchObject({
+      status: "refused",
+      code: "workflow_not_launchable",
+    });
+    expect(created(world)).toEqual([]);
+  });
+
+  it("refuse un agent ou un bureau en plus du workflow, sans rien créer", async () => {
+    const world = await withWorkflow();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    expect(await useCase.execute(launch({ agentId: "bob" }))).toMatchObject({
+      status: "refused",
+      code: "invalid_action",
+    });
+    expect(await useCase.execute(launch({ officeId: "office-2" }))).toMatchObject({
+      status: "refused",
+      code: "invalid_action",
+    });
+    expect(created(world)).toEqual([]);
+  });
+
+  it("consomme aussi le budget de lancements : le 6e lancement est refusé sans rien créer", async () => {
+    const world = await withWorkflow();
+    const runs = Array.from({ length: MAX_WORKFLOW_STARTS_PER_TASK }, (_, n) => n);
+    await world.put({
+      tasks: runs.map((n) => taskFixture({ id: `old-${n}`, status: "review", agentId: null })),
+      workflowRuns: runs.map((n) =>
+        workflowRunFixture({
+          id: `old-run-${n}`,
+          taskId: `old-${n}`,
+          workflowId: "wf-1",
+          status: "completed",
+          startedByAgent: { agentId: "agent-1", sourceTaskId: "source", requestId: `old-${n}` },
+        }),
+      ),
+    });
+    const outcome = await new CreateTaskFromAgent(...world.deps).execute(launch());
+    expect(outcome).toMatchObject({ status: "refused", code: "budget_exhausted" });
+    expect(created(world).filter((task) => !task.id.startsWith("old-"))).toEqual([]);
+  });
+
+  it("est idempotent par requestId : une seule tâche et une seule exécution, même résultat", async () => {
+    const world = await withWorkflow();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    const first = await useCase.execute(launch());
+    const second = await useCase.execute(launch());
+    expect(second).toEqual(first);
+    expect(created(world)).toHaveLength(1);
+    expect(world.uow.snapshot().workflowRuns).toHaveLength(1);
+    expect(world.uow.snapshot().activity.filter((e) => e.kind === "workflow.started")).toHaveLength(
+      1,
+    );
+  });
+
+  it("le rejeu rend le même résultat même quand le workflow a déjà avancé", async () => {
+    const world = await withWorkflow();
+    const useCase = new CreateTaskFromAgent(...world.deps);
+    const first = await useCase.execute(launch());
+    await world.uow.run(async (tx) => {
+      const run = await tx.workflowRuns.get("id-2");
+      if (!run) return;
+      // La première étape (Bob) est terminée : l'exécution est chez l'agent suivant.
+      const record = {
+        stepId: "write",
+        agentId: "bob",
+        attemptId: "a1",
+        startedAt: 1,
+        finishedAt: 2,
+        issue: "ok" as const,
+        result: "Fait",
+        resultTruncated: false,
+        verdict: null,
+        failure: null,
+        launchedAt: 1,
+      };
+      await tx.workflowRuns.save({ ...run, currentStepId: "review", history: [record] });
+    });
+    expect(await useCase.execute(launch())).toEqual(first);
+  });
+
+  it("ordre des verrous : bureau de la source, bureau et agent de la première étape, puis tâche source", async () => {
+    const world = await withWorkflow();
+    const log: string[] = [];
+    await new CreateTaskFromAgent(recordLocks(world.uow, log), world.ids, world.clock).execute(
+      launch(),
+    );
+    expect(log).toEqual(["office:office-1", "office:office-2", "agent:bob", "task:source"]);
   });
 });

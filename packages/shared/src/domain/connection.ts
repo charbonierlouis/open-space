@@ -161,8 +161,20 @@
  *    n'envoie `organisation` qu'à un bridge v23 ; un bridge v23 n'émet `agent.action` que vers une
  *    connexion négociée v23 et refuse `agent.action_result` (`error`) en dessous. Conçu pour
  *    s'étendre aux workflows (#213) : nouvelles sortes d'action discriminées par `kind`.
+ *  - v24 (#213) : workflows créés et lancés par un agent, sur le même canal. Contexte
+ *    `task.assign.organisation.workflows` facultatif (`AgentWorkflowContext` : catalogue des
+ *    workflows de l'entreprise, au plus `MAX_ORGANISATION_WORKFLOWS`, et budgets restants) : sa
+ *    présence ouvre `list_workflows` / `create_workflow` / `start_workflow` et
+ *    `create_task.workflowId`, toujours exécutés sans demande (`silentOrganisationTools`). Sortes
+ *    d'action `create_workflow` / `start_workflow` et résultats de même sorte ; `create_task` lancé
+ *    dans un workflow rend une tâche « En cours » avec `workflowRun` ; codes de refus
+ *    `unknown_workflow`, `workflow_not_launchable`, `task_not_launchable`. Ajout pur, négocié
+ *    (`AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION`) : un site v24 n'envoie `workflows` qu'à un bridge
+ *    v24 ; un bridge v24 n'émet (ni ne rejoue) une action que vers une connexion dont la version
+ *    atteint `agentActionProtocolVersion(action)`, et refuse (`error`) la réponse d'une connexion
+ *    inférieure.
  */
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -291,6 +303,16 @@ export const SKILL_LEVELS_PROTOCOL_VERSION = 22;
  * refusé à l'appel, sans rien créer.
  */
 export const AGENT_ACTIONS_PROTOCOL_VERSION = 23;
+
+/**
+ * Version du protocole qui introduit les workflows créés et lancés par un agent (#213) :
+ * `task.assign.organisation.workflows` n'est envoyé que si la version négociée l'atteint (en
+ * dessous : seuls `list_team` / `create_task`, sans `workflowId`) ; une action `create_workflow`,
+ * `start_workflow` ou `create_task` avec `workflowId` n'est émise (et rejouée) que vers une
+ * connexion qui l'atteint (`agentActionProtocolVersion`), et sa réponse n'est acceptée que d'elle
+ * (sinon `error` avec `requestId`).
+ */
+export const AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION = 24;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

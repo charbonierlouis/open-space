@@ -6,6 +6,7 @@ import { PlusIcon } from "@/shared/ui/icons";
 import type { Workflow } from "../domain/workflow";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { useOrganisation } from "./organisation-provider";
+import { WorkflowOriginLine } from "./agent-origin";
 import { WorkflowLaunchDialog } from "./workflow-launch-dialog";
 import { launchableTasks, workflowFailureMessage } from "./workflow-launch-view";
 import { useWorkflowRuns } from "./workflow-runs-provider";
@@ -38,7 +39,7 @@ type Dialog =
  * le choix d'une tâche à confier s'ouvrent par-dessus.
  */
 export function WorkflowsWindow() {
-  const { state, agentChoices, isAgent, withoutOffice, agentsReady, save, remove, retry } =
+  const { state, agents, agentChoices, isAgent, withoutOffice, agentsReady, save, remove, retry } =
     useWorkflows();
   const uid = useId();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -71,7 +72,7 @@ export function WorkflowsWindow() {
   };
 
   const workflows = state.status === "ready" ? state.workflows : [];
-  const sections = workflowSections(workflows, isAgent, withoutOffice);
+  const sections = workflowSections(workflows, isAgent, withoutOffice, { tasks, agents });
   const find = (id: string) => workflows.find((workflow) => workflow.id === id) ?? null;
 
   // « Dupliquer » ne crée rien : la copie s'ouvre dans l'éditeur, à compléter (un agent par étape pour
@@ -124,6 +125,7 @@ export function WorkflowsWindow() {
           )}
         </h4>
         <p className="text-sm text-[#5B5A66]">{card.summary}</p>
+        {card.origin && <WorkflowOriginLine origin={card.origin} />}
         {card.needsRepair && (
           <p className="mt-1 text-sm font-medium text-amber-900">
             Un agent a été renvoyé ou n&apos;est pas choisi : modifiez le workflow pour en choisir

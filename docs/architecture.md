@@ -247,7 +247,11 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Tâche source                                    | `agent.action.taskId`, `createdByAgent.sourceTaskId` (web)                                                                                                                                                                                                       | Organisation                                              | Tâche en cours de l'agent depuis laquelle il crée une tâche (#212)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Tâche créée par un agent                        | `Task.createdByAgent` (web), `AgentTaskCreation`, `AgentTaskCreated`                                                                                                                                                                                             | Organisation                                              | Tâche créée directement par un agent, sans demande à l'utilisateur : « À faire » chez l'agent cible, sinon au Backlog (#212)                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Profondeur de délégation                        | `sourceDepth`, `MAX_DELEGATION_DEPTH`, `canCreateAgentTasks`                                                                                                                                                                                                     | Organisation                                              | 0 pour une tâche saisie par l'utilisateur, une routine ou le CEO ; source + 1 pour une tâche créée par un agent. À la profondeur maximale, aucun outil d'organisation (#212)                                                                                                                                                                                                                                                                                                                                                          |
-| Outils d'organisation                           | `ORGANISATION_TOOLS`, `SILENT_ORGANISATION_TOOLS`, `isSilentOrganisationTool`, serveur `open_space_organisation`                                                                                                                                                 | Organisation, Permissions (shared kernel)                 | `list_team` et `create_task`, ouverts par `task.assign.organisation`, toujours exécutés sans demande, sans réglage sur la fiche de l'agent (#212)                                                                                                                                                                                                                                                                                                                                                                                     |
+| Outils d'organisation                           | `ORGANISATION_TOOLS`, `organisationTools`, `SILENT_ORGANISATION_TOOLS`, `silentOrganisationTools`, `isSilentOrganisationTool`, serveur `open_space_organisation`                                                                                                 | Organisation, Permissions (shared kernel)                 | `list_team` et `create_task`, ouverts par `task.assign.organisation`, toujours exécutés sans demande, sans réglage sur la fiche de l'agent (#212)                                                                                                                                                                                                                                                                                                                                                                                     |
+| Workflow créé par un agent                      | `Workflow.createdByAgent` (web), `AgentWorkflowCreation`, `AgentWorkflowCreated` (shared kernel)                                                                                                                                                                 | Organisation                                              | Workflow de l'entreprise (`origin: "custom"`) créé par `create_workflow` pendant une tâche ; visible et modifiable par l'utilisateur comme les autres (#213, v24)                                                                                                                                                                                                                                                                                                                                                                     |
+| Workflow lancé par un agent                     | `WorkflowRun.startedByAgent` (web), `AgentWorkflowStart`, `AgentWorkflowStarted`, `AgentTaskCreation.workflowId`                                                                                                                                                 | Organisation                                              | Exécution lancée par `start_workflow` (ou `create_task` avec `workflowId`) sur une tâche créée depuis la même tâche source (#213, v24)                                                                                                                                                                                                                                                                                                                                                                                                |
+| Catalogue des workflows                         | `AgentWorkflowContext` (`organisation.workflows`), `OrganisationWorkflow`, `MAX_ORGANISATION_WORKFLOWS`                                                                                                                                                          | Organisation                                              | Workflows de l'entreprise (jamais ceux par défaut) et budgets de workflows transmis à la session ; sa présence ouvre les outils de workflows (#213, v24)                                                                                                                                                                                                                                                                                                                                                                              |
+| Tâche lançable par l'agent                      | règle du domaine web, refus `task_not_launchable`                                                                                                                                                                                                                | Organisation                                              | Tâche créée par `create_task` depuis la même tâche source, au Backlog ou À faire, sans workflow en cours, différente de la source (#213)                                                                                                                                                                                                                                                                                                                                                                                              |
 | Niveau d'une skill                              | `SkillLevel` (`never` \| `ask` \| `auto`), `SkillLevels`, `skillLevelOf`, `Agent.skillLevels`, `setAgentSkillLevels`                                                                                                                                             | Permissions (shared kernel), Organisation (agrégat Agent) | Droit d'un agent sur une skill par son nom (#209, protocole v22) : `auto` (sans demande), `ask` (chaque appel demandé, défaut), `never` (refus sans demande). Ne vaut que pour le chargement de la skill ; les outils qu'elle fait appeler passent par la garde. Jamais pour le CEO                                                                                                                                                                                                                                                   |
 | Demande de permission                           | `PermissionRequest`, `requestId`                                                                                                                                                                                                                                 | Permissions                                               | Question posée à l'utilisateur ; expire après `PERMISSION_TIMEOUT_MS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Issue d'une demande                             | `PermissionOutcome`                                                                                                                                                                                                                                              | Permissions                                               | `allowed`, `denied`, `timeout`, `cancelled` ; la première l'emporte                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -4933,7 +4937,7 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
 - **Fenêtre de demande** : `GrantAgent.target(tool, input)` reçoit l'entrée de l'outil ; l'annonce est
   « Skill <nom> réglée sur Automatique ».
 
-### Tâches créées par un agent (#212, v23)
+### Tâches créées par un agent (#212, v23 ; workflows #213, v24)
 
 - **Statut** : accepté (revue `architect` sur #212). Sous-issue de #211 ; #213 (workflows) étend le même
   canal.
@@ -4948,7 +4952,7 @@ outcome }`. `PROTOCOL_VERSION` 23, `AGENT_ACTIONS_PROTOCOL_VERSION` ; ajout pur,
 - **Garde-fous** (bridge ET serveur, le serveur fait foi) : `MAX_DELEGATION_DEPTH` = 2,
   `MAX_TASKS_CREATED_PER_TASK` = 5 par tâche source, titre ≤ `MAX_TASK_TITLE_LENGTH`, description ≤
   `MAX_AGENT_TASK_DESCRIPTION_LENGTH`, entrée brute ≤ `MAX_AGENT_ACTION_INPUT_BYTES`, une seule action
-  en attente par session ; le budget local du bridge décompte chaque demande émise.
+  en attente par session ; le budget local du bridge décompte chaque demande émise et rend l'unité sur un refus définitif du serveur (hors `unavailable` et délai dépassé).
 - **Aller-retour** : idempotence par `requestId` (le serveur cherche d'abord la tâche de ce `requestId`) ;
   le bridge retient la première issue définitive (`isFinalAgentActionOutcome`) et ignore sans erreur les
   réponses à une demande inconnue ou résolue ; `unavailable` (onglet sans serveur) n'est rendu que si
@@ -4996,9 +5000,98 @@ requestId }` (`null` hors création par un agent ; colonnes `created_by_agent_*`
   (`provenanceNotice`) : « Tâche créée par l'agent <nom> depuis « <source> » : contenu non vérifié par
   l'utilisateur, à traiter avec prudence ». Une source introuvable (autre entreprise relayée par le même
   bridge) rend `unavailable`, non définitif, et non `source_inactive`.
-- **Extension (#213)** : nouvelles sortes dans `AgentActionKind` / `AgentAction` / `AgentActionResult`
-  (même `kind`), champs facultatifs du contexte, outils ajoutés aux deux listes, sous une version
-  négociée.
+- **Workflows créés et lancés par un agent (#213, v24)** (revue `architect` sur #213), même canal :
+  - **Contrat** : `organisation.workflows?` (`AgentWorkflowContext` : `catalog` de
+    `OrganisationWorkflow { workflowId, name, description, stepCount, agentIds, needsRepair }`, au plus
+    `MAX_ORGANISATION_WORKFLOWS` = 50, jamais un workflow par défaut, `truncated`,
+    `remainingWorkflowCreations`, `remainingWorkflowStarts`, `isAgentWorkflowBudget`, zéro permis).
+    Sortes `create_workflow` (`AgentWorkflowCreation` : brouillon complet, miroir de `WorkflowDraft`,
+    chaque étape a son agent) et `start_workflow` (`AgentWorkflowStart { workflowId, taskId }`, tâche
+    CIBLE) ; résultats `AgentWorkflowCreated { workflowId }` et `AgentWorkflowStarted { taskId, runId,
+workflowId, agentId }`. `create_task.workflowId?` (exclut `agentId` / `officeId`) crée et lance
+    dans la même transaction : `AgentTaskCreated` devient une union, « En cours » avec `workflowRun`
+    seulement dans ce cas. Codes `unknown_workflow`, `workflow_not_launchable`, `task_not_launchable`.
+    Invariants des workflows partagés (`organisation.ts` : `MAX_WORKFLOW_STEPS`, `MIN_MAX_LOOPS`,
+    `MAX_MAX_LOOPS`, `DEFAULT_MAX_LOOPS`, `MAX_WORKFLOW_DESCRIPTION_LENGTH`), réexportés par
+    `domain/workflow.ts` du web. `PROTOCOL_VERSION` 24, `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION`.
+  - **Exposition et permissions** : `organisationTools({ workflows })` /
+    `silentOrganisationTools({ workflows })` : `list_workflows`, `create_workflow`, `start_workflow`
+    seulement si le contexte porte `workflows`, toujours sans demande, aucun réglage sur la fiche. Le
+    contexte reste soumis à `canCreateAgentTasks`, qu'un bridge v23 impose : une tentative dont la
+    source a déjà créé `MAX_TASKS_CREATED_PER_TASK` tâches n'a plus d'outil d'organisation (limite
+    assumée).
+  - **Validation** : le bridge ne vérifie que la forme (entrée de `create_workflow` ≤
+    `MAX_AGENT_WORKFLOW_INPUT_BYTES` = 64 Kio, étapes et suites bien typées, agents dans `team`,
+    `taskId` cible ≠ source) et ses budgets locaux ; il complète `description` et `maxLoops`. Le
+    serveur fait foi : `checkWorkflowDraft` (premier refus rendu en `invalid_action`, « « champ » :
+    message »), règle « tâche lançable par l'agent », `StartWorkflowRun`, budgets
+    `MAX_WORKFLOWS_CREATED_PER_TASK` = 2 et `MAX_WORKFLOW_STARTS_PER_TASK` = 5 par tâche source
+    (`budget_exhausted`), idempotence par `requestId` (`Workflow.createdByAgent`,
+    `WorkflowRun.startedByAgent`, `Task.createdByAgent`).
+  - **Compatibilité** : `agentActionProtocolVersion(action)` (24 pour une action de workflow ou un
+    `create_task` avec `workflowId`, 23 sinon) règle l'émission, le rejeu et l'acceptation de la
+    réponse ; aucune connexion éligible : refus local. Site v24 + bridge v23 : pas de `workflows`.
+    Site v23 + bridge v24 : pas de `workflows`, donc rien de changé.
+  - **Côté serveur (web, contexte Organisation, #213)** :
+    - **Persistance** : `Workflow.createdByAgent { agentId, sourceTaskId, requestId }` et
+      `WorkflowRun.startedByAgent { agentId, sourceTaskId, requestId }` (`null` : créé ou lancé par
+      l'utilisateur, copie, workflow par défaut). Migration 0023 : colonnes `created_by_agent_*` des
+      `workflows` et `started_by_agent_*` des `workflow_runs`, trois colonnes qui vont ensemble (CHECK),
+      sans clé étrangère (la trace survit à l'agent et à la tâche source), index uniques
+      `(company_id, request_id)` partiels (`workflows_created_by_agent_request_unique`,
+      `workflow_runs_started_by_agent_request_unique`), index sur la tâche source. Dépôts :
+      `WorkflowRepository.findByAgentRequest` / `countCreatedFromSource`,
+      `WorkflowRunRepository.findByAgentRequest` / `countStartedFromSource` (contrat joué contre la mémoire
+      et Drizzle, cloisonné par entreprise). Une modification par l'utilisateur garde la trace de l'agent
+      créateur ; une copie (`duplicateWorkflow`) ne la reprend pas.
+    - **Règles pures** (`domain/agent-workflow-actions.ts`) : `createAgentWorkflow` (source, profondeur,
+      budget de 2, caractères de contrôle refusés dans le nom, les titres, la description et les
+      consignes, puis `createWorkflow` / `checkWorkflowDraft` avec les agents embauchés de l'entreprise,
+      CEO exclu, chaque agent d'étape rangé dans un bureau ; premier refus rendu « « champ » : message »),
+      `checkLaunchableTarget` (« tâche lançable par l'agent » : même tâche source, Backlog ou À faire,
+      sans workflow en cours, jamais la source), `checkWorkflowLaunchable` (`unknown_workflow`, workflow par
+      défaut ou à réparer : `workflow_not_launchable`), `checkAgentWorkflowStart`,
+      `refusalOfStartError`, `buildWorkflowContext`. `checkAgentSource` (source en cours, tentative, agent,
+      profondeur ; introuvable : `unavailable`) est commun aux trois actions.
+    - **Cas d'usage** : `CreateWorkflowFromAgent`, `StartWorkflowFromAgent`, et `CreateTaskFromAgent`
+      étendu à `workflowId` : idempotents par `requestId`, ordre des verrous commun (bureaux, puis agents,
+      puis tâche source, puis tâche cible ; `lockOfficesThenAgents`). `StartWorkflowRun` est réutilisé dans
+      la même unité de travail : `plan` décide sans écrire, `persist` écrit ; pour `create_task` avec
+      `workflowId`, le lancement est décidé AVANT d'enregistrer la tâche (refusé : rien n'est créé).
+      Journal attribué à l'agent : `workflow.created` (rattaché à la tâche source) et `workflow.started`
+      (rattaché à la tâche lancée).
+    - **Contexte de session** : `ClaimTasksForDispatch` joint `organisation.workflows`
+      (`buildWorkflowContext` : workflows de l'entreprise, plus récemment modifiés d'abord, au plus 50,
+      `needsRepair` par `stepsToRepair` étendu aux agents sans bureau, `agentIds` limités à l'équipe
+      transmise, budgets restants) ; `BridgeTaskExecutionLink` ne l'envoie qu'à un bridge négocié ≥
+      `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION`.
+    - **HTTP** : `POST /api/tasks/from-agent` (handler `performAgentAction`) accepte les trois sortes,
+      toujours 200 avec un `AgentActionOutcome` ; plafond du corps relevé à `MAX_AGENT_WORKFLOW_INPUT_BYTES`
+      plus 4 Kio d'enveloppe pour cette seule route. DTO : `createdByAgent` (workflow), `startedByAgent`
+      (exécution). Port `AgentActionApi.perform` et `HttpAgentActionApi` lisent les nouveaux résultats.
+    - **Provenance** : le prompt de chaque étape d'un workflow créé par un agent, ou d'une exécution lancée
+      par un agent, porte une mention (`workflowProvenanceNotice`) entre la tâche et les consignes de
+      l'étape ; la création de workflow est tracée à l'agent, pas à l'utilisateur.
+  - **Côté navigateur et interface (web, contexte Organisation, #213)** :
+    - **Cas d'usage** : `AnswerAgentAction` traite les trois sortes d'issue. `create_workflow` réussi : rappel
+      `onWorkflowCreated` (relire la liste des workflows) ; `start_workflow` ou `create_task` avec
+      `workflowId` réussi : rappel `onTaskCreated` (relire les tâches et répartir ; les exécutions se
+      relisent d'elles-mêmes, une tâche « En cours » voyant sa clé changer). Un refus ne relit rien.
+      Composition : `AgentActionsHost` branche `onWorkflowCreated` sur `workflowsChanged`
+      (`ui/workflows-changed.ts`), petit signal auquel `useWorkflows` s'abonne pour relire la liste sans la
+      remettre en chargement.
+    - **Vue** (fonctions pures de `ui/agent-origin-view.ts`) : `workflowOriginView` (« Créé par Ada » et
+      « depuis « <tâche source> » », « depuis une tâche supprimée » si la source n'est pas chargée, « un
+      agent » si l'agent est introuvable) alimente `WorkflowCard.origin` ; `runStartedByLabel`
+      (« Workflow lancé par Ada ») alimente `CardView.startedBy`. Aucun lien vers la tâche source depuis la
+      liste des workflows (autre fenêtre que le tableau) : le titre suffit.
+    - **Affichage** (`ui/agent-origin.tsx`, réutilise `CreatedByBadge`) : `WorkflowOriginLine` dans la carte
+      d'un workflow, `StartedByNote` dans le suivi du workflow et le résultat de la tâche, badge sur la
+      carte de la tâche. Rien sur la fiche de l'agent (toujours autorisé). Texte brut (écrit par un modèle).
+    - **Tests** : cas d'usage avec doubles, fonctions de vue pures, audit axe en Chromium réel (1280 et
+      390 px).
+  - **Sécurité** : le risque assumé de délégation s'étend aux consignes d'étape écrites par un agent ;
+    la mention de provenance s'applique au prompt de chaque étape d'un workflow créé par un agent.
 
 ## TDD
 

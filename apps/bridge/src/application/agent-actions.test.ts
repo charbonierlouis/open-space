@@ -100,6 +100,21 @@ describe("outil create_task — aller-retour avec le site (#212)", () => {
     expect(requested()).toHaveLength(1);
   });
 
+  it("budget local : un refus définitif du serveur rend l'unité, « unavailable » la décompte", async () => {
+    const { h, org } = start({ remaining: 1 });
+    const first = org.createTask(input);
+    h.core.agentActions.answer("c1", "req-1", refused("invalid_action"));
+    await first;
+    expect(org.listTeam()).toMatchObject({ text: expect.stringMatching(/1 tâche/) });
+    const second = org.createTask(input);
+    h.core.agentActions.answer("c1", "req-2", refused("unavailable"));
+    await second;
+    expect(await org.createTask(input)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/budget|plus de/i),
+    });
+  });
+
   it("le budget affiché par list_team suit les demandes émises", async () => {
     const { h, org } = start();
     void org.createTask(input);

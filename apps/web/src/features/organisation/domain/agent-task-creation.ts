@@ -12,6 +12,7 @@ import {
   type Id,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import type { WorkflowContext } from "./agent-workflow-actions";
 import { isCeoAgent, isCeoOffice } from "./ceo";
 import type { Creation } from "./entity";
 import { err, ok, type Result } from "./result";
@@ -62,15 +63,45 @@ const refuse = (code: AgentActionRefusalCode, message: string): Result<never, Ag
  * (`neutralizeControlCharacters`). Le bridge les remplace ; le serveur, qui fait foi, refuse ceux
  * qui lui parviennent quand même (jamais de troncature ni de réécriture).
  */
-const CONTROL_OR_BIDI =
+export const CONTROL_OR_BIDI =
   /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/u;
 /** Idem pour une description multiligne : seul `\n` est permis. */
-const CONTROL_OR_BIDI_EXCEPT_NEWLINE =
+export const CONTROL_OR_BIDI_EXCEPT_NEWLINE =
   /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/u;
 
 /** Profondeur de délégation d'une tâche : 0 si elle n'a pas été créée par un agent. */
 export const taskDepth = (task: Pick<Task, "createdByAgent">): number =>
   task.createdByAgent?.depth ?? 0;
+
+/**
+ * Tâche source d'une action d'un agent : en cours, sous la tentative et chez l'agent qui demande, et
+ * pas à la profondeur de délégation maximale (communs à toutes les actions : tâche, workflow,
+ * lancement). Rend la tâche source quand tout est en règle. Source introuvable : une autre
+ * entreprise (autre compte connecté au même bridge) a pu relayer la demande ; non définitif
+ * (`unavailable`), le bridge attend l'onglet légitime.
+ */
+export function checkAgentSource(
+  source: Task | null,
+  request: { readonly attemptId: Id; readonly agentId: Id },
+): Result<Task, AgentTaskRefusal> {
+  if (!source) {
+    return refuse("unavailable", "La tâche en cours est introuvable pour cette entreprise.");
+  }
+  if (
+    source.status !== "in_progress" ||
+    source.attempt?.id !== request.attemptId ||
+    source.agentId !== request.agentId
+  ) {
+    return refuse("source_inactive", "La tâche en cours n'est plus celle qui a fait la demande.");
+  }
+  if (taskDepth(source) >= MAX_DELEGATION_DEPTH) {
+    return refuse(
+      "depth_exceeded",
+      `Une tâche créée par un agent ne peut pas en créer à son tour au-delà de ${MAX_DELEGATION_DEPTH} niveaux.`,
+    );
+  }
+  return ok(source);
+}
 
 /** Créations encore permises depuis une tâche source qui en compte déjà `createdCount`. */
 export const remainingTaskCreations = (createdCount: number): number =>
@@ -85,27 +116,12 @@ export const remainingTaskCreations = (createdCount: number): number =>
 export function createAgentTask(
   { id, now }: Creation,
   request: AgentTaskRequest,
-  { source, createdCount, agent, offices }: AgentTaskContext,
+  { source: candidate, createdCount, agent, offices }: AgentTaskContext,
 ): Result<Task, AgentTaskRefusal> {
-  // Source introuvable : une autre entreprise (autre compte connecté au même bridge) a pu relayer la
-  // demande. Non définitif (`unavailable`) : le bridge attend l'onglet légitime.
-  if (!source) {
-    return refuse("unavailable", "La tâche en cours est introuvable pour cette entreprise.");
-  }
-  if (
-    source.status !== "in_progress" ||
-    source.attempt?.id !== request.attemptId ||
-    source.agentId !== request.agentId
-  ) {
-    return refuse("source_inactive", "La tâche en cours n'est plus celle qui a fait la demande.");
-  }
+  const checked = checkAgentSource(candidate, request);
+  if (!checked.ok) return checked;
+  const source = checked.value;
   const sourceDepth = taskDepth(source);
-  if (sourceDepth >= MAX_DELEGATION_DEPTH) {
-    return refuse(
-      "depth_exceeded",
-      `Une tâche créée par un agent ne peut pas en créer à son tour au-delà de ${MAX_DELEGATION_DEPTH} niveaux.`,
-    );
-  }
   if (createdCount >= MAX_TASKS_CREATED_PER_TASK) {
     return refuse(
       "budget_exhausted",
@@ -129,6 +145,16 @@ export function createAgentTask(
     return refuse(
       "invalid_action",
       `La description ne doit pas dépasser ${MAX_AGENT_TASK_DESCRIPTION_LENGTH} caractères.`,
+    );
+  }
+
+  if (
+    action.workflowId !== undefined &&
+    (action.agentId !== undefined || action.officeId !== undefined)
+  ) {
+    return refuse(
+      "invalid_action",
+      "Avec un workflow, l'agent et le bureau sont ceux de la première étape : n'indiquez ni agent ni bureau.",
     );
   }
 
@@ -179,6 +205,8 @@ export interface OrganisationContext {
   }[];
   readonly sourceDepth: number;
   readonly remainingTaskCreations: number;
+  /** Catalogue des workflows et budgets (#213) ; le lien ne l'envoie qu'à un bridge v24+. */
+  readonly workflows?: WorkflowContext;
 }
 
 const bounded = (text: string): string => text.slice(0, MAX_ORGANISATION_FIELD_LENGTH);

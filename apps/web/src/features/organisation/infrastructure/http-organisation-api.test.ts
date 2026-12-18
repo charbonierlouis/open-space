@@ -853,6 +853,57 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
       expect(result.ok && result.value[0]).not.toHaveProperty("organisation");
     });
 
+    describe("catalogue des workflows (#213)", () => {
+      const workflows = {
+        catalog: [
+          {
+            workflowId: "wf-1",
+            name: "Rédiger puis relire",
+            description: "",
+            stepCount: 2,
+            agentIds: ["a1"],
+            needsRepair: false,
+          },
+        ],
+        truncated: false,
+        remainingWorkflowCreations: 2,
+        remainingWorkflowStarts: 5,
+      };
+
+      it("le conserve, sans champ en trop", async () => {
+        const noisy = {
+          ...organisation,
+          workflows: {
+            ...workflows,
+            extra: 1,
+            catalog: [{ ...workflows.catalog[0], secret: "x" }],
+          },
+        };
+        expect(await claim(noisy)).toEqual({
+          ok: true,
+          value: [{ ...assignmentDto, organisation: { ...organisation, workflows } }],
+        });
+      });
+
+      it.each([
+        ["non objet", 3],
+        ["catalogue absent", { ...workflows, catalog: undefined }],
+        ["workflow malformé", { ...workflows, catalog: [{ workflowId: "wf" }] }],
+        [
+          "agentIds non textuels",
+          { ...workflows, catalog: [{ ...workflows.catalog[0], agentIds: [1] }] },
+        ],
+        [
+          "needsRepair absent",
+          { ...workflows, catalog: [{ ...workflows.catalog[0], needsRepair: 1 }] },
+        ],
+        ["troncature absente", { ...workflows, truncated: undefined }],
+        ["budget d'un mauvais type", { ...workflows, remainingWorkflowStarts: "5" }],
+      ])("est « indisponible » si le catalogue est mal formé : %s", async (_label, bad) => {
+        expect(await claim({ ...organisation, workflows: bad })).toEqual(unavailable);
+      });
+    });
+
     it.each([
       ["non objet", 3],
       ["équipe absente", { ...organisation, team: undefined }],

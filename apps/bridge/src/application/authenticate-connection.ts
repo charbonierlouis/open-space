@@ -79,7 +79,7 @@ export class AuthenticateConnection {
     this.replay.execute(connection);
     // Après les permission.request en attente : la connexion compte dès lors parmi celles qui répondent.
     if (connection.connectionId !== undefined && supportsAgentActions(decision.protocolVersion)) {
-      this.agentActions?.replayTo(connection.connectionId, connection);
+      this.agentActions?.replayTo(connection.connectionId, connection, decision.protocolVersion);
     }
     return decision;
   }

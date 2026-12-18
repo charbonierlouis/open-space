@@ -1,6 +1,6 @@
 import type { BridgeEvent, ToolLinkReport } from "@open-space/shared/contracts";
 import {
-  AGENT_ACTIONS_PROTOCOL_VERSION,
+  agentActionProtocolVersion,
   CLAUDE_USAGE_PROTOCOL_VERSION,
   OAUTH_CONNECTION_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -69,12 +69,13 @@ function adaptForOAuthConnection(event: BridgeEvent): BridgeEvent {
  *  - le statut `connecting` n'existe qu'à partir de `OAUTH_CONNECTION_PROTOCOL_VERSION` : avant, il
  *    devient `awaiting_local_approval` avec le même `message` (`tool.status`, `tools.checked`,
  *    `task.started.unavailableTools`). `bridge.snapshot` ne porte aucun statut d'outil.
- *  - `agent.action` (#212) n'est envoyé qu'à partir de `AGENT_ACTIONS_PROTOCOL_VERSION` (`null` avant).
+ *  - `agent.action` (#212, #213) n'est envoyé qu'à partir de `agentActionProtocolVersion(action)` : 23,
+ *    ou 24 pour une action de workflow ou un `create_task` avec `workflowId` (`null` avant).
  * L'événement d'origine, partagé entre connexions, n'est jamais modifié.
  */
 export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): BridgeEvent | null {
-  // `agent.action` n'existe qu'à partir de `AGENT_ACTIONS_PROTOCOL_VERSION` : jamais envoyé avant.
-  if (event.type === "agent.action" && protocolVersion < AGENT_ACTIONS_PROTOCOL_VERSION) {
+  // `agent.action` n'est jamais envoyé à une connexion plus ancienne que la version de son action.
+  if (event.type === "agent.action" && protocolVersion < agentActionProtocolVersion(event.action)) {
     return null;
   }
   const current =

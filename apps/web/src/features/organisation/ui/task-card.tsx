@@ -108,6 +108,7 @@ export function TaskCard({
       )}
 
       {card.createdBy && <CreatedByBadge label={card.createdBy} />}
+      {card.startedBy && <CreatedByBadge label={card.startedBy} />}
 
       {card.line && (
         <p

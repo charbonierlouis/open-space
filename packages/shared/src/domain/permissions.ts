@@ -4,7 +4,15 @@
  * fonctions pures, sans dépendance, pour que le bridge et le site l'appliquent à l'identique, ainsi
  * que le vocabulaire des niveaux par connecteur (#207).
  */
-import { CREATE_TASK_TOOL, LIST_TEAM_TOOL, ORGANISATION_MCP_SERVER_NAME } from "./agent-actions";
+import {
+  CREATE_TASK_TOOL,
+  CREATE_WORKFLOW_TOOL,
+  LIST_TEAM_TOOL,
+  LIST_WORKFLOWS_TOOL,
+  ORGANISATION_MCP_SERVER_NAME,
+  START_WORKFLOW_TOOL,
+  organisationTools,
+} from "./agent-actions";
 import { SKILL_TOOL_NAME, skillNameOfToolInput } from "./skills";
 import { MAX_COMPANY_TOOLS, MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "./tools";
 
@@ -154,16 +162,31 @@ export function isSilentOperatingTool(toolName: string): boolean {
  * `allowedTools`, `requestableTools`, les niveaux de connecteur et de skill. Aucun réglage sur la
  * fiche de l'agent, aucune cible « Toujours autoriser » (`alwaysAllowTargetOf` rend `undefined`).
  * Outils MCP : jamais interdits. La garde du bridge ne les laisse passer que si la session a reçu le
- * contexte d'organisation (`task.assign.organisation`), seul cas où le serveur est chargé.
+ * contexte d'organisation (`task.assign.organisation`), seul cas où le serveur est chargé, et ceux
+ * des workflows (#213) seulement si ce contexte porte `workflows` (`silentOrganisationTools`).
  */
 export const SILENT_ORGANISATION_TOOLS = [
   `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${LIST_TEAM_TOOL}`,
   `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${CREATE_TASK_TOOL}`,
+  `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${LIST_WORKFLOWS_TOOL}`,
+  `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${CREATE_WORKFLOW_TOOL}`,
+  `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${START_WORKFLOW_TOOL}`,
 ] as const;
 
-/** L'outil est-il un outil d'organisation exécuté sans demande (#212) ? Égalité exacte. */
+/** L'outil est-il un outil d'organisation exécuté sans demande (#212, #213) ? Égalité exacte. */
 export function isSilentOrganisationTool(toolName: string): boolean {
   return (SILENT_ORGANISATION_TOOLS as readonly string[]).includes(toolName);
+}
+
+/**
+ * Noms complets des outils d'organisation d'une session (#213) : à autoriser (`allowedTools`) et à
+ * laisser passer sans demande par la garde. Ceux des workflows seulement si le contexte porte
+ * `organisation.workflows`.
+ */
+export function silentOrganisationTools(context: { readonly workflows: boolean }): string[] {
+  return organisationTools(context).map(
+    (tool) => `${MCP_TOOL_PREFIX}${ORGANISATION_MCP_SERVER_NAME}__${tool}`,
+  );
 }
 
 /** Outils de fonctionnement présentés au modèle selon ce que la session charge (#69). */

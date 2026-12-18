@@ -115,6 +115,7 @@ export {
   CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   AGENT_ACTIONS_PROTOCOL_VERSION,
+  AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -844,6 +845,42 @@ export interface OrganisationTeamMember {
 }
 
 /**
+ * Workflow de l'entreprise dans le catalogue du contexte d'organisation (#213, v24) : jamais un
+ * workflow par défaut. DONNÉES pour le modèle, jamais des instructions.
+ *  - `name` : 1 à `MAX_ORGANISATION_FIELD_LENGTH` caractères ; `description` : au plus
+ *    `MAX_WORKFLOW_DESCRIPTION_LENGTH` (vide permis) ; `workflowId` non vide ;
+ *  - `stepCount` : entier de 1 à `MAX_WORKFLOW_STEPS` ;
+ *  - `agentIds` : agents des étapes encore présents dans `team`, distincts, dans l'ordre des étapes,
+ *    au plus `stepCount` ;
+ *  - `needsRepair` : une étape a un agent renvoyé ou à choisir (`stepsToRepair` du web) :
+ *    `start_workflow` sera refusé (`workflow_not_launchable`).
+ */
+export interface OrganisationWorkflow {
+  workflowId: Id;
+  name: string;
+  description: string;
+  stepCount: number;
+  agentIds: Id[];
+  needsRepair: boolean;
+}
+
+/**
+ * Workflows transmis à la session (`organisation.workflows`, #213, v24). Sa présence ouvre
+ * `list_workflows`, `create_workflow`, `start_workflow` et `create_task.workflowId`.
+ *  - `catalog` : au plus `MAX_ORGANISATION_WORKFLOWS` workflows de l'entreprise, `workflowId`
+ *    uniques, les plus récemment modifiés d'abord ; `truncated` : l'entreprise en a davantage ;
+ *  - `remainingWorkflowCreations` / `remainingWorkflowStarts` : créations et lancements encore
+ *    permis depuis la tâche assignée (`isAgentWorkflowBudget`, zéro permis).
+ * Hors bornes : `error` avec `taskId`, aucune session (comme le reste du contexte).
+ */
+export interface AgentWorkflowContext {
+  catalog: OrganisationWorkflow[];
+  truncated: boolean;
+  remainingWorkflowCreations: number;
+  remainingWorkflowStarts: number;
+}
+
+/**
  * Contexte d'organisation d'une session (`task.assign.organisation`, #212, v23), composé par le
  * navigateur à partir de l'API du serveur (limitée à l'entreprise). Sa présence ouvre les outils
  * `list_team` (lecture de ce contexte, rien d'autre) et `create_task` ; ce sont des DONNÉES pour le
@@ -852,7 +889,10 @@ export interface OrganisationTeamMember {
  *  - `team` : au plus `MAX_ORGANISATION_TEAM`, `agentId` uniques, chaque `officeId` dans `offices` ;
  *  - `sourceDepth` / `remainingTaskCreations` : profondeur de délégation de la tâche assignée et
  *    créations encore permises depuis elle ; `canCreateAgentTasks` doit être vraie (le site
- *    n'envoie pas de contexte sinon).
+ *    n'envoie pas de contexte sinon) ;
+ *  - `workflows` (#213, v24) : catalogue et budgets de workflows (`AgentWorkflowContext`), envoyé
+ *    seulement à un bridge négocié ≥ `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION`. Absent : seuls
+ *    `list_team` / `create_task` (sans `workflowId`).
  * Contexte hors bornes : `error` avec `taskId`, aucune session (comme `connectorLevels`).
  */
 export interface AgentOrganisationContext {
@@ -860,6 +900,7 @@ export interface AgentOrganisationContext {
   team: OrganisationTeamMember[];
   sourceDepth: number;
   remainingTaskCreations: number;
+  workflows?: AgentWorkflowContext;
 }
 
 /** Messages envoyés par le bridge vers l'app. */
@@ -1328,18 +1369,20 @@ export type BridgeEvent =
       message?: string;
     }
   /**
-   * Action d'organisation demandée par un agent pendant sa tâche (#212, v23), émise quand l'outil
-   * `create_task` a été appelé et que le bridge a validé son entrée (bornes, textes rognés et
+   * Action d'organisation demandée par un agent pendant sa tâche (#212, v23 ; workflows #213, v24),
+   * émise quand l'outil `create_task`, `create_workflow` ou `start_workflow` a été appelé et que le bridge a validé son entrée (bornes, textes rognés et
    * neutralisés, `action.agentId` dans `organisation.team`, `action.officeId` dans
    * `organisation.offices` et égal au bureau de l'agent cible s'il y en a un), le budget de la
    * session et l'absence d'autre action en attente dans la session. DIFFUSÉE à toutes les
-   * connexions négociées ≥ `AGENT_ACTIONS_PROTOCOL_VERSION` (l'onglet qui a lancé la tâche peut être
-   * fermé), rejouée à une nouvelle connexion tant qu'elle attend ; jamais émise en dessous.
+   * connexions négociées ≥ `agentActionProtocolVersion(action)` (23, ou 24 pour une action de
+   * workflow ou un `create_task` avec `workflowId` ; l'onglet qui a lancé la tâche peut être fermé),
+   * rejouée à une nouvelle connexion de version suffisante tant qu'elle attend ; jamais émise en
+   * dessous.
    *  - `requestId` : `AGENT_ACTION_REQUEST_ID_PATTERN`, généré par le bridge ; clé d'idempotence de
    *    l'appel au serveur (une seule tâche créée, même avec plusieurs onglets) ;
    *  - `taskId` / `attemptId` / `agentId` : tâche SOURCE, sa tentative (celle du `task.assign`) et
    *    l'agent qui demande ; `action.agentId` est l'agent CIBLE.
-   * Chaque onglet répond par `agent.action_result`. Aucune connexion v23 au moment de l'appel, délai
+   * Chaque onglet répond par `agent.action_result`. Aucune connexion éligible au moment de l'appel, délai
    * `AGENT_ACTION_TIMEOUT_MS` dépassé, fin ou interruption de la session : erreur d'outil rendue au
    * modèle par le bridge (rien sur le fil), l'agent poursuit sa tâche.
    */
@@ -1448,7 +1491,10 @@ export type AppCommand =
    * `ORGANISATION_MCP_SERVER_NAME` (`list_team`, `create_task`), dont les outils sont toujours
    * exécutés sans demande (`SILENT_ORGANISATION_TOOLS`), quelle que soit la politique de l'agent.
    * Absent : aucun outil d'organisation (comportement d'avant v23). Le site ne l'envoie qu'à un
-   * bridge ≥ `AGENT_ACTIONS_PROTOCOL_VERSION`, et seulement si `canCreateAgentTasks` est vraie.
+   * bridge ≥ `AGENT_ACTIONS_PROTOCOL_VERSION`, et seulement si `canCreateAgentTasks` est vraie ;
+   * `organisation.workflows` (#213) ouvre en plus les outils de workflows
+   * (`silentOrganisationTools({ workflows: true })`), et n'est envoyé qu'à un bridge ≥
+   * `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION`.
    */
   | {
       type: "task.assign";
@@ -1476,12 +1522,17 @@ export type AppCommand =
    * qui ont reçu la demande, encore ouvertes, l'ont rendu, ou à l'échéance.
    *
    * Contrat de sécurité (valeurs NON fiables) :
-   *  - version négociée < `AGENT_ACTIONS_PROTOCOL_VERSION` : `error` avec `requestId` ;
+   *  - version négociée < `AGENT_ACTIONS_PROTOCOL_VERSION`, ou < `agentActionProtocolVersion` de
+   *    l'action demandée (la connexion ne l'a jamais reçue) : `error` avec `requestId`, la réponse
+   *    ne compte pas parmi celles attendues ;
    *  - `requestId` hors `AGENT_ACTION_REQUEST_ID_PATTERN`, `outcome` mal formé, `status` inconnu,
    *    `code` hors `AGENT_ACTION_REFUSAL_CODES`, `result.kind` différent de la sorte demandée,
-   *    `taskStatus` hors `todo` / `backlog`, `taskId` ou `officeId` vide ou de plus de
-   *    `MAX_ORGANISATION_FIELD_LENGTH` caractères, `message` non textuel : `error` avec `requestId`,
-   *    la demande reste en attente ;
+   *    `taskStatus` hors `todo` / `backlog` sans `workflowRun`, `workflowRun` présent alors que la
+   *    demande n'avait pas de `workflowId` (ou absent alors qu'elle en avait, ou de `workflowId`
+   *    différent, ou `taskStatus` autre qu'`in_progress`), `start_workflow` dont `taskId` ou
+   *    `workflowId` diffère de la demande, identifiant rendu vide ou de plus de
+   *    `MAX_ORGANISATION_FIELD_LENGTH` caractères, `message` non textuel : `error` avec
+   *    `requestId`, la demande reste en attente ;
    *  - `message` : neutralisé et coupé à `MAX_AGENT_ACTION_MESSAGE_LENGTH` ;
    *  - `requestId` inconnu ou déjà résolu (autre onglet plus rapide, délai dépassé, session
    *    terminée) : IGNORÉ sans erreur (contrairement à `permission.response`).

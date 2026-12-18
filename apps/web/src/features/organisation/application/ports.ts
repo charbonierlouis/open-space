@@ -175,6 +175,13 @@ export interface WorkflowRepository {
   getForUpdate(id: Id): Promise<Workflow | null>;
   /** Ordre de création. */
   list(): Promise<Workflow[]>;
+  /**
+   * Le workflow créé par un agent pour cette demande (#213), `null` s'il n'y en a pas : clé
+   * d'idempotence de `CreateWorkflowFromAgent`. Une demande ne crée jamais deux workflows (unicité).
+   */
+  findByAgentRequest(requestId: string): Promise<Workflow | null>;
+  /** Workflows créés par un agent depuis cette tâche source, toutes tentatives confondues (#213). */
+  countCreatedFromSource(sourceTaskId: Id): Promise<number>;
   /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
   save(workflow: Workflow): Promise<void>;
   delete(id: Id): Promise<void>;
@@ -193,6 +200,14 @@ export interface WorkflowRunRepository {
   latestByTask(taskId: Id): Promise<WorkflowRun | null>;
   /** Toutes les exécutions actives de l'entreprise. */
   listActive(): Promise<WorkflowRun[]>;
+  /**
+   * L'exécution lancée par un agent pour cette demande (#213), `null` s'il n'y en a pas : clé
+   * d'idempotence de `StartWorkflowFromAgent` et de `CreateTaskFromAgent` avec workflow. Une
+   * demande ne lance jamais deux exécutions (unicité).
+   */
+  findByAgentRequest(requestId: string): Promise<WorkflowRun | null>;
+  /** Exécutions lancées par un agent depuis cette tâche source, terminées comprises (#213). */
+  countStartedFromSource(sourceTaskId: Id): Promise<number>;
   /** Insertion ou mise à jour (jamais sur l'identifiant d'une autre entreprise : erreur). */
   save(run: WorkflowRun): Promise<void>;
 }

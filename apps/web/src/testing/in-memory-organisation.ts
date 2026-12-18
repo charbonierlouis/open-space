@@ -351,7 +351,26 @@ class Session {
         return this.view().workflows.get(id) ?? null;
       },
       list: async () => byCreation(this.view().workflows.values()),
-      save: async (workflow) => this.write((s) => void s.workflows.set(workflow.id, workflow)),
+      findByAgentRequest: async (requestId) =>
+        [...this.view().workflows.values()].find(
+          (w) => w.createdByAgent?.requestId === requestId,
+        ) ?? null,
+      countCreatedFromSource: async (sourceTaskId) =>
+        [...this.view().workflows.values()].filter(
+          (w) => w.createdByAgent?.sourceTaskId === sourceTaskId,
+        ).length,
+      save: async (workflow) =>
+        this.write((s) => {
+          if (workflow.createdByAgent) {
+            // Comme l'index unique `workflows_created_by_agent_request_unique` : une demande, un workflow.
+            const { requestId } = workflow.createdByAgent;
+            const duplicate = [...s.workflows.values()].some(
+              (other) => other.id !== workflow.id && other.createdByAgent?.requestId === requestId,
+            );
+            if (duplicate) throw new Error("Contrainte d'unicité : une demande, un workflow.");
+          }
+          s.workflows.set(workflow.id, workflow);
+        }),
       delete: async (id) => this.write((s) => void s.workflows.delete(id)),
     };
   }
@@ -368,9 +387,25 @@ class Session {
       latestByTask: async (taskId) =>
         mostRecent([...this.view().workflowRuns.values()].filter((run) => run.taskId === taskId)),
       listActive: async () => byCreation(this.view().workflowRuns.values()).filter(isRunActive),
+      findByAgentRequest: async (requestId) =>
+        [...this.view().workflowRuns.values()].find(
+          (run) => run.startedByAgent?.requestId === requestId,
+        ) ?? null,
+      countStartedFromSource: async (sourceTaskId) =>
+        [...this.view().workflowRuns.values()].filter(
+          (run) => run.startedByAgent?.sourceTaskId === sourceTaskId,
+        ).length,
       save: async (run) =>
         this.write((s) => {
           if (!s.tasks.has(run.taskId)) throw new Error("Clé étrangère : tâche inexistante.");
+          if (run.startedByAgent) {
+            // Comme l'index unique `workflow_runs_started_by_agent_request_unique`.
+            const { requestId } = run.startedByAgent;
+            const duplicate = [...s.workflowRuns.values()].some(
+              (other) => other.id !== run.id && other.startedByAgent?.requestId === requestId,
+            );
+            if (duplicate) throw new Error("Contrainte d'unicité : une demande, une exécution.");
+          }
           // Comme l'index unique partiel « une seule exécution active par tâche ».
           const second =
             isRunActive(run) &&

@@ -385,8 +385,10 @@ export async function composeBridge(
     scheduler,
     ids: new CryptoIdGenerator(),
     publisher,
-    // Connexions v23 ou plus : destinataires des actions d'organisation des agents (#212).
-    agentActionAudience: { connections: () => live.server?.agentActionConnections() ?? [] },
+    // Connexions de version suffisante : destinataires des actions d'organisation des agents (#212, #213).
+    agentActionAudience: {
+      connections: (min) => live.server?.agentActionConnections(min) ?? [],
+    },
     workspaceRoot: config.workspaceRoot,
     maxConcurrentAgents: config.maxConcurrentAgents,
     finishedLog: { maxEntries: MAX_REPLAYED_FINISHES, retentionMs: FINISH_RETENTION_MS },

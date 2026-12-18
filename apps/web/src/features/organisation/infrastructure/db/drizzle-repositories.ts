@@ -323,6 +323,32 @@ export class DrizzleWorkflowRepository implements WorkflowRepository {
     return rows.map(toWorkflow);
   }
 
+  async findByAgentRequest(requestId: string): Promise<Workflow | null> {
+    const [row] = await this.db
+      .select()
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.companyId, this.companyId),
+          eq(workflows.createdByAgentRequestId, requestId),
+        ),
+      );
+    return row ? toWorkflow(row) : null;
+  }
+
+  async countCreatedFromSource(sourceTaskId: Id): Promise<number> {
+    const [row] = await this.db
+      .select({ value: count() })
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.companyId, this.companyId),
+          eq(workflows.createdByAgentSourceTaskId, sourceTaskId),
+        ),
+      );
+    return row?.value ?? 0;
+  }
+
   async save(workflow: Workflow): Promise<void> {
     const row = { ...fromWorkflow(workflow), companyId: this.companyId };
     const written = await this.db
@@ -390,6 +416,22 @@ export class DrizzleWorkflowRunRepository implements WorkflowRunRepository {
       .where(this.mine(inArray(workflowRuns.status, ["running", "paused"])))
       .orderBy(asc(workflowRuns.createdAt), asc(workflowRuns.id));
     return rows.map(toWorkflowRun);
+  }
+
+  async findByAgentRequest(requestId: string): Promise<WorkflowRun | null> {
+    const [row] = await this.db
+      .select()
+      .from(workflowRuns)
+      .where(this.mine(eq(workflowRuns.startedByAgentRequestId, requestId)));
+    return row ? toWorkflowRun(row) : null;
+  }
+
+  async countStartedFromSource(sourceTaskId: Id): Promise<number> {
+    const [row] = await this.db
+      .select({ value: count() })
+      .from(workflowRuns)
+      .where(this.mine(eq(workflowRuns.startedByAgentSourceTaskId, sourceTaskId)));
+    return row?.value ?? 0;
   }
 
   async save(run: WorkflowRun): Promise<void> {

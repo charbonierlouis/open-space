@@ -8,6 +8,7 @@ import { workflowAgentChecker, type Workflow } from "../domain/workflow";
 import { composeAgentsReader, composeWorkflows } from "./compose-workflows";
 import { useOrganisation } from "./organisation-provider";
 import { agentChoices, type EditorError, type EditorForm } from "./workflow-editor-view";
+import { workflowsChanged } from "./workflows-changed";
 import { saveWorkflow } from "./workflow-save";
 import { removeWorkflow, upsertWorkflow } from "./workflows-view";
 
@@ -53,6 +54,20 @@ export function useWorkflows() {
     };
   }, [api, agentsReader, attempt]);
 
+  // Un agent vient de créer un workflow : relecture silencieuse (la liste reste affichée).
+  useEffect(
+    () =>
+      workflowsChanged.subscribe(() => {
+        void api.list().then((result) => {
+          if (result.ok) setState({ status: "ready", workflows: result.value });
+        });
+        void agentsReader.listAgents().then((result) => {
+          if (result.ok) setAgents(result.value);
+        });
+      }),
+    [api, agentsReader],
+  );
+
   const change = useCallback((update: (list: readonly Workflow[]) => Workflow[]) => {
     setState((current) =>
       current.status === "ready"
@@ -87,6 +102,7 @@ export function useWorkflows() {
 
   return {
     state,
+    agents: agents ?? [],
     agentChoices: choices,
     isAgent,
     withoutOffice,

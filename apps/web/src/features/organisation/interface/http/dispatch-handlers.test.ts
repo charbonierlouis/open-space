@@ -115,6 +115,12 @@ describe("POST /api/tasks/dispatch", () => {
           team: [{ agentId: AGENT, name: "Ada", role: "Développeuse", officeId: OFFICE }],
           sourceDepth: 0,
           remainingTaskCreations: 5,
+          workflows: {
+            catalog: [],
+            truncated: false,
+            remainingWorkflowCreations: 2,
+            remainingWorkflowStarts: 5,
+          },
         },
       },
     ]);

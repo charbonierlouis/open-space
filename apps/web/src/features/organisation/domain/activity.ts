@@ -22,6 +22,7 @@ export type ActivityKind =
   | "task.approved"
   | "task.reworked"
   | "task.deleted"
+  | "workflow.created"
   | "workflow.started"
   | "workflow.paused"
   | "workflow.resumed"
@@ -62,6 +63,7 @@ const LABELS: Record<ActivityKind, string> = {
   "task.approved": "Tâche approuvée",
   "task.reworked": "Tâche à reprendre",
   "task.deleted": "Tâche supprimée",
+  "workflow.created": "Workflow créé",
   "workflow.started": "Workflow lancé",
   "workflow.paused": "Workflow en pause",
   "workflow.resumed": "Workflow relancé",
@@ -154,6 +156,42 @@ export const agentCreatedTaskActivity = (
     { officeId: task.officeId, agentId: creator.id, taskId: task.id },
     task.title,
     `par ${creator.name}, depuis « ${source.title} »`,
+  );
+
+/**
+ * Création d'un workflow par un agent pendant sa tâche source (#213) : l'entrée est attribuée à
+ * l'agent créateur et rattachée à la tâche source.
+ */
+export const agentCreatedWorkflowActivity = (
+  workflow: { readonly name: string },
+  creator: { readonly id: Id; readonly name: string },
+  source: { readonly id: Id; readonly title: string; readonly officeId: Id },
+  at: number,
+): ActivityDraft =>
+  draft(
+    "workflow.created",
+    at,
+    { officeId: source.officeId, agentId: creator.id, taskId: source.id },
+    workflow.name,
+    `par ${creator.name}, depuis « ${source.title} »`,
+  );
+
+/**
+ * Lancement d'un workflow par un agent (#213) : rattaché à la tâche lancée, attribué à l'agent qui
+ * l'a demandé (pas à l'agent de la première étape).
+ */
+export const agentStartedWorkflowActivity = (
+  task: { readonly id: Id; readonly title: string; readonly officeId: Id },
+  workflow: { readonly name: string },
+  launcher: { readonly id: Id; readonly name: string },
+  at: number,
+): ActivityDraft =>
+  draft(
+    "workflow.started",
+    at,
+    { officeId: task.officeId, agentId: launcher.id, taskId: task.id },
+    task.title,
+    `« ${workflow.name} », lancé par ${launcher.name}`,
   );
 
 export const toActivityEntry = (id: Id, entry: ActivityDraft): ActivityEntry => ({ id, ...entry });

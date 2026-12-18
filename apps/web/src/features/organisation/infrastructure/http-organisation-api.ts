@@ -39,6 +39,7 @@ import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "../domain/m
 import { RECRUITMENT_CATEGORIES, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { TaskAssignment } from "../domain/dispatch";
 import type { OrganisationContext } from "../domain/agent-task-creation";
+import type { WorkflowContext } from "../domain/agent-workflow-actions";
 import { isAmbiance } from "../domain/ambiance";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
@@ -299,6 +300,41 @@ function toTools(raw: unknown): ToolRef[] | null {
 }
 
 /**
+ * Catalogue des workflows et budgets d'une affectation (#213) : forme exacte, un champ en trop n'est
+ * jamais conservé ; absent = rien (`undefined`), mal formé = `null`.
+ */
+function toWorkflowContext(raw: unknown): WorkflowContext | null | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObject(raw) || !Array.isArray(raw.catalog)) return null;
+  if (typeof raw.truncated !== "boolean") return null;
+  if (!isInteger(raw.remainingWorkflowCreations) || !isInteger(raw.remainingWorkflowStarts)) {
+    return null;
+  }
+  const catalog: WorkflowContext["catalog"] = [];
+  for (const entry of raw.catalog) {
+    if (!isObject(entry)) return null;
+    const { workflowId, name, description, stepCount, agentIds, needsRepair } = entry;
+    if (!isString(workflowId) || !isString(name) || !isString(description)) return null;
+    if (!isInteger(stepCount) || typeof needsRepair !== "boolean") return null;
+    if (!Array.isArray(agentIds) || !agentIds.every(isString)) return null;
+    catalog.push({
+      workflowId,
+      name,
+      description,
+      stepCount,
+      agentIds: [...agentIds],
+      needsRepair,
+    });
+  }
+  return {
+    catalog,
+    truncated: raw.truncated,
+    remainingWorkflowCreations: raw.remainingWorkflowCreations,
+    remainingWorkflowStarts: raw.remainingWorkflowStarts,
+  };
+}
+
+/**
  * Contexte d'organisation d'une affectation (#212) : forme exacte, un champ en trop n'est jamais
  * conservé ; absent = `{}` (rien à envoyer), mal formé = `null`.
  */
@@ -320,12 +356,15 @@ function toOrganisation(raw: unknown): { organisation?: OrganisationContext } | 
     }
     team.push({ agentId, name, role, officeId });
   }
+  const workflows = toWorkflowContext(raw.workflows);
+  if (workflows === null) return null;
   return {
     organisation: {
       offices,
       team,
       sourceDepth: raw.sourceDepth,
       remainingTaskCreations: raw.remainingTaskCreations,
+      ...(workflows !== undefined && { workflows }),
     },
   };
 }

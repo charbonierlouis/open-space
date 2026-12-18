@@ -18,7 +18,7 @@ const OUTCOME: AgentActionOutcome = {
   result: { kind: "create_task", taskId: "t9", taskStatus: "todo", officeId: "o1" },
 };
 
-function setup(answer: "accepted" | "ignored" | "invalid") {
+function setup(answer: "accepted" | "ignored" | "invalid" | "unsupported") {
   const calls: unknown[][] = [];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
@@ -39,8 +39,8 @@ function setup(answer: "accepted" | "ignored" | "invalid") {
     linkTool: { execute: () => {} },
     checkTools: { execute: () => [] },
     agentActions: {
-      answer: (connectionId, requestId, outcome) => {
-        calls.push([connectionId, requestId, outcome]);
+      answer: (connectionId, requestId, outcome, protocolVersion) => {
+        calls.push([connectionId, requestId, outcome, protocolVersion]);
         return answer;
       },
     },
@@ -62,7 +62,7 @@ describe("CommandDispatcher — agent.action_result (#212)", () => {
   it("transmet la réponse avec la connexion émettrice, sans réponse en retour", () => {
     const { calls, replies, send } = setup("accepted");
     send(AGENT_ACTIONS_PROTOCOL_VERSION);
-    expect(calls).toEqual([["c7", "req-1", OUTCOME]]);
+    expect(calls).toEqual([["c7", "req-1", OUTCOME, AGENT_ACTIONS_PROTOCOL_VERSION]]);
     expect(replies).toEqual([]);
   });
 
@@ -86,6 +86,24 @@ describe("CommandDispatcher — agent.action_result (#212)", () => {
     expect(calls).toEqual([]);
     expect(replies).toEqual([
       { type: "error", message: "type de commande inconnu", requestId: "req-1" },
+    ]);
+  });
+
+  it("la version négociée est transmise au bureau des actions (réponse jugée selon la demande)", () => {
+    const { calls, send } = setup("accepted");
+    send(24);
+    expect(calls[0]?.[3]).toBe(24);
+  });
+
+  it("réponse d'une connexion trop ancienne pour l'action demandée : error avec requestId", () => {
+    const { replies, send } = setup("unsupported");
+    send(AGENT_ACTIONS_PROTOCOL_VERSION);
+    expect(replies).toEqual([
+      {
+        type: "error",
+        message: expect.stringMatching(/agent\.action_result.*version/),
+        requestId: "req-1",
+      },
     ]);
   });
 });

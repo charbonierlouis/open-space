@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  taskFixture,
+  workflowFixture,
+  workflowRunViewFixture,
+} from "../../../testing/organisation-fixtures";
 import { toTaskView } from "../../../testing/to-task-view";
 import {
   createdByLabel,
   createdTasksFrom,
   createdTasksView,
   indexCreatedTasks,
+  runStartedByLabel,
   taskOriginView,
+  workflowOriginView,
 } from "./agent-origin-view";
 
 const by = (sourceTaskId: string, agentId = "ada") => ({
@@ -109,5 +116,45 @@ describe("indexCreatedTasks : index par tâche source (une seule passe)", () => 
     const index = indexCreatedTasks(all);
     expect([...index.keys()].sort()).toEqual(["other", "src"]);
     expect(createdTasksFrom(index, manual)).toEqual([]);
+  });
+});
+
+describe("workflowOriginView : « Créé par <agent> » et « depuis « <tâche source> » » (#213)", () => {
+  const byAda = workflowFixture({
+    createdByAgent: { agentId: "ada", sourceTaskId: "src", requestId: "req-w" },
+  });
+  it("nomme l'agent et la tâche source chargée", () => {
+    expect(workflowOriginView(byAda, [source], [ada])).toEqual({
+      badge: "Créé par Ada",
+      detail: "depuis « Préparer la sortie »",
+    });
+  });
+  it("tâche source supprimée ou non chargée : « une tâche supprimée »", () => {
+    expect(workflowOriginView(byAda, [], [ada])).toEqual({
+      badge: "Créé par Ada",
+      detail: "depuis une tâche supprimée",
+    });
+  });
+  it("agent introuvable : libellé neutre", () => {
+    expect(workflowOriginView(byAda, [source], [])?.badge).toBe("Créé par un agent");
+  });
+  it("rien pour un workflow créé par l'utilisateur", () => {
+    expect(workflowOriginView(workflowFixture(), [source], [ada])).toBeNull();
+  });
+});
+
+describe("runStartedByLabel : « Workflow lancé par <agent> » (#213)", () => {
+  const started = workflowRunViewFixture({
+    startedByAgent: { agentId: "ada", sourceTaskId: "src", requestId: "r" },
+  });
+  it("nomme l'agent", () => {
+    expect(runStartedByLabel(started, [ada])).toBe("Workflow lancé par Ada");
+  });
+  it("agent introuvable : libellé neutre", () => {
+    expect(runStartedByLabel(started, [])).toBe("Workflow lancé par un agent");
+  });
+  it("lancé par l'utilisateur, ou exécution inconnue : rien", () => {
+    expect(runStartedByLabel(workflowRunViewFixture(), [ada])).toBeNull();
+    expect(runStartedByLabel(undefined, [ada])).toBeNull();
   });
 });
