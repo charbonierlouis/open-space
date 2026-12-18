@@ -353,3 +353,26 @@ describe("buildOrganisationContext : contexte transmis à la session", () => {
     expect(context?.team[0]?.name).toHaveLength(255);
   });
 });
+
+describe("createAgentTask : avec un workflow (#213)", () => {
+  it("crée la tâche au backlog du bureau de la tâche source : le workflow décidera de l'agent", () => {
+    const result = create(request({ workflowId: "wf-1" }));
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        status: "backlog",
+        agentId: null,
+        officeId: "office-1",
+        createdByAgent: { agentId: "agent-1", sourceTaskId: "source", depth: 1 },
+      },
+    });
+  });
+
+  it("refuse un agent ou un bureau en plus du workflow (invalid_action)", () => {
+    for (const extra of [{ agentId: "bob" }, { officeId: "office-2" }]) {
+      const result = create(request({ workflowId: "wf-1", ...extra }), context({ agent: BOB }));
+      expect(result).toMatchObject({ ok: false, error: { code: "invalid_action" } });
+      expect(!result.ok && result.error.message).toContain("workflow");
+    }
+  });
+});

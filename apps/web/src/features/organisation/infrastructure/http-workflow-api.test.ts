@@ -26,6 +26,39 @@ const draft = {
   maxLoops: workflow.maxLoops,
 };
 
+describe("HttpWorkflowApi : workflow créé par un agent (#213)", () => {
+  const createdByAgent = { agentId: "agent-2", sourceTaskId: "task-9", requestId: "req-1" };
+
+  it("lit la trace de l'agent créateur, recopiée champ par champ", async () => {
+    const noisy = { ...workflow, createdByAgent: { ...createdByAgent, extra: 1 } };
+    const { fetchFn } = fakeFetch(() => json(200, { workflows: [noisy] }));
+    expect(await new HttpWorkflowApi(fetchFn).list()).toEqual({
+      ok: true,
+      value: [{ ...workflow, createdByAgent }],
+    });
+  });
+
+  it("un serveur plus ancien n'envoie pas le champ : aucune trace", async () => {
+    const { createdByAgent: _none, ...legacy } = workflow;
+    void _none;
+    const { fetchFn } = fakeFetch(() => json(200, { workflows: [legacy] }));
+    expect(await new HttpWorkflowApi(fetchFn).list()).toEqual({
+      ok: true,
+      value: [{ ...workflow, createdByAgent: null }],
+    });
+  });
+
+  it("une trace mal formée rend la réponse illisible", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { workflows: [{ ...workflow, createdByAgent: { agentId: 1 } }] }),
+    );
+    expect(await new HttpWorkflowApi(fetchFn).list()).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+});
+
 describe("HttpWorkflowApi.list : GET /api/workflows", () => {
   it("renvoie les workflows (par défaut et personnels)", async () => {
     const { fetchFn, calls } = fakeFetch(() => json(200, { workflows: [builtin, workflow] }));

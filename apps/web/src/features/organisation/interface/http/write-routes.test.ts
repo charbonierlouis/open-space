@@ -89,7 +89,7 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     "POST /api/tasks/from-agent",
     "POST",
     "/api/tasks/from-agent",
-    (d, r) => handlers.createTaskFromAgent(r, d),
+    (d, r) => handlers.performAgentAction(r, d),
   ],
   [
     "POST /api/tasks/dispatch",

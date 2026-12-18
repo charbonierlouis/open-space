@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { workflowFixture } from "../../../testing/organisation-fixtures";
 import { agentFixture } from "../../../testing/organisation-fixtures";
+import * as shared from "@open-space/shared/domain";
+import { DEFAULT_WORKFLOWS } from "./default-workflows";
 import {
+  DEFAULT_MAX_LOOPS,
+  MAX_MAX_LOOPS,
+  MIN_MAX_LOOPS,
   MAX_STEP_INSTRUCTIONS_LENGTH,
   MAX_STEP_TITLE_LENGTH,
   MAX_WORKFLOW_DESCRIPTION_LENGTH,
@@ -324,5 +329,43 @@ describe("stepsToRepair : les étapes dont l'agent est renvoyé ou à choisir (c
   it("un workflow par défaut est générique : jamais « à réparer »", () => {
     const steps = stored.steps.map((s) => ({ ...s, agentId: null }));
     expect(stepsToRepair({ ...stored, origin: "builtin", steps }, () => true)).toEqual([]);
+  });
+});
+
+describe("workflows créés par un agent (#213)", () => {
+  it("un workflow créé par l'utilisateur, copié ou par défaut n'a aucune trace d'agent", () => {
+    const created = create({});
+    expect(created.ok && created.value.createdByAgent).toBeNull();
+    const copy = duplicateWorkflow(
+      workflowFixture({
+        createdByAgent: {
+          agentId: "agent-1",
+          sourceTaskId: "source",
+          requestId: "req-1",
+        },
+      }),
+      { id: "w2", now: 7 },
+    );
+    expect(copy.createdByAgent).toBeNull();
+    for (const builtin of DEFAULT_WORKFLOWS) expect(builtin.createdByAgent).toBeNull();
+  });
+
+  it("une modification par l'utilisateur garde la trace de l'agent créateur", () => {
+    const createdByAgent = { agentId: "agent-1", sourceTaskId: "source", requestId: "req-1" };
+    const revised = reviseWorkflow(
+      workflowFixture({ createdByAgent }),
+      { name: "Autre" },
+      9,
+      isAgent,
+    );
+    expect(revised).toMatchObject({ ok: true, value: { name: "Autre", createdByAgent } });
+  });
+
+  it("les invariants partagés avec le bridge sont ceux du noyau partagé", () => {
+    expect(MAX_WORKFLOW_STEPS).toBe(shared.MAX_WORKFLOW_STEPS);
+    expect(MIN_MAX_LOOPS).toBe(shared.MIN_MAX_LOOPS);
+    expect(MAX_MAX_LOOPS).toBe(shared.MAX_MAX_LOOPS);
+    expect(DEFAULT_MAX_LOOPS).toBe(shared.DEFAULT_MAX_LOOPS);
+    expect(MAX_WORKFLOW_DESCRIPTION_LENGTH).toBe(shared.MAX_WORKFLOW_DESCRIPTION_LENGTH);
   });
 });

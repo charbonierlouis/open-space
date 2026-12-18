@@ -764,6 +764,73 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           uid("workflow-b"),
         ]);
       });
+
+      describe("workflows créés par un agent (#213)", () => {
+        const byAgent = (requestId: string, sourceTaskId = uid("source")) => ({
+          agentId: uid("agent-1"),
+          sourceTaskId,
+          requestId,
+        });
+
+        it("enregistre et relit la trace de l'agent, nulle par défaut", async () => {
+          const uow = await create();
+          await uow.run(async ({ workflows }) => {
+            const created = workflowFixture({
+              id: uid("wf-1"),
+              createdByAgent: byAgent("req-1"),
+            });
+            await workflows.save(created);
+            await workflows.save(workflowFixture({ id: uid("wf-2") }));
+            expect(await workflows.get(uid("wf-1"))).toEqual(created);
+            expect(await workflows.get(uid("wf-2"))).toMatchObject({ createdByAgent: null });
+          });
+        });
+
+        it("retrouve le workflow d'une demande par son requestId", async () => {
+          const uow = await create();
+          await uow.run(async ({ workflows }) => {
+            await workflows.save(
+              workflowFixture({ id: uid("wf-1"), createdByAgent: byAgent("req-1") }),
+            );
+            await workflows.save(workflowFixture({ id: uid("wf-2") }));
+            expect((await workflows.findByAgentRequest("req-1"))?.id).toBe(uid("wf-1"));
+            expect(await workflows.findByAgentRequest("absent")).toBeNull();
+          });
+        });
+
+        it("compte les workflows créés depuis une tâche source", async () => {
+          const uow = await create();
+          await uow.run(async ({ workflows }) => {
+            await workflows.save(
+              workflowFixture({ id: uid("wf-1"), createdByAgent: byAgent("r1") }),
+            );
+            await workflows.save(
+              workflowFixture({ id: uid("wf-2"), createdByAgent: byAgent("r2") }),
+            );
+            await workflows.save(
+              workflowFixture({ id: uid("wf-3"), createdByAgent: byAgent("r3", uid("autre")) }),
+            );
+            await workflows.save(workflowFixture({ id: uid("wf-4") }));
+            expect(await workflows.countCreatedFromSource(uid("source"))).toBe(2);
+            expect(await workflows.countCreatedFromSource(uid("autre"))).toBe(1);
+            expect(await workflows.countCreatedFromSource(uid("rien"))).toBe(0);
+          });
+        });
+
+        it("refuse deux workflows pour un même requestId (unicité)", async () => {
+          const uow = await create();
+          await expect(
+            uow.run(async ({ workflows }) => {
+              await workflows.save(
+                workflowFixture({ id: uid("wf-1"), createdByAgent: byAgent("req-1") }),
+              );
+              await workflows.save(
+                workflowFixture({ id: uid("wf-2"), createdByAgent: byAgent("req-1") }),
+              );
+            }),
+          ).rejects.toThrow();
+        });
+      });
     });
 
     describe("exécutions de workflow (#73)", () => {
@@ -906,6 +973,105 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         await uow.run((tx) => tx.workflowRuns.save(runFixture({ status: "completed" })));
         await uow.run((tx) => tx.tasks.delete(uid("task-1")));
         expect(await uow.run((tx) => tx.workflowRuns.get(uid("run-1")))).toBeNull();
+      });
+
+      describe("exécutions lancées par un agent (#213)", () => {
+        const startedBy = (requestId: string, sourceTaskId = uid("source")) => ({
+          agentId: uid("agent-1"),
+          sourceTaskId,
+          requestId,
+        });
+        const seedTasks = async (uow: OrganisationUnitOfWork) =>
+          uow.run(async ({ offices, agents, tasks }) => {
+            await offices.save(officeFixture());
+            await agents.save(agentFixture());
+            for (const n of [1, 2, 3, 4]) {
+              await tasks.save(taskFixture({ id: uid(`task-${n}`) }));
+            }
+          });
+
+        it("enregistre et relit la trace de l'agent, nulle par défaut", async () => {
+          const uow = await create();
+          await seedTasks(uow);
+          const run = runFixture({ id: uid("run-a"), startedByAgent: startedBy("req-1") });
+          await uow.run(async ({ workflowRuns }) => {
+            await workflowRuns.save(run);
+            await workflowRuns.save(
+              runFixture({ id: uid("run-b"), taskId: uid("task-2"), status: "completed" }),
+            );
+            expect(await workflowRuns.get(uid("run-a"))).toEqual(run);
+            expect(await workflowRuns.get(uid("run-b"))).toMatchObject({ startedByAgent: null });
+          });
+        });
+
+        it("retrouve l'exécution d'une demande par son requestId", async () => {
+          const uow = await create();
+          await seedTasks(uow);
+          await uow.run(async ({ workflowRuns }) => {
+            await workflowRuns.save(
+              runFixture({ id: uid("run-a"), startedByAgent: startedBy("req-1") }),
+            );
+            expect((await workflowRuns.findByAgentRequest("req-1"))?.id).toBe(uid("run-a"));
+            expect(await workflowRuns.findByAgentRequest("absent")).toBeNull();
+          });
+        });
+
+        it("compte les exécutions lancées depuis une tâche source, terminées comprises", async () => {
+          const uow = await create();
+          await seedTasks(uow);
+          await uow.run(async ({ workflowRuns }) => {
+            await workflowRuns.save(
+              runFixture({
+                id: uid("run-1"),
+                taskId: uid("task-1"),
+                status: "completed",
+                startedByAgent: startedBy("r1"),
+              }),
+            );
+            await workflowRuns.save(
+              runFixture({
+                id: uid("run-2"),
+                taskId: uid("task-2"),
+                startedByAgent: startedBy("r2"),
+              }),
+            );
+            await workflowRuns.save(
+              runFixture({
+                id: uid("run-3"),
+                taskId: uid("task-3"),
+                startedByAgent: startedBy("r3", uid("autre")),
+              }),
+            );
+            await workflowRuns.save(runFixture({ id: uid("run-4"), taskId: uid("task-4") }));
+            expect(await workflowRuns.countStartedFromSource(uid("source"))).toBe(2);
+            expect(await workflowRuns.countStartedFromSource(uid("autre"))).toBe(1);
+            expect(await workflowRuns.countStartedFromSource(uid("rien"))).toBe(0);
+          });
+        });
+
+        it("refuse deux exécutions pour un même requestId (unicité)", async () => {
+          const uow = await create();
+          await seedTasks(uow);
+          await expect(
+            uow.run(async ({ workflowRuns }) => {
+              await workflowRuns.save(
+                runFixture({
+                  id: uid("run-1"),
+                  taskId: uid("task-1"),
+                  status: "completed",
+                  startedByAgent: startedBy("req-1"),
+                }),
+              );
+              await workflowRuns.save(
+                runFixture({
+                  id: uid("run-2"),
+                  taskId: uid("task-2"),
+                  startedByAgent: startedBy("req-1"),
+                }),
+              );
+            }),
+          ).rejects.toThrow();
+        });
       });
     });
 
@@ -1259,6 +1425,43 @@ export function describeCompanyIsolationContract(
         expect(await tasks.countCreatedFromSource(uid("source"))).toBe(0);
       });
       expect((await a.run(({ tasks }) => tasks.findByAgentRequest("req-1")))?.id).toBe(uid("t-a"));
+    });
+
+    it("B ne retrouve ni les workflows ni les exécutions lancés par un agent de A (#213)", async () => {
+      const { a, b } = await populated();
+      await a.run(async ({ workflows, workflowRuns, tasks }) => {
+        await workflows.save(
+          workflowFixture({
+            id: uid("wf-a"),
+            createdByAgent: {
+              agentId: uid("agent-1"),
+              sourceTaskId: uid("source"),
+              requestId: "w1",
+            },
+          }),
+        );
+        await tasks.save(taskFixture({ id: uid("t-b") }));
+        await workflowRuns.save(
+          runFixture({
+            id: uid("run-a"),
+            taskId: uid("t-b"),
+            startedByAgent: {
+              agentId: uid("agent-1"),
+              sourceTaskId: uid("source"),
+              requestId: "w2",
+            },
+          }),
+        );
+      });
+      await b.run(async ({ workflows, workflowRuns }) => {
+        expect(await workflows.findByAgentRequest("w1")).toBeNull();
+        expect(await workflows.countCreatedFromSource(uid("source"))).toBe(0);
+        expect(await workflowRuns.findByAgentRequest("w2")).toBeNull();
+        expect(await workflowRuns.countStartedFromSource(uid("source"))).toBe(0);
+      });
+      expect((await a.run(({ workflows }) => workflows.findByAgentRequest("w1")))?.id).toBe(
+        uid("wf-a"),
+      );
     });
 
     it("B ne voit ni les profils personnalisés ni le journal de A (même avec un curseur de A)", async () => {

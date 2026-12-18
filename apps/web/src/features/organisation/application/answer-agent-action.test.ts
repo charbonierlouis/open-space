@@ -45,7 +45,7 @@ class FakeApi implements AgentActionApi {
   readonly calls: AgentActionRequest[] = [];
   next: Result<AgentActionOutcome, CompanyApiFailure> = ok(DONE);
   gate: Promise<void> | null = null;
-  async createTask(request: AgentActionRequest) {
+  async perform(request: AgentActionRequest) {
     this.calls.push(request);
     if (this.gate) await this.gate;
     return this.next;

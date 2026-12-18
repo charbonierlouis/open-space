@@ -263,7 +263,7 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
     [
       "POST /api/tasks/from-agent",
       (d) =>
-        handlers.createTaskFromAgent(
+        handlers.performAgentAction(
           request("/api/tasks/from-agent", "POST", {
             requestId: "req-1",
             taskId: UNKNOWN,

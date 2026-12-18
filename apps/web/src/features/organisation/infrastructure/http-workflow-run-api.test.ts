@@ -26,6 +26,40 @@ function fakeFetch(respond: (url: string, init?: RequestInit) => Response) {
   return { fetchFn, calls };
 }
 
+describe("HttpWorkflowRunApi : exécution lancée par un agent (#213)", () => {
+  const startedByAgent = { agentId: "agent-2", sourceTaskId: "task-9", requestId: "req-1" };
+
+  it("lit la trace de l'agent, recopiée champ par champ", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { run: { ...run, startedByAgent: { ...startedByAgent, extra: 1 } } }),
+    );
+    expect(await new HttpWorkflowRunApi(fetchFn).get("t")).toEqual({
+      ok: true,
+      value: { ...run, startedByAgent },
+    });
+  });
+
+  it("un serveur plus ancien n'envoie pas le champ : aucune trace", async () => {
+    const { startedByAgent: _none, ...legacy } = run;
+    void _none;
+    const { fetchFn } = fakeFetch(() => json(200, { run: legacy }));
+    expect(await new HttpWorkflowRunApi(fetchFn).get("t")).toEqual({
+      ok: true,
+      value: { ...run, startedByAgent: null },
+    });
+  });
+
+  it("une trace mal formée rend la réponse illisible", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, { run: { ...run, startedByAgent: { agentId: "a" } } }),
+    );
+    expect(await new HttpWorkflowRunApi(fetchFn).get("t")).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+});
+
 describe("HttpWorkflowRunApi.launch : POST /api/tasks/:id/workflow", () => {
   it("envoie le workflow seul (aucun agent) et renvoie l'exécution", async () => {
     const { fetchFn, calls } = fakeFetch(() => json(201, { run }));

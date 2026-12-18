@@ -6,10 +6,22 @@ import {
   officeFixture,
   taskFixture,
   toolFixture,
+  workflowFixture,
+  workflowRunFixture,
 } from "../../../../testing/organisation-fixtures";
 import type { AppCommand } from "@open-space/shared/contracts";
 import type { TaskAssignment } from "../../domain/dispatch";
-import { activityDto, agentDto, assignmentDto, officeDto, slotDto, taskDto, toolDto } from "./dto";
+import {
+  activityDto,
+  agentDto,
+  assignmentDto,
+  officeDto,
+  slotDto,
+  taskDto,
+  toolDto,
+  workflowDto,
+  workflowRunDto,
+} from "./dto";
 
 type AssignCommand = Extract<AppCommand, { type: "task.assign" }>;
 
@@ -145,6 +157,56 @@ describe("DTO JSON", () => {
     expect(wire.organisation).not.toBe(organisation);
     expect(tools).toEqual([]);
     expect(assignmentDto(assignmentFixture("t1"))).not.toHaveProperty("organisation");
+  });
+
+  it("transmet le catalogue des workflows dans le contexte d'organisation (#213)", () => {
+    const workflows = {
+      catalog: [
+        {
+          workflowId: "wf-1",
+          name: "Rédiger puis relire",
+          description: "",
+          stepCount: 2,
+          agentIds: ["agent-1"],
+          needsRepair: false,
+        },
+      ],
+      truncated: false,
+      remainingWorkflowCreations: 2,
+      remainingWorkflowStarts: 5,
+    };
+    const organisation = {
+      offices: [{ officeId: "office-1", name: "Open Space" }],
+      team: [{ agentId: "agent-1", name: "Ada", role: "Dev", officeId: "office-1" }],
+      sourceDepth: 0,
+      remainingTaskCreations: 5,
+      workflows,
+    };
+    const assignment: TaskAssignment = { ...assignmentFixture("t1"), organisation };
+    const { tools: _tools, ...rest } = assignmentDto(assignment);
+    void _tools;
+    const wire: Omit<AssignCommand, "type"> = rest;
+    expect(wire.organisation?.workflows).toEqual(workflows);
+    expect(wire.organisation?.workflows).not.toBe(workflows);
+    expect(wire.organisation?.workflows?.catalog[0]?.agentIds).not.toBe(
+      workflows.catalog[0]?.agentIds,
+    );
+  });
+
+  it("expose la trace de l'agent qui a créé un workflow, ou null (#213)", () => {
+    const createdByAgent = { agentId: "a", sourceTaskId: "s", requestId: "r" };
+    const dto = workflowDto(workflowFixture({ createdByAgent }));
+    expect(dto.createdByAgent).toEqual(createdByAgent);
+    expect(dto.createdByAgent).not.toBe(createdByAgent);
+    expect(workflowDto(workflowFixture()).createdByAgent).toBeNull();
+  });
+
+  it("expose la trace de l'agent qui a lancé une exécution, ou null (#213)", () => {
+    const startedByAgent = { agentId: "a", sourceTaskId: "s", requestId: "r" };
+    const dto = workflowRunDto(workflowRunFixture({ startedByAgent }));
+    expect(dto.startedByAgent).toEqual(startedByAgent);
+    expect(dto.startedByAgent).not.toBe(startedByAgent);
+    expect(workflowRunDto(workflowRunFixture()).startedByAgent).toBeNull();
   });
 
   it("expose le lien d'une tâche avec sa routine (#122)", () => {
