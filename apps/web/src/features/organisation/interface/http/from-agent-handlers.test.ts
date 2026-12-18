@@ -319,8 +319,6 @@ describe("schéma de la demande : actions de workflow (#213)", () => {
       }),
     ],
     ["lancement sans tâche", { kind: "start_workflow", workflowId: WF }],
-    ["lancement : tâche non UUID", { kind: "start_workflow", workflowId: WF, taskId: "x" }],
-    ["workflowId d'une tâche non UUID", { kind: "create_task", title: "T", workflowId: "x" }],
   ])("refuse %s", (_label, action) => {
     expect(agentActionRequestSchema.safeParse(body(action)).success).toBe(false);
   });
@@ -421,6 +419,41 @@ describe("POST /api/tasks/from-agent : workflows (#213)", () => {
       ),
     ).toMatchObject({ status: "refused", code: "task_not_launchable" });
   });
+
+  it.each([
+    ["workflow par défaut", "dev-reviewed-tested", "workflow_not_launchable"],
+    ["identifiant de workflow inventé", "w1", "unknown_workflow"],
+  ])("lancement : %s rendu en issue 200 avec son vrai motif", async (_label, workflowId, code) => {
+    const { deps } = await withWorkflow();
+    const response = await post(deps, body({ kind: "start_workflow", workflowId, taskId: TARGET }));
+    expect(response.status).toBe(200);
+    expect(await json(response)).toMatchObject({ status: "refused", code });
+  });
+
+  it("lancement : tâche cible mal formée rendue en issue 200 (task_not_launchable)", async () => {
+    const { deps } = await withWorkflow();
+    const response = await post(
+      deps,
+      body({ kind: "start_workflow", workflowId: WF, taskId: "t1" }),
+    );
+    expect(response.status).toBe(200);
+    expect(await json(response)).toMatchObject({ status: "refused", code: "task_not_launchable" });
+  });
+
+  it.each([
+    ["workflow par défaut", "dev-reviewed-tested", "workflow_not_launchable"],
+    ["identifiant de workflow inventé", "w1", "unknown_workflow"],
+  ])(
+    "tâche lancée : %s rendu en issue 200, aucune tâche créée",
+    async (_label, workflowId, code) => {
+      const { deps, uow } = await withWorkflow();
+      const before = uow.snapshot().tasks.length;
+      const response = await post(deps, body({ kind: "create_task", title: "Texte", workflowId }));
+      expect(response.status).toBe(200);
+      expect(await json(response)).toMatchObject({ status: "refused", code });
+      expect(uow.snapshot().tasks).toHaveLength(before);
+    },
+  );
 
   it("crée la tâche et la lance dans le workflow en une fois", async () => {
     const { deps, uow } = await withWorkflow();

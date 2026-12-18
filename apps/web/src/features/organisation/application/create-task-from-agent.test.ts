@@ -242,6 +242,19 @@ describe("CreateTaskFromAgent", () => {
       ]);
     });
 
+    it("bureaux verrouillés par identifiant croissant, quel que soit celui de la source", async () => {
+      const world = await setup();
+      await world.put({
+        offices: [officeFixture({ id: "a-office", name: "Achats", slot: { x: 3, y: 0 } })],
+        agents: [agentFixture({ id: "zed", name: "Zed", officeId: "a-office" })],
+      });
+      const log: string[] = [];
+      await new CreateTaskFromAgent(recordLocks(world.uow, log), world.ids, world.clock).execute(
+        request({ agentId: "zed" }),
+      );
+      expect(log).toEqual(["office:a-office", "office:office-1", "agent:zed", "task:source"]);
+    });
+
     it("backlog : bureau puis tâche source, aucun agent", async () => {
       expect(await locks({})).toEqual(["office:office-1", "task:source"]);
       expect(await locks({ officeId: "office-2" })).toEqual([
