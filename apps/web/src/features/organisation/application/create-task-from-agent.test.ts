@@ -399,7 +399,22 @@ describe("CreateTaskFromAgent : avec un workflow (#213)", () => {
     const first = await useCase.execute(launch());
     await world.uow.run(async (tx) => {
       const run = await tx.workflowRuns.get("id-2");
-      if (run) await tx.workflowRuns.save({ ...run, currentStepId: "review" });
+      if (!run) return;
+      // La première étape (Bob) est terminée : l'exécution est chez l'agent suivant.
+      const record = {
+        stepId: "write",
+        agentId: "bob",
+        attemptId: "a1",
+        startedAt: 1,
+        finishedAt: 2,
+        issue: "ok" as const,
+        result: "Fait",
+        resultTruncated: false,
+        verdict: null,
+        failure: null,
+        launchedAt: 1,
+      };
+      await tx.workflowRuns.save({ ...run, currentStepId: "review", history: [record] });
     });
     expect(await useCase.execute(launch())).toEqual(first);
   });

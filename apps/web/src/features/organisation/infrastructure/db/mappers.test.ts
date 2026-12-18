@@ -14,7 +14,7 @@ import {
   toWorkflow,
   toWorkflowRun,
 } from "./mappers";
-import { workflowFixture, workflowRunFixture } from "../../../testing/organisation-fixtures";
+import { workflowFixture, workflowRunFixture } from "../../../../testing/organisation-fixtures";
 
 const row = {
   id: "11111111-1111-4111-8111-111111111111",

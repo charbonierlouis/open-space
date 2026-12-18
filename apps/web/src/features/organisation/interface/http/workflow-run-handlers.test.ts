@@ -143,6 +143,7 @@ describe("POST /api/tasks/:id/workflow", () => {
         "status",
         "steps",
         "stopMessage",
+        "startedByAgent",
         "stopReason",
         "taskId",
         "updatedAt",
@@ -299,6 +300,7 @@ describe("exécution de bout en bout par l'API (répartition, relais, pause, rep
       tx.workflows.save({
         id: "30000000-0000-4000-8000-0000000000aa",
         origin: "custom",
+        createdByAgent: null,
         name: "Court",
         description: "",
         startStepId: "write",

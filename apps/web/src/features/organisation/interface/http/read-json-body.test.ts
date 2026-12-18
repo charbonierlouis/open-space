@@ -76,4 +76,19 @@ describe("readJsonBody", () => {
     } as RequestInit);
     expect((await failure(request)).status).toBe(413);
   });
+
+  it("accepte un plafond propre à la route, plus haut que le défaut (#213)", async () => {
+    const big = JSON.stringify({ text: "x".repeat(MAX_REQUEST_BODY_BYTES + 100) });
+    expect(await readJsonBody(post(big))).toMatchObject({ ok: false });
+    expect(await readJsonBody(post(big), MAX_REQUEST_BODY_BYTES + 1000)).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("un plafond propre refuse au-delà, et le message nomme ce plafond", async () => {
+    const result = await readJsonBody(post(JSON.stringify({ text: "x".repeat(3000) })), 2048);
+    if (result.ok) throw new Error("échec attendu");
+    expect(result.response.status).toBe(413);
+    expect(JSON.stringify(await result.response.json())).toContain("2 Kio");
+  });
 });

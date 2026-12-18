@@ -142,7 +142,14 @@ describe("StartWorkflowFromAgent", () => {
   });
 
   it("refuse un requestId déjà employé par une autre demande", async () => {
-    const world = await setup([target(), target({ id: "other", title: "Autre" })]);
+    const world = await setup([
+      target(),
+      target({
+        id: "other",
+        title: "Autre",
+        createdByAgent: { agentId: "agent-1", sourceTaskId: "source", depth: 1, requestId: "r-2" },
+      }),
+    ]);
     const useCase = new StartWorkflowFromAgent(...world.deps);
     await useCase.execute(request());
     expect(await useCase.execute(request({ taskId: "other" }))).toMatchObject({

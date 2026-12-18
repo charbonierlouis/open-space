@@ -74,6 +74,7 @@ describe("GET /api/workflows", () => {
     expect(Object.keys(workflows[0]).sort()).toEqual(
       [
         "createdAt",
+        "createdByAgent",
         "description",
         "id",
         "maxLoops",

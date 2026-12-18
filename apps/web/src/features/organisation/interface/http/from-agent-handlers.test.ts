@@ -479,6 +479,29 @@ describe("POST /api/tasks/from-agent : workflows (#213)", () => {
     expect(uow.snapshot().workflowRuns).toEqual([]);
   });
 
+  it("accepte un brouillon de la taille maximale du protocole (entrée de 64 Kio plus l'enveloppe)", async () => {
+    const { deps } = await setup();
+    const steps = Array.from({ length: 20 }, (_, n) => ({
+      id: `s${n}`,
+      type: "work",
+      title: `Étape ${n}`,
+      instructions: "x".repeat(3200),
+      agentId: BOB,
+      next: n === 19 ? { kind: "end" } : { kind: "step", stepId: `s${n + 1}` },
+    }));
+    const payload = body(draftAction({ steps, startStepId: "s0" }));
+    expect(JSON.stringify(payload).length).toBeGreaterThan(60 * 1024);
+    const response = await post(deps, { ...payload, requestId: "x".repeat(64) });
+    expect(response.status).toBe(200);
+    expect(await json(response)).toMatchObject({ status: "done" });
+  });
+
+  it("refuse (413) un corps qui dépasse l'entrée maximale d'un brouillon et son enveloppe", async () => {
+    const { deps } = await setup();
+    const huge = body(draftAction({ description: "x".repeat(70 * 1024) }));
+    expect((await post(deps, huge)).status).toBe(413);
+  });
+
   it("le workflow créé figure au catalogue de la prochaine répartition, budgets décomptés", async () => {
     const { deps } = await setup();
     await post(deps, body(draftAction()));
