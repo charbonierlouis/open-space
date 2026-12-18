@@ -224,7 +224,7 @@ describe("parseAppCommand — agent.action_result (#212)", () => {
     ["outcome non objet", "ok"],
     ["status inconnu", { status: "peut-être" }],
     ["done sans result", { status: "done" }],
-    ["sorte inconnue", { status: "done", result: result({ kind: "start_workflow" }) }],
+    ["sorte inconnue", { status: "done", result: result({ kind: "autre" }) }],
     ["taskStatus hors todo/backlog", { status: "done", result: result({ taskStatus: "done" }) }],
     ["taskId vide", { status: "done", result: result({ taskId: "" }) }],
     [
