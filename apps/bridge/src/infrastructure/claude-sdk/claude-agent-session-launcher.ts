@@ -17,7 +17,7 @@ import {
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
   ORGANISATION_MCP_SERVER_NAME,
-  SILENT_ORGANISATION_TOOLS,
+  silentOrganisationTools,
   WORKSPACE_SKILLS_PLUGIN_NAME,
   autoApprovedTools,
   SKILL_TOOL_NAME,
@@ -232,8 +232,11 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         ...(browser ? BROWSER_AGENT_TOOLS.map(browserToolName) : []),
         // Déclaration d'un livrable (#124) : sans effet de bord, validée par le cœur, toutes étapes.
         DECLARE_DELIVERABLE_TOOL_NAME,
-        // Outils d'organisation (#212) : sans demande, seulement si la session a reçu le contexte.
-        ...(callbacks.organisation ? SILENT_ORGANISATION_TOOLS : []),
+        // Outils d'organisation (#212) : sans demande, seulement si la session a reçu le contexte ;
+        // ceux des workflows (#213) seulement si ce contexte portait les workflows.
+        ...(callbacks.organisation
+          ? silentOrganisationTools({ workflows: callbacks.organisation.workflows !== undefined })
+          : []),
         ...(isCheck ? [VERDICT_TOOL_NAME] : []),
       ],
       ...mcpOptions(tools, skillsPlugin, {

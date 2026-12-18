@@ -46,7 +46,12 @@ import {
   MAX_REQUESTABLE_TOOLS,
   AGENT_ACTION_REQUEST_ID_PATTERN,
   type AgentActionOutcome,
+  type AgentActionResult,
   canCreateAgentTasks,
+  isAgentWorkflowBudget,
+  MAX_ORGANISATION_WORKFLOWS,
+  MAX_WORKFLOW_DESCRIPTION_LENGTH,
+  MAX_WORKFLOW_STEPS,
   isAgentActionKind,
   isAgentActionRefusalCode,
   MAX_AGENT_ACTION_MESSAGE_LENGTH,
@@ -77,7 +82,10 @@ import {
   type CeoChatTurn,
 } from "../../domain/ceo/chat/ceo-chat-request";
 import type { CeoRequest, CeoTeamMember } from "../../domain/ceo/ceo-request";
-import type { OrganisationContext } from "../../domain/organisation/organisation-context";
+import type {
+  OrganisationContext,
+  OrganisationWorkflows,
+} from "../../domain/organisation/organisation-context";
 import { neutralizeControlCharacters } from "../../domain/text/neutralize";
 import { truncate } from "./truncate";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
@@ -309,6 +317,74 @@ function parseRequestableTools(
 }
 
 /**
+ * `organisation.workflows` (#213, v24, valeurs non fiables) : absent = `undefined` ; sinon catalogue
+ * d'au plus `MAX_ORGANISATION_WORKFLOWS` workflows (identifiants uniques, nom de 1 à
+ * `MAX_ORGANISATION_FIELD_LENGTH`, description d'au plus `MAX_WORKFLOW_DESCRIPTION_LENGTH`, nombre
+ * d'étapes de 1 à `MAX_WORKFLOW_STEPS`, agents distincts de l'équipe et pas plus nombreux que les
+ * étapes), `truncated` et `needsRepair` booléens, budgets conformes à `isAgentWorkflowBudget`.
+ */
+function parseWorkflowsContext(
+  value: unknown,
+  team: OrganisationContext["team"],
+): { ok: true; workflows: OrganisationWorkflows } | { ok: false; message: string } | undefined {
+  if (value === undefined) return undefined;
+  const invalid = (detail: string) => bad(`organisation : workflows : ${detail}`);
+  if (!isRecord(value)) return invalid("doit être un objet");
+  const rawCatalog = boundedList(value.catalog, MAX_ORGANISATION_WORKFLOWS);
+  if (!rawCatalog) return invalid(`au plus ${MAX_ORGANISATION_WORKFLOWS} workflows`);
+  const catalog: OrganisationWorkflows["catalog"] = [];
+  for (const raw of rawCatalog) {
+    if (
+      !isRecord(raw) ||
+      !isBoundedText(raw.workflowId, MAX_ORGANISATION_FIELD_LENGTH, true) ||
+      !isBoundedText(raw.name, MAX_ORGANISATION_FIELD_LENGTH, true) ||
+      !isBoundedText(raw.description, MAX_WORKFLOW_DESCRIPTION_LENGTH, false) ||
+      typeof raw.stepCount !== "number" ||
+      !Number.isInteger(raw.stepCount) ||
+      raw.stepCount < 1 ||
+      raw.stepCount > MAX_WORKFLOW_STEPS ||
+      typeof raw.needsRepair !== "boolean"
+    ) {
+      return invalid("workflow invalide");
+    }
+    const agentIds = boundedList(raw.agentIds, raw.stepCount);
+    if (
+      !agentIds ||
+      !agentIds.every(
+        (id) => typeof id === "string" && team.some((member) => member.agentId === id),
+      ) ||
+      !allDistinct(agentIds as string[])
+    ) {
+      return invalid("agents du workflow hors de l'équipe, en double ou trop nombreux");
+    }
+    catalog.push({
+      workflowId: raw.workflowId,
+      name: raw.name,
+      description: raw.description,
+      stepCount: raw.stepCount,
+      agentIds: agentIds as string[],
+      needsRepair: raw.needsRepair,
+    });
+  }
+  if (!allDistinct(catalog.map((workflow) => workflow.workflowId))) {
+    return invalid("workflowId en double");
+  }
+  const { truncated, remainingWorkflowCreations, remainingWorkflowStarts } = value;
+  if (typeof truncated !== "boolean") return invalid("truncated doit être un booléen");
+  if (
+    typeof remainingWorkflowCreations !== "number" ||
+    typeof remainingWorkflowStarts !== "number" ||
+    !isAgentWorkflowBudget(remainingWorkflowCreations, remainingWorkflowStarts)
+  ) {
+    return invalid("budgets hors bornes");
+  }
+  return {
+    ok: true,
+    workflows: { catalog, truncated, remainingWorkflowCreations, remainingWorkflowStarts },
+  };
+}
+
+/**
  * `organisation` de `task.assign` (#212, v23, valeurs non fiables) : absent = `undefined` ; sinon
  * bureaux (au plus `MAX_ORGANISATION_OFFICES`, identifiants uniques), équipe (au plus
  * `MAX_ORGANISATION_TEAM`, identifiants uniques, bureau parmi les bureaux), textes de 1 à
@@ -361,7 +437,72 @@ function parseOrganisationContext(
   ) {
     return bad("organisation : profondeur ou budget de création hors bornes");
   }
-  return { ok: true, context: { offices, team, sourceDepth, remainingTaskCreations } };
+  const workflows = parseWorkflowsContext(value.workflows, team);
+  if (workflows && !workflows.ok) return workflows;
+  return {
+    ok: true,
+    context: {
+      offices,
+      team,
+      sourceDepth,
+      remainingTaskCreations,
+      ...(workflows ? { workflows: workflows.workflows } : {}),
+    },
+  };
+}
+
+const isId = (value: unknown): value is string =>
+  isBoundedText(value, MAX_ORGANISATION_FIELD_LENGTH, true);
+
+/**
+ * Résultat d'une action (champs superflus retirés), ou `null` s'il est hors contrat : sorte connue,
+ * identifiants de 1 à `MAX_ORGANISATION_FIELD_LENGTH` caractères ; `create_task` : `todo` | `backlog`
+ * sans `workflowRun`, ou `in_progress` avec `workflowRun` (#213). La cohérence avec la demande est
+ * jugée par le bureau des actions, qui connaît la demande.
+ */
+function parseActionResult(result: unknown): AgentActionResult | null {
+  if (!isRecord(result) || !isAgentActionKind(result.kind)) return null;
+  switch (result.kind) {
+    case "create_workflow":
+      return isId(result.workflowId)
+        ? { kind: "create_workflow", workflowId: result.workflowId }
+        : null;
+    case "start_workflow": {
+      const { runId, workflowId, agentId, taskId } = result;
+      return isId(runId) && isId(workflowId) && isId(agentId) && isId(taskId)
+        ? { kind: "start_workflow", runId, workflowId, agentId, taskId }
+        : null;
+    }
+    case "create_task": {
+      const { taskId, officeId, taskStatus, workflowRun } = result;
+      if (!isId(taskId) || !isId(officeId)) return null;
+      if (workflowRun === undefined) {
+        return taskStatus === "todo" || taskStatus === "backlog"
+          ? { kind: "create_task", taskId, taskStatus, officeId }
+          : null;
+      }
+      if (
+        taskStatus !== "in_progress" ||
+        !isRecord(workflowRun) ||
+        !isId(workflowRun.runId) ||
+        !isId(workflowRun.workflowId) ||
+        !isId(workflowRun.agentId)
+      ) {
+        return null;
+      }
+      return {
+        kind: "create_task",
+        taskId,
+        taskStatus,
+        officeId,
+        workflowRun: {
+          runId: workflowRun.runId,
+          workflowId: workflowRun.workflowId,
+          agentId: workflowRun.agentId,
+        },
+      };
+    }
+  }
 }
 
 /**
@@ -382,25 +523,14 @@ function parseAgentActionResult(data: Record<string, unknown>): ParseResult {
   });
   if (!isRecord(outcome)) return invalid("outcome invalide");
   if (outcome.status === "done") {
-    const result = outcome.result;
-    if (!isRecord(result) || !isAgentActionKind(result.kind)) return invalid("result invalide");
-    const { taskId, officeId, taskStatus } = result;
-    if (
-      !isBoundedText(taskId, MAX_ORGANISATION_FIELD_LENGTH, true) ||
-      !isBoundedText(officeId, MAX_ORGANISATION_FIELD_LENGTH, true) ||
-      (taskStatus !== "todo" && taskStatus !== "backlog")
-    ) {
-      return invalid("result invalide (taskId, officeId ou taskStatus)");
-    }
+    const parsed = parseActionResult(outcome.result);
+    if (parsed === null) return invalid("result invalide (sorte, identifiants ou statut)");
     return {
       ok: true,
       command: {
         kind: "agentActionResult",
         requestId,
-        outcome: {
-          status: "done",
-          result: { kind: result.kind, taskId, taskStatus, officeId },
-        },
+        outcome: { status: "done", result: parsed },
       },
     };
   }

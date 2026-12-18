@@ -280,7 +280,18 @@ export class CommandDispatcher {
           context.connectionId,
           command.requestId,
           command.outcome,
+          context.protocolVersion ?? PROTOCOL_VERSION,
         );
+        // Connexion plus ancienne que l'action (#213) : elle ne l'a jamais reçue, sa réponse est refusée.
+        if (answer === "unsupported") {
+          reply({
+            type: "error",
+            message:
+              "commande invalide : agent.action_result : version du protocole insuffisante pour cette demande",
+            requestId: command.requestId,
+          });
+          return;
+        }
         // Inconnue ou déjà résolue : ignorée sans erreur (plusieurs onglets répondent). Une issue
         // d'une autre sorte que la demande est refusée ; la demande reste en attente.
         if (answer === "invalid") {

@@ -70,12 +70,25 @@ export type BrowserToolResult =
 export type OrganisationToolResult = { ok: true; text: string } | { ok: false; message: string };
 
 /**
+ * Outils de workflows (#213), présents seulement si le contexte d'organisation portait `workflows` :
+ * `list_workflows` (lecture), `create_workflow` et `start_workflow` (entrées NON fiables de l'agent,
+ * validées par le cœur).
+ */
+export interface WorkflowCallbacks {
+  listWorkflows(): OrganisationToolResult;
+  createWorkflow(input: unknown): Promise<OrganisationToolResult>;
+  startWorkflow(input: unknown): Promise<OrganisationToolResult>;
+}
+
+/**
  * Outils d'organisation d'une session qui a reçu le contexte d'organisation (#212) : `list_team`
- * (lecture du contexte) et `create_task` (entrée NON fiable de l'agent, validée par le cœur).
+ * (lecture du contexte) et `create_task` (entrée NON fiable de l'agent, validée par le cœur), plus
+ * les outils de workflows si le contexte les portait (#213) : le moteur ne les expose pas sinon.
  */
 export interface OrganisationCallbacks {
   listTeam(): OrganisationToolResult;
   createTask(input: unknown): Promise<OrganisationToolResult>;
+  workflows?: WorkflowCallbacks;
 }
 
 /** Ce que le cœur décide pendant l'exécution d'une session. */
