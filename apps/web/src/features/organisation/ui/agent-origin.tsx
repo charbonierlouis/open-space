@@ -1,7 +1,7 @@
 "use client";
 
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import type { CreatedTaskItem, TaskOriginView } from "./agent-origin-view";
+import type { CreatedTaskItem, TaskOriginView, WorkflowOrigin } from "./agent-origin-view";
 
 /** Badge de la carte : la tâche a été créée par un agent. */
 export function CreatedByBadge({ label }: { label: string }) {
@@ -71,5 +71,25 @@ export function TaskOriginNote({
         </button>
       )}
     </div>
+  );
+}
+
+/** Dans la liste des workflows : « Créé par Ada », puis « depuis « … » ». */
+export function WorkflowOriginLine({ origin }: { origin: WorkflowOrigin }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <CreatedByBadge label={origin.badge} />
+      <p className="text-sm break-words text-[#34333D]">{origin.detail}</p>
+    </div>
+  );
+}
+
+/** Dans le détail d'une tâche : « Workflow lancé par Ada ». */
+export function StartedByNote({ label }: { label: string }) {
+  return (
+    <p className="self-start rounded-xl bg-[#EEF2FF] px-3 py-2 text-sm font-bold break-words text-[#3730A3]">
+      <span aria-hidden="true">✦ </span>
+      {label}
+    </p>
   );
 }

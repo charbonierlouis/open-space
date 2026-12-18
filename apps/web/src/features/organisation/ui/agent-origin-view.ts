@@ -1,6 +1,8 @@
 import type { Id, TaskStatus } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import type { TaskView } from "../domain/task";
+import type { Workflow } from "../domain/workflow";
+import type { WorkflowRunView } from "../application/workflow-run-api";
 
 /**
  * Modèle de vue des tâches créées par un agent (#212) : fonctions pures. Le texte des tâches vient du
@@ -90,4 +92,38 @@ export function createdTasksFrom(
 /** Les tâches chargées créées depuis cette tâche source, de la plus ancienne à la plus récente. */
 export function createdTasksView(task: TaskView, tasks: readonly TaskView[]): CreatedTaskItem[] {
   return createdTasksFrom(indexCreatedTasks(tasks), task);
+}
+
+const agentName = (agentId: Id | undefined, agents: readonly Agent[]): string =>
+  agents.find((agent) => agent.id === agentId)?.name ?? NEUTRAL_AGENT;
+
+export interface WorkflowOrigin {
+  /** « Créé par Ada ». */
+  readonly badge: string;
+  /** « depuis « Préparer la sortie » » ou « depuis une tâche supprimée ». */
+  readonly detail: string;
+}
+
+/** Origine d'un workflow créé par un agent (#213) ; `null` : créé par l'utilisateur, copié ou par défaut. */
+export function workflowOriginView(
+  workflow: Pick<Workflow, "createdByAgent">,
+  tasks: readonly TaskView[],
+  agents: readonly Agent[],
+): WorkflowOrigin | null {
+  const by = workflow.createdByAgent;
+  if (!by) return null;
+  const source = tasks.find((task) => task.id === by.sourceTaskId);
+  return {
+    badge: `Créé par ${agentName(by.agentId, agents)}`,
+    detail: source ? `depuis « ${source.title} »` : "depuis une tâche supprimée",
+  };
+}
+
+/** « Workflow lancé par Ada » pour une exécution lancée par un agent (#213) ; `null` sinon. */
+export function runStartedByLabel(
+  run: Pick<WorkflowRunView, "startedByAgent"> | undefined,
+  agents: readonly Agent[],
+): string | null {
+  const by = run?.startedByAgent;
+  return by ? `Workflow lancé par ${agentName(by.agentId, agents)}` : null;
 }

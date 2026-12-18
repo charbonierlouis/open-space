@@ -5,6 +5,7 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { Office } from "../domain/office";
 import type { WorkflowRunView } from "../application/workflow-run-api";
+import { StartedByNote } from "./agent-origin";
 import { WorkflowHistory } from "./workflow-history";
 import { runActions, runCardLine, runHistory } from "./workflow-run-view";
 
@@ -17,6 +18,7 @@ import { runActions, runCardLine, runHistory } from "./workflow-run-view";
 export function WorkflowRunDialog({
   title,
   run,
+  startedBy = null,
   agents,
   office,
   pending,
@@ -27,6 +29,8 @@ export function WorkflowRunDialog({
 }: {
   title: string;
   run: WorkflowRunView;
+  /** « Workflow lancé par Ada » (#213) ; `null` : lancé par l'utilisateur. */
+  startedBy?: string | null;
   agents: readonly { readonly id: string; readonly name: string }[];
   /** Bureau de la tâche : sans projet, l'étape en attente le dit (#138). */
   office?: Pick<Office, "workingDirectory">;
@@ -55,6 +59,7 @@ export function WorkflowRunDialog({
       width="38rem"
     >
       <div className="flex flex-col gap-3">
+        {startedBy && <StartedByNote label={startedBy} />}
         {/* Annonce chaque changement d'étape, sans recharger la page. */}
         <p
           ref={status}

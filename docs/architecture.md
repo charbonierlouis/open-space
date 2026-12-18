@@ -5072,6 +5072,24 @@ workflowId, agentId }`. `create_task.workflowId?` (exclut `agentId` / `officeId`
     - **Provenance** : le prompt de chaque étape d'un workflow créé par un agent, ou d'une exécution lancée
       par un agent, porte une mention (`workflowProvenanceNotice`) entre la tâche et les consignes de
       l'étape ; la création de workflow est tracée à l'agent, pas à l'utilisateur.
+  - **Côté navigateur et interface (web, contexte Organisation, #213)** :
+    - **Cas d'usage** : `AnswerAgentAction` traite les trois sortes d'issue. `create_workflow` réussi : rappel
+      `onWorkflowCreated` (relire la liste des workflows) ; `start_workflow` ou `create_task` avec
+      `workflowId` réussi : rappel `onTaskCreated` (relire les tâches et répartir ; les exécutions se
+      relisent d'elles-mêmes, une tâche « En cours » voyant sa clé changer). Un refus ne relit rien.
+      Composition : `AgentActionsHost` branche `onWorkflowCreated` sur `workflowsChanged`
+      (`ui/workflows-changed.ts`), petit signal auquel `useWorkflows` s'abonne pour relire la liste sans la
+      remettre en chargement.
+    - **Vue** (fonctions pures de `ui/agent-origin-view.ts`) : `workflowOriginView` (« Créé par Ada » et
+      « depuis « <tâche source> » », « depuis une tâche supprimée » si la source n'est pas chargée, « un
+      agent » si l'agent est introuvable) alimente `WorkflowCard.origin` ; `runStartedByLabel`
+      (« Workflow lancé par Ada ») alimente `CardView.startedBy`. Aucun lien vers la tâche source depuis la
+      liste des workflows (autre fenêtre que le tableau) : le titre suffit.
+    - **Affichage** (`ui/agent-origin.tsx`, réutilise `CreatedByBadge`) : `WorkflowOriginLine` dans la carte
+      d'un workflow, `StartedByNote` dans le suivi du workflow et le résultat de la tâche, badge sur la
+      carte de la tâche. Rien sur la fiche de l'agent (toujours autorisé). Texte brut (écrit par un modèle).
+    - **Tests** : cas d'usage avec doubles, fonctions de vue pures, audit axe en Chromium réel (1280 et
+      390 px).
   - **Sécurité** : le risque assumé de délégation s'étend aux consignes d'étape écrites par un agent ;
     la mention de provenance s'applique au prompt de chaque étape d'un workflow créé par un agent.
 
