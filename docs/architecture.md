@@ -4952,7 +4952,7 @@ outcome }`. `PROTOCOL_VERSION` 23, `AGENT_ACTIONS_PROTOCOL_VERSION` ; ajout pur,
 - **Garde-fous** (bridge ET serveur, le serveur fait foi) : `MAX_DELEGATION_DEPTH` = 2,
   `MAX_TASKS_CREATED_PER_TASK` = 5 par tâche source, titre ≤ `MAX_TASK_TITLE_LENGTH`, description ≤
   `MAX_AGENT_TASK_DESCRIPTION_LENGTH`, entrée brute ≤ `MAX_AGENT_ACTION_INPUT_BYTES`, une seule action
-  en attente par session ; le budget local du bridge décompte chaque demande émise.
+  en attente par session ; le budget local du bridge décompte chaque demande émise et rend l'unité sur un refus définitif du serveur (hors `unavailable` et délai dépassé).
 - **Aller-retour** : idempotence par `requestId` (le serveur cherche d'abord la tâche de ce `requestId`) ;
   le bridge retient la première issue définitive (`isFinalAgentActionOutcome`) et ignore sans erreur les
   réponses à une demande inconnue ou résolue ; `unavailable` (onglet sans serveur) n'est rendu que si

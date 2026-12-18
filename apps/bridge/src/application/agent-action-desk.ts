@@ -37,6 +37,7 @@ interface PendingAction {
   round: AgentActionRound;
   context: OrganisationContext;
   workflows: WorkflowSession | undefined;
+  budget: TaskCreationBudget;
   /** Conclut la demande (première source gagnante) : annule le délai, rend le résultat à l'agent. */
   settle(result: OrganisationToolResult): void;
 }
@@ -48,6 +49,27 @@ interface Wording {
   notDone: string;
   /** Délai dépassé ou serveur injoignable : l'action a peut-être abouti. */
   maybeDone: string;
+}
+
+/**
+ * Refus définitif du serveur (hors `unavailable`, où l'action a pu aboutir) : rien n'a été fait, les
+ * unités de budget décomptées à l'émission sont rendues pour que le modèle puisse corriger.
+ */
+function refundOnDefinitiveRefusal(
+  outcome: AgentActionOutcome,
+  entry: PendingAction,
+  budget: TaskCreationBudget,
+): void {
+  if (outcome.status !== "refused" || outcome.code === "unavailable") return;
+  const { action, workflows } = entry;
+  if (action.kind === "create_task") budget.refund();
+  if (action.kind === "create_workflow") workflows?.refundCreation();
+  if (
+    action.kind === "start_workflow" ||
+    (action.kind === "create_task" && action.workflowId !== undefined)
+  ) {
+    workflows?.refundStart();
+  }
 }
 
 function wordingOf(action: AgentAction): Wording {
@@ -121,7 +143,7 @@ export class AgentActionDesk {
 
   /**
    * Émet l'action (déjà validée) et attend son issue. Refus immédiats, sans rien émettre ni
-   * décompter : session terminée, autre action en attente, budget épuisé, aucune connexion de la
+   * décompter ; un refus définitif du serveur (hors `unavailable`) rend les unités décomptées : session terminée, autre action en attente, budget épuisé, aucune connexion de la
    * version requise. Un `create_task` avec `workflowId` consomme une création de tâche ET un
    * lancement ; `workflows` porte les budgets et la liste des workflows de la session.
    */
@@ -179,6 +201,7 @@ export class AgentActionDesk {
         round: new AgentActionRound(action.kind, recipients),
         context,
         workflows,
+        budget,
         settle,
       });
       publisher.publish({
@@ -211,7 +234,7 @@ export class AgentActionDesk {
     }
     const answer = entry.round.answer(connectionId, outcome);
     if (answer.kind === "invalid") return "invalid";
-    if (answer.kind === "settled") entry.settle(toToolResult(answer.outcome, entry));
+    if (answer.kind === "settled") this.settleWith(entry, answer.outcome);
     return "accepted";
   }
 
@@ -242,7 +265,7 @@ export class AgentActionDesk {
   connectionClosed(connectionId: string): void {
     for (const entry of [...this.pending.values()]) {
       const answer = entry.round.removeRecipient(connectionId);
-      if (answer.kind === "settled") entry.settle(toToolResult(answer.outcome, entry));
+      if (answer.kind === "settled") this.settleWith(entry, answer.outcome);
     }
   }
 
@@ -256,6 +279,11 @@ export class AgentActionDesk {
         });
       }
     }
+  }
+
+  private settleWith(entry: PendingAction, outcome: AgentActionOutcome): void {
+    refundOnDefinitiveRefusal(outcome, entry, entry.budget);
+    entry.settle(toToolResult(outcome, entry));
   }
 
   private isWaiting(session: AgentSession): boolean {

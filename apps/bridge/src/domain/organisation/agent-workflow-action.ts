@@ -118,10 +118,22 @@ export function validateAgentWorkflowCreation(
     }
     maxLoops = raw.maxLoops;
   }
-  return {
-    ok: true,
-    action: { kind: "create_workflow", name, description, steps, startStepId, maxLoops },
+  const action: AgentWorkflowCreation = {
+    kind: "create_workflow",
+    name,
+    description,
+    steps,
+    startStepId,
+    maxLoops,
   };
+  // La neutralisation allonge les textes (`[U+XXXX]`) : le serveur borne l'action telle qu'envoyée.
+  const normalizedBytes = inputBytes(action);
+  if (normalizedBytes === null || normalizedBytes > MAX_AGENT_WORKFLOW_INPUT_BYTES) {
+    return refuse(
+      "contenu trop volumineux une fois les caractères de contrôle neutralisés : retire-les ou raccourcis les textes",
+    );
+  }
+  return { ok: true, action };
 }
 
 /**
