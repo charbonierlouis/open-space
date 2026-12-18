@@ -701,6 +701,15 @@ describe("workflows sur le tableau (#75)", () => {
       .columns.flatMap((column) => column.cards)
       .find((candidate) => candidate.id === tasks[0]!.id) as CardView;
 
+  it("workflow lancé par un agent : « Workflow lancé par <agent> » sur la carte, rien sinon (#213)", () => {
+    const by = { agentId: "ada", sourceTaskId: "src", requestId: "r" };
+    expect(withRuns([running()], { run: runFor("run", { startedByAgent: by }) }).startedBy).toBe(
+      "Workflow lancé par Ada",
+    );
+    expect(withRuns([running()], { run: runFor("run") }).startedBy).toBeNull();
+    expect(withRuns([running()], {}).startedBy).toBeNull();
+  });
+
   it("« Confier à un workflow… » sur le Backlog et À faire, pas ailleurs", () => {
     expect(card([idea], "idea").actions.useWorkflow).toBe(true);
     expect(card([todo()], "todo").actions.useWorkflow).toBe(true);

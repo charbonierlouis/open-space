@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { workflowFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, taskFixture, workflowFixture } from "../../../testing/organisation-fixtures";
+import { toTaskView } from "../../../testing/to-task-view";
 import { DEFAULT_WORKFLOWS } from "../domain/default-workflows";
 import {
   deleteCopy,
@@ -73,5 +74,41 @@ describe("« Utiliser » sur une carte de la boutique (#75)", () => {
       hint: "Agent sans bureau : placez-le dans un bureau pour lancer ce workflow.",
     });
     expect(mine[0]!.needsRepair).toBe(false);
+  });
+});
+
+describe("workflow créé par un agent dans la liste (#213)", () => {
+  const knows = () => true;
+  const made = workflowFixture({
+    createdByAgent: { agentId: "ada", sourceTaskId: "src", requestId: "r" },
+  });
+  const context = {
+    tasks: [toTaskView(taskFixture({ id: "src", title: "Préparer la sortie" }))],
+    agents: [agentFixture({ id: "ada", name: "Ada" })],
+  };
+
+  it("porte le badge et le détail de la tâche source", () => {
+    const { mine } = workflowSections([made], knows, [], context);
+    expect(mine[0]!.origin).toEqual({
+      badge: "Créé par Ada",
+      detail: "depuis « Préparer la sortie »",
+    });
+  });
+  it("sans contexte chargé : agent neutre et tâche supprimée", () => {
+    const { mine } = workflowSections([made], knows);
+    expect(mine[0]!.origin).toEqual({
+      badge: "Créé par un agent",
+      detail: "depuis une tâche supprimée",
+    });
+  });
+  it("un workflow de l'utilisateur ou par défaut n'a pas d'origine", () => {
+    const { mine, defaults } = workflowSections(
+      [workflowFixture(), DEFAULT_WORKFLOWS[0]!],
+      knows,
+      [],
+      context,
+    );
+    expect(mine[0]!.origin).toBeNull();
+    expect(defaults[0]!.origin).toBeNull();
   });
 });
