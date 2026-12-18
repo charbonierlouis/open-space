@@ -37,4 +37,18 @@ describe("WorkflowSession (#213)", () => {
       { workflowId: "w9", name: "Second" },
     ]);
   });
+
+  it("rend une création ou un lancement décompté, sans dépasser le budget initial", () => {
+    const session = new WorkflowSession(2, 3);
+    session.spendCreation();
+    session.spendStart();
+    session.refundCreation();
+    session.refundStart();
+    expect(session.remainingCreations).toBe(2);
+    expect(session.remainingStarts).toBe(3);
+    session.refundCreation();
+    session.refundStart();
+    expect(session.remainingCreations).toBe(2);
+    expect(session.remainingStarts).toBe(3);
+  });
 });

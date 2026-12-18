@@ -40,7 +40,7 @@ const TASK_PLAIN: AgentActionOutcome = {
   result: { kind: "create_task", taskId: "t9", taskStatus: "todo", officeId: "o2" },
 };
 const refused = (
-  code: "invalid_action" | "unknown_workflow",
+  code: "invalid_action" | "unknown_workflow" | "unavailable",
   message: string,
 ): AgentActionOutcome => ({
   status: "refused",
@@ -161,7 +161,7 @@ describe("outil create_workflow — aller-retour avec le site (#213)", () => {
     });
   });
 
-  it("budget local : chaque demande émise décompte, le 3e est refusé localement", async () => {
+  it("budget local : un refus définitif du serveur rend l'unité, le 3e workflow créé est refusé", async () => {
     const { h, wf, requested } = start();
     const first = wf.createWorkflow(workflowDraftInput);
     h.core.agentActions.answer("c1", "req-1", refused("invalid_action", "refus du serveur"));
@@ -169,9 +169,45 @@ describe("outil create_workflow — aller-retour avec le site (#213)", () => {
     const second = wf.createWorkflow(workflowDraftInput);
     h.core.agentActions.answer("c1", "req-2", WORKFLOW_CREATED);
     await second;
+    const third = wf.createWorkflow(workflowDraftInput);
+    h.core.agentActions.answer("c1", "req-3", WORKFLOW_CREATED);
+    await third;
+    const fourth = await wf.createWorkflow(workflowDraftInput);
+    expect(fourth).toMatchObject({ ok: false, message: expect.stringMatching(/budget|plus de/i) });
+    expect(requested()).toHaveLength(3);
+  });
+
+  it("budget local : un délai dépassé ou « unavailable » décompte (le serveur a pu aboutir)", async () => {
+    const { h, wf, requested } = start();
+    const first = wf.createWorkflow(workflowDraftInput);
+    h.core.agentActions.answer("c1", "req-1", refused("unavailable", "serveur injoignable"));
+    await first;
+    const second = wf.createWorkflow(workflowDraftInput);
+    h.scheduler.fireAll();
+    await second;
     const third = await wf.createWorkflow(workflowDraftInput);
     expect(third).toMatchObject({ ok: false, message: expect.stringMatching(/budget|plus de/i) });
     expect(requested()).toHaveLength(2);
+  });
+
+  it("budget local : un lancement refusé définitivement rend son unité", async () => {
+    const { h, wf } = start({ starts: 1 });
+    const first = wf.startWorkflow({ workflowId: "w1", taskId: "t9" });
+    h.core.agentActions.answer("c1", "req-1", refused("unknown_workflow", "inconnu"));
+    await first;
+    const second = wf.startWorkflow({ workflowId: "w1", taskId: "t9" });
+    h.core.agentActions.answer("c1", "req-2", STARTED);
+    expect(await second).toMatchObject({ ok: true });
+  });
+
+  it("budget local : create_task avec workflowId refusé rend tâche et lancement", async () => {
+    const { h, org } = start({ starts: 1, taskCreations: 1 });
+    const first = org.createTask({ title: "Doc", workflowId: "w1" });
+    h.core.agentActions.answer("c1", "req-1", refused("unknown_workflow", "inconnu"));
+    await first;
+    const second = org.createTask({ title: "Doc", workflowId: "w1" });
+    h.core.agentActions.answer("c1", "req-2", TASK_LAUNCHED);
+    expect(await second).toMatchObject({ ok: true });
   });
 
   it("budget à 0 : l'outil existe mais l'appel est refusé localement, rien n'est émis", async () => {

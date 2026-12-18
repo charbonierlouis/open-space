@@ -18,6 +18,18 @@ const refused = (raw: unknown, pattern: RegExp) =>
   });
 
 describe("validateAgentWorkflowCreation (#213)", () => {
+  it("mesure aussi la taille après neutralisation des caractères de contrôle", () => {
+    const raw = draft({ steps: [step({ instructions: "\u0001".repeat(9_000) })] });
+    expect(new TextEncoder().encode(JSON.stringify(raw)).length).toBeLessThan(
+      MAX_AGENT_WORKFLOW_INPUT_BYTES,
+    );
+    const result = validateAgentWorkflowCreation(raw, context);
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/volumineu.*neutralis|neutralis.*volumineu/),
+    });
+  });
+
   it("accepte un brouillon complet et le rend tel quel", () => {
     expect(validateAgentWorkflowCreation(workflowDraftInput, context)).toEqual({
       ok: true,
