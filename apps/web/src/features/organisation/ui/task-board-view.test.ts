@@ -702,9 +702,9 @@ describe("workflows sur le tableau (#75)", () => {
       .find((candidate) => candidate.id === tasks[0]!.id) as CardView;
 
   it("workflow lancé par un agent : « Workflow lancé par <agent> » sur la carte, rien sinon (#213)", () => {
-    const by = { agentId: "ada", sourceTaskId: "src", requestId: "r" };
+    const by = { agentId: "camille", sourceTaskId: "src", requestId: "r" };
     expect(withRuns([running()], { run: runFor("run", { startedByAgent: by }) }).startedBy).toBe(
-      "Workflow lancé par Ada",
+      "Workflow lancé par Camille",
     );
     expect(withRuns([running()], { run: runFor("run") }).startedBy).toBeNull();
     expect(withRuns([running()], {}).startedBy).toBeNull();

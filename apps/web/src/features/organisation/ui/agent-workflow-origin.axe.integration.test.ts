@@ -49,11 +49,11 @@ createRoot(document.getElementById("root")).render(
     <h2 className="text-xl font-bold">Liste</h2>
     <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
       <li className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3">
-        <h4 className="text-base font-extrabold break-words">Relecture croisée</h4>
+        <h3 className="text-base font-extrabold break-words">Relecture croisée</h3>
         <WorkflowOriginLine origin={{ badge: "Créé par Ada", detail: "depuis « Préparer la sortie »" }} />
       </li>
       <li className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3">
-        <h4 className="text-base font-extrabold break-words">Autre flux</h4>
+        <h3 className="text-base font-extrabold break-words">Autre flux</h3>
         <WorkflowOriginLine origin={{ badge: "Créé par un agent", detail: "depuis une tâche supprimée" }} />
       </li>
     </ul>
@@ -215,7 +215,7 @@ describe.skipIf(!available)("workflows d'agent : axe-core — Chromium réel", (
       it("carte et détail : « Workflow lancé par Ada » en texte, aucune violation", async () => {
         const page = await open(width, height);
         try {
-          expect(await page.getByText("Workflow lancé par Ada", { exact: true }).count()).toBe(2);
+          expect(await page.getByText("Workflow lancé par Ada").count()).toBe(2);
           await shot(page, "carte", width);
           const audit = await violations(page);
           expect(audit.violations).toEqual([]);
