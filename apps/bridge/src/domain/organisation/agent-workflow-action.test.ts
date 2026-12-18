@@ -73,7 +73,7 @@ describe("validateAgentWorkflowCreation (#213)", () => {
     expect(result).toMatchObject({
       ok: true,
       action: {
-        name: "Rédac[U+202E]tion [U+000A]".trim(),
+        name: "Rédac[U+202E]tion",
         steps: [{ title: "Écrire[U+0000]", instructions: "ligne 1\nligne 2[U+202E]" }],
       },
     });
