@@ -1,4 +1,4 @@
-import type { Id } from "@open-space/shared/domain";
+import { MAX_AGENT_WORKFLOW_INPUT_BYTES, type Id } from "@open-space/shared/domain";
 import type { z } from "zod";
 import type { CurrentUser } from "../../application/current-user";
 import type { ResolvedCompany } from "../../application/resolve-company";
@@ -154,8 +154,9 @@ function validate<S extends z.ZodType>(schema: S, input: unknown): Outcome<z.out
 async function validateBody<S extends z.ZodType>(
   request: Request,
   schema: S,
+  maxBytes?: number,
 ): Promise<Outcome<z.output<S>>> {
-  const body = await readJsonBody(request);
+  const body = await readJsonBody(request, maxBytes);
   return body.ok ? validate(schema, body.value) : body;
 }
 
@@ -724,16 +725,35 @@ export const createTask = (request: Request, deps: OrganisationHttpDeps) =>
   );
 
 /**
- * `POST /api/tasks/from-agent` (#212) : la demande `agent.action` (`create_task`) d'un agent, relayée
- * par un onglet connecté au bridge. Renvoie toujours un `AgentActionOutcome` en 200, que la tâche ait
- * été créée (`done`) ou que le serveur refuse (`refused` + code) : un refus est une issue à rendre au
+ * Marge de l'enveloppe de la demande (identifiants, `requestId`) au-dessus de l'entrée brute de
+ * `create_workflow`, que le bridge plafonne à `MAX_AGENT_WORKFLOW_INPUT_BYTES`.
+ */
+const AGENT_ACTION_ENVELOPE_BYTES = 4 * 1024;
+
+/**
+ * `POST /api/tasks/from-agent` (#212, #213) : la demande `agent.action` d'un agent, relayée par un onglet
+ * connecté au bridge : créer une tâche (éventuellement lancée dans un workflow), créer un workflow,
+ * lancer un workflow sur une tâche. Renvoie toujours un `AgentActionOutcome` en 200, que l'action ait
+ * réussi (`done`) ou que le serveur refuse (`refused` + code) : un refus est une issue à rendre au
  * modèle, pas une erreur HTTP. 400 corps invalide, 401 sans session. Idempotent par `requestId`.
  */
-export const createTaskFromAgent = (request: Request, deps: OrganisationHttpDeps) =>
+export const performAgentAction = (request: Request, deps: OrganisationHttpDeps) =>
   handle(request, deps, async (cases) => {
-    const body = await validateBody(request, agentActionRequestSchema);
+    const body = await validateBody(
+      request,
+      agentActionRequestSchema,
+      MAX_AGENT_WORKFLOW_INPUT_BYTES + AGENT_ACTION_ENVELOPE_BYTES,
+    );
     if (!body.ok) return body.response;
-    return jsonResponse(200, await cases.createTaskFromAgent.execute(body.value));
+    const { action, ...rest } = body.value;
+    switch (action.kind) {
+      case "create_task":
+        return jsonResponse(200, await cases.createTaskFromAgent.execute({ ...rest, action }));
+      case "create_workflow":
+        return jsonResponse(200, await cases.createWorkflowFromAgent.execute({ ...rest, action }));
+      case "start_workflow":
+        return jsonResponse(200, await cases.startWorkflowFromAgent.execute({ ...rest, action }));
+    }
   });
 
 export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { taskId: string }) =>

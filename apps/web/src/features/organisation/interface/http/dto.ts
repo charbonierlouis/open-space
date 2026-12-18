@@ -202,6 +202,21 @@ export const assignmentDto = (
       team: assignment.organisation.team.map((member) => ({ ...member })),
       sourceDepth: assignment.organisation.sourceDepth,
       remainingTaskCreations: assignment.organisation.remainingTaskCreations,
+      ...(assignment.organisation.workflows !== undefined && {
+        workflows: {
+          catalog: assignment.organisation.workflows.catalog.map((workflow) => ({
+            workflowId: workflow.workflowId,
+            name: workflow.name,
+            description: workflow.description,
+            stepCount: workflow.stepCount,
+            agentIds: [...workflow.agentIds],
+            needsRepair: workflow.needsRepair,
+          })),
+          truncated: assignment.organisation.workflows.truncated,
+          remainingWorkflowCreations: assignment.organisation.workflows.remainingWorkflowCreations,
+          remainingWorkflowStarts: assignment.organisation.workflows.remainingWorkflowStarts,
+        },
+      }),
     },
   }),
   tools: toSessionToolRefs(assignment.tools),
@@ -282,6 +297,8 @@ export const workflowDto = (workflow: Workflow) => ({
   startStepId: workflow.startStepId,
   maxLoops: workflow.maxLoops,
   steps: workflow.steps.map(workflowStepDto),
+  /** Agent (#213) qui a créé le workflow : `{ agentId, sourceTaskId, requestId }`, ou `null`. */
+  createdByAgent: workflow.createdByAgent === null ? null : { ...workflow.createdByAgent },
   createdAt: workflow.createdAt,
   updatedAt: workflow.updatedAt,
 });
@@ -332,6 +349,8 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
           },
     failure: record.failure,
   })),
+  /** Agent (#213) qui a lancé l'exécution : `{ agentId, sourceTaskId, requestId }`, ou `null`. */
+  startedByAgent: run.startedByAgent === null ? null : { ...run.startedByAgent },
   createdAt: run.createdAt,
   updatedAt: run.updatedAt,
 });

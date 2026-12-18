@@ -3,6 +3,9 @@ import {
   isAgentActionKind,
   type AgentAction,
   type AgentActionOutcome,
+  type AgentWorkflowContinuation,
+  type AgentWorkflowCreation,
+  type AgentWorkflowStep,
 } from "@open-space/shared/domain";
 import type { AgentActionLink, AgentActionRequest } from "../application/agent-action-link";
 import type { ChannelLike, ChannelMessage } from "./bridge-task-execution-link";
@@ -14,6 +17,56 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const id = (value: unknown): string | null =>
   typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH ? value : null;
 
+/** Suite d'une étape (DTO non fiable) : « Terminer » ou une autre étape ; `null` si hors forme. */
+function toContinuation(raw: unknown): AgentWorkflowContinuation | null {
+  if (!isObject(raw)) return null;
+  if (raw.kind === "end") return { kind: "end" };
+  if (raw.kind === "step" && typeof raw.stepId === "string") {
+    return { kind: "step", stepId: raw.stepId };
+  }
+  return null;
+}
+
+/** Étape d'un brouillon de workflow (DTO non fiable), recopiée champ par champ ; `null` si hors forme. */
+function toStep(raw: unknown): AgentWorkflowStep | null {
+  if (!isObject(raw)) return null;
+  const { id: stepId, title, instructions } = raw;
+  const agentId = id(raw.agentId);
+  if (typeof stepId !== "string" || typeof title !== "string" || typeof instructions !== "string") {
+    return null;
+  }
+  if (agentId === null) return null;
+  const base = { id: stepId, title, instructions, agentId };
+  if (raw.type === "work") {
+    const next = toContinuation(raw.next);
+    return next && { ...base, type: "work", next };
+  }
+  if (raw.type === "check") {
+    const onOk = toContinuation(raw.onOk);
+    const onKo = toContinuation(raw.onKo);
+    return onOk && onKo && { ...base, type: "check", onOk, onKo };
+  }
+  return null;
+}
+
+/** Brouillon d'un workflow (DTO non fiable) ; `null` si hors forme. Les valeurs sont jugées par le serveur. */
+function toWorkflowCreation(raw: Record<string, unknown>): AgentWorkflowCreation | null {
+  const { name, description, startStepId, maxLoops } = raw;
+  if (typeof name !== "string" || typeof description !== "string") return null;
+  if (typeof startStepId !== "string" || typeof maxLoops !== "number") return null;
+  if (!Array.isArray(raw.steps)) return null;
+  const steps = raw.steps.map(toStep);
+  if (steps.some((step) => step === null)) return null;
+  return {
+    kind: "create_workflow",
+    name,
+    description,
+    steps: steps as AgentWorkflowStep[],
+    startStepId,
+    maxLoops,
+  };
+}
+
 /**
  * Action du bridge (DTO non fiable) → action du domaine, recopiée champ par champ ; `null` si elle est
  * hors forme. Les textes viennent du modèle : ils ne sont pas jugés ici (le serveur fait foi) et
@@ -21,17 +74,25 @@ const id = (value: unknown): string | null =>
  */
 function toAction(raw: unknown): AgentAction | null {
   if (!isObject(raw) || !isAgentActionKind(raw.kind)) return null;
+  if (raw.kind === "create_workflow") return toWorkflowCreation(raw);
+  if (raw.kind === "start_workflow") {
+    const workflowId = id(raw.workflowId);
+    const taskId = id(raw.taskId);
+    return workflowId && taskId ? { kind: "start_workflow", workflowId, taskId } : null;
+  }
   if (typeof raw.title !== "string") return null;
   if (raw.description !== undefined && typeof raw.description !== "string") return null;
   const agentId = raw.agentId === undefined ? undefined : id(raw.agentId);
   const officeId = raw.officeId === undefined ? undefined : id(raw.officeId);
-  if (agentId === null || officeId === null) return null;
+  const workflowId = raw.workflowId === undefined ? undefined : id(raw.workflowId);
+  if (agentId === null || officeId === null || workflowId === null) return null;
   return {
-    kind: raw.kind,
+    kind: "create_task",
     title: raw.title,
     ...(raw.description !== undefined && { description: raw.description }),
     ...(agentId !== undefined && { agentId }),
     ...(officeId !== undefined && { officeId }),
+    ...(workflowId !== undefined && { workflowId }),
   };
 }
 

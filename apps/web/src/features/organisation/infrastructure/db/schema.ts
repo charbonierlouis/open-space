@@ -245,12 +245,27 @@ export const workflows = pgTable(
     startStepId: text("start_step_id").notNull(),
     maxLoops: integer("max_loops").notNull(),
     steps: jsonb("steps").$type<WorkflowStep[]>().notNull(),
+    // Workflow créé par un agent pendant une tâche (#213) : les trois colonnes vont ensemble. Ni
+    // l'agent ni la tâche source ne sont des clés étrangères : la trace survit à leur suppression.
+    // `request_id` est la clé d'idempotence (un seul workflow par demande et par entreprise).
+    createdByAgentId: uuid("created_by_agent_id"),
+    createdByAgentSourceTaskId: uuid("created_by_agent_source_task_id"),
+    createdByAgentRequestId: text("created_by_agent_request_id"),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
   (table) => [
     index("workflows_company_id_idx").on(table.companyId),
     check("workflows_max_loops_check", sql`${table.maxLoops} BETWEEN 1 AND 10`),
+    check(
+      "workflows_created_by_agent_check",
+      sql`(${table.createdByAgentId} IS NULL) = (${table.createdByAgentSourceTaskId} IS NULL)
+        AND (${table.createdByAgentId} IS NULL) = (${table.createdByAgentRequestId} IS NULL)`,
+    ),
+    uniqueIndex("workflows_created_by_agent_request_unique")
+      .on(table.companyId, table.createdByAgentRequestId)
+      .where(sql`${table.createdByAgentRequestId} IS NOT NULL`),
+    index("workflows_created_by_agent_source_idx").on(table.createdByAgentSourceTaskId),
   ],
 );
 
@@ -465,6 +480,11 @@ export const workflowRuns = pgTable(
     pendingKoComment: text("pending_ko_comment"),
     lastWork: jsonb("last_work").$type<{ result: string; truncated: boolean }>(),
     history: jsonb("history").$type<StepRecord[]>().notNull(),
+    // Exécution lancée par un agent pendant une tâche (#213) : les trois colonnes vont ensemble,
+    // sans clé étrangère (la trace survit à la suppression de l'agent et de la tâche source).
+    startedByAgentId: uuid("started_by_agent_id"),
+    startedByAgentSourceTaskId: uuid("started_by_agent_source_task_id"),
+    startedByAgentRequestId: text("started_by_agent_request_id"),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -482,6 +502,15 @@ export const workflowRuns = pgTable(
       "workflow_runs_stop_reason_check",
       sql`${table.stopReason} IS NULL OR ${table.stopReason} IN ('too_many_loops', 'user')`,
     ),
+    check(
+      "workflow_runs_started_by_agent_check",
+      sql`(${table.startedByAgentId} IS NULL) = (${table.startedByAgentSourceTaskId} IS NULL)
+        AND (${table.startedByAgentId} IS NULL) = (${table.startedByAgentRequestId} IS NULL)`,
+    ),
+    uniqueIndex("workflow_runs_started_by_agent_request_unique")
+      .on(table.companyId, table.startedByAgentRequestId)
+      .where(sql`${table.startedByAgentRequestId} IS NOT NULL`),
+    index("workflow_runs_started_by_agent_source_idx").on(table.startedByAgentSourceTaskId),
     index("workflow_runs_company_id_idx").on(table.companyId),
     index("workflow_runs_task_id_idx").on(table.taskId),
     uniqueIndex("workflow_runs_one_active_per_task")

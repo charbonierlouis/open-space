@@ -60,6 +60,21 @@ function toRecord(raw: unknown): RunHistoryEntry | null {
   };
 }
 
+/** Trace de l'agent qui a lancé l'exécution (#213) : absente (serveur plus ancien) = aucune ; mal formée = `null`. */
+function toStartedByAgent(raw: unknown): { value: WorkflowRunView["startedByAgent"] } | null {
+  if (raw === undefined || raw === null) return { value: null };
+  if (!isObject(raw)) return null;
+  const { agentId, sourceTaskId, requestId } = raw;
+  if (![agentId, sourceTaskId, requestId].every(isString)) return null;
+  return {
+    value: {
+      agentId: agentId as string,
+      sourceTaskId: sourceTaskId as string,
+      requestId: requestId as string,
+    },
+  };
+}
+
 function toRun(raw: unknown): WorkflowRunView | null {
   if (!isObject(raw) || !Array.isArray(raw.steps) || !Array.isArray(raw.history)) return null;
   const { id, taskId, workflowId, currentStepId, status, stopReason } = raw;
@@ -72,6 +87,8 @@ function toRun(raw: unknown): WorkflowRunView | null {
   const steps = raw.steps.map(toStep);
   const history = raw.history.map(toRecord);
   if (steps.includes(null) || history.includes(null)) return null;
+  const startedByAgent = toStartedByAgent(raw.startedByAgent);
+  if (startedByAgent === null) return null;
   return {
     id: id as string,
     taskId: taskId as string,
@@ -87,6 +104,7 @@ function toRun(raw: unknown): WorkflowRunView | null {
     maxLoops: raw.maxLoops as number,
     steps: steps as WorkflowStep[],
     history: history as RunHistoryEntry[],
+    startedByAgent: startedByAgent.value,
     createdAt: raw.createdAt as number,
     updatedAt: raw.updatedAt as number,
   };

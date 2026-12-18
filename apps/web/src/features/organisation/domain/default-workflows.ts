@@ -38,6 +38,7 @@ const builtin = (
 ): Workflow => ({
   id,
   origin: "builtin",
+  createdByAgent: null,
   name,
   description,
   startStepId,

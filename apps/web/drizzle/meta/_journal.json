@@ -162,6 +162,13 @@
       "when": 1797538458258,
       "tag": "0022_agent_created_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797552707334,
+      "tag": "0023_agent_workflows",
+      "breakpoints": true
     }
   ]
 }

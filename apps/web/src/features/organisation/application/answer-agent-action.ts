@@ -46,7 +46,7 @@ export class AnswerAgentAction {
     if (this.inFlight.has(requestId) || this.answered.has(requestId)) return;
     this.inFlight.add(requestId);
     try {
-      const result = await this.api.createTask(request);
+      const result = await this.api.perform(request);
       const outcome = result.ok ? result.value : unavailable(result.error);
       if (this.link.reply(requestId, outcome)) this.remember(requestId);
       if (outcome.status === "done") this.onTaskCreated();

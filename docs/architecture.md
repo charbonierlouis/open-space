@@ -5032,6 +5032,46 @@ workflowId, agentId }`. `create_task.workflowId?` (exclut `agentId` / `officeId`
     `create_task` avec `workflowId`, 23 sinon) règle l'émission, le rejeu et l'acceptation de la
     réponse ; aucune connexion éligible : refus local. Site v24 + bridge v23 : pas de `workflows`.
     Site v23 + bridge v24 : pas de `workflows`, donc rien de changé.
+  - **Côté serveur (web, contexte Organisation, #213)** :
+    - **Persistance** : `Workflow.createdByAgent { agentId, sourceTaskId, requestId }` et
+      `WorkflowRun.startedByAgent { agentId, sourceTaskId, requestId }` (`null` : créé ou lancé par
+      l'utilisateur, copie, workflow par défaut). Migration 0023 : colonnes `created_by_agent_*` des
+      `workflows` et `started_by_agent_*` des `workflow_runs`, trois colonnes qui vont ensemble (CHECK),
+      sans clé étrangère (la trace survit à l'agent et à la tâche source), index uniques
+      `(company_id, request_id)` partiels (`workflows_created_by_agent_request_unique`,
+      `workflow_runs_started_by_agent_request_unique`), index sur la tâche source. Dépôts :
+      `WorkflowRepository.findByAgentRequest` / `countCreatedFromSource`,
+      `WorkflowRunRepository.findByAgentRequest` / `countStartedFromSource` (contrat joué contre la mémoire
+      et Drizzle, cloisonné par entreprise). Une modification par l'utilisateur garde la trace de l'agent
+      créateur ; une copie (`duplicateWorkflow`) ne la reprend pas.
+    - **Règles pures** (`domain/agent-workflow-actions.ts`) : `createAgentWorkflow` (source, profondeur,
+      budget de 2, caractères de contrôle refusés dans le nom, les titres, la description et les
+      consignes, puis `createWorkflow` / `checkWorkflowDraft` avec les agents embauchés de l'entreprise,
+      CEO exclu, chaque agent d'étape rangé dans un bureau ; premier refus rendu « « champ » : message »),
+      `checkLaunchableTarget` (« tâche lançable par l'agent » : même tâche source, Backlog ou À faire,
+      sans workflow en cours, jamais la source), `checkWorkflowLaunchable` (`unknown_workflow`, workflow par
+      défaut ou à réparer : `workflow_not_launchable`), `checkAgentWorkflowStart`,
+      `refusalOfStartError`, `buildWorkflowContext`. `checkAgentSource` (source en cours, tentative, agent,
+      profondeur ; introuvable : `unavailable`) est commun aux trois actions.
+    - **Cas d'usage** : `CreateWorkflowFromAgent`, `StartWorkflowFromAgent`, et `CreateTaskFromAgent`
+      étendu à `workflowId` : idempotents par `requestId`, ordre des verrous commun (bureaux, puis agents,
+      puis tâche source, puis tâche cible ; `lockOfficesThenAgents`). `StartWorkflowRun` est réutilisé dans
+      la même unité de travail : `plan` décide sans écrire, `persist` écrit ; pour `create_task` avec
+      `workflowId`, le lancement est décidé AVANT d'enregistrer la tâche (refusé : rien n'est créé).
+      Journal attribué à l'agent : `workflow.created` (rattaché à la tâche source) et `workflow.started`
+      (rattaché à la tâche lancée).
+    - **Contexte de session** : `ClaimTasksForDispatch` joint `organisation.workflows`
+      (`buildWorkflowContext` : workflows de l'entreprise, plus récemment modifiés d'abord, au plus 50,
+      `needsRepair` par `stepsToRepair` étendu aux agents sans bureau, `agentIds` limités à l'équipe
+      transmise, budgets restants) ; `BridgeTaskExecutionLink` ne l'envoie qu'à un bridge négocié ≥
+      `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION`.
+    - **HTTP** : `POST /api/tasks/from-agent` (handler `performAgentAction`) accepte les trois sortes,
+      toujours 200 avec un `AgentActionOutcome` ; plafond du corps relevé à `MAX_AGENT_WORKFLOW_INPUT_BYTES`
+      plus 4 Kio d'enveloppe pour cette seule route. DTO : `createdByAgent` (workflow), `startedByAgent`
+      (exécution). Port `AgentActionApi.perform` et `HttpAgentActionApi` lisent les nouveaux résultats.
+    - **Provenance** : le prompt de chaque étape d'un workflow créé par un agent, ou d'une exécution lancée
+      par un agent, porte une mention (`workflowProvenanceNotice`) entre la tâche et les consignes de
+      l'étape ; la création de workflow est tracée à l'agent, pas à l'utilisateur.
   - **Sécurité** : le risque assumé de délégation s'étend aux consignes d'étape écrites par un agent ;
     la mention de provenance s'applique au prompt de chaque étape d'un workflow créé par un agent.
 

@@ -37,6 +37,21 @@ export function toStep(raw: unknown): WorkflowStep | null {
   return null;
 }
 
+/** Trace de l'agent créateur (#213) : absente (serveur plus ancien) = aucune ; mal formée = `null`. */
+function toCreatedByAgent(raw: unknown): { value: Workflow["createdByAgent"] } | null {
+  if (raw === undefined || raw === null) return { value: null };
+  if (!isObject(raw)) return null;
+  const { agentId, sourceTaskId, requestId } = raw;
+  if (![agentId, sourceTaskId, requestId].every(isString)) return null;
+  return {
+    value: {
+      agentId: agentId as string,
+      sourceTaskId: sourceTaskId as string,
+      requestId: requestId as string,
+    },
+  };
+}
+
 function toWorkflow(raw: unknown): Workflow | null {
   if (!isObject(raw) || !Array.isArray(raw.steps)) return null;
   const { id, name, description, startStepId, maxLoops, createdAt, updatedAt } = raw;
@@ -45,6 +60,8 @@ function toWorkflow(raw: unknown): Workflow | null {
   if (raw.origin !== "builtin" && raw.origin !== "custom") return null;
   const steps = raw.steps.map(toStep);
   if (steps.some((step) => step === null)) return null;
+  const createdByAgent = toCreatedByAgent(raw.createdByAgent);
+  if (createdByAgent === null) return null;
   return {
     id,
     origin: raw.origin,
@@ -53,6 +70,7 @@ function toWorkflow(raw: unknown): Workflow | null {
     startStepId,
     maxLoops,
     steps,
+    createdByAgent: createdByAgent.value,
     createdAt,
     updatedAt,
   } as Workflow;

@@ -5,7 +5,7 @@ import type { OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
 import { stepPrompt } from "./step-prompt";
-import type { TaskProvenance } from "./task-prompt";
+import type { TaskProvenance, WorkflowProvenance } from "./task-prompt";
 import { copyTool, type ToolRef } from "./tool";
 import { MAX_TASK_FEEDBACK_LENGTH, validateUsage, type Task } from "./task";
 import type { TaskLifecycleEvent } from "./task-lifecycle";
@@ -195,6 +195,7 @@ export function stepAssignment(
   run: WorkflowRun,
   tools: readonly ToolRef[],
   provenance?: TaskProvenance,
+  workflowProvenance?: readonly WorkflowProvenance[],
 ): TaskAssignment {
   const step = currentStep(run);
   return {
@@ -218,6 +219,7 @@ export function stepAssignment(
       previousWork: run.lastWork,
       koComment: run.pendingKoComment,
       provenance,
+      workflowProvenance,
     }),
     stepKind: step.type,
     tools: tools.map(copyTool),
