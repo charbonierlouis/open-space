@@ -76,7 +76,7 @@ describe("parseAppCommand — task.assign.organisation.workflows (#213, v24)", (
   });
 
   it("sans workflows : aucune clé workflows dans le contexte", () => {
-    const { workflows: _w, ...without } = ORGANISATION;
+    const without = { ...ORGANISATION, workflows: undefined };
     const parsed = parseAppCommand(assign(without));
     expect(parsed).toMatchObject({ ok: true });
     expect(JSON.stringify(parsed)).not.toContain("workflows");

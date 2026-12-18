@@ -229,7 +229,7 @@ describe("workflows d'un agent de bout en bout (#213)", () => {
       },
     );
     const tab = await connect(PROTOCOL_VERSION);
-    const { workflows: _w, ...tasksOnly } = ORGANISATION;
+    const tasksOnly = { ...ORGANISATION, workflows: undefined };
     tab.ws.send(assign(tasksOnly));
     await vi.waitFor(() =>
       expect(tab.messages.some((m) => m.type === "task.completed")).toBe(true),

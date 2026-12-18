@@ -100,7 +100,7 @@ describe("sans le contexte des workflows (#213)", () => {
 describe("outil create_workflow — aller-retour avec le site (#213)", () => {
   it("diffuse agent.action avec le brouillon validé (défauts complétés, superflu retiré) et attend", async () => {
     const { wf, requested } = start();
-    const { description: _d, maxLoops: _m, ...minimal } = workflowDraftInput;
+    const minimal = { ...workflowDraftInput, description: undefined, maxLoops: undefined };
     let settled = false;
     void wf.createWorkflow({ ...minimal, extra: "retiré" }).then(() => (settled = true));
     await settle();

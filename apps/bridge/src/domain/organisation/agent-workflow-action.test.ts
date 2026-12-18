@@ -26,7 +26,7 @@ describe("validateAgentWorkflowCreation (#213)", () => {
   });
 
   it('complète la description ("") et maxLoops (3) absents', () => {
-    const { description: _d, maxLoops: _m, ...minimal } = workflowDraftInput;
+    const minimal = { ...workflowDraftInput, description: undefined, maxLoops: undefined };
     expect(validateAgentWorkflowCreation(minimal, context)).toMatchObject({
       ok: true,
       action: { description: "", maxLoops: 3 },
