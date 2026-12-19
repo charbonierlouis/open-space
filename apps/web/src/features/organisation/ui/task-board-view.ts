@@ -122,6 +122,8 @@ export interface CardView {
   readonly officeName: string;
   readonly agent: AgentChip | null;
   readonly line: LineView | null;
+  /** Claude n'est pas connecté (#216) : la carte invite à « Se connecter à Claude ». */
+  readonly needsClaudeLogin: boolean;
   /** « 10 h 12 » sur une tâche terminée. */
   readonly doneAt: string | null;
   /** Carte atténuée (Terminé). */
@@ -204,6 +206,9 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
           tone: "info",
           text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
         };
+      }
+      if (failure.reason === "not_signed_in") {
+        return { tone: "alert", text: "Claude n'est pas connecté sur cet ordinateur." };
       }
       return {
         tone: "alert",
@@ -414,6 +419,9 @@ function toCard(
           run,
           input.offices.find((office) => office.id === task.officeId),
         ),
+    needsClaudeLogin: withCeo
+      ? entry?.phase === "failed" && entry.failure === "not_signed_in"
+      : task.failure?.kind === "failed" && task.failure.reason === "not_signed_in",
     workflow: workflowLine,
     unavailableTools:
       task.status === "in_progress" ? (input.live.unavailableTools?.[task.id] ?? []) : [],

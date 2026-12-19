@@ -5,6 +5,13 @@ import type { Scheduler } from "./ports";
 /** Tant que Claude n'est pas connecté sur l'ordinateur, l'état est redemandé à ce rythme (#163). */
 export const CLAUDE_RECHECK_MS = 60_000;
 
+/** Fins en échec dont la raison `not_signed_in` dit que Claude n'est pas connecté (#216). */
+const FAILURE_TYPES: ReadonlySet<string> = new Set([
+  "task.failed",
+  "ceo.failed",
+  "ceo.chat_failed",
+]);
+
 /**
  * Suit la connexion de Claude sur l'ordinateur relié (#163) : `claude.check` à la liaison, puis
  * toutes les 60 s tant que la réponse est `signed_out`, pour voir la reconnexion sans recharger.
@@ -26,7 +33,15 @@ export class WatchClaudeSignIn {
         return listener("unknown");
       }
       // Un message rejoué est ancien (session précédente) : jamais un contrôle frais.
-      if (signal.replayed || signal.message.type !== "claude.checked") return;
+      if (signal.replayed) return;
+      // Un échec `not_signed_in` (tâche, décision, discussion du CEO) prouve que Claude n'est pas
+      // connecté, même si le dernier contrôle disait le contraire (#216) : on le redemande ensuite.
+      if (FAILURE_TYPES.has(signal.message.type) && signal.message.reason === "not_signed_in") {
+        cancelRecheck();
+        cancelRecheck = this.scheduler.schedule(CLAUDE_RECHECK_MS, check);
+        return listener("signed_out");
+      }
+      if (signal.message.type !== "claude.checked") return;
       const signIn = toClaudeSignIn(signal.message.signIn);
       cancelRecheck();
       if (signIn === "signed_out")

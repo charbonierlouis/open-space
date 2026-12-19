@@ -1,5 +1,6 @@
 "use client";
 
+import { ClaudeLoginHeaderButton } from "@/features/bridge-connection/ui/claude-login-panel";
 import { ConnectionPill } from "@/features/bridge-connection/ui/connection-pill";
 import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
@@ -102,6 +103,7 @@ export function ShellHeader({
           onClick={onOpenConnection}
           announce={announceConnection}
         />
+        <ClaudeLoginHeaderButton />
         <button
           type="button"
           aria-label="Réglages"

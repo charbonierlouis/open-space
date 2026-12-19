@@ -1,0 +1,35 @@
+import type { ClaudeLoginAccess } from "./claude-login-access";
+
+export const CLAUDE_LOGIN_ACTION = "Se connecter à Claude";
+const RESEND_HINT = "« Renvoyer » s'active dès que Claude est connecté.";
+const MANUAL_HELP =
+  "Lancez « claude » puis « /login » dans un terminal, ou « Se reconnecter à Claude… » dans l'app de bureau.";
+
+export interface ClaudeLoginInvitationView {
+  /** Le bouton « Se connecter à Claude » ; `null` : rien à proposer (connecté, bridge ancien). */
+  readonly login: { readonly label: string; readonly disabled: boolean } | null;
+  /** « Renvoyer le message » / « Relancer » reste désactivé tant que Claude n'est pas connecté. */
+  readonly resendDisabled: boolean;
+  readonly hint: string | null;
+  /** Bridge ancien : l'instruction texte à la place du bouton. */
+  readonly manualHelp: string | null;
+}
+
+/**
+ * L'invitation affichée quand un échec vient de l'absence de connexion à Claude (#216), partagée par
+ * le chat du CEO, la décision du CEO et la tâche échouée. Sans lien branché (`null`), rien ne bloque.
+ */
+export function claudeLoginInvitation(access: ClaudeLoginAccess | null): ClaudeLoginInvitationView {
+  if (access === null) return { login: null, resendDisabled: false, hint: null, manualHelp: null };
+  if (access.connected) return { login: null, resendDisabled: false, hint: null, manualHelp: null };
+  return {
+    login: access.canStart
+      ? access.busy
+        ? { label: "Connexion à Claude…", disabled: true }
+        : { label: CLAUDE_LOGIN_ACTION, disabled: false }
+      : null,
+    resendDisabled: true,
+    hint: RESEND_HINT,
+    manualHelp: access.canStart ? null : MANUAL_HELP,
+  };
+}

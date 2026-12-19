@@ -1,5 +1,6 @@
 import {
   CEO_CHAT_PROTOCOL_VERSION,
+  CLAUDE_LOGIN_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
   TOOL_PROBE_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -14,6 +15,7 @@ const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "ceo.message": CEO_CHAT_PROTOCOL_VERSION,
   "ceo.chat_cancel": CEO_CHAT_PROTOCOL_VERSION,
   "tools.probe": TOOL_PROBE_PROTOCOL_VERSION,
+  "claude.login": CLAUDE_LOGIN_PROTOCOL_VERSION,
 };
 
 /** La version négociée permet-elle d'envoyer cette commande ? Sans version négociée, seules les commandes de base. */

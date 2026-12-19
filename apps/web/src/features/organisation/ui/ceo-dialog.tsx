@@ -7,6 +7,7 @@ import type { CeoRequestEntry } from "../application/ceo-delegation";
 import type { Agent } from "../domain/agent";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import { AgentDot } from "./agent-dot";
+import { ClaudeLoginCta, useResendGate } from "./claude-login-invitation";
 import type { BoardCeo } from "./task-board-actions";
 import {
   ceoDialogView,
@@ -92,6 +93,7 @@ export function CeoDialog({
   const uid = useId();
   const view = ceoDialogView(entry, task.title);
   const [mode, setMode] = useState<"main" | "pick">("main");
+  const gate = useResendGate();
   const [editing, setEditing] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [remember, setRemember] = useState(false);
@@ -356,11 +358,20 @@ export function CeoDialog({
           <Step key="failed">
             {errorBlock(view.message)}
             <div className="flex flex-wrap justify-end gap-2">
+              {view.needsClaudeLogin && <ClaudeLoginCta />}
               {manual("Choisir un agent manuellement")}
-              <button type="button" onClick={ask} className={primary}>
+              <button
+                type="button"
+                onClick={ask}
+                disabled={view.needsClaudeLogin && gate.disabled}
+                className={primary}
+              >
                 Redemander au CEO
               </button>
             </div>
+            {view.needsClaudeLogin && gate.hint && (
+              <p className="text-right text-xs text-[#5B5A66]">{gate.hint}</p>
+            )}
           </Step>
         );
       case "assigned":

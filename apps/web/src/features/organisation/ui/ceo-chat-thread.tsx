@@ -5,6 +5,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { CeoChatState } from "../application/ceo-chat";
 import type { ProposalCorrections } from "../application/conversation-api";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { ClaudeLoginCta, useResendGate } from "./claude-login-invitation";
 import { CeoChatProposalCard, type ChatTeamMember } from "./ceo-chat-proposal-card";
 import {
   exchangeView,
@@ -29,6 +30,44 @@ export interface ThreadActions {
   loadOlder: () => void;
   accept: (messageId: Id, corrections?: ProposalCorrections) => void;
   decline: (messageId: Id) => void;
+}
+
+/**
+ * Échec faute de connexion à Claude (#216) : « Se connecter à Claude », puis « Renvoyer le message »,
+ * désactivé tant que Claude n'est pas connecté.
+ */
+function ClaudeLoginFailure({
+  title,
+  detail,
+  retryLabel,
+  onRetry,
+}: {
+  title: string;
+  detail: string;
+  retryLabel: string | null;
+  onRetry: () => void;
+}) {
+  const gate = useResendGate();
+  return (
+    <div className="flex max-w-[88%] flex-col items-start gap-2.5 rounded-[14px] bg-[#FEF3C7] px-4 py-3.5">
+      <p className="text-sm font-bold text-[#78350F]">{title}</p>
+      <p className="text-sm leading-relaxed text-[#78350F]">{detail}</p>
+      <div className="flex flex-wrap gap-2">
+        <ClaudeLoginCta />
+        {retryLabel && (
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={gate.disabled}
+            className={`min-h-11 rounded-xl border border-[#E5C07B] bg-transparent px-4 text-sm font-bold text-[#8A5A00] enabled:hover:bg-[#FDE9B0] disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+          >
+            {retryLabel}
+          </button>
+        )}
+      </div>
+      {gate.hint && <p className="text-xs text-[#78350F]">{gate.hint}</p>}
+    </div>
+  );
 }
 
 /** Texte du modèle ou de l'utilisateur : toujours du texte brut, avec ses retours à la ligne. */
@@ -219,7 +258,15 @@ export function CeoChatThread({
           {exchange.label}
         </p>
       )}
-      {exchange?.kind === "failed" && (
+      {exchange?.kind === "failed" && exchange.needsClaudeLogin && (
+        <ClaudeLoginFailure
+          title={exchange.message}
+          detail={exchange.detail ?? ""}
+          retryLabel={exchange.retryLabel}
+          onRetry={actions.retry}
+        />
+      )}
+      {exchange?.kind === "failed" && !exchange.needsClaudeLogin && (
         <div className="flex flex-col items-start gap-2 rounded-xl bg-[#FEE2E2] px-3 py-2">
           <p className="text-sm font-bold text-[#7F1D1D]">{exchange.message}</p>
           {exchange.retryLabel && (
