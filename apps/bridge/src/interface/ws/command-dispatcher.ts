@@ -20,6 +20,8 @@ import type { StoreDiscoveredSecrets } from "../../application/store-discovered-
 import { supportsAgentActions } from "../../domain/organisation/protocol-support";
 import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
+import { supportsClaudeLogin } from "../../domain/sessions/claude-login-support";
+import type { StartClaudeLogin } from "../../application/start-claude-login";
 import { supportsToolProbe } from "../../domain/tools/probe/protocol-support";
 import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
@@ -62,6 +64,8 @@ export interface CommandDispatcherDeps {
   /** Modèles accessibles au compte (#125). */
   checkModels: Pick<CheckModels, "execute">;
   checkClaudeSignIn: Pick<CheckClaudeSignIn, "execute">;
+  /** Connexion à Claude depuis le site (#216) : ouvre un terminal sur l'ordinateur. */
+  startClaudeLogin: Pick<StartClaudeLogin, "execute">;
   /** Navigateur piloté (#120). */
   watchBrowser: Pick<WatchBrowser, "execute">;
   unwatchBrowser: Pick<UnwatchBrowser, "execute">;
@@ -246,6 +250,18 @@ export class CommandDispatcher {
           .execute()
           .then((check) => reply({ type: "claude.checked", signIn: toSignInStatus(check) }))
           .catch(() => reply({ type: "claude.checked", signIn: "unknown" }));
+        return;
+      case "startClaudeLogin":
+        if (!supportsClaudeLogin(context.protocolVersion ?? PROTOCOL_VERSION)) {
+          // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+          reply({ type: "error", message: "type de commande inconnu" });
+          return;
+        }
+        // Asynchrone ; réponse à l'émetteur seul, sans chemin ni texte d'erreur système.
+        void this.deps.startClaudeLogin
+          .execute()
+          .then(reply)
+          .catch(() => reply({ type: "claude.login_failed", reason: "no_terminal" }));
         return;
       case "deliverableRead":
         // Réponses (morceaux, échec) à l'émetteur seul, au rythme de sa connexion.

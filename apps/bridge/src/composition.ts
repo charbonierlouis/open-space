@@ -54,6 +54,13 @@ import { createSessionCore } from "./application/session-core";
 import { ClaudeCeoChatResponder } from "./infrastructure/claude-sdk/claude-ceo-chat-responder";
 import { ClaudeCeoDecider } from "./infrastructure/claude-sdk/claude-ceo-decider";
 import { ClaudeModelCatalog } from "./infrastructure/claude-sdk/claude-model-catalog";
+import { StartClaudeLogin } from "./application/start-claude-login";
+import type { ClaudeLogin } from "./application/ports/claude-login";
+import {
+  resolveFromSdk,
+  resolveLoginBinary,
+} from "./infrastructure/claude-sdk/claude-binary-locator";
+import { TerminalClaudeLogin } from "./infrastructure/system/terminal-claude-login";
 import {
   ClaudeAgentSessionLauncher,
   type QueryFn,
@@ -123,6 +130,8 @@ export interface ComposeBridgeOptions {
   modelCatalog?: ModelCatalog;
   /** Remplace la lecture du compte Claude (`startup()`), pour les tests (#157). */
   claudeAccountProbe?: ClaudeAccountProbe;
+  /** Remplace l'ouverture du terminal de connexion à Claude (#216), pour les tests : jamais un vrai terminal. */
+  claudeLogin?: ClaudeLogin;
   /**
    * Remplace la lecture de l'utilisation de Claude hors tâche (API `/usage` du SDK, #15), pour les
    * tests : jamais une vraie CLI.
@@ -254,6 +263,25 @@ export async function composeBridge(
     logger,
   );
   options.onClaudeSignInChecker?.(() => checkClaudeSignIn.execute());
+  // Connexion à Claude depuis le site (#216) : `/login` du binaire configuré, sinon celui du SDK.
+  const startClaudeLogin = new StartClaudeLogin({
+    login:
+      options.claudeLogin ??
+      new TerminalClaudeLogin({
+        platform: process.platform,
+        resolveBinary: () =>
+          resolveLoginBinary({
+            ...(config.claudeExecutable === undefined
+              ? {}
+              : { configured: config.claudeExecutable }),
+            platform: process.platform,
+            arch: process.arch,
+            resolve: resolveFromSdk,
+          }),
+      }),
+    clock,
+    logger,
+  });
 
   const fs = new NodeWorkspaceFileSystem();
   const publisher = new BridgeEventPublisher((event) => {
@@ -433,6 +461,7 @@ export async function composeBridge(
         logger,
       ),
       checkClaudeSignIn,
+      startClaudeLogin,
       // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
       stopBrowser: core.stopBrowser,
       watchBrowser: core.watchBrowser,

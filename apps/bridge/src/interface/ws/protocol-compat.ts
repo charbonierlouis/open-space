@@ -1,6 +1,7 @@
 import type { BridgeEvent, ToolLinkReport } from "@open-space/shared/contracts";
 import {
   agentActionProtocolVersion,
+  CLAUDE_LOGIN_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
   OAUTH_CONNECTION_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
@@ -61,6 +62,32 @@ function adaptForOAuthConnection(event: BridgeEvent): BridgeEvent {
   }
 }
 
+/** `not_signed_in` n'existe qu'à partir de la version 25 : avant, `execution_error` avec le même `message`. */
+function downgradeNotSignedIn<E extends { reason: string }>(event: E): E {
+  return event.reason === "not_signed_in" ? { ...event, reason: "execution_error" } : event;
+}
+
+/** Adaptation à une version antérieure à `CLAUDE_LOGIN_PROTOCOL_VERSION` (25). */
+function adaptForClaudeLogin(event: BridgeEvent): BridgeEvent {
+  switch (event.type) {
+    case "task.failed":
+    case "ceo.failed":
+    case "ceo.chat_failed":
+      return downgradeNotSignedIn(event);
+    case "bridge.snapshot":
+      return event.finished.some((f) => f.type === "task.failed" && f.reason === "not_signed_in")
+        ? {
+            ...event,
+            finished: event.finished.map((f) =>
+              f.type === "task.failed" ? downgradeNotSignedIn(f) : f,
+            ),
+          }
+        : event;
+    default:
+      return event;
+  }
+}
+
 /**
  * Adapte un événement à la version de protocole négociée par UNE connexion (#15, #191) :
  *  - `claude.usage` n'est envoyé qu'à partir de `CLAUDE_USAGE_PROTOCOL_VERSION` (`null` : rien à
@@ -69,6 +96,9 @@ function adaptForOAuthConnection(event: BridgeEvent): BridgeEvent {
  *  - le statut `connecting` n'existe qu'à partir de `OAUTH_CONNECTION_PROTOCOL_VERSION` : avant, il
  *    devient `awaiting_local_approval` avec le même `message` (`tool.status`, `tools.checked`,
  *    `task.started.unavailableTools`). `bridge.snapshot` ne porte aucun statut d'outil.
+ *  - `not_signed_in` (#216) n'existe qu'à partir de `CLAUDE_LOGIN_PROTOCOL_VERSION` : avant, c'est
+ *    `execution_error` avec le même `message` (`task.failed`, rejeu de `bridge.snapshot`,
+ *    `ceo.failed`, `ceo.chat_failed`).
  *  - `agent.action` (#212, #213) n'est envoyé qu'à partir de `agentActionProtocolVersion(action)` : 23,
  *    ou 24 pour une action de workflow ou un `create_task` avec `workflowId` (`null` avant).
  * L'événement d'origine, partagé entre connexions, n'est jamais modifié.
@@ -81,7 +111,9 @@ export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): B
   const current =
     protocolVersion >= CLAUDE_USAGE_PROTOCOL_VERSION ? event : adaptForClaudeUsage(event);
   if (current === null) return null;
-  return protocolVersion >= OAUTH_CONNECTION_PROTOCOL_VERSION
-    ? current
-    : adaptForOAuthConnection(current);
+  const oauth =
+    protocolVersion >= OAUTH_CONNECTION_PROTOCOL_VERSION
+      ? current
+      : adaptForOAuthConnection(current);
+  return protocolVersion >= CLAUDE_LOGIN_PROTOCOL_VERSION ? oauth : adaptForClaudeLogin(oauth);
 }

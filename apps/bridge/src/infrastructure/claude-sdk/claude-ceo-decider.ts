@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CeoAnswer, CeoDecider } from "../../application/ports/ceo-decider";
 import type { CeoRequest } from "../../domain/ceo/ceo-request";
+import { ClaudeNotSignedInError, isNotSignedInText } from "../../domain/sessions/not-signed-in";
 import type { QueryFn } from "./claude-agent-session-launcher";
 import { buildCeoOptions, buildCeoPrompt } from "./ceo-session-options";
 import { usageOf } from "./result-usage";
+import { resultErrorDetail } from "./sdk-message-mapper";
 
 /** JSON strict d'un texte (éventuellement entouré d'un bloc de code) ; `undefined` sinon. */
 function parseJsonText(text: string): unknown {
@@ -55,6 +57,7 @@ export class ClaudeCeoDecider implements CeoDecider {
       for await (const message of q) {
         if (message.type !== "result") continue;
         if (message.subtype !== "success" || message.is_error) {
+          if (isNotSignedInText(resultErrorDetail(message))) throw new ClaudeNotSignedInError();
           throw new Error(`la session du CEO a échoué (${message.subtype})`);
         }
         const usage = usageOf(message);

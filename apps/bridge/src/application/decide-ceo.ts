@@ -1,6 +1,7 @@
 import { CEO_DECISION_TIMEOUT_MS, type CeoFailureReason, type Id } from "@open-space/shared/domain";
 import { validateCeoDecision } from "../domain/ceo/ceo-decision";
 import type { CeoRequest } from "../domain/ceo/ceo-request";
+import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../domain/sessions/not-signed-in";
 import type { CeoAnswer, CeoDecider } from "./ports/ceo-decider";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { Logger } from "./ports/logger";
@@ -131,6 +132,10 @@ export class DecideCeo {
       case "error":
         // Message fixe côté app ; la cause (SDK, réseau, authentification) reste dans le journal.
         this.deps.logger.error(`[ceo] échec de la décision ${requestId}`, outcome.error);
+        if (isNotSignedInError(outcome.error)) {
+          this.fail(requestId, taskId, "not_signed_in", NOT_SIGNED_IN_MESSAGE);
+          return;
+        }
         this.fail(requestId, taskId, "execution_error", "la session du CEO a échoué");
         return;
       case "answer": {

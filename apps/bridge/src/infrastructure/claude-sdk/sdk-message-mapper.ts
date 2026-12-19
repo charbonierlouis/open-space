@@ -1,5 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { TaskUsage } from "@open-space/shared/domain";
+import { isNotSignedInText, NOT_SIGNED_IN_MESSAGE } from "../../domain/sessions/not-signed-in";
 import type { SessionMessage, ToolResult } from "../../domain/sessions/session-message";
 import type { LimitKind, LimitReading, LimitStatus } from "../../domain/usage/claude-usage";
 
@@ -156,6 +157,13 @@ function mapUser(message: Extract<SDKMessage, { type: "user" }>): SessionMessage
   return results.length > 0 ? [{ kind: "tool_results", results }] : [];
 }
 
+/** Texte d'erreur d'un résultat du SDK (pour le reconnaître, jamais pour l'afficher tel quel). */
+export function resultErrorDetail(message: Extract<SDKMessage, { type: "result" }>): string {
+  return message.subtype === "success"
+    ? message.result
+    : message.errors?.join(" ; ") || message.subtype;
+}
+
 function mapResult(message: Extract<SDKMessage, { type: "result" }>): SessionMessage {
   const usage: TaskUsage = {
     inputTokens: message.usage?.input_tokens ?? 0,
@@ -177,8 +185,11 @@ function mapResult(message: Extract<SDKMessage, { type: "result" }>): SessionMes
       usage,
     };
   }
-  const detail =
-    message.subtype === "success" ? message.result : message.errors?.join(" ; ") || message.subtype;
+  const detail = resultErrorDetail(message);
+  // Identifiants absents ou refusés : message du bridge, jamais l'erreur brute (#216).
+  if (isNotSignedInText(detail)) {
+    return { kind: "failed", reason: "not_signed_in", message: NOT_SIGNED_IN_MESSAGE, usage };
+  }
   return {
     kind: "failed",
     reason: "execution_error",

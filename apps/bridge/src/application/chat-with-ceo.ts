@@ -16,6 +16,7 @@ import {
   type CeoChatResponder,
   type CeoProposalVerdict,
 } from "./ports/ceo-chat-responder";
+import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../domain/sessions/not-signed-in";
 import type { Logger } from "./ports/logger";
 import type { Scheduler } from "./ports/scheduler";
 
@@ -213,6 +214,10 @@ export class ChatWithCeo {
     }
     // Message fixe côté app ; la cause (SDK, réseau, authentification) reste dans le journal.
     this.deps.logger.error(`[ceo] échec de la discussion ${requestId}`, error);
+    if (isNotSignedInError(error)) {
+      this.conclude(chat, this.failed(requestId, "not_signed_in", NOT_SIGNED_IN_MESSAGE), false);
+      return;
+    }
     this.conclude(
       chat,
       this.failed(requestId, "execution_error", "la session du CEO a échoué"),
