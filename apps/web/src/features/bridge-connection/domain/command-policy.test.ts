@@ -20,6 +20,16 @@ describe("supportsToolDiscovery (#148)", () => {
   });
 });
 
+describe("claude.login (#216)", () => {
+  it("n'est envoyée qu'à partir de la v25 négociée", () => {
+    expect(isCommandAllowedAt("claude.login", 24)).toBe(false);
+    expect(isCommandAllowedAt("claude.login", null)).toBe(false);
+    expect(isCommandAllowedAt("claude.login", 25)).toBe(true);
+    // claude.check, lui, existe depuis longtemps.
+    expect(isCommandAllowedAt("claude.check", 12)).toBe(true);
+  });
+});
+
 describe("isCommandAllowedAt (#148)", () => {
   it.each(["tools.discover", "tools.store_secrets"])(
     "%s n'est envoyée qu'à partir de la v16 négociée",

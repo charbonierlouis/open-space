@@ -90,6 +90,24 @@ describe("livrables dans task.completed (#124)", () => {
   });
 });
 
+describe("Claude non connecté (#216)", () => {
+  it("accepte task.failed not_signed_in et le traduit en événement du domaine", () => {
+    const parsed = bridgeEventSchema.safeParse({
+      type: "task.failed",
+      taskId: ID,
+      agentId: ID,
+      attemptId: ID,
+      reason: "not_signed_in",
+      message: "Claude n'est pas connecté sur cet ordinateur",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && toLifecycleEvent(parsed.data)).toMatchObject({
+      type: "failed",
+      reason: "not_signed_in",
+    });
+  });
+});
+
 describe("limite d'utilisation (#15)", () => {
   const failed = {
     type: "task.failed",

@@ -477,6 +477,18 @@ describe("BridgeTaskExecutionLink", () => {
       expect(notices).toMatchObject([{ type: "failed", reason: "usage_limit" }]);
     });
 
+    it("traduit task.failed not_signed_in (#216) : Claude n'est pas connecté, sinon la fin serait rejetée", () => {
+      channel.receive({
+        type: "task.failed",
+        taskId: "t1",
+        agentId: "a1",
+        attemptId: "x1",
+        reason: "not_signed_in",
+        message: "Claude n'est pas connecté sur cet ordinateur",
+      });
+      expect(notices).toMatchObject([{ type: "failed", reason: "not_signed_in" }]);
+    });
+
     it("écarte un task.failed à la raison inconnue ou au message absent", () => {
       const base = { type: "task.failed", taskId: "t1", agentId: "a1", attemptId: "x1" };
       channel.receive({ ...base, reason: "magie", message: "m" });

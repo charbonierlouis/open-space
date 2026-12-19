@@ -873,6 +873,13 @@ describe("machine à états", () => {
     expect(isUsageLimitPause(failures.failed)).toBe(false);
   });
 
+  it("Claude non connecté (#216) : un échec bloquant, pas une pause comme la limite d'utilisation", () => {
+    const signedOut = { kind: "failed", reason: "not_signed_in", message: "déconnecté" } as const;
+    expect(isUsageLimitPause(signedOut)).toBe(false);
+    expect(isBlockingFailure(signedOut)).toBe(true);
+    expect(isTransientRejection(signedOut)).toBe(false);
+  });
+
   it("limite d'utilisation : la tâche remise en attente est de nouveau démarrable et répartissable", () => {
     const failed = value(
       failTask(

@@ -68,3 +68,35 @@ describe("connectionPill : mise à jour de l'assistant (#155)", () => {
     });
   });
 });
+
+describe("connectionPill : connexion à Claude en cours (#216)", () => {
+  it.each(["starting", "waiting"] as const)(
+    "relié, connexion %s : « Connexion à Claude… » qui pulse (pending)",
+    (phase) => {
+      expect(connectionPill("connected", "signed_out", false, phase)).toEqual({
+        label: "Connexion à Claude…",
+        compactLabel: "Connexion à Claude…",
+        tone: "pending",
+      });
+    },
+  );
+
+  it("connexion échouée ou au repos : la pastille reste ambre", () => {
+    expect(connectionPill("connected", "signed_out", false, "failed").tone).toBe("warning");
+    expect(connectionPill("connected", "signed_out", false, "idle").label).toBe(
+      "Claude non connecté",
+    );
+  });
+
+  it("connecté : vert, « Ordinateur relié »", () => {
+    expect(connectionPill("connected", "signed_in", false, "connected").label).toBe(
+      "Ordinateur relié",
+    );
+  });
+
+  it("une liaison perdue prime sur la connexion en cours", () => {
+    expect(connectionPill("disconnected", "unknown", false, "waiting").label).toBe(
+      "Ordinateur non relié",
+    );
+  });
+});
