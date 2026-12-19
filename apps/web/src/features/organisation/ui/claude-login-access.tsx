@@ -13,6 +13,8 @@ export interface ClaudeLoginAccess {
   readonly canStart: boolean;
   /** Une connexion est déjà en cours : le bouton est désactivé. */
   readonly busy: boolean;
+  /** Pourquoi le dernier lancement n'a pas pu ouvrir de terminal ; `null` : pas d'échec en cours. */
+  readonly failure: "binary_not_found" | "no_terminal" | null;
   /** « Se connecter à Claude ». */
   readonly start: () => void;
 }

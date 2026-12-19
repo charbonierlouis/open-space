@@ -4,7 +4,7 @@ import { useId, type DragEvent } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { GripIcon, MoreIcon } from "@/shared/ui/icons";
 import { AgentDot } from "./agent-dot";
-import { ClaudeLoginCta } from "./claude-login-invitation";
+import { ClaudeLoginBox } from "./claude-login-invitation";
 import { CreatedByBadge, CreatedTasksDisclosure } from "./agent-origin";
 import type { CardView, LineTone } from "./task-board-view";
 
@@ -126,9 +126,10 @@ export function TaskCard({
       )}
 
       {card.needsClaudeLogin && (
-        <div className="flex flex-col items-start gap-2 rounded-xl bg-[#FEF3C7] p-3.5">
-          <ClaudeLoginCta />
-        </div>
+        <ClaudeLoginBox
+          className="flex flex-col items-start gap-2 rounded-xl bg-[#FEF3C7] p-3.5"
+          describedBy={titleId}
+        />
       )}
 
       {card.unavailableTools.length > 0 && (

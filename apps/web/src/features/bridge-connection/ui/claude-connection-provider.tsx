@@ -48,9 +48,20 @@ export function ClaudeConnectionProvider({ children }: { children: ReactNode }) 
     versionRef.current = negotiated;
   }, [negotiated]);
 
+  // Le cas d'usage relit le dernier état connu de Claude au lancement (réponse périmée : #216).
+  const signInRef = useRef<ClaudeSignIn>(signIn);
+  useEffect(() => {
+    signInRef.current = signIn;
+  }, [signIn]);
+
   const starterRef = useRef<StartClaudeLogin | null>(null);
   useEffect(() => {
-    const useCase = new StartClaudeLogin(channel, new BrowserScheduler(), () => versionRef.current);
+    const useCase = new StartClaudeLogin(
+      channel,
+      new BrowserScheduler(),
+      () => versionRef.current,
+      () => signInRef.current,
+    );
     starterRef.current = useCase;
     const unsubscribe = useCase.subscribe(setLogin);
     return () => {

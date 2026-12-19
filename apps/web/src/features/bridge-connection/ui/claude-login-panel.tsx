@@ -1,8 +1,13 @@
 "use client";
 
 import { useClaudeConnection } from "./claude-connection-provider";
-import { claudeConnectedToast, claudeLoginButton, claudeLoginPanel } from "./claude-login-view";
-import { useEffect } from "react";
+import {
+  claudeConnectedToast,
+  claudeLoginButton,
+  claudeLoginPanel,
+  type ClaudeLoginFailureView,
+} from "./claude-login-view";
+import { useEffect, useId } from "react";
 
 const focusRing =
   "focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]";
@@ -16,14 +21,45 @@ export function ClaudeLoginHeaderButton() {
   const { startLogin, ...context } = useClaudeConnection();
   const button = claudeLoginButton(context);
   if (!button) return null;
+  return <ClaudeLoginHeaderView button={button} onClick={startLogin} />;
+}
+
+/** Le bouton d'en-tête ; après un échec du lancement, une alerte dit pourquoi et quoi faire (#216). */
+export function ClaudeLoginHeaderView({
+  button,
+  onClick,
+}: {
+  button: { label: string; failure: ClaudeLoginFailureView | null };
+  onClick: () => void;
+}) {
+  const failureId = useId();
+  const { failure } = button;
   return (
-    <button
-      type="button"
-      onClick={startLogin}
-      className={`flex h-12 items-center rounded-2xl bg-[#4F46E5] px-4 text-sm font-bold text-white shadow-[0_2px_12px_rgba(79,70,229,0.35)] hover:bg-[#4338CA] ${focusRing} max-sm:px-3`}
-    >
-      {button.label}
-    </button>
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-describedby={failure ? failureId : undefined}
+        className={`flex h-12 items-center rounded-2xl bg-[#4F46E5] px-4 text-sm font-bold text-white shadow-[0_2px_12px_rgba(79,70,229,0.35)] hover:bg-[#4338CA] ${focusRing} max-sm:px-3`}
+      >
+        {button.label}
+      </button>
+      {failure && (
+        <div
+          id={failureId}
+          role="alert"
+          className={`absolute top-full right-0 z-30 mt-2 flex w-72 max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-2xl p-4 shadow-[0_6px_20px_rgba(28,27,34,0.2)] ${failure.tone === "error" ? "bg-[#FEE2E2] text-[#7F1D1D]" : "bg-[#FEF3C7] text-[#78350F]"}`}
+        >
+          <p className="text-sm font-extrabold">{failure.title}</p>
+          <p className="text-[13px] leading-relaxed">{failure.body}</p>
+          {failure.command && (
+            <code className="rounded-[10px] bg-[#1C1B22] px-3 py-2 font-mono text-[13px] text-[#E4E2EC] select-all">
+              {failure.command}
+            </code>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

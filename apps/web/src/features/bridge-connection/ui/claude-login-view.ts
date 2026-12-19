@@ -1,8 +1,12 @@
 import type { ClaudeLoginState } from "../application/start-claude-login";
+import type { ClaudeLoginFailure } from "../domain/claude-login";
 import type { ClaudeSignIn } from "../domain/claude-sign-in";
 
 /** Libellé du bouton qui ouvre la connexion de Claude sur l'ordinateur (#216). */
 export const CLAUDE_LOGIN_LABEL = "Se connecter à Claude";
+
+/** Libellé du même bouton après un échec du lancement. */
+export const CLAUDE_LOGIN_RETRY_LABEL = "Réessayer la connexion à Claude";
 
 const SIGNED_OUT_TITLE = "Claude n'est pas connecté sur cet ordinateur";
 /** Commande à lancer à la main quand aucun terminal ne s'est ouvert : du code, pas un libellé. */
@@ -16,6 +20,15 @@ export interface ClaudeLoginContext {
   readonly login: ClaudeLoginState;
   /** Le bridge négocie une version qui sait ouvrir la connexion (≥ v25). */
   readonly supported: boolean;
+}
+
+/** Pourquoi la connexion n'a pas pu s'ouvrir, et quoi faire (jamais d'erreur brute ni de chemin). */
+export interface ClaudeLoginFailureView {
+  readonly tone: "error" | "warning";
+  readonly title: string;
+  readonly body: string;
+  /** Commande à lancer à la main ; `null` quand il n'y en a pas. */
+  readonly command: string | null;
 }
 
 export type ClaudeLoginPanelView =
@@ -34,15 +47,7 @@ export type ClaudeLoginPanelView =
       readonly hint: string;
       readonly footnote: string;
     }
-  | {
-      readonly kind: "failed";
-      readonly tone: "error" | "warning";
-      readonly title: string;
-      readonly body: string;
-      /** Commande à lancer à la main ; `null` quand il n'y en a pas. */
-      readonly command: string | null;
-      readonly retry: string;
-    }
+  | ({ readonly kind: "failed"; readonly retry: string } & ClaudeLoginFailureView)
   | {
       readonly kind: "manual";
       readonly title: string;
@@ -70,23 +75,7 @@ export function claudeLoginPanel(context: ClaudeLoginContext): ClaudeLoginPanelV
           "Au bout de 5 minutes sans connexion, la vérification s'arrête et le bouton « Se connecter à Claude » revient.",
       };
     case "failed":
-      return login.reason === "binary_not_found"
-        ? {
-            kind: "failed",
-            tone: "error",
-            title: "Impossible d'ouvrir la connexion à Claude",
-            body: "Le programme Claude est introuvable sur cet ordinateur. Réinstallez Open Space (ou les dépendances du projet), puis réessayez.",
-            command: null,
-            retry: "Réessayer",
-          }
-        : {
-            kind: "failed",
-            tone: "warning",
-            title: "Connectez Claude à la main",
-            body: "Aucune fenêtre de terminal n'a pu s'ouvrir. Ouvrez un terminal sur cet ordinateur et lancez :",
-            command: MANUAL_COMMAND,
-            retry: "Réessayer",
-          };
+      return { kind: "failed", ...claudeLoginFailureView(login.reason), retry: "Réessayer" };
     case "connected":
       return null;
     case "idle":
@@ -109,13 +98,38 @@ export function claudeLoginPanel(context: ClaudeLoginContext): ClaudeLoginPanelV
   }
 }
 
-/** Le bouton à côté de la pastille : seulement quand Claude est déconnecté et que le bridge sait l'ouvrir. */
-export function claudeLoginButton(context: ClaudeLoginContext): { label: string } | null {
+/** Le message d'un échec du lancement : quoi faire ensuite, selon la raison. */
+export function claudeLoginFailureView(reason: ClaudeLoginFailure): ClaudeLoginFailureView {
+  return reason === "binary_not_found"
+    ? {
+        tone: "error",
+        title: "Impossible d'ouvrir la connexion à Claude",
+        body: "Le programme Claude est introuvable sur cet ordinateur. Réinstallez Open Space (ou les dépendances du projet), puis réessayez.",
+        command: null,
+      }
+    : {
+        tone: "warning",
+        title: "Connectez Claude à la main",
+        body: "Aucune fenêtre de terminal n'a pu s'ouvrir. Ouvrez un terminal sur cet ordinateur et lancez :",
+        command: MANUAL_COMMAND,
+      };
+}
+
+/**
+ * Le bouton à côté de la pastille : seulement quand Claude est déconnecté et que le bridge sait
+ * l'ouvrir. Après un échec du lancement, il devient « Réessayer » et porte la raison (`failure`),
+ * que l'en-tête affiche : l'échec n'est jamais invisible hors de la fenêtre de connexion.
+ */
+export function claudeLoginButton(
+  context: ClaudeLoginContext,
+): { label: string; failure: ClaudeLoginFailureView | null } | null {
   const { login } = context;
   const idle = login.phase === "idle" || login.phase === "failed";
-  return context.linked && context.supported && context.signIn === "signed_out" && idle
-    ? { label: CLAUDE_LOGIN_LABEL }
-    : null;
+  if (!(context.linked && context.supported && context.signIn === "signed_out" && idle))
+    return null;
+  return login.phase === "failed"
+    ? { label: CLAUDE_LOGIN_RETRY_LABEL, failure: claudeLoginFailureView(login.reason) }
+    : { label: CLAUDE_LOGIN_LABEL, failure: null };
 }
 
 /** La notification « Claude est connecté », une fois la connexion détectée. */

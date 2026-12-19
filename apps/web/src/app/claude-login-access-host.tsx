@@ -17,9 +17,10 @@ export function ClaudeLoginAccessHost({ children }: { children: ReactNode }) {
       // Un bridge relié à jour sait ouvrir la connexion ; sinon : instruction texte.
       canStart: linked && supported,
       busy: login.phase === "starting" || login.phase === "waiting",
+      failure: login.phase === "failed" ? login.reason : null,
       start: startLogin,
     }),
-    [signIn, login.phase, supported, linked, startLogin],
+    [signIn, login, supported, linked, startLogin],
   );
   return <ClaudeLoginAccessProvider value={value}>{children}</ClaudeLoginAccessProvider>;
 }

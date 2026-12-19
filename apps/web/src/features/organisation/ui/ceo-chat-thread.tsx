@@ -36,7 +36,7 @@ export interface ThreadActions {
  * Échec faute de connexion à Claude (#216) : « Se connecter à Claude », puis « Renvoyer le message »,
  * désactivé tant que Claude n'est pas connecté.
  */
-function ClaudeLoginFailure({
+export function ClaudeLoginFailure({
   title,
   detail,
   retryLabel,
@@ -49,7 +49,10 @@ function ClaudeLoginFailure({
 }) {
   const gate = useResendGate();
   return (
-    <div className="flex max-w-[88%] flex-col items-start gap-2.5 rounded-[14px] bg-[#FEF3C7] px-4 py-3.5">
+    <div
+      role="alert"
+      className="flex max-w-[88%] flex-col items-start gap-2.5 rounded-[14px] bg-[#FEF3C7] px-4 py-3.5"
+    >
       <p className="text-sm font-bold text-[#78350F]">{title}</p>
       <p className="text-sm leading-relaxed text-[#78350F]">{detail}</p>
       <div className="flex flex-wrap gap-2">
