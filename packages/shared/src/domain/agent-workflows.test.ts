@@ -50,7 +50,7 @@ const START_WORKFLOW = `${PREFIX}start_workflow`;
 
 describe("version du protocole (#213)", () => {
   it("v24 : ajout pur, négocié ; la plage reste ouverte aux pairs v12", () => {
-    expect(PROTOCOL_VERSION).toBe(24);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(24);
     expect(AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION).toBe(24);
     expect(AGENT_ACTIONS_PROTOCOL_VERSION).toBe(23);
     expect(MIN_PROTOCOL_VERSION).toBe(12);

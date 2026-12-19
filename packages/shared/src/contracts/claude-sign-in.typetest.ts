@@ -26,7 +26,8 @@ export type ClaudeSignInContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<Extract<AppCommandType, `claude.${string}`>, "claude.check">>,
+  // `claude.login` (#216, v25) demande la connexion ; `claude.check` reste la seule vérification.
+  Expect<Equal<Extract<AppCommandType, `claude.check${string}`>, "claude.check">>,
   // Seule réponse à `claude.check` ; `claude.usage` (#15) est un état poussé, pas une réponse.
   Expect<Equal<Extract<BridgeEventType, `claude.check${string}`>, "claude.checked">>,
   // La demande ne porte rien ; la réponse dit seulement si Claude est connecté (jamais la méthode).

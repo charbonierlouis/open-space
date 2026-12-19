@@ -42,7 +42,7 @@ export type ClaudeUsageContractTypeTests = [
   Expect<Equal<typeof CLAUDE_USAGE_PROTOCOL_VERSION, 14>>,
   // Un seul événement, aucune commande : le bridge pousse, le site ne demande jamais.
   Expect<Equal<Extract<BridgeEventType, "claude.usage">, "claude.usage">>,
-  Expect<Equal<Extract<AppCommandType, `claude.${string}`>, "claude.check">>,
+  Expect<Equal<Extract<AppCommandType, `claude.usage${string}`>, never>>,
   Expect<Equal<Extract<AppCommandType, `usage.${string}`>, never>>,
   Expect<Equal<keyof ClaudeUsageEvent, "type" | "usage">>,
   Expect<Equal<ClaudeUsageEvent["usage"], ClaudeUsage>>,
