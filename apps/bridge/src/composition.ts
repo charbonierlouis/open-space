@@ -5,6 +5,7 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import { neutralizeControlCharacters } from "./domain/text/neutralize";
+import { ClaudeAuthStatus } from "./application/claude-auth-status";
 import { CheckClaudeSignIn, type ClaudeSignInCheck } from "./application/check-claude-sign-in";
 import { CheckModels } from "./application/check-models";
 import type { LaunchMode } from "@open-space/shared/domain";
@@ -258,10 +259,11 @@ export async function composeBridge(
   const linkCodes = new IssueLinkCode({ desk, secrets: pairingSecrets, clock });
   options.onLinkCodeIssuer?.(() => linkCodes.execute());
   // Une seule instance : coque (#157) et pages (`claude.check`, #163) partagent le dédoublonnage.
-  const checkClaudeSignIn = new CheckClaudeSignIn(
-    options.claudeAccountProbe ?? new ClaudeModelCatalog(undefined, undefined, claude),
-    logger,
-  );
+  const accountProbe =
+    options.claudeAccountProbe ?? new ClaudeModelCatalog(undefined, undefined, claude);
+  // Authentification refusée retenue (#216) : alimentée par les tâches et le CEO, lue par le contrôle.
+  const authStatus = new ClaudeAuthStatus(accountProbe, logger);
+  const checkClaudeSignIn = new CheckClaudeSignIn(accountProbe, logger, authStatus);
   options.onClaudeSignInChecker?.(() => checkClaudeSignIn.execute());
   // Connexion à Claude depuis le site (#216) : `/login` du binaire configuré, sinon celui du SDK.
   const startClaudeLogin = new StartClaudeLogin({
@@ -295,6 +297,7 @@ export async function composeBridge(
     publisher,
     scheduler,
     logger,
+    authHealth: authStatus,
   });
   // Discussion avec le CEO (#126) : hors pool, hors snapshot et indépendante de la décision ; les
   // événements ne vont qu'à l'émetteur (jamais par le publisher de diffusion).
@@ -302,6 +305,7 @@ export async function composeBridge(
     responder: new ClaudeCeoChatResponder(options.queryFn, claude),
     scheduler,
     logger,
+    authHealth: authStatus,
   });
   const toolAdapters: ToolAdapters = {
     hasher: options.tools?.hasher ?? new NodeHasher(),
@@ -384,6 +388,7 @@ export async function composeBridge(
     approvals: toolAdapters.registry,
   });
   const core = createSessionCore({
+    authHealth: authStatus,
     tools,
     browser: {
       driver: browserAdapters.driver,

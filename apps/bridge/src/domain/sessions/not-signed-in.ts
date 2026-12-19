@@ -6,20 +6,20 @@
 export const NOT_SIGNED_IN_MESSAGE = "Claude n'est pas connecté sur cet ordinateur";
 
 /**
- * Formulations connues d'un défaut d'identifiants : « Not logged in · Please run /login »,
- * « Invalid API key », « OAuth token has expired », erreurs 401 d'authentification…
+ * Formulations propres à Claude / Anthropic d'un défaut d'identifiants : « Not logged in · Please
+ * run /login », « Invalid API key · … », « OAuth token has expired », `authentication_error` de
+ * l'API. Volontairement étroites : « authentication failed », « Failed to authenticate »,
+ * « Invalid API key » seuls peuvent venir d'un outil tiers ou d'un serveur MCP. Le signal fiable
+ * est celui, structuré, du SDK (`error === "authentication_failed"`), traité par l'adapter.
  */
 const NOT_SIGNED_IN_PATTERNS: readonly RegExp[] = [
   /not logged in/i,
   /please run \/login/i,
-  /invalid api key/i,
-  /missing api key/i,
+  /invalid api key\s*·/i,
   /invalid x-api-key/i,
   /oauth token has expired/i,
-  /authentication[_ ]failed/i,
   /authentication_error/i,
-  /failed to authenticate/i,
-  /invalid authentication credentials/i,
+  /failed to authenticate\. api error/i,
 ];
 
 /** Vrai si le texte décrit un défaut d'identifiants Claude. */
