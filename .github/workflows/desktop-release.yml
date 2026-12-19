@@ -1,6 +1,8 @@
 # Publication de l'application de bureau (#81) : un tag `desktop-vX.Y.Z` construit les installeurs
 # (macOS dmg + zip Apple Silicon et Intel, Windows NSIS, Linux AppImage) et les publie dans une
 # Release GitHub, avec les fichiers `latest*.yml` lus par electron-updater.
+# Sans artefacts (#220) : la Release est créée en brouillon, chaque job y dépose ses installeurs,
+# puis le dernier job la publie. Le stockage d'artefacts (quota) n'est jamais utilisé.
 # Signature et notarisation : seulement si les secrets existent (voir docs/desktop-release.md) ;
 # sans eux, les installeurs sont construits non signés, sans échec. Aucun secret dans le dépôt.
 name: Desktop release
@@ -16,6 +18,7 @@ concurrency:
 permissions:
   contents: read
 
+# Seuls les jobs qui écrivent dans la Release (brouillon, dépôt, publication) ont `contents: write`.
 jobs:
   # Pas d'installeur publié sans que le code de la coque et du bridge passe lint, types et tests.
   verify:
@@ -45,10 +48,41 @@ jobs:
           OPEN_SPACE_BROWSER_EXECUTABLE: /usr/bin/google-chrome
           OPEN_SPACE_BROWSER_NO_SANDBOX: "1"
 
+  # Release du tag en brouillon : invisible pour electron-updater tant qu'elle n'est pas complète.
+  draft:
+    name: Release en brouillon
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Relançable : une Release existante (brouillon ou publiée) est réutilisée telle quelle.
+      - name: Création du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#desktop-v}"
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            echo "Release $TAG déjà présente : réutilisée."
+          else
+            gh release create "$TAG" \
+              --repo "$REPO" \
+              --verify-tag \
+              --draft \
+              --title "Open Space (bureau) $version" \
+              --notes "Application de bureau Open Space $version : installeurs macOS (Apple Silicon et Intel), Windows et Linux. Les versions installées se mettent à jour automatiquement."
+          fi
+
   build:
     name: Installeurs (${{ matrix.name }})
-    needs: verify
+    needs: draft
     runs-on: ${{ matrix.os }}
+    # Dépose ses installeurs dans la Release (brouillon) du tag.
+    permissions:
+      contents: write
     # La notarisation Apple peut prendre plusieurs dizaines de minutes.
     timeout-minutes: 90
     strategy:
@@ -144,61 +178,48 @@ jobs:
           pnpm exec electron-builder --config electron-builder.config.mjs ${{ matrix.target }} \
             --publish never -c.extraMetadata.version="$VERSION"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: desktop-${{ runner.os }}
-          if-no-files-found: error
-          path: |
-            apps/desktop/release/*.dmg
-            apps/desktop/release/*.zip
-            apps/desktop/release/*.exe
-            apps/desktop/release/*.AppImage
-            apps/desktop/release/*.blockmap
-            apps/desktop/release/latest*.yml
+      # Directement dans la Release, sans artefacts (#220). Relançable : les fichiers déjà
+      # présents sont remplacés (--clobber).
+      - name: Dépôt dans la Release
+        working-directory: apps/desktop/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.zip *.exe *.AppImage *.blockmap latest*.yml)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::Aucun installeur produit dans apps/desktop/release."
+            exit 1
+          fi
+          printf '%s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
 
   release:
     name: Release GitHub
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Seul job autorisé à écrire : créer la Release et y déposer les fichiers.
+    timeout-minutes: 10
+    # Publie le brouillon une fois les installeurs des trois plateformes déposés.
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: desktop-*
-          path: dist
-          merge-multiple: true
-
-      # Sans ces fichiers, electron-updater ne verrait pas la version sur l'une des plateformes.
-      - name: Fichiers de mise à jour présents
-        run: |
-          ls -la dist
-          for file in latest.yml latest-mac.yml latest-linux.yml; do
-            if [ ! -f "dist/$file" ]; then
-              echo "::error::Fichier de mise à jour manquant : $file"
-              exit 1
-            fi
-          done
-
-      # Relançable : si la Release du tag existe déjà (relance d'un job), ses fichiers sont remplacés.
       - name: Publication
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
-          version="${TAG#desktop-v}"
-          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --repo "$REPO" --clobber
-          else
-            # Release publiée (ni brouillon ni préversion) et marquée « latest » : electron-updater
-            # lit la dernière Release du dépôt, puis ses fichiers latest*.yml.
-            gh release create "$TAG" dist/* \
-              --repo "$REPO" \
-              --verify-tag \
-              --latest \
-              --title "Open Space (bureau) $version" \
-              --notes "Application de bureau Open Space $version : installeurs macOS (Apple Silicon et Intel), Windows et Linux. Les versions installées se mettent à jour automatiquement."
-          fi
+          # Sans ces fichiers, electron-updater ne verrait pas la version sur l'une des plateformes.
+          assets="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
+          echo "$assets"
+          for file in latest.yml latest-mac.yml latest-linux.yml; do
+            if ! grep -qx "$file" <<< "$assets"; then
+              echo "::error::Fichier de mise à jour manquant dans la Release : $file"
+              exit 1
+            fi
+          done
+          # Release publiée (ni brouillon ni préversion) et marquée « latest » : electron-updater
+          # lit la dernière Release du dépôt, puis ses fichiers latest*.yml.
+          gh release edit "$TAG" --repo "$REPO" --draft=false --latest

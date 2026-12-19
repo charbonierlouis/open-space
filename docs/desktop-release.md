@@ -44,13 +44,19 @@ Chromium (outil « Navigateur ») n'est pas embarqué : le bridge le télécharg
    git push origin desktop-vX.Y.Z
    ```
 
-3. Le workflow [`Desktop release`](../.github/workflows/desktop-release.yml) construit les
-   installeurs sur macOS, Windows et Linux, puis crée la Release `desktop-vX.Y.Z`, **publiée** et
-   marquée « latest », avec les installeurs et les fichiers `latest*.yml`.
-   Avant toute construction, un job vérifie la coque et le bridge (lint, types, tests). Juste avant
-   de publier, la présence de `latest.yml`, `latest-mac.yml` et `latest-linux.yml` est contrôlée.
-   La publication est **relançable** : si la Release du tag existe déjà (job relancé), ses fichiers
-   sont remplacés (`gh release upload --clobber`). Les actions sont épinglées par SHA.
+3. Le workflow [`Desktop release`](../.github/workflows/desktop-release.yml) :
+   - vérifie la coque et le bridge (lint, types, tests) avant toute construction ;
+   - crée la Release `desktop-vX.Y.Z` en **brouillon**, invisible pour `electron-updater` ;
+   - construit les installeurs sur macOS, Windows et Linux, et chaque job dépose les siens et son
+     `latest*.yml` directement dans la Release (#220) ;
+   - contrôle la présence de `latest.yml`, `latest-mac.yml` et `latest-linux.yml` dans la Release,
+     puis la **publie** et la marque « latest ».
+
+   Les installeurs ne passent pas par le stockage d'artefacts de GitHub Actions, dont le quota
+   bloquait la publication (environ 1,7 Go par version). La publication est **relançable** : une
+   Release existante est réutilisée et ses fichiers sont remplacés (`gh release upload --clobber`).
+   Une relance utilise le workflow du commit tagué : une correction du workflow ne s'applique qu'à
+   un nouveau tag. Les actions sont épinglées par SHA.
 
 La version de l'application vient du tag (`-c.extraMetadata.version`) : `apps/desktop/package.json`
 garde `0.0.0`. Un tag mal formé fait échouer le workflow avant toute construction.
