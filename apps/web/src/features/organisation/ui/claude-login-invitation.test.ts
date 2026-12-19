@@ -17,7 +17,7 @@ const within = (value: ClaudeLoginAccess | null, child: ReactNode) =>
   renderToStaticMarkup(
     value === null
       ? createElement("div", null, child)
-      : createElement(ClaudeLoginAccessProvider, { value, children: child }),
+      : createElement(ClaudeLoginAccessProvider, { value }, child),
   );
 
 describe("ClaudeLoginCta : l'invitation dans le chat, la décision et la tâche (#216)", () => {

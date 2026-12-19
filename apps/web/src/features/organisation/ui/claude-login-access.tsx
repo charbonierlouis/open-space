@@ -26,7 +26,7 @@ export function ClaudeLoginAccessProvider({
   children,
 }: {
   value: ClaudeLoginAccess;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return <ClaudeLoginAccessContext value={value}>{children}</ClaudeLoginAccessContext>;
 }
