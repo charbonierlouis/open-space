@@ -3000,7 +3000,7 @@ l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
 - **Modèle et coût** : `model` = modèle choisi pour le CEO (#125), vide = modèle par défaut du
   compte ; `ceo.done.usage` (`TaskUsage`) comme `ceo.decided`. Réponses courtes par consigne.
 - **Sécurité** : session sans aucun outil du SDK (`tools` vide, `settingSources` vide, aucun dossier
-  de projet, tours bornés), seuls les quatre outils internes en processus, tout autre appel refusé
+  de projet, tours bornés), seuls les quatre outils internes en processus (cinq avec `propose_routine` dès la v26), tout autre appel refusé
   (vérifié par un test sur la configuration de session) ; commande validée (forme, bornes, unicité
   des identifiants, `officeId` de chaque membre présent dans `offices`, taille totale) ; message,
   historique, résumé et contexte, y compris les anciennes réponses du CEO, passés au modèle comme
@@ -3022,6 +3022,18 @@ l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
   `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (26) ; le site n'envoie `kind` dans la trace qu'à cette
   version. Contrat figé par #224 sans changer `PROTOCOL_VERSION` (25) : il passe à 26 avec la
   sous-issue « navigateur », pour ne pas annoncer une capacité que le site ne sait pas afficher.
+  **Côté bridge (#226)** : `validateCeoRoutineProposal` (domaine, fonction pure,
+  `domain/ceo/chat/ceo-routine-proposal.ts`) vérifie que l'agent fait partie de l'équipe, que le
+  bureau est le sien et existe, et que le planning respecte les bornes de `domain/ceo.ts` (heure
+  0-23, minute 0-59, jours 0-6 dédoublonnés et non vides, jour du mois 1-31, entiers seulement) ;
+  ses messages d'erreur ne recopient jamais la valeur fournie. Le port `CeoChatHooks.proposeRoutine`
+  partage avec `proposeTask` la **même case « une proposition par réponse »** dans `ChatWithCeo`.
+  Le `timeZone` est toujours recopié depuis `context.timeZone` (une valeur du modèle est ignorée,
+  le schéma de l'outil n'en a pas). La version négociée est posée par le dispatcher sur la demande
+  (`CeoChatRequest.protocolVersion`) ; en dessous de 26 l'outil n'est ni déclaré dans le serveur MCP
+  ni cité dans la consigne système : comportement identique à la v25. La liste blanche
+  `CEO_CHAT_TOOL_NAMES` compte cinq outils ; la consigne demande de lire l'heure du planning comme
+  l'« heure locale de l'utilisateur ».
   Format JSON de l'API web : « Proposition de routine par le CEO (#223) » plus bas.
 
 ### Bureau du CEO dans la scène (#89)
@@ -4690,6 +4702,11 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   ou application de bureau en arrière-plan ») ; supprimer un workflow utilisé par une routine n'est
   pas refusé (ses échéances sont tracées `assignee_unavailable`) ; congédier un agent supprime ses
   routines.
+- **Proposition par le CEO (#223, #226)** : le CEO peut proposer une routine (outil interne
+  `propose_routine`, `daily` | `weekly` | `monthly` seulement, heure locale de l'utilisateur dans le
+  fuseau du contexte) ; le bridge la valide, le serveur la revalide (`validateSchedule` reste
+  l'autorité) et rien n'est créé sans clic. Détail : « Discussion avec le CEO (#126) », sous-section
+  « Proposition de routine ».
 
 ### Discussion avec le CEO (#126)
 

@@ -1,10 +1,11 @@
 import {
   CEO_CHAT_TIMEOUT_MS,
   type CeoChatFailureReason,
-  type CeoTaskProposal,
+  type CeoProposal,
   type Id,
 } from "@open-space/shared/domain";
 import { validateCeoProposal } from "../domain/ceo/chat/ceo-proposal";
+import { validateCeoRoutineProposal } from "../domain/ceo/chat/ceo-routine-proposal";
 import type { CeoChatRequest } from "../domain/ceo/chat/ceo-chat-request";
 import { MAX_CEO_CHATS_PER_BRIDGE } from "../domain/ceo/chat/ceo-chat-limits";
 import { CeoReplyBuilder } from "../domain/ceo/chat/ceo-reply";
@@ -42,7 +43,7 @@ interface Chat {
   emit: CeoChatEmitter;
   abort: AbortController;
   reply: CeoReplyBuilder;
-  proposal?: CeoTaskProposal;
+  proposal?: CeoProposal;
   /** Terminée pour l'émetteur : plus aucun événement, plus d'outil accepté. */
   concluded: boolean;
   cancelTimer: () => void;
@@ -53,7 +54,7 @@ interface Chat {
 
 /**
  * Cas d'usage « discuter avec le CEO » (#126) : fait répondre le CEO à un message, au fil de
- * l'eau, avec une proposition de tâche éventuelle. Une réponse à la fois par connexion et au plus
+ * l'eau, avec une proposition éventuelle (tâche ou routine). Une réponse à la fois par connexion et au plus
  * `MAX_CEO_CHATS_PER_BRIDGE` sur le bridge, indépendamment de la décision du CEO (`DecideCeo`), hors
  * pool de sessions et hors snapshot. Chaque demande démarrée se termine par exactement un
  * `CeoChatDone` ou `CeoChatFailed`, sauf à la fermeture de la connexion (arrêt silencieux).
@@ -142,7 +143,8 @@ export class ChatWithCeo {
   private run(chat: Chat): void {
     const hooks: CeoChatHooks = {
       onText: (text) => this.onText(chat, text),
-      proposeTask: (raw) => this.onProposal(chat, raw),
+      proposeTask: (raw) => this.onProposal(chat, raw, validateCeoProposal),
+      proposeRoutine: (raw) => this.onProposal(chat, raw, validateCeoRoutineProposal),
     };
     let pending: Promise<CeoChatOutcome>;
     try {
@@ -175,12 +177,19 @@ export class ChatWithCeo {
     }
   }
 
-  private onProposal(chat: Chat, raw: unknown): CeoProposalVerdict {
+  private onProposal(
+    chat: Chat,
+    raw: unknown,
+    validate: (
+      raw: unknown,
+      context: CeoChatRequest["context"],
+    ) => { ok: true; proposal: CeoProposal } | { ok: false; message: string },
+  ): CeoProposalVerdict {
     if (chat.concluded) return { accepted: false, message: "la réponse est terminée" };
     if (chat.proposal) {
-      return { accepted: false, message: "une seule proposition de tâche par réponse" };
+      return { accepted: false, message: "une seule proposition (tâche ou routine) par réponse" };
     }
-    const verdict = validateCeoProposal(raw, chat.request.context);
+    const verdict = validate(raw, chat.request.context);
     if (!verdict.ok) return { accepted: false, message: verdict.message };
     chat.proposal = verdict.proposal;
     chat.emit({
