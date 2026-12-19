@@ -1,4 +1,5 @@
 import { DESKTOP_DOWNLOAD_URLS } from "../infrastructure/desktop-downloads.config";
+import { ClaudeLoginPanel } from "./claude-login-panel";
 import { desktopDownloadButtons } from "./download-screen-view";
 
 const focusRing =
@@ -11,6 +12,7 @@ const focusRing =
 export function DesktopDownloadPanel({ onLater }: { onLater: () => void }) {
   return (
     <div className="flex flex-col gap-4 text-[#1C1B22]">
+      <ClaudeLoginPanel />
       <ul className="flex flex-col gap-3">
         {desktopDownloadButtons(DESKTOP_DOWNLOAD_URLS).map((button) => (
           <li key={button.href}>

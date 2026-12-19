@@ -16,6 +16,8 @@ import {
   type CeoChatResponder,
   type CeoProposalVerdict,
 } from "./ports/ceo-chat-responder";
+import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../domain/sessions/not-signed-in";
+import type { ClaudeAuthHealth } from "./ports/claude-auth-health";
 import type { Logger } from "./ports/logger";
 import type { Scheduler } from "./ports/scheduler";
 
@@ -23,6 +25,8 @@ export interface ChatWithCeoDeps {
   responder: CeoChatResponder;
   scheduler: Scheduler;
   logger: Logger;
+  /** Authentification refusée retenue (#216). */
+  authHealth?: ClaudeAuthHealth;
 }
 
 /** Réception des événements : l'émetteur de la commande, jamais une diffusion. */
@@ -189,6 +193,7 @@ export class ChatWithCeo {
 
   private onAnswer(chat: Chat, outcome: CeoChatOutcome): void {
     if (chat.concluded) return;
+    this.deps.authHealth?.accepted();
     if (chat.reply.text === "" && !chat.proposal) {
       this.conclude(
         chat,
@@ -213,6 +218,11 @@ export class ChatWithCeo {
     }
     // Message fixe côté app ; la cause (SDK, réseau, authentification) reste dans le journal.
     this.deps.logger.error(`[ceo] échec de la discussion ${requestId}`, error);
+    if (isNotSignedInError(error)) {
+      void this.deps.authHealth?.rejected();
+      this.conclude(chat, this.failed(requestId, "not_signed_in", NOT_SIGNED_IN_MESSAGE), false);
+      return;
+    }
     this.conclude(
       chat,
       this.failed(requestId, "execution_error", "la session du CEO a échoué"),

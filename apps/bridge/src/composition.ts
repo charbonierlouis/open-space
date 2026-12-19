@@ -5,6 +5,7 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import { neutralizeControlCharacters } from "./domain/text/neutralize";
+import { ClaudeAuthStatus } from "./application/claude-auth-status";
 import { CheckClaudeSignIn, type ClaudeSignInCheck } from "./application/check-claude-sign-in";
 import { CheckModels } from "./application/check-models";
 import type { LaunchMode } from "@open-space/shared/domain";
@@ -54,6 +55,13 @@ import { createSessionCore } from "./application/session-core";
 import { ClaudeCeoChatResponder } from "./infrastructure/claude-sdk/claude-ceo-chat-responder";
 import { ClaudeCeoDecider } from "./infrastructure/claude-sdk/claude-ceo-decider";
 import { ClaudeModelCatalog } from "./infrastructure/claude-sdk/claude-model-catalog";
+import { StartClaudeLogin } from "./application/start-claude-login";
+import type { ClaudeLogin } from "./application/ports/claude-login";
+import {
+  resolveFromSdk,
+  resolveLoginBinary,
+} from "./infrastructure/claude-sdk/claude-binary-locator";
+import { TerminalClaudeLogin } from "./infrastructure/system/terminal-claude-login";
 import {
   ClaudeAgentSessionLauncher,
   type QueryFn,
@@ -123,6 +131,8 @@ export interface ComposeBridgeOptions {
   modelCatalog?: ModelCatalog;
   /** Remplace la lecture du compte Claude (`startup()`), pour les tests (#157). */
   claudeAccountProbe?: ClaudeAccountProbe;
+  /** Remplace l'ouverture du terminal de connexion à Claude (#216), pour les tests : jamais un vrai terminal. */
+  claudeLogin?: ClaudeLogin;
   /**
    * Remplace la lecture de l'utilisation de Claude hors tâche (API `/usage` du SDK, #15), pour les
    * tests : jamais une vraie CLI.
@@ -249,11 +259,31 @@ export async function composeBridge(
   const linkCodes = new IssueLinkCode({ desk, secrets: pairingSecrets, clock });
   options.onLinkCodeIssuer?.(() => linkCodes.execute());
   // Une seule instance : coque (#157) et pages (`claude.check`, #163) partagent le dédoublonnage.
-  const checkClaudeSignIn = new CheckClaudeSignIn(
-    options.claudeAccountProbe ?? new ClaudeModelCatalog(undefined, undefined, claude),
-    logger,
-  );
+  const accountProbe =
+    options.claudeAccountProbe ?? new ClaudeModelCatalog(undefined, undefined, claude);
+  // Authentification refusée retenue (#216) : alimentée par les tâches et le CEO, lue par le contrôle.
+  const authStatus = new ClaudeAuthStatus(accountProbe, logger);
+  const checkClaudeSignIn = new CheckClaudeSignIn(accountProbe, logger, authStatus);
   options.onClaudeSignInChecker?.(() => checkClaudeSignIn.execute());
+  // Connexion à Claude depuis le site (#216) : `/login` du binaire configuré, sinon celui du SDK.
+  const startClaudeLogin = new StartClaudeLogin({
+    login:
+      options.claudeLogin ??
+      new TerminalClaudeLogin({
+        platform: process.platform,
+        resolveBinary: () =>
+          resolveLoginBinary({
+            ...(config.claudeExecutable === undefined
+              ? {}
+              : { configured: config.claudeExecutable }),
+            platform: process.platform,
+            arch: process.arch,
+            resolve: resolveFromSdk,
+          }),
+      }),
+    clock,
+    logger,
+  });
 
   const fs = new NodeWorkspaceFileSystem();
   const publisher = new BridgeEventPublisher((event) => {
@@ -267,6 +297,7 @@ export async function composeBridge(
     publisher,
     scheduler,
     logger,
+    authHealth: authStatus,
   });
   // Discussion avec le CEO (#126) : hors pool, hors snapshot et indépendante de la décision ; les
   // événements ne vont qu'à l'émetteur (jamais par le publisher de diffusion).
@@ -274,6 +305,7 @@ export async function composeBridge(
     responder: new ClaudeCeoChatResponder(options.queryFn, claude),
     scheduler,
     logger,
+    authHealth: authStatus,
   });
   const toolAdapters: ToolAdapters = {
     hasher: options.tools?.hasher ?? new NodeHasher(),
@@ -356,6 +388,7 @@ export async function composeBridge(
     approvals: toolAdapters.registry,
   });
   const core = createSessionCore({
+    authHealth: authStatus,
     tools,
     browser: {
       driver: browserAdapters.driver,
@@ -433,6 +466,7 @@ export async function composeBridge(
         logger,
       ),
       checkClaudeSignIn,
+      startClaudeLogin,
       // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
       stopBrowser: core.stopBrowser,
       watchBrowser: core.watchBrowser,

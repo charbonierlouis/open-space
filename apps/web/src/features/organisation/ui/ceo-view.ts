@@ -42,6 +42,8 @@ const FAILURE_MESSAGES: Record<CeoFailureKind, string> = {
   execution_error:
     "Le CEO n'a pas pu répondre (problème avec Claude sur votre ordinateur). Redemandez-lui, ou choisissez un agent.",
   invalid_request: "Votre ordinateur a refusé la demande au CEO. Choisissez un agent vous-même.",
+  not_signed_in:
+    "Claude n'est pas connecté sur cet ordinateur : le CEO ne peut pas réfléchir. Connectez Claude, puis redemandez-lui, ou choisissez un agent.",
 };
 
 export const ceoFailureMessage = (kind: CeoFailureKind): string => FAILURE_MESSAGES[kind];
@@ -116,7 +118,13 @@ export type CeoDialogView =
       readonly reason: string;
       readonly role: string;
     }
-  | { readonly kind: "failed"; readonly heading: string; readonly message: string }
+  | {
+      readonly kind: "failed";
+      readonly heading: string;
+      readonly message: string;
+      /** Claude n'est pas connecté (#216) : la fenêtre propose « Se connecter à Claude ». */
+      readonly needsClaudeLogin: boolean;
+    }
   | { readonly kind: "assigned"; readonly heading: string; readonly message: string };
 
 export function ceoDialogView(
@@ -174,6 +182,7 @@ export function ceoDialogView(
         kind: "failed",
         heading: "Le CEO n'a pas pu décider",
         message: ceoFailureMessage(entry.failure),
+        needsClaudeLogin: entry.failure === "not_signed_in",
       };
     case "assigned":
       return {

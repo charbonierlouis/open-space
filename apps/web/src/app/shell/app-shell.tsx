@@ -12,6 +12,7 @@ import {
 import { createConnectionPromptStore } from "@/features/bridge-connection/ui/connection-prompt";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-pill";
+import { ClaudeConnectedToast } from "@/features/bridge-connection/ui/claude-login-panel";
 import { AdvancedConnectionSettings } from "@/features/bridge-connection/ui/advanced-connection-settings";
 import { DesktopDownloadPanel } from "@/features/bridge-connection/ui/desktop-download-panel";
 import { SiteVersionBanner } from "@/features/site-version/ui/site-version-banner";
@@ -552,6 +553,7 @@ export function AppShell() {
           {joined?.message}
         </p>
       </div>
+      <ClaudeConnectedToast />
       {chatOpen && (
         <CeoChatHost
           minimized={chatMinimized}

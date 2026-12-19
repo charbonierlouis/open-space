@@ -125,6 +125,8 @@ export type ParsedCommand =
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
   | { kind: "checkClaudeSignIn" }
+  /** Connexion à Claude depuis le site (#216) : aucun champ lu, le site ne choisit rien. */
+  | { kind: "startClaudeLogin" }
   /** Commande du navigateur piloté (#120) : l'agent visé seulement, aucune entrée clavier ou souris. */
   | { kind: "browser"; action: BrowserAction; agentId: Id }
   /** Lecture ou révélation d'un livrable (#124) : forme du chemin validée par le cas d'usage. */
@@ -986,6 +988,8 @@ export function parseAppCommand(raw: string): ParseResult {
       return { ok: true, command: { kind: "checkModels" } };
     case "claude.check":
       return { ok: true, command: { kind: "checkClaudeSignIn" } };
+    case "claude.login":
+      return { ok: true, command: { kind: "startClaudeLogin" } };
     case "ceo.decide":
       return parseCeoDecide(data);
     case "ceo.message":

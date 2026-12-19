@@ -93,6 +93,24 @@ describe("WatchClaudeSignIn (#163)", () => {
     expect(seen).toEqual([]);
   });
 
+  it.each(["task.failed", "ceo.failed", "ceo.chat_failed"])(
+    "%s not_signed_in (#216) prouve que Claude n'est pas connecté : signed_out, puis redemandé",
+    (type) => {
+      channel.receive({ type: "claude.checked", signIn: "signed_in" });
+      channel.receive({ type, reason: "not_signed_in", message: "m" });
+      expect(seen).toEqual(["signed_in", "signed_out"]);
+      scheduler.advance(CLAUDE_RECHECK_MS);
+      expect(channel.posted).toEqual(["claude.check", "claude.check"]);
+    },
+  );
+
+  it("un autre échec, ou un échec rejoué, ne change pas l'état affiché", () => {
+    channel.receive({ type: "claude.checked", signIn: "signed_in" });
+    channel.receive({ type: "task.failed", reason: "execution_error", message: "m" });
+    channel.receive({ type: "task.failed", reason: "not_signed_in", message: "m" }, true);
+    expect(seen).toEqual(["signed_in"]);
+  });
+
   it("déconnexion : unknown et plus de nouvelle demande ; stop désabonne", () => {
     channel.receive({ type: "claude.checked", signIn: "signed_out" });
     channel.unlink();

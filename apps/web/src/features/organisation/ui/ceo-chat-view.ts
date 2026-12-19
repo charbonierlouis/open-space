@@ -158,7 +158,15 @@ export type ExchangeView =
   | { readonly kind: "typing"; readonly label: string }
   | { readonly kind: "streaming"; readonly text: string; readonly label: string }
   | { readonly kind: "queued"; readonly label: string }
-  | { readonly kind: "failed"; readonly message: string; readonly retryLabel: string | null };
+  | {
+      readonly kind: "failed";
+      readonly message: string;
+      /** Précision sous le message (Claude non connecté, #216). */
+      readonly detail?: string;
+      readonly retryLabel: string | null;
+      /** Claude n'est pas connecté (#216) : le fil propose « Se connecter à Claude ». */
+      readonly needsClaudeLogin: boolean;
+    };
 
 /** Ce que le fil ajoute après le dernier message pendant un échange. */
 export function exchangeView(exchange: Exchange | null): ExchangeView | null {
@@ -173,10 +181,20 @@ export function exchangeView(exchange: Exchange | null): ExchangeView | null {
     case "queued":
       return { kind: "queued", label: "Le CEO répondra quand votre ordinateur sera relié." };
     case "failed":
+      if (exchange.reason === "not_signed_in") {
+        return {
+          kind: "failed",
+          message: "Claude n'est pas connecté sur cet ordinateur",
+          detail: "Le CEO n'a pas pu lire votre message. Connectez Claude, puis renvoyez-le.",
+          retryLabel: exchange.canRetry ? "Renvoyer le message" : null,
+          needsClaudeLogin: true,
+        };
+      }
       return {
         kind: "failed",
         message: exchange.message,
         retryLabel: exchange.canRetry ? "Renvoyer" : null,
+        needsClaudeLogin: false,
       };
   }
 }

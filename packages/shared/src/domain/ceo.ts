@@ -44,8 +44,14 @@ export type CeoFailureReason =
   | "invalid_decision"
   /** Pas de décision dans les `CEO_DECISION_TIMEOUT_MS` (la session est arrêtée). */
   | "timeout"
-  /** Toute autre erreur (SDK, réseau, authentification Claude…). */
-  | "execution_error";
+  /** Toute autre erreur (SDK, réseau…). */
+  | "execution_error"
+  /**
+   * Claude n'est pas connecté sur l'ordinateur relié (#216), même règle que `TaskFailureReason`.
+   * Émise seulement si la version négociée atteint `CLAUDE_LOGIN_PROTOCOL_VERSION` ; sinon
+   * `execution_error` (même `message`).
+   */
+  | "not_signed_in";
 
 /** Liste exhaustive des raisons d'échec, vérifiée à la compilation. */
 const CEO_FAILURE_REASON_RECORD: Record<CeoFailureReason, true> = {
@@ -54,6 +60,7 @@ const CEO_FAILURE_REASON_RECORD: Record<CeoFailureReason, true> = {
   invalid_decision: true,
   timeout: true,
   execution_error: true,
+  not_signed_in: true,
 };
 export const CEO_FAILURE_REASONS = Object.keys(
   CEO_FAILURE_REASON_RECORD,
@@ -142,8 +149,15 @@ export type CeoChatFailureReason =
   | "timeout"
   /** Limite d'utilisation de Claude atteinte pendant la réponse (#15). */
   | "usage_limit"
-  /** Toute autre erreur (SDK, réseau, authentification Claude…). */
+  /** Toute autre erreur (SDK, réseau…). */
   | "execution_error"
+  /**
+   * Claude n'est pas connecté sur l'ordinateur relié (#216), même règle que `TaskFailureReason`.
+   * L'app propose « Se connecter à Claude », puis de renvoyer le message une fois connecté. Émise
+   * seulement si la version négociée atteint `CLAUDE_LOGIN_PROTOCOL_VERSION` ; sinon
+   * `execution_error` (même `message`).
+   */
+  | "not_signed_in"
   /** Réponse arrêtée par l'utilisateur (`ceo.chat_cancel`). */
   | "cancelled";
 
@@ -154,6 +168,7 @@ const CEO_CHAT_FAILURE_REASON_RECORD: Record<CeoChatFailureReason, true> = {
   timeout: true,
   usage_limit: true,
   execution_error: true,
+  not_signed_in: true,
   cancelled: true,
 };
 export const CEO_CHAT_FAILURE_REASONS = Object.keys(

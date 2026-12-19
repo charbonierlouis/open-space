@@ -8,6 +8,7 @@ import type { BrowserSessions } from "./browser-sessions";
 import type { AgentActionDesk } from "./agent-action-desk";
 import type { PendingPermissionDesk } from "./pending-permission-desk";
 import { parseProjectFilePath } from "../domain/workspace/project-file-path";
+import type { ClaudeAuthHealth } from "./ports/claude-auth-health";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 import { resolveProjectFile } from "./resolve-project-file";
@@ -28,6 +29,8 @@ export class FinishSession {
     private readonly fs?: WorkspaceFileSystem,
     /** Actions d'organisation (#212) : la demande en attente de la session est annulée. */
     private readonly agentActions?: Pick<AgentActionDesk, "cancelAllFor">,
+    /** Authentification refusée retenue (#216) : alimentée par les fins de tâche. */
+    private readonly authHealth?: ClaudeAuthHealth,
   ) {}
 
   /** `false` si la session était déjà terminée (rien n'est publié). */
@@ -50,7 +53,7 @@ export class FinishSession {
     const { agentId, taskId, attemptId } = session;
     const verdict = session.finalVerdict();
     const { deliverables, truncated } = this.measureDeliverables(session);
-    this.execute(session, [
+    const ended = this.execute(session, [
       {
         kind: "TaskCompleted",
         taskId,
@@ -64,6 +67,7 @@ export class FinishSession {
       },
       activityChanged(session, "done"),
     ]);
+    if (ended) this.authHealth?.accepted();
   }
 
   /**
@@ -86,7 +90,7 @@ export class FinishSession {
 
   fail(session: AgentSession, reason: TaskFailureReason, message: string, usage?: TaskUsage): void {
     const { agentId, taskId, attemptId } = session;
-    this.execute(session, [
+    const ended = this.execute(session, [
       {
         kind: "TaskFailed",
         taskId,
@@ -98,6 +102,7 @@ export class FinishSession {
       },
       activityChanged(session, "error"),
     ]);
+    if (ended && reason === "not_signed_in") void this.authHealth?.rejected();
   }
 
   interrupt(session: AgentSession): void {

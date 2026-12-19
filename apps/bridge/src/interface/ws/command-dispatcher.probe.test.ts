@@ -10,6 +10,7 @@ import {
   inertDiscoveryDeps,
   inertModelDeps,
   inertUpdateDeps,
+  inertClaudeLoginDeps,
   inertAgentActionDeps,
 } from "./testing/browser-deps";
 
@@ -18,6 +19,7 @@ function setup(probe: (connectionId: string, url: string) => Promise<ProbeResult
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
     ...inertUpdateDeps,
+    ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,

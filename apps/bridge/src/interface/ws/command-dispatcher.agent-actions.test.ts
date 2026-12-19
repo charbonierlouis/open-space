@@ -10,6 +10,7 @@ import {
   inertModelDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertClaudeLoginDeps,
   inertAgentActionDeps,
 } from "./testing/browser-deps";
 
@@ -24,6 +25,7 @@ function setup(answer: "accepted" | "ignored" | "invalid" | "unsupported") {
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
+    ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertProbeDeps,
     ...inertBrowserDeps,

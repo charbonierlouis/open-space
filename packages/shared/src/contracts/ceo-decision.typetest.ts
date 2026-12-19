@@ -57,7 +57,12 @@ export type CeoContractTypeTests = [
   Expect<
     Equal<
       CeoFailureReason,
-      "invalid_request" | "ceo_busy" | "invalid_decision" | "timeout" | "execution_error"
+      | "invalid_request"
+      | "ceo_busy"
+      | "invalid_decision"
+      | "timeout"
+      | "execution_error"
+      | "not_signed_in"
     >
   >,
   Expect<Equal<(typeof CEO_DECISION_KINDS)[number], CeoDecisionKind>>,

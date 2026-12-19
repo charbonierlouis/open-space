@@ -75,6 +75,7 @@ describe("messages d'échec", () => {
     ["timeout", "trop de temps"],
     ["execution_error", "Claude"],
     ["invalid_request", "refusé"],
+    ["not_signed_in", "Claude n'est pas connecté"],
   ] as const)("%s : message clair, en français", (kind, fragment) => {
     expect(ceoFailureMessage(kind)).toContain(fragment);
   });
@@ -228,6 +229,18 @@ describe("fenêtre « Le CEO propose »", () => {
     expect(
       ceoDialogView({ phase: "failed", taskId: "t1", brief, failure: "not_linked" }, brief.title),
     ).toMatchObject({ kind: "failed", message: ceoFailureMessage("not_linked") });
+  });
+
+  it("échec faute de connexion à Claude (#216) : propose de se connecter", () => {
+    expect(
+      ceoDialogView(
+        { phase: "failed", taskId: "t1", brief, failure: "not_signed_in" },
+        brief.title,
+      ),
+    ).toMatchObject({ kind: "failed", needsClaudeLogin: true });
+    expect(
+      ceoDialogView({ phase: "failed", taskId: "t1", brief, failure: "timeout" }, brief.title),
+    ).toMatchObject({ kind: "failed", needsClaudeLogin: false });
   });
 
   it("confiée : message de succès", () => {

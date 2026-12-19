@@ -31,6 +31,11 @@ export const inertClaudeSignInDeps: Pick<CommandDispatcherDeps, "checkClaudeSign
   checkClaudeSignIn: { execute: () => Promise.resolve("unknown") },
 };
 
+/** Connexion à Claude (#216) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertClaudeLoginDeps: Pick<CommandDispatcherDeps, "startClaudeLogin"> = {
+  startClaudeLogin: { execute: () => Promise.resolve({ type: "claude.login_started" }) },
+};
+
 /** Mise à jour de l'assistant (#155) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
 export const inertUpdateDeps: Pick<CommandDispatcherDeps, "updateBridge"> = {
   updateBridge: { execute: () => Promise.resolve() },

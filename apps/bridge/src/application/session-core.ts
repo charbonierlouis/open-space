@@ -32,11 +32,14 @@ import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
 import type { SessionToolsPort } from "./tool-core";
 import { Shutdown } from "./shutdown";
+import type { ClaudeAuthHealth } from "./ports/claude-auth-health";
 import type { ClaudeUsageSource } from "./ports/claude-usage-source";
 import { TrackClaudeUsage } from "./track-claude-usage";
 
 export interface SessionCoreDeps {
   launcher: AgentSessionLauncher;
+  /** Authentification refusée retenue (#216) ; absent : aucune mémoire. */
+  authHealth?: ClaudeAuthHealth;
   /** Outils reliés (#117). */
   tools: SessionToolsPort;
   fs: WorkspaceFileSystem;
@@ -131,6 +134,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     browserSessions,
     fs,
     agentActions,
+    deps.authHealth,
   );
   const requestPermission = new RequestPermission({ desk, publisher, clock, scheduler, ids });
   const runBrowserTool = new RunBrowserTool({

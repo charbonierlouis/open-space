@@ -1,7 +1,9 @@
 import { BridgeConnectionProvider } from "@/features/bridge-connection/ui/bridge-connection-provider";
+import { ClaudeConnectionProvider } from "@/features/bridge-connection/ui/claude-connection-provider";
 import { OrganisationProvider } from "@/features/organisation/ui/organisation-provider";
 import { AgentActionsHost } from "./agent-actions-host";
 import { CeoChatProvider } from "./ceo-chat-provider";
+import { ClaudeLoginAccessHost } from "./claude-login-access-host";
 import { LiveWorkProvider } from "./live-work-provider";
 import { MyDayProvider } from "./my-day-provider";
 import { CompanySession } from "./auth/company-session";
@@ -17,19 +19,23 @@ export default function Home() {
     <CompanySession>
       <OrganisationProvider>
         <BridgeConnectionProvider>
-          <LiveWorkProvider>
-            <AgentActionsHost>
-              <CeoChatProvider>
-                <MyDayProvider>
-                  <WorkflowRunsHost>
-                    <main className="relative flex-1">
-                      <AppShell />
-                    </main>
-                  </WorkflowRunsHost>
-                </MyDayProvider>
-              </CeoChatProvider>
-            </AgentActionsHost>
-          </LiveWorkProvider>
+          <ClaudeConnectionProvider>
+            <ClaudeLoginAccessHost>
+              <LiveWorkProvider>
+                <AgentActionsHost>
+                  <CeoChatProvider>
+                    <MyDayProvider>
+                      <WorkflowRunsHost>
+                        <main className="relative flex-1">
+                          <AppShell />
+                        </main>
+                      </WorkflowRunsHost>
+                    </MyDayProvider>
+                  </CeoChatProvider>
+                </AgentActionsHost>
+              </LiveWorkProvider>
+            </ClaudeLoginAccessHost>
+          </ClaudeConnectionProvider>
         </BridgeConnectionProvider>
       </OrganisationProvider>
     </CompanySession>

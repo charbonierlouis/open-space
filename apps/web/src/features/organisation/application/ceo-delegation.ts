@@ -16,6 +16,8 @@ export type CeoFailureKind =
   | "invalid_decision"
   | "timeout"
   | "execution_error"
+  /** Claude n'est pas connecté sur l'ordinateur relié (#216) : « Se connecter à Claude ». */
+  | "not_signed_in"
   /** L'ordinateur n'est pas relié (ou la liaison est perdue en cours de décision). */
   | "not_linked"
   /** L'équipe n'a pas pu être lue : rien n'est parti. */

@@ -28,6 +28,7 @@ import {
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../../domain/sessions/deliverable-tool";
 import { browserToolName } from "../../domain/browser/tool-input";
 import { errorMessage } from "../../domain/errors";
+import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../../domain/sessions/not-signed-in";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { unavailableToolsNotice } from "../../domain/tools/session-tools";
@@ -357,17 +358,28 @@ async function* stream(
 ): AsyncGenerator<SessionMessage> {
   let closed = false;
   const rateLimits: RateLimitState = {};
+  // Le SDK a signalé un refus d'authentification : l'échec qui suit en vient (#216).
+  let authenticationFailed = false;
   try {
     for await (const message of q) {
       // Les serveurs MCP sont lancés par le moteur : leur état est lisible une fois la session initialisée.
       if (message.type === "system" && message.subtype === "init") onInit(() => closed);
       if (message.type === "assistant" && message.error === "authentication_failed") {
+        authenticationFailed = true;
         onAuthenticationFailed?.();
       }
-      yield* mapSdkMessage(message, rateLimits);
+      for (const mapped of mapSdkMessage(message, rateLimits)) {
+        yield authenticationFailed &&
+        mapped.kind === "failed" &&
+        mapped.reason === "execution_error"
+          ? { ...mapped, reason: "not_signed_in", message: NOT_SIGNED_IN_MESSAGE }
+          : mapped;
+      }
     }
   } catch (err) {
-    yield { kind: "failed", reason: "execution_error", message: errorMessage(err) };
+    yield isNotSignedInError(err) || authenticationFailed
+      ? { kind: "failed", reason: "not_signed_in", message: NOT_SIGNED_IN_MESSAGE }
+      : { kind: "failed", reason: "execution_error", message: errorMessage(err) };
   } finally {
     closed = true;
     try {

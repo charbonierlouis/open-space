@@ -438,4 +438,11 @@ describe("describeChatFailure : un message clair pour chaque raison", () => {
     expect(describeChatFailure("ceo_busy").message).not.toMatch(/déjà|onglet/i);
     expect(describeChatFailure("timeout").message).toMatch(/trop de temps/i);
   });
+
+  it("Claude non connecté (#216) : le dit en mots simples, jamais l'erreur brute, et se renvoie", () => {
+    const failure = describeChatFailure("not_signed_in");
+    expect(failure.message).toMatch(/Claude n'est pas connecté/);
+    expect(failure.message).not.toMatch(/not logged in/i);
+    expect(failure.canRetry).toBe(true);
+  });
 });

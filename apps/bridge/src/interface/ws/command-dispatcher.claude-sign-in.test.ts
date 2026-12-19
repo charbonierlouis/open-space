@@ -8,6 +8,7 @@ import {
   inertModelDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertClaudeLoginDeps,
   inertAgentActionDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
@@ -17,6 +18,7 @@ function setup(answer: () => Promise<ClaudeSignInCheck>) {
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
+    ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertProbeDeps,
     ...inertBrowserDeps,

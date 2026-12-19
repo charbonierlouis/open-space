@@ -9,6 +9,7 @@ import type { OrganisationContext } from "../domain/organisation/organisation-co
 import type { BrowserPolicy } from "../domain/browser/browser-policy";
 import { parseBrowserToolName } from "../domain/browser/tool-input";
 import { errorMessage } from "../domain/errors";
+import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../domain/sessions/not-signed-in";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
 import type { SessionSpec } from "../domain/sessions/session-spec";
@@ -202,7 +203,8 @@ export class AssignTask {
       }
       finish.fail(session, "execution_error", "la session s'est terminée sans résultat");
     } catch (err) {
-      finish.fail(session, "execution_error", errorMessage(err));
+      if (isNotSignedInError(err)) finish.fail(session, "not_signed_in", NOT_SIGNED_IN_MESSAGE);
+      else finish.fail(session, "execution_error", errorMessage(err));
     }
   }
 

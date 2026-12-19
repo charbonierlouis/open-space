@@ -80,14 +80,58 @@ export type TaskFailureReason =
   | "interrupted"
   /** Nombre maximal de tours atteint par la session. */
   | "max_turns"
-  /** Toute autre erreur pendant l'exécution (SDK, réseau, authentification Claude…). */
+  /**
+   * Toute autre erreur pendant l'exécution (SDK, réseau…). Couvre aussi l'authentification Claude
+   * et la limite d'utilisation face à un pair qui ne connaît pas `not_signed_in` / `usage_limit`.
+   */
   | "execution_error"
   /**
    * Limite d'utilisation de l'abonnement Claude atteinte (#15) : ce n'est pas un échec du travail,
    * la tâche reprendra après la remise à zéro (voir `ClaudeUsage`). Émise seulement si la version
    * négociée atteint `CLAUDE_USAGE_PROTOCOL_VERSION` ; sinon `execution_error`.
    */
-  | "usage_limit";
+  | "usage_limit"
+  /**
+   * Claude n'est pas connecté sur l'ordinateur relié (#216) : identifiants absents, expirés ou
+   * refusés (« not logged in », « invalid api key »…), reconnus par une règle du domaine du bridge.
+   * C'est un échec (la tâche ne reprend pas seule), que l'utilisateur lève par « Se connecter à
+   * Claude » (`claude.login`) puis en relançant. Émise seulement si la version négociée atteint
+   * `CLAUDE_LOGIN_PROTOCOL_VERSION` ; sinon `execution_error` (même `message`).
+   */
+  | "not_signed_in";
+
+/** Liste exhaustive des raisons d'échec d'une tâche, vérifiée à la compilation. */
+const TASK_FAILURE_REASON_RECORD: Record<TaskFailureReason, true> = {
+  interrupted: true,
+  max_turns: true,
+  execution_error: true,
+  usage_limit: true,
+  not_signed_in: true,
+};
+export const TASK_FAILURE_REASONS = Object.keys(
+  TASK_FAILURE_REASON_RECORD,
+) as readonly TaskFailureReason[];
+
+/**
+ * Raison de l'échec du lancement de la connexion à Claude (#216, `claude.login_failed`). Aucun
+ * terminal n'a été ouvert ; l'utilisateur peut réessayer.
+ *  - `binary_not_found` : aucun binaire Claude utilisable (ni `claudeExecutable` configuré, ni
+ *    binaire du paquet SDK propre à la plateforme) ; il faut réinstaller les dépendances.
+ *  - `no_terminal` : aucun terminal du système n'a pu être ouvert (Linux sans émulateur connu,
+ *    lancement refusé…) ; le site affiche la commande à lancer à la main.
+ * Valeur NON fiable côté web : une valeur hors union est lue comme `no_terminal` (repli le plus
+ * prudent : l'instruction manuelle).
+ */
+export type ClaudeLoginFailureReason = "binary_not_found" | "no_terminal";
+
+/** Liste exhaustive des raisons d'échec du lancement de la connexion, vérifiée à la compilation. */
+const CLAUDE_LOGIN_FAILURE_REASON_RECORD: Record<ClaudeLoginFailureReason, true> = {
+  binary_not_found: true,
+  no_terminal: true,
+};
+export const CLAUDE_LOGIN_FAILURE_REASONS = Object.keys(
+  CLAUDE_LOGIN_FAILURE_REASON_RECORD,
+) as readonly ClaudeLoginFailureReason[];
 
 /**
  * Sorte d'étape confiée par `task.assign` (#72), même vocabulaire que `WorkflowStep["type"]` côté

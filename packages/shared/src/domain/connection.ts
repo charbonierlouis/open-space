@@ -173,8 +173,18 @@
  *    v24 ; un bridge v24 n'émet (ni ne rejoue) une action que vers une connexion dont la version
  *    atteint `agentActionProtocolVersion(action)`, et refuse (`error`) la réponse d'une connexion
  *    inférieure.
+ *  - v25 (#216) : connexion à Claude lancée depuis le site. Commande `claude.login` (sans champ) →
+ *    réponse à l'émetteur seul `claude.login_started` (terminal ouvert sur l'ordinateur, `/login`
+ *    du binaire Claude) ou `claude.login_failed` (`ClaudeLoginFailureReason` : `binary_not_found` |
+ *    `no_terminal`), jamais relayée ; ni chemin, ni texte libre, ni donnée de compte. Raison d'échec
+ *    `not_signed_in` (identifiants Claude absents, expirés ou refusés) de `task.failed`,
+ *    `ceo.failed` et `ceo.chat_failed`, au lieu de `execution_error`. Ajout pur, négocié
+ *    (`CLAUDE_LOGIN_PROTOCOL_VERSION`) : un site v25 n'envoie `claude.login` qu'à un bridge v25
+ *    (sinon instruction texte, sans bouton) ; un bridge v25 refuse `claude.login` (`error`) d'une
+ *    connexion négociée plus bas et y rend `not_signed_in` par `execution_error` (même `message`),
+ *    y compris dans le rejeu de `bridge.snapshot`.
  */
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -313,6 +323,15 @@ export const AGENT_ACTIONS_PROTOCOL_VERSION = 23;
  * (sinon `error` avec `requestId`).
  */
 export const AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION = 24;
+
+/**
+ * Version du protocole qui introduit la connexion à Claude lancée depuis le site (#216) :
+ * `claude.login` n'est envoyée, et acceptée, que si la version négociée l'atteint (en dessous, le
+ * site garde l'instruction texte « lancez `claude` puis `/login` », sans bouton, et le bridge répond
+ * `error`) ; la raison d'échec `not_signed_in` (`task.failed`, `ceo.failed`, `ceo.chat_failed`)
+ * n'est émise que vers une connexion qui l'atteint, sinon `execution_error` avec le même `message`.
+ */
+export const CLAUDE_LOGIN_PROTOCOL_VERSION = 25;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

@@ -65,6 +65,7 @@ import type {
   CeoChatFailureReason,
   CeoDecision,
   BridgeUpdateState,
+  ClaudeLoginFailureReason,
   ClaudeUsage,
   CeoFailureReason,
   CeoProposalOutcome,
@@ -116,6 +117,7 @@ export {
   SKILL_LEVELS_PROTOCOL_VERSION,
   AGENT_ACTIONS_PROTOCOL_VERSION,
   AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
+  CLAUDE_LOGIN_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -654,6 +656,12 @@ export const DELIVERABLE_REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
  * atteinte (message assistant `error: "rate_limit"` du SDK, ou `rate_limit_info.status` `rejected`).
  * Précédée d'un `claude.usage` portant la fenêtre `limit_reached`. Le site ne compte pas la tâche
  * comme échouée : il la remet en attente et la confie de nouveau après la remise à zéro.
+ *
+ * `reason: "not_signed_in"` (#216, version négociée ≥ `CLAUDE_LOGIN_PROTOCOL_VERSION`, sinon
+ * `execution_error` avec le même `message`, y compris dans le rejeu de `bridge.snapshot`) : Claude
+ * a refusé la session faute d'identifiants valides sur l'ordinateur. `message` est un texte du
+ * bridge, jamais l'erreur brute de la CLI. La tâche est échouée ; le site propose « Se connecter à
+ * Claude » (`claude.login`).
  */
 export interface TaskFailedEvent {
   type: "task.failed";
@@ -1189,6 +1197,19 @@ export type BridgeEvent =
    */
   | { type: "claude.checked"; signIn: ClaudeSignInStatus }
   /**
+   * Réponse à `claude.login` (#216), à l'émetteur seul, jamais relayée au serveur : un terminal du
+   * système exécutant `/login` avec le binaire Claude a été ouvert sur l'ordinateur. Ne dit PAS que
+   * la connexion a abouti : le site relance `claude.check` jusqu'à `signed_in` (ou abandon). Aucun
+   * champ : ni chemin du binaire, ni commande, ni donnée de compte.
+   */
+  | { type: "claude.login_started" }
+  /**
+   * Réponse à `claude.login` (#216), à l'émetteur seul, jamais relayée au serveur : aucun terminal
+   * n'a été ouvert (`ClaudeLoginFailureReason`). Raison énumérée seulement : ni texte d'erreur
+   * système, ni chemin. Valeur NON fiable côté web : une raison hors union est lue `no_terminal`.
+   */
+  | { type: "claude.login_failed"; reason: ClaudeLoginFailureReason }
+  /**
    * Utilisation de Claude (#15), émise seulement si la version négociée atteint
    * `CLAUDE_USAGE_PROTOCOL_VERSION`. Diffusée à toutes les connexions à chaque changement (pourcentage
    * arrondi, remise à zéro, niveau ou disponibilité ; jamais pour `observedAt` seul), et envoyée à la
@@ -1262,7 +1283,8 @@ export type BridgeEvent =
   /**
    * Échec d'une décision : refus avant démarrage (`invalid_request`, `ceo_busy`, sans
    * `ceo.thinking`) ou échec de la session démarrée (`invalid_decision`, `timeout`,
-   * `execution_error`). La tâche reste au CEO ; l'app revient au choix manuel avec `message` (texte
+   * `execution_error`, `not_signed_in` : #216, version négociée ≥ `CLAUDE_LOGIN_PROTOCOL_VERSION`,
+   * sinon `execution_error` avec le même `message`, adapté par connexion). La tâche reste au CEO ; l'app revient au choix manuel avec `message` (texte
    * du bridge, jamais la réponse brute du modèle, au plus `MAX_EVENT_TEXT_LENGTH`). Diffusé à toutes
    * les connexions. Un `ceo.decide` dont `requestId` ou `task.id` est illisible reçoit `error`.
    */
@@ -1308,7 +1330,9 @@ export type BridgeEvent =
   /**
    * Échec d'une réponse du CEO (#126), à l'émetteur seul : refus avant démarrage
    * (`invalid_request`, `ceo_busy`) ou échec de la session (`timeout`, `usage_limit`,
-   * `execution_error`, `cancelled`). Termine la demande : plus aucun `ceo.delta` ni
+   * `execution_error`, `not_signed_in`, `cancelled`). `not_signed_in` (#216) n'est émise que si la
+   * version négociée atteint `CLAUDE_LOGIN_PROTOCOL_VERSION`, sinon `execution_error` (même
+   * `message`). Termine la demande : plus aucun `ceo.delta` ni
    * `ceo.proposal` ; l'app n'enregistre pas de réponse partielle comme message du CEO. `message` :
    * texte du bridge, jamais la réponse brute du modèle, au plus `MAX_EVENT_TEXT_LENGTH`.
    */
@@ -1750,6 +1774,19 @@ export type AppCommand =
    */
   | { type: "claude.check" }
   /**
+   * Demande au bridge d'ouvrir sur l'ordinateur un terminal du système qui exécute `/login` avec le
+   * binaire Claude (#216), sans champ ; réponse à l'émetteur seul `claude.login_started` ou
+   * `claude.login_failed`. Envoyée, et acceptée, seulement si la version négociée atteint
+   * `CLAUDE_LOGIN_PROTOCOL_VERSION` (sinon `error`).
+   *
+   * Contrat de sécurité : le site ne choisit rien (ni programme, ni argument, ni dossier) ; le bridge
+   * lance toujours la même commande fixe, avec le binaire qu'il résout lui-même. La connexion se fait
+   * dans la CLI officielle (terminal ou navigateur de l'ordinateur) : aucun identifiant ne transite.
+   * Le bridge peut ne pas rouvrir de terminal pour une demande répétée de près (anti-rafale, règle
+   * de son domaine) et répond alors `claude.login_started` sans rien lancer.
+   */
+  | { type: "claude.login" }
+  /**
    * Lit le contenu d'un livrable (#124) pour l'aperçu ou le téléchargement. Réponse à l'émetteur
    * seul : les `deliverable.chunk`, ou un `deliverable.failed`. Désigné par projet + chemin relatif
    * (le bridge est sans état : il ne retrouve pas un livrable par sa tâche).
@@ -1847,6 +1884,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "tools.probe": true,
   "models.check": true,
   "claude.check": true,
+  "claude.login": true,
   "deliverable.read": true,
   "deliverable.reveal": true,
   "browser.watch": true,
@@ -1892,6 +1930,8 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "tools.probed": true,
   "models.checked": true,
   "claude.checked": true,
+  "claude.login_started": true,
+  "claude.login_failed": true,
   "claude.usage": true,
   "deliverable.chunk": true,
   "deliverable.failed": true,

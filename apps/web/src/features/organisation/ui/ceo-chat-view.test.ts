@@ -197,6 +197,7 @@ describe("exchangeView : ce que montre le fil pendant un échange", () => {
       kind: "failed",
       message: "Le CEO a mis trop de temps à répondre.",
       retryLabel: "Renvoyer",
+      needsClaudeLogin: false,
     });
     expect(
       exchangeView({
@@ -207,6 +208,27 @@ describe("exchangeView : ce que montre le fil pendant un échange", () => {
         canRetry: false,
       }),
     ).toMatchObject({ kind: "failed", retryLabel: null });
+  });
+});
+
+describe("exchangeView : Claude non connecté (#216)", () => {
+  it("l'échec invite à se connecter et à renvoyer le message, sans erreur brute", () => {
+    expect(
+      exchangeView({
+        phase: "failed",
+        messageId: "m",
+        reason: "not_signed_in",
+        message:
+          "Claude n'est pas connecté sur cet ordinateur. Connectez-le, puis renvoyez votre message.",
+        canRetry: true,
+      }),
+    ).toEqual({
+      kind: "failed",
+      message: "Claude n'est pas connecté sur cet ordinateur",
+      detail: "Le CEO n'a pas pu lire votre message. Connectez Claude, puis renvoyez-le.",
+      retryLabel: "Renvoyer le message",
+      needsClaudeLogin: true,
+    });
   });
 });
 

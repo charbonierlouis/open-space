@@ -9,6 +9,7 @@ import {
 } from "../../../testing/organisation-fixtures";
 import type { CeoRequestEntry } from "../application/ceo-delegation";
 import type { TaskFailure } from "../domain/task";
+import { ceoFailureMessage } from "./ceo-view";
 import {
   BOARD_TABS_BELOW,
   boardAvailability,
@@ -344,6 +345,21 @@ describe("taskBoardView : motifs d'échec lisibles et « Relancer »", () => {
     expect(c.actions.retry).toBe(false);
   });
 
+  it("Claude non connecté (#216) : un échec, pas une pause ; « Relancer » et invitation à se connecter", () => {
+    const c = failed({ kind: "failed", reason: "not_signed_in", message: "déconnecté" });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "Claude n'est pas connecté sur cet ordinateur.",
+    });
+    expect(c.actions.retry).toBe(true);
+    expect(c.needsClaudeLogin).toBe(true);
+  });
+
+  it("les autres échecs n'invitent pas à se connecter à Claude", () => {
+    const c = failed({ kind: "failed", reason: "execution_error", message: "boom" });
+    expect(c.needsClaudeLogin).toBe(false);
+  });
+
   it("interrompue et erreur d'exécution", () => {
     expect(failed({ kind: "failed", reason: "interrupted", message: "" }).line?.text).toBe(
       "Interrompue avant la fin.",
@@ -621,6 +637,18 @@ describe("tâches confiées au CEO (#88)", () => {
     });
     expect(c.line?.tone).toBe("alert");
     expect(c.ceo.action).toEqual({ kind: "open", label: "Que faire ?" });
+  });
+
+  it("échec faute de connexion à Claude (#216) : la carte invite à se connecter", () => {
+    const c = ceoView([withCeo], {
+      t1: { phase: "failed", taskId: "t1", brief, failure: "not_signed_in" },
+    });
+    expect(c.line).toEqual({ tone: "alert", text: ceoFailureMessage("not_signed_in") });
+    expect(c.needsClaudeLogin).toBe(true);
+    expect(
+      ceoView([withCeo], { t1: { phase: "failed", taskId: "t1", brief, failure: "timeout" } })
+        .needsClaudeLogin,
+    ).toBe(false);
   });
 
   it("une tâche confiée garde la décision du CEO dans son détail", () => {

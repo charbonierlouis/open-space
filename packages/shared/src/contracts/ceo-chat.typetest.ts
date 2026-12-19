@@ -111,7 +111,13 @@ export type CeoChatContractTypeTests = [
   Expect<
     Equal<
       CeoChatFailureReason,
-      "invalid_request" | "ceo_busy" | "timeout" | "usage_limit" | "execution_error" | "cancelled"
+      | "invalid_request"
+      | "ceo_busy"
+      | "timeout"
+      | "usage_limit"
+      | "execution_error"
+      | "not_signed_in"
+      | "cancelled"
     >
   >,
   Expect<Equal<(typeof CEO_CHAT_FAILURE_REASONS)[number], CeoChatFailureReason>>,

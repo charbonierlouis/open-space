@@ -7,6 +7,7 @@ import {
   DELIVERABLE_ORIGINS,
   MAX_DELIVERABLES_PER_TASK,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
+  TASK_FAILURE_REASONS,
   type TaskFailureReason,
   type TaskRejectionReason,
   type TaskUsage,
@@ -48,12 +49,7 @@ const MAX_ID_LENGTH = 200;
 /** Entrées d'une liste de livrables examinées au plus (le reste est ignoré, avant tout traitement). */
 const MAX_SCANNED_DELIVERABLES = 100;
 
-const FAILURE_REASONS: ReadonlySet<string> = new Set<TaskFailureReason>([
-  "interrupted",
-  "max_turns",
-  "execution_error",
-  "usage_limit",
-]);
+const FAILURE_REASONS: ReadonlySet<string> = new Set<TaskFailureReason>(TASK_FAILURE_REASONS);
 const REJECTION_REASONS: ReadonlySet<string> = new Set<TaskRejectionReason>([
   "agent_busy",
   "task_already_running",

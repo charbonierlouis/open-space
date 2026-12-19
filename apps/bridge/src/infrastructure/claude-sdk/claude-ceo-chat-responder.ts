@@ -9,11 +9,12 @@ import {
   type CeoChatResponder,
 } from "../../application/ports/ceo-chat-responder";
 import type { CeoChatRequest } from "../../domain/ceo/chat/ceo-chat-request";
+import { ClaudeNotSignedInError, isNotSignedInText } from "../../domain/sessions/not-signed-in";
 import { createCeoChatServer } from "./ceo-chat-server";
 import { buildCeoChatOptions, buildCeoChatPrompt } from "./ceo-chat-session-options";
 import type { QueryFn } from "./claude-agent-session-launcher";
 import { usageOf } from "./result-usage";
-import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
+import { mapSdkMessage, resultErrorDetail, type RateLimitState } from "./sdk-message-mapper";
 
 /** Texte des blocs `text` d'un message d'assistant (la réflexion et les appels d'outil sont ignorés). */
 function textOf(message: Extract<SDKMessage, { type: "assistant" }>): string {
@@ -144,6 +145,7 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
           return { truncated: true, ...(usage ? { usage } : {}) };
         }
         if (message.subtype !== "success" || message.is_error) {
+          if (isNotSignedInText(resultErrorDetail(message))) throw new ClaudeNotSignedInError();
           throw new Error(`la session du CEO a échoué (${message.subtype})`);
         }
         const usage = usageOf(message);

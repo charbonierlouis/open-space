@@ -1,4 +1,5 @@
 import { signInOf, type ClaudeSignIn } from "../domain/sessions/claude-sign-in";
+import type { ClaudeAuthStatus } from "./claude-auth-status";
 import type { ClaudeAccountProbe } from "./ports/claude-account-probe";
 import type { Logger } from "./ports/logger";
 
@@ -15,6 +16,8 @@ export class CheckClaudeSignIn {
   constructor(
     private readonly probe: ClaudeAccountProbe,
     private readonly logger: Logger,
+    /** Authentification refusée retenue (#216) : le compte refusé est tenu pour déconnecté. */
+    private readonly rejections?: Pick<ClaudeAuthStatus, "isRejected">,
   ) {}
 
   execute(): Promise<ClaudeSignInCheck> {
@@ -26,7 +29,8 @@ export class CheckClaudeSignIn {
 
   private async query(): Promise<ClaudeSignInCheck> {
     try {
-      return signInOf(await this.probe.readAccount());
+      const account = await this.probe.readAccount();
+      return this.rejections?.isRejected(account) ? "signed_out" : signInOf(account);
     } catch {
       this.logger.error("[claude] contrôle de la session impossible : état inconnu");
       return "unknown";

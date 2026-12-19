@@ -301,6 +301,12 @@ export function describeChatFailure(reason: CeoChatFailureReason): {
       };
     case "execution_error":
       return { message: "Le CEO n'a pas pu répondre. Renvoyez votre message.", canRetry: true };
+    case "not_signed_in":
+      return {
+        message:
+          "Claude n'est pas connecté sur cet ordinateur. Connectez-le, puis renvoyez votre message.",
+        canRetry: true,
+      };
     case "cancelled":
       return { message: "Réponse arrêtée. Vous pouvez renvoyer votre message.", canRetry: true };
   }

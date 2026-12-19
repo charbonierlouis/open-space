@@ -49,6 +49,18 @@ describe("choix du modèle (#125)", () => {
   });
 });
 
+describe("connexion de Claude lancée depuis le site (#216)", () => {
+  it("accepte claude.login_started et claude.login_failed, rejette claude.login (mauvais sens)", () => {
+    expect(parseBridgeEvent(JSON.stringify({ type: "claude.login_started" }))).toMatchObject({
+      type: "claude.login_started",
+    });
+    expect(
+      parseBridgeEvent(JSON.stringify({ type: "claude.login_failed", reason: "no_terminal" })),
+    ).toMatchObject({ type: "claude.login_failed", reason: "no_terminal" });
+    expect(parseBridgeEvent(JSON.stringify({ type: "claude.login" }))).toBeNull();
+  });
+});
+
 describe("connexion de Claude (#163)", () => {
   it("accepte claude.checked et rejette claude.check (mauvais sens)", () => {
     expect(

@@ -1,4 +1,8 @@
-import type { TaskFailureReason, TaskRejectionReason } from "@open-space/shared/domain";
+import {
+  TASK_FAILURE_REASONS,
+  type TaskFailureReason,
+  type TaskRejectionReason,
+} from "@open-space/shared/domain";
 import { z } from "zod";
 import { readStepVerdict } from "../../domain/step-verdict";
 import type { TaskLifecycleEvent } from "../../domain/task-lifecycle";
@@ -11,12 +15,7 @@ const id = z.uuid();
 const taskRef = { taskId: id, agentId: id, attemptId: id };
 
 // Énumérations du protocole (contracts/protocol.ts) : si elles changent, ce typage l'impose ici.
-const failureReasons = [
-  "interrupted",
-  "max_turns",
-  "execution_error",
-  "usage_limit",
-] as const satisfies readonly TaskFailureReason[];
+const failureReasons = TASK_FAILURE_REASONS satisfies readonly TaskFailureReason[];
 const rejectionReasons = [
   "agent_busy",
   "task_already_running",
