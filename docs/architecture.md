@@ -146,6 +146,8 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Choix de modèle                                 | `ModelChoice`, `modelChoiceOf`, `isSelectable`                                                                                                                                                                                                                   | Organisation                                              | Modèle choisi pour un agent : `default` (modèle par défaut du compte, stocké `""`) ou un alias ; un `model` enregistré hors de ces valeurs est un « Modèle personnalisé » (`custom`), conservé tel quel (#125)                                                                                                                                                                                                                                                                                                                        |
 | Modèles accessibles                             | `ModelAvailability`, `models.check`, `models.checked`, `ModelCatalog`                                                                                                                                                                                            | Sessions d'agents                                         | Alias que le compte Claude de l'ordinateur peut utiliser (`known`), ou `unknown` si le bridge n'a pas pu le savoir (repli : tout est proposé). Sert uniquement à l'affichage, jamais à refuser un choix (#125)                                                                                                                                                                                                                                                                                                                        |
 | Connexion de Claude                             | `ClaudeSignInStatus`, `claude.check`, `claude.checked`, `CheckClaudeSignIn`, `ClaudeAccountProbe`                                                                                                                                                                | Sessions d'agents                                         | Présence d'identifiants Claude sur l'ordinateur relié (`signed_in` / `signed_out` / `unknown`), lue sans consommer de jeton ; jamais leur validité, jamais la méthode côté web. Sert uniquement à l'affichage (#157, #163)                                                                                                                                                                                                                                                                                                            |
+| Se connecter à Claude                           | `claude.login`, `claude.login_started`, `claude.login_failed`, `ClaudeLoginFailureReason`, `StartClaudeLogin`, `ClaudeLogin`                                                                                                                                     | Sessions d'agents                                         | Demande du site au bridge d'ouvrir sur l'ordinateur un terminal du système qui exécute `/login` avec le binaire Claude ; « lancée » ne veut pas dire « connecté » : le site relance `claude.check` jusqu'à `signed_in`. Ni chemin, ni texte libre, ni donnée de compte ne remontent (#216, v25)                                                                                                                                                                                                                                       |
+| Claude non connecté (échec)                     | `not_signed_in` (`TaskFailureReason`, `CeoFailureReason`, `CeoChatFailureReason`), `TASK_FAILURE_REASONS`                                                                                                                                                        | Sessions d'agents, Organisation                           | Session Claude refusée faute d'identifiants valides (absents, expirés ou refusés), reconnue par une règle du domaine du bridge ; c'est un échec (pas une pause comme `usage_limit`), levé par « Se connecter à Claude » puis une relance. `execution_error` face à un pair < v25 (#216)                                                                                                                                                                                                                                               |
 | Utilisation de Claude                           | `ClaudeUsage` (`available` \| `unavailable` \| `unknown`), `claude.usage`, `observedAt`                                                                                                                                                                          | Utilisation de Claude                                     | Part utilisée des limites de l'abonnement Claude de l'ordinateur, comme `/usage` ; `unavailable` sans abonnement (clé d'API, Bedrock, Vertex). Jamais « tokens » ni budget en euros (#15)                                                                                                                                                                                                                                                                                                                                             |
 | Fenêtre de limite                               | `UsageWindow`, `UsageWindowKind` (`session` \| `week`), `USAGE_WINDOW_KINDS`                                                                                                                                                                                     | Utilisation de Claude                                     | Fenêtre de l'abonnement : « session » (5 h glissantes) ou « semaine » (7 jours, niveau le plus haut des limites hebdomadaires) ; `percent` entier 0–100, `resetsAt` en ms (#15)                                                                                                                                                                                                                                                                                                                                                       |
 | Niveau d'utilisation / alerte / limite atteinte | `UsageLevel` (`normal` \| `near_limit` \| `limit_reached`), `USAGE_LEVELS`, `USAGE_WARNING_PERCENT`, `USAGE_LIMIT_PERCENT`                                                                                                                                       | Utilisation de Claude                                     | Niveau décidé par le bridge : `limit_reached` si le serveur refuse ou ≥ 100 %, `near_limit` dès 80 % (alerte) ; il fait foi, le pourcentage est indicatif (#15)                                                                                                                                                                                                                                                                                                                                                                       |
@@ -301,6 +303,8 @@ packages/shared/src/
   domain/          → @open-space/shared/domain     (shared kernel)
     ids.ts           Id
     sessions.ts      AgentActivity, TaskUsage, TaskRejectionReason, TaskFailureReason,
+                     TASK_FAILURE_REASONS, ClaudeLoginFailureReason,
+                     CLAUDE_LOGIN_FAILURE_REASONS (#216),
                      DEFAULT_MAX_CONCURRENT_AGENTS, MODEL_ID_PATTERN (#5), StepKind,
                      StepOutcome, StepVerdict, STEP_KINDS, STEP_OUTCOMES, DEFAULT_STEP_KIND,
                      MAX_STEP_VERDICT_COMMENT_LENGTH, MISSING_VERDICT_COMMENT (#72),
@@ -337,7 +341,9 @@ packages/shared/src/
                      MAINTENANCE_SESSION_TIMEOUT_MS, BRIDGE_UPDATE_PROTOCOL_VERSION (#155),
                      CLAUDE_USAGE_PROTOCOL_VERSION (#15), REACT_COMPONENT_PROTOCOL_VERSION (#153),
                      TOOL_DISCOVERY_PROTOCOL_VERSION (#148), CEO_CHAT_PROTOCOL_VERSION (#126),
-                     REQUESTABLE_TOOLS_PROTOCOL_VERSION (#69)
+                     REQUESTABLE_TOOLS_PROTOCOL_VERSION (#69), …,
+                     AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION (#213),
+                     CLAUDE_LOGIN_PROTOCOL_VERSION (#216)
     deliverables.ts  DeliverableKind, DELIVERABLE_TYPES_BY_EXTENSION, chemins sensibles, bornes (#124),
                      DeliverableReadMode, REACT_COMPONENT_EXTENSIONS, REACT_COMPONENT_MODULES,
                      MAX_REACT_COMPONENT_SOURCE_BYTES, MAX_COMPILED_COMPONENT_BYTES,
@@ -432,8 +438,11 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
   `REACT_COMPONENT_PROTOCOL_VERSION` 15, `TOOL_DISCOVERY_PROTOCOL_VERSION` 16,
   `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
-  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19, `TOOL_PROBE_PROTOCOL_VERSION` 20), comparée à la version
-  négociée des deux côtés. Protocole actuel : v20, `MIN_PROTOCOL_VERSION = 12` (#192).
+  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19, `TOOL_PROBE_PROTOCOL_VERSION` 20,
+  `CONNECTOR_LEVELS_PROTOCOL_VERSION` 21, `SKILL_LEVELS_PROTOCOL_VERSION` 22,
+  `AGENT_ACTIONS_PROTOCOL_VERSION` 23, `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24,
+  `CLAUDE_LOGIN_PROTOCOL_VERSION` 25), comparée à la version négociée des deux côtés. Protocole
+  actuel : v25, `MIN_PROTOCOL_VERSION = 12` (#216).
 - **Champ qui ne fait que restreindre** (#69) : l'émetteur ne l'envoie qu'à la version négociée qui
   le contient, mais le récepteur l'applique dès qu'il est présent et valide, quelle que soit la
   version négociée (l'ignorer serait le choix le moins sûr). Un bridge dont le cas d'usage n'est pas
@@ -5092,6 +5101,46 @@ workflowId, agentId }`. `create_task.workflowId?` (exclut `agentId` / `officeId`
       390 px).
   - **Sécurité** : le risque assumé de délégation s'étend aux consignes d'étape écrites par un agent ;
     la mention de provenance s'applique au prompt de chaque étape d'un workflow créé par un agent.
+
+### Se connecter à Claude depuis le site (#216, v25)
+
+- **Statut** : accepté (revue `architect` sur #216). Maquette liée à l'issue.
+- **Pourquoi** : « Claude non connecté » n'offrait qu'une infobulle (« lancez `claude` puis `/login` »),
+  souvent inapplicable (commande `claude` absente : le binaire utile est celui du paquet SDK), et une
+  tâche ou une réponse du CEO refusée faute de connexion remontait l'erreur brute « not logged in »
+  dans `execution_error`.
+- **Contrat** (`shared/domain/sessions.ts`, `shared/domain/ceo.ts`, `contracts/protocol.ts`) :
+  - commande `claude.login`, **sans champ** → réponse à l'émetteur seul, jamais relayée :
+    `claude.login_started` (terminal ouvert ; ne dit pas que la connexion a abouti) ou
+    `claude.login_failed { reason: ClaudeLoginFailureReason }` (`binary_not_found` | `no_terminal`) ;
+  - raison d'échec `not_signed_in` ajoutée à `TaskFailureReason` (avec la nouvelle liste exhaustive
+    `TASK_FAILURE_REASONS`), `CeoFailureReason` et `CeoChatFailureReason` ;
+  - `PROTOCOL_VERSION` 25, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25, `MIN_PROTOCOL_VERSION` inchangé (12).
+- **Compatibilité** (ajout pur, négocié) : le site n'envoie `claude.login` qu'à un bridge v25 ; en
+  dessous, pas de bouton, instruction texte actuelle. Le bridge refuse `claude.login` (`error`) d'une
+  connexion négociée < 25 et y rend `not_signed_in` par `execution_error` avec le même `message`, dans
+  `adaptForProtocol` (par connexion) : `task.failed` direct et rejoué dans `bridge.snapshot.finished`,
+  `ceo.failed` (diffusé), `ceo.chat_failed` (émetteur).
+- **Sécurité** : la commande est non fiable comme toute commande ; elle ne porte rien, le bridge lance
+  toujours la même commande fixe (`<binaire résolu> /login`), avec un binaire qu'il résout lui-même
+  (`claudeExecutable` configuré par l'app de bureau, sinon binaire du paquet
+  `@anthropic-ai/claude-agent-sdk-<plateforme>-<arch>`). Aucun chemin, texte d'erreur système, jeton,
+  e-mail ni méthode d'identification ne remonte. Anti-rafale recommandé côté bridge (règle de son
+  domaine : une demande répétée de près ne rouvre pas de terminal et répond `claude.login_started`).
+  Le bridge reste sur `127.0.0.1`.
+- **Bridge** (contexte Sessions et compte Claude) : port `ClaudeLogin` (`application/ports/`,
+  `start()` qui lève une erreur typée « binaire introuvable » / « aucun terminal »), cas d'usage
+  `StartClaudeLogin` (`application/`) qui produit l'issue `ClaudeLoginFailureReason` ou « lancée »,
+  adapter `TerminalClaudeLogin` (`infrastructure/`, porté de `apps/desktop`), aiguillage dans
+  `interface/ws/command-dispatcher.ts` ; règle de classification « erreur d'authentification Claude »
+  dans `domain/sessions/`, appliquée aux sessions de tâche, à la décision et à la discussion du CEO.
+- **Web** (contexte `bridge-connection`) : cas d'usage `startClaudeLogin` (envoie `claude.login`, puis
+  sur `claude.login_started` relance `claude.check` toutes les 10 s pendant 5 min au plus ; arrêt dès
+  `signed_in`, à la fermeture ou en fin de délai), bouton et encart de la pastille. Contextes
+  `organisation` / `agent-sessions` : `not_signed_in` est un échec (comme `execution_error`, pas une
+  pause comme `usage_limit`) affiché « Claude n'est pas connecté sur cet ordinateur » avec le bouton,
+  le lien entre contextes passant par `src/app`. Valeurs NON fiables : `claude.login_failed.reason`
+  hors union ⇒ `no_terminal` ; raisons d'échec validées par les listes exhaustives du shared kernel.
 
 ## TDD
 
