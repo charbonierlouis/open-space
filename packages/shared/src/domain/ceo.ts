@@ -117,7 +117,105 @@ export interface CeoTaskProposal {
   officeId: Id;
   agentId: Id;
   reason: string;
+  /** Absent : c'est une tâche (forme d'avant #223, inchangée). Jamais `"task"` sur le fil. */
+  kind?: never;
 }
+
+/*
+ * Proposition de routine par le CEO (#223, protocole v26) : même mécanique que la proposition de
+ * tâche (outil interne `propose_routine`, carte « Routine proposée », rien n'est créé sans clic).
+ * Le planning est volontairement limité à trois sortes récurrentes, vérifiables par de simples
+ * bornes (ci-dessous) sans analyseur cron ni calcul de fuseau : `once` et `cron` restent réservés
+ * à la fenêtre « Routines ». Uniquement des types et des constantes : la validation (fonctions
+ * pures) vit dans le domaine du bridge et du web (`validateSchedule`, autorité finale).
+ */
+
+/** Heure d'exécution d'une routine proposée, dans le fuseau `CeoRoutineProposal.timeZone`. */
+export interface CeoRoutineTime {
+  /** Entier de `CEO_ROUTINE_HOUR_MIN` à `CEO_ROUTINE_HOUR_MAX`. */
+  hour: number;
+  /** Entier de `CEO_ROUTINE_MINUTE_MIN` à `CEO_ROUTINE_MINUTE_MAX`. */
+  minute: number;
+}
+
+/**
+ * Planning d'une routine proposée (objet-valeur), même forme JSON que les sortes homonymes du
+ * `RoutineSchedule` du domaine web (copie directe, sans traduction) :
+ *  - `daily` : chaque jour à `time` ;
+ *  - `weekly` : chaque jour de `days` (entiers de `CEO_ROUTINE_WEEKDAY_MIN` = dimanche à
+ *    `CEO_ROUTINE_WEEKDAY_MAX` = samedi, au moins un, doublons tolérés et retirés par le
+ *    validateur) à `time` ;
+ *  - `monthly` : le jour `dayOfMonth` (`CEO_ROUTINE_DAY_OF_MONTH_MIN` à
+ *    `CEO_ROUTINE_DAY_OF_MONTH_MAX`, ramené au dernier jour des mois plus courts) à `time`.
+ */
+export type CeoRoutineSchedule =
+  | { kind: "daily"; time: CeoRoutineTime }
+  | { kind: "weekly"; days: number[]; time: CeoRoutineTime }
+  | { kind: "monthly"; dayOfMonth: number; time: CeoRoutineTime };
+
+export type CeoRoutineScheduleKind = CeoRoutineSchedule["kind"];
+
+/** Liste exhaustive des sortes de planning proposables, vérifiée à la compilation. */
+const CEO_ROUTINE_SCHEDULE_KIND_RECORD: Record<CeoRoutineScheduleKind, true> = {
+  daily: true,
+  weekly: true,
+  monthly: true,
+};
+export const CEO_ROUTINE_SCHEDULE_KINDS = Object.keys(
+  CEO_ROUTINE_SCHEDULE_KIND_RECORD,
+) as readonly CeoRoutineScheduleKind[];
+
+/** Bornes (incluses) du planning d'une routine proposée : entiers uniquement. */
+export const CEO_ROUTINE_HOUR_MIN = 0;
+export const CEO_ROUTINE_HOUR_MAX = 23;
+export const CEO_ROUTINE_MINUTE_MIN = 0;
+export const CEO_ROUTINE_MINUTE_MAX = 59;
+/** 0 = dimanche … 6 = samedi (convention de `Date.getDay` et du domaine web). */
+export const CEO_ROUTINE_WEEKDAY_MIN = 0;
+export const CEO_ROUTINE_WEEKDAY_MAX = 6;
+/** `weekly.days` n'est jamais vide. */
+export const MIN_CEO_ROUTINE_WEEKDAYS = 1;
+/** Longueur maximale de `weekly.days` sur le fil (borne d'entrée ; plus longue : refusée). */
+export const MAX_CEO_ROUTINE_WEEKDAYS = 7;
+export const CEO_ROUTINE_DAY_OF_MONTH_MIN = 1;
+export const CEO_ROUTINE_DAY_OF_MONTH_MAX = 31;
+
+/**
+ * Proposition de routine du CEO (objet-valeur), rendue par l'outil interne `propose_routine` et
+ * affichée en carte « Routine proposée ». Seul le serveur crée la routine, après un clic.
+ *  - `kind` : toujours `"routine"` (discriminant de `CeoProposal`) ;
+ *  - `title` : 1 à `MAX_CEO_PROPOSAL_TITLE_LENGTH` caractères après rognage ;
+ *  - `description` : la consigne de chaque exécution, facultative (absente si vide), au plus
+ *    `MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH` ;
+ *  - `agentId` / `officeId` : mêmes règles que `CeoTaskProposal` (agent de l'équipe transmise,
+ *    jamais le CEO, et son bureau) ; le responsable est toujours un agent ;
+ *  - `schedule` : `CeoRoutineSchedule`, heures dans le fuseau `timeZone` ;
+ *  - `timeZone` : copié par le bridge depuis `ceo.message.context.timeZone`, jamais choisi par le
+ *    modèle (forme `CEO_CHAT_TIME_ZONE_PATTERN`) ;
+ *  - `reason` : 1 à `MAX_CEO_REASON_LENGTH` caractères.
+ * Fin et rattrapage ne sont pas proposés : le serveur applique `endsAt: null` et
+ * `missedPolicy: "run_once"`. Textes non fiables, neutralisés, revalidés, affichés en texte brut.
+ */
+export interface CeoRoutineProposal {
+  kind: "routine";
+  title: string;
+  description?: string;
+  officeId: Id;
+  agentId: Id;
+  schedule: CeoRoutineSchedule;
+  timeZone: string;
+  reason: string;
+}
+
+/**
+ * Proposition du CEO : une tâche (sans `kind`, forme d'avant #223) ou une routine
+ * (`kind: "routine"`). Discriminer par `proposal.kind === "routine"`. Une même réponse en porte au
+ * plus `MAX_CEO_PROPOSALS_PER_REPLY`, toutes sortes confondues.
+ */
+export type CeoProposal = CeoTaskProposal | CeoRoutineProposal;
+
+/** Sorte d'une proposition, telle qu'écrite sur le fil (`undefined` : tâche). */
+export type CeoProposalKind = CeoRoutineProposal["kind"];
 
 /**
  * Suite donnée par l'utilisateur à une proposition, rappelée au CEO dans l'historique

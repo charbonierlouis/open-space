@@ -68,8 +68,8 @@ import type {
   ClaudeLoginFailureReason,
   ClaudeUsage,
   CeoFailureReason,
+  CeoProposal,
   CeoProposalOutcome,
-  CeoTaskProposal,
   DeliverableOrigin,
   DeliverableReadMode,
   DiscoveryRefusal,
@@ -118,6 +118,7 @@ export {
   AGENT_ACTIONS_PROTOCOL_VERSION,
   AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
+  CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -749,12 +750,15 @@ export interface CeoChatTurn {
 /**
  * Rappel d'une proposition passée (`CeoChatTurn.proposal`) : titre (au plus
  * `MAX_CEO_PROPOSAL_TITLE_LENGTH`), agent proposé et suite donnée. Rien n'est revalidé contre
- * l'équipe : c'est de l'histoire, pas une demande.
+ * l'équipe : c'est de l'histoire, pas une demande. `kind` (#223) : `"routine"` pour une
+ * proposition de routine, absent pour une tâche ; envoyé seulement si la version négociée atteint
+ * `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (un bridge plus ancien refuserait la clé inconnue).
  */
 export interface CeoChatProposalTrace {
   title: string;
   agentId: Id;
   outcome: CeoProposalOutcome;
+  kind?: "routine";
 }
 
 /**
@@ -1304,14 +1308,17 @@ export type BridgeEvent =
    */
   | { type: "ceo.delta"; requestId: Id; seq: number; text: string }
   /**
-   * Proposition de tâche du CEO (#126), à l'émetteur seul, dès que l'outil interne `propose_task`
-   * l'a rendue et que le bridge l'a validée (bornes de `domain/ceo.ts`, `agentId` dans
+   * Proposition du CEO (#126 ; routine : #223), à l'émetteur seul, dès que l'outil interne
+   * `propose_task` (ou `propose_routine`, seulement à une version négociée ≥
+   * `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` : planning dans les bornes de `domain/ceo.ts`,
+   * `timeZone` copié du contexte) l'a rendue et que le bridge l'a validée (bornes de `domain/ceo.ts`, `agentId` dans
    * `context.team`, `officeId` égal au bureau de cet agent et présent dans `context.offices`, textes
    * rognés et neutralisés). Au plus `MAX_CEO_PROPOSALS_PER_REPLY` par demande ; une proposition
    * invalide ou en trop est refusée au modèle (résultat d'outil en erreur), jamais émise. Reprise
-   * dans `ceo.done.proposal`. Rien n'est créé : le serveur crée la tâche après un clic.
+   * dans `ceo.done.proposal`. Rien n'est créé : le serveur crée la tâche ou la routine après un
+   * clic.
    */
-  | { type: "ceo.proposal"; requestId: Id; proposal: CeoTaskProposal }
+  | { type: "ceo.proposal"; requestId: Id; proposal: CeoProposal }
   /**
    * Fin de la réponse du CEO (#126), à l'émetteur seul : message complet et faisant foi (l'app
    * l'enregistre tel quel, sans recoller les `ceo.delta`). `text` : au plus `MAX_CEO_REPLY_LENGTH`,
@@ -1324,7 +1331,7 @@ export type BridgeEvent =
       requestId: Id;
       text: string;
       truncated: boolean;
-      proposal?: CeoTaskProposal;
+      proposal?: CeoProposal;
       usage?: TaskUsage;
     }
   /**

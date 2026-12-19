@@ -333,6 +333,17 @@ export const AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION = 24;
  */
 export const CLAUDE_LOGIN_PROTOCOL_VERSION = 25;
 
+/**
+ * Version du protocole qui introduit la proposition de routine par le CEO (#223) : le bridge ne
+ * déclare l'outil `propose_routine` que si la version négociée l'atteint, donc `ceo.proposal` /
+ * `ceo.done.proposal` ne portent une `CeoRoutineProposal` (`kind: "routine"`) que vers une
+ * connexion qui l'atteint ; en dessous, seules des propositions de tâche. Le site ne rappelle
+ * `CeoChatProposalTrace.kind` qu'à cette version. Contrat figé par #224 ; `PROTOCOL_VERSION` ne
+ * l'atteint qu'avec la sous-issue « navigateur » de #223, pour que le site n'annonce pas une
+ * capacité qu'il ne sait pas encore afficher.
+ */
+export const CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION = 26;
+
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
 
