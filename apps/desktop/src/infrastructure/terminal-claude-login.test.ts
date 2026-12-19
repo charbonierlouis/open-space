@@ -19,9 +19,21 @@ describe("buildLoginCommands : terminal système exécutant « claude /login »"
     );
   });
 
-  it("Windows : lance le binaire directement, sans cmd (pas de développement de %VAR%)", () => {
-    expect(buildLoginCommands("win32", "C:\\Open %PATH%\\claude.exe")).toEqual([
-      { command: "C:\\Open %PATH%\\claude.exe", args: ["/login"] },
+  it("Windows : une vraie console via PowerShell Start-Process, chemin passé par l'environnement", () => {
+    // Un binaire détaché direct n'a pas de console (#218) : `/login` ne peut pas s'y afficher.
+    // Le chemin n'entre jamais dans la ligne de commande (ni `%VAR%`, ni `$`, ni accents graves).
+    const binary = "C:\\Open %PATH% $env:X `n'\\claude.exe";
+    expect(buildLoginCommands("win32", binary)).toEqual([
+      {
+        command: "powershell.exe",
+        args: [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Start-Process -FilePath $env:OPEN_SPACE_CLAUDE_BINARY -ArgumentList '/login'",
+        ],
+        env: { OPEN_SPACE_CLAUDE_BINARY: binary },
+      },
     ]);
   });
 
@@ -57,6 +69,22 @@ describe("TerminalClaudeLogin", () => {
     });
     await login.start();
     expect(tried.at(-1)).toBe("gnome-terminal");
+  });
+
+  it("Windows : transmet au lanceur l'environnement qui porte le chemin du binaire", async () => {
+    const calls: { command: string; env?: Record<string, string> }[] = [];
+    const login = new TerminalClaudeLogin({
+      platform: "win32",
+      resolveBinary: () => "C:\\claude.exe",
+      run: async (command, _args, env) => {
+        calls.push({ command, env });
+        return true;
+      },
+    });
+    await login.start();
+    expect(calls).toEqual([
+      { command: "powershell.exe", env: { OPEN_SPACE_CLAUDE_BINARY: "C:\\claude.exe" } },
+    ]);
   });
 
   it("lève avec la commande à lancer à la main quand aucun terminal ne démarre", async () => {
