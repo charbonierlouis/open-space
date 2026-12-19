@@ -1,7 +1,6 @@
 // Processus principal d'Electron : racine de composition de la coque de bureau. Seul endroit qui
 // connaît tous les adapters. La coque n'a pas de fenêtre : une icône dans la barre de menus
 // (macOS) ou la zone de notification (Windows), et le bridge dans un processus utilitaire.
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -207,19 +206,6 @@ async function main(): Promise<void> {
   const claudeLogin = new TerminalClaudeLogin({
     platform: process.platform,
     resolveBinary: claudeBinary,
-    run: (command, args) =>
-      new Promise<boolean>((resolve) => {
-        const child = spawn(command, args, {
-          detached: true,
-          stdio: "ignore",
-          windowsHide: false,
-        });
-        child.once("error", () => resolve(false));
-        child.once("spawn", () => {
-          child.unref();
-          resolve(true);
-        });
-      }),
   });
 
   const settings = new JsonSettingsStore(path.join(app.getPath("userData"), "settings.json"));
