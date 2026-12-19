@@ -11,6 +11,7 @@ import {
   inertModelDeps,
   inertProbeDeps,
   inertUpdateDeps,
+  inertClaudeLoginDeps,
   inertAgentActionDeps,
 } from "./testing/browser-deps";
 
@@ -26,6 +27,7 @@ function setup(chatEvents: CeoChatEvent[] = []) {
     ...inertModelDeps,
     ...inertClaudeSignInDeps,
     ...inertUpdateDeps,
+    ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertProbeDeps,
     assignTask: { execute: () => {} },

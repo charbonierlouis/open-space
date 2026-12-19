@@ -5,6 +5,7 @@ import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
   inertClaudeSignInDeps,
+  inertClaudeLoginDeps,
   inertDeliverableDeps,
   inertModelDeps,
   inertDiscoveryDeps,
@@ -23,6 +24,7 @@ function setup(statuses: UpdateStatus[]) {
     ...inertModelDeps,
     ...inertClaudeSignInDeps,
     ...inertAgentActionDeps,
+    ...inertClaudeLoginDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },
