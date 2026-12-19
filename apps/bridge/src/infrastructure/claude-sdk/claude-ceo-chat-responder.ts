@@ -10,6 +10,7 @@ import {
 } from "../../application/ports/ceo-chat-responder";
 import type { CeoChatRequest } from "../../domain/ceo/chat/ceo-chat-request";
 import { ClaudeNotSignedInError, isNotSignedInText } from "../../domain/sessions/not-signed-in";
+import { supportsCeoRoutineProposal } from "../../domain/ceo/chat/protocol-support";
 import { createCeoChatServer } from "./ceo-chat-server";
 import { buildCeoChatOptions, buildCeoChatPrompt } from "./ceo-chat-session-options";
 import type { QueryFn } from "./claude-agent-session-launcher";
@@ -67,7 +68,13 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
           if (verdict.accepted) proposed = true;
           return verdict;
         },
+        proposeRoutine: (raw) => {
+          const verdict = hooks.proposeRoutine(raw);
+          if (verdict.accepted) proposed = true;
+          return verdict;
+        },
       };
+      const routineProposals = supportsCeoRoutineProposal(request.protocolVersion ?? 0);
       q = this.queryFn({
         prompt: buildCeoChatPrompt(request),
         options: {
@@ -75,7 +82,8 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
             model: request.model,
             cwd,
             abortController: abort,
-            server: createCeoChatServer(request.context, tracked),
+            routineProposals,
+            server: createCeoChatServer(request.context, tracked, { routineProposals }),
           }),
           ...(this.options.claudeExecutable === undefined
             ? {}

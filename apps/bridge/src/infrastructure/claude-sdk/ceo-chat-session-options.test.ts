@@ -14,6 +14,7 @@ import {
 const hooks = (over: Partial<CeoChatHooks> = {}): CeoChatHooks => ({
   onText: () => {},
   proposeTask: () => ({ accepted: true }),
+  proposeRoutine: () => ({ accepted: true }),
   ...over,
 });
 
@@ -35,7 +36,7 @@ describe("buildCeoChatOptions : aucun outil du SDK, quatre outils internes", () 
     expect(o.tools).toEqual([]);
     expect(o.allowedTools).toEqual([...CEO_CHAT_ALLOWED_TOOLS]);
     expect(CEO_CHAT_ALLOWED_TOOLS).toEqual(
-      ["list_team", "list_tasks", "list_routines", "propose_task"].map(
+      ["list_team", "list_tasks", "list_routines", "propose_task", "propose_routine"].map(
         (name) => `mcp__${CEO_CHAT_SERVER_NAME}__${name}`,
       ),
     );
@@ -44,6 +45,7 @@ describe("buildCeoChatOptions : aucun outil du SDK, quatre outils internes", () 
       "list_tasks",
       "list_routines",
       "propose_task",
+      "propose_routine",
     ]);
   });
 
@@ -53,13 +55,17 @@ describe("buildCeoChatOptions : aucun outil du SDK, quatre outils internes", () 
     expect(o.mcpServers?.[CEO_CHAT_SERVER_NAME]).toMatchObject({ type: "sdk" });
     expect(o.strictMcpConfig).toBe(true);
     const tools = createCeoChatTools(chatContext(), hooks());
-    expect(tools.map((t) => t.name)).toEqual([...CEO_CHAT_TOOL_NAMES]);
+    expect(tools.map((t) => t.name)).toEqual(
+      CEO_CHAT_TOOL_NAMES.filter((n) => n !== "propose_routine"),
+    );
     const registered = (
       createCeoChatServer(chatContext(), hooks()) as unknown as {
         instance: { _registeredTools: Record<string, unknown> };
       }
     ).instance._registeredTools;
-    expect(Object.keys(registered).sort()).toEqual([...CEO_CHAT_TOOL_NAMES].sort());
+    expect(Object.keys(registered).sort()).toEqual(
+      CEO_CHAT_TOOL_NAMES.filter((n) => n !== "propose_routine").sort(),
+    );
   });
 
   it("n'a ni sous-agent, ni réglage de fichier, ni session persistée, ni contournement des permissions", () => {
@@ -263,5 +269,54 @@ describe("outils internes du CEO", () => {
     );
     expect(out.isError).toBe(true);
     expect(out.text).toContain("agent hors de l'équipe");
+  });
+});
+
+describe("propose_routine (#226) : réservé au protocole 26", () => {
+  const names = (routineProposals?: boolean) =>
+    createCeoChatTools(chatContext(), hooks(), { routineProposals }).map((t) => t.name);
+
+  it("n'est pas déclaré face à un site en version 25 (ni dans le serveur, ni dans la consigne)", () => {
+    expect(names()).not.toContain("propose_routine");
+    expect(names(false)).not.toContain("propose_routine");
+    expect(build().systemPrompt).toBe(CEO_CHAT_SYSTEM_PROMPT);
+    expect(CEO_CHAT_SYSTEM_PROMPT).not.toContain("propose_routine");
+  });
+
+  it("est déclaré, avec sa consigne « heure locale de l'utilisateur », dès le protocole 26", () => {
+    expect(names(true)).toContain("propose_routine");
+    const options = buildCeoChatOptions({
+      model: "",
+      cwd: "/tmp/x",
+      abortController: new AbortController(),
+      server: createCeoChatServer(chatContext(), hooks(), { routineProposals: true }),
+      routineProposals: true,
+    });
+    expect(options.systemPrompt).toContain("heure locale de l'utilisateur");
+    expect(options.systemPrompt).toContain("propose_routine");
+  });
+
+  it("transmet les arguments au cas d'usage ; un refus devient un résultat d'outil en erreur", async () => {
+    const seen: unknown[] = [];
+    const tool = createCeoChatTools(
+      chatContext(),
+      hooks({
+        proposeRoutine: (raw) =>
+          seen.push(raw) === 1
+            ? { accepted: false, message: "planning invalide" }
+            : { accepted: true },
+      }),
+      { routineProposals: true },
+    ).find((t) => t.name === "propose_routine")!;
+    const handler = tool.handler as unknown as (
+      args: unknown,
+      extra: unknown,
+    ) => Promise<{ isError?: boolean; content: Array<{ text?: string }> }>;
+    const args = { title: "T", officeId: "o1", agentId: "a1", reason: "R", schedule: {} };
+    const refused = await handler(args, {});
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toContain("planning invalide");
+    expect((await handler(args, {})).isError).toBeUndefined();
+    expect(seen).toEqual([args, args]);
   });
 });

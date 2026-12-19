@@ -87,6 +87,7 @@ function recorder() {
   const hooks: CeoChatHooks = {
     onText: (text) => texts.push(text),
     proposeTask: (raw) => (proposals.push(raw), { accepted: true }),
+    proposeRoutine: () => ({ accepted: true }),
   };
   return { hooks, texts, proposals };
 }
@@ -224,6 +225,7 @@ describe("ClaudeCeoChatResponder", () => {
     const hooks: CeoChatHooks = {
       onText: () => undefined,
       proposeTask: () => ({ accepted: false, message: "non" }),
+      proposeRoutine: () => ({ accepted: false, message: "non" }),
     };
     const q = fakeQuery([proposeCall(), success({ subtype: "error_max_turns", is_error: true })]);
     await expect(respond(q, hooks)).rejects.toThrow(/error_max_turns/);

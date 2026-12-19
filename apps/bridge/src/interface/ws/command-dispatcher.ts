@@ -367,7 +367,11 @@ export class CommandDispatcher {
     const emit = (event: CeoChatEvent) => reply(toCeoChatBridgeEvent(event));
     switch (command.kind) {
       case "chatWithCeo":
-        void this.deps.chatWithCeo.execute(context.connectionId, command.request, emit);
+        void this.deps.chatWithCeo.execute(
+          context.connectionId,
+          { ...command.request, protocolVersion: context.protocolVersion ?? PROTOCOL_VERSION },
+          emit,
+        );
         return;
       case "chatWithCeoInvalid":
         this.deps.chatWithCeo.reject(command.requestId, command.message, emit);

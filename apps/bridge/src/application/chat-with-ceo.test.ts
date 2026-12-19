@@ -19,6 +19,13 @@ const proposal = {
   agentId: "a1",
   reason: "Ada connaît le front.",
 };
+const routine = {
+  title: "Rapport du lundi",
+  officeId: "o1",
+  agentId: "a1",
+  schedule: { kind: "weekly", days: [1], time: { hour: 9, minute: 0 } },
+  reason: "Ada suit le sujet.",
+};
 const usage = {
   inputTokens: 1,
   outputTokens: 2,
@@ -192,6 +199,44 @@ describe("ChatWithCeo", () => {
     expect(hooks.proposeTask(proposal).accepted).toBe(true);
     expect(hooks.proposeTask({ ...proposal, title: "Autre" }).accepted).toBe(false);
     expect(emitted.filter((e) => e.kind === "CeoChatProposed")).toHaveLength(1);
+  });
+
+  it("propose_routine valide : émet ceo.proposal avec le fuseau du contexte, jamais celui du modèle", () => {
+    const { responder, start, emitted } = setup();
+    void start();
+    const verdict = responder.calls[0]!.hooks.proposeRoutine({
+      ...routine,
+      timeZone: "Pacific/Auckland",
+    });
+    expect(verdict).toEqual({ accepted: true });
+    expect(emitted).toEqual([
+      {
+        kind: "CeoChatProposed",
+        requestId: "m1",
+        proposal: { ...routine, kind: "routine", timeZone: "Europe/Paris" },
+      },
+    ]);
+  });
+
+  it("propose_routine invalide : refusée au modèle, sans événement", () => {
+    const { responder, start, emitted } = setup();
+    void start();
+    const verdict = responder.calls[0]!.hooks.proposeRoutine({ ...routine, agentId: "inconnu" });
+    expect(verdict.accepted).toBe(false);
+    expect(emitted).toEqual([]);
+  });
+
+  it("une seule proposition par réponse, tâche et routine confondues", () => {
+    const first = setup();
+    void first.start();
+    expect(first.responder.calls[0]!.hooks.proposeTask(proposal).accepted).toBe(true);
+    expect(first.responder.calls[0]!.hooks.proposeRoutine(routine).accepted).toBe(false);
+    const second = setup();
+    void second.start();
+    expect(second.responder.calls[0]!.hooks.proposeRoutine(routine).accepted).toBe(true);
+    expect(second.responder.calls[0]!.hooks.proposeTask(proposal).accepted).toBe(false);
+    expect(second.responder.calls[0]!.hooks.proposeRoutine(routine).accepted).toBe(false);
+    expect(second.emitted.filter((e) => e.kind === "CeoChatProposed")).toHaveLength(1);
   });
 
   it("valide la proposition contre le contexte de la demande (bureau de l'agent)", () => {
