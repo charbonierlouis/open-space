@@ -4804,7 +4804,7 @@ types du fil viennent du shared kernel (`CeoRoutineProposal`, `CeoRoutineSchedul
   `description` (la consigne de chaque exécution) : `null` ou absente si vide, comme pour une tâche.
   `timeZone` : celui du contexte envoyé au CEO, jamais choisi par le modèle. Proposition devenue
   invalide (agent ou bureau, planning, fuseau) : même règle `proposalDropped`, texte de repli « Ma
-  proposition de routine n'est plus valable. ». `kind` inconnu : 422.
+  proposition de routine n'est plus valable. ». `kind` inconnu ou planning hors des trois sortes : 400 (forme refusée à la frontière).
 
 - **Message relu** (`GET /api/conversation`, réponses de `ceo-replies`, `accept`, `decline`) : la
   proposition est rangée sous une clé qui en donne la sorte, sans `kind` à l'intérieur.

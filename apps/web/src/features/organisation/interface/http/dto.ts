@@ -409,8 +409,9 @@ export const conversationDto = (conversation: Conversation) => ({
 });
 
 /**
- * Un message ; `proposal` : `{ task, decision }` ou `null`. `decision.status` vaut `pending`,
- * `accepted` (avec `taskId` et `at`) ou `declined` (avec `at`).
+ * Un message ; `proposal` : `{ task, decision }`, `{ routine, decision }` (#223) ou `null`.
+ * `decision.status` vaut `pending`, `accepted` (avec `taskId` ou `routineId`, et `at`) ou
+ * `declined` (avec `at`).
  */
 export const conversationMessageDto = (message: ConversationMessage) => ({
   id: message.id,

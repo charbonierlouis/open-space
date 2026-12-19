@@ -281,7 +281,8 @@ export function proposalCardView(
   progress: ProposalProgress | undefined,
   directory: ProposalDirectory,
 ): ProposalCardView | null {
-  if (!message.proposal) return null;
+  // Les cartes « Routine proposée » arrivent avec l'interface (#223) : ici, seules les tâches.
+  if (!message.proposal || !("task" in message.proposal)) return null;
   const { task, decision } = message.proposal;
   const { busy, error } = progress ?? IDLE;
   const open = decision.status === "pending" && !busy;

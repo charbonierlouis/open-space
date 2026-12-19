@@ -15,6 +15,7 @@ import {
 import type { Agent } from "./agent";
 import type { CeoTeamMember } from "./ceo-team";
 import type { ConversationMessage, MessageAuthor } from "./conversation";
+import { proposalSummary } from "./task-proposal";
 import type { Office } from "./office";
 import type { Routine } from "./routine";
 import { summarizeSchedule } from "./routine-summary";
@@ -104,8 +105,8 @@ export function toHistory(messages: readonly ConversationMessage[]): ChatTurn[] 
     text: message.content.slice(0, MAX_CEO_CHAT_TURN_LENGTH),
     ...(message.proposal && {
       proposal: {
-        title: message.proposal.task.title.slice(0, MAX_CEO_PROPOSAL_TITLE_LENGTH),
-        agentId: message.proposal.task.agentId,
+        title: proposalSummary(message.proposal).title.slice(0, MAX_CEO_PROPOSAL_TITLE_LENGTH),
+        agentId: proposalSummary(message.proposal).agentId,
         outcome: message.proposal.decision.status,
       },
     }),

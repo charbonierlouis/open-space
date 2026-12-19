@@ -30,7 +30,7 @@ const ceo = conversationMessageFixture({
 const accepted = {
   ...ceo,
   proposal: {
-    task: ceo.proposal!.task,
+    task: (ceo.proposal as { task: object }).task,
     decision: { status: "accepted", taskId: "t1", at: 9 },
   },
 };
@@ -87,7 +87,12 @@ describe("HttpConversationApi.history : GET /api/conversation", () => {
       },
       {
         conversation: null,
-        messages: [{ ...ceo, proposal: { task: ceo.proposal!.task, decision: { status: "?" } } }],
+        messages: [
+          {
+            ...ceo,
+            proposal: { task: (ceo.proposal as { task: object }).task, decision: { status: "?" } },
+          },
+        ],
         nextBefore: null,
         unreadCount: 0,
       },
@@ -282,7 +287,10 @@ describe("écritures", () => {
   it("decline : POST …/decline avec {}, rend le message", async () => {
     const declined = {
       ...ceo,
-      proposal: { task: ceo.proposal!.task, decision: { status: "declined", at: 9 } },
+      proposal: {
+        task: (ceo.proposal as { task: object }).task,
+        decision: { status: "declined", at: 9 },
+      },
     };
     const { fetchFn, calls } = fakeFetch(() => json(200, { message: declined }));
     expect(await new HttpConversationApi(fetchFn).decline("m2")).toEqual({

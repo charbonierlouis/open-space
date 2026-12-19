@@ -44,7 +44,8 @@ function EditForm({
   onSubmit: (corrections: ProposalCorrections) => void;
   onCancel: () => void;
 }) {
-  const task = message.proposal!.task;
+  const task = (message.proposal as Extract<ConversationMessage["proposal"], { task: unknown }>)
+    .task;
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
   const [agentId, setAgentId] = useState(task.agentId);
