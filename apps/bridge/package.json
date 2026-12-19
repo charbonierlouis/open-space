@@ -7,6 +7,7 @@
   "exports": {
     "./embedded": "./src/embedded.ts",
     "./consent": "./src/consent.ts",
+    "./claude-login": "./src/claude-login.ts",
     "./version": "./src/version.ts"
   },
   "bin": {
