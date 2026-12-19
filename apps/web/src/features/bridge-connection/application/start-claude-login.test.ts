@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { BridgeChannel, ChannelSignal } from "./bridge-channel";
+import type { ClaudeSignIn } from "../domain/claude-sign-in";
 import type { Scheduler } from "./ports";
 import {
   CLAUDE_LOGIN_CHECK_MS,
+  CLAUDE_LOGIN_START_TIMEOUT_MS,
   CLAUDE_LOGIN_TIMEOUT_MS,
   StartClaudeLogin,
   type ClaudeLoginState,
@@ -67,6 +69,7 @@ describe("StartClaudeLogin (#216)", () => {
   let channel: FakeChannel;
   let scheduler: ManualScheduler;
   let version: number | null;
+  let signInAtLaunch: ClaudeSignIn;
   let login: StartClaudeLogin;
   let seen: ClaudeLoginState[];
 
@@ -74,7 +77,13 @@ describe("StartClaudeLogin (#216)", () => {
     channel = new FakeChannel();
     scheduler = new ManualScheduler();
     version = 25;
-    login = new StartClaudeLogin(channel, scheduler, () => version);
+    signInAtLaunch = "signed_out";
+    login = new StartClaudeLogin(
+      channel,
+      scheduler,
+      () => version,
+      () => signInAtLaunch,
+    );
     seen = [];
     login.subscribe((state) => seen.push(state));
   });
@@ -112,6 +121,96 @@ describe("StartClaudeLogin (#216)", () => {
     channel.receive({ type: "claude.login_started" });
     expect(login.execute()).toBe(false);
     expect(channel.postedTypes).toEqual(["claude.login"]);
+  });
+
+  describe("le bridge ne répond pas (#216)", () => {
+    beforeEach(() => login.execute());
+
+    it("sans réponse au bout de 15 s : échec no_terminal (instruction manuelle), canal libéré", () => {
+      expect(CLAUDE_LOGIN_START_TIMEOUT_MS).toBe(15_000);
+      scheduler.advance(CLAUDE_LOGIN_START_TIMEOUT_MS - 1);
+      expect(login.state).toEqual({ phase: "starting" });
+      scheduler.advance(1);
+      expect(login.state).toEqual({ phase: "failed", reason: "no_terminal" });
+      expect(scheduler.pendingCount).toBe(0);
+      expect(channel.subscribers).toBe(0);
+      // « Réessayer » repart sur un nouveau délai.
+      expect(login.execute()).toBe(true);
+      expect(login.state).toEqual({ phase: "starting" });
+    });
+
+    it("terminal ouvert à temps : le délai de démarrage ne s'applique plus", () => {
+      channel.receive({ type: "claude.login_started" });
+      scheduler.advance(CLAUDE_LOGIN_START_TIMEOUT_MS * 2);
+      expect(login.state).toEqual({ phase: "waiting" });
+    });
+
+    it("échec annoncé à temps : le délai est annulé", () => {
+      channel.receive({ type: "claude.login_failed", reason: "binary_not_found" });
+      expect(scheduler.pendingCount).toBe(0);
+    });
+
+    it("une erreur du bridge pendant l'ouverture : échec no_terminal, sans attendre", () => {
+      channel.receive({ type: "error", message: "claude.login indisponible" });
+      expect(login.state).toEqual({ phase: "failed", reason: "no_terminal" });
+      expect(scheduler.pendingCount).toBe(0);
+    });
+
+    it("une erreur d'une tâche ou d'une demande n'est pas la nôtre", () => {
+      channel.receive({ type: "error", message: "x", taskId: "t1" });
+      channel.receive({ type: "error", message: "x", requestId: "r1" });
+      channel.receive({ type: "error", message: "x", agentId: "a1" });
+      expect(login.state).toEqual({ phase: "starting" });
+    });
+
+    it("une erreur pendant l'attente du terminal ouvert est ignorée", () => {
+      channel.receive({ type: "claude.login_started" });
+      channel.receive({ type: "error", message: "x" });
+      expect(login.state).toEqual({ phase: "waiting" });
+    });
+  });
+
+  describe("fausse notification « Claude est connecté » (#216)", () => {
+    const launch = (initial: ClaudeSignIn) => {
+      signInAtLaunch = initial;
+      login.execute();
+      channel.receive({ type: "claude.login_started" });
+    };
+
+    it("déjà signed_in au lancement : un signed_in périmé ne notifie pas", () => {
+      launch("signed_in");
+      channel.receive({ type: "claude.checked", signIn: "signed_in" });
+      expect(login.state).toEqual({ phase: "waiting" });
+    });
+
+    it("déjà signed_in au lancement : après un signed_out observé, le signed_in notifie", () => {
+      launch("signed_in");
+      channel.receive({ type: "claude.checked", signIn: "signed_out" });
+      channel.receive({ type: "claude.checked", signIn: "signed_in" });
+      expect(login.state).toEqual({ phase: "connected" });
+    });
+
+    it("signed_out au lancement : le premier signed_in notifie", () => {
+      launch("signed_out");
+      channel.receive({ type: "claude.checked", signIn: "signed_in" });
+      expect(login.state).toEqual({ phase: "connected" });
+    });
+
+    it("état inconnu au lancement : le premier signed_in notifie", () => {
+      launch("unknown");
+      channel.receive({ type: "claude.checked", signIn: "signed_in" });
+      expect(login.state).toEqual({ phase: "connected" });
+    });
+
+    it("le signed_out d'un lancement précédent ne compte pas pour le suivant", () => {
+      launch("signed_in");
+      channel.receive({ type: "claude.checked", signIn: "signed_out" });
+      scheduler.advance(CLAUDE_LOGIN_TIMEOUT_MS);
+      expect(login.state).toEqual({ phase: "idle" });
+      launch("signed_in");
+      channel.receive({ type: "claude.checked", signIn: "signed_in" });
+      expect(login.state).toEqual({ phase: "waiting" });
+    });
   });
 
   describe("terminal ouvert", () => {

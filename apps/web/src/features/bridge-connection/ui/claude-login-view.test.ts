@@ -96,10 +96,25 @@ describe("claudeLoginPanel : l'encart de la fenêtre de connexion (#216)", () =>
 
 describe("claudeLoginButton : le bouton à côté de la pastille (#216)", () => {
   it("visible quand Claude n'est pas connecté et que le bridge sait ouvrir la connexion", () => {
-    expect(claudeLoginButton(context())).toEqual({ label: "Se connecter à Claude" });
+    expect(claudeLoginButton(context())).toEqual({ label: "Se connecter à Claude", failure: null });
+  });
+
+  it("échec du lancement : le bouton devient « Réessayer » et porte la raison (#216)", () => {
     expect(
       claudeLoginButton(context({ login: { phase: "failed", reason: "no_terminal" } })),
-    ).toEqual({ label: "Se connecter à Claude" });
+    ).toEqual({
+      label: "Réessayer la connexion à Claude",
+      failure: {
+        tone: "warning",
+        title: "Connectez Claude à la main",
+        body: "Aucune fenêtre de terminal n'a pu s'ouvrir. Ouvrez un terminal sur cet ordinateur et lancez :",
+        command: "claude /login",
+      },
+    });
+    expect(
+      claudeLoginButton(context({ login: { phase: "failed", reason: "binary_not_found" } }))
+        ?.failure,
+    ).toMatchObject({ tone: "error", command: null });
   });
 
   it.each([
