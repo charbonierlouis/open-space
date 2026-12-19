@@ -17,7 +17,7 @@ describe("AssignTask : Claude non connecté (#216)", () => {
 
   it("échec synchrone au lancement dû à l'authentification : not_signed_in", async () => {
     const h = createHarness();
-    h.launcher.launchError = new Error("Invalid API key");
+    h.launcher.launchError = new Error("Invalid API key · Please run /login");
     h.core.assignTask.execute(assignCommand());
     await vi.waitFor(() => expect(h.core.activeCount).toBe(0));
     expect(h.publisher.ofKind("TaskFailed")).toEqual([

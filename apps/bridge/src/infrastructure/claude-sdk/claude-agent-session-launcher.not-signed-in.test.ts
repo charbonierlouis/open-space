@@ -94,4 +94,19 @@ describe("ClaudeAgentSessionLauncher : non connecté (#216)", () => {
     );
     expect(out.at(-1)).toMatchObject({ kind: "failed", reason: "not_signed_in" });
   });
+
+  it("échec d'authentification d'un outil tiers (serveur MCP) : reste execution_error", async () => {
+    const out = await collect(
+      new ClaudeAgentSessionLauncher(
+        queryOf([], new Error("MCP server github: authentication failed")),
+      ),
+    );
+    expect(out).toEqual([
+      {
+        kind: "failed",
+        reason: "execution_error",
+        message: "MCP server github: authentication failed",
+      },
+    ]);
+  });
 });

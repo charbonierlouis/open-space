@@ -39,6 +39,17 @@ describe("mapSdkMessage : non connecté (#216)", () => {
     expect(message).toMatchObject({ kind: "failed", reason: "not_signed_in" });
   });
 
+  it("échec d'authentification d'un outil tiers : reste execution_error", () => {
+    const [message] = sdk(
+      result({
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["MCP server github: authentication failed"],
+      }),
+    );
+    expect(message).toMatchObject({ kind: "failed", reason: "execution_error" });
+  });
+
   it("erreurs d'exécution listées : not_signed_in si l'une est un défaut d'identifiants", () => {
     const [message] = sdk(
       result({

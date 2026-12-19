@@ -11,20 +11,23 @@ describe("isNotSignedInText : identifiants Claude absents, expirés ou refusés 
     "Not logged in · Please run /login",
     "not logged in",
     "Invalid API key · Please run /login",
-    "Invalid API key",
+    "Invalid API key · Fix external API key",
     "OAuth token has expired. Please obtain a new token or refresh your existing token.",
     "Please run /login to authenticate",
-    "authentication_failed",
     "API Error: 401 authentication_error: invalid x-api-key",
     "Failed to authenticate. API Error: 401",
-    "Invalid authentication credentials",
-    "Missing API key",
   ])("reconnaît %j", (text) => {
     expect(isNotSignedInText(text)).toBe(true);
   });
 
   it.each([
     "réseau coupé",
+    "MCP server github: authentication failed",
+    "Failed to authenticate with the Slack connector",
+    "authentication_failed",
+    "Invalid API key",
+    "Missing API key",
+    "Invalid authentication credentials",
     "nombre maximal de tours atteint",
     "Claude usage limit reached",
     "error_during_execution",
@@ -39,11 +42,12 @@ describe("isNotSignedInError", () => {
   it("reconnaît l'erreur typée, une Error dont le message est reconnu, ou un texte brut", () => {
     expect(isNotSignedInError(new ClaudeNotSignedInError())).toBe(true);
     expect(isNotSignedInError(new Error("Not logged in · Please run /login"))).toBe(true);
-    expect(isNotSignedInError("Invalid API key")).toBe(true);
+    expect(isNotSignedInError("Invalid API key · Please run /login")).toBe(true);
   });
 
   it("ignore toute autre valeur", () => {
     expect(isNotSignedInError(new Error("réseau coupé"))).toBe(false);
+    expect(isNotSignedInError(new Error("MCP server github: authentication failed"))).toBe(false);
     expect(isNotSignedInError(undefined)).toBe(false);
     expect(isNotSignedInError(42)).toBe(false);
   });

@@ -3,10 +3,27 @@ import { ClaudeLoginError } from "../../application/ports/claude-login";
 import { buildLoginCommands, TerminalClaudeLogin } from "./terminal-claude-login";
 
 describe("buildLoginCommands (#216)", () => {
-  it("Windows : le binaire est lancé directement, détaché, avec /login", () => {
+  it("Windows : PowerShell ouvre une vraie console ; le chemin passe par l'environnement", () => {
     expect(buildLoginCommands("win32", "C:\\sdk\\claude.exe")).toEqual([
-      { command: "C:\\sdk\\claude.exe", args: ["/login"] },
+      {
+        command: "powershell.exe",
+        args: [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Start-Process -FilePath $env:OPEN_SPACE_CLAUDE_BINARY -ArgumentList '/login'",
+        ],
+        env: { OPEN_SPACE_CLAUDE_BINARY: "C:\\sdk\\claude.exe" },
+      },
     ]);
+  });
+
+  it("Windows : le chemin n'entre jamais dans la ligne de commande interprétée", () => {
+    const hostile = "C:\\a b\\%PATH%\\$(calc)';&.exe";
+    const [command] = buildLoginCommands("win32", hostile);
+    expect(command!.args.join(" ")).not.toContain("calc");
+    expect(command!.args.join(" ")).not.toContain("%PATH%");
+    expect(command!.env).toEqual({ OPEN_SPACE_CLAUDE_BINARY: hostile });
   });
 
   it("macOS : osascript ouvre Terminal avec le binaire protégé par des guillemets simples", () => {
@@ -36,12 +53,12 @@ describe("buildLoginCommands (#216)", () => {
 });
 
 function setup(platform: string, binary: string | null, accept: (command: string) => boolean) {
-  const runs: Array<{ command: string; args: string[] }> = [];
+  const runs: Array<{ command: string; args: string[]; env?: Record<string, string> }> = [];
   const login = new TerminalClaudeLogin({
     platform,
     resolveBinary: () => binary,
-    run: (command, args) => {
-      runs.push({ command, args });
+    run: (command, args, env) => {
+      runs.push({ command, args, ...(env ? { env } : {}) });
       return Promise.resolve(accept(command));
     },
   });
@@ -59,10 +76,13 @@ describe("TerminalClaudeLogin (#216)", () => {
     expect(runs).toEqual([]);
   });
 
-  it("Windows : lance le binaire avec /login", async () => {
+  it("Windows : lance PowerShell avec le chemin du binaire en variable d'environnement", async () => {
     const { login, runs } = setup("win32", "C:\\sdk\\claude.exe", () => true);
     await login.start();
-    expect(runs).toEqual([{ command: "C:\\sdk\\claude.exe", args: ["/login"] }]);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.command).toBe("powershell.exe");
+    expect(runs[0]!.env).toEqual({ OPEN_SPACE_CLAUDE_BINARY: "C:\\sdk\\claude.exe" });
+    expect(runs[0]!.args.join(" ")).not.toContain("claude.exe");
   });
 
   it("macOS : lance osascript", async () => {
