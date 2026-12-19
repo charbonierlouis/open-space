@@ -3,11 +3,26 @@ import {
   MAX_CEO_DELTA_LENGTH,
   CEO_CHAT_FAILURE_REASONS,
   CEO_REQUEST_ID_PATTERN,
+  CEO_CHAT_TIME_ZONE_PATTERN,
+  CEO_ROUTINE_DAY_OF_MONTH_MAX,
+  CEO_ROUTINE_DAY_OF_MONTH_MIN,
+  CEO_ROUTINE_HOUR_MAX,
+  CEO_ROUTINE_HOUR_MIN,
+  CEO_ROUTINE_MINUTE_MAX,
+  CEO_ROUTINE_MINUTE_MIN,
+  CEO_ROUTINE_WEEKDAY_MAX,
+  CEO_ROUTINE_WEEKDAY_MIN,
+  CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION,
+  MAX_CEO_ROUTINE_WEEKDAYS,
+  MIN_CEO_ROUTINE_WEEKDAYS,
   MAX_CEO_PROPOSAL_DESCRIPTION_LENGTH,
   MAX_CEO_PROPOSAL_TITLE_LENGTH,
   MAX_CEO_REASON_LENGTH,
   MAX_CEO_REPLY_LENGTH,
   type CeoChatFailureReason,
+  type CeoProposal,
+  type CeoRoutineSchedule,
+  type CeoRoutineTime,
   type CeoTaskProposal,
 } from "@open-space/shared/domain";
 import type { CeoChatLink, CeoChatNotice } from "../application/ceo-chat-link";
@@ -39,12 +54,63 @@ function boundedText(value: unknown, max: number, allowEmpty = false): string | 
   return (allowEmpty || text.length > 0) && text.length <= max ? text : null;
 }
 
+const isBoundedInteger = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+
+function toTime(value: unknown): CeoRoutineTime | null {
+  if (!isObject(value)) return null;
+  const { hour, minute } = value;
+  return isBoundedInteger(hour, CEO_ROUTINE_HOUR_MIN, CEO_ROUTINE_HOUR_MAX) &&
+    isBoundedInteger(minute, CEO_ROUTINE_MINUTE_MIN, CEO_ROUTINE_MINUTE_MAX)
+    ? { hour, minute }
+    : null;
+}
+
+/** Planning proposé : daily, weekly ou monthly seulement, aux bornes du contrat ; `null` sinon. */
+function toSchedule(value: unknown): CeoRoutineSchedule | null {
+  if (!isObject(value)) return null;
+  const time = toTime(value.time);
+  if (time === null) return null;
+  switch (value.kind) {
+    case "daily":
+      return { kind: "daily", time };
+    case "weekly": {
+      const { days } = value;
+      return Array.isArray(days) &&
+        days.length >= MIN_CEO_ROUTINE_WEEKDAYS &&
+        days.length <= MAX_CEO_ROUTINE_WEEKDAYS &&
+        days.every((day) => isBoundedInteger(day, CEO_ROUTINE_WEEKDAY_MIN, CEO_ROUTINE_WEEKDAY_MAX))
+        ? { kind: "weekly", days: [...days], time }
+        : null;
+    }
+    case "monthly":
+      return isBoundedInteger(
+        value.dayOfMonth,
+        CEO_ROUTINE_DAY_OF_MONTH_MIN,
+        CEO_ROUTINE_DAY_OF_MONTH_MAX,
+      )
+        ? { kind: "monthly", dayOfMonth: value.dayOfMonth, time }
+        : null;
+    default:
+      return null;
+  }
+}
+
 /**
  * Proposition du bridge (DTO non fiable) → proposition du domaine ; `null` si elle est hors forme ou
  * hors bornes. Le texte vient du modèle : borné ici, affiché en texte brut, revalidé par le serveur.
+ * Une routine (`kind: "routine"`) porte en plus un planning et un fuseau ; toute autre valeur de
+ * `kind` est refusée, une tâche n'en a pas.
  */
-function toProposal(value: unknown): CeoTaskProposal | null {
+function toProposal(value: unknown): CeoProposal | null {
   if (!isObject(value)) return null;
+  if (value.kind === "routine") return toRoutineProposal(value);
+  if (value.kind !== undefined) return null;
+  return toTaskProposal(value);
+}
+
+/** Champs communs à une tâche et à une routine proposées (titre, consigne, bureau, agent, raison). */
+function toTaskProposal(value: Record<string, unknown>): CeoTaskProposal | null {
   const title = boundedText(value.title, MAX_CEO_PROPOSAL_TITLE_LENGTH);
   const reason = boundedText(value.reason, MAX_CEO_REASON_LENGTH);
   const officeId = id(value.officeId);
@@ -57,6 +123,21 @@ function toProposal(value: unknown): CeoTaskProposal | null {
   return description === ""
     ? { title, officeId, agentId, reason }
     : { title, description, officeId, agentId, reason };
+}
+
+function toRoutineProposal(value: Record<string, unknown>): CeoProposal | null {
+  const task = toTaskProposal(value);
+  const schedule = toSchedule(value.schedule);
+  const { timeZone } = value;
+  if (
+    task === null ||
+    schedule === null ||
+    typeof timeZone !== "string" ||
+    !CEO_CHAT_TIME_ZONE_PATTERN.test(timeZone)
+  ) {
+    return null;
+  }
+  return { kind: "routine", ...task, schedule, timeZone };
 }
 
 const unreadable = (request: string): CeoChatNotice => ({
@@ -135,7 +216,15 @@ export class BridgeCeoChatLink implements CeoChatLink {
   private readonly listeners = new Set<(notice: CeoChatNotice) => void>();
   private unsubscribe: (() => void) | null = null;
 
-  constructor(private readonly channel: ChannelLike) {}
+  /**
+   * `negotiatedVersion` : version du protocole négociée avec le bridge (`null` hors connexion). La
+   * trace d'une routine dans l'historique (`kind`) n'est envoyée qu'à partir de la v26 : un bridge
+   * plus ancien refuserait la clé inconnue.
+   */
+  constructor(
+    private readonly channel: ChannelLike,
+    private readonly negotiatedVersion: () => number | null = () => null,
+  ) {}
 
   subscribe(listener: (notice: CeoChatNotice) => void): () => void {
     this.listeners.add(listener);
@@ -164,7 +253,7 @@ export class BridgeCeoChatLink implements CeoChatLink {
   }
 
   send(request: ChatRequest): boolean {
-    const sent = this.channel.post({ type: "ceo.message", ...request });
+    const sent = this.channel.post({ type: "ceo.message", ...this.forBridge(request) });
     if (!sent) return false;
     this.tracked.set(request.requestId, { lastSeq: -1, proposed: false });
     const oldest = this.tracked.keys().next().value;
@@ -172,6 +261,21 @@ export class BridgeCeoChatLink implements CeoChatLink {
       this.tracked.delete(oldest);
     }
     return true;
+  }
+
+  /** Pour un bridge antérieur à la v26, les traces d'historique perdent `kind` (le reste est intact). */
+  private forBridge(request: ChatRequest): ChatRequest {
+    const version = this.negotiatedVersion();
+    if (version !== null && version >= CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION) return request;
+    if (!request.history.some((turn) => turn.proposal?.kind !== undefined)) return request;
+    return {
+      ...request,
+      history: request.history.map(({ proposal, ...turn }) => {
+        if (!proposal) return turn;
+        const { title, agentId, outcome } = proposal;
+        return { ...turn, proposal: { title, agentId, outcome } };
+      }),
+    };
   }
 
   cancel(requestId: string): boolean {

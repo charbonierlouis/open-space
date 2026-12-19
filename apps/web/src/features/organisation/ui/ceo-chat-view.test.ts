@@ -360,21 +360,13 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
   });
 
   it("occupée : aucune action, le bouton Créer annonce l'attente", () => {
-    const card = cardView(
-      proposed({ status: "pending" }),
-      { busy: true, error: null },
-      directory,
-    )!;
+    const card = cardView(proposed({ status: "pending" }), { busy: true, error: null }, directory)!;
     expect(card.actions).toEqual({ create: false, edit: false, decline: false });
     expect(card.createLabel).toBe("Création…");
   });
 
   it("acceptée : état et lien vers la tâche créée, plus d'action", () => {
-    const card = cardView(
-      proposed({ status: "accepted", taskId: "t-7", at: 1 }),
-      idle,
-      directory,
-    )!;
+    const card = cardView(proposed({ status: "accepted", taskId: "t-7", at: 1 }), idle, directory)!;
     expect(card).toMatchObject({
       status: "accepted",
       statusLabel: "Tâche créée",
@@ -384,9 +376,7 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
   });
 
   it("refusée : état, plus d'action", () => {
-    expect(
-      cardView(proposed({ status: "declined", at: 1 }), idle, directory),
-    ).toMatchObject({
+    expect(cardView(proposed({ status: "declined", at: 1 }), idle, directory)).toMatchObject({
       status: "declined",
       statusLabel: "Proposition refusée",
       actions: { create: false, edit: false, decline: false },
@@ -514,7 +504,13 @@ describe("proposalCardView : la carte « Routine proposée »", () => {
     const task = conversationMessageFixture({
       author: "ceo",
       proposal: {
-        task: { title: "T", description: null, officeId: "studio", agentId: "camille", reason: "r" },
+        task: {
+          title: "T",
+          description: null,
+          officeId: "studio",
+          agentId: "camille",
+          reason: "r",
+        },
         decision: { status: "pending" },
       },
     });

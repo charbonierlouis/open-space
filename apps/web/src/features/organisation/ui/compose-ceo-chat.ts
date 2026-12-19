@@ -19,13 +19,17 @@ import { browserFetch } from "./browser-fetch";
  */
 export function composeCeoChat(
   channel: ChannelLike,
-  deps: { onTaskCreated: (task: TaskView) => void },
+  deps: {
+    onTaskCreated: (task: TaskView) => void;
+    /** Version du protocole négociée avec le bridge (`null` hors connexion), lue à chaque envoi. */
+    negotiatedVersion?: () => number | null;
+  },
 ): CeoChat {
   return new CeoChat({
     conversation: new HttpConversationApi(browserFetch),
     organisation: new HttpOrganisationApi(browserFetch),
     routines: new HttpRoutineApi(browserFetch),
-    link: new BridgeCeoChatLink(channel),
+    link: new BridgeCeoChatLink(channel, deps.negotiatedVersion),
     // Un seul onglet reprend un message resté sans réponse (Web Locks API quand elle existe).
     lock: new WebLocksExchangeLock(typeof navigator === "undefined" ? undefined : navigator.locks),
     // Messages abandonnés ou en échec : jamais renvoyés tout seuls, même dans un autre onglet.

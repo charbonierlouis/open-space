@@ -105,8 +105,8 @@ export type CeoChatContractTypeTests = [
   Expect<Equal<typeof CEO_CHAT_PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof CONTRACT_CEO_CHAT_PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof TOOL_DISCOVERY_PROTOCOL_VERSION, 16>>,
-  // Proposition de routine (#223) : v26, réexportée par le contrat. Contrat figé par #224 sans
-  // annoncer la capacité : `PROTOCOL_VERSION` ne l'atteint qu'avec la sous-issue « navigateur ».
+  // Proposition de routine (#223) : v26, réexportée par le contrat. Contrat figé par #224 ;
+  // `PROTOCOL_VERSION` l'atteint avec la sous-issue « navigateur » (#227).
   Expect<Equal<typeof CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION, 26>>,
   Expect<Equal<typeof CONTRACT_CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION, 26>>,
   Expect<Equal<typeof CLAUDE_LOGIN_PROTOCOL_VERSION, 25>>,

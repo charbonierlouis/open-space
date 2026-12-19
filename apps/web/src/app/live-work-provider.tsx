@@ -168,7 +168,7 @@ class Latest<T> {
   }
 }
 
-function useLatest<T>(value: T): () => T {
+export function useLatest<T>(value: T): () => T {
   const [cell] = useState(() => new Latest(value));
   useEffect(() => cell.set(value), [cell, value]);
   return useCallback(() => cell.get(), [cell]);

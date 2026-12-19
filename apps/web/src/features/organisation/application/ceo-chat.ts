@@ -1,7 +1,7 @@
 import {
   CEO_CHAT_TIMEOUT_MS,
   type CeoChatFailureReason,
-  type CeoTaskProposal,
+  type CeoProposal,
   type Id,
 } from "@open-space/shared/domain";
 import {
@@ -45,7 +45,7 @@ export type Exchange =
       readonly messageId: Id;
       readonly requestId: string;
       readonly text: string;
-      readonly proposal: CeoTaskProposal | null;
+      readonly proposal: CeoProposal | null;
     }
   | {
       readonly phase: "failed";

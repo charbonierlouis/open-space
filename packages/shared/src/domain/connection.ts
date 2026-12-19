@@ -183,8 +183,13 @@
  *    (sinon instruction texte, sans bouton) ; un bridge v25 refuse `claude.login` (`error`) d'une
  *    connexion négociée plus bas et y rend `not_signed_in` par `execution_error` (même `message`),
  *    y compris dans le rejeu de `bridge.snapshot`.
+ *  - v26 (#223) : proposition de routine par le CEO. `ceo.proposal` et `ceo.done.proposal` peuvent
+ *    porter une `CeoRoutineProposal` (`kind: "routine"`), et `CeoChatProposalTrace.kind` rappelle une
+ *    routine dans l'historique. Ajout pur, négocié (`CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION`) : un
+ *    bridge v26 n'offre l'outil `propose_routine` qu'à un site v26 ; un site v26 n'envoie `kind`
+ *    qu'à un bridge v26.
  */
-export const PROTOCOL_VERSION = 25;
+export const PROTOCOL_VERSION = 26;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -338,9 +343,8 @@ export const CLAUDE_LOGIN_PROTOCOL_VERSION = 25;
  * déclare l'outil `propose_routine` que si la version négociée l'atteint, donc `ceo.proposal` /
  * `ceo.done.proposal` ne portent une `CeoRoutineProposal` (`kind: "routine"`) que vers une
  * connexion qui l'atteint ; en dessous, seules des propositions de tâche. Le site ne rappelle
- * `CeoChatProposalTrace.kind` qu'à cette version. Contrat figé par #224 ; `PROTOCOL_VERSION` ne
- * l'atteint qu'avec la sous-issue « navigateur » de #223, pour que le site n'annonce pas une
- * capacité qu'il ne sait pas encore afficher.
+ * `CeoChatProposalTrace.kind` qu'à cette version. Contrat figé par #224 ; `PROTOCOL_VERSION` l'atteint
+ * depuis la sous-issue « navigateur » (#227) : le site sait afficher la carte « Routine proposée ».
  */
 export const CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION = 26;
 

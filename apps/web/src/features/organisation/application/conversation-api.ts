@@ -1,4 +1,4 @@
-import type { CeoTaskProposal, Id } from "@open-space/shared/domain";
+import type { CeoProposal, Id } from "@open-space/shared/domain";
 import type { ConversationMessage } from "../domain/conversation";
 import type { Result } from "../domain/result";
 import type { TaskView } from "../domain/task";
@@ -31,7 +31,7 @@ export interface ReplyDraft {
   /** La demande dont c'est la réponse : l'enregistrement est idempotent par `requestId`. */
   readonly requestId: string;
   readonly content: string;
-  readonly proposal: CeoTaskProposal | null;
+  readonly proposal: CeoProposal | null;
 }
 
 /** « Modifier » avant de créer la tâche : seuls les champs changés. */
