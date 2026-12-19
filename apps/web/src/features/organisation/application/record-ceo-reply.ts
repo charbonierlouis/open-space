@@ -1,11 +1,17 @@
 import type { Id } from "@open-space/shared/domain";
 import {
   LAPSED_PROPOSAL_TEXT,
+  LAPSED_ROUTINE_PROPOSAL_TEXT,
   type Conversation,
   type ConversationMessage,
 } from "../domain/conversation";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
+import {
+  createRoutineProposal,
+  type RoutineProposal,
+  type RoutineProposalDraft,
+} from "../domain/routine-proposal";
 import {
   createTaskProposal,
   type TaskProposal,
@@ -20,8 +26,11 @@ export interface CeoReplyInput {
   /** La demande (`ceo.message`) dont c'est la réponse : un second envoi du même `requestId` ne crée rien. */
   readonly requestId: string;
   readonly content: string;
-  readonly proposal?: TaskProposalDraft | null;
+  /** Une tâche (sans `kind`) ou une routine (`kind: "routine"`) : la forme du fil. */
+  readonly proposal?: TaskProposalDraft | RoutineProposalDraftInput | null;
 }
+
+export type RoutineProposalDraftInput = RoutineProposalDraft & { readonly kind: "routine" };
 
 export interface CeoReplyRecorded {
   readonly conversation: Conversation;
@@ -36,12 +45,13 @@ export interface CeoReplyRecorded {
 
 /**
  * Cas d'usage : enregistrer la réponse du CEO (texte final, reçu du bridge par le navigateur) et son
- * éventuelle proposition de tâche. La proposition est validée contre l'entreprise (bureau, agent du
- * bureau) ; elle ne crée rien, la tâche n'existe qu'après `AcceptTaskProposal`.
+ * éventuelle proposition (tâche ou routine). La proposition est validée contre l'entreprise (bureau,
+ * agent du bureau, et pour une routine planning et fuseau) ; elle ne crée rien, la tâche ou la routine
+ * n'existe qu'après `AcceptMessageProposal`.
  *
  * Une proposition devenue invalide pendant la réponse (≤ 120 s) ne fait jamais perdre la réponse, déjà
  * payée : le texte est enregistré sans elle. Si la réponse n'avait que la proposition, un texte fixe
- * est enregistré (`LAPSED_PROPOSAL_TEXT`) plutôt qu'un message vide ou un refus. Idempotent par
+ * est enregistré (`LAPSED_PROPOSAL_TEXT`, ou `LAPSED_ROUTINE_PROPOSAL_TEXT` pour une routine) plutôt qu'un message vide ou un refus. Idempotent par
  * `requestId` : un renvoi (réseau incertain, second onglet) rend le message déjà enregistré.
  */
 export class RecordCeoReply {
@@ -58,21 +68,25 @@ export class RecordCeoReply {
       const known = await tx.conversationMessages.findByRequestId(conversation.id, input.requestId);
       if (known) return ok({ conversation, message: known, proposalDropped: false });
 
-      let proposal: TaskProposal | null = null;
+      let proposal: TaskProposal | RoutineProposal | null = null;
       let dropped = false;
-      if (input.proposal) {
-        const checked = createTaskProposal(
-          input.proposal,
-          await tx.offices.get(input.proposal.officeId),
-          await tx.agents.get(input.proposal.agentId),
-        );
+      const draft = input.proposal;
+      if (draft) {
+        const office = await tx.offices.get(draft.officeId);
+        const agent = await tx.agents.get(draft.agentId);
+        const checked =
+          "kind" in draft
+            ? createRoutineProposal(draft, office, agent)
+            : createTaskProposal(draft, office, agent);
         if (checked.ok) proposal = checked.value;
         else dropped = true;
       }
+      const lapsedText =
+        draft && "kind" in draft ? LAPSED_ROUTINE_PROPOSAL_TEXT : LAPSED_PROPOSAL_TEXT;
       const textless = input.content.trim() === "";
       const recorded = await recordConversationMessage(tx, this.ids, this.clock, conversation, {
         author: "ceo",
-        content: dropped && textless ? LAPSED_PROPOSAL_TEXT : input.content,
+        content: dropped && textless ? lapsedText : input.content,
         proposal,
         requestId: input.requestId,
       });

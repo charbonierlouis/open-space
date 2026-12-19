@@ -1,5 +1,5 @@
 import { AddCompanyTool } from "../../application/add-company-tool";
-import { AcceptTaskProposal } from "../../application/accept-task-proposal";
+import { AcceptMessageProposal } from "../../application/accept-message-proposal";
 import { DeclineTaskProposal } from "../../application/decline-task-proposal";
 import { GetConversationContext } from "../../application/get-conversation-context";
 import { ListConversationMessages } from "../../application/list-conversation-messages";
@@ -205,7 +205,7 @@ export interface OrganisationUseCases {
   readonly recordCeoReply: RecordCeoReply;
   readonly startNewConversation: StartNewConversation;
   readonly markConversationRead: MarkConversationRead;
-  readonly acceptTaskProposal: AcceptTaskProposal;
+  readonly acceptMessageProposal: AcceptMessageProposal;
   readonly declineTaskProposal: DeclineTaskProposal;
 }
 
@@ -300,7 +300,7 @@ function createUseCases(
     recordCeoReply: new RecordCeoReply(uow, ids, clock),
     startNewConversation: new StartNewConversation(uow, ids, clock),
     markConversationRead: new MarkConversationRead(uow, clock),
-    acceptTaskProposal: new AcceptTaskProposal(uow, ids, clock),
+    acceptMessageProposal: new AcceptMessageProposal(uow, ids, clock),
     declineTaskProposal: new DeclineTaskProposal(uow, clock),
   };
 }

@@ -174,7 +174,7 @@ export class FakeConversationApi implements ConversationApi {
     if (failure) return err(failure);
     const index = this.messages.findIndex((m) => m.id === messageId);
     const found = this.messages[index];
-    if (!found?.proposal) {
+    if (!found?.proposal || !("task" in found.proposal)) {
       return err({ kind: "rejected", code: "not_found", message: "Message introuvable." });
     }
     const task = taskFixture({
@@ -204,7 +204,10 @@ export class FakeConversationApi implements ConversationApi {
     }
     const updated: ConversationMessage = {
       ...found,
-      proposal: { task: found.proposal.task, decision: { status: "declined", at: this.clock } },
+      proposal:
+        "routine" in found.proposal
+          ? { routine: found.proposal.routine, decision: { status: "declined", at: this.clock } }
+          : { task: found.proposal.task, decision: { status: "declined", at: this.clock } },
     };
     this.messages[index] = updated;
     return ok(updated);

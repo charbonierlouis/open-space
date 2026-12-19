@@ -8,6 +8,7 @@ import { isCeoAgent } from "./ceo";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
+import type { RoutineProposal } from "./routine-proposal";
 import { validateTaskDraft } from "./task";
 
 // Proposition de tâche du CEO dans la discussion (#126) : objet-valeur validé côté serveur. Le texte
@@ -32,16 +33,40 @@ export interface TaskProposal {
   readonly reason: string;
 }
 
-/** Sort d'une proposition : en attente, acceptée (avec la tâche créée) ou refusée. */
+/** Sort d'une proposition de tâche : en attente, acceptée (avec la tâche créée) ou refusée. */
 export type ProposalDecision =
   | { readonly status: "pending" }
   | { readonly status: "accepted"; readonly taskId: Id; readonly at: number }
   | { readonly status: "declined"; readonly at: number };
 
-/** Proposition portée par un message du CEO, avec son sort. */
-export interface MessageProposal {
-  readonly task: TaskProposal;
-  readonly decision: ProposalDecision;
+/** Sort d'une proposition de routine (#223) : comme `ProposalDecision`, avec la routine créée. */
+export type RoutineProposalDecision =
+  | { readonly status: "pending" }
+  | { readonly status: "accepted"; readonly routineId: Id; readonly at: number }
+  | { readonly status: "declined"; readonly at: number };
+
+/**
+ * Proposition portée par un message du CEO, avec son sort. La clé donne la sorte (`task` ou
+ * `routine`) : les lignes écrites avant #223 (clé `task`) restent lisibles telles quelles.
+ */
+export type MessageProposal =
+  | { readonly task: TaskProposal; readonly decision: ProposalDecision }
+  | { readonly routine: RoutineProposal; readonly decision: RoutineProposalDecision };
+
+/** Une routine porte un planning, une tâche non. */
+export const isRoutineProposal = (
+  proposal: TaskProposal | RoutineProposal,
+): proposal is RoutineProposal => "schedule" in proposal;
+
+/** Sorte, titre et agent d'une proposition (contexte donné au CEO, historique). */
+export function proposalSummary(proposal: MessageProposal): {
+  readonly kind: "task" | "routine";
+  readonly title: string;
+  readonly agentId: Id;
+} {
+  return "routine" in proposal
+    ? { kind: "routine", title: proposal.routine.title, agentId: proposal.routine.agentId }
+    : { kind: "task", title: proposal.task.title, agentId: proposal.task.agentId };
 }
 
 type OfficeRef = Pick<Office, "id">;

@@ -5,7 +5,7 @@ import { ok, type Result } from "../domain/result";
 import type { Clock, OrganisationUnitOfWork } from "./ports";
 
 /**
- * Cas d'usage : « Non merci ». La proposition est refusée, aucune tâche n'existera. Refuser de nouveau
+ * Cas d'usage : « Non merci ». La proposition (tâche ou routine) est refusée, rien n'est créé. Refuser de nouveau
  * est sans effet ; revenir sur une proposition acceptée est refusé (`proposal_decided`).
  */
 export class DeclineTaskProposal {
