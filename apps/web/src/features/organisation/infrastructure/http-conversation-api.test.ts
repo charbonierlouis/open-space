@@ -167,6 +167,42 @@ describe("écritures", () => {
     });
   });
 
+  it("recordReply : une routine est relayée avec kind, planning et fuseau (description absente : null)", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(201, { conversation: { id: "conv-1" }, message: ceo }),
+    );
+    const api = new HttpConversationApi(fetchFn);
+    await api.recordReply({
+      conversationId: "conv-1",
+      requestId: "req-1",
+      content: "",
+      proposal: {
+        kind: "routine",
+        title: "Rapport",
+        officeId: "o",
+        agentId: "a",
+        schedule: { kind: "monthly", dayOfMonth: 31, time: { hour: 23, minute: 59 } },
+        timeZone: "Europe/Paris",
+        reason: "Parce que.",
+      },
+    });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      conversationId: "conv-1",
+      requestId: "req-1",
+      content: "",
+      proposal: {
+        kind: "routine",
+        title: "Rapport",
+        description: null,
+        officeId: "o",
+        agentId: "a",
+        schedule: { kind: "monthly", dayOfMonth: 31, time: { hour: 23, minute: 59 } },
+        timeZone: "Europe/Paris",
+        reason: "Parce que.",
+      },
+    });
+  });
+
   it("recordReply : la description absente est envoyée comme null, jamais undefined", async () => {
     const { fetchFn, calls } = fakeFetch(() =>
       json(201, { conversation: { id: "conv-1" }, message: ceo }),

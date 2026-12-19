@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { conversationMessageFixture } from "../../../testing/organisation-fixtures";
 import type { CeoChatState } from "../application/ceo-chat";
 import type { ConversationMessage } from "../domain/conversation";
-import type { ProposalDecision } from "../domain/task-proposal";
+import type { ProposalDecision, RoutineProposalDecision } from "../domain/task-proposal";
 import {
   GROUP_GAP_MS,
   availabilityBanner,
@@ -314,6 +314,13 @@ describe("needsResend : message resté sans réponse", () => {
   });
 });
 
+const NOW = Date.UTC(2026, 11, 14, 8, 0);
+const cardView = (
+  message: ConversationMessage,
+  progress: Parameters<typeof proposalCardView>[1],
+  directory: Parameters<typeof proposalCardView>[2],
+) => proposalCardView(message, progress, directory, NOW);
+
 describe("proposalCardView : la carte « Tâche proposée »", () => {
   const proposed = (decision: ProposalDecision) =>
     conversationMessageFixture({
@@ -337,7 +344,7 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
   const idle = { busy: false, error: null };
 
   it("en attente : le titre, le bureau, l'agent, la raison et les trois actions", () => {
-    const card = proposalCardView(proposed({ status: "pending" }), idle, directory)!;
+    const card = cardView(proposed({ status: "pending" }), idle, directory)!;
     expect(card).toMatchObject({
       title: "Page FAQ",
       description: "Rédiger la FAQ.",
@@ -353,7 +360,7 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
   });
 
   it("occupée : aucune action, le bouton Créer annonce l'attente", () => {
-    const card = proposalCardView(
+    const card = cardView(
       proposed({ status: "pending" }),
       { busy: true, error: null },
       directory,
@@ -363,7 +370,7 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
   });
 
   it("acceptée : état et lien vers la tâche créée, plus d'action", () => {
-    const card = proposalCardView(
+    const card = cardView(
       proposed({ status: "accepted", taskId: "t-7", at: 1 }),
       idle,
       directory,
@@ -378,7 +385,7 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
 
   it("refusée : état, plus d'action", () => {
     expect(
-      proposalCardView(proposed({ status: "declined", at: 1 }), idle, directory),
+      cardView(proposed({ status: "declined", at: 1 }), idle, directory),
     ).toMatchObject({
       status: "declined",
       statusLabel: "Proposition refusée",
@@ -387,7 +394,7 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
   });
 
   it("l'erreur du serveur reste affichée, la carte reste en attente", () => {
-    const card = proposalCardView(
+    const card = cardView(
       proposed({ status: "pending" }),
       { busy: false, error: "Agent introuvable." },
       directory,
@@ -404,7 +411,7 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
         decision: { status: "pending" },
       },
     });
-    expect(proposalCardView(message, idle, directory)).toMatchObject({
+    expect(cardView(message, idle, directory)).toMatchObject({
       officeName: "Bureau retiré",
       agentName: "Agent retiré",
       description: null,
@@ -412,7 +419,112 @@ describe("proposalCardView : la carte « Tâche proposée »", () => {
   });
 
   it("un message sans proposition n'a pas de carte", () => {
-    expect(proposalCardView(conversationMessageFixture(), idle, directory)).toBeNull();
+    expect(cardView(conversationMessageFixture(), idle, directory)).toBeNull();
+  });
+});
+
+describe("proposalCardView : la carte « Routine proposée »", () => {
+  const routine = {
+    title: "Rapport hebdomadaire",
+    description: "Résumer les ventes de la semaine.",
+    officeId: "studio",
+    agentId: "camille",
+    schedule: { kind: "weekly", days: [1, 3], time: { hour: 9, minute: 0 } },
+    timeZone: "Europe/Paris",
+    reason: "Camille suit les ventes.",
+  } as const;
+  const proposed = (decision: RoutineProposalDecision, timeZone: string = routine.timeZone) =>
+    conversationMessageFixture({
+      id: "m-9",
+      author: "ceo",
+      proposal: { routine: { ...routine, timeZone }, decision },
+    });
+  const directory = {
+    officeName: (id: string) => (id === "studio" ? "Studio Web" : null),
+    agentName: (id: string) => (id === "camille" ? "Camille" : null),
+  };
+  const idle = { busy: false, error: null };
+
+  it("en attente : les six informations, trois prochaines exécutions, Créer et Non merci (pas de Modifier)", () => {
+    expect(cardView(proposed({ status: "pending" }), idle, directory)).toMatchObject({
+      kind: "routine",
+      title: "Rapport hebdomadaire",
+      description: "Résumer les ventes de la semaine.",
+      officeName: "Studio Web",
+      agentName: "Camille",
+      reason: "Camille suit les ventes.",
+      schedule: "Lun., mer. à 9:00",
+      nextRuns: [
+        "mercredi 16 décembre à 9:00",
+        "lundi 21 décembre à 9:00",
+        "mercredi 23 décembre à 9:00",
+      ],
+      status: "pending",
+      statusLabel: null,
+      createLabel: "Créer la routine",
+      taskId: null,
+      routineId: null,
+      actions: { create: true, edit: false, decline: true },
+    });
+  });
+
+  it("les exécutions se lisent dans le fuseau de la proposition, pas celui de l'ordinateur", () => {
+    // Lundi 9:00 à New York = 14:00 UTC, après « maintenant » (lundi 8:00 UTC) : la première est le jour même.
+    const card = cardView(proposed({ status: "pending" }, "America/New_York"), idle, directory);
+    expect(card?.nextRuns[0]).toBe("lundi 14 décembre à 9:00");
+  });
+
+  it("occupée : aucune action, le bouton Créer annonce l'attente", () => {
+    const card = cardView(proposed({ status: "pending" }), { busy: true, error: null }, directory)!;
+    expect(card.actions).toEqual({ create: false, edit: false, decline: false });
+    expect(card.createLabel).toBe("Création…");
+  });
+
+  it("acceptée : état « Routine créée », routine liée, plus d'action", () => {
+    expect(
+      cardView(proposed({ status: "accepted", routineId: "ro-7", at: 1 }), idle, directory),
+    ).toMatchObject({
+      status: "accepted",
+      statusLabel: "Routine créée",
+      routineId: "ro-7",
+      taskId: null,
+      actions: { create: false, edit: false, decline: false },
+    });
+  });
+
+  it("refusée : état, plus d'action", () => {
+    expect(cardView(proposed({ status: "declined", at: 1 }), idle, directory)).toMatchObject({
+      status: "declined",
+      statusLabel: "Proposition refusée",
+      actions: { create: false, edit: false, decline: false },
+    });
+  });
+
+  it("l'erreur du serveur reste affichée, la carte reste en attente", () => {
+    const card = cardView(
+      proposed({ status: "pending" }),
+      { busy: false, error: "Agent introuvable." },
+      directory,
+    )!;
+    expect(card.error).toBe("Agent introuvable.");
+    expect(card.actions.create).toBe(true);
+  });
+
+  it("une carte de tâche garde sa forme : kind task, ni planning ni exécutions", () => {
+    const task = conversationMessageFixture({
+      author: "ceo",
+      proposal: {
+        task: { title: "T", description: null, officeId: "studio", agentId: "camille", reason: "r" },
+        decision: { status: "pending" },
+      },
+    });
+    expect(cardView(task, idle, directory)).toMatchObject({
+      kind: "task",
+      schedule: null,
+      nextRuns: [],
+      createLabel: "Créer la tâche",
+      actions: { create: true, edit: true, decline: true },
+    });
   });
 });
 
