@@ -102,3 +102,63 @@ describe("SessionMcpServers : ce que la session a réellement chargé (D2)", () 
     expect(servers.openNames()).toEqual([]);
   });
 });
+
+describe("SessionMcpServers : décisions par (source, nom normalisé), jamais par le nom d'outil", () => {
+  it("collision `a` / `a__b` : la lecture seule est celle du serveur désigné par le crochet", () => {
+    const servers = new SessionMcpServers();
+    servers.report([
+      server({ name: "a", source: "user", readOnlyTools: ["b__c"] }),
+      server({ name: "a__b", source: "user", readOnlyTools: [] }),
+    ]);
+    // `mcp__a__b__c` : l'outil `b__c` du serveur `a`, ou l'outil `c` du serveur `a__b` ?
+    expect(servers.isReadOnlyTool("mcp__a__b__c", { name: "a", source: "user" })).toBe(true);
+    expect(servers.isReadOnlyTool("mcp__a__b__c", { name: "a__b", source: "user" })).toBe(false);
+  });
+
+  it("sans provenance, un nom d'outil ambigu n'est lecture seule que si tous les candidats le disent", () => {
+    const servers = new SessionMcpServers();
+    servers.report([
+      server({ name: "a", readOnlyTools: ["b__c"] }),
+      server({ name: "a__b", readOnlyTools: [] }),
+    ]);
+    expect(servers.isReadOnlyTool("mcp__a__b__c")).toBe(false);
+  });
+
+  it("la source du crochet doit correspondre à celle du serveur rapporté", () => {
+    const servers = new SessionMcpServers();
+    servers.report([server({ name: "figma", source: "user", readOnlyTools: ["get"] })]);
+    expect(servers.isReadOnlyTool("mcp__figma__get", { name: "figma", source: "plugin" })).toBe(
+      false,
+    );
+  });
+
+  it("appel avant le premier rapport : rien n'est lecture seule ni ouvert", () => {
+    const servers = new SessionMcpServers();
+    expect(servers.isReadOnlyTool("mcp__figma__get", { name: "figma", source: "user" })).toBe(
+      false,
+    );
+    expect(servers.open("figma")).toBe(false);
+    expect(servers.knownNames()).toEqual([]);
+  });
+
+  it("serveur arrivé en retard : connu et lecture seule dès son rapport", () => {
+    const servers = new SessionMcpServers();
+    servers.report([server({ name: "a", readOnlyTools: [] })]);
+    expect(servers.isReadOnlyTool("mcp__figma__get", { name: "figma", source: "user" })).toBe(
+      false,
+    );
+    servers.report([server({ name: "figma", readOnlyTools: ["get"] })]);
+    expect(servers.isReadOnlyTool("mcp__figma__get", { name: "figma", source: "user" })).toBe(true);
+    expect(servers.knownNames()).toEqual(["a", "figma"]);
+  });
+
+  it("knownNames : tous les serveurs vus, quel que soit leur verdict", () => {
+    const servers = new SessionMcpServers();
+    servers.report([
+      server({ name: "figma" }),
+      server({ name: "p", source: "project" }),
+      server({ name: "open_space_browser", source: "sdk" }),
+    ]);
+    expect(servers.knownNames()).toEqual(["figma", "p", "open_space_browser"]);
+  });
+});

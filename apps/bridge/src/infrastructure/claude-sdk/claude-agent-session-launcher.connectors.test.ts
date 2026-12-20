@@ -143,6 +143,48 @@ describe("ClaudeAgentSessionLauncher : connecteurs Claude Code (#290, D3)", () =
     expect(options).not.toHaveProperty("settings");
   });
 
+  it("la provenance vue par le crochet suit l'appel jusqu'à canUseTool (même tool_use_id), une seule fois", async () => {
+    const f = fakeQuery([[]]);
+    const launcher = new ClaudeAgentSessionLauncher(f.queryFn, { statusRetryDelayMs: 1 });
+    const guarded: unknown[] = [];
+    const asked: unknown[] = [];
+    const cb: SessionCallbacks = {
+      ...callbacks([]),
+      guard: async (call) => {
+        guarded.push(call);
+        return { decision: "ask" };
+      },
+      askPermission: async (ask) => {
+        asked.push(ask);
+        return { behavior: "allow" };
+      },
+    };
+    await drain(launcher.launch(request(), cb, new AbortController().signal));
+    const options = f.calls[0]!.options!;
+    const hook = options.hooks!.PreToolUse![0]!.hooks[0]!;
+    const signal = new AbortController().signal;
+    await hook(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "mcp__a__b__c",
+        tool_input: {},
+        tool_use_id: "u1",
+        mcp_server: { name: "a__b", source: "user" },
+      } as never,
+      "u1",
+      { signal },
+    );
+    await options.canUseTool!("mcp__a__b__c", {}, { signal, toolUseID: "u1" } as never);
+    expect(guarded).toEqual([
+      { tool: "mcp__a__b__c", input: {}, mcpServer: { name: "a__b", source: "user" } },
+      { tool: "mcp__a__b__c", input: {}, mcpServer: { name: "a__b", source: "user" } },
+    ]);
+    expect(asked[0]).toMatchObject({ mcpServer: { name: "a__b", source: "user" } });
+    // Rejouée sous un autre identifiant : plus aucune provenance (fermé par défaut côté garde).
+    await options.canUseTool!("mcp__a__b__c", {}, { signal, toolUseID: "u2" } as never);
+    expect(guarded[2]).not.toHaveProperty("mcpServer");
+  });
+
   it("relaye tous les serveurs chargés, avec leur source (le cœur décide de la confiance)", async () => {
     const f = fakeQuery([
       [

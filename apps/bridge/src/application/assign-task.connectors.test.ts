@@ -80,11 +80,82 @@ describe("AssignTask : connecteurs Claude Code, tout pour tous (#290, D2)", () =
     );
   });
 
-  it("un serveur pas encore rapporté reste demandé (jamais exécuté d'office)", async () => {
-    const { callbacks } = started("auto_read_only");
+  it("serveur jamais vu, sans provenance (canUseTool) : refusé, fermé par défaut", async () => {
+    const { h, callbacks } = started("auto_read_only");
     expect(await callbacks.guard({ tool: "mcp__tardif__lire", input: {} })).toEqual({
-      decision: "ask",
+      decision: "deny",
+      reason: MCP_SERVER_REFUSED_MESSAGE,
     });
+    expect(await callbacks.askPermission(ask("mcp__tardif__lire"), signal())).toEqual({
+      behavior: "deny",
+      message: MCP_SERVER_REFUSED_MESSAGE,
+    });
+    expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(0);
+  });
+
+  it("appel avant le premier rapport : la source du crochet décide (project refusé, user demandé)", async () => {
+    const { callbacks } = started("auto_read_only");
+    expect(
+      await callbacks.guard({
+        tool: "mcp__compta__lire",
+        input: {},
+        mcpServer: { name: "compta", source: "project" },
+      }),
+    ).toEqual({ decision: "deny", reason: MCP_SERVER_REFUSED_MESSAGE });
+    expect(
+      await callbacks.guard({
+        tool: "mcp__figma__get",
+        input: {},
+        mcpServer: { name: "figma", source: "user" },
+      }),
+    ).toEqual({ decision: "ask" });
+  });
+
+  it("la provenance du crochet suit l'appel jusqu'à la demande (canUseTool)", async () => {
+    const { h, callbacks } = started();
+    const pending = callbacks.askPermission(
+      { ...ask("mcp__figma__get"), mcpServer: { name: "figma", source: "user" } },
+      signal(),
+    );
+    await vi.waitFor(() => expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(1));
+    h.core.respondToPermission.execute("req-1", false);
+    expect(await pending).toMatchObject({ behavior: "deny" });
+  });
+
+  it("collision `a` / `a__b` : la lecture seule suit le serveur du crochet", async () => {
+    const { callbacks } = started("auto_read_only");
+    callbacks.reportMcpServers([
+      { name: "a", status: "connected", source: "user", readOnlyTools: ["b__c"] },
+      { name: "a__b", status: "connected", source: "user", readOnlyTools: [] },
+    ]);
+    expect(
+      await callbacks.guard({
+        tool: "mcp__a__b__c",
+        input: {},
+        mcpServer: { name: "a", source: "user" },
+      }),
+    ).toEqual({ decision: "none" });
+    expect(
+      await callbacks.guard({
+        tool: "mcp__a__b__c",
+        input: {},
+        mcpServer: { name: "a__b", source: "user" },
+      }),
+    ).toEqual({ decision: "ask" });
+  });
+
+  it("serveur arrivé en retard : demandé avant son rapport, sans demande une fois annoté lecture seule", async () => {
+    const { callbacks } = started("auto_read_only");
+    const call = {
+      tool: "mcp__figma__get",
+      input: {},
+      mcpServer: { name: "figma", source: "user" },
+    };
+    expect(await callbacks.guard(call)).toEqual({ decision: "ask" });
+    callbacks.reportMcpServers([
+      { name: "figma", status: "connected", source: "user", readOnlyTools: ["get"] },
+    ]);
+    expect(await callbacks.guard(call)).toEqual({ decision: "none" });
   });
 
   it("les états rapportés pendant la session sont relayés à la liste des connecteurs", () => {
