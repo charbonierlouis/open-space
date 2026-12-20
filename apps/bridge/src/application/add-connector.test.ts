@@ -107,6 +107,17 @@ describe("AddConnector : ajout à Claude Code après accord LOCAL (D4)", () => {
     expect(t.publisher.ofKind("ConnectorsListed")).toHaveLength(1);
   });
 
+  it("saisie locale en échec : seul le nom de l'erreur est journalisé, jamais son message", async () => {
+    const t = await setup();
+    const pending = t.add.execute(request(remote));
+    await vi.waitFor(() => expect(t.consent.asked).toHaveLength(1));
+    t.consent.fail(new Error("terminal SUPER-SECRET-VALUE-123"));
+    expect(await pending).toMatchObject({ reason: "failed" });
+    expect(t.logger.errors.join("\n")).toContain("Error");
+    expect(t.logger.errors.join("\n")).not.toContain("SUPER-SECRET-VALUE-123");
+    expect(t.logger.causes.every((cause) => cause === undefined)).toBe(true);
+  });
+
   it("commande locale : configuration avec le programme nu et les arguments", async () => {
     const t = await setup();
     const pending = t.add.execute(request(stdio));

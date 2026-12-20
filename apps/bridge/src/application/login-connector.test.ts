@@ -106,6 +106,15 @@ describe("LoginConnector : « Se connecter » ouvre `claude mcp login` dans un v
     expect(t.login.started).toEqual(["figma", "autre", "figma"]);
   });
 
+  it("lancement du terminal en échec : seul le nom de l'erreur est journalisé, jamais son message", async () => {
+    const t = await setup([server("figma")]);
+    t.login.error = new Error("terminal SUPER-SECRET-VALUE-123");
+    expect(await t.connect.execute("figma")).toMatchObject({ reason: "failed" });
+    expect(t.logger.errors.join("\n")).toContain("Error");
+    expect(t.logger.errors.join("\n")).not.toContain("SUPER-SECRET-VALUE-123");
+    expect(t.logger.causes.every((cause) => cause === undefined)).toBe(true);
+  });
+
   it("erreurs du lancement : raison énumérée ; le lancement échoué ne bloque pas la reprise", async () => {
     const t = await setup([server("figma")]);
     t.login.error = new ClaudeConnectorLoginError("binary_not_found");

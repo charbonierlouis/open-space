@@ -141,6 +141,17 @@ describe("RemoveConnector : retrait de Claude Code après accord LOCAL (D5)", ()
     expect(await pending).toMatchObject({ reason: "failed" });
   });
 
+  it("saisie locale en échec : seul le nom de l'erreur est journalisé, jamais son message", async () => {
+    const t = await setup([user("figma")]);
+    const pending = t.remove.execute(request("figma"));
+    await vi.waitFor(() => expect(t.consent.asked).toHaveLength(1));
+    t.consent.fail(new Error("terminal SUPER-SECRET-VALUE-123"));
+    expect(await pending).toMatchObject({ reason: "failed" });
+    expect(t.logger.errors.join("\n")).toContain("Error");
+    expect(t.logger.errors.join("\n")).not.toContain("SUPER-SECRET-VALUE-123");
+    expect(t.logger.causes.every((cause) => cause === undefined)).toBe(true);
+  });
+
   it("arrêt du bridge : la demande affichée est refusée", async () => {
     const t = await setup([user("figma")]);
     const pending = t.remove.execute(request("figma"));
