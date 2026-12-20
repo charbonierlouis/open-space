@@ -86,10 +86,20 @@ export class ShellLocalConsent implements LocalConsent {
     const open = this.open;
     if (open?.requestId !== requestId) return;
     if (!decision.approved) return open.settle(REFUSED);
-    const { credential, clearCredential } = decision;
+    const { credential, clearCredential, oauthClient } = decision;
+    if (oauthClient !== undefined) {
+      // Un client OAuth (#286) ne répond qu'à la demande qui en attend un, sans autre saisie.
+      const allowed =
+        open.collects === "oauth_client" && credential === undefined && clearCredential !== true;
+      return open.settle(allowed ? { approved: true, oauthClient } : REFUSED);
+    }
     if (clearCredential) {
       // Suppression de la clé rangée : seulement si la demande en annonçait une, et sans nouvelle saisie.
-      const allowed = open.storedCredential && open.collects !== "none" && credential === undefined;
+      const allowed =
+        open.storedCredential &&
+        open.collects !== "none" &&
+        open.collects !== "oauth_client" &&
+        credential === undefined;
       return open.settle(allowed ? { approved: true, clearCredential: true } : REFUSED);
     }
     if (credential === undefined) return open.settle({ approved: true });

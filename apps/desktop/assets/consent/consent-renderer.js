@@ -46,6 +46,9 @@ async function main() {
         "Clé d'accès (saisie masquée, vide : garder la clé rangée, - : la supprimer)";
     }
   }
+  if (request.collects === "oauth_client") {
+    $("oauth-client").hidden = false;
+  }
   if (request.collects === "environment") {
     $("environment").hidden = false;
     if (request.storedCredential) {
@@ -91,6 +94,8 @@ async function main() {
     let input = {};
     if (request.collects === "access_key") {
       input = { header: $("header").value, key: $("key").value };
+    } else if (request.collects === "oauth_client") {
+      input = { clientId: $("client-id").value, clientSecret: $("client-secret").value };
     } else if (request.collects === "environment") {
       input = {
         variables: [...$("variables").children].map((row) => [

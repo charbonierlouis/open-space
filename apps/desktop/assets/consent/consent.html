@@ -21,6 +21,12 @@
         <label id="key-label" for="key">Clé d'accès (saisie masquée, vide : aucune clé)</label>
         <input id="key" type="password" autocomplete="off" spellcheck="false" />
       </section>
+      <section id="oauth-client" hidden>
+        <label for="client-id">Identifiant client</label>
+        <input id="client-id" type="text" autocomplete="off" spellcheck="false" />
+        <label for="client-secret">Secret client (saisie masquée, vide : client public)</label>
+        <input id="client-secret" type="password" autocomplete="off" spellcheck="false" />
+      </section>
       <section id="environment" hidden>
         <p id="environment-label">
           Variables d'environnement secrètes (valeurs masquées, vides : aucune).

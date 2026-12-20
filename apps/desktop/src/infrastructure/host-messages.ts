@@ -5,6 +5,8 @@ import { PAIRING_CODE_PATTERN } from "@open-space/shared/domain";
 import {
   environmentCredential,
   headerCredential,
+  MAX_CLIENT_ID_LENGTH,
+  MAX_CLIENT_SECRET_LENGTH,
   MAX_ENVIRONMENT_VARIABLES,
   MAX_PROMPT_LINE,
   MAX_PROMPT_LINES,
@@ -12,6 +14,7 @@ import {
   MAX_PROMPT_TITLE,
   MAX_PROMPT_WARNING,
   MAX_PROMPT_WARNINGS,
+  preregisteredOAuthClient,
 } from "open-space-bridge/consent";
 import { z } from "zod";
 import type {
@@ -33,7 +36,7 @@ const promptSchema = z.strictObject({
   title: z.string().min(1).max(MAX_PROMPT_TITLE),
   lines: z.array(z.string().max(MAX_PROMPT_LINE)).max(MAX_PROMPT_LINES),
   warnings: z.array(z.string().max(MAX_PROMPT_WARNING)).max(MAX_PROMPT_WARNINGS),
-  collects: z.enum(["none", "environment", "access_key"]),
+  collects: z.enum(["none", "environment", "access_key", "oauth_client"]),
   question: z.string().min(1).max(MAX_PROMPT_QUESTION).optional(),
   storedCredential: z.boolean().optional(),
 });
@@ -60,12 +63,22 @@ const credentialSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+// Client OAuth préenregistré (#286) : mêmes règles que le domaine du bridge (identifiant non vide, sans
+// espace ni contrôle, bornes), le message d'erreur de zod ne reprend jamais la valeur.
+const oauthClientSchema = z
+  .strictObject({
+    clientId: z.string().min(1).max(MAX_CLIENT_ID_LENGTH),
+    clientSecret: z.string().max(MAX_CLIENT_SECRET_LENGTH).optional(),
+  })
+  .refine((client) => preregisteredOAuthClient(client.clientId, client.clientSecret).ok);
+
 const answerSchema = z.union([
   z.strictObject({ approved: z.literal(false) }),
   z.strictObject({
     approved: z.literal(true),
     credential: credentialSchema.optional(),
     clearCredential: z.literal(true).optional(),
+    oauthClient: oauthClientSchema.optional(),
   }),
 ]);
 
