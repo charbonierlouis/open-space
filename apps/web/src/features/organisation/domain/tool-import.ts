@@ -5,60 +5,44 @@ import {
   type DiscoverySourceState,
   type ToolDiscoverySource,
 } from "@open-space/shared/domain";
-import {
-  createTool,
-  type ToolDraft,
-  type ToolKind,
-  type ToolRef,
-  type ToolTransport,
-} from "./tool";
+import { createTool, type ToolDraft, type ToolRef } from "./tool";
 
-// Import des connecteurs et plugins déjà installés dans Claude (#148). Le bridge lit les
-// configurations de l'ordinateur et ne propose que des références SANS secret ; ce fichier porte les
+// Import des plugins déjà installés dans Claude Code (#148, réduit aux plugins par #290 : les
+// connecteurs viennent de Claude Code lui-même). Le bridge lit le registre des plugins de
+// l'ordinateur et ne propose que des références de plugin, relatives à son dossier des plugins ; ce fichier porte les
 // règles du côté Organisation : clé de doublon face à l'entreprise, identifiant libre, brouillon
 // d'ajout, entrée cochable ou non. Les messages du protocole sont traduits en ces types par un
 // adapter (`infrastructure/bridge-tool-discovery.ts`).
 
-/** Où une entrée a été trouvée ; `project` est le NOM du projet, jamais son chemin. */
+/** Où une entrée a été trouvée (aujourd'hui toujours le registre des plugins de Claude Code). */
 export interface ImportOrigin {
   readonly source: ToolDiscoverySource;
-  readonly project?: string;
 }
 
-/** État de lecture d'une source (un `.mcp.json` de projet illisible porte son `project`). */
+/** État de lecture d'une source. */
 export interface ImportSourceReport {
   readonly source: ToolDiscoverySource;
   readonly state: DiscoverySourceState;
-  readonly project?: string;
 }
 
 interface ImportEntryBase {
-  /** Opaque : sert seulement à demander le rangement des secrets au bridge. */
+  /** Opaque : clé d'affichage et de sélection. */
   readonly entryId: string;
   /** Au moins une ; la première décide du groupe d'affichage. */
   readonly origins: readonly ImportOrigin[];
-  /** NOMBRE de secrets laissés sur l'ordinateur (jamais leurs noms ni leurs valeurs). */
-  readonly secretCount: number;
-  /**
-   * Parmi eux, ceux que le bridge sait ranger dans le coffre local (en-têtes et variables littéraux) :
-   * au plus `secretCount`. Les autres (parties retirées de l'URL, références `${VAR}`) se saisissent
-   * à la liaison.
-   */
-  readonly storableSecretCount: number;
   /** Plugin : `nom@marketplace` et version du registre de Claude Code. */
   readonly plugin?: string;
   readonly pluginVersion?: string;
 }
 
-/** Entrée découverte : une référence à proposer, ou un refus avec son motif (sans commande ni URL). */
+/** Entrée découverte : une référence de plugin à proposer, ou un refus avec son motif (sans chemin). */
 export type ImportEntry =
   | (ImportEntryBase & { readonly importable: true; readonly tool: ToolRef })
   | (ImportEntryBase & {
       readonly importable: false;
       readonly refusal: DiscoveryRefusal;
-      readonly kind: Exclude<ToolKind, "browser">;
+      readonly kind: "plugin";
       readonly name: string;
-      readonly transport?: ToolTransport;
     });
 
 /** Résultat d'une découverte, tel que l'import l'utilise. */
@@ -70,26 +54,11 @@ export interface DiscoveryReport {
 }
 
 /**
- * Clé de doublon (« la même référence ») : URL normalisée comme `new URL(x).href`, commande, ou chemin
- * de plugin. Préfixée par la sorte de champ : une commande et une URL de même texte restent distinctes.
- * Le navigateur n'a pas de clé (une seule instance, identifiée par son identifiant).
+ * Clé de doublon (« la même référence ») : le chemin du plugin. Le navigateur n'a pas de clé (une seule
+ * instance, identifiée par son identifiant).
  */
 export function toolDuplicateKey(tool: ToolRef): string | null {
-  if (tool.url !== undefined) {
-    let normalised = tool.url;
-    try {
-      const parsed = new URL(tool.url);
-      // Le fragment n'est jamais envoyé au serveur (et le bridge l'a retiré) : `https://x/#` est `https://x/`.
-      parsed.hash = "";
-      normalised = parsed.href;
-    } catch {
-      // URL illisible : le texte brut sert de clé, et la validation du domaine la refusera.
-    }
-    return `url:${normalised}`;
-  }
-  if (tool.command !== undefined) return `command:${tool.command.trim()}`;
-  if (tool.path !== undefined) return `path:${tool.path.trim()}`;
-  return null;
+  return tool.path !== undefined ? `path:${tool.path.trim()}` : null;
 }
 
 /** Identifiant libre : l'identifiant suggéré, sinon suffixé (`-2`, `-3`…) sans dépasser la longueur permise. */
@@ -108,16 +77,8 @@ export function uniqueToolId(base: string, taken: ReadonlySet<string>): string {
  */
 export function draftOfImportEntry(entry: ImportEntry, id: string): ToolDraft | null {
   if (!entry.importable) return null;
-  const { kind, name, transport, url, command, path } = entry.tool;
-  return {
-    id,
-    kind,
-    name,
-    ...(transport !== undefined && { transport }),
-    ...(url !== undefined && { url }),
-    ...(command !== undefined && { command }),
-    ...(path !== undefined && { path }),
-  };
+  const { kind, name, path } = entry.tool;
+  return { id, kind, name, ...(path !== undefined && { path }) };
 }
 
 /** Pourquoi une entrée ne se coche pas. */
