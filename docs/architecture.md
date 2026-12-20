@@ -3756,14 +3756,20 @@ chez le service et en donne l'identifiant sur l'ordinateur.
   `oauth` est **déjà rangé** pour la même empreinte (nouvelle liaison, jeton révoqué), son `client` est
   réutilisé sans redemander (l'accord en un clic reste demandé quand rien n'a encore été accordé). Le
   renouvellement des jetons (`RefreshOAuthCredentials`) utilise `credential.client` : aucune
-  modification. Refus, délai ou saisie invalide : `unlinked` ; bridge sans terminal : message dédié.
+  modification. Refus, délai ou saisie invalide : `unlinked` ; bridge sans terminal : `awaiting_local_approval`
+  « lancez le bridge dans un terminal… » (comportement commun à tous les outils, inchangé).
 - **Adresse de retour fixe** : un client préenregistré déclare une adresse précise chez le service. Le
   port `LoopbackRedirectReceiver.openFixed()` (`NodeLoopbackRedirectReceiver`) écoute donc sur
   `http://127.0.0.1:38417/oauth/callback` (`PREREGISTERED_REDIRECT_URI`, port et chemin constants, jamais
-  une autre interface). Port déjà pris : `unlinked` « le port 38417 est déjà utilisé… » (le port n'est
-  pas réglable : c'est l'adresse que l'utilisateur déclare). Le chemin n'étant plus secret, `state`
+  une autre interface). Port déjà pris : `unlinked` « le port 38417 est déjà utilisé… » ; port interdit
+  par le système (`EACCES`, plage réservée sous Windows) : message dédié. Le port n'est pas réglable par
+  l'utilisateur (c'est l'adresse qu'il déclare) ; seul le constructeur de l'adapter accepte `fixedPort`
+  pour les tests, et l'adresse affichée suit `fixedRedirectUri`. Le chemin n'étant plus secret, `state`
   aléatoire, PKCE `S256`, `Host` vérifié, `GET` seul, usage unique et fermeture après le retour restent
-  les défenses ; le port n'est ouvert qu'**après** la saisie et fermé dans tous les cas. Le parcours avec
+  les défenses. L'usage unique ne se consomme qu'avec le **bon `state`** (`wait(signal, expectedState)`,
+  comparaison en temps constant) : une requête sans `state` ou avec un autre reçoit 400 et l'écoute
+  reste ouverte, si bien qu'une page web ne peut pas couper la connexion en appelant l'adresse connue.
+  Le port n'est ouvert qu'**après** la saisie et fermé dans tous les cas. Le parcours avec
   enregistrement automatique garde port éphémère et chemin aléatoire.
 - Terminal et coque de bureau : `terminal-local-consent.ts` (identifiant en clair, secret masqué) ;
   `host-messages.ts` (`collects` et `oauthClient` vérifiés par zod avec les règles du domaine),
