@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { CONNECTOR_LOGIN_COOLDOWN_MS } from "../domain/connectors/login-throttle";
+import {
+  CONNECTOR_LOGIN_COOLDOWN_MS,
+  CONNECTOR_LOGIN_TERMINAL_MAX_MS,
+} from "../domain/connectors/login-throttle";
 import type { RawMcpServer } from "../domain/connectors/connector-catalog";
 import { FakeClock } from "../testing/fake-clock";
 import {
@@ -99,11 +102,37 @@ describe("LoginConnector : « Se connecter » ouvre `claude mcp login` dans un v
       name: "figma",
     });
     expect(t.login.started).toEqual(["figma"]);
-    await t.connect.execute("autre");
-    expect(t.login.started).toEqual(["figma", "autre"]);
     t.clock.advance(CONNECTOR_LOGIN_COOLDOWN_MS);
     await t.connect.execute("figma");
-    expect(t.login.started).toEqual(["figma", "autre", "figma"]);
+    expect(t.login.started).toEqual(["figma", "figma"]);
+  });
+
+  it("plafond global : un autre connecteur n'ouvre pas un second terminal tant que le premier est ouvert", async () => {
+    const t = await setup([server("figma"), server("autre")]);
+    let close!: () => void;
+    t.login.closed = new Promise<void>((resolve) => (close = resolve));
+    await t.connect.execute("figma");
+    expect(await t.connect.execute("autre")).toEqual({
+      type: "connector.login_failed",
+      name: "autre",
+      reason: "failed",
+    });
+    expect(t.login.started).toEqual(["figma"]);
+    close();
+    await vi.waitFor(async () => {
+      t.clock.advance(1);
+      expect(await t.connect.execute("autre")).toMatchObject({ type: "connector.login_started" });
+    });
+    expect(t.login.started).toEqual(["figma", "autre"]);
+  });
+
+  it("plafond global sans signal de fermeture : levé après le délai maximal du terminal", async () => {
+    const t = await setup([server("figma"), server("autre")]);
+    await t.connect.execute("figma");
+    expect(await t.connect.execute("autre")).toMatchObject({ reason: "failed" });
+    t.clock.advance(CONNECTOR_LOGIN_TERMINAL_MAX_MS);
+    expect(await t.connect.execute("autre")).toMatchObject({ type: "connector.login_started" });
+    expect(t.login.started).toEqual(["figma", "autre"]);
   });
 
   it("lancement du terminal en échec : seul le nom de l'erreur est journalisé, jamais son message", async () => {
