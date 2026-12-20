@@ -15,17 +15,14 @@ import { TaskCommandsFromBrowser } from "@/features/organisation/application/tas
 import { toolPolicyForLevels } from "@/features/organisation/domain/tool-policy";
 import { CAPABILITY_LABELS } from "@/features/organisation/ui/capability-labels";
 import { skillRows } from "@/features/organisation/ui/skill-levels-view";
-import { connectorRows } from "@/features/organisation/ui/connector-levels-view";
 import { alwaysAllowAndAnswer } from "@/features/agent-sessions/ui/always-allow-flow";
 import { alwaysAllowOffer } from "@/features/agent-sessions/ui/always-allow-view";
 import { FakeOrganisationApi } from "../../testing/fake-organisation-api";
-import { agentFixture, officeFixture, toolFixture } from "../../testing/organisation-fixtures";
+import { agentFixture, officeFixture } from "../../testing/organisation-fixtures";
 import { alwaysAllowAdapter, grantAgentOf } from "./always-allow-composition";
 
 // Acceptation de « Toujours autoriser » (#207) : la vraie session, le vrai cas d'usage et la vraie
 // vue sur un faux serveur ; ce que la fenêtre de demande ferait, sans React.
-
-const TOOLS = [toolFixture({ id: "atlassian", name: "Atlassian" })];
 
 function setup() {
   const api = new FakeOrganisationApi({
@@ -67,7 +64,6 @@ function setup() {
       tool,
       input,
       agent: grantAgentOf(find(agentId)),
-      companyTools: TOOLS,
       capabilityLabels: CAPABILITY_LABELS,
       skillLevelsSupported,
     });
@@ -79,7 +75,6 @@ function setup() {
       tool,
       alwaysAllow: alwaysAllowAdapter(session, find(agentId).name),
       answer,
-      sessionRaised: true,
       stillPending: () => true,
     });
     return { offer, outcome, answer };
@@ -88,18 +83,18 @@ function setup() {
 }
 
 describe("« Toujours autoriser » : de la demande à la fiche (#207)", () => {
-  it("mcp__atlassian__getJiraIssue : alwaysAllow appelé, demande autorisée, la fiche affiche Automatique", async () => {
+  it("mcp__atlassian__getJiraIssue : alwaysAllow appelé, demande autorisée, l'agent n'est PAS modifié (pour cette tâche seulement, #290)", async () => {
     const { api, session, find, press } = setup();
     await session.load();
+    const before = find("ada");
     const { outcome, answer } = await press("ada", "mcp__atlassian__getJiraIssue");
     expect(api.alwaysAllowCalls).toEqual([{ id: "ada", tool: "mcp__atlassian__getJiraIssue" }]);
     expect(answer).toHaveBeenCalledTimes(1);
     expect(outcome).toEqual({
       status: "done",
-      announcement: "Connecteur Atlassian réglé sur Automatique",
+      announcement: "Connecteur atlassian autorisé pour cette tâche",
     });
-    const rows = connectorRows(TOOLS, find("ada").connectorLevels ?? {});
-    expect(rows.map((row) => [row.name, row.choice])).toEqual([["Atlassian", "auto"]]);
+    expect(find("ada")).toEqual(before);
   });
 
   it("Bash avec Commandes = Demander : capacité Automatique, demande autorisée", async () => {
@@ -133,24 +128,13 @@ describe("« Toujours autoriser » : de la demande à la fiche (#207)", () => {
     expect(outcome?.announcement).toMatch(/La demande reste ouverte/);
   });
 
-  it("connecteur réglé sur « Jamais » : le bouton n'est pas proposé, et le cas d'usage refuse", async () => {
-    const { api, session, find, press } = setup();
-    await session.load();
-    await session.setAgentPermissions("ada", undefined, { atlassian: "never" });
-    expect(find("ada").connectorLevels).toEqual({ atlassian: "never" });
-    expect((await press("ada", "mcp__atlassian__x")).offer).toBeNull();
-    const direct = await alwaysAllowAdapter(session, "Ada")("ada", "mcp__atlassian__x");
-    expect(direct.ok).toBe(false);
-    expect(api.alwaysAllowCalls).toEqual([{ id: "ada", tool: "mcp__atlassian__x" }]);
-  });
-
   it("grantAgentOf : la même règle que le cas d'usage (alwaysAllowTarget du domaine)", async () => {
     const { session, find } = setup();
     await session.load();
     expect(grantAgentOf(find("ada")).name).toBe("Ada");
     expect(grantAgentOf(find("ada")).target("mcp__atlassian__x", {})).toEqual({
       kind: "connector",
-      connectorId: "atlassian",
+      server: "atlassian",
     });
     expect(grantAgentOf(find("ada")).target("Bash", {})).toBeNull();
     expect(grantAgentOf(find("bob")).target("Bash", {})).toEqual({
@@ -197,7 +181,7 @@ describe("« Toujours autoriser » d'une skill : de la demande à la fiche (#209
     expect((await press("ceo", "Skill", { skill: "x" })).offer).toBeNull();
     expect((await press("ada", "Skill", {})).offer).toBeNull();
     expect((await press("ada", "Skill", { skill: "Pas Valide" })).offer).toBeNull();
-    await session.setAgentPermissions("ada", undefined, undefined, { bloquee: "never" });
+    await session.setAgentPermissions("ada", undefined, { bloquee: "never" });
     expect((await press("ada", "Skill", { skill: "bloquee" })).offer).toBeNull();
   });
 });

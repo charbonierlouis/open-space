@@ -25,16 +25,11 @@ const targetOf = (tool: string, input?: unknown): GrantTarget | null => {
     return typeof skill === "string" ? { kind: "skill", skill } : null;
   }
   const connector = /^mcp__([^_]+(?:-[^_]+)*)__.+/.exec(tool)?.[1];
-  if (connector !== undefined) return { kind: "connector", connectorId: connector };
+  if (connector !== undefined) return { kind: "connector", server: connector };
   return CAPABILITY_OF[tool] ?? null;
 };
 const agent: GrantAgent = { name: "Ada", target: targetOf };
 const refusing: GrantAgent = { name: "Ada", target: () => null };
-const TOOLS = [
-  { id: "atlassian", kind: "connector", name: "Atlassian" },
-  { id: "mon-plugin", kind: "plugin", name: "Plugin" },
-];
-
 const offer = (
   tool: string,
   overrides: Partial<Parameters<typeof alwaysAllowOffer>[0]> = {},
@@ -44,39 +39,36 @@ const offer = (
     tool,
     input,
     agent,
-    companyTools: TOOLS,
     capabilityLabels: LABELS,
     ...overrides,
   });
 
 describe("alwaysAllowOffer : quand proposer « Toujours autoriser » (#207)", () => {
-  it("outil d'un connecteur de l'entreprise : le connecteur, nommé par l'outil de l'entreprise", () => {
+  it("outil d'un connecteur de Claude Code : autorisé pour cette tâche seulement, rien n'est enregistré", () => {
     expect(offer("mcp__atlassian__getJiraIssue")).toEqual({
       kind: "connector",
-      connectorId: "atlassian",
-      scope: "Connecteur Atlassian",
-      announcement: "Connecteur Atlassian réglé sur Automatique",
-      hint: "« Connecteur Atlassian » passera sur Automatique pour Ada.",
+      server: "atlassian",
+      scope: "Connecteur atlassian",
+      buttonLabel: "Autoriser pour cette tâche",
+      announcement: "Connecteur atlassian autorisé pour cette tâche",
+      hint: "« Connecteur atlassian » sera autorisé sans redemander jusqu'à la fin de cette tâche. Rien n'est enregistré pour Ada.",
     });
   });
 
-  it("connecteur inconnu de la liste : nommé par son identifiant", () => {
-    expect(offer("mcp__jira__search")).toMatchObject({
+  it("connecteur de claude.ai : proposé de la même façon", () => {
+    expect(
+      offer("mcp__claude_ai_Figma__get_design", {
+        agent: { name: "Ada", target: () => ({ kind: "connector", server: "claude_ai_Figma" }) },
+      }),
+    ).toMatchObject({
       kind: "connector",
-      connectorId: "jira",
-      announcement: "Connecteur jira réglé sur Automatique",
+      server: "claude_ai_Figma",
+      announcement: "Connecteur claude_ai_Figma autorisé pour cette tâche",
     });
   });
 
-  it("liste des outils pas encore chargée : le connecteur reste proposé, nommé par son identifiant", () => {
-    expect(offer("mcp__atlassian__x", { companyTools: null })).toMatchObject({
-      kind: "connector",
-      announcement: "Connecteur atlassian réglé sur Automatique",
-    });
-  });
-
-  it("serveur qui est un plugin de l'entreprise : pas de niveau, rien à proposer", () => {
-    expect(offer("mcp__mon-plugin__run")).toBeNull();
+  it("les droits de capacité et de skill gardent « Toujours autoriser »", () => {
+    expect(offer("Bash")).toMatchObject({ buttonLabel: "Toujours autoriser" });
   });
 
   it("outil de capacité d'un agent restreint : la capacité, libellée", () => {
@@ -84,6 +76,7 @@ describe("alwaysAllowOffer : quand proposer « Toujours autoriser » (#207)", ()
       kind: "capability",
       capability: "commands",
       scope: "Lancer des commandes",
+      buttonLabel: "Toujours autoriser",
       announcement: "Lancer des commandes réglé sur Automatique",
       hint: "« Lancer des commandes » passera sur Automatique pour Ada.",
     });
@@ -134,6 +127,7 @@ describe("alwaysAllowOffer : la skill d'un appel de Skill (#209)", () => {
       kind: "skill",
       skill: "jira-ticket-analysis",
       scope: "Skill jira-ticket-analysis",
+      buttonLabel: "Toujours autoriser",
       announcement: "Skill jira-ticket-analysis réglée sur Automatique",
       hint: "« Skill jira-ticket-analysis » passera sur Automatique pour Ada.",
     });

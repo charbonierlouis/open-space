@@ -144,7 +144,7 @@ describe("connectors.listed : un connecteur fautif est ignoré, jamais relayé (
     );
     expect(JSON.stringify(message)).not.toContain("sk-secret");
     expect(JSON.stringify(message)).not.toContain("extra");
-    expect((message as { connectors: Json[] }).connectors[0]).toEqual(userHttp());
+    expect((message as unknown as { connectors: Json[] }).connectors[0]).toEqual(userHttp());
   });
 
   it("écarte le second connecteur de même nom", () => {
@@ -173,7 +173,8 @@ describe("connectors.listed : un connecteur fautif est ignoré, jamais relayé (
 });
 
 describe("connectors.listed : adresse et programme (#290)", () => {
-  const first = (event: unknown) => (parse(event) as { connectors: Json[] }).connectors[0];
+  const first = (event: unknown) =>
+    (parse(event) as unknown as { connectors: Json[] }).connectors[0];
 
   it.each([
     ["adresse trop longue", `https://exemple.fr/${"a".repeat(MAX_TOOL_URL_LENGTH)}`],

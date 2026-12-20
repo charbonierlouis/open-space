@@ -22,15 +22,10 @@ describe("FakeToolsApi", () => {
     expect(await api.list()).toEqual({ ok: true, value: [] });
   });
 
-  it("refuse un secret dans l'adresse, en gardant le champ", async () => {
+  it("refuse un chemin hors des plugins, en gardant le champ", async () => {
     const api = new FakeToolsApi();
-    const result = await api.add({
-      kind: "connector",
-      name: "Docs",
-      transport: "http",
-      url: "https://docs.example.com/mcp?token=abc",
-    });
-    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", field: "url" } });
+    const result = await api.add({ kind: "plugin", name: "Docs", path: "../secret" });
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected", field: "path" } });
   });
 
   it("retient les accès posés sur les bureaux et les agents", async () => {

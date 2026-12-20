@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, toolFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { toolPolicyFor } from "../domain/tool-policy";
 import { SetAgentPermissions } from "./set-agent-permissions";

@@ -3,31 +3,16 @@ import { toolFixture } from "../../../testing/organisation-fixtures";
 import { toSessionToolRef, toSessionToolRefs } from "./session-tool-ref";
 
 describe("toSessionToolRef : outil du domaine → référence du protocole (sans secret)", () => {
-  it("connecteur http : champs fermés, sans commande ni chemin", () => {
-    expect(toSessionToolRef(toolFixture())).toEqual({
-      kind: "connector",
+  it("un connecteur hérité n'est jamais transmis (#290)", () => {
+    const legacy = {
       id: "docs",
+      kind: "connector",
       name: "Documentation",
       transport: "http",
       url: "https://docs.example.com/mcp",
-    });
-  });
-
-  it("connecteur sse : garde le transport", () => {
-    expect(toSessionToolRef(toolFixture({ transport: "sse" }))).toMatchObject({ transport: "sse" });
-  });
-
-  it("connecteur stdio : la commande, sans adresse", () => {
-    const ref = toSessionToolRef(
-      toolFixture({ transport: "stdio", url: undefined, command: "npx serveur" }),
-    );
-    expect(ref).toEqual({
-      kind: "connector",
-      id: "docs",
-      name: "Documentation",
-      transport: "stdio",
-      command: "npx serveur",
-    });
+    } as never;
+    expect(toSessionToolRef(legacy)).toBeNull();
+    expect(toSessionToolRefs([legacy])).toEqual([]);
   });
 
   it("plugin : le chemin", () => {
@@ -47,16 +32,21 @@ describe("toSessionToolRef : outil du domaine → référence du protocole (sans
     const tool = { ...toolFixture(), token: "s3cret", env: { A: "b" } } as never;
     expect(JSON.stringify(toSessionToolRef(tool))).not.toContain("s3cret");
     expect(toSessionToolRef(tool)).not.toHaveProperty("env");
+    expect(toSessionToolRef(tool)).toEqual({
+      kind: "plugin",
+      id: "docs",
+      name: "Documentation",
+      path: "plugins/docs",
+    });
   });
 
-  it("outil incomplet (connecteur sans adresse) : refusé plutôt que transmis", () => {
-    expect(toSessionToolRef(toolFixture({ url: undefined }))).toBeNull();
-    expect(toSessionToolRef(toolFixture({ transport: undefined }))).toBeNull();
+  it("outil incomplet (plugin sans chemin) : refusé plutôt que transmis", () => {
+    expect(toSessionToolRef(toolFixture({ path: undefined }))).toBeNull();
   });
 
   it("toSessionToolRefs écarte les outils incomplets", () => {
     expect(
-      toSessionToolRefs([toolFixture(), toolFixture({ id: "x", url: undefined })]),
+      toSessionToolRefs([toolFixture(), toolFixture({ id: "x", path: undefined })]),
     ).toHaveLength(1);
   });
 });

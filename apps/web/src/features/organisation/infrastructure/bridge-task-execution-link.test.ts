@@ -1,7 +1,6 @@
 import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared/contracts";
 import {
   MISSING_VERDICT_COMMENT,
-  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   AGENT_ACTIONS_PROTOCOL_VERSION,
   AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
@@ -93,50 +92,18 @@ describe("BridgeTaskExecutionLink : outils à demander selon la version négoci�
   });
 });
 
-describe("BridgeTaskExecutionLink : niveaux par connecteur selon la version négociée (#207)", () => {
-  const withLevels = () => {
+describe("BridgeTaskExecutionLink : plus de niveaux par connecteur (#290)", () => {
+  it("n'envoie jamais connectorLevels, quelle que soit la version négociée", () => {
     const base = assignmentFixture("t1");
-    return {
+    const assignment = {
       ...base,
-      agent: { ...base.agent, connectorLevels: { atlassian: "auto", docs: "never" } },
+      agent: { ...base.agent, connectorLevels: { atlassian: "auto" } },
     };
-  };
-  const launchAt = (version: number | null, assignment = withLevels()) => {
-    const channel = new FakeChannel();
-    new BridgeTaskExecutionLink(channel, () => version).launch(assignment as never);
-    return channel.posted[0] as unknown as { agent: Record<string, unknown> };
-  };
-
-  it("envoie les niveaux à un bridge de version 21 ou plus", () => {
-    expect(CONNECTOR_LEVELS_PROTOCOL_VERSION).toBe(21);
-    expect(launchAt(21).agent.connectorLevels).toEqual({ atlassian: "auto", docs: "never" });
-    expect(launchAt(PROTOCOL_VERSION).agent.connectorLevels).toEqual({
-      atlassian: "auto",
-      docs: "never",
-    });
-  });
-
-  it("ne les envoie pas à un bridge v20 ou plus ancien, ni sans version connue", () => {
-    for (const version of [20, 18, 12, null]) {
-      expect(launchAt(version).agent).not.toHaveProperty("connectorLevels");
+    for (const version of [27, PROTOCOL_VERSION, 21, 20, null]) {
+      const channel = new FakeChannel();
+      new BridgeTaskExecutionLink(channel, () => version).launch(assignment as never);
+      expect(channel.posted[0]!.agent).not.toHaveProperty("connectorLevels");
     }
-  });
-
-  it("un agent sans réglage envoie des niveaux vides à un bridge v21 (la lecture seule passe sans demande)", () => {
-    expect(launchAt(21, assignmentFixture("t1") as never).agent.connectorLevels).toEqual({});
-  });
-
-  it("un agent sans réglage n'envoie rien à un bridge v20 ou de version inconnue", () => {
-    for (const version of [20, null]) {
-      expect(launchAt(version, assignmentFixture("t1") as never).agent).not.toHaveProperty(
-        "connectorLevels",
-      );
-    }
-  });
-
-  it("l'assignation part quand même vers un bridge v20 (ancien comportement, sans erreur)", () => {
-    const channel = new FakeChannel();
-    expect(new BridgeTaskExecutionLink(channel, () => 20).launch(withLevels() as never)).toBe(true);
   });
 });
 
@@ -182,27 +149,11 @@ describe("BridgeTaskExecutionLink", () => {
 
     it("transmet les outils effectifs de l'agent, champ par champ (#117)", () => {
       const assignment = assignmentFixture("t1", {
-        tools: [
-          {
-            id: "docs",
-            kind: "connector",
-            name: "Documentation",
-            transport: "http",
-            url: "https://docs.example.com/mcp",
-          },
-        ],
+        tools: [{ id: "docs", kind: "plugin", name: "Documentation", path: "plugins/docs" }],
       });
       link.launch(assignment);
       expect(channel.posted[0]).toMatchObject({
-        tools: [
-          {
-            kind: "connector",
-            id: "docs",
-            name: "Documentation",
-            transport: "http",
-            url: "https://docs.example.com/mcp",
-          },
-        ],
+        tools: [{ kind: "plugin", id: "docs", name: "Documentation", path: "plugins/docs" }],
       });
     });
 

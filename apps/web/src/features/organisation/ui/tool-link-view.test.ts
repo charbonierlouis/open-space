@@ -45,16 +45,6 @@ describe("toolLinkView : statut d'un outil sur l'ordinateur", () => {
     });
   });
 
-  it("connexion en cours dans le navigateur : consigne en texte, aucun bouton", () => {
-    expect(view({ toolId: "docs", status: "connecting" })).toMatchObject({
-      label: "Terminez la connexion dans votre navigateur",
-      text: "Terminez la connexion dans votre navigateur",
-      tone: "warning",
-      linked: false,
-      action: null,
-    });
-  });
-
   it("bridge à lancer dans un terminal : on peut réessayer", () => {
     expect(
       view({
@@ -75,14 +65,6 @@ describe("toolLinkView : statut d'un outil sur l'ordinateur", () => {
   it("modifié : à relier de nouveau, avec le bouton", () => {
     expect(view({ toolId: "docs", status: "changed" })).toMatchObject({
       label: "Modifié : à relier de nouveau",
-      action: { label: "Relier" },
-    });
-  });
-
-  it("jeton expiré : bouton pour relier de nouveau", () => {
-    expect(view({ toolId: "docs", status: "expired" })).toMatchObject({
-      label: "Jeton expiré",
-      tone: "error",
       action: { label: "Relier" },
     });
   });
@@ -130,13 +112,17 @@ describe("unavailableToolsView : outils qu'une tâche n'a pas pu utiliser", () =
       unavailableToolsView(
         [
           { toolId: "slack", status: "unlinked" },
-          { toolId: "docs", status: "expired", message: "Jeton refusé." },
+          { toolId: "docs", status: "changed", message: "Le chemin a changé." },
         ],
         [docs, slack],
       ),
     ).toEqual([
       { toolId: "slack", name: "Slack", text: "À relier" },
-      { toolId: "docs", name: "Documentation", text: "Jeton expiré : Jeton refusé." },
+      {
+        toolId: "docs",
+        name: "Documentation",
+        text: "Modifié : à relier de nouveau : Le chemin a changé.",
+      },
     ]);
   });
 

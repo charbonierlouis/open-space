@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DiscoveryReport } from "../domain/tool-import";
 
 /**
- * Audit d'accessibilité (axe-core) de la boîte « Importer depuis mon Claude » (#148), dans un VRAI
+ * Audit d'accessibilité (axe-core) de la boîte « Importer mes plugins depuis Claude » (#148), dans un VRAI
  * Chromium, avec le vrai CSS Tailwind et le vrai composant, en 1280 et 390 px de large. Les règles
  * WCAG 2.0 / 2.1 / 2.2 A et AA et les bonnes pratiques d'axe doivent toutes passer, y compris le
  * contraste. Ignoré sans navigateur (variable OPEN_SPACE_BROWSER_EXECUTABLE, comme #153) ; avec
@@ -27,72 +27,36 @@ const SRC = path.join(WEB_ROOT, "src");
 const require = createRequire(import.meta.url);
 
 const FULL: DiscoveryReport = {
-  sources: [
-    { source: "claude_code_user", state: "ok" },
-    { source: "claude_code_project", state: "ok" },
-    { source: "claude_code_project", state: "invalid", project: "site-vitrine" },
-    { source: "claude_code_plugins", state: "ok" },
-    { source: "claude_desktop", state: "absent" },
-  ],
+  sources: [{ source: "claude_code_plugins", state: "ok" }],
   entries: [
     {
-      entryId: "e-github",
-      origins: [{ source: "claude_code_user" }, { source: "claude_code_project", project: "api" }],
-      secretCount: 3,
-      storableSecretCount: 1,
+      entryId: "e-style",
+      origins: [{ source: "claude_code_plugins" }],
       importable: true,
-      tool: {
-        id: "github",
-        kind: "connector",
-        name: "GitHub",
-        transport: "http",
-        url: "https://api.githubcopilot.com/mcp/",
-      },
+      plugin: "style@marche-interne",
+      pluginVersion: "1.2.0",
+      tool: { id: "style", kind: "plugin", name: "Style maison", path: "plugins/style" },
     },
     {
-      entryId: "e-fichiers",
-      origins: [{ source: "claude_code_user" }],
-      secretCount: 0,
-      storableSecretCount: 0,
+      entryId: "e-outils",
+      origins: [{ source: "claude_code_plugins" }],
       importable: true,
-      tool: {
-        id: "fichiers",
-        kind: "connector",
-        name: "Fichiers du projet",
-        transport: "stdio",
-        command: "npx -y @modelcontextprotocol/server-filesystem",
-      },
+      tool: { id: "outils", kind: "plugin", name: "Outils d'équipe", path: "plugins/outils" },
     },
     {
       entryId: "e-doublon",
-      origins: [{ source: "claude_code_user" }],
-      secretCount: 0,
-      storableSecretCount: 0,
+      origins: [{ source: "claude_code_plugins" }],
       importable: true,
       tool: {
-        id: "docs",
-        kind: "connector",
+        id: "documentation",
+        kind: "plugin",
         name: "Documentation",
-        transport: "http",
-        url: "https://docs.example.com/mcp",
+        path: "plugins/documentation",
       },
     },
     {
       entryId: "e-piege",
-      origins: [{ source: "claude_code_project", project: "api" }],
-      secretCount: 1,
-      storableSecretCount: 0,
-      importable: false,
-      refusal: "secret_in_args",
-      kind: "connector",
-      name: "Serveur à jeton",
-      transport: "stdio",
-    },
-    {
-      entryId: "e-plugin",
       origins: [{ source: "claude_code_plugins" }],
-      secretCount: 0,
-      storableSecretCount: 0,
       importable: false,
       refusal: "outside_plugins_root",
       kind: "plugin",
@@ -105,12 +69,7 @@ const FULL: DiscoveryReport = {
 };
 
 const EMPTY: DiscoveryReport = {
-  sources: [
-    { source: "claude_code_user", state: "absent" },
-    { source: "claude_code_project", state: "unreadable" },
-    { source: "claude_code_plugins", state: "too_large" },
-    { source: "claude_desktop", state: "invalid" },
-  ],
+  sources: [{ source: "claude_code_plugins", state: "too_large" }],
   entries: [],
   truncated: false,
 };
@@ -135,14 +94,6 @@ const bridge = {
     if (scenario.mode === "refuse") return false;
     if (scenario.mode === "silent") return true;
     setTimeout(() => emit({ type: "discovered", report: scenario.report }), 20);
-    return true;
-  },
-  storeSecrets(requestId, entries) {
-    setTimeout(() => emit({
-      type: "secrets_stored",
-      requestId,
-      results: entries.map((entry) => ({ ...entry, outcome: "stored" })),
-    }), 20);
     return true;
   },
   subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
@@ -188,7 +139,7 @@ async function stylesheet(): Promise<string> {
 }
 
 describe.skipIf(!available)(
-  "boîte « Importer depuis mon Claude » : axe-core — Chromium réel",
+  "boîte « Importer mes plugins depuis Claude » : axe-core — Chromium réel",
   () => {
     let http: Server;
     let origin = "";
@@ -294,43 +245,40 @@ describe.skipIf(!available)(
             existing: [
               {
                 id: "documentation",
-                kind: "connector",
+                kind: "plugin",
                 name: "Documentation",
-                transport: "http",
-                url: "https://docs.example.com/mcp",
+                path: "plugins/documentation",
               },
             ],
           });
           try {
-            const trigger = page.getByRole("button", { name: "Importer depuis mon Claude" });
+            const trigger = page.getByRole("button", {
+              name: "Importer mes plugins depuis Claude",
+            });
             await trigger.focus();
             await trigger.click();
-            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
-            await dialog.getByRole("heading", { name: "Claude Desktop" }).waitFor();
+            const dialog = page.getByRole("dialog", { name: "Importer mes plugins depuis Claude" });
+            await dialog
+              .getByRole("heading", { name: "Claude Code · plugins installés" })
+              .waitFor();
             // Focus piégé dans la boîte, puis sélection au clavier (Espace).
             expect(
               await page.evaluate(() => document.activeElement?.closest("dialog") !== null),
             ).toBe(true);
-            const github = dialog.getByRole("checkbox", { name: /^GitHub/ });
-            await github.focus();
+            const style = dialog.getByRole("checkbox", { name: /^Style maison/ });
+            await style.focus();
             await page.keyboard.press("Space");
-            await expect(github.isChecked()).resolves.toBe(true);
+            await expect(style.isChecked()).resolves.toBe(true);
             // Une entrée refusée et un doublon ne se cochent pas.
             await expect(
-              dialog.getByRole("checkbox", { name: /^Serveur à jeton/ }).isDisabled(),
+              dialog.getByRole("checkbox", { name: /^outils-equipe/ }).isDisabled(),
             ).resolves.toBe(true);
             await expect(
               dialog.getByRole("checkbox", { name: /^Documentation/ }).isDisabled(),
             ).resolves.toBe(true);
             // Rien d'autre n'est coché par défaut.
             await expect(
-              dialog.getByRole("checkbox", { name: /^Fichiers du projet/ }).isChecked(),
-            ).resolves.toBe(false);
-            await expect(
-              dialog
-                .getByRole("checkbox", { name: /Les garder dans le coffre local : GitHub/ })
-                .first()
-                .isChecked(),
+              dialog.getByRole("checkbox", { name: /^Outils d'équipe/ }).isChecked(),
             ).resolves.toBe(false);
             await shot(page, "liste", width);
             const audit = await violations(page);
@@ -345,23 +293,20 @@ describe.skipIf(!available)(
           }
         }, 60_000);
 
-        it("garder les secrets, import partiel puis résultat : aucune violation", async () => {
-          const page = await open(width, height, { failing: ["fichiers"] });
+        it("import partiel puis résultat : aucune violation", async () => {
+          const page = await open(width, height, { failing: ["outils"] });
           try {
-            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
-            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
-            await dialog.getByRole("heading", { name: "Claude Desktop" }).waitFor();
-            await dialog.getByRole("checkbox", { name: /^GitHub/ }).check();
-            await dialog.getByRole("checkbox", { name: /^Fichiers du projet/ }).check();
+            await page.getByRole("button", { name: "Importer mes plugins depuis Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer mes plugins depuis Claude" });
             await dialog
-              .getByRole("checkbox", { name: /Les garder dans le coffre local : GitHub/ })
-              .check();
+              .getByRole("heading", { name: "Claude Code · plugins installés" })
+              .waitFor();
+            await dialog.getByRole("checkbox", { name: /^Style maison/ }).check();
+            await dialog.getByRole("checkbox", { name: /^Outils d'équipe/ }).check();
             await shot(page, "selection", width);
             expect((await violations(page)).violations).toEqual([]);
             await dialog.getByRole("button", { name: "Importer 2 outils" }).click();
-            await dialog
-              .getByText("Secrets rangés dans le coffre local", { exact: false })
-              .waitFor();
+            await dialog.getByText("Résultat de l'import").waitFor();
             await shot(page, "resultat", width);
             const audit = await violations(page);
             expect(audit.violations).toEqual([]);
@@ -376,11 +321,11 @@ describe.skipIf(!available)(
         it("état vide et sources en erreur : aucune violation", async () => {
           const page = await open(width, height, { report: EMPTY });
           try {
-            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
-            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            await page.getByRole("button", { name: "Importer mes plugins depuis Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer mes plugins depuis Claude" });
             // Le texte est aussi dans la région vocale permanente (sr-only) : on attend la ligne visible.
             await dialog
-              .getByText("Aucun connecteur ni plugin trouvé dans Claude Code ou Claude Desktop")
+              .getByText("Aucun plugin trouvé dans Claude Code")
               .first()
               .waitFor({ state: "attached" });
             await shot(page, "vide", width);
@@ -393,20 +338,13 @@ describe.skipIf(!available)(
         it("région vocale permanente, focus conservé au réessai et aux couleurs des états", async () => {
           const page = await open(width, height, { report: EMPTY });
           try {
-            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
-            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            await page.getByRole("button", { name: "Importer mes plugins depuis Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer mes plugins depuis Claude" });
             // Une seule région d'annonce, présente dès l'ouverture (une région insérée avec son texte n'est pas annoncée).
             const status = dialog.getByRole("status");
             await expect(status.count()).resolves.toBe(1);
-            await dialog.getByText("fichier introuvable").waitFor();
-            await expect(status.textContent()).resolves.toContain("Aucun connecteur ni plugin");
-            // « absent » est discret ; les vraies erreurs gardent la couleur d'alerte.
-            const color = (text: string) =>
-              dialog.getByText(text).evaluate((el) => getComputedStyle(el).color);
-            const warning = await color("format invalide");
-            expect(await color("fichier introuvable")).not.toBe(warning);
-            expect(await color("illisible")).toBe(warning);
-            expect(await color("trop volumineux")).toBe(warning);
+            await dialog.getByText("trop volumineux").waitFor();
+            await expect(status.textContent()).resolves.toContain("Aucun plugin");
           } finally {
             await page.close();
           }
@@ -415,8 +353,8 @@ describe.skipIf(!available)(
         it("le focus reste dans la boîte quand « Réessayer » disparaît", async () => {
           const page = await open(width, height, { mode: "refuse" });
           try {
-            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
-            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            await page.getByRole("button", { name: "Importer mes plugins depuis Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer mes plugins depuis Claude" });
             const retry = dialog.getByRole("button", { name: "Réessayer" });
             await retry.focus();
             await retry.click();
@@ -436,9 +374,11 @@ describe.skipIf(!available)(
         it("l'import devient indisponible boîte ouverte : message, et focus rendu à la fermeture", async () => {
           const page = await open(width, height);
           try {
-            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
-            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
-            await dialog.getByRole("heading", { name: "Claude Desktop" }).waitFor();
+            await page.getByRole("button", { name: "Importer mes plugins depuis Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer mes plugins depuis Claude" });
+            await dialog
+              .getByRole("heading", { name: "Claude Code · plugins installés" })
+              .waitFor();
             await page.evaluate(() =>
               (window as unknown as { __setAvailable: (v: boolean) => void }).__setAvailable(false),
             );
@@ -454,8 +394,8 @@ describe.skipIf(!available)(
         it("bridge injoignable : aucune violation", async () => {
           const page = await open(width, height, { mode: "refuse" });
           try {
-            await page.getByRole("button", { name: "Importer depuis mon Claude" }).click();
-            const dialog = page.getByRole("dialog", { name: "Importer depuis mon Claude" });
+            await page.getByRole("button", { name: "Importer mes plugins depuis Claude" }).click();
+            const dialog = page.getByRole("dialog", { name: "Importer mes plugins depuis Claude" });
             await dialog.getByRole("alert").waitFor();
             await shot(page, "indisponible", width);
             expect((await violations(page)).violations).toEqual([]);

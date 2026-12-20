@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import { agentFixture, toolFixture } from "../../../../testing/organisation-fixtures";
+import { agentFixture } from "../../../../testing/organisation-fixtures";
 import { toolPolicyFor } from "../../domain/tool-policy";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";

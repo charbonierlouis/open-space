@@ -197,9 +197,9 @@ describe("connecteur http ou sse", () => {
   });
 
   it("garde l'adresse telle que saisie (rognée) et un paramètre anodin", () => {
-    expect(created({ ...http, url: "  https://docs.example.com/mcp?lang=fr " }).url).toBe(
-      "https://docs.example.com/mcp?lang=fr",
-    );
+    expect(created({ ...http, url: "  https://docs.example.com/mcp?lang=fr " })).toMatchObject({
+      url: "https://docs.example.com/mcp?lang=fr",
+    });
   });
 });
 
