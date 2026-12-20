@@ -1,8 +1,8 @@
 import {
   CEO_CHAT_PROTOCOL_VERSION,
+  CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
-  TOOL_PROBE_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
 /**
@@ -11,10 +11,12 @@ import {
  */
 const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "tools.discover": TOOL_DISCOVERY_PROTOCOL_VERSION,
-  "tools.store_secrets": TOOL_DISCOVERY_PROTOCOL_VERSION,
   "ceo.message": CEO_CHAT_PROTOCOL_VERSION,
   "ceo.chat_cancel": CEO_CHAT_PROTOCOL_VERSION,
-  "tools.probe": TOOL_PROBE_PROTOCOL_VERSION,
+  "connectors.list": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.add": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.login": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.remove": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   "claude.login": CLAUDE_LOGIN_PROTOCOL_VERSION,
 };
 
@@ -41,11 +43,19 @@ export function isToolDiscoveryAvailable(state: {
 }
 
 /**
- * La détection d'un serveur MCP par son adresse (#192) n'est possible qu'avec un bridge qui connaît
- * la sonde (v20) ; en dessous, ou sans version négociée, le site ouvre le formulaire « Avancé ».
+ * Les connecteurs de Claude Code (#290) — liste, ajout, connexion, retrait — ne sont proposés qu'à un
+ * bridge qui les connaît (v27, atteinte par toute connexion acceptée) ; sans version négociée, rien.
  */
-export function supportsToolProbe(negotiatedVersion: number | null): boolean {
-  return (negotiatedVersion ?? 0) >= TOOL_PROBE_PROTOCOL_VERSION;
+export function supportsClaudeConnectors(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= CLAUDE_CONNECTORS_PROTOCOL_VERSION;
+}
+
+/** Les connecteurs de Claude Code sont gérables si l'ordinateur est relié ET la version négociée les connaît. */
+export function isClaudeConnectorsAvailable(state: {
+  readonly status: string;
+  readonly negotiatedProtocolVersion: number | null;
+}): boolean {
+  return state.status === "connected" && supportsClaudeConnectors(state.negotiatedProtocolVersion);
 }
 
 /** La discussion avec le CEO n'est possible qu'avec un bridge qui la connaît (v17). */
