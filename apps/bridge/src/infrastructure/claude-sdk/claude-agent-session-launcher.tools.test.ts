@@ -215,7 +215,7 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
     });
   });
 
-  it("ne relaie que les serveurs reliés de la session (ni verdict ni inconnus)", async () => {
+  it("relaie tous les serveurs chargés, avec leur source : le cœur décide de la confiance (#290)", async () => {
     const reported: McpServerState[][] = [];
     const q = fakeQuery([INIT, SUCCESS], [answer("failed")]);
     await drain(
@@ -226,11 +226,11 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
       ),
     );
     await vi.waitFor(() => expect(reported).toHaveLength(1));
-    expect(reported[0]!.map((s) => s.name)).toEqual(["slack"]);
+    expect(reported[0]!.map((s) => s.name)).toEqual(["slack", "inconnu"]);
     expect(reported[0]![0]!.status).toBe("failed");
   });
 
-  it("sans outil relié : aucune interrogation du moteur", async () => {
+  it("même sans outil relié, le moteur est interrogé : les connecteurs Claude Code sont chargés (#290)", async () => {
     const q = fakeQuery([INIT, SUCCESS], [answer("connected")]);
     await drain(
       new ClaudeAgentSessionLauncher(q.queryFn).launch(
@@ -239,7 +239,7 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
         new AbortController().signal,
       ),
     );
-    expect(q.statusCalls()).toBe(0);
+    expect(q.statusCalls()).toBeGreaterThan(0);
   });
 
   it("serveur encore en attente : nouvel essai tant que la session dure, jusqu'à un état définitif", async () => {
@@ -253,8 +253,12 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
     );
     const iterator = stream[Symbol.asyncIterator]();
     await iterator.next(); // session en cours (flux suspendu, non terminé)
-    await vi.waitFor(() => expect(reported.at(-1)?.[0]?.status).toBe("connected"));
-    expect(q.statusCalls()).toBe(2);
+    await vi.waitFor(() =>
+      expect(reported.flat().some((s) => s.name === "slack" && s.status === "connected")).toBe(
+        true,
+      ),
+    );
+    expect(q.statusCalls()).toBeGreaterThanOrEqual(2);
     await iterator.return?.();
   });
 

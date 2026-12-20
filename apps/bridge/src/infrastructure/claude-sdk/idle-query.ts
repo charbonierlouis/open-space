@@ -7,6 +7,17 @@ import { join } from "node:path";
 /** Délai d'initialisation de la CLI pour une lecture hors tâche. */
 export const IDLE_QUERY_TIMEOUT_MS = 15_000;
 
+/**
+ * Options pour lire les serveurs MCP de l'utilisateur (#290, D3) : réglages `user` seulement, sans
+ * `strictMcpConfig` ; la politique gérée neutralise les crochets de l'utilisateur et des projets
+ * (aucun code de l'utilisateur ne s'exécute pendant une simple lecture).
+ */
+export const USER_MCP_OPTIONS = {
+  settingSources: ["user"],
+  managedSettings: { allowManagedHooksOnly: true },
+  permissionMode: "default",
+} satisfies Pick<Options, "settingSources" | "managedSettings" | "permissionMode">;
+
 export type StartupFn = typeof startup;
 export type RemoveDirFn = (path: string) => Promise<void>;
 
@@ -40,6 +51,12 @@ export async function withIdleQuery<T>(
     removeDir: RemoveDirFn;
     /** Binaire Claude à lancer (#81) ; absent, celui du SDK. */
     claudeExecutable?: string | undefined;
+    /**
+     * Lecture des serveurs MCP de l'utilisateur (#290, D3) : les réglages `user` sont lus (c'est là
+     * que vivent `~/.claude.json` et ses serveurs) et la configuration MCP n'est plus stricte ; les
+     * crochets de l'utilisateur sont neutralisés. Absent : session minimale, sans rien lire.
+     */
+    userMcpServers?: boolean;
   },
   use: (query: Query) => Promise<T>,
   /** Arrêt demandé : la CLI est fermée et la lecture rejette. */
@@ -49,11 +66,12 @@ export async function withIdleQuery<T>(
   try {
     const options: Options = {
       cwd,
-      settingSources: [],
+      ...(deps.userMcpServers === true
+        ? USER_MCP_OPTIONS
+        : { settingSources: [], strictMcpConfig: true }),
       tools: [],
       allowedTools: [],
       mcpServers: {},
-      strictMcpConfig: true,
       agents: {},
       persistSession: false,
       ...(deps.claudeExecutable === undefined

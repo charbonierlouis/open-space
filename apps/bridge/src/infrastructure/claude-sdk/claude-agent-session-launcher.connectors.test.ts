@@ -25,6 +25,8 @@ function fakeQuery(statuses: StatusAnswer[]) {
     calls.push(params);
     async function* gen() {
       yield { type: "system", subtype: "init" } as unknown as SDKMessage;
+      // La session dure : le suivi des serveurs s'arrête à sa fin.
+      await new Promise((resolve) => setTimeout(resolve, 80));
       yield {
         type: "assistant",
         message: { content: [{ type: "text", text: "a" }] },
@@ -144,7 +146,6 @@ describe("ClaudeAgentSessionLauncher : connecteurs Claude Code (#290, D3)", () =
     const reported: McpServerState[][] = [];
     const launcher = new ClaudeAgentSessionLauncher(f.queryFn, { statusRetryDelayMs: 1 });
     await drain(launcher.launch(request(), callbacks(reported), new AbortController().signal));
-    await new Promise((r) => setTimeout(r, 60));
     expect(reported.flat().map((s) => `${s.name}:${s.status}`)).toEqual([
       "figma:connected",
       "claude.ai Slack:connected",

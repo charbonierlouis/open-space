@@ -37,6 +37,7 @@ import {
   VERDICT_SERVER_NAME,
   VERDICT_TOOL_NAME,
 } from "../../domain/sessions/step-verdict";
+import { USER_MCP_OPTIONS } from "./idle-query";
 import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
@@ -49,8 +50,11 @@ import { createWorkspaceSkillsPlugin, type WorkspaceSkillsPlugin } from "./works
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
 
-/** Interrogation des statuts des serveurs MCP : au plus 10 essais, une seconde d'écart. */
-const DEFAULT_STATUS_WATCH = { retryDelayMs: 1_000, maxAttempts: 10 };
+/**
+ * Interrogation des statuts des serveurs MCP : au plus 16 essais, une seconde d'écart, jusqu'à ce que
+ * la liste soit stable depuis 3 essais (les connecteurs claude.ai arrivent 3 à 10 s après les autres).
+ */
+const DEFAULT_STATUS_WATCH = { retryDelayMs: 1_000, maxAttempts: 16, stableRounds: 3 };
 
 export interface LauncherOptions {
   /** Délai entre deux interrogations des statuts MCP (ms) ; réglable pour les tests. */
@@ -133,16 +137,12 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       removeListener();
       throw err;
     }
-    // Seuls les serveurs reliés de la session sont suivis (jamais le serveur de verdict).
-    const toolIds = new Set(
-      request.tools.filter((tool) => tool.kind !== "plugin").map((tool) => tool.id),
-    );
     return stream(
       q,
       removeListener,
       (isClosed) => {
-        if (toolIds.size === 0) return;
-        void watchMcpStatus(q, toolIds, (states) => callbacks.reportMcpServers(states), {
+        // Tous les serveurs chargés, avec leur source : le cœur décide de la confiance (#290, D2).
+        void watchMcpStatus(q, (states) => callbacks.reportMcpServers(states), {
           ...this.statusWatch,
           isClosed,
         });
@@ -219,7 +219,8 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
             tools: [
               ...permittedTools(spec.allowedTools, spec.requestableTools, spec.toolApproval),
               ...operatingTools({
-                connector: tools.some((tool) => tool.kind === "stdio" || tool.kind === "remote"),
+                // Tout agent a tous les connecteurs Claude Code (#290) : les outils MCP sont présentés.
+                connector: true,
                 plugin: tools.some((tool) => tool.kind === "plugin") || skillNames.size > 0,
               }),
             ],
@@ -255,13 +256,14 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       // (donc `canUseTool` / demande de permission) pour tout outil non auto-approuvé.
       hooks: { PreToolUse: [{ hooks: [buildPreToolUseHook((call) => callbacks.guard(call))] }] },
       canUseTool,
-      // [] = aucun réglage de fichier (user/project/local) : un `.claude/settings.json` du dossier
-      // de travail ou de l'utilisateur ne peut ni élargir les outils autorisés ni changer le mode
-      // de permission. Conséquence : pas de CLAUDE.md projet chargé ; l'authentification du compte
-      // Claude local (identifiants) n'en dépend pas.
-      settingSources: [],
-      // Rien d'autre que les serveurs ci-dessus : ni `.mcp.json` du projet, ni config utilisateur.
-      strictMcpConfig: true,
+      // D3 (#290) : seuls les réglages `user` sont lus, pour voir les serveurs MCP de `~/.claude.json`
+      // (les connecteurs du compte claude.ai sont vus dans tous les cas). Pas de `strictMcpConfig`.
+      // Garde-fous : le mode est fixé ci-dessus, notre crochet PreToolUse se prononce en premier et
+      // une règle d'autorisation de l'utilisateur ne peut pas rendre un outil MCP « sans demande »
+      // (le serveur d'un connecteur reste en `ask` côté garde), et la politique gérée neutralise les
+      // crochets de l'utilisateur, des projets et de leurs plugins. Aucun réglage `project`/`local` :
+      // un `.claude/settings.json` du dossier de travail reste sans effet.
+      ...USER_MCP_OPTIONS,
     };
   }
 }
