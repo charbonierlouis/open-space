@@ -10,6 +10,7 @@ export * from "./skills";
 export * from "./organisation";
 export * from "./agent-actions";
 export * from "./tools";
+export * from "./claude-connectors";
 export * from "./tool-discovery";
 export * from "./browser";
 export * from "./ceo";

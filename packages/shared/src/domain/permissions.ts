@@ -2,7 +2,7 @@
  * Shared kernel — contexte « Permissions » : sort d'un appel d'outil et cycle de vie d'une demande
  * de permission (voir docs/architecture.md). Contient aussi la règle « outil interdit » (#69) en
  * fonctions pures, sans dépendance, pour que le bridge et le site l'appliquent à l'identique, ainsi
- * que le vocabulaire des niveaux par connecteur (#207).
+ * que la cible de « Toujours autoriser » (#207, #209, #290).
  */
 import {
   CREATE_TASK_TOOL,
@@ -14,7 +14,7 @@ import {
   organisationTools,
 } from "./agent-actions";
 import { SKILL_TOOL_NAME, skillNameOfToolInput } from "./skills";
-import { MAX_COMPANY_TOOLS, MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "./tools";
+import { MAX_CLAUDE_CONNECTOR_NAME_LENGTH } from "./claude-connectors";
 
 /**
  * Politique d'approbation des outils d'un agent (validation par le manager, #4). À ne pas
@@ -27,9 +27,10 @@ import { MAX_COMPANY_TOOLS, MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "./tools"
  * définitif : un accès hors du dossier n'est jamais soumis à l'utilisateur. La politique ne rend
  * jamais un outil permis : avec `requestableTools` (#69), un outil intégré hors des outils permis
  * est refusé sans demande (voir `AgentSessionConfig`). Deux règles ne dépendent pas de la politique
- * (#207) : les outils de `SILENT_OPERATING_TOOLS` passent toujours sans demande, et, dès
- * que l'agent porte des niveaux par connecteur (`connectorLevels`), les outils d'un connecteur
- * suivent son niveau (`ConnectorLevel`), quelle que soit la politique.
+ * (#207) : les outils de `SILENT_OPERATING_TOOLS` passent toujours sans demande, et les outils
+ * d'organisation (`SILENT_ORGANISATION_TOOLS`) aussi. Les outils d'un connecteur Claude Code suivent
+ * la politique comme les autres (#290 : plus de niveau par connecteur) : exécutés s'ils sont dans
+ * `allowedTools` ou annotés lecture seule avec `auto_read_only`, sinon demandés.
  */
 export type ToolApprovalPolicy = "ask_always" | "auto_read_only";
 
@@ -60,7 +61,7 @@ export const AGENT_CAPABILITIES = [
  * Fermé par défaut : un outil intégré absent de toute capacité (`Agent`, `Skill`, `CronCreate`,
  * `RemoteTrigger`, un outil apparu dans une version future du SDK…) n'est jamais permis par une
  * capacité. Les outils MCP (`mcp__…` : connecteurs, plugins, navigateur, outils internes du bridge)
- * n'appartiennent à aucune capacité : ils sont gouvernés par `task.assign.tools` (#117, #120).
+ * n'appartiennent à aucune capacité : ils sont gouvernés par leurs propres règles (#117, #120, #290).
  *  - `commands` : `Monitor` lance une commande (ou ouvre une WebSocket) en tâche de fond,
  *    `TaskStop` arrête une tâche de fond, `PowerShell` est le shell de Windows.
  */
@@ -109,7 +110,7 @@ export const FORBIDDEN_TOOL_MESSAGE: string =
 
 /**
  * Préfixe des outils MCP (`mcp__serveur__outil` : connecteurs, plugins, navigateur piloté, outils
- * internes du bridge). Gouvernés par `task.assign.tools`, jamais par les capacités : un outil MCP
+ * internes du bridge). Gouvernés par leurs propres règles, jamais par les capacités : un outil MCP
  * n'est jamais un outil interdit (#69).
  */
 export const MCP_TOOL_PREFIX = "mcp__";
@@ -137,9 +138,8 @@ export function isOperatingTool(toolName: string): boolean {
 
 /**
  * Outils de fonctionnement exécutés toujours sans demande (#207), quels que soient `allowedTools`,
- * `toolApproval` et les niveaux par connecteur : ils ne font que préparer le travail, l'appel
- * d'outil qui en découle reste gardé normalement (`ReadMcpResourceTool` visant un connecteur
- * « Jamais » est refusé par le bridge). `Skill` n'en fait pas partie : charger une skill peut
+ * `toolApproval` : ils ne font que préparer le travail, l'appel d'outil qui en découle reste gardé
+ * normalement. `Skill` n'en fait pas partie : charger une skill peut
  * exécuter des commandes, sans garantie que la garde du bridge voie chacune d'elles ; il reste
  * permis (jamais interdit) mais chaque appel est soumis à l'utilisateur, sauf pour une skill de
  * l'espace de travail que l'agent a réglée sur `auto` (`SkillLevel`, #209, v22).
@@ -159,7 +159,7 @@ export function isSilentOperatingTool(toolName: string): boolean {
 /**
  * Outils d'organisation exécutés toujours sans demande (#212, décision de l'utilisateur), noms
  * complets du serveur `ORGANISATION_MCP_SERVER_NAME` : quels que soient `toolApproval`,
- * `allowedTools`, `requestableTools`, les niveaux de connecteur et de skill. Aucun réglage sur la
+ * `allowedTools`, `requestableTools` et les niveaux de skill. Aucun réglage sur la
  * fiche de l'agent, aucune cible « Toujours autoriser » (`alwaysAllowTargetOf` rend `undefined`).
  * Outils MCP : jamais interdits. La garde du bridge ne les laisse passer que si la session a reçu le
  * contexte d'organisation (`task.assign.organisation`), seul cas où le serveur est chargé, et ceux
@@ -272,101 +272,54 @@ export function isForbiddenToolDenial(decision: {
 }
 
 /**
- * Niveau d'un connecteur pour un agent (#207) : réglé sur la fiche de l'agent, une ligne par
- * connecteur (« Jamais », « Demander », « Automatique »). Vaut pour TOUS les outils du serveur MCP
- * du connecteur (`mcp__<id>__<outil>`), annotés ou non, indépendamment de `toolApproval` :
- *  - `never` : chaque appel est refusé sans demande, l'agent reçoit `CONNECTOR_NEVER_MESSAGE` ;
- *  - `ask` : chaque appel est soumis à l'utilisateur, y compris ceux annotés lecture seule ;
- *  - `auto` : chaque appel est exécuté sans demande.
- * Sans réglage (connecteur absent de `ConnectorLevels`) : niveau par défaut, voir
- * `effectiveConnectorLevel`. Même vocabulaire que les niveaux par capacité du web (#203).
+ * Préfixe réservé aux serveurs MCP internes d'Open Space dans les sessions d'agents (#290) :
+ * `open_space` (verdict d'étape), `open_space_browser`, `open_space_organisation`,
+ * `open_space_deliverables`. Un connecteur Claude Code dont le nom normalisé est réservé n'est ni
+ * listé ni chargé par le bridge (il se confondrait avec un serveur interne).
  */
-export type ConnectorLevel = "never" | "ask" | "auto";
+export const INTERNAL_MCP_SERVER_PREFIX = "open_space";
 
-/** Liste ordonnée des niveaux d'un connecteur (ordre d'affichage de la fiche). */
-export const CONNECTOR_LEVELS = [
-  "never",
-  "ask",
-  "auto",
-] as const satisfies readonly ConnectorLevel[];
-
-/**
- * Niveaux par connecteur d'un agent (#207) : identifiant de connecteur (`TOOL_ID_PATTERN`, celui de
- * sa `SessionToolRef`) → niveau. Un connecteur absent garde le niveau par défaut ; `{}` = tous au
- * défaut. Toujours lu par `connectorLevelOf` (propriétés propres seulement : `constructor` est un
- * identifiant valide).
- */
-export type ConnectorLevels = { readonly [toolId: string]: ConnectorLevel | undefined };
-
-/**
- * Au plus autant de niveaux que d'outils d'une entreprise (`MAX_COMPANY_TOOLS`, qui borne aussi
- * `task.assign.tools`). Le web les respecte, le bridge les vérifie à la réception de `task.assign`.
- */
-export const MAX_CONNECTOR_LEVELS = MAX_COMPANY_TOOLS;
-
-/**
- * Message renvoyé à l'agent quand il appelle un outil d'un connecteur réglé sur « Jamais » (#207) :
- * refus du bridge, sans `permission.request`. Constante sans gabarit (aucun nom de connecteur).
- */
-export const CONNECTOR_NEVER_MESSAGE: string =
-  "Ce connecteur n'est pas permis à cet agent : son accès est réglé sur « Jamais ». Ne le redemande pas ; poursuis sans lui, ou termine en expliquant ce qui te manque.";
-
-/** Garde d'une valeur NON fiable (message reçu, corps de requête, base) : est-ce un niveau connu ? */
-export function isConnectorLevel(value: unknown): value is ConnectorLevel {
-  return (CONNECTOR_LEVELS as readonly unknown[]).includes(value);
+/** Le serveur MCP est-il un serveur interne d'Open Space (préfixe réservé, puis `_` ou rien) ? */
+export function isInternalMcpServerName(server: string): boolean {
+  return (
+    server === INTERNAL_MCP_SERVER_PREFIX || server.startsWith(`${INTERNAL_MCP_SERVER_PREFIX}_`)
+  );
 }
 
-/**
- * Niveau réglé pour un connecteur, ou `undefined` (défaut) : propriétés propres seulement, et une
- * valeur inconnue vaut absence de réglage.
- */
-export function connectorLevelOf(
-  levels: ConnectorLevels | undefined,
-  toolId: string,
-): ConnectorLevel | undefined {
-  if (levels === undefined || !Object.prototype.hasOwnProperty.call(levels, toolId)) {
-    return undefined;
-  }
-  const level = levels[toolId];
-  return isConnectorLevel(level) ? level : undefined;
-}
+/** Segment serveur d'un nom d'outil MCP, tel que Claude Code l'écrit (nom normalisé). */
+const MCP_SERVER_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /**
- * Niveau appliqué à un appel d'outil de connecteur (#207) : le niveau réglé s'il existe ; sinon le
- * défaut, `auto` si le serveur annote l'outil en lecture seule (`readOnlyHint`), `ask` sinon.
- * Indépendant de `toolApproval`.
+ * Serveur MCP d'un nom d'outil `mcp__<serveur>__<outil>` (#290), tel qu'écrit dans le nom : Claude
+ * Code y normalise le nom du serveur (`claude.ai Figma` → `claude_ai_Figma`). Rendu si le segment ne
+ * contient que `[A-Za-z0-9_-]` (au plus `MAX_CLAUDE_CONNECTOR_NAME_LENGTH` caractères) et que
+ * `<outil>` n'est pas vide ; sinon `undefined`. Coupé au PREMIER `__`. Règle purement syntaxique :
+ * un serveur interne (`isInternalMcpServerName`) est aussi rendu ; seul le bridge sait si le serveur
+ * est un connecteur Claude Code chargé dans la session (et de quelle `source`).
  */
-export function effectiveConnectorLevel(
-  level: ConnectorLevel | undefined,
-  annotatedReadOnly: boolean,
-): ConnectorLevel {
-  return level ?? (annotatedReadOnly ? "auto" : "ask");
-}
-
-/**
- * Identifiant du serveur MCP d'un nom d'outil `mcp__<id>__<outil>` (#207), si `<id>` respecte
- * `TOOL_ID_PATTERN` (au plus `MAX_TOOL_ID_LENGTH` caractères) et que `<outil>` n'est pas vide ;
- * sinon `undefined`. Règle purement syntaxique : le nom du navigateur (`open_space_browser`) n'est
- * jamais rendu, mais celui d'un serveur interne du bridge peut l'être ; seul l'appelant sait si
- * l'identifiant est un connecteur de la session (`task.assign.tools`, `kind: "connector"`).
- */
-export function connectorIdOfTool(toolName: string): string | undefined {
+export function mcpServerOfTool(toolName: string): string | undefined {
   if (!toolName.startsWith(MCP_TOOL_PREFIX)) return undefined;
   const rest = toolName.slice(MCP_TOOL_PREFIX.length);
   const separator = rest.indexOf("__");
   if (separator <= 0 || separator === rest.length - 2) return undefined;
-  const id = rest.slice(0, separator);
-  return id.length <= MAX_TOOL_ID_LENGTH && TOOL_ID_PATTERN.test(id) ? id : undefined;
+  const server = rest.slice(0, separator);
+  return server.length <= MAX_CLAUDE_CONNECTOR_NAME_LENGTH &&
+    MCP_SERVER_SEGMENT_PATTERN.test(server)
+    ? server
+    : undefined;
 }
 
 /**
- * Droit relevé par « Toujours autoriser » (#207, #209) à partir du nom d'outil et de l'entrée d'une
- * demande de permission : le connecteur du serveur MCP de l'outil (`mcp__<id>__…`), la capacité
- * (`CAPABILITY_TOOLS`) qui le contient (jamais `web`, jamais automatique), ou, pour un appel de
- * l'outil `Skill`, la skill de l'espace de travail qu'il charge (v22, `SkillLevel` → `auto`).
+ * Droit relevé par « Toujours autoriser » (#207, #209, #290) à partir du nom d'outil et de l'entrée
+ * d'une demande de permission :
+ *  - `connector` : le serveur MCP (non interne) de l'outil, ouvert POUR LA SESSION SEULEMENT (#290,
+ *    D2) : le site n'enregistre rien sur la fiche de l'agent, la tâche suivante redemande ;
+ *  - `capability` : la capacité (`CAPABILITY_TOOLS`) qui contient l'outil (jamais `web`) ;
+ *  - `skill` : pour un appel de l'outil `Skill`, la skill de l'espace de travail qu'il charge (v22,
+ *    `SkillLevel` → `auto`).
  */
 export type AlwaysAllowTarget =
-  | { readonly kind: "connector"; readonly connectorId: string }
+  | { readonly kind: "connector"; readonly server: string }
   | { readonly kind: "capability"; readonly capability: Exclude<AgentCapability, "web"> }
   | { readonly kind: "skill"; readonly skill: string };
 
@@ -378,17 +331,16 @@ const ALWAYS_ALLOWABLE_CAPABILITIES = [
 ] as const satisfies readonly Exclude<AgentCapability, "web">[];
 
 /**
- * Cible de « Toujours autoriser » pour un appel d'outil (#207, #209), règle unique du site (offre du
- * bouton, `alwaysAllow`) et du bridge (`permission.response.alwaysAllow`). `input` (NON fiable :
- * `permission.request.input` côté site, entrée originale côté bridge) ne compte que pour l'outil
- * `Skill` : la skill nommée par `skillNameOfToolInput`, ou `undefined` sans nom valide (ou skill
- * d'un autre plugin). Pour tout autre outil : `connectorIdOfTool` s'il rend un identifiant, sinon la
- * capacité hors `web` qui contient l'outil, sinon `undefined` (outil web, `Agent`, outil de
- * fonctionnement, navigateur, nom invalide). Règle purement syntaxique : l'appelant vérifie encore
- * que le connecteur est relié à la session (ni plugin, ni serveur interne) et n'est pas réglé sur
- * « Jamais », que la capacité n'est pas « Jamais », que la skill est une skill de l'espace de
- * travail chargée dans la session (bridge), que la version négociée atteint
- * `SKILL_LEVELS_PROTOCOL_VERSION` pour une skill (site), et que la demande ne portait pas sur un
+ * Cible de « Toujours autoriser » pour un appel d'outil (#207, #209, #290), règle unique du site
+ * (offre du bouton, `alwaysAllow`) et du bridge (`permission.response.alwaysAllow`). `input` (NON
+ * fiable : `permission.request.input` côté site, entrée originale côté bridge) ne compte que pour
+ * l'outil `Skill` : la skill nommée par `skillNameOfToolInput`, ou `undefined` sans nom valide (ou
+ * skill d'un autre plugin). Pour tout autre outil : le serveur de `mcpServerOfTool` s'il n'est pas
+ * interne (navigateur, organisation, livrables, verdict : jamais), sinon la capacité hors `web` qui
+ * contient l'outil, sinon `undefined` (outil web, `Agent`, outil de fonctionnement, nom invalide).
+ * Règle purement syntaxique : l'appelant vérifie encore que le serveur est un connecteur Claude Code
+ * chargé dans la session (bridge), que la capacité n'est pas « Jamais », que la skill est une skill
+ * de l'espace de travail chargée dans la session (bridge), et que la demande ne portait pas sur un
  * fichier auto-exécuté.
  */
 export function alwaysAllowTargetOf(
@@ -399,8 +351,10 @@ export function alwaysAllowTargetOf(
     const skill = skillNameOfToolInput(input);
     return skill === undefined ? undefined : { kind: "skill", skill };
   }
-  const connectorId = connectorIdOfTool(toolName);
-  if (connectorId !== undefined) return { kind: "connector", connectorId };
+  const server = mcpServerOfTool(toolName);
+  if (server !== undefined) {
+    return isInternalMcpServerName(server) ? undefined : { kind: "connector", server };
+  }
   const capability = ALWAYS_ALLOWABLE_CAPABILITIES.find((candidate) =>
     (CAPABILITY_TOOLS[candidate] as readonly string[]).includes(toolName),
   );

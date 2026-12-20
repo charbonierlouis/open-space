@@ -152,9 +152,9 @@ export const toolDiscoveryContractValues = {
     MAX_DISCOVERY_SOURCE_REPORTS) satisfies boolean,
 };
 
-// @ts-expect-error `tools.discover` n'a aucun paramètre : le site ne désigne aucun fichier
 export const discoverWithPath: AppCommand = {
   type: "tools.discover",
+  // @ts-expect-error `tools.discover` n'a aucun paramètre : le site ne désigne aucun fichier
   path: "/home/u/.claude.json",
 };
 

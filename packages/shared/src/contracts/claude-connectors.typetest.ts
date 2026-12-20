@@ -7,23 +7,23 @@
  * `tsc --noEmit`). Un `@ts-expect-error` inutile est lui-même une erreur : chaque forme interdite
  * doit bien être refusée. Ce fichier n'est exporté par aucun point d'entrée.
  */
-import {
+import type {
   CLAUDE_CONNECTOR_ADD_FAILURE_REASONS,
   CLAUDE_CONNECTOR_LOGIN_FAILURE_REASONS,
   CLAUDE_CONNECTOR_REMOVE_FAILURE_REASONS,
   CLAUDE_CONNECTOR_SCOPES,
   CLAUDE_CONNECTOR_STATUSES,
   CLAUDE_CONNECTOR_TRANSPORTS,
-  type ClaudeConnector,
-  type ClaudeConnectorAddFailureReason,
-  type ClaudeConnectorDraft,
-  type ClaudeConnectorLoginFailureReason,
-  type ClaudeConnectorRemoveFailureReason,
-  type ClaudeConnectorScope,
-  type ClaudeConnectorStatus,
-  type ClaudeConnectorTransport,
-  type ToolKind,
-  type ToolLinkStatus,
+  ClaudeConnector,
+  ClaudeConnectorAddFailureReason,
+  ClaudeConnectorDraft,
+  ClaudeConnectorLoginFailureReason,
+  ClaudeConnectorRemoveFailureReason,
+  ClaudeConnectorScope,
+  ClaudeConnectorStatus,
+  ClaudeConnectorTransport,
+  ToolKind,
+  ToolLinkStatus,
 } from "../domain";
 import type {
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
@@ -127,7 +127,7 @@ export type ClaudeConnectorsContractTypeTests = [
   Expect<Equal<Extract<ClaudeConnector, { scope: "claudeai" }>["transport"], "claudeai">>,
   Expect<Equal<Extract<ClaudeConnector, { transport: "claudeai" }>["scope"], "claudeai">>,
   // Adresse seulement pour un connecteur distant, programme seulement pour une commande locale.
-  Expect<Equal<Extract<ClaudeConnector, { transport: "http" }>["url"], string | undefined>>,
+  Expect<Equal<Extract<ClaudeConnector, { transport: "http" | "sse" }>["url"], string | undefined>>,
   Expect<Equal<Extract<ClaudeConnector, { transport: "stdio" }>["program"], string | undefined>>,
   // Brouillon d'ajout (D4) : nom, transport, commande ou adresse ; aucun secret.
   Expect<Equal<KeysOfUnion<ClaudeConnectorDraft>, "name" | "transport" | "command" | "url">>,
