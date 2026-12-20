@@ -5,6 +5,10 @@ import {
   BridgeClaudeConnectors,
   toConnectorsNotice,
 } from "./bridge-claude-connectors";
+import {
+  MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH,
+  MAX_TOOL_URL_LENGTH,
+} from "@open-space/shared/domain";
 import type { ConnectorsNotice } from "../application/claude-connectors-bridge";
 
 type Signal =
@@ -212,6 +216,32 @@ describe("toConnectorsNotice : valeurs non fiables", () => {
       list: { state: "ok", connectors: [slack], truncated: false },
     });
     expect(JSON.stringify(notice)).not.toMatch(/ghp_x/);
+  });
+
+  it("borne l'adresse et le programme : trop long ou avec caractère de contrôle, le champ est omis (#290)", () => {
+    const listed = (connector: Record<string, unknown>) =>
+      toConnectorsNotice({
+        type: "connectors.listed",
+        state: "ok",
+        truncated: false,
+        connectors: [connector],
+      }) as { list: { connectors: Record<string, unknown>[] } };
+    const first = (connector: Record<string, unknown>) => listed(connector).list.connectors[0]!;
+    expect(
+      first({ ...slack, url: "https://a.example/" + "x".repeat(MAX_TOOL_URL_LENGTH) }),
+    ).not.toHaveProperty("url");
+    expect(first({ ...slack, url: "https://a.example/\u0007x" })).not.toHaveProperty("url");
+    expect(first({ ...slack, url: "https://a.example/\u202ex" })).not.toHaveProperty("url");
+    const local = { ...slack, name: "loc", transport: "stdio", url: undefined };
+    expect(
+      first({ ...local, program: "p".repeat(MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH + 1) }),
+    ).not.toHaveProperty("program");
+    expect(first({ ...local, program: "ex\u0000e" })).not.toHaveProperty("program");
+    expect(first({ ...local, program: "npx" })).toHaveProperty("program", "npx");
+    expect(first({ ...slack, url: "https://a.example/ok" })).toHaveProperty(
+      "url",
+      "https://a.example/ok",
+    );
   });
 
   it("écarte un connecteur mal formé et marque la liste tronquée", () => {
