@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_TOOL_URL_LENGTH } from "@open-space/shared/domain";
-import { validateToolRef } from "../tool-ref";
+import { validateToolRef } from "../tools/tool-ref";
 import { cleanDiscoveredUrl } from "./url-cleaning";
 
 const cleaned = (raw: string) => {

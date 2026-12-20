@@ -11,7 +11,7 @@ import {
 import { neutralizeControlCharacters } from "../../text/neutralize";
 import { joinCommand } from "./command-joining";
 import type { PluginInstall, ServerDeclaration } from "./server-declaration";
-import { cleanDiscoveredUrl } from "./url-cleaning";
+import { cleanDiscoveredUrl } from "../../connectors/url-cleaning";
 
 // Candidat à l'import : une déclaration brute transformée en RÉFÉRENCE sans secret (ce que le site
 // peut proposer) et en secrets mis à part (ce qui reste sur l'ordinateur). Les messages de refus ne

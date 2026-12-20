@@ -51,6 +51,8 @@ export interface McpServerState {
   /** Nom du serveur dans la session (= identifiant de l'outil). */
   name: string;
   status: McpConnectionStatus;
+  /** Provenance de la définition du serveur (`user`, `claudeai`, `plugin`, `sdk`, `project`…, #290). */
+  source?: string | undefined;
   /** Noms (sans préfixe) des outils annotés « lecture seule » par le serveur. */
   readOnlyTools: readonly string[];
 }

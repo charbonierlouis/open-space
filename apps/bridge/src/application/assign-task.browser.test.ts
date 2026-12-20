@@ -85,7 +85,7 @@ describe("AssignTask — navigateur piloté (#120)", () => {
     const { callbacks } = h.launcher.launches[0]!;
     // Un statut rapporté sous le nom du serveur du navigateur ne marque aucun outil « lecture seule ».
     callbacks.reportMcpServers([
-      { name: "open_space_browser", status: "connected", readOnlyTools: ["click"] },
+      { name: "open_space_browser", status: "connected", source: "sdk", readOnlyTools: ["click"] },
     ]);
     const verdict = callbacks.askPermission(
       { tool: "mcp__open_space_browser__click", input: {}, toolUseId: "u1" },

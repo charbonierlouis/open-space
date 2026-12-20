@@ -6,7 +6,7 @@ const stdio = {
   name: "github",
   transport: "stdio" as const,
   program: "npx",
-  args: ["-y", "@acme/github-mcp@1.0.0"],
+  args: ["-y", "@acme/github-mcp"],
 };
 const remote = { name: "figma", transport: "http" as const, url: "https://mcp.figma.com/mcp" };
 
@@ -22,7 +22,7 @@ describe("describeAddConnector : accord local d'un ajout à Claude Code", () => 
     expect(text).toContain("https://open-space.example");
     expect(text).toContain("npx");
     expect(text).toContain("/usr/bin/npx");
-    expect(text).toContain("@acme/github-mcp@1.0.0");
+    expect(text).toContain("@acme/github-mcp");
     expect(prompt.warnings.join(" ")).toMatch(/s'exécutera sur cet ordinateur/);
     expect(prompt.warnings.join(" ")).toMatch(/npx -y/);
     expect(prompt.collects).toBe("environment");
