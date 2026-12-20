@@ -36,7 +36,7 @@ export interface LoginConnectorDeps {
  * « Se connecter » à un connecteur Claude Code (`connector.login`, D6) : le nom doit figurer dans la
  * DERNIÈRE liste et permettre la connexion (`canLogInClaudeConnector`) ; un vrai terminal exécute
  * alors `claude mcp login <nom>`. « Démarré » dit seulement que le terminal est ouvert : la liste est
- * relue à sa fermeture (ou après un délai) et diffusée. Anti-rafale par nom. Ne rejette jamais.
+ * relue à sa fermeture (ou après un délai) et diffusée. Anti-rafale par nom et un seul terminal ouvert à la fois. Ne rejette jamais.
  */
 export class LoginConnector {
   private readonly throttle = new ConnectorLoginThrottle();
@@ -57,9 +57,15 @@ export class LoginConnector {
     if (!isTerminalSafeConnectorName(name)) return fail("failed");
     const started: ConnectorLoginResult = { type: "connector.login_started", name };
     if (!this.throttle.allows(name, clock.now())) return started;
+    // Un seul terminal de connexion à la fois : ouvrir celui-ci sans fermer l'autre serait trompeur.
+    if (this.throttle.terminalOpen(clock.now())) return fail("failed");
     this.throttle.recordLaunch(name, clock.now());
     try {
       const { closed } = await login.start(name);
+      closed?.then(
+        () => this.throttle.release(),
+        () => this.throttle.release(),
+      );
       this.refreshLater(closed);
       return started;
     } catch (error) {

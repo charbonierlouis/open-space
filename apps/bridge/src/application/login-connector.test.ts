@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  CONNECTOR_LOGIN_COOLDOWN_MS,
-  CONNECTOR_LOGIN_TERMINAL_MAX_MS,
-} from "../domain/connectors/login-throttle";
+import { CONNECTOR_LOGIN_TERMINAL_MAX_MS } from "../domain/connectors/login-throttle";
 import type { RawMcpServer } from "../domain/connectors/connector-catalog";
 import { FakeClock } from "../testing/fake-clock";
 import {
@@ -102,7 +99,7 @@ describe("LoginConnector : « Se connecter » ouvre `claude mcp login` dans un v
       name: "figma",
     });
     expect(t.login.started).toEqual(["figma"]);
-    t.clock.advance(CONNECTOR_LOGIN_COOLDOWN_MS);
+    t.clock.advance(CONNECTOR_LOGIN_TERMINAL_MAX_MS);
     await t.connect.execute("figma");
     expect(t.login.started).toEqual(["figma", "figma"]);
   });
