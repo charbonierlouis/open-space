@@ -90,6 +90,7 @@ export function createToolCore(deps: ToolCoreDeps): ToolCore {
   const connectWithOAuth = new ConnectToolWithOAuth({
     ...oauth,
     consent,
+    credentials,
     clock,
     scheduler,
     logger,

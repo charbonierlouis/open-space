@@ -10,6 +10,10 @@ import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk"
 import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import {
+  PREREGISTERED_REDIRECT_PORT,
+  PREREGISTERED_REDIRECT_URI,
+} from "../../domain/tools/oauth/preregistered-client";
 import type { Scheduler } from "../../application/ports/scheduler";
 import type { SystemBrowserOpener } from "../../application/ports/system-browser-opener";
 import type { BridgeServer } from "../../interface/ws/bridge-server";
@@ -480,21 +484,41 @@ describe("connexion OAuth d'un connecteur distant, de bout en bout (#191)", () =
     expect(tools.registry.approvals.size).toBe(0);
   });
 
-  it("service sans enregistrement dynamique : demande de clé sur l'ordinateur, pas d'impasse en v19", async () => {
+  it("service sans enregistrement dynamique (#286) : client préenregistré saisi sur l'ordinateur, adresse de retour fixe, jamais la clé fixe", async () => {
     fakes.noRegistration = true;
+    // L'utilisateur a déclaré l'adresse de retour affichée chez le service.
+    fakes.registeredRedirects.push(PREREGISTERED_REDIRECT_URI);
     const { server: s, tools, browser } = await start();
     const { ws, messages } = await connect(s.port);
     ws.send(JSON.stringify({ type: "tool.link", tool: connector() }));
     await vi.waitFor(() => expect(tools.consent.asked).toHaveLength(1));
-    expect(tools.consent.asked[0]!.collects).toBe("access_key");
+    const prompt = tools.consent.asked[0]!;
+    expect(prompt.collects).toBe("oauth_client");
+    expect(prompt.lines.join("\n")).toContain(PREREGISTERED_REDIRECT_URI);
     expect(browser.opened).toEqual([]);
     expect(fakes.authorizeQueries).toEqual([]);
+
     tools.consent.answer({
       approved: true,
-      credential: { kind: "headers", headers: { Authorization: "Bearer CLE-SAISIE" } },
+      oauthClient: { clientId: "client-integration", clientSecret: "SECRET-CLIENT-INTEGRATION" },
     });
     await vi.waitFor(() => expect(toolStatuses(messages)).toContain("linked"));
-    expect(toolStatuses(messages)).not.toContain("connecting");
+    expect(toolStatuses(messages)).toEqual(["awaiting_local_approval", "connecting", "linked"]);
+    expect(tools.consent.asked).toHaveLength(1);
+    expect(fakes.authorizeQueries[0]!.get("redirect_uri")).toBe(PREREGISTERED_REDIRECT_URI);
+    expect(fakes.tokenRequests[0]!.get("client_id")).toBe("client-integration");
+    expect(tools.credentials.get([...tools.credentials.entries.keys()][0]!)).toMatchObject({
+      kind: "oauth",
+      accessToken: "AT-ISSUED",
+      client: { clientId: "client-integration", clientSecret: "SECRET-CLIENT-INTEGRATION" },
+    });
+    // Le port fixe est fermé après usage.
+    await vi.waitFor(async () => expect(await portOpen(PREREGISTERED_REDIRECT_PORT)).toBe(false));
+    // Ni secret client, ni jeton dans les messages ni dans les journaux.
+    const text = allText(messages);
+    for (const secret of [...SECRETS, "SECRET-CLIENT-INTEGRATION"]) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it("method access_key : jamais OAuth, la clé se saisit sur l'ordinateur", async () => {

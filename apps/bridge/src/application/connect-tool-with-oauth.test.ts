@@ -525,7 +525,10 @@ describe("ConnectToolWithOAuth : client préenregistré (#286)", () => {
     s.consent.answer({ approved: true, oauthClient: { clientId: "public-id" } });
     const outcome = await pending;
     expect(s.tokens.exchanges[0]).not.toHaveProperty("clientSecret");
-    expect(outcome).toMatchObject({ kind: "connected", credential: { client: { clientId: "public-id" } } });
+    expect(outcome).toMatchObject({
+      kind: "connected",
+      credential: { client: { clientId: "public-id" } },
+    });
   });
 
   it("enregistrement refusé par le service : après l'accord en un clic, demande du client ; le serveur éphémère est fermé", async () => {
@@ -686,14 +689,20 @@ describe("ConnectToolWithOAuth : client préenregistré (#286)", () => {
   it("ni identifiant client, ni secret, ni état dans les messages ni dans le journal", async () => {
     const s = setup();
     s.discovery.result = noRegistration();
-    s.tokens.exchangeResult = { ok: false };
+    s.tokens.exchangeResult = { ok: false, reason: "rejected" };
     s.userSignsIn();
     const pending = s.run();
     await vi.waitFor(() => expect(s.consent.asked).toHaveLength(1));
     s.consent.answer({ approved: true, oauthClient: FIGMA_CLIENT });
     const outcome = await pending;
     const everything = JSON.stringify([outcome, s.logger.infos, s.logger.errors]);
-    for (const secret of ["figma-client-id", "figma-client-secret", "state-1", "CODE-1", "verifier-1"]) {
+    for (const secret of [
+      "figma-client-id",
+      "figma-client-secret",
+      "state-1",
+      "CODE-1",
+      "verifier-1",
+    ]) {
       expect(everything).not.toContain(secret);
     }
   });

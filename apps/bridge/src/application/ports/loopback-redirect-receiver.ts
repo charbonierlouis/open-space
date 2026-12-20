@@ -7,7 +7,7 @@ export type RedirectOutcome =
 
 /** Une écoute de retour : une adresse, une seule réponse attendue, fermée après usage. */
 export interface LoopbackRedirect {
-  /** `http://127.0.0.1:<port>/<chemin aléatoire>` : ne sort jamais du bridge, sauf vers le service. */
+  /** `http://127.0.0.1:<port>/<chemin>` (aléatoire, sauf client préenregistré) : ne sort jamais du bridge, sauf vers le service. */
   readonly redirectUri: string;
   /** Résout au premier retour valide, ou à `{ kind: "aborted" }` quand `signal` s'interrompt. */
   wait(signal: AbortSignal): Promise<RedirectOutcome>;
@@ -15,7 +15,20 @@ export interface LoopbackRedirect {
   close(): Promise<void>;
 }
 
-/** Serveur de retour éphémère : lié à 127.0.0.1, port éphémère, chemin aléatoire, usage unique. */
+/**
+ * Ouverture de l'écoute à adresse fixe (client préenregistré, #286) : `port_busy` si un autre
+ * programme occupe déjà le port (ce n'est pas une panne : l'utilisateur peut le libérer).
+ */
+export type FixedRedirectOpening =
+  { ok: true; redirect: LoopbackRedirect } | { ok: false; reason: "port_busy" };
+
+/** Serveur de retour : lié à 127.0.0.1, usage unique, fermé après le retour. */
 export interface LoopbackRedirectReceiver {
+  /** Parcours avec enregistrement automatique : port éphémère, chemin aléatoire. */
   open(): Promise<LoopbackRedirect>;
+  /**
+   * Client préenregistré : adresse FIXE (`PREREGISTERED_REDIRECT_URI`), celle que l'utilisateur déclare
+   * chez le service.
+   */
+  openFixed(): Promise<FixedRedirectOpening>;
 }

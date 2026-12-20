@@ -55,15 +55,15 @@ describe("preregisteredOAuthClient (objet-valeur)", () => {
   });
 
   it("refuse un secret trop long ou avec un caractère de contrôle", () => {
-    expect(
-      preregisteredOAuthClient("abc", "s".repeat(MAX_CLIENT_SECRET_LENGTH + 1)).ok,
-    ).toBe(false);
+    expect(preregisteredOAuthClient("abc", "s".repeat(MAX_CLIENT_SECRET_LENGTH + 1)).ok).toBe(
+      false,
+    );
     expect(preregisteredOAuthClient("abc", "s".repeat(MAX_CLIENT_SECRET_LENGTH)).ok).toBe(true);
     expect(preregisteredOAuthClient("abc", "se\ncret").ok).toBe(false);
   });
 
   it("les messages de refus ne reprennent jamais la saisie", () => {
-    const bad = preregisteredOAuthClient("ID-SECRET\n", "SECRET-VALUE\n");
+    const bad = preregisteredOAuthClient("ID-SECRET\u0007x", "SECRET-VALUE\u0007");
     expect(bad.ok).toBe(false);
     if (!bad.ok) {
       expect(bad.message).not.toContain("ID-SECRET");

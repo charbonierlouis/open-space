@@ -2,7 +2,14 @@ import type { OAuthCredential } from "../domain/tools/credential";
 import { oauthCredential } from "../domain/tools/credential";
 import { describeOAuthConnection } from "../domain/tools/oauth/connection-prompt";
 import { buildAuthorizationUrl } from "../domain/tools/oauth/authorization-request";
+import {
+  PREREGISTERED_REDIRECT_PORT,
+  preregisteredOAuthClient,
+} from "../domain/tools/oauth/preregistered-client";
+import { describePreregisteredOAuthClient } from "../domain/tools/oauth/preregistered-client-prompt";
 import type { Clock } from "./ports/clock";
+import type { CredentialStore } from "./ports/credential-store";
+import type { LinkPrompt } from "../domain/tools/link-prompt";
 import type { LinkDecision, LocalConsent } from "./ports/local-consent";
 import type { Logger } from "./ports/logger";
 import type {
@@ -14,7 +21,11 @@ import type {
   DiscoveredAuthorization,
   McpAuthDiscovery,
 } from "./ports/mcp-auth-discovery";
-import type { OAuthClientRegistrar, RegistrationResult } from "./ports/oauth-client-registrar";
+import type {
+  OAuthClientRegistrar,
+  RegisteredClient,
+  RegistrationResult,
+} from "./ports/oauth-client-registrar";
 import type { OAuthSecrets } from "./ports/oauth-secrets";
 import type { Scheduler } from "./ports/scheduler";
 import type { SystemBrowserOpener } from "./ports/system-browser-opener";
@@ -42,6 +53,11 @@ const MESSAGES = {
   receiverUnavailable: "impossible de préparer le retour de la connexion sur cet ordinateur",
   abandoned: "connexion abandonnée",
   registrationUnreachable: "connexion impossible chez le service : réessayez",
+  noTerminal: "lancez le bridge dans un terminal pour relier cet outil",
+  unsupportedMetadata:
+    "ce service annonce une connexion OAuth que le bridge ne peut pas utiliser : connexion impossible",
+  invalidClient: "identifiant client manquant ou invalide",
+  portBusy: `le port ${PREREGISTERED_REDIRECT_PORT} est déjà utilisé sur cet ordinateur : fermez le programme qui l'occupe, puis relancez la connexion`,
 } as const;
 
 /** Connecteur distant à relier, tel que la liaison l'a inspecté. */
@@ -59,13 +75,11 @@ export interface OAuthConnectionRequest {
 /**
  * Issue de la tentative :
  *  - `not_applicable` : pas d'OAuth sur ce connecteur (ou sondage impossible) : parcours d'avant ;
- *  - `no_registration` : OAuth exigé mais le client ne peut pas s'enregistrer seul (clé sur l'ordinateur) ;
  *  - `connected` : identifiant `oauth` obtenu (à ranger par l'appelant) ;
  *  - `failed` : échec, `message` est une phrase du bridge, jamais un secret ni un texte du service.
  */
 export type OAuthConnectionOutcome =
   | { kind: "not_applicable" }
-  | { kind: "no_registration" }
   | { kind: "connected"; credential: OAuthCredential }
   | { kind: "failed"; message: string };
 
@@ -77,6 +91,8 @@ export interface ConnectToolWithOAuthDeps {
   tokens: TokenExchanger;
   secrets: OAuthSecrets;
   consent: LocalConsent;
+  /** Coffre : un client préenregistré déjà rangé pour cette empreinte est réutilisé (#286). */
+  credentials: CredentialStore;
   clock: Clock;
   scheduler: Scheduler;
   logger: Logger;
@@ -103,13 +119,18 @@ export class ConnectToolWithOAuth {
   ): Promise<OAuthConnectionOutcome> {
     const discovered = await this.discover(request, signal);
     if (discovered.kind === "none") return { kind: "not_applicable" };
-    if (discovered.kind === "unsupported" || !discovered.authorizationServer.registrationEndpoint) {
-      return { kind: "no_registration" };
+    // OAuth annoncé mais inutilisable : jamais la clé fixe (le serveur n'en attend pas), message clair.
+    if (discovered.kind === "unsupported") return failed(MESSAGES.unsupportedMetadata);
+    if (!this.deps.consent.interactive) return failed(MESSAGES.noTerminal);
+
+    // Pas d'enregistrement dynamique : client préenregistré, adresse de retour fixe (#286).
+    if (!discovered.authorizationServer.registrationEndpoint) {
+      return this.connectWithPreregisteredClient(request, discovered, signal, onConnecting, false);
     }
+
     const refusal = await this.askConsent(request, discovered, signal);
     if (refusal) return refusal;
     if (signal.aborted) return failed(MESSAGES.abandoned);
-    onConnecting();
 
     let redirect: LoopbackRedirect;
     try {
@@ -118,11 +139,118 @@ export class ConnectToolWithOAuth {
       this.deps.logger.error(`connexion OAuth : serveur de retour impossible (${errorName(err)})`);
       return failed(MESSAGES.receiverUnavailable);
     }
+    let registration: RegistrationResult;
     try {
-      return await this.connect(request, discovered, redirect, signal);
+      registration = await this.register(discovered, redirect, signal);
+    } catch (err) {
+      await redirect.close().catch(() => undefined);
+      this.deps.logger.error(`connexion OAuth : enregistrement impossible (${errorName(err)})`);
+      return failed(MESSAGES.registrationUnreachable);
+    }
+    if (registration.ok) {
+      try {
+        onConnecting();
+        return await this.authorize(request, discovered, registration.client, redirect, signal);
+      } finally {
+        await redirect.close().catch(() => undefined);
+      }
+    }
+    // Enregistrement refusé par le service : client préenregistré (l'accord en un clic est déjà donné).
+    await redirect.close().catch(() => undefined);
+    return this.connectWithPreregisteredClient(request, discovered, signal, onConnecting, true);
+  }
+
+  private register(
+    discovered: DiscoveredAuthorization,
+    redirect: LoopbackRedirect,
+    signal: AbortSignal,
+  ): Promise<RegistrationResult> {
+    return this.deps.registrar.register(
+      discovered.authorizationServer.registrationEndpoint!,
+      redirect.redirectUri,
+      signal,
+    );
+  }
+
+  /**
+   * Client préenregistré (#286) : le rangé pour cette empreinte, sinon celui que l'utilisateur saisit
+   * sur l'ordinateur ; puis le même parcours PKCE avec l'adresse de retour fixe. `consented` : l'accord en
+   * un clic a déjà été donné (l'enregistrement automatique a été tenté avant).
+   */
+  private async connectWithPreregisteredClient(
+    request: OAuthConnectionRequest,
+    discovered: DiscoveredAuthorization,
+    signal: AbortSignal,
+    onConnecting: () => void,
+    consented: boolean,
+  ): Promise<OAuthConnectionOutcome> {
+    const stored = this.storedClient(request.key);
+    let client: RegisteredClient;
+    if (stored) {
+      // Rien à redemander ; l'ouverture du navigateur demande quand même l'accord en un clic.
+      if (!consented) {
+        const refusal = await this.askConsent(request, discovered, signal);
+        if (refusal) return refusal;
+      }
+      client = stored;
+    } else {
+      const entered = await this.askClient(request, discovered, signal);
+      if ("kind" in entered) return entered;
+      client = entered;
+    }
+    if (signal.aborted) return failed(MESSAGES.abandoned);
+
+    let redirect: LoopbackRedirect;
+    try {
+      const opening = await this.deps.receiver.openFixed();
+      if (!opening.ok) return failed(MESSAGES.portBusy);
+      redirect = opening.redirect;
+    } catch (err) {
+      this.deps.logger.error(`connexion OAuth : serveur de retour impossible (${errorName(err)})`);
+      return failed(MESSAGES.receiverUnavailable);
+    }
+    try {
+      onConnecting();
+      return await this.authorize(request, discovered, client, redirect, signal);
     } finally {
       await redirect.close().catch(() => undefined);
     }
+  }
+
+  /** Client déjà rangé pour cette empreinte exacte (identifiant `oauth`) : seuls l'identifiant et le secret. */
+  private storedClient(key: string): RegisteredClient | undefined {
+    const stored = this.deps.credentials.get(key);
+    if (stored?.kind !== "oauth") return undefined;
+    const { clientId, clientSecret } = stored.client;
+    return { clientId, ...(clientSecret === undefined ? {} : { clientSecret }) };
+  }
+
+  /** Demande locale du client préenregistré ; `failed` si refus, délai ou saisie invalide. */
+  private async askClient(
+    request: OAuthConnectionRequest,
+    discovered: DiscoveredAuthorization,
+    signal: AbortSignal,
+  ): Promise<RegisteredClient | OAuthConnectionOutcome> {
+    const decision = await this.ask(
+      describePreregisteredOAuthClient({
+        origin: request.origin,
+        toolId: request.toolId,
+        name: request.name,
+        connectorUrl: request.url,
+        authorizationServerUrl: discovered.authorizationServer.issuer,
+      }),
+      signal,
+    );
+    if ("kind" in decision) return decision;
+    // La saisie vient de l'adapter mais reste vérifiée ici : jamais de client sans identifiant valide.
+    const client =
+      decision.oauthClient === undefined
+        ? undefined
+        : preregisteredOAuthClient(
+            decision.oauthClient.clientId,
+            decision.oauthClient.clientSecret,
+          );
+    return client?.ok ? client.client : failed(MESSAGES.invalidClient);
   }
 
   /** Interroge le connecteur (cache par empreinte) ; un sondage impossible vaut « pas d'OAuth ». */
@@ -167,52 +295,48 @@ export class ConnectToolWithOAuth {
     discovered: DiscoveredAuthorization,
     signal: AbortSignal,
   ): Promise<OAuthConnectionOutcome | undefined> {
+    const decision = await this.ask(
+      describeOAuthConnection({
+        origin: request.origin,
+        toolId: request.toolId,
+        name: request.name,
+        connectorUrl: request.url,
+        authorizationServerUrl: discovered.authorizationServer.issuer,
+        authorizationEndpointUrl: discovered.authorizationServer.authorizationEndpoint,
+      }),
+      signal,
+    );
+    return "kind" in decision ? decision : undefined;
+  }
+
+  /** Pose une demande locale : la décision accordée, ou l'issue `failed` (refus, délai, panne, arrêt). */
+  private async ask(
+    prompt: LinkPrompt,
+    signal: AbortSignal,
+  ): Promise<Extract<LinkDecision, { approved: true }> | OAuthConnectionOutcome> {
     const { consent, logger } = this.deps;
     if (signal.aborted) return failed(MESSAGES.abandoned);
     let decision: LinkDecision;
     try {
-      decision = await consent.ask(
-        describeOAuthConnection({
-          origin: request.origin,
-          toolId: request.toolId,
-          name: request.name,
-          connectorUrl: request.url,
-          authorizationServerUrl: discovered.authorizationServer.issuer,
-          authorizationEndpointUrl: discovered.authorizationServer.authorizationEndpoint,
-        }),
-        signal,
-      );
+      decision = await consent.ask(prompt, signal);
     } catch (err) {
       logger.error("connexion OAuth : la demande locale a échoué", err);
       return failed(MESSAGES.consentFailed);
     }
-    if (decision.approved) return undefined;
+    if (decision.approved) return decision;
     return failed(decision.reason === "timeout" ? MESSAGES.timeout : MESSAGES.refusedLocally);
   }
 
-  private async connect(
+  /** PKCE `S256` avec `client` : page du service, retour sur `redirect`, échange du code. */
+  private async authorize(
     request: OAuthConnectionRequest,
     discovered: DiscoveredAuthorization,
+    client: RegisteredClient,
     redirect: LoopbackRedirect,
     signal: AbortSignal,
   ): Promise<OAuthConnectionOutcome> {
-    const { registrar, browser, tokens, secrets, clock, scheduler, logger } = this.deps;
+    const { browser, tokens, secrets, clock, scheduler } = this.deps;
     const server = discovered.authorizationServer;
-
-    let registration: RegistrationResult;
-    try {
-      registration = await registrar.register(
-        server.registrationEndpoint!,
-        redirect.redirectUri,
-        signal,
-      );
-    } catch (err) {
-      logger.error(`connexion OAuth : enregistrement impossible (${errorName(err)})`);
-      return failed(MESSAGES.registrationUnreachable);
-    }
-    // Enregistrement refusé : le service ne permet pas la connexion automatique (clé sur l'ordinateur).
-    if (!registration.ok) return { kind: "no_registration" };
-    const { client } = registration;
 
     const state = secrets.newState();
     const pkce = secrets.newPkce();

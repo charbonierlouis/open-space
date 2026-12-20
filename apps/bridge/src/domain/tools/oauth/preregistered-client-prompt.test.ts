@@ -31,7 +31,9 @@ describe("describePreregisteredOAuthClient (demande locale d'un client préenreg
   });
 
   it("explique le refus en nommant le domaine du connecteur", () => {
-    expect(text()).toContain("mcp.figma.example n'accepte pas la connexion automatique d'Open Space");
+    expect(text()).toContain(
+      "mcp.figma.example n'accepte pas la connexion automatique d'Open Space",
+    );
   });
 
   it("affiche l'adresse de retour exacte à déclarer chez le service", () => {

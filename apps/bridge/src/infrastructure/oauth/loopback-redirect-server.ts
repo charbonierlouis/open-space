@@ -2,10 +2,15 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
+  FixedRedirectOpening,
   LoopbackRedirect,
   LoopbackRedirectReceiver,
   RedirectOutcome,
 } from "../../application/ports/loopback-redirect-receiver";
+import {
+  PREREGISTERED_REDIRECT_PATH,
+  PREREGISTERED_REDIRECT_PORT,
+} from "../../domain/tools/oauth/preregistered-client";
 
 /** Au-delà, un paramètre du retour est ignoré (un code d'autorisation n'a jamais cette taille). */
 const MAX_PARAMETER_LENGTH = 8_192;
@@ -110,20 +115,18 @@ class NodeLoopbackRedirect implements LoopbackRedirect {
 }
 
 /**
- * Serveur de retour OAuth : `node:http` lié à 127.0.0.1 (jamais une autre interface), port éphémère,
- * chemin aléatoire, un seul retour entendu, fermé juste après (ou à l'arrêt). Une page web peut
- * joindre 127.0.0.1 : le chemin aléatoire et `state` ne sortent donc jamais du bridge.
+ * Serveur de retour OAuth : `node:http` lié à 127.0.0.1 (jamais une autre interface), un seul retour
+ * entendu, fermé juste après (ou à l'arrêt). Une page web peut joindre 127.0.0.1 : `state` ne sort donc
+ * jamais du bridge. Deux modes :
+ *  - `open` (enregistrement automatique) : port éphémère et chemin aléatoire (24 octets) ;
+ *  - `openFixed` (client préenregistré, #286) : adresse fixe `PREREGISTERED_REDIRECT_URI` (port et chemin
+ *    constants, déclarés par l'utilisateur chez le service) ; le chemin n'est plus secret, `state` et PKCE
+ *    `S256` protègent le retour. Port déjà pris : `port_busy`, sans lever.
  */
 export class NodeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
   async open(): Promise<LoopbackRedirect> {
     const server = createServer();
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen({ host: "127.0.0.1", port: 0 }, () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
+    await listen(server, 0);
     const { port } = server.address() as AddressInfo;
     const path = `/callback/${randomBytes(24).toString("base64url")}`;
     return new NodeLoopbackRedirect(
@@ -133,4 +136,38 @@ export class NodeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
       `127.0.0.1:${port}`,
     );
   }
+
+  async openFixed(): Promise<FixedRedirectOpening> {
+    const server = createServer();
+    try {
+      await listen(server, PREREGISTERED_REDIRECT_PORT);
+    } catch (err) {
+      server.close();
+      if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
+        return { ok: false, reason: "port_busy" };
+      }
+      throw err;
+    }
+    const host = `127.0.0.1:${PREREGISTERED_REDIRECT_PORT}`;
+    return {
+      ok: true,
+      redirect: new NodeLoopbackRedirect(
+        server,
+        `http://${host}${PREREGISTERED_REDIRECT_PATH}`,
+        PREREGISTERED_REDIRECT_PATH,
+        host,
+      ),
+    };
+  }
+}
+
+/** Écoute sur 127.0.0.1 uniquement. */
+function listen(server: Server, port: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen({ host: "127.0.0.1", port }, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
 }
