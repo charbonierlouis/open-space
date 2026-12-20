@@ -1704,8 +1704,9 @@ export type AppCommand =
    * la demande locale le dit, affiche l'adresse de retour fixe (sur `127.0.0.1`) à déclarer chez le
    * service et fait saisir SUR L'ORDINATEUR l'identifiant d'un client OAuth préenregistré par
    * l'utilisateur (secret facultatif, masqué) ; le parcours continue alors comme ci-dessus. Refus,
-   * délai, saisie invalide ou bridge sans terminal interactif : `unlinked` avec `message` ; jamais
-   * le formulaire de clé pour un serveur OAuth. Avec
+   * délai ou saisie invalide : `unlinked` avec `message` ; bridge sans terminal interactif :
+   * `awaiting_local_approval` avec `message`, comme pour tout outil. Jamais le formulaire de clé
+   * pour un serveur OAuth. Avec
    * `method: "access_key"` : jamais OAuth, clé saisie sur l'ordinateur comme ci-dessus. Valeur NON
    * fiable : `method` autre que `TOOL_LINK_METHODS` ⇒ `error`, rien d'affiché. Ni l'adresse de la
    * page d'autorisation, ni `state`, ni le port de retour, ni aucun jeton ne passent par le
