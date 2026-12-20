@@ -41,4 +41,13 @@ describe("page locale d'accord (fichiers embarqués)", () => {
     expect(html).toMatch(/id="key"\s+type="password"/);
     expect(renderer).toContain('value.type = "password"');
   });
+
+  it("saisie du client OAuth (#286) : identifiant en clair, secret masqué", () => {
+    expect(html).toMatch(/id="oauth-client"/);
+    expect(html).toMatch(/id="client-id"\s+type="text"/);
+    expect(html).toMatch(/id="client-secret"\s+type="password"/);
+    expect(renderer).toContain('request.collects === "oauth_client"');
+    expect(renderer).toMatch(/clientId: \$\("client-id"\)\.value/);
+    expect(renderer).toMatch(/clientSecret: \$\("client-secret"\)\.value/);
+  });
 });

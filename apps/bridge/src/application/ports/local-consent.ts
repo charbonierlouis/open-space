@@ -1,5 +1,6 @@
 import type { TypedCredential } from "../../domain/tools/credential";
 import type { LinkPrompt } from "../../domain/tools/link-prompt";
+import type { PreregisteredOAuthClient } from "../../domain/tools/oauth/preregistered-client";
 
 /** Réponse de l'utilisateur à une demande de liaison, donnée sur l'ordinateur. */
 export type LinkDecision =
@@ -11,6 +12,8 @@ export type LinkDecision =
       credential?: TypedCredential;
       /** Geste explicite : supprimer la clé déjà rangée pour cet outil (sans nouvelle saisie). */
       clearCredential?: true;
+      /** Client OAuth saisi (demande `oauth_client`, #286) : identifiant en clair, secret facultatif. */
+      oauthClient?: PreregisteredOAuthClient;
     };
 
 /**

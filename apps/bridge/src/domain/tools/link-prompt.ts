@@ -16,7 +16,7 @@ export interface LinkRequestInput {
 }
 
 /** Ce que l'utilisateur doit saisir en plus de son accord. */
-export type LinkCollects = "none" | "environment" | "access_key";
+export type LinkCollects = "none" | "environment" | "access_key" | "oauth_client";
 
 /** Demande de liaison prête à être affichée dans le terminal : tout le texte est déjà neutralisé. */
 export interface LinkPrompt {

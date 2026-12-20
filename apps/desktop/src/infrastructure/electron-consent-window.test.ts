@@ -600,3 +600,83 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
     });
   });
 });
+
+describe("ElectronConsentWindow : client OAuth préenregistré (#286)", () => {
+  const clientPrompt: ConsentPrompt = {
+    title: "Client OAuth requis pour mcp.example",
+    lines: ["  Adresse de retour à déclarer : http://127.0.0.1:38417/oauth/callback"],
+    warnings: [],
+    collects: "oauth_client",
+    question: "Saisir l'identifiant client ?",
+  };
+
+  it("donne à la page la demande (collects oauth_client)", () => {
+    const { open, ipc } = setup();
+    const { sender } = open(clientPrompt);
+    expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).toMatchObject({
+      collects: "oauth_client",
+      lines: clientPrompt.lines,
+    });
+  });
+
+  it("fenêtre assez haute pour deux champs", () => {
+    const { open, created } = setup();
+    open(clientPrompt);
+    expect(created[0]!.height).toBeGreaterThanOrEqual(480);
+  });
+
+  it("identifiant et secret : accord avec oauthClient, fenêtre fermée", async () => {
+    const { open, ipc } = setup();
+    const { sender, result, window } = open(clientPrompt);
+    expect(submit(ipc, sender, { clientId: " mon-client ", clientSecret: SECRET })).toEqual({
+      ok: true,
+    });
+    expect(await result).toEqual({
+      approved: true,
+      oauthClient: { clientId: "mon-client", clientSecret: SECRET },
+    });
+    expect(window.destroyed).toBe(true);
+  });
+
+  it("secret vide : client public (aucun secret)", async () => {
+    const { open, ipc } = setup();
+    const { sender, result } = open(clientPrompt);
+    submit(ipc, sender, { clientId: "mon-client", clientSecret: "  " });
+    expect(await result).toEqual({ approved: true, oauthClient: { clientId: "mon-client" } });
+  });
+
+  it("identifiant vide : refusé, la fenêtre reste ouverte, le message ne reprend pas la saisie", () => {
+    const { open, ipc, windows } = setup();
+    const { sender } = open(clientPrompt);
+    const reply = submit(ipc, sender, { clientId: "  ", clientSecret: SECRET }) as {
+      ok: boolean;
+      message: string;
+    };
+    expect(reply.ok).toBe(false);
+    expect(reply.message).not.toContain(SECRET);
+    expect(windows[0]!.destroyed).toBe(false);
+  });
+
+  it("trois saisies invalides : demande abandonnée (refus)", async () => {
+    const { open, ipc } = setup();
+    const { sender, result } = open(clientPrompt);
+    for (let i = 0; i < 3; i += 1) submit(ipc, sender, { clientId: "a\nb", clientSecret: SECRET });
+    expect(await result).toEqual({ approved: false });
+  });
+
+  it("une saisie d'un autre type (clé d'accès) glissée par la page est refusée", () => {
+    const { open, ipc } = setup();
+    const { sender } = open(clientPrompt);
+    expect(submit(ipc, sender, { header: "", key: SECRET })).toMatchObject({ ok: false });
+    expect(submit(ipc, sender, { clientId: "a", clientSecret: "b", extra: 1 })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("« Refuser » refuse", async () => {
+    const { open, ipc } = setup();
+    const { sender, result } = open(clientPrompt);
+    ipc.send(CONSENT_CHANNELS.cancel, sender);
+    expect(await result).toEqual({ approved: false });
+  });
+});

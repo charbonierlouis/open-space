@@ -11,6 +11,12 @@ export {
 } from "./domain/tools/credential";
 export type { LinkCollects, LinkPrompt } from "./domain/tools/link-prompt";
 export {
+  MAX_CLIENT_ID_LENGTH,
+  MAX_CLIENT_SECRET_LENGTH,
+  preregisteredOAuthClient,
+  type PreregisteredOAuthClient,
+} from "./domain/tools/oauth/preregistered-client";
+export {
   CLEAR_STORED_CREDENTIAL_INPUT,
   MAX_PROMPT_LINE,
   MAX_PROMPT_LINES,

@@ -353,3 +353,35 @@ describe("agents au travail (#81)", () => {
     expect(parseShellToHostMessage({ type: "query-running-agents", requestId: -1 })).toBeNull();
   });
 });
+
+describe("accord local : client OAuth préenregistré (#286)", () => {
+  const request = (collects: string) => ({
+    type: "consent-request",
+    requestId: 1,
+    prompt: { ...PROMPT, collects },
+  });
+  const response = (decision: unknown) => ({ type: "consent-response", requestId: 3, decision });
+
+  it("accepte une demande qui collecte un client OAuth", () => {
+    expect(parseHostMessage(request("oauth_client"))).toEqual(request("oauth_client"));
+  });
+
+  it.each([
+    [{ approved: true, oauthClient: { clientId: "mon-client" } }],
+    [{ approved: true, oauthClient: { clientId: "mon-client", clientSecret: SECRET } }],
+  ])("accepte la réponse %j", (decision) => {
+    expect(parseShellToHostMessage(response(decision))).toEqual(response(decision));
+  });
+
+  it.each([
+    ["un identifiant client vide", { approved: true, oauthClient: { clientId: "" } }],
+    ["un identifiant client avec un retour à la ligne", { approved: true, oauthClient: { clientId: "a\nb" } }],
+    ["un identifiant client démesuré", { approved: true, oauthClient: { clientId: "a".repeat(1_025) } }],
+    ["un secret démesuré", { approved: true, oauthClient: { clientId: "a", clientSecret: "s".repeat(20_000) } }],
+    ["un champ en trop dans le client", { approved: true, oauthClient: { clientId: "a", extra: 1 } }],
+    ["un refus qui porte un client", { approved: false, oauthClient: { clientId: "a" } }],
+    ["un client non objet", { approved: true, oauthClient: "a" }],
+  ])("refuse %s", (_name, decision) => {
+    expect(parseShellToHostMessage(response(decision))).toBeNull();
+  });
+});

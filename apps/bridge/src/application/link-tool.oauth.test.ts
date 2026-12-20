@@ -155,34 +155,125 @@ describe("LinkTool : connexion OAuth d'un connecteur distant (#191)", () => {
     expect(h.oauth.receiver.last.closed).toBe(true);
   });
 
-  it.each([
-    [
-      "sans enregistrement dynamique",
+  describe("sans enregistrement dynamique (#286) : jamais la clé fixe", () => {
+    const withoutRegistration = () =>
       oauthDiscovery({
         authorizationServer: {
           issuer: "https://auth.slack.example",
           authorizationEndpoint: "https://auth.slack.example/authorize",
           tokenEndpoint: "https://auth.slack.example/token",
         },
-      }),
-    ],
-    ["métadonnées refusées", { kind: "unsupported" } as const],
-  ])(
-    "%s, même en v19 : demande de clé sur l'ordinateur, ni navigateur ni impasse",
-    async (_name, result) => {
+      });
+
+    it.each([[19], [18]])(
+      "v%i : demande du client préenregistré, puis liaison (jeton rangé avec ce client)",
+      async (protocolVersion) => {
+        const h = createToolHarness();
+        h.oauth.discovery.result = withoutRegistration();
+        userSignsIn(h);
+        h.core.linkTool.execute(remoteRef(), ORIGIN, { protocolVersion });
+        await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
+        expect(h.consent.asked[0]!.collects).toBe("oauth_client");
+        expect(h.oauth.browser.opened).toEqual([]);
+        h.consent.answer({ approved: true, oauthClient: { clientId: "mon-client" } });
+        await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:linked"));
+        expect(statuses(h)).toEqual([
+          "slack:awaiting_local_approval",
+          "slack:connecting",
+          "slack:linked",
+        ]);
+        expect(h.credentials.get(credentialKey("slack", fingerprintOf(h)))).toMatchObject({
+          kind: "oauth",
+          client: { clientId: "mon-client" },
+        });
+        expect(h.consent.asked.every((p) => p.collects !== "access_key")).toBe(true);
+      },
+    );
+
+    it("métadonnées refusées : unlinked avec un message du bridge, jamais la clé fixe", async () => {
       const h = createToolHarness();
-      h.oauth.discovery.result = result;
+      h.oauth.discovery.result = { kind: "unsupported" };
       h.core.linkTool.execute(remoteRef(), ORIGIN, { protocolVersion: 19 });
-      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
-      expect(h.consent.asked[0]!.collects).toBe("access_key");
+      await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:unlinked"));
+      expect(lastReport(h).message).toBeTruthy();
+      expect(h.consent.asked).toHaveLength(0);
       expect(h.oauth.browser.opened).toEqual([]);
+      expect(h.registry.approvals.size).toBe(0);
+    });
+
+    it("saisie refusée : unlinked, aucune clé fixe proposée ensuite, rien de rangé", async () => {
+      const h = createToolHarness();
+      h.oauth.discovery.result = withoutRegistration();
+      h.core.linkTool.execute(remoteRef(), ORIGIN);
+      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
+      h.consent.answer({ approved: false });
+      await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:unlinked"));
+      expect(lastReport(h).message).toBe("connexion refusée sur l'ordinateur");
+      expect(h.consent.asked).toHaveLength(1);
+      expect(h.credentials.get(credentialKey("slack", fingerprintOf(h)))).toBeUndefined();
+      expect(h.registry.approvals.size).toBe(0);
+    });
+
+    it("délai dépassé : unlinked « délai dépassé »", async () => {
+      const h = createToolHarness();
+      h.oauth.discovery.result = withoutRegistration();
+      h.core.linkTool.execute(remoteRef(), ORIGIN);
+      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
+      h.consent.answer({ approved: false, reason: "timeout" });
+      await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:unlinked"));
+      expect(lastReport(h).message).toBe("délai dépassé : relancez la connexion");
+    });
+
+    it("enregistrement refusé par le service : demande du client, jamais la clé fixe", async () => {
+      const h = createToolHarness();
+      protectedByOAuth(h);
+      h.oauth.registrar.result = { ok: false };
+      h.core.linkTool.execute(remoteRef(), ORIGIN);
+      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
+      h.consent.answer({ approved: true });
+      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(2));
+      expect(h.consent.asked.map((p) => p.collects)).toEqual(["none", "oauth_client"]);
+      h.consent.answer({ approved: false });
+      await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:unlinked"));
+    });
+
+    it("un client déjà rangé est réutilisé en reliant de nouveau (sans nouvelle saisie)", async () => {
+      const h = createToolHarness();
+      h.oauth.discovery.result = withoutRegistration();
+      userSignsIn(h);
+      h.core.linkTool.execute(remoteRef(), ORIGIN);
+      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
+      h.consent.answer({ approved: true, oauthClient: { clientId: "mon-client" } });
+      await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:linked"));
+      // Jeton révoqué : le service le refuse, on relie de nouveau.
+      h.core.health.set(credentialKey("slack", fingerprintOf(h)), "expired");
+      h.core.linkTool.execute(remoteRef(), ORIGIN);
+      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(2));
+      expect(h.consent.asked[1]!.collects).toBe("none");
+      h.consent.answer({ approved: true });
+      await vi.waitFor(() =>
+        expect(statuses(h).filter((x) => x === "slack:linked")).toHaveLength(2),
+      );
+      expect(h.consent.asked).toHaveLength(2);
+    });
+
+    it("ni identifiant client ni secret dans les événements ni dans le journal", async () => {
+      const h = createToolHarness();
+      h.oauth.discovery.result = withoutRegistration();
+      userSignsIn(h);
+      h.core.linkTool.execute(remoteRef(), ORIGIN);
+      await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
       h.consent.answer({
         approved: true,
-        credential: { kind: "headers", headers: { Authorization: "Bearer k" } },
+        oauthClient: { clientId: "CLIENT-ID-XYZ", clientSecret: "CLIENT-SECRET-XYZ" },
       });
       await vi.waitFor(() => expect(statuses(h).at(-1)).toBe("slack:linked"));
-    },
-  );
+      const everything = JSON.stringify([h.publisher.events, h.logger.infos, h.logger.errors]);
+      for (const secret of ["CLIENT-ID-XYZ", "CLIENT-SECRET-XYZ", "AT-1", "RT-1", "CODE-1"]) {
+        expect(everything).not.toContain(secret);
+      }
+    });
+  });
 
   it("une panne inattendue du cas d'usage OAuth : unlinked, la file continue", async () => {
     const h = createToolHarness();
@@ -198,14 +289,6 @@ describe("LinkTool : connexion OAuth d'un connecteur distant (#191)", () => {
     expect(h.logger.errors).toHaveLength(1);
     h.core.linkTool.execute(stdioRef(), ORIGIN);
     await vi.waitFor(() => expect(h.consent.asked).toHaveLength(2));
-  });
-
-  it("sans enregistrement dynamique face à un ancien site (< v19) : demande de clé sur l'ordinateur", async () => {
-    const h = createToolHarness();
-    h.oauth.discovery.result = { kind: "unsupported" };
-    h.core.linkTool.execute(remoteRef(), ORIGIN, { protocolVersion: 18 });
-    await vi.waitFor(() => expect(h.consent.asked).toHaveLength(1));
-    expect(h.consent.asked[0]!.collects).toBe("access_key");
   });
 
   it("method access_key : ni découverte ni navigateur, clé saisie sur l'ordinateur (quelle que soit la version)", async () => {

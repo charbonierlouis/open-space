@@ -292,7 +292,9 @@ export class LinkTool {
 
   /**
    * Connecteur distant protégé par OAuth : le serveur seul le déclenche (la page ne peut qu'imposer
-   * la clé, `access_key`). `undefined` : pas d'OAuth ici, la demande de clé s'affiche comme avant.
+   * la clé, `access_key`). `undefined` : pas d'OAuth ici, la demande de clé s'affiche comme avant. Un serveur
+   * OAuth ne retombe JAMAIS sur la clé fixe (#286) : refus, délai, pas de terminal ou métadonnées
+   * inutilisables donnent `unlinked` avec une phrase du bridge.
    */
   private async decideOAuth(pending: PendingTool): Promise<ToolLinkReport | undefined> {
     const { oauth, publisher } = this.deps;
@@ -317,10 +319,6 @@ export class LinkTool {
     );
     switch (outcome.kind) {
       case "not_applicable":
-        return undefined;
-      case "no_registration":
-        // Quelle que soit la version : la clé se demande sur l'ordinateur (pas d'impasse tant que le
-        // site n'envoie pas `access_key`).
         return undefined;
       case "failed":
         return toolLinkReport(pending.toolId, "unlinked", outcome.message);

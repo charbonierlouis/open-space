@@ -2,6 +2,10 @@ import { createInterface, type Interface } from "node:readline";
 import { Writable, type Readable } from "node:stream";
 import type { LinkDecision, LocalConsent } from "../../application/ports/local-consent";
 import {
+  preregisteredOAuthClient,
+  type PreregisteredOAuthClient,
+} from "../../domain/tools/oauth/preregistered-client";
+import {
   environmentCredential,
   headerCredential,
   MAX_ENVIRONMENT_VARIABLES,
@@ -142,6 +146,10 @@ export class TerminalLocalConsent implements LocalConsent {
         prompt.question ?? "Relier cet outil ? (oui/non, non par défaut) : ",
       );
       if (answer === null || !YES.test(answer.trim())) return refused;
+      if (prompt.collects === "oauth_client") {
+        const oauthClient = await this.askOAuthClient(question, say);
+        return oauthClient === null ? refused : { approved: true, oauthClient };
+      }
       const credential =
         prompt.collects === "access_key"
           ? await this.askAccessKey(question, say, prompt.storedCredential === true)
@@ -164,6 +172,26 @@ export class TerminalLocalConsent implements LocalConsent {
       signal.removeEventListener("abort", stop);
       rl.close();
     }
+  }
+
+  /**
+   * Client OAuth préenregistré (#286) : identifiant en clair (ce n'est pas un secret), secret masqué
+   * (Entrée : client public). `null` = abandon (refus).
+   */
+  private async askOAuthClient(
+    question: (text: string, masked?: boolean) => Promise<string | null>,
+    say: (line: string) => void,
+  ): Promise<PreregisteredOAuthClient | null> {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      const clientId = await question("Identifiant client : ");
+      if (clientId === null) return null;
+      const secret = await question("Secret client (saisie masquée, Entrée = aucun) : ", true);
+      if (secret === null) return null;
+      const result = preregisteredOAuthClient(clientId, secret);
+      if (result.ok) return result.client;
+      say(`  Saisie invalide : ${result.message}.`);
+    }
+    return null;
   }
 
   /** Clé d'un connecteur distant : `null` = abandon (refus), `undefined` = accord sans clé. */

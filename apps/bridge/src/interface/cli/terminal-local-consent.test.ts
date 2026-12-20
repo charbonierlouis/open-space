@@ -2,6 +2,8 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { describeBrowserInstall } from "../../domain/browser/install-prompt";
 import { describeLinkRequest, type LinkPrompt } from "../../domain/tools/link-prompt";
+import { describePreregisteredOAuthClient } from "../../domain/tools/oauth/preregistered-client-prompt";
+import { PREREGISTERED_REDIRECT_URI } from "../../domain/tools/oauth/preregistered-client";
 import { TerminalLocalConsent } from "./terminal-local-consent";
 
 const SECRET = "SUPER-SECRET-VALUE-123";
@@ -234,6 +236,67 @@ describe("TerminalLocalConsent", () => {
     const decision = consent.ask(prompt("plugin"), signal());
     // Réponse volontaire, après la fenêtre d'ignorance.
     setTimeout(() => input.write("non\n"), 150);
+    expect(await decision).toEqual({ approved: false });
+  });
+});
+
+describe("TerminalLocalConsent : client OAuth préenregistré (#286)", () => {
+  const clientPrompt = () =>
+    describePreregisteredOAuthClient({
+      origin: "https://app.example",
+      toolId: "figma",
+      name: "Figma",
+      connectorUrl: "https://mcp.figma.example/mcp",
+      authorizationServerUrl: "https://mcp.figma.example",
+      redirectUri: PREREGISTERED_REDIRECT_URI,
+    });
+
+  it("affiche l'explication et l'adresse de retour exacte avant de demander l'accord", async () => {
+    const { consent, output } = setup(["non"]);
+    await consent.ask(clientPrompt(), signal());
+    expect(output()).toContain("n'accepte pas la connexion automatique");
+    expect(output()).toContain(PREREGISTERED_REDIRECT_URI);
+    expect(output()).not.toMatch(/En-tête de la clé|Clé d'accès/);
+  });
+
+  it("refus par défaut", async () => {
+    expect(await setup([""]).consent.ask(clientPrompt(), signal())).toEqual({ approved: false });
+  });
+
+  it("identifiant puis secret masqué : renvoyés dans oauthClient, secret jamais réaffiché", async () => {
+    const { consent, output } = setup(["oui", "mon-client-id", SECRET]);
+    expect(await consent.ask(clientPrompt(), signal())).toEqual({
+      approved: true,
+      oauthClient: { clientId: "mon-client-id", clientSecret: SECRET },
+    });
+    expect(output()).not.toContain(SECRET);
+    expect(output()).toMatch(/Identifiant client/);
+    expect(output()).toMatch(/secret/i);
+  });
+
+  it("secret vide : client public", async () => {
+    const { consent } = setup(["oui", "mon-client-id", ""]);
+    expect(await consent.ask(clientPrompt(), signal())).toEqual({
+      approved: true,
+      oauthClient: { clientId: "mon-client-id" },
+    });
+  });
+
+  it("identifiant vide ou invalide : nouvel essai, puis abandon = refus, sans reprendre la saisie", async () => {
+    const retry = setup(["oui", "", "", "bon-id", ""]);
+    expect(await retry.consent.ask(clientPrompt(), signal())).toEqual({
+      approved: true,
+      oauthClient: { clientId: "bon-id" },
+    });
+    expect(retry.output()).toMatch(/invalide/);
+    const giveUp = setup(["oui", "", "", "", "", "", ""]);
+    expect(await giveUp.consent.ask(clientPrompt(), signal())).toEqual({ approved: false });
+  });
+
+  it("fin du flux pendant la saisie : refus", async () => {
+    const { consent, input } = setup(["oui"]);
+    const decision = consent.ask(clientPrompt(), signal());
+    input.end();
     expect(await decision).toEqual({ approved: false });
   });
 });

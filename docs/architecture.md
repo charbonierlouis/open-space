@@ -3699,7 +3699,7 @@ renvoie que `needs-auth`. Le bridge enchaîne donc lui-même la spécification d
   #192, un POST ou un DELETE suit aussi les 307 et 308 vers le même hôte).
 - `infrastructure/oauth/` : `HttpMcpAuthDiscovery`,
   `HttpOAuthClientRegistrar`, `HttpTokenExchanger` (aucune redirection suivie),
-  `NodeLoopbackRedirectReceiver` (`node:http` sur `127.0.0.1`, port 0), `ExecFileSystemBrowserOpener`
+  `NodeLoopbackRedirectReceiver` (`node:http` sur `127.0.0.1`, port 0, ou adresse fixe pour un client préenregistré), `ExecFileSystemBrowserOpener`
   (`spawn` détaché, sans shell), `CryptoOAuthSecrets`. `FileCredentialStore` accepte `oauth`.
 - `interface/ws` : `protocol-compat.ts` (repli de `connecting`) et `command-parser` (`method`).
 
@@ -3711,18 +3711,20 @@ d'accès »), appliqué quelle que soit la version négociée ; absent vaut `aut
 négociée en v19 ou plus : avant, `awaiting_local_approval` avec le **même** `message`, dans
 `tool.status`, `tools.checked` et `task.started.unavailableTools` (`bridge.snapshot` ne porte aucun
 statut d'outil). Un site v12 à v18 déclenche donc quand même OAuth. **Sans enregistrement dynamique**
-(ou métadonnées refusées, ou enregistrement refusé par le service), à **toutes** les versions, y
-compris v19 : le bridge demande directement la clé sur l'ordinateur (`collects: "access_key"`), sans
-navigateur. Décision provisoire : tant que le site n'envoie pas `method: "access_key"` (#193, #194),
-répondre `unlinked` avec « utilisez Avancé › Clé d'accès » serait une impasse. Une erreur réseau ou un
-délai pendant l'enregistrement donne `unlinked` « connexion impossible chez le service : réessayez ».
+(absent des métadonnées, ou enregistrement refusé par le service), à **toutes** les versions : le bridge
+ne retombe **jamais** sur la clé fixe pour un serveur OAuth (le serveur n'en attend pas ; une saisie vide
+reliait l'outil sans identifiant). Il demande sur l'ordinateur un **client préenregistré** (voir
+ci-dessous, #286). Métadonnées OAuth inutilisables (hors https, `S256` absent…) : `unlinked` avec une
+phrase du bridge, sans demande. Une erreur réseau ou un délai pendant l'enregistrement donne `unlinked`
+« connexion impossible chez le service : réessayez ».
 
 **Parcours** (`tool.link`, remote, méthode `auto`, dans la file de `LinkTool`) :
 
 1. `awaiting_local_approval`. Interrogation du connecteur sans en-tête ni cookie (POST `initialize`
    pour `http`, GET pour `sse`), résultat mémorisé 5 min par empreinte.
-2. 401 + métadonnées RFC 9728 + RFC 8414 valides + enregistrement dynamique : sinon demande de clé
-   sur l'ordinateur (voir ci-dessus). Connecteur injoignable : parcours d'avant (clé).
+2. 401 + métadonnées RFC 9728 + RFC 8414 valides. Enregistrement dynamique absent ou refusé : client
+   préenregistré (voir ci-dessous), jamais la clé fixe ; métadonnées inutilisables : `unlinked`.
+   Connecteur injoignable : parcours d'avant (clé).
 3. **Confirmation locale en un clic** (`collects: "none"`, terminal ou fenêtre d'accord de la coque) :
    « Ouvrir la connexion à <domaine> ? », avec l'origine de la page, l'adresse du connecteur et, s'il
    diffère, le domaine du serveur d'autorisation. Refus, délai ou arrêt : `unlinked`, **aucune page
@@ -3736,6 +3738,53 @@ délai pendant l'enregistrement donne `unlinked` « connexion impossible chez le
    dépassé : relancez la connexion » ; le port est fermé dans tous les cas. Échange du code
    (`code_verifier`, `resource`), jetons rangés sous `credentialKey(toolId, empreinte)`, empreinte
    autorisée, `linked`.
+
+**Client préenregistré (#286)** : certains services exigent OAuth mais refusent l'enregistrement
+dynamique (RFC 7591), réservé aux clients qu'ils ont approuvés (cas cité : Figma). Solution standard de
+la spécification d'autorisation MCP (« pre-registered client ») : l'utilisateur crée une application
+chez le service et en donne l'identifiant sur l'ordinateur.
+
+- Domaine : `PreregisteredOAuthClient` (`domain/tools/oauth/preregistered-client.ts` : identifiant non
+  vide, ≤ 1 024 caractères, sans espace ni contrôle ; secret facultatif ≤ 4 096, sans contrôle ; vide =
+  client public), `describePreregisteredOAuthClient` (`preregistered-client-prompt.ts`, `collects:
+"oauth_client"` : dit que le domaine « n'accepte pas la connexion automatique d'Open Space », affiche
+  l'**adresse de retour exacte** à déclarer, demande l'identifiant puis le secret facultatif, neutralise
+  tout le texte reçu ; il ne promet pas qu'un service précis acceptera le client). `LinkDecision` porte le
+  client saisi (`oauthClient`), qui ne passe jamais par le protocole.
+- Cas d'usage : `ConnectToolWithOAuth` ; sans point d'enregistrement, la demande du client tient lieu
+  d'accord local ; enregistrement refusé : après l'accord en un clic, deuxième demande. Si un identifiant
+  `oauth` est **déjà rangé** pour la même empreinte (nouvelle liaison, jeton révoqué), son `client` est
+  réutilisé sans redemander (l'accord en un clic reste demandé quand rien n'a encore été accordé). Le
+  renouvellement des jetons (`RefreshOAuthCredentials`) utilise `credential.client` : aucune
+  modification. Refus, délai ou saisie invalide : `unlinked` ; bridge sans terminal : `awaiting_local_approval`
+  « lancez le bridge dans un terminal… » (comportement commun à tous les outils, inchangé).
+- **Adresse de retour fixe** : un client préenregistré déclare une adresse précise chez le service. Le
+  port `LoopbackRedirectReceiver.openFixed()` (`NodeLoopbackRedirectReceiver`) écoute donc sur
+  `http://127.0.0.1:38417/oauth/callback` (`PREREGISTERED_REDIRECT_URI`, port et chemin constants, jamais
+  une autre interface). Port déjà pris : `unlinked` « le port 38417 est déjà utilisé… » ; port interdit
+  par le système (`EACCES`, plage réservée sous Windows) : message dédié. Le port n'est pas réglable par
+  l'utilisateur (c'est l'adresse qu'il déclare) ; seul le constructeur de l'adapter accepte `fixedPort`
+  pour les tests, et l'adresse affichée suit `fixedRedirectUri`. Le chemin n'étant plus secret, `state`
+  aléatoire, PKCE `S256`, `Host` vérifié, `GET` seul, usage unique et fermeture après le retour restent
+  les défenses. L'usage unique ne se consomme qu'avec le **bon `state`** (`wait(signal, expectedState)`,
+  comparaison en temps constant) : une requête sans `state` ou avec un autre reçoit 400 et l'écoute
+  reste ouverte, si bien qu'une page web ne peut pas couper la connexion en appelant l'adresse connue.
+  Le port n'est ouvert qu'**après** la saisie et fermé dans tous les cas. Le parcours avec
+  enregistrement automatique garde port éphémère et chemin aléatoire.
+- Terminal et coque de bureau : `terminal-local-consent.ts` (identifiant en clair, secret masqué) ;
+  `host-messages.ts` (`collects` et `oauthClient` vérifiés par zod avec les règles du domaine),
+  `electron-consent-window.ts` et `consent-renderer.js`.
+- Secrets : ni identifiant client, ni secret, ni jeton, code, `state` dans un message diffusé ou un
+  journal (tests de `ConnectToolWithOAuth`, `LinkTool` et d'intégration). Rangés dans le coffre avec le
+  jeton.
+- **Piste écartée** : réutiliser la connexion de Claude Code pour un connecteur importé de
+  `~/.claude.json` (#196). Le stockage de ses jetons n'est pas documenté et dépend de la plateforme
+  (trousseau du système…) et leur renouvellement lui appartient : lire ces jetons ferait dépendre
+  Open Space d'un format interne non garanti. Piste future ; reprendre dans l'import les réglages OAuth
+  déclarés dans la configuration Claude (identifiant client, port de retour) pourra compléter #196.
+- Limite assumée : si le service retire l'enregistrement dynamique après coup, un client rangé qui
+  avait été obtenu automatiquement (adresse de retour éphémère) est réutilisé tel quel : le service le
+  refusera et l'utilisateur devra relier de nouveau.
 
 **File** : la connexion partage la file de `LinkTool` (une demande à la fois). Pendant la phase
 navigateur, qui peut durer jusqu'à 5 min, **la file est bloquée** : les autres liaisons attendent
@@ -3775,7 +3824,8 @@ réussir chez le service ne remplace pas cet accord.
   détecté (requêtes GET/POST sans identité, taille et délai bornés, aucune redirection suivie hors
   de l'hôte).
 - _Port de retour_ : n'importe quelle page peut joindre `127.0.0.1`. Défenses : liaison à `127.0.0.1`
-  seulement, port éphémère, **chemin aléatoire** (24 octets), `Host` vérifié (liaison DNS), `GET`
+  seulement, port éphémère, **chemin aléatoire** (24 octets ; client préenregistré : adresse fixe, voir
+  ci-dessus), `Host` vérifié (liaison DNS), `GET`
   seul, **usage unique**, `state` aléatoire vérifié, fermeture après le retour, le délai de 5 min ou
   l'arrêt ; la page de retour ne reprend aucune valeur reçue. Le chemin et `state` ne sont ni
   journalisés ni publiés.
