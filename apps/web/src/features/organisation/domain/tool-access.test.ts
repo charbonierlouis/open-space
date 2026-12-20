@@ -15,10 +15,9 @@ import {
 
 const tool = (id: string): ToolRef => ({
   id,
-  kind: "connector",
+  kind: "plugin",
   name: id,
-  transport: "http",
-  url: `https://${id}.example.com`,
+  path: `plugins/${id}`,
 });
 const A = tool("a");
 const B = tool("b");
