@@ -464,6 +464,12 @@ describe("proposalCardView : la carte « Routine proposée »", () => {
     expect(card?.nextRuns[0]).toBe("lundi 14 décembre à 9:00");
   });
 
+  it("fuseau inconnu (« Foo/Bar ») : la carte s'affiche sans les exécutions à venir", () => {
+    const card = cardView(proposed({ status: "pending" }, "Foo/Bar"), idle, directory);
+    expect(card).toMatchObject({ title: "Rapport hebdomadaire", nextRuns: [] });
+    expect(card?.actions).toEqual({ create: true, edit: false, decline: true });
+  });
+
   it("occupée : aucune action, le bouton Créer annonce l'attente", () => {
     const card = cardView(proposed({ status: "pending" }), { busy: true, error: null }, directory)!;
     expect(card.actions).toEqual({ create: false, edit: false, decline: false });

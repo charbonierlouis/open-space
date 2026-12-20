@@ -9,6 +9,7 @@ import type { ProposalCorrections } from "../application/conversation-api";
 import { MAX_CHAT_TITLE_LENGTH } from "../domain/ceo-chat";
 import { MAX_USER_MESSAGE_LENGTH, type ConversationMessage } from "../domain/conversation";
 import { nextOccurrences } from "../domain/routine";
+import { isValidTimeZone } from "../domain/routine-time";
 import { summarizeSchedule } from "../domain/routine-summary";
 import { runLabel } from "./routine-format";
 
@@ -314,7 +315,7 @@ export function proposalCardView(
       reason: routine.reason,
       schedule: summarizeSchedule(routine.schedule, routine.timeZone),
       nextRuns:
-        decision.status === "pending"
+        decision.status === "pending" && isValidTimeZone(routine.timeZone)
           ? nextOccurrences(
               {
                 schedule: routine.schedule,
