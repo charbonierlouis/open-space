@@ -6,6 +6,9 @@ import {
   CLAUDE_CONNECTOR_STATUSES,
   CLAUDE_CONNECTOR_TRANSPORTS,
   MAX_CLAUDE_CONNECTORS,
+  MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH,
+  MAX_TOOL_URL_LENGTH,
+  TOOL_CONTROL_CHARACTERS,
   isClaudeConnectorName,
   type ClaudeConnector,
   type ClaudeConnectorDraft,
@@ -31,6 +34,18 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isOneOf = <T extends string>(value: unknown, values: readonly T[]): value is T =>
   typeof value === "string" && (values as readonly string[]).includes(value);
 
+const DIRECTION_CHARACTERS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+/** Texte affiché tel quel : non vide, borné, sans caractère de contrôle ni de direction ; sinon omis. */
+const bounded = (value: unknown, max: number): string | undefined =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= max &&
+  !TOOL_CONTROL_CHARACTERS.test(value) &&
+  !DIRECTION_CHARACTERS.test(value)
+    ? value
+    : undefined;
+
 /**
  * Un connecteur de la liste, recopié champ par champ (valeurs NON fiables : le texte sera affiché
  * tel quel). Les règles d'invariant sont celles du shared kernel : seule la portée `user` se retire,
@@ -49,16 +64,12 @@ function toConnector(value: unknown): ClaudeConnector | null {
   if (scope === "claudeai") {
     return { ...base, scope, removable: false, transport: "claudeai" };
   }
+  const program = bounded(value.program, MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH);
+  const url = bounded(value.url, MAX_TOOL_URL_LENGTH);
   const endpoint =
     transport === "stdio"
-      ? {
-          transport: "stdio" as const,
-          ...(typeof value.program === "string" && { program: value.program }),
-        }
-      : {
-          transport: transport as "http" | "sse",
-          ...(typeof value.url === "string" && { url: value.url }),
-        };
+      ? { transport: "stdio" as const, ...(program !== undefined && { program }) }
+      : { transport: transport as "http" | "sse", ...(url !== undefined && { url }) };
   return scope === "user"
     ? { ...base, scope, removable: true, ...endpoint }
     : { ...base, scope, removable: false, ...endpoint };
