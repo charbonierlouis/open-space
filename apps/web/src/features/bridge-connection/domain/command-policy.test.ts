@@ -4,8 +4,10 @@ import {
 } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
+  isClaudeConnectorsAvailable,
   isCommandAllowedAt,
   isToolDiscoveryAvailable,
+  supportsClaudeConnectors,
   supportsToolDiscovery,
 } from "./command-policy";
 
@@ -34,14 +36,11 @@ describe("claude.login (#216)", () => {
 });
 
 describe("isCommandAllowedAt (#148)", () => {
-  it.each(["tools.discover", "tools.store_secrets"])(
-    "%s n'est envoyée qu'à partir de la v16 négociée",
-    (type) => {
-      expect(isCommandAllowedAt(type, 15)).toBe(false);
-      expect(isCommandAllowedAt(type, null)).toBe(false);
-      expect(isCommandAllowedAt(type, 16)).toBe(true);
-    },
-  );
+  it("tools.discover n'est envoyée qu'à partir de la v16 négociée", () => {
+    expect(isCommandAllowedAt("tools.discover", 15)).toBe(false);
+    expect(isCommandAllowedAt("tools.discover", null)).toBe(false);
+    expect(isCommandAllowedAt("tools.discover", 16)).toBe(true);
+  });
 
   it("les autres commandes ne dépendent pas de la version négociée", () => {
     expect(isCommandAllowedAt("tools.check", 12)).toBe(true);

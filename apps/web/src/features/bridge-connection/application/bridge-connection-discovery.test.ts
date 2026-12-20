@@ -43,25 +43,11 @@ describe("BridgeConnection : outils installés dans Claude (#148)", () => {
     });
   });
 
-  it("n'envoie ni tools.discover ni tools.store_secrets sous la v16 négociée", () => {
+  it("n'envoie pas tools.discover sous la v16 négociée", () => {
     connect(15);
     const before = transport.last.sent.length;
     expect(connection.channel.post({ type: "tools.discover" })).toBe(false);
-    expect(
-      connection.channel.post({
-        type: "tools.store_secrets",
-        requestId: "r1",
-        entries: [{ entryId: "e1", toolId: "github" }],
-      }),
-    ).toBe(false);
     expect(transport.last.sent).toHaveLength(before);
-  });
-
-  it("envoie tools.store_secrets en v16", () => {
-    connect(16);
-    expect(
-      connection.channel.post({ type: "tools.store_secrets", requestId: "r1", entries: [] }),
-    ).toBe(true);
   });
 
   it("les autres commandes restent permises en v15", () => {
