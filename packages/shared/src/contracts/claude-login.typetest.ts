@@ -41,8 +41,8 @@ type ClaudeLoginStarted = Extract<BridgeEvent, { type: "claude.login_started" }>
 type ClaudeLoginFailed = Extract<BridgeEvent, { type: "claude.login_failed" }>;
 
 export type ClaudeLoginContractTypeTests = [
-  // Protocole v25 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v24.
-  Expect<Equal<typeof PROTOCOL_VERSION, 25>>,
+  // Protocole v26 (#223) : la connexion Claude reste un ajout de la v25 ; la plage reste ouverte aux pairs v12 à v25.
+  Expect<Equal<typeof PROTOCOL_VERSION, 26>>,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof CLAUDE_LOGIN_PROTOCOL_VERSION, 25>>,
   Expect<Equal<typeof CONTRACT_CLAUDE_LOGIN_PROTOCOL_VERSION, 25>>,

@@ -12,7 +12,7 @@ import {
 
 describe("version du protocole (#216)", () => {
   it("v25 : ajout pur, négocié ; la plage reste ouverte aux pairs v12", () => {
-    expect(PROTOCOL_VERSION).toBe(25);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(25);
     expect(CLAUDE_LOGIN_PROTOCOL_VERSION).toBe(25);
     expect(CLAUDE_LOGIN_PROTOCOL_VERSION).toBeGreaterThan(CLAUDE_USAGE_PROTOCOL_VERSION);
     expect(MIN_PROTOCOL_VERSION).toBe(12);

@@ -1,4 +1,4 @@
-import type { CeoTaskProposal, Id } from "@open-space/shared/domain";
+import type { CeoProposal, Id } from "@open-space/shared/domain";
 import type {
   ConversationApi,
   ConversationApiFailure,
@@ -281,10 +281,22 @@ export class HttpConversationApi implements ConversationApi {
 }
 
 /** Le serveur reçoit la description absente comme `null` (jamais `undefined`, que JSON efface). */
-const proposalBody = (proposal: CeoTaskProposal): Json => ({
-  title: proposal.title,
-  description: proposal.description ?? null,
-  officeId: proposal.officeId,
-  agentId: proposal.agentId,
-  reason: proposal.reason,
-});
+const proposalBody = (proposal: CeoProposal): Json =>
+  proposal.kind === "routine"
+    ? {
+        kind: "routine",
+        title: proposal.title,
+        description: proposal.description ?? null,
+        officeId: proposal.officeId,
+        agentId: proposal.agentId,
+        schedule: proposal.schedule,
+        timeZone: proposal.timeZone,
+        reason: proposal.reason,
+      }
+    : {
+        title: proposal.title,
+        description: proposal.description ?? null,
+        officeId: proposal.officeId,
+        agentId: proposal.agentId,
+        reason: proposal.reason,
+      };

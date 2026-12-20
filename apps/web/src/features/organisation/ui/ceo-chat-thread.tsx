@@ -201,7 +201,7 @@ export function CeoChatThread({
               </time>
             </p>
             {group.messages.map((message) => {
-              const card = proposalCardView(message, state.proposals[message.id], directory);
+              const card = proposalCardView(message, state.proposals[message.id], directory, now);
               const text = bubbleText(message);
               const lapsed = lapsedProposalNote(state, message.id);
               return (

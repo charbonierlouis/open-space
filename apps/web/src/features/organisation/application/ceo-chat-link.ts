@@ -1,4 +1,4 @@
-import type { CeoChatFailureReason, CeoTaskProposal } from "@open-space/shared/domain";
+import type { CeoChatFailureReason, CeoProposal } from "@open-space/shared/domain";
 import type { ChatRequest } from "../domain/ceo-chat";
 
 /**
@@ -13,13 +13,13 @@ export type CeoChatNotice =
       readonly seq: number;
       readonly text: string;
     }
-  | { readonly type: "proposal"; readonly requestId: string; readonly proposal: CeoTaskProposal }
+  | { readonly type: "proposal"; readonly requestId: string; readonly proposal: CeoProposal }
   | {
       readonly type: "done";
       readonly requestId: string;
       readonly text: string;
       readonly truncated: boolean;
-      readonly proposal: CeoTaskProposal | null;
+      readonly proposal: CeoProposal | null;
     }
   | {
       readonly type: "failed";

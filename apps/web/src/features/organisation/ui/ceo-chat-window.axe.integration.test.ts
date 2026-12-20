@@ -50,6 +50,16 @@ const task = (title: string, agentId = "camille") => ({
   reason: "Camille connaît le site.",
 });
 
+const routine = (title: string) => ({
+  title,
+  description: "Résumer les ventes de la semaine.",
+  officeId: "studio",
+  agentId: "camille",
+  schedule: { kind: "weekly", days: [1, 3], time: { hour: 9, minute: 0 } },
+  timeZone: "Europe/Paris",
+  reason: "Camille suit déjà les ventes.",
+});
+
 const BASE = {
   load: "ready",
   loadError: null,
@@ -89,6 +99,19 @@ const FULL = {
     // Réponse réduite à sa carte (texte vide) et réponse dont la proposition n'est plus valable.
     message(9, "ceo", "", { task: task("Page tarifs"), decision: { status: "pending" } }),
     message(10, "ceo", "Je proposais Camille, mais elle a quitté l'équipe."),
+    // Cartes « Routine proposée » (#223) : en attente (seule, sans texte), créée, refusée.
+    message(11, "ceo", "", {
+      routine: routine("Rapport hebdomadaire"),
+      decision: { status: "pending" },
+    }),
+    message(12, "ceo", "Et un point mensuel ?", {
+      routine: routine("Point mensuel"),
+      decision: { status: "accepted", routineId: "ro-3", at: NOW },
+    }),
+    message(13, "ceo", "Ou un bilan quotidien ?", {
+      routine: routine("Bilan quotidien"),
+      decision: { status: "declined", at: NOW },
+    }),
   ],
   proposals: { "m-5": { busy: false, error: null } },
   lapsedProposals: ["m-10"],
@@ -390,6 +413,49 @@ describe.skipIf(!available)("fenêtre de discussion avec le CEO : axe-core — C
           await done.getByText("Tâche créée").waitFor();
           await done.getByRole("button", { name: "Voir la tâche" }).click();
           expect((await calls(page)).at(-1)).toMatchObject({ name: "openTask", args: ["t-7"] });
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("carte de routine : mêmes rôles et libellés que la tâche, au clavier, sans « Modifier »", async () => {
+        const page = await open(width, height, FULL);
+        try {
+          await page.getByRole("button", { name: "Messages", exact: true }).click();
+          const dialog = page.getByRole("dialog", { name: "Discussion avec le CEO" });
+          const card = dialog.getByRole("article", {
+            name: "Routine proposée : Rapport hebdomadaire",
+          });
+          // Les six informations : titre, consigne, bureau, agent, planning, 3 exécutions, raison.
+          await card.getByRole("heading", { name: "Rapport hebdomadaire" }).waitFor();
+          await card.getByText("Résumer les ventes de la semaine.").waitFor();
+          await card.getByText("Studio Web").waitFor();
+          await card.getByText("Camille", { exact: true }).waitFor();
+          await card.getByText("Lun., mer. à 9:00").waitFor();
+          expect(await card.getByRole("listitem").count()).toBe(3);
+          await card.getByText("Camille suit déjà les ventes.").waitFor();
+          expect(await card.getByRole("button", { name: "Modifier" }).count()).toBe(0);
+          await shot(page, "routine", width);
+          // Au clavier : le bouton se focalise, Entrée crée ; Tab mène à « Non merci ».
+          const create = card.getByRole("button", { name: "Créer la routine" });
+          await create.focus();
+          expect(await create.evaluate((el) => el === document.activeElement)).toBe(true);
+          await page.keyboard.press("Enter");
+          expect((await calls(page)).at(-1)).toMatchObject({ name: "accept", args: ["m-11"] });
+          await page.keyboard.press("Tab");
+          const decline = card.getByRole("button", { name: "Non merci" });
+          expect(await decline.evaluate((el) => el === document.activeElement)).toBe(true);
+          await page.keyboard.press("Enter");
+          expect((await calls(page)).at(-1)).toMatchObject({ name: "decline", args: ["m-11"] });
+          // Résultats d'une routine créée ou refusée : annoncés en texte, sans bouton.
+          const created = dialog.getByRole("article", { name: "Routine proposée : Point mensuel" });
+          await created.getByText("Routine créée").waitFor();
+          expect(await created.getByRole("button").count()).toBe(0);
+          const declined = dialog.getByRole("article", {
+            name: "Routine proposée : Bilan quotidien",
+          });
+          await declined.getByText("Proposition refusée").waitFor();
+          expect((await violations(page)).violations).toEqual([]);
         } finally {
           await page.close();
         }

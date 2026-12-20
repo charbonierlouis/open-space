@@ -8,6 +8,10 @@ import type {
 import type { ProposalCorrections } from "../application/conversation-api";
 import { MAX_CHAT_TITLE_LENGTH } from "../domain/ceo-chat";
 import { MAX_USER_MESSAGE_LENGTH, type ConversationMessage } from "../domain/conversation";
+import { nextOccurrences } from "../domain/routine";
+import { isValidTimeZone } from "../domain/routine-time";
+import { summarizeSchedule } from "../domain/routine-summary";
+import { runLabel } from "./routine-format";
 
 // Modèles de vue de la discussion avec le CEO (#126) : fonctions pures qui décident de ce que montrent
 // le bouton « Messages », le fil, les cartes de proposition et le champ de saisie. Les composants ne
@@ -258,6 +262,8 @@ export interface ProposalDirectory {
 }
 
 export interface ProposalCardView {
+  /** Une tâche (« Créer la tâche », modifiable) ou une routine (« Créer la routine », sans « Modifier »). */
+  readonly kind: "task" | "routine";
   readonly title: string;
   readonly description: string | null;
   readonly officeName: string;
@@ -265,8 +271,14 @@ export interface ProposalCardView {
   readonly reason: string;
   readonly status: "pending" | "accepted" | "declined";
   readonly statusLabel: string | null;
+  /** Planning lisible d'une routine (« Chaque lundi à 9:00 ») ; `null` pour une tâche. */
+  readonly schedule: string | null;
+  /** Les prochaines exécutions d'une routine en attente, dans son fuseau (au plus `PROPOSAL_PREVIEW_RUNS`). */
+  readonly nextRuns: readonly string[];
   /** Tâche créée, pour le lien « Voir la tâche ». */
   readonly taskId: Id | null;
+  /** Routine créée. */
+  readonly routineId: Id | null;
   readonly busy: boolean;
   readonly createLabel: string;
   readonly error: string | null;
@@ -275,18 +287,64 @@ export interface ProposalCardView {
 
 const IDLE: ProposalProgress = { busy: false, error: null };
 
-/** La carte « Tâche proposée » d'un message du CEO ; `null` s'il ne propose rien. */
+/** Nombre d'exécutions à venir montrées sur une carte « Routine proposée ». */
+export const PROPOSAL_PREVIEW_RUNS = 3;
+
+/**
+ * La carte « Tâche proposée » ou « Routine proposée » d'un message du CEO ; `null` s'il ne propose
+ * rien. `now` : les exécutions à venir d'une routine sont calculées par `nextOccurrences`, comme sur
+ * le serveur, à partir de cet instant et dans le fuseau de la proposition.
+ */
 export function proposalCardView(
   message: ConversationMessage,
   progress: ProposalProgress | undefined,
   directory: ProposalDirectory,
+  now: number,
 ): ProposalCardView | null {
-  // Les cartes « Routine proposée » arrivent avec l'interface (#223) : ici, seules les tâches.
-  if (!message.proposal || !("task" in message.proposal)) return null;
-  const { task, decision } = message.proposal;
+  if (!message.proposal) return null;
   const { busy, error } = progress ?? IDLE;
-  const open = decision.status === "pending" && !busy;
+  const open = message.proposal.decision.status === "pending" && !busy;
+  if ("routine" in message.proposal) {
+    const { routine, decision } = message.proposal;
+    return {
+      kind: "routine",
+      title: routine.title,
+      description: routine.description,
+      officeName: directory.officeName(routine.officeId) ?? "Bureau retiré",
+      agentName: directory.agentName(routine.agentId) ?? "Agent retiré",
+      reason: routine.reason,
+      schedule: summarizeSchedule(routine.schedule, routine.timeZone),
+      nextRuns:
+        decision.status === "pending" && isValidTimeZone(routine.timeZone)
+          ? nextOccurrences(
+              {
+                schedule: routine.schedule,
+                timeZone: routine.timeZone,
+                startsAt: now,
+                endsAt: null,
+              },
+              now,
+              PROPOSAL_PREVIEW_RUNS,
+            ).map((at) => runLabel(at, routine.timeZone, now))
+          : [],
+      status: decision.status,
+      statusLabel:
+        decision.status === "accepted"
+          ? "Routine créée"
+          : decision.status === "declined"
+            ? "Proposition refusée"
+            : null,
+      taskId: null,
+      routineId: decision.status === "accepted" ? decision.routineId : null,
+      busy,
+      createLabel: busy ? "Création…" : "Créer la routine",
+      error,
+      actions: { create: open, edit: false, decline: open },
+    };
+  }
+  const { task, decision } = message.proposal;
   return {
+    kind: "task",
     title: task.title,
     description: task.description,
     officeName: directory.officeName(task.officeId) ?? "Bureau retiré",
@@ -299,7 +357,10 @@ export function proposalCardView(
         : decision.status === "declined"
           ? "Proposition refusée"
           : null,
+    schedule: null,
+    nextRuns: [],
     taskId: decision.status === "accepted" ? decision.taskId : null,
+    routineId: null,
     busy,
     createLabel: busy ? "Création…" : "Créer la tâche",
     error,
