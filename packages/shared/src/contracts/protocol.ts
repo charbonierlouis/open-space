@@ -1699,8 +1699,13 @@ export type AppCommand =
    * exige OAuth et permet l'enregistrement dynamique, la demande locale devient « Ouvrir la connexion
    * à <domaine> ? » (rien à saisir) ; accordée, le bridge ouvre la page du service dans le
    * navigateur de l'ordinateur et diffuse `connecting`, puis `linked` (jetons rangés dans le coffre
-   * local) ou `unlinked` (refus chez le service, délai dépassé, service sans enregistrement
-   * dynamique : `message` le dit). Refusée : aucune page ouverte, `unlinked`. Avec
+   * local) ou `unlinked` (refus chez le service, délai dépassé : `message` le dit). Refusée : aucune
+   * page ouverte, `unlinked`. Service qui refuse ou n'offre pas l'enregistrement dynamique (#286) :
+   * la demande locale le dit, affiche l'adresse de retour fixe (sur `127.0.0.1`) à déclarer chez le
+   * service et fait saisir SUR L'ORDINATEUR l'identifiant d'un client OAuth préenregistré par
+   * l'utilisateur (secret facultatif, masqué) ; le parcours continue alors comme ci-dessus. Refus,
+   * délai, saisie invalide ou bridge sans terminal interactif : `unlinked` avec `message` ; jamais
+   * le formulaire de clé pour un serveur OAuth. Avec
    * `method: "access_key"` : jamais OAuth, clé saisie sur l'ordinateur comme ci-dessus. Valeur NON
    * fiable : `method` autre que `TOOL_LINK_METHODS` ⇒ `error`, rien d'affiché. Ni l'adresse de la
    * page d'autorisation, ni `state`, ni le port de retour, ni aucun jeton ne passent par le
