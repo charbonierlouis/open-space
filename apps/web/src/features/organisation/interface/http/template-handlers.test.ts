@@ -105,12 +105,7 @@ describe("POST /api/company/template", () => {
 });
 
 describe("POST /api/company/template : outils choisis (#116)", () => {
-  const docs = {
-    kind: "connector",
-    name: "Documentation",
-    transport: "http",
-    url: "https://docs.example.com/mcp",
-  };
+  const docs = { kind: "plugin", name: "Documentation", path: "plugins/docs" };
   const apply = (world: ReturnType<typeof createHttpWorld>, body: unknown) =>
     handlers.applyCompanyTemplate(call("POST", "/api/company/template", body), world.deps);
   const tools = async (world: ReturnType<typeof createHttpWorld>) =>

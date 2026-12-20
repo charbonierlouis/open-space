@@ -595,7 +595,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
         { agentId: agent },
       ),
       await handlers.setAgentPermissions(
-        call(`${path}/permissions`, "PUT", { connectorLevels: { docs: "auto" } }),
+        call(`${path}/permissions`, "PUT", { skillLevels: { docs: "auto" } }),
         deps,
         { agentId: agent },
       ),
@@ -879,12 +879,7 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
 
   it("outils : B ne voit, ne retire ni ne règle rien de A (404) ; chacun a son catalogue, même sous le même identifiant", async () => {
     const { world, deps, office, agent } = await setup();
-    const docs = {
-      kind: "connector",
-      name: "Docs",
-      transport: "http",
-      url: "https://a.example.com",
-    };
+    const docs = { kind: "plugin", name: "Docs", path: "plugins/docs" };
     world.currentUser.signIn("user-a");
     expect(
       (await handlers.addCompanyTool(call("/api/company/tools", "POST", docs), deps)).status,

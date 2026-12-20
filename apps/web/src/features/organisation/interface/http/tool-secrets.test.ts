@@ -114,10 +114,9 @@ describe("schémas de requête : stricts, sans nom de secret", () => {
     "refuse la clé « %s » à la création d'un outil",
     (key) => {
       const parsed = toolCreateSchema.safeParse({
-        kind: "connector",
+        kind: "plugin",
         name: "X",
-        transport: "http",
-        url: "https://x.example.com",
+        path: "plugins/x",
         [key]: "valeur",
       });
       expect(parsed.success).toBe(false);

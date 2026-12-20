@@ -31,18 +31,8 @@ function call(path: string, method = "GET", body?: unknown) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 
-const docs = {
-  kind: "connector",
-  name: "Documentation",
-  transport: "http",
-  url: "https://docs.example.com/mcp",
-};
-const github = {
-  kind: "connector",
-  name: "GitHub",
-  transport: "stdio",
-  command: "npx -y @modelcontextprotocol/server-github",
-};
+const docs = { kind: "plugin", name: "Documentation", path: "plugins/docs" };
+const github = { kind: "plugin", name: "GitHub", path: "plugins/github" };
 const browser = { kind: "browser", name: "Navigateur" };
 
 function setup() {
@@ -149,6 +139,18 @@ describe("GET et POST /api/company/tools", () => {
       { id: "browser", kind: "browser", name: "Navigateur" },
       { id: "github", ...github },
     ]);
+  });
+
+  it("422 : un connecteur ne se crée plus ici (#290, ils viennent de Claude Code)", async () => {
+    const s = setup();
+    const response = await s.addTool({
+      kind: "connector",
+      name: "Docs",
+      transport: "http",
+      url: "https://docs.example.com/mcp",
+    });
+    expect([400, 422]).toContain(response.status);
+    expect(await s.listTools()).toEqual([]);
   });
 
   it("409 tool_exists pour un identifiant déjà pris", async () => {

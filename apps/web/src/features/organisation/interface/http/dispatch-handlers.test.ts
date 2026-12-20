@@ -102,7 +102,6 @@ describe("POST /api/tasks/dispatch", () => {
           name: "Ada",
           systemPrompt: "Tu es Ada.",
           allowedTools: ["Read", "Grep"],
-          connectorLevels: {},
           skillLevels: {},
           toolApproval: "auto_read_only",
           model: "",
@@ -147,13 +146,7 @@ describe("POST /api/tasks/dispatch", () => {
       expect.objectContaining({
         tools: [
           { id: "browser", kind: "browser", name: "Navigateur" },
-          {
-            id: "docs",
-            kind: "connector",
-            name: "Documentation",
-            transport: "http",
-            url: "https://docs.example.com/mcp",
-          },
+          { id: "docs", kind: "plugin", name: "Documentation", path: "plugins/docs" },
         ],
       }),
     ]);
