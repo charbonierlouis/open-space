@@ -4,7 +4,6 @@ import type {
   LaunchRequest,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { VERDICT_TOOL_NAME } from "../../domain/sessions/step-verdict";
 import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
 
 const callbacks = (over: Partial<SessionCallbacks> = {}): SessionCallbacks => ({
@@ -50,22 +49,11 @@ function launch(over: Partial<LaunchRequest> = {}, cb: SessionCallbacks = callba
   return captured!;
 }
 
-/** Outil de déclaration d'un livrable (#124), toujours auto-approuvé. */
-const DECLARE = "mcp__open_space_deliverables__declare_deliverable";
-
-const BROWSER_TOOLS = [
-  "mcp__open_space_browser__navigate",
-  "mcp__open_space_browser__click",
-  "mcp__open_space_browser__type",
-  "mcp__open_space_browser__snapshot",
-  "mcp__open_space_browser__screenshot",
-];
-
 describe("ClaudeAgentSessionLauncher — navigateur piloté (#120)", () => {
   it("sans navigateur relié : aucun serveur du navigateur, aucun outil auto-approuvé", () => {
     const options = launch();
     expect(Object.keys(options.mcpServers ?? {})).toEqual(["open_space_deliverables"]);
-    expect(options.allowedTools).toEqual(["Read", DECLARE]);
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("navigateur relié : serveur MCP en processus chargé, ses cinq outils auto-approuvés (ils se gardent eux-mêmes)", () => {
@@ -78,7 +66,7 @@ describe("ClaudeAgentSessionLauncher — navigateur piloté (#120)", () => {
       type: "sdk",
       name: "open_space_browser",
     });
-    expect(options.allowedTools).toEqual(["Read", ...BROWSER_TOOLS, DECLARE]);
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("n'élargit rien d'autre : mode de permission, réglages de fichiers, configuration MCP stricte", () => {
@@ -100,7 +88,7 @@ describe("ClaudeAgentSessionLauncher — navigateur piloté (#120)", () => {
       "open_space_browser",
       "open_space_deliverables",
     ]);
-    expect(options.allowedTools).toEqual(["Read", ...BROWSER_TOOLS, DECLARE, VERDICT_TOOL_NAME]);
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("un outil relié ne peut pas prendre le nom du serveur du navigateur", () => {

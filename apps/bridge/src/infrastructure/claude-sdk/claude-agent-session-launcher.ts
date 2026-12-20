@@ -13,31 +13,22 @@ import type {
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
 import {
-  BROWSER_AGENT_TOOLS,
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
   ORGANISATION_MCP_SERVER_NAME,
-  silentOrganisationTools,
   WORKSPACE_SKILLS_PLUGIN_NAME,
-  autoApprovedTools,
   SKILL_TOOL_NAME,
   skillNameOfToolInput,
   operatingTools,
   permittedTools,
 } from "@open-space/shared/domain";
-import { DECLARE_DELIVERABLE_TOOL_NAME } from "../../domain/sessions/deliverable-tool";
-import { browserToolName } from "../../domain/browser/tool-input";
 import { errorMessage } from "../../domain/errors";
 import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../../domain/sessions/not-signed-in";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { unavailableToolsNotice } from "../../domain/tools/session-tools";
-import {
-  VERDICT_INSTRUCTIONS,
-  VERDICT_SERVER_NAME,
-  VERDICT_TOOL_NAME,
-} from "../../domain/sessions/step-verdict";
-import { USER_MCP_OPTIONS } from "./idle-query";
+import { VERDICT_INSTRUCTIONS, VERDICT_SERVER_NAME } from "../../domain/sessions/step-verdict";
+import { pluginIdsToNeutralize, userMcpOptions, type UserMcpSnapshot } from "./user-mcp-options";
 import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
@@ -70,6 +61,11 @@ export interface LauncherOptions {
   log?: (line: string) => void;
   /** Dossier parent des plugins de skills temporaires ; défaut : le dossier temporaire du système. */
   skillPluginsDirectory?: string;
+  /**
+   * Politique des réglages `user` (#290, D3), lue de façon synchrone : mode et plugins installés.
+   * Absente : mode `user`, aucun plugin connu.
+   */
+  userMcp?: () => UserMcpSnapshot;
 }
 
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
@@ -79,6 +75,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   private readonly claudeExecutable: string | undefined;
   private readonly log: (line: string) => void;
   private readonly skillPluginsDirectory: string | undefined;
+  private readonly userMcp: () => UserMcpSnapshot;
 
   constructor(
     private readonly queryFn: QueryFn = (params) => query(params),
@@ -88,6 +85,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     this.claudeExecutable = options.claudeExecutable;
     this.log = options.log ?? (() => {});
     this.skillPluginsDirectory = options.skillPluginsDirectory;
+    this.userMcp = options.userMcp ?? (() => ({ mode: "user", plugins: [] }));
     this.statusWatch = {
       ...DEFAULT_STATUS_WATCH,
       ...(options.statusRetryDelayMs === undefined
@@ -164,6 +162,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         .filter((n) => !skillsPlugin || skillsPlugin.copied.includes(n)),
     );
     const model = modelOf(spec);
+    const userMcp = this.userMcp();
     const isCheck = stepKind === "check";
     // Consigne de verdict ajoutée APRÈS le prompt de l'agent, pour un contrôle seulement.
     const append =
@@ -225,22 +224,10 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
               }),
             ],
           }),
-      // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
-      // L'outil de verdict (contrôle seulement) n'a aucun effet de bord : auto-approuvé, et lui seul.
-      // Les outils du navigateur (relié) se gardent eux-mêmes : actions sensibles soumises à
-      // l'utilisateur ou refusées par leur gestionnaire (le crochet les laisse passer, #120).
-      allowedTools: [
-        ...autoApprovedTools(spec.allowedTools, spec.toolApproval),
-        ...(browser ? BROWSER_AGENT_TOOLS.map(browserToolName) : []),
-        // Déclaration d'un livrable (#124) : sans effet de bord, validée par le cœur, toutes étapes.
-        DECLARE_DELIVERABLE_TOOL_NAME,
-        // Outils d'organisation (#212) : sans demande, seulement si la session a reçu le contexte ;
-        // ceux des workflows (#213) seulement si ce contexte portait les workflows.
-        ...(callbacks.organisation
-          ? silentOrganisationTools({ workflows: callbacks.organisation.workflows !== undefined })
-          : []),
-        ...(isCheck ? [VERDICT_TOOL_NAME] : []),
-      ],
+      // Aucun `allowedTools` : les règles d'autorisation du moteur (verrou `allowManagedPermissionRulesOnly`)
+      // ne comptent pas. Toute auto-approbation vient de NOTRE garde (outils de l'agent, lecture seule
+      // en `auto_read_only`, livrable, verdict, organisation, navigateur qui se garde lui-même) : le
+      // crochet `PreToolUse` la voit en premier, `canUseTool` rend `allow` quand elle dit « sans demande ».
       ...mcpOptions(tools, skillsPlugin, {
         deliverables: createDeliverableServer(callbacks.declareDeliverable),
         ...(isCheck ? { verdict: createVerdictServer(callbacks.recordVerdict) } : {}),
@@ -249,19 +236,25 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
           ? { organisation: createOrganisationServer(callbacks.organisation) }
           : {}),
       }),
-      // `permissionMode: "default"` est fixé par `USER_MCP_OPTIONS` (omis, le SDK retomberait sur « auto »).
+      // `permissionMode: "default"` est fixé par `userMcpOptions` (omis, le SDK retomberait sur « auto »).
       // Voit tous les appels d'outils : confinement au dossier de la tâche (refus), puis `ask`
       // (donc `canUseTool` / demande de permission) pour tout outil non auto-approuvé.
       hooks: { PreToolUse: [{ hooks: [buildPreToolUseHook((call) => callbacks.guard(call))] }] },
       canUseTool,
       // D3 (#290) : seuls les réglages `user` sont lus, pour voir les serveurs MCP de `~/.claude.json`
-      // (les connecteurs du compte claude.ai sont vus dans tous les cas). Pas de `strictMcpConfig`.
-      // Garde-fous : le mode est fixé ci-dessus, notre crochet PreToolUse se prononce en premier et
-      // une règle d'autorisation de l'utilisateur ne peut pas rendre un outil MCP « sans demande »
-      // (le serveur d'un connecteur reste en `ask` côté garde), et la politique gérée neutralise les
-      // crochets de l'utilisateur, des projets et de leurs plugins. Aucun réglage `project`/`local` :
-      // un `.claude/settings.json` du dossier de travail reste sans effet.
-      ...USER_MCP_OPTIONS,
+      // (les connecteurs du compte claude.ai sont vus dans tous les cas). Garde-fous : mode fixé,
+      // verrous gérés (crochets non gérés et règles de permission de l'utilisateur sans effet), plugins
+      // activés par l'utilisateur coupés (seuls ceux reliés à l'agent chargent, par `plugins`), aucun
+      // réglage `project`/`local`. Si la politique gérée de la machine écarte ces verrous : session
+      // isolée (`settingSources: []`, `strictMcpConfig`), connecteurs claude.ai seulement.
+      ...userMcpOptions(
+        userMcp.mode,
+        pluginIdsToNeutralize(
+          userMcp.plugins,
+          tools.flatMap((tool) => (tool.kind === "plugin" ? [tool.path] : [])),
+          tools.flatMap((tool) => (tool.kind === "plugin" ? [tool.id] : [])),
+        ),
+      ),
     };
   }
 }

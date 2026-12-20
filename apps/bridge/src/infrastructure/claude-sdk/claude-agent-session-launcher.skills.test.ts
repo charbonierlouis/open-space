@@ -185,8 +185,7 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
     expect(options.strictMcpConfig).not.toBe(true);
     expect(options.permissionMode).toBe("default");
     expect(options).not.toHaveProperty("skills");
-    expect(options.allowedTools).not.toContain("Skill");
-    expect(options.allowedTools).not.toContain("Skill(a-skill)");
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("`Skill` est ajouté aux outils présentés dès qu'il y a une skill", async () => {
@@ -256,9 +255,7 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
     expect(options.settingSources).toEqual(["user"]);
     expect(options.permissionMode).toBe("default");
     expect(options.strictMcpConfig).not.toBe(true);
-    expect(options.allowedTools).not.toContain("Bash");
-    expect(options.allowedTools).not.toContain("Write");
-    expect(options.allowedTools).not.toContain("Skill");
+    expect(options.allowedTools).toBeUndefined();
     expect(options).not.toHaveProperty("settings");
   });
 });

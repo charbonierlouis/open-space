@@ -3,20 +3,10 @@ import { type Options, type Query, type WarmQuery } from "@anthropic-ai/claude-a
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pluginIdsToNeutralize, userMcpOptions, type UserMcpState } from "./user-mcp-options";
 
 /** Délai d'initialisation de la CLI pour une lecture hors tâche. */
 export const IDLE_QUERY_TIMEOUT_MS = 15_000;
-
-/**
- * Options pour lire les serveurs MCP de l'utilisateur (#290, D3) : réglages `user` seulement, sans
- * `strictMcpConfig` ; la politique gérée neutralise les crochets de l'utilisateur et des projets
- * (aucun code de l'utilisateur ne s'exécute pendant une simple lecture).
- */
-export const USER_MCP_OPTIONS = {
-  settingSources: ["user"],
-  managedSettings: { allowManagedHooksOnly: true },
-  permissionMode: "default",
-} satisfies Pick<Options, "settingSources" | "managedSettings" | "permissionMode">;
 
 export type StartupFn = typeof startup;
 export type RemoveDirFn = (path: string) => Promise<void>;
@@ -53,22 +43,26 @@ export async function withIdleQuery<T>(
     claudeExecutable?: string | undefined;
     /**
      * Lecture des serveurs MCP de l'utilisateur (#290, D3) : les réglages `user` sont lus (c'est là
-     * que vivent `~/.claude.json` et ses serveurs) et la configuration MCP n'est plus stricte ; les
-     * crochets de l'utilisateur sont neutralisés. Absent : session minimale, sans rien lire.
+     * que vivent `~/.claude.json` et ses serveurs), crochets, règles de permission et plugins de
+     * l'utilisateur neutralisés ; si la politique gérée de la machine écarte nos verrous, lecture
+     * isolée (connecteurs claude.ai seulement). Absent : session minimale, sans rien lire.
      */
-    userMcpServers?: boolean;
+    userMcp?: UserMcpState;
   },
   use: (query: Query) => Promise<T>,
   /** Arrêt demandé : la CLI est fermée et la lecture rejette. */
   signal?: AbortSignal,
 ): Promise<T> {
+  // La politique est lue AVANT de lancer la CLI : l'instantané décide des options de la lecture.
+  await deps.userMcp?.ensureFresh();
+  const userMcp = deps.userMcp?.snapshot();
   const cwd = await mkdtemp(join(tmpdir(), "open-space-idle-"));
   try {
     const options: Options = {
       cwd,
-      ...(deps.userMcpServers === true
-        ? USER_MCP_OPTIONS
-        : { settingSources: [], strictMcpConfig: true }),
+      ...(userMcp === undefined
+        ? { settingSources: [], strictMcpConfig: true }
+        : userMcpOptions(userMcp.mode, pluginIdsToNeutralize(userMcp.plugins, []))),
       tools: [],
       allowedTools: [],
       mcpServers: {},

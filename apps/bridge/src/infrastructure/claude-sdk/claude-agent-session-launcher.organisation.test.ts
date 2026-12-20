@@ -1,5 +1,5 @@
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { SILENT_ORGANISATION_TOOLS, silentOrganisationTools } from "@open-space/shared/domain";
+import { SILENT_ORGANISATION_TOOLS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import type {
   LaunchRequest,
@@ -82,23 +82,19 @@ describe("ClaudeAgentSessionLauncher — outils d'organisation (#212)", () => {
       type: "sdk",
       name: "open_space_organisation",
     });
-    expect(options.allowedTools).toEqual(
-      expect.arrayContaining(silentOrganisationTools({ workflows: false })),
-    );
-    for (const tool of silentOrganisationTools({ workflows: true }).slice(2)) {
-      expect(options.allowedTools).not.toContain(tool);
-    }
+    // L'auto-approbation vient de la garde (`canUseTool`), plus du moteur.
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("avec les workflows : les cinq outils sont auto-approuvés", () => {
     const options = launch({}, true, withWorkflows);
-    expect(options.allowedTools).toEqual(expect.arrayContaining([...SILENT_ORGANISATION_TOOLS]));
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("sans contexte : aucun serveur, aucun outil d'organisation autorisé", () => {
     const options = launch({}, false);
     expect(options.mcpServers?.open_space_organisation).toBeUndefined();
-    for (const tool of SILENT_ORGANISATION_TOOLS) expect(options.allowedTools).not.toContain(tool);
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("un outil relié ne peut pas prendre le nom réservé, avec ou sans contexte", () => {

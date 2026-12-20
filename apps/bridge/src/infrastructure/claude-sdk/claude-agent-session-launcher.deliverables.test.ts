@@ -62,7 +62,7 @@ describe("ClaudeAgentSessionLauncher — livrables (#124)", () => {
         type: "sdk",
         name: "open_space_deliverables",
       });
-      expect(options.allowedTools).toContain(DECLARE_DELIVERABLE_TOOL_NAME);
+      expect(options.allowedTools).toBeUndefined();
     },
   );
 

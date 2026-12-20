@@ -7,7 +7,6 @@ import {
 } from "@open-space/shared/domain";
 import type { OrganisationContext } from "../domain/organisation/organisation-context";
 import type { BrowserPolicy } from "../domain/browser/browser-policy";
-import { parseBrowserToolName } from "../domain/browser/tool-input";
 import { errorMessage } from "../domain/errors";
 import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../domain/sessions/not-signed-in";
 import type { AgentSession } from "../domain/sessions/agent-session";
@@ -284,10 +283,10 @@ export class AssignTask {
         if (decision.decision === "deny") {
           return Promise.resolve({ behavior: "deny", message: decision.reason });
         }
-        // Les outils du navigateur se jugent dans leur gestionnaire (#120) : jamais accordés ici.
-        if (decision.decision === "none" && parseBrowserToolName(ask.tool) === undefined) {
-          return Promise.resolve({ behavior: "allow" });
-        }
+        // Le moteur n'a plus aucune règle d'autorisation (#290, verrou sur les règles de permission) :
+        // c'est ici que « sans demande » devient `allow`. Les outils du navigateur relié en font
+        // partie : leur gestionnaire juge ensuite l'action elle-même (#120).
+        if (decision.decision === "none") return Promise.resolve({ behavior: "allow" });
         return requestPermission.execute(session, ask, signal, undefined, raiseFor(ask));
       },
       recordVerdict: (input) => session.recordVerdict(input),

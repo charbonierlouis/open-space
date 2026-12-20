@@ -105,10 +105,10 @@ describe("option `tools` du SDK : outils intégrés présentés au modèle (#69)
     expect(plugin.tools).toContain("ListMcpResourcesTool");
   });
 
-  it("ne retire aucun outil MCP : serveurs et allowedTools restent inchangés", async () => {
+  it("ne retire aucun outil MCP : serveurs inchangés, aucun allowedTools", async () => {
     const options = await optionsOf(request({ requestableTools: [] }, { tools: [STDIO] }));
     expect(Object.keys(options.mcpServers ?? {})).toContain("github");
-    expect(options.allowedTools).toContain("mcp__open_space_deliverables__declare_deliverable");
+    expect(options.allowedTools).toBeUndefined();
   });
 });
 

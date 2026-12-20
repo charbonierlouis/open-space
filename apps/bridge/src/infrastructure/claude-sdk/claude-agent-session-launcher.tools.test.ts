@@ -6,7 +6,6 @@ import type {
   McpServerState,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { VERDICT_TOOL_NAME } from "../../domain/sessions/step-verdict";
 import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
 
 const SECRET = "SUPER-SECRET-VALUE-123";
@@ -154,8 +153,7 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
       "open_space_deliverables",
       "slack",
     ]);
-    expect(o.allowedTools).toContain(VERDICT_TOOL_NAME);
-    expect(o.allowedTools).not.toContain("mcp__github__x");
+    expect(o.allowedTools).toBeUndefined();
   });
 
   it("un outil dont l'identifiant est celui du serveur de verdict n'est jamais chargé", () => {
@@ -173,11 +171,8 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
     expect(text).not.toContain("IGNORE");
   });
 
-  it("aucun outil auto-approuvé en plus pour un connecteur (allowedTools inchangé)", () => {
-    expect(options({ tools: [STDIO, REMOTE, PLUGIN] }).allowedTools).toEqual([
-      "Read",
-      "mcp__open_space_deliverables__declare_deliverable",
-    ]);
+  it("aucun outil auto-approuvé par le moteur pour un connecteur (pas d'allowedTools)", () => {
+    expect(options({ tools: [STDIO, REMOTE, PLUGIN] }).allowedTools).toBeUndefined();
   });
 });
 

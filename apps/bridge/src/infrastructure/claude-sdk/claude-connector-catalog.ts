@@ -2,6 +2,13 @@ import { startup, type McpServerStatus } from "@anthropic-ai/claude-agent-sdk";
 import type { RawMcpServer } from "../../domain/connectors/connector-catalog";
 import type { ClaudeConnectorCatalog } from "../../application/ports/claude-connector-catalog";
 import { defaultRemoveDir, withIdleQuery, type RemoveDirFn, type StartupFn } from "./idle-query";
+import type { UserMcpState } from "./user-mcp-options";
+
+/** Sans politique fournie : mode `user`, aucun plugin connu (les tests et un bridge sans lecture préalable). */
+const DEFAULT_USER_MCP: UserMcpState = {
+  ensureFresh: () => Promise.resolve(),
+  snapshot: () => ({ mode: "user", plugins: [] }),
+};
 
 export interface ConnectorCatalogOptions {
   /** Binaire Claude à lancer (#81) ; absent, celui du SDK. */
@@ -14,6 +21,8 @@ export interface ConnectorCatalogOptions {
   stableRounds?: number;
   /** Attente injectable pour les tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** Politique des réglages `user` (verrous gérés en vigueur, plugins à couper). */
+  userMcp?: UserMcpState;
 }
 
 const DEFAULTS = { retryDelayMs: 1_000, maxRounds: 14, stableRounds: 3 };
@@ -51,8 +60,11 @@ const signatureOf = (servers: readonly RawMcpServer[]): string =>
  * Rend les serveurs bruts : le filtrage sur `source` est une règle du domaine.
  */
 export class ClaudeSdkConnectorCatalog implements ClaudeConnectorCatalog {
-  private readonly settings: Required<Omit<ConnectorCatalogOptions, "claudeExecutable">>;
+  private readonly settings: Required<
+    Omit<ConnectorCatalogOptions, "claudeExecutable" | "userMcp">
+  >;
   private readonly claudeExecutable: string | undefined;
+  private readonly userMcp: UserMcpState;
 
   constructor(
     private readonly startupFn: StartupFn = (params) => startup(params),
@@ -60,6 +72,7 @@ export class ClaudeSdkConnectorCatalog implements ClaudeConnectorCatalog {
     options: ConnectorCatalogOptions = {},
   ) {
     this.claudeExecutable = options.claudeExecutable;
+    this.userMcp = options.userMcp ?? DEFAULT_USER_MCP;
     this.settings = {
       retryDelayMs: options.retryDelayMs ?? DEFAULTS.retryDelayMs,
       maxRounds: options.maxRounds ?? DEFAULTS.maxRounds,
@@ -75,7 +88,7 @@ export class ClaudeSdkConnectorCatalog implements ClaudeConnectorCatalog {
         startupFn: this.startupFn,
         removeDir: this.removeDir,
         claudeExecutable: this.claudeExecutable,
-        userMcpServers: true,
+        userMcp: this.userMcp,
       },
       async (query) => {
         let servers: RawMcpServer[] = [];

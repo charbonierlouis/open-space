@@ -39,6 +39,11 @@ export function createTestBridgeServer(
     usageSource: options.usageSource ?? new FakeClaudeUsageSource(),
     // Jamais les vrais fichiers de configuration de Claude du dossier personnel (#148).
     claudeConfig: options.claudeConfig ?? new FakeClaudeConfigReader(),
+    // Jamais la vraie politique de la machine (#290, D3) : état fixe, mode « user », aucun plugin.
+    userMcp: options.userMcp ?? {
+      ensureFresh: () => Promise.resolve(),
+      snapshot: () => ({ mode: "user", plugins: [] }),
+    },
     // Jamais la vraie CLI Claude ni un vrai terminal de connexion (#290).
     connectors: {
       catalog: new FakeClaudeConnectorCatalog(),

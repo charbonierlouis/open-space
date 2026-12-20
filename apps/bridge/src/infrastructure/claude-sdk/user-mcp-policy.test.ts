@@ -117,6 +117,19 @@ describe("UserMcpPolicy : les verrous demandés sont-ils réellement en vigueur 
     expect(t.calls()).toBe(1);
   });
 
+  it("une lecture qui ne se termine pas : isolé au délai, le démarrage n'est pas bloqué", async () => {
+    const lines: string[] = [];
+    const policy = new UserMcpPolicy({
+      resolveSettings: () => new Promise<ResolvedSettings>(() => {}),
+      installedPlugins: () => Promise.resolve({ state: "absent" }),
+      log: (line) => lines.push(line),
+      readTimeoutMs: 20,
+    });
+    await policy.refresh();
+    expect(policy.snapshot().mode).toBe("isolated");
+    expect(lines.join("\n")).toContain("n'a pas pu être lue");
+  });
+
   it("le journal n'est écrit qu'au changement de mode", async () => {
     const t = setup(() => Promise.resolve(resolved({})));
     await t.policy.refresh();

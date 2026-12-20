@@ -52,6 +52,8 @@ import type { ClaudeConnectorLogin } from "./application/ports/claude-connector-
 import type { ClaudeMcpCli } from "./application/ports/claude-mcp-cli";
 import { ClaudeSdkConnectorCatalog } from "./infrastructure/claude-sdk/claude-connector-catalog";
 import { ClaudeCodeMcpCli } from "./infrastructure/system/claude-mcp-cli";
+import type { UserMcpState } from "./infrastructure/claude-sdk/user-mcp-options";
+import { UserMcpPolicy } from "./infrastructure/claude-sdk/user-mcp-policy";
 import { TerminalClaudeConnectorLogin } from "./infrastructure/system/terminal-claude-connector-login";
 import { createDiscoveryCore } from "./application/discovery-core";
 import type { ClaudeConfigReader } from "./application/ports/claude-config-reader";
@@ -172,6 +174,12 @@ export interface ComposeBridgeOptions {
    */
   connectors?: Partial<ConnectorAdapters>;
   /**
+   * Politique des réglages `user` des sessions (#290, D3) : verrous gérés en vigueur ou repli isolé.
+   * Par défaut : lue auprès du SDK (`resolveSettings`) au démarrage puis périodiquement ; les tests y
+   * substituent un état fixe : jamais la vraie politique de la machine.
+   */
+  userMcp?: UserMcpState;
+  /**
    * Lecteur des plugins installés dans Claude Code (#148), EN LECTURE SEULE. Par défaut : le registre
    * des plugins du dossier personnel. Les tests y substituent un double : jamais
    * le vrai dossier personnel.
@@ -288,6 +296,38 @@ export async function composeBridge(
   });
 
   const fs = new NodeWorkspaceFileSystem();
+  // Registre des plugins installés de Claude Code : lecture seule (découverte #148 et neutralisation
+  // des plugins activés par l'utilisateur dans les sessions, #290).
+  const claudeConfigReader: ClaudeConfigReader =
+    options.claudeConfig ??
+    new FileClaudeConfigReader({
+      fs,
+      locations: locateClaudeConfig({
+        home: homedir(),
+        env: process.env,
+        platform: process.platform,
+      }),
+      logger,
+    });
+  // Politique des réglages `user` (#290, D3) : lue avant d'écouter, pour que la première session
+  // sache déjà si les verrous gérés sont en vigueur (isolée tant que ce n'est pas établi).
+  const userMcpPolicy = new UserMcpPolicy({
+    installedPlugins: async () => {
+      const reading = await claudeConfigReader.readInstalledPlugins({ maxBytes: 1_000_000 });
+      return reading.state === "ok"
+        ? {
+            state: "ok" as const,
+            value: reading.value.map((install) => ({
+              id: install.plugin,
+              installPath: install.installPath,
+            })),
+          }
+        : { state: reading.state };
+    },
+    log,
+  });
+  const userMcp: UserMcpState = options.userMcp ?? userMcpPolicy;
+  if (options.userMcp === undefined) await userMcpPolicy.ensureFresh();
   const publisher = new BridgeEventPublisher((event) => {
     const line = formatEventLog(event);
     if (line) log(line);
@@ -328,7 +368,8 @@ export async function composeBridge(
     });
   const connectorAdapters: ConnectorAdapters = {
     catalog:
-      options.connectors?.catalog ?? new ClaudeSdkConnectorCatalog(undefined, undefined, claude),
+      options.connectors?.catalog ??
+      new ClaudeSdkConnectorCatalog(undefined, undefined, { ...claude, userMcp }),
     cli:
       options.connectors?.cli ??
       new ClaudeCodeMcpCli({ resolveBinary: resolveClaudeBinary, logger }),
@@ -386,17 +427,7 @@ export async function composeBridge(
   const listProjects = new ListProjects(fs, config.workspaceRoot, logger);
   // Découverte des plugins déjà installés dans Claude (#148) : lecture seule.
   const discovery = createDiscoveryCore({
-    reader:
-      options.claudeConfig ??
-      new FileClaudeConfigReader({
-        fs,
-        locations: locateClaudeConfig({
-          home: homedir(),
-          env: process.env,
-          platform: process.platform,
-        }),
-        logger,
-      }),
+    reader: claudeConfigReader,
     fs,
     ids: new CryptoDiscoveryEntryIds(),
     logger,
@@ -423,6 +454,7 @@ export async function composeBridge(
     launcher: new ClaudeAgentSessionLauncher(options.queryFn, {
       ...claude,
       log,
+      userMcp: () => userMcp.snapshot(),
       ...(options.onAuthenticationExpired
         ? { onAuthenticationFailed: options.onAuthenticationExpired }
         : {}),
