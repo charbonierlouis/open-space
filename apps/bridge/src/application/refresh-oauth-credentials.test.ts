@@ -78,6 +78,25 @@ describe("RefreshOAuthCredentials : renouvellement avant chaque session", () => 
     });
   });
 
+  it("client préenregistré (#286) : renouvelé avec le même identifiant client et le même secret, sans nouvelle saisie", async () => {
+    const h = createToolHarness();
+    const tool = linkedWith(
+      h,
+      credentialOf({
+        client: { clientId: "client-prereg", clientSecret: "SECRET-PREREG" },
+        expiresAt: h.clock.now() + TOKEN_REFRESH_MARGIN_MS,
+      }),
+    );
+    await h.core.oauthRenewal.prepare([tool]);
+    expect(h.oauth.tokens.refreshes).toEqual([
+      expect.objectContaining({ clientId: "client-prereg", clientSecret: "SECRET-PREREG" }),
+    ]);
+    expect(h.credentials.get(tool.key)).toMatchObject({
+      accessToken: "AT-2",
+      client: { clientId: "client-prereg", clientSecret: "SECRET-PREREG" },
+    });
+  });
+
   it("renouvellement impossible mais jeton encore valable : l'ancien est gardé", async () => {
     const h = createToolHarness();
     const tool = linkedWith(h, credentialOf({ expiresAt: h.clock.now() + 1_000 }));
