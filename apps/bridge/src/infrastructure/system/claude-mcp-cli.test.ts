@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FakeLogger } from "../../testing/fake-logger";
 import { ClaudeMcpCliError } from "../../application/ports/claude-mcp-cli";
 import {
   CLAUDE_MCP_CLI_TIMEOUT_MS,
@@ -103,6 +104,44 @@ describe("ClaudeCodeMcpCli.remove (#290, D5)", () => {
   it("serveur introuvable pour la CLI : not_found", async () => {
     const { cli } = setup({ code: 1, stdout: "", stderr: "No MCP server found with name: github" });
     expect(await cli.remove("github")).toBe("not_found");
+  });
+
+  it("« not found » d'une autre cause (fichier, binaire) n'est PAS un serveur absent : failed", async () => {
+    for (const stderr of [
+      "Error: config file not found",
+      "claude: command not found",
+      "Server not found in project settings",
+    ]) {
+      const { cli } = setup({ code: 1, stdout: "", stderr });
+      await expect(cli.remove("github")).rejects.toMatchObject({ reason: "failed" });
+    }
+  });
+
+  it("serveur absent de la portée utilisateur : not_found", async () => {
+    const { cli } = setup({
+      code: 1,
+      stdout: "",
+      stderr: "No user-scoped MCP server found with name: github",
+    });
+    expect(await cli.remove("github")).toBe("not_found");
+  });
+
+  it("un script .cmd (EINVAL sous Windows) : failed, la cause est journalisée sans le message", async () => {
+    const logger = new FakeLogger();
+    const run: ClaudeRun = () =>
+      Promise.reject(
+        Object.assign(new Error("spawn EINVAL SUPER-SECRET-VALUE-123"), { code: "EINVAL" }),
+      );
+    const cli = new ClaudeCodeMcpCli({
+      resolveBinary: () => "C:\\outils\\claude.cmd",
+      run,
+      logger,
+    });
+    await expect(cli.remove("github")).rejects.toMatchObject({ reason: "failed" });
+    const journal = logger.errors.join("\n");
+    expect(journal).toContain("EINVAL");
+    expect(journal).toContain(".cmd");
+    expect(journal).not.toContain("SUPER-SECRET-VALUE-123");
   });
 
   it("un nom commençant par un tiret est refusé sans lancer la CLI", async () => {
