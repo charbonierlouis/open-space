@@ -98,9 +98,12 @@ describe("AssignTask : « Toujours autoriser » pendant la session (#207)", () =
 
   it("serveur inconnu ou d'une source non admise : jamais ouvert", async () => {
     const s = started({});
-    await s.alwaysAllow("mcp__pirate__x");
-    expect(await s.callbacks.guard({ tool: "mcp__pirate__x", input: {} })).toEqual({
-      decision: "ask",
+    // Jamais vu par la session : refusé net, il n'y a rien à ouvrir (fermé par défaut).
+    expect(await s.callbacks.guard({ tool: "mcp__pirate__x", input: {} })).toMatchObject({
+      decision: "deny",
+    });
+    expect(await s.callbacks.askPermission(ask("mcp__pirate__x"), signal())).toMatchObject({
+      behavior: "deny",
     });
     // Source `project` : refusé net, sans même une demande à ouvrir.
     expect(await s.callbacks.guard({ tool: "mcp__compta__x", input: {} })).toMatchObject({

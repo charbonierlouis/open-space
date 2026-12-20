@@ -1,6 +1,9 @@
-import { mcpServerOfTool } from "@open-space/shared/domain";
 import { isReservedMcpServerName, normalizeMcpServerName } from "./mcp-server-name";
-import { classifyMcpServerSource } from "./mcp-server-source";
+import {
+  classifyMcpServerSource,
+  type McpServerRef,
+  type McpServerSourceClass,
+} from "./mcp-server-source";
 
 /** Refus d'un outil MCP dont le serveur n'a pas une source admise (garde D2). */
 export const MCP_SERVER_REFUSED_MESSAGE =
@@ -21,6 +24,8 @@ type Verdict = "connector" | "refused" | "other";
 interface Entry {
   /** Nom tel qu'écrit dans `mcp__<serveur>__<outil>`. */
   normalized: string;
+  /** Famille de la source rapportée : un serveur est désigné par (source, nom normalisé). */
+  source: McpServerSourceClass;
   verdict: Verdict;
   readOnly: readonly string[];
 }
@@ -50,6 +55,7 @@ export class SessionMcpServers {
             : "connector";
       this.servers.set(server.name, {
         normalized: normalizeMcpServerName(server.name),
+        source: kind,
         verdict,
         readOnly: server.readOnlyTools,
       });
@@ -69,6 +75,11 @@ export class SessionMcpServers {
     return this.namesWith("refused");
   }
 
+  /** Noms normalisés de tous les serveurs vus par la session, quel que soit leur verdict. */
+  knownNames(): string[] {
+    return [...new Set([...this.servers.values()].map((entry) => entry.normalized))];
+  }
+
   /** Noms normalisés des connecteurs ouverts par « Toujours autoriser ». */
   openNames(): string[] {
     return [...this.opened];
@@ -81,16 +92,40 @@ export class SessionMcpServers {
     return true;
   }
 
-  /** L'outil est-il annoté « lecture seule » par un connecteur admis de la session ? */
-  isReadOnlyTool(toolName: string): boolean {
-    const server = mcpServerOfTool(toolName);
-    if (server === undefined || !this.connectorNames().includes(server)) return false;
-    const tool = toolName.slice(`mcp__${server}__`.length);
-    return [...this.servers.values()].some(
+  /**
+   * L'outil est-il annoté « lecture seule » par un connecteur admis de la session ? Le serveur est celui
+   * que désigne `server` (provenance du crochet : source ET nom normalisé) ; sans provenance, tous les
+   * serveurs dont le nom préfixe l'outil doivent être des connecteurs qui l'annotent (`a` et `a__b`
+   * donnent le même `mcp__a__b__c`).
+   */
+  isReadOnlyTool(toolName: string, server?: McpServerRef): boolean {
+    const candidates = this.candidatesOf(toolName, server);
+    if (candidates.length === 0) return false;
+    const refused = new Set(this.refusedNames());
+    return candidates.every(
       (entry) =>
-        entry.normalized === server &&
         entry.verdict === "connector" &&
-        entry.readOnly.includes(tool),
+        !refused.has(entry.normalized) &&
+        entry.readOnly.includes(toolName.slice(`mcp__${entry.normalized}__`.length)),
+    );
+  }
+
+  /** Serveurs rapportés que peut désigner cet outil (un seul si la provenance est connue). */
+  private candidatesOf(toolName: string, server?: McpServerRef): Entry[] {
+    if (server !== undefined) {
+      const normalized = normalizeMcpServerName(server.name);
+      const kind = classifyMcpServerSource(server.source);
+      return [...this.servers.values()].filter(
+        (entry) =>
+          entry.normalized === normalized &&
+          entry.source === kind &&
+          toolName.startsWith(`mcp__${normalized}__`),
+      );
+    }
+    return [...this.servers.values()].filter(
+      (entry) =>
+        toolName.startsWith(`mcp__${entry.normalized}__`) &&
+        toolName.length > `mcp__${entry.normalized}__`.length,
     );
   }
 

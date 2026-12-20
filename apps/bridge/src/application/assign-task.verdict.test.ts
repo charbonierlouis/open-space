@@ -121,6 +121,9 @@ describe("AssignTask — étape de contrôle (verdict)", () => {
       decision: "none",
     });
     // Ne contourne rien d'autre : les autres outils non autorisés restent à demander.
+    check.launch.callbacks.reportMcpServers([
+      { name: "autre", status: "connected", source: "user", readOnlyTools: [] },
+    ]);
     expect(await check.launch.callbacks.guard({ tool: "Bash", input: { command: "ls" } })).toEqual({
       decision: "ask",
     });

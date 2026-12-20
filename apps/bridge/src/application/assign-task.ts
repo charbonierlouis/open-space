@@ -228,6 +228,7 @@ export class AssignTask {
         connectorServers: mcpServers.connectorNames(),
         refusedServers: mcpServers.refusedNames(),
         openServers: mcpServers.openNames(),
+        knownServers: mcpServers.knownNames(),
         ...(skillNames.length === 0
           ? {}
           : { skills: skillNames, ...(skillLevels === undefined ? {} : { skillLevels }) }),
@@ -263,7 +264,8 @@ export class AssignTask {
           guardOptions(),
           call.tool,
           call.input,
-          mcpServers.isReadOnlyTool(call.tool),
+          mcpServers.isReadOnlyTool(call.tool, call.mcpServer),
+          call.mcpServer,
         );
         // Outil interdit (#69) : trace locale de l'agent et de l'outil, jamais de l'entrée.
         if (isForbiddenToolDenial(decision)) {
@@ -278,7 +280,8 @@ export class AssignTask {
           guardOptions(),
           ask.tool,
           ask.input,
-          mcpServers.isReadOnlyTool(ask.tool),
+          mcpServers.isReadOnlyTool(ask.tool, ask.mcpServer),
+          ask.mcpServer,
         );
         if (decision.decision === "deny") {
           return Promise.resolve({ behavior: "deny", message: decision.reason });

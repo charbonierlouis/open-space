@@ -71,6 +71,9 @@ describe("AssignTask — navigateur piloté (#120)", () => {
       assignCommand({ tools: [BROWSER_REF], spec: { toolApproval: "auto_read_only" } }),
     );
     const { callbacks } = h.launcher.launches[0]!;
+    callbacks.reportMcpServers([
+      { name: "github", status: "connected", source: "user", readOnlyTools: [] },
+    ]);
     for (const tool of ["mcp__open_space_browser__eval", "mcp__github__click", "Bash"]) {
       expect(await callbacks.guard({ tool, input: {} })).toEqual({ decision: "ask" });
     }

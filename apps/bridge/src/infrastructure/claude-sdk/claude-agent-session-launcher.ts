@@ -6,6 +6,7 @@ import {
   type Query,
   type SdkPluginConfig,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerRef } from "../../domain/connectors/mcp-server-source";
 import type {
   AgentSessionLauncher,
   LaunchRequest,
@@ -174,17 +175,27 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       ]
         .filter((part) => part !== undefined)
         .join("\n\n") || undefined;
+    // Provenance (`mcp_server`) vue par le crochet, retenue jusqu'à `canUseTool` du même appel : le
+    // moteur ne la donne qu'au crochet. Retirée à la première lecture ; sans elle, la garde est fermée.
+    const provenance = new Map<string, McpServerRef>();
     // `canUseTool` n'est atteint que pour un outil que le hook a renvoyé en `ask` (jamais `allow`).
     const canUseTool: CanUseTool = async (tool, input, { signal, toolUseID, decisionReason }) => {
+      const mcpServer = provenance.get(toolUseID);
+      provenance.delete(toolUseID);
       // Défense en profondeur (#69) : la garde est rejouée ici ; un refus (outil interdit,
       // confinement) ne devient jamais une demande à l'utilisateur, même si le crochet a été contourné.
-      const guard = await callbacks.guard({ tool, input });
+      const guard = await callbacks.guard({
+        tool,
+        input,
+        ...(mcpServer === undefined ? {} : { mcpServer }),
+      });
       if (guard.decision === "deny") return { behavior: "deny", message: guard.reason };
       const verdict = await callbacks.askPermission(
         {
           tool,
           input,
           toolUseId: toolUseID,
+          ...(mcpServer === undefined ? {} : { mcpServer }),
           ...(typeof decisionReason === "string" ? { decisionReason } : {}),
         },
         signal,
@@ -239,7 +250,18 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       // `permissionMode: "default"` est fixé par `userMcpOptions` (omis, le SDK retomberait sur « auto »).
       // Voit tous les appels d'outils : confinement au dossier de la tâche (refus), puis `ask`
       // (donc `canUseTool` / demande de permission) pour tout outil non auto-approuvé.
-      hooks: { PreToolUse: [{ hooks: [buildPreToolUseHook((call) => callbacks.guard(call))] }] },
+      hooks: {
+        PreToolUse: [
+          {
+            hooks: [
+              buildPreToolUseHook(
+                (call) => callbacks.guard(call),
+                (toolUseId, server) => provenance.set(toolUseId, server),
+              ),
+            ],
+          },
+        ],
+      },
       canUseTool,
       // D3 (#290) : seuls les réglages `user` sont lus, pour voir les serveurs MCP de `~/.claude.json`
       // (les connecteurs du compte claude.ai sont vus dans tous les cas). Garde-fous : mode fixé,

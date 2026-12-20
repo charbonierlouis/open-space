@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { McpServerRef } from "../domain/connectors/mcp-server-source";
 import {
   decideToolUse,
   gitWriteDenial,
@@ -36,6 +37,7 @@ export function guardToolUse(
   toolName: string,
   input: unknown,
   annotatedReadOnly = false,
+  mcpServer?: McpServerRef,
 ): ToolDecision {
   return decideToolUse(
     options,
@@ -44,6 +46,7 @@ export function guardToolUse(
       confinementDenial: checkConfinement(fs, options, toolName, input),
       writesAutoExecutedFile: writesAutoExecutedFile(fs, options, toolName, input),
       annotatedReadOnly,
+      ...(mcpServer === undefined ? {} : { mcpServer }),
     },
     input,
   );

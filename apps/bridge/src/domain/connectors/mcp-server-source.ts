@@ -28,9 +28,13 @@ export function classifyMcpServerSource(source: string | undefined): McpServerSo
   }
 }
 
-/** Source admise dans une session (garde D2) : sdk, plugin et les portées de connecteur. */
-export function isAdmittedMcpServerSource(source: string | undefined): boolean {
-  return classifyMcpServerSource(source) !== "refused";
+/**
+ * Serveur MCP désigné par un appel d'outil (`mcp_server` du crochet `PreToolUse`) : son nom brut dans
+ * la configuration et sa source. La confiance se décide sur ce couple, jamais sur le nom de l'outil.
+ */
+export interface McpServerRef {
+  name: string;
+  source: string | undefined;
 }
 
 /** Le serveur de cette source est-il un connecteur Claude Code (user, claudeai, managed) ? */

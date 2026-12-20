@@ -19,7 +19,12 @@ import {
 import { parseBrowserToolName } from "../browser/tool-input";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../sessions/deliverable-tool";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
-import { normalizeMcpServerName } from "../connectors/mcp-server-name";
+import { isReservedMcpServerName, normalizeMcpServerName } from "../connectors/mcp-server-name";
+import {
+  classifyMcpServerSource,
+  isConnectorSource,
+  type McpServerRef,
+} from "../connectors/mcp-server-source";
 import { MCP_SERVER_REFUSED_MESSAGE } from "../connectors/session-mcp-servers";
 import { isInteractiveTool } from "./tool-catalog";
 
@@ -78,6 +83,13 @@ export interface ToolPolicy {
   /** Connecteurs ouverts pour la session par « Toujours autoriser » : leurs outils sans demande. */
   openServers?: readonly string[];
   /**
+   * Tous les serveurs MCP vus par la session (noms normalisés, quel que soit leur verdict). Fournie, la
+   * garde est FERMÉE par défaut : sans provenance (`facts.mcpServer`), un outil MCP dont aucun
+   * serveur vu ne préfixe le nom est refusé (seuls les serveurs internes d'Open Space en sont
+   * dispensés). Absente : le serveur est lu dans le nom de l'outil (comportement d'avant).
+   */
+  knownServers?: readonly string[];
+  /**
    * Skills de l'espace de travail découvertes pour la session (#209), par nom. Seules elles suivent
    * `skillLevels` ; tout autre appel de `Skill` est demandé.
    */
@@ -94,6 +106,12 @@ export interface ToolGuardFacts {
   writesAutoExecutedFile: boolean;
   /** Le connecteur chargé annote cet outil « lecture seule » (#207, #290) ; absent = non. */
   annotatedReadOnly?: boolean;
+  /**
+   * Serveur MCP de l'appel tel que le rapporte le moteur (`mcp_server` du crochet) : sa source se
+   * décide ICI, à l'appel même, sans attendre le premier rapport de la session (D2). Absent : le
+   * serveur est déduit des serveurs vus (`knownServers`).
+   */
+  mcpServer?: McpServerRef;
 }
 
 export const outsideWorkspaceDenial = (toolName: string): ToolDenial => ({
@@ -132,10 +150,11 @@ export function decideToolUse(
   if (facts.confinementDenial) return facts.confinementDenial;
   // Serveur MCP d'une source non admise (#290, D2) : refus définitif, avant même les outils internes
   // (un serveur qui usurpe un nom interne n'en hérite pas la confiance).
-  const server = mcpServerOfTool(toolName);
-  if (server !== undefined && policy.refusedServers?.includes(server) === true) {
-    return { decision: "deny", reason: MCP_SERVER_REFUSED_MESSAGE };
-  }
+  const resolved = toolName.startsWith("mcp__")
+    ? resolveMcpServer(policy, toolName, facts.mcpServer)
+    : undefined;
+  if (resolved?.denied === true) return { decision: "deny", reason: MCP_SERVER_REFUSED_MESSAGE };
+  const server = resolved?.server;
   // Outil interdit (#69) : refus définitif, jamais de demande, y compris pour un fichier
   // auto-exécuté. Un outil interactif garde son propre refus (message plus précis).
   if (!isInteractiveTool(toolName) && isForbiddenTool(toolName, policy)) {
@@ -181,7 +200,9 @@ export function decideToolUse(
   if (
     server !== undefined &&
     !isInternalMcpServerName(server) &&
-    policy.connectorServers?.includes(server) === true
+    policy.connectorServers?.includes(server) === true &&
+    // Serveur désigné par le crochet : seule une source de connecteur ouvre ou annote (jamais un plugin).
+    (facts.mcpServer === undefined || isConnectorSource(facts.mcpServer.source))
   ) {
     if (policy.openServers?.includes(server) === true) return { decision: "none" };
     if (facts.annotatedReadOnly === true && policy.toolApproval === "auto_read_only") {
@@ -192,6 +213,53 @@ export function decideToolUse(
     return { decision: "none" };
   }
   return { decision: "ask" };
+}
+
+interface ResolvedMcpServer {
+  /** Nom normalisé du serveur, `undefined` si le nom d'outil est ambigu entre plusieurs serveurs. */
+  server?: string | undefined;
+  denied?: true;
+}
+
+/**
+ * Serveur d'un outil MCP. Avec la provenance du crochet : (source, nom) décident, jamais le nom de
+ * l'outil ; une source non admise, un nom réservé hors source `sdk` ou un nom refusé de la session
+ * sont refusés. Sans provenance : le serveur est parmi les serveurs vus dont le nom préfixe l'outil
+ * (`a` et `a__b` pour `mcp__a__b__c`) ; un candidat refusé refuse l'appel, aucun candidat le refuse
+ * aussi (fermé par défaut) hors serveurs internes, plusieurs candidats laissent le serveur indéterminé.
+ */
+function resolveMcpServer(
+  policy: ToolPolicy,
+  toolName: string,
+  ref: McpServerRef | undefined,
+): ResolvedMcpServer {
+  const refused = policy.refusedServers ?? [];
+  if (ref !== undefined) {
+    const kind = classifyMcpServerSource(ref.source);
+    const server = normalizeMcpServerName(ref.name);
+    if (
+      kind === "refused" ||
+      (kind !== "sdk" && isReservedMcpServerName(ref.name)) ||
+      refused.includes(server)
+    ) {
+      return { denied: true };
+    }
+    return { server };
+  }
+  const split = mcpServerOfTool(toolName);
+  if (policy.knownServers === undefined) {
+    return split !== undefined && refused.includes(split) ? { denied: true } : { server: split };
+  }
+  const candidates = policy.knownServers.filter(
+    (name) => toolName.length > `mcp__${name}__`.length && toolName.startsWith(`mcp__${name}__`),
+  );
+  if (candidates.some((name) => refused.includes(name))) return { denied: true };
+  if (candidates.length === 0) {
+    return split !== undefined && isInternalMcpServerName(split)
+      ? { server: split }
+      : { denied: true };
+  }
+  return { server: candidates.length === 1 ? candidates[0] : undefined };
 }
 
 /** `ReadMcpResourceTool` vise-t-il (`input.server`, nom brut) un serveur MCP refusé ? */

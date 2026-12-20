@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyMcpServerSource, isAdmittedMcpServerSource } from "./mcp-server-source";
+import { classifyMcpServerSource, isConnectorSource } from "./mcp-server-source";
 
 describe("classifyMcpServerSource : la confiance se décide sur `source`, jamais sur le nom", () => {
   it("serveurs internes et plugins", () => {
@@ -21,15 +21,13 @@ describe("classifyMcpServerSource : la confiance se décide sur `source`, jamais
   });
 });
 
-describe("isAdmittedMcpServerSource", () => {
-  it("admet sdk, plugin et les trois portées de connecteur seulement", () => {
+describe("isConnectorSource", () => {
+  it("vrai pour les trois portées de connecteur seulement", () => {
+    expect(["user", "claudeai", "managed", "enterprise"].every(isConnectorSource)).toBe(true);
     expect(
-      ["sdk", "plugin", "user", "claudeai", "managed", "enterprise"].every(
-        isAdmittedMcpServerSource,
+      ["sdk", "plugin", "project", "local", "dynamic", "agent", "x", undefined].some(
+        isConnectorSource,
       ),
-    ).toBe(true);
-    expect(
-      ["project", "local", "dynamic", "agent", "x", undefined].some(isAdmittedMcpServerSource),
     ).toBe(false);
   });
 });
