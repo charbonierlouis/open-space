@@ -47,14 +47,41 @@ describe("ListConnectors : la liste vient de Claude Code (D1)", () => {
     expect(listing.state === "ok" && listing.connectors.map((c) => c.name)).toEqual(["autre"]);
   });
 
-  it("les demandes concurrentes partagent une seule lecture", async () => {
+  it("les demandes concurrentes sans refresh partagent une seule lecture", async () => {
     const { list, catalog } = setup();
     catalog.hold();
     const first = list.execute();
-    const second = list.execute({ refresh: true });
+    const second = list.execute();
     catalog.open();
     expect(await first).toEqual(await second);
     expect(catalog.reads).toBe(1);
+  });
+
+  it("refresh pendant une lecture en cours : une nouvelle lecture suit, la liste n'est pas périmée", async () => {
+    const { list, catalog } = setup([server({ name: "avant" })]);
+    catalog.hold();
+    const first = list.execute();
+    // Pendant la lecture, un ajout change le catalogue puis demande un rafraîchissement.
+    catalog.servers = [server({ name: "apres" })];
+    const refreshed = list.execute({ refresh: true });
+    const alsoRefreshed = list.execute({ refresh: true });
+    catalog.open();
+    await first;
+    const listing = await refreshed;
+    expect(await alsoRefreshed).toEqual(listing);
+    expect(catalog.reads).toBe(2);
+    expect(listing.state === "ok" && listing.connectors.map((c) => c.name)).toEqual(["apres"]);
+    expect(list.find("apres")).toBeDefined();
+  });
+
+  it("lecture impossible : seul le nom de l'erreur est journalisé, jamais son message ni sa cause", async () => {
+    const { list, catalog, logger } = setup();
+    catalog.failure = new Error("boom SUPER-SECRET-VALUE-123");
+    expect(await list.execute()).toEqual({ state: "unavailable" });
+    const journal = [...logger.errors, ...logger.infos].join("\n");
+    expect(journal).toContain("Error");
+    expect(journal).not.toContain("SUPER-SECRET-VALUE-123");
+    expect(logger.causes.every((cause) => cause === undefined)).toBe(true);
   });
 
   it("lecture impossible : `unavailable`, jamais de rejet, la cause va au journal", async () => {
