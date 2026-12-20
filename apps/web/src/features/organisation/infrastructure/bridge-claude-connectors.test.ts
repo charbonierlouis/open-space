@@ -225,7 +225,7 @@ describe("toConnectorsNotice : valeurs non fiables", () => {
         state: "ok",
         truncated: false,
         connectors: [connector],
-      }) as { list: { connectors: Record<string, unknown>[] } };
+      }) as unknown as { list: { connectors: Record<string, unknown>[] } };
     const first = (connector: Record<string, unknown>) => listed(connector).list.connectors[0]!;
     expect(
       first({ ...slack, url: "https://a.example/" + "x".repeat(MAX_TOOL_URL_LENGTH) }),
