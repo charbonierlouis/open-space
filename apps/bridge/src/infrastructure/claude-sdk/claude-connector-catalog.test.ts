@@ -80,6 +80,52 @@ describe("ClaudeSdkConnectorCatalog (#290, D1, D3)", () => {
     expect(options.permissionMode).toBe("default");
   });
 
+  it("D3 : verrous gérés et plugins de l'utilisateur coupés pendant la lecture", async () => {
+    const s = fakeStartup([[github]]);
+    await catalog(s, {
+      userMcp: {
+        ensureFresh: () => Promise.resolve(),
+        snapshot: () => ({ mode: "user", plugins: [{ id: "formatter@outils" }] }),
+      },
+    }).adapter.read();
+    const options = s.calls[0]!.options!;
+    expect(options.managedSettings).toEqual({
+      allowManagedHooksOnly: true,
+      allowManagedPermissionRulesOnly: true,
+    });
+    expect(options.settings).toEqual({ enabledPlugins: { "formatter@outils": false } });
+  });
+
+  it("politique gérée qui ne retient pas nos verrous : lecture isolée, seuls les connecteurs claude.ai", async () => {
+    const s = fakeStartup([[github]]);
+    await catalog(s, {
+      userMcp: {
+        ensureFresh: () => Promise.resolve(),
+        snapshot: () => ({ mode: "isolated", plugins: [] }),
+      },
+    }).adapter.read();
+    const options = s.calls[0]!.options!;
+    expect(options.settingSources).toEqual([]);
+    expect(options.strictMcpConfig).toBe(true);
+  });
+
+  it("la politique est relue (ensureFresh) AVANT de lire les serveurs", async () => {
+    const s = fakeStartup([[github]]);
+    const order: string[] = [];
+    await catalog(s, {
+      userMcp: {
+        ensureFresh: async () => {
+          order.push("politique");
+        },
+        snapshot: () => {
+          order.push("instantané");
+          return { mode: "user", plugins: [] };
+        },
+      },
+    }).adapter.read();
+    expect(order).toEqual(["politique", "instantané"]);
+  });
+
   it("rend le serveur brut : nom, état, source, transport, programme ou adresse (jamais les arguments)", async () => {
     const s = fakeStartup([
       [

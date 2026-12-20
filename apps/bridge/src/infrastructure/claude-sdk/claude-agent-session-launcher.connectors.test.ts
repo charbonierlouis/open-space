@@ -80,14 +80,17 @@ describe("ClaudeAgentSessionLauncher : connecteurs Claude Code (#290, D3)", () =
     expect(options.canUseTool).toBeTypeOf("function");
   });
 
-  it("les crochets de l'utilisateur et des projets sont neutralisés (politique gérée)", async () => {
+  it("verrous gérés : crochets et règles de permission de l'utilisateur sans effet", async () => {
     const f = fakeQuery([[]]);
     const launcher = new ClaudeAgentSessionLauncher(f.queryFn, { statusRetryDelayMs: 1 });
     await drain(launcher.launch(request(), callbacks([]), new AbortController().signal));
-    expect(f.calls[0]!.options!.managedSettings).toMatchObject({ allowManagedHooksOnly: true });
+    expect(f.calls[0]!.options!.managedSettings).toEqual({
+      allowManagedHooksOnly: true,
+      allowManagedPermissionRulesOnly: true,
+    });
   });
 
-  it("aucune règle d'autorisation de l'utilisateur ne passe avant la garde : allowedTools ne vient que de l'agent", async () => {
+  it("aucune auto-approbation côté moteur : pas d'allowedTools, tout passe par la garde et canUseTool", async () => {
     const f = fakeQuery([[]]);
     const launcher = new ClaudeAgentSessionLauncher(f.queryFn, { statusRetryDelayMs: 1 });
     await drain(
@@ -99,10 +102,45 @@ describe("ClaudeAgentSessionLauncher : connecteurs Claude Code (#290, D3)", () =
         new AbortController().signal,
       ),
     );
-    const allowed = f.calls[0]!.options!.allowedTools ?? [];
-    expect(allowed.some((tool) => tool.startsWith("mcp__") && !tool.includes("open_space"))).toBe(
-      false,
+    expect(f.calls[0]!.options!.allowedTools).toBeUndefined();
+  });
+
+  it("plugins activés par l'utilisateur coupés, sauf ceux reliés à l'agent", async () => {
+    const f = fakeQuery([[]]);
+    const launcher = new ClaudeAgentSessionLauncher(f.queryFn, {
+      statusRetryDelayMs: 1,
+      userMcp: () => ({
+        mode: "user",
+        plugins: [
+          { id: "formatter@outils", installPath: "/p/formatter" },
+          { id: "lint@outils", installPath: "/p/lint" },
+        ],
+      }),
+    });
+    await drain(
+      launcher.launch(
+        request({ tools: [{ kind: "plugin", id: "t1", path: "/p/lint" }] }),
+        callbacks([]),
+        new AbortController().signal,
+      ),
     );
+    const options = f.calls[0]!.options!;
+    expect(options.settings).toEqual({ enabledPlugins: { "formatter@outils": false } });
+    expect(options.plugins).toEqual([{ type: "local", path: "/p/lint" }]);
+  });
+
+  it("politique gérée qui ne retient pas nos verrous : session isolée, seuls les connecteurs claude.ai", async () => {
+    const f = fakeQuery([[]]);
+    const launcher = new ClaudeAgentSessionLauncher(f.queryFn, {
+      statusRetryDelayMs: 1,
+      userMcp: () => ({ mode: "isolated", plugins: [{ id: "formatter@outils" }] }),
+    });
+    await drain(launcher.launch(request(), callbacks([]), new AbortController().signal));
+    const options = f.calls[0]!.options!;
+    expect(options.settingSources).toEqual([]);
+    expect(options.strictMcpConfig).toBe(true);
+    expect(options.permissionMode).toBe("default");
+    expect(options).not.toHaveProperty("settings");
   });
 
   it("relaye tous les serveurs chargés, avec leur source (le cœur décide de la confiance)", async () => {
