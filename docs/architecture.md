@@ -343,7 +343,13 @@ packages/shared/src/
                      TOOL_DISCOVERY_PROTOCOL_VERSION (#148), CEO_CHAT_PROTOCOL_VERSION (#126),
                      REQUESTABLE_TOOLS_PROTOCOL_VERSION (#69), …,
                      AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION (#213),
-                     CLAUDE_LOGIN_PROTOCOL_VERSION (#216)
+                     CLAUDE_LOGIN_PROTOCOL_VERSION (#216), CLAUDE_CONNECTORS_PROTOCOL_VERSION (#290)
+    claude-connectors.ts ClaudeConnector, ClaudeConnectorScope, ClaudeConnectorStatus,
+                     ClaudeConnectorTransport, ClaudeConnectorDraft, raisons d'échec
+                     ClaudeConnector{Add,Login,Remove}FailureReason (+ listes), MAX_CLAUDE_CONNECTORS,
+                     MAX_CLAUDE_CONNECTOR_NAME_LENGTH, MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH,
+                     CLAUDE_CONNECTOR_REQUEST_ID_PATTERN, isClaudeConnectorName,
+                     canLogInClaudeConnector (#290)
     deliverables.ts  DeliverableKind, DELIVERABLE_TYPES_BY_EXTENSION, chemins sensibles, bornes (#124),
                      DeliverableReadMode, REACT_COMPONENT_EXTENSIONS, REACT_COMPONENT_MODULES,
                      MAX_REACT_COMPONENT_SOURCE_BYTES, MAX_COMPILED_COMPONENT_BYTES,
@@ -438,11 +444,25 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
   `REACT_COMPONENT_PROTOCOL_VERSION` 15, `TOOL_DISCOVERY_PROTOCOL_VERSION` 16,
   `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
-  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19, `TOOL_PROBE_PROTOCOL_VERSION` 20,
-  `CONNECTOR_LEVELS_PROTOCOL_VERSION` 21, `SKILL_LEVELS_PROTOCOL_VERSION` 22,
-  `AGENT_ACTIONS_PROTOCOL_VERSION` 23, `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24,
-  `CLAUDE_LOGIN_PROTOCOL_VERSION` 25), comparée à la version négociée des deux côtés. Protocole
-  actuel : v25, `MIN_PROTOCOL_VERSION = 12` (#216).
+  `SKILL_LEVELS_PROTOCOL_VERSION` 22, `AGENT_ACTIONS_PROTOCOL_VERSION` 23,
+  `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
+  `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27), comparée à la version négociée des deux côtés. Les
+  constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
+  fonctions par #290. Protocole actuel : v27, `MIN_PROTOCOL_VERSION = 27` (#290).
+- **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
+  Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
+  `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
+  tout le code OAuth, coffre et sonde qu'on veut supprimer. Le minimum monte donc directement à la
+  nouvelle version : un site v27 face à un bridge ≤ v25 affiche l'écran « mettre à jour
+  l'assistant » (session de maintenance, `bridge.update` : l'app de bureau se met à jour toute
+  seule) ; un onglet ancien face à un bridge v27 reçoit `protocol_mismatch` `outdated: "app"`
+  (bandeau « recharger »). Le site (Vercel) et l'app de bureau sont publiés ensemble (R6). Toutes
+  les constantes `…_PROTOCOL_VERSION` ≤ 27 sont désormais toujours atteintes ; le code qui les
+  teste peut être simplifié plus tard, sans urgence.
+- **v26 sautée** : jamais publiée sur `main`. La branche d'épopée non fusionnée
+  `issue-223-ceo-propose-routine` parle déjà « v26 » avec un autre sens (proposition de routine) ;
+  la sauter évite qu'un build de cette branche négocie v26 avec un pair #290 sur deux contrats
+  différents (il est refusé proprement). L'épopée se renumérote au-dessus de 27 à son rebasage.
 - **Champ qui ne fait que restreindre** (#69) : l'émetteur ne l'envoie qu'à la version négociée qui
   le contient, mais le récepteur l'applique dès qu'il est présent et valide, quelle que soit la
   version négociée (l'ignorer serait le choix le moins sûr). Un bridge dont le cas d'usage n'est pas
@@ -5151,6 +5171,49 @@ workflowId, agentId }`. `create_task.workflowId?` (exclut `agentId` / `officeId`
       390 px).
   - **Sécurité** : le risque assumé de délégation s'étend aux consignes d'étape écrites par un agent ;
     la mention de provenance s'applique au prompt de chaque étape d'un workflow créé par un agent.
+
+### Connecteurs : Claude Code seule source (#290, v27)
+
+Décision du fondateur : Claude Code (CLI) est la seule source des connecteurs MCP. Remplace, pour les
+connecteurs, les sections #117 (liaison), #148 (import), #191 (OAuth), #192 (sonde) et #207 (niveaux
+par connecteur) ; plugins, navigateur et niveaux de skills sont inchangés.
+
+- **Langage ubiquitaire** : _connecteur Claude Code_ (`ClaudeConnector`, serveur MCP vu par le
+  binaire Claude du bridge), _portée_ (`ClaudeConnectorScope` : `user`, `claudeai`, `managed`),
+  _brouillon de connecteur_ (`ClaudeConnectorDraft`, ajout sans secret). Objets-valeurs du shared
+  kernel (`shared/domain/claude-connectors.ts`), contexte Outils.
+- **D1 portées** : décidées sur `source` du SDK, jamais sur le nom. `user` (se connecter, retirer),
+  `claudeai` (se connecter ; retrait sur claude.ai), `managed` / `enterprise` → `managed` (lecture
+  seule). Jamais listés : `project`, `local`, `dynamic`, `agent`, `sdk`, `plugin`, source
+  inconnue, transport hors `ClaudeConnectorTransport`, nom normalisé réservé
+  (`isInternalMcpServerName`, préfixe `open_space`). Lecture dans un dossier temporaire vide.
+- **D2 permissions** : plus de niveau par connecteur. Outil `mcp__<serveur>__<outil>` d'un connecteur
+  chargé : exécuté s'il est dans `allowedTools` ou annoté `readOnly` avec `auto_read_only`, sinon
+  `permission.request`. « Toujours autoriser » : cible `{ kind: "connector", server }`
+  (`mcpServerOfTool`, nom normalisé par Claude Code), pour la session seulement ; le site n'enregistre
+  rien. La garde refuse tout outil MCP d'une source hors `sdk`, `plugin`, `user`, `claudeai`,
+  `managed`, `enterprise`.
+- **D3 chargement** : spike R1 → `settingSources: ["user"]` avec garde-fous (mode `default` fixé,
+  PreToolUse prioritaire, hooks et plugins de l'utilisateur neutralisés, test qui le prouve).
+- **D4 ajout** : `connector.add` (brouillon validé par les règles de `tools.ts`) → accord local
+  (commande ou adresse complète, avertissement, saisie masquée facultative d'en-têtes ou
+  d'environnement) → `claude mcp add-json <nom> - --scope user`, configuration sur l'entrée standard.
+- **D5 retrait** : `connector.remove` → nom `user` de la dernière liste → accord local →
+  `claude mcp remove <nom> --scope user` ; « not found » de la CLI = retiré.
+- **D6 connexion** : `connector.login` → nom de la dernière liste et `canLogInClaudeConnector` → vrai
+  terminal (spike R3) exécutant `claude mcp login <nom>`, nom passé par variable d'environnement,
+  anti-rafale par nom ; liste relue à la fermeture.
+- **D7** : registre MCP (#195) conservé côté web pour pré-remplir le brouillon ; sonde supprimée.
+- **D8** : aucune migration ; lignes `company_tools.kind = 'connector'`, `agents.connector_levels` et
+  identifiants restés dans `tool_access` ignorés à la lecture.
+- **Protocole v27** : commandes `connectors.list` (`refresh?: true`), `connector.add`,
+  `connector.login`, `connector.remove` ; événements `connectors.listed` (`ok` + `truncated`, ou
+  `unavailable` ; à l'émetteur puis diffusé à chaque changement), `connector.added` /
+  `add_failed`, `login_started` / `login_failed`, `removed` / `remove_failed` (raisons
+  énumérées, jamais la sortie de la CLI). `tools.discover` ne rend plus que les plugins.
+  Compatibilité : voir « Montée du minimum à 27 ».
+- **Ports** (bridge, à créer par le lot 2) : `ClaudeConnectorCatalog` (liste) et `ClaudeMcpCli`
+  (`add`, `remove`, `login`), adapters `infrastructure/claude-sdk` et `infrastructure/system`.
 
 ### Se connecter à Claude depuis le site (#216, v25)
 
