@@ -76,17 +76,28 @@ describe("AssignTask — navigateur piloté (#120)", () => {
     }
   });
 
-  it("l'auto-approbation lecture seule des connecteurs ne s'applique jamais au serveur du navigateur", async () => {
+  it("canUseTool : un outil du navigateur relié est accordé sans demande (le gestionnaire juge l'action), quelle que soit l'annotation du serveur", async () => {
     const h = createHarness();
     h.tools.locator.executable = BROWSER_EXECUTABLE;
     h.core.assignTask.execute(
       assignCommand({ tools: [BROWSER_REF], spec: { toolApproval: "auto_read_only" } }),
     );
     const { callbacks } = h.launcher.launches[0]!;
-    // Un statut rapporté sous le nom du serveur du navigateur ne marque aucun outil « lecture seule ».
     callbacks.reportMcpServers([
       { name: "open_space_browser", status: "connected", source: "sdk", readOnlyTools: ["click"] },
     ]);
+    const verdict = await callbacks.askPermission(
+      { tool: "mcp__open_space_browser__click", input: {}, toolUseId: "u1" },
+      new AbortController().signal,
+    );
+    expect(verdict).toMatchObject({ behavior: "allow" });
+    expect(h.publisher.ofKind("PermissionRequested")).toHaveLength(0);
+  });
+
+  it("canUseTool : sans navigateur relié, un outil de ce nom reste soumis à l'utilisateur", async () => {
+    const h = createHarness();
+    h.core.assignTask.execute(assignCommand());
+    const { callbacks } = h.launcher.launches[0]!;
     const verdict = callbacks.askPermission(
       { tool: "mcp__open_space_browser__click", input: {}, toolUseId: "u1" },
       new AbortController().signal,
