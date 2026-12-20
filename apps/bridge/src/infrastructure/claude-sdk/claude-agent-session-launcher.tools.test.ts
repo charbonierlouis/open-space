@@ -102,10 +102,10 @@ const SSE: LaunchTool = {
 const PLUGIN: LaunchTool = { kind: "plugin", id: "mon-plugin", path: "/p/acme/outils" };
 
 describe("ClaudeAgentSessionLauncher — outils reliés", () => {
-  it("sans outil : strictMcpConfig et settingSources [] gardés, aucun serveur ni plugin", () => {
+  it("sans outil : réglages utilisateur lus et MCP non strict (#290, D3), aucun serveur ni plugin", () => {
     const o = options();
-    expect(o.strictMcpConfig).toBe(true);
-    expect(o.settingSources).toEqual([]);
+    expect(o.strictMcpConfig).not.toBe(true);
+    expect(o.settingSources).toEqual(["user"]);
     // Seul le serveur des livrables (#124) est chargé.
     expect(Object.keys(o.mcpServers ?? {})).toEqual(["open_space_deliverables"]);
     expect(o).not.toHaveProperty("plugins");

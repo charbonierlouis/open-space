@@ -84,8 +84,8 @@ describe("ClaudeAgentSessionLauncher — navigateur piloté (#120)", () => {
   it("n'élargit rien d'autre : mode de permission, réglages de fichiers, configuration MCP stricte", () => {
     const options = launch({ browser: true });
     expect(options.permissionMode).toBe("default");
-    expect(options.settingSources).toEqual([]);
-    expect(options.strictMcpConfig).toBe(true);
+    expect(options.settingSources).toEqual(["user"]);
+    expect(options.strictMcpConfig).not.toBe(true);
   });
 
   it("à côté du serveur de verdict (étape de contrôle) et des outils reliés", () => {

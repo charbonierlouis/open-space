@@ -110,7 +110,7 @@ describe("ClaudeAgentSessionLauncher — options du SDK", () => {
     expect(q.calls[0]!.prompt).toBe("go");
     expect(options.cwd).toBe("/ws/projet");
     expect(options.permissionMode).toBe("default");
-    expect(options.settingSources).toEqual([]);
+    expect(options.settingSources).toEqual(["user"]);
     expect(options.allowedTools).toEqual(["Read", DECLARE]);
     expect(options.hooks?.PreToolUse).toHaveLength(1);
     expect(typeof options.canUseTool).toBe("function");
@@ -324,7 +324,7 @@ describe("ClaudeAgentSessionLauncher — outil de verdict", () => {
     const options = check(spec({ allowedTools: ["Read"] }));
     expect(options.allowedTools).toEqual(["Read", DECLARE, VERDICT_TOOL_NAME]);
     expect(options.permissionMode).toBe("default");
-    expect(options.settingSources).toEqual([]);
+    expect(options.settingSources).toEqual(["user"]);
   });
 
   it("étape de contrôle : la consigne est ajoutée au prompt système, après celui de l'agent", () => {

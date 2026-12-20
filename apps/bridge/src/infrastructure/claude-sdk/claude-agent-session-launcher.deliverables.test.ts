@@ -76,6 +76,6 @@ describe("ClaudeAgentSessionLauncher — livrables (#124)", () => {
   it("ne change ni le mode de permission ni la configuration MCP stricte", () => {
     const options = launch();
     expect(options.permissionMode).toBe("default");
-    expect(options.strictMcpConfig).toBe(true);
+    expect(options.strictMcpConfig).not.toBe(true);
   });
 });

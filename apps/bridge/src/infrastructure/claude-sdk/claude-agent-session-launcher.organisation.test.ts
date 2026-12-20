@@ -112,6 +112,6 @@ describe("ClaudeAgentSessionLauncher — outils d'organisation (#212)", () => {
   it("n'altère ni le mode de permission ni la configuration MCP stricte", () => {
     const options = launch();
     expect(options.permissionMode).toBe("default");
-    expect(options.strictMcpConfig).toBe(true);
+    expect(options.strictMcpConfig).not.toBe(true);
   });
 });
